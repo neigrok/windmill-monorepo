@@ -39,8 +39,8 @@ public struct ComposedServerRules: ServerRules {
   }
   public func run(_ command: CheckedCommand, in context: RuleContext) throws -> CommandOutcome { try rules(context).run(command, in: context) }
   public func check(_ changes: [RecordChange], in context: inout RuleContext) throws(Refusal) -> [PlannedDelta] { try rules(context).check(changes, in: &context) }
-  public func pruneRevisions(_ revisions: [Revision], archived: [Revision], serverNow: Int64, scope: ScopeKey, product: inout JSON.Object) -> [Revision] {
+  public func pruneRevisions(_ revisions: [Revision], archived: [Revision], written: [Row], serverNow: Int64, scope: ScopeKey, product: inout JSON.Object) -> [Revision] {
     guard let name = registry.product(of: scope.ref) else { return revisions }
-    return products[name]!.pruneRevisions(revisions, archived: archived, serverNow: serverNow, scope: scope, product: &product)
+    return products[name]!.pruneRevisions(revisions, archived: archived, written: written, serverNow: serverNow, scope: scope, product: &product)
   }
 }

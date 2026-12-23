@@ -32,6 +32,7 @@ Json::Value toJson(const EchoSweepReport& report) {
   body["echoesWritten"] = report.echoesWritten;
   body["pagesFailed"] = report.pagesFailed;
   body["pagesDeferred"] = report.pagesDeferred;
+  body["pagesMoved"] = report.pagesMoved;
   body["inboundEnqueued"] = report.inboundEnqueued;
   body["pagesOverBudget"] = report.pagesOverBudget;
   body["pagesRefused"] = report.pagesRefused;

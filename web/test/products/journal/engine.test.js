@@ -56,7 +56,7 @@ test('a save planned under the signed-out seat that comes due after a sign-in bo
   env.transport.account = 'A';
   assert.equal((await engine.signIn('A')).complete, true);
   const told = env.events.length;
-  await assert.rejects(savePage(engine, doc('typed before the seat moved'), planned.binding), ReplicaChanged);
+  await assert.rejects(savePage(engine, doc('typed before the seat moved'), { binding: planned.binding }), ReplicaChanged);
   assert.deepEqual({ sameReplica: engine.activeReplica() === planned.replica, account: engine.getSnapshot().account,
     owed: engine.device.activeReplica.entries(SCOPE).map((entry) => entry.intent.cmd.args.body), pages: pagesOf(engine).map((page) => page.body),
     commits: env.events.slice(told).filter((event) => event.name === 'sync-commit'), failures: env.failures },
@@ -131,7 +131,7 @@ test('a refused cross-day carry preserves the original dated draft as well as th
   try {
     await engine.write(null, (device) => { device.activeReplica.deviceRows('journal')[EditorDraft.key] = original.json; }, [SCOPE]);
     const body = `today\n\n${original.document.body}`;
-    await assert.rejects(savePage(engine, doc(body), engine.activeBinding(), {}, original.json), /journal-local-refusal/);
+    await assert.rejects(savePage(engine, doc(body), { priorDraft: original.json }), /journal-local-refusal/);
     assert.equal(pagesOf(engine).find((page) => page.day === day).body, body);
     assert.deepEqual(recoveredDrafts(engine).map(({ day, body }) => ({ day, body })), [{ day: original.day.text, body: original.document.body }]);
   } finally { engine.close(); }
@@ -263,6 +263,30 @@ test('a refused claim retains its receipt and edits through failed commits and r
   assert.equal(resumed.device.activeReplica.deviceRows('journal')[key].latest.body, 'correction');
   assert.equal(resumed.device.activeReplica.deviceRows('journal')[key].claimId, claimId);
   resumed.close();
+});
+
+// The account's own page stands again once its claim is refused, through a reload, with nothing left to say or to send.
+for (const emptied of ['before the refusal', 'after it']) test(`a refused claim whose page was emptied ${emptied} leaves the account's page standing`, async () => {
+  const { engine, env } = await setup();
+  env.transport.account = 'A'; await engine.signIn('A'); await converge(engine);
+  await savePage(engine, doc('account prose')); await converge(engine);
+
+  engine.setOnline(false);
+  const base = { body: 'x'.repeat(131073), mood: 0, energy: null, source: 'typed' };
+  await engine.commit(SCOPE, [], { cmd: { name: 'journal.claimPage', args: { day, ...base, claimId: 'oversized' } },
+    local: { 'pendingClaim:oversized': { day, claimId: 'oversized', base, latest: base, touched: [], retirements: { firstPage: 'retired' }, claimResult: null, refusal: null } } });
+  if (emptied === 'before the refusal') await savePage(engine, doc(''));
+  engine.setOnline(true); await converge(engine);
+  if (emptied === 'after it') await savePage(engine, doc(''));
+  await until(() => pagesOf(engine)[0]?.body === 'account prose');
+  engine.close();
+
+  const reopened = await BrowserSyncEngine.open(env.options); watchClaims(reopened);
+  await until(() => speaking(reopened).length === 0);
+  const rows = reopened.readDeviceRows('journal');
+  assert.deepEqual({ bodies: pagesOf(reopened).map((page) => page.body), unsent: pendingClaimWork('journal', rows) },
+    { bodies: ['account prose'], unsent: [] });
+  reopened.close();
 });
 
 test('a locally oversized anonymous replacement survives reload without retiring its earlier claim', async () => {

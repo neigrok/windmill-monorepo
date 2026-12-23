@@ -23,7 +23,7 @@ struct AiServicesAskSheet: View {
       }
 
       Section {
-        AiFeatureLabel(feature: ask.feature)
+        FeatureLabel(symbol: ask.feature.symbol, title: ask.feature.title, detail: ask.feature.shares, room: .shell)
       } footer: {
         AiServicesPrivacyLink()
       }
@@ -71,15 +71,6 @@ struct AiServicesPrivacyLink: View {
   }
 }
 
-// A feature as the ask and Settings › AI services name it: its symbol, in ink, its name, and what it shares.
-struct AiFeatureLabel: View {
-  let feature: AiFeature
-
-  var body: some View {
-    FeatureLabel(symbol: feature.symbol, title: feature.title, detail: feature.shares, room: .shell)
-  }
-}
-
 extension AiFeature {
   var title: String {
     switch self {
@@ -97,11 +88,20 @@ extension AiFeature {
     }
   }
 
+  // What a feature shares with its AI service, in the ask's words.
   var shares: String {
     switch self {
     case .coach: String(localized: "Chats and photos, with the roadmap, log or notes they’re about")
     case .talk: String(localized: "Your voice, as you speak")
     case .echoes: String(localized: "Journal pages, after you save")
+    }
+  }
+
+  // The same in one line of You › AI services: Coach's sentence shortens to a list there.
+  var uses: String {
+    switch self {
+    case .coach: String(localized: "Chats, photos, roadmap, log, notes", comment: "What Coach shares with its AI service, in one line of You's AI services page")
+    case .talk, .echoes: shares
     }
   }
 

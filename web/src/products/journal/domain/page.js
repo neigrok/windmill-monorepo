@@ -30,8 +30,15 @@ export class PageDocument {
   /** @returns {DocumentFields} */
   fields() { return { body: this.body, mood: this.mood, energy: this.energy, source: this.source }; }
 
+  // The fields of this document that differ from `other`'s.
+  /** @param {PageDocument} other @returns {string[]} */
+  changedFrom(other) {
+    const before = /** @type {Record<string, Json>} */ (other.fields());
+    return Object.entries(this.fields()).filter(([name, value]) => value !== before[name]).map(([name]) => name);
+  }
+
   /** @param {PageDocument} other */
-  equals(other) { return this.body === other.body && this.mood === other.mood && this.energy === other.energy && this.source === other.source; }
+  equals(other) { return this.changedFrom(other).length === 0; }
 
   // A page Talk has written into stays spoken under typing (Journal Talk §5.3): this document saved over `held`.
   /** @param {PageDocument | null} held */

@@ -255,14 +255,11 @@ import XCTest
     }
     XCTAssertTrue(app.buttons["edit-routine"].waitForExistence(timeout: 5)); app.buttons["edit-routine"].tap(); replace(app.textFields["routine-name"], "Integration B"); app.buttons["save-routine"].tap(); app.buttons["routine-close"].tap()
     app.tabBars.buttons["Coach"].tap()
-    XCTAssertTrue(app.buttons["you"].waitForExistence(timeout: 5)); app.buttons["you"].tap()
-    XCTAssertTrue(app.buttons["settings-notes"].waitForExistence(timeout: 5)); app.buttons["settings-notes"].tap()
+    XCTAssertTrue(app.buttons["coach-notes"].waitForHittable()); app.buttons["coach-notes"].tap()
     app.buttons["coach-add-note"].tap(); replace(app.textFields["coach-note-text"], "Training focus\nKeep the bench controlled.")
     app.buttons["coach-note-save"].tap()
     XCTAssertTrue(app.staticTexts["Training focus"].waitForExistence(timeout: 5)); XCTAssertTrue(app.staticTexts["Keep the bench controlled."].exists)
     back(app)
-    XCTAssertTrue(app.navigationBars["You"].buttons["Done"].waitForExistence(timeout: 5))
-    app.navigationBars["You"].buttons["Done"].tap()
     if server != nil {
       let question = app.descendants(matching: .any)["coach-question"]
       XCTAssertTrue(question.waitForExistence(timeout: 10)); question.tap(); question.typeText("How is my training?")
@@ -318,7 +315,7 @@ import XCTest
     app.buttons["save-routine"].tap()
     XCTAssertTrue(app.buttons["routine-start"].waitForExistence(timeout: 5)); app.buttons["routine-start"].tap()
     logAndFinish(app, keep: true); back(app)
-    app.buttons["you"].tap()
+    app.openYou()
     if let link = identities["adopt"]?["link"] {
       app.buttons["email-sign-in"].tap(); replace(app.textFields["email-address"], "gym-mail-failure@example.com")
       XCTAssertTrue(app.textFields["email-address"].waitForValue("gym-mail-failure@example.com")); app.buttons["Send code"].tap()
@@ -333,7 +330,7 @@ import XCTest
       replace(app.textFields["email-code"], "482913")
     }
     if app.alerts.buttons["Add"].waitForExistence(timeout: 5) { app.alerts.buttons["Add"].tap() }
-    XCTAssertTrue(app.buttons["you"].waitForExistence(timeout: 15))
+    XCTAssertTrue(app.buttons["room-menu"].waitForExistence(timeout: 15))
     if server != nil { verifyServer("adopt", edited: false) }
   }
   func testFinishedAndOpenAnonymousWorkoutsStaySeparateFromAccountsOpenWorkout() throws {
@@ -364,7 +361,7 @@ import XCTest
     XCTAssertEqual(loggedSets.count, 2)
     app.buttons["workout-assembly"].tap()
     XCTAssertTrue(app.buttons["workout-hide"].waitForExistence(timeout: 5)); app.buttons["workout-hide"].tap()
-    XCTAssertTrue(app.buttons["you"].waitForExistence(timeout: 5)); app.buttons["you"].tap()
+    app.openYou()
     if server != nil {
       let link = try XCTUnwrap(identity["link"])
       app.terminate(); app.launchArguments += ["-restore-board", "-sign-in-link-fixture"]; app.launch()
@@ -447,7 +444,7 @@ import XCTest
       if app.buttons["workout-log"].exists {
         app.buttons["workout-assembly"].tap()
         XCTAssertTrue(app.buttons["workout-hide"].waitForExistence(timeout: 5)); app.buttons["workout-hide"].tap()
-        XCTAssertTrue(app.buttons["you"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["room-menu"].waitForExistence(timeout: 5))
       }
       do {
         let snapshot = try conflictModelSnapshot(app, expectedSessions: recoveryID == nil ? 2 : 3)

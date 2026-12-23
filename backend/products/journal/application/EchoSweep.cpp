@@ -128,7 +128,8 @@ void EchoSweep::start() {
                << " pages, " << report.passagesEmbedded << " passages, " << report.echoesWritten
                << " echoes, " << report.triggersSkippedRefrain << " refrains, "
                << report.inboundEnqueued << " inbound, " << report.pagesFailed << " failed, "
-               << report.pagesRefused << " refused, " << report.pagesDeferred << " deferred, "
+               << report.pagesRefused << " refused, " << report.pagesDeferred << " deferred ("
+               << report.pagesMoved << " moved during the pass), "
                << report.pagesWithheld << " withheld, " << report.unitsDiscarded
                << " units discarded, " << report.pagesOverBudget << " over budget, " << report.accountsStopped
                << " accounts stopped, " << report.accountsWithheld << " accounts withheld"
@@ -458,7 +459,18 @@ EchoSweep::Derivation EchoSweep::derive(const UserId& user, const DuePage& page,
   writes.reserve(carried.size());
   for (std::size_t i = 0; i < carried.size(); ++i)
     writes.push_back(SpanWrite{carried[i].spanId, carried[i].passage, vectors[i]});
-  echoes_.replaceSpans(user, page.day, writes, embedder_.version(), page.body, page.bodyStampMs);
+  const std::vector<Vectored> written =
+      echoes_.replaceSpans(user, page.day, writes, embedder_.version(), page.body, page.bodyStampMs);
+
+  // Storage took nothing, so a save changed the text during this pass. What it holds is the cut of an older text: there
+  // is nothing to claim or to ask the curator about, and that save left the page due.
+  if (written.empty()) {
+    ++report.pagesMoved;
+    outcome.status = CurationStatus::budgetLimited;
+    outcome.error = "page_moved";
+    return {outcome, outcome.error};
+  }
+
   // Recorded HERE and not a line earlier, because these strings are a claim about what is IN
   // STORAGE, not about what this pass attempted. A pass that cut the page and then died at the
   // embedder stored nothing, so claiming a segment_version there would name the grammar that cut

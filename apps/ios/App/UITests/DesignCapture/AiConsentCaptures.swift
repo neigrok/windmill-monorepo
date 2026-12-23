@@ -1,6 +1,6 @@
 import XCTest
 
-// Shell · iOS 9 (ai-consent.md): the asks over Coach and the journal, what each answer leaves, and Settings › AI services.
+// Shell · iOS 9 (ai-consent.md): the asks over Coach and the journal, what each answer leaves, and You › AI services.
 final class AiConsentCaptures: DesignCapture {
   // 36a, 37b: gym Coach signed out asks at Send, and Not now leaves the question in the field, unsent.
   func testCoachAsks() {
@@ -40,7 +40,7 @@ final class AiConsentCaptures: DesignCapture {
     captureBoard("37d-journal-after-leave-off", settle: 1.5) { look in answerJournalAsk(look, with: "ai-consent-refuse") }
   }
 
-  // 38a–38d: You signed in, its AI services row, and the page all on, mixed and all off.
+  // S.8: the AI services page behind its row in You, all on, mixed and all off.
   func openAiServices(_ look: Look, unasked: [String] = []) -> XCUIApplication {
     let app = launch("24b", look, arguments: ["-apple-fixture", "linking"] + (unasked.isEmpty ? [] : ["-ai-services-unasked", unasked.joined(separator: ",")]))
     app.reach(app.buttons["settings-ai-services"]).tap()
@@ -48,31 +48,15 @@ final class AiConsentCaptures: DesignCapture {
     return app
   }
   func testSettings() {
-    captureBoard("38a-you-ai-services-row") { look in
-      let app = launch("24b", look, arguments: ["-apple-fixture", "linking"])
-      app.reach(app.buttons["settings-ai-services"])
-      return app
-    }
-    captureBoard("38b-ai-services-all-on") { look in openAiServices(look) }
-    captureBoard("38c-ai-services-mixed") { look in openAiServices(look, unasked: ["talk"]) }
-    captureBoard("38d-ai-services-all-off") { look in
+    captureBoard("S.8-ai-services-all-on") { look in openAiServices(look) }
+    captureBoard("S.8-ai-services-mixed") { look in openAiServices(look, unasked: ["talk"]) }
+    captureBoard("S.8-ai-services-all-off") { look in
       let app = openAiServices(look)
       for feature in ["coach", "talk", "echoes"] {
         let toggle = app.switches["ai-services-\(feature)"]
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         XCTAssertTrue(toggle.waitForValue("0", timeout: 5))
       }
-      return app
-    }
-  }
-
-  // 38e: You signed out, the same row.
-  func testSettingsSignedOut() {
-    captureBoard("38e-you-signed-out-ai-services-row") { look in
-      let app = launch("shell-last-room", look)
-      XCTAssertTrue(app.textViews["journal-editor"].waitForExistence(timeout: 10))
-      app.buttons["you"].tap()
-      app.reach(app.buttons["settings-ai-services"])
       return app
     }
   }

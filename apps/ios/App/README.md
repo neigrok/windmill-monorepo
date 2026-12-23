@@ -161,8 +161,8 @@ answered on another device:
   account's answers in flight only delays the ask, the page takes no input and the ink notes wait until it is answered.
   Echoes found before stay and open while Echoes is off; the server finds no new ones.
 
-You › Settings › AI services (`AiServicesView`) is a Toggle per feature over the privacy policy, signed in and signed out;
-its row's value (`AiServicesSummary`) is the symbols of the features that are on, or Off.
+You › AI services (`AiServicesView`) is a Toggle per feature over the privacy policy, signed in and signed out;
+its row's value (`AiServiceAnswers.summary`) names the features that are on, or reads Off.
 
 `AppModel` coordinates one account, runtime and active replica for the rooms. The engine subscribes
 every product its registry lists for the iPhone: gym's, journal's and roadmap's scopes
@@ -890,11 +890,11 @@ An inactive scene persists Journal drafts while Gym live sync and REST work cont
 Gym's `accountTransition` pauses training only while sign-out is open (`accountChanging`, set by the
 app) and while the engine changes the replica (`replicaChanging`, set by `GymBinding`). Pending
 sign-in, hello and adoption questions leave training available. `rest` is the authenticated
-client handle for shares, Coach's share calls and Connected log, and engine-backed training writes use domain actions.
-Gym includes routine planning and movement creation, the live set rack and finish receipt, session history/sharing and strength/bodyweight charts, and Coach, account-only proposal review, Notes and Connected log.
+client handle for shares, Coach's share calls and Connected tools, and engine-backed training writes use domain actions.
+Gym includes routine planning and movement creation, the live set rack and finish receipt, session history/sharing and strength/bodyweight charts, and Coach, account-only proposal review, Notes and Connected tools.
 Tapping a routine opens a native summary sheet with Edit and Start. Movements are reached through a
 routine or its editor. Coach has a direct History button, listing the engine's conversations beside this phone's drafts;
-Notes and Connected log live in You’s Settings.
+Notes opens from Coach’s bar beside History, and Connected tools from You.
 On a resolved empty anonymous replica, or a signed-in account whose first Gym pull has completed with no personal data, the room
 opens Coach. Existing drafts/conversations, account adoption, workout and navigation state take
 precedence. Coach greets the user locally in its own prose — who it is, then what it can do, each line led by its anchor
@@ -902,7 +902,7 @@ word (signed in: Build, Goals, Notes, Changes; signed out: Build, Goals, Account
 right above the composer. A signed-in gym that already holds routines opens on an empty conversation. The greeting persists through typing, photo selection/cancellation, navigation,
 relaunch and failed sends until the first accepted message, and steps aside while a message is on its
 way. Goals and constraints use plain dialogue.
-Routines, empty or not, has *New routine* as the toolbar plus beside the account button, opening the
+Routines, empty or not, has *New routine* as the toolbar plus, alone at the bar's trailing end, opening the
 routine editor, a Form (`docs/design/ios/routines.md`). The editor pushes the movement picker and stacks
 the movement form over it: name, equipment and the dumbbell count beside the targets and rest the
 movement takes in this routine. Add/Save on the form changes the routine draft; the editor's Save
@@ -1064,23 +1064,33 @@ are *Write tonight*, which opens tonight's page with the keyboard up, and *Start
 items follow the gym as it changes; one that launches Windmill waits for the first screen and opens past the
 introduction. Parity with Android is tracked in `PARITY.md`.
 
-Every room and the shell follow Appearance in You's Settings (Light · Dark · System, System by default): Gym
+Every room and the shell follow Appearance in You (Light · Dark · System, System by default): Gym
 answers with Instrument or Daylight, Journal with Night or Day. The choice is the hosting window's interface style,
 so the status bar, keyboards and sheets follow it too. The window also carries the front room's accent as its tint —
 the shell's brand while You, Keep, sign-in or Where to start? is in front — so selection and the share sheet never
 fall back to system blue. The keyboard takes no tint, so the gym's fields keep the plain return key rather than a blue
-*Done*; a searchable field's *Search* key stays the system's. You is one inset-grouped list: the identity with its Apple and
-email doors (disabled offline, with *Sign-in needs a connection.* as their footer), **On this phone** (signed out, while
-a room holds something) or **How you sign in**, **Settings** (Appearance, About Windmill), and *Sign out* last, which
-raises its one alert over You. A sign-in link is offered only on the code step.
+*Done*; a searchable field's *Search* key stays the system's.
+
+`Sources/You/` is the shell's one sheet, `AccountSheet`: You, or a sign-in on its own (`SignInSheet`). `YouSheet` is two
+cards with no headings. The first is the person: the account's name over its one status, which opens `AccountScreen` (How you
+sign in, *Sign out*, which raises its one alert, and *Delete account*); then the one act syncing waits for, *Sign in again*
+or *Get the update*; then Windmill One's row, whose line is `WindmillOneLine`, or a plain *Plan* where the account cannot
+buy. Signed out it says what this phone holds in one line (`AppModel.phoneHoldings`) over the Apple and email doors
+(disabled offline, with *Sign-in needs a connection.* as their footer). The second card is the same signed in or out:
+Appearance, AI services, Connected tools and About Windmill, each value beside its name while it fits and under it when it
+does not (`SettingRow`). *Sign in again* raises the sign-in steps over You (`AppModel.signInAgain`). The step leaves once the
+account's pause has cleared, 3 seconds after its sign-in at most, and You stands under it and under the question that sign-in
+may end in, which rises once the step has gone. The gym's Notes opens from Coach's bar beside History, signed in or out. A
+sign-in link is offered only on the code step.
 
 When the server needs a newer app — the engine's `status.upgradeRequired`, or a 426 at sign-in — one *Update
 required* alert speaks when the flag flips, and once more per cold launch while it holds; a sign-in refused for it
 asks again as that attempt's answer, and keeps the sign-in pending for the update. You's identity reads *Syncing
-paused · update Windmill* with a *Get the update* row; both open TestFlight, and a destination that cannot open
+paused* over a *Get the update* row; the alert and the row open TestFlight, and a destination that cannot open
 leaves the shell's transient *Couldn't open the update. Try again.* The rooms keep working on the phone. The
 `update-required` board signs in against a model server that answers 426 (and keeps answering it across
-`-restore-board`); `update-sign-in` answers 426 only to the sign-in; `keep-gym` opens the gym's Keep sheet.
+`-restore-board`); `update-sign-in` answers 426 only to the sign-in; `auth-paused` ends the session of a backed-up account;
+`keep-gym` opens the gym's Keep sheet.
 
 `GymAnonymousCoachFlowTests` runs one flow in the standard Coach UI through the deterministic installation fixture,
 the played AI service and the real local engine: signed out, one question creates three routines on the phone, Keep your routines
@@ -1160,24 +1170,35 @@ ink visibility, and UIKit's caret and last-line rectangles in window coordinates
 A journal day exists only while its body contains writing. Whitespace and ratings alone do not count;
 clearing the body removes the day from journal reads and exports. Synchronization retains empty
 version markers to keep older offline writing from returning.
-Native editing writes today's page only; past days are read-only. Tapping today's page from its date
-down opens the keyboard with the caret at the end. The body reserves at least three lines at the current
+Native editing writes today's page only; past days are read-only. While today is on the screen, a tap on the canvas
+outside the earlier pages opens the keyboard with the caret at the end; with words selected on an earlier page the tap
+lets go of them instead (`JournalScreen.writeOnTheCanvas`, `PageSelection`), and once an earlier page fills the screen
+only Write writes. Holding an earlier page's date opens its menu (`JournalPageMenu`): Copy, and Delete Page, which asks
+once above the date, naming the day, and removes the page whole with no Undo (`DeletePage`); VoiceOver has both as the
+date's actions. A delete the phone's store does not take leaves the page and says so in the room's band. The body reserves at least three lines at the current
 text size. An empty, unfocused page shows a still lamp caret. The iOS journal draws no mood or energy:
 no scale rows and no ratings on earlier pages; the stored values, the domain and sync keep them, and
 the Keep offer follows the first kept page. The room (`JournalScreen`, Journal · iOS 05) is one
 `NavigationStack` with no tab bar: Talk and Write stand at the trailing end of the system's bottom bar, in one glass
 capsule on iOS 26 and the classic bar on iOS 18, Write disabled during read-only transitions, account sheets and while Talk
-holds the page. From anywhere in the canvas Write brings today into view and opens the keyboard at its end. Search (05.7P)
+holds the page. The room menu, the top bar's one item, leaves while the person writes or a take runs and comes back after
+(`JournalScreen.wordsGoIn`); the bar itself stays, empty, so the foot of the page stands still. From anywhere in the canvas Write brings today into view and opens the keyboard at its end. Search (05.7P)
 is not built. The room counts no words and draws no saved state: while saving works nothing
 shows. While writing, the keyboard's own bar, UIKit's toolbar since SwiftUI's keyboard toolbar never
 reaches the UIKit editor, holds Done alone, trailing. A save the phone could not make says so in ink
 under the page with its cloud symbol, and a borderless *Try again* while the writing waits unsaved. A save sends the words alone (`SaveWords`): the page keeps the ratings the phone
 holds for it at that moment, another surface's included, and its source when it is `spoken`; a page emptied of words
-is removed whole.
+is removed whole. While the person writes, the editor takes the page the store holds only where it holds no writing itself or
+its day's claim has just joined the account's page (`JournalModel.refresh`), so the next words are never saved over a page
+that is not on the screen. Words an input method still holds marked count as typing unsaved (`JournalModel.typingUnsaved`),
+though a save has taken them as they stood: claims and the page wait until they are finished.
 An echo sheet up when an account sheet is asked for steps aside first (`AppModel.roomSheetUp`), since one
 presenter holds one sheet.
-The room seat is a native menu of the three rooms (`AppModel.Room`), Journal · Gym · Roadmap, with the current room
-checked; the separate account button opens You. The last room persists across launches. The
+The room seat (`RoomMenu`) is the room's symbol, heard by the room's name: a native menu of the three rooms (`AppModel.Room`),
+Journal · Gym · Roadmap, with the current room checked, then a divider and You, which opens the account sheet. While syncing
+waits on the person, to sign in again or to update Windmill (`AppModel.syncingPaused`), You carries *Syncing paused* under its
+name. The menu waits while an account changes or finishes signing in (`AppModel.editorReadOnly`), and You also while the gym's
+replica changes hands (`GymModel.accountTransition`). The last room persists across launches. The
 introduction opens the first plain launch on which this install has not presented it, whatever the phone holds, and is
 marked `windmillIntroductionPresented` as it opens (`OnboardingLaunch`). The `windmillIntroductionShown` an
 updated install can carry does not say the introduction was presented and is not read, so that install presents once. A door
@@ -1206,14 +1227,13 @@ sign-in, *Bringing it back* (02c) counts each room's visible records as they lan
 hello tallies by the same rule (`SignInRestore`), and opens the room the person last wrote to once its own records are
 in; the other keeps arriving behind it. A lost connection or session opens that room at once, and so do ten seconds
 in which nothing lands (a hung pull, a server backing off).
-Hand-drawn Caveat ink notes appear automatically only on a true first Journal open. Previous Journal
+One hand-drawn Caveat ink note, *Just start typing* at the lit caret, appears automatically only on a true first Journal open. Previous Journal
 visits, retained history, drafts and unreadable state suppress automatic presentation; restored sign-in
-stays quiet. Writing or a tap lifts them while the editor keeps the tap, and so does a press of Talk that begins a take
+stays quiet. Writing or a tap lifts it, and so does a press of Talk that begins a take
 that goes on to connect, which retires the placeholder as the first keystroke does (`JournalModel.liftFirstRunNotes`); a
 press refused, or one the take ends at once, retires nothing, and the sign-in sheet a signed-out press opens lifts the
-ink notes as any sheet does. A placeholder that cannot retire is reported (`journal_choice`) and shows no line. No note reaches under the bottom bar: while they
-stand, today sits higher, and *Tap to write* points down at Write from above it (05.8P). The room menu contains only the room switcher;
-ink notes belong to the first Journal open.
+note as any sheet does. A placeholder that cannot retire is reported (`journal_choice`) and shows no line. While the note
+stands, today sits higher, clear of the bottom bar (`JournalScreen.inkClearance`).
 `journal-empty-later` and `journal-history` board fixtures seed past pages through
 the journal actions; `journal-history-refused` leaves today's save refused as `JournalModel.save` does. A `-RM`
 suffix exercises the journal's Reduce Motion scroll.
@@ -1259,13 +1279,15 @@ state their connection requirement.
 Journal echoes live in `Sources/Journal/Echoes`. `JournalEchoView.swift` owns their presentation, as
 Journal · iOS 02.3P–02.5P draw it: a lamp count, the stock bordered mini capsule at the end of a day's date line
 with a 44 pt target, opens one stock sheet (`JournalEchoSheet`) at `.medium`, `.large` at accessibility sizes, with
-`.height(140)`, `.medium` and `.large` detents and the page above readable and scrollable. It lists every passage
-beside its date stamp, by year at `.large`, with borderless *Useful* and *Not useful* in its foot. Useful marks
+`.height(140)`, `.medium` and `.large` detents and the page above readable and scrollable. The sheet draws no title,
+and VoiceOver hears *From your journal* on its list. Each passage stands in ink under its date stamp, with no distance
+from the page, by year at `.large`, with borderless *Useful* and *Not useful* in the sheet's foot. Useful marks
 every passage the sheet holds; Not useful retires the page's echo. Close, a swipe down, the count again or the
 keyboard closes it, and today's count does not draw while writing. A passage flies the canvas to its source with
 highlighting and lowers the sheet to `.height(140)`: the source's stamp and a regular-glass *Back to tonight*, whose
-menu holds the trail's days; back at tonight the sheet goes. The first echo an install receives heads its sheet with
-a line and *Got it*, once. Echoes ask for no Windmill One: a signed-in account past the server's page floor sees them.
+menu holds the trail's days; back at tonight the sheet goes. The first echo an install receives heads its sheet
+with one line, *Older lines that echo what you wrote today.*, once: closing the sheet ends it. Echoes ask for no
+Windmill One: a signed-in account past the server's page floor sees them.
 The model re-locates every full quotation in the phone's current pages before showing its count.
 Shared journal vectors pin NFC-equivalent matching and UTF-16 anchors into the unchanged source;
 equivalent edits retain an echo, while edits that remove its quotation retract it. The model
@@ -1823,12 +1845,14 @@ earlier export, and a `capture-manifest.json` linking each PNG to its test and r
 name in a result fail the export.
 
 The Windmill One screens are captured from the unit tests, since an automated launch has no StoreKit product and no
-subscription service: `Tests/PlanCaptures.swift` hosts the Windmill One screen, over a room and pushed from You, and Delete account over a played store
-and service, and writes one `<state>.png` per state into the folder `WM_PLAN_CAPTURE` names. Without that variable the
-suite is skipped. The captures are Dark; `WM_PLAN_CAPTURE_LOOK=daylight` writes `<state>-daylight.png`, and `ax5` writes
-`<state>-ax5.png` at the largest text size with `<state>-ax5-whole.png`, the same screen on a window tall enough to show
-what that size scrolls to. The screens speak the simulator's language, which `-testLanguage` does not set for the unit
-tests, so boot the simulator and set its language before each run:
+subscription service: `Tests/PlanCaptures.swift` hosts the Windmill One screen, over a room and pushed from You, its row in You,
+You with it on, free and unpaid, and Delete account over a played store and service, and writes one `<state>.png` per state
+into the folder `WM_PLAN_CAPTURE` names. Without that variable the suite is skipped. The captures are Dark unless
+`WM_PLAN_CAPTURE_LOOK` names other looks, with commas between them: `daylight` writes `<state>-daylight.png`; `ax5` writes
+`<state>-ax5.png` at the largest text size and `<state>-ax5-whole.png`, the same screen on a window tall enough to show
+what that size scrolls to; `320` writes `<state>-320.png` on a screen that many points wide; and `ax5-daylight` joins two.
+The screens speak the simulator's language, which `-testLanguage` does not set for the unit tests, so boot the simulator
+and set its language before each run:
 
 ```sh
 xcrun simctl bootstatus "$SIMULATOR_ID" -b

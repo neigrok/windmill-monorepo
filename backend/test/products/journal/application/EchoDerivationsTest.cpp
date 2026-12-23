@@ -226,6 +226,44 @@ TEST(a_page_the_ai_service_defers_is_counted_apart_and_left_due) {
   CHECK_EQ(live.drain(stack.clock.now + 2 * kQuietMs).derived, 1);
 }
 
+// A writer who goes on typing changes the page under each of its passes. The pass ends there, over the passages of the
+// older text, and the cut it bought still meets the daily cap.
+TEST(a_page_that_moves_during_its_pass_asks_no_curator_and_counts_to_the_cap) {
+  LiveStack stack;
+  const std::string read = kNewLine + "\nthe evening was long.";
+  stack.echoes.addUser(uid("u1"));
+  stack.echoes.plantSpan(uid("u1"), ld(kOldDay), 11, kOldLine, stack.embedder.embed({kOldLine})[0]);
+  stack.echoes.plantSpan(uid("u1"), ld(kNewDay), 21, kNewLine, stack.embedder.embed({kNewLine})[0]);
+  stack.echoes.addDuePage(uid("u1"), ld(kNewDay), read);
+  stack.echoes.plantPage(uid("u1"), ld(kNewDay), read + " so was the walk home.");
+  EchoDerivations live{stack.sweep, stack.clock, rules()};
+
+  std::vector<std::string> rounds;
+  for (int round = 0; round < 5; ++round) {
+    live.pageSaved(uid("u1"), ld(kNewDay), read.size());
+    stack.clock.now += kQuietMs;
+    const EchoLiveReport report = live.drain(stack.clock.now);
+    rounds.push_back(std::to_string(report.derived) + " derived " + std::to_string(report.aiDeferred) +
+                     " deferred by the AI service " + std::to_string(report.moved) + " moved " +
+                     std::to_string(report.deferred) + " past the cap");
+  }
+  const std::string moved = "0 derived 0 deferred by the AI service 1 moved 0 past the cap";
+  CHECK_EQ(rounds, (std::vector<std::string>{moved, moved, moved, moved,
+                                             "0 derived 0 deferred by the AI service 0 moved 1 past the cap"}));
+  CHECK_EQ(stack.segmenter.calls, 4);
+  CHECK_EQ(stack.curator.calls, 0);
+
+  const std::vector<StoredSpan> held = stack.echoes.spansOf(uid("u1"), ld(kNewDay));
+  REQUIRE_EQ(held.size(), std::size_t{1});
+  CHECK_EQ(held[0].text, kNewLine);
+
+  const auto& curation = stack.echoes.curations.at(FakeEchoRepository::pageKey(uid("u1"), ld(kNewDay)));
+  CHECK(curation.status == CurationStatus::budgetLimited);
+  CHECK_EQ(curation.lastError, std::string("page_moved"));
+  CHECK_EQ(curation.attempts, 0);
+  CHECK_EQ(curation.versions.segment + curation.versions.embed, std::string{});
+}
+
 // A vendor blip costs the page a derivation, never its echoes: the stamps stay where they were and the page is still owed.
 TEST(a_failed_curate_leaves_the_page_still_due) {
   LiveStack stack;

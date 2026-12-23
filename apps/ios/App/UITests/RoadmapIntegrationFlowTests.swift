@@ -55,7 +55,7 @@ import XCTest
     title(roadmap, in: app).tap()
     app.buttons["Export"].tap()
     // The switch's change reaches the server before the phone goes.
-    app.buttons["you"].tap()
+    app.openYou()
     XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 60))
     app.terminate()
 

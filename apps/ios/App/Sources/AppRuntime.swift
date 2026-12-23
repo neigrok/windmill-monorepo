@@ -145,10 +145,10 @@ struct AppSettings {
   // The version every replica's engine reports as the app's.
   static let appVersion = "0.2.0"
 
-  // You's How you sign in footer: what Apple opens, said only where this build offers Apple.
+  // How you sign in's footer: what adding Apple does, said to an account with email alone where this build offers Apple.
   func signInFooter(_ methods: [SignInMethod]) -> String? {
-    if methods.contains(where: { $0.kind == "apple" }) { return String(localized: "Either one opens this account.") }
-    return appleEnabled ? String(localized: "Apple will open this same account.") : nil
+    guard appleEnabled, !methods.contains(where: { $0.kind == "apple" }) else { return nil }
+    return String(localized: "Apple will open this same account.")
   }
 }
 

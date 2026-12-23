@@ -342,11 +342,11 @@ try {
       const signedOut = signOuts();
       await question.getByRole('button', { name: choice, exact: true }).click();
       await logout;
-      assert.equal(page.url(), settings, 'navigation waits for credential cleanup');
       assert.equal(await page.evaluate(() => journal.session.getSnapshot().signedIn), true);
       release();
       await page.waitForFunction(() => !journal.session.getSnapshot().signedIn);
-      await page.waitForURL((url) => url.pathname === '/');
+      await page.getByText('Everything here keeps working without it.', { exact: true }).waitFor();
+      assert.equal(page.url(), settings, 'Settings stays open on the browser’s own settings');
       const retained = await page.evaluate(async (id) => {
         const { device } = await journal.session.engine.store.read();
         return { active: device.activeReplica.meta.state, accounts: device.replicas.filter((replica) => replica.meta.account === id)
@@ -389,10 +389,10 @@ try {
       const deletion = page.waitForResponse((response) => response.url() === `${backend}/v1/me`
         && response.request().method() === 'DELETE');
       deletion.catch(() => {});
-      const closing = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Close your account', exact: true }) });
-      await closing.getByRole('button', { name: 'Close my account', exact: true }).click();
+      await page.getByRole('button', { name: 'Close account', exact: true }).click();
+      const closing = page.getByRole('alertdialog', { name: 'Close your account?', exact: true });
       await closing.getByRole('textbox').fill(email);
-      await closing.getByRole('button', { name: 'Close my account', exact: true }).click();
+      await closing.getByRole('button', { name: 'Close account', exact: true }).click();
       const response = await deletion;
       const intended = await fetch(`${backend}/v1/me`, { headers: { Authorization: `Bearer ${secret}` } });
       const successorMe = await other.evaluate(async (backend) => {
@@ -443,11 +443,11 @@ try {
       });
       const deletion = page.waitForRequest((request) => request.url() === `${backend}/v1/me` && request.method() === 'DELETE');
       deletion.catch(() => {});
-      const closing = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Close your account', exact: true }) });
-      await closing.getByRole('button', { name: 'Close my account', exact: true }).click();
+      await page.getByRole('button', { name: 'Close account', exact: true }).click();
+      const closing = page.getByRole('alertdialog', { name: 'Close your account?', exact: true });
       await closing.getByRole('textbox').fill(email);
       const signedOut = signOuts();
-      await closing.getByRole('button', { name: 'Close my account', exact: true }).click();
+      await closing.getByRole('button', { name: 'Close account', exact: true }).click();
       await deletion;
       assert.equal(page.url(), settings, 'closing waits for local sign-out to finish');
       assert.equal(await page.getByRole('dialog').count(), 0, 'account closure needs no Keep/Discard question');
