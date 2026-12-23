@@ -9,7 +9,7 @@ Talk runs every file here, and its runner fails on a file it does not run.
 it writes. `reference.py` is a second derivation: the pause rule, a take and a recovery, written from the
 specification and this file, reading nothing `generate.py` states. `check.py` requires the reference to give every
 answer the files state by hand, and holds the scripts to the AI wire and the marks to the registry;
-`check.py --self-test` also proves it refuses 127 wrong sets of files. The reference checks and writes nothing.
+`check.py --self-test` also proves it refuses 130 wrong sets of files. The reference checks and writes nothing.
 
 ```sh
 python3 packages/api-contract/journal/talk/generate.py --check
@@ -21,7 +21,7 @@ python3 packages/api-contract/journal/talk/check.py --self-test
 | File | Cases | Runs |
 |---|---|---|
 | `pauses.json` | 6 frames and their energies, 22 sequences and their commits | `PauseRule` |
-| `saves.json` | 14 scenes | `SaveSpoken` |
+| `saves.json` | 17 scenes | `SaveSpoken` |
 | `takes/<name>.json` | 170 stories, 1,163 steps | `Talk`, `Take`, `TakeRecovery` |
 
 `pauses.json` and `saves.json` are the kit's arrays of `{name, input, expect}`, compared by JCS
@@ -128,7 +128,7 @@ The scene of the journal corpus's [`page-actions.json`](../domain/README.md#acti
 
 | Action | Input | Result |
 |---|---|---|
-| `SaveSpoken` | `{day, body, source, mark, whilePage}` | as `SavePage`: the claim id of a day with a pending claim, null otherwise |
+| `SaveSpoken` | `{day, body, source, mark, whilePage, typedOver?}` | as `SavePage`: the claim id of a day with a pending claim, null otherwise |
 
 `SaveSpoken` is the one write of a take and of a recovery.
 
@@ -143,6 +143,11 @@ The scene of the journal corpus's [`page-actions.json`](../domain/README.md#acti
   page's, has that digest; that text is empty where the day has no page or its page holds no text.
   A take's own saves pass null. A recovery's write of the page and Undo pass the digest of the page as last
   saved (§5.4 step 4, §5.6). A write of the mark alone passes null, so a mark is cleared whatever the page holds.
+
+- `typedOver` is `SavePage`'s: the page the words were spoken over, where the page the take found was not the account's
+  own, a claim's or a day's not yet read (engine A.3). A take passes its page as it last saved it, or found it, so its words
+  join the account's page wherever that has come since, and each later save takes their place there. The mark stays the
+  take's own, so a page its words joined has another digest: no recovery writes it and Undo is not offered over it.
 
 No scene draws a `journalState` record, so every save of a written page retires the first-run copy, as the
 journal corpus's scenes do: a repeated retirement is a difference the corpus permits between surfaces.

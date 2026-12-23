@@ -71,7 +71,7 @@ prints only allowlisted fields, counts and labels (the repository is public):
 - **Public port `8082`**: Caddy forwards `/v1/stores/*` here (`POST /v1/stores/app-store/notifications`
   is restricted at Caddy to Apple's `17.0.0.0/8`).
 - **Internal port `8083`**: bound to `subscriptions-internal:8083` on the `internal: true` Docker
-  network `internal-doors`, shared only with `server`. Never publish `:8083` to the host or route it
+  network `internal-doors`, shared with `server` and `roadmap` alone. Never publish `:8083` to the host or route it
   through Caddy. Every `/internal/v1/*` route requires `Authorization: Bearer $SUBSCRIPTIONS_INTERNAL_TOKEN`.
 - **Database `windmill_subscriptions`**: owned by role `windmill_subscriptions`. `pg_hba.conf` rejects
   the backend's `windmill` role; connect as `windmill_subscriptions` with `SUBSCRIPTIONS_DB_PASSWORD`

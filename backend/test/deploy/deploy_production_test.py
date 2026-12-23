@@ -29,8 +29,12 @@ READER_DARK = ("NOTE windmill_analytics_reader role: ANALYTICS_READER_DB_PASSWOR
                "windmill_analytics_reader is not provisioned\n")
 READER_PASSED = ("PASS windmill_analytics_reader role: provisioned, admitted to the database windmill alone (rules "
                  "unchanged)\n")
+ROADMAP_DARK = ("NOTE roadmap service: its secrets are not set, so its database is not provisioned and the service is not "
+                "started\n")
+ROADMAP_DEPLOYED = ("PASS windmill_roadmap database: provisioned, refused to the backend role (rules unchanged)\n"
+                    "PASS roadmap service: healthy on its pinned image\n")
 ANALYTICS_DEPLOYED = READER_DARK + "PASS analytics service: healthy on its pinned image\n"
-DEPLOYED = ("PASS subscription service: healthy on its pinned image\n" + AI_DEPLOYED + ANALYTICS_DARK +
+DEPLOYED = ("PASS subscription service: healthy on its pinned image\n" + AI_DEPLOYED + ANALYTICS_DARK + ROADMAP_DARK +
             "PASS deployed: immutable image, sync compatibility, process environment and Caddy verified; DB password preserved\n")
 SUBSCRIPTIONS_RED = "FAIL deploy: the subscription service did not pass; the backend is deployed and serving\n"
 BACKEND_UP = ["compose", "up", "-d", "--pull", "never", "db", "migrate", "subscriptions-db", "server", "embedder", "caddy"]
@@ -47,6 +51,11 @@ AI_UP = [["compose", "up", "-d", "--no-deps", "--pull", "never", "ai-db"],
          ["compose", "up", "-d", "--no-deps", "--pull", "never", "ai"]]
 ANALYTICS_UP = [["compose", "up", "-d", "--no-deps", "--pull", "never", "analytics-db"],
                 ["compose", "up", "-d", "--no-deps", "--pull", "never", "analytics"]]
+ROADMAP_UP = [["compose", "up", "-d", "--no-deps", "--pull", "never", "roadmap-db"],
+              ["compose", "up", "-d", "--no-deps", "--pull", "never", "roadmap"]]
+# The provisioning line and image each service that starts beside the backend has here, analytics and roadmap alike.
+BESIDE = {"analytics": (READER_DARK, "sha256:" + "9" * 64),
+          "roadmap": (ROADMAP_DEPLOYED.splitlines(keepends=True)[0], "sha256:" + "4" * 64)}
 DATABASE_START = [["compose", "up", "-d", "--no-deps", "--no-recreate", "db"],
                   ["compose", "exec", "-T", "db", "pg_isready", "--username=windmill", "--dbname=windmill"]]
 
@@ -76,8 +85,8 @@ def compose(state, arguments):
         return 1 if state.get("aiImageMissing") else 0, ""
     if command == ["pull", "subscriptions"]:
         return 1 if state.get("subscriptionsImageMissing") else 0, ""
-    if command == ["pull", "analytics"]:
-        return 1 if state.get("analyticsImageMissing") else 0, ""
+    if command[0] == "pull" and command[1] in BESIDE:
+        return 1 if state.get(command[1] + "ImageMissing") else 0, ""
     if command[0] == "pull":
         return 1 if state.get("failAt") == "pull" else 0, ""
     if command == ["config", "--format", "json"]:
@@ -87,9 +96,11 @@ def compose(state, arguments):
             "subscriptions": {"image": env.get("SUBSCRIPTIONS_IMAGE",
                                                "ghcr.io/neigrok/windmill-monorepo:subscriptions-" + env["IMAGE_TAG"])},
             "ai": {"image": env.get("AI_IMAGE", "ghcr.io/neigrok/windmill-monorepo:ai-" + env["IMAGE_TAG"])},
-            "analytics": {"image": env.get("ANALYTICS_IMAGE", "ghcr.io/neigrok/windmill-monorepo:analytics-" + env["IMAGE_TAG"])}}})
+            **{service: {"image": env.get(service.upper() + "_IMAGE",
+                                          "ghcr.io/neigrok/windmill-monorepo:" + service + "-" + env["IMAGE_TAG"])}
+               for service in BESIDE}}})
     if command == ["config", "--services"]:
-        return 0, "db\nmigrate\nsubscriptions-db\nai-db\nanalytics-db\nserver\nembedder\nsubscriptions\nai\nanalytics\ncaddy\n"
+        return 0, "db\nmigrate\nsubscriptions-db\nai-db\nanalytics-db\nroadmap-db\nserver\nembedder\nsubscriptions\nai\nanalytics\nroadmap\ncaddy\n"
     if command == ["ps", "-q", "server"]:
         return 0, "server-container"
     if command == ["ps", "-q", "db"]:
@@ -118,18 +129,19 @@ def compose(state, arguments):
         return 1 if state.get("aiUpFails") else 0, ""
     if command == ["up", "-d", "--no-deps", "--pull", "never", "ai-db"]:
         return 1 if state.get("aiProvisionUpFails") else 0, ""
-    if command == ["ps", "-aq", "analytics-db"]:
-        return 0, "analytics-provisioning-container"
-    if command == ["ps", "-aq", "analytics"]:
-        return 0, "analytics-container"
-    if command == ["ps", "-q", "analytics"]:
-        return 0, state.get("analyticsRunning", "")
-    if command == ["logs", "--no-log-prefix", "--tail", "1", "analytics-db"]:
-        return 0, state.get("analyticsProvisioningLine", READER_DARK)
-    if command == ANALYTICS_UP[0][1:]:
-        return 1 if state.get("analyticsProvisionUpFails") else 0, ""
-    if command == ANALYTICS_UP[1][1:]:
-        return 1 if state.get("analyticsUpFails") else 0, ""
+    for service, (provisioned, _) in BESIDE.items():
+        if command == ["ps", "-aq", service + "-db"]:
+            return 0, service + "-provisioning-container"
+        if command == ["ps", "-aq", service]:
+            return 0, service + "-container"
+        if command == ["ps", "-q", service]:
+            return 0, state.get(service + "Running", "")
+        if command == ["logs", "--no-log-prefix", "--tail", "1", service + "-db"]:
+            return 0, state.get(service + "ProvisioningLine", provisioned)
+        if command == ["up", "-d", "--no-deps", "--pull", "never", service + "-db"]:
+            return 1 if state.get(service + "ProvisionUpFails") else 0, ""
+        if command == ["up", "-d", "--no-deps", "--pull", "never", service]:
+            return 1 if state.get(service + "UpFails") else 0, ""
     if command == ["ps", "-aq", "subscriptions-db"]:
         return 0, "provisioning-container"
     if command == ["ps", "-aq", "subscriptions"]:
@@ -213,6 +225,24 @@ def flock_shim(arguments):
     return 1
 
 
+# What `docker inspect` says of the containers and images of the services beside the backend in BESIDE.
+def inspect_beside(state, arguments):
+    for service, (_, image) in BESIDE.items():
+        if arguments == ["inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", service + "-provisioning-container"]:
+            return state.get(service + "ProvisioningOutcome", "exited 0")
+        if arguments == ["inspect", "--format", "{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}",
+                         service + "-container"]:
+            health = state.get(service + "Health", ["healthy"])
+            return health.pop(0) if len(health) > 1 else health[0]
+        if arguments == ["inspect", "--format", "{{.Image}}", service + "-container"]:
+            return state.get(service + "RunningId", image)
+        if arguments[:3] == ["inspect", "--format", "{{.Image}}"] and arguments[3] == state.get(service + "Running"):
+            return state.get(service + "OldImageId", "sha256:" + "8" * 64)
+        if arguments[:4] == ["image", "inspect", "--format", "{{.Id}}"] and ":" + service + "-" in arguments[4]:
+            return state.get(service + "ImageId", image)
+    return None
+
+
 def docker_shim(arguments):
     path = Path(os.environ["WM_DEPLOY_STATE"])
     state = json.loads(path.read_text())
@@ -235,18 +265,8 @@ def docker_shim(arguments):
         status, output = 0, state.get("aiOldImageId", "sha256:" + "f" * 64)
     elif arguments[:4] == ["image", "inspect", "--format", "{{.Id}}"] and ":ai-" in arguments[4]:
         status, output = 0, state.get("aiImageId", "sha256:" + "d" * 64)
-    elif arguments == ["inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", "analytics-provisioning-container"]:
-        status, output = 0, state.get("analyticsProvisioningOutcome", "exited 0")
-    elif arguments == ["inspect", "--format", "{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}",
-                       "analytics-container"]:
-        health = state.get("analyticsHealth", ["healthy"])
-        status, output = 0, health.pop(0) if len(health) > 1 else health[0]
-    elif arguments == ["inspect", "--format", "{{.Image}}", "analytics-container"]:
-        status, output = 0, state.get("analyticsRunningId", "sha256:" + "9" * 64)
-    elif arguments[:3] == ["inspect", "--format", "{{.Image}}"] and arguments[3] == state.get("analyticsRunning"):
-        status, output = 0, state.get("analyticsOldImageId", "sha256:" + "8" * 64)
-    elif arguments[:4] == ["image", "inspect", "--format", "{{.Id}}"] and ":analytics-" in arguments[4]:
-        status, output = 0, state.get("analyticsImageId", "sha256:" + "9" * 64)
+    elif (beside := inspect_beside(state, arguments)) is not None:
+        status, output = 0, beside
     elif arguments == ["inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", "provisioning-container"]:
         status, output = 0, state.get("provisioningOutcome", "exited 0")
     elif arguments == ["inspect", "--format",
@@ -324,6 +344,8 @@ class DeployProductionTest(unittest.TestCase):
         (self.work / "ai-db.next/provision.sh").write_text("# candidate AI provisioning\n")
         (self.work / "analytics-db.next").mkdir(exist_ok=True)
         (self.work / "analytics-db.next/pg_hba.conf").write_text("# candidate analytics rules\n")
+        (self.work / "roadmap-db.next").mkdir(exist_ok=True)
+        (self.work / "roadmap-db.next/pg_hba.conf").write_text("# candidate roadmap rules\n")
         (self.work / "sync-cutover.json").write_text(json.dumps({
             "mode": "automatic", "oldMinimum": "", "newMinimum": "", "imageId": ""}) + "\n")
 
@@ -360,6 +382,7 @@ class DeployProductionTest(unittest.TestCase):
                                         "subscriptions-db": {"provision.sh": "# candidate provisioning\n"},
                                         "ai-db": {"provision.sh": "# candidate AI provisioning\n"},
                                         "analytics-db": {"pg_hba.conf": "# candidate analytics rules\n"},
+                                        "roadmap-db": {"pg_hba.conf": "# candidate roadmap rules\n"},
                                         "Caddyfile": "# candidate Caddyfile\n", "roadmap-engine.env": "", "maintenance": {}})
         state = self.state()
         self.assertEqual([command for command in state.pop("commands") if command[:2] == ["compose", "up"]], [
@@ -546,7 +569,8 @@ class DeployProductionTest(unittest.TestCase):
                     result = self.deploy()
                     self.assertEqual((result.returncode, result.stdout, result.stderr), (1,
                         PROVISIONED + "\nPASS subscription service: healthy on its pinned image\n" + AI_DEPLOYED +
-                        (READER_PASSED + "PASS analytics service: healthy on its pinned image\n" if lit else ANALYTICS_DARK),
+                        (READER_PASSED + "PASS analytics service: healthy on its pinned image\n" if lit else ANALYTICS_DARK) +
+                        ROADMAP_DARK,
                         "FAIL analytics reader: ANALYTICS_READER_DB_PASSWORD is not 64 lowercase hex characters, so the "
                         "reader keeps the password it has; the backend is deployed and serving\n"
                         "FAIL deploy: the analytics reader did not pass; the backend is deployed and serving\n"))
@@ -575,7 +599,7 @@ class DeployProductionTest(unittest.TestCase):
                 result = self.deploy()
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (1,
                     PROVISIONED + "\nPASS subscription service: healthy on its pinned image\n" + AI_DEPLOYED + failed +
-                    ("" if state else "PASS analytics service: healthy on its pinned image\n"),
+                    ("" if state else "PASS analytics service: healthy on its pinned image\n") + ROADMAP_DARK,
                     "FAIL analytics database's reader provisioning did not succeed; the backend is deployed and serving\n" +
                     stderr))
                 self.assertEqual([command for command in self.state()["commands"] if command[:2] == ["compose", "up"]][-2:],
@@ -633,7 +657,8 @@ class DeployProductionTest(unittest.TestCase):
                 self.state(**case)
                 result = self.deploy()
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (1,
-                    PROVISIONED + "\nPASS subscription service: healthy on its pinned image\n" + AI_DEPLOYED,
+                    PROVISIONED + "\nPASS subscription service: healthy on its pinned image\n" + AI_DEPLOYED +
+                    ROADMAP_DARK,
                     "FAIL analytics service: " + why + ", so its database is not provisioned and the service is not "
                     "started; the backend is deployed and serving\n"
                     "FAIL deploy: the analytics service did not pass; the backend is deployed and serving\n"))
@@ -721,6 +746,106 @@ class DeployProductionTest(unittest.TestCase):
     def test_a_missing_analytics_provisioning_candidate_refuses_before_any_change(self):
         shutil.rmtree(self.work / "analytics-db.next")
         self.assert_refused_before_any_change(None, "FAIL candidate analytics-db folder is missing\n",
+                                              [["compose", "version"]])
+
+    # The roadmap service's three secrets, which the deploy workflow renders once they are set.
+    def light_roadmap(self, **changes):
+        secrets = {"ROADMAP_DB_PASSWORD": "1" * 64, "ROADMAP_PLATFORM_SECRET": "2" * 64, "ROADMAP_INTERNAL_SECRET": "3" * 64,
+                   "ROADMAP_ROUTES": "off", **changes}
+        lines = "".join(f"{key}={value}\n" for key, value in secrets.items())
+        with (self.work / "rendered.env").open("a") as rendered:
+            rendered.write(lines)
+        return lines
+
+    def test_with_its_secrets_the_roadmap_service_is_pinned_before_promotion_and_starts_after_every_other_unit(self):
+        self.light_analytics()
+        secrets = self.light_roadmap()
+        result = self.deploy()
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, PROVISIONED + "\n" +
+            DEPLOYED.replace(ANALYTICS_DARK, ANALYTICS_DEPLOYED).replace(ROADMAP_DARK, ROADMAP_DEPLOYED), ""))
+        self.assertEqual((self.work / ".env").read_text(), "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.ai_env +
+                         "ANALYTICS_DB_PASSWORD=" + "e" * 64 + "\n" + secrets + "POSTGRES_PASSWORD=live-secret\n"
+                         "BACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 + "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 +
+                         "\nAI_IMAGE=sha256:" + "d" * 64 + "\nANALYTICS_IMAGE=sha256:" + "9" * 64 +
+                         "\nROADMAP_IMAGE=sha256:" + "4" * 64 + "\n")
+        commands = self.state()["commands"]
+        pin = commands.index(["image", "inspect", "--format", "{{.Id}}", "ghcr.io/neigrok/windmill-monorepo:roadmap-new"])
+        self.assertLess(pin, commands.index(BACKEND_UP))
+        self.assertEqual([command for command in commands if command[:2] == ["compose", "up"]], [
+            BACKEND_UP, ["compose", "up", "-d", "--no-deps", "--force-recreate", "--pull", "never", "caddy"],
+            SUBSCRIPTIONS_UP, *AI_UP, *ANALYTICS_UP, *ROADMAP_UP])
+
+    def test_roadmap_settings_that_are_not_whole_refuse_before_any_change_and_name_each_at_fault_never_its_value(self):
+        shape = "must be 64 lowercase hex characters (openssl rand -hex 32)"
+        own = "each of ROADMAP_DB_PASSWORD, ROADMAP_PLATFORM_SECRET, ROADMAP_INTERNAL_SECRET must be a value of its own"
+        unset = {"ROADMAP_DB_PASSWORD": "", "ROADMAP_PLATFORM_SECRET": "", "ROADMAP_INTERNAL_SECRET": ""}
+        together = "its secrets are set together or not at all, and "
+        for changes, faults in (
+                ({"ROADMAP_INTERNAL_SECRET": ""}, [together + "ROADMAP_INTERNAL_SECRET is not set"]),
+                ({"ROADMAP_DB_PASSWORD": "", "ROADMAP_PLATFORM_SECRET": ""},
+                 [together + "ROADMAP_DB_PASSWORD and ROADMAP_PLATFORM_SECRET are not set"]),
+                ({"ROADMAP_DB_PASSWORD": "PRIVATE@host/db"}, ["ROADMAP_DB_PASSWORD " + shape]),
+                ({"ROADMAP_PLATFORM_SECRET": "A" * 64, "ROADMAP_INTERNAL_SECRET": "3" * 63},
+                 ["ROADMAP_PLATFORM_SECRET " + shape, "ROADMAP_INTERNAL_SECRET " + shape]),
+                ({"ROADMAP_INTERNAL_SECRET": "3" * 64 + "\r"}, ["ROADMAP_INTERNAL_SECRET " + shape]),
+                ({"ROADMAP_INTERNAL_SECRET": "2" * 64}, [own]),
+                ({"ROADMAP_ROUTES": "yes"}, ["ROADMAP_ROUTES must be on or off"]),
+                ({**unset, "ROADMAP_ROUTES": "on"},
+                 ["ROADMAP_ROUTES is on and the service it routes to is not deployed: ROADMAP_DB_PASSWORD, "
+                  "ROADMAP_PLATFORM_SECRET, ROADMAP_INTERNAL_SECRET are not set"])):
+            with self.subTest(faults=faults):
+                self.upload_candidate()
+                self.light_roadmap(**changes)
+                self.state(commands=[])
+                self.assert_refused_before_any_change(None, "".join("FAIL roadmap service: " + fault + "\n" for fault in faults),
+                                                      [["compose", "version"], *ROADMAP_READS])
+
+    def test_a_roadmap_service_whose_image_cannot_be_pinned_keeps_its_live_lines_and_turns_only_the_end_red(self):
+        live = ("ROADMAP_DB_PASSWORD=" + "5" * 64 + "\nROADMAP_PLATFORM_SECRET=" + "6" * 64 + "\nROADMAP_INTERNAL_SECRET=" +
+                "7" * 64 + "\nROADMAP_ROUTES=off\n")
+        (self.work / ".env").write_text("IMAGE_TAG=old\nPOSTGRES_PASSWORD=live-secret\n" + live)
+        self.light_roadmap(ROADMAP_ROUTES="on")
+        self.state(roadmapImageMissing=True)
+        result = self.deploy()
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1,
+            PROVISIONED + "\nPASS subscription service: healthy on its pinned image\n" + AI_DEPLOYED + ANALYTICS_DARK,
+            "FAIL roadmap service: no roadmap service image could be pulled for this commit, and none runs here to keep, so "
+            "its database is not provisioned and the service is not started; the backend is deployed and serving\n"
+            "FAIL deploy: the roadmap service did not pass; the backend is deployed and serving\n"))
+        self.assertEqual((self.work / ".env").read_text(), "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.ai_env +
+                         "POSTGRES_PASSWORD=live-secret\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 +
+                         "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + "\n" + live)
+        self.assertEqual([command for command in self.state()["commands"] if command[:2] == ["compose", "up"]], [
+            BACKEND_UP, ["compose", "up", "-d", "--no-deps", "--force-recreate", "--pull", "never", "caddy"],
+            SUBSCRIPTIONS_UP, *AI_UP])
+
+    def test_a_roadmap_service_that_does_not_start_turns_the_run_red_and_leaves_every_other_unit_deployed(self):
+        for state, failure in (
+                ({"roadmapProvisioningOutcome": "exited 1"}, "roadmap database provisioning did not succeed"),
+                ({"roadmapUpFails": True}, "roadmap service did not start"),
+                ({"roadmapHealth": ["starting", "unhealthy"]}, "roadmap service was unhealthy after 1 s"),
+                ({"roadmapHealth": ["starting"]}, "roadmap service was starting after 60 s"),
+                ({"roadmapRunningId": "sha256:" + "8" * 64}, "running roadmap service image differs from intended image")):
+            with self.subTest(failure=failure):
+                self.upload_candidate()
+                self.light_analytics()
+                self.light_roadmap()
+                self.state(commands=[], roadmapProvisioningOutcome="exited 0", roadmapUpFails=False,
+                           roadmapHealth=["healthy"], roadmapRunningId="sha256:" + "4" * 64)
+                self.state(**state)
+                result = self.deploy()
+                self.assertEqual((result.returncode, result.stderr), (1,
+                    "FAIL " + failure + "; the backend is deployed and serving\n"
+                    "FAIL deploy: the roadmap service did not pass; the backend is deployed and serving\n"))
+                self.assertTrue(result.stdout.startswith(PROVISIONED + "\nPASS subscription service: healthy on its pinned "
+                                                         "image\n" + AI_DEPLOYED + ANALYTICS_DEPLOYED))
+                ups = [command for command in self.state()["commands"] if command[:2] == ["compose", "up"]]
+                self.assertEqual(ups[ups.index(SUBSCRIPTIONS_UP):], [SUBSCRIPTIONS_UP, *AI_UP, *ANALYTICS_UP, *(
+                    ROADMAP_UP[:1] if failure.startswith("roadmap database") else ROADMAP_UP)])
+
+    def test_a_missing_roadmap_provisioning_candidate_refuses_before_any_change(self):
+        shutil.rmtree(self.work / "roadmap-db.next")
+        self.assert_refused_before_any_change(None, "FAIL candidate roadmap-db folder is missing\n",
                                               [["compose", "version"]])
 
     def fingerprinted_deployment(self, changed, tag="new"):
@@ -982,6 +1107,7 @@ class DeployProductionTest(unittest.TestCase):
                                         "subscriptions-db": {"provision.sh": "# candidate provisioning\n"},
                                         "ai-db": {"provision.sh": "# candidate AI provisioning\n"},
                                         "analytics-db": {"pg_hba.conf": "# candidate analytics rules\n"},
+                                        "roadmap-db": {"pg_hba.conf": "# candidate roadmap rules\n"},
                                         "Caddyfile": "# live Caddyfile\n", "roadmap-engine.env": "", "maintenance": {}})
         self.assertNotIn("--force-recreate", [argument for command in self.state()["commands"] for argument in command])
 
@@ -1034,6 +1160,7 @@ class DeployProductionTest(unittest.TestCase):
                                         "subscriptions-db": {"provision.sh": "# candidate provisioning\n"},
                                         "ai-db": {"provision.sh": "# candidate AI provisioning\n"},
                                         "analytics-db": {"pg_hba.conf": "# candidate analytics rules\n"},
+                                        "roadmap-db": {"pg_hba.conf": "# candidate roadmap rules\n"},
                                         "Caddyfile": "# candidate Caddyfile\n", "roadmap-engine.env": "", "maintenance": {}})
         self.assertEqual(self.state()["caddyMount"], "# live Caddyfile\n")
         self.upload_candidate()
@@ -1046,6 +1173,7 @@ class DeployProductionTest(unittest.TestCase):
                                         "subscriptions-db": {"provision.sh": "# candidate provisioning\n"},
                                         "ai-db": {"provision.sh": "# candidate AI provisioning\n"},
                                         "analytics-db": {"pg_hba.conf": "# candidate analytics rules\n"},
+                                        "roadmap-db": {"pg_hba.conf": "# candidate roadmap rules\n"},
                                         "Caddyfile": "# candidate Caddyfile\n", "roadmap-engine.env": "", "maintenance": {}})
         state = self.state()
         self.assertIn(["compose", "up", "-d", "--no-deps", "--force-recreate", "--pull", "never", "caddy"], state["commands"])
@@ -1065,6 +1193,7 @@ class DeployProductionTest(unittest.TestCase):
                                         "subscriptions-db": {"provision.sh": "# candidate provisioning\n"},
                                         "ai-db": {"provision.sh": "# candidate AI provisioning\n"},
                                         "analytics-db": {"pg_hba.conf": "# candidate analytics rules\n"},
+                                        "roadmap-db": {"pg_hba.conf": "# candidate roadmap rules\n"},
                                         "Caddyfile": "# candidate Caddyfile\n", "roadmap-engine.env": "", "maintenance": {}})
         self.assertIn(BACKEND_UP, self.state()["commands"])
         self.assertNotIn(SUBSCRIPTIONS_UP, self.state()["commands"])
@@ -1078,7 +1207,7 @@ class DeployProductionTest(unittest.TestCase):
                 result = self.deploy()
                 self.assertEqual((result.returncode, result.stderr), (1, "FAIL " + failure + "; the backend is deployed and serving\n"))
                 self.assertFalse([command for command in self.state()["commands"]
-                                  if command[:2] == ["compose", "up"] and {"subscriptions", "ai-db", "ai", "analytics-db", "analytics"} & set(command)])
+                                  if command[:2] == ["compose", "up"] and {"subscriptions", "ai-db", "ai", "analytics-db", "analytics", "roadmap-db", "roadmap"} & set(command)])
 
     def test_the_subscription_service_is_pinned_before_promotion_and_starts_once_the_backend_and_its_database_pass(self):
         result = self.deploy()
@@ -1108,7 +1237,8 @@ class DeployProductionTest(unittest.TestCase):
                            subscriptionsRunningId="sha256:" + "b" * 64)
                 self.state(**state)
                 result = self.deploy()
-                self.assertEqual((result.returncode, result.stdout, result.stderr), (1, PROVISIONED + "\n" + AI_DEPLOYED + ANALYTICS_DARK,
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (1,
+                                 PROVISIONED + "\n" + AI_DEPLOYED + ANALYTICS_DARK + ROADMAP_DARK,
                                  "FAIL " + failure + "; the backend is deployed and serving\n" + SUBSCRIPTIONS_RED))
                 self.assertEqual(self.files(), {".env": "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.ai_env + "POSTGRES_PASSWORD=live-secret"
                                                 "\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 + "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + "\n",
@@ -1116,6 +1246,7 @@ class DeployProductionTest(unittest.TestCase):
                                                 "subscriptions-db": {"provision.sh": "# candidate provisioning\n"},
                                         "ai-db": {"provision.sh": "# candidate AI provisioning\n"},
                                         "analytics-db": {"pg_hba.conf": "# candidate analytics rules\n"},
+                                        "roadmap-db": {"pg_hba.conf": "# candidate roadmap rules\n"},
                                                 "Caddyfile": "# candidate Caddyfile\n", "roadmap-engine.env": "", "maintenance": {}})
                 commands = self.state()["commands"]
                 self.assertIn(BACKEND_UP, commands)
@@ -1142,6 +1273,7 @@ class DeployProductionTest(unittest.TestCase):
                                         "subscriptions-db": {"provision.sh": "# candidate provisioning\n"},
                                         "ai-db": {"provision.sh": "# candidate AI provisioning\n"},
                                         "analytics-db": {"pg_hba.conf": "# candidate analytics rules\n"},
+                                        "roadmap-db": {"pg_hba.conf": "# candidate roadmap rules\n"},
                                         "Caddyfile": "# candidate Caddyfile\n", "roadmap-engine.env": "", "maintenance": {}})
         commands = self.state()["commands"]
         found = commands.index(["compose", "ps", "-q", "subscriptions"])
@@ -1896,7 +2028,7 @@ class DeployWorkflowTest(unittest.TestCase):
         rendered = (repository / "rendered.env").read_text().splitlines()
         self.assertEqual(rendered[:len(fingerprints) + 1], ["IMAGE_TAG=" + commit] + fingerprints)
         self.assertEqual([line.partition("=")[0] for line in fingerprints],
-                         ["BACKEND_INPUTS", "SUBSCRIPTIONS_INPUTS", "AI_INPUTS", "ANALYTICS_INPUTS"])
+                         ["BACKEND_INPUTS", "SUBSCRIPTIONS_INPUTS", "AI_INPUTS", "ANALYTICS_INPUTS", "ROADMAP_INPUTS"])
         self.assertEqual([line for line in rendered if line.startswith(("SENTRY_RELEASE=", "BACKEND_TAG="))], [])
         compose = (root / "backend/deploy/docker-compose.yml").read_text()
         server = compose.split("\n  server:\n", 1)[1].split("\n  embedder:\n", 1)[0]
@@ -1927,20 +2059,24 @@ class DeployWorkflowTest(unittest.TestCase):
                    "backend/deploy/sync_compatibility.py", "backend/test/deploy/ai_db_test.py",
                    "backend/test/platform/server_test.cpp", "services/embedder/server.js",
                    "services/subscriptions/src/main.rs", "services/subscriptions/ARCHITECTURE.md", "services/ai/src/main.rs",
-                   "services/analytics/crates/service/src/main.rs",
+                   "services/analytics/crates/service/src/main.rs", "services/roadmap/crates/server/src/main.rs",
+                   "services/roadmap/RUNBOOK.md", "services/roadmap/crates/mcp/src/quickstart.md",
+                   "packages/sync/crates/core/src/lib.rs", "packages/sync/ARCHITECTURE.md",
+                   "packages/api-contract/roadmap/sync/roadmap.registry.json",
+                   "packages/api-contract/sync/roadmap.registry.json",
                    "packages/api-contract/sync/gym.registry.json", "packages/api-contract/sync/corpus/case.json",
                    "packages/api-contract/sync/reference/core/merge.js", "packages/api-contract/gym/catalog-3.json",
                    "packages/api-contract/roadmap-addresses.json", "packages/api-contract/subscriptions/feed.json",
                    "packages/api-contract/ai/wire/call.json", "packages/api-contract/domain-kit/vector.json",
                    "web/src/main.js", ".github/workflows/backend.yml", ".github/workflows/deploy.yml",
-                   ".github/workflows/ai.yml", ".github/workflows/analytics.yml")
+                   ".github/workflows/ai.yml", ".github/workflows/analytics.yml", ".github/workflows/roadmap.yml")
         git("init", "-q", "-b", "main")
         for path in tracked:
             (root / path).parent.mkdir(parents=True, exist_ok=True)
             (root / path).write_text("first\n")
         base = commit(lambda: None, "base")
         before = fingerprints(base)
-        self.assertEqual(list(before), ["BACKEND_INPUTS", "SUBSCRIPTIONS_INPUTS", "AI_INPUTS", "ANALYTICS_INPUTS"])
+        self.assertEqual(list(before), ["BACKEND_INPUTS", "SUBSCRIPTIONS_INPUTS", "AI_INPUTS", "ANALYTICS_INPUTS", "ROADMAP_INPUTS"])
         def moved(sha):
             after = fingerprints(sha)
             return {unit.removesuffix("_INPUTS") for unit in after if after[unit] != before[unit]}
@@ -1948,6 +2084,12 @@ class DeployWorkflowTest(unittest.TestCase):
             ("services/ai/src/main.rs", {"AI"}),
             ("services/subscriptions/src/main.rs", {"SUBSCRIPTIONS"}),
             ("services/analytics/crates/service/src/main.rs", {"ANALYTICS"}),
+            ("services/roadmap/crates/server/src/main.rs", {"ROADMAP"}),
+            ("packages/sync/crates/core/src/lib.rs", {"ROADMAP"}),
+            ("packages/api-contract/roadmap/sync/roadmap.registry.json", {"BACKEND", "ROADMAP"}),
+            ("packages/api-contract/sync/roadmap.registry.json", {"BACKEND", "ROADMAP"}),
+            ("services/roadmap/crates/mcp/src/quickstart.md", {"ROADMAP"}),
+            ("services/roadmap/RUNBOOK.md", set()), ("packages/sync/ARCHITECTURE.md", set()),
             ("backend/platform/server.cpp", {"BACKEND"}),
             ("backend/test/platform/server_test.cpp", {"BACKEND"}),
             ("backend/deploy/sync_compatibility.py", {"BACKEND"}),
@@ -1957,7 +2099,7 @@ class DeployWorkflowTest(unittest.TestCase):
             ("packages/api-contract/gym/catalog-3.json", {"BACKEND"}),
             ("packages/api-contract/roadmap-addresses.json", {"BACKEND"}),
             ("packages/api-contract/subscriptions/feed.json", {"BACKEND"}),
-            (".github/workflows/backend.yml", {"BACKEND", "SUBSCRIPTIONS", "AI", "ANALYTICS"}),
+            (".github/workflows/backend.yml", {"BACKEND", "SUBSCRIPTIONS", "AI", "ANALYTICS", "ROADMAP"}),
             ("backend/README.md", set()), ("services/subscriptions/ARCHITECTURE.md", set()),
             ("backend/deploy/Caddyfile", set()), ("backend/deploy/docker-compose.yml", set()),
             ("backend/deploy/ai-db/pg_hba.conf", set()), ("backend/test/deploy/ai_db_test.py", set()),
@@ -1965,7 +2107,7 @@ class DeployWorkflowTest(unittest.TestCase):
             ("packages/api-contract/ai/wire/call.json", {"BACKEND"}), ("packages/api-contract/domain-kit/vector.json", {"BACKEND"}),
             ("web/src/main.js", set()),
             (".github/workflows/deploy.yml", set()), (".github/workflows/ai.yml", set()),
-            (".github/workflows/analytics.yml", set()),
+            (".github/workflows/analytics.yml", set()), (".github/workflows/roadmap.yml", set()),
             ("services/ai/src/added.rs", {"AI"}))]
         changes += [
             ("a deleted backend file", lambda: (root / "backend/platform/server.cpp").unlink(), {"BACKEND"}),
@@ -1993,9 +2135,11 @@ class DeployWorkflowTest(unittest.TestCase):
         build = (root / ".github/workflows/backend.yml").read_text().split("\n  build-and-push:\n", 1)[1]
         units = {"backend": "BACKEND_INPUTS", "services/embedder": "BACKEND_INPUTS",
                  "services/subscriptions": "SUBSCRIPTIONS_INPUTS", "services/ai": "AI_INPUTS",
-                 "services/analytics": "ANALYTICS_INPUTS"}
+                 "services/analytics": "ANALYTICS_INPUTS", "services/roadmap": "ROADMAP_INPUTS"}
         self.assertEqual(re.findall(r"^          context: (\S+)$", build, re.M), list(units))
-        self.assertEqual(re.findall(r"^          build-contexts: (\S+)$", build, re.M), ["contract=packages/api-contract"])
+        self.assertEqual(re.findall(r"^          build-contexts: (?:\|\n)?((?: *\S+=\S+\n)+)", build, re.M), [
+            "contract=packages/api-contract\n",
+            "            sync=packages/sync\n            contract=packages/api-contract\n"])
         for context, unit in units.items():
             with self.subTest(context=context):
                 listed = subprocess.run(["git", "ls-files", "-z", "--", context], cwd=root, check=True,
@@ -2005,17 +2149,23 @@ class DeployWorkflowTest(unittest.TestCase):
                 self.assertEqual([path for path in listed if path and not path.endswith(".md")
                                   and not inputs.counts(inputs.UNITS[unit], path)
                                   and not path.startswith(("backend/deploy/", "backend/test/deploy/"))], [])
-        dockerfile = (root / "backend/Dockerfile").read_text()
-        instructions = "\n".join(line for line in dockerfile.splitlines() if not line.lstrip().startswith("#"))
-        self.assertEqual(set(re.findall(r"\S*deploy/\S*", instructions)), {"deploy/sync_compatibility.py"})
-        contract = root / "packages/api-contract"
-        sources = [source for line in re.findall(r"^COPY --from=contract (.+)$", instructions, re.M)
-                   for source in line.split()[:-1]]
-        copied = [found for source in sources for match in ([contract] if source == "/" else contract.glob(source))
-                  for found in ([match] if match.is_file() else match.rglob("*")) if found.is_file()]
-        self.assertGreater(len(copied), len(sources))
-        self.assertEqual([str(path.relative_to(root)) for path in copied if not path.name.endswith(".md")
-                          and not inputs.counts(inputs.UNITS["BACKEND_INPUTS"], str(path.relative_to(root)))], [])
+        named = {"contract": root / "packages/api-contract", "sync": root / "packages/sync"}
+        for dockerfile, unit, own in (("backend/Dockerfile", "BACKEND_INPUTS", {"deploy/sync_compatibility.py"}),
+                                      ("services/roadmap/Dockerfile", "ROADMAP_INPUTS", set())):
+            with self.subTest(dockerfile=dockerfile):
+                instructions = "\n".join(line for line in (root / dockerfile).read_text().splitlines()
+                                         if not line.lstrip().startswith("#"))
+                self.assertEqual(set(re.findall(r"\S*deploy/\S*", instructions)), own)
+                sources = [(named[context], source) for context, line in
+                           re.findall(r"^COPY --from=(contract|sync) (.+)$", instructions, re.M)
+                           for source in line.split()[:-1]]
+                copied = [found for context, source in sources
+                          for match in ([context] if source == "/" else context.glob(source))
+                          for found in ([match] if match.is_file() else match.rglob("*"))
+                          if found.is_file() and "target" not in found.relative_to(context).parts]
+                self.assertGreaterEqual(len(copied), len(sources))
+                self.assertEqual([str(path.relative_to(root)) for path in copied if not path.name.endswith(".md")
+                                  and not inputs.counts(inputs.UNITS[unit], str(path.relative_to(root)))], [])
 
     def test_the_subscription_password_renders_only_as_hex_and_is_never_repeated(self):
         text = (SCRIPT.parents[2] / ".github/workflows/deploy.yml").read_text()
@@ -2125,7 +2275,7 @@ class DeployWorkflowTest(unittest.TestCase):
             self.assertIn("\n          " + key + ": ${{ secrets." + key + " }}\n", workflow)
             self.assertEqual(render.count(key), 1)
         self.assertIn("backend/deploy/analytics-db \"$SSH_USER@$SSH_HOST:windmill/analytics-db.next\"", workflow)
-        self.assertIn("~/windmill/analytics-db.next'", workflow)
+        self.assertIn(" ~/windmill/analytics-db.next ", workflow)
 
     def test_the_telegram_values_render_all_three_or_none_and_a_warning_names_each_at_fault_never_its_value(self):
         text = (SCRIPT.parents[2] / ".github/workflows/deploy.yml").read_text()
@@ -2250,6 +2400,87 @@ class DeployWorkflowTest(unittest.TestCase):
                 self.assertEqual((environment["ANALYTICS_TELEGRAM_TOKEN"], environment["ANALYTICS_TELEGRAM_CHAT_ID"],
                                   environment["ANALYTICS_TELEGRAM_OWNER_ID"]), sink)
 
+    def test_the_roadmap_settings_render_once_and_are_checked_before_the_host_is_reached(self):
+        text = (SCRIPT.parents[2] / ".github/workflows/deploy.yml").read_text()
+        workflow = text.split("\n          main < /dev/null\n", 1)[0]
+        render = re.search(r"for key in (POSTGRES_PASSWORD[\s\S]*?); do", workflow).group(1).split()
+        for key in ("ROADMAP_DB_PASSWORD", "ROADMAP_PLATFORM_SECRET", "ROADMAP_INTERNAL_SECRET"):
+            self.assertIn("\n          " + key + ": ${{ secrets." + key + " }}\n", workflow)
+        self.assertIn("\n          ROADMAP_ROUTES: ${{ vars.ROADMAP_ROUTES || 'off' }}\n", workflow)
+        self.assertEqual([render.count(key) for key in ("ROADMAP_DB_PASSWORD", "ROADMAP_PLATFORM_SECRET",
+                                                        "ROADMAP_INTERNAL_SECRET", "ROADMAP_ROUTES")], [1, 1, 1, 1])
+
+        checked = workflow.index("$(python3 backend/deploy/roadmap_settings.py rendered.env)")
+        self.assertLess(workflow.rindex(">> rendered.env"), checked)
+        self.assertLess(checked, workflow.index("ssh -i deploy_key"))
+        self.assertIn(" backend/deploy/roadmap_settings.py \\\n", workflow)
+        self.assertIn("backend/deploy/roadmap-db \"$SSH_USER@$SSH_HOST:windmill/roadmap-db.next\"", workflow)
+        self.assertIn(" ~/windmill/roadmap-db.next'", workflow)
+
+    def test_the_roadmap_service_stands_dark_on_its_own_database_with_each_internal_listener_on_internal_doors_alone(self):
+        if not shutil.which("docker") or subprocess.run(["docker", "compose", "version"], capture_output=True).returncode:
+            self.skipTest("compose's reading of the file needs docker compose")
+        work = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, work)
+        shutil.copyfile(SCRIPT.parents[2] / "backend/deploy/docker-compose.yml", work / "docker-compose.yml")
+        (work / "roadmap-engine.env").write_text("")
+        bare = "POSTGRES_PASSWORD=p\nDOMAIN_APP=app.localhost\nDOMAIN_API=api.localhost\nACME_EMAIL=ops@example.invalid\n"
+        resolved = {}
+        for lit, secrets in (("dark", ""), ("lit", "ROADMAP_DB_PASSWORD=" + "1" * 64 + "\nROADMAP_PLATFORM_SECRET=" + "2" * 64 +
+                                            "\nROADMAP_INTERNAL_SECRET=" + "3" * 64 + "\n")):
+            (work / ".env").write_text(bare + secrets)
+            result = subprocess.run(["docker", "compose", "config", "--format", "json"], cwd=work, capture_output=True,
+                                    text=True, timeout=60, check=True)
+            resolved[lit] = json.loads(result.stdout)["services"]
+        services = resolved["lit"]
+        roadmap = services["roadmap"]
+
+        # Which containers hold each secret, and the listeners: the server's opens only with the secret it asks for.
+        holding = {secret: sorted(name for name, service in services.items() if secret in json.dumps(service))
+                   for secret in ("1" * 64, "2" * 64, "3" * 64)}
+        self.assertEqual(holding, {"1" * 64: ["roadmap", "roadmap-db"], "2" * 64: ["roadmap", "server"],
+                                   "3" * 64: ["roadmap"]})
+        self.assertEqual([(resolved[lit]["server"]["environment"]["WINDMILL_INTERNAL_ADDRESS"],
+                           resolved[lit]["server"]["environment"]["ROADMAP_PLATFORM_SECRET"]) for lit in ("dark", "lit")],
+                         [("", ""), ("server-internal:8081", "2" * 64)])
+        self.assertEqual({key: roadmap["environment"][key] for key in ("ROADMAP_INTERNAL_ADDRESS", "ROADMAP_PLATFORM_URL",
+                                                                       "ROADMAP_DATABASE_URL", "WINDMILL_WEB_ROOT")},
+                         {"ROADMAP_INTERNAL_ADDRESS": "roadmap-internal:8087",
+                          "ROADMAP_PLATFORM_URL": "http://server-internal:8081",
+                          "ROADMAP_DATABASE_URL": "postgresql://windmill_roadmap:" + "1" * 64 + "@db:5432/windmill_roadmap",
+                          "WINDMILL_WEB_ROOT": "/srv/windmill-web"})
+        aliases = {name: (service["networks"]["internal-doors"] or {}).get("aliases") for name, service in services.items()
+                   if "internal-doors" in (service.get("networks") or {})}
+        self.assertEqual(aliases, {"roadmap": ["roadmap-internal"], "server": ["server-internal"],
+                                   "subscriptions": ["subscriptions-internal"]})
+        self.assertEqual([name for name, service in services.items() if service.get("ports")], ["caddy"])
+
+        # Dark: the server is told of no roadmap service, and Caddy of no route to one.
+        self.assertEqual([name for name in services["server"]["environment"] if name.startswith("ROADMAP_INTERNAL")], [])
+        self.assertEqual([resolved[lit]["caddy"]["environment"]["ROADMAP_ROUTES"] for lit in ("dark", "lit")], ["off", "off"])
+
+        self.assertEqual({key: roadmap.get(key) for key in ("read_only", "cap_drop", "security_opt", "restart")},
+                         {"read_only": True, "cap_drop": ["ALL"], "security_opt": ["no-new-privileges:true"],
+                          "restart": "unless-stopped"})
+        self.assertEqual([(volume["target"], volume["read_only"]) for volume in roadmap["volumes"]],
+                         [("/srv/windmill-web", True)])
+
+    def test_the_roadmap_container_holds_the_most_its_settings_let_the_service_take(self):
+        root = SCRIPT.parents[2]
+        roadmap = re.split(r"\n  (?! )", (root / "backend/deploy/docker-compose.yml").read_text()
+                           .split("\n  roadmap:\n", 1)[1], maxsplit=1)[0]
+        workers = int(re.search(r'ROADMAP_ENGINE_CONNECTIONS: "(\d+)"', roadmap)[1])
+        held = int(re.search(r'ROADMAP_DOORS_HELD_MIB: "(\d+)"', roadmap)[1])
+        limit = int(re.search(r"mem_limit: (\d+)m", roadmap)[1])
+        limits = (root / "packages/sync/crates/core/src/limits.rs").read_text()
+        answer = int(re.search(r"SCOPED_RESPONSE_MAX_BYTES: ByteCount = ByteCount::new\(([0-9_]+)\)", limits)[1]) // 1024 ** 2
+        connections = (root / "packages/sync/crates/http/src/connections.rs").read_text()
+        opened = int(re.search(r"const OPEN: usize = ([0-9_]+);", connections)[1])
+
+        # 7 MiB at rest and 128 KiB of buffers a connection, as measured (services/roadmap/RUNBOOK.md, "Memory").
+        most = 7 + held + workers * answer + opened * 128 // 1024
+        self.assertEqual((workers, held, answer, opened, most, limit), (2, 128, 68, 1024, 399, 512))
+
     def test_no_workflow_reads_an_address_or_an_account_list_from_a_plain_variable(self):
         workflows = sorted((SCRIPT.parents[2] / ".github/workflows").glob("*.yml"))
         plain = [(path.name, name) for path in workflows
@@ -2306,13 +2537,15 @@ class DeployWorkflowTest(unittest.TestCase):
         minimum = max(registry["minVersion"] for registry in registries)
         self.assertTrue(all(version >= minimum for version in versions), (versions, minimum))
 
-    def test_backend_image_context_contains_the_sync_metadata_helper(self):
+    def test_backend_image_context_contains_the_helpers_its_build_and_these_tests_run(self):
         backend = SCRIPT.parents[1]
         rules = (backend / ".dockerignore").read_text().splitlines()
         exclusion = rules.index("deploy/*")
-        inclusion = rules.index("!deploy/sync_compatibility.py")
-        self.assertGreater(inclusion, exclusion)
-        self.assertTrue(SCRIPT.with_name("sync_compatibility.py").is_file())
+        helpers = set(re.findall(r'python3 "\$\(dirname "\$0"\)/(\w+\.py)"', SCRIPT.read_text()))
+        self.assertEqual(helpers, {"roadmap_settings.py", "sync_compatibility.py"})
+        for helper in helpers:
+            self.assertGreater(rules.index("!deploy/" + helper), exclusion)
+            self.assertTrue(SCRIPT.with_name(helper).is_file())
         self.assertIn("RUN python3 deploy/sync_compatibility.py metadata /contract/sync build/sync-compatibility.json",
                       (backend / "Dockerfile").read_text())
 

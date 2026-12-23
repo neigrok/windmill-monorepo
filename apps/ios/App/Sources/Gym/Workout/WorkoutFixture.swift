@@ -82,11 +82,6 @@ enum WorkoutFixture {
       await runtime.gymEngine.flushOnLeave(); gym.refresh(); gym.workout.reconcile()
       gym.workout.message = "Check the weight and reps before logging."
     }
-    // The receipt of a workout that set a record, holding the review the server would answer for it.
-    if board == "workout-record" {
-      gym.workout.finish()
-      gym.workout.receipt?.review = try? JSONDecoder().decode(WorkoutReview.self, from: Data(#"{"record":{"kind":"e1rm","exerciseId":"back-squat","value":116.7,"weightKg":100,"reps":5,"previous":110.8,"previousAt":\#(now.ms - 604_800_000)}}"#.utf8))
-    }
     return true
     #else
     return false
@@ -96,7 +91,7 @@ enum WorkoutFixture {
   #if DEBUG && targetEnvironment(simulator)
   // The in-flight wave's fixture (workout-in-flight.md): Upper A, signed in so the log records the routine's revision at the
   // start, four squat sets and two dumbbell press sets logged, the last 1:37 ago, and Pull-up and the cable row untouched.
-  // `-logged` stands at the press, every other board at Pull-up.
+  // `-logged` stands at the press, `-record` on the receipt of the whole of it, every other board at Pull-up.
   static func prepareInFlight(_ board: String, model: AppModel) async -> Bool {
     let gym = model.gym
     guard let runtime = gym.runtime, let server = runtime.auth.fake else { gym.error = "The in-flight fixture needs the model server."; return true }
@@ -115,7 +110,8 @@ enum WorkoutFixture {
     await runtime.gymEngine.flushOnLeave(); gym.refresh()
     let now = (try? gym.runner.moment().now) ?? Instant(ms: BoardClock().nowMs())
     let id = gym.runner.mint(Session.self)
-    guard gym.run(StartSession(id: id, routineId: draft.current.id, startedAt: Instant(ms: now.ms - 1_930_000)))?.refusal == nil else { return true }
+    let recorded = board.hasSuffix("-record")
+    guard gym.run(StartSession(id: id, routineId: draft.current.id, startedAt: Instant(ms: now.ms - (recorded ? 3_360_000 : 1_930_000))))?.refusal == nil else { return true }
     let logged: [(movement: String, kg: Double, reps: Int, agoMs: Int64)] = [
       ("back-squat", 100, 5, 1_800_000), ("back-squat", 100, 5, 1_600_000), ("back-squat", 100, 5, 1_400_000), ("back-squat", 100, 5, 1_200_000),
       ("dumbbell-bench-press", 16, 8, 300_000), ("dumbbell-bench-press", 16, 8, 97_000),
@@ -128,6 +124,13 @@ enum WorkoutFixture {
     guard gym.restoreWorkout() else { return true }
     gym.workout.reconcile()
     gym.workout.select(board.hasSuffix("-logged") ? ID("dumbbell-bench-press") : ID("pull-up"))
+    if recorded {
+      // The receipt offers Save once the log has said which revision of the routine the workout started from, which a pull
+      // brings: the engine asks for one as the app comes back.
+      try? runtime.gymEngine.leave(); runtime.gymEngine.foreground()
+      for _ in 0..<50 where gym.workout.session?.routineRevision == nil { try? await Task.sleep(for: .milliseconds(100)); gym.refresh() }
+      finishWithARecord(gym, id: id, now: now)
+    }
     // The sign-in can land while the shell still holds its first screen, so the gym opens again once the workout stands.
     for _ in 0..<100 where model.editorReadOnly { try? await Task.sleep(for: .milliseconds(100)) }
     model.openRoom(.gym)
@@ -141,6 +144,27 @@ enum WorkoutFixture {
       }, logSetSignal as CFString, nil, .deliverImmediately)
     }
     return true
+  }
+  // The rest of Upper A lifted, Pull-up's first set changed to a heavier one and the cable row's last cut short, then its
+  // finish, holding the review the server would answer for it.
+  static func finishWithARecord(_ gym: GymModel, id: ID<Session>, now: Instant) {
+    gym.workout.revise([.retarget(index: 2, set: 0, target: SetTarget(reps: 8, weightKg: 12.5))], against: gym.workout.session?.plan)
+    let logged: [(movement: String, kg: Double, reps: Int)] = [
+      ("dumbbell-bench-press", 16, 8), ("pull-up", 12.5, 8), ("pull-up", 10, 8), ("pull-up", 10, 8),
+      ("seated-cable-row", 50, 10), ("seated-cable-row", 50, 10), ("seated-cable-row", 50, 8),
+    ]
+    for (index, set) in logged.enumerated() {
+      _ = gym.run(AppendSet(TrainingSet(id: gym.runner.mint(TrainingSet.self), sessionId: id, exerciseId: ID(RecordID(set.movement)),
+                                        weightKg: set.kg, reps: set.reps, completedAt: Instant(ms: now.ms - Int64(logged.count - index) * 10_000))))
+    }
+    gym.workout.reconcile()
+    gym.workout.finish()
+    let review = #"""
+      {"record": {"kind": "heaviest", "exerciseId": "pull-up", "value": 12.5, "weightKg": 12.5, "reps": 8, "previous": 10, "previousAt": \#(now.ms - 14 * 86_400_000)},
+       "against": {"movements": [{"exerciseId": "seated-cable-row", "now": {"sets": 3, "reps": 8, "weightKg": 50},
+                                  "planned": {"sets": [{"reps": 10, "weightKg": 50}, {"reps": 10, "weightKg": 50}, {"reps": 10, "weightKg": 50}]}}]}}
+      """#
+    gym.workout.receipt?.review = try? JSONDecoder().decode(WorkoutReview.self, from: Data(review.utf8))
   }
   // `-log-set-on-signal`: Pull-up takes a set when a UI test posts this Darwin notification, as a set logged outside the
   // app lands while a sheet is open over the workout.

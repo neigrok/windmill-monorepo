@@ -10,23 +10,23 @@ struct LogPlotPoint: Identifiable, Equatable {
   let label: String
 }
 
-// A dated series of dots drawn across its window, with its window line under it: the window it shows, or, while a finger
-// scrubs, the reading of the point under the scrub rule in the line's place. The plot pans across a window wider than the
+// A dated series of dots drawn across its window, with its window row under it: the window's menu beside how much it holds
+// or, while a finger scrubs, the reading of the point under the scrub rule. The plot pans across a window wider than the
 // screen, its month ticks moving with it.
 struct LogDatedChart: View {
   // What the dots are: a workout's estimated strength in plate loads, or a typed bodyweight to one decimal.
   enum Series {
     case strength, bodyweight
     var gapDays: Int { self == .strength ? MovementProgress.gapDays : Bodyweight.gapDays }
-    var axisStep: Double { self == .strength ? 5 : 0.1 }
     var title: String { self == .strength ? String(localized: "Estimated strength chart") : String(localized: "Bodyweight chart") }
     var earlier: String { self == .strength ? String(localized: "Earlier workout") : String(localized: "Earlier weigh-in") }
     var later: String { self == .strength ? String(localized: "Later workout") : String(localized: "Later weigh-in") }
-    // The recent stretch its window picker offers beside All.
+    // The recent stretch its window menu offers beside All, and that menu.
     var recent: String {
       self == .strength ? String(localized: "12 weeks", comment: "A chart's window: its last 12 weeks, beside All")
         : String(localized: "90 days", comment: "A chart's window: its last 90 days, beside All")
     }
+    var menu: String { self == .strength ? "gym-record-window" : "gym-bodyweight-window" }
     // A stretch of the chart with no dot in it, *no workout · Sep 2 – Sep 30*.
     func gap(_ from: String, _ to: String) -> String {
       self == .strength ? String(localized: "no workout · \(from) – \(to)") : String(localized: "no weigh-in · \(from) – \(to)")
@@ -38,24 +38,25 @@ struct LogDatedChart: View {
   let through: Date
   let series: Series
   let dates: GymDate
-  let caption: String
+  let holding: String
   let bestID: String?
   let selected: String?
+  @Binding var window: ChartWindow
   @State var inspected: String?
   @State var revealID: String?
   @State var clearing: Task<Void, Never>?
   @State var viewportGeometry: ScrollGeometry?
 
-  // `selected` opens the chart at that point, ringed, with the window line under it.
-  init(points: [LogPlotPoint], from: Date, through: Date, series: Series, dates: GymDate, caption: String,
+  // `selected` opens the chart at that point, ringed, with the window row under it as it stands.
+  init(points: [LogPlotPoint], from: Date, through: Date, series: Series, dates: GymDate, window: Binding<ChartWindow>, holding: String,
        bestID: String? = nil, selected: String? = nil) {
     self.points = points; self.from = from; self.through = through; self.series = series
-    self.dates = dates; self.caption = caption; self.bestID = bestID; self.selected = selected
+    self.dates = dates; _window = window; self.holding = holding; self.bestID = bestID; self.selected = selected
   }
   var ordered: [LogPlotPoint] { points.filter { $0.value.isFinite }.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date } }
   // The ringed point: the one a finger inspects, else the one the chart opened at.
   var marked: String? { inspected ?? selected }
-  var axis: ClosedRange<Double> { Self.axis(points.map(\.value), step: series.axisStep) }
+  var axis: ClosedRange<Double> { Self.axis(points.map(\.value)) }
   var low: Double { axis.lowerBound }
   var high: Double { axis.upperBound }
   var ticks: [Double] { [high, Self.middle(low, high), low] }
@@ -149,7 +150,10 @@ struct LogDatedChart: View {
             .onChange(of: revealID) { _, id in if let id { proxy.scrollTo(id, anchor: .center) } }
           }
         }.frame(height: height + 18).contentShape(Rectangle()).clipped()
-      }.overlay(alignment: .bottom) {
+      }
+      // The axis words hold a size their 14 pt rows fit whole; the headline, the scrub reading and VoiceOver say the values.
+      .dynamicTypeSize(...DynamicTypeSize.xLarge)
+      .overlay(alignment: .bottom) {
         let first = day(visibleDates.lowerBound), last = day(visibleDates.upperBound)
         Color.clear.frame(height: 1)
           .accessibilityElement(children: .ignore).accessibilityLabel("Visible dates")
@@ -157,15 +161,10 @@ struct LogDatedChart: View {
       }
       ForEach(Array(gaps.enumerated()), id: \.offset) { _, gap in
         Text(series.gap(day(gap.0.date), day(gap.1.date)))
-          .font(.caption).foregroundStyle(GymPalette.inkDim)
+          .font(.caption).foregroundStyle(GymPalette.inkDim).padding(.horizontal, RoomSpace.inset)
       }
-      if let point = ordered.first(where: { $0.id == inspected }) {
-        Text(point.label).font(.footnote).foregroundStyle(point.id == bestID ? GymPalette.record : GymPalette.ink)
-          .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("gym-chart-reading")
-      } else {
-        Text(caption).font(.footnote).foregroundStyle(GymPalette.inkDim)
-          .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("gym-chart-caption")
-      }
+      let reading = ordered.first { $0.id == inspected }
+      ChartWindowRow(series: series, window: $window, holding: holding, reading: reading?.label, best: reading != nil && reading?.id == bestID)
     }.contentShape(Rectangle()).clipped().accessibilityElement(children: .contain)
       .accessibilityLabel(series.title)
       .accessibilityValue((ordered.first { $0.id == marked } ?? ordered.last)?.label ?? String(localized: "No points"))
@@ -176,26 +175,21 @@ struct LogDatedChart: View {
       .onChange(of: points) { _, _ in clearing?.cancel(); inspected = nil }
   }
 
-  // Bounds follow the series' step while that step is representable at the logged magnitude.
-  static func axis(_ values: [Double], step: Double) -> ClosedRange<Double> {
+  // Both bounds stand on one step, an even number of steps apart, so the middle label stands on it too. The step is the
+  // largest of 1, 2, 5, 10, 20, 50 and on that goes five times into the range, one kilogram under a narrower range, and
+  // never too fine for the logged magnitude.
+  static func axis(_ values: [Double]) -> ClosedRange<Double> {
     let finite = values.filter(\.isFinite)
-    guard let lowest = finite.min(), let highest = finite.max() else { return 0...(step * 2) }
-    let reach = max(step, 1), middle = middle(lowest, highest)
-    let lower = min(lowest, middle - reach), upper = max(highest, middle + reach)
-    let roundedBottom = (lower / step + 1e-9).rounded(.down) * step
-    let roundedTop = (upper / step - 1e-9).rounded(.up) * step
-    var bottom = roundedBottom.isFinite ? min(lowest, roundedBottom) : lower
-    var top = roundedTop.isFinite ? max(highest, roundedTop) : upper
-    let count = ((top - bottom) / step).rounded()
-    if count.isFinite && count.truncatingRemainder(dividingBy: 2) == 1 && (top + step).isFinite { top += step }
-    if Self.middle(bottom, top) <= bottom || Self.middle(bottom, top) >= top {
-      let below = bottom.nextDown, above = top.nextUp
-      if below.isFinite { bottom = below }
-      if above.isFinite { top = above }
-      if !below.isFinite { top = top.nextUp }
-      if !above.isFinite { bottom = bottom.nextDown }
-    }
-    return bottom...top
+    guard let lowest = finite.min(), let highest = finite.max() else { return 0...2 }
+    let fifth = max(1, highest / 5 - lowest / 5, max(abs(lowest), abs(highest)) * 1e-12)
+    let decade = pow(10, log10(fifth).rounded(.down))
+    let step = [5, 2].map { $0 * decade }.first { $0 <= fifth } ?? decade
+
+    var bottom = (lowest / step).rounded(.down), top = (highest / step).rounded(.up)
+    if bottom == top { bottom -= 1; top += 1 }
+    if (top - bottom).truncatingRemainder(dividingBy: 2) == 1 { top += 1 }
+    let limit = Double.greatestFiniteMagnitude
+    return max(-limit, bottom * step)...min(limit, top * step)
   }
 
   static func middle(_ low: Double, _ high: Double) -> Double {
@@ -219,7 +213,7 @@ struct LogDatedChart: View {
   func y(_ value: Double, height: CGFloat) -> CGFloat {
     let span = high - low
     let scale = max(abs(low), abs(high))
-    let fraction = span.isFinite ? (high - value) / max(series.axisStep, span)
+    let fraction = span.isFinite ? (high - value) / span
       : (high / scale - value / scale) / (high / scale - low / scale)
     return 6 + min(1, max(0, fraction)) * max(0, height - 12)
   }
@@ -234,46 +228,79 @@ struct LogDatedChart: View {
   }
 }
 
-// A chart's span: its recent stretch or everything logged, named with what it holds by the window line, *last 12 weeks ·
-// 28 workouts* or *the whole series · 14 weigh-ins*.
+// A chart's span: its recent stretch or everything logged.
 enum ChartWindow: Hashable {
   case recent, all
 
-  func line(_ series: LogDatedChart.Series, holding count: String) -> String {
-    switch (self, series) {
-    case (.recent, .strength): String(localized: "last 12 weeks · \(count)", comment: "A chart's window line: last 12 weeks · 28 workouts")
-    case (.recent, .bodyweight): String(localized: "last 90 days · \(count)", comment: "A chart's window line: last 90 days · 14 weigh-ins")
-    case (.all, _): String(localized: "the whole series · \(count)", comment: "A chart's window line: the whole series · 14 weigh-ins")
-    }
+  func title(_ series: LogDatedChart.Series) -> String {
+    self == .recent ? series.recent : String(localized: "All", comment: "A chart's window: everything logged")
   }
 }
 
-struct ChartWindowPicker: UIViewRepresentable {
+// The row under a chart, there while the window holds too little to draw one: the window's menu, *12 weeks* or *All*, and
+// trailing how much it holds, *28 workouts*, which a scrubbed point's reading takes the place of.
+struct ChartWindowRow: View {
   let series: LogDatedChart.Series
-  let identifier: String
   @Binding var window: ChartWindow
-  func makeCoordinator() -> Coordinator { Coordinator(window: $window) }
-  func makeUIView(context: Context) -> UISegmentedControl {
-    let control = UISegmentedControl(items: [series.recent, String(localized: "All", comment: "A chart's window: everything logged")])
-    control.setTitleTextAttributes([.font: UIFont.preferredFont(forTextStyle: .subheadline)], for: .normal)
-    control.accessibilityIdentifier = identifier
-    control.accessibilityLabel = String(localized: "Window", comment: "The chart's window picker, read by VoiceOver: the stretch of time the chart shows")
-    control.addTarget(context.coordinator, action: #selector(Coordinator.changed), for: .valueChanged)
-    return control
+  let holding: String
+  var reading: String?
+  var best = false
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    let stacked = typeSize.isAccessibilitySize
+    let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: RoomSpace.inset))
+    layout {
+      Menu {
+        Picker("Window", selection: $window) {
+          ForEach([ChartWindow.recent, .all], id: \.self) { Text($0.title(series)) }
+        }
+      } label: {
+        HStack(spacing: 6) {
+          Text(window.title(series))
+          Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+        }.frame(minHeight: RoomSpace.minimumTarget).contentShape(Rectangle())
+      }.buttonStyle(.plain).foregroundStyle(GymPalette.accent).fixedSize()
+        .accessibilityLabel(String(localized: "Window", comment: "The chart's window menu, read by VoiceOver: the stretch of time the chart shows"))
+        .accessibilityValue(window.title(series)).accessibilityIdentifier(series.menu)
+      Text(reading ?? holding).foregroundStyle(best ? GymPalette.record : reading == nil ? GymPalette.inkDim : GymPalette.ink)
+        .multilineTextAlignment(stacked ? .leading : .trailing).frame(maxWidth: .infinity, alignment: stacked ? .leading : .trailing)
+        .accessibilityIdentifier(reading == nil ? "gym-chart-holding" : "gym-chart-reading")
+    }.font(.subheadline).padding(.horizontal, RoomSpace.inset)
   }
-  func updateUIView(_ control: UISegmentedControl, context: Context) {
-    context.coordinator.window = $window
-    control.selectedSegmentIndex = window == .all ? 1 : 0
+}
+
+// What a dated record's page opens on (R.11, R.12): one number, and the day it was reached.
+struct RecordHeadline: View {
+  let value: String
+  let line: String
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text(value).font(.largeTitle.bold()).foregroundStyle(GymPalette.ink)
+      Text(line).font(.subheadline).foregroundStyle(GymPalette.inkDim)
+    }.accessibilityElement(children: .combine)
   }
-  func sizeThatFits(_ proposal: ProposedViewSize, uiView control: UISegmentedControl, context: Context) -> CGSize? {
-    CGSize(width: proposal.width ?? control.intrinsicContentSize.width, height: max(32, control.intrinsicContentSize.height))
+}
+
+// An earlier record under the chart: what was reached, its day trailing.
+struct RecordRow: View {
+  let value: String
+  let line: String
+
+  var body: some View {
+    LabeledContent {
+      Text(line).font(.subheadline).foregroundStyle(GymPalette.inkDim)
+    } label: { Text(value).foregroundStyle(GymPalette.ink) }
+      .accessibilityElement(children: .combine)
   }
-  final class Coordinator: NSObject {
-    var window: Binding<ChartWindow>
-    init(window: Binding<ChartWindow>) { self.window = window }
-    @objc func changed(_ control: UISegmentedControl) {
-      window.wrappedValue = control.selectedSegmentIndex == 1 ? .all : .recent
-    }
+}
+
+extension View {
+  // A line of a record's page, on the canvas with no card or rule: its words 32 pt from the edges, the chart 16.
+  func recordPageRow(inset: CGFloat = RoomSpace.inset * 2) -> some View {
+    listRowInsets(EdgeInsets(top: RoomSpace.related, leading: inset, bottom: RoomSpace.related, trailing: inset))
+      .listRowBackground(Color.clear).listRowSeparator(.hidden)
   }
 }
 

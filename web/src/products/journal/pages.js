@@ -5,7 +5,8 @@ import { jcs } from '../../../../packages/api-contract/sync/reference/core/jcs.j
 import { ActionRunner, EngineReplica } from '../../platform/domain-kit/runner.js';
 import { Decision, decision } from '../../platform/domain-kit/actions.js';
 import { JournalRoom, PageDocument } from './domain/page.js';
-import { EditorDraft, JournalWriting, PreserveEditorDraft, ReconcileClaim, RetireJournalInvitation, SavePage } from './domain/writing.js';
+import { LocalDay } from '../../platform/domain-kit/time.js';
+import { EditorDraft, JournalWriteState, JournalWriting, PreserveEditorDraft, ReconcileClaim, RetireJournalInvitation, SavePage } from './domain/writing.js';
 import { captureError } from '../../telemetry/sentry.js';
 import { track } from '../../telemetry/beacon.js';
 
@@ -85,11 +86,16 @@ export function pagesOf(engine, snapshot = engine.observe(SCOPE).getSnapshot()) 
   }
   return [...pages.values()].sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0);
 }
-// Saves `doc`, the day's page as the editor holds it. `typedOver` is the claimed page its words were typed over, none where
-// they stand over the account's own, and what it answers is that page for the words typed next, which the save after this one
-// takes: a save that joined the account's page leaves its own words there, so the next replace them and never join again.
+// The page of `day` that what an editor types next stands over, its kept draft's where it holds one; null where that is the
+// account's own.
+export function pageTypedOver(engine, day) {
+  return journalRunner(engine).read(SCOPE, (read) => new JournalWriteState(read, LocalDay.parse(day)).typedOver);
+}
+// Saves `doc`, the day's page as the editor holds it. `typedOver` is the page its words were typed over where that was not the
+// account's own, and what it answers is that page for the words typed next, which the save after this one takes: a save that
+// joined the account's page leaves its own words there, so the next replace them and never join again.
 export async function savePage(engine, doc, { binding = engine.activeBinding(), priorDraft = null, typedOver = null } = {}) {
-  const action = new SavePage({ day: doc.day, document: doc, typedOver: typedOver?.day === doc.day ? typedOver : null });
+  const action = new SavePage({ day: doc.day, document: doc, typedOver });
   const runner = journalRunner(engine, binding);
   const observed = engine.observe(SCOPE);
   const notices = observed.getSnapshot().notices
@@ -110,11 +116,11 @@ export async function savePage(engine, doc, { binding = engine.activeBinding(), 
           const draft = EditorDraft.fromJSON(retained);
           if (draft.day.text !== doc.day || !draft.document.equals(action.document)) saved.plan.device(draft.recoveryKey, draft.json);
         }
-        if (priorDraft && saved.kind === 'write' && !loaded.hasEditorDraft) saved.plan.device(EditorDraft.key, null);
-        return { ...saved, result: { typedOver: typed.leavesClaimed(loaded) ? doc : null } };
+        if (priorDraft && saved.kind === 'write' && loaded.editorDraft === null) saved.plan.device(EditorDraft.key, null);
+        return saved;
       }
       if (retained && retained.day !== doc.day && !priorDraft) return saved;
-      const preserved = new PreserveEditorDraft({ day: doc.day, document: doc }).decide(null, ids);
+      const preserved = new PreserveEditorDraft({ day: doc.day, document: doc, typedOver }).decide(null, ids);
       if (retained && retained.day !== doc.day) {
         const draft = EditorDraft.fromJSON(retained);
         preserved.plan.device(draft.recoveryKey, draft.json);

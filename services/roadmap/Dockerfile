@@ -52,9 +52,9 @@ EXPOSE 8086 8087
 
 USER windmill-roadmap
 
-# The internal listener's /health on the container's own address, at the port ROADMAP_INTERNAL_ADDRESS names at
-# run time. It answers ready only while the database answers.
+# The internal listener's /health where ROADMAP_INTERNAL_ADDRESS has it listen at run time: the deployment binds it to
+# the container's name on one network, so 127.0.0.1 does not reach it. It answers ready only while the database answers.
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=6 \
-  CMD curl -fsS "http://127.0.0.1:${ROADMAP_INTERNAL_ADDRESS##*:}/health" | grep -qxF '{"status":"ready"}'
+  CMD curl -fsS "http://${ROADMAP_INTERNAL_ADDRESS}/health" | grep -qxF '{"status":"ready"}'
 
 CMD ["windmill-roadmap"]

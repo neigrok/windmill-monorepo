@@ -389,6 +389,8 @@ the phone's account is changing or the room is held for it, a discard of a close
 - It writes only while the page's text has the mark's digest; the mark's lengths then say where
   each part stands. Otherwise it changes nothing but the mark. A mark whose head, blank line and
   parts do not give that page back byte for byte is no take's: it is cleared and nothing is written.
+- A take's words that have joined the account's page (engine A.3) stand in a page of another digest: what a take cut
+  off then had saved stays, and the words still arriving are not recovered.
 - A session's answer is stepped over the page as the editor has it saved (R-16): typing that waits
   unsaved is saved first, taking no hold and leaving the keyboard alone, so typing wins. Where that
   save does not commit, the answer is read again after `RESULT_POLL`. A write of the page is read
@@ -410,7 +412,8 @@ the phone's account is changing or the room is held for it, a discard of a close
 - **INV-2.** On the device that runs a take, nothing but the take changes the page's text while it
   runs, and only settled words are saved, but for the words §5.4 steps 2 and 3 and §5.5 step 5 save
   as they arrived. A change another device makes to the same page meanwhile meets the take's saves
-  as it would meet typing: the later save stands.
+  as it would meet typing: the later save stands. A page this device has yet to read, or whose claim the
+  account has yet to answer, is no such change: the take's words join it (engine A.3).
 - **INV-3.** A device sends audio only while a take is running and the app is in the foreground.
 - **INV-4.** Nothing of a take is logged or reported: no audio, no level, no word, no `callId` and
   no pass.
