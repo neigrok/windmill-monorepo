@@ -253,6 +253,37 @@ struct ReadersTests {
     #expect(decided == [pulled, renamed])
   }
 
+  // §6.11, §7.1 step 4: what a save typed over needs of its reader. Signed out, the gestures that wrote the record, oldest
+  // first, one held for its Undo among them, all of which that save may supersede; signed in, none. The confirmed text is
+  // the server's copy with the `rev` a write typed over it names.
+  @Test func aReaderNamesTheUnsentWritesOfARecordAndTheRevOfItsConfirmedText() throws {
+    let rig = try Rig()
+    let day = RecordID("2026-01-01")
+    let first = try rig.commit(Gesture(changes: [.put("day", day, present: true, ["score": 1])]))
+    try rig.commit(Gesture(changes: [.put("day", "2026-01-02", present: true, ["score": 1])]))
+    let second = try rig.commit(Gesture(changes: [.put("day", day, present: true, ["score": 2])]))
+    let held = try rig.commit(Gesture(changes: [.put("day", day, present: true, ["score": 3])], hold: true))
+    let waiting = [first.gestureId, second.gestureId, held.gestureId]
+
+    let writes = { (reader: any ScopeReader) throws -> [String] in try reader.unsentWrites("day", day) }
+    #expect(try rig.engine.read(Rig.scope, writes) == waiting)
+    #expect(try rig.engine.commit(Rig.scope) { context -> (Gesture?, [String]) in (nil, try writes(context)) }.value == waiting)
+
+    let whole = try rig.commit(Gesture(changes: [.put("day", day, present: true, ["score": 4])], supersede: waiting))
+    #expect(try rig.engine.read(Rig.scope, writes) == [whole.gestureId])
+
+    let overlay = ScopeRef.overlay("b_00000001")
+    let mark = Row(key: RecordKey("mark", "oak"), lattice: Lattice(life: Life(.alive, Self.seeded), born: Self.seeded, fields: [:]),
+                   texts: ["memo": TextState(text: "as pulled", rev: 7, merged: false)], seq: 1, rc: 5, ru: 6)
+    _ = try rig.store.write(.pullPage) { tx in
+      var replica = try tx.replica(tx.activeReplica(), reads: [overlay: RowSelection(keys: [mark.key])])!
+      replica.apply(.putRow(overlay, mark))
+      return Planned((), replica.batch)
+    }
+    #expect(try rig.engine.read(overlay) { try $0.confirmedText("mark", "oak", "memo") } == TextState(text: "as pulled", rev: 7, merged: false))
+    #expect(try rig.engine.read(overlay) { try $0.confirmedText("mark", "ash", "memo") } == nil)
+  }
+
   // §7.6: a view folds records that are not visible, a delete the device still queues among them. Both readers list every
   // record of a type as each view folds it, in id order, each as its lookup by id answers it; the visible lists are those
   // of them that are visible. A held delete is dead in drawn alone, a released one in both.

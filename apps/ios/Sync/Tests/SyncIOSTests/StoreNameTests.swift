@@ -21,11 +21,11 @@ struct StoreNameTests {
   }
 
   @Test func aStoresDirectoryAndDoorsAreNamedByItsRegistry() throws {
-    let stores = URL(filePath: "/phone/Library/Application Support/WindmillSync", directoryHint: .isDirectory)
+    let stores = URL(filePath: "/phone/Library/Application Support/WindmillStores", directoryHint: .isDirectory)
     let server = try #require(URL(string: "https://windmill.test"))
     let roadmap = try StoreName("roadmap")
 
-    #expect(roadmap.directory(in: stores).path == "/phone/Library/Application Support/WindmillSync/roadmap")
+    #expect(roadmap.directory(in: stores).path == "/phone/Library/Application Support/WindmillStores/roadmap")
     #expect(roadmap.doorBase(server).absoluteString == "https://windmill.test/roadmap")
     #expect("\(roadmap)" == "roadmap")
 

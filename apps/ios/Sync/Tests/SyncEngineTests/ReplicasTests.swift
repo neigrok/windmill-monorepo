@@ -122,6 +122,21 @@ struct ReplicasTests {
     #expect(try phone.standing() == ["roadmap A 0", "gym A 0", "journal A 0"])
   }
 
+  // The question names the work it does not ask about, which joins the account whatever is answered: a product's the
+  // account holds nothing of.
+  @Test func workNoAnswerCoversIsNamedBesideTheQuestion() async throws {
+    let phone = try PhoneStores()
+    for work in [Work.gym(1), Work.journal(1), Work.journal(2)] { try phone.write(work) }
+    phone.serve(["gym": .holding(true), "journal": .holding(false)])
+
+    let signIn = try await phone.replicas.signIn(account: "A", token: SessionToken("A1"))
+    #expect(signIn.decisions.map(\.counts) == [["weighin": 1]])
+    #expect(signIn.joins.map(\.counts) == [["page": 2]])
+
+    try await signIn.complete(["gym": .discard])
+    #expect(try phone.standing() == ["roadmap A 0", "gym A 0", "journal A 2"])
+  }
+
   // From the first bind on nothing is asked: a page written after gym joined goes into the account with everything
   // journal holds, what was answered Discard with it.
   @Test func workMadeBetweenTwoBindsJoinsTheAccountWhole() async throws {

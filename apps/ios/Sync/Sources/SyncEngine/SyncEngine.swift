@@ -461,7 +461,7 @@ public final class SyncEngine: Replica {
   }
 
   // What `notices(product)` and `undoOffers` show, read from the store now rather than through the main-actor views.
-  package func currentNotices(_ product: String) throws -> [Notice] {
+  public func currentNotices(_ product: String) throws -> [Notice] {
     try core.storageRead { try ViewHub.loadNotices($0, of: product) }.notices
   }
 

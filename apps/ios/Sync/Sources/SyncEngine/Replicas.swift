@@ -195,7 +195,10 @@ public final class SyncReplicas: Sendable {
       return try await changingSeats(of: joining.map(\.engine)) { [self] in
         while true {
           let decisions = try joining.flatMap { try $0.engine.signedOutWork($0.holdsRecords) }
-          let signIn = JoinedSignIn(as: account, joining: joining, decisions: decisions, over: self)
+          let joins = try joining.flatMap { try $0.engine.signedOutWork() }.filter { work in
+            !decisions.contains { $0.product.utf8.elementsEqual(work.product.utf8) }
+          }
+          let signIn = JoinedSignIn(as: account, joining: joining, decisions: decisions, joins: joins, over: self)
           guard decisions.isEmpty else { return signIn }
 
           do {
@@ -364,12 +367,17 @@ public final class JoinedSignIn: Sendable {
   // One for each product in which the account holds records and work made signed out waits: add it to the account or
   // discard it, with no default and no "later". Each answer covers the work its decision counted.
   public let decisions: [SignedOutDecision]
+  // The signed-out work no decision covers, one for each product holding any: it joins the account whatever the person
+  // answers, so the question names it.
+  public let joins: [SignedOutDecision]
   let replicas: SyncReplicas
   let joining: Mutex<(left: [SyncReplicas.Joining], binds: Int)>
 
-  init(as account: String, joining: [SyncReplicas.Joining] = [], decisions: [SignedOutDecision] = [], over replicas: SyncReplicas) {
+  init(as account: String, joining: [SyncReplicas.Joining] = [], decisions: [SignedOutDecision] = [], joins: [SignedOutDecision] = [],
+       over replicas: SyncReplicas) {
     self.account = account
     self.decisions = decisions
+    self.joins = joins
     self.replicas = replicas
     self.joining = Mutex((joining, 0))
   }
