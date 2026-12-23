@@ -59,6 +59,8 @@ final class GymModel {
   var workoutHidden = false
   // The workouts whose `gym.finish` the log holds unanswered.
   var queuedFinishes: Set<ID<Session>> = []
+  // The workouts Finish ended here that the log has not settled: their refusals are told, a discard's are not.
+  @ObservationIgnored private var phoneFinishes = PhoneFinishes()
   var coachUnavailable = false
   var isAnonymous = true
   var account: String?
@@ -265,7 +267,7 @@ final class GymModel {
                       GymPreferences.type: try read.repository(GymPreferences.self).all(in: .stored).count]
         let training = try TrainingLog(read)
         let hidden = try training.open.map { try WorkoutWalk(read.device(WorkoutWalk.key($0.id))).hidden } ?? false
-        return (log: training, queuedFinishes: try read.queuedFinishes(), catalogue: try Catalogue(read),
+        return (log: training, queuedFinishes: try read.queuedFinishes(), removedFinishes: try read.removedFinishes(), catalogue: try Catalogue(read),
                 routines: Routine.ordered(try read.repository(Routine.self).all(in: .drawn)),
                 notes: try read.repository(Note.self).all(in: .drawn), bodyweight: try Bodyweight(read),
                 preferences: try read.repository(GymPreferences.self).find(ID("prefs"), in: .drawn) ?? GymPreferences(),
@@ -290,8 +292,9 @@ final class GymModel {
         publish(\.account, replica.meta.state == .bound ? replica.meta.account : nil)
         publish(\.authPaused, replica.meta.authPaused)
         publish(\.recoveryNotices, replica.notices.filter { $0.scope == Gym.scope }.map { DomainNotice<GymRefusal>($0, registry: SyncSchema.registry) })
+        phoneFinishes.follow(snapshot.log, queued: snapshot.queuedFinishes, removed: snapshot.removedFinishes, notices: recoveryNotices)
         let incoming = recoveryNotices.filter { notice in
-          !notice.notice.isDismissed && !notice.isAnswered(by: snapshot.log) && !adoptionWorkouts.contains { $0.owns(notice) }
+          !notice.notice.isDismissed && !phoneFinishes.answers(notice, in: snapshot.log) && !adoptionWorkouts.contains { $0.owns(notice) }
         }
         if let latest = incoming.last, !notices.contains(where: { $0.id == latest.id }) {
           refusal = latest.refusal; error = message(latest.refusal)
