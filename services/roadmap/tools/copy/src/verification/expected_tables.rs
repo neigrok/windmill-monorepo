@@ -1,9 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use domain::deeds::ActivityRow;
-use domain::gallery::{Exhibit, Fork, Listing};
-use domain::ids::AccountId;
-use domain::records::{Hue, Visibility};
+use domain::gallery::Fork;
+use domain::records::Hue;
 use serde_json::{Value, json};
 use storage::activity::PgActivity;
 use sync_core::json::Json;
@@ -11,14 +10,11 @@ use sync_server::ports::store::ScopeState;
 
 use crate::errors::CopyError;
 use crate::source::SourceSnapshot;
-use crate::verification::cpp_answers::CppAnswers;
-use crate::verification::departures::Departures;
 
-// What roadmap's own tables should hold, built apart from the projections from source rows and C++ answers.
+// What roadmap's activity and forks should hold, built from the source's rows apart from the projections.
 pub struct ExpectedTables {
     activity: BTreeMap<String, Value>,
     forks: BTreeMap<String, Value>,
-    listings: BTreeMap<String, Value>,
 }
 
 impl ExpectedTables {
@@ -81,14 +77,10 @@ impl ExpectedTables {
         },
     ];
 
-    pub fn new(snapshot: &SourceSnapshot, answers: &CppAnswers) -> ExpectedTables {
-        let forks = ExpectedTables::expected_forks(snapshot);
-        let listings = ExpectedTables::expected_listings(snapshot, answers, &forks);
-
+    pub fn new(snapshot: &SourceSnapshot) -> ExpectedTables {
         ExpectedTables {
             activity: ExpectedTables::expected_activity(snapshot),
-            forks,
-            listings,
+            forks: ExpectedTables::expected_forks(snapshot),
         }
     }
 
@@ -141,60 +133,6 @@ impl ExpectedTables {
             forks.insert(tree.to_owned(), fork);
         }
         forks
-    }
-
-    // A listing for each tree of an owner's C++ list_trees the gallery lists, its dominant kind by the rule.
-    pub fn expected_listings(
-        snapshot: &SourceSnapshot,
-        answers: &CppAnswers,
-        forks: &BTreeMap<String, Value>,
-    ) -> BTreeMap<String, Value> {
-        let trees = snapshot.trees();
-        let departures = Departures::new(answers);
-
-        let mut listings = BTreeMap::new();
-        for (owner, pages) in answers.list_trees() {
-            if AccountId::new(owner).is_house() {
-                continue;
-            }
-            let listed =
-                pages.pages().iter().filter_map(|page| page.get("trees")?.as_array()).flatten();
-            for summary in listed {
-                let Some(tree) = summary.get("id").and_then(Value::as_str) else {
-                    continue;
-                };
-                let title = summary.get("title").and_then(Value::as_str).unwrap_or_default();
-                let total = summary.get("total").and_then(Value::as_u64).unwrap_or_default();
-                if title.trim_matches(&Exhibit::TITLE_BLANKS[..]).is_empty()
-                    || total < Exhibit::MIN_STEPS as u64
-                {
-                    continue;
-                }
-
-                let told = summary.get("dominantKind").unwrap_or(&Value::Null);
-                let dominant_kind = departures.ruled_dominant_kind(tree, told).unwrap_or(told);
-                let fork_count = forks.values().filter(|fork| fork["source"] == tree).count();
-                let reach = trees.get(tree).and_then(|scope| {
-                    let meta = scope.rows().iter().find(|row| row.type_name() == "meta")?;
-                    let reach = meta.json().get("f")?.get("reach")?.as_array()?.first()?;
-                    reach.as_str().map(str::to_owned)
-                });
-                let listing = json!({
-                    "tree": tree,
-                    "owner": owner,
-                    "title": title,
-                    "done": summary.get("done"),
-                    "total": total,
-                    "dominantKind": dominant_kind,
-                    "forks": fork_count,
-                    "updatedAt": summary.get("updatedAt"),
-                    "source": forks.get(tree).map(|fork| fork["source"].clone()),
-                    "reach": reach.unwrap_or_else(|| "private".to_owned()),
-                });
-                listings.insert(tree.to_owned(), listing);
-            }
-        }
-        listings
     }
 
     // The deeds one command tells by the verb table, in order; none where the C++ server skipped the row.
@@ -262,34 +200,6 @@ impl ExpectedTables {
         ExpectedTables::check_keyed("roadmap.forks", &self.forks, &written_forks)
     }
 
-    // Holds each listing to its owner's C++ list_trees summary, its dominant kind by the rule, its forks and reach.
-    pub fn check_listings(&self, written: &[Listing]) -> Result<(), CopyError> {
-        let written_listings: BTreeMap<String, Value> = written
-            .iter()
-            .map(|listing| {
-                let reach = match listing.reach() {
-                    Visibility::Private => "private",
-                    Visibility::Public => "public",
-                };
-                let json = json!({
-                    "tree": listing.tree().text(),
-                    "owner": listing.owner().as_str(),
-                    "title": listing.cover().title(),
-                    "done": listing.cover().counts().done(),
-                    "total": listing.cover().counts().total(),
-                    "dominantKind": listing.cover().dominant_kind().map(Hue::name),
-                    "forks": listing.ranking().forks(),
-                    "updatedAt": listing.ranking().updated_at().millis(),
-                    "source": listing.source().map(|source| source.text()),
-                    "reach": reach,
-                });
-                (listing.tree().text(), json)
-            })
-            .collect();
-
-        ExpectedTables::check_keyed("roadmap.listings", &self.listings, &written_listings)
-    }
-
     // Holds each written row to the one expected at its key, naming the first field that differs.
     pub fn check_keyed(
         table: &'static str,
@@ -306,9 +216,11 @@ impl ExpectedTables {
             let (Some(expected), Some(written)) = (expected.get(key), written.get(key)) else {
                 return Err(otherwise("row"));
             };
-            let differences = CppAnswers::find_differences(expected, written);
-            if let Some(first) = differences.first() {
-                return Err(otherwise(first));
+            let mut fields = expected.as_object().into_iter().flatten();
+            let differing =
+                fields.find(|(field, value)| written.get(field.as_str()) != Some(*value));
+            if let Some((field, _)) = differing {
+                return Err(otherwise(field));
             }
         }
 

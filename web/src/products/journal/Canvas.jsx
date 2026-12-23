@@ -41,7 +41,7 @@ const WHY_READ_MS = 2500;
 export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = null }) {
   const {
     today, history, loading, firstRun, readState,
-    body: typedBody, mood, energy, saveState, saveTick,
+    body: typedBody, mood, energy, saveState, landed,
     setBody, setMood, setEnergy, scalesInvitation, retire, settle,
   } = usePages();
   // While a take runs the page is the one Talk shows, its arriving words in the paint alone; once it ends, its words are lit for as
@@ -246,7 +246,7 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
             wordCount={wordCount(body)}
             isToday
             addressed={today === addressedDay}
-            trailing={<SavedNote state={saveState} tick={saveTick} />}
+            trailing={<SavedNote state={saveState} landed={landed} />}
           />
           <div className="journal-page">
             <div className="journal-composer">
@@ -325,27 +325,38 @@ function Prose({ text, highlight = null, inert = false, unsettled = [], lit = nu
   });
 }
 
-// One line per write, naming where the words actually are.
+// Where the words are, or why they are not saved.
 const SAVE_NOTES = {
   saved: t('journal.canvas.saved'),
   device: t('journal.canvas.savedOnDevice'),
   offline: t('journal.canvas.offline'),
-  unsaved: t('journal.canvas.unsaved'),
-  // The page's own bound, which its text passed: it stands on the screen alone until it is shorter.
-  tooLong: t('journal.talk.refused.pageFull'),
   // Settled on any refusal the server will repeat, not only on a page that is too long.
   refused: t('journal.canvas.refused'),
+  unsaved: t('journal.canvas.unsaved'),
+  noRoom: t('journal.canvas.noRoom'),
+  tooLong: t('journal.canvas.tooLong'),
+  accountChanged: t('journal.canvas.accountChanged'),
+  updated: t('journal.canvas.updated'),
 };
 
-function SavedNote({ state, tick }) {
-  const [visible, setVisible] = useState(false);
+const LANDED_MS = 2200;
+
+// The line beside the day. A save that landed since the room opened is told for a moment; what keeps the words from the device
+// or from the account stands for as long as it does. Nothing (`null`) is said of words on their way. Unlit, the line keeps its
+// last words, so the page below never moves for it.
+function SavedNote({ state, landed }) {
+  const opened = useRef(landed);
+  const told = useRef(SAVE_NOTES.saved);
+  if (state !== null) told.current = SAVE_NOTES[state];
+  const isKept = ['saved', 'device', 'offline'].includes(state);
+  const [isLanding, setLanding] = useState(false);
   useEffect(() => {
-    if (tick === 0) return undefined;
-    setVisible(true);
-    // Nothing retries these, so they stay until the next save changes the answer.
-    if (['refused', 'unsaved', 'tooLong'].includes(state)) return undefined;
-    const timer = setTimeout(() => setVisible(false), 2200);
+    if (!isKept || landed === opened.current) return undefined;
+    setLanding(true);
+    const timer = setTimeout(() => setLanding(false), LANDED_MS);
     return () => clearTimeout(timer);
-  }, [tick, state]);
-  return <span className={'journal-saved' + (visible ? ' is-on' : '')}> · {SAVE_NOTES[state] ?? SAVE_NOTES.saved}</span>;
+  }, [landed, state, isKept]);
+
+  const isLit = state !== null && (isLanding || !isKept);
+  return <span className={'journal-saved' + (isLit ? ' is-on' : '')} aria-hidden={!isLit}> · {told.current}</span>;
 }

@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1.7
 #
-# The gym service: the binary `windmill-gym` on a slim Debian, run as a user of its own. The context is services/gym; the
-# sync-server library its crates build against comes as the named context `sync`, what every product's service shares as
-# `service`, and the contract whose registry, tools and movements the crates embed as `contract`:
+# The gym service: the binary `windmill-gym` on a slim Debian, run as a user of its own, beside `gym-copy`, the one-off copy
+# of gym's data that Ops · roadmap copy runs on the day of the switch. The context is services/gym; the sync-server library
+# its crates build against comes as the named context `sync`, what every product's service shares as `service`, and the
+# contract whose registry, tools and movements the crates embed as `contract`:
 #   docker build --build-context sync=packages/sync --build-context service=packages/service \
 #     --build-context contract=packages/api-contract \
 #     --build-arg SENTRY_RELEASE="$(git rev-parse HEAD)" -t windmill-gym services/gym
@@ -26,11 +27,12 @@ COPY --from=contract gym/catalog-3.json gym/movements.json /src/packages/api-con
 WORKDIR /src/services/gym
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+COPY tools ./tools
 COPY migrations ./migrations
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/services/gym/target \
-    cargo build --release --locked --bin windmill-gym \
- && cp target/release/windmill-gym /usr/local/bin/
+    cargo build --release --locked --bin windmill-gym --bin gym-copy \
+ && cp target/release/windmill-gym target/release/gym-copy /usr/local/bin/
 
 ########################  runtime  ########################
 # The builder's Debian release, so the binary finds the glibc it linked against. ca-certificates lets Sentry's
@@ -42,7 +44,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10005 --no-create-home --shell /usr/sbin/nologin windmill-gym
 
-COPY --from=build /usr/local/bin/windmill-gym /usr/local/bin/
+COPY --from=build /usr/local/bin/windmill-gym /usr/local/bin/gym-copy /usr/local/bin/
 
 # glibc gives threads arenas of their own and each keeps what it freed: two, so that what one call gave back the next
 # takes, and the container's sum of memory holds (RUNBOOK.md, "Memory").

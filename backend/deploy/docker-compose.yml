@@ -418,7 +418,7 @@ services:
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
 
   # Roadmap's service (services/roadmap/RUNBOOK.md), from the image Backend CI publishes as `roadmap-<sha>`, which also
-  # carries roadmap-copy (README.md, "The product services"). Its public listener is on every network it has; its
+  # carries roadmap-copy (tools/products-copy/README.md). Its public listener is on every network it has; its
   # internal one binds its alias on internal-doors, where it asks the server's internal listener whose each credential is.
   roadmap:
     image: ${ROADMAP_IMAGE:-ghcr.io/neigrok/windmill-monorepo:roadmap-${IMAGE_TAG:-latest}}
