@@ -1,11 +1,11 @@
 {
   "ds.chart.focusedLabel": "{chart}. {point}",
-  "ds.chart.hint": "Survole ou utilise ← → pour voir une séance",
+  "ds.chart.hint": "Survole la courbe ou fais ← → pour voir une séance",
   "ds.chart.label": "graphique",
-  "ds.crash.message": "Un problème est survenu sur cet écran.",
+  "ds.crash.message": "Un truc a planté sur cet écran.",
   "ds.crash.reload": "Recharger",
   "ds.dialog.close": "Fermer",
-  "ds.tabRail.label": "Espaces",
-  "ds.tag.remove": "Retirer",
+  "ds.tabRail.label": "Les parties de Windmill",
+  "ds.tag.remove": "Enlever",
   "ds.toast.dismiss": "Fermer"
 }

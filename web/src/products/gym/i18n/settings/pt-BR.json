@@ -1,15 +1,15 @@
 {
-  "gym.settings.typedInKg": "Treinos passados, correções e metas de rotina são digitados em kg.",
+  "gym.settings.typedInKg": "Treino passado, correção e meta de ficha: tudo isso você digita em kg.",
   "gym.settings.units": "Unidades",
   "gym.settings.unitsLabel": "Unidades de peso",
   "gym.settings.restOff": "Desativado",
-  "gym.settings.notSaved": "A configuração não foi salva: {reason}.",
+  "gym.settings.notSaved": "Essa configuração não foi salva: {reason}.",
   "gym.settings.restDefault": "Descanso padrão",
-  "gym.settings.restDefaultMeta": "Para exercícios que usam o Padrão",
-  "gym.settings.restDefaultFollowed": "Para exercícios que usam o Padrão · {workout} segue esse valor",
+  "gym.settings.restDefaultMeta": "Pros exercícios que usam o Padrão",
+  "gym.settings.restDefaultFollowed": "Pros exercícios que usam o Padrão · {workout} segue esse valor",
   "gym.settings.restSound": "Som do descanso",
   "gym.settings.restSoundMeta": "Um som e uma vibração quando o descanso acaba",
   "gym.settings.saved": "Salvo",
-  "gym.settings.purpose": "As unidades e os descansos do seu registro de treinos.",
+  "gym.settings.purpose": "As unidades e o descanso dos seus treinos.",
   "gym.settings.open": "Abrir"
 }

@@ -720,8 +720,8 @@ pub trait Store: Send + Sync + 'static {
   - **Governed overlays.** `scopes.lock_governed(trees: &[Writable]) -> Vec<ScopeHead>` locks every
     overlay of the dying trees `for update`, in key order, in one statement over `scopes_overlays`.
   - **Revisions.** `revisions.find(&[RevisionKey])` reads the `{rev}` bases a join names, by key. An
-    admission that replaces a text hands its batch the prune its binding's policy asks for (§6.4), and the
-    commit applies it; no admission loads a history.
+    admission that replaces a text hands its batch the prune its binding's policy asks for (§6.4), and one
+    that forgets a text names it there; the commit applies both, and no admission loads a history.
   - **No lock before access.** A `ScopeLocks` entry is made of a `Writable`, a scope its caller may write, or
     a `Readable`, a tree he reads, which only `Reader`, the one access rule, makes. So a lock on a scope nobody
     judged does not compile (engine.md §6.1 step 3). Two maintenances answer nobody and lock what nobody
@@ -745,10 +745,12 @@ pub trait Store: Send + Sync + 'static {
     write per table, keyed by the table's key: a put, or a delete where the table has one (a revision,
     a replica, a request). A replica's results and their prune are one write, which prunes through its mark
     and then puts, and `drop_replica` prunes all of them, so no batch deletes a replica and leaves a
-    result. It holds at most one `RevisionPrune`, applied after its puts and drops: `Latest`, each field to its
-    newest n by rev, or `Within`, the fields it replaced and the budget their scopes are cut to.
+    result. It names each text whose whole history goes (`forget_text`): no revision of it stays, none this
+    batch puts included. It holds at most one `RevisionPrune`, applied to what its puts, its drops and the texts
+    it forgets leave: `Latest`, each field to its newest n by rev, or `Within`, the fields it replaced and the
+    budget their scopes are cut to.
     `apply(batch)` issues one statement per table it touches: the rows statement keeps `sync.row_serials`
-    and the revisions statement applies the prune, each in the same statement. `commit(batch)` applies and
+    and the revisions statement forgets and prunes, each in the same statement. `commit(batch)` applies and
     then commits. A sweep applies its batch and then commits an empty one, so what fails there is the COMMIT
     alone (§9.3).
     `rollback(self)` ends a write undone, and answers only once the store has released every lock
@@ -1065,8 +1067,10 @@ pub trait Projection<T>: Send + Sync {
   where step 9 mints it (engine.md §10.3), which the JS reference writes as a null stamp, and
   `Carried` where the product keeps a stored stamp, as `probe.copy` keeps its source rows' stamps and
   roadmap keeps a dead record's life. A delta's life and each register carry their own, so a delta
-  may mix them. A command replaces a text head with a `TextReplacement` (engine.md §6.4), its text,
-  `archiveNonempty` and archive metadata, checked as a text field of the type's own.
+  may mix them. A command replaces a text head with a `TextReplacement` (engine.md §6.4), checked as a text
+  field of the type's own: its text, and the `HistoryWrite` that says what becomes of the history it adds to.
+  `Archive` and `ArchiveNonempty` are engine.md's `archiveNonempty`, false and true, each with the archive
+  metadata, and `Forget` is the library's own (Forgotten texts, below).
 - **Commands.** `Commands` and `Inverses` are each one dispatching trait. When a product's part of the
   binding is built, a `CommandTable` resolves that port's command ids into the product's own
   `ProductCommand` enum, which says whether it names inverses. It refuses a registry command the product
@@ -1131,6 +1135,20 @@ pub trait Projection<T>: Send + Sync {
   `BudgetPrune::find_past` is the rule, a pure function over ordered revisions. The memory store runs it, and
   PostgreSQL's statement is held to it over random lives (§12.4). A merge over a pruned base is refused
   `base-unknown`, as over one that never stood (engine.md §6.11).
+- **Forgotten texts.** What a binding keeps is a policy; that a text's history goes is a write's to say. A
+  command's replacement says it by `HistoryWrite::Forget`, whatever the policy, and no rule can.
+  - It holds for the field's whole history: every revision kept before, and the head this admission replaced,
+    whichever of its writes came first. A text written after it in the same admission starts a new history. A
+    `CommandDelta` holds one write a field and the last given stands, so to forget a text and write it again
+    takes two.
+  - It goes in the batch that writes the row (§6.1). An admission that only forgets prunes nothing. One that
+    also replaces another text prunes for that text, and its budget weighs no revision of the forgotten one.
+  - A refused intent, a record whose values stay as they were and an answer given again forget nothing.
+  - A merge over a forgotten base is refused `base-unknown`, as over a pruned one, in the same admission too. An
+    undo that writes the text back starts a new history, whose first revision is the head it replaces.
+  - Of `EFFECT_MAX_BYTES` it takes the bytes of `{text, replace: true, forget: true}`.
+  - No log line tells of it: none names the field, counts what went or prints a forgotten text (§10). From its
+    commit on, no read of the store finds what went. A backup taken earlier still holds it.
 - **Engine commands.** The capture and restore commands of engine.md §6.4 belong to the library. A
   registry that marks a command `engine: capture` or `engine: restore` gets them, so a product writes
   none of that code. `admission::command` is the one place that chooses: an `IntentCall` is the product's,
@@ -1370,10 +1388,11 @@ rows, and none reads past its keys: a keyed statement takes its scope id per key
 its keys' index entries however the store's scopes are sized. Each keyed call takes all its keys, of
 every type, at once: `lock_ids` and `find_holders` for
 every global id the scope does not hold, `find_max_serials` for every serial group, `revisions.find` for
-every base. A batch's serial entries ride its rows statement and its revision prune its revisions
-statement, so a commit stays one statement per table. A budget's prune is the one that reads past its keys: one
-entry of the key's index for each text its scope keeps, which the budget itself bounds, however many the scope
-has ever replaced (§6.4). A command's reads are its own fixed count: each
+every base. A batch's serial entries ride its rows statement, and the texts it forgets and its revision prune
+its revisions statement, so a commit stays one statement per table. A budget's prune is the one that reads past
+its keys: one entry of the key's index for each text its scope keeps, which the budget itself bounds, however
+many the scope has ever replaced (§6.4). A forgotten text reads the entries of its own revisions and the rows it
+deletes, and no other text's. A command's reads are its own fixed count: each
 finds by key in the product's read model or takes a whole tree at once. A statement is one round trip
 once its connection has prepared it and two the first time; a connection's return to the pool costs
 one more, off the request's path. `sync_conformance` counts the statements themselves, at the
@@ -1832,7 +1851,7 @@ The library runs engine.md §6.10's G3, G4 and G5 as `actions::sweep`. `Sweep::n
 now. A `Sweep` is one pass over what is expired: the service owns the timer, makes a `Sweep` at each tick
 and runs turns of it while there is more. G6 is not a sweep: text revisions follow the binding's policy
 (§6.4), pruned in the transaction that replaces a text. So a budget's age is no deadline: a scope whose texts
-nobody replaces again keeps what it has.
+nobody replaces again, or forgets, keeps what it has.
 
 | Kind | What expires | Since | Kept | A batch | What goes |
 |---|---|---|---|---|---|
@@ -2404,10 +2423,15 @@ On a real PostgreSQL these tests show that the locks hold and every failure roll
   tree of his and the same two layouts of other accounts, and answering as the memory store does;
 - the journal's vectors of kept revisions, each played through both stores, and 300 random batches under a budget
   of each bound alone and of all at once, both stores keeping the same texts after each: ties of time and rev, a
-  clock that steps back, texts put again and dropped, and two scopes in one batch;
+  clock that steps back, texts put again, dropped and forgotten, and two scopes in one batch;
+- one life of two texts, forgotten alone, twice, both at once and beside a replaced one in either order, refused,
+  answered again and undone, admitted through both stores alike, exported and imported, each audit clean;
 - a replaced text in accounts of 9, 499 and 500 kept ones under a budget of 500, under both plans and beside the
   same two layouts, the table vacuumed: one index entry for each it keeps, no row and no TOAST chunk of any, and
   beside those only the row and the chunks of the one it removes;
+- a text of 300 revisions forgotten in an account of 500, and all 201 texts of it at once, under both plans and
+  beside the same two layouts: their own entries and rows alone, and with a replaced text beside the one, an entry
+  more for each text the account held;
 - `find_rows_in_scopes` probing each key and each scope it finds once, under both plans before and after an
   `ANALYZE`, for 6 keys and for 602 past two slices, beside 2,000 other accounts' trees, and answering as the
   memory store does for a dead, a missing, a repeated and another owner's key and for none;

@@ -72,7 +72,7 @@
 .gym-root .gym-plan-home .gym-routine.has-proposal { background: var(--gym-raised); box-shadow: inset 0 0 0 1px var(--gym-line-strong); }
 .gym-root .gym-plan-home .gym-routine-open { padding: 0; gap: 8px; border-radius: 0; }
 .gym-root .gym-plan-home .gym-routine-open:hover { background: transparent; }
-.gym-root .gym-plan-home .gym-routine-card-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.gym-root .gym-plan-home .gym-routine-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
 .gym-root .gym-plan-home .gym-routine-name { min-width: 0; font: var(--gym-type-subhead); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gym-root .gym-plan-home .gym-routine-trained { flex: none; font: var(--gym-type-small); color: var(--gym-ink-faint); white-space: nowrap; }
 .gym-root .gym-plan-home .gym-routine-card-body { display: flex; align-items: center; gap: 16px; }

@@ -1,15 +1,15 @@
 {
-  "gym.settings.typedInKg": "Прошлые тренировки, исправления и цели в комплексах вводятся в кг.",
+  "gym.settings.typedInKg": "Прошлые тренировки, правки и цели в планах вводи в кг.",
   "gym.settings.units": "Единицы",
   "gym.settings.unitsLabel": "Единицы веса",
   "gym.settings.restOff": "Выкл.",
   "gym.settings.notSaved": "Настройка не сохранилась — {reason}.",
-  "gym.settings.restDefault": "Отдых по умолчанию",
-  "gym.settings.restDefaultMeta": "Для упражнений с отдыхом «По умолчанию»",
-  "gym.settings.restDefaultFollowed": "Для упражнений с отдыхом «По умолчанию» · действует в тренировке «{workout}»",
-  "gym.settings.restSound": "Звук отдыха",
+  "gym.settings.restDefault": "Обычный отдых",
+  "gym.settings.restDefaultMeta": "Для упражнений, где отдых «Обычный»",
+  "gym.settings.restDefaultFollowed": "Для упражнений, где отдых «Обычный» · и сейчас, в тренировке «{workout}»",
+  "gym.settings.restSound": "Звук в конце отдыха",
   "gym.settings.restSoundMeta": "Сигнал и вибрация, когда отдых закончится",
   "gym.settings.saved": "Сохранено",
-  "gym.settings.purpose": "Единицы и отдых в твоём журнале тренировок.",
+  "gym.settings.purpose": "В чём считать вес и сколько отдыхать.",
   "gym.settings.open": "Открыть"
 }

@@ -13,8 +13,8 @@ Their shapes, conventions, constants and gym's binding are the engine corpus's
 |---|---|---|
 | `admit.json` | server | Every case of `sync/corpus/gym/admit.json`, in its order and with its outcome, then the cases below. |
 
-Version 16 answers every case here as version 17 does, with the same result, rows and digest: the shared composition
-still serves gym until its service does, and a store moves from one to the other as it stands.
+Version 16 answers every case here but the last three as version 17 does, with the same result, rows and digest: the
+shared composition still serves gym until its service does, and a store moves from one to the other as it stands.
 `sync/reference/test/gym/rails.test.js` holds both to it, and `sync/reference/test/fuzz/gym.test.js` over random
 histories.
 
@@ -29,3 +29,10 @@ as is any `threadId` a replica writes, since the field is the server's.
 ## A seed's first name
 
 An `exerciseName` that holds a loading and no `name` takes its first name as a change: a blank one is `invalid`.
+
+## A create that lacks a register
+
+From version 17 a create carries every register gym reads its record by (engine.md A.2, "Whole creates"), before any other
+rule is asked: a set without `reps`, a movement without `pattern` and a routine without `name` are `invalid`. Version 16
+admits the three. `sync/reference/gym/rails.js` holds the rule, over the version 16 binding of
+`sync/reference/gym/product.js`.

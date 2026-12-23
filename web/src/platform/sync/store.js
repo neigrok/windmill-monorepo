@@ -248,6 +248,10 @@ export class StoreName {
     return new StoreName();
   }
 
+  isShared() {
+    return this.rails === null;
+  }
+
   database() {
     return this.qualified('wm-sync');
   }
@@ -264,7 +268,7 @@ export class StoreName {
   }
 
   qualified(prefix) {
-    return this.rails === null ? prefix : `${prefix}/${this.rails}`;
+    return this.isShared() ? prefix : `${prefix}/${this.rails}`;
   }
 }
 

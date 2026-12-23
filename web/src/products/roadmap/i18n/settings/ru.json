@@ -1,12 +1,12 @@
 {
-  "roadmap.export.action": "Экспорт деревьев",
-  "roadmap.export.detail": "Архив .zip с Markdown, по файлу на дерево, с инструкциями.",
-  "roadmap.export.done": "{count, plural, one {Экспортирована # карта.} few {Экспортировано # карты.} many {Экспортировано # карт.} other {Экспортировано # карты.}}",
-  "roadmap.export.failed": "Не удалось подготовить экспорт — попробуй ещё раз.",
-  "roadmap.export.label": "Экспорт",
-  "roadmap.export.nothing": "Карт для экспорта пока нет.",
-  "roadmap.export.partial": "Экспортировано {count} из {total, plural, one {# карты} few {# карт} many {# карт} other {# карты}}.",
-  "roadmap.export.preparing": "Подготовка…",
-  "roadmap.settings.purpose": "Твои деревья в виде файлов.",
-  "roadmap.settings.purposeSignedOut": "Твои деревья в этом браузере в виде файлов."
+  "roadmap.export.action": "Скачать роадмапы",
+  "roadmap.export.detail": "Архив .zip с Markdown: по файлу на роадмап, вместе с инструкциями.",
+  "roadmap.export.done": "{count, plural, one {Скачан # роадмап.} few {Скачано # роадмапа.} many {Скачано # роадмапов.} other {Скачано # роадмапа.}}",
+  "roadmap.export.failed": "Файл не собрался — попробуй ещё раз.",
+  "roadmap.export.label": "Скачать",
+  "roadmap.export.nothing": "Скачивать пока нечего.",
+  "roadmap.export.partial": "Скачано {count} из {total, plural, one {# роадмапа} few {# роадмапов} many {# роадмапов} other {# роадмапа}}.",
+  "roadmap.export.preparing": "Готовим…",
+  "roadmap.settings.purpose": "Твои роадмапы, файлами.",
+  "roadmap.settings.purposeSignedOut": "Твои роадмапы из этого браузера, файлами."
 }

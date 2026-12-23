@@ -82,6 +82,8 @@ drogon::HttpResponsePtr appleTicketRefusal(AppleTicketOutcome outcome) {
       return error(drogon::k409Conflict, "that Apple ID already opens another account", "identity-taken");
     case AppleTicketOutcome::noAccount:
       return error(drogon::k404NotFound, "No account at this email", "no-account");
+    case AppleTicketOutcome::erasureOwed:
+      return accountErasing();
     case AppleTicketOutcome::expired:
     case AppleTicketOutcome::codeRefused:
     case AppleTicketOutcome::completed:

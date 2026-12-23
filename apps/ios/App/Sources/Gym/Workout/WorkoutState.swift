@@ -83,7 +83,12 @@ nonisolated struct WorkoutWalk: Equatable, Sendable {
   var order: [ID<Exercise>] = []
   var selected: ID<Exercise>?
   var hidden = false
-  static func key(_ session: ID<Session>) -> String { "rack:\(session.record)" }
+  // The plan the workout started with, kept from the first change this phone makes to it.
+  var startedPlan: SessionPlan?
+  // Gym's other device rows share the prefix; a walk is the one that holds an order.
+  static let rowPrefix = "rack:"
+  static func isWalk(_ row: JSON) -> Bool { if case .array? = row["order"] { true } else { false } }
+  static func key(_ session: ID<Session>) -> String { rowPrefix + "\(session.record)" }
   // Engine §7.7 write map step 1's keys for gym: a start the server joined to the workout already open takes the walk this
   // phone kept under the id it minted to the joined workout.
   static let renameDeviceKey: DeviceKeyRename = { product, key, type, from, to in
@@ -96,9 +101,11 @@ nonisolated struct WorkoutWalk: Equatable, Sendable {
     order = try object["order"]?.asArray().map { ID<Exercise>(RecordID(try $0.asString())) } ?? []
     selected = try object["selected"].flatMap { $0.isNull ? nil : ID<Exercise>(RecordID(try $0.asString())) }
     hidden = try object["hidden"]?.asBool() ?? false
+    startedPlan = try SessionPlan.decode(object["startedPlan"])
   }
   var json: JSON {
-    .object(["order": .array(order.map(\.json)), "selected": selected?.json ?? .null, "hidden": .bool(hidden)])
+    .object(["order": .array(order.map(\.json)), "selected": selected?.json ?? .null, "hidden": .bool(hidden),
+             "startedPlan": startedPlan?.json ?? .null])
   }
   mutating func merge(session: Session, sets: [TrainingSet]) {
     for id in (session.plan?.entries.map(\.exerciseId) ?? []) + sets.map(\.exerciseId) where !order.contains(id) { order.append(id) }
@@ -126,17 +133,6 @@ nonisolated struct WorkoutWalk: Equatable, Sendable {
   }
 }
 
-extension Reader {
-  // The workouts whose `gym.finish` the log holds unanswered: the finish this phone predicted, or one an earlier build
-  // queued without its prediction.
-  nonisolated func queuedFinishes() throws -> Set<ID<Session>> {
-    Set(try commands().compactMap { queued in
-      guard queued.command.name == Gym.Commands.finish, let id = queued.command.args["sessionId"] else { return nil }
-      return try? ID(RecordID(json: id))
-    })
-  }
-}
-
 struct KeepWorkoutWalk: Action {
   let sessionId: ID<Session>
   let walk: WorkoutWalk
@@ -148,17 +144,56 @@ struct KeepWorkoutWalk: Action {
   }
 }
 
-// One edit of this workout's plan and the walk it leaves, in one gesture: a movement the plan gains, loses or swaps does the
-// same in the walk.
-struct ReviseWorkout: Action {
-  let revision: ReviseWorkoutPlan
-  let walk: WorkoutWalk?
+// Every walk but the open workout's, forgotten as a receipt closes: its own, one whose receipt the app closed on before, and
+// one whose workout has been discarded since, here or on another phone.
+struct ForgetPastWalks: Action {
   var scope: ScopeRef { Gym.scope }
-  func load(_ read: Reader) throws -> OpenWorkout { try revision.load(read) }
-  func decide(_ loaded: OpenWorkout, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
-    switch try revision.decide(loaded, ids: ids) {
+  func load(_ read: Reader) throws -> [String] {
+    let rows = try read.devices(prefix: WorkoutWalk.rowPrefix)
+    let open = Set(try read.repository(Session.self).all(in: .drawn).filter(\.isOpen).map { WorkoutWalk.key($0.id) })
+    return rows.members.filter { WorkoutWalk.isWalk($0.value) && !open.contains($0.key) }.map(\.key)
+  }
+  func decide(_ keys: [String], ids: IDSource) -> Decision<Void, GymRefusal> {
+    guard !keys.isEmpty else { return .unchanged(()) }
+    var plan = Plan()
+    for key in keys { plan.device(key, nil) }
+    return .write(plan)
+  }
+}
+
+// The open workout's discard and, in the same act, the walk this phone kept for it.
+struct DiscardWorkout: ActAction {
+  let id: ID<Session>
+  func load(_ read: ActReader) throws -> TrainingState { try DiscardOpenSession(id).load(read) }
+  func decide(_ loaded: TrainingState, ids: ActIDSource) throws(Violation) -> ActDecision<Void, GymRefusal> {
+    let discard: [ScopedPlan]
+    switch try DiscardOpenSession(id).decide(loaded, ids: ids) {
+    case .write(let act, _): discard = act.segments
+    case .unchanged: discard = []
+    case .refuse(let refusal): return .refuse(refusal)
+    }
+    var forgotten = Plan(); forgotten.device(WorkoutWalk.key(id), nil)
+    return .write(ActPlan(discard + [ScopedPlan(Gym.scope, forgotten)]), ())
+  }
+}
+
+// One change of this workout's plan, the lifter's edit or an applied proposal, and the walk it leaves, in one gesture: a
+// movement the plan gains, loses or swaps does the same in the walk, which keeps the plan the workout started with.
+struct ChangeWorkoutPlan<Change: Action>: Action where Change.Result == Void, Change.Refusal == GymRefusal {
+  let sessionId: ID<Session>
+  let change: Change
+  var walk: WorkoutWalk? = nil
+  var scope: ScopeRef { change.scope }
+  func load(_ read: Reader) throws -> (change: Change.Loaded, session: Session?, walk: WorkoutWalk) {
+    (try change.load(read), try read.repository(Session.self).find(sessionId, in: .drawn),
+     try WorkoutWalk(read.device(WorkoutWalk.key(sessionId))))
+  }
+  func decide(_ loaded: (change: Change.Loaded, session: Session?, walk: WorkoutWalk), ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+    switch try change.decide(loaded.change, ids: ids) {
     case .write(var plan, _):
-      if let walk { plan.device(WorkoutWalk.key(revision.sessionId), walk.json) }
+      var next = walk ?? loaded.walk
+      next.startedPlan = loaded.session?.startedPlan(kept: loaded.walk.startedPlan)
+      plan.device(WorkoutWalk.key(sessionId), next.json)
       return .write(plan)
     case let decision: return decision
     }
@@ -574,7 +609,7 @@ struct LogWorkoutSet: Action {
       report("refused"); return false
     }
     let revision = ReviseWorkoutPlan(sessionId: session.id, base: base, operations: operations)
-    guard let result = gym.run(ReviseWorkout(revision: revision, walk: next)) else { message = gym.error; report("failed"); return false }
+    guard let result = gym.run(ChangeWorkoutPlan(sessionId: session.id, change: revision, walk: next)) else { message = gym.error; report("failed"); return false }
     guard result.refusal == nil else { message = gym.error; report("refused"); return false }
     if let next { walk = next }
     report("ok")
@@ -641,7 +676,7 @@ struct LogWorkoutSet: Action {
     receiptOwed = false
     guard receipt == nil, handoff == nil else { return }
     receipt = WorkoutReceiptData(session: session, sets: sets, suggestsKeep: gym.suggestsKeep(session.id),
-                                 routine: gym.routines.first { $0.id == session.routineId })
+                                 routine: gym.routines.first { $0.id == session.routineId }, started: walk.startedPlan)
     message = nil
     gym.telemetry.event("gym_session_finished", properties: ["screen": "workout", "outcome": "ok"])
   }
@@ -649,12 +684,21 @@ struct LogWorkoutSet: Action {
   func closeReceipt() {
     guard receipt != nil else { return }
     receipt = nil; if handoff == nil { handoff = .detail(sessionId) }; message = nil
+    walk.startedPlan = nil
+    // A walk that could not be forgotten waits for the next receipt.
+    do { _ = try gym.runner.run(ForgetPastWalks()) } catch { gym.report("gym_action", error) }
   }
-  func accountChanged() {
-    gym.coachUnavailable = false
+  // Discard removes the workout its question named, open here or finished elsewhere since, as one act: none of it waits
+  // here after, not a rack save, a receipt or a way out.
+  func discard(_ id: ID<Session>) {
+    guard let result = gym.run(DiscardWorkout(id: id)), result.refusal == nil else { message = gym.error; return }
+    if sessionId == id { clear() }
+  }
+  func accountChanged() { gym.coachUnavailable = false; clear(); restore() }
+  private func clear() {
     sessionId = nil; walk = WorkoutWalk(); drafts = [:]; offerSession = nil; offerSets = []
     restoreRack(weightKg: Prefill.emptyBarKg, reps: Prefill.emptyBarReps); paging = false
-    receipt = nil; receiptOwed = false; predictedFinish = nil; handoff = nil; message = nil; finishQueued = false; restore()
+    receipt = nil; receiptOwed = false; predictedFinish = nil; handoff = nil; message = nil; finishQueued = false
   }
 }
 

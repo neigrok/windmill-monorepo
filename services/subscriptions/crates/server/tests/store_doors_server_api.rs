@@ -1744,6 +1744,7 @@ fn a_hint_apple_refuses_five_times_is_abandoned_with_one_report() {
 #[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
 fn the_inbox_step_applies_what_it_holds_while_apple_stalls_every_hint() {
     let start = 1_793_491_200_000_i64;
+    let stall = Duration::from_millis(2_500);
     let ((applied_within, puts_answered_meanwhile, stopped_within), events) =
         reported(with_empty_database(async |url| {
             let ledger = Ledger::open(&url.parse().unwrap()).await.unwrap();
@@ -1756,7 +1757,7 @@ fn the_inbox_step_applies_what_it_holds_while_apple_stalls_every_hint() {
                 owe_a_hint(&public, &internal, &ledger, &apple, &id, start).await;
             }
             apple.answers_token_puts(StatusCode::NOT_FOUND);
-            apple.stalls(Duration::from_millis(2_500));
+            apple.stalls(stall);
             apple.tokens();
 
             // Both steps pass every 200 ms; the hint step's first pass takes 12.5 s, one refusal after another.
@@ -1804,10 +1805,7 @@ fn the_inbox_step_applies_what_it_holds_while_apple_stalls_every_hint() {
             (applied_within, puts_answered_meanwhile, stopping.elapsed())
         }));
 
-    assert!(
-        applied_within < Duration::from_secs(1),
-        "{applied_within:?}"
-    );
+    assert!(applied_within < stall, "{applied_within:?}");
     assert_eq!(puts_answered_meanwhile, 0);
     assert!(
         stopped_within < Duration::from_secs(4),

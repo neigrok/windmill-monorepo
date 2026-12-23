@@ -536,7 +536,7 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     try await Task.sleep(for: .milliseconds(450))
     window.layoutIfNeeded()
     let words = try recognizedWords(in: window, attachment: "receipt-review").map(\.text).joined(separator: " ").lowercased()
-    XCTAssertTrue(words.contains("personal record"), "The record never showed: \(words)")
+    XCTAssertTrue(words.contains("116.7") && words.contains("past"), "The record never showed: \(words)")
     XCTAssertEqual(ReviewWire.paths.withLock { $0 }, ["/v1/gym/sessions/\(id.record)/review"])
   }
 

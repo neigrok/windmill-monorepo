@@ -127,8 +127,9 @@ final class RoutineEditingSession: Identifiable {
 }
 
 // The routine editor (02L.2, 02L.3): the name, the movements as Lift-shaped rows under their Edit button, with swipe to
-// remove and Add movement at the section's end, the routine's History and Delete routine; Cancel and Save in the bar.
-// Add movement pushes the picker (02L.4); a row, a pick or Create opens the movement form as a sheet (02L.5).
+// remove and Add Movement at the section's end, the routine's History and Delete routine; Cancel and Save in the bar. With
+// no movement yet (R.19), Add Movement stands on the canvas under the name, with no heading and no card. Add Movement
+// pushes the picker (02L.4); a row, a pick or Create opens the movement form as a sheet (02L.5).
 struct RoutineEditor: View {
   let gym: GymModel
   @Bindable var editing: RoutineEditingSession
@@ -140,7 +141,7 @@ struct RoutineEditor: View {
   var body: some View {
     NavigationStack {
       plan
-        .navigationTitle(editing.draft.isNew ? "New routine" : "Edit routine").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(editing.draft.isNew ? "New Routine" : "Edit routine").navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("routine-builder")
         .sheetCommit("Save", identifier: "save-routine", disabled: gym.accountTransition || !editing.isDirty, style: .word,
                      dismiss: cancel, commit: save)
@@ -175,7 +176,8 @@ struct RoutineEditor: View {
   }
 
   var plan: some View {
-    Form {
+    let empty = editing.draft.current.entries.isEmpty
+    return Form {
       Group {
         Section {
           TextField("Routine name", text: $editing.draft.current.name).focused($nameFocused).submitLabel(.done)
@@ -191,13 +193,16 @@ struct RoutineEditor: View {
             }.accessibilityIdentifier("builder-movement-\(entry.exerciseId)")
               .trashSwipe("Remove movement") { editing.remove(IndexSet(integer: index)) }
           }.onDelete { editing.remove($0) }.onMove { editing.move(from: $0, to: $1) }
-          Button("Add movement", systemImage: "plus.circle.fill") { nameFocused = false; editing.pickMovement() }
+          Button("Add Movement", systemImage: "plus.circle.fill") { nameFocused = false; editing.pickMovement() }
             .accessibilityIdentifier("add-movement").disabled(editing.full)
+            .listRowBackground(empty ? Color.clear : GymPalette.card)
         } header: {
-          HStack {
-            Text("Movements")
-            Spacer()
-            if !editing.draft.current.entries.isEmpty { EditButton().font(.body).textCase(nil).accessibilityIdentifier("edit-movements") }
+          if !empty {
+            HStack {
+              Text("Movements")
+              Spacer()
+              EditButton().font(.body).textCase(nil).accessibilityIdentifier("edit-movements")
+            }
           }
         }
         let history = gym.routineHistory(editing.draft.id).prefix(20), dates = gym.dates

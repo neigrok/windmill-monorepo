@@ -28,6 +28,7 @@ use crate::ports::store::{
     Epoch, FoundRows, HeldScope, Revision, RevisionKey, RowAddress, RowWrite, ScopeHead,
     ScopeLocks, Stored, StoredRow, TextField,
 };
+use crate::revisions::HistoryChange;
 
 // One admission's working set: the intent, what its locks loaded and what its stages decided.
 #[derive(Debug)]
@@ -642,7 +643,7 @@ pub struct JoinedRecord {
     after: Row,
     is_new: bool,
     row_write: Option<RowWrite>,
-    archived: Vec<Revision>,
+    histories: BTreeMap<TextField, HistoryChange>,
     ops: BTreeSet<Op>,
     created_by: BTreeSet<Source>,
     parent: Option<Json>,
@@ -663,7 +664,7 @@ impl JoinedRecord {
             after,
             is_new,
             row_write,
-            archived: Vec::new(),
+            histories: BTreeMap::new(),
             ops: BTreeSet::new(),
             created_by: BTreeSet::new(),
             parent: None,
@@ -682,20 +683,20 @@ impl JoinedRecord {
         })
     }
 
-    // What the earlier joins of this record archived and which ops wrote it, kept by a later one.
+    // What the earlier joins of this record made of its texts' histories and which ops wrote it, kept by a later one.
     pub fn with_earlier(mut self, earlier: Option<&JoinedRecord>) -> Self {
         let Some(earlier) = earlier else {
             return self;
         };
-        self.archived.extend(earlier.archived.iter().cloned());
+        self.histories.extend(earlier.histories.clone());
         self.ops.extend(earlier.ops.iter().copied());
         self.created_by.extend(earlier.created_by.iter().copied());
         self
     }
 
-    // The superseded text heads this record's joins pushed out, for the revision table.
-    pub fn with_archived(mut self, archived: Vec<Revision>) -> Self {
-        self.archived.extend(archived);
+    // What this join makes of its texts' histories, in place of what an earlier one made of the same text's.
+    pub fn with_histories(mut self, histories: BTreeMap<TextField, HistoryChange>) -> Self {
+        self.histories.extend(histories);
         self
     }
 
@@ -746,8 +747,8 @@ impl JoinedRecord {
         Some(measured_length)
     }
 
-    pub fn archived(&self) -> &[Revision] {
-        &self.archived
+    pub fn histories(&self) -> &BTreeMap<TextField, HistoryChange> {
+        &self.histories
     }
 
     pub fn ops(&self) -> &BTreeSet<Op> {

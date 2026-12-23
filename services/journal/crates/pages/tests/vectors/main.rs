@@ -72,6 +72,7 @@ fn a_page_s_values_and_its_clock_answer_as_every_device_s_do() {
                 "PendingClaim.reconcileBody"
                 | "PendingClaim.edit"
                 | "EditorDraft.adopt"
+                | "EditorDraft.typedOver"
                 | "JournalWriting.editorTakesPage"
                 | "deviceRow",
             )
@@ -90,7 +91,7 @@ fn a_page_s_values_and_its_clock_answer_as_every_device_s_do() {
         assert_eq!(answer.ok().as_ref(), expected, "{name}");
     }
 
-    assert_eq!(cases.len(), 176);
+    assert_eq!(cases.len(), 180);
     assert_eq!(answered_count, 67);
     assert_eq!(
         left_to_the_engine,

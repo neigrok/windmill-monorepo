@@ -59,6 +59,8 @@ final class GymModel {
   var workoutHidden = false
   // The workouts whose `gym.finish` the log holds unanswered.
   var queuedFinishes: Set<ID<Session>> = []
+  // The workouts Finish ended here that the log has not settled: their refusals are told, a discard's are not.
+  @ObservationIgnored private var phoneFinishes = PhoneFinishes()
   var coachUnavailable = false
   var isAnonymous = true
   var account: String?
@@ -265,7 +267,7 @@ final class GymModel {
                       GymPreferences.type: try read.repository(GymPreferences.self).all(in: .stored).count]
         let training = try TrainingLog(read)
         let hidden = try training.open.map { try WorkoutWalk(read.device(WorkoutWalk.key($0.id))).hidden } ?? false
-        return (log: training, queuedFinishes: try read.queuedFinishes(), catalogue: try Catalogue(read),
+        return (log: training, queuedFinishes: try read.queuedFinishes(), removedFinishes: try read.removedFinishes(), catalogue: try Catalogue(read),
                 routines: Routine.ordered(try read.repository(Routine.self).all(in: .drawn)),
                 notes: try read.repository(Note.self).all(in: .drawn), bodyweight: try Bodyweight(read),
                 preferences: try read.repository(GymPreferences.self).find(ID("prefs"), in: .drawn) ?? GymPreferences(),
@@ -290,7 +292,10 @@ final class GymModel {
         publish(\.account, replica.meta.state == .bound ? replica.meta.account : nil)
         publish(\.authPaused, replica.meta.authPaused)
         publish(\.recoveryNotices, replica.notices.filter { $0.scope == Gym.scope }.map { DomainNotice<GymRefusal>($0, registry: SyncSchema.registry) })
-        let incoming = recoveryNotices.filter { notice in !notice.notice.isDismissed && !adoptionWorkouts.contains { $0.owns(notice) } }
+        phoneFinishes.follow(snapshot.log, queued: snapshot.queuedFinishes, removed: snapshot.removedFinishes, notices: recoveryNotices)
+        let incoming = recoveryNotices.filter { notice in
+          !notice.notice.isDismissed && !phoneFinishes.answers(notice, in: snapshot.log) && !adoptionWorkouts.contains { $0.owns(notice) }
+        }
         if let latest = incoming.last, !notices.contains(where: { $0.id == latest.id }) {
           refusal = latest.refusal; error = message(latest.refusal)
         }
@@ -308,13 +313,23 @@ final class GymModel {
   // `failure` names the static operation an unexpected failure reports under; a feature with its own names passes one.
   @discardableResult
   func run<A: Action>(_ action: A, failure operation: String = "gym_action") -> Outcome<A.Result, GymRefusal>? where A.Refusal == GymRefusal {
-    guard !accountTransition else { error = String(localized: "Wait for the account change to finish."); return nil }
     precondition(action.scope == Gym.scope, "Gym runs actions in its own scope")
+    return write(failure: operation, refusal: \.refusal) { try runner.run(action) }
+  }
+
+  // An act writes its plans together or none of them.
+  @discardableResult
+  func run<A: ActAction>(_ act: A) -> ActOutcome<A.Result, GymRefusal>? where A.Refusal == GymRefusal {
+    write(failure: "gym_action", refusal: \.refusal) { try runner.runAct(act) }
+  }
+
+  private func write<Written>(failure operation: String, refusal path: KeyPath<Written, GymRefusal?>, _ commit: () throws -> Written) -> Written? {
+    guard !accountTransition else { error = String(localized: "Wait for the account change to finish."); return nil }
     refusal = nil; error = nil
     do {
-      let outcome = try runner.run(action)
-      if let refused = outcome.refusal { refusal = refused; error = message(refused) }
-      telemetry.event("gym_action", properties: ["screen": "gym", "outcome": outcome.refusal == nil ? "ok" : "refused"])
+      let outcome = try commit()
+      if let refused = outcome[keyPath: path] { refusal = refused; error = message(refused) }
+      telemetry.event("gym_action", properties: ["screen": "gym", "outcome": refusal == nil ? "ok" : "refused"])
       refresh()
       return outcome
     } catch {

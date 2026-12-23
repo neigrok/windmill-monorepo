@@ -981,7 +981,7 @@ mod tests {
     use domain::plans::planned::Grant;
     use domain::reads::reading::TreeRead;
     use domain::reads::summaries::TreeSummaries;
-    use domain::records::{Meta, Step, Tree};
+    use domain::records::{Meta, Step, Tree, Visibility};
     use domain::roadmap::Roadmap;
     use domain::time::RecordStamp;
 
@@ -990,7 +990,7 @@ mod tests {
     use super::*;
     use crate::sessions::CredentialKey;
 
-    // Ann's one roadmap, whose one task's description is past get_nodes' budget. Every tool that writes is unreached.
+    // Ann's big roadmap, one task past get_nodes' budget, and her public one, past a page's. No tool that writes is reached.
     struct BigRoadmap;
 
     impl BigRoadmap {
@@ -1011,10 +1011,30 @@ mod tests {
                 vec![],
             );
 
+            let public = TreeId::new("t_0000000000000002").unwrap();
+            let tasks = ["Task 1", "Task 2", "Task 3", "Task 4"].map(|id| {
+                Step::new(StepId::new(id).unwrap(), RecordStamp::Unstamped)
+                    .with_ord(FracKey::new("a0"))
+                    .with_description("x".repeat(1_500_000))
+            });
+            let public_meta = Meta::new("Public roadmap".to_owned())
+                .with_guide("Public guide".to_owned())
+                .with_visibility(Visibility::Public)
+                .with_reach(Visibility::Public);
+            let public_roadmap = Roadmap::new(
+                public,
+                Some(public_meta),
+                tasks.to_vec(),
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+            );
+
             Account::new(
                 AccountId::new("A"),
-                vec![Tree::new(home, None)],
-                vec![roadmap.unwrap()],
+                vec![Tree::new(home, None), Tree::new(public, None)],
+                vec![roadmap.unwrap(), public_roadmap.unwrap()],
             )
             .unwrap()
         }
@@ -1276,6 +1296,46 @@ mod tests {
                 "roadmap_get_nodes: no such tree \"big-roadmap\"",
                 "roadmap_get_nodes: nodeIds must contain 1 to 200 unique node ids",
                 "roadmap_get_nodes: no such tree \"t_00000000000000ff\"",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_status_burned_with_the_old_door_is_refused_wherever_one_is_sent() {
+        let endpoint = Endpoint::new(
+            BigRoadmap,
+            BigRoadmap,
+            AppOrigin::new("https://app.example"),
+        );
+        let caller = Caller::new(AccountId::new("A"), &[Grant::Read, Grant::Write]);
+        let tree = "t_0000000000000001";
+
+        let sent = [
+            (
+                "roadmap_update_nodes",
+                json!({"treeId": tree, "updates": [{"nodeId": "big-task", "status": "active"}]}),
+            ),
+            (
+                "roadmap_import_subgraph",
+                json!({"treeId": tree, "nodes": [{"id": "big-task", "seedStatus": "inProgress"}]}),
+            ),
+            (
+                "roadmap_import_subgraph",
+                json!({"treeId": tree, "nodes": [], "progress": [{"nodeId": "big-task", "status": "active"}]}),
+            ),
+        ];
+        let mut refused = Vec::new();
+        for (tool, arguments) in sent {
+            let answered = endpoint.call(tool, &arguments, &caller).await;
+            refused.push(answered.envelope(&json!(1))["result"]["content"][0]["text"].clone());
+        }
+
+        assert_eq!(
+            refused,
+            [
+                "roadmap_update_nodes: updates[0].status \"active\" is not one of {complete, none}",
+                "roadmap_import_subgraph: nodes[0].seedStatus \"inProgress\" is not one of {complete, none}",
+                "roadmap_import_subgraph: progress[0].status \"active\" is not one of {complete, none}",
             ]
         );
     }
@@ -1561,6 +1621,44 @@ mod tests {
             ]
         );
         assert_eq!(ended, [Err(not_agreed), Ok(())]);
+    }
+
+    #[tokio::test]
+    async fn a_reader_of_a_shared_roadmap_is_told_its_guide_is_not_his_and_the_bytes_of_a_page_cut_short()
+     {
+        let endpoint = Endpoint::new(
+            BigRoadmap,
+            BigRoadmap,
+            AppOrigin::new("https://app.example"),
+        );
+        let reader = Caller::new(AccountId::new("B"), &[Grant::Read]);
+        let arguments =
+            json!({"treeId": "t_0000000000000002", "fields": ["id", "description", "url"]});
+
+        let read = endpoint.call("roadmap_get_tree", &arguments, &reader).await;
+        let found = endpoint.call("roadmap_find_nodes", &arguments, &reader).await;
+
+        let description = "x".repeat(1_500_000);
+        let texts = [read, found].map(|answered| {
+            let text = &answered.result().as_ref().unwrap()["content"][0]["text"];
+            text.as_str().unwrap().replace(&description, "1.5 MB")
+        });
+        let nodes = concat!(
+            r##"[{"description":"1.5 MB","id":"Task 1","url":"https://app.example/t/t_0000000000000002#?step=Task%201"},"##,
+            r##"{"description":"1.5 MB","id":"Task 2","url":"https://app.example/t/t_0000000000000002#?step=Task%202"},"##,
+            r##"{"description":"1.5 MB","id":"Task 3","url":"https://app.example/t/t_0000000000000002#?step=Task%203"}]"##,
+        );
+        assert_eq!(
+            texts,
+            [
+                format!(
+                    r#"{{"count":4,"nextCursor":"Task 3","pageBytes":4500288,"seq":1,"tree":{{"depth":0,"guide":{{"text":"Public guide","yours":false}},"guides":[{{"text":"Public guide","title":"Public roadmap","treeId":"t_0000000000000002","yours":false}}],"id":"t_0000000000000002","kinds":[],"nodes":{nodes},"parent":null,"path":[],"root":"t_0000000000000002","title":"Public roadmap","url":"https://app.example/t/t_0000000000000002"}}}}"#
+                ),
+                format!(
+                    r#"{{"count":4,"nextCursor":"Task 3","nodes":{nodes},"pageBytes":4500288}}"#
+                ),
+            ]
+        );
     }
 
     #[tokio::test]

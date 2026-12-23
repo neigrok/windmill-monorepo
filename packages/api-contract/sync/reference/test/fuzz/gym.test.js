@@ -1,4 +1,4 @@
-// Gym's writes are judged alike at version 16 and at version 17 (gym-service.md §3): random histories of the corpus's
+// Gym's whole writes are judged alike at version 16 and at version 17 (gym-service.md §3): random histories of the corpus's
 // intents, their proposals naming conversations that stand, are gone or have no id a thread could have, admitted side by
 // side under the shared composition and gym's own. Every answer, row and digest agrees, and what each composition serves.
 
@@ -16,13 +16,15 @@ import { admit } from '../../server/admit.js';
 import { pull } from '../../server/pull.js';
 import { ServerState } from '../../server/state.js';
 import { Rng, windmill } from '../../vectors/fixtures.js';
-import { gymProduct, gymRailsRegistry } from '../../vectors/gym.js';
+import { gymProduct, gymRailsProduct, gymRailsRegistry } from '../../vectors/gym.js';
 
 // A tenth of the tier's runs: a step admits its intent twice and compares two whole states.
 const runs = Math.ceil(Number(process.env.FUZZ_N ?? 400) / 10);
 const steps = Number(process.env.FUZZ_STEPS ?? 60);
 const first = Number(process.env.FUZZ_SEED ?? 1);
-const corpus = JSON.parse(readFileSync(new URL('../../../corpus/gym/admit.json', import.meta.url), 'utf8')).map(({ input }) => input);
+// Version 17 refuses a create that lacks a register before any other rule, so the one case of a set naming no movement is out.
+const corpus = JSON.parse(readFileSync(new URL('../../../corpus/gym/admit.json', import.meta.url), 'utf8'))
+  .filter(({ name }) => name !== 'a new set naming no movement is refused unknown-exercise').map(({ input }) => input);
 const KEY = 'acct:A/gym';
 const SERVER = { kind: 'server', account: 'A' };
 const THREADS = ['thread000001', 'thread000002', 'thread000003'];
@@ -58,11 +60,11 @@ function written(rng, state, serverNow) {
   return { origin, intent };
 }
 
-// What a fresh device of A's pulls and draws of `state` under `registry`.
-function served(state, registry, serverNow) {
+// What a fresh device of A's pulls and draws of `state` under `registry` and `product`.
+function served(state, registry, product, serverNow) {
   const replica = Replica.fresh({ replica: 'rp_00000000000000000000000000000001', state: 'bound', account: 'A' });
   const request = pullRequest(replica, registry, ['self/gym']);
-  const { response } = pull({ state, registry, product: gymProduct, account: 'A', request, serverNow });
+  const { response } = pull({ state, registry, product, account: 'A', request, serverNow });
   const ctx = { registry, actor: 'r_aaaaaaaaaaaa', deviceNow: serverNow, ended: [], telemetry: [], events: [] };
   onPullResponse(replica, ctx, request, response, steadyTiming(serverNow, serverNow));
   return { response, records: [...drawn(replica, registry, 'self/gym').values()], telemetry: ctx.telemetry };
@@ -76,8 +78,8 @@ function simulate(seed) {
   for (let step = 1; step <= steps; step++) {
     serverNow += 1 + rng.int(60_000);
     const { origin, intent } = written(rng, state, serverNow);
-    const [sixteen, seventeen] = [windmill, gymRailsRegistry].map((registry) =>
-      admit({ state, registry, product: gymProduct, origin, intent, serverNow, limits: CONSTANTS }));
+    const [sixteen, seventeen] = [[windmill, gymProduct], [gymRailsRegistry, gymRailsProduct]].map(([registry, product]) =>
+      admit({ state, registry, product, origin, intent, serverNow, limits: CONSTANTS }));
     assert.equal(jcs(seventeen.result), jcs(sixteen.result), jcs(intent));
     assert.equal(jcs(seventeen.state.toJSON()), jcs(sixteen.state.toJSON()), jcs(intent));
 
@@ -94,7 +96,7 @@ function simulate(seed) {
     assert.ok(seventeen.result.s === 'refused' || !named.some((id) => MALFORMED.includes(id)), jcs(intent));
 
     state = seventeen.state;
-    if (step % 10 === 0) assert.equal(jcs(served(state, gymRailsRegistry, serverNow)), jcs(served(state, windmill, serverNow)));
+    if (step % 10 === 0) assert.equal(jcs(served(state, gymRailsRegistry, gymRailsProduct, serverNow)), jcs(served(state, windmill, gymProduct, serverNow)));
   }
   return seen;
 }

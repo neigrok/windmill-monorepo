@@ -1,11 +1,11 @@
 {
-  "roadmap.home.resume": "Lanjutkan {name} →",
-  "roadmap.home.start": "Mulai pohonmu →",
-  "roadmap.landing.firstTreeInBrowser": "Tidak perlu akun. Pohon pertamamu tersimpan di browser kamu.",
-  "roadmap.ago.minutes": "{count, plural, other {# menit yang lalu}}",
-  "roadmap.ago.hours": "{count, plural, other {# jam yang lalu}}",
-  "roadmap.ago.days": "{count, plural, other {# hari yang lalu}}",
-  "roadmap.ago.weeks": "{count, plural, other {# minggu yang lalu}}",
+  "roadmap.home.resume": "Lanjutin {name} →",
+  "roadmap.home.start": "Bikin roadmap →",
+  "roadmap.landing.firstTreeInBrowser": "Nggak perlu akun. Roadmap pertamamu disimpan di browser kamu.",
+  "roadmap.ago.minutes": "{count, plural, other {# menit lalu}}",
+  "roadmap.ago.hours": "{count, plural, other {# jam lalu}}",
+  "roadmap.ago.days": "{count, plural, other {# hari lalu}}",
+  "roadmap.ago.weeks": "{count, plural, other {# minggu lalu}}",
   "roadmap.resume.summary": "{name} · {progress} selesai",
-  "roadmap.resume.summaryTended": "{name} · {progress} selesai · terakhir dikerjakan {tended}"
+  "roadmap.resume.summaryTended": "{name} · {progress} selesai · terakhir dikerjain {tended}"
 }

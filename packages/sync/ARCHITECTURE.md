@@ -167,7 +167,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `ReplicaRepository::bind` answers `Bound`, with the replica `seen` at the push's time: dated again once its date is a day old
     (`Replica::seen`), and only locked otherwise. Every other write goes into the `Batch` `commit`
     applies: one uniform write per table, a replica's results and their prune as one `ResultWrite`,
-    and the one `RevisionPrune` its binding's policy asks for. `drop_replica` prunes the replica's results
+    the texts whose whole history goes (`forget_text`) and the one `RevisionPrune` its binding's policy asks
+    for. `drop_replica` prunes the replica's results
     with it, and `purge` is the one way a scope loses its rows: it takes a `PurgedScope`, a head with how
     its purge ends, `PurgeEnd::Stays` as `ScopeState::Purged`, which only a dead scope's head makes, or
     `PurgeEnd::Goes`, deleted with its rows, which only an erasure makes of a scope no reader follows
@@ -267,7 +268,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `ServerDelta`s or a command's `CommandDelta`s, `CommandOutcome` with its D-20 `WriteEntry` list,
     `Change`, `Committed` (a projection's input) and `IdState`. Every
     stamp a `ServerDelta` or a `WriteEntry` names is a `WriteStamp`, `Minted` at step 9 or `Carried` as
-    stored, and a command replaces a text head with a `TextReplacement`. A rule's `check` runs after a
+    stored, and a command replaces a text head with a `TextReplacement`, whose `HistoryWrite` archives the
+    head it replaces or forgets the text's whole history. A rule's `check` runs after a
     restore or an inverse that skipped as after any command, so it follows the `Change`s it is given and
     nothing the intent asked for.
   - `ports::inverse`: a product's inverse commands. `Inverses` answers three questions: the scopes a
@@ -431,10 +433,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
     between and a release in another process is seen, and `actions::release_fence` decides under the same
     lock.
   - `revisions`: what a scope keeps of its replaced texts, pure (sync-server.md §6.4). `RevisionBudget` is the
-    policy a binding states in `RevisionsKept::Within`; `RevisionsKept::prune` makes of it, and of the texts an
-    admission replaced, the `RevisionPrune` its batch carries; `WeighedRevision` is a kept text as a budget weighs
-    it, whose order is the one order, newest first; and `BudgetPrune::find_past` says what goes, which the memory
-    store runs and PostgreSQL's statement answers as.
+    policy a binding states in `RevisionsKept::Within`; `HistoryChange` is what an admission makes of one text's
+    history, its replaced head archived or all of it forgotten; `RevisionsKept::prune` makes of the budget, and of
+    the texts an admission archived, the `RevisionPrune` its batch carries; `WeighedRevision` is a kept text as a
+    budget weighs it, whose order is the one order, newest first; and `BudgetPrune::find_past` says what goes,
+    which the memory store runs and PostgreSQL's statement answers as.
   - `refusal`: `Refusal` and its `RefusalCode`, the closed list and a `ProductCode` checked against
     the registry's product codes. `errors`: `StoreFault` (transient or fault, each class of §6.6 with
     the adapter's `AdapterReport`), `Panic` (the start of what a caught panic said, and `Panic::catch`, the one
@@ -513,10 +516,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `rows_boot` and `rows_visible` hold: a boot's
   page and `count_boot_rows` walk `rows_boot`, `holds_visible` probes `rows_visible` once per type
   inside one `exists`, and `tally_visible` counts a type's entries and probes its greatest `ru`, so
-  no read walks a dead or spent row it does not answer with; the revisions statement drops, puts and prunes at
-  once, over the histories as its own puts and drops leave them: `PgRevisions::PAST_LATEST` reads each pruned
-  field's range of the key, `PAST_BUDGET` each pruned scope's, whose index carries the time and the length a
-  budget weighs, so no kept text is read, and `RevisionColumns::write` is the statement around either.
+  no read walks a dead or spent row it does not answer with; the revisions statement drops, puts, forgets and
+  prunes at once, the prune over the histories as the rest leaves them: a forgotten text's range of the key goes
+  whole, `PgRevisions::PAST_LATEST` reads each pruned field's range, `PAST_BUDGET` each pruned scope's, whose index
+  carries the time and the length a budget weighs, so no kept text is read, and
+  `RevisionColumns::write_statement` is the statement around either.
   `find_by_type` is a range of
   the primary key, and `find_in_overlays` finds an owner's overlays and their trees through
   `scopes_owned`, then reads one range of the primary key per overlay; `find_owned_rows` finds the alive scopes of

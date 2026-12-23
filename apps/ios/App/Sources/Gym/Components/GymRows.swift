@@ -246,52 +246,43 @@ struct SetRow: View {
   }
 }
 
-// Up to three value-over-label tiles, drawing only the facts that are known: on one shared card, parted by hairlines, or
-// each on its own card. A caller drawing its own cards clears the list row's background and insets.
+// Up to three value-over-label tiles on one card, parted by hairlines, drawing only the facts that are known.
 struct FactTiles: View {
   struct Fact: Equatable {
     let value: String
     let label: String
-    var record = false
-    var identifier: String?
   }
-  enum Ground { case shared, own }
   let facts: [Fact]
-  var ground = Ground.shared
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     let stacked = typeSize.isAccessibilitySize
-    let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: ground == .own ? RoomSpace.related : RoomSpace.inset))
-      : AnyLayout(HStackLayout(alignment: .center, spacing: ground == .own ? RoomSpace.related : RoomSpace.inset))
+    let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: RoomSpace.inset))
+      : AnyLayout(HStackLayout(alignment: .center, spacing: RoomSpace.inset))
     layout {
       ForEach(Array(facts.prefix(3).enumerated()), id: \.offset) { index, fact in
-        if ground == .shared && index > 0 && !stacked {
+        if index > 0 && !stacked {
           Rectangle().fill(GymPalette.line).frame(width: 1, height: 44).accessibilityHidden(true)
         }
         VStack(alignment: .leading, spacing: RoomSpace.small) {
-          Text(fact.value).font(.title3.weight(.semibold))
-            .foregroundStyle(fact.record ? GymPalette.record : GymPalette.ink).lineLimit(1).minimumScaleFactor(0.5)
+          Text(fact.value).font(.title3.weight(.semibold)).foregroundStyle(GymPalette.ink).lineLimit(1).minimumScaleFactor(0.5)
           Text(fact.label).font(.caption).foregroundStyle(GymPalette.inkDim)
         }.frame(maxWidth: .infinity, alignment: .leading)
-          .padding(ground == .own ? 14 : 0)
-          .background { if ground == .own { RoundedRectangle.card.fill(GymPalette.card) } }
           .accessibilityElement(children: .combine)
-          .accessibilityIdentifier(fact.identifier ?? "")
       }
     }
   }
 }
 
 extension FactTiles {
-  // A session's tiles, read the same wherever a session is told: Duration · Sets · Volume, the duration only once
-  // the session has finished. The finish receipt sets each on its own card (03.7).
-  init(_ readout: SessionReadout, ground: Ground = .shared) {
+  // A session's tiles, read the same on its own page and on a saved one inspected: Duration · Sets · Volume, the duration
+  // only once the session has finished.
+  init(_ readout: SessionReadout) {
     self.init(facts: [
       readout.durationMs.map { Fact(value: GymReadout.duration($0), label: String(localized: "Duration")) },
       Fact(value: "\(readout.workingSetCount)", label: readout.workingSetCount == 1 ? String(localized: "fact-tile.set", defaultValue: "Set", comment: "A tile's label under a count of one set")
                                                         : String(localized: "Sets", comment: "A tile's label under any other count of sets")),
       Fact(value: readout.volumeKg.map { String(localized: "\(GymReadout.weight($0)) kg") } ?? "—", label: String(localized: "Volume")),
-    ].compactMap { $0 }, ground: ground)
+    ].compactMap { $0 })
   }
 }

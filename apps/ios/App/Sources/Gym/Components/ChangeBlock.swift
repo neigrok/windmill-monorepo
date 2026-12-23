@@ -3,7 +3,8 @@ import GymDomain
 
 // The diff language Coach's cards share: each change a block — its kind, what it changes, and one line per field. A
 // proposal draws it with stock parts (08.2P): the kind's circled symbol leading the movement, LabeledContent fields and its
-// decisions in one row. The drafts card, a made movement and the workout receipt keep the block with its kind word.
+// decisions in one row. The drafts card and a made movement keep the block with its kind word; the workout receipt says a
+// change in one line under its movement.
 
 extension ProposalDiff.Kind {
   var word: String {
@@ -39,6 +40,48 @@ extension ProposalDiff.Kind {
     case .moved: GymPalette.inkDim
     default: GymPalette.accent
     }
+  }
+}
+
+@MainActor extension RoutineChange {
+  // A change as the finish receipt says it, part by part: *Added*, *Removed*, or that the movement moved, then what its
+  // targets and its rest became; nothing for a movement left as it was.
+  func notes(moved: Bool) -> [SpokenText] {
+    switch kind {
+    case "added": [SpokenText(ProposalDiff.Kind.added.word)]
+    case "removed": [SpokenText(ProposalDiff.Kind.removed.word)]
+    default: (moved ? [SpokenText(ProposalDiff.Kind.moved.word)] : []) + retargeted + rested
+    }
+  }
+
+  // *Set 1 · 10 → 12.5* where some of the same number of sets changed, the load alone while the reps stand; otherwise the
+  // whole scheme, *3 × 8 · 60 → 4 × 8 · 60*.
+  private var retargeted: [SpokenText] {
+    let old = before?.sets ?? [], new = after?.sets ?? []
+    guard old != new else { return [] }
+    guard old.count == new.count, !(SetTarget.straight(old) && SetTarget.straight(new)) else {
+      let from = SpokenText.scheme(old), to = SpokenText.scheme(new)
+      return [SpokenText("\(from.text) → \(to.text)", spoken: ProposalDiff.Field(ProposalDiff.Kind.changed.word, before: from.spoken, after: to.spoken).spoken)]
+    }
+    return zip(old, new).enumerated().filter { $0.element.0 != $0.element.1 }.map { index, set in
+      let loadAlone = set.0.reps == set.1.reps
+      let from = loadAlone ? SpokenText.load(set.0.weightKg) : SpokenText.set(set.0)
+      let to = loadAlone ? SpokenText.load(set.1.weightKg) : SpokenText.set(set.1)
+      let place = String(localized: "Set \(String(index + 1))", locale: .app, comment: "A set by its place: Set 3")
+      return SpokenText("\(place) · \(from.text) → \(to.text)", spoken: ProposalDiff.Field(place, before: from.spoken, after: to.spoken).spoken)
+    }
+  }
+
+  // *Rest 1:30 → 2:00*, a movement with no rest of its own keeping the default.
+  private var rested: [SpokenText] {
+    guard before?.restSeconds != after?.restSeconds else { return [] }
+    let reading = { (seconds: Int?) in
+      seconds.map { SpokenText(WorkoutClocks.reading(Int64($0) * 1_000), spoken: WorkoutClocks.spoken(Int64($0) * 1_000)) }
+        ?? SpokenText(String(localized: "gym-readout.default-rest", defaultValue: "default", comment: "The rest the app sets by default, inside a line: Rest default → 2:00"))
+    }
+    let from = reading(before?.restSeconds), to = reading(after?.restSeconds)
+    let rest = ProposalDiff.Field(String(localized: "Rest", comment: "The rest between sets"), before: from.spoken, after: to.spoken)
+    return [SpokenText(String(localized: "Rest \(from.text) → \(to.text)", comment: "What a workout changed in a movement's rest: Rest 1:30 → 2:00"), spoken: rest.spoken)]
   }
 }
 

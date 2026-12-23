@@ -178,7 +178,8 @@ Post-commit notice-cleanup failures use `journal-notice-cleanup` and preserve th
 outcome; it, `journal-save`, `journal-invitation` and `journal-claim-reconcile` carry the error's stack, its message struck.
 A save, a retirement or a claim's reconcile a sign-in or a sign-out overtook, in this tab or another, the one binding the
 signed-out replica in place included, is refused (`ReplicaChanged`), lands in no seat and is no Issue: it tells
-`sync_commit` `not-writable`, and a save's words stay on the screen, unsaved.
+`sync_commit` `not-writable`. Words typed while no account held the replica are then saved into the seat that stands, which
+tells its own `sync_commit`; those typed under an account stay on the screen, unsaved.
 The carry of what the journal's bundle before the engine kept in this browser's storage (`carry.js`) emits
 `journal_carry` with `seat` (`anon` or `account`, whose pages they are; `unclaimed` for those returned), `outcome` and
 `pages`, a count through `countBucket` (`0/1/2-5/6-20/21+`): `carried`, the pages a run wrote into the replica as claims
