@@ -4,7 +4,7 @@ import { useSyncRecords, useSyncReplica, useSyncSession } from '../../platform/s
 import { captureError } from '../../telemetry/sentry.js';
 import { pageEditor } from './editor.js';
 import { localDay, watchLocalDay } from './localDay.js';
-import { emptyPage, journalRoom, pagesOf, retireInvitation, SCOPE, writtenPages } from './pages.js';
+import { emptyPage, journalRoom, pagesOf, readState, retireInvitation, SCOPE, writtenPages } from './pages.js';
 
 // The editor of a page whose engine is not open: nothing is typed.
 const NOTHING_TYPED = Object.freeze({ writing: null, failure: null, landed: 0 });
@@ -14,6 +14,13 @@ export function useToday() {
   const [today, setToday] = useState(localDay);
   useEffect(() => watchLocalDay(setToday), []);
   return today;
+}
+
+// How much of the journal this tab draws from the store (`readState`), told anew as the server answers or stops answering.
+export function useReadState() {
+  const replica = useSyncReplica('journal');
+  const records = useSyncRecords('journal', SCOPE);
+  return replica ? readState(replica.engine.getSnapshot(), records) : 'loading';
 }
 
 // Today's page and the days before it, from the replica this tab draws (`useSyncReplica`): nothing of another seat's while the
@@ -44,10 +51,9 @@ export function usePages() {
 
   const room = engine ? journalRoom(engine, records) : null;
   const isAnonymous = replica?.state === 'anon';
-  const readState = !engine ? 'loading' : isAnonymous ? 'device' : records.firstPullComplete ? 'ready' : 'failed';
   const written = writtenPages(pages);
   const { mood, energy, body } = shown.document;
-  return { today: day, history: written.filter((each) => each.day < day), loading: !engine, readState,
+  return { today: day, history: written.filter((each) => each.day < day), loading: !engine,
     firstRun: room?.firstRunKnown && written.length === 0 && room.state.placeholder !== 'retired',
     scalesInvitation: room?.scaleInvitationDue ?? false, retire, settle: async () => (editor ? editor.settle() : true),
     body, mood, energy, landed,
