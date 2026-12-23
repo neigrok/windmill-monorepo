@@ -8,15 +8,19 @@ use std::fs;
 use std::path::Path;
 
 use domain::reads::estimate::Estimate;
+use domain::reads::history::HistoryFilter;
 use domain::reads::last_time::{LastSet, LastTime};
 use domain::reads::progress::Progress;
 use domain::reads::record::MovementRecord;
 use domain::reads::review::Review;
 use domain::reads::stats::Statistics;
+use domain::time::Period;
 use domain::workout::LoggedWorkout;
+use rest::history::HistoryOut;
+use rest::progress::ProgressOut;
 use serde_json::{Value, json};
 
-use crate::decode::Log;
+use crate::decode::{HistoryAsk, Log, Utc};
 
 #[test]
 fn the_server_answers_every_training_read_it_claims_and_names_every_other_a_device_s() {
@@ -42,7 +46,7 @@ fn the_server_answers_every_training_read_it_claims_and_names_every_other_a_devi
     }
 
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert_eq!(claimed_count, 51);
+    assert_eq!(claimed_count, 59);
 }
 
 // None where the read is a device's alone.
@@ -62,7 +66,11 @@ fn answer(input: &Value) -> Option<Value> {
         "StatsProgress" => {
             let log = Log::new(&input["records"]);
             let workouts: Vec<&LoggedWorkout> = log.workouts().iter().collect();
-            Some(encode::progress(&Progress::new(&workouts), &input["now"]))
+            let progress = Progress::new(&workouts);
+            Some(json!(ProgressOut::new(
+                &progress,
+                decode::instant(&input["now"])
+            )))
         }
         "TrainingHistory" => answer_history(input),
         "BodyweightReps"
@@ -105,8 +113,21 @@ fn answer_history(input: &Value) -> Option<Value> {
             let record = MovementRecord::new(movement, log.routines(), log.workouts(), now);
             Some(encode::record(&record))
         }
-        "bodyweight" | "exercises" | "history" | "notes" | "preferences" | "progress"
-        | "proposal" | "proposals" | "routine" | "routines" | "session" | "sessions" => None,
+        "history" => {
+            let asked = HistoryAsk::new(&input["input"]["args"][0]);
+            let history = log.history(asked.filter());
+            let page = history.page(asked.cursor(), asked.limit());
+            Some(json!(HistoryOut::new(&history, &page, &Utc)))
+        }
+        "progress" => {
+            let progress = log.history(&HistoryFilter::new(Period::WHOLE)).progress();
+            Some(json!(ProgressOut::new(
+                &progress,
+                decode::instant(&input["now"])
+            )))
+        }
+        "bodyweight" | "exercises" | "notes" | "preferences" | "proposal" | "proposals"
+        | "routine" | "routines" | "session" | "sessions" => None,
         method => panic!("{method} is neither the server's nor named a device's"),
     }
 }

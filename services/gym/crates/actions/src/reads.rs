@@ -1,6 +1,7 @@
 use std::future::Future;
 use std::sync::Arc;
 
+use binding::declarations::Declarations;
 use binding::door::read_account::{ReadAccount, ReadDesk, SnapshotAccount};
 use binding::door::write_action::DoorAnswer;
 use binding::log_tables::{SetTable, WorkoutTable};
@@ -70,8 +71,9 @@ where
             }
         }
 
+        let account = Declarations::engine_account(account)?;
         let mut read = self.store.read().await?;
-        let mut account = SnapshotAccount::new(&self.desk, account, &mut read)?;
+        let mut account = SnapshotAccount::new(&self.desk, account, &mut read);
         action.read(&mut account).await
     }
 }

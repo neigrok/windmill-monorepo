@@ -5,7 +5,7 @@ use actions::list_workouts::ListWorkoutsAction;
 use actions::log_sets::LogSetsAction;
 use actions::read_last_times::{LastTimeRead, ReadLastTimesAction};
 use actions::read_workouts::ReadWorkoutsAction;
-use actions::revoke_share::RevokeShareAction;
+use actions::revoke_workout_share::RevokeWorkoutShareAction;
 use actions::share_workout::ShareWorkoutAction;
 use actions::start_workout::StartWorkoutAction;
 use domain::commands::log_sets::{LogSets, LoggedBatch, SetOutcome};
@@ -230,7 +230,7 @@ async fn a_workout_that_is_over_is_imported_whole_and_its_deletion_ends_its_link
         );
 
         let share = || ShareWorkoutAction::new(workout("workout-2"));
-        let revoke = || RevokeShareAction::new(workout("workout-2"));
+        let revoke = || RevokeWorkoutShareAction::new(workout("workout-2"));
         let first = gym.write(share()).await;
         assert_eq!(gym.write(share()).await, first);
         gym.write(revoke()).await;

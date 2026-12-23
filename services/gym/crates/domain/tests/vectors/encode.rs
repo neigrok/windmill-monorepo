@@ -2,7 +2,7 @@ use domain::ids::MovementId;
 use domain::movement::Movement;
 use domain::plan::{Plan, PlanEntry};
 use domain::reads::last_time::{LastSet, LastTime};
-use domain::reads::progress::{Mark, MovementFact, PerformedSet, Progress};
+use domain::reads::progress::Mark;
 use domain::reads::record::MovementRecord;
 use domain::reads::review::{Comparison, PersonalRecord, RecordKind, Review, TopSet};
 use domain::reads::stats::Statistics;
@@ -35,49 +35,6 @@ fn object(members: Vec<(&str, Option<Value>)>) -> Value {
         .filter_map(|(name, value)| value.map(|value| (name.to_owned(), value)))
         .collect();
     Value::Object(members)
-}
-
-pub fn progress(progress: &Progress, now: &Value) -> Value {
-    let sessions: Vec<Value> = progress
-        .workouts()
-        .iter()
-        .map(|workout| {
-            json!({
-                "sessionId": workout.workout().as_str(),
-                "startedAt": workout.started_at().millis(),
-                "movements": workout.movements().iter().map(movement_fact).collect::<Vec<_>>(),
-            })
-        })
-        .collect();
-
-    json!({ "asOf": now, "sessions": sessions })
-}
-
-fn movement_fact(fact: &MovementFact) -> Value {
-    let performed = |set: &PerformedSet| {
-        json!({
-            "setId": set.set().as_str(),
-            "weightKg": set.load().kg(),
-            "reps": set.reps().count(),
-        })
-    };
-    let estimate = fact.best_estimated().map(|set| {
-        let mut document = performed(set);
-        document["e1rm"] = json!(set.estimate().and_then(|estimate| estimate.kg()));
-        document
-    });
-
-    object(vec![
-        ("exerciseId", Some(json!(fact.movement().as_str()))),
-        ("workingSetCount", Some(json!(fact.set_count()))),
-        ("heaviest", Some(performed(fact.heaviest()))),
-        ("mostReps", fact.most_reps_unloaded().map(performed)),
-        ("estimate", estimate),
-        (
-            "estimatesComplete",
-            (!fact.is_every_estimate_known()).then_some(json!(false)),
-        ),
-    ])
 }
 
 fn mark(mark: &Mark) -> Value {

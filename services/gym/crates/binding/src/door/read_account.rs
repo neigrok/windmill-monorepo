@@ -90,16 +90,12 @@ where
     W: WorkoutTable<R>,
     S: SetTable<R>,
 {
-    pub fn new(
-        desk: &'a ReadDesk<W, S>,
-        account: &domain::ids::AccountId,
-        read: &'a mut R,
-    ) -> Result<Self, StoreFault> {
-        Ok(Self {
+    pub fn new(desk: &'a ReadDesk<W, S>, account: AccountId, read: &'a mut R) -> Self {
+        Self {
             desk,
-            account: Declarations::engine_account(account)?,
+            account,
             read,
-        })
+        }
     }
 
     pub fn records<G: GymRecord>(&self, rows: &[Row]) -> Result<Vec<G>, StoreFault> {
@@ -204,16 +200,9 @@ where
     }
 
     async fn find_log(&mut self) -> Result<Vec<LoggedWorkout>, StoreFault> {
-        let workouts: Vec<Workout> = self.find_all().await?;
-        let mut sets: BTreeMap<WorkoutId, Vec<LoggedSet>> = BTreeMap::new();
-        for set in self.find_all::<LoggedSet>().await? {
-            sets.entry(set.workout().clone()).or_default().push(set);
-        }
+        let workouts = self.find_all().await?;
+        let sets = self.find_all().await?;
 
-        let logged = workouts.into_iter().map(|workout| {
-            let own_sets = sets.remove(workout.id()).unwrap_or_default();
-            LoggedWorkout::new(workout, own_sets)
-        });
-        Ok(logged.collect())
+        Ok(LoggedWorkout::all(workouts, sets))
     }
 }

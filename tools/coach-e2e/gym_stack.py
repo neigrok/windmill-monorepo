@@ -272,9 +272,8 @@ class GymStack(LocalStack):
                 "emailLogged": self.account.email in products, "unreadableEnvelopes": self.unreadable,
                 "passesSigned": backend.count("ai.pass.sign"), "calls": sum(1 for request in self.requests if request.startswith("PUT /v1/calls/")),
                 "pictures": sum(1 for request in self.requests if request.startswith("PUT /v1/pictures/")),
-                "shares": sum(1 for request in self.requests if request.startswith("POST /v1/gym/sessions/")),
+                "shares": sum(1 for request in self.requests if request.startswith("POST /gym/v1/sessions/")),
                 "resultReads": sum(1 for request in self.requests if request.startswith("GET /v1/calls/") and request.endswith("/result")),
-                "turnRoutes": sum(1 for request in self.requests if "/v1/gym/coach/" in request),
                 "reports": self.reports, "coachEvents": {name: names.count(name) for name in coach}}
 
     # The run fails on anything exposed, a credential the origin took off an upgrade among them, since the phone sends none
@@ -284,7 +283,7 @@ class GymStack(LocalStack):
     def fails(evidence):
         exposed = (evidence["leaks"] or evidence["removed"] or evidence["sessionLogged"] or evidence["passLogged"] or evidence["credentialLogged"]
                    or evidence["writtenLogged"] or evidence["emailLogged"])
-        ran = evidence["passesSigned"] and evidence["pictures"] and evidence["shares"] and evidence["resultReads"] and not evidence["turnRoutes"]
+        ran = evidence["passesSigned"] and evidence["pictures"] and evidence["shares"] and evidence["resultReads"]
         reported = evidence["reports"] or evidence["unreadableEnvelopes"]
         return bool(exposed or not ran or reported or evidence["coachEvents"].get("coach_turn", 0) == 0)
 

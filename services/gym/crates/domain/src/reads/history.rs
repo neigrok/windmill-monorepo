@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 
@@ -6,34 +7,34 @@ use crate::ids::{MovementId, RoutineId, WorkoutId};
 use crate::movement::{Equipment, Movement, Movements};
 use crate::reads::progress::Progress;
 use crate::reads::volume::{LoadsMoved, SetVolume};
-use crate::time::{Day, EpochMillis, Month, Zone};
+use crate::time::{Day, EpochMillis, Month, Period, Zone};
 use crate::values::{Kg, Name, Words};
 use crate::workout::{LoggedSet, LoggedWorkout, Workout};
 
 // The part of the log a reader asks for: by the instant workouts began, and by what they hold or came from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HistoryFilter {
-    from: EpochMillis,
-    until: EpochMillis,
+    // None where what was asked for and what may be read have no instant in common.
+    period: Option<Period>,
     movement: Option<MovementId>,
     routine: Option<RoutineId>,
 }
 
 impl HistoryFilter {
-    pub fn new(from: EpochMillis, until: EpochMillis) -> Result<HistoryFilter, QueryError> {
-        if from >= until {
-            return Err(QueryError::RangeEmpty { from, until });
-        }
-        if until > EpochMillis::MAX {
-            return Err(QueryError::InstantPastEnd { at: until });
-        }
-
-        Ok(HistoryFilter {
-            from,
-            until,
+    pub fn new(period: Period) -> HistoryFilter {
+        HistoryFilter {
+            period: Some(period),
             movement: None,
             routine: None,
-        })
+        }
+    }
+
+    // What of this lies in a period too: a filter only ever narrows what its reader may see.
+    pub fn within(self, period: Period) -> HistoryFilter {
+        HistoryFilter {
+            period: self.period.and_then(|asked| asked.common(period)),
+            ..self
+        }
     }
 
     pub fn with_movement(self, movement: MovementId) -> HistoryFilter {
@@ -53,11 +54,9 @@ impl HistoryFilter {
 
     pub fn admits(&self, workout: &LoggedWorkout) -> bool {
         let own = workout.workout();
-        let started_at = own.started_at();
 
         !own.is_open()
-            && self.from <= started_at
-            && started_at < self.until
+            && self.period.is_some_and(|period| period.holds(own.started_at()))
             && self.movement.as_ref().is_none_or(|movement| workout.has_logged(movement))
             && self.routine.as_ref().is_none_or(|routine| own.history_routine() == Some(routine))
     }
@@ -118,8 +117,13 @@ impl PageCursor {
         self.workout.as_ref()
     }
 
-    pub fn is_after(&self, workout: &Workout) -> bool {
-        (workout.started_at(), Some(workout.id())) < (self.at, self.workout.as_ref())
+    // In the history's own order, where of workouts that began together the lower id comes first.
+    pub fn precedes(&self, workout: &Workout) -> bool {
+        match workout.started_at().cmp(&self.at) {
+            Ordering::Less => true,
+            Ordering::Equal => self.workout.as_ref().is_none_or(|last| last < workout.id()),
+            Ordering::Greater => false,
+        }
     }
 }
 
@@ -139,6 +143,21 @@ impl HistoryMovement {
             name: movement.name().clone(),
             equipment: movement.equipment(),
             moved: LoadsMoved::new(movement),
+        }
+    }
+
+    // As a link froze it, whatever the movement has become since.
+    pub fn frozen(
+        id: MovementId,
+        name: Name,
+        equipment: Equipment,
+        moved: LoadsMoved,
+    ) -> HistoryMovement {
+        HistoryMovement {
+            id,
+            name,
+            equipment,
+            moved,
         }
     }
 
@@ -181,6 +200,16 @@ impl HistoryWorkout {
         }
     }
 
+    pub fn frozen(logged: LoggedWorkout, movements: Vec<HistoryMovement>) -> HistoryWorkout {
+        HistoryWorkout {
+            logged,
+            movements: movements
+                .into_iter()
+                .map(|movement| (movement.id.clone(), movement))
+                .collect(),
+        }
+    }
+
     pub fn logged(&self) -> &LoggedWorkout {
         &self.logged
     }
@@ -195,6 +224,11 @@ impl HistoryWorkout {
 
     pub fn movement(&self, id: &MovementId) -> Option<&HistoryMovement> {
         self.movements.get(id)
+    }
+
+    // In the order of the movements' ids.
+    pub fn movements(&self) -> impl Iterator<Item = &HistoryMovement> {
+        self.movements.values()
     }
 
     // Of the whole workout, or of its sets of one movement.
@@ -382,7 +416,10 @@ impl History {
     pub fn new(found: Vec<HistoryWorkout>, filter: &HistoryFilter) -> History {
         let mut workouts: Vec<HistoryWorkout> =
             found.into_iter().filter(|workout| filter.admits(workout.logged())).collect();
-        workouts.sort_by(|left, right| right.workout().compare_start(left.workout()));
+        workouts.sort_by(|left, right| {
+            let (left, right) = (left.workout(), right.workout());
+            right.started_at().cmp(&left.started_at()).then_with(|| left.id().cmp(right.id()))
+        });
 
         History(workouts)
     }
@@ -391,9 +428,13 @@ impl History {
         &self.0
     }
 
+    pub fn into_workouts(self) -> Vec<HistoryWorkout> {
+        self.0
+    }
+
     pub fn page(&self, cursor: Option<&PageCursor>, limit: PageLimit) -> HistoryPage<'_> {
         let start = match cursor {
-            Some(cursor) => self.0.partition_point(|workout| !cursor.is_after(workout.workout())),
+            Some(cursor) => self.0.partition_point(|workout| !cursor.precedes(workout.workout())),
             None => 0,
         };
         let rest = &self.0[start..];
@@ -539,7 +580,7 @@ mod tests {
     }
 
     fn whole() -> HistoryFilter {
-        HistoryFilter::new(EpochMillis::EPOCH, EpochMillis::MAX).unwrap()
+        HistoryFilter::new(Period::WHOLE)
     }
 
     #[test]
@@ -561,15 +602,15 @@ mod tests {
         };
 
         let at = EpochMillis::new(1_800_000_000_000);
-        let third = WorkoutId::new("workout-3").unwrap();
-        assert_eq!(read(None), ("workout-4 workout-3".to_owned(), true));
+        let second = WorkoutId::new("workout-2").unwrap();
+        assert_eq!(read(None), ("workout-4 workout-2".to_owned(), true));
         assert_eq!(
-            read(Some(PageCursor::new(at, Some(third)).unwrap())),
-            ("workout-2 workout-1".to_owned(), false)
+            read(Some(PageCursor::new(at, Some(second)).unwrap())),
+            ("workout-3 workout-1".to_owned(), false)
         );
         assert_eq!(
             read(Some(PageCursor::new(at, None).unwrap())),
-            ("workout-1".to_owned(), false)
+            ("workout-2 workout-3".to_owned(), true)
         );
     }
 
@@ -599,12 +640,17 @@ mod tests {
 
         let from = EpochMillis::new(1_800_000_000_001);
         let until = EpochMillis::new(1_800_000_000_003);
+        let before = Period::new(EpochMillis::EPOCH, from).unwrap();
         let squat = MovementId::new("squat").unwrap();
         let routine = RoutineId::new("routine-1").unwrap();
         assert_eq!(admitted(whole()), "workout-4 workout-3 workout-2 workout-1");
         assert_eq!(
-            admitted(HistoryFilter::new(from, until).unwrap()),
+            admitted(whole().within(Period::new(from, until).unwrap())),
             "workout-3 workout-2"
+        );
+        assert_eq!(
+            admitted(HistoryFilter::new(Period::new(from, until).unwrap()).within(before)),
+            ""
         );
         assert_eq!(
             admitted(whole().with_movement(squat)),
@@ -759,8 +805,8 @@ mod tests {
         let at = EpochMillis::new(1_800_000_000_000);
         let past_end = EpochMillis::new(EpochMillis::MAX.millis() + 1);
         let refusals = [
-            HistoryFilter::new(at, at).unwrap_err().to_string(),
-            HistoryFilter::new(at, past_end).unwrap_err().to_string(),
+            Period::new(at, at).unwrap_err().to_string(),
+            Period::new(at, past_end).unwrap_err().to_string(),
             PageCursor::new(past_end, None).unwrap_err().to_string(),
             PageLimit::new(0).unwrap_err().to_string(),
             PageLimit::new(201).unwrap_err().to_string(),
@@ -772,8 +818,8 @@ mod tests {
                 "a range from 1800000000000 until 1800000000000 holds no instant",
                 "the log ends at 253402300799000 at the latest, and 253402300799001 is after it",
                 "the log ends at 253402300799000 at the latest, and 253402300799001 is after it",
-                "a page holds 1 to 200 workouts, and 0 is not",
-                "a page holds 1 to 200 workouts, and 201 is not",
+                "a page is 1 to 200 long, and 0 is not",
+                "a page is 1 to 200 long, and 201 is not",
             ]
         );
     }
