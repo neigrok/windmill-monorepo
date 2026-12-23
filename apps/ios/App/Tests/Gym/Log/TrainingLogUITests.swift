@@ -323,13 +323,19 @@ import SyncTesting
     #expect(headline.value == "200 kg" && headline.line.hasPrefix("Heaviest · ") && screen.records(progress, dates: gym.dates).isEmpty)
   }
 
-  @Test func chartAxesSitOnTheSeriesStep() {
-    #expect(LogDatedChart.axis([61.88, 109.62], step: 5) == 60...110)
-    #expect(LogDatedChart.axis([100, 100], step: 5) == 95...105)
-    let bodyweight = LogDatedChart.axis([81.4, 84.5], step: 0.1)
-    #expect([bodyweight.lowerBound, (bodyweight.lowerBound + bodyweight.upperBound) / 2, bodyweight.upperBound].map { Readout.weight($0) } == ["81.4", "83", "84.6"])
-    let flat = LogDatedChart.axis([82.4], step: 0.1)
-    #expect([flat.lowerBound, flat.upperBound].map { Readout.weight($0) } == ["81.4", "83.4"])
+  // A narrow range reads in whole kilograms and a wide one in fives, tens or twenties, its middle label with them.
+  @Test func chartAxesRoundOutwardToAStepThatSuitsTheirRange() {
+    let labels = { (values: [Double]) in
+      let axis = LogDatedChart.axis(values)
+      return [axis.lowerBound, LogDatedChart.middle(axis.lowerBound, axis.upperBound), axis.upperBound].map { Readout.weight($0) }
+    }
+    #expect(labels([82.4, 83.6]) == ["82", "83", "84"])
+    #expect(labels([81.4, 84.5]) == ["81", "83", "85"])
+    #expect(labels([75.3, 85.4]) == ["74", "80", "86"])
+    #expect(labels([61.88, 109.62]) == ["60", "85", "110"])
+    #expect(labels([72, 128]) == ["70", "100", "130"])
+    #expect(labels([52.5, 187.5]) == ["40", "120", "200"])
+    #expect(labels([100]) == ["99", "100", "101"])
   }
 
   @Test func chartAxesAndCoordinatesRemainFiniteForExtremeLoads() {

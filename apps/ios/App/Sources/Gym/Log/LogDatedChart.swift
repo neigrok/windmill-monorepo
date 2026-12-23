@@ -18,7 +18,6 @@ struct LogDatedChart: View {
   enum Series {
     case strength, bodyweight
     var gapDays: Int { self == .strength ? MovementProgress.gapDays : Bodyweight.gapDays }
-    var axisStep: Double { self == .strength ? 5 : 0.1 }
     var title: String { self == .strength ? String(localized: "Estimated strength chart") : String(localized: "Bodyweight chart") }
     var earlier: String { self == .strength ? String(localized: "Earlier workout") : String(localized: "Earlier weigh-in") }
     var later: String { self == .strength ? String(localized: "Later workout") : String(localized: "Later weigh-in") }
@@ -57,7 +56,7 @@ struct LogDatedChart: View {
   var ordered: [LogPlotPoint] { points.filter { $0.value.isFinite }.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date } }
   // The ringed point: the one a finger inspects, else the one the chart opened at.
   var marked: String? { inspected ?? selected }
-  var axis: ClosedRange<Double> { Self.axis(points.map(\.value), step: series.axisStep) }
+  var axis: ClosedRange<Double> { Self.axis(points.map(\.value)) }
   var low: Double { axis.lowerBound }
   var high: Double { axis.upperBound }
   var ticks: [Double] { [high, Self.middle(low, high), low] }
@@ -176,26 +175,21 @@ struct LogDatedChart: View {
       .onChange(of: points) { _, _ in clearing?.cancel(); inspected = nil }
   }
 
-  // Bounds follow the series' step while that step is representable at the logged magnitude.
-  static func axis(_ values: [Double], step: Double) -> ClosedRange<Double> {
+  // Both bounds stand on one step, an even number of steps apart, so the middle label stands on it too. The step is the
+  // largest of 1, 2, 5, 10, 20, 50 and on that goes five times into the range, one kilogram under a narrower range, and
+  // never too fine for the logged magnitude.
+  static func axis(_ values: [Double]) -> ClosedRange<Double> {
     let finite = values.filter(\.isFinite)
-    guard let lowest = finite.min(), let highest = finite.max() else { return 0...(step * 2) }
-    let reach = max(step, 1), middle = middle(lowest, highest)
-    let lower = min(lowest, middle - reach), upper = max(highest, middle + reach)
-    let roundedBottom = (lower / step + 1e-9).rounded(.down) * step
-    let roundedTop = (upper / step - 1e-9).rounded(.up) * step
-    var bottom = roundedBottom.isFinite ? min(lowest, roundedBottom) : lower
-    var top = roundedTop.isFinite ? max(highest, roundedTop) : upper
-    let count = ((top - bottom) / step).rounded()
-    if count.isFinite && count.truncatingRemainder(dividingBy: 2) == 1 && (top + step).isFinite { top += step }
-    if Self.middle(bottom, top) <= bottom || Self.middle(bottom, top) >= top {
-      let below = bottom.nextDown, above = top.nextUp
-      if below.isFinite { bottom = below }
-      if above.isFinite { top = above }
-      if !below.isFinite { top = top.nextUp }
-      if !above.isFinite { bottom = bottom.nextDown }
-    }
-    return bottom...top
+    guard let lowest = finite.min(), let highest = finite.max() else { return 0...2 }
+    let fifth = max(1, highest / 5 - lowest / 5, max(abs(lowest), abs(highest)) * 1e-12)
+    let decade = pow(10, log10(fifth).rounded(.down))
+    let step = [5, 2].map { $0 * decade }.first { $0 <= fifth } ?? decade
+
+    var bottom = (lowest / step).rounded(.down), top = (highest / step).rounded(.up)
+    if bottom == top { bottom -= 1; top += 1 }
+    if (top - bottom).truncatingRemainder(dividingBy: 2) == 1 { top += 1 }
+    let limit = Double.greatestFiniteMagnitude
+    return max(-limit, bottom * step)...min(limit, top * step)
   }
 
   static func middle(_ low: Double, _ high: Double) -> Double {
@@ -219,7 +213,7 @@ struct LogDatedChart: View {
   func y(_ value: Double, height: CGFloat) -> CGFloat {
     let span = high - low
     let scale = max(abs(low), abs(high))
-    let fraction = span.isFinite ? (high - value) / max(series.axisStep, span)
+    let fraction = span.isFinite ? (high - value) / span
       : (high / scale - value / scale) / (high / scale - low / scale)
     return 6 + min(1, max(0, fraction)) * max(0, height - 12)
   }
