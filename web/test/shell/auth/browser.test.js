@@ -729,6 +729,15 @@ test('Chromium: refused, stalled and broken shell updates keep the room and dura
     assert.equal(await page.getByRole('button', { name: 'Reload latest version' }).isEnabled(), true);
     assert.equal(page.url(), `${origin}/auth-test`);
     assert.deepEqual(await page.evaluate(async () => (await engine.store.read()).device.toJSON()), before.device);
+
+    // The update is there, and the person stays on a page with words not saved.
+    await context.unroute(`${origin}/`);
+    const asked = page.waitForEvent('dialog');
+    await page.evaluate(() => window.addEventListener('beforeunload', (event) => event.preventDefault()));
+    await page.getByRole('button', { name: 'Reload latest version' }).click();
+    await (await asked).dismiss();
+    await page.getByRole('button', { name: 'Reload latest version' }).click({ trial: true });
+    assert.equal(page.url(), `${origin}/auth-test`);
   } finally { await context.close(); }
 });
 

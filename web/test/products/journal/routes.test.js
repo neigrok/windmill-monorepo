@@ -11,7 +11,7 @@ test('journal registers its one settings section, lazily, with its rail mark, it
 
 test('a sign-in question counts the journal\'s pages', () => {
   const { sync } = journalRoutes;
-  assert.deepEqual(Object.keys(sync), ['seatWillChange', 'adoptionAnswer', 'adoptionCount', 'signedOutWork']);
+  assert.deepEqual(Object.keys(sync), ['signOutBegins', 'seatWillChange', 'adoptionAnswer', 'adoptionCount', 'signedOutWork']);
   const { counted, ...nouns } = sync.signedOutWork;
   assert.deepEqual(nouns, { type: 'page', many: 'pages' });
   assert.deepEqual([counted(0), counted(1), counted(3)], ['0 pages', '1 page', '3 pages']);

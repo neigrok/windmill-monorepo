@@ -428,7 +428,10 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     } catch {
       captureError('offline', 'offline-shell-update', '', '/app');
       track('sync_upgrade', { outcome: 'failed' });
-      setUpdateError(true); setUpdating(false);
+      setUpdateError(true);
+    } finally {
+      // The browser asks before it drops words not saved, and whoever stays reloads once they have copied them.
+      setUpdating(false);
     }
   };
   // A page back from the back/forward cache restores every store at once; the seat's has the account read again, once.
