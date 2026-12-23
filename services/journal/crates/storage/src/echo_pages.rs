@@ -1,9 +1,11 @@
 use binding::binding::JournalBinding;
-use binding::echo_tables::EchoPageTable;
+use echoes::batch::PageLocks;
 use echoes::echo_page::{
     BodyHash, CutFrom, Derivation, DueCause, EchoPage, PageContent, Settlement,
 };
+use echoes::errors::{BatchError, OptimisticLockingError};
 use echoes::ids::{AccountId, Version};
+use echoes::ports::EchoPageRepository;
 use echoes::versions::{EmbedVersion, JudgeVersion, PipelineVersions, SegmentVersion};
 use echoes::work::{RecentJudgements, Work};
 use pages::clock::EpochMillis;
@@ -15,32 +17,71 @@ use sync_postgres::errors::{UnreadColumn, store_fault};
 use sync_postgres::store::PgHandle;
 use sync_server::errors::StoreFault;
 
+use crate::echo_tables::PgEchoTables;
+
 // `journal.echo_pages`, keyed by the account and the day.
-#[derive(Default)]
-pub struct PgEchoPages;
 
-impl PgEchoPages {
-    pub fn new() -> PgEchoPages {
-        PgEchoPages
+impl<H: PgHandle> EchoPageRepository<H> for PgEchoTables {
+    type Fault = StoreFault;
+
+    async fn find_page(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        day: Day,
+    ) -> Result<Option<EchoPage>, StoreFault> {
+        let found = self.find_pages(handle, account, &[day]).await?;
+
+        Ok(found.into_iter().next())
     }
-}
 
-impl<H: PgHandle> EchoPageTable<H> for PgEchoPages {
-    async fn lock(
+    async fn find_owed(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        served: &PipelineVersions,
+        now: EpochMillis,
+    ) -> Result<Vec<EchoPage>, StoreFault> {
+        let found: Vec<EchoPageRow> = sqlx::query_as(
+            "with ready as (
+               select page.*,
+                 $2 < saved_at + $3 as is_saved_lately,
+                 $2 < saved_at + case when unanswered > 0 then 2 else 1 end * $3 as is_fresh,
+                 coalesce(cut_body_hash = body_hash and cut_segment = $4, false) as is_segmented,
+                 coalesce(cut_body_hash = body_hash and cut_segment = $4 and cut_embed = $5, false) as is_cut
+               from journal.echo_pages page
+               where account = $1 and state = 'due' and ready_at <= $2
+             ), newest as (
+               select distinct on (cause, is_saved_lately, is_fresh, is_segmented, is_cut) day from ready
+               order by cause, is_saved_lately, is_fresh, is_segmented, is_cut, day desc
+             )
+             select * from journal.echo_pages
+             where account = $1 and ready_at is not null and (state = 'claimed' or day in (select day from newest))",
+        )
+        .bind(account.as_str())
+        .bind(now.millis().cast_signed())
+        .bind(EpochMillis::DAY_MILLIS.cast_signed())
+        .bind(served.segment().as_str())
+        .bind(served.embed().as_str())
+        .fetch_all(handle.connection())
+        .await
+        .map_err(store_fault)?;
+
+        let pages = found.into_iter().map(EchoPageRow::page);
+        Ok(pages.collect::<Result<_, UnreadColumn>>()?)
+    }
+
+    async fn find_pages(
         &self,
         handle: &mut H,
         account: &AccountId,
         days: &[Day],
     ) -> Result<Vec<EchoPage>, StoreFault> {
-        if days.is_empty() {
-            return Ok(Vec::new());
-        }
-
         let days: Vec<String> = days.iter().map(|day| day.text()).collect();
 
         let found: Vec<EchoPageRow> = sqlx::query_as(
             "select * from journal.echo_pages where account = $1 and day = any($2::text[])
-             order by day for update",
+             order by day",
         )
         .bind(account.as_str())
         .bind(days)
@@ -52,37 +93,86 @@ impl<H: PgHandle> EchoPageTable<H> for PgEchoPages {
         Ok(pages.collect::<Result<_, UnreadColumn>>()?)
     }
 
-    async fn save(&self, handle: &mut H, pages: &[EchoPage]) -> Result<(), StoreFault> {
-        if pages.is_empty() {
-            return Ok(());
-        }
+    async fn find_claimed(&self, handle: &mut H) -> Result<Vec<EchoPage>, StoreFault> {
+        let found: Vec<EchoPageRow> = sqlx::query_as(
+            "select * from journal.echo_pages where state = 'claimed' order by account, day",
+        )
+        .fetch_all(handle.connection())
+        .await
+        .map_err(store_fault)?;
 
-        let rows: Vec<EchoPageRow> = pages.iter().map(EchoPageRow::new).collect();
-        let judged_at: Vec<String> = rows
-            .iter()
-            .map(|row| {
-                let times: Vec<String> = row.judged_at.iter().map(i64::to_string).collect();
-                format!("{{{}}}", times.join(","))
-            })
-            .collect();
+        let pages = found.into_iter().map(EchoPageRow::page);
+        Ok(pages.collect::<Result<_, UnreadColumn>>()?)
+    }
 
-        sqlx::query(
+    async fn find_outdated_accounts(
+        &self,
+        handle: &mut H,
+        served: &PipelineVersions,
+        saved_since: EpochMillis,
+        limit: usize,
+    ) -> Result<Vec<AccountId>, StoreFault> {
+        let found: Vec<String> = sqlx::query_scalar(
+            "select distinct account from journal.echo_pages outdated
+             where has_writing and state in ('derived', 'declined', 'resting')
+               and (derived_segment, derived_embed, derived_judge) is distinct from ($1, $2, $3)
+               and exists (
+                 select from journal.echo_pages saved
+                 where saved.account = outdated.account and saved.saved_at >= $4)
+             order by account limit $5",
+        )
+        .bind(served.segment().as_str())
+        .bind(served.embed().as_str())
+        .bind(served.judge().as_str())
+        .bind(saved_since.millis().cast_signed())
+        .bind(limit as i64)
+        .fetch_all(handle.connection())
+        .await
+        .map_err(store_fault)?;
+
+        Ok(found.iter().map(|account| AccountId::new(account)).collect())
+    }
+}
+
+impl PgEchoTables {
+    pub async fn find_pages_for_update<H: PgHandle>(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        locks: &PageLocks,
+    ) -> Result<Vec<EchoPage>, StoreFault> {
+        let days: Vec<String> = locks.days().iter().map(|day| day.text()).collect();
+
+        let found: Vec<EchoPageRow> = sqlx::query_as(
+            "select * from journal.echo_pages where account = $1 and (day = any($2::text[]) or day >= $3)
+             order by day for update",
+        )
+        .bind(account.as_str())
+        .bind(days)
+        .bind(locks.all_from().map(Day::text))
+        .fetch_all(handle.connection())
+        .await
+        .map_err(store_fault)?;
+
+        let pages = found.into_iter().map(EchoPageRow::page);
+        Ok(pages.collect::<Result<_, UnreadColumn>>()?)
+    }
+
+    // At a new version, or refused where the row is no more the one that was loaded: moved, erased, or made since.
+    pub async fn save_page<H: PgHandle>(
+        &self,
+        handle: &mut H,
+        page: &EchoPage,
+    ) -> Result<(), BatchError<StoreFault>> {
+        let row = EchoPageRow::new(page);
+
+        let saved = sqlx::query(
             "insert into journal.echo_pages (
                account, day, has_writing, source, body_hash, saved_at, cut_body_hash, cut_segment, cut_embed,
                state, ready_at, cause, opened_bytes, work, derived_segment, derived_embed, derived_judge,
                judged_at, attempts, unanswered, version)
-             select
-               account, day, has_writing, source, body_hash, saved_at, cut_body_hash, cut_segment, cut_embed,
-               state, ready_at, cause, opened_bytes, work, derived_segment, derived_embed, derived_judge,
-               judged_at::bigint[], attempts, unanswered, 1
-             from unnest(
-               $1::text[], $2::text[], $3::boolean[], $4::text[], $5::bytea[], $6::bigint[], $7::bytea[], $8::text[],
-               $9::text[], $10::text[], $11::bigint[], $12::text[], $13::bigint[], $14::text[], $15::text[],
-               $16::text[], $17::text[], $18::text[], $19::integer[], $20::integer[]
-             ) as saved (
-               account, day, has_writing, source, body_hash, saved_at, cut_body_hash, cut_segment, cut_embed,
-               state, ready_at, cause, opened_bytes, work, derived_segment, derived_embed, derived_judge,
-               judged_at, attempts, unanswered)
+             select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, 1
+             where $21 = 0 or exists (select from journal.echo_pages where account = $1 and day = $2)
              on conflict (account, day) do update set
                has_writing = excluded.has_writing, source = excluded.source, body_hash = excluded.body_hash,
                saved_at = excluded.saved_at, cut_body_hash = excluded.cut_body_hash,
@@ -91,74 +181,50 @@ impl<H: PgHandle> EchoPageTable<H> for PgEchoPages {
                work = excluded.work, derived_segment = excluded.derived_segment,
                derived_embed = excluded.derived_embed, derived_judge = excluded.derived_judge,
                judged_at = excluded.judged_at, attempts = excluded.attempts, unanswered = excluded.unanswered,
-               version = echo_pages.version + 1",
+               version = echo_pages.version + 1
+             where echo_pages.version = $21",
         )
-        .bind(rows.iter().map(|row| row.account.as_str()).collect::<Vec<_>>())
-        .bind(rows.iter().map(|row| row.day.as_str()).collect::<Vec<_>>())
-        .bind(rows.iter().map(|row| row.has_writing).collect::<Vec<_>>())
-        .bind(rows.iter().map(|row| row.source.as_str()).collect::<Vec<_>>())
-        .bind(rows.iter().map(|row| row.body_hash.as_slice()).collect::<Vec<_>>())
-        .bind(rows.iter().map(|row| row.saved_at).collect::<Vec<_>>())
-        .bind(rows.iter().map(|row| row.cut_body_hash.as_deref()).collect::<Vec<_>>())
-        .bind(rows.iter().map(|row| row.cut_segment.as_deref()).collect::<Vec<_>>())
-        .bind(rows.iter().map(|row| row.cut_embed.as_deref()).collect::<Vec<_>>())
-        .bind(rows.iter().map(|row| row.owed.state.as_str()).collect::<Vec<_>>())
-        .bind(rows.iter().map(|row| row.owed.ready_at).collect::<Vec<_>>())
-        .bind(rows.iter().map(|row| row.owed.cause.as_deref()).collect::<Vec<_>>())
-        .bind(rows.iter().map(|row| row.owed.opened_bytes).collect::<Vec<_>>())
-        .bind(rows.iter().map(|row| row.owed.work.as_deref()).collect::<Vec<_>>())
-        .bind(rows.iter().map(|row| row.derived_segment.as_deref()).collect::<Vec<_>>())
-        .bind(rows.iter().map(|row| row.derived_embed.as_deref()).collect::<Vec<_>>())
-        .bind(rows.iter().map(|row| row.derived_judge.as_deref()).collect::<Vec<_>>())
-        .bind(judged_at)
-        .bind(rows.iter().map(|row| row.attempts).collect::<Vec<_>>())
-        .bind(rows.iter().map(|row| row.unanswered).collect::<Vec<_>>())
+        .bind(row.account)
+        .bind(row.day)
+        .bind(row.has_writing)
+        .bind(row.source)
+        .bind(row.body_hash)
+        .bind(row.saved_at)
+        .bind(row.cut_body_hash)
+        .bind(row.cut_segment)
+        .bind(row.cut_embed)
+        .bind(row.owed.state)
+        .bind(row.owed.ready_at)
+        .bind(row.owed.cause)
+        .bind(row.owed.opened_bytes)
+        .bind(row.owed.work)
+        .bind(row.derived_segment)
+        .bind(row.derived_embed)
+        .bind(row.derived_judge)
+        .bind(row.judged_at)
+        .bind(row.attempts)
+        .bind(row.unanswered)
+        .bind(row.version)
         .execute(handle.connection())
         .await
-        .map_err(store_fault)?;
+        .map_err(|error| BatchError::Fault(store_fault(error)))?;
 
+        if saved.rows_affected() == 0 {
+            return Err(BatchError::Conflict(OptimisticLockingError::Page {
+                account: page.account().clone(),
+                day: page.day(),
+                loaded: page.version(),
+            }));
+        }
         Ok(())
     }
 
-    // What `EchoPage::history_changed` makes of each page, its row held first, in day order.
-    async fn reopen_later(
+    // Each page's passages go with its row, and with either page the dismissals of its echoes.
+    pub async fn erase_pages<H: PgHandle>(
         &self,
         handle: &mut H,
         account: &AccountId,
-        day: Day,
-        now: EpochMillis,
     ) -> Result<(), StoreFault> {
-        let quiet_at = now.plus_millis(EchoPage::HISTORY_QUIET_MILLIS);
-
-        sqlx::query(
-            "with later as materialized (
-               select day from journal.echo_pages
-               where account = $1 and day > $2 and has_writing
-                 and (state = 'derived' or (state = 'due' and cause = 'history_changed'))
-               order by day for update
-             )
-             update journal.echo_pages page
-             set state = 'due', cause = 'history_changed', version = page.version + 1,
-                 ready_at = greatest(
-                   $3,
-                   page.judged_at[cardinality(page.judged_at) - $4 + 1] + $5,
-                   case when page.unanswered > 0 then page.ready_at end)
-             from later where page.account = $1 and page.day = later.day",
-        )
-        .bind(account.as_str())
-        .bind(day.text())
-        .bind(quiet_at.millis().cast_signed())
-        .bind(EchoPage::JUDGED_A_DAY as i32)
-        .bind(EpochMillis::DAY_MILLIS.cast_signed())
-        .execute(handle.connection())
-        .await
-        .map_err(store_fault)?;
-
-        Ok(())
-    }
-
-    // Its passages go with a page, and their echoes with them.
-    async fn erase(&self, handle: &mut H, account: &AccountId) -> Result<(), StoreFault> {
         sqlx::query("delete from journal.echo_pages where account = $1")
             .bind(account.as_str())
             .execute(handle.connection())

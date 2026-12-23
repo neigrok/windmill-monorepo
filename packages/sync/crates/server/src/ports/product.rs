@@ -1547,6 +1547,7 @@ pub struct Committed {
     gesture: Option<GestureId>,
     server_now: EpochMs,
     changes: Vec<Change>,
+    forgotten_texts: BTreeSet<TextField>,
     created: BTreeSet<ScopeKey>,
 }
 
@@ -1557,6 +1558,7 @@ impl Committed {
         gesture: Option<GestureId>,
         server_now: EpochMs,
         changes: Vec<Change>,
+        forgotten_texts: BTreeSet<TextField>,
         created: BTreeSet<ScopeKey>,
     ) -> Self {
         Self {
@@ -1565,6 +1567,7 @@ impl Committed {
             gesture,
             server_now,
             changes,
+            forgotten_texts,
             created,
         }
     }
@@ -1589,6 +1592,11 @@ impl Committed {
 
     pub fn changes(&self) -> &[Change] {
         &self.changes
+    }
+
+    // The texts whose every older version went, of a record that no change names too.
+    pub fn forgotten_texts(&self) -> &BTreeSet<TextField> {
+        &self.forgotten_texts
     }
 
     pub fn created(&self) -> &BTreeSet<ScopeKey> {

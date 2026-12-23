@@ -1098,8 +1098,10 @@ pub trait Projection<T>: Send + Sync {
     clock's bound clamped to it, and are what a command writes. `sent_args` are the ones sent, for a product
     whose replay rule compares a call with the one its receipt keeps: a clamped time differs at every send.
 - **Projections.** `project` is pure and turns `Committed`, the admission's caller, origin, gesture, server
-  time, changes and created scopes, into the product's writes. `write` puts them through the
-  product's storage in the admitting transaction, so the statement budget counts them. `scopes_purged`
+  time, changes, forgotten texts and created scopes, into the product's writes. `write` puts them through the
+  product's storage in the admitting transaction, so the statement budget counts them. A text is told as
+  forgotten where its older versions went (engine.md §6.11 step 5), of a record the admission left as it was
+  too: a product that keeps anything made from those words has to let it go. `scopes_purged`
   deletes what the product keeps of scopes whose rows are purged, in the purging transaction (§9.3), and
   an erasure's (§9.4). `account_erased(account, storage)` deletes what the product keeps by the account
   alone, in the erasure's first transaction, at each call: it is idempotent. A listing of the account's

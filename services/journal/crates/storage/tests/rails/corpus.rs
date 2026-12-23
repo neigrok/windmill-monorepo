@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use binding::binding::JournalBinding;
-use binding::echo_tables::{EchoPageTable, SpanTable};
+use binding::projection::JournalProjection;
 use sync_conformance::corpus::{Corpus, CorpusFile, Vector};
 use sync_conformance::families::admit::{AdmitVector, admitted};
 use sync_conformance::families::sent::SentRequest;
@@ -17,6 +17,7 @@ use sync_core::seq::Seq;
 use sync_memory::state::ServerState;
 use sync_server::actions::hello::Hello;
 use sync_server::envelope::Received;
+use sync_server::ports::product::Projection;
 use sync_server::ports::store::{
     Batch, Revision, RevisionKey, RowAddress, ScopeHead, Store, TextField, WriteTransaction,
 };
@@ -57,12 +58,11 @@ impl Asked {
     }
 }
 
-async fn admissions<C, P, S, F>(stores: &C, tables: F) -> Asked
+async fn admissions<C, T, F>(stores: &C, tables: F) -> Asked
 where
     C: CorpusStore<JournalSection>,
-    F: Fn() -> (P, S),
-    P: EchoPageTable<<C::Store as Store>::ProductStorage>,
-    S: SpanTable<<C::Store as Store>::ProductStorage>,
+    F: Fn() -> T,
+    JournalProjection<T>: Projection<<C::Store as Store>::ProductStorage>,
 {
     let file = corpus("admit.json");
     let admission = JournalAdmission::new(tables);
@@ -171,7 +171,7 @@ async fn budgets<C: CorpusStore<JournalSection>>(stores: &C) -> Vec<(String, [BT
 
 #[tokio::test]
 async fn the_corpus_is_answered_whole_on_the_memory_store() {
-    let admissions = admissions(&InMemory, || (MemoryTables, MemoryTables)).await;
+    let admissions = admissions(&InMemory, || MemoryTables).await;
     let hellos = hellos(&InMemory).await;
     let budgets = budgets(&InMemory).await;
 
@@ -189,8 +189,8 @@ async fn the_corpus_is_answered_whole_on_the_memory_store() {
 #[cfg(postgres_tests)]
 #[tokio::test]
 async fn the_corpus_is_answered_whole_on_postgres() {
-    let answered = crate::postgres::with_postgres("corpus", async |stores| {
-        let admissions = admissions(stores, crate::postgres::tables).await;
+    let answered = crate::postgres::with_postgres("corpus", async |stores, _| {
+        let admissions = admissions(stores, storage::echo_tables::PgEchoTables::new).await;
         (admissions, hellos(stores).await, budgets(stores).await)
     });
     let (admissions, hellos, budgets) = answered.await;

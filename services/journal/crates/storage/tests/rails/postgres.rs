@@ -1,20 +1,19 @@
 use std::sync::Arc;
 
 use binding::binding::JournalBinding;
-use binding::echo_tables::EchoPageTable;
+use echoes::batch::EchoBatch;
 use echoes::echo_page::EchoPage;
-use sqlx::PgConnection;
+use echoes::errors::BatchError;
+use echoes::ports::BatchWriter;
 use sqlx::postgres::PgPoolOptions;
-use storage::echo_pages::{EchoPageRow, PgEchoPages};
+use sqlx::{PgConnection, PgPool};
+use storage::echo_pages::EchoPageRow;
+use storage::echo_tables::PgEchoTables;
 use storage::schema::MIGRATOR;
-use storage::spans::PgSpans;
 use sync_conformance::postgres::{InPostgres, PgSection};
 use sync_conformance::scratch_database::ScratchDatabase;
-use sync_conformance::stores::CorpusStore;
-use sync_core::json::Json;
-use sync_memory::state::ServerState;
 use sync_postgres::errors::store_fault;
-use sync_postgres::store::{PgProductStorage, PgRead, PgStore};
+use sync_postgres::store::{PgProductStorage, PgRead};
 use sync_server::errors::StoreFault;
 
 use crate::section::JournalSection;
@@ -26,8 +25,13 @@ impl PgSection for JournalSection {
             .await
             .map_err(store_fault)?;
 
-        let pages: Vec<EchoPage> = self.pages.values().cloned().collect();
-        PgEchoPages::new().save(storage, &pages).await
+        let mut batch = EchoBatch::new();
+        self.pages.values().for_each(|page| batch.save_page(page.clone()));
+
+        PgEchoTables::new().write(storage, &batch).await.map_err(|error| match error {
+            BatchError::Conflict(moved) => StoreFault::adapter(JournalBinding::PRODUCT, &moved),
+            BatchError::Fault(fault) => fault,
+        })
     }
 
     async fn read(read: &mut PgRead) -> Result<Self, StoreFault> {
@@ -50,12 +54,11 @@ pub async fn find_all(connection: &mut PgConnection) -> Result<Vec<EchoPage>, St
     found.into_iter().map(|row| row.page().map_err(StoreFault::from)).collect()
 }
 
-pub fn tables() -> (PgEchoPages, PgSpans) {
-    (PgEchoPages::new(), PgSpans::new())
-}
-
 // A database of the test's own with both schemas migrated, dropped after the test whether it passes or not.
-pub async fn with_postgres<T>(test_name: &str, test: impl AsyncFnOnce(&InPostgres) -> T) -> T {
+pub async fn with_postgres<T>(
+    test_name: &str,
+    test: impl AsyncFnOnce(&InPostgres, &PgPool) -> T,
+) -> T {
     let name = format!("journals_{test_name}");
     let database = ScratchDatabase::new("JOURNAL_TEST_DATABASE_URL", &name).await.unwrap();
 
@@ -64,26 +67,18 @@ pub async fn with_postgres<T>(test_name: &str, test: impl AsyncFnOnce(&InPostgre
             let registry = Arc::clone(JournalBinding::new().unwrap().registry());
             let stores = InPostgres::new(options, registry).await.unwrap();
             let pool = PgPoolOptions::new()
-                .max_connections(1)
+                .max_connections(4)
                 .connect_with(options.clone())
                 .await
                 .unwrap();
             MIGRATOR.run(&pool).await.unwrap();
+
+            let tested = test(&stores, &pool).await;
+
             pool.close().await;
-
-            let tested = test(&stores).await;
-
             stores.close().await;
             tested
         })
         .await
         .unwrap()
-}
-
-pub async fn empty_store(stores: &InPostgres) -> PgStore {
-    let registry = Arc::clone(JournalBinding::new().unwrap().registry());
-    let state = Json::parse(br#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}}"#).unwrap();
-    let state = ServerState::<JournalSection>::seeded(&state, registry).unwrap();
-
-    stores.seed(state).await.unwrap()
 }

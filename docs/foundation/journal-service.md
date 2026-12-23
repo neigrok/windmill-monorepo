@@ -157,7 +157,9 @@ The pipeline's parts move one to one, each a file under one name:
 | `rules.rs`, `prompts/` | every number of the selection, and the two prompts, since the versions digest them |
 | `echo_page.rs`, `echo_account.rs` | new: what is owed (§7.1) |
 | `answers.rs` | new: what each answer of a call does (§7.4) |
-| `derivation.rs`, `work.rs`, `batch.rs` | new: the choice of a claim, what it is for, and what each step writes |
+| `page_saves.rs` | new: what a save or a delete does to the pages of its days (§6.4) |
+| `derivation.rs`, `work.rs`, `batch.rs` | new: the choice of a claim, what it is for, and what each step or admission writes |
+| `signals.rs` | what the reader did with an echo, and which of it is a dismissal |
 | `ids.rs`, `errors.rs` | as named |
 | `ports.rs` | `Segmenter`, `Embedder`, `Curator`, `PassSigner` and the repositories |
 
@@ -197,12 +199,26 @@ simpler rule.
 whether it holds writing, its source, the hash of its body, and, where the body changed, that a derivation is owed
 (§7.2). A save that changed the mood alone moves no body, so it owes nothing.
 
-A save that leaves a page with no writing owes nothing either: the same transaction deletes the day's spans and every
-echo from it or into it, whether Echoes is on or off, and settles the page. The pages that quoted it are looked at again
-with the account's other later days (§7.2). No echo is served with either side on a page that holds no writing.
+A save that leaves a page with no writing owes nothing either, and is a delete: the same transaction takes the day's spans,
+every echo from it or into it, and every dismissal with a text of that day, whether Echoes is on or off, and settles the
+page. The pages that quoted it are looked at again with the account's other later days (§7.2). No echo is served with
+either side on a page that holds no writing.
 
-`scopes_purged` and `account_erased` delete the account's rows from every table below. A span goes with its echo page, and
-an echo with either of its spans, by foreign keys.
+**A delete that met another device's words is one too,** though the page keeps those words (R-16). The library names each
+text whose older versions an admission forgot, of a page it left as it was as well. On such a day the spans that were not
+cut from the page's own body go in the same way, for they may say what was deleted.
+
+A save that is no delete leaves the older spans until the page is cut again, so that its echoes do not vanish while a person
+types. With Echoes off nothing comes to cut it, so there the save itself takes them, and turning Echoes off takes those of
+every page that was edited since its cut.
+
+`PageSaves::follow` decides all of this, and gives the `EchoBatch` that a step of the worker gives. One writer stores either:
+it names the version each row was decided on, and is refused where a row has moved. It holds the pages it saves, and where
+later days are looked at again those as well, in one pass in the order of their days, so that no two writers wait for each
+other.
+
+`scopes_purged` and `account_erased` delete the account's rows from every table below, the pages held in that order first. A
+span goes with its echo page, and an echo with either of its spans, by foreign keys.
 
 | Table of schema `journal` | One row for each | Replaces |
 |---|---|---|

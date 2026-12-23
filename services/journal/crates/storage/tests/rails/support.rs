@@ -24,15 +24,15 @@ impl<F> JournalAdmission<F> {
     }
 }
 
-impl<P, S, F: Fn() -> (P, S)>
-    AdmitProduct<JournalRules, NoCommands, NoInverses, NothingElsewhere, JournalProjection<P, S>>
+impl<T, F: Fn() -> T>
+    AdmitProduct<JournalRules, NoCommands, NoInverses, NothingElsewhere, JournalProjection<T>>
     for JournalAdmission<F>
 {
     type Section = JournalSection;
 
-    fn binding(&self) -> Result<BoundJournal<P, S>, StateError> {
-        let (pages, spans) = (self.tables)();
-        let binding = JournalBinding::new().and_then(|journal| journal.into_binding(pages, spans));
+    fn binding(&self) -> Result<BoundJournal<T>, StateError> {
+        let tables = (self.tables)();
+        let binding = JournalBinding::new().and_then(|journal| journal.into_binding(tables));
         binding.map_err(|error| {
             StateError::new("registry", StateFault::Product(error.to_string().into()))
         })

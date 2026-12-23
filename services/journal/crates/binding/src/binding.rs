@@ -17,8 +17,8 @@ use crate::projection::JournalProjection;
 use crate::rules::JournalRules;
 
 // What the engine serves journal by, over the tables it was given.
-pub type BoundJournal<P, S> =
-    Binding<JournalRules, NoCommands, NoInverses, NothingElsewhere, JournalProjection<P, S>>;
+pub type BoundJournal<T> =
+    Binding<JournalRules, NoCommands, NoInverses, NothingElsewhere, JournalProjection<T>>;
 
 // Journal bound to its registry.
 pub struct JournalBinding {
@@ -53,14 +53,14 @@ impl JournalBinding {
         RevisionsKept::Within(RevisionBudget::new(10, 500, eight_mebibytes, ninety_days))
     }
 
-    pub fn into_binding<P, S>(self, pages: P, spans: S) -> Result<BoundJournal<P, S>, BindError> {
+    pub fn into_binding<T>(self, tables: T) -> Result<BoundJournal<T>, BindError> {
         let declarations: Arc<TypeTable<JournalType>> =
             Arc::new(TypeTable::new(Self::PRODUCT, Arc::clone(&self.registry))?);
 
         let rules = JournalRules::new(Arc::clone(&declarations));
         let commands = NoCommands::new(&self.registry)?;
         let inverses = NoInverses::new(&self.registry)?;
-        let projection = JournalProjection::new(PageCodec::new(declarations), pages, spans);
+        let projection = JournalProjection::new(PageCodec::new(declarations), tables);
 
         let binding = Binding::new(
             self.registry,

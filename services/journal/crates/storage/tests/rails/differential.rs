@@ -1,6 +1,6 @@
 use std::process::Command;
 
-use binding::echo_tables::{EchoPageTable, SpanTable};
+use binding::projection::JournalProjection;
 use sync_conformance::corpus::{CorpusFile, Document, Vector};
 use sync_conformance::families::admit::{AdmitProduct, AdmitVector};
 use sync_conformance::families::corpus_engine::CorpusEngine;
@@ -12,7 +12,7 @@ use sync_core::id::{AccountId, ReplicaId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_core::seq::IntentNumber;
-use sync_server::ports::product::Origin;
+use sync_server::ports::product::{Origin, Projection};
 use sync_server::ports::store::Store;
 
 use crate::memory_tables::MemoryTables;
@@ -77,12 +77,11 @@ impl Histories {
     }
 
     // Every history over a store of its own.
-    async fn replay<C, P, S, F>(&self, stores: &C, tables: F) -> Differed
+    async fn replay<C, T, F>(&self, stores: &C, tables: F) -> Differed
     where
         C: CorpusStore<JournalSection>,
-        F: Fn() -> (P, S),
-        P: EchoPageTable<<C::Store as Store>::ProductStorage>,
-        S: SpanTable<<C::Store as Store>::ProductStorage>,
+        F: Fn() -> T,
+        JournalProjection<T>: Projection<<C::Store as Store>::ProductStorage>,
     {
         println!(
             "seeds {}..{}, {} writes each",
@@ -109,16 +108,15 @@ impl Histories {
     }
 
     // One history up to its first answer the reference did not give, then its state.
-    async fn replay_one<C, P, S, F>(
+    async fn replay_one<C, T, F>(
         history: &Vector,
         stores: &C,
         admission: &JournalAdmission<F>,
     ) -> (usize, Option<String>)
     where
         C: CorpusStore<JournalSection>,
-        F: Fn() -> (P, S),
-        P: EchoPageTable<<C::Store as Store>::ProductStorage>,
-        S: SpanTable<<C::Store as Store>::ProductStorage>,
+        F: Fn() -> T,
+        JournalProjection<T>: Projection<<C::Store as Store>::ProductStorage>,
     {
         let name = history.name().as_str();
         let state = history.input().get("state").unwrap();
@@ -182,7 +180,7 @@ impl Histories {
 async fn a_page_typed_on_by_three_devices_is_admitted_as_the_reference_admits_it() {
     let histories = Histories::new(1, 200, 100).asked();
 
-    let differed = histories.replay(&InMemory, || (MemoryTables, MemoryTables)).await;
+    let differed = histories.replay(&InMemory, || MemoryTables).await;
 
     let expected = Differed {
         sent: histories.count * histories.steps,
@@ -196,8 +194,8 @@ async fn a_page_typed_on_by_three_devices_is_admitted_as_the_reference_admits_it
 async fn postgres_admits_a_page_typed_on_by_three_devices_as_the_reference_does() {
     let histories = Histories::new(1_001, 20, 100);
 
-    let differed = crate::postgres::with_postgres("histories", async |stores| {
-        histories.replay(stores, crate::postgres::tables).await
+    let differed = crate::postgres::with_postgres("histories", async |stores, _| {
+        histories.replay(stores, storage::echo_tables::PgEchoTables::new).await
     })
     .await;
 

@@ -37,6 +37,14 @@ impl PageCodec {
         }
     }
 
+    // The day of a page that was stored, which is one that exists.
+    pub fn row_day(row: &RowAddress) -> Result<Day, CodecError> {
+        Self::day(row.key().id()).map_err(|error| CodecError::Day {
+            row: row.clone(),
+            error,
+        })
+    }
+
     // A page's words and how they arrived, or none of a record that is no page. One only rated has no words.
     pub fn page(&self, scope: &ScopeKey, row: &Row) -> Result<Option<(Day, Document)>, CodecError> {
         match self.declarations.product_type(row.type_decl().id()) {
@@ -44,11 +52,8 @@ impl PageCodec {
             JournalType::Invitations => return Ok(None),
         }
 
-        let address = || RowAddress::new(scope.clone(), row.key());
-        let day = Self::day(row.id()).map_err(|error| CodecError::Day {
-            row: address(),
-            error,
-        })?;
+        let address = RowAddress::new(scope.clone(), row.key());
+        let day = Self::row_day(&address)?;
 
         let body = self.declarations.field(JournalType::Page, "body");
         let words = row.record().text(body).map_or("", |body| body.text());
@@ -58,7 +63,7 @@ impl PageCodec {
         let source = match arrived.map(Json::as_str) {
             None | Some(Some("typed")) => Source::Typed,
             Some(Some("spoken")) => Source::Spoken,
-            Some(Some(_) | None) => return Err(CodecError::Source { row: address() }),
+            Some(Some(_) | None) => return Err(CodecError::Source { row: address }),
         };
 
         Ok(Some((day, Document::new(words.to_owned(), source))))

@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use echoes::batch::{EchoBatch, EchoesWrite};
+use echoes::batch::{EchoBatch, EchoesWrite, PageLocks};
 use echoes::derivation::DueAccount;
 use echoes::echo_account::EchoAccount;
 use echoes::echo_page::{DueCause, EchoPage};
@@ -17,7 +17,7 @@ pub struct PlacedPassages {
     pub rows: Vec<StoredPassage>,
 }
 
-// The later storage in small: its rows, its versions, and a batch written whole or not at all.
+// Storage in small: its rows, its versions, and a batch written whole or not at all.
 #[derive(Default)]
 pub struct Store {
     pub accounts: BTreeMap<AccountId, EchoAccount>,
@@ -29,6 +29,16 @@ pub struct Store {
 }
 
 impl Store {
+    pub fn find_pages(&self, account: &AccountId, locks: &PageLocks) -> Vec<EchoPage> {
+        let pages = self.pages.values().filter(|page| page.account() == account);
+        let named = pages.filter(|page| {
+            let is_past = locks.all_from().is_some_and(|from| from <= page.day());
+            is_past || locks.days().contains(&page.day())
+        });
+
+        named.cloned().collect()
+    }
+
     pub fn save_page(&mut self, page: EchoPage) {
         let moved = Version::new(page.version().value() + 1);
         let row = EchoPage::held(
@@ -70,7 +80,7 @@ impl Store {
             self.accounts.get(id).map(EchoAccount::version) != Some(account.version())
         };
         let is_moved_page = |(key, page): (&(AccountId, Day), &EchoPage)| {
-            self.pages.get(key).map(EchoPage::version) != Some(page.version())
+            self.pages.get(key).map_or(Version::UNSTORED, EchoPage::version) != page.version()
         };
         if batch.accounts().iter().any(is_moved_account) || batch.pages().iter().any(is_moved_page)
         {
@@ -80,8 +90,13 @@ impl Store {
         for account in batch.accounts().values() {
             self.save_account(account.clone());
         }
-        for page in batch.pages().values() {
-            self.save_page(page.clone());
+        for (account, locks) in &batch.locks() {
+            for page in batch.saved_pages(account, self.find_pages(account, locks)) {
+                if page.cut().is_none() {
+                    self.passages.remove(&(account.clone(), page.day()));
+                }
+                self.save_page(page);
+            }
         }
 
         for (key, passages) in batch.passages() {
@@ -99,16 +114,15 @@ impl Store {
 
             let embed = passages.embed().clone();
             self.passages.insert(key.clone(), PlacedPassages { embed, rows });
-            for echoes in self.echoes.values_mut() {
-                echoes.retain(|echo, _| {
-                    let sides = [echo.trigger(), echo.matched()];
-                    !passages.vanished().iter().any(|vanished| sides.contains(vanished))
-                });
-            }
         }
 
         let rows = self.passages.values().flat_map(|placed| &placed.rows);
         let standing: BTreeSet<PassageId> = rows.map(StoredPassage::id).collect();
+        for echoes in self.echoes.values_mut() {
+            echoes.retain(|echo, _| {
+                standing.contains(&echo.trigger()) && standing.contains(&echo.matched())
+            });
+        }
         for (key, write) in batch.echoes() {
             let echoes = self.echoes.entry(key.clone()).or_default();
             match write {
@@ -122,15 +136,6 @@ impl Store {
                     echoes.extend(kept.map(|pairing| (pairing.echo(), pairing.match_day())));
                 }
                 EchoesWrite::Cleared => echoes.clear(),
-            }
-        }
-
-        for (id, reopening) in batch.reopenings() {
-            let rows = self.pages.values().filter(|page| page.account() == id);
-            let reopened: Vec<EchoPage> =
-                rows.filter_map(|page| reopening.apply(page.clone())).collect();
-            for page in reopened {
-                self.save_page(page);
             }
         }
 
