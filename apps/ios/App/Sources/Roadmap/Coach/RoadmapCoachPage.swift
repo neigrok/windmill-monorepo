@@ -391,7 +391,8 @@ struct WhatCoachRead: View {
       case CoachCall.context where call.treeId == nil, "list_trees":
         return [(String(localized: "Your roadmaps"), String(localized: "\(call.steps ?? 0) roadmaps", locale: .app, comment: "What Coach Read: how many roadmaps"))]
       case CoachCall.context,
-           "get_tree" where call.fresh == nil: return [(roadmap.title(of: treeId), Self.steps(call.steps ?? 0, done: call.done))]
+           "get_tree" where call.fresh == nil:
+        return [(roadmap.title(of: treeId), Self.steps(call.steps ?? 0, done: call.done))]
       case "get_tree":
         guard seen.insert(treeId).inserted else { return [] }
         let answers = calls.filter { $0.ability == call.ability && $0.treeId == call.treeId && $0.outcome == "ok" }
