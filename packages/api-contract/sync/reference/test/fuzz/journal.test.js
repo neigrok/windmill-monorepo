@@ -1,238 +1,160 @@
-// Journal content convergence under reordered whole snapshots and repeated anonymous claims.
-import assert from "node:assert/strict";
-import test from "node:test";
-import { ZERO_DIGEST, replaceRow } from "../../core/digest.js";
-import { jcs } from "../../core/jcs.js";
-import { isVisible, stampsOf } from "../../core/rows.js";
-import { claimBody, JOURNAL_STATE_FIELDS } from "../../journal/product.js";
-import { admit } from "../../server/admit.js";
-import { ServerState } from "../../server/state.js";
-import { journalProduct, journalRegistry } from "../../vectors/journal.js";
-import { Rng } from "../../vectors/fixtures.js";
-const runs = Number(process.env.FUZZ_N ?? 60),
-  steps = Number(process.env.FUZZ_STEPS ?? 160),
-  first = Number(process.env.FUZZ_SEED ?? 1);
-const key = "acct:A/journal",
-  T = 1760000000000;
-function simulate(seed) {
-  const rng = new Rng(seed),
-    oracle = new Map(),
-    receipts = new Map(),
-    pending = [];
-  // Appendix D's adopted shape at M = T: a page over its one retained revision, and the first run retired.
-  const at = `${T}:0:srv`;
-  const seeded = {
-    day: "2026-10-01",
-    body: "Legacy seed words.",
-    mood: 6,
-    energy: null,
-    source: "typed",
-    stamp: { ms: T + (seed % 3) * 1000000, counter: 2, actor: "legacy:writer" },
-  };
-  const archived = { ms: T - 1000, counter: 0, actor: "legacy:writer" };
-  let state = ServerState.empty({
-    epoch: "ep-1",
-    accounts: { A: { name: "Ann" } },
-  });
-  const scope = state.insertScope(key, { kind: "product", owner: "A" });
-  for (const row of [
-    {
-      t: "page",
-      id: seeded.day,
-      f: {
-        mood: [seeded.mood, at],
-        energy: [seeded.energy, at],
-        source: [seeded.source, at],
-        documentStamp: [seeded.stamp, at],
-      },
-      x: { body: { text: seeded.body, rev: 2, merged: false } },
-      seq: 2,
-      rc: T - 500,
-      ru: T - 500,
-    },
-    {
-      t: "journalState",
-      id: "journalState",
-      f: Object.fromEntries(JOURNAL_STATE_FIELDS.map((name) => [name, ["retired", at]])),
-      seq: 3,
-      rc: T,
-      ru: T,
-    },
-  ]) {
-    state.putRow(key, row);
-    scope.digest = replaceRow(scope.digest, undefined, state.row(key, row.t, row.id));
+// One page on three devices, typed on and deleted apart. Every word is typed once, so the page's end is known: the
+// words that no device took out after it saw them. FUZZ_N runs (default 60) from FUZZ_SEED (default 1), each
+// FUZZ_STEPS steps (default 160).
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { steadyTiming } from '../../core/clock.js';
+import { commit } from '../../client/commit.js';
+import { onPullResponse, pullRequest } from '../../client/puller.js';
+import { Device, Replica } from '../../client/replica.js';
+import { nextPush, onPushResponse } from '../../client/sender.js';
+import { drawn } from '../../client/views.js';
+import { pull } from '../../server/pull.js';
+import { push } from '../../server/push.js';
+import { ServerState } from '../../server/state.js';
+import { Rng } from '../../vectors/fixtures.js';
+import { journalProduct as product, journalRegistry as registry, journalState } from '../../vectors/journal.js';
+
+const runs = Number(process.env.FUZZ_N ?? 60);
+const steps = Number(process.env.FUZZ_STEPS ?? 160);
+const firstSeed = Number(process.env.FUZZ_SEED ?? 1);
+
+const SCOPE = 'self/journal';
+const DAY = '2026-10-01';
+const wordsIn = (text) => text.split(/\s+/u).filter((word) => word !== '');
+
+// One device: its replica, and an editor holding `text` typed over `from`, the page it took or last saved.
+class Phone {
+  constructor(world, name) {
+    const id = `rp_${name.repeat(32)}`;
+    this.world = world;
+    this.replica = Replica.fresh({ replica: id, state: 'bound', account: 'A' });
+    this.device = new Device({ active: id, replicas: [this.replica.toJSON()] });
+    this.replica = this.device.activeReplica;
+    this.actor = `r_${name.repeat(12)}`;
+    this.gestures = 0;
+    this.openPage();
   }
-  scope.seq = 3;
-  state.revisions[key] = [
-    { t: "page", id: seeded.day, field: "body", rev: 1, text: "Old seed words.", archivedAt: T - 1000, documentStamp: archived },
-  ];
-  state.product = {
-    journalRevisionProjection: { [key]: { 1: { migrationId: 1, stamp: archived, supersededAt: T - 1000 } } },
-    journalPages: { [key]: { [seeded.day]: { updatedAt: T - 500 } } },
-  };
-  oracle.set(seeded.day, seeded);
-  const seen = {
-    save: 0,
-    stale: 0,
-    claim: 0,
-    replay: 0,
-    conflict: 0,
-    empty: 0,
-    blankSave: 0,
-    blankClaim: 0,
-    blankClaimPreservesWriting: 0,
-    typedClaimKeepsSpoken: 0,
-    future: 0,
-  };
-  for (let i = 0; i < steps; i++) {
-    const now = T + i,
-      day = `2026-10-${String(1 + rng.int(5)).padStart(2, "0")}`;
-    let name, args;
-    if (rng.chance(0.3) && pending.length) {
-      ({ name, args } = rng.pick(pending));
-      args = structuredClone(args);
-      if (name === "journal.claimPage" && rng.chance(0.2))
-        args.body += "changed";
-    } else {
-      const body = rng.pick(["", " ", "\t\n\u00a0\u1680\u2000\u2028\ufeff", `word ${rng.int(30)}`]),
-        mood = rng.pick([null, 0, 5, 10]),
-        energy = rng.pick([null, 0, 7, 10]),
-        source = rng.pick(["typed", "spoken"]);
-      if (rng.chance(0.3)) {
-        name = "journal.claimPage";
-        args = {
-          day,
-          body,
-          mood,
-          energy,
-          source,
-          claimId: `claim_${seed}_${String(i).padStart(4, "0")}`,
-        };
-      } else {
-        name = "journal.savePage";
-        const stamp = {
-          ms: now + rng.pick([-200, -10, 0, 10000000]),
-          counter: rng.int(4),
-          actor: `device:${rng.int(3)}`,
-        };
-        args = { day, body, mood, energy, source, stamp };
-        if (stamp.ms > now + 300000) seen.future++;
-      }
-      pending.push({ name, args });
-    }
-    const before = state.toJSON(),
-      old = oracle.get(args.day),
-      receipt = receipts.get(args.claimId);
-    const out = admit({
-      state,
-      registry: journalRegistry,
-      product: journalProduct,
-      origin: { kind: rng.chance(0.5) ? "replica" : "server", account: "A" },
-      intent: { scope: "self/journal", cmd: { name, args } },
-      serverNow: now,
-    });
-    if (name === "journal.claimPage" && receipt && jcs(receipt) !== jcs(args)) {
-      assert.equal(out.result.code, "claim-conflict");
-      assert.deepEqual(out.state.toJSON(), before);
-      seen.conflict++;
-      continue;
-    }
-    assert.equal(out.result.s, "ok");
-    state = out.state;
-    if (name === "journal.savePage") {
-      seen.save++;
-      const a = args.stamp,
-        b = old?.stamp;
-      const newer =
-        !b ||
-        a.ms > b.ms ||
-        (a.ms === b.ms &&
-          (a.counter > b.counter ||
-            (a.counter === b.counter && a.actor > b.actor)));
-      if (newer) {
-        const expected = structuredClone(args);
-        if (args.body.trim() === "") {
-          Object.assign(expected, { body: "", mood: null, energy: null, source: "typed" });
-          seen.blankSave++;
-        }
-        oracle.set(args.day, expected);
-      } else {
-        assert.deepEqual(state.toJSON(), before);
-        seen.stale++;
-      }
-    } else if (receipt) {
-      assert.deepEqual(state.toJSON(), before);
-      seen.replay++;
-    } else {
-      seen.claim++;
-      receipts.set(args.claimId, structuredClone(args));
-      const row = state.row(key, "page", args.day);
-      const blankContribution = args.body.trim() === "";
-      const expected = {
-        ...args,
-        body: claimBody(old?.body ?? "", args.body),
-        mood: blankContribution ? old?.mood ?? null : args.mood ?? old?.mood ?? null,
-        energy: blankContribution ? old?.energy ?? null : args.energy ?? old?.energy ?? null,
-        source: blankContribution ? old?.source ?? "typed"
-          : args.source === "spoken" || (old?.source === "spoken" && old.body.trim() !== "") ? "spoken" : "typed",
-        stamp: row.f.documentStamp[0],
-      };
-      if (expected.body.trim() === "")
-        Object.assign(expected, { body: "", mood: null, energy: null, source: "typed" });
-      oracle.set(args.day, expected);
-      if (!blankContribution && args.source === "typed" && old?.source === "spoken" && old.body.trim() !== "") seen.typedClaimKeepsSpoken++;
-      if (blankContribution) {
-        seen.blankClaim++;
-        if (old?.body.trim()) seen.blankClaimPreservesWriting++;
-      }
-      if (old) assert.ok(row.f.documentStamp[0].ms >= old.stamp.ms);
-    }
-    for (const [date, expected] of oracle) {
-      const row = state.row(key, "page", date);
-      assert.equal(row.x.body.text, expected.body);
-      assert.equal(row.x.body.merged, false);
-      assert.equal(isVisible(journalRegistry.type("page"), row), expected.body.trim() !== "");
-      for (const field of ["mood", "energy", "source"])
-        assert.equal(row.f[field][0], expected[field]);
-      assert.deepEqual(row.f.documentStamp[0], expected.stamp);
-      assert.equal(row.x.body.rev, row.seq);
-      assert.ok(
-        stampsOf(row).every((s) => Number(s.split(":")[0]) <= now + 300000),
-      );
-      if (expected.body === "") {
-        seen.empty++;
-        assert.ok(!(state.revisions[key] ?? []).some((r) => r.id === date));
-      }
-    }
-    const scope = state.scope(key);
-    assert.equal(
-      scope.digest,
-      state
-        .rowsOf(key)
-        .reduce((d, r) => replaceRow(d, undefined, r), ZERO_DIGEST),
-    );
-    const revisions = state.revisions[key] ?? [];
-    assert.ok(
-      revisions.every(
-        (r) => r.text !== "" && r.archivedAt >= now - 90 * 86400000,
-      ),
-    );
-    assert.ok(revisions.length <= 500);
-    assert.ok(
-      revisions.reduce((n, r) => n + Buffer.byteLength(r.text), 0) <= 8388608,
-    );
-    for (const day of new Set(revisions.map((r) => r.id)))
-      assert.ok(revisions.filter((r) => r.id === day).length <= 10);
+
+  get ctx() {
+    return { registry, actor: this.actor, deviceNow: this.world.now, ended: [], telemetry: [], events: [], appVersion: '1', device: this.device,
+      nextGestureId: () => `g${this.actor}${(this.gestures += 1)}`, newReplicaId: () => assert.fail('no re-identify') };
   }
-  return seen;
+
+  shown() {
+    return drawn(this.replica, registry, SCOPE).get(JSON.stringify(['page', DAY]))?.x?.body ?? '';
+  }
+
+  openPage() {
+    this.from = this.shown();
+    this.text = this.from;
+  }
+
+  save(text, rated) {
+    commit(this.replica, this.ctx, SCOPE, [{ op: 'write', t: 'page', id: DAY, x: { body: { text, from: this.from } }, ...(rated ? { f: rated } : {}) }]);
+    this.from = text;
+    this.text = text;
+  }
+
+  push({ replyLost = false, budget } = {}) {
+    const request = nextPush(this.replica, this.ctx);
+    if (!request) return false;
+    const pushed = push({ state: this.world.server, registry, product, account: 'A', request, serverNow: this.world.now, budget });
+    this.world.server = pushed.state;
+    if (!replyLost) onPushResponse(this.replica, this.ctx, request, pushed.response, steadyTiming(this.world.now, this.world.now));
+    return true;
+  }
+
+  pull() {
+    const request = pullRequest(this.replica, registry, [SCOPE]);
+    const pulled = pull({ state: this.world.server, registry, product, account: 'A', request, serverNow: this.world.now });
+    onPullResponse(this.replica, this.ctx, request, pulled.response, steadyTiming(this.world.now, this.world.now));
+  }
 }
-test(`journal replay fuzz: ${runs} runs of ${steps} steps from seed ${first}`, () => {
-  const totals = {};
-  for (let seed = first; seed < first + runs; seed++) {
-    const seen = simulate(seed);
-    for (const [k, v] of Object.entries(seen)) totals[k] = (totals[k] ?? 0) + v;
+
+class World {
+  constructor(seed) {
+    this.rng = new Rng(seed);
+    this.now = 1000;
+    this.server = new ServerState(journalState());
+    this.phones = ['a', 'b', 'c'].map((name) => new Phone(this, name));
+    this.typed = new Set();
+    this.takenOut = new Set();
+    this.seen = { deletes: 0, blankPages: 0, repliesLost: 0, merges: 0 };
   }
-  if (runs >= 60 && steps >= 160)
-    for (const [event, count] of Object.entries(totals))
-      assert.ok(count > 0, `journal event missing: ${event}`);
+
+  newWords() {
+    return Array.from({ length: 1 + this.rng.int(3) }, () => {
+      const word = `w${this.typed.size}`;
+      this.typed.add(word);
+      return word;
+    });
+  }
+
+  takeOut(words) {
+    for (const word of words) this.takenOut.add(word);
+  }
+
+  type(phone) {
+    const words = wordsIn(phone.text);
+    const at = this.rng.int(words.length + 1);
+    const over = this.rng.chance(0.4) ? this.rng.int(4) : 0;
+    this.takeOut(words.slice(at, at + over));
+    const put = this.rng.chance(0.75) ? this.newWords() : [];
+    phone.save([...words.slice(0, at), ...put, ...words.slice(at + over)].join(this.rng.pick([' ', '\n'])));
+  }
+
+  step() {
+    this.now += 10;
+    const phone = this.rng.pick(this.phones);
+    const roll = this.rng.int(20);
+    if (roll < 9) this.type(phone);
+    else if (roll < 10) {
+      phone.openPage();
+      this.takeOut(wordsIn(phone.text));
+      phone.save('', { mood: null, energy: null, source: 'typed' });
+      this.seen.deletes += 1;
+    } else if (roll < 12) phone.openPage();
+    else if (roll < 16) {
+      const replyLost = this.rng.chance(0.2);
+      const budget = this.rng.chance(0.3) ? 1 + this.rng.int(3) : undefined;
+      if (phone.push({ replyLost, budget }) && replyLost) this.seen.repliesLost += 1;
+    } else phone.pull();
+
+    const body = this.server.row('acct:A/journal', 'page', DAY)?.x?.body;
+    const kept = this.server.toJSON().revisions?.['acct:A/journal'] ?? [];
+    assert.ok(kept.length <= 10);
+    if (body?.merged) this.seen.merges += 1;
+    if (body && body.text.trim() === '') {
+      this.seen.blankPages += 1;
+      assert.deepEqual(kept, []);
+    }
+  }
+
+  settle() {
+    for (let round = 0; round < 3; round += 1) {
+      for (const phone of this.phones) {
+        this.now += 10;
+        while (phone.push());
+        phone.pull();
+      }
+    }
+  }
+}
+
+test(`a page typed on by three devices: ${runs} runs of ${steps} steps from seed ${firstSeed}`, () => {
+  const totals = { deletes: 0, blankPages: 0, repliesLost: 0, merges: 0 };
+  for (let seed = firstSeed; seed < firstSeed + runs; seed += 1) {
+    const world = new World(seed);
+    for (let k = 0; k < steps; k += 1) world.step();
+    world.settle();
+
+    const { text } = world.server.row('acct:A/journal', 'page', DAY).x.body;
+    const standing = [...world.typed].filter((word) => !world.takenOut.has(word));
+    assert.deepEqual(wordsIn(text).sort(), standing.sort(), `seed ${seed}`);
+    assert.deepEqual(world.phones.map((phone) => phone.shown()), [text, text, text], `seed ${seed}`);
+    for (const event of Object.keys(totals)) totals[event] += world.seen[event];
+  }
+  if (runs >= 60 && steps >= 160) for (const [event, count] of Object.entries(totals)) assert.ok(count > 0, `no run produced: ${event}`);
 });

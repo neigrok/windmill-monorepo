@@ -5,7 +5,7 @@ use std::time::Duration;
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, ProductName, RecordId, RecordKey};
-use sync_core::json::{Json, Object};
+use sync_core::json::Json;
 use sync_core::limits::ByteCount;
 use sync_core::seq::Seq;
 use sync_memory::store::MemoryStore;
@@ -14,7 +14,7 @@ use sync_postgres::store::PgStore;
 use sync_server::ports::store::{
     Batch, Epoch, Revision, RevisionKey, RowAddress, ScopeHead, Store, TextField, WriteTransaction,
 };
-use sync_server::revisions::{BudgetPrune, RevisionBudget, RevisionPrune, WeighedRevision};
+use sync_server::revisions::{BudgetPrune, RevisionBudget, RevisionPrune};
 
 use crate::database::{probe_scope, with_registry_store, with_store};
 
@@ -44,14 +44,13 @@ async fn held_by_both(
     [in_memory, in_postgres]
 }
 
-// A case of the journal's own vectors: what its account held, the texts one save replaced or emptied, and the revs it keeps.
+// A case of the journal's own vectors: what its account held, the texts one save replaced, and the revs it keeps.
 struct JournalCase {
     name: Box<str>,
     revisions: Vec<Revision>,
     replaced: BTreeSet<TextField>,
-    emptied: BTreeSet<TextField>,
     server_now: EpochMs,
-    kept: Vec<u64>,
+    kept: BTreeSet<u64>,
 }
 
 impl JournalCase {
@@ -69,23 +68,21 @@ impl JournalCase {
             let bytes = usize::try_from(count(told.get("bytes").unwrap())).unwrap();
             let archived_at = EpochMs::new(count(told.get("archivedAt").unwrap())).unwrap();
             let key = RevisionKey::new(day_body(told.get("day").unwrap()), rev);
-            Revision::new(key, &"x".repeat(bytes), Object::default(), archived_at)
+            Revision::new(key, &"x".repeat(bytes), archived_at)
         });
-        let days = input.get("days").unwrap().as_array().unwrap();
-        let emptied = input.get("emptied").unwrap().as_array().unwrap();
+        let replaced = input.get("replaced").unwrap().as_array().unwrap();
         let kept = case.get("expect").unwrap().get("kept").unwrap().as_array().unwrap();
 
         Self {
             name: case.get("name").and_then(Json::as_str).unwrap().into(),
             revisions: revisions.collect(),
-            replaced: days.iter().map(day_body).collect(),
-            emptied: emptied.iter().map(day_body).collect(),
+            replaced: replaced.iter().map(day_body).collect(),
             server_now: EpochMs::new(count(input.get("serverNow").unwrap())).unwrap(),
             kept: kept.iter().map(count).collect(),
         }
     }
 
-    // All but the first told stand, and one admission adds that one, forgets what it emptied and prunes.
+    // All but the first told stand, and one admission adds that one and prunes.
     fn batches(&self, head: &ScopeHead, budget: RevisionBudget) -> Vec<Batch> {
         let (added, standing) = self.revisions.split_first().unwrap();
         let mut seeded = Batch::new();
@@ -96,10 +93,6 @@ impl JournalCase {
 
         let mut admitted = Batch::new();
         admitted.keep_revision(added.clone());
-        for text in &self.emptied {
-            admitted.forget_text(text.clone());
-        }
-
         let prune = BudgetPrune::new(budget, self.replaced.clone(), self.server_now);
         admitted.prune_revisions(RevisionPrune::Within(prune));
 
@@ -131,15 +124,13 @@ async fn both_stores_keep_of_a_journals_replaced_texts_what_its_vectors_keep() {
             let held = held_by_both(&memory, &store, || case.batches(&head, budget)).await;
 
             for held in &held {
-                let newest_first: BTreeSet<WeighedRevision<'_>> =
-                    held.iter().map(WeighedRevision::new).collect();
-                let revs = newest_first.iter().map(|revision| revision.key().rev().get());
+                let revs = held.iter().map(|revision| revision.key().rev().get());
                 kept.push((case.name.clone(), revs.collect()));
                 expected.push((case.name.clone(), case.kept.clone()));
             }
         }
 
-        assert_eq!(kept.len(), 14);
+        assert_eq!(kept.len(), 12);
         assert_eq!(kept, expected);
     })
     .await;
@@ -203,7 +194,7 @@ async fn a_budget_keeps_the_same_texts_in_both_stores_through_random_lives() {
                     let field = &fields[usize::try_from(next(8)).unwrap()];
                     let key = RevisionKey::new(field.clone(), rev);
                     let text = "x".repeat(usize::try_from(next(9)).unwrap());
-                    let put = Revision::new(key.clone(), &text, Object::default(), archived_at);
+                    let put = Revision::new(key.clone(), &text, archived_at);
                     puts.insert(key, put);
                 }
                 let dropped = held.get(usize::try_from(next(60)).unwrap()).map(Revision::key);

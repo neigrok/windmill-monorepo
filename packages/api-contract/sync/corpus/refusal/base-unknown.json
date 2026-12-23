@@ -542,6 +542,815 @@
     }
   },
   {
+    "name": "a later write the cut response left unanswered goes again after the recovered one, so the word it took out stays out",
+    "input": {
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "confirmed": {
+              "self/overlay/b_00000001": [
+                {
+                  "t": "mark",
+                  "id": "oak",
+                  "f": {
+                    "done": [
+                      false,
+                      "1000:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "x": {
+                    "memo": {
+                      "text": "draft one",
+                      "rev": 3,
+                      "merged": false
+                    }
+                  },
+                  "seq": 3,
+                  "rc": 3000,
+                  "ru": 3000
+                }
+              ]
+            },
+            "cursors": {
+              "self/overlay/b_00000001": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
+                "digest": "bc31d225bfa8df14800dccb951c87d46f8c5f08e38a9eaf089dddefa8782b190",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "commit",
+          "scope": "self/overlay/b_00000001",
+          "changes": [
+            {
+              "op": "write",
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "memo": "draft one, edited"
+              }
+            }
+          ],
+          "deviceNow": 5000
+        },
+        {
+          "op": "commit",
+          "scope": "self/overlay/b_00000001",
+          "changes": [
+            {
+              "op": "write",
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "memo": "draft one"
+              }
+            }
+          ],
+          "deviceNow": 5001
+        },
+        {
+          "op": "push",
+          "deviceNow": 5002
+        },
+        {
+          "op": "pushResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5002,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 1,
+              "results": [
+                {
+                  "n": 1,
+                  "s": "refused",
+                  "code": "base-unknown"
+                }
+              ],
+              "retry": {
+                "n": 2,
+                "retryAfterMs": 0
+              }
+            }
+          },
+          "deviceNow": 5002,
+          "tSend": 5002,
+          "tRecv": 5002
+        },
+        {
+          "op": "push",
+          "deviceNow": 5003
+        },
+        {
+          "op": "pushResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5003,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 3,
+              "results": [
+                {
+                  "n": 2,
+                  "s": "ok",
+                  "seq": 6
+                },
+                {
+                  "n": 3,
+                  "s": "ok",
+                  "seq": 7
+                }
+              ]
+            }
+          },
+          "deviceNow": 5003,
+          "tSend": 5003,
+          "tRecv": 5003
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "localIds": [
+            "g1/0"
+          ],
+          "retired": [],
+          "stamp": "5000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "localIds": [
+            "g2/0"
+          ],
+          "retired": [],
+          "stamp": "5001:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "replica": "rp_00000000000000000000000000000001",
+          "account": "A",
+          "ackThrough": 0,
+          "intents": [
+            {
+              "scope": "self/overlay/b_00000001",
+              "d": [
+                {
+                  "t": "mark",
+                  "id": "oak",
+                  "x": {
+                    "memo": {
+                      "text": "draft one, edited",
+                      "base": {
+                        "rev": 3
+                      }
+                    }
+                  }
+                }
+              ],
+              "gestureId": "g1",
+              "n": 1
+            },
+            {
+              "scope": "self/overlay/b_00000001",
+              "d": [
+                {
+                  "t": "mark",
+                  "id": "oak",
+                  "x": {
+                    "memo": {
+                      "text": "draft one",
+                      "base": {
+                        "text": "draft one, edited"
+                      }
+                    }
+                  }
+                }
+              ],
+              "gestureId": "g2",
+              "n": 2
+            }
+          ]
+        },
+        null,
+        {
+          "replica": "rp_00000000000000000000000000000001",
+          "account": "A",
+          "ackThrough": 1,
+          "intents": [
+            {
+              "scope": "self/overlay/b_00000001",
+              "d": [
+                {
+                  "t": "mark",
+                  "id": "oak",
+                  "x": {
+                    "memo": {
+                      "text": "draft one, edited",
+                      "base": {
+                        "text": "draft one"
+                      }
+                    }
+                  }
+                }
+              ],
+              "gestureId": "g1",
+              "n": 2
+            },
+            {
+              "scope": "self/overlay/b_00000001",
+              "d": [
+                {
+                  "t": "mark",
+                  "id": "oak",
+                  "x": {
+                    "memo": {
+                      "text": "draft one",
+                      "base": {
+                        "text": "draft one, edited"
+                      }
+                    }
+                  }
+                }
+              ],
+              "gestureId": "g2",
+              "n": 3
+            }
+          ]
+        },
+        null
+      ],
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 4,
+              "hlc": {
+                "ms": 5001,
+                "counter": 0
+              },
+              "hlcHigh": "5001:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 3,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 5003,
+                "mono": 5003,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/overlay/b_00000001": [
+                {
+                  "t": "mark",
+                  "id": "oak",
+                  "f": {
+                    "done": [
+                      false,
+                      "1000:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "x": {
+                    "memo": {
+                      "text": "draft one",
+                      "rev": 3,
+                      "merged": false
+                    }
+                  },
+                  "seq": 3,
+                  "rc": 3000,
+                  "ru": 3000
+                }
+              ]
+            },
+            "cursors": {
+              "self/overlay/b_00000001": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
+                "digest": "bc31d225bfa8df14800dccb951c87d46f8c5f08e38a9eaf089dddefa8782b190",
+                "booted": true
+              }
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/overlay/b_00000001",
+                "state": "acked",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "5000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/overlay/b_00000001",
+                  "d": [
+                    {
+                      "t": "mark",
+                      "id": "oak",
+                      "x": {
+                        "memo": {
+                          "text": "draft one, edited",
+                          "base": {
+                            "text": "draft one"
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "gestureId": "g1",
+                  "n": 2
+                },
+                "baseTexts": {
+                  "[\"mark\",\"oak\",\"memo\"]": "draft one"
+                },
+                "n": 2,
+                "digest": "948a060879ede8c77f63794d99f69773b2dbc3cd3e5cad08d586d67e0ded26b4",
+                "resultSeq": 6,
+                "resultEpoch": "ep-1"
+              },
+              {
+                "localId": "g2/0",
+                "gestureId": "g2",
+                "lineage": "A",
+                "scope": "self/overlay/b_00000001",
+                "state": "acked",
+                "commitOrder": 2,
+                "releaseAt": 0,
+                "stamp": "5001:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/overlay/b_00000001",
+                  "d": [
+                    {
+                      "t": "mark",
+                      "id": "oak",
+                      "x": {
+                        "memo": {
+                          "text": "draft one",
+                          "base": {
+                            "text": "draft one, edited"
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "gestureId": "g2",
+                  "n": 3
+                },
+                "baseTexts": {
+                  "[\"mark\",\"oak\",\"memo\"]": "draft one, edited"
+                },
+                "n": 3,
+                "digest": "fc6e22477b12396c631899f843b3b11788230500ef0f0b437a6dee670f638471",
+                "resultSeq": 7,
+                "resultEpoch": "ep-1"
+              }
+            ]
+          }
+        ]
+      },
+      "ended": []
+    }
+  },
+  {
+    "name": "a later write waits for the recovered one no longer than one push: that one is refused for good, and this one lands",
+    "input": {
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "confirmed": {
+              "self/overlay/b_00000001": [
+                {
+                  "t": "mark",
+                  "id": "oak",
+                  "f": {
+                    "done": [
+                      false,
+                      "1000:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "x": {
+                    "memo": {
+                      "text": "draft one",
+                      "rev": 3,
+                      "merged": false
+                    }
+                  },
+                  "seq": 3,
+                  "rc": 3000,
+                  "ru": 3000
+                }
+              ]
+            },
+            "cursors": {
+              "self/overlay/b_00000001": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
+                "digest": "bc31d225bfa8df14800dccb951c87d46f8c5f08e38a9eaf089dddefa8782b190",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "commit",
+          "scope": "self/overlay/b_00000001",
+          "changes": [
+            {
+              "op": "write",
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "memo": "quite a long line put before a draft one"
+              }
+            }
+          ],
+          "deviceNow": 5000
+        },
+        {
+          "op": "commit",
+          "scope": "self/overlay/b_00000001",
+          "changes": [
+            {
+              "op": "write",
+              "t": "mark",
+              "id": "oak",
+              "x": {
+                "memo": "short draft one"
+              }
+            }
+          ],
+          "deviceNow": 5001
+        },
+        {
+          "op": "push",
+          "deviceNow": 5002
+        },
+        {
+          "op": "pushResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5002,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 2,
+              "results": [
+                {
+                  "n": 1,
+                  "s": "refused",
+                  "code": "base-unknown"
+                },
+                {
+                  "n": 2,
+                  "s": "refused",
+                  "code": "base-unknown"
+                }
+              ]
+            }
+          },
+          "deviceNow": 5002,
+          "tSend": 5002,
+          "tRecv": 5002
+        },
+        {
+          "op": "push",
+          "deviceNow": 5003
+        },
+        {
+          "op": "pushResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5003,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 4,
+              "results": [
+                {
+                  "n": 3,
+                  "s": "refused",
+                  "code": "too-large"
+                },
+                {
+                  "n": 4,
+                  "s": "ok",
+                  "seq": 6
+                }
+              ]
+            }
+          },
+          "deviceNow": 5003,
+          "tSend": 5003,
+          "tRecv": 5003
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "localIds": [
+            "g1/0"
+          ],
+          "retired": [],
+          "stamp": "5000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "localIds": [
+            "g2/0"
+          ],
+          "retired": [],
+          "stamp": "5001:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "replica": "rp_00000000000000000000000000000001",
+          "account": "A",
+          "ackThrough": 0,
+          "intents": [
+            {
+              "scope": "self/overlay/b_00000001",
+              "d": [
+                {
+                  "t": "mark",
+                  "id": "oak",
+                  "x": {
+                    "memo": {
+                      "text": "quite a long line put before a draft one",
+                      "base": {
+                        "rev": 3
+                      }
+                    }
+                  }
+                }
+              ],
+              "gestureId": "g1",
+              "n": 1
+            },
+            {
+              "scope": "self/overlay/b_00000001",
+              "d": [
+                {
+                  "t": "mark",
+                  "id": "oak",
+                  "x": {
+                    "memo": {
+                      "text": "short draft one",
+                      "base": {
+                        "text": "quite a long line put before a draft one"
+                      }
+                    }
+                  }
+                }
+              ],
+              "gestureId": "g2",
+              "n": 2
+            }
+          ]
+        },
+        null,
+        {
+          "replica": "rp_00000000000000000000000000000001",
+          "account": "A",
+          "ackThrough": 2,
+          "intents": [
+            {
+              "scope": "self/overlay/b_00000001",
+              "d": [
+                {
+                  "t": "mark",
+                  "id": "oak",
+                  "x": {
+                    "memo": {
+                      "text": "quite a long line put before a draft one",
+                      "base": {
+                        "text": "draft one"
+                      }
+                    }
+                  }
+                }
+              ],
+              "gestureId": "g1",
+              "n": 3
+            },
+            {
+              "scope": "self/overlay/b_00000001",
+              "d": [
+                {
+                  "t": "mark",
+                  "id": "oak",
+                  "x": {
+                    "memo": {
+                      "text": "short draft one",
+                      "base": {
+                        "text": "quite a long line put before a draft one"
+                      }
+                    }
+                  }
+                }
+              ],
+              "gestureId": "g2",
+              "n": 4
+            }
+          ]
+        },
+        null
+      ],
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 5,
+              "hlc": {
+                "ms": 5001,
+                "counter": 0
+              },
+              "hlcHigh": "5001:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 4,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 5003,
+                "mono": 5003,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/overlay/b_00000001": [
+                {
+                  "t": "mark",
+                  "id": "oak",
+                  "f": {
+                    "done": [
+                      false,
+                      "1000:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "x": {
+                    "memo": {
+                      "text": "draft one",
+                      "rev": 3,
+                      "merged": false
+                    }
+                  },
+                  "seq": 3,
+                  "rc": 3000,
+                  "ru": 3000
+                }
+              ]
+            },
+            "cursors": {
+              "self/overlay/b_00000001": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
+                "digest": "bc31d225bfa8df14800dccb951c87d46f8c5f08e38a9eaf089dddefa8782b190",
+                "booted": true
+              }
+            },
+            "outbox": [
+              {
+                "localId": "g2/0",
+                "gestureId": "g2",
+                "lineage": "A",
+                "scope": "self/overlay/b_00000001",
+                "state": "acked",
+                "commitOrder": 2,
+                "releaseAt": 0,
+                "stamp": "5001:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/overlay/b_00000001",
+                  "d": [
+                    {
+                      "t": "mark",
+                      "id": "oak",
+                      "x": {
+                        "memo": {
+                          "text": "short draft one",
+                          "base": {
+                            "text": "quite a long line put before a draft one"
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "gestureId": "g2",
+                  "n": 4
+                },
+                "baseTexts": {
+                  "[\"mark\",\"oak\",\"memo\"]": "quite a long line put before a draft one"
+                },
+                "n": 4,
+                "digest": "a6a4da825fc4a3d029ce54710ed0e5819d54010c7cb81f69f390cbb5748aac2b",
+                "resultSeq": 6,
+                "resultEpoch": "ep-1"
+              }
+            ],
+            "notices": [
+              {
+                "id": "notice:g1/0",
+                "scope": "self/overlay/b_00000001",
+                "code": "too-large",
+                "content": {
+                  "d": [
+                    {
+                      "t": "mark",
+                      "id": "oak",
+                      "x": {
+                        "memo": {
+                          "text": "quite a long line put before a draft one",
+                          "base": {
+                            "text": "draft one"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "at": 5003
+              }
+            ]
+          }
+        ]
+      },
+      "ended": [
+        {
+          "localId": "g1/0",
+          "outcome": "refused",
+          "event": "refuse"
+        }
+      ]
+    }
+  },
+  {
     "name": "a base rev the server still keeps merges without recovery",
     "input": {
       "device": {

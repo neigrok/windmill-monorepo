@@ -167,7 +167,6 @@ impl RailsMap {
         let mut entries = Vec::new();
         for revision in kept {
             let revision = BTreeMap::from([
-                ("archive".into(), Json::Object(Object::default())),
                 (
                     "archivedAt".into(),
                     Json::Number(Number::count(self.copied_at.get())),

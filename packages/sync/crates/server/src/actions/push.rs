@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 use std::time::Duration;
 
@@ -19,6 +20,7 @@ use crate::ports::store::{
     Store, WriteTransaction,
 };
 use crate::push::{PushAnswer, PushIntent, PushRequest, Retry};
+use crate::refusal::{Refusal, RefusalCode};
 
 // The bounds on a push, each its constant unless a corpus vector shrinks it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,24 +201,43 @@ where
         let push_response = self.engine.bounds().push_response();
         let mut answer = PushAnswer::new(bound.clone(), epoch.clone(), push_response);
         let mut has_admitted = false;
+        let mut texts_sent_again = BTreeSet::new();
         for turn in batch.turns() {
             if has_admitted && self.limits.is_spent(server_now, self.engine.clock().server_now()) {
                 left = Some(turn.n());
                 break;
             }
 
-            let admitted = self.engine.admit(
-                bound.account(),
-                bound.id(),
-                turn.n(),
-                turn.intent(),
-                server_now,
-            );
-            let admitted = match admitted.await {
+            // A write of a text its replica sends again comes after that one, so it is sent again too.
+            let texts = turn.texts();
+            let admitted = if texts.is_disjoint(&texts_sent_again) {
+                let admitted = self.engine.admit(
+                    bound.account(),
+                    bound.id(),
+                    turn.n(),
+                    turn.intent(),
+                    server_now,
+                );
+                admitted.await
+            } else {
+                let refused = self.engine.refuse_numbered(
+                    bound.account(),
+                    bound.id(),
+                    turn.n(),
+                    turn.intent(),
+                    Refusal::new(RefusalCode::BaseUnknown),
+                    server_now,
+                );
+                refused.await
+            };
+            let admitted = match admitted {
                 Ok(admitted) => admitted,
                 Err(error) => return answer.stopped(turn.n(), &error),
             };
             has_admitted |= !admitted.is_stored();
+            if admitted.is_recovered() {
+                texts_sent_again.extend(texts);
+            }
 
             let result = NumberedResult::new(turn.n(), &admitted.into_json());
             answer = match answer.answered(turn, result)? {

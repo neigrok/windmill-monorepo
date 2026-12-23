@@ -92,7 +92,6 @@ impl ImportEntry {
             Self::Record(Stored::Spent(spent)) => entry.canonical("spent", &spent.thin_form()),
             Self::Revision(revision) => {
                 let mut members = entry.object("revision");
-                members.json("archive", &Json::Object(revision.archive().clone()));
                 members.count("archivedAt", revision.archived_at().get());
                 members.str("field", revision.field());
                 members.count("rev", revision.rev().get());
@@ -285,7 +284,6 @@ pub struct ImportedRevision {
     field: Box<str>,
     rev: Seq,
     text: Box<str>,
-    archive: Object,
     archived_at: EpochMs,
 }
 
@@ -301,20 +299,18 @@ impl ImportedRevision {
             field: field.name().into(),
             rev: revision.key().rev(),
             text: revision.text().into(),
-            archive: revision.archive().clone(),
             archived_at: revision.archived_at(),
         }
     }
 
     pub fn decode(entry: &Json) -> Result<Self, ImportRule> {
-        let names = ["archive", "archivedAt", "field", "rev", "text"];
+        let names = ["archivedAt", "field", "rev", "text"];
         let members = EntryMembers::new(entry, &names)?;
 
         Ok(Self {
             field: members.text("field")?.into(),
             rev: members.seq("rev")?,
             text: members.text("text")?.into(),
-            archive: members.object("archive")?.clone(),
             archived_at: members.epoch_ms("archivedAt")?,
         })
     }
@@ -329,10 +325,6 @@ impl ImportedRevision {
 
     pub fn text(&self) -> &str {
         &self.text
-    }
-
-    pub fn archive(&self) -> &Object {
-        &self.archive
     }
 
     pub fn archived_at(&self) -> EpochMs {
@@ -616,8 +608,7 @@ mod tests {
         let spent =
             br#"{"id":"card0002","life":["dead","2000:0:r_aaaaaaaaaaaa"],"seq":2,"t":"card"}"#;
         let spent = Json::parse(spent).unwrap();
-        let revision =
-            br#"{"archive":{"savedAt":1000},"archivedAt":2000,"field":"memo","rev":1,"text":"First draft"}"#;
+        let revision = br#"{"archivedAt":2000,"field":"memo","rev":1,"text":"First draft"}"#;
 
         let held = HeldCounts::new().with_rows(1).with_spent(1);
         let entries = [

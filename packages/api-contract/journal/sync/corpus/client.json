@@ -1,6 +1,6 @@
 [
   {
-    "name": "legacy unwritten anonymous page \"\" has no visible written page",
+    "name": "a signed-out page saved twice reaches an empty account once, as last saved",
     "input": {
       "device": {
         "active": "rp_00000000000000000000000000000001",
@@ -29,8 +29,20 @@
         {
           "op": "commit",
           "scope": "self/journal",
-          "deviceNow": 1760000000000,
+          "deviceNow": 1000,
+          "opts": {},
           "changes": [
+            {
+              "op": "write",
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "energy": 8
+              },
+              "x": {
+                "body": "Walked home."
+              }
+            },
             {
               "op": "write",
               "t": "journalState",
@@ -38,712 +50,32 @@
               "f": {
                 "placeholder": "retired",
                 "privacyLine": "retired",
-                "firstPage": "retired",
-                "scales": "pending"
+                "firstPage": "retired"
               }
             }
-          ],
-          "opts": {
-            "cmd": {
-              "name": "journal.claimPage",
-              "args": {
-                "day": "2026-10-01",
-                "body": "",
-                "mood": 0,
-                "energy": 10,
-                "source": "typed",
-                "claimId": "claim_00000001"
-              }
-            },
-            "predict": [
-              {
-                "op": "put",
-                "t": "page",
-                "id": "2026-10-01",
-                "f": {
-                  "mood": 0,
-                  "energy": 10,
-                  "source": "typed"
-                },
-                "x": {
-                  "body": ""
-                }
-              }
-            ]
-          }
+          ]
         },
         {
-          "op": "signIn",
-          "account": "A",
-          "holdsRecords": {
-            "journal": true
-          }
-        },
-        {
-          "op": "view",
+          "op": "commit",
           "scope": "self/journal",
-          "withHeld": true
-        }
-      ],
-      "server": {
-        "epoch": "ep-1",
-        "clock": {
-          "ms": 0,
-          "counter": 0
-        },
-        "accounts": {
-          "A": {
-            "name": "Ann"
+          "deviceNow": 2000,
+          "opts": {
+            "supersede": [
+              "g1"
+            ]
           },
-          "B": {
-            "name": "Bob"
-          }
-        },
-        "scopes": {
-          "acct:A/journal": {
-            "kind": "product",
-            "owner": "A",
-            "state": "alive",
-            "seq": 1,
-            "counters": {},
-            "digest": "f9bf06a8e39d9cf438d3e844b2985d9e2a9acae3216c6010d630e4f7ac0c2295"
-          }
-        },
-        "rows": {
-          "acct:A/journal": [
-            {
-              "t": "page",
-              "id": "2026-10-01",
-              "f": {
-                "documentStamp": [
-                  {
-                    "ms": 1759999999800,
-                    "counter": 0,
-                    "actor": "old:writer"
-                  },
-                  "1759999999800:0:srv"
-                ],
-                "energy": [
-                  3,
-                  "1759999999800:0:srv"
-                ],
-                "mood": [
-                  6,
-                  "1759999999800:0:srv"
-                ],
-                "source": [
-                  "typed",
-                  "1759999999800:0:srv"
-                ]
-              },
-              "x": {
-                "body": {
-                  "text": "Account words.",
-                  "rev": 1,
-                  "merged": false
-                }
-              },
-              "seq": 1,
-              "rc": 1759999999800,
-              "ru": 1759999999800
-            }
-          ]
-        }
-      },
-      "serverNow": 1760000000003
-    },
-    "expect": {
-      "returns": [
-        {
-          "localIds": [
-            "g1/0"
-          ],
-          "retired": [],
-          "stamp": "1760000000000:0:r_aaaaaaaaaaaa"
-        },
-        {
-          "complete": false,
-          "due": [
-            {
-              "kind": "signed-out",
-              "product": "journal",
-              "count": {
-                "journalState": 1,
-                "page": 1
-              },
-              "counted": [
-                "g1/0"
-              ]
-            }
-          ]
-        },
-        {
-          "records": [
-            {
-              "t": "journalState",
-              "id": "journalState",
-              "f": {
-                "firstPage": [
-                  "retired",
-                  "1760000000000:0:r_aaaaaaaaaaaa"
-                ],
-                "placeholder": [
-                  "retired",
-                  "1760000000000:0:r_aaaaaaaaaaaa"
-                ],
-                "privacyLine": [
-                  "retired",
-                  "1760000000000:0:r_aaaaaaaaaaaa"
-                ],
-                "scales": [
-                  "pending",
-                  "1760000000000:0:r_aaaaaaaaaaaa"
-                ]
-              }
-            },
-            {
-              "t": "page",
-              "id": "2026-10-01",
-              "f": {
-                "energy": [
-                  10,
-                  "1760000000000:0:r_aaaaaaaaaaaa"
-                ],
-                "mood": [
-                  0,
-                  "1760000000000:0:r_aaaaaaaaaaaa"
-                ],
-                "source": [
-                  "typed",
-                  "1760000000000:0:r_aaaaaaaaaaaa"
-                ]
-              }
-            }
-          ],
-          "capCount": {}
-        }
-      ],
-      "device": {
-        "meta": {
-          "pendingSignIn": {
-            "account": "A"
-          }
-        },
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "anon",
-              "nextN": 1,
-              "hlc": {
-                "ms": 1760000000000,
-                "counter": 0
-              },
-              "hlcHigh": "1760000000000:0:r_aaaaaaaaaaaa",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": null,
-              "ackThrough": 0,
-              "authPaused": false
-            },
-            "outbox": [
-              {
-                "localId": "g1/0",
-                "gestureId": "g1",
-                "lineage": "anon",
-                "scope": "self/journal",
-                "state": "ready",
-                "commitOrder": 1,
-                "releaseAt": 0,
-                "stamp": "1760000000000:0:r_aaaaaaaaaaaa",
-                "intent": {
-                  "scope": "self/journal",
-                  "d": [
-                    {
-                      "t": "journalState",
-                      "id": "journalState",
-                      "f": {
-                        "firstPage": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ],
-                        "placeholder": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ],
-                        "privacyLine": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ],
-                        "scales": [
-                          "pending",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ]
-                      }
-                    }
-                  ],
-                  "cmd": {
-                    "name": "journal.claimPage",
-                    "args": {
-                      "day": "2026-10-01",
-                      "body": "",
-                      "mood": 0,
-                      "energy": 10,
-                      "source": "typed",
-                      "claimId": "claim_00000001"
-                    }
-                  },
-                  "gestureId": "g1"
-                },
-                "predict": [
-                  {
-                    "t": "page",
-                    "id": "2026-10-01",
-                    "f": {
-                      "energy": [
-                        10,
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ],
-                      "mood": [
-                        0,
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ],
-                      "source": [
-                        "typed",
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ]
-                    }
-                  }
-                ]
-              }
-            ]
-          }
-        ]
-      },
-      "ended": [],
-      "telemetry": [],
-      "events": []
-    }
-  },
-  {
-    "name": "legacy unwritten anonymous page \" \\t\\n    ﻿\" has no visible written page",
-    "input": {
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "anon",
-              "nextN": 1,
-              "hlc": {
-                "ms": 0,
-                "counter": 0
-              },
-              "hlcHigh": "0:0:",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": null,
-              "ackThrough": 0,
-              "authPaused": false
-            }
-          }
-        ]
-      },
-      "steps": [
-        {
-          "op": "commit",
-          "scope": "self/journal",
-          "deviceNow": 1760000000000,
           "changes": [
             {
               "op": "write",
-              "t": "journalState",
-              "id": "journalState",
-              "f": {
-                "placeholder": "retired",
-                "privacyLine": "retired",
-                "firstPage": "retired",
-                "scales": "pending"
-              }
-            }
-          ],
-          "opts": {
-            "cmd": {
-              "name": "journal.claimPage",
-              "args": {
-                "day": "2026-10-01",
-                "body": " \t\n    ﻿",
-                "mood": 0,
-                "energy": 10,
-                "source": "typed",
-                "claimId": "claim_00000001"
-              }
-            },
-            "predict": [
-              {
-                "op": "put",
-                "t": "page",
-                "id": "2026-10-01",
-                "f": {
-                  "mood": 0,
-                  "energy": 10,
-                  "source": "typed"
-                },
-                "x": {
-                  "body": " \t\n    ﻿"
-                }
-              }
-            ]
-          }
-        },
-        {
-          "op": "signIn",
-          "account": "A",
-          "holdsRecords": {
-            "journal": true
-          }
-        },
-        {
-          "op": "view",
-          "scope": "self/journal",
-          "withHeld": true
-        }
-      ],
-      "server": {
-        "epoch": "ep-1",
-        "clock": {
-          "ms": 0,
-          "counter": 0
-        },
-        "accounts": {
-          "A": {
-            "name": "Ann"
-          },
-          "B": {
-            "name": "Bob"
-          }
-        },
-        "scopes": {
-          "acct:A/journal": {
-            "kind": "product",
-            "owner": "A",
-            "state": "alive",
-            "seq": 1,
-            "counters": {},
-            "digest": "f9bf06a8e39d9cf438d3e844b2985d9e2a9acae3216c6010d630e4f7ac0c2295"
-          }
-        },
-        "rows": {
-          "acct:A/journal": [
-            {
               "t": "page",
               "id": "2026-10-01",
               "f": {
-                "documentStamp": [
-                  {
-                    "ms": 1759999999800,
-                    "counter": 0,
-                    "actor": "old:writer"
-                  },
-                  "1759999999800:0:srv"
-                ],
-                "energy": [
-                  3,
-                  "1759999999800:0:srv"
-                ],
-                "mood": [
-                  6,
-                  "1759999999800:0:srv"
-                ],
-                "source": [
-                  "typed",
-                  "1759999999800:0:srv"
-                ]
+                "energy": 8
               },
               "x": {
-                "body": {
-                  "text": "Account words.",
-                  "rev": 1,
-                  "merged": false
-                }
-              },
-              "seq": 1,
-              "rc": 1759999999800,
-              "ru": 1759999999800
-            }
-          ]
-        }
-      },
-      "serverNow": 1760000000003
-    },
-    "expect": {
-      "returns": [
-        {
-          "localIds": [
-            "g1/0"
-          ],
-          "retired": [],
-          "stamp": "1760000000000:0:r_aaaaaaaaaaaa"
-        },
-        {
-          "complete": false,
-          "due": [
-            {
-              "kind": "signed-out",
-              "product": "journal",
-              "count": {
-                "journalState": 1,
-                "page": 1
-              },
-              "counted": [
-                "g1/0"
-              ]
-            }
-          ]
-        },
-        {
-          "records": [
-            {
-              "t": "journalState",
-              "id": "journalState",
-              "f": {
-                "firstPage": [
-                  "retired",
-                  "1760000000000:0:r_aaaaaaaaaaaa"
-                ],
-                "placeholder": [
-                  "retired",
-                  "1760000000000:0:r_aaaaaaaaaaaa"
-                ],
-                "privacyLine": [
-                  "retired",
-                  "1760000000000:0:r_aaaaaaaaaaaa"
-                ],
-                "scales": [
-                  "pending",
-                  "1760000000000:0:r_aaaaaaaaaaaa"
-                ]
+                "body": "Walked home. Read."
               }
             },
-            {
-              "t": "page",
-              "id": "2026-10-01",
-              "f": {
-                "energy": [
-                  10,
-                  "1760000000000:0:r_aaaaaaaaaaaa"
-                ],
-                "mood": [
-                  0,
-                  "1760000000000:0:r_aaaaaaaaaaaa"
-                ],
-                "source": [
-                  "typed",
-                  "1760000000000:0:r_aaaaaaaaaaaa"
-                ]
-              },
-              "x": {
-                "body": " \t\n    ﻿"
-              }
-            }
-          ],
-          "capCount": {}
-        }
-      ],
-      "device": {
-        "meta": {
-          "pendingSignIn": {
-            "account": "A"
-          }
-        },
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "anon",
-              "nextN": 1,
-              "hlc": {
-                "ms": 1760000000000,
-                "counter": 0
-              },
-              "hlcHigh": "1760000000000:0:r_aaaaaaaaaaaa",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": null,
-              "ackThrough": 0,
-              "authPaused": false
-            },
-            "outbox": [
-              {
-                "localId": "g1/0",
-                "gestureId": "g1",
-                "lineage": "anon",
-                "scope": "self/journal",
-                "state": "ready",
-                "commitOrder": 1,
-                "releaseAt": 0,
-                "stamp": "1760000000000:0:r_aaaaaaaaaaaa",
-                "intent": {
-                  "scope": "self/journal",
-                  "d": [
-                    {
-                      "t": "journalState",
-                      "id": "journalState",
-                      "f": {
-                        "firstPage": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ],
-                        "placeholder": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ],
-                        "privacyLine": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ],
-                        "scales": [
-                          "pending",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ]
-                      }
-                    }
-                  ],
-                  "cmd": {
-                    "name": "journal.claimPage",
-                    "args": {
-                      "day": "2026-10-01",
-                      "body": " \t\n    ﻿",
-                      "mood": 0,
-                      "energy": 10,
-                      "source": "typed",
-                      "claimId": "claim_00000001"
-                    }
-                  },
-                  "gestureId": "g1"
-                },
-                "predict": [
-                  {
-                    "t": "page",
-                    "id": "2026-10-01",
-                    "f": {
-                      "energy": [
-                        10,
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ],
-                      "mood": [
-                        0,
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ],
-                      "source": [
-                        "typed",
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ]
-                    },
-                    "x": {
-                      "body": {
-                        "text": " \t\n    ﻿",
-                        "base": {
-                          "text": ""
-                        }
-                      }
-                    }
-                  }
-                ]
-              }
-            ]
-          }
-        ]
-      },
-      "ended": [],
-      "telemetry": [],
-      "events": []
-    }
-  },
-  {
-    "name": "latest snapshot state preserved, binds empty account",
-    "input": {
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "anon",
-              "nextN": 1,
-              "hlc": {
-                "ms": 0,
-                "counter": 0
-              },
-              "hlcHigh": "0:0:",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": null,
-              "ackThrough": 0,
-              "authPaused": false
-            }
-          }
-        ]
-      },
-      "steps": [
-        {
-          "op": "commit",
-          "scope": "self/journal",
-          "deviceNow": 1760000000000,
-          "changes": [
-            {
-              "op": "write",
-              "t": "journalState",
-              "id": "journalState",
-              "f": {
-                "placeholder": "retired",
-                "privacyLine": "retired",
-                "firstPage": "retired",
-                "scales": "pending"
-              }
-            }
-          ],
-          "opts": {
-            "cmd": {
-              "name": "journal.claimPage",
-              "args": {
-                "day": "2026-10-01",
-                "body": "First words.",
-                "mood": null,
-                "energy": null,
-                "source": "typed",
-                "claimId": "claim_00000001"
-              }
-            },
-            "predict": [
-              {
-                "op": "put",
-                "t": "page",
-                "id": "2026-10-01",
-                "f": {
-                  "mood": null,
-                  "energy": null,
-                  "source": "typed"
-                },
-                "x": {
-                  "body": "First words."
-                }
-              }
-            ]
-          }
-        },
-        {
-          "op": "commit",
-          "scope": "self/journal",
-          "deviceNow": 1760000000001,
-          "changes": [
             {
               "op": "write",
               "t": "journalState",
@@ -755,43 +87,7 @@
                 "scales": "retired"
               }
             }
-          ],
-          "opts": {
-            "cmd": {
-              "name": "journal.claimPage",
-              "args": {
-                "day": "2026-10-01",
-                "body": "Latest words.",
-                "mood": 0,
-                "energy": null,
-                "source": "typed",
-                "claimId": "claim_00000002"
-              }
-            },
-            "predict": [
-              {
-                "op": "put",
-                "t": "page",
-                "id": "2026-10-01",
-                "f": {
-                  "mood": 0,
-                  "energy": null,
-                  "source": "typed"
-                },
-                "x": {
-                  "body": "Latest words."
-                }
-              }
-            ],
-            "supersede": [
-              "g1"
-            ]
-          }
-        },
-        {
-          "op": "view",
-          "scope": "self/journal",
-          "withHeld": true
+          ]
         },
         {
           "op": "signIn",
@@ -802,102 +98,141 @@
         },
         {
           "op": "push",
-          "deviceNow": 1760000000002
-        }
-      ],
-      "server": {
-        "epoch": "ep-1",
-        "clock": {
-          "ms": 0,
-          "counter": 0
+          "deviceNow": 6000
         },
-        "accounts": {
-          "A": {
-            "name": "Ann"
+        {
+          "op": "pushResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 7000,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 2,
+              "results": [
+                {
+                  "n": 1,
+                  "s": "ok",
+                  "seq": 1
+                },
+                {
+                  "n": 2,
+                  "s": "ok",
+                  "seq": 2
+                }
+              ]
+            }
           },
-          "B": {
-            "name": "Bob"
-          }
+          "deviceNow": 6000
         },
-        "scopes": {
-          "acct:A/journal": {
-            "kind": "product",
-            "owner": "A",
-            "state": "alive",
-            "seq": 0,
-            "counters": {},
-            "digest": "0000000000000000000000000000000000000000000000000000000000000000"
-          }
+        {
+          "op": "push",
+          "deviceNow": 7000
+        },
+        {
+          "op": "pull",
+          "scopes": [
+            "self/journal"
+          ],
+          "deviceNow": 7000
+        },
+        {
+          "op": "pullResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 8000,
+              "epoch": "ep-1",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "energy": [
+                          8,
+                          "2000:0:r_aaaaaaaaaaaa"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Walked home. Read.",
+                          "rev": 1,
+                          "merged": false
+                        }
+                      },
+                      "seq": 1,
+                      "rc": 7000,
+                      "ru": 7000
+                    },
+                    {
+                      "t": "journalState",
+                      "id": "journalState",
+                      "f": {
+                        "firstPage": [
+                          "retired",
+                          "2000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "placeholder": [
+                          "retired",
+                          "2000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "privacyLine": [
+                          "retired",
+                          "2000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "scales": [
+                          "retired",
+                          "2000:0:r_aaaaaaaaaaaa"
+                        ]
+                      },
+                      "seq": 2,
+                      "rc": 7000,
+                      "ru": 7000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
+                  "more": false,
+                  "seq": 2,
+                  "digest": "c693a94c4df417d40b26cd47c46f0bcff5303a17faf2dbb0ffae2ed6bce70e1e",
+                  "total": 2
+                }
+              ]
+            }
+          },
+          "deviceNow": 7000
+        },
+        {
+          "op": "view",
+          "scope": "self/journal",
+          "withHeld": true
         }
-      },
-      "serverNow": 1760000000003
+      ]
     },
     "expect": {
       "returns": [
         {
           "localIds": [
-            "g1/0"
+            "g1/0",
+            "g1/1"
           ],
           "retired": [],
-          "stamp": "1760000000000:0:r_aaaaaaaaaaaa"
+          "stamp": "1000:0:r_aaaaaaaaaaaa"
         },
         {
           "localIds": [
-            "g2/0"
+            "g2/0",
+            "g2/1"
           ],
           "retired": [],
-          "stamp": "1760000000001:0:r_aaaaaaaaaaaa",
+          "stamp": "2000:0:r_aaaaaaaaaaaa",
           "superseded": [
             "g1"
           ]
-        },
-        {
-          "records": [
-            {
-              "t": "journalState",
-              "id": "journalState",
-              "f": {
-                "firstPage": [
-                  "retired",
-                  "1760000000001:0:r_aaaaaaaaaaaa"
-                ],
-                "placeholder": [
-                  "retired",
-                  "1760000000001:0:r_aaaaaaaaaaaa"
-                ],
-                "privacyLine": [
-                  "retired",
-                  "1760000000001:0:r_aaaaaaaaaaaa"
-                ],
-                "scales": [
-                  "retired",
-                  "1760000000001:0:r_aaaaaaaaaaaa"
-                ]
-              }
-            },
-            {
-              "t": "page",
-              "id": "2026-10-01",
-              "f": {
-                "energy": [
-                  null,
-                  "1760000000001:0:r_aaaaaaaaaaaa"
-                ],
-                "mood": [
-                  0,
-                  "1760000000001:0:r_aaaaaaaaaaaa"
-                ],
-                "source": [
-                  "typed",
-                  "1760000000001:0:r_aaaaaaaaaaaa"
-                ]
-              },
-              "x": {
-                "body": "Latest words."
-              }
-            }
-          ],
-          "capCount": {}
         },
         {
           "complete": true,
@@ -912,43 +247,113 @@
               "scope": "self/journal",
               "d": [
                 {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "energy": [
+                      8,
+                      "2000:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "Walked home. Read.",
+                      "base": {
+                        "text": ""
+                      }
+                    }
+                  }
+                }
+              ],
+              "gestureId": "g2",
+              "n": 1
+            },
+            {
+              "scope": "self/journal",
+              "d": [
+                {
                   "t": "journalState",
                   "id": "journalState",
                   "f": {
                     "firstPage": [
                       "retired",
-                      "1760000000001:0:r_aaaaaaaaaaaa"
+                      "2000:0:r_aaaaaaaaaaaa"
                     ],
                     "placeholder": [
                       "retired",
-                      "1760000000001:0:r_aaaaaaaaaaaa"
+                      "2000:0:r_aaaaaaaaaaaa"
                     ],
                     "privacyLine": [
                       "retired",
-                      "1760000000001:0:r_aaaaaaaaaaaa"
+                      "2000:0:r_aaaaaaaaaaaa"
                     ],
                     "scales": [
                       "retired",
-                      "1760000000001:0:r_aaaaaaaaaaaa"
+                      "2000:0:r_aaaaaaaaaaaa"
                     ]
                   }
                 }
               ],
-              "cmd": {
-                "name": "journal.claimPage",
-                "args": {
-                  "day": "2026-10-01",
-                  "body": "Latest words.",
-                  "mood": 0,
-                  "energy": null,
-                  "source": "typed",
-                  "claimId": "claim_00000002"
-                }
-              },
               "gestureId": "g2",
-              "n": 1
+              "n": 2
             }
           ]
+        },
+        null,
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": null
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        {
+          "records": [
+            {
+              "t": "journalState",
+              "id": "journalState",
+              "f": {
+                "firstPage": [
+                  "retired",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ],
+                "placeholder": [
+                  "retired",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ],
+                "privacyLine": [
+                  "retired",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ],
+                "scales": [
+                  "retired",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "energy": [
+                  8,
+                  "2000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "x": {
+                "body": "Walked home. Read."
+              }
+            }
+          ],
+          "capCount": {}
         }
       ],
       "device": {
@@ -958,102 +363,90 @@
             "meta": {
               "replica": "rp_00000000000000000000000000000001",
               "state": "bound",
-              "nextN": 2,
+              "nextN": 3,
               "hlc": {
-                "ms": 1760000000001,
+                "ms": 2000,
                 "counter": 0
               },
-              "hlcHigh": "1760000000001:0:r_aaaaaaaaaaaa",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": null,
-              "ackThrough": 0,
+              "hlcHigh": "2000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "2000:0:r_aaaaaaaaaaaa",
+              "serverOffsetMs": 1000,
+              "offsetSamples": [
+                {
+                  "offset": 1000,
+                  "rtt": 0
+                },
+                {
+                  "offset": 1000,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 2,
               "authPaused": false,
-              "account": "A"
+              "account": "A",
+              "clockReading": {
+                "wall": 7000,
+                "mono": 7000,
+                "boot": "boot-1"
+              }
             },
-            "outbox": [
-              {
-                "localId": "g2/0",
-                "gestureId": "g2",
-                "lineage": "A",
-                "scope": "self/journal",
-                "state": "sent",
-                "commitOrder": 1,
-                "releaseAt": 0,
-                "stamp": "1760000000001:0:r_aaaaaaaaaaaa",
-                "intent": {
-                  "scope": "self/journal",
-                  "d": [
-                    {
-                      "t": "journalState",
-                      "id": "journalState",
-                      "f": {
-                        "firstPage": [
-                          "retired",
-                          "1760000000001:0:r_aaaaaaaaaaaa"
-                        ],
-                        "placeholder": [
-                          "retired",
-                          "1760000000001:0:r_aaaaaaaaaaaa"
-                        ],
-                        "privacyLine": [
-                          "retired",
-                          "1760000000001:0:r_aaaaaaaaaaaa"
-                        ],
-                        "scales": [
-                          "retired",
-                          "1760000000001:0:r_aaaaaaaaaaaa"
-                        ]
-                      }
-                    }
-                  ],
-                  "cmd": {
-                    "name": "journal.claimPage",
-                    "args": {
-                      "day": "2026-10-01",
-                      "body": "Latest words.",
-                      "mood": 0,
-                      "energy": null,
-                      "source": "typed",
-                      "claimId": "claim_00000002"
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "journalState",
+                  "id": "journalState",
+                  "f": {
+                    "firstPage": [
+                      "retired",
+                      "2000:0:r_aaaaaaaaaaaa"
+                    ],
+                    "placeholder": [
+                      "retired",
+                      "2000:0:r_aaaaaaaaaaaa"
+                    ],
+                    "privacyLine": [
+                      "retired",
+                      "2000:0:r_aaaaaaaaaaaa"
+                    ],
+                    "scales": [
+                      "retired",
+                      "2000:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "seq": 2,
+                  "rc": 7000,
+                  "ru": 7000
+                },
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "energy": [
+                      8,
+                      "2000:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "Walked home. Read.",
+                      "rev": 1,
+                      "merged": false
                     }
                   },
-                  "gestureId": "g2",
-                  "n": 1
-                },
-                "predict": [
-                  {
-                    "t": "page",
-                    "id": "2026-10-01",
-                    "f": {
-                      "energy": [
-                        null,
-                        "1760000000001:0:r_aaaaaaaaaaaa"
-                      ],
-                      "mood": [
-                        0,
-                        "1760000000001:0:r_aaaaaaaaaaaa"
-                      ],
-                      "source": [
-                        "typed",
-                        "1760000000001:0:r_aaaaaaaaaaaa"
-                      ]
-                    },
-                    "x": {
-                      "body": {
-                        "text": "Latest words.",
-                        "base": {
-                          "text": ""
-                        }
-                      }
-                    }
-                  }
-                ],
-                "n": 1,
-                "digest": "8c629b9fee226232f59c8477912946d8c09a6721fb693a9808fadadcfeb788de"
+                  "seq": 1,
+                  "rc": 7000,
+                  "ru": 7000
+                }
+              ]
+            },
+            "cursors": {
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
+                "digest": "c693a94c4df417d40b26cd47c46f0bcff5303a17faf2dbb0ffae2ed6bce70e1e",
+                "booted": true
               }
-            ]
+            }
           }
         ]
       },
@@ -1062,193 +455,27 @@
           "localId": "g1/0",
           "outcome": "undone",
           "event": "silent-fold"
+        },
+        {
+          "localId": "g1/1",
+          "outcome": "undone",
+          "event": "silent-fold"
+        },
+        {
+          "localId": "g2/0",
+          "outcome": "resolved",
+          "event": "resolve"
+        },
+        {
+          "localId": "g2/1",
+          "outcome": "resolved",
+          "event": "resolve"
         }
-      ],
-      "telemetry": [],
-      "events": [],
-      "server": {
-        "epoch": "ep-1",
-        "clock": {
-          "ms": 1760000000003,
-          "counter": 0
-        },
-        "accounts": {
-          "A": {
-            "name": "Ann"
-          },
-          "B": {
-            "name": "Bob"
-          }
-        },
-        "scopes": {
-          "acct:A/journal": {
-            "kind": "product",
-            "owner": "A",
-            "state": "alive",
-            "seq": 1,
-            "counters": {},
-            "digest": "d72b0933760baeeac5f55b0a8a2058ef9336c063d18e31c96e9702a59f9036fa"
-          }
-        },
-        "rows": {
-          "acct:A/journal": [
-            {
-              "t": "journalState",
-              "id": "journalState",
-              "f": {
-                "firstPage": [
-                  "retired",
-                  "1760000000001:0:r_aaaaaaaaaaaa"
-                ],
-                "placeholder": [
-                  "retired",
-                  "1760000000001:0:r_aaaaaaaaaaaa"
-                ],
-                "privacyLine": [
-                  "retired",
-                  "1760000000001:0:r_aaaaaaaaaaaa"
-                ],
-                "scales": [
-                  "retired",
-                  "1760000000001:0:r_aaaaaaaaaaaa"
-                ]
-              },
-              "seq": 1,
-              "rc": 1760000000003,
-              "ru": 1760000000003
-            },
-            {
-              "t": "page",
-              "id": "2026-10-01",
-              "f": {
-                "documentStamp": [
-                  {
-                    "ms": 1760000000003,
-                    "counter": 0,
-                    "actor": "srv"
-                  },
-                  "1760000000003:0:srv"
-                ],
-                "energy": [
-                  null,
-                  "1760000000003:0:srv"
-                ],
-                "mood": [
-                  0,
-                  "1760000000003:0:srv"
-                ],
-                "source": [
-                  "typed",
-                  "1760000000003:0:srv"
-                ]
-              },
-              "x": {
-                "body": {
-                  "text": "Latest words.",
-                  "rev": 1,
-                  "merged": false
-                }
-              },
-              "seq": 1,
-              "rc": 1760000000003,
-              "ru": 1760000000003
-            }
-          ]
-        },
-        "replicas": {
-          "rp_00000000000000000000000000000001": {
-            "account": "A",
-            "lastN": 1
-          }
-        },
-        "results": {
-          "rp_00000000000000000000000000000001": [
-            {
-              "n": 1,
-              "digest": "8c629b9fee226232f59c8477912946d8c09a6721fb693a9808fadadcfeb788de",
-              "result": {
-                "s": "ok",
-                "seq": 1,
-                "write": [
-                  {
-                    "t": "page",
-                    "id": "2026-10-01",
-                    "f": {
-                      "mood": "1760000000003:0:srv",
-                      "energy": "1760000000003:0:srv",
-                      "source": "1760000000003:0:srv",
-                      "documentStamp": "1760000000003:0:srv"
-                    }
-                  }
-                ]
-              },
-              "faults": 0
-            }
-          ]
-        },
-        "product": {
-          "journalClaims": {
-            "acct:A/journal": {
-              "claim_00000002": {
-                "digest": "009a40156401e7189524f6a9faf74aeb811b2ebb368eeb31e4e0f85633168ea0",
-                "day": "2026-10-01",
-                "documentStamp": {
-                  "ms": 1760000000003,
-                  "counter": 0,
-                  "actor": "srv"
-                }
-              }
-            }
-          },
-          "journalContentClocks": {
-            "acct:A/journal": {
-              "server": {
-                "ms": 1760000000003,
-                "counter": 0
-              }
-            }
-          },
-          "journalPages": {
-            "acct:A/journal": {
-              "2026-10-01": {
-                "updatedAt": 1760000000003
-              }
-            }
-          }
-        }
-      },
-      "response": {
-        "status": 200,
-        "body": {
-          "serverTime": 1760000000003,
-          "epoch": "ep-1",
-          "as": "A",
-          "lastN": 1,
-          "results": [
-            {
-              "n": 1,
-              "s": "ok",
-              "seq": 1,
-              "write": [
-                {
-                  "t": "page",
-                  "id": "2026-10-01",
-                  "f": {
-                    "mood": "1760000000003:0:srv",
-                    "energy": "1760000000003:0:srv",
-                    "source": "1760000000003:0:srv",
-                    "documentStamp": "1760000000003:0:srv"
-                  }
-                }
-              ]
-            }
-          ]
-        }
-      }
+      ]
     }
   },
   {
-    "name": "latest snapshot claims occupied account",
+    "name": "a signed-out page joins the account's page of its day, whose answers stand where it gave none",
     "input": {
       "device": {
         "active": "rp_00000000000000000000000000000001",
@@ -1277,8 +504,20 @@
         {
           "op": "commit",
           "scope": "self/journal",
-          "deviceNow": 1760000000000,
+          "deviceNow": 1000,
+          "opts": {},
           "changes": [
+            {
+              "op": "write",
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "energy": 8
+              },
+              "x": {
+                "body": "Walked home."
+              }
+            },
             {
               "op": "write",
               "t": "journalState",
@@ -1286,45 +525,32 @@
               "f": {
                 "placeholder": "retired",
                 "privacyLine": "retired",
-                "firstPage": "retired",
-                "scales": "pending"
+                "firstPage": "retired"
               }
             }
-          ],
-          "opts": {
-            "cmd": {
-              "name": "journal.claimPage",
-              "args": {
-                "day": "2026-10-01",
-                "body": "First words.",
-                "mood": null,
-                "energy": null,
-                "source": "typed",
-                "claimId": "claim_00000001"
-              }
-            },
-            "predict": [
-              {
-                "op": "put",
-                "t": "page",
-                "id": "2026-10-01",
-                "f": {
-                  "mood": null,
-                  "energy": null,
-                  "source": "typed"
-                },
-                "x": {
-                  "body": "First words."
-                }
-              }
-            ]
-          }
+          ]
         },
         {
           "op": "commit",
           "scope": "self/journal",
-          "deviceNow": 1760000000001,
+          "deviceNow": 2000,
+          "opts": {
+            "supersede": [
+              "g1"
+            ]
+          },
           "changes": [
+            {
+              "op": "write",
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "energy": 8
+              },
+              "x": {
+                "body": "Walked home. Read."
+              }
+            },
             {
               "op": "write",
               "t": "journalState",
@@ -1336,37 +562,13 @@
                 "scales": "retired"
               }
             }
-          ],
-          "opts": {
-            "cmd": {
-              "name": "journal.claimPage",
-              "args": {
-                "day": "2026-10-01",
-                "body": "Latest words.",
-                "mood": 0,
-                "energy": null,
-                "source": "typed",
-                "claimId": "claim_00000002"
-              }
-            },
-            "predict": [
-              {
-                "op": "put",
-                "t": "page",
-                "id": "2026-10-01",
-                "f": {
-                  "mood": 0,
-                  "energy": null,
-                  "source": "typed"
-                },
-                "x": {
-                  "body": "Latest words."
-                }
-              }
-            ],
-            "supersede": [
-              "g1"
-            ]
+          ]
+        },
+        {
+          "op": "signIn",
+          "account": "A",
+          "holdsRecords": {
+            "journal": true
           }
         },
         {
@@ -1381,93 +583,165 @@
         },
         {
           "op": "push",
-          "deviceNow": 1760000000002
-        }
-      ],
-      "server": {
-        "epoch": "ep-1",
-        "clock": {
-          "ms": 0,
-          "counter": 0
+          "deviceNow": 6000
         },
-        "accounts": {
-          "A": {
-            "name": "Ann"
-          },
-          "B": {
-            "name": "Bob"
-          }
-        },
-        "scopes": {
-          "acct:A/journal": {
-            "kind": "product",
-            "owner": "A",
-            "state": "alive",
-            "seq": 1,
-            "counters": {},
-            "digest": "f9bf06a8e39d9cf438d3e844b2985d9e2a9acae3216c6010d630e4f7ac0c2295"
-          }
-        },
-        "rows": {
-          "acct:A/journal": [
-            {
-              "t": "page",
-              "id": "2026-10-01",
-              "f": {
-                "documentStamp": [
-                  {
-                    "ms": 1759999999800,
-                    "counter": 0,
-                    "actor": "old:writer"
-                  },
-                  "1759999999800:0:srv"
-                ],
-                "energy": [
-                  3,
-                  "1759999999800:0:srv"
-                ],
-                "mood": [
-                  6,
-                  "1759999999800:0:srv"
-                ],
-                "source": [
-                  "typed",
-                  "1759999999800:0:srv"
-                ]
-              },
-              "x": {
-                "body": {
-                  "text": "Account words.",
-                  "rev": 1,
-                  "merged": false
+        {
+          "op": "pushResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 7000,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 2,
+              "results": [
+                {
+                  "n": 1,
+                  "s": "ok",
+                  "seq": 2
+                },
+                {
+                  "n": 2,
+                  "s": "ok",
+                  "seq": 3
                 }
-              },
-              "seq": 1,
-              "rc": 1759999999800,
-              "ru": 1759999999800
+              ]
             }
-          ]
+          },
+          "deviceNow": 6000
+        },
+        {
+          "op": "push",
+          "deviceNow": 7000
+        },
+        {
+          "op": "pull",
+          "scopes": [
+            "self/journal"
+          ],
+          "deviceNow": 7000
+        },
+        {
+          "op": "pullResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 8000,
+              "epoch": "ep-1",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "energy": [
+                          8,
+                          "2000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "mood": [
+                          6,
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "source": [
+                          "spoken",
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Had tea.\n\nWalked home. Read.",
+                          "rev": 2,
+                          "merged": true
+                        }
+                      },
+                      "seq": 2,
+                      "rc": 1000,
+                      "ru": 7000
+                    },
+                    {
+                      "t": "journalState",
+                      "id": "journalState",
+                      "f": {
+                        "firstPage": [
+                          "retired",
+                          "2000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "placeholder": [
+                          "retired",
+                          "2000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "privacyLine": [
+                          "retired",
+                          "2000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "scales": [
+                          "retired",
+                          "2000:0:r_aaaaaaaaaaaa"
+                        ]
+                      },
+                      "seq": 3,
+                      "rc": 7000,
+                      "ru": 7000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
+                  "more": false,
+                  "seq": 3,
+                  "digest": "b0b6aff7ce20aa8663159f1a9a0e51aa10549002d97f3cbce137701a1a36c0df",
+                  "total": 2
+                }
+              ]
+            }
+          },
+          "deviceNow": 7000
+        },
+        {
+          "op": "view",
+          "scope": "self/journal",
+          "withHeld": true
         }
-      },
-      "serverNow": 1760000000003
+      ]
     },
     "expect": {
       "returns": [
         {
           "localIds": [
-            "g1/0"
+            "g1/0",
+            "g1/1"
           ],
           "retired": [],
-          "stamp": "1760000000000:0:r_aaaaaaaaaaaa"
+          "stamp": "1000:0:r_aaaaaaaaaaaa"
         },
         {
           "localIds": [
-            "g2/0"
+            "g2/0",
+            "g2/1"
           ],
           "retired": [],
-          "stamp": "1760000000001:0:r_aaaaaaaaaaaa",
+          "stamp": "2000:0:r_aaaaaaaaaaaa",
           "superseded": [
             "g1"
+          ]
+        },
+        {
+          "complete": false,
+          "due": [
+            {
+              "kind": "signed-out",
+              "product": "journal",
+              "count": {
+                "journalState": 1,
+                "page": 1
+              },
+              "counted": [
+                "g2/0",
+                "g2/1"
+              ]
+            }
           ]
         },
         {
@@ -1481,7 +755,8 @@
                 "page": 1
               },
               "counted": [
-                "g2/0"
+                "g2/0",
+                "g2/1"
               ]
             }
           ]
@@ -1495,43 +770,121 @@
               "scope": "self/journal",
               "d": [
                 {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "energy": [
+                      8,
+                      "2000:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "Walked home. Read.",
+                      "base": {
+                        "text": ""
+                      }
+                    }
+                  }
+                }
+              ],
+              "gestureId": "g2",
+              "n": 1
+            },
+            {
+              "scope": "self/journal",
+              "d": [
+                {
                   "t": "journalState",
                   "id": "journalState",
                   "f": {
                     "firstPage": [
                       "retired",
-                      "1760000000001:0:r_aaaaaaaaaaaa"
+                      "2000:0:r_aaaaaaaaaaaa"
                     ],
                     "placeholder": [
                       "retired",
-                      "1760000000001:0:r_aaaaaaaaaaaa"
+                      "2000:0:r_aaaaaaaaaaaa"
                     ],
                     "privacyLine": [
                       "retired",
-                      "1760000000001:0:r_aaaaaaaaaaaa"
+                      "2000:0:r_aaaaaaaaaaaa"
                     ],
                     "scales": [
                       "retired",
-                      "1760000000001:0:r_aaaaaaaaaaaa"
+                      "2000:0:r_aaaaaaaaaaaa"
                     ]
                   }
                 }
               ],
-              "cmd": {
-                "name": "journal.claimPage",
-                "args": {
-                  "day": "2026-10-01",
-                  "body": "Latest words.",
-                  "mood": 0,
-                  "energy": null,
-                  "source": "typed",
-                  "claimId": "claim_00000002"
-                }
-              },
               "gestureId": "g2",
-              "n": 1
+              "n": 2
             }
           ]
+        },
+        null,
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": null
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        {
+          "records": [
+            {
+              "t": "journalState",
+              "id": "journalState",
+              "f": {
+                "firstPage": [
+                  "retired",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ],
+                "placeholder": [
+                  "retired",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ],
+                "privacyLine": [
+                  "retired",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ],
+                "scales": [
+                  "retired",
+                  "2000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "energy": [
+                  8,
+                  "2000:0:r_aaaaaaaaaaaa"
+                ],
+                "mood": [
+                  6,
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "source": [
+                  "spoken",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "x": {
+                "body": "Had tea.\n\nWalked home. Read."
+              }
+            }
+          ],
+          "capCount": {}
         }
       ],
       "device": {
@@ -1541,102 +894,98 @@
             "meta": {
               "replica": "rp_00000000000000000000000000000001",
               "state": "bound",
-              "nextN": 2,
+              "nextN": 3,
               "hlc": {
-                "ms": 1760000000001,
+                "ms": 2000,
                 "counter": 0
               },
-              "hlcHigh": "1760000000001:0:r_aaaaaaaaaaaa",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": null,
-              "ackThrough": 0,
+              "hlcHigh": "2000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "2000:0:r_aaaaaaaaaaaa",
+              "serverOffsetMs": 1000,
+              "offsetSamples": [
+                {
+                  "offset": 1000,
+                  "rtt": 0
+                },
+                {
+                  "offset": 1000,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 2,
               "authPaused": false,
-              "account": "A"
+              "account": "A",
+              "clockReading": {
+                "wall": 7000,
+                "mono": 7000,
+                "boot": "boot-1"
+              }
             },
-            "outbox": [
-              {
-                "localId": "g2/0",
-                "gestureId": "g2",
-                "lineage": "A",
-                "scope": "self/journal",
-                "state": "sent",
-                "commitOrder": 1,
-                "releaseAt": 0,
-                "stamp": "1760000000001:0:r_aaaaaaaaaaaa",
-                "intent": {
-                  "scope": "self/journal",
-                  "d": [
-                    {
-                      "t": "journalState",
-                      "id": "journalState",
-                      "f": {
-                        "firstPage": [
-                          "retired",
-                          "1760000000001:0:r_aaaaaaaaaaaa"
-                        ],
-                        "placeholder": [
-                          "retired",
-                          "1760000000001:0:r_aaaaaaaaaaaa"
-                        ],
-                        "privacyLine": [
-                          "retired",
-                          "1760000000001:0:r_aaaaaaaaaaaa"
-                        ],
-                        "scales": [
-                          "retired",
-                          "1760000000001:0:r_aaaaaaaaaaaa"
-                        ]
-                      }
-                    }
-                  ],
-                  "cmd": {
-                    "name": "journal.claimPage",
-                    "args": {
-                      "day": "2026-10-01",
-                      "body": "Latest words.",
-                      "mood": 0,
-                      "energy": null,
-                      "source": "typed",
-                      "claimId": "claim_00000002"
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "journalState",
+                  "id": "journalState",
+                  "f": {
+                    "firstPage": [
+                      "retired",
+                      "2000:0:r_aaaaaaaaaaaa"
+                    ],
+                    "placeholder": [
+                      "retired",
+                      "2000:0:r_aaaaaaaaaaaa"
+                    ],
+                    "privacyLine": [
+                      "retired",
+                      "2000:0:r_aaaaaaaaaaaa"
+                    ],
+                    "scales": [
+                      "retired",
+                      "2000:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "seq": 3,
+                  "rc": 7000,
+                  "ru": 7000
+                },
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "energy": [
+                      8,
+                      "2000:0:r_aaaaaaaaaaaa"
+                    ],
+                    "mood": [
+                      6,
+                      "1000:0:r_aaaaaaaaaaaa"
+                    ],
+                    "source": [
+                      "spoken",
+                      "1000:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "Had tea.\n\nWalked home. Read.",
+                      "rev": 2,
+                      "merged": true
                     }
                   },
-                  "gestureId": "g2",
-                  "n": 1
-                },
-                "predict": [
-                  {
-                    "t": "page",
-                    "id": "2026-10-01",
-                    "f": {
-                      "energy": [
-                        null,
-                        "1760000000001:0:r_aaaaaaaaaaaa"
-                      ],
-                      "mood": [
-                        0,
-                        "1760000000001:0:r_aaaaaaaaaaaa"
-                      ],
-                      "source": [
-                        "typed",
-                        "1760000000001:0:r_aaaaaaaaaaaa"
-                      ]
-                    },
-                    "x": {
-                      "body": {
-                        "text": "Latest words.",
-                        "base": {
-                          "text": ""
-                        }
-                      }
-                    }
-                  }
-                ],
-                "n": 1,
-                "digest": "8c629b9fee226232f59c8477912946d8c09a6721fb693a9808fadadcfeb788de"
+                  "seq": 2,
+                  "rc": 1000,
+                  "ru": 7000
+                }
+              ]
+            },
+            "cursors": {
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
+                "digest": "b0b6aff7ce20aa8663159f1a9a0e51aa10549002d97f3cbce137701a1a36c0df",
+                "booted": true
               }
-            ]
+            }
           }
         ]
       },
@@ -1645,1194 +994,321 @@
           "localId": "g1/0",
           "outcome": "undone",
           "event": "silent-fold"
+        },
+        {
+          "localId": "g1/1",
+          "outcome": "undone",
+          "event": "silent-fold"
+        },
+        {
+          "localId": "g2/0",
+          "outcome": "resolved",
+          "event": "resolve"
+        },
+        {
+          "localId": "g2/1",
+          "outcome": "resolved",
+          "event": "resolve"
         }
-      ],
-      "telemetry": [],
-      "events": [],
-      "server": {
-        "epoch": "ep-1",
-        "clock": {
-          "ms": 1760000000003,
-          "counter": 0
-        },
-        "accounts": {
-          "A": {
-            "name": "Ann"
-          },
-          "B": {
-            "name": "Bob"
-          }
-        },
-        "scopes": {
-          "acct:A/journal": {
-            "kind": "product",
-            "owner": "A",
-            "state": "alive",
-            "seq": 2,
-            "counters": {},
-            "digest": "25b3bde9292884c310cb11fb428f6ab48003d02847b971bdcc1afb99a8c27899"
-          }
-        },
-        "rows": {
-          "acct:A/journal": [
-            {
-              "t": "journalState",
-              "id": "journalState",
-              "f": {
-                "firstPage": [
-                  "retired",
-                  "1760000000001:0:r_aaaaaaaaaaaa"
-                ],
-                "placeholder": [
-                  "retired",
-                  "1760000000001:0:r_aaaaaaaaaaaa"
-                ],
-                "privacyLine": [
-                  "retired",
-                  "1760000000001:0:r_aaaaaaaaaaaa"
-                ],
-                "scales": [
-                  "retired",
-                  "1760000000001:0:r_aaaaaaaaaaaa"
-                ]
-              },
-              "seq": 2,
-              "rc": 1760000000003,
-              "ru": 1760000000003
-            },
-            {
-              "t": "page",
-              "id": "2026-10-01",
-              "f": {
-                "documentStamp": [
-                  {
-                    "ms": 1760000000003,
-                    "counter": 0,
-                    "actor": "srv"
-                  },
-                  "1760000000003:0:srv"
-                ],
-                "energy": [
-                  3,
-                  "1760000000003:0:srv"
-                ],
-                "mood": [
-                  0,
-                  "1760000000003:0:srv"
-                ],
-                "source": [
-                  "typed",
-                  "1760000000003:0:srv"
-                ]
-              },
-              "x": {
-                "body": {
-                  "text": "Account words.\n\nLatest words.",
-                  "rev": 2,
-                  "merged": false
-                }
-              },
-              "seq": 2,
-              "rc": 1759999999800,
-              "ru": 1760000000003
-            }
-          ]
-        },
-        "revisions": {
-          "acct:A/journal": [
-            {
-              "archivedAt": 1760000000003,
-              "documentStamp": {
-                "ms": 1759999999800,
-                "counter": 0,
-                "actor": "old:writer"
-              },
-              "t": "page",
-              "id": "2026-10-01",
-              "field": "body",
-              "rev": 1,
-              "text": "Account words."
-            }
-          ]
-        },
-        "replicas": {
-          "rp_00000000000000000000000000000001": {
-            "account": "A",
-            "lastN": 1
-          }
-        },
-        "results": {
-          "rp_00000000000000000000000000000001": [
-            {
-              "n": 1,
-              "digest": "8c629b9fee226232f59c8477912946d8c09a6721fb693a9808fadadcfeb788de",
-              "result": {
-                "s": "ok",
-                "seq": 2,
-                "write": [
-                  {
-                    "t": "page",
-                    "id": "2026-10-01",
-                    "f": {
-                      "mood": "1760000000003:0:srv",
-                      "energy": "1760000000003:0:srv",
-                      "source": "1760000000003:0:srv",
-                      "documentStamp": "1760000000003:0:srv"
-                    }
-                  }
-                ]
-              },
-              "faults": 0
-            }
-          ]
-        },
-        "product": {
-          "journalClaims": {
-            "acct:A/journal": {
-              "claim_00000002": {
-                "digest": "009a40156401e7189524f6a9faf74aeb811b2ebb368eeb31e4e0f85633168ea0",
-                "day": "2026-10-01",
-                "documentStamp": {
-                  "ms": 1760000000003,
-                  "counter": 0,
-                  "actor": "srv"
-                }
-              }
-            }
-          },
-          "journalContentClocks": {
-            "acct:A/journal": {
-              "server": {
-                "ms": 1760000000003,
+      ]
+    }
+  },
+  {
+    "name": "words typed over a page another device then wrote on stand beside that device's",
+    "input": {
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
                 "counter": 0
-              }
-            }
-          },
-          "journalPages": {
-            "acct:A/journal": {
-              "2026-10-01": {
-                "updatedAt": 1760000000003
-              }
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
             }
           }
-        }
+        ]
       },
-      "response": {
-        "status": 200,
-        "body": {
-          "serverTime": 1760000000003,
-          "epoch": "ep-1",
-          "as": "A",
-          "lastN": 1,
-          "results": [
-            {
-              "n": 1,
-              "s": "ok",
-              "seq": 2,
-              "write": [
+      "steps": [
+        {
+          "op": "pull",
+          "scopes": [
+            "self/journal"
+          ],
+          "deviceNow": 6000
+        },
+        {
+          "op": "pullResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 7000,
+              "epoch": "ep-1",
+              "as": "A",
+              "pages": [
                 {
-                  "t": "page",
-                  "id": "2026-10-01",
-                  "f": {
-                    "mood": "1760000000003:0:srv",
-                    "energy": "1760000000003:0:srv",
-                    "source": "1760000000003:0:srv",
-                    "documentStamp": "1760000000003:0:srv"
-                  }
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "energy": [
+                          3,
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "mood": [
+                          6,
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "source": [
+                          "spoken",
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Had tea.",
+                          "rev": 1,
+                          "merged": false
+                        }
+                      },
+                      "seq": 1,
+                      "rc": 1000,
+                      "ru": 1000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
+                  "more": false,
+                  "seq": 1,
+                  "digest": "2c45faefb6a52e1cb1a7e16f43a0b3d22de4d6255ae7e186faffe1e8b1f0550c",
+                  "total": 1
                 }
               ]
             }
+          },
+          "deviceNow": 6000
+        },
+        {
+          "op": "pull",
+          "scopes": [
+            "self/journal"
+          ],
+          "deviceNow": 8000
+        },
+        {
+          "op": "pullResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 9000,
+              "epoch": "ep-1",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "energy": [
+                          3,
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "mood": [
+                          6,
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "source": [
+                          "spoken",
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Had tea. Walked home.",
+                          "rev": 2,
+                          "merged": false
+                        }
+                      },
+                      "seq": 2,
+                      "rc": 1000,
+                      "ru": 8000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
+                  "more": false,
+                  "seq": 2,
+                  "digest": "b6a5c31bfbce7b99185268f1e3d26a2bd63ca98328b8e7b48a0843401c73fdea"
+                }
+              ]
+            }
+          },
+          "deviceNow": 8000
+        },
+        {
+          "op": "commit",
+          "scope": "self/journal",
+          "deviceNow": 7500,
+          "opts": {},
+          "changes": [
+            {
+              "op": "write",
+              "t": "page",
+              "id": "2026-10-01",
+              "x": {
+                "body": {
+                  "text": "Had tea. Read.",
+                  "from": "Had tea."
+                }
+              }
+            }
           ]
-        }
-      }
-    }
-  },
-  {
-    "name": "bound ready cannot supersede; throw leaves prior snapshot",
-    "input": {
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "bound",
-              "nextN": 1,
-              "hlc": {
-                "ms": 0,
-                "counter": 0
-              },
-              "hlcHigh": "0:0:",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": null,
-              "ackThrough": 0,
-              "authPaused": false,
-              "account": "A"
-            }
-          }
-        ]
-      },
-      "steps": [
-        {
-          "op": "commit",
-          "scope": "self/journal",
-          "deviceNow": 1760000000000,
-          "changes": [
-            {
-              "op": "write",
-              "t": "journalState",
-              "id": "journalState",
-              "f": {
-                "placeholder": "retired",
-                "privacyLine": "retired",
-                "firstPage": "retired",
-                "scales": "pending"
-              }
-            }
-          ],
-          "opts": {
-            "cmd": {
-              "name": "journal.claimPage",
-              "args": {
-                "day": "2026-10-01",
-                "body": "First words.",
-                "mood": null,
-                "energy": null,
-                "source": "typed",
-                "claimId": "claim_00000001"
-              }
-            },
-            "predict": [
-              {
-                "op": "put",
-                "t": "page",
-                "id": "2026-10-01",
-                "f": {
-                  "mood": null,
-                  "energy": null,
-                  "source": "typed"
-                },
-                "x": {
-                  "body": "First words."
-                }
-              }
-            ]
-          }
-        },
-        {
-          "op": "commit",
-          "scope": "self/journal",
-          "deviceNow": 1760000000001,
-          "changes": [
-            {
-              "op": "write",
-              "t": "journalState",
-              "id": "journalState",
-              "f": {
-                "placeholder": "retired",
-                "privacyLine": "retired",
-                "firstPage": "retired",
-                "scales": "retired"
-              }
-            }
-          ],
-          "opts": {
-            "cmd": {
-              "name": "journal.claimPage",
-              "args": {
-                "day": "2026-10-01",
-                "body": "Latest words.",
-                "mood": 0,
-                "energy": null,
-                "source": "typed",
-                "claimId": "claim_00000002"
-              }
-            },
-            "predict": [
-              {
-                "op": "put",
-                "t": "page",
-                "id": "2026-10-01",
-                "f": {
-                  "mood": 0,
-                  "energy": null,
-                  "source": "typed"
-                },
-                "x": {
-                  "body": "Latest words."
-                }
-              }
-            ],
-            "supersede": [
-              "g1"
-            ]
-          }
-        }
-      ],
-      "server": {
-        "epoch": "ep-1",
-        "clock": {
-          "ms": 0,
-          "counter": 0
-        },
-        "accounts": {
-          "A": {
-            "name": "Ann"
-          },
-          "B": {
-            "name": "Bob"
-          }
-        },
-        "scopes": {
-          "acct:A/journal": {
-            "kind": "product",
-            "owner": "A",
-            "state": "alive",
-            "seq": 0,
-            "counters": {},
-            "digest": "0000000000000000000000000000000000000000000000000000000000000000"
-          }
-        }
-      },
-      "serverNow": 1760000000003
-    },
-    "expect": {
-      "returns": [
-        {
-          "localIds": [
-            "g1/0"
-          ],
-          "retired": [],
-          "stamp": "1760000000000:0:r_aaaaaaaaaaaa"
-        },
-        {
-          "throws": true
-        }
-      ],
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "bound",
-              "nextN": 1,
-              "hlc": {
-                "ms": 1760000000000,
-                "counter": 0
-              },
-              "hlcHigh": "1760000000000:0:r_aaaaaaaaaaaa",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": null,
-              "ackThrough": 0,
-              "authPaused": false,
-              "account": "A"
-            },
-            "outbox": [
-              {
-                "localId": "g1/0",
-                "gestureId": "g1",
-                "lineage": "A",
-                "scope": "self/journal",
-                "state": "ready",
-                "commitOrder": 1,
-                "releaseAt": 0,
-                "stamp": "1760000000000:0:r_aaaaaaaaaaaa",
-                "intent": {
-                  "scope": "self/journal",
-                  "d": [
-                    {
-                      "t": "journalState",
-                      "id": "journalState",
-                      "f": {
-                        "firstPage": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ],
-                        "placeholder": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ],
-                        "privacyLine": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ],
-                        "scales": [
-                          "pending",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ]
-                      }
-                    }
-                  ],
-                  "cmd": {
-                    "name": "journal.claimPage",
-                    "args": {
-                      "day": "2026-10-01",
-                      "body": "First words.",
-                      "mood": null,
-                      "energy": null,
-                      "source": "typed",
-                      "claimId": "claim_00000001"
-                    }
-                  },
-                  "gestureId": "g1"
-                },
-                "predict": [
-                  {
-                    "t": "page",
-                    "id": "2026-10-01",
-                    "f": {
-                      "energy": [
-                        null,
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ],
-                      "mood": [
-                        null,
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ],
-                      "source": [
-                        "typed",
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ]
-                    },
-                    "x": {
-                      "body": {
-                        "text": "First words.",
-                        "base": {
-                          "text": ""
-                        }
-                      }
-                    }
-                  }
-                ]
-              }
-            ]
-          }
-        ]
-      },
-      "ended": [],
-      "telemetry": [],
-      "events": []
-    }
-  },
-  {
-    "name": "missing gesture supersede atomic throw",
-    "input": {
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "anon",
-              "nextN": 1,
-              "hlc": {
-                "ms": 0,
-                "counter": 0
-              },
-              "hlcHigh": "0:0:",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": null,
-              "ackThrough": 0,
-              "authPaused": false
-            }
-          }
-        ]
-      },
-      "steps": [
-        {
-          "op": "commit",
-          "scope": "self/journal",
-          "deviceNow": 1760000000000,
-          "changes": [
-            {
-              "op": "write",
-              "t": "journalState",
-              "id": "journalState",
-              "f": {
-                "placeholder": "retired",
-                "privacyLine": "retired",
-                "firstPage": "retired",
-                "scales": "pending"
-              }
-            }
-          ],
-          "opts": {
-            "cmd": {
-              "name": "journal.claimPage",
-              "args": {
-                "day": "2026-10-01",
-                "body": "First words.",
-                "mood": null,
-                "energy": null,
-                "source": "typed",
-                "claimId": "claim_00000001"
-              }
-            },
-            "predict": [
-              {
-                "op": "put",
-                "t": "page",
-                "id": "2026-10-01",
-                "f": {
-                  "mood": null,
-                  "energy": null,
-                  "source": "typed"
-                },
-                "x": {
-                  "body": "First words."
-                }
-              }
-            ]
-          }
-        },
-        {
-          "op": "commit",
-          "scope": "self/journal",
-          "deviceNow": 1760000000001,
-          "changes": [
-            {
-              "op": "write",
-              "t": "journalState",
-              "id": "journalState",
-              "f": {
-                "placeholder": "retired",
-                "privacyLine": "retired",
-                "firstPage": "retired",
-                "scales": "retired"
-              }
-            }
-          ],
-          "opts": {
-            "cmd": {
-              "name": "journal.claimPage",
-              "args": {
-                "day": "2026-10-01",
-                "body": "Latest words.",
-                "mood": 0,
-                "energy": null,
-                "source": "typed",
-                "claimId": "claim_00000002"
-              }
-            },
-            "predict": [
-              {
-                "op": "put",
-                "t": "page",
-                "id": "2026-10-01",
-                "f": {
-                  "mood": 0,
-                  "energy": null,
-                  "source": "typed"
-                },
-                "x": {
-                  "body": "Latest words."
-                }
-              }
-            ],
-            "supersede": [
-              "absent"
-            ]
-          }
-        }
-      ],
-      "server": {
-        "epoch": "ep-1",
-        "clock": {
-          "ms": 0,
-          "counter": 0
-        },
-        "accounts": {
-          "A": {
-            "name": "Ann"
-          },
-          "B": {
-            "name": "Bob"
-          }
-        },
-        "scopes": {
-          "acct:A/journal": {
-            "kind": "product",
-            "owner": "A",
-            "state": "alive",
-            "seq": 0,
-            "counters": {},
-            "digest": "0000000000000000000000000000000000000000000000000000000000000000"
-          }
-        }
-      },
-      "serverNow": 1760000000003
-    },
-    "expect": {
-      "returns": [
-        {
-          "localIds": [
-            "g1/0"
-          ],
-          "retired": [],
-          "stamp": "1760000000000:0:r_aaaaaaaaaaaa"
-        },
-        {
-          "throws": true
-        }
-      ],
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "anon",
-              "nextN": 1,
-              "hlc": {
-                "ms": 1760000000000,
-                "counter": 0
-              },
-              "hlcHigh": "1760000000000:0:r_aaaaaaaaaaaa",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": null,
-              "ackThrough": 0,
-              "authPaused": false
-            },
-            "outbox": [
-              {
-                "localId": "g1/0",
-                "gestureId": "g1",
-                "lineage": "anon",
-                "scope": "self/journal",
-                "state": "ready",
-                "commitOrder": 1,
-                "releaseAt": 0,
-                "stamp": "1760000000000:0:r_aaaaaaaaaaaa",
-                "intent": {
-                  "scope": "self/journal",
-                  "d": [
-                    {
-                      "t": "journalState",
-                      "id": "journalState",
-                      "f": {
-                        "firstPage": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ],
-                        "placeholder": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ],
-                        "privacyLine": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ],
-                        "scales": [
-                          "pending",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ]
-                      }
-                    }
-                  ],
-                  "cmd": {
-                    "name": "journal.claimPage",
-                    "args": {
-                      "day": "2026-10-01",
-                      "body": "First words.",
-                      "mood": null,
-                      "energy": null,
-                      "source": "typed",
-                      "claimId": "claim_00000001"
-                    }
-                  },
-                  "gestureId": "g1"
-                },
-                "predict": [
-                  {
-                    "t": "page",
-                    "id": "2026-10-01",
-                    "f": {
-                      "energy": [
-                        null,
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ],
-                      "mood": [
-                        null,
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ],
-                      "source": [
-                        "typed",
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ]
-                    },
-                    "x": {
-                      "body": {
-                        "text": "First words.",
-                        "base": {
-                          "text": ""
-                        }
-                      }
-                    }
-                  }
-                ]
-              }
-            ]
-          }
-        ]
-      },
-      "ended": [],
-      "telemetry": [],
-      "events": []
-    }
-  },
-  {
-    "name": "duplicate gesture supersede atomic throw",
-    "input": {
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "anon",
-              "nextN": 1,
-              "hlc": {
-                "ms": 0,
-                "counter": 0
-              },
-              "hlcHigh": "0:0:",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": null,
-              "ackThrough": 0,
-              "authPaused": false
-            }
-          }
-        ]
-      },
-      "steps": [
-        {
-          "op": "commit",
-          "scope": "self/journal",
-          "deviceNow": 1760000000000,
-          "changes": [
-            {
-              "op": "write",
-              "t": "journalState",
-              "id": "journalState",
-              "f": {
-                "placeholder": "retired",
-                "privacyLine": "retired",
-                "firstPage": "retired",
-                "scales": "pending"
-              }
-            }
-          ],
-          "opts": {
-            "cmd": {
-              "name": "journal.claimPage",
-              "args": {
-                "day": "2026-10-01",
-                "body": "First words.",
-                "mood": null,
-                "energy": null,
-                "source": "typed",
-                "claimId": "claim_00000001"
-              }
-            },
-            "predict": [
-              {
-                "op": "put",
-                "t": "page",
-                "id": "2026-10-01",
-                "f": {
-                  "mood": null,
-                  "energy": null,
-                  "source": "typed"
-                },
-                "x": {
-                  "body": "First words."
-                }
-              }
-            ]
-          }
-        },
-        {
-          "op": "commit",
-          "scope": "self/journal",
-          "deviceNow": 1760000000001,
-          "changes": [
-            {
-              "op": "write",
-              "t": "journalState",
-              "id": "journalState",
-              "f": {
-                "placeholder": "retired",
-                "privacyLine": "retired",
-                "firstPage": "retired",
-                "scales": "retired"
-              }
-            }
-          ],
-          "opts": {
-            "cmd": {
-              "name": "journal.claimPage",
-              "args": {
-                "day": "2026-10-01",
-                "body": "Latest words.",
-                "mood": 0,
-                "energy": null,
-                "source": "typed",
-                "claimId": "claim_00000002"
-              }
-            },
-            "predict": [
-              {
-                "op": "put",
-                "t": "page",
-                "id": "2026-10-01",
-                "f": {
-                  "mood": 0,
-                  "energy": null,
-                  "source": "typed"
-                },
-                "x": {
-                  "body": "Latest words."
-                }
-              }
-            ],
-            "supersede": [
-              "g1",
-              "g1"
-            ]
-          }
-        }
-      ],
-      "server": {
-        "epoch": "ep-1",
-        "clock": {
-          "ms": 0,
-          "counter": 0
-        },
-        "accounts": {
-          "A": {
-            "name": "Ann"
-          },
-          "B": {
-            "name": "Bob"
-          }
-        },
-        "scopes": {
-          "acct:A/journal": {
-            "kind": "product",
-            "owner": "A",
-            "state": "alive",
-            "seq": 0,
-            "counters": {},
-            "digest": "0000000000000000000000000000000000000000000000000000000000000000"
-          }
-        }
-      },
-      "serverNow": 1760000000003
-    },
-    "expect": {
-      "returns": [
-        {
-          "localIds": [
-            "g1/0"
-          ],
-          "retired": [],
-          "stamp": "1760000000000:0:r_aaaaaaaaaaaa"
-        },
-        {
-          "throws": true
-        }
-      ],
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "anon",
-              "nextN": 1,
-              "hlc": {
-                "ms": 1760000000000,
-                "counter": 0
-              },
-              "hlcHigh": "1760000000000:0:r_aaaaaaaaaaaa",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": null,
-              "ackThrough": 0,
-              "authPaused": false
-            },
-            "outbox": [
-              {
-                "localId": "g1/0",
-                "gestureId": "g1",
-                "lineage": "anon",
-                "scope": "self/journal",
-                "state": "ready",
-                "commitOrder": 1,
-                "releaseAt": 0,
-                "stamp": "1760000000000:0:r_aaaaaaaaaaaa",
-                "intent": {
-                  "scope": "self/journal",
-                  "d": [
-                    {
-                      "t": "journalState",
-                      "id": "journalState",
-                      "f": {
-                        "firstPage": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ],
-                        "placeholder": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ],
-                        "privacyLine": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ],
-                        "scales": [
-                          "pending",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ]
-                      }
-                    }
-                  ],
-                  "cmd": {
-                    "name": "journal.claimPage",
-                    "args": {
-                      "day": "2026-10-01",
-                      "body": "First words.",
-                      "mood": null,
-                      "energy": null,
-                      "source": "typed",
-                      "claimId": "claim_00000001"
-                    }
-                  },
-                  "gestureId": "g1"
-                },
-                "predict": [
-                  {
-                    "t": "page",
-                    "id": "2026-10-01",
-                    "f": {
-                      "energy": [
-                        null,
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ],
-                      "mood": [
-                        null,
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ],
-                      "source": [
-                        "typed",
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ]
-                    },
-                    "x": {
-                      "body": {
-                        "text": "First words.",
-                        "base": {
-                          "text": ""
-                        }
-                      }
-                    }
-                  }
-                ]
-              }
-            ]
-          }
-        ]
-      },
-      "ended": [],
-      "telemetry": [],
-      "events": []
-    }
-  },
-  {
-    "name": "numbered bound entry cannot supersede",
-    "input": {
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "anon",
-              "nextN": 1,
-              "hlc": {
-                "ms": 0,
-                "counter": 0
-              },
-              "hlcHigh": "0:0:",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": null,
-              "ackThrough": 0,
-              "authPaused": false
-            }
-          }
-        ]
-      },
-      "steps": [
-        {
-          "op": "commit",
-          "scope": "self/journal",
-          "deviceNow": 1760000000000,
-          "changes": [
-            {
-              "op": "write",
-              "t": "journalState",
-              "id": "journalState",
-              "f": {
-                "placeholder": "retired",
-                "privacyLine": "retired",
-                "firstPage": "retired",
-                "scales": "pending"
-              }
-            }
-          ],
-          "opts": {
-            "cmd": {
-              "name": "journal.claimPage",
-              "args": {
-                "day": "2026-10-01",
-                "body": "First words.",
-                "mood": null,
-                "energy": null,
-                "source": "typed",
-                "claimId": "claim_00000001"
-              }
-            },
-            "predict": [
-              {
-                "op": "put",
-                "t": "page",
-                "id": "2026-10-01",
-                "f": {
-                  "mood": null,
-                  "energy": null,
-                  "source": "typed"
-                },
-                "x": {
-                  "body": "First words."
-                }
-              }
-            ]
-          }
-        },
-        {
-          "op": "signIn",
-          "account": "A",
-          "holdsRecords": {
-            "journal": false
-          }
         },
         {
           "op": "push",
-          "deviceNow": 1760000000002
+          "deviceNow": 9000
         },
         {
-          "op": "commit",
-          "scope": "self/journal",
-          "deviceNow": 1760000000001,
-          "changes": [
-            {
-              "op": "write",
-              "t": "journalState",
-              "id": "journalState",
-              "f": {
-                "placeholder": "retired",
-                "privacyLine": "retired",
-                "firstPage": "retired",
-                "scales": "retired"
-              }
-            }
-          ],
-          "opts": {
-            "cmd": {
-              "name": "journal.claimPage",
-              "args": {
-                "day": "2026-10-01",
-                "body": "Latest words.",
-                "mood": 0,
-                "energy": null,
-                "source": "typed",
-                "claimId": "claim_00000002"
-              }
-            },
-            "predict": [
-              {
-                "op": "put",
-                "t": "page",
-                "id": "2026-10-01",
-                "f": {
-                  "mood": 0,
-                  "energy": null,
-                  "source": "typed"
-                },
-                "x": {
-                  "body": "Latest words."
+          "op": "pushResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 10000,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 1,
+              "results": [
+                {
+                  "n": 1,
+                  "s": "ok",
+                  "seq": 3
                 }
-              }
-            ],
-            "supersede": [
-              "g1"
-            ]
-          }
-        }
-      ],
-      "server": {
-        "epoch": "ep-1",
-        "clock": {
-          "ms": 0,
-          "counter": 0
-        },
-        "accounts": {
-          "A": {
-            "name": "Ann"
+              ]
+            }
           },
-          "B": {
-            "name": "Bob"
-          }
+          "deviceNow": 9000
         },
-        "scopes": {
-          "acct:A/journal": {
-            "kind": "product",
-            "owner": "A",
-            "state": "alive",
-            "seq": 0,
-            "counters": {},
-            "digest": "0000000000000000000000000000000000000000000000000000000000000000"
-          }
+        {
+          "op": "push",
+          "deviceNow": 10000
+        },
+        {
+          "op": "pull",
+          "scopes": [
+            "self/journal"
+          ],
+          "deviceNow": 10000
+        },
+        {
+          "op": "pullResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 11000,
+              "epoch": "ep-1",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "energy": [
+                          3,
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "mood": [
+                          6,
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "source": [
+                          "spoken",
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Had tea. Walked home.\n\nRead.",
+                          "rev": 3,
+                          "merged": true
+                        }
+                      },
+                      "seq": 3,
+                      "rc": 1000,
+                      "ru": 10000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
+                  "more": false,
+                  "seq": 3,
+                  "digest": "d77c77217de51529b979f4e5123ceb16b0a77da34bb3b4428ff1c434a6ed7e30"
+                }
+              ]
+            }
+          },
+          "deviceNow": 10000
+        },
+        {
+          "op": "view",
+          "scope": "self/journal",
+          "withHeld": true
         }
-      },
-      "serverNow": 1760000000003
+      ]
     },
     "expect": {
       "returns": [
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": null
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
         {
           "localIds": [
             "g1/0"
           ],
           "retired": [],
-          "stamp": "1760000000000:0:r_aaaaaaaaaaaa"
-        },
-        {
-          "complete": true,
-          "due": []
+          "stamp": "8500:0:r_aaaaaaaaaaaa"
         },
         {
           "replica": "rp_00000000000000000000000000000001",
@@ -2843,46 +1319,64 @@
               "scope": "self/journal",
               "d": [
                 {
-                  "t": "journalState",
-                  "id": "journalState",
-                  "f": {
-                    "firstPage": [
-                      "retired",
-                      "1760000000000:0:r_aaaaaaaaaaaa"
-                    ],
-                    "placeholder": [
-                      "retired",
-                      "1760000000000:0:r_aaaaaaaaaaaa"
-                    ],
-                    "privacyLine": [
-                      "retired",
-                      "1760000000000:0:r_aaaaaaaaaaaa"
-                    ],
-                    "scales": [
-                      "pending",
-                      "1760000000000:0:r_aaaaaaaaaaaa"
-                    ]
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "x": {
+                    "body": {
+                      "text": "Had tea. Read.",
+                      "base": {
+                        "text": "Had tea."
+                      }
+                    }
                   }
                 }
               ],
-              "cmd": {
-                "name": "journal.claimPage",
-                "args": {
-                  "day": "2026-10-01",
-                  "body": "First words.",
-                  "mood": null,
-                  "energy": null,
-                  "source": "typed",
-                  "claimId": "claim_00000001"
-                }
-              },
               "gestureId": "g1",
               "n": 1
             }
           ]
         },
+        null,
+        null,
         {
-          "throws": true
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        {
+          "records": [
+            {
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "energy": [
+                  3,
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "mood": [
+                  6,
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "source": [
+                  "spoken",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "x": {
+                "body": "Had tea. Walked home.\n\nRead."
+              }
+            }
+          ],
+          "capCount": {}
         }
       ],
       "device": {
@@ -2894,10 +1388,107 @@
               "state": "bound",
               "nextN": 2,
               "hlc": {
-                "ms": 1760000000000,
+                "ms": 8500,
                 "counter": 0
               },
-              "hlcHigh": "1760000000000:0:r_aaaaaaaaaaaa",
+              "hlcHigh": "8500:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "1000:0:r_aaaaaaaaaaaa",
+              "serverOffsetMs": 1000,
+              "offsetSamples": [
+                {
+                  "offset": 1000,
+                  "rtt": 0
+                },
+                {
+                  "offset": 1000,
+                  "rtt": 0
+                },
+                {
+                  "offset": 1000,
+                  "rtt": 0
+                },
+                {
+                  "offset": 1000,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 1,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 10000,
+                "mono": 10000,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "energy": [
+                      3,
+                      "1000:0:r_aaaaaaaaaaaa"
+                    ],
+                    "mood": [
+                      6,
+                      "1000:0:r_aaaaaaaaaaaa"
+                    ],
+                    "source": [
+                      "spoken",
+                      "1000:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "Had tea. Walked home.\n\nRead.",
+                      "rev": 3,
+                      "merged": true
+                    }
+                  },
+                  "seq": 3,
+                  "rc": 1000,
+                  "ru": 10000
+                }
+              ]
+            },
+            "cursors": {
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
+                "digest": "d77c77217de51529b979f4e5123ceb16b0a77da34bb3b4428ff1c434a6ed7e30",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "ended": [
+        {
+          "localId": "g1/0",
+          "outcome": "resolved",
+          "event": "resolve"
+        }
+      ]
+    }
+  },
+  {
+    "name": "two saves made offline are two writes, and each keeps the other device's words",
+    "input": {
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
               "admittedHigh": "0:0:",
               "serverOffsetMs": 0,
               "offsetSamples": [],
@@ -2905,636 +1496,418 @@
               "ackThrough": 0,
               "authPaused": false,
               "account": "A"
-            },
-            "outbox": [
-              {
-                "localId": "g1/0",
-                "gestureId": "g1",
-                "lineage": "A",
-                "scope": "self/journal",
-                "state": "sent",
-                "commitOrder": 1,
-                "releaseAt": 0,
-                "stamp": "1760000000000:0:r_aaaaaaaaaaaa",
-                "intent": {
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "pull",
+          "scopes": [
+            "self/journal"
+          ],
+          "deviceNow": 6000
+        },
+        {
+          "op": "pullResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 7000,
+              "epoch": "ep-1",
+              "as": "A",
+              "pages": [
+                {
                   "scope": "self/journal",
-                  "d": [
+                  "kind": "rows",
+                  "rows": [
                     {
-                      "t": "journalState",
-                      "id": "journalState",
+                      "t": "page",
+                      "id": "2026-10-01",
                       "f": {
-                        "firstPage": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
+                        "energy": [
+                          3,
+                          "1000:0:r_aaaaaaaaaaaa"
                         ],
-                        "placeholder": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
+                        "mood": [
+                          6,
+                          "1000:0:r_aaaaaaaaaaaa"
                         ],
-                        "privacyLine": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ],
-                        "scales": [
-                          "pending",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
+                        "source": [
+                          "spoken",
+                          "1000:0:r_aaaaaaaaaaaa"
                         ]
-                      }
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Had tea.",
+                          "rev": 1,
+                          "merged": false
+                        }
+                      },
+                      "seq": 1,
+                      "rc": 1000,
+                      "ru": 1000
                     }
                   ],
-                  "cmd": {
-                    "name": "journal.claimPage",
-                    "args": {
-                      "day": "2026-10-01",
-                      "body": "First words.",
-                      "mood": null,
-                      "energy": null,
-                      "source": "typed",
-                      "claimId": "claim_00000001"
-                    }
-                  },
-                  "gestureId": "g1",
-                  "n": 1
-                },
-                "predict": [
-                  {
-                    "t": "page",
-                    "id": "2026-10-01",
-                    "f": {
-                      "energy": [
-                        null,
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ],
-                      "mood": [
-                        null,
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ],
-                      "source": [
-                        "typed",
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ]
-                    },
-                    "x": {
-                      "body": {
-                        "text": "First words.",
-                        "base": {
-                          "text": ""
-                        }
-                      }
-                    }
-                  }
-                ],
-                "n": 1,
-                "digest": "442a48dd0fb9da1fcd0c8fcf90e898e961518281800d8d8796bed36b1fa962cb"
-              }
-            ]
-          }
-        ]
-      },
-      "ended": [],
-      "telemetry": [],
-      "events": []
-    }
-  },
-  {
-    "name": "malformed replacement leaves old snapshot",
-    "input": {
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "anon",
-              "nextN": 1,
-              "hlc": {
-                "ms": 0,
-                "counter": 0
-              },
-              "hlcHigh": "0:0:",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": null,
-              "ackThrough": 0,
-              "authPaused": false
-            }
-          }
-        ]
-      },
-      "steps": [
-        {
-          "op": "commit",
-          "scope": "self/journal",
-          "deviceNow": 1760000000000,
-          "changes": [
-            {
-              "op": "write",
-              "t": "journalState",
-              "id": "journalState",
-              "f": {
-                "placeholder": "retired",
-                "privacyLine": "retired",
-                "firstPage": "retired",
-                "scales": "pending"
-              }
-            }
-          ],
-          "opts": {
-            "cmd": {
-              "name": "journal.claimPage",
-              "args": {
-                "day": "2026-10-01",
-                "body": "First words.",
-                "mood": null,
-                "energy": null,
-                "source": "typed",
-                "claimId": "claim_00000001"
-              }
-            },
-            "predict": [
-              {
-                "op": "put",
-                "t": "page",
-                "id": "2026-10-01",
-                "f": {
-                  "mood": null,
-                  "energy": null,
-                  "source": "typed"
-                },
-                "x": {
-                  "body": "First words."
+                  "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
+                  "more": false,
+                  "seq": 1,
+                  "digest": "2c45faefb6a52e1cb1a7e16f43a0b3d22de4d6255ae7e186faffe1e8b1f0550c",
+                  "total": 1
                 }
-              }
-            ]
-          }
-        },
-        {
-          "op": "commit",
-          "scope": "self/journal",
-          "deviceNow": 1760000000001,
-          "changes": [
-            {
-              "op": "write",
-              "t": "journalState",
-              "id": "journalState",
-              "f": {
-                "unknown": "retired"
-              }
+              ]
             }
-          ],
-          "opts": {
-            "cmd": {
-              "name": "journal.claimPage",
-              "args": {
-                "day": "2026-10-01",
-                "body": "Latest words.",
-                "mood": 0,
-                "energy": null,
-                "source": "typed",
-                "claimId": "claim_00000002"
-              }
-            },
-            "predict": [
-              {
-                "op": "put",
-                "t": "page",
-                "id": "2026-10-01",
-                "f": {
-                  "mood": 0,
-                  "energy": null,
-                  "source": "typed"
-                },
-                "x": {
-                  "body": "Latest words."
-                }
-              }
-            ],
-            "supersede": [
-              "g1"
-            ]
-          }
-        }
-      ],
-      "server": {
-        "epoch": "ep-1",
-        "clock": {
-          "ms": 0,
-          "counter": 0
-        },
-        "accounts": {
-          "A": {
-            "name": "Ann"
           },
-          "B": {
-            "name": "Bob"
-          }
+          "deviceNow": 6000
         },
-        "scopes": {
-          "acct:A/journal": {
-            "kind": "product",
-            "owner": "A",
-            "state": "alive",
-            "seq": 0,
-            "counters": {},
-            "digest": "0000000000000000000000000000000000000000000000000000000000000000"
-          }
-        }
-      },
-      "serverNow": 1760000000003
-    },
-    "expect": {
-      "returns": [
-        {
-          "localIds": [
-            "g1/0"
-          ],
-          "retired": [],
-          "stamp": "1760000000000:0:r_aaaaaaaaaaaa"
-        },
-        {
-          "throws": true
-        }
-      ],
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "anon",
-              "nextN": 1,
-              "hlc": {
-                "ms": 1760000000000,
-                "counter": 0
-              },
-              "hlcHigh": "1760000000000:0:r_aaaaaaaaaaaa",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": null,
-              "ackThrough": 0,
-              "authPaused": false
-            },
-            "outbox": [
-              {
-                "localId": "g1/0",
-                "gestureId": "g1",
-                "lineage": "anon",
-                "scope": "self/journal",
-                "state": "ready",
-                "commitOrder": 1,
-                "releaseAt": 0,
-                "stamp": "1760000000000:0:r_aaaaaaaaaaaa",
-                "intent": {
-                  "scope": "self/journal",
-                  "d": [
-                    {
-                      "t": "journalState",
-                      "id": "journalState",
-                      "f": {
-                        "firstPage": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ],
-                        "placeholder": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ],
-                        "privacyLine": [
-                          "retired",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ],
-                        "scales": [
-                          "pending",
-                          "1760000000000:0:r_aaaaaaaaaaaa"
-                        ]
-                      }
-                    }
-                  ],
-                  "cmd": {
-                    "name": "journal.claimPage",
-                    "args": {
-                      "day": "2026-10-01",
-                      "body": "First words.",
-                      "mood": null,
-                      "energy": null,
-                      "source": "typed",
-                      "claimId": "claim_00000001"
-                    }
-                  },
-                  "gestureId": "g1"
-                },
-                "predict": [
-                  {
-                    "t": "page",
-                    "id": "2026-10-01",
-                    "f": {
-                      "energy": [
-                        null,
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ],
-                      "mood": [
-                        null,
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ],
-                      "source": [
-                        "typed",
-                        "1760000000000:0:r_aaaaaaaaaaaa"
-                      ]
-                    },
-                    "x": {
-                      "body": {
-                        "text": "First words.",
-                        "base": {
-                          "text": ""
-                        }
-                      }
-                    }
-                  }
-                ]
-              }
-            ]
-          }
-        ]
-      },
-      "ended": [],
-      "telemetry": [],
-      "events": []
-    }
-  },
-  {
-    "name": "bound save atomically persists separate device content clock",
-    "input": {
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "bound",
-              "nextN": 1,
-              "hlc": {
-                "ms": 0,
-                "counter": 0
-              },
-              "hlcHigh": "0:0:",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": null,
-              "ackThrough": 0,
-              "authPaused": false,
-              "account": "A"
-            }
-          }
-        ]
-      },
-      "steps": [
         {
           "op": "commit",
           "scope": "self/journal",
-          "deviceNow": 1760000000000,
-          "changes": [],
-          "opts": {
-            "cmd": {
-              "name": "journal.savePage",
-              "args": {
-                "day": "2026-10-01",
-                "body": "New words.",
-                "mood": null,
-                "energy": null,
-                "source": "typed",
-                "stamp": {
-                  "ms": 1760010000000,
-                  "counter": 4,
-                  "actor": "ios:writer"
-                }
-              }
-            },
-            "predict": [
-              {
-                "op": "write",
-                "t": "page",
-                "id": "2026-10-01",
-                "x": {
-                  "body": "New words."
-                }
-              }
-            ],
-            "local": {
-              "contentClock": {
-                "ms": 1760010000000,
-                "counter": 4
-              }
-            }
-          }
-        }
-      ],
-      "server": {
-        "epoch": "ep-1",
-        "clock": {
-          "ms": 0,
-          "counter": 0
-        },
-        "accounts": {
-          "A": {
-            "name": "Ann"
-          },
-          "B": {
-            "name": "Bob"
-          }
-        },
-        "scopes": {
-          "acct:A/journal": {
-            "kind": "product",
-            "owner": "A",
-            "state": "alive",
-            "seq": 0,
-            "counters": {},
-            "digest": "0000000000000000000000000000000000000000000000000000000000000000"
-          }
-        }
-      },
-      "serverNow": 1760000000003
-    },
-    "expect": {
-      "returns": [
-        {
-          "localIds": [
-            "g1/0"
-          ],
-          "retired": [],
-          "stamp": "1760000000000:0:r_aaaaaaaaaaaa"
-        }
-      ],
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "bound",
-              "nextN": 1,
-              "hlc": {
-                "ms": 1760000000000,
-                "counter": 0
-              },
-              "hlcHigh": "1760000000000:0:r_aaaaaaaaaaaa",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": null,
-              "ackThrough": 0,
-              "authPaused": false,
-              "account": "A"
-            },
-            "outbox": [
-              {
-                "localId": "g1/0",
-                "gestureId": "g1",
-                "lineage": "A",
-                "scope": "self/journal",
-                "state": "ready",
-                "commitOrder": 1,
-                "releaseAt": 0,
-                "stamp": "1760000000000:0:r_aaaaaaaaaaaa",
-                "intent": {
-                  "scope": "self/journal",
-                  "cmd": {
-                    "name": "journal.savePage",
-                    "args": {
-                      "day": "2026-10-01",
-                      "body": "New words.",
-                      "mood": null,
-                      "energy": null,
-                      "source": "typed",
-                      "stamp": {
-                        "ms": 1760010000000,
-                        "counter": 4,
-                        "actor": "ios:writer"
-                      }
-                    }
-                  },
-                  "gestureId": "g1"
-                },
-                "predict": [
-                  {
-                    "t": "page",
-                    "id": "2026-10-01",
-                    "x": {
-                      "body": {
-                        "text": "New words.",
-                        "base": {
-                          "text": ""
-                        }
-                      }
-                    }
-                  }
-                ]
-              }
-            ],
-            "device": {
-              "journal": {
-                "contentClock": {
-                  "ms": 1760010000000,
-                  "counter": 4
-                }
-              }
-            }
-          }
-        ]
-      },
-      "ended": [],
-      "telemetry": [],
-      "events": []
-    }
-  },
-  {
-    "name": "failed bound local commit keeps separate clock unchanged",
-    "input": {
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "bound",
-              "nextN": 1,
-              "hlc": {
-                "ms": 0,
-                "counter": 0
-              },
-              "hlcHigh": "0:0:",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": null,
-              "ackThrough": 0,
-              "authPaused": false,
-              "account": "A"
-            }
-          }
-        ]
-      },
-      "steps": [
-        {
-          "op": "commit",
-          "scope": "self/journal",
-          "deviceNow": 1760000000000,
+          "deviceNow": 7000,
+          "opts": {},
           "changes": [
             {
               "op": "write",
               "t": "page",
               "id": "2026-10-01",
               "x": {
-                "body": "forbidden"
+                "body": "Had tea. Read."
               }
             }
-          ],
-          "opts": {
-            "local": {
-              "contentClock": {
-                "ms": 1760010000000,
-                "counter": 4
-              }
-            }
-          }
-        }
-      ],
-      "server": {
-        "epoch": "ep-1",
-        "clock": {
-          "ms": 0,
-          "counter": 0
+          ]
         },
-        "accounts": {
-          "A": {
-            "name": "Ann"
+        {
+          "op": "commit",
+          "scope": "self/journal",
+          "deviceNow": 7100,
+          "opts": {},
+          "changes": [
+            {
+              "op": "write",
+              "t": "page",
+              "id": "2026-10-01",
+              "x": {
+                "body": "Had tea. Read a book."
+              }
+            }
+          ]
+        },
+        {
+          "op": "push",
+          "deviceNow": 8000
+        },
+        {
+          "op": "pushResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 9000,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 2,
+              "results": [
+                {
+                  "n": 1,
+                  "s": "ok",
+                  "seq": 3
+                },
+                {
+                  "n": 2,
+                  "s": "ok",
+                  "seq": 4
+                }
+              ]
+            }
           },
-          "B": {
-            "name": "Bob"
-          }
+          "deviceNow": 8000
         },
-        "scopes": {
-          "acct:A/journal": {
-            "kind": "product",
-            "owner": "A",
-            "state": "alive",
-            "seq": 0,
-            "counters": {},
-            "digest": "0000000000000000000000000000000000000000000000000000000000000000"
-          }
+        {
+          "op": "push",
+          "deviceNow": 9000
+        },
+        {
+          "op": "pull",
+          "scopes": [
+            "self/journal"
+          ],
+          "deviceNow": 9000
+        },
+        {
+          "op": "pullResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 10000,
+              "epoch": "ep-1",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "energy": [
+                          3,
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "mood": [
+                          6,
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "source": [
+                          "spoken",
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Walked home. Had tea. Read a book.",
+                          "rev": 4,
+                          "merged": false
+                        }
+                      },
+                      "seq": 4,
+                      "rc": 1000,
+                      "ru": 9000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6NH0",
+                  "more": false,
+                  "seq": 4,
+                  "digest": "d60ac5a5a354f36dc00440e4c756adcde136eeaf65fe568559b93ffa3d8a401a"
+                }
+              ]
+            }
+          },
+          "deviceNow": 9000
+        },
+        {
+          "op": "view",
+          "scope": "self/journal",
+          "withHeld": true
         }
-      },
-      "serverNow": 1760000000003
+      ]
     },
     "expect": {
       "returns": [
         {
-          "throws": true
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": null
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        {
+          "localIds": [
+            "g1/0"
+          ],
+          "retired": [],
+          "stamp": "8000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "localIds": [
+            "g2/0"
+          ],
+          "retired": [],
+          "stamp": "8100:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "replica": "rp_00000000000000000000000000000001",
+          "account": "A",
+          "ackThrough": 0,
+          "intents": [
+            {
+              "scope": "self/journal",
+              "d": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "x": {
+                    "body": {
+                      "text": "Had tea. Read.",
+                      "base": {
+                        "rev": 1
+                      }
+                    }
+                  }
+                }
+              ],
+              "gestureId": "g1",
+              "n": 1
+            },
+            {
+              "scope": "self/journal",
+              "d": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "x": {
+                    "body": {
+                      "text": "Had tea. Read a book.",
+                      "base": {
+                        "text": "Had tea. Read."
+                      }
+                    }
+                  }
+                }
+              ],
+              "gestureId": "g2",
+              "n": 2
+            }
+          ]
+        },
+        null,
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        {
+          "records": [
+            {
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "energy": [
+                  3,
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "mood": [
+                  6,
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "source": [
+                  "spoken",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "x": {
+                "body": "Walked home. Had tea. Read a book."
+              }
+            }
+          ],
+          "capCount": {}
         }
       ],
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 3,
+              "hlc": {
+                "ms": 8100,
+                "counter": 0
+              },
+              "hlcHigh": "8100:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "1000:0:r_aaaaaaaaaaaa",
+              "serverOffsetMs": 1000,
+              "offsetSamples": [
+                {
+                  "offset": 1000,
+                  "rtt": 0
+                },
+                {
+                  "offset": 1000,
+                  "rtt": 0
+                },
+                {
+                  "offset": 1000,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 2,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 9000,
+                "mono": 9000,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "energy": [
+                      3,
+                      "1000:0:r_aaaaaaaaaaaa"
+                    ],
+                    "mood": [
+                      6,
+                      "1000:0:r_aaaaaaaaaaaa"
+                    ],
+                    "source": [
+                      "spoken",
+                      "1000:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "Walked home. Had tea. Read a book.",
+                      "rev": 4,
+                      "merged": false
+                    }
+                  },
+                  "seq": 4,
+                  "rc": 1000,
+                  "ru": 9000
+                }
+              ]
+            },
+            "cursors": {
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6NH0",
+                "digest": "d60ac5a5a354f36dc00440e4c756adcde136eeaf65fe568559b93ffa3d8a401a",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "ended": [
+        {
+          "localId": "g1/0",
+          "outcome": "resolved",
+          "event": "resolve"
+        },
+        {
+          "localId": "g2/0",
+          "outcome": "resolved",
+          "event": "resolve"
+        }
+      ]
+    }
+  },
+  {
+    "name": "a delete made offline leaves the words it never saw, alone, and takes the ratings given before it",
+    "input": {
       "device": {
         "active": "rp_00000000000000000000000000000001",
         "replicas": [
@@ -3559,9 +1932,811 @@
           }
         ]
       },
-      "ended": [],
-      "telemetry": [],
-      "events": []
+      "steps": [
+        {
+          "op": "pull",
+          "scopes": [
+            "self/journal"
+          ],
+          "deviceNow": 6000
+        },
+        {
+          "op": "pullResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 7000,
+              "epoch": "ep-1",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "energy": [
+                          3,
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "mood": [
+                          6,
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "source": [
+                          "spoken",
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Had tea.",
+                          "rev": 1,
+                          "merged": false
+                        }
+                      },
+                      "seq": 1,
+                      "rc": 1000,
+                      "ru": 1000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
+                  "more": false,
+                  "seq": 1,
+                  "digest": "2c45faefb6a52e1cb1a7e16f43a0b3d22de4d6255ae7e186faffe1e8b1f0550c",
+                  "total": 1
+                }
+              ]
+            }
+          },
+          "deviceNow": 6000
+        },
+        {
+          "op": "commit",
+          "scope": "self/journal",
+          "deviceNow": 8000,
+          "opts": {},
+          "changes": [
+            {
+              "op": "write",
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "mood": null,
+                "energy": null,
+                "source": "typed"
+              },
+              "x": {
+                "body": ""
+              }
+            }
+          ]
+        },
+        {
+          "op": "push",
+          "deviceNow": 8000
+        },
+        {
+          "op": "pushResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 9000,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 1,
+              "results": [
+                {
+                  "n": 1,
+                  "s": "ok",
+                  "seq": 3
+                }
+              ]
+            }
+          },
+          "deviceNow": 8000
+        },
+        {
+          "op": "push",
+          "deviceNow": 9000
+        },
+        {
+          "op": "pull",
+          "scopes": [
+            "self/journal"
+          ],
+          "deviceNow": 9000
+        },
+        {
+          "op": "pullResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 10000,
+              "epoch": "ep-1",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "energy": [
+                          null,
+                          "9000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "mood": [
+                          null,
+                          "9000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "source": [
+                          "typed",
+                          "9000:0:r_aaaaaaaaaaaa"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Walked home.",
+                          "rev": 3,
+                          "merged": false
+                        }
+                      },
+                      "seq": 3,
+                      "rc": 1000,
+                      "ru": 9000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
+                  "more": false,
+                  "seq": 3,
+                  "digest": "daf0d6e70d5f1cc47183c4b3cb907c493d55c0db41b7b6bf4ae3ecf4158751fb"
+                }
+              ]
+            }
+          },
+          "deviceNow": 9000
+        },
+        {
+          "op": "view",
+          "scope": "self/journal",
+          "withHeld": true
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": null
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        {
+          "localIds": [
+            "g1/0"
+          ],
+          "retired": [],
+          "stamp": "9000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "replica": "rp_00000000000000000000000000000001",
+          "account": "A",
+          "ackThrough": 0,
+          "intents": [
+            {
+              "scope": "self/journal",
+              "d": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "energy": [
+                      null,
+                      "9000:0:r_aaaaaaaaaaaa"
+                    ],
+                    "mood": [
+                      null,
+                      "9000:0:r_aaaaaaaaaaaa"
+                    ],
+                    "source": [
+                      "typed",
+                      "9000:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "",
+                      "base": {
+                        "rev": 1
+                      }
+                    }
+                  }
+                }
+              ],
+              "gestureId": "g1",
+              "n": 1
+            }
+          ]
+        },
+        null,
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        {
+          "records": [
+            {
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "energy": [
+                  null,
+                  "9000:0:r_aaaaaaaaaaaa"
+                ],
+                "mood": [
+                  null,
+                  "9000:0:r_aaaaaaaaaaaa"
+                ],
+                "source": [
+                  "typed",
+                  "9000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "x": {
+                "body": "Walked home."
+              }
+            }
+          ],
+          "capCount": {}
+        }
+      ],
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 2,
+              "hlc": {
+                "ms": 9000,
+                "counter": 0
+              },
+              "hlcHigh": "9000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "9000:0:r_aaaaaaaaaaaa",
+              "serverOffsetMs": 1000,
+              "offsetSamples": [
+                {
+                  "offset": 1000,
+                  "rtt": 0
+                },
+                {
+                  "offset": 1000,
+                  "rtt": 0
+                },
+                {
+                  "offset": 1000,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 1,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 9000,
+                "mono": 9000,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "energy": [
+                      null,
+                      "9000:0:r_aaaaaaaaaaaa"
+                    ],
+                    "mood": [
+                      null,
+                      "9000:0:r_aaaaaaaaaaaa"
+                    ],
+                    "source": [
+                      "typed",
+                      "9000:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "Walked home.",
+                      "rev": 3,
+                      "merged": false
+                    }
+                  },
+                  "seq": 3,
+                  "rc": 1000,
+                  "ru": 9000
+                }
+              ]
+            },
+            "cursors": {
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
+                "digest": "daf0d6e70d5f1cc47183c4b3cb907c493d55c0db41b7b6bf4ae3ecf4158751fb",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "ended": [
+        {
+          "localId": "g1/0",
+          "outcome": "resolved",
+          "event": "resolve"
+        }
+      ]
+    }
+  },
+  {
+    "name": "an edit made offline over a page deleted meanwhile leaves its own words alone",
+    "input": {
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "pull",
+          "scopes": [
+            "self/journal"
+          ],
+          "deviceNow": 6000
+        },
+        {
+          "op": "pullResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 7000,
+              "epoch": "ep-1",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "energy": [
+                          3,
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "mood": [
+                          6,
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "source": [
+                          "spoken",
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Had tea.",
+                          "rev": 1,
+                          "merged": false
+                        }
+                      },
+                      "seq": 1,
+                      "rc": 1000,
+                      "ru": 1000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
+                  "more": false,
+                  "seq": 1,
+                  "digest": "2c45faefb6a52e1cb1a7e16f43a0b3d22de4d6255ae7e186faffe1e8b1f0550c",
+                  "total": 1
+                }
+              ]
+            }
+          },
+          "deviceNow": 6000
+        },
+        {
+          "op": "commit",
+          "scope": "self/journal",
+          "deviceNow": 7000,
+          "opts": {},
+          "changes": [
+            {
+              "op": "write",
+              "t": "page",
+              "id": "2026-10-01",
+              "x": {
+                "body": "Had tea. Read."
+              }
+            }
+          ]
+        },
+        {
+          "op": "push",
+          "deviceNow": 8000
+        },
+        {
+          "op": "pushResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 9000,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 1,
+              "results": [
+                {
+                  "n": 1,
+                  "s": "refused",
+                  "code": "base-unknown"
+                }
+              ]
+            }
+          },
+          "deviceNow": 8000
+        },
+        {
+          "op": "push",
+          "deviceNow": 9000
+        },
+        {
+          "op": "pushResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 10000,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 2,
+              "results": [
+                {
+                  "n": 2,
+                  "s": "ok",
+                  "seq": 3
+                }
+              ]
+            }
+          },
+          "deviceNow": 9000
+        },
+        {
+          "op": "push",
+          "deviceNow": 10000
+        },
+        {
+          "op": "pull",
+          "scopes": [
+            "self/journal"
+          ],
+          "deviceNow": 10000
+        },
+        {
+          "op": "pullResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 11000,
+              "epoch": "ep-1",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "energy": [
+                          null,
+                          "7000:0:r_bbbbbbbbbbbb"
+                        ],
+                        "mood": [
+                          null,
+                          "7000:0:r_bbbbbbbbbbbb"
+                        ],
+                        "source": [
+                          "typed",
+                          "7000:0:r_bbbbbbbbbbbb"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Read.",
+                          "rev": 3,
+                          "merged": false
+                        }
+                      },
+                      "seq": 3,
+                      "rc": 1000,
+                      "ru": 10000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
+                  "more": false,
+                  "seq": 3,
+                  "digest": "4ca4cb2e9e08eadd9faa883d25828daaf7fc3b4dc643f85e280253e9310421fc"
+                }
+              ]
+            }
+          },
+          "deviceNow": 10000
+        },
+        {
+          "op": "view",
+          "scope": "self/journal",
+          "withHeld": true
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": null
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        {
+          "localIds": [
+            "g1/0"
+          ],
+          "retired": [],
+          "stamp": "8000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "replica": "rp_00000000000000000000000000000001",
+          "account": "A",
+          "ackThrough": 0,
+          "intents": [
+            {
+              "scope": "self/journal",
+              "d": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "x": {
+                    "body": {
+                      "text": "Had tea. Read.",
+                      "base": {
+                        "rev": 1
+                      }
+                    }
+                  }
+                }
+              ],
+              "gestureId": "g1",
+              "n": 1
+            }
+          ]
+        },
+        null,
+        {
+          "replica": "rp_00000000000000000000000000000001",
+          "account": "A",
+          "ackThrough": 1,
+          "intents": [
+            {
+              "scope": "self/journal",
+              "d": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "x": {
+                    "body": {
+                      "text": "Had tea. Read.",
+                      "base": {
+                        "text": "Had tea."
+                      }
+                    }
+                  }
+                }
+              ],
+              "gestureId": "g1",
+              "n": 2
+            }
+          ]
+        },
+        null,
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        {
+          "records": [
+            {
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "energy": [
+                  null,
+                  "7000:0:r_bbbbbbbbbbbb"
+                ],
+                "mood": [
+                  null,
+                  "7000:0:r_bbbbbbbbbbbb"
+                ],
+                "source": [
+                  "typed",
+                  "7000:0:r_bbbbbbbbbbbb"
+                ]
+              },
+              "x": {
+                "body": "Read."
+              }
+            }
+          ],
+          "capCount": {}
+        }
+      ],
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 3,
+              "hlc": {
+                "ms": 8000,
+                "counter": 0
+              },
+              "hlcHigh": "8000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "7000:0:r_bbbbbbbbbbbb",
+              "serverOffsetMs": 1000,
+              "offsetSamples": [
+                {
+                  "offset": 1000,
+                  "rtt": 0
+                },
+                {
+                  "offset": 1000,
+                  "rtt": 0
+                },
+                {
+                  "offset": 1000,
+                  "rtt": 0
+                },
+                {
+                  "offset": 1000,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 2,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 10000,
+                "mono": 10000,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "energy": [
+                      null,
+                      "7000:0:r_bbbbbbbbbbbb"
+                    ],
+                    "mood": [
+                      null,
+                      "7000:0:r_bbbbbbbbbbbb"
+                    ],
+                    "source": [
+                      "typed",
+                      "7000:0:r_bbbbbbbbbbbb"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "Read.",
+                      "rev": 3,
+                      "merged": false
+                    }
+                  },
+                  "seq": 3,
+                  "rc": 1000,
+                  "ru": 10000
+                }
+              ]
+            },
+            "cursors": {
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
+                "digest": "4ca4cb2e9e08eadd9faa883d25828daaf7fc3b4dc643f85e280253e9310421fc",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "ended": [
+        {
+          "localId": "g1/0",
+          "outcome": "resolved",
+          "event": "resolve"
+        }
+      ]
     }
   }
 ]

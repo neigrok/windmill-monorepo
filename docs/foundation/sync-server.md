@@ -131,7 +131,7 @@ packages/sync/
                      (+ migrations/0001_sync.sql 0002_boot_and_visible.sql 0003_children.sql 0004_alive_rows.sql
                       0005_proven_texts.sql 0006_retention.sql 0007_proven_texts_and_visibility.sql
                       0008_erased_accounts.sql 0009_held_epoch.sql 0010_refs.sql
-                      0011_owned_refs.sql)
+                      0011_owned_refs.sql 0012_account_fences.sql 0013_revision_budget.sql 0014_replaced_texts.sql)
     http/src/        doors.rs actions.rs head.rs exchange.rs allowance.rs answer.rs line.rs
                      connections.rs deadline.rs written.rs errors.rs
                      routes/      hello.rs push.rs pull.rs live.rs
@@ -313,16 +313,14 @@ create table sync.row_serials (        -- engine.md §6.1 step 11's peers: alive
 );
 create index row_serials_groups on sync.row_serials (grp, scope_id, type, field, serial);
 
-create table sync.text_revisions (     -- engine.md §6.11 bases with their archive metadata (§6.4)
+create table sync.text_revisions (     -- engine.md §6.11 bases, the texts that writes replaced (§6.4)
   scope_id bigint not null references sync.scopes (id),
   type     text collate "C" not null,
   id       bytea not null,
   field    text collate "C" not null,
   rev      bigint not null,
   text     bytea not null,                         -- UTF-8 bytes: text refuses U+0000
-  archive  text not null,                          -- canonical JSON text
-  text_hash    bytea not null check (octet_length(text_hash) = 32),     -- sha256 of each
-  archive_hash bytea not null check (octet_length(archive_hash) = 32),
+  text_hash    bytea not null check (octet_length(text_hash) = 32),     -- its sha256
   archived_at  bigint not null,                    -- ms: when an admission replaced it, by that admission's clock
   text_bytes   integer not null generated always as (octet_length(text)) stored,
   primary key (scope_id, type, id, field, rev) include (archived_at, text_bytes)
@@ -431,8 +429,8 @@ create index requests_started on sync.requests (started_at, account, request_id)
 - **A keyed statement takes its scope id per key**, as `(select s.id from sync.scopes s where s.key
   = k.scope)`, never by a join with `sync.scopes`, which leaves the planner free to probe a table by
   `scope_id` alone and read a whole scope for one key.
-- **Every text is proven as it is read.** A row's `wire` and `body`, a revision's text and archive, a
-  result, and a request's result and parts each have their sha256 beside them, written by the statement
+- **Every text is proven as it is read.** A row's `wire` and `body`, a revision's text, a result,
+  and a request's result and parts each have their sha256 beside them, written by the statement
   that writes the text and read by the one that reads it, so a proof costs no round trip. A text that
   hashes to another is a `StoreFault::Fault` that names its column and both hashes: a merge takes no
   altered base, and a resend no altered answer. A read, or a resend of what was answered,
@@ -443,7 +441,7 @@ create index requests_started on sync.requests (started_at, account, request_id)
 
   ```sql
   select scope_id, type, id, field, rev from sync.text_revisions
-   where text_hash <> sha256(text) or archive_hash <> sha256(convert_to(archive, 'UTF8'));
+   where text_hash <> sha256(text);
   select replica, n from sync.results where result_hash <> sha256(convert_to(result, 'UTF8'));
   select account, request_id from sync.requests
    where result_hash <> sha256(convert_to(result, 'UTF8')) or parts_hash <> sha256(convert_to(parts, 'UTF8'));
@@ -462,7 +460,7 @@ create index requests_started on sync.requests (started_at, account, request_id)
   an erased account and `SYE04` for a fenced one, in its BEGIN's last statement (§6.1), and
   `find_account_state` reads it in one statement. `scopes_owned (owner, key)` and `replicas_owned (account,
   id)` find an account's scopes and replicas for its erasure, and `requests`' primary key its requests.
-- **No `jsonb` for answers.** A result, a request's result and parts, and a revision's archive are
+- **No `jsonb` for answers.** A result, and a request's result and parts, are
   canonical JSON in `text`, and a revision's text is its UTF-8 in `bytea`. `jsonb` and `text` refuse
   U+0000, which a string may hold (engine.md §2.4), and `jsonb` would not keep the canonical bytes a
   replay answers with. Only `counters`, which the engine writes from counts alone, is `jsonb`.
@@ -1067,10 +1065,8 @@ pub trait Projection<T>: Send + Sync {
   where step 9 mints it (engine.md §10.3), which the JS reference writes as a null stamp, and
   `Carried` where the product keeps a stored stamp, as `probe.copy` keeps its source rows' stamps and
   roadmap keeps a dead record's life. A delta's life and each register carry their own, so a delta
-  may mix them. A command replaces a text head with a `TextReplacement` (engine.md §6.4), checked as a text
-  field of the type's own: its text, and the `HistoryWrite` that says how the head it replaces joins its history.
-  `Archive` and `ArchiveNonempty` are engine.md's `archiveNonempty`, false and true, each with the archive
-  metadata.
+  may mix them. A command replaces a text head with its text alone (engine.md §6.4), checked as a text field of
+  the type's own.
 - **Commands.** `Commands` and `Inverses` are each one dispatching trait. When a product's part of the
   binding is built, a `CommandTable` resolves that port's command ids into the product's own
   `ProductCommand` enum, which says whether it names inverses. It refuses a registry command the product
@@ -1112,11 +1108,11 @@ pub trait Projection<T>: Send + Sync {
   registry declares when it is made.
 - **Text revisions.** The binding states what its replaced texts are kept by, Appendix A's G6, as its
   `RevisionsKept`; there is no default. Each revision holds the server time of the admission that replaced it
-  (`archived_at`), read once and never out of the product's archive metadata.
+  (`archived_at`).
   - `All` keeps every one, and `Latest(n)` the newest n of each field by rev.
   - `Within(RevisionBudget)` bounds each scope by four values: `latest_per_field`, `latest_per_scope`,
     `bytes_per_scope` (of the texts' UTF-8) and `age`. Engine.md A.3's rule for a journal is ten, 500, 8 MiB
-    and 90 days, in the journal's own binding.
+    and 90 days, in journal's own binding.
 
   Only an admission that replaces a text prunes, in the statement that writes the replaced one: a first text,
   a merge that changes nothing and a read prune nothing, so an old revision stands until the scope's next one.
@@ -1127,10 +1123,10 @@ pub trait Projection<T>: Send + Sync {
   3. what was replaced longer ago than `age`.
 
   Bytes and age are inclusive: texts of exactly `bytes_per_scope` stay, and so does one replaced exactly `age`
-  ago. The newest is the last replaced; of one time, the highest rev, which is the law's stable retention
-  ordinal. One admission may replace several texts of a scope, which then share both. The law
-  leaves that tie open, and the library breaks it by the text's place in ascending order: its type's name, its
-  id's JCS bytes, its field's name. So of a tie the first in that order is kept longest.
+  ago. The newest is the last replaced; of one time, the highest rev. One admission may replace several texts of a
+  scope, which then share both. The law leaves that tie open, and the library breaks it by the text's place in
+  ascending order: its type's name, its id's JCS bytes, its field's name. So of a tie the first in that order is
+  kept longest.
 
   `BudgetPrune::find_past` is the rule, a pure function over ordered revisions. The memory store runs it, and
   PostgreSQL's statement is held to it over random lives (§12.4). A merge over a pruned base is refused
@@ -2090,7 +2086,7 @@ member. They stand in one order, which the reader holds them to:
 | `scope` | `{key, state, deadAt?, owner?, seq, clock, open, counters, digest, rows, spent, revisions}`: its head, and how many of each entry below follow | after the accounts, by the bytes of the key |
 | `row` | a row in its full form: `{t, id, life?, born?, f?, x?, v?, seq, rc, ru}` | after its scope, by type and then by the bytes of the id's JCS, the spent ids among the rows |
 | `spent` | a spent id's thin form: `{t, id, life, born?, seq}` | the same |
-| `revision` | `{field, rev, text, archive, archivedAt}`: a superseded head of a text field, and when it was replaced | after its row, by field and rev |
+| `revision` | `{field, rev, text, archivedAt}`: a superseded head of a text field, and when it was replaced | after its row, by field and rev |
 | `end` | `{accounts, scopes}`: how many of each there were | last |
 
 - A row stands in its full form, not its page form: a dead row of a revivable type keeps its fields, and no
@@ -2381,8 +2377,7 @@ The state's parts are split across the engine:
 - `product` is the probe's own tables, through its storage trait and the memory store's
   `ProductSection`, which is handed the state's rows and projects the probe's findings from them, so
   the state's JSON carries no read model;
-- revisions carry their metadata, whose `archivedAt`, where a file writes one, also dates the revision; one that
-  writes none is dated 0, and no dump tells it;
+- a revision carries the time it was replaced, `archivedAt`;
 - every scope with rows or spent ids has its head, so the codec refuses a headless one.
 
 So a PostgreSQL run seeds and compares exactly what a memory run does, a crash, a failure and a fault of

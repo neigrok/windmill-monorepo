@@ -9,7 +9,7 @@ use sync_core::declarations::registry::Registry;
 use sync_core::digest::{PayloadDigest, RowHash};
 use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey, TreeId};
 use sync_core::jcs::Canonical;
-use sync_core::json::{Json, Object};
+use sync_core::json::Json;
 use sync_core::limits::ByteCount;
 use sync_core::row::Row;
 use sync_core::seq::{IntentNumber, Seq};
@@ -1190,12 +1190,7 @@ async fn keyed_reads_beside(store: &PgStore, pool: &PgPool, others: u64, each: u
             for rev in 1..=3 {
                 let key = RevisionKey::new(title(head.key(), n), Seq::new(rev).unwrap());
                 let archived_at = EpochMs::new(1000 * rev).unwrap();
-                batch.keep_revision(Revision::new(
-                    key,
-                    "Big task",
-                    Object::default(),
-                    archived_at,
-                ));
+                batch.keep_revision(Revision::new(key, "Big task", archived_at));
             }
         }
         batch.put_row(lap(head.key(), 90001, "run90001"));
@@ -1335,12 +1330,7 @@ async fn keyed_reads(store: &PgStore, registry: &Registry, john: &ScopeKey) -> V
     let mut batch = Batch::new();
     let put = RevisionKey::new(title("card01999"), Seq::new(4).unwrap());
     let archived_at = EpochMs::new(4000).unwrap();
-    batch.keep_revision(Revision::new(
-        put,
-        "Bigger task",
-        Object::default(),
-        archived_at,
-    ));
+    batch.keep_revision(Revision::new(put, "Bigger task", archived_at));
     batch.prune_revisions(RevisionPrune::Latest(BTreeMap::from([(
         title("card01999"),
         3,
@@ -1384,12 +1374,7 @@ async fn budget_prunes_beside(
     };
     let kept = |scope: &ScopeKey, n: u64, text: &str| {
         let key = RevisionKey::new(title(scope, n), Seq::new(n).unwrap());
-        Revision::new(
-            key,
-            text,
-            Object::default(),
-            EpochMs::new(1000 + n).unwrap(),
-        )
+        Revision::new(key, text, EpochMs::new(1000 + n).unwrap())
     };
     let long_text = |n: u64| {
         let hashes = (0..60).map(|part| RowHash::sha256(format!("{n} {part}").as_bytes()));
@@ -1480,7 +1465,7 @@ async fn forgets_beside(store: &PgStore, pool: &PgPool, others: u64, each: u64) 
         let title = TextField::new(row, card.field("title").unwrap().id());
         let key = RevisionKey::new(title, Seq::new(rev).unwrap());
         let archived_at = EpochMs::new(1000 + rev).unwrap();
-        Revision::new(key, "Big task", Object::default(), archived_at)
+        Revision::new(key, "Big task", archived_at)
     };
 
     let john = probe_scope("John Doe");

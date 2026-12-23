@@ -438,7 +438,7 @@ function restamps() {
   ];
 }
 
-// §7.7 step 1.5: a born no unacked entry wrote and no server checked. A start whose receipt names a run
+// §7.7 step 1.4: a born no unacked entry wrote and no server checked. A start whose receipt names a run
 // that is gone is replayed: its `ok` writes nothing, so its map leaves the prediction's born, from a clock
 // SKEW fast, in a queued write of the run. Its clock-skew recovery lowers that born to the recovered
 // clock's reading, and the write lands on the server's merits. A born whose source is a sent command's
@@ -555,7 +555,7 @@ function baseUnknowns() {
       [`tree:${BOARD}`]: TAGS,
       [`acct:A/overlay/${BOARD}`]: [mark('draft three', 5)],
     },
-    revisions: { [`acct:A/overlay/${BOARD}`]: [{ t: 'mark', id: 'oak', field: 'memo', rev: 4, text: 'draft two' }] },
+    revisions: { [`acct:A/overlay/${BOARD}`]: [{ t: 'mark', id: 'oak', field: 'memo', rev: 4, text: 'draft two', archivedAt: 4000 }] },
   });
   const stale = new ServerScript({ device: device({ [OVERLAY]: [mark('draft one', 3)] }), server: overlayServer })
     .add(commitStep(OVERLAY, [{ op: 'write', t: 'mark', id: 'oak', x: { memo: 'draft one, edited' } }], undefined, 5000))
@@ -564,12 +564,24 @@ function baseUnknowns() {
     .add(commitStep(OVERLAY, [{ op: 'write', t: 'mark', id: 'oak', x: { memo: 'draft one, edited' } }], undefined, 5000))
     .pushRound({ deviceNow: 5001 })
     .pushRound({ deviceNow: 5002 });
+  const cut = new ServerScript({ device: device({ [OVERLAY]: [mark('draft one', 3)] }), server: overlayServer })
+    .add(commitStep(OVERLAY, [{ op: 'write', t: 'mark', id: 'oak', x: { memo: 'draft one, edited' } }], undefined, 5000))
+    .add(commitStep(OVERLAY, [{ op: 'write', t: 'mark', id: 'oak', x: { memo: 'draft one' } }], undefined, 5001))
+    .pushRound({ deviceNow: 5002, budget: 1 })
+    .pushRound({ deviceNow: 5003 });
+  const outgrown = new ServerScript({ device: device({ [OVERLAY]: [mark('draft one', 3)] }), server: overlayServer })
+    .add(commitStep(OVERLAY, [{ op: 'write', t: 'mark', id: 'oak', x: { memo: 'quite a long line put before a draft one' } }], undefined, 5000))
+    .add(commitStep(OVERLAY, [{ op: 'write', t: 'mark', id: 'oak', x: { memo: 'short draft one' } }], undefined, 5001))
+    .pushRound({ deviceNow: 5002 })
+    .pushRound({ deviceNow: 5003 });
   const kept = new ServerScript({ device: device({ [OVERLAY]: [mark('draft two', 4)] }), server: overlayServer })
     .add(commitStep(OVERLAY, [{ op: 'write', t: 'mark', id: 'oak', x: { memo: 'draft two, edited' } }], undefined, 5000))
     .pushRound({ deviceNow: 5001 });
   return [
     stale.vector('base-unknown switches every text base to the text it was edited from and returns the entry to ready'),
     again.vector('the recovered entry is numbered again and merges on its text base'),
+    cut.vector('a later write the cut response left unanswered goes again after the recovered one, so the word it took out stays out'),
+    outgrown.vector('a later write waits for the recovered one no longer than one push: that one is refused for good, and this one lands'),
     kept.vector('a base rev the server still keeps merges without recovery'),
   ];
 }

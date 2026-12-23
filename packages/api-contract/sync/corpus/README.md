@@ -167,8 +167,8 @@ as `product.receipts[<scope key>][<called run id>] = <resolved run id>`, copy re
   with that `runId`, the laps the intent itself deletes included, in the same seq, at the stamp of
   step 9's next pass (§10.3: it observes the laps' stored life stamps and the intent's client stamps, so
   the server delta wins).
-- **Text revisions**: the probe keeps one superseded head per `(record, field)`, with the `archive`
-  metadata of the replacement that superseded it; an older rev is gone (`base-unknown`).
+- **Text revisions**: the probe keeps one superseded head per `(record, field)`; an older rev is gone
+  (`base-unknown`).
 
 ## Core files
 
@@ -359,7 +359,7 @@ intent not yet enqueued (intent) or a replica not yet created (replica). With `t
 outcomes are `undone`, `resolved`, `refused`, `discarded`. Events:
 - intent: `commit`, `release`, `undo`, `retire`, `silent-fold`, `number`, `outgrown`, `fold`, `target-merged`, `ok`,
   `recover` (clock-skew, base-unknown), `refuse`, `transport`, `reidentify`,
-  `skew-return`, `rewind`, `resolve`, `epoch`, `discard`;
+  `return`, `rewind`, `resolve`, `epoch`, `discard`;
 - replica: `first-launch`, `sign-in`, `sign-out-keep`, `sign-out-discard`, `discard`, `reidentify`
   (keeps the state; `deleted` is a replica removed from the device);
 - scope: `first-write`, `governing-create`, `governing-delete`, `horizon`.
@@ -369,7 +369,7 @@ The intent events map to §8.1's rows: `commit` is "commit with hold / without h
 `outgrown` is "at numbering, its one-intent body over `PUSH_MAX_BYTES`" (to `refused`, a notice, or none
 for an orphan);
 `recover` is "`clock-skew`, `base-unknown`"; `refuse` is "another refusal; 400 or 413 on a one-intent
-request"; `skew-return` is "an earlier entry's `clock-skew` recovery" and `rewind` "a 400 or 413 on a
+request"; `return` is "an earlier entry's recovery" and `rewind` "a 400 or 413 on a
 one-intent request", both for a later unprocessed sent entry; `resolve` is every `acked → resolved`
 row; `epoch` is "epoch change, when `resultEpoch ≠ epoch`"; `retire` is "retired by a commit".
 
@@ -420,7 +420,7 @@ type ServerStateJson = {
                     counters: {[type]: number}, digest: string, governedBy?: string, deadAt?: number}},
   rows?: {[key]: Row[]},                           // typed rows as `feed` returns them, sorted by (t, JCS(id))
   spent?: {[key]: {t, id, born?, lifeStamp, seq}[]},             // sync_spent
-  revisions?: {[key]: {t, id, field, rev, text, archivedAt?, documentStamp?}[]},              // superseded text heads
+  revisions?: {[key]: {t, id, field, rev, text, archivedAt}[]},              // superseded text heads
   replicas?: {[replica]: {account, lastN}},                      // sync_replicas
   results?: {[replica]: {n, digest, result: Result|null, faults}[]},   // sync_results
   requests?: {[account]: {requestId, digest, state: 'running'|'done', startedAt,
@@ -480,7 +480,7 @@ runs the rules of touched types alone.
 | `commands.json` | the probe commands |
 | `check.json` | the parent rule and the run-delete consequence (laps die only when the run's joined life turns dead) |
 | `serial.json`, `caps.json`, `lifecycle.json` | steps 11, 12 and 15 through admission |
-| `text.json` | §6.11 through admission, and §6.4's command replacements: the field bound, when the outgoing head is archived and under what metadata, one equal to the head, and a text written twice in one admission, whose committed head alone is archived and whose head between the writes no base names, neither `{rev: 0}` nor the seq the admission takes; and step 5 over `mark.diary`, which the registry marks `blankForgets`: a delete before and after an edit it never saw, one that moves no head, and what a text written beside the blank one keeps |
+| `text.json` | §6.11 through admission, and §6.4's command replacements: the field bound, one equal to the head, and a text written twice in one admission, whose committed head alone is kept and whose head between the writes no base names, neither `{rev: 0}` nor the seq the admission takes; and step 5 over `mark.diary`, which the registry marks `blankForgets`: a delete before and after an edit it never saw, one that moves no head, and what a text written beside the blank one keeps |
 | `server-stamps.json` | §10.3: one tick per pass of step 9, after observing the registers the server deltas write, as stored and as a same-intent client delta writes them |
 | `restore.json` | K-3 (engine.md §6.4): `probe.restore`, `probe.restoreTree` and `probe.restoreOverlay` hold or skip each operation by its own condition (a field's version, a text's revision, an absent field of one birth, a created record's footprint and row sequence, an id still free, the epoch), as the scope stood before the intent, and write what holds under a fresh server stamp, a keyed record's revival with the values it carries where the stored record is dead (a record found alive keeps its own), with `{inverse: {outcomes}}` in the scoped detail's `command`; operations on one record read it as stored and write one delta, and a create finds present what an earlier operation wrote, and stores a `time` past the skew bound as the server's now; malformed operations are `invalid`; `probe.unbranch` kills the board a branch created, with its tree, and takes back the parent title while its evidence holds, skips whole when the created tree moved or its caller wrote into its overlay, is `invalid` without proof of the board and tree whatever else its evidence breaks, and is no replay when called again; evidence of any other scope holds while its caller reads it alive, and an absent tree, a dead one and another account's private one all read as absent, in evidence and among targets, the caller's own overlay standing or falling with its tree; a record of a type without life is no created one; an inverse command whose detail reports no outcome is a technical contract fault that commits nothing |
 | `references.json` | E-8 through admission: `probe.sprout` creates its child with its `parent`, answers the subtree a step owns, admits a step in an absent tree, keeps the same step id in another tree apart, and refuses a taken proposed child; malformed typed leaves (a number, outside the tag pattern, empty, no board id) in arguments and in a nested `parent` are `invalid` with the state unchanged; a null `parent` names nothing; `probe.adopt` creates, answers a labelled tag of its own tree only, and refuses a taken id |
@@ -554,7 +554,8 @@ Run §6.2 once against `state`. The body as received is `jcs(request)`. Every re
 6. a replica bound to another account → 409 `replica-foreign`.
 
 None of these changes the state. Then an absent binding is inserted, bound to the request's
-`account`, and intents are taken in ascending `n` (§6.2 step 4).
+`account`, and intents are taken in ascending `n` (§6.2 step 4). A write of a text whose earlier write
+this request answers `clock-skew` or `base-unknown` is refused `base-unknown`: both come again, in order. Every other write is judged on its own.
 
 - A 409 `gap` or `replica-forked` answers no results. When the request inserted the binding and nothing
   was admitted under it, the binding is not kept; admissions an earlier intent of the request committed
@@ -1435,10 +1436,8 @@ request of every replica has settled.
 The simulator reports its other counts, the other refusal codes and `page outside the subscription
 set` among them, without listing them.
 
-The journal replay fuzz in `reference/test/fuzz/journal.test.js` uses the same `FUZZ_N`, `FUZZ_STEPS`
-and `FUZZ_SEED` controls as the probe simulator. It reorders whole-page snapshots, replays and
-conflicts claim receipts, alternates server and replica origins, and injects future content stamps.
-After each admission it compares the full page to an independent strict-stamp winner, checks digest
-and envelope-clock bounds and checks audit retention. At 60×160 or larger it requires each journal
-path (save, stale save, claim, replay, conflict, blank, future content and a typed claim that keeps a
-spoken page spoken) to occur.
+The page fuzz in `reference/test/fuzz/journal.test.js` takes the same `FUZZ_N`, `FUZZ_STEPS` and
+`FUZZ_SEED`. Three devices type on one journal page and delete it, offline and with replies lost; every
+word is typed once, so what must stand at the end is known: the words no device took out after it saw
+them, once each. A blank page keeps no older version after any step. At 60×160 or larger a delete, a
+blank page, a lost reply and a merge must each occur.

@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use crate::errors::ValueError;
+use crate::errors::DayError;
 
 // The writer's own local day, one that exists in the Gregorian calendar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -11,7 +11,7 @@ pub struct Day {
 }
 
 impl Day {
-    pub fn new(text: &str) -> Result<Day, ValueError> {
+    pub fn new(text: &str) -> Result<Day, DayError> {
         let bytes = text.as_bytes();
         let form_fits = bytes.len() == 10
             && bytes.iter().enumerate().all(|(at, byte)| match at {
@@ -19,7 +19,7 @@ impl Day {
                 0..=3 | 5..=6 | 8.. => byte.is_ascii_digit(),
             });
         if !form_fits {
-            return Err(ValueError::DayForm {
+            return Err(DayError::Form {
                 text: text.to_owned(),
             });
         }
@@ -41,7 +41,7 @@ impl Day {
             _ => 0,
         };
         if year == 0 || day == 0 || day > month_length {
-            return Err(ValueError::DayAbsent {
+            return Err(DayError::Absent {
                 text: text.to_owned(),
             });
         }

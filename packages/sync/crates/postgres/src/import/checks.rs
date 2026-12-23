@@ -331,7 +331,7 @@ mod tests {
             r#"{"account":{"id":"John Doe","name":"John"}}"#,
             r#"{"scope":{"clock":0,"counters":{},"digest":"SUM","key":"acct:Jane Doe/overlay/b_00000001","open":false,"revisions":1,"rows":1,"seq":2,"spent":0,"state":"alive"}}"#,
             r#"{"row":{"f":{"done":[true,"2000:0:r_aaaaaaaaaaaa"]},"id":"big-task","rc":1000,"ru":2000,"seq":2,"t":"mark","x":{"memo":{"merged":false,"rev":2,"text":"Second draft"}}}}"#,
-            r#"{"revision":{"archive":{"savedAt":1000},"archivedAt":2000,"field":"memo","rev":1,"text":"First draft"}}"#,
+            r#"{"revision":{"archivedAt":2000,"field":"memo","rev":1,"text":"First draft"}}"#,
             r#"{"scope":{"clock":1000,"counters":{"card":1},"digest":"SUM","key":"acct:John Doe/probe","open":false,"revisions":0,"rows":6,"seq":9,"spent":1,"state":"alive"}}"#,
             r#"{"row":{"born":"1000:0:r_aaaaaaaaaaaa","f":{"parent":[null,"1000:0:srv"]},"id":"b_00000001","life":["alive","1000:0:r_aaaaaaaaaaaa"],"rc":1000,"ru":1000,"seq":1,"t":"board"}}"#,
             r#"{"row":{"born":"2000:0:r_aaaaaaaaaaaa","id":"b_00000002","life":["dead","3000:0:r_aaaaaaaaaaaa"],"rc":2000,"ru":3000,"seq":3,"t":"board"}}"#,
@@ -585,11 +585,6 @@ mod tests {
         assert_eq!(
             faults_after(r#""card0002""#, &[(r#""dead""#, r#""alive""#)]),
             [r#"line 10, acct:John Doe/probe, card "card0002": a spent id that is alive"#]
-        );
-
-        assert_eq!(
-            faults_after(r#""First draft""#, &[(r#"{"savedAt":1000}"#, "null")]),
-            ["line 5, acct:Jane Doe/overlay/b_00000001: archive: null, not an object"]
         );
 
         assert_eq!(
@@ -1353,7 +1348,7 @@ mod tests {
         assert_eq!(
             faults(&input.replacen("First draft", "Final draft", 1)),
             [
-                "line 5, acct:Jane Doe/overlay/b_00000001: its text hashes to 5fb50a1fce6d657c20724a26720ff581a3ea7753779000790fee211162d08005, not to the hash before it"
+                "line 5, acct:Jane Doe/overlay/b_00000001: its text hashes to 798409ff8bde0d50a45416abbdd014a946468dd642193a306ce3243f8b500cbe, not to the hash before it"
             ]
         );
         assert_eq!(

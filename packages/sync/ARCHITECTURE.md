@@ -213,7 +213,7 @@ service links it (`services/roadmap`, `services/gym`).
     from its dump reads it; or a spent id's thin form holding none, not visible and naming no
     parent, so a
     row read back cannot be written back without its record; only the corpus dump decodes a row read
-    back into one), `Revision` (a superseded text with its archive metadata and `archived_at`, the server time
+    back into one), `Revision` (a superseded text with `archived_at`, the server time
     of the admission that replaced it), `Replica`, `StoredResult`,
     `Request`, and `FeedPage`, the stored wire bytes of one page in feed order up to a byte budget,
     with the mark of its last row and the seq the scan stopped at. A store fills a `FeedPageBuilder`
@@ -269,7 +269,7 @@ service links it (`services/roadmap`, `services/gym`).
     `ServerDelta`s or a command's `CommandDelta`s, `CommandOutcome` with its D-20 `WriteEntry` list,
     `Change`, `Committed` (a projection's input) and `IdState`. Every
     stamp a `ServerDelta` or a `WriteEntry` names is a `WriteStamp`, `Minted` at step 9 or `Carried` as
-    stored, and a command replaces a text head with a `TextReplacement`, whose `HistoryWrite` archives the
+    stored, and a command replaces a text head with a `TextReplacement`, which archives the
     head it replaces. A rule's `check` runs after a
     restore or an inverse that skipped as after any command, so it follows the `Change`s it is given and
     nothing the intent asked for.
@@ -539,7 +539,7 @@ service links it (`services/roadmap`, `services/gym`).
   comparison and a limit the planner sees, fetched row by row to the first past the budget; the
   store decodes only the last row's key). Each text a row stores has its sha256 beside it, `hash` of the
   wire and `body_hash` of the body, and `RowColumns` proves each text it reads by it: another text is a
-  `RowUnproven` fault naming the row and both hashes, to a page as to a lock. A revision's text and archive,
+  `RowUnproven` fault naming the row and both hashes, to a page as to a lock. A revision's text,
   a result, and a request's result and parts are proven the same way (`Column::proven`), by the hashes their
   own statements write and read: another text is an `Unproven` fault naming the column and both hashes. A page reads the wire
   alone (`RowColumns::decode_wire`), so it costs no body. Digests are taken as stored, and a record id,
@@ -575,7 +575,8 @@ service links it (`services/roadmap`, `services/gym`).
   fence, `sync.refuse_closed`, raising `SYE01` for an erased account and `SYE04` for a fenced one by it in
   place of `sync.refuse_erased`, and `sync.accounts.name_order`. `0013_revision_budget.sql` gives a kept text
   `archived_at`, when it was replaced (one stored before it at the migration's own time), and `text_bytes`, its
-  length, which PostgreSQL keeps itself, and has the table's key carry both in its index. An import refuses
+  length, which PostgreSQL keeps itself, and has the table's key carry both in its index. `0014_replaced_texts.sql`
+  drops what a kept text held besides. An import refuses
   the line of an account `sync.account_state` closes, erased or fenced (`PgRead::find_closed_accounts`).
   `PgStore::write(account, epoch)` and
   `maintain()` write the one BEGIN query, so its

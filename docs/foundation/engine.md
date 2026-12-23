@@ -265,78 +265,32 @@ and every entry of the `anon` replica has lineage `anon`.
 
 ## §2 State
 
-### §2.1 Server: generic platform tables
+### §2.1 What the server keeps
 
-```sql
-sync_meta    (epoch text not null)                           -- one row
-sync_scopes  (key text primary key, kind text, owner uuid, governed_by text null, -- '<scope>#<type>#<id>'
-              state text, seq bigint not null, counters jsonb not null,
-              digest bytea not null, dead_at timestamptz null)  -- digest: the scope digest (§6.12)
-sync_replicas(replica text primary key, account uuid not null, last_n bigint not null, last_seen timestamptz)
-sync_results (replica text, n bigint, digest bytea not null, result jsonb null, faults int not null,
-              primary key (replica, n))
-sync_spent   (scope text, type text, id text, born text null, life_stamp text not null, seq bigint not null,
-              primary key (scope, type, id))            -- born null for a keyed type; indexes (scope, seq), (type, id)
-sync_requests(account uuid, request_id text, digest bytea not null, state text,   -- running | done
-              result jsonb null, started_at timestamptz, primary key (account, request_id))
-```
+The library's schema is [sync-server.md](sync-server.md) §5.1. This document names what it keeps so:
 
-### §2.2 The envelope on typed product tables
-
-Each table storing a synced type holds its typed columns as the truth, and:
-
-| Column | On |
+| Name | Holds |
 |---|---|
-| `scope_key`, `seq`, index `(scope_key, seq)` | every synced table |
-| `rc`, `ru` | every synced table |
-| `<field>_stamp` | every lattice field |
-| `born`, `life_stamp` | every type with life |
-| `life` | types whose table keeps dead rows (`deadRows: keep`) |
-| `<field>_rev`, `<field>_merged` | every `text` field |
+| `sync_meta` | the epoch |
+| `sync_scopes` | by scope: kind, owner, `governed_by`, state, seq, counters, digest (§6.12), `dead_at` |
+| `sync_replicas` | by replica: its account, `last_n`, when it was last seen |
+| `sync_results` | by replica and `n`: the payload's digest, the result, the faults counted |
+| `sync_spent` | by scope, type and id: `born` (none for a keyed type), `life_stamp`, seq |
+| `sync_requests` | by account and request id: the digest, `running` or `done`, the result |
 
-- With `deadRows: spent`, the typed row is deleted at death and `sync_spent` holds
-  `(id, born, life_stamp, seq)`.
-- One table MAY host several types, each with its own envelope columns.
-- Superseded text heads are kept in the product's revision table, keyed by `rev`.
-- A foreign key between synced tables has no `ON DELETE` action, but for a table holding one
-  record's register, whose rows go with that record's row. Nor does a synced table's foreign key to
-  any other table, but for its account's row: account deletion purges every scope the account owns
-  (§2.3 `purge`). Every referential consequence of a delete is a write by admission, in the same seq
-  (Appendix A lists them). `apply` writes the consequences before it removes the parent's typed row,
-  children first.
+### §2.2 Rows and what follows from them
 
-### §2.3 The `SyncType` port
+- A row holds, beside its fields, its scope and seq, `rc` and `ru`, a stamp by lattice field, `born` and
+  `life_stamp` where its type has life, and by text field its rev and whether it was merged.
+- With `deadRows: spent` a row leaves at its death and `sync_spent` holds `(id, born, life_stamp, seq)`.
+- Superseded text heads are kept by `rev`, each with the time it was replaced.
+- Every referential consequence of a delete is a write by admission, in the same seq (Appendix A lists them).
 
-Platform code owns admission, identity, guards, counters, seq, results and spent ids. Each product
-implements one port per type in its own adapter.
+### §2.3 The product's rules
 
-```cpp
-struct Row    { Type t; Id id; std::optional<Life> life; std::optional<Stamp> born;
-                std::map<Field, Reg> f;                 // lattice fields: [value, stamp]
-                std::map<Field, TextVal> x;             // text: {text, rev, merged}
-                std::map<Field, Json> v;                // serial values
-                Seq seq; Ms rc, ru; };
-enum class IdState { none, foreign, alive, dead };
-struct Locked { IdState state; std::optional<Row> row; };
-struct Change { Locked before; Row after; };
-class SyncType {
- public:
-  virtual const TypeDef& def() const = 0;
-  virtual std::map<Id, Row> lock(Txn&, const ScopeKey&, std::span<const Id>) = 0;    // this scope's typed rows, FOR UPDATE
-  virtual std::set<Id> elsewhere(Txn&, const ScopeKey&, std::span<const Id>) = 0;    // global ids held outside this scope (§4.2)
-  virtual Verdict check(Txn&, const AdmitCtx&, std::vector<Change>&) = 0;             // product rules on joined records
-  virtual void apply(Txn&, const ScopeKey&, Seq, const std::vector<Change>&) = 0;     // typed rows, revisions, projections
-  virtual std::vector<Row> feed(Txn&, const ScopeKey&, const FeedQuery&) = 0;         // keyset (seq, type, id)
-  virtual std::uint64_t count(Txn&, const ScopeKey&, const FeedQuery&) = 0;           // a boot's total (§6.7)
-  virtual std::optional<std::int64_t> maxSerial(Txn&, const ScopeKey&, Field, const std::map<Field, Json>& match) = 0;
-  virtual std::optional<std::string> revisionText(Txn&, const ScopeKey&, const Id&, Field, Seq rev) = 0;
-  virtual void purge(Txn&, const ScopeKey&) = 0;                                      // G5 and account deletion
-  virtual void sweep(Txn&, Ms now) = 0;                                               // G6
-};
-```
-
-The engine composes each id's state (§4.2) from `lock`, `elsewhere` and its own tables; a product
-adapter never reads a `sync_*` table. `maxSerial` serves §6.1 step 11.
+The engine owns admission, identity, guards, counters, seq, results and spent ids. A product gives its rules
+over joined records (`check`, §6.1 step 10), its commands (§6.4) and the ids it holds outside every scope
+(§4.2); the library's port is [sync-server.md](sync-server.md) §6.4.
 
 Rules return `Effects {byScope: Map<ScopeKey, Delta[]>}` with an explicit origin key; the local
 `check` adapter wraps its deltas at that key. `discoverEffectScopes(ctx)` is a pure, default-empty
@@ -763,7 +717,7 @@ Any other shape is refused `invalid`.
 
 ### §4.2 Id state
 
-The engine composes the id state from `lock`, `elsewhere` and its own tables (§2.3):
+The engine reads the id state from its rows, its spent ids and what the product holds outside every scope (§2.3):
 - `none`: no row and no `sync_spent` row for the id in the scope. For `idSpace: global`, none in any
   scope. For a governing type, no `sync_scopes` row for the governed scope.
 - `foreign`: `idSpace: global` and the id exists or is spent in another scope, or the product holds
@@ -835,14 +789,14 @@ through:
 - **Keyed.** A replayed put carries its original life stamp. The deleting replica had observed the
   record it deleted, so by INV-1 the delete out-stamps that put. A put that does not change presence
   carries the drawn life register unchanged (§7.1 step 4), and a restamp moves such a carried
-  register only with its source, or lowers it when no unacked entry is its source (§7.7 step 1.5),
+  register only with its source, or lowers it when no unacked entry is its source (§7.7 step 1.4),
   which never lets it out-stamp a delete. A put of a `wholePut` type asserts presence at its own
   stamp: it makes the record alive again only when its stamp follows the delete's, the newer save the
   statement admits; a replay keeps its stamp, and a delete that out-stamps it stands. Stamp order, not
   wall-clock order, decides: a clock-skew recovery restamps a whole put to the recovery moment
   (§7.7), so a skewed save made before a delete in real time recovers after it and keeps the record.
 - **Dead state is retained.** Dead rows and `sync_spent` rows are kept for the scope's lifetime
-  (§6.10). The `born` and `life_stamp` columns (§2.2) make every comparison exact.
+  (§6.10). `born` and `life_stamp` (§2.2) make every comparison exact.
 - **Clients** push only intents (§7.4), replace rather than join confirmed rows (§3.4), and never
   mint a spent id (§4.4, §6.7).
 - **Scope death** refuses every write (INV-13).
@@ -1009,7 +963,7 @@ correct offset never mints a stamp that §6.1 step 2 refuses, and `clock-skew` r
     admitted stamp. A predicted register the map gives no stamp belongs to no unacked entry once its
     command has its result: a stamp it leaves above `admittedHigh` in a later entry is unsourced,
     and that entry's recovery lowers it to the recovered clock's reading, which passes (§7.7
-    step 1.5).
+    step 1.4).
   - No source leaves the outbox unadmitted with a dependent behind it. An undo, retire and supersede fold
     their dependents silently (§7.3), none of which is numbered while its source is held (§7.4).
     A refusal folds the queued dependents and orphans the sent ones. An orphan's whole content is a
@@ -1181,8 +1135,8 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
       - `forbidden`: readable but not writable, or a type's `origins` excludes the origin (for
         deltas outside a command), or a server-internal command from a replica.
 4. **Server origin.** With a `requestId`, run §6.3's lookup, then build the deltas.
-5. **Rows.** Call `lock` for every `(type, id)` that the deltas, guards and a restore's operations touch,
-   then lock and look up the global ids it did not find (3.6). A command calls `lock` itself as it runs
+5. **Rows.** Lock and read the row of every `(type, id)` that the deltas, guards and a restore's operations touch,
+   then lock and look up the global ids not found (3.6). A command locks rows itself as it runs
    (step 8), for each record it reads or writes, a `ref<t>` argument among them where it reads or writes
    that record: an id a call only names is locked by nobody, so no other account's creation of it waits
    for that call.
@@ -1270,7 +1224,7 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
 13. **Apply.** If any row changed:
     1. `seq := ++scope.seq`.
     2. Update the counters.
-    3. `apply(seq, changes)`.
+    3. Write the changed rows at `seq`, and the text heads they replace (§2.2).
     4. `sync_spent` gains a row per record that newly died under `deadRows: spent`, and loses the
        row of a keyed record that became alive.
     5. `rc := serverNow` on rows that did not exist; `ru := serverNow` on every changed row.
@@ -1343,6 +1297,12 @@ The owner gates are held until step R's transaction, or a fault path's (§6.6), 
    - `n ≤ last_n`: no stored row, or a digest ≠ `digest(intent)` → `409 replica-forked` (stop).
      Otherwise answer the stored result.
    - `n > last_n + 1` → `409 gap` (stop).
+   - An intent is refused `base-unknown` when it writes a text, one field of one record, that an earlier
+     intent of this request writes whose answer is `clock-skew` or `base-unknown`. Both come again, in
+     order (§7.7): admitted first, the later write would see the earlier one put back the words it took
+     out. Nothing else waits: an intent that writes other texts is judged on its own, and so is one whose
+     earlier write is refused for good. So a write waits until the one before it is answered `ok` or has
+     its notice, and no longer.
    - Otherwise `admit`.
 5. **Bound the work.** Once the request has admitted an intent and `PUSH_WORK_MS` have passed, stop
    and return `retry {n, retryAfterMs: 0}` naming the first unprocessed intent. An answer from
@@ -1441,17 +1401,11 @@ MCP tools, REST writes and server-internal commands call
   its receipt: it finds one in the intent's own scope alone before the guards are checked (§6.1 step 7),
   and answers it as a first call runs, under the locks of the targets its declaration settles into (step 8).
 - A command not in the registry is refused `invalid`.
-- A command MAY replace a text head: its internal text write is `{text, replace: true,
-  archiveNonempty: boolean, archive: metadata}`. This is a handler output, never an intent's wire
-  delta; a wire text write has only `text` and `base`, and any other member is refused `invalid`.
-  Omitted metadata normalizes to `archiveNonempty: false` and `archive: {}` before byte accounting.
-  Replacement passes the field and
-  record bounds, writes `merged = false` and a new head rev at the admitting seq, and keeps the
-  previous head when that head has a rev, except an empty head when `archiveNonempty` is true.
-  `archive` holds the binding's revision metadata, which cannot replace its type, id, field, rev or
-  text. A replacement MUST accompany a
-  changed register or changed text, so it cannot mint a rev without a changed row. A binding MAY
-  retain revision metadata and prune revisions in the admitting transaction, as Appendix A states.
+- A command MAY replace a text head: its internal text write is `{text, replace: true}`, a handler
+  output, never an intent's wire delta; a wire text write has only `text` and `base`, and any other
+  member is refused `invalid`. Replacement passes the field and record bounds and writes
+  `merged = false` and a new head rev at the admitting seq. It MUST accompany a changed register or
+  changed text, so it cannot mint a rev without a changed row.
 
 **Scoped effect receipts.** Only a command with `scopedEffects: true` wraps its successful detail:
 
@@ -1519,8 +1473,8 @@ type InverseDetail = { inverse: { outcomes: { index, s: 'applied' | 'skipped', c
   `record-changed`. A `createRecord` holds while the id is wholly absent, no spent id among it; otherwise
   `record-present`.
 - What holds becomes one server delta a record, in the order their first operations stand, a later write of
-  a register standing over an earlier one's: a `field` writes `before` (a text by a replacement that
-  archives the head, §6.4 above), and a keyed record's revival its `values` with its life where the stored
+  a register standing over an earlier one's: a `field` writes `before` (a text by a replacement,
+  §6.4 above), and a keyed record's revival its `values` with its life where the stored
   record is dead, since its death kept no field (§6.10 G1), while a record found alive keeps its own; a
   `createdRecord` writes the record's death, a `createRecord` the
   record with its values, all under the server stamp step 9 mints, newer than every register it joins. The
@@ -1592,8 +1546,8 @@ kept for capped types only. A new scope's counters are 0, an absent key reading 
 `POST /v1/sync/pull` (§9.4). A pull whose credential does not resolve answers `401` before anything
 else, and runs no `beforePull` (§9.1). A request names at most `PULL_MAX_SCOPES` scopes; more → `400
 malformed`, and a body over `PULL_MAX_BYTES` → `413` (§9.1). Each requested scope is served from one
-read-only `REPEATABLE READ` transaction, so its access check, its rows (`feed` and `sync_spent`
-alike), its `seq` and its scope digest all come from one snapshot:
+read-only `REPEATABLE READ` transaction, so its access check, its rows (spent ones
+included), its `seq` and its scope digest all come from one snapshot:
 
 1. **Access**, as §6.1 step 3's refusals, read in the snapshot without row locks and without
    creating a scope:
@@ -1607,7 +1561,7 @@ alike), its `seq` and its scope digest all come from one snapshot:
    `cursor = null` → boot with `asOf := scope.seq`.
 3. **Boot page.**
    - Rows with `seq ≤ asOf` and `(seq, type, id) > (cursor.seq, cursor.key)`, in that order, from
-     every type's `feed` merged with `sync_spent`, both read in the snapshot.
+     every type's rows merged with `sync_spent`, both read in the snapshot.
    - Keep a row iff it has no life, it is alive, or its type is `derived`. A dead derived row is
      sent thin: `{t, id, life, born, seq}`.
    - Up to `PULL_PAGE_BYTES`, with at least one row. When the scan is exhausted the cursor becomes
@@ -1670,8 +1624,8 @@ Frames of one scope so leave in seq order.
 
 ### §6.9 Projections and read caches
 
-`apply` MAY write derived rows, and derived columns beside a typed row's registers, in the admitting
-transaction; neither is part of a row `feed` returns (§6.12). Appendix A lists them. A read cache
+A product MAY write rows of its own in the admitting transaction; none is a synced row (§6.12).
+Appendix A lists them. A read cache
 MUST be keyed by `(scope, seq)` and MUST NOT answer an admission.
 
 ### §6.10 Retention and GC
@@ -1696,9 +1650,9 @@ MUST be keyed by `(scope, seq)` and MUST NOT answer an admission.
 ### §6.11 Text merge
 
 A command's internal replacement (§6.4) bypasses base resolution and diff3. It stores the exact
-replacement text with `merged = false` and a head rev equal to the admitting seq; its binding
-decides whether to archive the outgoing head, including when the text is equal. Step 3's text bound
-and §6.1 step 9's record bound still apply. All other text writes follow the algorithm below.
+replacement text with `merged = false` and a head rev equal to the admitting seq, and keeps the head
+it replaces, one of the same text too. Step 3's text bound and §6.1 step 9's record bound still apply.
+All other text writes follow the algorithm below.
 
 A text delta is `{text, base}`, where `base` is `{rev}` (a head revision of the field) or `{text}`.
 Let `head` be the stored text. A head this admission wrote has no rev until §6.1 step 13 numbers
@@ -1772,11 +1726,11 @@ full (§7.9).
 
 **Server.** In the transaction that changes the rows, under the scope lock, each changed row applies
 `digest := digest − h(before) + h(after) mod 2^256`, with `h = 0` for an absent or non-alive row and
-`after` taken once its seq, `rc` and `ru` are set (§6.1 step 13). `feed` MUST return every row
-exactly as `apply` stored its `after`, so the server hashes the form a page carries. Every row
+`after` taken once its seq, `rc` and `ru` are set (§6.1 step 13). A page MUST carry every row
+exactly as its `after` was hashed. Every row
 change is such a transaction: replica and server-origin admission, every command (`beforePull`
-commands included), and a command's writes into a scope it creates (§6.1 step 14). Every referential consequence (§2.2) is a change of step 13, and a derived row that `apply` writes (§6.9) is never a
-`feed` row. A governing create starts its scope at digest 0. Scope death changes no row, and a dead
+commands included), and a command's writes into a scope it creates (§6.1 step 14).
+Every referential consequence (§2.2) is a change of step 13, and a product's own row (§6.9) is in no page. A governing create starts its scope at digest 0. Scope death changes no row, and a dead
 scope's digest is never sent; G5 sets it to 0. A restore brings it back with its rows. A pull reads
 the stored digest and never sums rows.
 
@@ -2275,7 +2229,7 @@ loop while state = bound ∧ ¬authPaused ∧ online:
       // the body is its jcs
   network error, or no answer by REQUEST_TIMEOUT_MS → backoff
   503 {retryAfterMs}            → sleep max(retryAfterMs, the backoff draw)
-  retry {n, retryAfterMs}       → entries from n stay sent (unless §7.7 step 1.3 returned them to
+  retry {n, retryAfterMs}       → entries from n stay sent (unless §7.7 step 1 returned them to
                                   ready: it takes precedence); wait, then continue
   401, account-mismatch, or a 200 or 409 served as another principal (§9.1)
                                 → authPaused := true (no retry consumed), nothing applied
@@ -2655,23 +2609,23 @@ notice is gone or does not decode is refused as an entry of its own (§7.7 step 
 On `refused(code)` for entry `e`, in one local transaction (an orphan's refusal ends it without a
 notice of its own, as step 3 states):
 
-1. **Automatic recovery,** which writes no notice. `e` returns to `ready` at its commit position:
+1. **Automatic recovery,** which writes no notice. `e` returns to `ready` at its commit position. So does
+   every later `sent` entry with `n` above the response's `lastN`, and `nextN := lastN + 1` (the server
+   never processed those numbers), so what was written after `e` goes after it, in the same push:
    - `clock-skew`:
      1. Update the offset.
      2. `hlc :=` the pair maximum of `(physNow(), 0)` and `admittedHigh`.
-     3. Every later `sent` entry with `n` above the response's `lastN` returns to `ready`, and
-        `nextN := lastN + 1` (the server never processed those numbers).
-     4. Restamp `e`, and every held and ready entry, in commit order, by the restamp rule below.
+     3. Restamp `e`, and every held and ready entry, in commit order, by the restamp rule below.
         Predictions are not restamped.
-     5. Every *unsourced* stamp of a held or ready entry takes the lesser of itself and the
+     4. Every *unsourced* stamp of a held or ready entry takes the lesser of itself and the
         recovered clock's reading: step 2's pair with the recovering instance's actor. A stamp is
         unsourced when it is a born, or a life register the entry carries unchanged, that exceeds
         `admittedHigh` and that no held, ready or sent entry wrote, by a delta or a prediction, all
-        as they stood before step 4. Its source is a command's prediction whose `ok` gave that
+        as they stood before step 3. Its source is a command's prediction whose `ok` gave that
         register no stamp (the write map, below): no server checked it, and no restamp moves it.
         Lowered, it passes §6.1 step 2, and a carried life register out-stamps nothing it did not
         out-stamp before.
-     6. `meta.hlc` and `hlcHigh` become `max(admittedHigh, the new stamps)`, shared by every tab.
+     5. `meta.hlc` and `hlcHigh` become `max(admittedHigh, the new stamps)`, shared by every tab.
    - `base-unknown`: every text delta of `e` switches to `base: {text: baseTexts[…]}`.
 2. **Remove `e`.**
 3. **Fold dependents.** A *dependent* is a delta or command of a later entry that touches, or whose
@@ -2766,7 +2720,7 @@ write was edited from. A creation leaf moves only with its own command's retaine
    borns and guards naming the stamps its predicted registers carry follow. A predicted register
    the map gives no stamp keeps its predicted one: the command wrote nothing for it, as a replay by
    receipt of a record that is gone writes nothing (A.2). A later entry that carries it as a born or
-   a life is lowered by step 1.5 if the server refuses it `clock-skew`. The predict stays drawn
+   a life is lowered by step 1.4 if the server refuses it `clock-skew`. The predict stays drawn
    until its entry resolves, once the cursor covers `resultSeq` (§7.5 step 2).
 3. The client observes every stamp in the map and raises `admittedHigh` to them. Then it restamps,
    by the restamp rule with fresh ticks, the registers the map names (a field in `w.f`, or the life
@@ -2837,7 +2791,7 @@ one scope.
 **Restamp rule.** Used by `clock-skew` recovery and by the write map (steps 2 and 3). It moves only
 registers an entry wrote, which carry a stamp at or after the entry's `stamp`. A register an entry
 carries unchanged (a keyed put's drawn life, §7.1 step 4) moves only with its source, or, unsourced,
-by recovery's lowering (step 1.5). The registers
+by recovery's lowering (step 1.4). The registers
 each entry wrote are determined for every entry before any register moves in a pass. Each restamped
 entry takes one new stamp `n`: a fresh tick of the recovering instance's clock, in commit order, or
 the stamp a write map gives. In `clock-skew` recovery `n` becomes the entry's `stamp`; a write-map
@@ -3279,7 +3233,7 @@ doubt (§7.9), whether or not its id changed.
 | `sent` | another refusal; a 400 or 413 on a one-intent request (§7.4) | `refused` (a notice, or none for an orphan whose origin's notice decodes) |
 | `sent` | transport error, 401, 503, `retry`; a 400 or 413 on a several-intent request (halved, §7.4) | `sent` |
 | `sent` | re-identify (fork guard, `replica-forked`, `replica-foreign`, `gap`, epoch change) | `ready` |
-| `sent`, unprocessed | an earlier entry's `clock-skew` recovery (§7.7 step 1); a 400 or 413 on a one-intent request at a lower `n` (§7.4) | `ready` (restamped after a skew) |
+| `sent`, unprocessed | an earlier entry's recovery (§7.7 step 1); a 400 or 413 on a one-intent request at a lower `n` (§7.4) | `ready` (restamped after a skew) |
 | `acked` | its scope's stored cursor covers it (`cleanSeq ≥ resultSeq` in the same epoch; a boot's end at `asOf`), settled by the transaction that stores the cursor, a settling slice after it, or the `ok` itself (§7.5 step 2); scope `gone` or `not-found`; the scope leaves the subscription set (§7.9); sign-out (§7.10) | `resolved` |
 | `acked` | epoch change, when `resultEpoch ≠ epoch` | `ready` |
 | any non-terminal | discarded by the person (§7.10) | `discarded` |
@@ -3951,14 +3905,13 @@ movement), `offer:<session>` (a pre-minted offer id) and `rack:<session>` (rack 
 Coach's `runningTurn` (the id of the Coach message whose turn this device is running, gym Coach §4.5),
 `runningRound` (`{message, callId, bytesBefore}`: that turn's round in flight and the UTF-8 bytes of its
 text before the round, Coach engine D-6) and `picture:<id>` (a `localOnly` picture held on this phone, gym Coach §9.3).
-**Surfaces:** web, iOS, Android. Coach writes through its device's replica on each. MCP and the import door write
-as the server (below).
+**Surfaces:** web, iOS, Android. Coach writes through its device's replica on each. MCP writes as the server
+(below).
 
 Every minted type mints 16 base-62 characters and is seeded (D-8): a seed of at most 58 characters,
 and `n ≤ 99 999`. Minted ids match `^[A-Za-z0-9_-]{8,64}$`, except `exercise` ids, which match
 `^[A-Za-z0-9_-]{1,64}$`: seed exercise slugs such as `dip` are shorter. The seed exercises are a
-catalog outside every scope (§0): each seed id is `foreign` to every account, as the binding's
-`elsewhere` reports it (§2.3). **Primary types** (§9.2): `routine`, `session`, `set`, `note`,
+catalog outside every scope (§0): each seed id is `foreign` to every account (§4.2). **Primary types** (§9.2): `routine`, `session`, `set`, `note`,
 `weighin`, `exercise`.
 
 | Type | Identity | Life | Fields | Rules |
@@ -4109,14 +4062,13 @@ so a load stored past it reads as it stands.
 
 **Commands.** `gym.closeStale` (`beforePull`, §2.4) runs first inside `gym.start` and
 `gym.importSession`, before every pull of an existing `self/gym`, and, when the open session has gone
-stale, before the server reads that settle staleness ([gym ARCHITECTURE](../../backend/products/gym/ARCHITECTURE.md)
-§4.2 lists them); a read with nothing stale admits nothing.
+stale, before the server reads that settle staleness ([gym-service.md](gym-service.md) lists them); a read with nothing stale admits nothing.
 It is the only writer of `closedBy = stale`.
 
 - **`gym.start {id: ref<session>, routineId?: ref<routine>, startedAt: time, joinOpenSession}`.**
   A client sends `joinOpenSession: false`, and refuses its own start while a session it draws is open over the sets it
   stores, a set held for deletion included (the gym domain's `StartSession`), so a start that loses a race with another
-  device's is refused `session-open`, the sets logged under it folded into that notice. The server's own doors join by default ([gym ARCHITECTURE](../../backend/products/gym/ARCHITECTURE.md) §3.2).
+  device's is refused `session-open`, the sets logged under it folded into that notice. The server's own doors join by default.
   1. A start receipt for `id` (the session it created or joined) names a session; with none, the
      caller's own session under `id`, alive or dead, does → ok. While that session is alive, the
      write map carries it with its `born`, and `from: id` if it is a different session.
@@ -4238,12 +4190,9 @@ stale. Logging after a stale close issues a new `gym.start`.
 **Projections outside synced fields:** note `position` is client-derived (R118 above); set revisions
 (what a correction or a delete replaced). A session's death also deletes its workout share, which is outside the engine (§0).
 
-**Server-origin doors.** MCP and the import door (`POST /v1/gym/sessions/import`) admit as
-server origins (§6.3, D-23). [Gym ARCHITECTURE](../../backend/products/gym/ARCHITECTURE.md)
-states how each builds its intents, what its builders read under the scope lock and answer without
-admitting (a start whose clock is ahead, a start under a discarded session's id, a discard of an
-unfinished session, a replayed create, a Coach note save the notes already hold), and how it
-presents replies and translates refusals.
+**Server-origin doors.** MCP admits as a server origin (§6.3, D-23). Its builders read under the scope lock, and
+answer without admitting what the log settles already: a start whose clock is ahead, a start under a
+discarded session's id, a discard of an unfinished session, a replayed create, a Coach note save the notes hold.
 
 **Codes** (§9.6), the registry's `codes`: `payload-conflict` (`gym.importSession`,
 `gym.correctSession`), `session-finished` (the set rules, the plan rules, a workout proposal), `session-open` (`gym.start`,
@@ -4256,225 +4205,41 @@ write of a Coach message's `state`, `text`, `receipt` or `calls` after its write
 
 ### A.3 Journal
 
-**Scope:** `self/journal`. **Surfaces:** web, iOS.
-**Primary types** (§9.2): `page`. `journalState` never makes an account hold pages.
+**Scope:** `self/journal`. **Surfaces:** web, iOS. **Primary types** (§9.2): `page`.
 
 | Type | Identity | Life | Fields and rules |
 |---|---|---|---|
-| `page` | keyed (writer's local Gregorian day `YYYY-MM-DD`, years 0001–9999) | none; `visibleWhen: [body]` | server-written: `body` text ≤131 072 UTF-8 bytes; lww `mood`, `energy` integers 0–10 or null, `source` ∈ {typed, spoken}, `documentStamp` `{ms, counter, actor}` below. Written only by the two commands. A persisted blank row is an invisible ordering marker retained in sync and HLC delta feeds; ordinary page reads and exports omit it. There is no page delete command: a page is deleted by saving it emptied (Deletion below). |
-| `journalState` | singleton `journalState` | none | client-written ranked `placeholder`, `privacyLine`, `firstPage`, `scales`, each pending (rank 0) or retired (rank 1), default pending. They only retire; a lower-ranked write cannot bring an invitation back. Not primary. |
+| `page` | keyed (writer's local Gregorian day `YYYY-MM-DD`, years 0001–9999) | none; `visibleWhen: [body]` | client-written: `body` text ≤131 072 UTF-8 bytes, `blankForgets`; lww `mood`, `energy` integers 0–10 or null, default null; lww `source` ∈ {typed, spoken}, default typed |
+| `journalState` | singleton `journalState` | none | client-written ranked `placeholder`, `privacyLine`, `firstPage`, `scales`, each pending (rank 0) or retired (rank 1), default pending |
 
-**Page checks.** `check` refuses a page write not generated by its commands with `invalid`, from
-either origin. A day must actually exist in the Gregorian calendar, including century leap rules;
-shape alone is insufficient. Body bytes are verbatim: no trim, NFC, title or markdown conversion.
-U+0000 follows the engine's intent rule. Null means unanswered; zero is an answer. Engine arguments
-are strict.
+**A page** is written by a device alone: no door and no command of the server writes one. Its text is an ordinary
+text write over the text it was typed over (§6.11), so two edits of one page both stay, and a page written signed out
+joins the account's page of its day, the account's words first. `check` refuses a day the Gregorian calendar does not
+have with `invalid`. A body is kept byte for byte.
 
-**Content stamp.** `documentStamp` is the full journal HLC as product data: unsigned safe `ms`,
-unsigned 32-bit `counter` and 1–64 printable ASCII bytes of `actor`, with `{ms: 0, counter: 0,
-actor: ""}` also allowed. Actors may contain `:`. Compare it lexicographically by ms, counter,
-then actor, exactly as D-1; it is never an envelope stamp. Future content stamps are allowed. No
-engine HLC, `hlcHigh`, `admittedHigh`, recovery or digest clock observes this value. The
-native journal keeps a separate durable content clock, shared by its writers: observe the current
-page's content stamp, take the maximum of it, that clock and the commit's `now`, and tick with the
-writer's actor. Carry a counter overflow into ms; exhaustion of safe ms is a local save failure
-that keeps the writing. Persist its new clock only with the successful local commit. Its content
-stamp stays unchanged through transport retries, re-identification and envelope restamping.
-The clock's pair is the registry's `device/journal` row `contentClock`, `localOnly`, committed
-with the command. Its replica lifecycle is §7.10; it is distinct from the install's ink preference.
+**Ratings** are registers: null is no answer and zero is one. A save writes only what a person answered or took back in
+it, so a page that joins keeps the account's answers where it gave none. A rating without words is kept and makes no
+page. `source` says how the words came: `typed`, or `spoken` from the first words of Talk on.
 
-**`journal.savePage`** (`day`, `body`, `mood`, `energy`, `source`, `stamp`), both origins:
-1. Validate the actual day and content stamp; invalid → `invalid`. A raw body over the text cap →
-   `too-large`, before considering whether its stamp loses.
-2. If a standing page has a content stamp ≥ `stamp`, answer `ok` with no writes: the whole stored
-   page wins, including on a tie. No revision, receipt time or watcher changes.
-3. For a blank body under §6.11's whitespace set, use body `""`, null scales and source `typed`.
-   Otherwise preserve all document bytes. Write all four document fields and `documentStamp` together. The lattice fields take
-   one fresh server envelope stamp, and body is an internal replacement (§6.4), never diff3, with
-   `archiveNonempty = true`. Even a scale-only save over nonempty body
-   archives that body's head and gives the replacement a new rev. The replacement uses
-   `archiveNonempty = true` and metadata holding the outgoing content stamp and `superseded_at`.
-   A save that leaves the page with no writing keeps no revision of its day (**Revisions**, below).
-   The write map names the new
-   lattice stamps. `apply` sets the legacy stamp columns to the content stamp and `updated_at` to
-   server time, in the same transaction as the row and digest; those columns are projections, not
-   additional lattice truth. After commit, notify the existing page watcher with the winning page
-   exactly once per accepted save; a no-op announces nothing.
+**A delete** is a save of the empty page, a blank body, null ratings and `source` typed, whether a person deleted the
+page or typed its words away. It takes out the words its device saw, leaves those it did not, and erases the page's
+older versions at once (§6.11 step 5). An edit made before it was seen brings back its own words alone. It has no
+Undo. The editor opens today's page alone; an earlier one can be deleted.
 
-**`journal.claimPage`** (`day`, `body`, `mood`, `energy`, `source`, `claimId`), both origins:
-1. Validate as for a save, with a nonempty `claimId` of at most 128 bytes. Its durable receipt is
-   keyed `(scope, claimId)` and holds the raw arguments' digest and day. An equal call → `ok`, no
-   writes; a different call under that id → `claim-conflict`. Receipts live for the scope's lifetime
-   and are written in the admitting transaction, not a read cache.
-2. Read the account's day under the scope lock. Let `account` be its body or `""`, `here` the
-   anonymous body. If `account.trim()` is empty use `here`; else if `here.trim()` is empty use
-   `account`; else if `here` contains `account.trim()` use `here`; else use
-   `rtrim(account) + "\n\n" + ltrim(here)`. Here trim uses §6.11's ECMAScript whitespace set.
-   This joins account prose first, then the device's, and avoids the contained-body duplicate.
-3. A blank incoming body retains the account's scales and source. For written input, an incoming
-   null scale keeps the account's value, or null when absent; zero replaces it, and source is
-   `spoken` when the incoming source is `spoken` or the account's page is `spoken` and its body
-   holds text by step 2's whitespace test, otherwise `typed`, so a page with no text, emptied or
-   stored blank, lends nothing. If the joined body exceeds the cap → `too-large`, with
-   no receipt or partial state write. Mint a content stamp strictly above the account's stamp by the content
-   clock rule, with actor `srv`; exhaustion → `invalid`. Replace and archive as save step 3, and
-   store the receipt atomically. A retry after another device's edit never appends the claim twice.
+**Older versions.** A write that replaces a page's text keeps the newest 10 of its day, then the account's newest 500,
+its newest 8 388 608 bytes, and none replaced more than 90 days before.
 
-**Anonymous writing and claim.** Anonymous autosaves queue full `claimPage` snapshots, one current
-snapshot per day, with a CSPRNG `claimId` (at least 122 bits). The next autosave uses `supersede`
-(§7.1) for the day's prior anonymous gestures, and carries the full current document and every
-first-run retirement it keeps. Failed commits leave the prior snapshot queued. These commands do
-not leave the device before binding. Clients normalize a blank draft to an empty document before
-validation. A blank draft creates no page command where the device holds no writing for the day, its page
-absent or blank, with no claim pending and no command queued, since that save would only write over words
-of another device not yet pulled; erasing anonymous writing cancels its claim and preserves the
-cumulative invitation retirements. Sign-in follows §7.10: an account
-with no primary pages takes Add automatically. The journal product also answers Add automatically
-when the device has no written page, editor draft or recoverable writing, retaining state-only work
-without a personal-data question. Its displayed page count includes written days only, while the
-engine's counted tokens stay unchanged. Otherwise the product asks Add or Discard. State-only
-entries do not make the account occupied. An Add sends the retained claim commands, which join on the server; a Discard
-discards their onboarding deltas too. Bound autosaves use `savePage` once that day's claim has been
-reconciled; they do not supersede sent work. Binding alone MUST NOT switch a pending claimed day
-to an ordinary stamped save: a save stamped at T+4 loses to a claim admitted at T+100, even when
-both answer `ok`. Its empty write map preserves neither the newer text nor a revision.
+**Signed out.** A day's save supersedes the one before it (§7.1), so one write a day waits for a sign-in, carrying all
+that it answered and retired. A device whose journal holds no written page joins an account without the question of
+§7.10.
 
-The journal adapter commits a `localOnly` `device/journal` record keyed `pendingClaim:<claimId>`
-with each anonymous claim. Its CSPRNG identity avoids collisions when §7.10 moves device rows;
-anonymous supersession replaces that record atomically with the claim. It retains the frozen
-claimed document, latest full editor document, touched fields and cumulative first-run retirements.
-While that day's claim is pending, every edit durably updates this record before saying saved here;
-it creates no `savePage` yet. The editor draws the latest retained document over the claim prediction,
-including after restart. Pulls, an `ok`, sign-in and an in-memory dirty flag cannot erase it.
-Sign-out Keep preserves pending claims, edits and retirements with that account's dormant work;
-they resume only when the same account signs in. Discard deletes them. The journal's pending-work
-hook counts each pending claim with touched fields or retained retirements as one additional
-unsaved work item, including an invitation-only edit or a claim whose outbox entry already resolved.
-Record the claim's successful result `(epoch, seq)` in the same local result transaction, before
-the generic engine can resolve/remove its entry. Retain refused claims and edits with an unsaved
-notice; never replace a pending claim with another claim that appends its text again.
-Recoverable `clock-skew` and `base-unknown` refusals do not mark the pending record terminal;
-their retries may still produce the successful result needed for reconciliation.
-
-Reconcile only when that result and a complete, digest-checked joined page in the same epoch are
-both durable: a live cursor without a partial-row key covers the result seq, with no boot staging,
-behind flag or digest failure. Either arrival order is legal. Typing no save has taken yet, in an open editor or kept as
-the day's draft, is saved into the pending record first, and the reconciliation waits for it. In one local read-and-commit:
-
-- Preserve the confirmed account prose and replace the frozen anonymous contribution with the
-  latest edited contribution. If joined body equals the frozen body, use the latest body. Otherwise,
-  when it ends with `"\n\n" + ltrim(frozenBody)` and that body is nonblank, retain the preceding
-  account prefix and join the latest body using `claimPage` step 2. An emptied contribution keeps
-  the account prefix. If a concurrent rewrite prevents identifying that suffix, join the complete
-  confirmed body with the latest body by step 2, retaining both rather than guessing a deletion.
-- Untouched scales use the confirmed values; touched scales use the latest values, including an
-  explicit null that clears a scale. The source is `spoken` when the confirmed page is `spoken` or
-  the latest source is touched and `spoken`, otherwise `typed`. A device cannot tell a confirmed
-  `spoken` that its own claim lent from one the account lent, so a claim whose own page was spoken
-  reconciles `spoken` also after its words are taken back; nothing writes `spoken` signed out
-  ([Journal Talk](journal-talk.md) R-4), so only Talk on a day not yet read makes such a claim. A reconciled body that holds
-  no text saves the emptied page of save step 3: body `""`, null scales and source `typed`. Retained
-  first-run retirements accompany the save.
-- Observe the confirmed `documentStamp` and durable content clock and mint a content stamp
-  **strictly greater** than both using the commit's `now`. Enqueue the reconciled full `savePage`,
-  persist the new clock, and remove the pending record in that same transaction. Its durable outbox
-  now retains the edits. A failed commit or exhausted content clock leaves the pending record intact.
-
-An epoch change invalidates the covering proof, not the retained writing. If the engine has already
-resolved the claim entry, requeue its exact frozen arguments under the **same** claimId/receipt and
-clear the old result atomically; otherwise let its existing entry recover through §7.5/§7.11.
-Wait for the new result and covering pull before reconciliation. Receipt replay appends nothing.
-
-With no intervening page edits, confirmation removes the pending record and displays the joined
-row, committing any retained first-run retirements as a state delta in that same transaction.
-With page edits, backed up requires the reconciled save's result and covering pull; the claim's
-confirmation alone is insufficient. `journal/claim-edit.json` includes the T+4/T+100 loss as a
-negative control and the required delayed-admission, restart and reordered-response outcomes.
-
-**A day not yet read.** On a bound replica whose first pull of the scope is not complete (`CursorRec.booted`, §7.9), a day it holds nothing for, no save of its own on the way included, is written as signed out: words are a claim the account joins, and none send nothing. Words typed before the pull and saved after it join the page it brought by `claimPage` step 2, as edits of the page they were typed over; so do a take's, over its own page as it last saved it. A draft kept on the device names the page it was typed over, so its words join the same way after a relaunch; one that names none joins as well.
-
-**First run.** The UI follows Journal's first-run principle in
-[brand foundations](../design/brand-foundations.md) and the first-run boards on
-[Shell · iOS](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=1-5). Mood and energy are visible on first open,
-unasked. The privacy fact is "Only you. No prompts, no fields, nothing to fill in — write a line or
-a page." Web draws it; the iPhone draws no privacy line and one ink note. The editor writes today's page only, on every
-surface; an earlier page can be deleted.
-A first keystroke retires `placeholder`, and on the iPhone so does the first press of Talk that begins a take
-([Journal Talk](journal-talk.md) R-17); the first successful durable written-page commit retires
-`privacyLine` and `firstPage`, atomically with the page command. `scales` retires on the first
-answer or dismissal of its invitation, not just because the page was kept. The scale invitation
-appears after `firstPage` is retired; the controls are available from first open. A saved zero
-counts as an answer. The quiet Keep invitation
-appears only after the scale invitation is answered or dismissed, one invitation at a time.
-Both invitations require a written day; erasing the last day hides them without resetting retirement state.
-Signed-in pages never show Keep. State comes from the active replica's drawn row; a signed-in install
-waits for the account's first complete pull before concluding that it has no pages or retired
-copy. Appendix D retires all four first-run fields for accounts with written pages, so existing
-writers see no re-onboarding. A failed read is never an empty account. Ink notes use an install
-preference outside the engine, surviving sign-in and sign-out; they show once per install, when
-the absence of written pages is known, and nothing shows them again. Geometry, keyboard, motion
-and invitation timing are canon, not registry fields.
-
-A page is written and visible only when its body contains a non-whitespace code point under
-§6.11's ECMAScript whitespace set. Mood and energy alone never make a day. Written days sort
-oldest first, with today at the bottom and unwritten gaps absent. Clearing a page keeps an invisible
-sync ordering marker so older offline saves cannot revive it. Such a marker neither appears in the
-canvas or ordinary REST reads and exports nor makes the account occupied. Local durability means saved here; backed up requires confirmation of the current page
-command and its server row. Pending or offline writing must never be labelled backed up. Failed
-or refused saves keep their text and state what is unsaved.
-
-**Deletion.** A person can delete today's page or an earlier day's, whole; a later day is refused. The delete is a
-`journal.savePage` of the emptied page, minted past every page the device has observed, so a delete made offline removes what
-stood before it and gives way to words another device writes after it. Signed out, a page is withdrawn with its claim, and
-nothing is sent. Signed in, a page whose claim the account has not answered keeps its pending record, emptied, even where the
-claim has yet to be sent: the next push still carries the deleted words, and reconciliation then removes this device's words
-from the account and no others. A refused claim whose page holds no text, deleted or typed away before the refusal or after
-it, leaves with its record once nothing typed over it is unsaved, and the account's own page shows again, in an open editor
-too. Deleting is not an undoable act: the emptied page is an
-invisible ordering marker, an echo quoting the page retracts with its passage, and the server keeps no earlier version of
-the page (**Revisions**, below).
-
-**Revisions.** Keep every outgoing nonempty body, including duplicate text at different head revs.
-The revision table retains its outgoing content stamp and `superseded_at` as projection metadata.
-Only an insertion prunes, in that same admission: first to the newest 10 for the changed day,
-then to the newest prefix of at most 500 rows and 8 388 608 body bytes across the account, and
-remove rows older than 90 days (`superseded_at < serverNow − 90 days`). Equal times order by the
-stable retention ordinal of D.3, newest first. Saves over empty bodies, stale saves and pulls do
-not prune. No sweep changes this table. Revision bytes exclude metadata; revisions never enter
-the scope digest.
-
-One save keeps nothing. An accepted save or claim that leaves a page with no writing erases every
-revision of its day in that same admission, and the outgoing body is not kept either. A person's
-delete and a page cleared by typing are this one save. Other days keep theirs, and the bounds do not
-run for it. A stale or refused save erases nothing. No later save needs an erased text: page bodies
-are replaced, never merged (step 3), so an edit older than the clearing writes nothing, and a newer
-one stands whole. A clearing newer than words its device had not yet pulled replaces them too, like
-any newer save, and nothing of them is kept.
-
-**Writers and reads.** Pages are written only through replicas; no server-origin door writes one.
-The REST reads in [journal ARCHITECTURE](../../backend/products/journal/ARCHITECTURE.md) (a page,
-a range, all pages, the HLC `since` cursor and export) read the same rows; that cursor is a REST
-cursor, not an engine seq cursor. The revision table, legacy stamp/time projections and watcher are
-written by `apply`, never by a second SQL page writer. A watcher failure cannot roll back an
-admitted page; the repair sweep supplies the derived work. Sign-in asks Add/Discard before adding
-signed-out written pages to an account that already holds pages; an empty account adopts silently
-(§7.10). Device work with no writing uses the journal's automatic Add rule above.
-
-**Deferred features.** Echo spans, embeddings, pairs, curation, feedback and all their computation
-stay in today's tables and REST; no first-run iOS screen consumes them. Page admission still
-announces accepted page changes to their existing watcher. Nudge settings, delivery ledger and
-mail sweeps stay on REST; the adaptive rhythm is a device computation, and native first run has
-no nudge surface. Talk transcribes through the AI service's live door, not the backend, and its
-words save as page writes with `source = spoken`, without audio in the engine
-([Journal Talk](journal-talk.md)). Search and threads are device computations;
-week/year/zoom are read models over pages; export stays its current REST door. None needs an
-extra synced type for first run, and native exposes no placeholder control for a deferred feature.
-
-**The web's carry.** A browser that ran the journal's bundle before the engine carries what that
-bundle kept into the replica each page's seat belongs to ([the web as a device](web-device-parity.md)
-§5), its owed pages as claims under ids their day and words derive, and records them in the device
-row `carry:<seat>` (`localOnly`, `json`: the digest of every page of each act, whether the act wrote it or found
-it held) in the act that carries them. No phone writes or reads the row.
+**First run.** The first keystroke retires `placeholder`, and on the iPhone so does the press of Talk that begins a
+take ([Journal Talk](journal-talk.md) R-17). The first page kept retires `privacyLine` and `firstPage` in its own
+commit. `scales` retires when its invitation is answered or dismissed; it appears after `firstPage` retires, and Keep
+after `scales`, both only while a written day exists. A signed-in device waits for its first complete pull before it
+concludes that an account holds no page. What a person sees of it is
+[brand foundations](../design/brand-foundations.md)' and the
+[boards'](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=1-5).
 
 **Talk's mark.** A take in progress keeps the device row `talkTake` (`localOnly`, [Journal Talk](journal-talk.md) D-5):
 `day`, the page's day in its id pattern; `bytesBefore`, the UTF-8 byte length of the page's text before the passage,
@@ -4484,9 +4249,6 @@ at most four, in the order they were opened, each `{callId, bytesSaved, heardAt}
 UTF-8 byte length of its part as last saved (0–131 072), and the device's epoch ms when it was last heard from. Every
 member is required. An array domain states no minimum length, so the row's domain admits a mark with no session. The
 row is never sent, so it moves no registry version.
-
-**Codes:** `claim-conflict` (a different claim under the same receipt id); all other refusals use
-the engine's codes.
 
 ---
 
