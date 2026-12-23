@@ -9,45 +9,43 @@ import SyncSchema
 import SyncStore
 
 // Simulator boards. An account's roadmaps arriving by sync: roadmap-learn-to-sail (three steps done), roadmap-all-done
-// (all eight), roadmap-no-steps (*Night sailing*, with no step), roadmap-several (*Learn to sail* over two more, the
-// most recent first), roadmap-workspace (*Learn to sail* with the workspace the boards draw on *Read the wind*),
+// (all eight), roadmap-no-steps (*Night sailing*, with no step), roadmap-several (*Learn to sail* over two more, the most
+// recent first), roadmap-workspace (*Learn to sail* with the workspace the boards draw on *Read the wind*),
 // roadmap-two-phones (*Learn to sail*, where the account's other phone adds a subtask to the first step whose page is
 // opened), roadmap-first-read (*Learn to sail*, each pull of the signed-in phone answered three seconds late, so the
 // room's first read runs long) and roadmap-long-name (*Learn to sail*'s steps under a name too long for a 320 pt bar,
-// 12.5). Of Share (`holdShare`): roadmap-share-pending (*Learn to sail*, whose server answers none of what the phone sends
-// once the room holds it, 09.1d), roadmap-share-pending-offline (the same, which loses its connection once Share has made it
-// public, 09.1e), roadmap-share-pending-public (the same made public on Windmill, 09.1f) and roadmap-share-unheard (the
-// same whose server takes what the phone sends but holds every pull, so the phone never hears it). Of the Guide:
-// roadmap-guide (*Learn to sail* with its guide, 08.1), roadmap-guide-long (a guide 15 characters short of the limit, 08.3 and 08.4)
-// and roadmap-guide-above (roadmap-several, with *Learn to sail*'s guide and *Become a day skipper*'s, 08.5). Of the
-// account's questions: roadmap-sign-in (*Learn to sail* on an account the phone is not signed in to, 10.7) and
-// roadmap-unconfirmed (*Learn to sail*, five of whose steps the phone completes after the server stops answering, 10.8).
-// On a phone never signed in: roadmap-many, the nine roadmaps All Roadmaps draws, in no order a server gave them;
-// roadmap-handbook, the 5,000 steps the Graph's and the Board's budget is measured at; roadmap-full, a roadmap at the
-// steps the registry lets it hold; roadmap-undo-finds-nothing, *Learn to sail*, where the engine keeps no Undo of a band's
-// act by the time it is tapped (`undoFindsNothing(in:)`); and roadmap-empty, which holds none.
-// roadmap-unreadable cannot make its views, and roadmap-unwritable, *Learn to sail* on a phone never signed in, cannot write
-// once it is planted (`faults(_:)`). A shared roadmap's covers (`prepareCover`): roadmap-cover, signed in to an
-// account of the phone's own, and roadmap-cover-signed-out, each opening the link to another account's public *Learn to
-// sail*; roadmap-cover-offline, which opens it and has no connection; roadmap-cover-private and
-// roadmap-cover-private-signed-out, the link to a roadmap of that account's that is private; and
-// roadmap-cover-no-connection, a link with no connection and no copy on the phone. Nested roadmaps (`prepareNested`):
-// roadmap-nested, *Become a day skipper* whose *Learn to sail* opens *Learn to sail* (07.1 to 07.10), with *Spanish B1* and
-// *Coastal navigation handbook* beside them and the link to another account's public *Reefing course* copied;
-// roadmap-nested-offline, the same with no connection for its requests (07.12a); roadmap-nested-signed-out, the same planted
-// on a phone never signed in (07.12b); roadmap-nested-done, the same with every step of *Learn to sail* done (07.4);
-// roadmap-nested-unattached, the same whose *Learn to sail* opens no roadmap yet (07.8 to 07.10); roadmap-nested-link, the
-// same with You over the journal when *Read the wind*'s link to its page in *Learn to sail* is handed to the app (§4);
-// roadmap-nested-odd, the variation whose Up next steps open a roadmap that loops back, one with no steps and one that
-// cannot be found (07.5a to 07.5d); roadmap-nested-subtree, the variation whose *Night passage* owns a subtree (07.11,
-// 07.11b); and the boards of a subtree opened from steps of two other roadmaps, roadmap-nested-many and its variations
-// (14.1 to 14.13, `plantManyPlaces`). Section 10's (`prepareSync`): roadmap-sync-offline, a step made with no connection (10.1);
-// roadmap-sync-landed, one that lands following past a step deleted elsewhere (10.2, 10.3); roadmap-sync-came-back, a
-// step an edit brought back (10.4); and roadmap-sync-set-aside, two changes to a roadmap deleted elsewhere (10.5a to
-// 10.5c). A launch can also name where the Graph's measures go and past how many steps in view a pinch holds its
-// picture (`graph(telemetry:)`), where the Board's go (`boardFrames()`), how long a band stands (`wait()`), text the
-// app copies itself before Paste Steps reads it (`clipboard()`), and the file New Roadmap's A File is handed in place
-// of the system's importer (`chosenFile()`).
+// 12.5). Of Share (`holdShare`): roadmap-share-pending (*Learn to sail*, whose server answers none of what the phone
+// sends once the room holds it, 09.1d), roadmap-share-pending-offline (the same, which loses its connection once Share
+// has made it public, 09.1e), roadmap-share-pending-public (the same made public on Windmill, 09.1f) and
+// roadmap-share-unheard (the same whose server takes what the phone sends but holds every pull, so the phone never hears
+// it). Of the Guide: roadmap-guide (*Learn to sail* with its guide, 08.1), roadmap-guide-long (a guide 15 characters
+// short of the limit, 08.3 and 08.4) and roadmap-guide-above (roadmap-several, with *Learn to sail*'s guide and *Become a
+// day skipper*'s, 08.5). Of the account's questions: roadmap-sign-in (*Learn to sail* on an account the phone is not
+// signed in to, 10.7) and roadmap-unconfirmed (*Learn to sail*, five of whose steps the phone completes after the server
+// stops answering, 10.8). On a phone never signed in: roadmap-many, the nine roadmaps All Roadmaps draws, in no order a
+// server gave them; roadmap-handbook, the 5,000 steps the Graph's and the Board's budget is measured at; roadmap-full, a
+// roadmap at the steps the registry lets it hold; and roadmap-empty, which holds none. roadmap-unreadable cannot make its
+// views, and roadmap-unwritable, *Learn to sail* on a phone never signed in, cannot write once it is planted
+// (`faults(_:)`). A shared roadmap's covers (`prepareCover`): roadmap-cover, signed in to an account of the phone's own,
+// and roadmap-cover-signed-out, each opening the link to another account's public *Learn to sail*; roadmap-cover-offline,
+// which opens it and has no connection; roadmap-cover-private and roadmap-cover-private-signed-out, the link to a roadmap
+// of that account's that is private; and roadmap-cover-no-connection, a link with no connection and no copy on the phone.
+// Nested roadmaps (`prepareNested`): roadmap-nested, *Become a day skipper* whose *Learn to sail* opens *Learn to sail*
+// (07.1 to 07.10), with *Spanish B1* and *Coastal navigation handbook* beside them and the link to another account's
+// public *Reefing course* copied; roadmap-nested-offline, the same with no connection for its requests (07.12a);
+// roadmap-nested-signed-out, the same planted on a phone never signed in (07.12b); roadmap-nested-done, the same with
+// every step of *Learn to sail* done (07.4); roadmap-nested-unattached, the same whose *Learn to sail* opens no roadmap
+// yet (07.8 to 07.10); roadmap-nested-link, the same with You over the journal when *Read the wind*'s link to its page in
+// *Learn to sail* is handed to the app (§4); roadmap-nested-odd, the variation whose Up next steps open a roadmap that
+// loops back, one with no steps and one that cannot be found (07.5a to 07.5d); roadmap-nested-subtree, the variation
+// whose *Night passage* owns a subtree (07.11, 07.11b); and the boards of a subtree opened from steps of two other
+// roadmaps, roadmap-nested-many and its variations (14.1 to 14.13, `plantManyPlaces`). Section 10's (`prepareSync`):
+// roadmap-sync-offline, a step made with no connection (10.1); roadmap-sync-landed, one that lands following past a step
+// deleted elsewhere (10.2, 10.3); roadmap-sync-came-back, a step an edit brought back (10.4); and roadmap-sync-set-aside,
+// two changes to a roadmap deleted elsewhere (10.5a to 10.5c). A launch can also name where the Graph's measures go and
+// past how many steps in view a pinch holds its picture (`graph(telemetry:)`), where the Board's go (`boardFrames()`),
+// how long a band and a completed row stand (`wait()`), text the app copies itself before Paste Steps reads it
+// (`clipboard()`), and the file New Roadmap's A File is handed in place of the system's importer (`chosenFile()`).
 enum RoadmapFixture {
   // The engine's views of every record of a type in a scope, visible or not, as the room's model takes them.
   static func records(_ runtime: AppRuntime) -> RoadmapModel.Records {
@@ -128,13 +126,14 @@ enum RoadmapFixture {
     #endif
   }
 
-  // How the room waits out a band's time. A simulator launch with `-band-stands` has every band stand that many seconds
-  // in place of its six or the hold's nine, so a flow that takes a band's Undo cannot be outlasted by a slow runner.
+  // How the room waits out a band's time and a completed row's. A simulator launch with `-band-stands` has each stand
+  // that many seconds in place of its own, so a flow that follows a band or takes a mark back cannot be outlasted by a
+  // slow runner.
   static func wait() -> RoadmapModel.Wait {
     #if DEBUG && targetEnvironment(simulator)
     let arguments = ProcessInfo.processInfo.arguments
     if let named = arguments.firstIndex(of: "-band-stands"), named + 1 < arguments.count, let seconds = Int(arguments[named + 1]) {
-      return { _ in try await Task.sleep(for: .seconds(seconds)) }
+      return { try await Task.sleep(for: [RoadmapModel.bandLasts, BoardSettling.stays].contains($0) ? .seconds(seconds) : $0) }
     }
     #endif
     return { try await Task.sleep(for: $0) }
@@ -262,12 +261,12 @@ enum RoadmapFixture {
     let guide = ["roadmap-guide": Guides.sail, "roadmap-guide-above": Guides.sail, "roadmap-guide-long": Guides.long][board]
     // The name *Learn to sail*'s steps stand under where a board names them otherwise.
     let title = ["roadmap-long-name": "Coastal navigation for weekend sailors"][board] ?? "Learn to sail"
-    let local = ["roadmap-many", "roadmap-handbook", "roadmap-full", "roadmap-undo-finds-nothing", "roadmap-unwritable", "roadmap-signed-out"]
+    let local = ["roadmap-many", "roadmap-handbook", "roadmap-full", "roadmap-unwritable", "roadmap-signed-out"]
     guard completed != nil || board == "roadmap-no-steps" || local.contains(board) else { return true }
     do {
-      // roadmap-many, roadmap-handbook, roadmap-full, roadmap-undo-finds-nothing, roadmap-unwritable and roadmap-signed-out are
-      // made on the phone itself, signed out: the first with *Learn to sail* remembered as the roadmap last open, the others
-      // holding their one roadmap alone, roadmap-signed-out *Learn to sail* with three steps done (Roadmap · iOS 11.18, 11.19a).
+      // roadmap-many, roadmap-handbook, roadmap-full, roadmap-unwritable and roadmap-signed-out are made on the phone
+      // itself, signed out: the first with *Learn to sail* remembered as the roadmap last open, the others holding their
+      // one roadmap alone, roadmap-signed-out *Learn to sail* with three steps done (Roadmap · iOS 11.18, 11.19a).
       if local.contains(board) {
         guard let runner = model.runtime?.roadmapRunner else { throw AppFailure(message: "no runtime") }
         if board == "roadmap-handbook" {
@@ -276,11 +275,6 @@ enum RoadmapFixture {
         }
         if board == "roadmap-full" {
           try plantFull(runner)
-          return true
-        }
-        if board == "roadmap-undo-finds-nothing" {
-          try plantLearnToSail(runner)
-          Task { @MainActor in await undoFindsNothing(in: model) }
           return true
         }
         if board == "roadmap-signed-out" {
@@ -316,7 +310,7 @@ enum RoadmapFixture {
       // server receives it so: Done, newest first, and the account's roadmaps, most recent first, have an order.
       var sendings: Int64 = 0
       let sent = { () async throws -> Void in
-        server.state.withLock { $0.pushesReceivedLaterMs = sendings * 1_000 }
+        server.state.withLock { $0.laterMs = sendings * 1_000 }
         clock.step(to: sendings * 1_000)
         sendings += 1
         remote.replicas.leave()
@@ -376,7 +370,7 @@ enum RoadmapFixture {
         try await sent()
       }
       server.state.withLock { state in
-        state.pushesReceivedLaterMs = 0
+        state.laterMs = 0
         if board == "roadmap-first-read" { (state.pullsAnsweredBeforeHold, state.pullDelaySeconds) = (Int.max, 3) }
       }
       guard board != "roadmap-sign-in" else { return true }
@@ -399,7 +393,7 @@ enum RoadmapFixture {
       // Once the launched phone holds *Learn to sail* and its proposal, the other phone rewrites *Rig the boat*'s description
       // (11.14), the launched phone deletes the step and the server answers none of what it sends (11.11c): the copy keeps
       // a step deleted on it until the server confirms the delete, and the review names it while it does; or the launched
-      // phone loses its connection once it has asked a question of its own, so its sheet is open on History (11.15).
+      // phone loses its connection once it has asked a question of its own (11.15).
       let changedSince = ["roadmap-coach-proposal-changed", "roadmap-coach-proposal-deleted", "roadmap-coach-proposal-offline"]
       if changedSince.contains(board), let sail = planted, let rig = sail.steps.first(where: { $0.key == "rig" })?.id, let runtime = model.runtime {
         Task { @MainActor in
@@ -475,7 +469,7 @@ enum RoadmapFixture {
       }
       var sendings: Int64 = 0
       let sent = { (remote: AppRuntime) async throws -> Void in
-        server.state.withLock { $0.pushesReceivedLaterMs = sendings * 1_000 }
+        server.state.withLock { $0.laterMs = sendings * 1_000 }
         clock.step(to: sendings * 1_000)
         sendings += 1
         remote.replicas.leave()
@@ -496,7 +490,7 @@ enum RoadmapFixture {
         }
         try await sent(owner)
       }
-      server.state.withLock { $0.pushesReceivedLaterMs = 0 }
+      server.state.withLock { $0.laterMs = 0 }
       sharing.owner = owner
       sharing.sent = sent
       if !board.hasSuffix("signed-out") && board != "roadmap-cover-no-connection" {
@@ -531,7 +525,7 @@ enum RoadmapFixture {
       }
       var sendings: Int64 = 0
       let sent = { (remote: AppRuntime) async throws -> Void in
-        server.state.withLock { $0.pushesReceivedLaterMs = sendings * 1_000 }
+        server.state.withLock { $0.laterMs = sendings * 1_000 }
         clock.step(to: sendings * 1_000)
         sendings += 1
         remote.replicas.leave()
@@ -558,7 +552,7 @@ enum RoadmapFixture {
       let send = { () async throws -> Void in if let mine { try await sent(mine) } }
       if board.hasPrefix("roadmap-nested-many") {
         model.preferences.set(try await plantManyPlaces(as: board, by: runner, sending: send).description, forKey: RoadmapModel.lastOpen)
-        server.state.withLock { $0.pushesReceivedLaterMs = 0 }
+        server.state.withLock { $0.laterMs = 0 }
         sharing.reader = mine
         return try await model.signIn(server.identity(email: "roadmap-fixture@example.com"))
       }
@@ -575,7 +569,7 @@ enum RoadmapFixture {
         try complete(step, of: sail, by: runner)
         try await send()
       }
-      server.state.withLock { $0.pushesReceivedLaterMs = 0 }
+      server.state.withLock { $0.laterMs = 0 }
       model.preferences.set(skipper.description, forKey: RoadmapModel.lastOpen)
       guard let mine else { return }
       sharing.reader = mine
@@ -656,7 +650,7 @@ enum RoadmapFixture {
       _ = try await remote.replicas.signIn(account: identity.account, token: identity.token)
       var sendings: Int64 = 0
       let sent = { () async throws -> Void in
-        server.state.withLock { $0.pushesReceivedLaterMs = sendings * 1_000 }
+        server.state.withLock { $0.laterMs = sendings * 1_000 }
         clock.step(to: sendings * 1_000)
         sendings += 1
         remote.replicas.leave()
@@ -703,7 +697,7 @@ enum RoadmapFixture {
         try complete(step, of: sail, by: other)
         try await sent()
       }
-      server.state.withLock { $0.pushesReceivedLaterMs = 0 }
+      server.state.withLock { $0.laterMs = 0 }
       model.preferences.set(sail.tree.description, forKey: RoadmapModel.lastOpen)
       try await model.signIn(identity)
       // The rest is played once the app shows the room, which reads the phone's copy from then on.
@@ -726,18 +720,17 @@ enum RoadmapFixture {
               }
               try await sent()
             }
-            // *Reefing basics* made in the room's own form, as a person makes it, with its receipt in the band.
+            // *Reefing basics* made in the room's own New Step, as a person makes it.
             room.newStep(from: .foot)
-            guard let draft = room.draft, let open = room.shown, let wind = open.step(try step("read").description),
-                  let leave = open.step(try step("leave").description) else { throw AppFailure(message: "The form did not open over Learn to sail.") }
-            draft.name = "Reefing basics"
-            draft.description = "How to reduce sail area safely in stronger wind."
-            draft.kind = "olive"
-            draft.toggle(wind, in: .requires)
-            draft.toggle(leave, in: .opens)
-            draft.save()
+            guard let editor = room.creating, let open = room.shown, let wind = open.step(try step("read").description),
+                  let leave = open.step(try step("leave").description) else { throw AppFailure(message: "New Step did not open over Learn to sail.") }
+            editor.name = "Reefing basics"
+            editor.description = "How to reduce sail area safely in stronger wind."
+            editor.take(.kind("olive"))
+            editor.toggle(wind, in: .requires)
+            editor.toggle(leave, in: .opens)
+            editor.confirm()
             guard board == "roadmap-sync-landed" else { return }
-            room.endBand()
             connection.set(online: true)
           case "roadmap-sync-came-back":
             guard let reefing else { return }
@@ -887,25 +880,6 @@ enum RoadmapFixture {
       if let step = model.roadmap?.path.compactMap(\.step).first { return step }
       await withCheckedContinuation { (changed: CheckedContinuation<Void, Never>) in
         withObservationTracking { _ = model.roadmap?.path } onChange: { changed.resume() }
-      }
-    }
-  }
-
-  // roadmap-undo-finds-nothing (02.10d, 06.5c): once a band stands with its Undo, the engine keeps no Undo of its act, as
-  // when the act's Undo is gone by the time it is tapped, so the Undo truly restores nothing: a held removal is let go into
-  // the queue, as leaving the app lets it go, and the act's Undo is released. The band is read again after each change.
-  static func undoFindsNothing(in model: AppModel) async {
-    guard let room = model.roadmap, let runtime = model.runtime else { return }
-    while true {
-      if let undo = room.band?.undo {
-        if undo.held {
-          try? runtime.roadmapEngine.leave()
-          runtime.roadmapEngine.foreground()
-        }
-        try? runtime.roadmapRunner.release(undo.gesture)
-      }
-      await withCheckedContinuation { (changed: CheckedContinuation<Void, Never>) in
-        withObservationTracking { _ = room.band } onChange: { changed.resume() }
       }
     }
   }

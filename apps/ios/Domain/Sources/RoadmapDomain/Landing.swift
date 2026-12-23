@@ -122,8 +122,9 @@ public struct ForgetMade: ActAction {
 // subject or changed one that stood, and what the person wrote, to copy or discard. Every other notice is no refusal a
 // person is shown; `unexpected` names it for the failure report.
 public struct CannotLand: Sendable {
+  // The last is a draft's alone (`StepDraft.lost`): a change refused by a step's death brings the step back.
   public enum Reason: String, Sendable {
-    case roadmapDeleted, capFilled, accessEnded, noteTooLong
+    case roadmapDeleted, capFilled, accessEnded, noteTooLong, stepDeleted
   }
 
   public struct Entry: Sendable {

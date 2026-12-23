@@ -1,18 +1,16 @@
 import XCTest
 
-// A step that opens a roadmap (Roadmap · iOS 07.1 to 07.12b, 05.1) on the simulator's nested boards: the pill and the
-// page's Roadmap section, going in by the page and by the swipe and coming back, two rooms deep and back past both at once,
-// the step form raised over a roadmap gone into, attaching, changing and detaching from the page with Undo, a roadmap set
-// in the step form, the odd ends and a subtree, and forking a pasted link first, refused with no connection and asking for
+// A step that opens a roadmap (Roadmap · iOS S.6, S.12 to S.14, 07.1 to 07.12b) on the simulator's nested boards: the Board
+// row's line and the page's row, going in by the page's foot and by the swipe and coming back, two rooms deep and back past
+// both at once, Details raised over a roadmap gone into, attaching, changing and detaching in Details, a roadmap set in New
+// Step, the odd ends and a subtree, and forking a pasted link first, refused with no connection and asking for
 // a sign-in signed out.
 @MainActor final class RoadmapNestedFlowTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
 
-  // A flow that takes a band's Undo launches with every band standing ten minutes (`-band-stands`), so a slow runner
-  // cannot outlast one.
-  func launch(_ board: String, takingUndo: Bool = false) -> XCUIApplication {
+  func launch(_ board: String) -> XCUIApplication {
     let app = XCUIApplication()
-    app.launchArguments = ["-model-server", "-board", board] + (takingUndo ? ["-band-stands", "600"] : [])
+    app.launchArguments = ["-model-server", "-board", board]
     app.launch()
     XCTAssertTrue(app.navigationBars["Become a day skipper"].waitForExistence(timeout: 60))
     return app
@@ -31,31 +29,38 @@ import XCTest
     button.tap()
   }
 
-  func roadmapRow(_ app: XCUIApplication) -> XCUIElement { app.buttons["roadmap-step-roadmap"] }
+  // The roadmap a step's page says it opens: its name, how far it is, and what stands in its way.
+  func roadmapRow(_ app: XCUIApplication) -> XCUIElement { app.stepField("roadmap-step-roadmap") }
+
+  // The list of roadmaps a step may open, pushed by the Roadmap row of its Details.
+  func openAttachList(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    app.openStepDetails(file: file, line: line)
+    XCTAssertTrue(app.stepPlace("roadmap").waitForHittable(timeout: 5), file: file, line: line)
+    app.stepPlace("roadmap").tap()
+    XCTAssertTrue(app.navigationBars["Roadmap"].waitForExistence(timeout: 10), file: file, line: line)
+  }
 
   // A row of the attach list by the roadmap's name.
   func attachRow(_ name: String, in app: XCUIApplication) -> XCUIElement {
     app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-attach-row", name)).firstMatch
   }
 
-  // Roadmap · iOS 07.1 to 07.3, 07.1b, 11.3: *Learn to sail* carries its roadmap's pill; its page says how far that roadmap
-  // is and what completes the step, and Open Roadmap, with Coach's circle beside it, pushes the roadmap's Board, whose Back
+  // Roadmap · iOS S.6, 07.1, 07.3, 07.1b: *Learn to sail* says how far its roadmap is; its page says the same, with nothing
+  // to press on that row, and Open Roadmap, with Coach's circle beside it, pushes the roadmap's Board, whose Back
   // returns to the page; on the Board the row's leading swipe offers Open.
   func testAStepThatOpensARoadmapGoesInByItsPageAndItsSwipeAndComesBack() {
     let app = launch("roadmap-nested")
     XCTAssertTrue(app.roadmapStep("Learn to sail").waitForExistence(timeout: 30))
     XCTAssertTrue(app.roadmapStep("Learn to sail").label.contains("Learn to sail · 3 of 8"))
     page(of: "Learn to sail", in: app)
-    XCTAssertTrue(app.descendants(matching: .any)["roadmap-step-status"].label.contains("5 to go in Learn to sail"))
-    XCTAssertTrue(roadmapRow(app).label.hasPrefix("Learn to sail, 3 of 8 done"))
-    XCTAssertEqual(app.staticTexts["roadmap-step-roadmap-rule"].label, "Done when every step in Learn to sail is done.")
+    XCTAssertEqual(roadmapRow(app).label, "Learn to sail, 3 of 8")
     XCTAssertFalse(app.buttons["roadmap-complete"].exists)
     XCTAssertEqual(app.buttons["roadmap-open-roadmap"].label, "Open Roadmap")
-    XCTAssertTrue(app.buttons["roadmap-coach-circle"].exists)
+    XCTAssertTrue(app.buttons["roadmap-ask-coach"].exists)
 
     app.buttons["roadmap-open-roadmap"].tap()
     XCTAssertTrue(app.navigationBars["Learn to sail"].waitForExistence(timeout: 10))
-    XCTAssertTrue(app.roadmapStep("Read the wind").waitForExistence(timeout: 10) && app.buttons["roadmap-inside-more"].exists)
+    XCTAssertTrue(app.roadmapStep("Read the wind").waitForExistence(timeout: 10) && app.buttons["roadmap-view"].exists)
     XCTAssertFalse(app.buttons["room-menu"].exists)
     back(app)
     XCTAssertTrue(app.roadmapStepPage("Learn to sail"))
@@ -71,32 +76,31 @@ import XCTest
     XCTAssertTrue(app.buttons["room-menu"].waitForExistence(timeout: 10))
   }
 
-  // Roadmap · iOS 07.3, 03.10: inside *Learn to sail*, *Tie a bowline* is given *Spanish B1*, which is gone into in turn;
-  // a note typed two rooms deep is saved by one Back to the root, held down, and reads so on the way back in.
-  func testANoteTwoRoomsDeepIsSavedByOneBackPastBoth() {
+  // Roadmap · iOS 07.3, S.9: inside *Learn to sail*, *Tie a bowline* is given *Spanish B1*, which is gone into in turn; a
+  // subtask typed two rooms deep and not confirmed is kept by one Back to the root, held down, and stands in its field on
+  // the way back in.
+  func testALineTypedTwoRoomsDeepIsKeptByOneBackPastBoth() {
     let app = launch("roadmap-nested")
     page(of: "Learn to sail", in: app)
     app.buttons["roadmap-open-roadmap"].tap()
     XCTAssertTrue(app.navigationBars["Learn to sail"].waitForExistence(timeout: 10))
     page(of: "Tie a bowline", in: app)
-    app.buttons["roadmap-step-more"].tap()
-    XCTAssertTrue(app.buttons["Attach a Roadmap"].waitForExistence(timeout: 5))
-    app.buttons["Attach a Roadmap"].tap()
+    openAttachList(app)
     XCTAssertTrue(attachRow("Spanish B1", in: app).waitForHittable(timeout: 10))
     attachRow("Spanish B1", in: app).tap()
-    XCTAssertTrue(app.roadmapStepPage("Tie a bowline"))
-    XCTAssertTrue(roadmapRow(app).waitForHittable(timeout: 10) && roadmapRow(app).label.hasPrefix("Spanish B1"))
-    roadmapRow(app).tap()
+    XCTAssertTrue(app.stepPlace("roadmap").waitForLabel("Roadmap, Spanish B1"))
+    app.closeStepDetails()
+    XCTAssertTrue(app.roadmapStepPage("Tie a bowline") && roadmapRow(app).label.hasPrefix("Spanish B1"))
+    app.buttons["roadmap-open-roadmap"].tap()
     XCTAssertTrue(app.navigationBars["Spanish B1"].waitForExistence(timeout: 10))
     page(of: "Talk about last weekend", in: app)
-    app.buttons["roadmap-add-note"].tap()
-    let field = app.textViews["roadmap-note-field"]
+    let field = app.stepField("roadmap-new-subtask")
     XCTAssertTrue(field.waitForHittable(timeout: 10))
     field.tap()
     field.typeText("Practise at the market")
 
     // Back held down lists the stack, and a finger lifted away from the list leaves it standing; the root's Board, chosen
-    // from it with the note still open, takes every room off the stack at once.
+    // from it with the line still open, takes every room off the stack at once.
     let back = app.navigationBars.firstMatch.buttons.element(boundBy: 0)
     XCTAssertTrue(back.waitForHittable(timeout: 10))
     back.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
@@ -109,105 +113,95 @@ import XCTest
     page(of: "Learn to sail", in: app)
     app.buttons["roadmap-open-roadmap"].tap()
     page(of: "Tie a bowline", in: app)
-    XCTAssertTrue(roadmapRow(app).waitForHittable(timeout: 10))
-    roadmapRow(app).tap()
+    app.buttons["roadmap-open-roadmap"].tap()
     page(of: "Talk about last weekend", in: app)
-    XCTAssertTrue(app.buttons["roadmap-note"].waitForLabel("Practise at the market"))
+    XCTAssertTrue(field.waitForValue("Practise at the market") && app.buttons["roadmap-edit-save"].isEnabled)
+    XCTAssertFalse(app.switches["roadmap-subtask"].exists, "nothing is written until the check")
   }
 
-  // Roadmap · iOS 07.3, 05.1: the step form raised from a step's page pushed over a roadmap gone into edits that roadmap's
-  // step, and Kinds from its … menu its kinds.
-  func testTheFormAndKindsRiseOverARoadmapGoneInto() {
+  // Roadmap · iOS 07.3, S.12: Details raised from a step's page pushed over a roadmap gone into are that roadmap's step's,
+  // and Kinds in its Roadmap Details, which offer it neither a name nor Delete, its kinds.
+  func testDetailsAndKindsRiseOverARoadmapGoneInto() {
     let app = launch("roadmap-nested")
     page(of: "Learn to sail", in: app)
     app.buttons["roadmap-open-roadmap"].tap()
     XCTAssertTrue(app.navigationBars["Learn to sail"].waitForExistence(timeout: 10))
-    app.buttons["roadmap-inside-more"].tap()
-    XCTAssertTrue(app.buttons["Kinds"].waitForExistence(timeout: 5))
-    app.buttons["Kinds"].tap()
-    XCTAssertTrue(app.navigationBars["Kinds"].waitForExistence(timeout: 10))
-    app.buttons["roadmap-kinds-close"].tap()
-    XCTAssertTrue(app.navigationBars["Kinds"].waitForNonExistence(timeout: 10))
+    app.openRoadmapDetails("Learn to sail")
+    XCTAssertFalse(app.textFields["roadmap-details-name"].exists || app.buttons["roadmap-details-delete"].exists)
+    app.buttons["roadmap-details-kinds"].tap()
+    XCTAssertTrue(app.navigationBars["Kinds"].waitForExistence(timeout: 10) && app.buttons["roadmap-kinds-add"].exists)
+    app.navigationBars["Kinds"].buttons.element(boundBy: 0).tap()
+    app.closeRoadmapDetails()
 
     page(of: "Tie a bowline", in: app)
-    app.buttons["roadmap-step-edit"].tap()
-    let name = app.textFields["roadmap-form-name"]
-    XCTAssertTrue(name.waitForExistence(timeout: 10) && name.waitForValue("Tie a bowline"))
-    app.buttons["roadmap-form-cancel"].tap()
-    XCTAssertTrue(name.waitForNonExistence(timeout: 10))
+    app.openStepDetails()
+    XCTAssertTrue(app.stepField("roadmap-step-details-name").waitForValue("Tie a bowline"))
+    app.closeStepDetails()
     XCTAssertTrue(app.roadmapStepPage("Tie a bowline"))
   }
 
-  // Roadmap · iOS 07.6 to 07.10: Attach a Roadmap lists the person's roadmaps, the one the step stands in dimmed; a choice
-  // attaches at once and pops with Undo; a Done mark is set aside and back on Detach, which asks nothing; and Change
-  // Roadmap's list checks the roadmap in use under None, whose footer says what stays.
-  func testARoadmapIsAttachedChangedAndDetachedFromTheStepPageEachWithUndo() {
-    let app = launch("roadmap-nested", takingUndo: true)
-    let undo = app.buttons["roadmap-undo"]
-    XCTAssertTrue(app.buttons["roadmap-group-done"].waitForHittable(timeout: 30))
-    app.buttons["roadmap-group-done"].tap()
-    app.collectionViews.firstMatch.swipeUp()
+  // Roadmap · iOS S.12, 07.6 to 07.10: the Roadmap row of a step's Details lists the person's roadmaps, the one the step
+  // stands in dimmed; a choice attaches at once and pops; a Done mark is set aside, and back once None detaches it, which
+  // asks nothing; and the list checks the roadmap in use under None, whose footer says what stays.
+  func testARoadmapIsAttachedAndDetachedInTheStepsDetails() {
+    let app = launch("roadmap-nested")
+    app.reach(app.buttons["roadmap-done"]).tap()
+    XCTAssertTrue(app.navigationBars["Done"].waitForExistence(timeout: 10))
     page(of: "Pass the first-aid course", in: app)
     XCTAssertFalse(roadmapRow(app).exists)
-    app.buttons["roadmap-step-more"].tap()
-    XCTAssertTrue(app.buttons["Attach a Roadmap"].waitForExistence(timeout: 5))
-    app.buttons["Attach a Roadmap"].tap()
-    XCTAssertTrue(app.navigationBars["Roadmap"].waitForExistence(timeout: 10))
+    openAttachList(app)
     XCTAssertTrue(attachRow("Spanish B1", in: app).waitForExistence(timeout: 10))
     XCTAssertFalse(attachRow("Become a day skipper", in: app).isEnabled)
     XCTAssertTrue(attachRow("Become a day skipper", in: app).label.contains("This roadmap"))
     XCTAssertFalse(app.buttons["roadmap-attach-none"].exists)
     attachRow("Spanish B1", in: app).tap()
-
-    XCTAssertTrue(app.roadmapStepPage("Pass the first-aid course"))
-    XCTAssertTrue(undo.waitForExistence(timeout: 10) && app.staticTexts["Roadmap attached"].exists)
+    XCTAssertTrue(app.stepPlace("roadmap").waitForLabel("Roadmap, Spanish B1"))
+    app.closeStepDetails()
     XCTAssertTrue(roadmapRow(app).waitForExistence(timeout: 10) && roadmapRow(app).label.hasPrefix("Spanish B1"))
-    XCTAssertTrue(app.staticTexts["roadmap-step-roadmap-rule"].label.hasSuffix("Your Done mark is set aside while it opens a roadmap."))
-    undo.tap()
-    XCTAssertTrue(roadmapRow(app).waitForNonExistence(timeout: 10))
+    XCTAssertTrue(roadmapRow(app).label.hasSuffix("Your Done mark is set aside while it opens a roadmap."))
+    openAttachList(app)
+    XCTAssertTrue(app.buttons["roadmap-attach-none"].waitForHittable(timeout: 10))
+    app.buttons["roadmap-attach-none"].tap()
+    XCTAssertTrue(app.stepPlace("roadmap").waitForLabel("Roadmap, None"))
+    app.closeStepDetails()
+    XCTAssertTrue(roadmapRow(app).waitForNonExistence(timeout: 10) && app.stepField("roadmap-step-status").label.hasPrefix("Done, "))
 
-    // Back finds the Board scrolled as it was left, down to the Done group, with *Learn to sail* under the bar, where a
-    // tap lands on the bar; so the Board is brought back to its top first.
+    back(app)
+    XCTAssertTrue(app.navigationBars["Done"].waitForExistence(timeout: 10))
     back(app)
     XCTAssertTrue(app.buttons["room-menu"].waitForExistence(timeout: 10))
-    app.collectionViews.firstMatch.swipeDown()
     page(of: "Learn to sail", in: app)
-    app.buttons["roadmap-step-roadmap-more"].tap()
-    XCTAssertTrue(app.buttons["Change Roadmap"].waitForExistence(timeout: 5) && app.buttons["Detach Roadmap"].exists)
-    app.buttons["Change Roadmap"].tap()
+    openAttachList(app)
     XCTAssertTrue(app.buttons["roadmap-attach-none"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["Learn to sail stays. This step becomes ordinary."].exists)
     XCTAssertTrue(attachRow("Learn to sail", in: app).isSelected)
     app.buttons["roadmap-attach-none"].tap()
+    XCTAssertTrue(app.stepPlace("roadmap").waitForLabel("Roadmap, None"))
+    app.closeStepDetails()
     XCTAssertTrue(app.roadmapStepPage("Learn to sail"))
-    XCTAssertTrue(app.staticTexts["Roadmap detached"].waitForExistence(timeout: 10))
     XCTAssertTrue(roadmapRow(app).waitForNonExistence(timeout: 10) && app.buttons["roadmap-complete"].exists)
-    undo.tap()
-    XCTAssertTrue(roadmapRow(app).waitForExistence(timeout: 10))
   }
 
-  // Roadmap · iOS 05.1, 07.6: New Step's Roadmap row pushes the attach list, whose choice sets the draft and pops; Create
-  // writes the step with its roadmap, and its Board row carries the pill.
-  func testANewStepOpensTheRoadmapChosenInItsForm() {
+  // Roadmap · iOS S.14, 07.6: New Step's Roadmap row pushes the attach list, whose choice the draft takes, and pops; Create
+  // writes the step with its roadmap, and its Board row says how far that is.
+  func testANewStepOpensTheRoadmapChosenUnderItsLine() {
     let app = launch("roadmap-nested")
     XCTAssertTrue(app.buttons["roadmap-new-step"].waitForHittable(timeout: 30))
-    app.buttons["roadmap-new-step"].tap()
-    let name = app.textFields["roadmap-form-name"], row = app.buttons["roadmap-form-roadmap"]
-    XCTAssertTrue(name.waitForExistence(timeout: 10))
-    name.tap()
+    let name = app.openNewStep(), row = app.stepPlace("roadmap")
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
     name.typeText("Sail at night")
-    XCTAssertTrue(row.label.hasSuffix("None"))
+    app.stepField("roadmap-new-step-line").tap()
+    XCTAssertTrue(row.waitForHittable(timeout: 5) && row.label == "Roadmap, None")
     row.tap()
     XCTAssertTrue(attachRow("Learn to sail", in: app).waitForExistence(timeout: 10))
     attachRow("Learn to sail", in: app).tap()
     XCTAssertTrue(row.waitForLabel("Roadmap, Learn to sail"))
-    app.buttons["roadmap-form-commit"].tap()
-    XCTAssertTrue(app.staticTexts["Sail at night added · Up next"].waitForExistence(timeout: 10))
+    app.buttons["roadmap-new-step-create"].tap()
     XCTAssertTrue(app.roadmapStep("Sail at night").waitForExistence(timeout: 10))
     XCTAssertTrue(app.roadmapStep("Sail at night").label.contains("Learn to sail · 3 of 8"))
   }
 
-  // Roadmap · iOS 07.5a to 07.5d: three Up next steps each open an odd end, which their pills say short; the one that
+  // Roadmap · iOS 07.5a to 07.5d: three Up next steps each open an odd end, which their rows say short; the one that
   // cannot be found offers Choose Roadmap, which pushes the attach list.
   func testTheOddEndsReadAsTheBoardsDrawThem() {
     let app = launch("roadmap-nested-odd")
@@ -216,7 +210,7 @@ import XCTest
     XCTAssertTrue(app.roadmapStep("Night passage").label.contains("Night sailing · No steps"))
     XCTAssertTrue(app.roadmapStep("Log 100 miles").label.contains("Not found"))
     page(of: "Night passage", in: app)
-    XCTAssertEqual(app.staticTexts["roadmap-step-roadmap-rule"].label, "A roadmap with no steps isn’t done. Add its first.")
+    XCTAssertEqual(roadmapRow(app).label, "Night sailing, No steps, A roadmap with no steps isn’t done. Add its first.")
     back(app)
     page(of: "Log 100 miles", in: app)
     XCTAssertEqual(app.buttons["roadmap-open-roadmap"].label, "Choose Roadmap")
@@ -225,20 +219,21 @@ import XCTest
     XCTAssertTrue(app.buttons["roadmap-attach-none"].exists)
   }
 
-  // Roadmap · iOS 07.11, 07.11b: a step that owns a subtree names it under Subtree with no … menu, and Open Subtree pushes
-  // its Board, whose … menu holds its own verbs.
+  // Roadmap · iOS 07.11, 07.11b: a step that owns a subtree says how far it is, its Details offer no other roadmap in its
+  // place, and Open Subtree pushes its Board, whose Details hold what is its own.
   func testASubtreeIsGoneIntoFromItsStep() {
     let app = launch("roadmap-nested-subtree")
     page(of: "Night passage", in: app)
-    XCTAssertTrue(roadmapRow(app).label.hasPrefix("Night passage, 1 of 5 done"))
-    XCTAssertFalse(app.buttons["roadmap-step-roadmap-more"].exists)
-    XCTAssertEqual(app.staticTexts["roadmap-step-roadmap-rule"].label, "Done when every step in this subtree is done.")
+    XCTAssertEqual(roadmapRow(app).label, "Night passage, 1 of 5")
+    app.openStepDetails()
+    XCTAssertTrue(app.stepPlace("links").exists && !app.stepPlace("roadmap").exists)
+    app.closeStepDetails()
     app.buttons["roadmap-open-roadmap"].tap()
     XCTAssertTrue(app.navigationBars["Night passage"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.roadmapStep("Fit the navigation lights").waitForExistence(timeout: 10))
-    app.buttons["roadmap-inside-more"].tap()
-    XCTAssertTrue(app.buttons["Kinds"].waitForExistence(timeout: 5) && app.buttons["Activity"].exists)
-    XCTAssertFalse(app.buttons["Rename"].exists || app.buttons["Delete Roadmap"].exists)
+    app.openRoadmapDetails("Night passage")
+    XCTAssertTrue(app.buttons["roadmap-details-kinds"].exists && app.buttons["roadmap-details-activity"].exists)
+    XCTAssertFalse(app.textFields["roadmap-details-name"].exists || app.buttons["roadmap-details-delete"].exists)
   }
 
   // Roadmap · iOS 07.7, 07.12a: a pasted link to someone else's roadmap stands above the person's own with Fork Roadmap,
@@ -246,9 +241,7 @@ import XCTest
   func testForkingFirstWithNoConnectionSaysSo() {
     let app = launch("roadmap-nested-offline")
     page(of: "Log 100 miles", in: app)
-    app.buttons["roadmap-step-more"].tap()
-    XCTAssertTrue(app.buttons["Attach a Roadmap"].waitForExistence(timeout: 5))
-    app.buttons["Attach a Roadmap"].tap()
+    openAttachList(app)
     XCTAssertTrue(app.buttons["roadmap-attach-paste"].waitForHittable(timeout: 10))
     app.buttons["roadmap-attach-paste"].tap()
     XCTAssertTrue(app.descendants(matching: .any)["roadmap-attach-pasted"].waitForExistence(timeout: 30))
@@ -264,9 +257,7 @@ import XCTest
   func testForkingFirstSignedOutOpensSignIn() {
     let app = launch("roadmap-nested-signed-out")
     page(of: "Log 100 miles", in: app)
-    app.buttons["roadmap-step-more"].tap()
-    XCTAssertTrue(app.buttons["Attach a Roadmap"].waitForExistence(timeout: 5))
-    app.buttons["Attach a Roadmap"].tap()
+    openAttachList(app)
     XCTAssertTrue(app.buttons["roadmap-attach-paste"].waitForHittable(timeout: 10))
     app.buttons["roadmap-attach-paste"].tap()
     let fork = app.buttons["roadmap-attach-fork"]
@@ -280,9 +271,7 @@ import XCTest
     let app = launch("roadmap-nested")
     UIPasteboard.general.url = URL(string: "https://windmill.works/t/t_00000000000000fe")
     page(of: "Log 100 miles", in: app)
-    app.buttons["roadmap-step-more"].tap()
-    XCTAssertTrue(app.buttons["Attach a Roadmap"].waitForExistence(timeout: 5))
-    app.buttons["Attach a Roadmap"].tap()
+    openAttachList(app)
     XCTAssertTrue(app.buttons["roadmap-attach-paste"].waitForHittable(timeout: 10))
     app.buttons["roadmap-attach-paste"].tap()
     XCTAssertTrue(app.staticTexts["No roadmap you can read is at that address."].waitForExistence(timeout: 30))

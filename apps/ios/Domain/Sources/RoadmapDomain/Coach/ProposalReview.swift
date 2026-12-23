@@ -126,6 +126,15 @@ public struct ProposalReview: Sendable, Equatable {
     return rows(changes, tree: tree, folded: nil)
   }
 
+  // An applied record (Roadmap · iOS F.34): its rows, over the earlier words the device kept, and their picture on the roadmap
+  // as the copy holds it now, each step that stands, with those the changes made or changed by their marks, and each link they
+  // made. What went with them, or has gone since, is in no picture, and a roadmap the device cannot open has none.
+  public static func applied(_ changes: [JSON], to treeId: String, over words: ReplacedWords?, in standing: StandingRoadmaps) -> (rows: [Row], review: ProposalReview?) {
+    let now = try? standing.open(treeId, about: treeId)
+    let rows = recorded(standing, treeId: treeId, changes: changes).map { $0.applied(over: words, standing: now?.shown($0.id)) }
+    return (rows, now.map { ProposalReview(rows, appliedTo: $0) })
+  }
+
   // Board 11.11c: the steps a record's changes name that were deleted after it, those the copy holds a record of but no longer
   // shows, each once, in the order the changes first name them; a step the changes themselves add is none of them. Of a
   // roadmap the device cannot open, none.
@@ -171,6 +180,25 @@ public struct ProposalReview: Sendable, Equatable {
     rows = Self.rows(changes, tree: before.tree, folded: (before, after))
     let shown = after.tree.nodes.filter(\.present).map(\.id)
     self.after = (shown.filter { after.state($0) == .complete }.count, shown.count)
+  }
+
+  init(_ rows: [Row], appliedTo roadmap: StandingRoadmap) {
+    let holds = { (ids: [String], id: String) in ids.contains { $0.utf8.elementsEqual(id.utf8) } }
+    let made = rows.filter { $0.subject == .step && $0.added }.map(\.id) + rows.flatMap(\.parts).map(\.id)
+    let shown = roadmap.tree.nodes.filter(\.present)
+
+    steps = shown.map { step in
+      let row = rows.first { $0.subject == .step && $0.id.utf8.elementsEqual(step.id.utf8) }
+      let isMade = holds(made, step.id)
+      let follows = roadmap.graph.followed(step.id).map(\.id).map { id in
+        Step.Follows(id: id, mark: isMade || holds(made, id) || holds(row?.requires.map(\.id) ?? [], id) ? .added : .kept)
+      }
+      return Step(id: step.id, label: step.label, color: step.color, ord: step.ord, mark: isMade ? .added : row == nil ? .kept : .changed,
+                  fields: [], done: roadmap.state(step.id) == .complete, follows: follows)
+    }
+    kinds = []
+    self.rows = rows
+    after = (steps.filter(\.done).count, steps.count)
   }
 
   // One row for each step or kind the changes touch, in the order they first touch it, with what its changes do to it, read
@@ -308,6 +336,17 @@ extension ProposalReview.Named {
 }
 
 extension ProposalReview.Row {
+  // An applied record's row, whose earlier words are those the device kept as it applied and whose words of now are the
+  // step's as it stands, none once it is gone. On a device that kept none, a new name takes the place of the old one, and no
+  // earlier description is told.
+  func applied(over words: ReplacedWords?, standing: Step?) -> ProposalReview.Row {
+    let before = subject == .kind ? words?.kind(id) : words?.step(id)
+    var row = self
+    row.renamed = renamed.map { _ in before?.label ?? label }
+    row.described = described.map { _ in (before?.description ?? "", standing?.description ?? "") }
+    return row
+  }
+
   // A row as its facts are written, read back: what changes.json states a row's words of.
   public init(json: JSON) throws {
     let named = { (key: String) throws -> [ProposalReview.Named] in try json.member(key).asArray().map(ProposalReview.Named.init(json:)) }

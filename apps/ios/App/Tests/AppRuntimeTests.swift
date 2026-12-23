@@ -23,7 +23,7 @@ import SyncTesting
   }
 
   // Roadmap Coach is every build's: a launch with no argument, as a Release build's, makes the room's Coach, and the engine
-  // awaits roadmap's binding as the seat changes, so a sign-in takes the draft typed under the seat before it (Coach D-10).
+  // awaits roadmap's binding as the seat changes, so a sign-in takes what is typed into the account (Coach D-10).
   @Test(.timeLimit(.minutes(1))) func aLaunchWithNoArgumentMakesTheRoomsCoachAndTheEngineAwaitsItAtASignIn() async throws {
     let server = JournalModelTransport(), identity = server.identity(email: "roadmap-coach@example.com")
     let suite = "roadmap-coach-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
@@ -35,28 +35,97 @@ import SyncTesting
     let room = try #require(model.roadmap)
     let coach = try #require(room.coach)
     #expect(coach.room === room && runtime.roadmapBinding.coach === coach)
-    coach.field = "What’s next?"
+    coach.chat(about: .init(treeId: nil)).field = "What’s next?"
     try await model.signIn(identity)
-    #expect(coach.field.isEmpty)
+    #expect(coach.chat(about: .init(treeId: nil)).field == "What’s next?")
+    coach.chats = [:]
+    #expect(coach.chat(about: .init(treeId: nil)).field == "What’s next?", "the account's copy keeps it")
   }
 
-  // One engine, two runners: a step deleted through roadmap's is held for Undo, and one deleted through the app's is gone.
-  @Test func roadmapsRunnerHoldsARemovalWhileTheAppsRunnerRemovesAtOnce() throws {
-    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"], bundle: .tests), directory: directory, service: "works.windmill.roadmap-tests.\(UUID())")
-    let planted = ImportedSteps(steps: ["Basics", "Ownership", "Traits"].map { ImportedStep(key: $0, RoadmapStep.Changes(label: $0)) })
-    guard case .committed(let created, _) = try runtime.roadmapRunner.runAct(CreateRoadmap(title: "Learn Rust", steps: planted)),
-          case .committed(_, let held) = try runtime.roadmapRunner.runAct(DeleteStep(tree: created.tree, step: created.steps[1].id)),
-          case .committed(_, let gone) = try runtime.runner.runAct(DeleteStep(tree: created.tree, step: created.steps[2].id)) else {
-      Issue.record("the roadmap was not created or a step not deleted")
+  // An account's sign-out over the app's own engine. Called off, it loses neither what is typed to Coach nor the words an Apply
+  // replaced. Finished with Keep, what is typed waits for the account's next sign-in, as the person asked, and the words an
+  // Apply replaced are gone; finished with Discard, what is typed goes too.
+  @Test(.timeLimit(.minutes(1))) func aSignOutTakesTheAccountsWordsOnlyOnceItFinishes() async throws {
+    let server = JournalModelTransport(), identity = server.identity(email: "roadmap-words@example.com")
+    let suite = "roadmap-words-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
+    defer { preferences.removePersistentDomain(forName: suite) }
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"], bundle: .tests), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
+                                 service: "works.windmill.roadmap-tests.\(UUID())", transports: GivenTransports(shared: server))
+    defer { try? runtime.replicas.primary.tokens.delete(for: identity.account) }
+    let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
+    let coach = try #require(model.roadmap?.coach), runner = runtime.roadmapRunner
+    try await model.signIn(identity)
+
+    guard case .committed(let created, _) = try runner.runAct(CreateRoadmap(title: "Learn to sail", steps: RoadmapFixture.learnToSail())),
+          case .committed(let turn, _) = try runner.runAct(RoadmapDomain.OpenTurn(about: .init(treeId: created.tree.description), question: "Tidy this")) else {
+      Issue.record("no roadmap or no turn")
       return
     }
-    let present = { try runtime.runner.read(created.tree.tree) { try $0.repository(RoadmapStep.self).all(in: .drawn).map(\.label).sorted() } }
-    #expect(held.releaseAt != nil && gone.releaseAt == nil)
-    #expect(try present() == ["Basics"])
-    #expect(try !runtime.runner.cancelHeld(gone.gestureId))
-    #expect(try runtime.roadmapRunner.cancelHeld(held.gestureId))
-    #expect(try present() == ["Basics", "Ownership"])
+    let rig = try #require(created.steps.first { $0.key == "rig" }?.id)
+    let apply = { () throws in
+      let proposal = try RoadmapFixture.mint([["op": "rename", "nodeId": .string(rig.description), "label": .string("Rig \(UUID().uuidString.prefix(8))")]], about: created.tree, in: turn, by: runner)
+      _ = try runner.runAct(ApplyKeepingWords(proposal))
+    }
+    let kept = { () throws -> [Int] in
+      try runner.read(RoadmapEntry.scope) { try [$0.devices(prefix: "replaced:").members.count, $0.devices(prefix: "chatDrafts:").members.count] }
+    }
+    let about = RoadmapCoach.About(treeId: created.tree.description)
+    try apply()
+    coach.chat(about: about).field = "Half a question"
+
+    await model.beginSignOut()
+    #expect(try kept() == [1, 1] && (model.signOutSession?.pending ?? 0) == 1)
+    await model.cancelSignOut()
+    #expect(try kept() == [1, 1] && coach.chat(about: about).field == "Half a question")
+
+    await model.beginSignOut()
+    await model.finishSignOut(.keep)
+    #expect(try kept() == [0, 0] && coach.chat(about: about).isBlank)
+    try await model.signIn(identity)
+    #expect(try kept() == [0, 1] && coach.chat(about: about).field == "Half a question")
+
+    for _ in 0..<500 where try runner.read(RoadmapEntry.scope, { try $0.repository(RoadmapEntry.self).find(created.tree, in: .drawn) }) == nil {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(coach.chat(about: about).field == "Half a question", "nor is it let go of as the roadmap comes back")
+    await model.beginSignOut()
+    await model.finishSignOut(.discard)
+    try await model.signIn(identity)
+    #expect(try kept() == [0, 0] && coach.chat(about: about).isBlank)
+  }
+
+  // An earlier version of the app held a step's delete for its Undo. This one, opened on the store it left, lets the delete
+  // go as its engines start, and its own runner holds none.
+  @Test(.timeLimit(.minutes(1))) func aDeleteAnEarlierVersionHeldIsReleasedAsTheAppOpens() async throws {
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString), service = "works.windmill.roadmap-tests.\(UUID())"
+    let settings = AppSettings(arguments: ["app", "-model-server"], bundle: .tests)
+    let planted = ImportedSteps(steps: ["Basics", "Ownership", "Traits"].map { ImportedStep(key: $0, RoadmapStep.Changes(label: $0)) })
+    let stores = OpenStores()
+    let created: CreateRoadmap.Result
+    do {
+      let earlier = try AppRuntime(settings: settings, directory: directory, service: service)
+      stores.keep(earlier)
+      let holding = ActionRunner(replica: earlier.roadmapEngine, registry: earlier.roadmapEngine.registry, zone: DeviceZone())
+      guard case .committed(let result, _) = try holding.runAct(CreateRoadmap(title: "Learn Rust", steps: planted)),
+            case .committed(_, let held) = try holding.runAct(DeleteStep(tree: result.tree, step: result.steps[1].id)) else {
+        Issue.record("the roadmap was not created or Ownership not deleted")
+        return
+      }
+      #expect(held.releaseAt != nil)
+      created = result
+    }
+    try await stores.closed()
+
+    let opened = try AppRuntime(settings: settings, directory: directory, service: service)
+    await opened.replicas.start()
+    #expect(opened.roadmapEngine.undoOffers.offers.isEmpty)
+    guard case .committed(_, let gone) = try opened.roadmapRunner.runAct(DeleteStep(tree: created.tree, step: created.steps[2].id)) else {
+      Issue.record("Traits was not deleted")
+      return
+    }
+    #expect(gone.releaseAt == nil)
+    let labels = try opened.roadmapRunner.read(created.tree.tree) { try $0.repository(RoadmapStep.self).all(in: .drawn).map(\.label) }
+    #expect(labels == ["Basics"])
   }
 
   // No migration: the store holds the registry's every type, and the products a build carries only choose the scopes it

@@ -57,7 +57,7 @@ import JournalDomain
   }
 
   // A word with two senses has a key for one of them, with a comment that tells translators which: the Graph's *Next*,
-  // before the first Up next step's name, stands beside onboarding's *Next*, the button to the following page.
+  // the button that goes to the first Up next step, stands beside onboarding's *Next*, the button to the following page.
   @Test func theGraphsNextHasAKeyOfItsOwnBesideOnboardingsButton() throws {
     struct Catalog: Decodable {
       struct Entry: Decodable {
@@ -76,7 +76,7 @@ import JournalDomain
     let catalog = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: app.appending(path: "Resources/Localizable.xcstrings")))
     let graph = catalog.strings["roadmap.graph.next"]
     #expect(graph.map { "\($0.localizations?["en"]?.stringUnit?.value ?? "") · \($0.comment ?? "")" }
-            == "Next · The Graph's bar, before the name of the first Up next step: the step to take next")
+            == "Next · The Graph's button that goes to the first Up next step: the step to take next")
     #expect(catalog.strings["Next"] != nil)
   }
 
