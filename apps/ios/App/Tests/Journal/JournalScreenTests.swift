@@ -433,6 +433,60 @@ nonisolated final class ClockCountingReplica: Replica {
     #expect(app.journal.room?.days.map(\.document.body) == [joined] && app.journal.room?.days.first?.backup == .backedUp)
   }
 
+  // The page takes other words in and the next keys come before the editor has drawn it, two in one turn as an autocorrected
+  // word and its space are: at the first key of a new day, whose page is the account's, or as the account's page of the day is
+  // read. What the keys leave joins that page and never replaces it.
+  @Test(arguments: ["the day turns", "the page is read"]) func keysBeforeAJoinedPageIsDrawnJoinItToo(_ order: String) throws {
+    let elsewhere = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "account-a",
+                                  rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
+                                  deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+    let account = ActionRunner(replica: elsewhere.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    elsewhere.sync()
+    let phone = elsewhere.device()
+    let turns = order == "the day turns"
+    if turns { elsewhere.sync() }
+
+    let preferences = UserDefaults(suiteName: UUID().uuidString)!
+    AiServicesModel.keep(answeredOn: AiFeature.allCases, in: preferences)
+    let app = try AppModel(runner: ActionRunner(replica: phone.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+                           preferences: preferences)
+    app.openJournal(); app.journal.editing = true
+    app.journal.type("Early words"); #expect(app.journal.save())
+
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+    let window = UIWindow(windowScene: scene)
+    let host = UIHostingController(rootView: JournalScreen(model: app.journal, app: app))
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+    defer {
+      app.journal.saveTask?.cancel()
+      window.isHidden = true
+      window.rootViewController = nil
+      previousKeyWindow?.makeKeyAndVisible()
+    }
+    host.view.layoutIfNeeded()
+    func descendants(_ view: UIView) -> [UIView] {
+      view.subviews.flatMap { [$0] + descendants($0) }
+    }
+    let text = try #require(descendants(host.view).compactMap { $0 as? JournalTextView }.first)
+    #expect(text.becomeFirstResponder())
+    text.selectedRange = NSRange(location: text.textStorage.length, length: 0)
+
+    if turns { elsewhere.advance(ms: 43_260_000) }
+    _ = try account.run(SavePage(day: try account.moment().today, document: PageDocument(body: "Account words.")))
+    elsewhere.sync()
+    if !turns { app.journal.refresh() }
+    text.insertText(" and"); text.insertText(" more")
+    #expect(app.journal.save())
+    host.view.layoutIfNeeded()
+
+    let joined = "Account words.\n\nEarly words and more"
+    #expect(text.text == joined && app.journal.document.body == joined)
+    elsewhere.sync(); app.journal.refresh(); elsewhere.sync()
+    #expect(try account.read(Journal.scope) { try JournalRoom($0).days.map(\.document.body) } == (turns ? ["Early words", joined] : [joined]))
+  }
+
   // A text view that leaves in the middle of a composition tells no end of it; the next one's session begins without it.
   @Test func anEditingSessionBeginsWithNothingComposed() throws {
     let (_, app) = try JournalModelTests().fixture()

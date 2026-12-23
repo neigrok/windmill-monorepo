@@ -330,7 +330,7 @@ struct JournalScreen: View {
         JournalDateStamp(day: model.editorDay).accessibilityIdentifier("journal-date").frame(maxWidth: .infinity, alignment: .leading)
       }.padding(.bottom, 12)
       ZStack(alignment: .topLeading) {
-        JournalBodyText(text: Binding(get: { page.text }, set: { model.type($0) }), focused: $focused, fontSize: bodySize,
+        JournalBodyText(text: Binding(get: { page.text }, set: { model.type($0, drawn: page.text) }), focused: $focused, fontSize: bodySize,
                         editable: model.editorEditable, appendRequest: appendRequest,
                         inkVisible: inkMounted && model.inkVisible && !focused && model.sheet == nil, didEditAtEnd: { editedBodyAtEnd = $0 },
                         didCompose: { model.composing = $0 },

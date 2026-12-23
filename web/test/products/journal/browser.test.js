@@ -144,6 +144,21 @@ async function body(page, expected) {
   await page.waitForFunction((expected) => document.querySelector('textarea').value === expected, expected);
 }
 
+// `account` seated in this browser's replica, and its page of `day`, today unless told, landed with it.
+function seat(page, { account, text, day = null }) {
+  return page.evaluate(async ({ account, text, day }) => {
+    const { localDay } = await import('/src/products/journal/localDay.js');
+    await engine.write(null, ({ activeReplica: replica }) => {
+      Object.assign(replica.meta, { state: 'bound', account, serverEpoch: 'ep-1' });
+      replica.cursorOf('self/journal').booted = true;
+      replica.putConfirmed('self/journal', { t: 'page', id: day ?? localDay(), seq: 1, rc: 1, ru: 1,
+        f: { mood: [null, '1:0:srv'], energy: [null, '1:0:srv'], source: ['typed', '1:0:srv'],
+          documentStamp: [{ ms: 1, counter: 0, actor: 'srv' }, '1:0:srv'] },
+        x: { body: { text, rev: 1, base: null } } });
+    }, ['self/journal']);
+  }, { account, text, day });
+}
+
 test('Chromium: an equivalent source edit keeps its echo and Read highlights the current source', async () => {
   await ready;
   const context = await browser.newContext({ timezoneId: 'UTC', viewport: { width: 900, height: 700 } });
@@ -677,6 +692,39 @@ test('Chromium: a save completing after midnight cannot clear newer unsaved inpu
   } finally { await context.close(); }
 });
 
+test('Chromium: words typed on after midnight, their save before it still on its way, join the page the new day already holds', async () => {
+  await ready;
+  const context = await browser.newContext({ timezoneId: 'UTC' });
+  try {
+    const page = await open(context, 'journal-midnight-in-flight', '2026-10-01T23:59:00Z');
+    const textbox = page.getByRole('textbox', { name: 'Body' });
+    await seat(page, { account: 'A', day: '2026-10-02', text: 'today text' });
+    await page.evaluate(() => {
+      const commit = engine.commit.bind(engine);
+      engine.commit = async (...args) => {
+        engine.commit = commit;
+        const result = await commit(...args);
+        return new Promise((resolve) => { window.releaseOldSaved = () => resolve(result); });
+      };
+    });
+    await textbox.fill('Late words');
+    await page.waitForFunction(() => typeof window.releaseOldSaved === 'function');
+
+    await page.clock.setFixedTime(new Date('2026-10-02T00:01:00Z'));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.waitForFunction(() => document.querySelector('main').dataset.day === '2026-10-02');
+    await textbox.fill('Late words,');
+    await textbox.fill('Late words, and more');
+    await page.evaluate(() => window.releaseOldSaved());
+    await saves(page, 2);
+    await body(page, 'today text\n\nLate words, and more');
+    assert.deepEqual(await page.evaluate(() => engine.device.activeReplica.entries('self/journal').map(({ intent }) => [intent.cmd.args.day, intent.cmd.args.body])), [
+      ['2026-10-01', 'Late words'],
+      ['2026-10-02', 'today text\n\nLate words, and more'],
+    ]);
+  } finally { await context.close(); }
+});
+
 async function settled(page, ms) {
   await page.evaluate((ms) => new Promise((resolve) => setTimeout(resolve, ms)), ms);
   return page.evaluate(() => ({
@@ -814,22 +862,9 @@ test('Chromium: words typed under an account go to no other until the next key, 
     const page = await open(context, 'journal-seat-elsewhere');
     const other = await open(context, 'journal-seat-elsewhere');
     const textbox = page.getByRole('textbox', { name: 'Body' });
-    // The other tab seats `account`, whose page of today lands with it.
-    const seat = (account, text) => other.evaluate(async ({ account, text }) => {
-      const { localDay } = await import('/src/products/journal/localDay.js');
-      await engine.write(null, ({ activeReplica: replica }) => {
-        Object.assign(replica.meta, { state: 'bound', account, serverEpoch: 'ep-1' });
-        replica.cursorOf('self/journal').booted = true;
-        replica.putConfirmed('self/journal', { t: 'page', id: localDay(), seq: 1, rc: 1, ru: 1,
-          f: { mood: [null, '1:0:srv'], energy: [null, '1:0:srv'], source: ['typed', '1:0:srv'],
-            documentStamp: [{ ms: 1, counter: 0, actor: 'srv' }, '1:0:srv'] },
-          x: { body: { text, rev: 1, base: null } } });
-      }, ['self/journal']);
-    }, { account, text });
-
     await holdClock(page);
     await textbox.fill('Words of account A');
-    await seat('B', 'account B text');
+    await seat(other, { account: 'B', text: 'account B text' });
     await page.waitForFunction(() => engine.getSnapshot().account === 'B' && document.querySelector('main').dataset.saveState === 'unsaved');
     await passStage(page);
     await page.waitForTimeout(500);
@@ -846,10 +881,34 @@ test('Chromium: words typed under an account go to no other until the next key, 
     await other.evaluate(async () => { const { counted } = await engine.beginSignOut(); await engine.finishSignOut({ choice: 'keep', counted }); });
     await page.waitForFunction(() => engine.getSnapshot().state === 'anon');
     await textbox.fill('Early words');
-    await seat('C', 'account C text');
+    await seat(other, { account: 'C', text: 'account C text' });
     await saves(page, 2);
     assert.deepEqual(await journalHeld(page), { typed: 'account C text\n\nEarly words', saved: 'offline', state: 'bound', account: 'C',
       pages: ['account C text\n\nEarly words'], sent: [['journal.savePage', 'account C text\n\nEarly words']], claims: [] });
+  } finally { await context.close(); }
+});
+
+test('Chromium: words typed under one account and typed on under another after midnight join the page the new day already holds there', async () => {
+  await ready;
+  const context = await browser.newContext({ timezoneId: 'UTC' });
+  try {
+    const page = await open(context, 'journal-midnight-elsewhere', '2026-10-01T12:00:00Z');
+    const other = await open(context, 'journal-midnight-elsewhere', '2026-10-01T12:00:00Z');
+    const textbox = page.getByRole('textbox', { name: 'Body' });
+    await page.clock.install({ time: new Date('2026-10-01T23:50:00Z') });
+    await page.clock.pauseAt(new Date('2026-10-01T23:59:00Z'));
+    await textbox.fill('Words of account A');
+    await seat(other, { account: 'B', day: '2026-10-02', text: 'account B text' });
+    await page.waitForFunction(() => engine.getSnapshot().account === 'B' && document.querySelector('main').dataset.saveState === 'unsaved');
+
+    await page.clock.pauseAt(new Date('2026-10-02T00:01:00Z'));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.waitForFunction(() => document.querySelector('main').dataset.day === '2026-10-02');
+    await textbox.fill('Words of account A, moved by hand');
+    await passStage(page);
+    await saves(page, 1);
+    await body(page, 'account B text\n\nWords of account A, moved by hand');
+    assert.deepEqual((await journalHeld(page)).sent, [['journal.savePage', 'account B text\n\nWords of account A, moved by hand']]);
   } finally { await context.close(); }
 });
 

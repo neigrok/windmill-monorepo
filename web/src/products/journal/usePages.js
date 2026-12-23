@@ -145,23 +145,21 @@ export function usePages() {
     const previous = moving ? editor : drafts.current.get(binding) ?? (unsaved ? editor : undefined);
     if (moving) drafts.current.delete(editor.binding);
     const retained = engine.readDeviceRows('journal')[EditorDraft.key];
-    const destination = pagesOf(engine).find((page) => page.day === today) ?? held;
     const current = previous && !previous.recovered ? previous.doc
-      : retained && retained.day !== today ? { day: retained.day, ...retained.document } : destination;
-    const carriedFrom = current.day !== today ? current.day : previous?.carriedFrom;
-    const priorDraft = current.day !== today && retained?.day === current.day ? retained
+      : retained && retained.day !== today ? { day: retained.day, ...retained.document }
+      : pagesOf(engine).find((page) => page.day === today) ?? held;
+    const carried = current.day !== today;
+    const carriedFrom = carried ? current.day : previous?.carriedFrom;
+    const priorDraft = carried && retained?.day === current.day ? retained
       : retained?.day === today ? null : previous?.priorDraft ?? null;
-    const doc = { day: today, body: current.body, mood: current.mood, energy: current.energy, source: 'typed',
-      ...(current.day !== today ? { body: JournalWriting.claimBody(destination.body, current.body) } : {}), [field]: value };
-    const sent = sentBefore(previous);
-    let typedOver = sent?.saving ?? previous?.typedOver;
-    if (!typedOver || current.day !== today) {
-      const standing = pageTypedOver(engine, today);
-      typedOver = Promise.resolve(typedOver).then(() => standing);
-    }
+    const doc = { day: today, body: current.body, mood: current.mood, energy: current.energy, source: 'typed', [field]: value };
+    // Words of another day stood over none of today's page, so their save, after the one they follow, joins them to it.
+    const before = previous?.saving ?? previous?.typedOver;
+    const typedOver = carried ? Promise.resolve(before).then(() => new PageDocument())
+      : before ?? Promise.resolve(pageTypedOver(engine, today));
     const writing = { binding, account, doc, saved: false, carriedFrom, priorDraft, typedOver };
-    if (field === 'body') stage(writing, sent);
-    else persist(writing, sent);
+    if (field === 'body') stage(writing, sentBefore(previous));
+    else persist(writing, sentBefore(previous));
   }, [engine, binding, account, today, held.body, held.mood, held.energy, editor, moving, unsaved, stage, persist, sentBefore]);
   useEffect(() => {
     if (!engine || moving) return;

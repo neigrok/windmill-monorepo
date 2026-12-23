@@ -34,10 +34,13 @@ were typed in. Typed while no account did, as in the moment before the shell kno
 themselves into the seat that stands, as everything that replica held goes with a sign-in. Typed under an account, they stay
 on the screen, unsaved, and only the person's next change saves them there. Either way they join the page of the day the seat
 holds, account first, and never replace it (`test/products/journal/browser.test.js`).
+A tab cannot tell whether another tab's sign-in added or discarded the signed-out writing, so words typed here in the 600 ms
+before one that discarded it are saved into the account with the rest of their page.
 
 Typing shows at once and commits 600 ms after the last keystroke, one save for the burst. A mood or
 energy change, the page hiding and the editor unmounting save a staged body at once; a local day
-change carries it into today and saves it.
+change carries it into today and saves it. Typing on yesterday's words, their save still on its way, joins them to the page
+today already holds.
 The editor saves what it holds as typed: a page the device holds as `spoken` stays spoken under it
 (`PageDocument.keepingSpoken`), and a page emptied of words goes as typed. Words carried into a new day are
 typed on its page, which is `spoken` only when Talk has written into it.
