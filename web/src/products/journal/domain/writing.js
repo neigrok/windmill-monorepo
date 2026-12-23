@@ -238,6 +238,10 @@ export class JournalWriteState {
     this.commands = read.commands();
     this.checkpoint = read.checkpoint();
   }
+
+  // The day's page as an editor draws it where it is not the account's own: its claim's, or one the account has yet to join.
+  /** @returns {PageDocument | null} */
+  get claimed() { return this.claimStands || this.contributes ? this.held ?? new PageDocument() : null; }
 }
 
 // The day's claims written signed out, none sent, which a newer claim replaces and a delete takes back.
@@ -261,8 +265,9 @@ class UnsentClaims {
   }
 }
 
-// The day's page saved whole. `typedOver` is the claimed page the words were typed over, where the editor drew one: a claim
-// that has left since, in another tab, left the account's page standing, so the words join it as that claim's edits would have.
+// The day's page saved whole. `typedOver` is the claimed page the words were typed over, where the editor drew one. Where the
+// account's own page stands since, the claim gone in another tab or the page read only now, the words join it as that claim's
+// edits would have.
 // Once saved, these words are what the next are typed over wherever the account's page is not theirs alone (`leavesClaimed`).
 export class SavePage {
   scope = JOURNAL_SCOPE;
@@ -281,10 +286,10 @@ export class SavePage {
 
   // The claimed page typed over, once its claim has left and the account's page stands.
   /** @param {JournalWriteState} loaded */
-  leftClaim(loaded) { return loaded.contributes || loaded.claimStands || loaded.held === null ? null : this.typedOver; }
+  leftClaim(loaded) { return loaded.claimed !== null || loaded.held === null ? null : this.typedOver; }
 
   /** @param {JournalWriteState} loaded */
-  leavesClaimed(loaded) { return loaded.contributes || loaded.claimStands || this.leftClaim(loaded) !== null; }
+  leavesClaimed(loaded) { return loaded.claimed !== null || this.leftClaim(loaded) !== null; }
 
   /** @param {JournalWriteState} loaded @param {IDSource} ids */
   decide(loaded, ids) {

@@ -4,8 +4,9 @@ import { useSyncRecords, useSyncReplica, useSyncSession } from '../../platform/s
 import { captureError } from '../../telemetry/sentry.js';
 import { track } from '../../telemetry/beacon.js';
 import { localDay, watchLocalDay } from './localDay.js';
-import { holdClaims, isWritten, journalRoom, pagesOf, recoveredDrafts, retireInvitation, savePage, SCOPE } from './pages.js';
-import { EditorDraft, JournalWriting, PendingClaim } from './domain/writing.js';
+import { claimedPage, holdClaims, isWritten, journalRoom, pagesOf, recoveredDrafts, retireInvitation, savePage, SCOPE } from './pages.js';
+import { PageDocument } from './domain/page.js';
+import { EditorDraft, JournalWriting } from './domain/writing.js';
 
 export function useToday() {
   const [today, setToday] = useState(localDay);
@@ -16,7 +17,8 @@ export function useToday() {
 // The journal draws the replica this tab draws (`useSyncReplica`): nothing of another seat's while the shell catches up.
 // What is typed belongs to the seat it was typed under, its binding, which a re-identify keeps: a save that comes due after
 // a sign-in or a sign-out moved the seat is refused (`ReplicaChanged`), told as the engine tells it, and lands in no other.
-// Its words stay on the screen, unsaved, until the person changes them under the seat that stands.
+// Words typed while no account held the replica go on to the seat that stands, as all it held does when a sign-in binds it,
+// and join the page of the day there; those typed under an account stay on the screen, unsaved, until the person changes them.
 export function usePages() {
   const journal = useSyncSession('journal');
   const session = useSyncExternalStore(journal.subscribe, journal.getSnapshot, journal.getSnapshot);
@@ -29,37 +31,52 @@ export function usePages() {
   const drafts = useRef(new Map());
   const staged = useRef(null);
   const binding = replica?.binding ?? null;
+  const account = replica?.account ?? null;
   const engine = replica?.engine ?? null;
   const pages = engine ? pagesOf(engine, records) : [];
   const held = pages.find((page) => page.day === today) ?? { day: today, body: '', mood: null, energy: null };
-  const unsaved = editor?.binding === binding && !editor.saved && !editor.recovered;
+  // Words typed while no account held the replica, on their way to the seat that stands now: still the ones on the screen.
+  const moving = Boolean(editor) && editor.binding !== binding && editor.account === null && !editor.saved && !editor.failed;
+  const unsaved = moving || editor?.binding === binding && !editor.saved && !editor.recovered;
   const shown = unsaved ? editor.doc : held;
   const show = useCallback((writing) => {
     clearTimeout(staged.current?.timer);
     drafts.current.set(writing.binding, writing);
     setEditor(writing); setFailure(false);
   }, []);
-  // A save that did not land. Words a seat change refused stay on the screen under the seat that now stands, unsaved (spec §7):
-  // nothing saves them there but the person's next change, so words typed under one seat reach another only by their hand. A
-  // writing the standing seat already holds is its own, and stays.
-  const refused = useCallback((writing, error) => {
-    writing.failed = true;
-    if (!(error instanceof ReplicaChanged)) {
-      if (drafts.current.get(writing.binding) === writing && engine.activeBinding() === writing.binding) setFailure(true);
-      captureError('journal', 'journal-save', error?.stack ?? '', '/journal');
-      return;
-    }
-    if (drafts.current.get(writing.binding) !== writing) return;
-    drafts.current.delete(writing.binding);
+  // What a save that did not land leaves. A seat change may refuse words before this tab has read the move, so it reads the
+  // store first. Words typed while no account held the replica are answered as the writing to save next, under the seat that
+  // stands, unless they have been typed on there. Those typed under an account stay on the screen, unsaved, for the person's
+  // next change (spec §7), which joins the page of the seat that stands, never shown under them, unless that seat holds a
+  // writing of its own.
+  const refused = useCallback(async (writing, error, typedOver) => {
+    if (error instanceof ReplicaChanged) await engine.refresh().catch(() => {});
     const standing = engine.activeBinding();
-    if (drafts.current.has(standing)) return;
-    const kept = { binding: standing, doc: writing.doc, saved: false, failed: true, typedOver: writing.typedOver, typedUnder: writing.binding };
+    if (!(error instanceof ReplicaChanged) || standing === writing.binding) {
+      writing.failed = true;
+      if (drafts.current.get(writing.binding) === writing && standing === writing.binding) setFailure(true);
+      if (!(error instanceof ReplicaChanged)) captureError('journal', 'journal-save', error?.stack ?? '', '/journal');
+      return null;
+    }
+
+    if (drafts.current.get(writing.binding) !== writing) return null;
+    drafts.current.delete(writing.binding);
+    if (writing.account === null) {
+      return { binding: standing, account: engine.device.activeReplica.meta.account ?? null, doc: writing.doc, saved: false,
+        carriedFrom: writing.carriedFrom, priorDraft: writing.priorDraft, typedOver: Promise.resolve(typedOver) };
+    }
+
+    if (drafts.current.has(standing)) return null;
+    const unshown = { day: writing.doc.day, ...new PageDocument().fields() };
+    const kept = { binding: standing, account: writing.account, doc: writing.doc, saved: false, failed: true,
+      typedOver: Promise.resolve(typedOver ?? unshown), typedUnder: writing.binding };
     drafts.current.set(standing, kept);
     setEditor(kept); setFailure(true);
+    return null;
   }, [engine]);
   // Sends a writing once the save it follows has settled. Its `saving` settles to the claimed page the next words are typed
   // over (`savePage`): its own words once they are saved, else the page they were typed over themselves.
-  const persist = useCallback((writing, previous = null) => {
+  const persist = useCallback(function send(writing, previous = null) {
     show(writing);
     staged.current = null;
     const save = async (typedOver) => {
@@ -93,7 +110,8 @@ export function usePages() {
       try {
         return settled(await save(typedOver));
       } catch (error) {
-        refused(writing, error);
+        const next = await refused(writing, error, typedOver);
+        if (next) send(next);
         return typedOver;
       } finally { writing.pending = false; }
     });
@@ -102,8 +120,8 @@ export function usePages() {
   const flush = useCallback(() => {
     if (staged.current) persist(staged.current.writing, staged.current.previous);
   }, [persist]);
-  // A writing staged under a seat that no longer stands goes to the engine at once, which refuses it, so its words come
-  // back on the screen without the 600 ms of the seat's own page between.
+  // A writing staged under a seat that no longer stands goes to the engine at once, which refuses it, so its words are
+  // settled under the seat that stands without the 600 ms of that seat's own page between.
   useEffect(() => {
     if (engine && staged.current && staged.current.writing.binding !== binding) flush();
   }, [engine, binding, flush]);
@@ -117,17 +135,17 @@ export function usePages() {
   // recovered from storage was never typed here and holds nothing back.
   const settle = useCallback(async () => {
     flush();
-    const writing = drafts.current.get(binding);
+    const writing = drafts.current.get(binding) ?? (moving ? editor : undefined);
     if (!writing || writing.recovered) return true;
     if (writing.pending) await writing.saving;
     return writing.saved === true;
-  }, [binding, flush]);
+  }, [binding, editor, moving, flush]);
   const change = useCallback((field, value) => {
     if (!engine) return;
     // The writing on the screen: one saved since the last render is still the one typed on.
-    const previous = drafts.current.get(binding) ?? (unsaved ? editor : undefined);
-    const rows = engine.readDeviceRows('journal');
-    const retained = rows[EditorDraft.key];
+    const previous = moving ? editor : drafts.current.get(binding) ?? (unsaved ? editor : undefined);
+    if (moving) drafts.current.delete(editor.binding);
+    const retained = engine.readDeviceRows('journal')[EditorDraft.key];
     const destination = pagesOf(engine).find((page) => page.day === today) ?? held;
     const current = previous && !previous.recovered ? previous.doc
       : retained && retained.day !== today ? { day: retained.day, ...retained.document } : destination;
@@ -136,15 +154,14 @@ export function usePages() {
       : retained?.day === today ? null : previous?.priorDraft ?? null;
     const doc = { day: today, body: current.body, mood: current.mood, energy: current.energy, source: 'typed',
       ...(current.day !== today ? { body: JournalWriting.claimBody(destination.body, current.body) } : {}), [field]: value };
-    const claim = PendingClaim.of(rows).find((pending) => pending.day.text === today);
     const sent = sentBefore(previous);
-    const typedOver = sent?.saving ?? previous?.typedOver ?? Promise.resolve(claim ? { day: today, ...claim.latest.fields() } : null);
-    const writing = { binding, doc, saved: false, carriedFrom, priorDraft, typedOver };
+    const typedOver = sent?.saving ?? previous?.typedOver ?? Promise.resolve(claimedPage(engine, today));
+    const writing = { binding, account, doc, saved: false, carriedFrom, priorDraft, typedOver };
     if (field === 'body') stage(writing, sent);
     else persist(writing, sent);
-  }, [engine, binding, today, held.body, held.mood, held.energy, editor, unsaved, stage, persist, sentBefore]);
+  }, [engine, binding, account, today, held.body, held.mood, held.energy, editor, moving, unsaved, stage, persist, sentBefore]);
   useEffect(() => {
-    if (!engine) return;
+    if (!engine || moving) return;
     let writing = drafts.current.get(binding);
     const retained = engine.readDeviceRows('journal')[EditorDraft.key];
     if (writing?.recovered && writing.recovered !== retained) {
@@ -153,13 +170,13 @@ export function usePages() {
     }
     if (!writing && retained) {
       const saved = EditorDraft.fromJSON(retained);
-      writing = { binding, doc: { day: saved.day.text, ...saved.document.fields() }, saved: false, failed: true, recovered: retained };
+      writing = { binding, account, doc: { day: saved.day.text, ...saved.document.fields() }, saved: false, failed: true, recovered: retained };
       drafts.current.set(binding, writing);
     }
     if (writing && !writing.pending && !writing.typedUnder && writing.doc.day !== today) {
       const destination = pagesOf(engine).find((page) => page.day === today) ?? { body: '' };
       const doc = { ...writing.doc, day: today, body: JournalWriting.claimBody(destination.body, writing.doc.body) };
-      persist({ binding, doc, saved: false, carriedFrom: writing.doc.day, typedOver: writing.typedOver,
+      persist({ binding, account, doc, saved: false, carriedFrom: writing.doc.day, typedOver: writing.typedOver,
         priorDraft: retained?.day === writing.doc.day ? retained : null }, sentBefore(writing));
       return;
     }
@@ -167,7 +184,7 @@ export function usePages() {
       setEditor(writing ?? null);
       setFailure(Boolean(writing?.failed));
     }
-  }, [engine, binding, records, today, editor, failure, saveTick, persist, sentBefore]);
+  }, [engine, binding, account, records, today, editor, moving, failure, saveTick, persist, sentBefore]);
   // The page's claims wait for what is typed, so a claim leaves with nothing on the screen that would be saved over the page
   // the account holds.
   useEffect(() => {

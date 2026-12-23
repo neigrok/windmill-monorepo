@@ -29,9 +29,11 @@ catches up. A page restored from the back/forward cache keeps the canvas, what w
 due while the page was suspended lands once the engine is restored, unless another tab moved the seat meanwhile: what is
 typed belongs to the seat it was typed under (its binding, which a re-identify keeps), so that save is refused
 (`ReplicaChanged`) and lands in no other seat. `test/products/journal/boot.browser.test.js` boots the shell over a seeded
-browser copy in Chromium and proves all three. A save a seat change refuses, this tab's own sign-in included, leaves its
-words on the screen, unsaved: only the person's next change saves them, under the seat that stands
-(`test/products/journal/browser.test.js`).
+browser copy in Chromium and proves all three. What becomes of a refused save's words depends on who held the replica they
+were typed in. Typed while no account did, as in the moment before the shell knows who is signed in, they are saved by
+themselves into the seat that stands, as everything that replica held goes with a sign-in. Typed under an account, they stay
+on the screen, unsaved, and only the person's next change saves them there. Either way they join the page of the day the seat
+holds, account first, and never replace it (`test/products/journal/browser.test.js`).
 
 Typing shows at once and commits 600 ms after the last keystroke, one save for the burst. A mood or
 energy change, the page hiding and the editor unmounting save a staged body at once; a local day

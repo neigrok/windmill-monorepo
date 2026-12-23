@@ -5,7 +5,8 @@ import { jcs } from '../../../../packages/api-contract/sync/reference/core/jcs.j
 import { ActionRunner, EngineReplica } from '../../platform/domain-kit/runner.js';
 import { Decision, decision } from '../../platform/domain-kit/actions.js';
 import { JournalRoom, PageDocument } from './domain/page.js';
-import { EditorDraft, JournalWriting, PreserveEditorDraft, ReconcileClaim, RetireJournalInvitation, SavePage } from './domain/writing.js';
+import { LocalDay } from '../../platform/domain-kit/time.js';
+import { EditorDraft, JournalWriteState, JournalWriting, PreserveEditorDraft, ReconcileClaim, RetireJournalInvitation, SavePage } from './domain/writing.js';
 import { captureError } from '../../telemetry/sentry.js';
 import { track } from '../../telemetry/beacon.js';
 
@@ -84,6 +85,11 @@ export function pagesOf(engine, snapshot = engine.observe(SCOPE).getSnapshot()) 
     pages.set(retained.day.text, { day: retained.day.text, ...retained.document.fields() });
   }
   return [...pages.values()].sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0);
+}
+// The page of `day` the editor draws where it is not the account's own, which what is typed over it joins; null where it is.
+export function claimedPage(engine, day) {
+  const claimed = journalRunner(engine).read(SCOPE, (read) => new JournalWriteState(read, LocalDay.parse(day)).claimed);
+  return claimed && { day, ...claimed.fields() };
 }
 // Saves `doc`, the day's page as the editor holds it. `typedOver` is the claimed page its words were typed over, none where
 // they stand over the account's own, and what it answers is that page for the words typed next, which the save after this one

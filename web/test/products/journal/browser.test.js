@@ -753,65 +753,102 @@ test('Chromium: midnight carries a staged body into today and sends it at once',
   } finally { await context.close(); }
 });
 
-test('Chromium: words a sign-in refuses stay on the screen unsaved, and reach the account only when the person types again', async () => {
-  await ready;
-  const context = await browser.newContext();
-  try {
-    const page = await open(context, 'journal-seat-refusal', null, { carry: true });
-    const textbox = page.getByRole('textbox', { name: 'Body' });
-    await textbox.fill('first words');
-    await page.waitForFunction(() => Number(document.querySelector('main').dataset.saveTick) === 1);
-    const seen = () => page.evaluate(async () => {
-      const { pagesOf } = await import('/src/products/journal/pages.js');
-      return { typed: document.querySelector('textarea').value, state: document.querySelector('main').dataset.saveState,
-        account: engine.getSnapshot().account, stored: pagesOf(engine).map(({ body }) => body) };
-    });
-    await textbox.fill('first words, and more');
-    await page.evaluate(async () => { window.helloAs = 'A'; await engine.signIn('A'); });
-    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1500)));
-    assert.deepEqual(await seen(), { typed: 'first words, and more', state: 'unsaved', account: 'A', stored: ['first words'] });
-    await textbox.press('End');
-    await textbox.pressSequentially(' again');
-    await page.waitForFunction(() => Number(document.querySelector('main').dataset.saveTick) === 2);
-    assert.deepEqual(await seen(), { typed: 'first words, and more again', state: 'offline', account: 'A', stored: ['first words, and more again'] });
-  } finally { await context.close(); }
-});
+// What the journal holds of today's words: the page on the screen, the pages drawn, and the commands and claims that carry them.
+function journalHeld(page) {
+  return page.evaluate(async () => {
+    const { pagesOf } = await import('/src/products/journal/pages.js');
+    const { state, account } = engine.getSnapshot();
+    return { typed: document.querySelector('textarea').value, saved: document.querySelector('main').dataset.saveState, state, account,
+      pages: pagesOf(engine).map(({ body }) => body),
+      sent: engine.device.activeReplica.entries('self/journal').flatMap((entry) => entry.intent.cmd ? [[entry.intent.cmd.name, entry.intent.cmd.args.body]] : []),
+      claims: Object.values(engine.readDeviceRows('journal')).filter((row) => row?.claimId).map((row) => row.latest.body) };
+  });
+}
 
-test('Chromium: words a sign-in refused join the account\'s page at the next key, where another tab let their claim leave meanwhile', async () => {
+test('Chromium: words a sign-in overtakes before their save, and those typed on meanwhile, are saved by themselves under the account, once', async () => {
   await ready;
   const context = await browser.newContext();
   try {
-    const page = await open(context, 'journal-seat-claim-left', null, { carry: true });
-    const other = await open(context, 'journal-seat-claim-left', null, { carry: true });
+    const page = await open(context, 'journal-seat-overtakes', null, { carry: true });
     const textbox = page.getByRole('textbox', { name: 'Body' });
     await textbox.fill('first words');
     await saves(page, 1);
 
+    await holdClock(page);
     await textbox.fill('first words, and more');
-    await page.evaluate(async () => { window.helloAs = 'A'; await engine.signIn('A'); });
-    await page.waitForFunction(() => document.querySelector('main').dataset.saveState === 'unsaved');
-    // The account takes the claim beside the page it holds, and the other tab lets it leave.
-    await other.evaluate(async () => {
+    // The refused save waits as it reads where the seat went, and the person types on.
+    await page.evaluate(async () => {
+      const refresh = engine.refresh.bind(engine);
+      const typedOn = new Promise((resolve) => { window.typedOn = resolve; });
+      engine.refresh = async (options) => {
+        const read = await refresh(options);
+        if (!options) { window.settling = true; await typedOn; }
+        return read;
+      };
+      window.helloAs = 'A';
+      await engine.signIn('A');
+    });
+    await page.waitForFunction(() => window.settling && engine.getSnapshot().account === 'A');
+    await textbox.press('End');
+    await textbox.pressSequentially('!');
+    await page.evaluate(() => window.typedOn());
+    await passStage(page);
+    await saves(page, 2);
+    assert.deepEqual(await journalHeld(page), { typed: 'first words, and more!', saved: 'offline', state: 'bound', account: 'A',
+      pages: ['first words, and more!'], sent: [['journal.claimPage', 'first words']], claims: ['first words, and more!'] });
+
+    await textbox.fill('first words, and more again');
+    await page.evaluate(async () => { const { counted } = await engine.beginSignOut(); await engine.finishSignOut({ choice: 'keep', counted }); });
+    await page.waitForFunction(() => engine.getSnapshot().state === 'anon' && document.querySelector('main').dataset.saveState === 'unsaved');
+    await passStage(page);
+    assert.deepEqual(await journalHeld(page), { typed: 'first words, and more again', saved: 'unsaved', state: 'anon', account: null,
+      pages: [], sent: [], claims: [] });
+  } finally { await context.close(); }
+});
+
+test('Chromium: words typed under an account go to no other until the next key, and those typed signed out are saved into the account another tab signs in', async () => {
+  await ready;
+  const context = await browser.newContext();
+  try {
+    const page = await open(context, 'journal-seat-elsewhere');
+    const other = await open(context, 'journal-seat-elsewhere');
+    const textbox = page.getByRole('textbox', { name: 'Body' });
+    // The other tab seats `account`, whose page of today lands with it.
+    const seat = (account, text) => other.evaluate(async ({ account, text }) => {
       const { localDay } = await import('/src/products/journal/localDay.js');
-      await engine.write(null, (device) => {
-        const replica = device.activeReplica;
-        const rows = replica.deviceRows('journal');
-        for (const key of Object.keys(rows)) if (key.startsWith('pendingClaim:')) delete rows[key];
-        replica.outbox = replica.outbox.filter((entry) => entry.intent.cmd?.name !== 'journal.claimPage');
+      await engine.write(null, ({ activeReplica: replica }) => {
+        Object.assign(replica.meta, { state: 'bound', account, serverEpoch: 'ep-1' });
+        replica.cursorOf('self/journal').booted = true;
         replica.putConfirmed('self/journal', { t: 'page', id: localDay(), seq: 1, rc: 1, ru: 1,
           f: { mood: [null, '1:0:srv'], energy: [null, '1:0:srv'], source: ['typed', '1:0:srv'],
             documentStamp: [{ ms: 1, counter: 0, actor: 'srv' }, '1:0:srv'] },
-          x: { body: { text: 'account text\n\nfirst words', rev: 1, base: null } } });
-        replica.cursorOf('self/journal').booted = true;
+          x: { body: { text, rev: 1, base: null } } });
       }, ['self/journal']);
-    });
-    await page.waitForFunction(() => !Object.keys(engine.readDeviceRows('journal')).some((key) => key.startsWith('pendingClaim:')));
+    }, { account, text });
 
-    await textbox.press('End');
-    await textbox.pressSequentially(' again');
+    await holdClock(page);
+    await textbox.fill('Words of account A');
+    await seat('B', 'account B text');
+    await page.waitForFunction(() => engine.getSnapshot().account === 'B' && document.querySelector('main').dataset.saveState === 'unsaved');
+    await passStage(page);
+    await page.waitForTimeout(500);
+    assert.deepEqual(await journalHeld(page), { typed: 'Words of account A', saved: 'unsaved', state: 'bound', account: 'B',
+      pages: ['account B text'], sent: [], claims: [] });
+
+    await textbox.fill('Words of account A, moved by hand');
+    await passStage(page);
+    await saves(page, 1);
+    assert.deepEqual(await journalHeld(page), { typed: 'account B text\n\nWords of account A, moved by hand', saved: 'offline', state: 'bound', account: 'B',
+      pages: ['account B text\n\nWords of account A, moved by hand'],
+      sent: [['journal.savePage', 'account B text\n\nWords of account A, moved by hand']], claims: [] });
+
+    await other.evaluate(async () => { const { counted } = await engine.beginSignOut(); await engine.finishSignOut({ choice: 'keep', counted }); });
+    await page.waitForFunction(() => engine.getSnapshot().state === 'anon');
+    await textbox.fill('Early words');
+    await seat('C', 'account C text');
     await saves(page, 2);
-    assert.deepEqual(await claimedDay(page), { shown: 'account text\n\nfirst words, and more again', claim: null, account: 'account text\n\nfirst words',
-      sent: ['account text\n\nfirst words, and more again'] });
+    assert.deepEqual(await journalHeld(page), { typed: 'account C text\n\nEarly words', saved: 'offline', state: 'bound', account: 'C',
+      pages: ['account C text\n\nEarly words'], sent: [['journal.savePage', 'account C text\n\nEarly words']], claims: [] });
   } finally { await context.close(); }
 });
 
