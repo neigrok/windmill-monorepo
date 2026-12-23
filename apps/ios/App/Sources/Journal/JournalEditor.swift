@@ -155,8 +155,8 @@ struct JournalBodyText: UIViewRepresentable {
     var measured: (text: String, width: CGFloat, fontSize: CGFloat, height: CGFloat)?
     var initialized = false
     var publishingText = false
-    // Whether an input method still holds words marked, which the next key may change. Its end is told only once the text it
-    // left is published, since the room may then draw another page over this one.
+    // Whether an input method still holds words marked, which the next key may change. Only a text change ends it, once the
+    // text is published: UIKit tells a selection change first, and a page the room took in then would be written over.
     var composing = false { didSet { if composing != oldValue { parent.didCompose(composing) } } }
     var appendRequest = 0
     var highlightedRange: NSRange?
@@ -242,7 +242,6 @@ struct JournalBodyText: UIViewRepresentable {
       composing = textView.markedTextRange != nil
     }
     func textViewDidChangeSelection(_ textView: UITextView) {
-      if composing, textView.markedTextRange == nil, (textView.text ?? "").utf8.elementsEqual(parent.text.utf8) { composing = false }
       if !parent.editable && textView.selectedRange.length > 0 { parent.selection?.hold(textView, day: parent.day) }
     }
     // A session begins with nothing marked, whatever a text view that left in the middle of a composition last told.
