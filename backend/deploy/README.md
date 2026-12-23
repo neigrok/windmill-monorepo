@@ -1,12 +1,12 @@
 # Deploying windmill-backend
 
-Backend CI publishes the server, embedder, subscription, AI, analytics and roadmap service images. The deploy
+Backend CI publishes the server, embedder, subscription, AI, analytics, roadmap and journal service images. The deploy
 workflow runs the stack on one VPS under `docker compose`. That second workflow runs itself, and refuses to run on
 anything but a SUCCESSFUL `push`-triggered Backend CI/CD on `main` — a red `ctest`, a branch, or a
 pull request all stop at the image. It deploys the sha that passed, never `:latest`, so two pushes in
 a row cannot ship each other's binary. A manual dispatch runs from `main` and requires a full image
-commit SHA. The server, migration, subscription, AI, analytics and roadmap services are pinned to the inspected Docker
-content IDs before promotion, the analytics service only while it is deployed ([below](#the-analytics-service)). The
+commit SHA. The server, migration, subscription, AI, analytics, roadmap and journal services are pinned to the inspected
+Docker content IDs before promotion, the analytics service only while it is deployed ([below](#the-analytics-service)). The
 backend and each service get a new image only from a commit that changes what it is built from; a commit that changes
 only a service replaces that service's container alone ([What a deploy replaces](#what-a-deploy-replaces)).
 
@@ -31,7 +31,7 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 ```
  push to main ─▶ build (the builder image, compiled once)
                    └▶ test (ctest in that image), postgres and schema (against it)
-                        └▶ build-and-push (server, embedder, subscriptions, AI, analytics and roadmap images ─▶ ghcr.io)
+                        └▶ build-and-push (server, embedder and every service's image ─▶ ghcr.io)
                              └▶ deploy.yml, automatically, on that run's success
 
  (or by hand) run deploy.yml ─▶ render ~/windmill/.env ─▶ ship compose + Caddyfile ─▶ prune + pull + up + migrate
@@ -40,17 +40,19 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
  ┌──────────────────── docker compose (private network) ────────────────────┐
  │  caddy :80/:443  ─▶  server :8080   (accounts and the rest of /v1)        │
  │       │          ─▶  roadmap :8086  (roadmap's paths)                     │
+ │       │          ─▶  journal :8090  (/journal/v1/* only)                  │
  │       │          ─▶  subscriptions :8082 (/v1/stores/* only)              │
- │       │          ─▶  ai :8084 (/v1/calls/* and /v1/allowance)               │
+ │       │          ─▶  ai :8084 (/v1/calls/* and /v1/allowance)             │
  │       │          ─▶  /srv/windmill-web (the rsynced SPA, file_server)     │
- │       │              subscriptions :8083 (internal-doors only)           │
+ │       │              subscriptions :8083 (internal-doors only)            │
  │       │              ai :8085 (internal; this network only)               │
  │       │              analytics (no listener; its own database alone)      │
- │       │              roadmap :8087, server :8081 (internal-doors only)    │
+ │       │              roadmap :8087, journal :8091 and server :8081        │
+ │       │              (internal-doors only)                                │
  │       │              embedder :8081  (journal's vectors; model mount)     │
  │       │              migrate (one-shot: applies db/schema.sql)            │
- │       │              subscriptions-db, ai-db, analytics-db, roadmap-db   │
- │       │              (one-shots, one database each)                       │
+ │       │              subscriptions-db, ai-db, analytics-db, roadmap-db,   │
+ │       │              journal-db (one-shots, one database each)            │
  │       │              db     :5432   postgres 16  (volume: pgdata)         │
  └───────┴──────────────────────────────────────────────────────────────────┘
    only :80/:443 are exposed, and only to Cloudflare's ranges
@@ -66,6 +68,7 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 | The subscription service's image and its own checks | `/services/subscriptions/Dockerfile`, `/.github/workflows/subscriptions.yml` |
 | The analytics service's image and its own checks | `/services/analytics/Dockerfile`, `/.github/workflows/analytics.yml` |
 | The roadmap service's image and its own checks | `/services/roadmap/Dockerfile`, `/.github/workflows/roadmap.yml` |
+| The journal service's image and its own checks | `/services/journal/Dockerfile`, `/.github/workflows/journal.yml` |
 | Deploy to the VPS (automatic on a green Backend CI/CD; renders `~/windmill/.env`) | `/.github/workflows/deploy.yml` |
 | VPS runtime topology | `deploy/docker-compose.yml` |
 | Promote the candidate files, prove Caddy loaded them, verify the ledger databases and start their services (runs on the VPS) | `deploy/deploy-production.sh` |
@@ -78,7 +81,7 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 | The subscription service's database, its role and its `pg_hba.conf` rules (the `subscriptions-db` one-shot; shipped as `subscriptions-db.next` and promoted with the compose file), and `provision.sh`, the script every ledger one-shot runs | `deploy/subscriptions-db/` |
 | The AI ledger's `pg_hba.conf` rules, provisioned by the `ai-db` one-shot after subscription provisioning; shipped as `ai-db.next` and promoted with the compose file | `deploy/ai-db/` |
 | The analytics database's `pg_hba.conf` rules, and the rules and SQL of its reader of the backend's database (`reader.pg_hba.conf`, `reader.sql`), provisioned by the `analytics-db` one-shot after AI provisioning; shipped as `analytics-db.next` and promoted with the compose file | `deploy/analytics-db/` |
-| The roadmap database's `pg_hba.conf` rules, provisioned by the `roadmap-db` one-shot after AI provisioning; shipped as `roadmap-db.next` and promoted with the compose file | `deploy/roadmap-db/` |
+| Each product database's `pg_hba.conf` rules, provisioned by its `<product>-db` one-shot after AI provisioning; shipped as `<product>-db.next` and promoted with the compose file | `deploy/roadmap-db/`, `deploy/journal-db/` |
 | What is wrong with a rendered `.env`'s product secrets, where they are not whole | `deploy/product_settings.py` |
 | Env keys the deploy renders | `deploy/.env.example` |
 
@@ -138,6 +141,8 @@ there before dispatching again.
 | `ANALYTICS_TIME_ZONE` | Optional: the owner's time zone as Postgres names it (`Europe/Berlin`, no abbreviation such as `CET`), in which the reader's functions count days and the analytics service makes its daily report at 09:00; empty provisions no reader and makes no report ([below](#the-reader-of-the-backends-database)) |
 | `ANALYTICS_TELEGRAM_TOKEN`, `ANALYTICS_TELEGRAM_CHAT_ID`, `ANALYTICS_TELEGRAM_OWNER_ID` | Optional, all three or none: the analytics service's bot token, the chat its alerts go to and the owner's Telegram user id; none leaves it sending nothing, and a set with one unset or malformed renders all three empty with a warning ([below](#the-analytics-service); [how to find each](../../services/analytics/RUNBOOK.md#connect-it-to-telegram)) |
 | `ROADMAP_DB_PASSWORD`, `ROADMAP_PLATFORM_SECRET`, `ROADMAP_INTERNAL_SECRET` | Each 64 lowercase hex characters and a value of its own: the roadmap database role's password, the bearer of the server's internal doors and the bearer of the service's own. The deploy refuses any other set ([below](#the-product-services)) |
+| `JOURNAL_DB_PASSWORD`, `JOURNAL_PLATFORM_SECRET`, `JOURNAL_INTERNAL_SECRET` | The same three for the journal service |
+| `JOURNAL_ADMIN_TOKEN` | Optional: what the owner sends beside their session to have a page's echoes explained; empty closes that door ([the journal service's runbook](../../services/journal/RUNBOOK.md#why-a-page-has-its-echoes)) |
 | `APPLE_TEAM_ID` | The ten-character Apple team identifier, which the web build writes into the iPhone app's association file ([below](#frontend)) |
 | `ACME_EMAIL` | Let's Encrypt contact address |
 
@@ -204,13 +209,13 @@ must be public.
   pass ([below](#the-subscription-database)) and the subscription service must turn healthy on its pinned
   image ([below](#the-subscription-service)). Then, whether or not that service turned healthy, AI provisioning
   and its service must pass ([below](#the-ai-service)), and then, while `ANALYTICS_DB_PASSWORD` is set, analytics
-  provisioning and its service ([below](#the-analytics-service)), and last roadmap
+  provisioning and its service ([below](#the-analytics-service)), and last each product's
   provisioning and its service ([below](#the-product-services)); a failure of any turns the run red once each has had
   its turn, ending on `FAIL deploy: … did not pass`. Credentials and failed command output are never
   dumped. This proves configuration reached PID 1 and the selected
   image serves HTTP; output-cap enforcement requires a binary that supports that setting.
 - **Logs**: `cd ~/windmill && docker compose logs -f server` (or `caddy`, `db`, `embedder`, `subscriptions`, `ai`,
-  `analytics`, `roadmap`).
+  `analytics`, `roadmap`, `journal`).
 - **Status**: `docker compose ps`.
 - **Rollback**: dispatch the deploy workflow with `image_tag` set to the chosen commit SHA. Each unit
   whose inputs at that commit differ from the live deployment's goes back to that commit's image, and
@@ -243,7 +248,7 @@ must be public.
 - **Native Apple sign-in**: the identity-token exchange defaults off (`APPLE_NATIVE_ENABLED=0`);
   [AUTH.md](../AUTH.md) names its audience and app configuration.
 - **Backup**: the dispatch-only `gym-backup.yml` (Actions → Production backup) writes a custom-format dump of
-  the backend's database, and one of each service's that is provisioned, the subscription, AI and roadmap
+  the backend's database, and one of each service's that is provisioned, the subscription, AI, roadmap and journal
   services', to `~/windmill/backups/` on the VPS, checks that `pg_restore --list` names each one's database, and
   records each sha256. The repository defines no scheduled
   database backup. Actions → Ops · backup retention → `list` names the dumps older than 30 days, and
@@ -527,15 +532,18 @@ block, so a revert keeps it known, or first removes the block from `pg_hba.conf`
 
 ## The product services
 
-Each product's backend is a service of its own in Rust, beside the server: roadmap's is here
-([services/roadmap/RUNBOOK.md](../../services/roadmap/RUNBOOK.md)), gym's and journal's follow. The server keeps
-accounts, sessions and credentials, and a product service asks it whose each credential is.
+Each product's backend is a service of its own in Rust, beside the server: roadmap's
+([services/roadmap/RUNBOOK.md](../../services/roadmap/RUNBOOK.md)) and journal's
+([services/journal/RUNBOOK.md](../../services/journal/RUNBOOK.md)) are here, gym's follows. The server keeps accounts,
+sessions and credentials, and a product service asks it whose each credential is. What follows says it of roadmap's;
+journal's differs in its name, its ports and where a paragraph says so.
 
 **Its paths.** The Caddyfile's `product_doors`, on both hosts, sends the service `/roadmap/v1/*`, `/roadmap/mcp`,
 `/.well-known/oauth-protected-resource/roadmap/mcp`, `/v1/trees/*`, `/v1/gallery`, `/t/*`, `/gallery` and `/og/*`.
+Journal's takes `/journal/v1/*` alone, on 8090.
 
 **Its settings** are three GitHub secrets, each 64 lowercase hex characters from `openssl rand -hex 32` and each a value
-of its own:
+of its own, journal's three too:
 
 | Secret | What it is | Who holds it |
 | --- | --- | --- |
@@ -561,14 +569,16 @@ then Caddy answers roadmap's paths `502`.
 
 **Its network.** The container has no host port. Its public listener, 8086, is on `default`, where Caddy is, and on
 `internal-doors`. The two internal listeners answer on `internal-doors` alone, each bound to an alias that resolves on
-that network and nowhere else: the server's at `server-internal:8081` and the service's at `roadmap-internal:8087`. From
-a container on `default`, Caddy's among them, the aliases do not resolve and both ports refuse.
-`test/deploy/roadmap_compose_test.py`, which Roadmap CI runs, shows it for the service.
+that network and nowhere else: the server's at `server-internal:8081` and the service's at `roadmap-internal:8087`,
+journal's at `journal-internal:8091`. From a container on `default`, Caddy's among them, the aliases do not resolve and
+both ports refuse. `test/deploy/product_compose_test.py`, which each product's CI runs, shows it for its service. For
+Echoes, journal's also asks the AI service at `ai:8084` and the embedder at `embedder:8081`, both on `default`.
 
 The container has a read-only root, a 1 MiB memory-backed `/tmp`, no Linux capabilities, no privilege escalation, core
 dumps disabled and a limit of 768 MiB, worked out with its workers and what its doors hold in
-[its runbook](../../services/roadmap/RUNBOOK.md#memory). The deployed web, `~/windmill/web`, is mounted read-only: the
-service serves its pages from it and does not start on a host where the web was never deployed.
+[its runbook](../../services/roadmap/RUNBOOK.md#memory); journal's is 704, worked out in
+[its own](../../services/journal/RUNBOOK.md#memory). The deployed web, `~/windmill/web`, is mounted read-only: the
+service serves its pages from it and does not start on a host where the web was never deployed. Journal's mounts nothing.
 
 - **Healthy** means the image's `HEALTHCHECK` reads `{"status":"ready"}` from the internal listener's `/health`: the
   service opened its store, holds its claim on it and its database answers. It does not ask the server, so with the
@@ -580,8 +590,8 @@ service serves its pages from it and does not start on a host where the web was 
   to `backups/roadmap-<stamp>.dump`. No steps are written for putting one back: devices hold what it lacks, so its store
   takes a new epoch (`sync-epoch rotate`) before the service starts on it.
 
-**What a new product adds.** Gym's and journal's services take the same five places, each in lower or upper case as
-roadmap is there; `deploy_production_test.py` refuses one that a list lacks:
+**What a new product adds.** Gym's service takes the same five places, each in lower or upper case as roadmap and
+journal are there; `deploy_production_test.py` refuses one that a list lacks:
 
 1. Its settings: `product_settings.py`'s `PRODUCTS`, and in `deploy.yml` its three secrets, in `env:` and in the key list.
 2. Its image: `image_inputs.py`, and `backend.yml`'s paths, checks and build of `<product>-<sha>`.
@@ -629,7 +639,7 @@ apart on the host once a copy's connection is lost, its job cancelled or out of 
 ## What a deploy replaces
 
 Backend CI builds every image again for each commit it runs on, and no two builds share a content ID,
-so the deploy decides what to replace from what each image is built from. Five units deploy apart:
+so the deploy decides what to replace from what each image is built from. Six units deploy apart:
 
 | Unit | Its images | Built from |
 | --- | --- | --- |
@@ -638,25 +648,25 @@ so the deploy decides what to replace from what each image is built from. Five u
 | AI service | `ai-<sha>` | `services/ai/` |
 | analytics service, while `ANALYTICS_DB_PASSWORD` is set | `analytics-<sha>` | `services/analytics/` |
 | roadmap service | `roadmap-<sha>` | `services/roadmap/`; the sync-server library, `packages/sync/`; what every product's service shares, `packages/service/`; the two registries of `packages/api-contract/` it compiles in |
+| journal service | `journal-<sha>` | `services/journal/`; `packages/sync/`; `packages/service/`; the journal's registry of `packages/api-contract/` |
 
 `.github/workflows/backend.yml`, which builds them all, counts for every unit, and Markdown for none;
-`deploy/image_inputs.py` holds the rules. The deploy workflow renders each unit's fingerprint at the
-commit it deploys, `BACKEND_INPUTS`, `SUBSCRIPTIONS_INPUTS`, `AI_INPUTS`, `ANALYTICS_INPUTS` and `ROADMAP_INPUTS`: the
+`deploy/image_inputs.py` holds the rules. The deploy workflow renders each unit's fingerprint at the commit it deploys,
+`BACKEND_INPUTS`, `SUBSCRIPTIONS_INPUTS`, `AI_INPUTS`, `ANALYTICS_INPUTS`, `ROADMAP_INPUTS` and `JOURNAL_INPUTS`: the
 sha256 of the git tree entries the unit counts there. A unit is unchanged when its fingerprint is the live `.env`'s and
-the image it is pinned to (`SERVER_IMAGE`, `SUBSCRIPTIONS_IMAGE`, `AI_IMAGE`, `ANALYTICS_IMAGE`, `ROADMAP_IMAGE`) is still on the host,
-which the prune leaves any image a container uses; the backend also needs the live `.env` to name its
-commit, `BACKEND_TAG`. An unchanged unit keeps its pin, and the backend its `BACKEND_TAG`; nothing
-pinned is pulled for it, and the run prints `NOTE backend: nothing it is built from changed, so it keeps
-its image, built at <sha>`, or `NOTE subscription service: …`, `NOTE AI service: …`, `NOTE analytics service: …`
-and `NOTE roadmap service: …, sha256:…`. A kept backend still pulls every image of its services that no content ID pins (its embedder's at
-`BACKEND_TAG`, Caddy's, and PostgreSQL's at its digest), so a compose file that names another one
-finds it. Every other unit is pulled at the commit and pinned to the content ID it was pulled as, and
-the run says why: `NOTE <unit>: pulls this commit's image, since` this commit changes what it is built
-from, the live deployment holds no fingerprint for it (as on the first deploy on a host), pins no
-image for it or records no commit for it, or the image it is pinned to is not on this host. A service
-kept for want of an image at the commit keeps the live fingerprint too, so the next deploy pulls it
-again. A backend whose containers do not start under the promoted files stops the run with `FAIL
-backend containers did not start on the promoted files; .env.bak holds the previous .env`.
+the image it is pinned to (`SERVER_IMAGE`, `SUBSCRIPTIONS_IMAGE`, `AI_IMAGE`, `ANALYTICS_IMAGE`, `ROADMAP_IMAGE`,
+`JOURNAL_IMAGE`) is still on the host, which the prune leaves any image a container uses; the backend also needs the
+live `.env` to name its commit, `BACKEND_TAG`. An unchanged unit keeps its pin, and the backend its `BACKEND_TAG`;
+nothing pinned is pulled for it, and the run prints `NOTE backend: nothing it is built from changed, so it keeps its
+image, built at <sha>`, or `NOTE subscription service: …`, `NOTE AI service: …`, `NOTE analytics service: …`, `NOTE
+roadmap service: …` and `NOTE journal service: …, sha256:…`. A kept backend still pulls every image of its services that
+no content ID pins (its embedder's at `BACKEND_TAG`, Caddy's, and PostgreSQL's at its digest), so a compose file that
+names another one finds it. Every other unit is pulled at the commit and pinned to the content ID it was pulled as, and
+the run says why: `NOTE <unit>: pulls this commit's image, since` this commit changes what it is built from, the live
+deployment holds no fingerprint for it (as on the first deploy on a host), pins no image for it or records no commit for
+it, or the image it is pinned to is not on this host. A service kept for want of an image at the commit keeps the live
+fingerprint too, so the next deploy pulls it again. A backend whose containers do not start under the promoted files
+stops the run with `FAIL backend containers did not start on the promoted files; .env.bak holds the previous .env`.
 
 `BACKEND_TAG` names the server's image, its embedder's and the server's Sentry release; a kept backend goes on
 reporting the commit it was built from. Each service's image carries its own release.
@@ -665,7 +675,7 @@ Every deploy still runs `docker compose up` for every service it deploys, and ev
 Compose recreates a container whose resolved configuration changed, on the image it is pinned to:
 a secret or variable a kept unit reads that changed in GitHub, or a change to its own definition in
 `docker-compose.yml`, recreates that unit's container, which the run then verifies like any other; one
-it does not read leaves it running. The one-shots `migrate`, `subscriptions-db`, `ai-db` and `roadmap-db` run again, and
+it does not read leaves it running. The one-shots `migrate`, `subscriptions-db`, `ai-db`, `roadmap-db` and `journal-db` run again, and
 `analytics-db` while `ANALYTICS_DB_PASSWORD` is set, and Caddy
 follows the rule below. An empty `ANALYTICS_DB_PASSWORD` leaves the analytics unit out of all of this: no pin, no pull,
 no `up` ([The analytics service](#the-analytics-service)).
@@ -713,7 +723,7 @@ the grace that container was created with, so a changed value holds from the dep
 `docker-compose.yml` names the PostgreSQL image once, by digest, for `db` and the one-shots beside it. An image
 published under `postgres:16` reaches production only when a pull request changes that digest, and so does a setting of
 the server, in `db`'s `command`. Either one recreates `db` on the deploy that ships it. Every connection closes; the
-backend's server and the subscription, AI, analytics and roadmap services keep running and open new ones once it answers.
+backend's server and every service beside it keep running and open new ones once it answers.
 Its log holds no value of a refused row: `log_error_verbosity=terse` keeps an error's `DETAIL`, `HINT` and `CONTEXT` out
 of it, while the client still gets them. The log keeps each failed statement as it was sent, so a statement binds a
 person's words and never writes them out, and neither `log_statement` nor `log_min_duration_statement` is turned on, as
@@ -809,7 +819,7 @@ alone, and 404s every other path; no App Store Connect setting sends notificatio
   as it reads the site's pause: the door closed by hand for a check (Ops · subscriptions `door-close`, `door-drill`,
   in the service's [runbook](../../services/subscriptions/RUNBOOK.md)). The internal port,
   8083, is published nowhere and no Caddy route names it. The internal listener binds `subscriptions-internal`,
-  the service's alias on `internal-doors`, an `internal: true` network it shares with the server and the roadmap service
+  the service's alias on `internal-doors`, an `internal: true` network it shares with the server and the product services
   alone, so Caddy and the embedder cannot reach it; its doors also ask for `SUBSCRIPTIONS_INTERNAL_TOKEN`
   ([below](#windmill-one-the-entitlement-copy)).
 - **Healthy** means the image's `HEALTHCHECK`, a `curl` of the internal listener's `/health` every 10 s,
@@ -847,19 +857,19 @@ The subscription service keeps its ledger in `windmill_subscriptions`, a databas
 cluster, owned by a role of the same name. The `subscriptions-db` one-shot provisions the database on
 every `docker compose up`, so on every deploy and against the existing volume, as `migrate` applies the
 schema. It runs `deploy/subscriptions-db/provision.sh` with the ledger's name, the variable holding its
-role's password and its rules; `ai-db` runs the same script for `windmill_ai`, `roadmap-db` for `windmill_roadmap`, and
-`analytics-db` for `windmill_analytics`, with three more for its reader ([The reader of the backend's
+role's password and its rules; `ai-db` runs the same script for `windmill_ai`, `roadmap-db` for `windmill_roadmap`,
+`journal-db` for `windmill_journal`, and `analytics-db` for `windmill_analytics`, with three more for its reader ([The reader of the backend's
 database](#the-reader-of-the-backends-database)). The script lives in the folder every ledger one-shot mounts, among those the deploy ships
 and promotes with the compose file, so no folder of its own has to travel with them. Its `psql` connects as the
 backend does, as `windmill` over the network to the backend's database.
 
 1. It puts the rules in `deploy/subscriptions-db/pg_hba.conf` between lines starting
    `# BEGIN windmill_subscriptions` and `# END windmill_subscriptions` that each run replaces. The
-   ledgers' blocks (this one, `ai-db`'s `windmill_ai`, `roadmap-db`'s `windmill_roadmap` and `analytics-db`'s
-   `windmill_analytics`, with its reader's `windmill_analytics_reader`) lead the cluster's `pg_hba.conf` in the order of their names, so `windmill_ai`
+   ledgers' blocks (this one, `ai-db`'s `windmill_ai`, `roadmap-db`'s `windmill_roadmap`, `journal-db`'s
+   `windmill_journal` and `analytics-db`'s `windmill_analytics`, with its reader's `windmill_analytics_reader`) lead the cluster's `pg_hba.conf` in the order of their names, so `windmill_ai`
    stands first and any of the one-shots, run again with its rules as they are, writes the file it found. A marker
    names its block whole, so `windmill_analytics` never names `windmill_analytics_reader`. A live file holding a
-   block with no end, or a block marked as any name but those five, stops the run with the file as it was. The rewrite is written beside the live
+   block with no end, or a block marked as any name but those six, stops the run with the file as it was. The rewrite is written beside the live
    file and read by a Postgres the one-shot starts in its own `/tmp`, never the cluster's, with the
    rewrite as its `hba_file`; that Postgres's `pg_hba_file_rules` is what the checks below read, so
    comments, continued lines and included files count as they do for a connection. Every rule ahead
@@ -982,9 +992,9 @@ docker compose kill -s HUP db
 docker compose exec -T db psql -U windmill windmill -XAtc 'select 1'
 ```
 
-Until the next deploy puts the ledgers' rules back, `windmill` reaches `windmill_subscriptions`,
-`windmill_ai`, `windmill_analytics` and `windmill_roadmap`, and `windmill_analytics_reader` signs in to every database it may connect to,
-`postgres` among them, with no more than its privileges.
+Until the next deploy puts the ledgers' rules back, `windmill` reaches `windmill_subscriptions`, `windmill_ai`,
+`windmill_analytics`, `windmill_roadmap` and `windmill_journal`, and `windmill_analytics_reader` signs in to every
+database it may connect to, `postgres` among them, with no more than its privileges.
 
 ### Run it locally
 
@@ -1198,8 +1208,8 @@ docker compose exec db psql -U windmill windmill -c "SELECT epoch, seq FROM subs
 
 The frontend is the `web/` half of this monorepo — a static Vite SPA, no container, no registry.
 `.github/workflows/web.yml` tests, builds, and rsyncs `dist/` into `~/windmill/web/` on a push to
-`main`; Caddy serves it at `DOMAIN_APP`, path-routes `/v1/stores/*` to `subscriptions`, roadmap's paths to `roadmap`
-and the rest of `/v1` and `/oauth` to `server`. One origin, so the build bakes in no API host.
+`main`; Caddy serves it at `DOMAIN_APP`, path-routes `/v1/stores/*` to `subscriptions`, roadmap's paths to `roadmap`,
+journal's to `journal` and the rest of `/v1` and `/oauth` to `server`. One origin, so the build bakes in no API host.
 
 The build writes `.well-known/apple-app-site-association`, the file iOS reads before it opens a roadmap's link in the
 iPhone app ([Roadmap on iOS](../../docs/foundation/roadmap-ios.md) §4), from the secret `APPLE_TEAM_ID`, and the workflow
@@ -1215,7 +1225,7 @@ embedder's mount is empty and its `/health` reports the missing path.
 
 - `windmill_server` has no health route, so its container health check only confirms the port answers
   HTTP.
-- **The embedder** is up with nothing calling it: it is the journal service's, for Echoes
+- **The embedder** is called by the journal service alone, for Echoes
   ([journal-service.md](../../docs/foundation/journal-service.md) §7).
 
 ## Anonymous Coach access

@@ -5,7 +5,7 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
-use models::echo_models::EchoModels;
+use reqwest::Url;
 use serde_json::{Value, json};
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
@@ -25,8 +25,8 @@ pub struct Played {
 }
 
 impl Played {
-    // Served until the test's runtime ends, and Echoes' models over it as all three services.
-    pub async fn serve(answers: Vec<(u16, String)>) -> (Arc<Played>, EchoModels) {
+    // Served until the test's runtime ends, and the address it is served at.
+    pub async fn serve(answers: Vec<(u16, String)>) -> (Arc<Played>, Url) {
         let played = Arc::new(Played {
             asked: Mutex::new(Vec::new()),
             answers: Mutex::new(answers.into()),
@@ -37,24 +37,20 @@ impl Played {
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, routes).await });
 
-        // Whether an address ends in a slash or not is the operator's choice.
-        let url = |path: &str| format!("http://{address}{path}").parse().unwrap();
-        let models = EchoModels::new(url(""), "platform secret", url("/ai/"), url("/embedder"));
-        (played, models.unwrap())
+        (played, format!("http://{address}").parse().unwrap())
     }
 
     // An address where nothing listens.
-    pub async fn nowhere() -> EchoModels {
+    pub async fn nowhere() -> Url {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         drop(listener);
 
-        let url = || format!("http://{address}").parse().unwrap();
-        EchoModels::new(url(), "platform secret", url(), url()).unwrap()
+        format!("http://{address}").parse().unwrap()
     }
 
     // An address that lets go of its first request once a byte of it has come, and where nothing listens after it.
-    pub async fn gone_after_one() -> EchoModels {
+    pub async fn gone_after_one() -> Url {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move {
@@ -63,8 +59,7 @@ impl Played {
             connection.read_u8().await.unwrap();
         });
 
-        let url = || format!("http://{address}").parse().unwrap();
-        EchoModels::new(url(), "platform secret", url(), url()).unwrap()
+        format!("http://{address}").parse().unwrap()
     }
 
     pub fn asked(&self) -> Vec<Asked> {

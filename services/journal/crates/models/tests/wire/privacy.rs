@@ -4,6 +4,9 @@ use std::sync::{Arc, Mutex};
 use echoes::ids::AccountId;
 use echoes::ports::{CallId, Curator, Embedder, Pass, PassSigner, Segmenter};
 use echoes::versions::EmbedVersion;
+use models::ai_service::AiServiceClient;
+use models::embedder::EmbedderClient;
+use models::platform::PlatformClient;
 use serde_json::json;
 use tracing_subscriber::fmt::MakeWriter;
 
@@ -55,25 +58,30 @@ async fn no_line_holds_a_word_a_verdict_a_pass_or_the_name_of_a_call_however_a_c
             json!({"code": "too_large", "message": echoed}).to_string(),
         )],
         vec![(400, json!({ "code": echoed }).to_string())],
+        vec![(400, json!({ "code": "quokka" }).to_string())],
         vec![(200, format!("event: failed\ndata: {echoed}\n\n"))],
         vec![(500, echoed.to_owned())],
         vec![(404, echoed.to_owned())],
         vec![Played::broken_off()],
     ] {
-        let (_, models) = Played::serve(answers).await;
-        let pass = Pass::new("signed");
+        let (_, address) = Played::serve(answers).await;
+        let platform = PlatformClient::new(address.clone(), "platform secret").unwrap();
+        let ai_service = AiServiceClient::new(address.clone()).unwrap();
+        let embedder = EmbedderClient::new(address).unwrap();
+        let pass = Pass::new("signed").unwrap();
         let call = CallId::new([7; 16]);
 
-        let _ = models.sign(&AccountId::new("John")).await;
-        let _ = models.find_starts(&pass, &call, echoed).await;
-        let _ = models.judge(&pass, &call, &question()).await;
-        let _ = models.embed(&EmbedVersion::new("one"), &[echoed]).await;
+        let _ = platform.sign(&AccountId::new("John")).await;
+        let _ = ai_service.find_starts(&pass, &call, echoed).await;
+        let _ = ai_service.judge(&pass, &call, &question()).await;
+        let _ = embedder.embed(&EmbedVersion::new("one"), &[echoed]).await;
     }
 
     let lines = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
-    for code in ["completed", "too_large", "unreadable", "broken"] {
+    for code in ["completed", "too_large", "unknown", "unreadable", "broken"] {
         for step in ["cut", "judge"] {
-            let line = format!("journal.echo.call step=\"{step}\" code=\"{code}\" asks=");
+            let line =
+                format!("operation=\"journal.echo.call\" step=\"{step}\" code=\"{code}\" asks=");
             assert!(lines.contains(&line), "no {line} in {lines}");
         }
     }

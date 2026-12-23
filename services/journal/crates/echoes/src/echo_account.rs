@@ -169,6 +169,16 @@ impl EchoAccount {
         self.cuts.count_in(now.month()) < EchoAccount::BACKLOG_CUTS_A_MONTH
     }
 
+    // Whether it was served nothing for a day in which a page was ready and neither a refusal nor a limit kept it waiting.
+    pub fn is_neglected(&self, oldest_ready_at: EpochMillis, now: EpochMillis) -> bool {
+        let waits_since = self.served_at.max(oldest_ready_at);
+
+        waits_since.plus_millis(EpochMillis::DAY_MILLIS) <= now
+            && self.may_be_served(now)
+            && self.may_look_back(now)
+            && self.may_cut_backlog(now)
+    }
+
     // The account after the person's answer, or none where that is not later than the one held.
     pub fn hear(self, answer: EchoesAnswer) -> Option<EchoAccount> {
         let is_later = self.answer.is_none_or(|held| held.answered_at < answer.answered_at);
@@ -251,7 +261,8 @@ impl EchoAccount {
             | Refusal::PassExpired
             | Refusal::PassRefused
             | Refusal::Unexpected
-            | Refusal::EchoesOff => self,
+            | Refusal::EchoesOff
+            | Refusal::Stopping => self,
         }
     }
 }

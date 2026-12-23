@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use echoes::ids::AccountId as EchoAccountId;
 use pages::day::Day;
 use pages::document::Document;
@@ -25,22 +27,22 @@ impl StoredPages {
             .map_err(|error| StoreFault::adapter(JournalBinding::PRODUCT, &error))
     }
 
-    pub async fn find_document<R: ReadTransaction>(
+    // The pages of these days as they stand. A day without one is left out.
+    pub async fn find_documents<R: ReadTransaction>(
         &self,
         read: &mut R,
         account: &EchoAccountId,
-        day: Day,
-    ) -> Result<Option<Document>, StoreFault> {
+        days: &[Day],
+    ) -> Result<HashMap<Day, Document>, StoreFault> {
         let page_type = self.codec.declarations().type_decl(JournalType::Page);
         let scope = self.codec.declarations().account_scope(&Self::account(account)?);
-        let id = RecordId::named(&day.text());
+        let ids: Vec<RecordId> = days.iter().map(|day| RecordId::named(&day.text())).collect();
 
-        let rows = read.find_rows_by_ids(&scope, page_type, &[id]).await?;
-        let Some(row) = rows.first() else {
-            return Ok(None);
-        };
+        let mut documents = HashMap::new();
+        for row in &read.find_rows_by_ids(&scope, page_type, &ids).await? {
+            documents.extend(self.codec.page(&scope, row)?);
+        }
 
-        let page = self.codec.page(&scope, row)?;
-        Ok(page.map(|(_, document)| document))
+        Ok(documents)
     }
 }

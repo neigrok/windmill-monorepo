@@ -10,7 +10,7 @@ use sync_server::ports::principal::{Session, SessionId, SessionToken};
 use url::Url;
 
 use crate::credentials::credential::{
-    Audience, Credential, CredentialId, CredentialSource, McpCredential, McpKind,
+    AppSession, Audience, Credential, CredentialId, CredentialSource, McpCredential, McpKind,
 };
 use crate::errors::PlatformError;
 use crate::product::Product;
@@ -84,7 +84,7 @@ impl PlatformCredentials {
         match (resolution, audience) {
             (ResolutionIn::Unknown, Audience::App | Audience::Mcp) => Ok(None),
             (ResolutionIn::Session(session), Audience::App | Audience::Mcp) => {
-                let session = Session::try_from(session)?;
+                let session = AppSession::try_from(session)?;
                 Ok(Some(Credential::Session(session)))
             }
             (ResolutionIn::McpKey(_), Audience::App) => Err(PlatformError::Foreign {
@@ -142,6 +142,9 @@ struct SessionIn {
     id: String,
     account: String,
     expires_at: u64,
+    // Told only to a product that asks whose the session is: one told nothing takes it for anyone's.
+    #[serde(default)]
+    owner: bool,
 }
 
 #[derive(Deserialize)]
@@ -177,17 +180,18 @@ impl McpIn {
 }
 
 // A session whose account or expiry the engine cannot hold is a misshapen answer, never papered over.
-impl TryFrom<SessionIn> for Session {
+impl TryFrom<SessionIn> for AppSession {
     type Error = PlatformError;
 
     fn try_from(session: SessionIn) -> Result<Self, Self::Error> {
         let account = AccountId::new(&session.account).map_err(|_| PlatformError::Misshapen)?;
         let expires_at = EpochMs::new(session.expires_at).ok_or(PlatformError::Misshapen)?;
 
-        Ok(Session::new(
-            SessionId::new(&session.id),
-            account,
-            expires_at,
+        let id = SessionId::new(&session.id);
+
+        Ok(AppSession::new(
+            Session::new(id, account, expires_at),
+            session.owner,
         ))
     }
 }
@@ -232,6 +236,13 @@ mod tests {
                                 "account": "John Doe",
                                 "expiresAt": 200_000,
                                 "label": "Big laptop",
+                            }),
+                            (Some("owner-web"), _) => json!({
+                                "kind": "session",
+                                "id": "s-owner-web",
+                                "account": "Mary Major",
+                                "expiresAt": 200_000,
+                                "owner": true,
                             }),
                             (Some("john-key"), Some("mcp")) => json!({
                                 "kind": "mcpKey",
@@ -324,6 +335,7 @@ mod tests {
         for (token, audience) in [
             ("john-web", Audience::App),
             ("john-web", Audience::Mcp),
+            ("owner-web", Audience::App),
             ("john-key", Audience::App),
             ("john-key", Audience::Mcp),
             ("john-oauth", Audience::App),
@@ -345,11 +357,13 @@ mod tests {
             .push(unreachable.resolve_token(&SessionToken::new("john-web"), Audience::App).await);
 
         let john = AccountId::new("John Doe").unwrap();
-        let john_web = Credential::Session(Session::new(
-            SessionId::new("s-john-web"),
-            john.clone(),
-            EpochMs::new(200_000).unwrap(),
-        ));
+        let session = |id: &str, account: &AccountId| {
+            let expires_at = EpochMs::new(200_000).unwrap();
+            Session::new(SessionId::new(id), account.clone(), expires_at)
+        };
+        let john_web = Credential::Session(AppSession::new(session("s-john-web", &john), false));
+        let mary = AccountId::new("Mary Major").unwrap();
+        let owner_web = Credential::Session(AppSession::new(session("s-owner-web", &mary), true));
         let john_key = Credential::Mcp(McpCredential::new(
             McpKind::Key,
             CredentialId::new("k-john"),
@@ -371,6 +385,7 @@ mod tests {
             [
                 Ok(Some(john_web.clone())),
                 Ok(Some(john_web)),
+                Ok(Some(owner_web)),
                 Ok(None),
                 Ok(Some(john_key)),
                 Ok(None),

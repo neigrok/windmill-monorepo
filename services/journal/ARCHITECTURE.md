@@ -9,7 +9,8 @@ Journal's backend. Specification:
 Two domain crates: `pages`, what a journal page is to the service, and `echoes`, which older passages a page echoes and
 what is owed for it. Neither holds I/O, reads a clock, or knows JSON or an engine type. Two crates put journal on the sync
 library: `binding` and `storage`. Two more are Echoes at work: `models`, the services it asks, and `actions`, its worker's
-steps and what the doors will call. The doors come later, and with them the program that runs any of it.
+steps and what the doors call. `server` puts them together on the shared [service shell](../../packages/service/ARCHITECTURE.md)
+as the binary `windmill-journal`; [RUNBOOK.md](RUNBOOK.md) says how to operate it.
 
 ### `pages`
 
@@ -50,12 +51,18 @@ Its second half decides what is owed, when, and for whom:
 - **Echo account** (`echo_account.rs`): the person's answer, until when the account is held back, and what it has
   spent. A part of each day's judgements is kept for pages saved in it.
 - **Answers** (`answers.rs`): every way a call can fail, whether it was paid for, and how long the worker pauses.
+- **Page cut** (`page_cut.rs`): a claimed page's passages and what they were cut from, and whether that cut was paid for: a
+  body of one passage at most is its own.
 - **Derivation** (`derivation.rs`): `DueAccount` chooses the next claim, what was just saved first and every cut before
-  a judgement, and `Claim` turns each step's outcome into a batch.
+  a judgement, and `Claim` turns each step's outcome into a batch. None stores a passage or an echo where the account is off.
 - **Page saves** (`page_saves.rs`): what an admission's pages are to Echoes. A deleted page loses its passages and the
   pairs waved apart on it, and the later days are looked at again. What was edited out goes at the next cut, or at once
   while Echoes is off.
 - **Signals** (`signals.rs`): what the reader did with an echo. One waved away is a `Dismissal` of its two texts.
+- **Standing** (`standing.rs`): the echoes a page has, and `EchoList`, those a reader is shown: not one waved away, not one
+  whose older page no longer says it, and with the occurrence that is meant where the passage lies where it was cut.
+- **Owed work** (`owed_work.rs`): how much is owed to those who said yes, and for how many of them nothing was done in a day
+  though nothing kept it waiting.
 - **Batch** (`batch.rs`): all that one step or one admission stores, whole or not at all. `Sweep` is a change to more
   pages than it names: `EchoBatch::locks` says which pages the writer has to hold, and `saved_pages` what it saves of them.
 - **Ports** (`ports.rs`): what the models and the storage implement. The tables are read by a port each and written by
@@ -91,14 +98,16 @@ port of them.
 
 ### `models`
 
-`EchoModels`, one HTTP client behind the four model ports. It holds no pass, retries nothing but one call that broke off,
-and reads every answer by its code.
+A client for each service, which alone holds its address and its secret, on one `ServiceClient` (`service_client.rs`): it
+follows no redirect, takes no proxy from the environment and reads an answer up to the size that its service gives. None
+holds a pass or retries anything but one call that broke off, and every answer is read by its code.
 
 - **Platform** (`platform.rs`): a pass for one account and one call, or whether the person, the account or the platform is
   why there is none.
 - **AI service** (`ai_service.rs`, `answer_stream.rs`): the segmenter's question and the curator's, on the text door. A
   call that broke off is asked again under its name within the same 660 seconds, and is charged once. `CallEnd` is what
-  each word of the wire means to Echoes. One line a call: its step, code, asks and duration.
+  each word of the wire means to Echoes, and what it means after a call that broke off. One line a call: its step, code, asks
+  and duration, the code `unknown` for a word that the wire does not have.
 - **Embedder** (`embedder.rs`): its version, and vectors that have to be of that version.
 
 ### `actions`
@@ -107,14 +116,34 @@ Each loads what it decides on with the store's epoch, has `echoes` decide, and s
 write, which a push and an erasure wait for. A row that moved meanwhile has the action load and decide again, three times at
 most; an account that was erased meanwhile ends it.
 
-- **Derive echoes** (`derive_echoes.rs`): one pass of the worker, and how long to rest after it. It gives back the claims
-  that a cut pass left, then has one page claimed, cut and judged, or refused. Its pause after a refusal is in memory.
+- **Derive echoes** (`derive_echoes.rs`): one pass of the worker, and how long to rest after it. It ends the claims that a
+  cut pass left as calls without an answer, then has one page claimed, cut and judged, or refused, and begins no step once it
+  is told to stop. Its pause after a refusal is in memory, and set before the refusal is stored.
 - **Claim derivation, cut page, judge page, refuse call** (`claim_derivation.rs`, `cut_page.rs`, `judge_page.rs`,
   `refuse_call.rs`): the steps of one derivation. The call is made once, before the write that may have to be tried again.
 - **Release claims, reopen outdated** (`release_claims.rs`, `reopen_outdated.rs`): what a pass does before and beside them.
 - **Answer echoes, signal echoes** (`answer_echoes.rs`, `signal_echoes.rs`): the person's yes or no, and what they did with
   an echo. Either may be told twice.
-- **Calls** (`calls.rs`): a paid call under a pass signed for it alone, signed once more where that expired.
+- **Compare page** (`compare_page.rs`): a page beside the account's newest 20,000 passages, and what was chosen of them, on a
+  thread of its own. The worker and the explanation take turns, since the passages fill tens of megabytes.
+- **List echoes, explain page** (`list_echoes.rs`, `explain_page.rs`): what the apps show, and why a page has the echoes it
+  has, by choosing again among what is stored. Neither calls a model or writes.
+- **Measure owed work** (`measure_owed_work.rs`): what the watch asks every hour.
+- **Calls** (`calls.rs`): `SignedCalls`, a paid call under a pass signed for it alone, signed once more where that expired. The
+  segmenter's question and the curator's are each a `PaidQuestion`, so a step depends on the one it asks.
+
+### `server`
+
+What journal adds to the host that every product's service starts by, composed in `service.rs`:
+
+- **Public routes** (`public/routes/`, one file each): the list of echoes, the four signals and the owner's explanation,
+  behind the shell's admission of an app. `errors.rs` gives each refusal its status and code.
+- **Internal door** (`internal/routes/answer_echoes.rs`): the person's answer about Echoes. The accounts' and credentials'
+  doors are the shell's.
+- **Echoes' worker** (`echoes_worker.rs`): a `Worker` whose pass is `DeriveEchoes`. It tells each derivation once and rests
+  after a store that did not answer; the loop, the panic and the stop are the shell's.
+- **Owed watch** (`owed_watch.rs`): a `Worker` that tells every hour what is owed, and reports work that nobody did.
+- **Config** (`config.rs`): the shell's settings, and where the AI service and the embedder are.
 
 ## Tests
 
@@ -139,6 +168,10 @@ three devices that type on one page, which `fuzz.mjs` draws and the JS reference
 looks for a person's words in every line that was logged. `actions/tests/postgres` runs the worker beside the engine on a
 database of its own, with the platform, the AI service and the embedder played: a page pushed gets its echo, and whatever is
 saved, deleted or erased while a call is out takes nothing from its answer.
+
+`tests/api` runs the whole service on ports of its own over a database of its own, beside the same played services, and is
+laid out as the routes are. `logs.rs` asks every door and has a call end in every way, then looks for each word, rating, pass
+and call in all that was logged, and holds the list of the fields a line may have.
 
 The PostgreSQL tests are built where `JOURNAL_TEST_DATABASE_URL` names a server on which the role may create databases:
 

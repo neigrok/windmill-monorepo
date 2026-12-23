@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-# The roadmap-db one-shot (the rules in deploy/roadmap-db, run by deploy/subscriptions-db/provision.sh) on the production
-# compose's Postgres 16 beside the other ledgers: windmill_roadmap admits its own role alone, that role reaches no other
-# database, and the backend and each ledger keep theirs. Each test runs on a volume of its own. Needs Docker with compose.
+# The one-shot of each product's database (the rules in deploy/<product>-db, run by deploy/subscriptions-db/provision.sh)
+# on the production compose's Postgres 16 beside the other ledgers: a product's database admits its own role alone, that
+# role reaches no other database, and the backend and each ledger keep theirs. Each test runs on a volume of its own.
+# Needs Docker with compose.
 import os
 from pathlib import Path
 import secrets
@@ -14,24 +15,24 @@ import unittest
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 
 
-class RoadmapDbTest(unittest.TestCase):
+class ProductDbTest(unittest.TestCase):
     # A failure shows the whole pg_hba.conf it met.
     maxDiff = None
 
     def setUp(self):
-        directory = tempfile.TemporaryDirectory(prefix="roadmap-db-test-")
+        directory = tempfile.TemporaryDirectory(prefix="product-db-test-")
         self.addCleanup(directory.cleanup)
         self.project = Path(directory.name)
         shutil.copy(DEPLOY / "docker-compose.yml", self.project)
-        for folder in ("subscriptions-db", "ai-db", "analytics-db", "roadmap-db"):
+        for folder in ("subscriptions-db", "ai-db", "analytics-db", "roadmap-db", "journal-db"):
             shutil.copytree(DEPLOY / folder, self.project / folder)
 
         self.passwords = {"windmill": secrets.token_hex(16), "windmill_subscriptions": secrets.token_hex(32),
                           "windmill_ai": secrets.token_hex(32), "windmill_analytics": secrets.token_hex(32),
-                          "windmill_roadmap": secrets.token_hex(32)}
+                          "windmill_roadmap": secrets.token_hex(32), "windmill_journal": secrets.token_hex(32)}
         self.write_env(self.passwords)
 
-        self.name = "roadmap-db-test-" + secrets.token_hex(4)
+        self.name = "product-db-test-" + secrets.token_hex(4)
         self.addCleanup(self.compose, "down", "-v", "--remove-orphans", check=False)
         self.compose("up", "-d", "--wait", "db")
         self.compose("exec", "-T", "db", "psql", "-XAq", "-v", "ON_ERROR_STOP=1", "-U", "windmill", "windmill",
@@ -76,36 +77,42 @@ class RoadmapDbTest(unittest.TestCase):
         return outcome(network), outcome(socket)
 
     def test_without_its_password_it_provisions_nothing(self):
-        self.write_env({**self.passwords, "windmill_roadmap": ""})
+        self.write_env({**self.passwords, "windmill_roadmap": "", "windmill_journal": ""})
         before = self.hba()
 
-        result = self.provision("roadmap-db")
+        for product in ("roadmap", "journal"):
+            with self.subTest(product):
+                result = self.provision(product + "-db")
 
-        roles = self.reach("windmill", "windmill", "select count(*) from pg_roles where rolname = 'windmill_roadmap'")
-        self.assertEqual((result.returncode, result.stdout, result.stderr.strip().splitlines()[-1], roles),
-                         (1, "", "FAIL windmill_roadmap database: ROADMAP_DB_PASSWORD is not set", ("0", "0")))
-        self.assertEqual(self.hba(), before)
+                roles = self.reach("windmill", "windmill",
+                                   f"select count(*) from pg_roles where rolname = 'windmill_{product}'")
+                unset = f"FAIL windmill_{product} database: {product.upper()}_DB_PASSWORD is not set"
+                self.assertEqual((result.returncode, result.stdout, result.stderr.strip().splitlines()[-1], roles),
+                                 (1, "", unset, ("0", "0")))
+                self.assertEqual(self.hba(), before)
 
-    def test_after_the_other_ledgers_it_admits_its_own_role_alone_and_theirs_stay_closed_to_it(self):
-        one_shots = ("subscriptions-db", "ai-db", "analytics-db", "roadmap-db")
-        ledgers = ["windmill_ai", "windmill_analytics", "windmill_roadmap", "windmill_subscriptions"]
+    def test_after_the_other_ledgers_each_admits_its_own_role_alone_and_theirs_stay_closed_to_it(self):
+        one_shots = ("subscriptions-db", "ai-db", "analytics-db", "roadmap-db", "journal-db")
+        ledgers = ["windmill_ai", "windmill_analytics", "windmill_journal", "windmill_roadmap", "windmill_subscriptions"]
+        products = ["windmill_roadmap", "windmill_journal"]
 
         first = [self.provision(one_shot).returncode for one_shot in one_shots]
         written = self.hba()
         again = [self.provision(one_shot) for one_shot in one_shots]
 
-        self.assertEqual((first, [result.returncode for result in again]), ([0] * 4, [0] * 4))
-        self.assertEqual(again[-1].stdout,
-                         "PASS windmill_roadmap database: provisioned, refused to the backend role (rules unchanged)\n")
+        self.assertEqual((first, [result.returncode for result in again]), ([0] * 5, [0] * 5))
+        self.assertEqual([result.stdout for result in again[-2:]],
+                         [f"PASS {product} database: provisioned, refused to the backend role (rules unchanged)\n"
+                          for product in products])
         self.assertEqual(self.hba(), written)
         blocks = [line.split(":")[0] for line in written.splitlines() if line.startswith(("# BEGIN ", "# END "))]
         self.assertEqual(blocks, [f"# {edge} {ledger}" for ledger in ledgers for edge in ("BEGIN", "END")])
 
-        others = [role for role in self.passwords if role != "windmill_roadmap"]
-        refused = {**{(role, "windmill_roadmap"): self.reach(role, "windmill_roadmap") for role in others},
-                   **{("windmill_roadmap", database): self.reach("windmill_roadmap", database)
-                      for database in (*others, "postgres")}}
-        self.assertEqual(refused, {pair: ("rejected", "rejected") for pair in refused})
+        for product in products:
+            others = [role for role in self.passwords if role != product]
+            refused = {**{(role, product): self.reach(role, product) for role in others},
+                       **{(product, database): self.reach(product, database) for database in (*others, "postgres")}}
+            self.assertEqual(refused, {pair: ("rejected", "rejected") for pair in refused})
         self.assertEqual({ledger: self.reach(ledger, ledger) for ledger in ledgers},
                          {ledger: (ledger, ledger) for ledger in ledgers})
         self.assertEqual(self.reach("windmill", "windmill", "select count(*) from backend_rows"), ("3", "3"))

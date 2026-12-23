@@ -22,6 +22,7 @@ async fn a_product_with_no_mcp_has_no_mcp_route_document_or_policy() {
         let binding = ProbeBinding::new().unwrap().into_binding();
 
         let host = Host::start(&settings, Arc::new(WallClock), binding, &MIGRATOR).await.unwrap();
+        let agents = host.agent_turns().map(|_| ()).map_err(|refused| refused.to_string());
         let served = Served::new(host.listen(Router::new(), Router::new()).await.unwrap());
 
         let mut answers = Vec::new();
@@ -45,6 +46,13 @@ async fn a_product_with_no_mcp_has_no_mcp_route_document_or_policy() {
         served.stop().await.unwrap();
         let listed = || "https://windmill.works".to_owned();
         assert_eq!(answers, [(200, listed()), (404, listed()), (404, listed())]);
+        assert_eq!(
+            agents,
+            Err(
+                "the orchard service keeps no room for agents: a product that serves them says so by `with_agents`"
+                    .to_owned()
+            )
+        );
     })
     .await;
 }

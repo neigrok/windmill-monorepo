@@ -124,7 +124,7 @@ impl Service {
         let pages = PageRoutes::new(web_root, app_origin.clone(), shared_roadmap, gallery());
         let public = Router::new().merge(routes::router(app)).merge(pages::routes::router(pages));
 
-        let tools = served_tools(&host, &codec, app_origin);
+        let tools = served_tools(&host, &codec, app_origin)?;
         let pass = PgListingPass::new(store, codec, Arc::clone(host.clock()));
         let running = host
             .with_mcp(config.mcp(), tools)?

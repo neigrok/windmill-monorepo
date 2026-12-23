@@ -1,23 +1,14 @@
-use actions::derive_echoes::{DerivationEnd, Passed};
 use actions::errors::CommitFailure;
 use echoes::batch::EchoBatch;
 use echoes::echo_account::{EchoAccount, EchoesAnswer};
 use echoes::echo_page::EchoPage;
 use echoes::errors::OptimisticLockingError;
 use echoes::ids::AccountId;
-use echoes::work::Work;
 use pages::clock::EpochMillis;
 use pages::day::Day;
 use pages::document::{Document, Source};
 
 use crate::journals::Journals;
-
-fn derived(end: DerivationEnd) -> Passed {
-    Passed::Derived {
-        work: Work::Derive,
-        end,
-    }
-}
 
 #[tokio::test]
 async fn a_page_saved_while_a_call_is_out_takes_nothing_from_its_answer() {
@@ -45,9 +36,9 @@ async fn a_page_saved_while_a_call_is_out_takes_nothing_from_its_answer() {
             .await;
 
         // Its older versions keep the words of each, and the passages those of the last cut that landed.
-        assert_eq!(cut, derived(DerivationEnd::Lost));
+        assert_eq!(cut, "saved derive: lost");
         assert_eq!(held_after_the_cut, ["sync.text_revisions"]);
-        assert_eq!(judged, derived(DerivationEnd::Lost));
+        assert_eq!(judged, "saved derive: lost");
         assert_eq!(journals.echoes().await, [""; 0]);
         assert_eq!(
             journals.pages().await,
@@ -91,7 +82,7 @@ async fn the_words_of_a_page_deleted_while_a_call_is_out_come_back_through_no_wr
             ends.push(passed);
         }
 
-        assert_eq!(ends, [derived(DerivationEnd::Lost); 3]);
+        assert_eq!(ends, ["saved derive: lost"; 3]);
         assert_eq!(journals.tables_holding(&["quokka"]).await, [""; 0]);
 
         // The page that is judged stands, and the one it is about to echo goes.
@@ -104,9 +95,50 @@ async fn the_words_of_a_page_deleted_while_a_call_is_out_come_back_through_no_wr
             })
             .await;
 
-        assert_eq!(judged, derived(DerivationEnd::Done));
+        assert_eq!(judged, "saved derive: 1 cut, 1 proposed, 1 kept");
         assert_eq!(journals.echoes().await, [""; 0]);
         assert_eq!(journals.tables_holding(&["cello"]).await, [""; 0]);
+    })
+    .await;
+}
+
+// Each page was written while Echoes was off, so none of its words is in a table of Echoes' before its cut.
+#[tokio::test]
+async fn a_no_told_while_a_call_is_out_keeps_what_the_call_brings_out_of_every_table() {
+    Journals::with("no_meanwhile", async |journals| {
+        let mut ends = Vec::new();
+        for (account, step, words) in [
+            ("Jane", "cut", "marta saw a quokka. it rained."),
+            ("John", "embed", "marta saw a quokka. it rained."),
+            ("Mary", "judge", "marta fed a wombat. it rained."),
+        ] {
+            journals.answer(account, true).await;
+            journals.write_page(account, "2026-03-01", "marta played the cello.").await;
+            journals.wait_seconds(1);
+            journals.answer(account, false).await;
+            journals.save(account, &[("2026-10-01", "", words)]).await;
+            journals.wait_seconds(3_600);
+            journals.answer(account, true).await;
+
+            let passed = journals
+                .work_while(step, async |journals| {
+                    journals.wait_seconds(1);
+                    journals.answer(account, false).await;
+                })
+                .await;
+            ends.push(passed);
+        }
+        let while_off = journals.work().await;
+
+        assert_eq!(ends, ["saved derive: lost"; 3]);
+        assert_eq!(while_off, [""; 0]);
+        assert_eq!(journals.tables_holding(&["quokka"]).await, ["sync.rows"]);
+        // Mary's was cut before her no, and that stands as every cut does.
+        assert_eq!(journals.echoes().await, [""; 0]);
+        assert_eq!(
+            journals.tables_holding(&["wombat"]).await,
+            ["journal.spans", "sync.rows"]
+        );
     })
     .await;
 }
@@ -129,7 +161,7 @@ async fn a_cut_whose_older_passages_were_deleted_meanwhile_is_made_without_them(
             })
             .await;
 
-        assert_eq!(passed, derived(DerivationEnd::Done));
+        assert_eq!(passed, "saved derive: 1 cut, 0 proposed, 0 kept");
         assert_eq!(journals.tables_holding(&["quokka"]).await, [""; 0]);
         assert_eq!(
             journals.tables_holding(&["it rained all day."]).await,
@@ -156,7 +188,7 @@ async fn an_account_erased_while_a_call_is_out_is_in_no_table_after_it() {
             let passed =
                 journals.work_while(step, async |journals| journals.erase(account).await).await;
 
-            assert_eq!(passed, derived(DerivationEnd::Lost));
+            assert_eq!(passed, "saved derive: lost");
             assert_eq!(journals.tables_holding(&["marta"]).await, [""; 0]);
             assert_eq!(journals.accounts().await, [""; 0]);
             assert_eq!(journals.pages().await, [""; 0]);

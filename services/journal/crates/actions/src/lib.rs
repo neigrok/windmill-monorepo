@@ -1,10 +1,14 @@
 pub mod answer_echoes;
 pub mod calls;
 pub mod claim_derivation;
+pub mod compare_page;
 pub mod cut_page;
 pub mod derive_echoes;
 pub mod errors;
+pub mod explain_page;
 pub mod judge_page;
+pub mod list_echoes;
+pub mod measure_owed_work;
 pub mod refuse_call;
 pub mod release_claims;
 pub mod reopen_outdated;

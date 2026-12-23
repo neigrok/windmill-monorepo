@@ -1,0 +1,169 @@
+# Operating the journal service
+
+The [architecture](ARCHITECTURE.md) describes the crates; the [specification](../../docs/foundation/journal-service.md)
+the doors, the store and Echoes. Production runs it on a database of its own, and Caddy routes journal's paths to it. How it
+is deployed, its secrets and its database are in
+[backend/deploy/README.md](../../backend/deploy/README.md#the-product-services). What every product's service does the same
+way is said once, in [roadmap's runbook](../roadmap/RUNBOOK.md): the start and the stop, the health check, the doors of the
+accounts and the credentials, and the public layer. Read `journal` there for `roadmap`, 8090 for 8086 and 8091 for 8087.
+
+Never paste a session token, a cookie, `JOURNAL_PLATFORM_SECRET`, `JOURNAL_INTERNAL_SECRET`, `JOURNAL_ADMIN_TOKEN` or a
+client's address into tickets, chat or logs, nor an answer of the explain door, which holds a person's words. The service's
+own lines name none of them.
+
+## Build and local checks
+
+From `services/journal`:
+
+```sh
+./check-dependencies.sh
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+```
+
+The tests that need a PostgreSQL are built where `JOURNAL_TEST_DATABASE_URL` names a server on which the role may create
+databases. Each makes a `journals_…` database of its own and drops it, even when it fails:
+
+```sh
+JOURNAL_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' cargo test --locked
+```
+
+The image builds from the repository root, with the shared packages and the contract as named contexts:
+
+```sh
+docker build --build-context sync=packages/sync --build-context service=packages/service \
+  --build-context contract=packages/api-contract -t windmill-journal services/journal
+```
+
+## Configuration
+
+| Variable | Default | Holds |
+|---|---|---|
+| `JOURNAL_DATABASE_URL` | required | `postgres://` or `postgresql://` URL of the service's database. Never a pooler that pools by transaction: the store's claim is its session's |
+| `JOURNAL_PUBLIC_ADDRESS` | `0.0.0.0:8090` | the public listener, which only Caddy reaches |
+| `JOURNAL_INTERNAL_ADDRESS` | `0.0.0.0:8091` | the internal listener. Production names the service's alias on `internal-doors`, `journal-internal:8091`, so it answers there only |
+| `JOURNAL_ENGINE_CONNECTIONS` | `8` | the engine's pool, one worker for each connection. Production sets `4` ([Memory](#memory)) |
+| `JOURNAL_DOOR_CONNECTIONS` | `4` | the pool of hello, the doors' own reads and Echoes. Production sets `3` |
+| `JOURNAL_DOORS_HELD_MIB` | `256` | the MiB requests may hold, all of it the doors', since journal serves no agents. `68` or more, the longest answer. Production sets `128` ([Memory](#memory)) |
+| `WINDMILL_APP_URL` | required | the app's origin, the first the CORS layer lists |
+| `WINDMILL_ALLOWED_ORIGINS` | none | more origins, comma-separated, each as a browser sends it |
+| `JOURNAL_PLATFORM_URL` | required | the C++ backend's internal listener, such as `http://server:8081`: sessions, and a pass for each paid call |
+| `JOURNAL_PLATFORM_SECRET` | required | the shared secret those doors take, sent as `Authorization: Bearer` |
+| `JOURNAL_INTERNAL_SECRET` | required | the shared secret this service's internal doors take from the C++ backend |
+| `JOURNAL_AI_SERVICE_URL` | required | the AI service's public listener, such as `http://ai:8084`, which cuts pages and judges them |
+| `JOURNAL_EMBEDDER_URL` | required | Windmill's embedder, such as `http://embedder:8081`, which places passages |
+| `JOURNAL_ADMIN_TOKEN` | none | what the owner sends beside their session to have a page explained. Without it the door is closed to everyone |
+| `SENTRY_DSN`, `SENTRY_RELEASE`, `SENTRY_ENVIRONMENT` | none | where errors are reported; the image sets the release |
+
+A variable the service cannot start by stops it before it listens: one line on stderr,
+`windmill-journal: <variable> <what it must hold>`, and exit `1`. None of the three services it asks is asked at start: an
+unreachable platform shows first as `503`s, an unreachable embedder or AI service as Echoes that waits.
+
+In production the service holds at most 8 connections: the two pools and the session of the store's claim.
+
+## Memory
+
+Reaching the container's `mem_limit` kills the process, and `restart: unless-stopped` starts it again on the same store. So
+the numbers in [docker-compose.yml](../../backend/deploy/docker-compose.yml) are chosen together. The most they can take is a
+sum, in MiB:
+
+| | As deployed |
+|---|---|
+| at rest | 7 |
+| held by the doors (`JOURNAL_DOORS_HELD_MIB`) | 128 |
+| an answer each worker makes, 68 each, for 4 (`JOURNAL_ENGINE_CONNECTIONS`) | 272 |
+| buffers of 1 024 connections, 128 KiB each | 128 |
+| the page that Echoes compares with the account's newest 20 000 passages | 70 |
+| **the most** | **605** |
+| `mem_limit` | 704 |
+
+`backend/test/deploy/deploy_production_test.py` holds the table to the compose file and the library's limits. One page is
+compared at a time, whoever asks, and its passages are let go before the curator is asked, so its share is never there twice.
+
+Measured on 2026-12-23 on a Mac, by the process's physical footprint, with the settings deployed and an unoptimised build;
+the container was not measured yet. The answers were read by clients on the same machine:
+
+| Under way | Footprint | Its peak |
+|---|---|---|
+| nothing | 5 MiB | 5 MiB |
+| 6 pulls of 64 MiB at once, three times over (one scope named 64 times): 15 answered, 3 told `503` to ask again | 242 MiB | 470 MiB |
+| a page of 10 passages judged against 20 000 of 384 numbers | 13 MiB | 48 MiB |
+| a page of 100 | 23 MiB | 56 MiB |
+| a page of 1 000, about the longest there can be | 46 MiB | 74 MiB |
+
+The choice among the passages took under 2 s for the page of 100 and 12 s for that of 1 000, reading them included, with that
+one crate optimised. It runs on a thread of its own: of a listing asked every few milliseconds meanwhile the median took 3 to
+5 ms and the longest under 140, as long beside the page of 10 as beside that of 1 000.
+
+**On the host** the AI service and roadmap's, both at their limits, leave 346 MiB
+([roadmap's runbook](../roadmap/RUNBOOK.md#memory)). So all three at their limits at once are 358 MiB more than it has, and it
+has no swap. At rest this service takes about what roadmap's does.
+
+## Echoes
+
+Two workers run beside the doors. Neither has a queue in memory: what is owed is in `journal.echo_pages`, so a restart
+forgets nothing.
+
+**`echoes`** brings one page a pass one step on, and rests 5 s where nothing is due. A derivation leaves one line,
+`journal.echo.derive`, with its `cause` (`saved`, `match_changed`, `history_changed`, `version_moved`), its `work` (`derive`,
+`cut_alone`, `place_alone`) and its `outcome`:
+
+| `outcome` | Says |
+|---|---|
+| `ok` | how many passages were cut (`cut`), how many pairs were put to the curator (`proposed`) and how many are echoes (`kept`) |
+| `lost` | the page was saved, deleted or erased meanwhile, or the person turned Echoes off: nothing was stored |
+| `refused` | a call ended without an answer, or was not made, and `code` says why: `declined`, `unusable`, `provider_failed`, `embedder_failed`, `result_gone`, `no_answer`, `unexpected`; `subject_exhausted`, `account_busy`, `service_unavailable`; `pass_expired`, `pass_refused`, `echoes_off`, `account_gone`; `stopping` |
+| `waiting` | nothing was claimed: `no_embedder`, or `embedder_moving` where the embedder named another version twice in a row. It is asked again after a minute |
+| `transient` | the store did not answer; the worker rests 10 s |
+| `fault` | the store failed, or a row could not be read, with its `error`; the worker rests 5 minutes |
+
+Each paid call leaves a `journal.echo.call` line with its `step`, how often it was asked, its duration and its end as `code`:
+the AI service's own word, `unknown` for one that Echoes does not know, `unreadable`, or `broken` and `unreached` where no
+answer came. A `refused` line at `ERROR` is titled in Sentry by one of three names, so its history goes on: `journal.echo.derive`,
+`journal.echo.pass_refused`, `journal.echo.unexpected_answer`. What each code does to the page is the table in
+[journal-service.md §7.4](../../docs/foundation/journal-service.md#74-the-calls-and-the-persons-answer).
+
+**`echoes_watch`** leaves a `journal.echo.owed` line every hour: how many pages are `ready` and the `oldest_wait_ms`. It is an
+`ERROR` with `outcome=neglected` while an account that nothing holds back had a page ready for a day and nobody served it.
+After a downtime of a day the first such line says so too, and is true. A page that waits for a limit is not neglected.
+
+Nothing has to be done after an outage of the embedder or the AI service: pages stay due, wait longer each time, and are
+served once it answers. To see what an account's pages wait for:
+
+```sql
+select state, cause, count(*), min(to_timestamp(ready_at / 1000)) from journal.echo_pages
+where account = '<account>' group by 1, 2;
+select is_on, to_timestamp(held_until / 1000) as held_until, cardinality(judged_at) as judged, cuts
+from journal.echo_accounts where account = '<account>';
+```
+
+### The person's answer
+
+The C++ backend tells whether a person has Echoes on, and owes the call until it is acknowledged:
+
+```sh
+curl -fsS -X PUT -H "Authorization: Bearer $JOURNAL_INTERNAL_SECRET" -H 'Content-Type: application/json' \
+  -d '{"on": true, "answeredAt": 1798761600000}' http://127.0.0.1:8091/internal/accounts/<account>/echoes
+```
+
+`204`, also for an answer that is not later than the one held, which changes nothing. The stored answer only schedules: each
+paid call needs a pass, which the platform refuses while Echoes is off.
+
+### Why a page has its echoes
+
+For the owner's own pages alone:
+
+```sh
+curl -fsS -H "Authorization: Bearer <the owner's session>" -H "x-admin-token: $JOURNAL_ADMIN_TOKEN" \
+  https://<domain>/journal/v1/admin/echoes/explain/2026-10-01
+```
+
+- `page` is what is owed for it: its state, since when it is due, and the versions it was cut, placed and judged by.
+- `triggers` are its passages, each with the older ones that came near and what became of each (`fate`). They are chosen
+  again from what is stored now, so they can differ from what the curator was asked then. No model is asked and nothing is
+  written.
+- `echoes` are the ones it has, those the reader waved away among them.
+
+`403` without the token, or for a session that is not the owner's; `404` for a day Echoes knows no page of. It waits while
+the worker compares a page, since one page is compared at a time.

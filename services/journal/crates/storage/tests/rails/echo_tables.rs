@@ -5,6 +5,7 @@ use echoes::echo_account::{BacklogCuts, EchoAccount, EchoesAnswer};
 use echoes::echo_page::EchoPage;
 use echoes::errors::{BatchError, OptimisticLockingError};
 use echoes::ids::{AccountId, Version};
+use echoes::owed_work::Backlog;
 use echoes::passages::{Identity, IdentityHash, Passage};
 use echoes::ports::{
     BatchWriter, DismissalRepository, EchoAccountRepository, EchoPageRepository, EchoRepository,
@@ -12,7 +13,8 @@ use echoes::ports::{
 };
 use echoes::reconcile::{ReconciledPassages, StoredPassage};
 use echoes::selection::Dismissal;
-use echoes::signals::{EchoSignal, Reaction, StandingEcho};
+use echoes::signals::{EchoSignal, Reaction};
+use echoes::standing::StandingEcho;
 use echoes::versions::{CuratorVersion, EmbedVersion};
 use echoes::work::RecentJudgements;
 use pages::clock::EpochMillis;
@@ -103,6 +105,31 @@ async fn an_account_is_read_back_as_it_was_last_saved_and_waits_with_a_ready_pag
         );
         assert_eq!(waiting(&mut connection, 9_001, 0, 2).await, ["Max", "Mary"]);
         assert_eq!(waiting(&mut connection, 9_001, 2, 2).await, ["Jane"]);
+
+        let mut two_pages = EchoBatch::new();
+        for (day, saved_at) in [("2026-10-02", 500), ("2026-10-03", 9_000)] {
+            let document = Document::new("Small task".to_owned(), Source::Typed);
+            let saved_at = EpochMillis::new(saved_at);
+            let day = Day::new(day).unwrap();
+            two_pages.save_page(EchoPage::first(john.clone(), day, &document, saved_at));
+        }
+        tables.write(&mut *connection, &two_pages).await.unwrap();
+
+        let backlogs = tables.find_backlogs(&mut *connection, EpochMillis::new(9_000)).await;
+        let backlog = |name: &str, ready_count, oldest_ready_at| {
+            let oldest_ready_at = EpochMillis::new(oldest_ready_at);
+            Backlog::new(AccountId::new(name), ready_count, oldest_ready_at)
+        };
+        assert_eq!(
+            backlogs.unwrap(),
+            [
+                backlog("Jane", 1, 9_000),
+                backlog("John", 2, 8_500),
+                backlog("Mary", 1, 9_000),
+                backlog("Max", 1, 9_000),
+                backlog("Never asked", 1, 9_000),
+            ]
+        );
     })
     .await;
 }
@@ -227,22 +254,22 @@ async fn a_judgement_renews_what_it_keeps_takes_what_it_refuses_and_leaves_the_r
         }
         let told = |echoes: &[StandingEcho]| {
             let told = echoes.iter().map(|echo| {
-                let curator = echo.curator().as_str();
+                let curator = echo.worth().curator().as_str();
                 let curator = if curator == "next" { curator } else { "served" };
-                format!("{} {} {curator}", echo.match_day().text(), echo.relation())
+                format!("{} {} {curator}", echo.match_day().text(), echo.worth().relation())
             });
             let mut told: Vec<String> = told.collect();
             told.sort();
             told
         };
 
-        let first = tables.find_echoes(&mut *connection, &john, last).await.unwrap();
+        let first = tables.find_echoes(&mut *connection, &john, last..=last).await.unwrap();
         let mut batch = EchoBatch::new();
         let curation = worker.curation(&john, last, &[0.875, 0.5]).await;
         let curator = CuratorVersion::new("next");
         batch.write_echoes(&john, last, EchoesWrite::Curated { curation, curator });
         worker.write(&batch).await;
-        let second = tables.find_echoes(&mut *connection, &john, last).await.unwrap();
+        let second = tables.find_echoes(&mut *connection, &john, last..=last).await.unwrap();
 
         let served = ["2026-07-01 0.75 served", "2026-08-01 0.75 served", "2026-09-01 0.75 served"];
         assert_eq!(told(&first), served);
@@ -295,6 +322,33 @@ async fn a_judgement_renews_what_it_keeps_takes_what_it_refuses_and_leaves_the_r
         assert_eq!(dismissals(&[pair.trigger()]).await, HashSet::from([pair]));
         assert_eq!(dismissals(&[pair.matched()]).await, HashSet::new());
 
+        let reader = async |days: [&str; 2]| {
+            let mut connection = pool.acquire().await.unwrap();
+            let [first, last] = days.map(|day| Day::new(day).unwrap());
+            let found = tables.find_echoes(&mut *connection, &john, first..=last).await.unwrap();
+            let told = found.iter().map(|echo| {
+                format!(
+                    "{} {:?} -> {} {:?} {}",
+                    echo.day().text(),
+                    echo.trigger(),
+                    echo.match_day().text(),
+                    echo.quote(),
+                    if echo.is_useful() { "useful" } else { "" }
+                )
+            });
+            told.collect::<Vec<String>>()
+        };
+        assert_eq!(
+            reader(["2026-08-02", "2026-10-01"]).await,
+            [
+                "2026-09-01 Passage(0..27) -> 2026-07-01 Passage(0..14) ",
+                "2026-10-01 Passage(0..18) -> 2026-07-01 Passage(0..14) useful",
+                "2026-10-01 Passage(0..18) -> 2026-09-01 Passage(0..27) ",
+            ]
+        );
+        let written = tables.count_written(&mut *connection, &john).await.unwrap();
+        assert_eq!(written, 4);
+
         let mut cleared = EchoBatch::new();
         cleared.write_echoes(&john, last, EchoesWrite::Cleared);
         worker.write(&cleared).await;
@@ -302,7 +356,7 @@ async fn a_judgement_renews_what_it_keeps_takes_what_it_refuses_and_leaves_the_r
         let mut of = async |name: &str, day: &str| {
             let account = AccountId::new(name);
             let day = Day::new(day).unwrap();
-            tables.find_echoes(&mut *connection, &account, day).await.unwrap().len()
+            tables.find_echoes(&mut *connection, &account, day..=day).await.unwrap().len()
         };
         assert_eq!(of("John", "2026-10-01").await, 0);
         assert_eq!(of("John", "2026-09-01").await, 1);

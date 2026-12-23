@@ -1,10 +1,10 @@
 # Windmill backend, one VPS. Postgres holds the data, a one-shot applies the schema, another
-# provisions each service ledger, and the server, embedder, subscriptions, AI, analytics and roadmap
-# services run from images Backend CI publishes for each commit; the backend's commit is BACKEND_TAG. A
+# provisions each service ledger, and the server, embedder, subscriptions, AI, analytics, roadmap and
+# journal services run from images Backend CI publishes for each commit; the backend's commit is BACKEND_TAG. A
 # deploy keeps an image whose inputs it does not change (README.md, "What a deploy replaces") and runs the
 # analytics service only while ANALYTICS_DB_PASSWORD is set. Caddy terminates TLS and routes public doors.
 # Only Caddy is exposed to the internet; other services use the private compose network, except the
-# internal listeners of the subscription service, the roadmap service and the server, which stand on
+# internal listeners of the subscription service, each product service and the server, which stand on
 # internal-doors alone.
 #
 # Values come from ./.env (rendered by the deploy workflow from GitHub secrets/vars).
@@ -163,6 +163,30 @@ services:
     command: ["bash", "/subscriptions-db/provision.sh", "windmill_roadmap", "ROADMAP_DB_PASSWORD",
               "/roadmap-db/pg_hba.conf"]
 
+  # The journal service's database, windmill_journal, and its role of the same name, provisioned as roadmap's is, with
+  # JOURNAL_DB_PASSWORD and the rules in journal-db/pg_hba.conf. The deploy starts it after roadmap-db has exited.
+  journal-db:
+    image: *postgres
+    restart: "no"
+    user: postgres
+    init: true
+    depends_on:
+      ai-db:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: db
+      PGUSER: windmill
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: windmill
+      PGCONNECT_TIMEOUT: "10"
+      JOURNAL_DB_PASSWORD: ${JOURNAL_DB_PASSWORD:-}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./subscriptions-db:/subscriptions-db:ro
+      - ./journal-db:/journal-db:ro
+    command: ["bash", "/subscriptions-db/provision.sh", "windmill_journal", "JOURNAL_DB_PASSWORD",
+              "/journal-db/pg_hba.conf"]
+
   server:
     image: ${SERVER_IMAGE:-ghcr.io/neigrok/windmill-monorepo:${BACKEND_TAG:-latest}}
     restart: unless-stopped
@@ -253,6 +277,9 @@ services:
       ROADMAP_INTERNAL_URL: http://roadmap-internal:8087
       ROADMAP_INTERNAL_SECRET: ${ROADMAP_INTERNAL_SECRET:-}
       ROADMAP_PLATFORM_SECRET: ${ROADMAP_PLATFORM_SECRET:-}
+      JOURNAL_INTERNAL_URL: http://journal-internal:8091
+      JOURNAL_INTERNAL_SECRET: ${JOURNAL_INTERNAL_SECRET:-}
+      JOURNAL_PLATFORM_SECRET: ${JOURNAL_PLATFORM_SECRET:-}
     networks:
       default: {}
       internal-doors:
@@ -265,10 +292,10 @@ services:
       retries: 6
       start_period: 10s
 
-  # The journal's embedder, which the journal service calls for Echoes (docs/foundation/journal-service.md §7.4); until
-  # that service runs here, nothing does. It reads its model's weights from the site in ./web, where the web's build puts
-  # them. On a fresh host the web deploy lands first: with the mount empty, /health answers 503 and names the missing
-  # path, and the container stays up. Its image, `embedder-<sha>`, is pulled at the server's commit, BACKEND_TAG.
+  # The journal's embedder, which the journal service calls for Echoes (docs/foundation/journal-service.md §7.4). It
+  # reads its model's weights from the site in ./web, where the web's build puts them. On a fresh host the web deploy
+  # lands first: with the mount empty, /health answers 503 and names the missing path, and the container stays up. Its
+  # image, `embedder-<sha>`, is pulled at the server's commit, BACKEND_TAG.
   embedder:
     image: ghcr.io/neigrok/windmill-monorepo:embedder-${BACKEND_TAG:-latest}
     restart: unless-stopped
@@ -440,6 +467,52 @@ services:
       default: {}
       internal-doors:
         aliases: [roadmap-internal]
+
+  # Journal's service (services/journal/RUNBOOK.md), from the image Backend CI publishes as `journal-<sha>`. Its listeners
+  # stand as roadmap's do. For Echoes it asks the server's internal listener for each pass, and on default the AI service
+  # and the embedder.
+  journal:
+    image: ${JOURNAL_IMAGE:-ghcr.io/neigrok/windmill-monorepo:journal-${IMAGE_TAG:-latest}}
+    restart: unless-stopped
+    # As roadmap's: 5 s for its connections and for a call of Echoes' under way, and about as long after that.
+    stop_grace_period: 15s
+    # Room for the most it may hold with the settings below, in MiB: 7 at rest, 128 held by the doors, 68 for an answer
+    # each of its 4 workers makes, 128 of connection buffers, 70 for the page that Echoes compares, 605 in all, and 99
+    # over (services/journal/RUNBOOK.md, "Memory"). They change together, as roadmap's do.
+    mem_limit: 704m
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=1m,mode=1777
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      journal-db:
+        condition: service_completed_successfully
+    environment:
+      JOURNAL_ENGINE_CONNECTIONS: "4"
+      JOURNAL_DOOR_CONNECTIONS: "3"
+      JOURNAL_DOORS_HELD_MIB: "128"
+      # JOURNAL_DB_PASSWORD is hex, so it sits in the URL unescaped.
+      JOURNAL_DATABASE_URL: postgresql://windmill_journal:${JOURNAL_DB_PASSWORD:-}@db:5432/windmill_journal
+      JOURNAL_PUBLIC_ADDRESS: 0.0.0.0:8090
+      JOURNAL_INTERNAL_ADDRESS: journal-internal:8091
+      JOURNAL_INTERNAL_SECRET: ${JOURNAL_INTERNAL_SECRET:-}
+      JOURNAL_PLATFORM_URL: http://server-internal:8081
+      JOURNAL_PLATFORM_SECRET: ${JOURNAL_PLATFORM_SECRET:-}
+      JOURNAL_AI_SERVICE_URL: http://ai:8084
+      JOURNAL_EMBEDDER_URL: http://embedder:8081
+      JOURNAL_ADMIN_TOKEN: ${JOURNAL_ADMIN_TOKEN:-}
+      WINDMILL_APP_URL: https://${DOMAIN_APP}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+    networks:
+      default: {}
+      internal-doors:
+        aliases: [journal-internal]
 
   caddy:
     image: caddy:2

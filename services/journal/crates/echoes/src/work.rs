@@ -11,6 +11,16 @@ pub enum Work {
     PlaceAlone,
 }
 
+impl Work {
+    pub fn name(self) -> &'static str {
+        match self {
+            Work::Derive => "derive",
+            Work::CutAlone => "cut_alone",
+            Work::PlaceAlone => "place_alone",
+        }
+    }
+}
+
 // When the last judgements were begun, the oldest first, as many as a day allows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RecentJudgements<const A_DAY: usize>(Vec<EpochMillis>);

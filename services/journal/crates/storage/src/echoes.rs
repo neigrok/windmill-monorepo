@@ -1,10 +1,10 @@
+use std::ops::RangeInclusive;
+
 use binding::binding::JournalBinding;
 use echoes::batch::EchoesWrite;
-use echoes::ids::{AccountId, EchoId, PassageId};
-use echoes::passages::Identity;
+use echoes::ids::{AccountId, EchoId};
 use echoes::ports::EchoRepository;
-use echoes::selection::Dismissal;
-use echoes::signals::StandingEcho;
+use echoes::standing::{EchoSide, EchoWorth, StandingEcho};
 use echoes::versions::CuratorVersion;
 use pages::day::Day;
 use sqlx::postgres::PgRow;
@@ -14,7 +14,7 @@ use sync_postgres::store::PgHandle;
 use sync_server::errors::StoreFault;
 
 use crate::echo_tables::PgEchoTables;
-use crate::spans::SpanRow;
+use crate::spans::SpanColumns;
 
 // `journal.echoes`, one row an echo, keyed by its two passages.
 
@@ -25,19 +25,25 @@ impl<H: PgHandle> EchoRepository<H> for PgEchoTables {
         &self,
         handle: &mut H,
         account: &AccountId,
-        day: Day,
+        days: RangeInclusive<Day>,
     ) -> Result<Vec<StandingEcho>, StoreFault> {
         let found: Vec<StandingEchoRow> = sqlx::query_as(
-            "select echo.*, matched.day as match_day,
-               own.words as trigger_words, matched.words as match_words
+            "select echo.*,
+               own.day as trigger_day, own.start as trigger_start, own.words as trigger_words,
+               matched.day as match_day, matched.start as match_start, matched.words as match_words,
+               exists (
+                 select from journal.echo_signals signal
+                 where signal.account = echo.account and signal.trigger_span = echo.trigger_span
+                   and signal.match_span = echo.match_span and signal.reaction = 'useful') as is_useful
              from journal.echoes echo
              join journal.spans own on own.account = echo.account and own.id = trigger_span
              join journal.spans matched on matched.account = echo.account and matched.id = match_span
-             where echo.account = $1 and own.day = $2
+             where echo.account = $1 and own.day between $2 and $3
              order by trigger_span, match_span",
         )
         .bind(account.as_str())
-        .bind(day.text())
+        .bind(days.start().text())
+        .bind(days.end().text())
         .fetch_all(handle.connection())
         .await
         .map_err(store_fault)?;
@@ -143,40 +149,28 @@ impl PgEchoTables {
     }
 }
 
-// An echo in its columns, beside the day of its older passage and the words of both.
+// An echo in its columns, beside its two passages and whether it was called useful.
 pub struct StandingEchoRow {
-    trigger_span: i64,
-    match_span: i64,
-    match_day: String,
-    trigger_words: Vec<u8>,
-    match_words: Vec<u8>,
+    trigger: SpanColumns,
+    matched: SpanColumns,
     cosine: f32,
     relation: f32,
+    is_own_voice: bool,
     curator: String,
+    is_useful: bool,
 }
 
 impl StandingEchoRow {
     pub fn echo(self) -> Result<StandingEcho, UnreadColumn> {
-        let match_day = Day::new(&self.match_day).map_err(|_| {
-            let product = JournalBinding::PRODUCT;
-            UnreadColumn::quoted(product, "journal.spans.day", &self.match_day)
-        })?;
-        let trigger = SpanRow::words("journal.spans.words", self.trigger_words)?;
-        let matched = SpanRow::words("journal.spans.words", self.match_words)?;
+        let side = |said: SpanColumns| Ok(EchoSide::new(said.id(), said.day()?, said.passage()?));
+        let curator = CuratorVersion::new(&self.curator);
+        let worth = EchoWorth::new(self.cosine, self.relation, self.is_own_voice, curator);
 
         Ok(StandingEcho::new(
-            EchoId::new(
-                PassageId::new(self.trigger_span),
-                PassageId::new(self.match_span),
-            ),
-            match_day,
-            Dismissal::new(
-                Identity::new(&trigger).hash(),
-                Identity::new(&matched).hash(),
-            ),
-            self.cosine,
-            self.relation,
-            CuratorVersion::new(&self.curator),
+            side(self.trigger)?,
+            side(self.matched)?,
+            worth,
+            self.is_useful,
         ))
     }
 }
@@ -184,14 +178,25 @@ impl StandingEchoRow {
 impl FromRow<'_, PgRow> for StandingEchoRow {
     fn from_row(row: &PgRow) -> Result<StandingEchoRow, sqlx::Error> {
         Ok(StandingEchoRow {
-            trigger_span: row.try_get("trigger_span")?,
-            match_span: row.try_get("match_span")?,
-            match_day: row.try_get("match_day")?,
-            trigger_words: row.try_get("trigger_words")?,
-            match_words: row.try_get("match_words")?,
+            trigger: SpanColumns::new(
+                row,
+                "trigger_span",
+                "trigger_day",
+                "trigger_start",
+                "trigger_words",
+            )?,
+            matched: SpanColumns::new(
+                row,
+                "match_span",
+                "match_day",
+                "match_start",
+                "match_words",
+            )?,
             cosine: row.try_get("cosine")?,
             relation: row.try_get("relation")?,
+            is_own_voice: row.try_get("is_own_voice")?,
             curator: row.try_get("curator")?,
+            is_useful: row.try_get("is_useful")?,
         })
     }
 }

@@ -5,6 +5,7 @@ use echoes::echo_page::{
 };
 use echoes::errors::{BatchError, OptimisticLockingError};
 use echoes::ids::{AccountId, Version};
+use echoes::owed_work::Backlog;
 use echoes::ports::EchoPageRepository;
 use echoes::versions::{EmbedVersion, JudgeVersion, PipelineVersions, SegmentVersion};
 use echoes::work::{RecentJudgements, Work};
@@ -91,6 +92,47 @@ impl<H: PgHandle> EchoPageRepository<H> for PgEchoTables {
 
         let pages = found.into_iter().map(EchoPageRow::page);
         Ok(pages.collect::<Result<_, UnreadColumn>>()?)
+    }
+
+    async fn count_written(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+    ) -> Result<usize, StoreFault> {
+        let written: i64 = sqlx::query_scalar(
+            "select count(*) from journal.echo_pages where account = $1 and has_writing",
+        )
+        .bind(account.as_str())
+        .fetch_one(handle.connection())
+        .await
+        .map_err(store_fault)?;
+
+        Ok(written as usize)
+    }
+
+    async fn find_backlogs(
+        &self,
+        handle: &mut H,
+        now: EpochMillis,
+    ) -> Result<Vec<Backlog>, StoreFault> {
+        let found: Vec<(String, i64, i64)> = sqlx::query_as(
+            "select account, count(*), min(ready_at) from journal.echo_pages
+             where ready_at <= $1 group by account order by account",
+        )
+        .bind(now.millis().cast_signed())
+        .fetch_all(handle.connection())
+        .await
+        .map_err(store_fault)?;
+
+        let backlogs = found.iter().map(|(account, ready_count, oldest_ready_at)| {
+            let oldest_ready_at = EpochMillis::new(oldest_ready_at.cast_unsigned());
+            Backlog::new(
+                AccountId::new(account),
+                *ready_count as usize,
+                oldest_ready_at,
+            )
+        });
+        Ok(backlogs.collect())
     }
 
     async fn find_claimed(&self, handle: &mut H) -> Result<Vec<EchoPage>, StoreFault> {
@@ -405,25 +447,18 @@ impl OwedColumns {
             Derivation::Settled(Settlement::Declined) => ("declined", None, None, None),
             Derivation::Resting => ("resting", None, None, None),
         };
-        let (cause, opened_bytes) = match cause {
-            Some(DueCause::Saved { opened_bytes }) => (Some("saved"), Some(opened_bytes as i64)),
-            Some(DueCause::MatchChanged) => (Some("match_changed"), None),
-            Some(DueCause::HistoryChanged) => (Some("history_changed"), None),
-            Some(DueCause::VersionMoved) => (Some("version_moved"), None),
-            None => (None, None),
+        let opened_bytes = match cause {
+            Some(DueCause::Saved { opened_bytes }) => Some(opened_bytes as i64),
+            Some(DueCause::MatchChanged | DueCause::HistoryChanged | DueCause::VersionMoved)
+            | None => None,
         };
-        let work = work.map(|work| match work {
-            Work::Derive => "derive",
-            Work::CutAlone => "cut_alone",
-            Work::PlaceAlone => "place_alone",
-        });
 
         OwedColumns {
             state: state.to_owned(),
             ready_at: ready_at.map(|at| at.millis().cast_signed()),
-            cause: cause.map(str::to_owned),
+            cause: cause.map(|cause| cause.name().to_owned()),
             opened_bytes,
-            work: work.map(str::to_owned),
+            work: work.map(|work| work.name().to_owned()),
         }
     }
 

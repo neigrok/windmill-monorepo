@@ -1,16 +1,6 @@
-use actions::derive_echoes::{DerivationEnd, Passed};
-use echoes::answers::Refusal;
 use echoes::signals::Reaction;
-use echoes::work::Work;
 
 use crate::journals::Journals;
-
-fn refused(refusal: Refusal) -> Passed {
-    Passed::Derived {
-        work: Work::Derive,
-        end: DerivationEnd::Refused(refusal),
-    }
-}
 
 // It may be an account in its grace: revived, its person is not asked again.
 #[tokio::test]
@@ -27,16 +17,16 @@ async fn an_account_the_platform_does_not_know_keeps_its_yes_and_one_it_calls_of
         journals.wait_seconds(8);
 
         journals.services.sign_nothing(Some("no_account"));
-        let gone = journals.worker.run().await.unwrap();
+        let gone = journals.pass().await;
         let after_gone = journals.accounts().await;
         journals.wait_seconds(6 * 3_600);
         journals.services.sign_nothing(Some("feature_off"));
-        let off = journals.worker.run().await.unwrap();
+        let off = journals.pass().await;
         let after_off = journals.accounts().await;
 
-        assert_eq!(gone, refused(Refusal::AccountGone));
+        assert_eq!(gone, "saved derive: account_gone");
         assert_eq!(after_gone, ["John on 0 judged 0 cut"]);
-        assert_eq!(off, refused(Refusal::EchoesOff));
+        assert_eq!(off, "saved derive: echoes_off");
         assert_eq!(after_off, ["John off 0 judged 0 cut"]);
 
         journals.services.sign_nothing(None);
@@ -44,8 +34,8 @@ async fn an_account_the_platform_does_not_know_keeps_its_yes_and_one_it_calls_of
         journals.answer("John", true).await;
         let once_on = journals.work().await;
 
-        assert_eq!(while_off, []);
-        assert_eq!(once_on.len(), 1);
+        assert_eq!(while_off, [""; 0]);
+        assert_eq!(once_on, ["saved derive: 2 cut, 0 proposed, 0 kept"]);
         assert_eq!(
             journals.services.asked(),
             ["no pass: no_account", "no pass: feature_off", "cut 2"]

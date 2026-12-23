@@ -4,22 +4,31 @@ use echoes::answers::Refusal;
 use echoes::passages::Atoms;
 use echoes::ports::{CallId, Curator, Pass, Segmenter};
 use echoes::verdicts::{CuratorQuestion, Verdict};
-use reqwest::Response;
+use reqwest::{Method, Response, Url};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::time::{Instant, timeout};
 
 use crate::answer_stream::{AnswerStream, CallEnd};
-use crate::echo_models::EchoModels;
+use crate::service_client::ServiceClient;
 
 // The AI service's text door, which both of Echoes' answers are asked of.
+pub struct AiServiceClient {
+    service: ServiceClient,
+}
 
-impl EchoModels {
+impl AiServiceClient {
     // One call, both of its asks counted.
     pub const CALL_DEADLINE: Duration = Duration::from_secs(660);
     // The service sends a heartbeat well within it.
     pub const CALL_SILENCE: Duration = Duration::from_secs(60);
     pub const MOST_REFUSAL_BYTES: usize = 64 * 1024;
+
+    pub fn new(address: Url) -> Result<AiServiceClient, reqwest::Error> {
+        Ok(AiServiceClient {
+            service: ServiceClient::new(address)?,
+        })
+    }
 
     // The answer's text. One that broke off, or never connected, is asked for again under its name, and charged once.
     async fn ask(
@@ -31,25 +40,24 @@ impl EchoModels {
     ) -> Result<Value, Refusal> {
         let started = Instant::now();
         let mut asks = 1;
-        let mut end = self.ask_once(pass, call, question, EchoModels::CALL_DEADLINE).await;
-        let left = EchoModels::CALL_DEADLINE.saturating_sub(started.elapsed());
-        let is_unanswered = matches!(end, CallEnd::Broken | CallEnd::Unreached);
-        if is_unanswered && !left.is_zero() {
+        let mut end = self.ask_once(pass, call, question, Self::CALL_DEADLINE).await;
+        let left = Self::CALL_DEADLINE.saturating_sub(started.elapsed());
+        let is_broken = end == CallEnd::Broken;
+        if (is_broken || end == CallEnd::Unreached) && !left.is_zero() {
             asks = 2;
-            let again = self.ask_once(pass, call, question, left).await;
-            // One ask that reached the service may have been paid for, whatever became of the other.
-            end = match (end, again) {
-                (CallEnd::Broken, CallEnd::Unreached) => CallEnd::Broken,
-                (_, again) => again,
-            };
+            end = self.ask_once(pass, call, question, left).await;
+            if is_broken {
+                end = end.after_broken();
+            }
         }
 
         let code = end.code();
         let duration_ms = started.elapsed().as_millis() as u64;
+        let operation = "journal.echo.call";
         if code == "completed" {
-            tracing::info!(step, code, asks, duration_ms, "journal.echo.call");
+            tracing::info!(operation, step, code, asks, duration_ms);
         } else {
-            tracing::warn!(step, code, asks, duration_ms, "journal.echo.call");
+            tracing::warn!(operation, step, code, asks, duration_ms);
         }
 
         let text = end.answer()?;
@@ -64,28 +72,26 @@ impl EchoModels {
         deadline: Duration,
     ) -> CallEnd {
         let door = format!("/v1/calls/{}/text", call.as_str());
-        let mut url = EchoModels::url(&self.ai_service, &door);
-        url.set_query(Some("label=echoes"));
         let asked = self
-            .client
-            .put(url)
-            .timeout(deadline)
+            .service
+            .request(Method::PUT, &door, deadline)
+            .query(&[("label", "echoes")])
             .bearer_auth(pass.as_str())
             .header("Accept", "text/event-stream")
             .json(question);
 
-        let mut answer = match timeout(EchoModels::CALL_SILENCE, asked.send()).await {
+        let mut answer = match timeout(Self::CALL_SILENCE, asked.send()).await {
             Ok(Ok(answer)) => answer,
             Ok(Err(error)) if error.is_connect() => return CallEnd::Unreached,
             Ok(Err(_)) | Err(_) => return CallEnd::Broken,
         };
         if !answer.status().is_success() {
-            return EchoModels::refusal(answer).await;
+            return Self::refusal(answer).await;
         }
 
         let mut stream = AnswerStream::new();
         loop {
-            match timeout(EchoModels::CALL_SILENCE, answer.chunk()).await {
+            match timeout(Self::CALL_SILENCE, answer.chunk()).await {
                 Ok(Ok(Some(bytes))) => {
                     if let Some(end) = stream.feed(&bytes) {
                         return end;
@@ -97,14 +103,11 @@ impl EchoModels {
     }
 
     // A refusal before the stream is read by its code, never by its status. One without a code is not the service's.
-    async fn refusal(mut answer: Response) -> CallEnd {
-        let mut body = Vec::new();
-        while let Ok(Ok(Some(bytes))) = timeout(EchoModels::CALL_SILENCE, answer.chunk()).await {
-            body.extend_from_slice(&bytes);
-            if body.len() > EchoModels::MOST_REFUSAL_BYTES {
-                return CallEnd::Broken;
-            }
-        }
+    async fn refusal(answer: Response) -> CallEnd {
+        let reading = ServiceClient::read_body(answer, Self::MOST_REFUSAL_BYTES);
+        let Ok(Some(body)) = timeout(Self::CALL_SILENCE, reading).await else {
+            return CallEnd::Broken;
+        };
 
         let refusal = serde_json::from_slice::<Value>(&body).ok();
         refusal.as_ref().and_then(CallEnd::refused).unwrap_or(CallEnd::Broken)
@@ -123,7 +126,7 @@ impl EchoModels {
     }
 }
 
-impl Segmenter for EchoModels {
+impl Segmenter for AiServiceClient {
     async fn find_starts(
         &self,
         pass: &Pass,
@@ -136,7 +139,7 @@ impl Segmenter for EchoModels {
             "required": ["starts"],
             "additionalProperties": false,
         });
-        let question = EchoModels::question(Atoms::PROMPT, numbered_atoms, schema);
+        let question = Self::question(Atoms::PROMPT, numbered_atoms, schema);
 
         let answer = self.ask(pass, call, "cut", &question).await?;
 
@@ -153,7 +156,7 @@ struct VerdictIn {
     speaker_is_self: bool,
 }
 
-impl Curator for EchoModels {
+impl Curator for AiServiceClient {
     async fn judge(
         &self,
         pass: &Pass,
@@ -176,7 +179,7 @@ impl Curator for EchoModels {
             "required": ["verdicts"],
             "additionalProperties": false,
         });
-        let question = EchoModels::question(CuratorQuestion::PROMPT, question.text(), schema);
+        let question = Self::question(CuratorQuestion::PROMPT, question.text(), schema);
 
         let answer = self.ask(pass, call, "judge", &question).await?;
 

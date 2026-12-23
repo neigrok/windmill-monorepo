@@ -190,7 +190,7 @@ fn a_new_segmenter_has_today_s_page_judged_twice_however_many_pages_it_echoes() 
 fn a_page_that_is_never_answered_leaves_a_new_segmenter_the_cuts_of_the_month() {
     let mut world = World::alone(48);
     for number in 0..41 {
-        world.write(number, &format!("Big task number{number}"));
+        world.write(number, &format!("Big task number{number}. It rained."));
     }
     world.silence(BTreeSet::from([20]));
     world.live(19 * 24);
@@ -208,7 +208,7 @@ fn a_page_that_is_never_answered_leaves_a_new_segmenter_the_cuts_of_the_month() 
 fn a_page_of_a_day_without_answers_is_judged_though_the_cuts_of_the_month_are_spent() {
     let mut world = World::alone(180);
     for number in 0..130 {
-        world.write(number, &format!("Big task number{number}"));
+        world.write(number, &format!("Big task number{number}. It rained."));
     }
     world.wait(72 * 3_600_000);
     world.live(48);

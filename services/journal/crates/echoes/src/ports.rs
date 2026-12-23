@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::fmt;
 use std::future::Future;
+use std::ops::RangeInclusive;
 
 use pages::clock::EpochMillis;
 use pages::day::Day;
@@ -11,11 +12,12 @@ use crate::echo_account::EchoAccount;
 use crate::echo_page::EchoPage;
 use crate::errors::BatchError;
 use crate::ids::AccountId;
+use crate::owed_work::Backlog;
 use crate::passages::IdentityHash;
 use crate::reconcile::StoredPassage;
 use crate::retrieval::{EmbeddedPassage, Embedding};
 use crate::selection::Dismissal;
-use crate::signals::StandingEcho;
+use crate::standing::StandingEcho;
 use crate::verdicts::{CuratorQuestion, Verdict};
 use crate::versions::{EmbedVersion, PipelineVersions};
 
@@ -24,8 +26,13 @@ use crate::versions::{EmbedVersion, PipelineVersions};
 pub struct Pass(Box<str>);
 
 impl Pass {
-    pub fn new(text: &str) -> Pass {
-        Pass(text.into())
+    // Refused where it is empty or no header could hold it: a call under it would fail unsent, and count as one without an answer.
+    pub fn new(text: &str) -> Result<Pass, Refusal> {
+        if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_graphic()) {
+            return Err(Refusal::PassRefused);
+        }
+
+        Ok(Pass(text.into()))
     }
 
     pub fn as_str(&self) -> &str {
@@ -147,6 +154,20 @@ pub trait EchoPageRepository<H>: Send + Sync {
         days: &[Day],
     ) -> impl Future<Output = Result<Vec<EchoPage>, Self::Fault>> + Send;
 
+    // How many of the account's pages hold writing.
+    fn count_written(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<usize, Self::Fault>> + Send;
+
+    // What waits in each account that has a page ready.
+    fn find_backlogs(
+        &self,
+        handle: &mut H,
+        now: EpochMillis,
+    ) -> impl Future<Output = Result<Vec<Backlog>, Self::Fault>> + Send;
+
     // Every claim there is, of whichever account.
     fn find_claimed(
         &self,
@@ -187,12 +208,12 @@ pub trait PassageRepository<H>: Send + Sync {
 pub trait EchoRepository<H>: Send + Sync {
     type Fault: Send;
 
-    // The page's own echoes, those waved away among them.
+    // The own echoes of the pages of these days, those waved away among them.
     fn find_echoes(
         &self,
         handle: &mut H,
         account: &AccountId,
-        day: Day,
+        days: RangeInclusive<Day>,
     ) -> impl Future<Output = Result<Vec<StandingEcho>, Self::Fault>> + Send;
 
     // The newest days whose pages have an echo of this one.
@@ -261,8 +282,18 @@ mod tests {
     }
 
     #[test]
+    fn a_pass_no_header_can_hold_is_a_refused_one() {
+        for text in ["", "a\nb", "a b", "\u{e9}"] {
+            assert_eq!(Pass::new(text), Err(Refusal::PassRefused), "{text:?}");
+        }
+    }
+
+    #[test]
     fn neither_a_pass_nor_the_name_of_a_call_is_printed() {
-        assert_eq!(format!("{:?}", Pass::new("signed")), "Pass(6 bytes)");
+        assert_eq!(
+            format!("{:?}", Pass::new("signed").unwrap()),
+            "Pass(6 bytes)"
+        );
         assert_eq!(format!("{:?}", CallId::new([7; 16])), "CallId(..)");
     }
 }

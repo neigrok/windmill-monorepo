@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # The production Caddyfile in Caddy's own image, its upstreams stood in by Caddy answering with their name and port:
 # which service and port each host and path reaches, that the Cloudflare gate answers ahead of every route, and that the
-# App Store's door answers only Apple's subnet. The stand-in subscription and roadmap services answer on their internal
+# App Store's door answers only Apple's subnet. The stand-in subscription and product services answer on their internal
 # ports too, so a route that reached one would show. Needs Docker.
 from pathlib import Path
 import base64
@@ -83,11 +83,11 @@ class CaddyfileRoutesTest(unittest.TestCase):
                                 "caddy", "respond", "--listen", ports, "--body", service + ":{{.Port}}")
         self.addCleanup(self.docker, "rm", "-f", container)
 
-    # The roadmap service: on each of its ports it answers with the port and the credentials as they reached it, and
-    # `roadmap_heads` names every request whose head it has read, before any of its body.
-    def roadmap_stand_in(self):
+    # A product's service: on each of its ports it answers with the port and the credentials as they reached it, and the
+    # list it gives back names every request whose head it has read, before any of its body.
+    def product_stand_in(self, product, public, internal):
         heads = []
-        class RoadmapHandler(http.server.BaseHTTPRequestHandler):
+        class ProductHandler(http.server.BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
             def log_message(self, *_):
                 pass
@@ -95,7 +95,7 @@ class CaddyfileRoutesTest(unittest.TestCase):
             def do_GET(self):
                 heads.append(self.path)
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-                answer = " ".join(["roadmap:" + self.headers["Port"], self.headers.get("Cookie", "-"),
+                answer = " ".join([product + ":" + self.headers["Port"], self.headers.get("Cookie", "-"),
                                    self.headers.get("Authorization", "-"), str(len(body))]).encode()
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(answer)))
@@ -104,16 +104,16 @@ class CaddyfileRoutesTest(unittest.TestCase):
 
             do_POST = do_GET
 
-        server = http.server.ThreadingHTTPServer(("0.0.0.0", 0), RoadmapHandler)
+        server = http.server.ThreadingHTTPServer(("0.0.0.0", 0), ProductHandler)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        directory = tempfile.TemporaryDirectory(prefix="roadmap-caddy-upstream-")
+        directory = tempfile.TemporaryDirectory(prefix=product + "-caddy-upstream-")
         self.addCleanup(directory.cleanup)
         config = Path(directory.name) / "Caddyfile"
-        config.write_text(":8086, :8087 {\n reverse_proxy host.docker.internal:" + str(server.server_port) +
+        config.write_text(f":{public}, :{internal} {{\n" + " reverse_proxy host.docker.internal:" + str(server.server_port) +
                           " {\n  header_up Port {http.request.local.port}\n }\n}\n")
-        container = self.docker("run", "-d", "--network", self.network, "--network-alias", "roadmap",
+        container = self.docker("run", "-d", "--network", self.network, "--network-alias", product,
             "--add-host", "host.docker.internal:host-gateway", "-v", str(config) + ":/etc/caddy/Caddyfile:ro", "caddy:2")
         self.addCleanup(self.docker, "rm", "-f", container)
         return heads
@@ -183,7 +183,7 @@ class CaddyfileRoutesTest(unittest.TestCase):
             ("app.localhost", "GET", "/internal/v1/budgets"): (404, "")})
 
     def test_roadmap_s_paths_reach_its_service_s_public_port_and_every_path_beside_them_stays_where_it_was(self):
-        self.roadmap_stand_in()
+        self.product_stand_in("roadmap", 8086, 8087)
         (self.web / "roadmap").mkdir()
         (self.web / "roadmap/index.html").write_text("the landing\n")
         roadmaps = ("/v1/trees/t_1/progress", "/v1/gallery", "/t/t_1", "/gallery", "/og/t_1.png",
@@ -207,25 +207,48 @@ class CaddyfileRoutesTest(unittest.TestCase):
                        ("app", "/internal/accounts/a/footprint"): absent})
         self.assertEqual(answers(others), beside)
 
-    def test_the_roadmap_service_gets_every_credential_as_sent_and_a_push_only_once_the_edge_has_all_of_it(self):
-        heads = self.roadmap_stand_in()
+    def test_journal_s_paths_reach_its_service_s_public_port_and_its_page_and_what_it_kept_private_do_not(self):
+        self.product_stand_in("journal", 8090, 8091)
+        (self.web / "journal").mkdir()
+        (self.web / "journal/index.html").write_text("the landing\n")
+        journals = ("/journal/v1/sync/hello", "/journal/v1/echoes", "/journal/v1/echoes/2026-10-01/dismiss",
+                    "/journal/v1/admin/echoes/explain/2026-10-01")
+        others = ("/journal", "/journal/", "/journal/v1", "/journal/mcp", "/internal/accounts/a/echoes")
+        port = self.edge("0.0.0.0/0 ::/0")
+        def answers(paths):
+            return {(host, path): self.answer(port, host + ".localhost", "GET", path)
+                    for host in ("app", "api") for path in paths}
+
+        self.assertEqual(answers(journals), {(host, path): (200, "journal:8090 - - 0")
+                                             for host in ("app", "api") for path in journals})
+
+        absent, landing = (404, ""), (200, "the landing\n")
+        self.assertEqual(answers(others), {
+            **{("api", path): (200, "server:8080") for path in others},
+            ("app", "/journal"): landing, ("app", "/journal/"): landing, ("app", "/journal/v1"): absent,
+            ("app", "/journal/mcp"): absent, ("app", "/internal/accounts/a/echoes"): absent})
+
+    def test_a_product_service_gets_every_credential_as_sent_and_a_push_only_once_the_edge_has_all_of_it(self):
+        heads = {product: self.product_stand_in(product, public, internal)
+                 for product, public, internal in (("roadmap", 8086, 8087), ("journal", 8090, 8091))}
         port = self.edge("0.0.0.0/0 ::/0")
         context = ssl._create_unverified_context()
-        with socket.create_connection(("127.0.0.1", int(port)), timeout=20) as connection:
-            with context.wrap_socket(connection, server_hostname="app.localhost") as stream:
-                stream.sendall((f"POST /roadmap/v1/sync/push HTTP/1.1\r\nHost: app.localhost:{port}\r\n"
-                    "Cookie: wm_session=a-session\r\nAuthorization: Bearer a-bearer\r\nConnection: close\r\n"
-                    "Content-Length: 2097152\r\n\r\n").encode() + b"a" * 2_000_000)
-                time.sleep(2)
-                before_the_rest = list(heads)
-                stream.sendall(b"a" * 97_152)
-                response = b""
-                while chunk := stream.recv(4096):
-                    response += chunk
+        for product, public in (("roadmap", b"8086"), ("journal", b"8090")):
+            with self.subTest(product), socket.create_connection(("127.0.0.1", int(port)), timeout=20) as connection:
+                with context.wrap_socket(connection, server_hostname="app.localhost") as stream:
+                    stream.sendall((f"POST /{product}/v1/sync/push HTTP/1.1\r\nHost: app.localhost:{port}\r\n"
+                        "Cookie: wm_session=a-session\r\nAuthorization: Bearer a-bearer\r\nConnection: close\r\n"
+                        "Content-Length: 2097152\r\n\r\n").encode() + b"a" * 2_000_000)
+                    time.sleep(2)
+                    before_the_rest = list(heads[product])
+                    stream.sendall(b"a" * 97_152)
+                    response = b""
+                    while chunk := stream.recv(4096):
+                        response += chunk
 
-        self.assertEqual((before_the_rest, heads), ([], ["/roadmap/v1/sync/push"]))
-        self.assertEqual(response.rsplit(b"\r\n\r\n", 1)[1],
-                         b"roadmap:8086 wm_session=a-session Bearer a-bearer 2097152")
+                self.assertEqual((before_the_rest, heads[product]), ([], [f"/{product}/v1/sync/push"]))
+                self.assertEqual(response.rsplit(b"\r\n\r\n", 1)[1],
+                                 product.encode() + b":" + public + b" wm_session=a-session Bearer a-bearer 2097152")
 
     def test_a_pause_answers_every_path_on_both_hosts_503_until_it_is_lifted_and_the_gate_still_answers_first(self):
         port = self.edge("0.0.0.0/0 ::/0")

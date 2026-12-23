@@ -87,6 +87,7 @@ pub enum StepError {
     NotClaimed { day: Day, until: EpochMillis },
     BodyMoved { day: Day },
     NotCut { day: Day },
+    EchoesOff { day: Day },
 }
 
 impl fmt::Display for StepError {
@@ -119,6 +120,11 @@ impl fmt::Display for StepError {
             StepError::NotCut { day } => write!(
                 formatter,
                 "{} cannot be judged before its own body is cut by the versions served",
+                day.text()
+            ),
+            StepError::EchoesOff { day } => write!(
+                formatter,
+                "Echoes was turned off while {} was at work, so nothing of it is stored",
                 day.text()
             ),
         }

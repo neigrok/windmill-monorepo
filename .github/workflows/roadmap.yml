@@ -28,7 +28,7 @@ on:
       - 'backend/deploy/docker-compose.yml'
       - 'backend/deploy/roadmap-db/**'
       - 'backend/deploy/subscriptions-db/provision.sh'
-      - 'backend/test/deploy/roadmap_*'
+      - 'backend/test/deploy/product_*'
       - '.github/workflows/roadmap.yml'
       - '!services/roadmap/**/*.md'
       - 'services/roadmap/crates/mcp/src/quickstart.md'
@@ -51,7 +51,7 @@ on:
       - 'backend/deploy/docker-compose.yml'
       - 'backend/deploy/roadmap-db/**'
       - 'backend/deploy/subscriptions-db/provision.sh'
-      - 'backend/test/deploy/roadmap_*'
+      - 'backend/test/deploy/product_*'
       - '.github/workflows/roadmap.yml'
       - '!services/roadmap/**/*.md'
       - 'services/roadmap/crates/mcp/src/quickstart.md'
@@ -125,8 +125,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
-      - name: The roadmap database admits its own role alone, and the backend and the other ledgers keep theirs
-        run: python3 ../../backend/test/deploy/roadmap_db_test.py -v
+      - name: Each product's database admits its own role alone, and the backend and the other ledgers keep theirs
+        run: python3 ../../backend/test/deploy/product_db_test.py -v
 
   # The image from services/roadmap/Dockerfile, built for Linux in release mode with the library as its named
   # context, and run once beside a Postgres: it migrates and creates the empty store, becomes healthy, the
@@ -213,4 +213,4 @@ jobs:
           docker logs roadmap | grep '"message":"the service stopped"'
 
       - name: As the production compose runs it, its internal listener answers on internal-doors alone
-        run: ROADMAP_IMAGE=windmill-roadmap:ci python3 backend/test/deploy/roadmap_compose_test.py -v
+        run: PRODUCT=roadmap ROADMAP_IMAGE=windmill-roadmap:ci python3 backend/test/deploy/product_compose_test.py -v

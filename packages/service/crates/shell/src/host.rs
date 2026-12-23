@@ -44,13 +44,36 @@ use crate::public::mcp::protected_resource::ProtectedResource;
 use crate::public::mcp::route::McpRoute;
 use crate::public::rate_limit::RateLimit;
 use crate::running::{Listener, Running, Worker};
-use crate::settings::{HeldRooms, McpConfig, Settings};
+use crate::settings::{AgentsRoom, McpConfig, Settings};
 
 // The engine as every service runs it: a product's binding over the service's own database.
 pub type HostEngine<R, C, I, E, P> = Engine<PgStore, R, C, I, E, P, TokioRuntime>;
 
 // Every caller of a service, as its platform tells whom a credential names, each answer kept a while.
 pub type HostCredentials = CredentialCache<PlatformCredentials>;
+
+// What a product's agents may hold, apart from its apps. A request keeps its exchange until it is answered, so the calls it makes are counted apart from it.
+struct AgentAllowances {
+    exchanges: Arc<Allowance>,
+    calls: Arc<Allowance>,
+}
+
+impl AgentAllowances {
+    fn new(apps: &Allowance, room: AgentsRoom) -> Self {
+        let beside = || {
+            Arc::new(apps.beside(
+                room.held(),
+                room.account_held(),
+                AgentsRoom::ACCOUNT_REQUESTS,
+            ))
+        };
+
+        Self {
+            exchanges: beside(),
+            calls: beside(),
+        }
+    }
+}
 
 // What a product's routes and workers are composed from, once its store is migrated and claimed and its engine built.
 pub struct Host<'s, R, C, I, E, P> {
@@ -65,8 +88,7 @@ pub struct Host<'s, R, C, I, E, P> {
     addresses: AddressSource,
     sync: Router,
     apps: Arc<Allowance>,
-    agents: Arc<Allowance>,
-    agents_calls: Arc<Allowance>,
+    agents: Option<AgentAllowances>,
     mcp: Router,
     mcp_policy: Option<McpPolicy>,
     workers: Vec<Box<dyn Worker>>,
@@ -176,17 +198,7 @@ where
         );
         // The apps' calls and bodies count with their pushes and pulls; agents have a room apart and the same turns.
         let apps = Arc::clone(doors.allowance());
-        let agents = Arc::new(apps.beside(
-            held.agents(),
-            held.account_agents(),
-            HeldRooms::ACCOUNT_AGENTS,
-        ));
-        // A request keeps its exchange until it is answered, so the calls it makes are counted apart from it.
-        let agents_calls = Arc::new(apps.beside(
-            held.agents(),
-            held.account_agents(),
-            HeldRooms::ACCOUNT_AGENTS,
-        ));
+        let agents = held.agents().map(|room| AgentAllowances::new(&apps, room));
 
         Ok(Self {
             settings,
@@ -201,7 +213,6 @@ where
             sync: Router::new().nest(&product.base_path(), router(doors)),
             apps,
             agents,
-            agents_calls,
             mcp: Router::new(),
             mcp_policy: None,
             workers: Vec::new(),
@@ -231,8 +242,13 @@ where
     }
 
     // An agent's calls into the engine, counted apart from the request that makes them.
-    pub fn agent_turns(&self) -> AccountTurns {
-        AccountTurns::new(Arc::clone(&self.threads), Arc::clone(&self.agents_calls))
+    pub fn agent_turns(&self) -> Result<AccountTurns, StartError> {
+        let agents = self.agents.as_ref().ok_or(StartError::NoAgents(self.product()))?;
+
+        Ok(AccountTurns::new(
+            Arc::clone(&self.threads),
+            Arc::clone(&agents.calls),
+        ))
     }
 
     // A quarter of the engine's threads for one kind of long call; the kinds that share one share its places.
@@ -261,6 +277,7 @@ where
         tools: T,
     ) -> Result<Self, StartError> {
         let product = self.product();
+        let agents = self.agents.as_ref().ok_or(StartError::NoAgents(product))?;
         let endpoint = Endpoint::new(product.operation("mcp"), tools)?;
         let grants = endpoint.catalogue().grants();
         let protected_resource = ProtectedResource::new(product, config.api_url(), grants);
@@ -270,7 +287,7 @@ where
             &protected_resource.metadata_url(),
         );
         let bodies = BodyReader::new(
-            Arc::clone(&self.agents),
+            Arc::clone(&agents.exchanges),
             Arc::clone(&self.threads),
             self.addresses.clone(),
             McpRoute::<T, HostCredentials>::BODY_BYTES,

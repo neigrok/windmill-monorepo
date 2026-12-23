@@ -6,8 +6,11 @@ use serde_json::Value;
 pub enum CallEnd {
     // The text of a completed answer.
     Completed(String),
-    // The service's own word for why there is none: a stop, or a code.
-    Refused(Box<str>),
+    // Why there is none: a word of the wire's, and what it is to Echoes.
+    Refused {
+        code: &'static str,
+        refusal: Refusal,
+    },
     // An end that says nothing the wire knows.
     Unreadable,
     // It broke off before its end, or no service answered for itself.
@@ -17,14 +20,45 @@ pub enum CallEnd {
 }
 
 impl CallEnd {
-    // A code is told in a log line, so it is one of the wire's bounded words or none.
+    // Every stop and code of the wire's. A log line names one of these, and none that came with an answer.
+    pub const REFUSALS: [(&'static str, Refusal); 28] = [
+        ("declined", Refusal::Declined),
+        ("truncated", Refusal::Unusable),
+        ("tool_calls", Refusal::Unusable),
+        ("provider_rejected", Refusal::Unusable),
+        ("invalid_request", Refusal::Unusable),
+        ("too_large", Refusal::Unusable),
+        ("conflict", Refusal::Unusable),
+        ("provider_failed", Refusal::ProviderFailed),
+        ("result_gone", Refusal::ResultGone),
+        ("call_unknown", Refusal::ResultGone),
+        ("subject_exhausted", Refusal::SubjectExhausted),
+        ("concurrency_exhausted", Refusal::AccountBusy),
+        ("rate_limited", Refusal::AccountBusy),
+        ("background_exhausted", Refusal::ServiceUnavailable),
+        ("busy", Refusal::ServiceUnavailable),
+        ("paused", Refusal::ServiceUnavailable),
+        ("accounting_unavailable", Refusal::ServiceUnavailable),
+        ("provider_unavailable", Refusal::ServiceUnavailable),
+        ("pass_expired", Refusal::PassExpired),
+        ("pass_missing", Refusal::PassRefused),
+        ("pass_signature", Refusal::PassRefused),
+        ("pass_audience", Refusal::PassRefused),
+        ("pass_malformed", Refusal::PassRefused),
+        ("funding_required", Refusal::Unexpected),
+        ("device_bound", Refusal::Unexpected),
+        ("free_month_exhausted", Refusal::Unexpected),
+        ("free_day_exhausted", Refusal::Unexpected),
+        ("picture_gone", Refusal::Unexpected),
+    ];
+
+    // Why there is no answer, or none where the body holds neither a code nor a stop.
     pub fn refused(body: &Value) -> Option<CallEnd> {
         let word = body.get("code").or_else(|| body.get("stop"))?.as_str()?;
-        let is_word = word.len() <= 64
-            && word.starts_with(|first: char| first.is_ascii_lowercase())
-            && word.bytes().all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_'));
+        let known = CallEnd::REFUSALS.into_iter().find(|(code, _)| *code == word);
 
-        is_word.then(|| CallEnd::Refused(word.into()))
+        let (code, refusal) = known.unwrap_or(("unknown", Refusal::Unexpected));
+        Some(CallEnd::Refused { code, refusal })
     }
 
     // What an `ended` or a `failed` event holds. The text of an answer is all of its message's.
@@ -42,10 +76,25 @@ impl CallEnd {
         CallEnd::Completed(parts.iter().filter_map(|part| part["text"].as_str()).collect())
     }
 
-    pub fn code(&self) -> &str {
+    // The end of a call whose first ask broke off, and may have been paid for. What the service says before it looks a call up tells nothing of that one.
+    pub fn after_broken(self) -> CallEnd {
+        match self {
+            CallEnd::Unreached
+            | CallEnd::Refused {
+                code: "rate_limited" | "busy" | "accounting_unavailable" | "pass_expired",
+                ..
+            } => CallEnd::Broken,
+            CallEnd::Completed(_)
+            | CallEnd::Refused { .. }
+            | CallEnd::Unreadable
+            | CallEnd::Broken => self,
+        }
+    }
+
+    pub fn code(&self) -> &'static str {
         match self {
             CallEnd::Completed(_) => "completed",
-            CallEnd::Refused(word) => word,
+            CallEnd::Refused { code, .. } => code,
             CallEnd::Unreadable => "unreadable",
             CallEnd::Broken => "broken",
             CallEnd::Unreached => "unreached",
@@ -53,31 +102,13 @@ impl CallEnd {
     }
 
     pub fn answer(self) -> Result<String, Refusal> {
-        let word = match self {
-            CallEnd::Completed(text) => return Ok(text),
-            CallEnd::Refused(word) => word,
-            CallEnd::Unreadable => return Err(Refusal::Unusable),
-            CallEnd::Broken => return Err(Refusal::NoAnswer),
-            CallEnd::Unreached => return Err(Refusal::ServiceUnavailable),
-        };
-
-        Err(match &*word {
-            "declined" => Refusal::Declined,
-            "truncated" | "tool_calls" | "provider_rejected" | "invalid_request" | "too_large"
-            | "conflict" => Refusal::Unusable,
-            "provider_failed" => Refusal::ProviderFailed,
-            "result_gone" | "call_unknown" => Refusal::ResultGone,
-            "subject_exhausted" => Refusal::SubjectExhausted,
-            "concurrency_exhausted" | "rate_limited" => Refusal::AccountBusy,
-            "background_exhausted"
-            | "busy"
-            | "paused"
-            | "accounting_unavailable"
-            | "provider_unavailable" => Refusal::ServiceUnavailable,
-            "pass_expired" => Refusal::PassExpired,
-            word if word.starts_with("pass_") => Refusal::PassRefused,
-            _ => Refusal::Unexpected,
-        })
+        match self {
+            CallEnd::Completed(text) => Ok(text),
+            CallEnd::Refused { refusal, .. } => Err(refusal),
+            CallEnd::Unreadable => Err(Refusal::Unusable),
+            CallEnd::Broken => Err(Refusal::NoAnswer),
+            CallEnd::Unreached => Err(Refusal::ServiceUnavailable),
+        }
     }
 }
 
@@ -216,19 +247,46 @@ mod tests {
         );
     }
 
-    // A code goes into a log line, so whatever is no plain word of the wire's is not taken for one.
+    // A code goes into a log line, so what the wire does not know is told as unknown.
     #[test]
-    fn an_end_that_is_none_of_the_wire_s_is_unreadable_and_repeats_nothing() {
-        for data in [
+    fn an_end_that_is_none_of_the_wire_s_repeats_nothing() {
+        let ends = [
             "not json",
             "{}",
-            r#"{"stop": "I saw a quokka"}"#,
-            r#"{"code": "Quokka"}"#,
             r#"{"stop": "completed", "message": {}}"#,
-        ] {
-            let ended = CallEnd::new("ended", data.as_bytes());
-            assert_eq!(told(ended), "unreadable: Unusable", "{data}");
-        }
+            r#"{"stop": "I saw a quokka"}"#,
+            r#"{"code": "quokka"}"#,
+        ]
+        .map(|data| told(CallEnd::new("ended", data.as_bytes())));
+
+        let unreadable = "unreadable: Unusable";
+        let unknown = "unknown: Unexpected";
+        assert_eq!(ends, [unreadable, unreadable, unreadable, unknown, unknown]);
+    }
+
+    #[test]
+    fn a_word_said_before_the_call_is_looked_up_tells_nothing_of_the_ask_that_broke_off() {
+        let refusals = CallEnd::REFUSALS.iter();
+        let silent = refusals.filter(|(code, refusal)| {
+            let again = CallEnd::Refused {
+                code,
+                refusal: *refusal,
+            };
+            again.after_broken() == CallEnd::Broken
+        });
+
+        assert_eq!(
+            silent.map(|(code, _)| *code).collect::<Vec<_>>(),
+            [
+                "rate_limited",
+                "busy",
+                "accounting_unavailable",
+                "pass_expired"
+            ]
+        );
+        assert_eq!(told(CallEnd::Unreached.after_broken()), "broken: NoAnswer");
+        let answered = CallEnd::Completed("Big answer".to_owned());
+        assert_eq!(told(answered.after_broken()), "completed: Big answer");
     }
 
     #[test]

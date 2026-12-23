@@ -1,15 +1,8 @@
-use actions::derive_echoes::{DerivationEnd, Passed};
-use echoes::work::Work;
-
 use crate::journals::Journals;
 
 #[tokio::test]
 async fn a_page_saved_through_a_push_gets_its_echo_and_a_deleted_one_is_in_no_table() {
     Journals::with("whole", async |journals| {
-        let derived = Passed::Derived {
-            work: Work::Derive,
-            end: DerivationEnd::Done,
-        };
         journals.answer("John", true).await;
 
         let older = "marta played the cello. the rent was late.";
@@ -21,8 +14,9 @@ async fn a_page_saved_through_a_push_gets_its_echo_and_a_deleted_one_is_in_no_ta
         journals.wait_seconds(8);
         let second = journals.work().await;
 
-        assert_eq!(while_he_types, []);
-        assert_eq!((first, second), (vec![derived], vec![derived]));
+        assert_eq!(while_he_types, [""; 0]);
+        assert_eq!(first, ["saved derive: 2 cut, 0 proposed, 0 kept"]);
+        assert_eq!(second, ["saved derive: 1 cut, 1 proposed, 1 kept"]);
         assert_eq!(journals.services.asked(), ["cut 2", "judge 2026-10-01 1"]);
         assert_eq!(
             journals.echoes().await,
@@ -70,22 +64,24 @@ async fn a_backlog_is_cut_and_then_judged_from_its_newest_page_back() {
 
         let passes = journals.work().await;
 
-        assert_eq!(unasked, []);
-        let done = |work| Passed::Derived {
-            work,
-            end: DerivationEnd::Done,
-        };
-        let works = [Work::CutAlone, Work::CutAlone, Work::CutAlone];
-        let judged = [Work::Derive, Work::Derive, Work::Derive];
+        assert_eq!(unasked, [""; 0]);
         assert_eq!(
             passes,
-            [works, judged].concat().into_iter().map(done).collect::<Vec<_>>()
+            [
+                "saved cut_alone: 2 cut, 0 proposed, 0 kept",
+                "saved cut_alone: 1 cut, 0 proposed, 0 kept",
+                "saved cut_alone: 2 cut, 0 proposed, 0 kept",
+                "saved derive: 0 cut, 1 proposed, 1 kept",
+                "saved derive: 0 cut, 1 proposed, 1 kept",
+                "saved derive: 0 cut, 0 proposed, 0 kept",
+            ]
         );
         assert_eq!(
             journals.services.asked(),
             ["cut 2", "cut 2", "judge 2026-05-01 1", "judge 2026-03-01 1"]
         );
-        assert_eq!(journals.accounts().await, ["John on 3 judged 3 cut"]);
+        // The page of one sentence was cut without the segmenter.
+        assert_eq!(journals.accounts().await, ["John on 3 judged 2 cut"]);
         assert_eq!(
             journals.pages().await,
             [
@@ -116,26 +112,49 @@ async fn another_embedder_has_the_pages_placed_and_judged_again_and_buys_no_cut(
         journals.services.asked();
 
         journals.services.embed_by(None);
-        let without_one = journals.worker.run().await.unwrap();
+        let without_one = journals.pass().await;
         journals.services.embed_by(Some("embed 2"));
         let passes = journals.work().await;
 
-        assert_eq!(without_one, Passed::NoEmbedder);
-        let done = |work| Passed::Derived {
-            work,
-            end: DerivationEnd::Done,
-        };
+        assert_eq!(without_one, "no embedder");
         assert_eq!(
             passes,
             [
-                Passed::Reopened { accounts: 1 },
-                done(Work::PlaceAlone),
-                done(Work::PlaceAlone),
-                done(Work::Derive),
-                done(Work::Derive),
+                "reopened 1",
+                "version_moved place_alone: 1 cut, 0 proposed, 0 kept",
+                "version_moved place_alone: 2 cut, 0 proposed, 0 kept",
+                "version_moved derive: 0 cut, 1 proposed, 1 kept",
+                "version_moved derive: 0 cut, 0 proposed, 0 kept",
             ]
         );
         assert_eq!(journals.services.asked(), ["judge 2026-05-01 1"]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_embedder_that_names_another_version_every_pass_places_nothing_until_it_stays_with_one()
+{
+    Journals::with("embedder_moving", async |journals| {
+        journals.answer("John", true).await;
+        journals.write_page("John", "2026-03-01", "marta played the cello.").await;
+        journals.write_page("John", "2026-10-01", "marta sold her cello.").await;
+
+        let mut passes = Vec::new();
+        for version in ["embed 2", "embed 3", "embed 4", "embed 4"] {
+            journals.services.embed_by(Some(version));
+            passes.push(journals.pass().await);
+        }
+
+        assert_eq!(
+            passes,
+            [
+                "reopened 1",
+                "embedder moving",
+                "embedder moving",
+                "version_moved place_alone: 1 cut, 0 proposed, 0 kept",
+            ]
+        );
     })
     .await;
 }

@@ -15,19 +15,21 @@ layer, the settings, the telemetry, the start and the stop, and the MCP protocol
 `crates/shell/tests/service` serves two made-up products this way: a garden with a route, an internal door, tools and a
 worker of its own, and an orchard with no MCP at all.
 
-1. **Who it is:** `Product::new(name, public_port, internal_port)`. Every path (`/garden/v1/sync`, `/garden/mcp`),
+1. **Who it is:** `Product::new(name, public_port, internal_port)`, and `.with_agents()` where agents call it. Every path (`/garden/v1/sync`, `/garden/mcp`),
    variable (`GARDEN_DATABASE_URL`), operation in a line (`garden.internal.health`) and sentence comes from the name.
 2. **Its engine:** a `Binding` of the sync library and a `Migrator` of its own schema.
 3. **Its start:** `Settings::new(product, &variables)`, then `Host::start(&settings, clock, binding, &migrator)`. The
    host lends what the product's own parts are composed from: `store()`, `engine()`, `clock()`, `app_turns()` and
    `agent_turns()` (a caller's share of the engine's threads), `ceiling()` for a kind of long call, `app_admission()` and
-   `app_bodies(most)` for its REST routes.
+   `app_bodies(most)` for its REST routes. A product without agents has no `agent_turns()` and no `with_mcp`: either fails
+   its start with `StartError::NoAgents`.
 4. **What it adds:**
    - `with_mcp(&mcp_config, tools)?`, where `tools` implements `Tools`. The route, the document that says who issues its
      tokens and the origin policy come together; without the call there is none of them. A catalogue that cannot be served
      fails the start.
    - `with_worker(worker)`, a `Worker`: its name, one `pass`, which answers how long to rest before the next, and the
-     `rest` after a pass that panicked. `Running::work` owns the loop, so no worker writes one or hears the stop.
+     `rest` after a pass that panicked. `Running::work` owns the loop, so no worker writes one. A pass is given the stop, so
+     that one of several steps begins none after it; it is cut all the same once `Connections::STOP` is over.
    - `listen(public, internal)`, its own two routers. Every route of `public` stands behind the public layer and every
      one of `internal` behind the internal secret, whatever the product does.
 5. **Its binary:** `Telemetry::start(config)`, then `Running::run(start, stop)`.
@@ -69,8 +71,9 @@ error enum of its own with a `From` into it.
   `Secret`, which `admits` a presented one in constant time and prints nowhere, the `DatabaseConfig` with its two pools, the
   `AllowedOrigins`, the `PlatformConfig` and the `TelemetryConfig`. `McpConfig` is read apart, by a product that serves
   MCP. A refused variable, one that is not UTF-8 among them, is named with what it must hold, never with its value.
-  `HeldRooms` is the one place that splits what exchanges may hold: a quarter for agents, half of that for one account's,
-  and the rest for the doors; a part for the doors under the longest answer is refused.
+  `HeldRooms` is the one place that splits what exchanges may hold: a quarter for the agents of a product that has them
+  (`AgentsRoom`), half of that for one account's, and the rest for the doors; a part for the doors under the longest answer
+  is refused.
 - **The host** (`host.rs`): `Host::start` composes the `CredentialCache` over `PlatformCredentials`, opens the engine's
   threads, the engine's store on them and the doors' store, migrates the `sync` schema and then the product's, creates the
   store where it holds none, takes its `ServiceClaim`, reads its epoch and clock floor, composes the engine, and mounts the
@@ -83,7 +86,8 @@ error enum of its own with a `From` into it.
   claim up. What is under way at the stop, a public answer, an internal door or a worker's pass, has `Connections::STOP`
   to end and is then cut, with a line. A worker that panics is told by its name and its place in the code as it happens,
   and starts its next pass after its rest.
-- **Credentials** (`credentials/`): `credential.rs` holds what a token resolves to, a library `Session` or an
+- **Credentials** (`credentials/`): `credential.rs` holds what a token resolves to, an `AppSession`, which is a library
+  `Session` and whether it is the owner of Windmill's, or an
   `McpCredential` with its agent's name and its grants by name, the `Audience` that asks (`App` or `Mcp`) and the
   `CredentialSource` port. `PlatformCredentials` (`platform.rs`) speaks the resolve door's wire (roadmap-service.md
   §8.5) within `DEADLINE`: an unreachable, late, broken-off or `502`-`504` platform is transient, any other answer it
@@ -108,7 +112,7 @@ error enum of its own with a `From` into it.
     is taken before the memory is, never past the route's bound, and given back with the `HeldBody`. A refused request's body
     it discards on an exchange of the address, for `DISCARD` (5 s) at most, so a client still sending reads the refusal; an
     address with every exchange taken is answered at once.
-  - `app_admission.rs` admits the web's cookie or the iPhone's bearer: a lone credential naming no one reads as anonymous,
+  - `app_admission.rs` admits the web's cookie or the iPhone's bearer as an account, and says whether it is the owner's: a lone credential naming no one reads as anonymous,
     two that disagree are refused, and malformed ones refused as malformed. `rest.rs`: `RestRoute` answers and logs a
     route's answer once, a refusal as `{error, code}`.
   - `mcp/`: `McpRoute` refuses from the head alone, the origin, then the credential, then the transport's headers. The body's

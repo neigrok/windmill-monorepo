@@ -49,6 +49,25 @@ impl Variables {
         let mebibytes = self.count(name, default)?;
         Ok(ByteCount::new(usize::from(mebibytes.get()) * 1_048_576))
     }
+
+    // Where a service beside this one listens, under which this one names the doors it asks.
+    pub fn service_url(&self, name: &str) -> Result<Url, ConfigError> {
+        let refused = || ConfigError::NotAServiceUrl(name.to_owned());
+
+        let url = Url::parse(self.required(name)?).map_err(|_| refused())?;
+        let is_listener = matches!(url.scheme(), "http" | "https")
+            && url.has_host()
+            && url.path() == "/"
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && url.username().is_empty()
+            && url.password().is_none();
+        if !is_listener {
+            return Err(refused());
+        }
+
+        Ok(url)
+    }
 }
 
 // Where a listener binds, a host and a port: its host is an IP, or a name on the container's network, resolved as it binds.
@@ -70,25 +89,24 @@ impl ListenAddress {
     }
 }
 
-// What requests hold in memory, one setting in two rooms: what an agent holds is never room its account's phone needs.
+// What requests hold in memory, one setting: the doors' room, and one apart for the agents of a product that serves them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeldRooms {
     doors: ByteCount,
-    agents: ByteCount,
+    agents: Option<AgentsRoom>,
 }
 
 impl HeldRooms {
-    // Requests of one account's agents at once: each may hold a long answer in memory while it is answered.
-    pub const ACCOUNT_AGENTS: usize = 4;
-
-    // A quarter: two of the longest answers fit the doors at 256 MiB, and one beside 28 MiB of pushes at 128.
-    pub const AGENTS_PART: usize = 4;
-
-    pub fn new(variable: &str, held: ByteCount) -> Result<Self, ConfigError> {
-        let agents = held.get() / Self::AGENTS_PART;
-        let doors = held.get() - agents;
+    // `variable` says how much is held, and a refusal names it.
+    pub fn new(product: Product, variable: &str, held: ByteCount) -> Result<Self, ConfigError> {
+        let agents = product.serves_agents().then(|| AgentsRoom::new(held));
+        let doors = held.get() - agents.map_or(0, |agents| agents.held().get());
         if doors < Allowance::CLIENT_HELD.get() {
-            let least = Allowance::CLIENT_HELD.get() * Self::AGENTS_PART / (Self::AGENTS_PART - 1);
+            let longest = Allowance::CLIENT_HELD.get();
+            let least = match agents {
+                Some(_) => longest * AgentsRoom::PART / (AgentsRoom::PART - 1),
+                None => longest,
+            };
             return Err(ConfigError::HoldsNoWholeAnswer {
                 variable: variable.to_owned(),
                 least: ByteCount::new(least),
@@ -98,7 +116,7 @@ impl HeldRooms {
 
         Ok(Self {
             doors: ByteCount::new(doors),
-            agents: ByteCount::new(agents),
+            agents,
         })
     }
 
@@ -107,13 +125,37 @@ impl HeldRooms {
         self.doors
     }
 
-    pub fn agents(self) -> ByteCount {
+    pub fn agents(self) -> Option<AgentsRoom> {
         self.agents
+    }
+}
+
+// The agents' part of what requests hold, so that what an agent holds is never room its account's phone needs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AgentsRoom {
+    held: ByteCount,
+}
+
+impl AgentsRoom {
+    // A quarter: two of the longest answers fit the doors at 256 MiB, and one beside 28 MiB of pushes at 128.
+    pub const PART: usize = 4;
+
+    // Requests of one account's agents at once: each may hold a long answer in memory while it is answered.
+    pub const ACCOUNT_REQUESTS: usize = 4;
+
+    pub fn new(held_by_requests: ByteCount) -> Self {
+        Self {
+            held: ByteCount::new(held_by_requests.get() / Self::PART),
+        }
+    }
+
+    pub fn held(self) -> ByteCount {
+        self.held
     }
 
     // One account's agents fill half of their room at most, so another account's find the rest.
-    pub fn account_agents(self) -> ByteCount {
-        ByteCount::new(self.agents.get() / 2)
+    pub fn account_held(self) -> ByteCount {
+        ByteCount::new(self.held.get() / 2)
     }
 }
 
@@ -155,7 +197,7 @@ impl Settings {
         let database = DatabaseConfig::new(product, variables)?;
         let doors_held = product.variable("DOORS_HELD_MIB");
         let held = variables.mebibytes(&doors_held, Self::DOORS_HELD_MIB)?;
-        let held = HeldRooms::new(&doors_held, held)?;
+        let held = HeldRooms::new(product, &doors_held, held)?;
 
         Ok(Self {
             product,
@@ -447,22 +489,9 @@ pub struct PlatformConfig {
 
 impl PlatformConfig {
     pub fn new(product: Product, variables: &Variables) -> Result<Self, ConfigError> {
-        let variable = product.variable("PLATFORM_URL");
-        let Ok(url) = Url::parse(variables.required(&variable)?) else {
-            return Err(ConfigError::NotAPlatformUrl(variable));
-        };
-        let listener = matches!(url.scheme(), "http" | "https")
-            && url.has_host()
-            && url.path() == "/"
-            && url.query().is_none()
-            && url.fragment().is_none()
-            && url.username().is_empty()
-            && url.password().is_none();
-        if !listener {
-            return Err(ConfigError::NotAPlatformUrl(variable));
-        }
-
+        let url = variables.service_url(&product.variable("PLATFORM_URL"))?;
         let secret = variables.required(&product.variable("PLATFORM_SECRET"))?;
+
         Ok(Self {
             url,
             secret: Secret::new(secret),
@@ -520,7 +549,7 @@ mod tests {
 
     #[test]
     fn a_deployment_is_read_by_the_products_own_variables_and_those_every_product_shares() {
-        let garden = Product::new("garden", 9000, 9001);
+        let garden = Product::new("garden", 9000, 9001).with_agents();
         let complete = [
             ("GARDEN_DATABASE_URL", "postgresql://db/windmill_garden"),
             ("GARDEN_ENGINE_CONNECTIONS", "2"),
@@ -552,8 +581,9 @@ mod tests {
             ],
             [2, 4]
         );
+        let agents = held.agents().unwrap();
         assert_eq!(
-            [held.doors(), held.agents(), held.account_agents()].map(ByteCount::get),
+            [held.doors(), agents.held(), agents.account_held()].map(ByteCount::get),
             [100_663_296, 33_554_432, 16_777_216]
         );
         assert_eq!(
@@ -566,19 +596,43 @@ mod tests {
 
     #[test]
     fn the_longest_answer_fits_the_agents_room_at_the_least_a_service_may_hold() {
+        let garden = Product::new("garden", 9000, 9001).with_agents();
         let mebibytes = |count: usize| ByteCount::new(count * 1024 * 1024);
-        let least = HeldRooms::new("GARDEN_DOORS_HELD_MIB", mebibytes(91)).unwrap();
-        let less = HeldRooms::new("GARDEN_DOORS_HELD_MIB", mebibytes(90));
+        let least = HeldRooms::new(garden, "GARDEN_DOORS_HELD_MIB", mebibytes(91)).unwrap();
+        let less = HeldRooms::new(garden, "GARDEN_DOORS_HELD_MIB", mebibytes(90));
 
         // Its request's id comes back beside it, as long as a message may be, each byte three on the wire at most.
         let longest_id = 3 * mebibytes(1).get();
-        assert!(ToolAnswer::MOST_BYTES + longest_id <= least.agents().get());
+        let agents = least.agents().unwrap();
+        assert!(ToolAnswer::MOST_BYTES + longest_id <= agents.held().get());
         assert!(less.is_err(), "a service may hold less than 91 MiB");
     }
 
     #[test]
+    fn a_product_that_serves_no_agents_keeps_all_of_its_room_for_its_doors() {
+        let orchard = Product::new("orchard", 9100, 9101);
+        let held = |count: usize| {
+            let held = ByteCount::new(count * 1024 * 1024);
+            HeldRooms::new(orchard, "ORCHARD_DOORS_HELD_MIB", held)
+        };
+
+        let least = held(68).unwrap();
+        let less = held(67).map_err(|refused| refused.to_string());
+
+        assert_eq!((least.doors().get(), least.agents()), (71_303_168, None));
+        assert_eq!(
+            less,
+            Err(
+                "ORCHARD_DOORS_HELD_MIB is below 68, the MiB whose part for the sync doors holds the 68 their longest \
+                 answer takes"
+                    .to_owned()
+            )
+        );
+    }
+
+    #[test]
     fn a_variable_a_service_cannot_start_by_is_named_with_what_it_must_hold() {
-        let garden = Product::new("garden", 9000, 9001);
+        let garden = Product::new("garden", 9000, 9001).with_agents();
         let complete = [
             ("GARDEN_DATABASE_URL", "postgresql://db/windmill_garden"),
             ("GARDEN_PLATFORM_URL", "http://server:8081"),
@@ -629,8 +683,8 @@ mod tests {
                 "GARDEN_DOORS_HELD_MIB is below 91, the MiB whose part for the sync doors holds the 68 their longest answer \
                  takes",
                 "GARDEN_INTERNAL_ADDRESS is not a host and a port, such as 0.0.0.0:9000",
-                "GARDEN_PLATFORM_URL is not the C++ backend's internal listener as http or https, a host and a \
-                 port at most, such as http://server:8081",
+                "GARDEN_PLATFORM_URL is not a service beside this one as http or https, a host and a port at most, such \
+                 as http://server:8081",
                 "GARDEN_PLATFORM_SECRET holds bytes that are not UTF-8",
                 "WINDMILL_ALLOWED_ORIGINS names something other than an origin as a browser sends it: a scheme, a \
                  lowercase host and a port at most, such as https://windmill.works",

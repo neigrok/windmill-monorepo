@@ -1,6 +1,6 @@
 name: Backend CI/CD
 
-# The backend, embedder, subscriptions, AI, analytics and roadmap images share one package and commit identity.
+# The backend, embedder, subscriptions, AI, analytics, roadmap and journal images share one package and commit identity.
 # Each Rust service runs its own reusable CI workflow; every check gates all published images.
 
 on:
@@ -13,18 +13,21 @@ on:
       - 'services/ai/**'
       - 'services/analytics/**'
       - 'services/roadmap/**'
+      - 'services/journal/**'
       - 'packages/sync/**'
       - 'packages/service/**'
       - 'packages/api-contract/ai/**'
       - 'packages/api-contract/subscriptions/*.json'
       - 'packages/api-contract/sync/corpus/envelope/credentials.json'
       - 'packages/api-contract/roadmap/sync/roadmap.registry.json'
+      - 'packages/api-contract/journal/sync/journal.registry.json'
       - '.github/workflows/backend.yml'
       - '.github/workflows/deploy.yml'
       - '.github/workflows/subscriptions.yml'
       - '.github/workflows/ai.yml'
       - '.github/workflows/analytics.yml'
       - '.github/workflows/roadmap.yml'
+      - '.github/workflows/journal.yml'
       - '!backend/**/*.md'
       - '!services/embedder/**/*.md'
       - '!services/subscriptions/**/*.md'
@@ -32,6 +35,7 @@ on:
       - '!services/analytics/**/*.md'
       - '!services/roadmap/**/*.md'
       - 'services/roadmap/crates/mcp/src/quickstart.md'
+      - '!services/journal/**/*.md'
       - '!packages/sync/**/*.md'
       - '!packages/service/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
@@ -43,12 +47,14 @@ on:
       - 'services/ai/**'
       - 'services/analytics/**'
       - 'services/roadmap/**'
+      - 'services/journal/**'
       - 'packages/sync/**'
       - 'packages/service/**'
       - 'packages/api-contract/ai/**'
       - 'packages/api-contract/subscriptions/*.json'
       - 'packages/api-contract/sync/corpus/envelope/credentials.json'
       - 'packages/api-contract/roadmap/sync/roadmap.registry.json'
+      - 'packages/api-contract/journal/sync/journal.registry.json'
       - '.github/workflows/backend.yml'
       - '.github/workflows/ops-maintenance.yml'
       - '.github/workflows/deploy.yml'
@@ -56,6 +62,7 @@ on:
       - '.github/workflows/ai.yml'
       - '.github/workflows/analytics.yml'
       - '.github/workflows/roadmap.yml'
+      - '.github/workflows/journal.yml'
       - '!backend/**/*.md'
       - '!services/embedder/**/*.md'
       - '!services/subscriptions/**/*.md'
@@ -63,6 +70,7 @@ on:
       - '!services/analytics/**/*.md'
       - '!services/roadmap/**/*.md'
       - 'services/roadmap/crates/mcp/src/quickstart.md'
+      - '!services/journal/**/*.md'
       - '!packages/sync/**/*.md'
       - '!packages/service/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
@@ -319,8 +327,11 @@ jobs:
   roadmap:
     uses: ./.github/workflows/roadmap.yml
 
+  journal:
+    uses: ./.github/workflows/journal.yml
+
   build-and-push:
-    needs: [check, test, postgres, period-grants-on-windmill-ai, schema, subscriptions-db, subscriptions, ai, analytics, roadmap]
+    needs: [check, test, postgres, period-grants-on-windmill-ai, schema, subscriptions-db, subscriptions, ai, analytics, roadmap, journal]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -405,3 +416,17 @@ jobs:
             ${{ env.IMAGE }}:roadmap-latest
           cache-from: type=gha,scope=roadmap
           cache-to: type=gha,mode=max,scope=roadmap
+      - uses: docker/build-push-action@v7
+        with:
+          context: services/journal
+          build-contexts: |
+            sync=packages/sync
+            service=packages/service
+            contract=packages/api-contract
+          build-args: SENTRY_RELEASE=${{ github.sha }}
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:journal-${{ github.sha }}
+            ${{ env.IMAGE }}:journal-latest
+          cache-from: type=gha,scope=journal
+          cache-to: type=gha,mode=max,scope=journal

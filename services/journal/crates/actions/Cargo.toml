@@ -10,6 +10,9 @@ echoes = { path = "../echoes" }
 pages = { path = "../pages" }
 sync_server = { path = "../../../../packages/sync/crates/server" }
 
+tokio = { version = "1.54.1", features = ["rt", "sync"] }
+tokio-util = { version = "0.7.15", default-features = false }
+
 [dev-dependencies]
 models = { path = "../models" }
 storage = { path = "../storage" }

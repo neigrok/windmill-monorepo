@@ -37,7 +37,7 @@ where
     ) -> Result<(), ActionFailure> {
         let mut read = self.store.read().await?;
         let epoch = read.find_epoch().await?;
-        let echoes = self.tables.find_echoes(&mut read, account, day).await?;
+        let echoes = self.tables.find_echoes(&mut read, account, day..=day).await?;
         drop(read);
 
         let mut batch = EchoBatch::new();

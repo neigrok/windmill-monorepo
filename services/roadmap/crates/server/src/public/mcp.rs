@@ -10,6 +10,7 @@ use binding::codec::RecordCodec;
 use domain::addresses::AppOrigin;
 use mcp::roadmap_tools::RoadmapTools;
 use service_shell::clock::OsEntropy;
+use service_shell::errors::StartError;
 use sync_postgres::store::PgStore;
 
 use crate::engine_calls::{EngineCalls, ServedCalls};
@@ -22,44 +23,44 @@ pub fn served_tools(
     host: &RoadmapHost<'_>,
     codec: &Arc<RecordCodec>,
     origin: AppOrigin,
-) -> ServedTools {
+) -> Result<ServedTools, StartError> {
     let store = host.store();
-    let calls = || {
-        EngineCalls::new(
-            host.agent_turns(),
+    let calls = || -> Result<ServedCalls, StartError> {
+        Ok(EngineCalls::new(
+            host.agent_turns()?,
             Arc::clone(host.engine()),
             Arc::clone(codec),
-        )
+        ))
     };
     // Foundings and plantings run under their own ceiling, as forks do; ids sent with no requestId are the host's.
     let planting_ceiling = host.ceiling();
 
     let reads = StoreReads::new(Arc::clone(&store), Arc::clone(codec));
     let edits = StoreEdits::new(
-        EditTree::new(Arc::clone(&store), calls(), Arc::clone(codec)),
+        EditTree::new(Arc::clone(&store), calls()?, Arc::clone(codec)),
         EditAccount::new(
             Arc::clone(&store),
-            calls(),
+            calls()?,
             Arc::clone(codec),
             Arc::new(OsEntropy),
         ),
         CreateTree::new(
             Arc::clone(&store),
-            calls(),
+            calls()?,
             Arc::clone(codec),
             Arc::new(OsEntropy),
             Arc::clone(&planting_ceiling),
         ),
         CreateSubtree::new(
             store,
-            calls(),
+            calls()?,
             Arc::clone(codec),
             Arc::new(OsEntropy),
             planting_ceiling,
         ),
     );
 
-    RoadmapTools::new(reads, edits, origin)
+    Ok(RoadmapTools::new(reads, edits, origin))
 }
 
 #[cfg(test)]

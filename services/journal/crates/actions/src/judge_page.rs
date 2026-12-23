@@ -2,34 +2,39 @@ use std::sync::Arc;
 
 use binding::stored_pages::StoredPages;
 use echoes::derivation::Claim;
-use echoes::passages::Identity;
 use echoes::ports::{
     BatchWriter, Curator, DismissalRepository, EchoAccountRepository, EchoPageRepository,
-    PassSigner, PassageRepository, Segmenter,
+    PassSigner, PassageRepository,
 };
-use echoes::retrieval::EmbeddedPassage;
-use echoes::rules::SelectionRules;
-use echoes::selection::PageSelection;
 use echoes::verdicts::{Curation, CuratorQuestion};
 use echoes::versions::PipelineVersions;
 use pages::clock::EpochMillis;
 use sync_server::errors::StoreFault;
-use sync_server::ports::clock::{Clock, Entropy};
+use sync_server::ports::clock::Clock;
 use sync_server::ports::store::{ReadTransaction, Store};
 
 use crate::calls::SignedCalls;
+use crate::compare_page::ComparePage;
 use crate::errors::{ActionFailure, CommitFailure, Stop};
 use crate::transactions::commit_batch;
 
+// How many pairs were put to the curator, and how many of them are echoes now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Judged {
+    pub proposed_count: usize,
+    pub kept_count: usize,
+}
+
 // Chooses the passages a claimed page may echo, asks the curator of them, and stores what it keeps.
-pub struct JudgePage<S, T, M> {
+pub struct JudgePage<S, T, P, A> {
     store: Arc<S>,
     tables: T,
-    calls: SignedCalls<M>,
+    compare: Arc<ComparePage<S, T>>,
+    calls: Arc<SignedCalls<P, A>>,
     clock: Arc<dyn Clock>,
 }
 
-impl<S, T, M> JudgePage<S, T, M>
+impl<S, T, P, A> JudgePage<S, T, P, A>
 where
     S: Store,
     T: EchoAccountRepository<S::Read, Fault = StoreFault>
@@ -37,27 +42,29 @@ where
         + PassageRepository<S::Read, Fault = StoreFault>
         + DismissalRepository<S::Read, Fault = StoreFault>
         + BatchWriter<S::ProductStorage, Fault = StoreFault>,
-    M: PassSigner + Segmenter + Curator,
+    P: PassSigner,
+    A: Curator,
 {
     pub const ATTEMPTS: usize = 3;
 
     pub fn new(
         store: Arc<S>,
         tables: T,
-        models: Arc<M>,
+        compare: Arc<ComparePage<S, T>>,
+        calls: Arc<SignedCalls<P, A>>,
         clock: Arc<dyn Clock>,
-        entropy: Arc<dyn Entropy>,
-    ) -> JudgePage<S, T, M> {
+    ) -> JudgePage<S, T, P, A> {
         JudgePage {
             store,
             tables,
-            calls: SignedCalls::new(models, entropy),
+            compare,
+            calls,
             clock,
         }
     }
 
-    pub async fn run(&self, claim: &Claim, versions: &PipelineVersions) -> Result<(), Stop> {
-        let curation = self.curate(claim, versions).await?;
+    pub async fn run(&self, claim: &Claim, versions: &PipelineVersions) -> Result<Judged, Stop> {
+        let (proposed_count, curation) = self.curate(claim, versions).await?;
 
         let account = claim.account().account();
         for _ in 0..Self::ATTEMPTS {
@@ -74,7 +81,12 @@ where
 
             let write = self.store.write(&StoredPages::account(account)?, &epoch).await;
             match commit_batch(&self.tables, write, &batch).await {
-                Ok(()) => return Ok(()),
+                Ok(()) => {
+                    return Ok(Judged {
+                        proposed_count,
+                        kept_count: curation.kept().len(),
+                    });
+                }
                 Err(CommitFailure::Moved(_)) => {}
                 Err(CommitFailure::Fenced | CommitFailure::Erased) => return Err(Stop::Lost),
                 Err(CommitFailure::Store(fault)) => return Err(fault.into()),
@@ -86,28 +98,26 @@ where
         }))
     }
 
-    // What the curator makes of the page's best pairs. Where there is none, nobody is asked.
-    async fn curate(&self, claim: &Claim, versions: &PipelineVersions) -> Result<Curation, Stop> {
+    // How many pairs were proposed, and what the curator makes of them. Where there is none, nobody is asked.
+    async fn curate(
+        &self,
+        claim: &Claim,
+        versions: &PipelineVersions,
+    ) -> Result<(usize, Curation), Stop> {
         let account = claim.account().account();
         let day = claim.page().day();
-        let mut read = self.store.read().await?;
-        let own = self.tables.find_passages(&mut read, account, day).await?;
-        let own: Vec<EmbeddedPassage> =
-            own.into_iter().map(|passage| passage.into_embedded(day)).collect();
-        let most = SelectionRules::MOST_COMPARED;
-        let newest = self.tables.find_newest(&mut read, account, versions.embed(), most).await?;
-        let hashes: Vec<_> =
-            own.iter().map(|passage| Identity::new(passage.text()).hash()).collect();
-        let dismissals = self.tables.find_dismissals(&mut read, account, &hashes).await?;
-        drop(read);
+        let compared = self.compare.run(account, day, versions.embed(), 0).await?;
+        let pairings = compared.selection().pairings();
+        let question = CuratorQuestion::new(compared.own(), compared.newest(), pairings);
 
-        let selection = PageSelection::new(&own, &newest, &dismissals, &SelectionRules::SHIPPED, 0);
-        let question = CuratorQuestion::new(&own, &newest, selection.pairings());
+        // The answer may take minutes, and the passages are not held for it.
+        let selection = compared.into_selection();
         let verdicts = match &question {
-            Some(question) => self.calls.judge(account, question).await?,
+            Some(question) => self.calls.ask(account, question).await?,
             None => vec![],
         };
 
-        Ok(Curation::new(&selection, question.as_ref(), &verdicts))
+        let curation = Curation::new(&selection, question.as_ref(), &verdicts);
+        Ok((selection.pairings().len(), curation))
     }
 }

@@ -4,19 +4,30 @@ use echoes::answers::Refusal;
 use echoes::ports::Embedder;
 use echoes::retrieval::Embedding;
 use echoes::versions::EmbedVersion;
-use reqwest::StatusCode;
+use reqwest::{Method, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 
-use crate::echo_models::EchoModels;
+use crate::service_client::ServiceClient;
 
 // Windmill's own embedder, which is asked without a pass and costs nothing.
+pub struct EmbedderClient {
+    service: ServiceClient,
+}
 
-impl EchoModels {
+impl EmbedderClient {
     pub const HEALTH_DEADLINE: Duration = Duration::from_secs(30);
     // A cold one loads its weights before it answers.
     pub const EMBED_DEADLINE: Duration = Duration::from_secs(120);
     // As many texts as it takes at once.
     pub const MOST_TEXTS: usize = 512;
+    // So many vectors of 384 numbers come to well under it, each number written with all its digits.
+    pub const MOST_ANSWER_BYTES: usize = 8 * 1024 * 1024;
+
+    pub fn new(address: Url) -> Result<EmbedderClient, reqwest::Error> {
+        Ok(EmbedderClient {
+            service: ServiceClient::new(address)?,
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -36,19 +47,19 @@ struct EmbedIn {
     vectors: Vec<Vec<f32>>,
 }
 
-impl Embedder for EchoModels {
-    // One that still loads its weights answers `503` and names its version already.
+impl Embedder for EmbedderClient {
+    // One that still loads its weights names its version already and may never place anything, so it is waited for.
     async fn version(&self) -> Result<EmbedVersion, Refusal> {
-        let asked = self
-            .client
-            .get(EchoModels::url(&self.embedder, "/health"))
-            .timeout(EchoModels::HEALTH_DEADLINE);
+        let asked = self.service.request(Method::GET, "/health", Self::HEALTH_DEADLINE);
 
         let answer = asked.send().await.map_err(|_| Refusal::EmbedderFailed)?;
-        let health: HealthIn = answer.json().await.map_err(|_| Refusal::EmbedderFailed)?;
+        let body = ServiceClient::read_body(answer, Self::MOST_ANSWER_BYTES).await;
+        let body = body.ok_or(Refusal::EmbedderFailed)?;
+        let health: HealthIn =
+            serde_json::from_slice(&body).map_err(|_| Refusal::EmbedderFailed)?;
 
         match health.status.as_str() {
-            "ready" | "loading" => Ok(EmbedVersion::new(&health.version)),
+            "ready" => Ok(EmbedVersion::new(&health.version)),
             _ => Err(Refusal::EmbedderFailed),
         }
     }
@@ -60,11 +71,10 @@ impl Embedder for EchoModels {
     ) -> Result<Vec<Embedding>, Refusal> {
         let mut embeddings: Vec<Embedding> = Vec::with_capacity(texts.len());
 
-        for passages in texts.chunks(EchoModels::MOST_TEXTS) {
+        for passages in texts.chunks(Self::MOST_TEXTS) {
             let asked = self
-                .client
-                .post(EchoModels::url(&self.embedder, "/embed"))
-                .timeout(EchoModels::EMBED_DEADLINE)
+                .service
+                .request(Method::POST, "/embed", Self::EMBED_DEADLINE)
                 .json(&EmbedOut { passages });
             let answer = asked.send().await.map_err(|_| Refusal::EmbedderFailed)?;
 
@@ -81,7 +91,10 @@ impl Embedder for EchoModels {
                 _ => return Err(Refusal::EmbedderFailed),
             }
 
-            let placed: EmbedIn = answer.json().await.map_err(|_| Refusal::EmbedderFailed)?;
+            let body = ServiceClient::read_body(answer, Self::MOST_ANSWER_BYTES).await;
+            let body = body.ok_or(Refusal::EmbedderFailed)?;
+            let placed: EmbedIn =
+                serde_json::from_slice(&body).map_err(|_| Refusal::EmbedderFailed)?;
             if placed.version != version.as_str() || placed.vectors.len() != passages.len() {
                 return Err(Refusal::EmbedderFailed);
             }

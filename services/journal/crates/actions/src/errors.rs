@@ -84,7 +84,7 @@ impl From<StoreFault> for ActionFailure {
 #[derive(Debug, PartialEq)]
 pub enum Stop {
     Refused(Refusal),
-    // The claim holds its page no more: the page was saved, its account erased, or the claim's time ran out.
+    // The claim holds its page no more: the page was saved, its account erased or its Echoes turned off, or the claim's time ran out.
     Lost,
     Failed(ActionFailure),
 }
@@ -102,7 +102,8 @@ impl From<StepError> for Stop {
             | StepError::NotReady { .. }
             | StepError::NotClaimed { .. }
             | StepError::BodyMoved { .. }
-            | StepError::NotCut { .. } => Stop::Lost,
+            | StepError::NotCut { .. }
+            | StepError::EchoesOff { .. } => Stop::Lost,
         }
     }
 }
@@ -110,5 +111,11 @@ impl From<StepError> for Stop {
 impl From<StoreFault> for Stop {
     fn from(fault: StoreFault) -> Stop {
         Stop::Failed(ActionFailure::Store(fault))
+    }
+}
+
+impl From<ActionFailure> for Stop {
+    fn from(failure: ActionFailure) -> Stop {
+        Stop::Failed(failure)
     }
 }

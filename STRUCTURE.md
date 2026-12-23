@@ -56,8 +56,11 @@ services/
   journal/                  Rust workspace of journal's backend: the crates pages, a page's day and words,
                             echoes, what is owed of a page and the choice of its echoes, binding, journal on
                             the sync library's ports, storage, its PostgreSQL tables, models, the AI service,
-                            the embedder and the platform's passes as Echoes asks them, and actions, the
-                            worker's steps and the person's answers; its tests claim journal's sync corpus
+                            the embedder and the platform's passes as Echoes asks them, actions, the worker's
+                            steps and what the doors call, and server, the binary windmill-journal on
+                            packages/service: the apps' routes, the door for the answer about Echoes, the
+                            worker and the watch over owed work; its tests claim journal's sync corpus, and
+                            the functional ones are in tests/api
   gym/                      Rust workspace of gym's backend: the
                             crates domain, the records, rules, commands and reads of training, binding,
                             gym on the sync library's ports, and storage, its PostgreSQL tables; its
@@ -94,7 +97,7 @@ Raw design tokens are mirrored in `web/src/styles/tokens/` and
 
 | Workflow | Responsibility |
 |---|---|
-| `backend.yml` | build and run C++ tests in Docker and their Postgres cases; require each Rust service's checks before publishing server, embedder, subscriptions, AI, analytics and roadmap images |
+| `backend.yml` | build and run C++ tests in Docker and their Postgres cases; require each Rust service's checks before publishing server, embedder, subscriptions, AI, analytics, roadmap and journal images |
 | `web.yml` | install, test and build web; rsync trusted builds to the VPS |
 | `ios.yml` | parallel packages/builds and the App's test lanes (`ios-app-tests.yml`: unit tests and UI smoke on a pull request and on main; every UI class in `ios-nightly.yml`); Sync, Domain, Agent, WindmillKit, SyncTestingSurface and SyncProbe tests, engine/SyncProbe simulator builds, and App Debug/Release builds with Xcode 27.3 |
 | `ios-release.yml` | archive the app and upload it to App Store Connect, dispatched by hand |
@@ -106,7 +109,7 @@ Raw design tokens are mirrored in `web/src/styles/tokens/` and
 | `subscriptions.yml` | check the subscription service's crate dependency rule, formatting, Clippy with warnings denied and tests; build its image and run it; check its wire fixtures are what `generate.py` writes and pass `check.py` |
 | `analytics.yml` | on a change to the analytics service, its database's provisioning or what it reads (`packages/api-contract/ai`, `backend/db/schema.sql`): check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which read the AI door's shared example with the service's own adapter and check the AI's shared pools keep one name for each kind; analytics database isolation; the backend reader, which on a database built from `schema.sql` gets every function's count and no table, and fails on a dropped or renamed column a function reads; build its image and run it hardened until it holds its lock, turns healthy and stops on SIGTERM |
 | `roadmap.yml` | on a change to the roadmap service, the sync-server library and the shared service package it builds against, its database's provisioning or its block in the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which claim the server's read vectors in `packages/api-contract/roadmap/domain` and the sync corpus's credentials vectors; build its image and run it until it creates and claims its store, turns healthy, answers an address past its rate `429` and stops on SIGTERM; roadmap database isolation; run the image as the production compose file does, its internal listener answering on `internal-doors` alone |
-| `journal.yml` | on a change to the journal service, the sync-server library it builds against or the vectors it claims: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which need PostgreSQL and Node: they claim journal's corpus in `packages/api-contract/journal/sync` and replay random histories against the JS reference |
+| `journal.yml` | on a change to the journal service, the sync-server library and the shared service package it builds against, the vectors it claims, its database's provisioning or its block in the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which need PostgreSQL and Node: they claim journal's corpus in `packages/api-contract/journal/sync`, replay random histories against the JS reference and drive the service beside played ones; build its image and run it until it creates and claims its store, turns healthy and stops on SIGTERM; journal database isolation; run the image as the production compose file does, its internal listener answering on `internal-doors` alone |
 | `gym.yml` | on a change to the gym service, the sync-server library it builds against or the vectors it claims: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which need PostgreSQL and Node: they claim the server's share of `packages/api-contract/gym/domain/training-reads.json`, gym's corpus and the hashes of its receipts in `packages/api-contract/gym/sync`, and replay random histories against the JS reference |
 | `ops-ci.yml` | on a change to a script the ops workflows run on the production host: test it on synthetic data, reaching no server |
 | `tools.yml` | run the Lift importer suite and the Mac build slots' tests |
@@ -155,8 +158,8 @@ contents. Native acceptance and a same-key update check precede publication. See
   [The roadmap service](docs/foundation/roadmap-service.md), roadmap's backend, serves roadmap's sync, REST, pages and
   MCP; its [ARCHITECTURE.md](services/roadmap/ARCHITECTURE.md) says
   how it is built.
-  [The journal service](docs/foundation/journal-service.md), the journal's backend,
-  is being built; what exists is in its [ARCHITECTURE.md](services/journal/ARCHITECTURE.md).
+  [The journal service](docs/foundation/journal-service.md), the journal's backend, serves the journal's sync, its
+  echoes and the worker that finds them; its [ARCHITECTURE.md](services/journal/ARCHITECTURE.md) says how it is built.
   [The gym service](docs/foundation/gym-service.md), gym's backend,
   is being built; what exists is in its [ARCHITECTURE.md](services/gym/ARCHITECTURE.md).
   [Agents on the tree](docs/foundation/roadmap-agents.md), which lets agents take a roadmap's steps by themselves,

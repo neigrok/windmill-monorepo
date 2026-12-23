@@ -26,11 +26,12 @@ use service_shell::settings::{McpConfig, Settings, Variables};
 use sync_probe::binding::ProbeBinding;
 use sync_probe::postgres::MIGRATOR;
 use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 use crate::support::{Served, answered, deployment, serve_platform, with_database};
 
 fn garden() -> Product {
-    Product::new("garden", 9000, 9001)
+    Product::new("garden", 9000, 9001).with_agents()
 }
 
 // The garden's tools, one to read by and one to write by.
@@ -110,7 +111,7 @@ impl Worker for WateringWorker {
         Duration::from_secs(2)
     }
 
-    fn pass(&self) -> BoxFuture<'_, Duration> {
+    fn pass<'a>(&'a mut self, _: &'a CancellationToken) -> BoxFuture<'a, Duration> {
         Box::pin(async {
             self.watered.send_modify(|times| *times += 1);
             Duration::from_millis(10)
@@ -126,8 +127,8 @@ async fn beds(
     let began = Instant::now();
 
     let admitted = admission.admit(&headers).await.map_err(Failure::from);
-    let told = admitted.map(|account| match account {
-        Some(account) => account.as_str().to_owned().into_response(),
+    let told = admitted.map(|admitted| match admitted {
+        Some(admitted) => admitted.account().as_str().to_owned().into_response(),
         None => "anyone".into_response(),
     });
 

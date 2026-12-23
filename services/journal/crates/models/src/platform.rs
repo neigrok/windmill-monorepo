@@ -3,16 +3,28 @@ use std::time::Duration;
 use echoes::answers::Refusal;
 use echoes::ids::AccountId;
 use echoes::ports::{Pass, PassSigner};
-use reqwest::StatusCode;
+use reqwest::{Method, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 
-use crate::echo_models::EchoModels;
+use crate::service_client::ServiceClient;
 
 // The platform's door for a pass. It reads the person's answer about Echoes there, and signs or says why not.
+pub struct PlatformClient {
+    service: ServiceClient,
+    secret: Box<str>,
+}
 
-impl EchoModels {
+impl PlatformClient {
     pub const PASS_DOOR: &str = "/internal/ai-passes";
     pub const PASS_DEADLINE: Duration = Duration::from_secs(10);
+    pub const MOST_ANSWER_BYTES: usize = 64 * 1024;
+
+    pub fn new(address: Url, secret: &str) -> Result<PlatformClient, reqwest::Error> {
+        Ok(PlatformClient {
+            service: ServiceClient::new(address)?,
+            secret: secret.into(),
+        })
+    }
 }
 
 #[derive(Serialize)]
@@ -31,28 +43,26 @@ struct PassRefusalIn {
     code: String,
 }
 
-impl PassSigner for EchoModels {
+impl PassSigner for PlatformClient {
     async fn sign(&self, account: &AccountId) -> Result<Pass, Refusal> {
         let request = PassRequestOut {
             account: account.as_str(),
             feature: "echoes",
         };
         let asked = self
-            .client
-            .post(EchoModels::url(&self.platform, EchoModels::PASS_DOOR))
-            .timeout(EchoModels::PASS_DEADLINE)
-            .bearer_auth(&self.platform_secret)
+            .service
+            .request(Method::POST, Self::PASS_DOOR, Self::PASS_DEADLINE)
+            .bearer_auth(&self.secret)
             .json(&request);
 
         let answer = asked.send().await.map_err(|_| Refusal::ServiceUnavailable)?;
         let status = answer.status();
-        let body = answer.bytes().await.map_err(|_| Refusal::ServiceUnavailable)?;
+        let body = ServiceClient::read_body(answer, Self::MOST_ANSWER_BYTES).await;
+        let body = body.ok_or(Refusal::ServiceUnavailable)?;
 
         if status == StatusCode::OK {
-            return match serde_json::from_slice::<PassIn>(&body) {
-                Ok(signed) => Ok(Pass::new(&signed.pass)),
-                Err(_) => Err(Refusal::PassRefused),
-            };
+            let signed: PassIn = serde_json::from_slice(&body).map_err(|_| Refusal::PassRefused)?;
+            return Pass::new(&signed.pass);
         }
 
         let code = serde_json::from_slice::<PassRefusalIn>(&body).ok().map(|refused| refused.code);

@@ -5,8 +5,9 @@ use pages::clock::EpochMillis;
 use crate::answers::Refusal;
 use crate::batch::{EchoBatch, EchoesWrite, Sweep};
 use crate::echo_account::{EchoAccount, EchoesAnswer};
-use crate::echo_page::{BodyHash, CutFrom, DueCause, EchoPage};
+use crate::echo_page::{CutFrom, DueCause, EchoPage};
 use crate::errors::StepError;
+use crate::page_cut::PageCut;
 use crate::reconcile::PagePassages;
 use crate::verdicts::Curation;
 use crate::versions::PipelineVersions;
@@ -117,6 +118,7 @@ impl DueAccount {
 pub struct Claim {
     account: EchoAccount,
     page: EchoPage,
+    cause: DueCause,
     work: Work,
     until: EpochMillis,
     asked_under: Option<EchoesAnswer>,
@@ -133,9 +135,14 @@ impl Claim {
         work: Work,
         now: EpochMillis,
     ) -> Result<Claim, StepError> {
+        let Some(cause) = page.cause() else {
+            return Err(StepError::NothingOwed { day: page.day() });
+        };
+
         Ok(Claim {
             account: account.clone().serve(work, now),
             page: page.clone().claim(work, now)?,
+            cause,
             work,
             until: now.plus_millis(EchoPage::LEASE_MILLIS),
             asked_under: account.answer(),
@@ -159,6 +166,11 @@ impl Claim {
         &self.page
     }
 
+    // Why the page was owed when it was claimed.
+    pub fn cause(&self) -> DueCause {
+        self.cause
+    }
+
     pub fn work(&self) -> Work {
         self.work
     }
@@ -172,25 +184,36 @@ impl Claim {
         batch
     }
 
-    // The page's passages of this body stored, and those pages owed another look that `pointing` or a later day makes of them.
+    // The page's passages of this cut stored, and those pages owed another look that `pointing` or a later day makes of them.
     pub fn cut(
         self,
-        body: BodyHash,
+        cut: &PageCut,
         passages: PagePassages,
         pointing: Vec<EchoPage>,
         versions: &PipelineVersions,
         now: EpochMillis,
     ) -> Result<EchoBatch, StepError> {
-        let account = self.account.account();
         let day = self.page.day();
-        let cut = CutFrom::new(body, versions.segment().clone(), passages.embed().clone());
-        let cut_page = self.page.store_cut(self.until, cut, now)?;
+        if !self.account.is_on() {
+            return Err(StepError::EchoesOff { day });
+        }
+
+        let segment = versions.segment().clone();
+        let embed = passages.embed().clone();
+        let cut_from = CutFrom::new(cut.body(), segment, embed);
+        let cut_page = self.page.store_cut(self.until, cut_from, now)?;
         let page = match self.work {
             Work::Derive => cut_page,
             Work::CutAlone | Work::PlaceAlone => cut_page.release(now),
         };
+        let account = match self.work {
+            Work::CutAlone if !cut.is_paid() => self.account.without_charge(self.work),
+            Work::Derive | Work::CutAlone | Work::PlaceAlone => self.account,
+        };
 
+        // Its account goes with it, so that a no told since both were loaded refuses the whole.
         let mut batch = EchoBatch::new();
+        batch.save_account(account.clone());
         batch.save_page(page);
         if passages.is_changed() {
             let mut newest = pointing;
@@ -199,9 +222,9 @@ impl Claim {
             for reopened in newest.into_iter().filter_map(|page| page.match_changed(now)) {
                 batch.save_page(reopened);
             }
-            batch.sweep(account, Sweep::Later { day, now });
+            batch.sweep(account.account(), Sweep::Later { day, now });
         }
-        batch.replace_passages(account, day, passages);
+        batch.replace_passages(account.account(), day, passages);
 
         Ok(batch)
     }
@@ -213,9 +236,13 @@ impl Claim {
         now: EpochMillis,
     ) -> Result<EchoBatch, StepError> {
         let day = self.page.day();
+        if !self.account.is_on() {
+            return Err(StepError::EchoesOff { day });
+        }
         let judged = self.page.judge(self.until, versions, now)?;
 
         let mut batch = EchoBatch::new();
+        batch.save_account(self.account.clone());
         batch.save_page(judged);
         let curator = versions.judge().curator();
         let echoes = EchoesWrite::Curated { curation, curator };
@@ -264,9 +291,9 @@ mod tests {
     use pages::day::Day;
     use pages::document::{Document, Source};
 
-    use crate::echo_page::{Derivation, Settlement};
+    use crate::echo_page::{BodyHash, Derivation, Settlement};
     use crate::ids::{AccountId, PassageId};
-    use crate::passages::Passage;
+    use crate::passages::{Atoms, Passage};
     use crate::reconcile::{ReconciledPassages, StoredPassage};
     use crate::retrieval::Embedding;
     use crate::rules::SelectionRules;
@@ -338,6 +365,17 @@ mod tests {
         let reconciled = ReconciledPassages::new(stored, fresh, &EmbedVersion::new("served"));
         let asked = reconciled.unplaced().len();
         reconciled.place(vec![Embedding::new(vec![1.0]).unwrap(); asked]).unwrap()
+    }
+
+    // What a page that says "Big task" is cut into, for which nobody is asked.
+    fn whole_cut() -> PageCut {
+        let page = page(1, saved_early());
+        PageCut::free(&page, &Atoms::new("Big task"), &[], versions().segment()).unwrap()
+    }
+
+    fn no_echoes() -> Curation {
+        let selection = PageSelection::new(&[], &[], &HashSet::new(), &SelectionRules::SHIPPED, 0);
+        Curation::new(&selection, None, &[])
     }
 
     fn stored(text: &str) -> StoredPassage {
@@ -584,7 +622,7 @@ mod tests {
 
         let batch = claim
             .cut(
-                BodyHash::new("Big task"),
+                &whole_cut(),
                 passages(&[stored("Small task")], "Big task"),
                 pointing,
                 &versions(),
@@ -625,7 +663,7 @@ mod tests {
 
         let batch = claim
             .cut(
-                BodyHash::new("Big task"),
+                &whole_cut(),
                 passages(&[stored("Big task")], "Big task"),
                 vec![settled(2)],
                 &versions(),
@@ -643,9 +681,8 @@ mod tests {
         let state_after_cut = |page: EchoPage| {
             let claim = claim(page);
             let work = claim.work();
-            let body = BodyHash::new("Big task");
-            let cut = passages(&[], "Big task");
-            let batch = claim.cut(body, cut, vec![], &versions(), now()).unwrap();
+            let placed = passages(&[], "Big task");
+            let batch = claim.cut(&whole_cut(), placed, vec![], &versions(), now()).unwrap();
             let page = batch.pages().values().next().unwrap().clone();
             (
                 work,
@@ -665,9 +702,50 @@ mod tests {
     }
 
     #[test]
+    fn a_page_cut_alone_spends_a_cut_of_the_month_where_the_segmenter_was_asked() {
+        let two_tasks = "Big task. Small task.";
+        let document = Document::new(two_tasks.to_owned(), Source::Typed);
+        let longer = page(1, saved_early()).save(&document, hour(1)).unwrap();
+        let paid_cut = PageCut::paid(&Atoms::new(two_tasks), &[1, 2]).unwrap();
+        let cuts_after = |page: EchoPage, cut: &PageCut| {
+            let claim = claim(page);
+            let work = claim.work();
+            let charged = claim.account().cuts().count();
+            let placed = passages(&[], "Big task");
+            let batch = claim.cut(cut, placed, vec![], &versions(), now()).unwrap();
+            let left = batch.accounts().values().map(|account| account.cuts().count());
+            (work, charged, left.collect::<Vec<_>>())
+        };
+
+        assert_eq!(cuts_after(longer, &paid_cut), (Work::CutAlone, 1, vec![1]));
+        assert_eq!(
+            cuts_after(page(1, saved_early()), &whole_cut()),
+            (Work::CutAlone, 1, vec![0])
+        );
+    }
+
+    #[test]
+    fn a_page_at_work_when_the_person_says_no_stores_nothing() {
+        let no = EchoesAnswer::new(false, now());
+        let off = |claim: Claim| {
+            let account = claim.account().clone().hear(no).unwrap();
+            let page = claim.page().clone();
+            claim.reloaded(account, page)
+        };
+        let refused = Err(StepError::EchoesOff { day: day(1) });
+
+        let to_cut = off(claim(page(1, saved_early())));
+        let placed = passages(&[], "Big task");
+        let stored = to_cut.cut(&whole_cut(), placed, vec![], &versions(), now());
+        assert_eq!(stored, refused);
+
+        let to_judge = off(claim(cut(page(1, saved_early()))));
+        assert_eq!(to_judge.judge(no_echoes(), &versions(), now()), refused);
+    }
+
+    #[test]
     fn a_judgement_settles_the_page_and_stores_its_echoes() {
-        let selection = PageSelection::new(&[], &[], &HashSet::new(), &SelectionRules::SHIPPED, 0);
-        let curation = Curation::new(&selection, None, &[]);
+        let curation = no_echoes();
 
         let versions = versions();
         let batch =

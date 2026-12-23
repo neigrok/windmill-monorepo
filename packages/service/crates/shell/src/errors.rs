@@ -41,7 +41,7 @@ pub enum ConfigError {
         longest: ByteCount,
     },
     NotAnOrigin(String),
-    NotAPlatformUrl(String),
+    NotAServiceUrl(String),
     NotADsn(String),
 }
 
@@ -80,10 +80,10 @@ impl fmt::Display for ConfigError {
                 "{variable} names something other than an origin as a browser sends it: a scheme, a lowercase \
                  host and a port at most, such as https://windmill.works"
             ),
-            Self::NotAPlatformUrl(variable) => write!(
+            Self::NotAServiceUrl(variable) => write!(
                 formatter,
-                "{variable} is not the C++ backend's internal listener as http or https, a host and a port \
-                 at most, such as http://server:8081"
+                "{variable} is not a service beside this one as http or https, a host and a port at most, such \
+                 as http://server:8081"
             ),
             Self::NotADsn(variable) => write!(formatter, "{variable} is not a Sentry DSN"),
         }
@@ -112,6 +112,7 @@ pub enum StartError {
     Claim(ServeError),
     Platform(reqwest::Error),
     PlatformUrl(Url),
+    NoAgents(Product),
     Catalogue(CatalogueError),
     Bind {
         listener: Listener,
@@ -168,6 +169,11 @@ impl fmt::Display for StartError {
             Self::PlatformUrl(url) => write!(
                 formatter,
                 "the platform's url {url} takes no path, so its doors cannot be named under it"
+            ),
+            Self::NoAgents(product) => write!(
+                formatter,
+                "the {} service keeps no room for agents: a product that serves them says so by `with_agents`",
+                product.name()
             ),
             Self::Catalogue(error) => write!(formatter, "the tools are not served: {error}"),
             Self::Bind {

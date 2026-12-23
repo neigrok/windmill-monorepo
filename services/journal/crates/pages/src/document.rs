@@ -7,6 +7,15 @@ pub enum Source {
     Spoken,
 }
 
+impl Source {
+    pub fn name(self) -> &'static str {
+        match self {
+            Source::Typed => "typed",
+            Source::Spoken => "spoken",
+        }
+    }
+}
+
 // A page's words, byte for byte as the engine keeps them, and how they arrived.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Document {

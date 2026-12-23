@@ -1,5 +1,7 @@
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::Json;
 use axum::Router;
@@ -11,13 +13,13 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 
-// The platform's pass door, the AI service and the embedder on one address. Every atom starts a passage, every pair is kept, and letters shared bring texts close.
+// The platform, the AI service and the embedder on one address. Every atom starts a passage, every pair is kept, and letters shared bring texts close.
 #[derive(Default)]
 pub struct PlayedServices {
     // Each paid call and each refused pass, by its step.
     asked: Mutex<Vec<String>>,
     // Each paid call by its name and its pass, both numbered as they first came.
-    names: Mutex<Vec<String>>,
+    pub names: Mutex<Vec<String>>,
     signed: Mutex<usize>,
     calls: Mutex<Vec<String>>,
     // The codes that the next calls of the AI service end with. One that is `answered` gets its answer.
@@ -29,6 +31,9 @@ pub struct PlayedServices {
     held: Mutex<Option<&'static str>>,
     reached: Notify,
     let_go: Notify,
+    // Whether one answer takes longer than another, and how many were given.
+    is_uneven: AtomicBool,
+    answer_count: AtomicU64,
 }
 
 impl PlayedServices {
@@ -38,6 +43,14 @@ impl PlayedServices {
         services.embed_by(Some("embed 1"));
 
         let routes = Router::new()
+            .route(
+                "/internal/credentials/resolve",
+                post(PlayedServices::resolve),
+            )
+            .route(
+                "/internal/sessions/{session}/replicas/journal",
+                put(async || StatusCode::NO_CONTENT),
+            )
             .route("/internal/ai-passes", post(PlayedServices::sign))
             .route("/v1/calls/{call}/text", put(PlayedServices::answer))
             .route("/health", get(PlayedServices::health))
@@ -84,12 +97,37 @@ impl PlayedServices {
         self.let_go.notify_one();
     }
 
+    pub fn answer_unevenly(&self) {
+        self.is_uneven.store(true, Ordering::Relaxed);
+    }
+
     async fn wait_at(&self, step: &str) {
+        let answer_count = self.answer_count.fetch_add(1, Ordering::Relaxed);
+        if self.is_uneven.load(Ordering::Relaxed) {
+            tokio::time::sleep(Duration::from_micros(answer_count * 7_919 % 14_000)).await;
+        }
+
         let is_held = self.held.lock().unwrap().take_if(|held| *held == step).is_some();
         if is_held {
             self.reached.notify_one();
             self.let_go.notified().await;
         }
+    }
+
+    // A session is named for its account, and John is the owner of Windmill.
+    async fn resolve(Json(request): Json<Value>) -> Json<Value> {
+        let token = request["token"].as_str().unwrap();
+        let Some(account) = token.strip_prefix("session-of-") else {
+            return Json(json!({"kind": "unknown"}));
+        };
+
+        Json(json!({
+            "kind": "session",
+            "id": format!("s-{account}"),
+            "account": account,
+            "owner": account == "John",
+            "expiresAt": 4_102_444_800_000_u64,
+        }))
     }
 
     async fn sign(State(services): State<Arc<Self>>, Json(request): Json<Value>) -> Response {
@@ -99,7 +137,7 @@ impl PlayedServices {
         let Some(code) = unsigned else {
             let mut signed = services.signed.lock().unwrap();
             *signed += 1;
-            let pass = format!("pass {signed}");
+            let pass = format!("pass-{signed}");
             return Json(json!({ "pass": pass })).into_response();
         };
         services.asked.lock().unwrap().push(format!("no pass: {code}"));

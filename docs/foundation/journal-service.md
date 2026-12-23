@@ -6,8 +6,8 @@ reviews, code and roadmap nodes can cite them.
 
 ## §0 Status and scope
 
-**Status:** Designed on 2026-12-22; the switch was made simpler on 2026-12-23 (§9 to §11). The page rules, Echoes'
-rules and the engine binding with its tables are built. Until the switch journal runs inside the C++ backend on `main`.
+**Status:** Designed on 2026-12-22; the switch was made simpler on 2026-12-23 (§9 to §11). The service is built whole, with
+its deployment; the copy (§9) and the clients (§10) are not. Until the switch journal runs inside the C++ backend on `main`.
 The work is the node `journal-server` of the Rust engine tree (`t_b367a955fc55bdce`) and those around it.
 
 **Scope:** `services/journal` is a Rust service that owns everything journal keeps on a server:
@@ -216,6 +216,7 @@ is until next month where the month's cuts are spent (§7.5).
 
 With Echoes off nothing comes to cut a page, so there the save itself takes them, and turning Echoes off takes those of every
 page that was edited since its cut. Both hold the pages before the answer is read or swept by, so neither misses the other.
+A page that is at work when its person says no gets nothing either: what its call brings is refused (§7.3).
 
 `PageSaves::follow` decides all of this, and gives the `EchoBatch` that a step of the worker gives. One writer stores either:
 it names the version each row was decided on, and is refused where a row has moved. It holds the pages it saves, and where
@@ -341,18 +342,22 @@ pass may be cut anywhere:
    page's body was saved meanwhile, takes no answer, and a save that left no writing is such a save. A save of the source
    alone leaves the answer under way good.
 2. **`CutPage`** loads the claimed page's body through the engine, cuts it, embeds what is new, and stores the passages and
-   `cut` in one transaction. The cut is paid for, so a judgement that fails later does not buy it again, as today. Where the
+   `cut` in one transaction. A body of one passage at most is its own cut, and asks no segmenter. Any other cut is paid
+   for, so a judgement that fails later does not buy it again, as today. Where the
    embedder fails after the segmenter has answered, that cut is bought again: a passage is stored with its vector or not at
    all. Where only the embedder's version moved, the stored passages are embedded again and no cut is bought. Where a delete
    took stored passages meanwhile (§6.4), the page's row has moved, and the cut is reconciled with those that are left.
 3. **`JudgePage`** loads the page's passages and the account's newest 20,000, retrieves, selects and asks the curator, and
    stores the echoes and the page's new state in one transaction. An echo that names a passage cleared meanwhile is left
-   out. The page is not looked at again for that alone.
+   out. The page is not looked at again for that alone. The choice among the passages is work for a processor, so it leaves
+   the threads that serve the doors, and one page is compared at a time.
 
 Each of these writes holds its account whole, as a push does, so no save comes between what it checks and what it stores.
 
 If the page was saved meanwhile, its row has moved on, either write is refused, and the page is due already. So **INV-3: no
-passage and no echo is stored from a body the page no longer has.**
+passage and no echo is stored from a body the page no longer has.** Either is refused too where the account's Echoes is off
+by then, and the write names the account's row, so that a no told between the load and the write refuses it as well. So
+**INV-5: no passage and no echo is stored after a no,** whichever service the answer came from.
 
 - **Newest first, and each once.** A page draws on earlier pages alone, and needs them cut, not judged. So once a backlog is
   cut, its pages are judged from the newest back, each once. A page saved while the backlog is being cut is judged at once,
@@ -362,9 +367,13 @@ passage and no echo is stored from a body the page no longer has.**
   with it.
 - A claim lasts 60 minutes, longer than two calls at their 660 s deadline each asked twice. One process owns the store
   (sync-server.md §9.2) and one worker claims, so a claim that stands when a pass begins was lost with the pass that made
-  it, and is given back there.
-- While the embedder names no version, nothing is claimed, and it is asked again after a minute.
-- A call in flight when the process ends is lost, and its page asked again under a new `callId`, as today.
+  it. It is given back there **as a call that got no answer,** since it may have been paid for: the page is asked about again
+  at once the first time, under a new `callId`, and after the waits of §7.4 from then on. So a page that ends the process
+  each time does not take a call at each start.
+- **A service told to stop begins no other step.** Between a cut and its judgement it gives the claim back itself, as a call
+  that was never made, and nothing is counted. A call under way has the 5 s that a stop gives, and is lost after them.
+- While the embedder is away, or still loads its weights, nothing is claimed, and it is asked again after a minute. One that
+  names another version than the pass before, twice in a row, is waited for as long: under each version all is placed anew.
 
 ### §7.4 The calls and the person's answer
 
@@ -391,17 +400,27 @@ since there are no passes:
 | `result_gone`, `call_unknown` | due after the wait below, no attempt; asked again under a new `callId`, and paid for again | |
 | the account's own refusal | due, no attempt, and the judgement is given back | the account is held back: 6 h for `subject_exhausted`, 1 min for the others |
 | the service's own refusal, or the service was not reached | due, no attempt, and the judgement is given back | the worker pauses 10 min, doubling to 6 h |
-| the call was made and no answer came | due after the wait below, no attempt; the judgement counts, since it may be paid for | the same pause |
+| the call was made and no answer came, or its process ended | due after the wait below, no attempt; the judgement counts, since it may be paid for | the same pause, unless the process ended |
 | `pass_expired` | the platform signs once more, and the call goes again under the same `callId` | a second one is a refused pass |
 | a refused pass, or an answer no background call should get | due, no attempt, and the judgement is given back | the same pause, and told to Sentry |
 | `feature_unasked` or `feature_off` | due, no attempt, and the judgement is given back | the account's Echoes is off until the platform says otherwise. Where the person has answered since the claim, their answer stands |
 | `404`: no account stands by that id now, which a closed one in its grace gets too | due, no attempt, and the judgement is given back | the stored answer is left alone, and the account is held back 6 h: it may be revived, and the platform owes no answer for that. If it really ends, its `DELETE` settles it |
 
+**After a call that broke off, the repeat says whether it was paid for.** `rate_limited`, `busy`, `accounting_unavailable` and
+`pass_expired` are said before the call is looked up, so after such a break they tell nothing, and count as no answer.
+`paused`, `concurrency_exhausted`, `subject_exhausted` and the rest are the call's own refusal.
+
+**Who is asked.** Each of the three services has a client of its own, which alone holds its address and its secret. None
+follows a redirect or takes a proxy from the environment, since a request holds a person's words, and none holds an answer
+larger than its service gives. A pass that no header can hold is a refused pass, and no call is made with it. A code that the
+wire does not know is logged as `unknown`, for it may be anything.
+
 **A page that gets no answer waits longer each time:** 6 hours, then a day, then a week, and a week each time after, for a
-cut as for a judgement. Otherwise one such page would take most of a month's cuts. It never rests, since the fault may not
-be its own. Any answer starts the waits over, one that cannot be read included, and so does a save of its body. A refusal
-before the call was made does not count, and a change on another page does not shorten the wait. The page's row keeps how
-many calls in a row got no answer.
+cut as for a judgement. One lost with its process is asked about at once the first time, and waits the same after that.
+Otherwise one such page would take most of a month's cuts. It never rests, since the fault may not be its own. Any answer
+starts the waits over, one that cannot be read included, and so does a save of its body. A refusal before the call was made
+does not count, and a change on another page does not shorten the wait. The page's row keeps how many calls in a row got no
+answer.
 
 A resting page reopens on a new body or version. Today one that never settled is paid for on every pass; here it rests too.
 
@@ -419,7 +438,10 @@ A resting page reopens on a new body or version. Today one that never settled is
   its limit is not served at all, cuts included. Once 120 are spent, only pages saved in the last day are, so an edit of an
   old day cannot keep today's page waiting.
 - **A judgement counts when it is claimed**, so a restart forgets none. It is given back only where no call was made (§7.4)
-  and the page was not saved meanwhile.
+  and the page was not saved meanwhile. A cut of the backlog counts the same way, and one that asked no segmenter is given
+  back as well.
+- **The worker's pause** begins before the refusal that caused it is stored, so a store that takes nothing does not have the
+  next call made at once. Only the answer to a paid call ends it early.
 - **Ten a page, one for each past day,** holds for one judgement, as today: echoes stored before it stand beside its own.
 - **Why cuts have a limit of their own.** A cut and a judgement are one paid call each, from the same $2. Without it, a
   journal large enough would spend the month on cuts and show no echo at all. The pages past the limit are cut the next
@@ -440,8 +462,9 @@ is roadmap-service.md §8.1's.
 **Size.** Journal's rows are few and its pushes small, so it starts with half of roadmap's workers:
 - connections: 4 for the engine, 3 for the doors and the worker, 1 for the claim. That makes 8, and 66 of PostgreSQL's 97
   in use with roadmap's 13;
-- memory: 128 MiB for what the doors hold, 64 MiB for passages. The container's limit is measured on the deployed image
-  on the real host beside the other two, and not guessed here.
+- memory: 128 MiB for what the doors hold, all of it theirs, and 70 MiB for the page that Echoes compares. The container's
+  limit, 704 MiB, is the sum of the most it can hold ([the runbook](../../services/journal/RUNBOOK.md#memory)), and is
+  measured again on the deployed image on the real host beside the other two.
 
 **Database.** A database `windmill_journal` and a role of its name in the one PostgreSQL container, made by the
 provisioning script the subscription, AI and analytics services use.
@@ -465,10 +488,11 @@ The routes, their status codes and their error sentences are
 | `GET /journal/v1/echoes?from&to` | `{pages: [{day, matches: [{day, text, isSelf, source, useful, occurrenceHint?}]}], pagesWritten, floorWaived}`, newest first |
 | `POST /journal/v1/echoes/{day}/dismiss` | `204`; retires each pairing on the page |
 | `POST /journal/v1/echoes/{day}/{match}/dismiss`, `/useful`, `/opened` | `204`, also when repeated |
-| `GET /journal/v1/admin/echoes/explain/{day}` | why a page has the echoes it has; the admin token and the owner's session |
+| `GET /journal/v1/admin/echoes/explain/{day}` | why a page has the echoes it has, by what is stored now; the admin token in `x-admin-token`, and the owner's session. It asks no model and writes nothing, and `404` is a day Echoes knows no page of |
 
 - The list reads the service's own tables, and the match pages' live bodies through the engine. `occurrenceHint` says which
-  occurrence of the passage in that body is meant, and both apps mark the passage by it.
+  occurrence of the passage in that body is meant, and both apps mark the passage by it. A quote that an edit moved has no
+  hint until its page is cut again, and one that the older page no longer says is not listed.
 - `floorWaived` is true for the owner's accounts today, by email. The service never learns an email: resolution answers a new
   field, `owner` (C-3).
 - `firstEchoEver`, which both apps can read, is sent by no server today and stays unsent.
@@ -533,14 +557,17 @@ once the first pages have been judged.
 
 - **Library telemetry:** `sync.*`, as sync-server.md §10.
 - **Journal's operations:** `journal.rest.<route>` and `journal.internal.<door>`, each with its outcome and duration;
-  `journal.echo.derive`, one line a derivation, with its cause, outcome, counts and the code that stopped it;
+  `journal.echo.derive`, one line a derivation, with its cause, its work, its outcome, counts and the code that stopped it,
+  and one a pass that claims nothing for want of an embedder (`no_embedder`, `embedder_moving`);
   `journal.echo.call`, one line a paid call, with its step, the code it ended with, how often it was asked and its duration.
-- **Owed work is watched:** how many pages are due and ready, and the age of the oldest. An account with a page ready,
-  neither held back nor off nor at a limit, for which nothing was derived in a day, is reported. Nothing did this before.
+- **Owed work is watched,** by `journal.echo.owed` every hour: how many pages are due and ready, and the age of the oldest.
+  An account with a page ready, neither held back nor off nor at a limit, for which nothing was derived in a day, is
+  reported. Nothing did this before.
 - **Sentry's names** stay `journal.echo.derive`, `.pass_refused` and `.unexpected_answer`, so its history goes on.
 - **Privacy (P-5).** No body, passage, prompt, model answer, rating, pass or `callId` is a field of any span, log or Sentry
   event, and an error from a vendor or the database is reported by its class and never by its message. A test puts synthetic
-  text and ratings through every door and every failure of §7.4, and searches every captured line.
+  text and ratings through every door and every failure of §7.4, searches every captured line, and holds the list of the
+  fields a line may have.
 
 ## §13 Testing
 

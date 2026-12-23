@@ -141,6 +141,17 @@ pub enum DueCause {
     VersionMoved,
 }
 
+impl DueCause {
+    pub fn name(self) -> &'static str {
+        match self {
+            DueCause::Saved { .. } => "saved",
+            DueCause::MatchChanged => "match_changed",
+            DueCause::HistoryChanged => "history_changed",
+            DueCause::VersionMoved => "version_moved",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Settlement {
     Derived,
@@ -170,8 +181,9 @@ impl EchoPage {
     // How long an account's history is left alone, so that a day of edits is one new look at the later pages.
     pub const HISTORY_QUIET_MILLIS: u64 = 6 * 60 * 60 * 1_000;
     pub const RETRY_MILLIS: u64 = 6 * 60 * 60 * 1_000;
-    // How long a page waits after its first call without an answer, its second, and each one after.
-    pub const UNANSWERED_MILLIS: [u64; 3] = [
+    // How long a page waits after a call without an answer, by how often it had none before. One lost with its process is asked again at once the first time.
+    pub const UNANSWERED_MILLIS: [u64; 4] = [
+        0,
         6 * 60 * 60 * 1_000,
         EpochMillis::DAY_MILLIS,
         7 * EpochMillis::DAY_MILLIS,
@@ -429,10 +441,21 @@ impl EchoPage {
         })
     }
 
-    // A claim given up, by a step that ends short of a judgement or by a start that finds an earlier process's.
+    // A claim that ended with its step, short of a judgement.
     pub fn release(self, now: EpochMillis) -> EchoPage {
         match self.derivation {
             Derivation::Claimed { cause, .. } => self.owe(now, cause),
+            Derivation::Due { .. } | Derivation::Settled(_) | Derivation::Resting => self,
+        }
+    }
+
+    // A claim whose pass never ended it: its call may have been paid for, and the next may be lost the same way.
+    pub fn lose(self, now: EpochMillis) -> EchoPage {
+        match self.derivation {
+            Derivation::Claimed { cause, .. } => {
+                let waited = self.unanswered as usize;
+                self.owe_unanswered(waited, cause, now)
+            }
             Derivation::Due { .. } | Derivation::Settled(_) | Derivation::Resting => self,
         }
     }
@@ -512,23 +535,12 @@ impl EchoPage {
                     ..failed
                 })
             }
-            // Longer each time, for it never rests, and each call may be a cut of the month or a pause for everyone.
             Refusal::ProviderFailed
             | Refusal::EmbedderFailed
             | Refusal::ResultGone
             | Refusal::NoAnswer => {
-                let [first, second, later] = EchoPage::UNANSWERED_MILLIS;
-                let wait = match refused.unanswered {
-                    0 => first,
-                    1 => second,
-                    2.. => later,
-                };
-                let unanswered = EchoPage {
-                    unanswered: refused.unanswered + 1,
-                    ..refused
-                };
-
-                Ok(unanswered.owe(now.plus_millis(wait), cause))
+                let waited = refused.unanswered as usize + 1;
+                Ok(refused.owe_unanswered(waited, cause, now))
             }
             Refusal::SubjectExhausted
             | Refusal::AccountBusy
@@ -537,7 +549,8 @@ impl EchoPage {
             | Refusal::PassRefused
             | Refusal::Unexpected
             | Refusal::EchoesOff
-            | Refusal::AccountGone => Ok(refused.owe(now, cause)),
+            | Refusal::AccountGone
+            | Refusal::Stopping => Ok(refused.owe(now, cause)),
         }
     }
 
@@ -624,6 +637,18 @@ impl EchoPage {
             derivation: Derivation::Due { ready_at, cause },
             ..self
         }
+    }
+
+    // Owed again after one more call without an answer. It waits longer each time, for it never rests, and each call may be a cut of the month or a pause for everyone.
+    fn owe_unanswered(self, waited: usize, cause: DueCause, now: EpochMillis) -> EchoPage {
+        let longest = EchoPage::UNANSWERED_MILLIS.len() - 1;
+        let wait = EchoPage::UNANSWERED_MILLIS[waited.min(longest)];
+        let unanswered = EchoPage {
+            unanswered: self.unanswered + 1,
+            ..self
+        };
+
+        unanswered.owe(now.plus_millis(wait), cause)
     }
 
     fn settle(self, settlement: Settlement, versions: &PipelineVersions) -> EchoPage {
@@ -970,6 +995,7 @@ mod tests {
         assert_eq!(after(Refusal::Unexpected), (at_once, [0, 0], 0));
         assert_eq!(after(Refusal::EchoesOff), (at_once, [0, 0], 0));
         assert_eq!(after(Refusal::AccountGone), (at_once, [0, 0], 0));
+        assert_eq!(after(Refusal::Stopping), (at_once, [0, 0], 0));
     }
 
     #[test]
@@ -991,6 +1017,21 @@ mod tests {
 
         assert_eq!(waits, [6, 24, 7 * 24, 7 * 24, 7 * 24]);
         assert_eq!((page.unanswered(), page.attempts()), (5, 0));
+    }
+
+    #[test]
+    fn a_page_whose_claim_is_lost_goes_again_at_once_and_then_waits_as_one_without_an_answer() {
+        let mut page = saved("Big task", second(0));
+        let mut waits = Vec::new();
+        for _ in 0..5 {
+            let now = page.ready_at().unwrap();
+            page = page.claim(Work::CutAlone, now).unwrap().lose(now);
+            waits.push((page.ready_at().unwrap().millis() - now.millis()) / 3_600_000);
+        }
+
+        assert_eq!(waits, [0, 6, 24, 7 * 24, 7 * 24]);
+        assert_eq!((page.unanswered(), page.attempts()), (5, 0));
+        assert_eq!(page.clone().lose(hour(9)), page);
     }
 
     #[test]

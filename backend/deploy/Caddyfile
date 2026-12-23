@@ -155,6 +155,12 @@
 			request_buffers 2100KiB
 		}
 	}
+	@journal path /journal/v1/*
+	handle @journal {
+		reverse_proxy journal:8090 {
+			request_buffers 2100KiB
+		}
+	}
 }
 
 # The single origin: static SPA + same-origin backend (so there is no CORS between them). The

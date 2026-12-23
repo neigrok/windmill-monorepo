@@ -8,7 +8,11 @@ use std::time::Duration;
 use sentry::integrations::tracing::{BreadcrumbLayer, ErrorLayer};
 use sentry::transports::ReqwestHttpTransportOptions;
 use sentry::{ClientInitGuard, ClientOptions, Transport, TransportFactory, TransportOptions};
+#[cfg(any(test, feature = "testing"))]
+use tracing::Dispatch;
 use tracing::subscriber::SetGlobalDefaultError;
+#[cfg(any(test, feature = "testing"))]
+use tracing::subscriber::{DefaultGuard, NoSubscriber};
 use tracing::{Event, Level, Metadata, Subscriber};
 use tracing_subscriber::Layer;
 use tracing_subscriber::filter::{FilterFn, LevelFilter};
@@ -124,7 +128,7 @@ impl Telemetry {
     }
 }
 
-// Lines as a test reads them; every test that logs installs one, or a callsite it meets first is `never` in every thread.
+// The lines production keeps, as a test reads them.
 #[cfg(any(test, feature = "testing"))]
 #[derive(Clone, Default)]
 pub struct CapturedLines(Arc<Mutex<Vec<u8>>>);
@@ -135,10 +139,16 @@ impl CapturedLines {
         Self::default()
     }
 
-    // The lines go here until the guard drops, on this thread alone.
-    pub fn install(&self) -> tracing::subscriber::DefaultGuard {
-        let subscriber = tracing_subscriber::registry().with(Telemetry::json_lines(self.clone()));
-        tracing::subscriber::set_default(subscriber)
+    // This thread's lines go here while both stay, and those of an engine's thread that works for it.
+    pub fn install(&self) -> (DefaultGuard, Dispatch) {
+        let lines = Telemetry::json_lines(self.clone()).with_filter(Telemetry::kept());
+        let capturing =
+            tracing::subscriber::set_default(tracing_subscriber::registry().with(lines));
+
+        // With one dispatcher alone, tracing caches a callsite another test's thread meets first as `never` for all.
+        let idle = Dispatch::new(NoSubscriber::default());
+
+        (capturing, idle)
     }
 
     pub fn lines(&self) -> String {

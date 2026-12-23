@@ -99,12 +99,13 @@ pub async fn fork_tree<C: ServerCalls>(
     let mut body = body.into_data_stream();
 
     let answered: Result<Response, ApiError> = async {
-        let Some(account) = routes.admission().admit(headers).await? else {
+        let Some(admitted) = routes.admission().admit(headers).await? else {
             return Err(SentError::SignedOut.into());
         };
-        let caller = AccountId::new(account.as_str());
+        let caller = AccountId::new(admitted.account().as_str());
 
-        let held = routes.fork_bodies().read(Client::Account(account), &mut body).await?;
+        let client = Client::Account(admitted.account().clone());
+        let held = routes.fork_bodies().read(client, &mut body).await?;
         let source = TreeId::new(&id).map_err(|_| SentError::Tree(id.clone()))?;
         let sent = ForkTreeIn::new(headers, held.bytes())?;
         // Let go once it is parsed: the fork takes a share of the same account's room.

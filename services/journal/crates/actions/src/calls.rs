@@ -2,60 +2,82 @@ use std::sync::Arc;
 
 use echoes::answers::Refusal;
 use echoes::ids::AccountId;
-use echoes::ports::{CallId, Curator, PassSigner, Segmenter};
+use echoes::passages::Atoms;
+use echoes::ports::{CallId, Curator, Pass, PassSigner, Segmenter};
 use echoes::verdicts::{CuratorQuestion, Verdict};
 use sync_server::ports::clock::Entropy;
 
-// Echoes' two paid calls, each under a pass signed for it alone. One whose pass expired is signed for once more, and goes again by the same name.
-pub struct SignedCalls<M> {
-    models: Arc<M>,
+// What one paid call asks, and which of the AI service's answers it is after.
+pub trait PaidQuestion<A>: Sync {
+    type Answer: Send;
+
+    fn put(
+        &self,
+        ai_service: &A,
+        pass: &Pass,
+        call: &CallId,
+    ) -> impl Future<Output = Result<Self::Answer, Refusal>> + Send;
+}
+
+// Where the ideas of a page start.
+impl<A: Segmenter> PaidQuestion<A> for Atoms<'_> {
+    type Answer = Vec<i64>;
+
+    async fn put(&self, ai_service: &A, pass: &Pass, call: &CallId) -> Result<Vec<i64>, Refusal> {
+        ai_service.find_starts(pass, call, &self.numbered()).await
+    }
+}
+
+impl<A: Curator> PaidQuestion<A> for CuratorQuestion {
+    type Answer = Vec<Verdict>;
+
+    async fn put(
+        &self,
+        ai_service: &A,
+        pass: &Pass,
+        call: &CallId,
+    ) -> Result<Vec<Verdict>, Refusal> {
+        ai_service.judge(pass, call, self).await
+    }
+}
+
+// Echoes' paid calls, each under a pass signed for it alone.
+pub struct SignedCalls<P, A> {
+    platform: Arc<P>,
+    ai_service: Arc<A>,
     entropy: Arc<dyn Entropy>,
 }
 
-impl<M> SignedCalls<M>
-where
-    M: PassSigner + Segmenter + Curator,
-{
-    pub fn new(models: Arc<M>, entropy: Arc<dyn Entropy>) -> SignedCalls<M> {
-        SignedCalls { models, entropy }
+impl<P: PassSigner, A: Send + Sync> SignedCalls<P, A> {
+    pub fn new(
+        platform: Arc<P>,
+        ai_service: Arc<A>,
+        entropy: Arc<dyn Entropy>,
+    ) -> SignedCalls<P, A> {
+        SignedCalls {
+            platform,
+            ai_service,
+            entropy,
+        }
     }
 
-    pub async fn find_starts(
+    // The answer to one question. A call whose pass expired is signed for once more, and goes again by the same name.
+    pub async fn ask<Q: PaidQuestion<A>>(
         &self,
         account: &AccountId,
-        numbered_atoms: &str,
-    ) -> Result<Vec<i64>, Refusal> {
-        let call = self.name_call();
-        let pass = self.models.sign(account).await?;
-        let answer = self.models.find_starts(&pass, &call, numbered_atoms).await;
-        if answer != Err(Refusal::PassExpired) {
-            return answer;
-        }
-
-        let pass = self.models.sign(account).await?;
-        self.models.find_starts(&pass, &call, numbered_atoms).await
-    }
-
-    pub async fn judge(
-        &self,
-        account: &AccountId,
-        question: &CuratorQuestion,
-    ) -> Result<Vec<Verdict>, Refusal> {
-        let call = self.name_call();
-        let pass = self.models.sign(account).await?;
-        let answer = self.models.judge(&pass, &call, question).await;
-        if answer != Err(Refusal::PassExpired) {
-            return answer;
-        }
-
-        let pass = self.models.sign(account).await?;
-        self.models.judge(&pass, &call, question).await
-    }
-
-    fn name_call(&self) -> CallId {
+        question: &Q,
+    ) -> Result<Q::Answer, Refusal> {
         let mut random = [0; 16];
         self.entropy.fill(&mut random);
+        let call = CallId::new(random);
 
-        CallId::new(random)
+        let pass = self.platform.sign(account).await?;
+        match question.put(&self.ai_service, &pass, &call).await {
+            Err(Refusal::PassExpired) => {}
+            answer => return answer,
+        }
+
+        let pass = self.platform.sign(account).await?;
+        question.put(&self.ai_service, &pass, &call).await
     }
 }

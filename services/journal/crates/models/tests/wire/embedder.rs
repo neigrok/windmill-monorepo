@@ -2,6 +2,7 @@ use echoes::answers::Refusal;
 use echoes::ports::Embedder;
 use echoes::retrieval::Embedding;
 use echoes::versions::EmbedVersion;
+use models::embedder::EmbedderClient;
 use serde_json::{Value, json};
 
 use crate::played::Played;
@@ -14,7 +15,7 @@ fn placed(version: &str, vectors: &[&[f32]]) -> (u16, String) {
 }
 
 #[tokio::test]
-async fn the_embedder_names_its_version_while_it_still_loads() {
+async fn only_an_embedder_that_is_ready_names_a_version_to_begin_with() {
     let mut versions = Vec::new();
     for (status, answer) in [
         (200, r#"{"status": "ready", "version": "one"}"#),
@@ -22,24 +23,33 @@ async fn the_embedder_names_its_version_while_it_still_loads() {
         (503, r#"{"status": "failed", "version": "one"}"#),
         (502, "bad gateway"),
     ] {
-        let (_, models) = Played::serve(vec![(status, answer.to_owned())]).await;
-        versions.push(models.version().await);
+        let (_, address) = Played::serve(vec![(status, answer.to_owned())]).await;
+        versions.push(EmbedderClient::new(address).unwrap().version().await);
     }
 
-    let one = Ok(EmbedVersion::new("one"));
     let failed = Err(Refusal::EmbedderFailed);
-    assert_eq!(versions, [one.clone(), one, failed.clone(), failed]);
+    assert_eq!(
+        versions,
+        [
+            Ok(EmbedVersion::new("one")),
+            failed.clone(),
+            failed.clone(),
+            failed
+        ]
+    );
 }
 
 #[tokio::test]
 async fn texts_are_placed_in_their_order_as_many_at_once_as_the_embedder_takes() {
     let many: Vec<&[f32]> = vec![&[1.0]; 512];
     let answers = vec![placed("one", &many), placed("one", &[&[2.0]])];
-    let (embedder, models) = Played::serve(answers).await;
+    let (embedder, address) = Played::serve(answers).await;
+    // Whether an address ends in a slash or not is the operator's choice.
+    let client = EmbedderClient::new(address.join("embedder").unwrap()).unwrap();
     let mut texts = vec!["Big task"; 512];
     texts.push("Small task");
 
-    let embeddings = models.embed(&EmbedVersion::new("one"), &texts).await.unwrap();
+    let embeddings = client.embed(&EmbedVersion::new("one"), &texts).await.unwrap();
 
     let embedding = |component: f32| Embedding::new(vec![component]).unwrap();
     let mut expected = vec![embedding(1.0); 512];
@@ -76,9 +86,10 @@ async fn vectors_of_another_version_number_or_width_place_nothing() {
         (413, "{}".to_owned()),
         (503, "{}".to_owned()),
     ] {
-        let (_, models) = Played::serve(vec![answer]).await;
+        let (_, address) = Played::serve(vec![answer]).await;
+        let client = EmbedderClient::new(address).unwrap();
         let texts = ["Big task", "Small task"];
-        refusals.push(models.embed(&EmbedVersion::new("one"), &texts).await.unwrap_err());
+        refusals.push(client.embed(&EmbedVersion::new("one"), &texts).await.unwrap_err());
     }
 
     assert_eq!(
