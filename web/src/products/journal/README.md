@@ -4,8 +4,10 @@ Pages live in the browser replica (`self/journal`) and change only through the e
 [engine.md](../../../../docs/foundation/engine.md) A.3 and the shared scenes of
 `packages/api-contract/journal/domain/`. The pure `domain/` owns the page document, the first run's state, their rules
 (`page.js`, `journalRules.js`), the page's saves (`writing.js`), Talk and the echoes' comparisons. `pages.js` runs its
-actions and reads the room's pages (`pagesOf`, `corpus`); `usePages.js` is today's editor. `journalApi.js` holds the
-account's echoes over the session cookie, which a signed-out seat has none of (`useEchoes` reads only with an account).
+actions and reads the room's pages (`pagesOf`, `corpus`); `editor.js` is today's editor and `usePages.js` draws it.
+`journalApi.js` holds the account's echoes over the session cookie, which a signed-out seat has none of (`useEchoes` reads
+only with an account).
+
 `talk/` is Talk (`docs/foundation/journal-talk.md`): words appear on today's page while the person speaks, streamed
 through the AI service's live door. `domain/talk.js`, `domain/take.js` and `domain/talkWriting.js` are its pure logic,
 which `test/products/journal/domain/talk.test.js` runs over the shared stories; `talk/access.js` the checks a press makes,
@@ -34,26 +36,33 @@ words first. A journal without a written page joins an account unasked (`adoptio
 
 A page the rules refuse, past its bound, writes nothing. One the server refuses is drawn no more, so `pagesOf` joins the
 refused save's words and answers back into the day's page from its notice; the next save carries them and dismisses the
-notices the editor was showing.
+notices the editor was showing. It is never typed over the refused words, though a save made over them may draw them still.
 
 ## Today's editor
 
-`usePages` holds at most one unsaved **writing**: a day, the document on the screen and the page it was typed over. Typing
-shows at once and is saved 600 ms after the last keystroke, one save for the burst; a mood or energy change, the page hiding
-and the editor unmounting save it at once. The editor takes the store's page whenever nothing is unsaved. A writing that was
-not kept stays on the screen, and the line beside the day says so until the next save.
+`editor.js` keeps one `PageEditor` for each engine in the tab, outside the room, and `usePages` subscribes to it and draws. It
+holds at most one unsaved **writing**: a day, the document on the screen and the page it was typed over. Typing shows at once
+and is saved 600 ms after the last keystroke, one save for the burst; a mood or energy change and the page hiding save it at
+once. The page on the screen is the store's whenever nothing is unsaved.
+
+A writing that was not kept stays with the tab until a save lands, whatever room the person goes to: Journal shows it again,
+the next change saves it, and the browser asks before the page closes, reloads or leaves. The line beside the day says why it
+is not saved, also as the person types on, and says nothing of words whose save is on its way.
 
 The canvas draws the replica this tab draws (`useSyncReplica`): while the shell has settled an account the engine's
 replica is not bound to, as when another tab signed someone else in, it draws nothing of that replica until the shell
 catches up. A page restored from the back/forward cache keeps the canvas, what was typed and its scroll.
 
-What is typed belongs to the seat it was typed under, its binding, which a re-identify keeps. A sign-in or a sign-out made in
-the page's own tab saves it there first (`routes.js` `seatWillChange`). A save that comes due after another tab moved the seat
-is refused (`ReplicaChanged`) and lands in no other by itself. Words typed while no account held the replica are saved into the
-seat that stands, as everything that replica held goes with a sign-in. Words typed under an account stay on the screen,
-unsaved, and the person's next change saves them there. Either way they keep the page they were typed over, so only the words
-that seat had not saved join the page of the day there. `test/products/journal/boot.browser.test.js` boots the shell over a
-seeded browser copy in Chromium, and `test/products/journal/browser.test.js` proves the rest.
+What is typed belongs to the seat it was typed under, its binding, which a re-identify keeps. A sign-out made in the page's own
+tab saves it there before it counts what is unsent (`routes.js` `signOutBegins`), and a sign-in before the seat changes
+(`seatWillChange`). A save that comes due after another tab moved the seat is refused (`ReplicaChanged`) and lands in no other
+by itself. Words typed while no account held the replica are saved into the seat that stands, as everything that replica held
+goes with a sign-in. Words typed under an account stay on the screen, unsaved, and the person's next change saves them there.
+Either way they keep the page they were typed over, so only the words that seat had not saved join the page of the day there.
+
+`test/products/journal/editor.test.js` proves the editor on Node over the real engine, with a store that refuses, hangs and is
+slow; `browser.test.js` proves what needs a browser, and `boot.browser.test.js` boots the shell over a seeded browser copy in
+Chromium.
 
 At midnight the editor settles what is unsaved on the day it was typed and then opens the new day's page. A writing that
 cannot be saved keeps its day on the screen until the person changes it.

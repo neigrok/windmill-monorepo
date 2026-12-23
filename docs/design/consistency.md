@@ -274,9 +274,10 @@ of 2026-09-26 on its lifecycle; the entries below are where an app still differs
   device's own store fails (a full, closed or failing IndexedDB). The web gym ends the act's sentence
   with *this device couldn’t store it* (*That set is still in the log — this device couldn’t store
   it.*; `web/src/products/gym/errors.js` `failureReason`) and keeps *the log didn’t answer. Try again
-  when you have signal* for its REST doors. The journal says *not saved — no room on this device*
-  (`Canvas.jsx`) for every failed save, which claims a full store when the store may be closed or
-  failing instead. Confirm one storage sentence for both products.
+  when you have signal* for its REST doors. The journal names the cause (`editor.js`
+  `unsavedBecause`): *not saved — no room on this device* for a full store alone, *not saved —
+  Windmill was updated. Copy this, then reload* for one a newer version closed, and *not saved yet —
+  keep typing to try again* for any other failure. Confirm one storage sentence for both products.
 - **7k · A guard read beside a write.** `../foundation/domain-kit.md` §8.3 rule 2 refuses a plan in
   which two operations name one record. Android's kit counts a `guardRead` among them (`Plans.kt`);
   iOS's counts only writing operations (`Translation.swift`); no iOS plan guards and writes one

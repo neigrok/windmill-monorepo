@@ -204,6 +204,48 @@ test('a page the server refused stands on the screen through a reload, and a cor
   reopened.close();
 });
 
+// Three saves of a page near its bound: the account refuses the first, and the second, typed over it, still stands in the device's
+// page as the person types the third. The refused words are in that page then, and the account has none of them.
+test('words of a refused save go with the next one, though a save typed over them still draws them as it is typed', async () => {
+  const { engine, env } = await setup();
+  const phone = environment();
+  phone.timers.time = env.timers.time;
+  Object.assign(phone.options, { registry, newActor: () => 'r_bbbbbbbbbbbb', newReplicaId: () => `rp_${'b'.repeat(32)}` });
+  phone.transport.request = (endpoint, request) => env.transport.request(endpoint, request);
+  const elsewhere = await BrowserSyncEngine.open(phone.options);
+  elsewhere.observe(SCOPE);
+  await elsewhere.start(); await leading(elsewhere);
+
+  env.transport.account = 'A';
+  for (const each of [engine, elsewhere]) { await signIn(each, 'A'); await converge(each); }
+  const long = 'a'.repeat(130_850), cut = 'b'.repeat(100);
+  await type(engine, { body: `${cut} ${long}` }); await converge(engine);
+  elsewhere.kickPull(); await converge(elsewhere);
+
+  engine.setOnline(false);
+  await type(engine, { body: `${cut} ${long} Refused.` });
+  await type(elsewhere, { body: `${cut} ${'c'.repeat(115)} ${long}` }); await converge(elsewhere);
+  engine.setOnline(true);
+  await type(engine, { body: `Second. ${long} Refused.` });
+  const transport = env.transport.request;
+  let isFirstAnswered = false;
+  env.transport.request = async (endpoint, request) => {
+    if (endpoint === 'push' && isFirstAnswered) throw new TypeError('offline');
+    isFirstAnswered = isFirstAnswered || endpoint === 'push';
+    return transport(endpoint, request);
+  };
+  await engine.send();
+  await until(() => speaking(engine).length === 1);
+  const waiting = engine.device.activeReplica.entries(SCOPE).length;
+
+  await type(engine, { body: `Third. ${opened(engine).document.body}` });
+  env.transport.request = transport;
+  await converge(engine);
+  assert.deepEqual({ waiting, speaking: speaking(engine), account: accountsPage(engine).body.replace(/a{9,}/, 'a…').replace(/c{9,}/, 'c…') },
+    { waiting: 1, speaking: [], account: 'Third. Second. c… a… Refused.' });
+  for (const each of [engine, elsewhere]) each.close();
+});
+
 test('a page past its bound reaches no store and leaves the day\'s earlier save', async () => {
   const { engine } = await setup();
   await type(engine, { body: 'earlier words' });
