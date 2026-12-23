@@ -60,13 +60,17 @@ public:
   virtual std::optional<AuthRepository::ReleaseMoved> accountDropped(pqxx::work& txn, const UserId& account,
                                                                      const HeldRelease& held) = 0;
   // How the release the link owed moved since, read from the account's rows in `txn` once the link holds the account's
-  // row and before it asks the fence; none where the release is as the link owed it.
+  // row and before it asks the fence; none where the release is as the link owed it. A link that owed none, its
+  // account's erasure owed already, has none to drop the account in place of: ErasureOwed, whatever came of the erasure.
   virtual std::optional<AuthRepository::ReleaseMoved> releaseMoved(pqxx::work& txn, const UserId& account,
                                                                    const HeldRelease& held) = 0;
   // The same, for a fence the service answered superseded. It throws where the release is as the link owed it: no later
   // link here owes or sent one, so the service keeps an order the platform's sequence has not reached, which went back.
   virtual AuthRepository::ReleaseMoved fenceSuperseded(pqxx::work& txn, const UserId& account,
                                                        const HeldRelease& held) = 0;
+  // Whether the account's erasure is owed and not yet acknowledged, read in `txn` once it holds the account's row, as
+  // every owing of an erasure does: the answer stands until `txn` ends. It takes no lock and waits for none.
+  virtual bool erasureOwed(pqxx::work& txn, const UserId& account) = 0;
   // The accounts whose erasure is owed and not yet acknowledged.
   virtual std::vector<UserId> erasuresOwed(pqxx::work& txn) = 0;
 };
@@ -86,6 +90,7 @@ public:
                                                            const HeldRelease& held) override;
   AuthRepository::ReleaseMoved fenceSuperseded(pqxx::work& txn, const UserId& account,
                                                const HeldRelease& held) override;
+  bool erasureOwed(pqxx::work& txn, const UserId& account) override;
   std::vector<UserId> erasuresOwed(pqxx::work& txn) override;
 };
 

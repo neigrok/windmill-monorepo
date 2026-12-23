@@ -971,6 +971,45 @@ TEST(a_sign_in_that_meets_an_owed_erasure_is_refused_and_spends_nothing_it_came_
   CHECK_EQ(h.repo.erased, (std::vector<std::string>{closed.str()}));
 }
 
+// The sweep's clock read the close final and this sign-in's did not: the erasure is owed by the time it would revive.
+TEST(a_sign_in_late_to_a_final_close_is_refused_as_one_that_meets_it_and_spends_nothing_it_came_with) {
+  Harness h;
+  const UserId closed = completed(h.service.completeProvider(googleId("g-1", "sam@example.com")))->signedIn.user.id;
+  const UserId phone = completed(h.service.completeProvider(appleId("a-2", kRelay)))->signedIn.user.id;
+  h.service.closeAccount(closed);
+  h.clock.now += AuthPolicy::closeGraceMs;
+  h.repo.erasureOwed = true;
+  CHECK_EQ(h.service.eraseFinalCloses(100), 0);
+  h.clock.now -= 1;
+
+  h.requestCode("sam@example.com");
+  const std::string code = h.lastCode();
+  const std::string ticket = completed(h.service.beginApple(appleId("a-3", "new@example.com"))).ticket;
+  CHECK(std::holds_alternative<AuthService::AccountErasing>(h.service.completeCode("sam@example.com", code)));
+  CHECK(std::holds_alternative<AuthService::AccountErasing>(h.service.completeCode("sam@example.com", code, {}, ticket)));
+  CHECK(h.repo.findLiveCode(Email{"sam@example.com"}, h.clock.now, AuthPolicy::maxCodeAttempts).has_value());
+  CHECK(h.repo.findAppleTicket(h.service.digestOf(ticket), h.clock.now).has_value());
+
+  h.requestLink("sam@example.com");
+  const std::string link = h.lastLinkSecret();
+  CHECK(std::holds_alternative<AuthService::AccountErasing>(h.service.completeLink(link)));
+  CHECK(h.service.linkAccount(phone, link).outcome == AuthService::LinkOutcome::erasing);
+  CHECK_FALSE(h.repo.findLink(h.service.digestOf(link))->consumed);
+
+  CHECK(std::holds_alternative<AuthService::AccountErasing>(h.service.completeProvider(googleId("g-1", "sam@example.com"))));
+  CHECK(std::holds_alternative<AuthService::AccountErasing>(h.service.completeProvider(googleId("g-2", "sam@example.com"))));
+  CHECK(std::holds_alternative<AuthService::AccountErasing>(h.service.beginApple(appleId("a-1", "sam@example.com"))));
+  CHECK(h.repo.findUserById(closed)->deletedAt.has_value());
+  CHECK_FALSE(h.repo.findIdentity(Provider::google, "g-2").has_value());
+
+  h.clock.now += 1;
+  h.repo.erasureOwed = false;
+  const AuthService::Completion signedIn = completed(h.service.completeLink(link));
+  REQUIRE(signedIn.signedIn.has_value());
+  CHECK(signedIn.signedIn->user.id.str() != closed.str());
+  CHECK_EQ(h.repo.erased, (std::vector<std::string>{closed.str()}));
+}
+
 TEST(erasing_final_closes_takes_only_closes_past_their_grace_oldest_first_and_within_the_limit) {
   Harness h;
   const UserId oldest = h.repo.createUser(Email{"oldest@example.com"}, "").id;
