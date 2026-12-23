@@ -93,6 +93,12 @@ extension RoadmapEntry {
     guard product == "roadmap" else { return [] }
     return rows.members.map(\.key).filter { $0.hasPrefix(StepDrafts.keyPrefix) }
   }
+
+  // The words the device's Applies replaced end with the account's sign-out, whatever the person keeps of the unsent work.
+  public static let endsWithSignOut: EndingDeviceRows = { product, rows in
+    guard product == "roadmap" else { return [] }
+    return rows.members.map(\.key).filter { $0.hasPrefix(ReplacedWords.keyPrefix) }
+  }
 }
 
 // A roadmap's own words and a root's visibility, the singleton of its tree scope. Its place, its reach, whether its guide

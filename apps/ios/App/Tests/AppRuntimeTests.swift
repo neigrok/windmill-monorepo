@@ -40,6 +40,43 @@ import SyncTesting
     #expect(coach.chat(about: .init(treeId: nil)).field.isEmpty)
   }
 
+  // An account's sign-out over the app's own engine. Called off, it loses neither what is typed to Coach nor the words an Apply
+  // replaced. Finished, though the person keeps the unsent work, the phone has neither.
+  @Test(.timeLimit(.minutes(1))) func aSignOutTakesTheAccountsWordsOnlyOnceItFinishes() async throws {
+    let server = JournalModelTransport(), identity = server.identity(email: "roadmap-words@example.com")
+    let suite = "roadmap-words-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
+    defer { preferences.removePersistentDomain(forName: suite) }
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"], bundle: .tests), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
+                                 service: "works.windmill.roadmap-tests.\(UUID())", transports: GivenTransports(shared: server))
+    defer { try? runtime.replicas.primary.tokens.delete(for: identity.account) }
+    let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
+    let coach = try #require(model.roadmap?.coach), runner = runtime.roadmapRunner
+    try await model.signIn(identity)
+
+    guard case .committed(let created, _) = try runner.runAct(CreateRoadmap(title: "Learn to sail", steps: RoadmapFixture.learnToSail())),
+          case .committed(let turn, _) = try runner.runAct(RoadmapDomain.OpenTurn(about: .init(treeId: created.tree.description), question: "Tidy this")) else {
+      Issue.record("no roadmap or no turn")
+      return
+    }
+    let rig = try #require(created.steps.first { $0.key == "rig" }?.id)
+    let apply = { () throws in
+      let proposal = try RoadmapFixture.mint([["op": "rename", "nodeId": .string(rig.description), "label": .string("Rig \(UUID().uuidString.prefix(8))")]], about: created.tree, in: turn, by: runner)
+      _ = try runner.runAct(ApplyKeepingWords(proposal))
+    }
+    let kept = { () throws -> Int in try runner.read(RoadmapEntry.scope) { try $0.devices(prefix: "replaced:").members.count } }
+    let about = RoadmapCoach.About(treeId: created.tree.description)
+    try apply()
+    coach.chat(about: about).field = "Half a question"
+
+    await model.beginSignOut()
+    await model.cancelSignOut()
+    #expect(try kept() == 1 && coach.chat(about: about).field == "Half a question")
+
+    await model.beginSignOut()
+    await model.finishSignOut(.keep)
+    #expect(try kept() == 0 && coach.chat(about: about).isBlank)
+  }
+
   // An earlier version of the app held a step's delete for its Undo. This one, opened on the store it left, lets the delete
   // go as its engines start, and its own runner holds none.
   @Test(.timeLimit(.minutes(1))) func aDeleteAnEarlierVersionHeldIsReleasedAsTheAppOpens() async throws {

@@ -198,6 +198,8 @@ import WindmillPlatform
   // nothing is written. A seat change may be announced more than once before it finishes.
   @ObservationIgnored var recovering = false
   @ObservationIgnored var seatChanges = 0
+  // The seat as the change that is under way found it.
+  @ObservationIgnored var seatBefore: Agent.Seat?
 
   init(runner: ActionRunner, engine: Engine, profile: CoachProfile, telemetry: any EventTelemetry, seat: @escaping @MainActor () throws -> Agent.Seat,
        installation: @escaping @MainActor () async throws -> Void, online: @escaping @MainActor () -> Bool, services: AiServicesModel,
@@ -285,11 +287,6 @@ import WindmillPlatform
                           pictures: picture.map { [Agent.Picture(pictureId: $0.id, mediaType: "image/jpeg", bytes: [UInt8]($0.model))] } ?? [])
     engine.client.failure = nil
     let end = await engine.turn.run(input: input, profile: profile)
-    // Records the engine never took, since another turn held it or their open failed, go, and the question is back; a turn
-    // it took ends as its host settled it, let go of included.
-    do { try engine.host.withdrawUntaken(turn) } catch {
-      if !(error is HostFailure) { telemetry.failure("roadmap-coach-turn", kind: "storage") }
-    }
     finished(turn, in: chat, end: end)
   }
 
@@ -311,10 +308,16 @@ import WindmillPlatform
     raisedAsk = nil
   }
 
-  // A turn ended: its question given back to its chat's field where it never began, its refusal said where a cap or a door
-  // stopped it, with the allowance that refusal came with, its tool host closed, and how it ended kept for the foot to say
-  // where the person is elsewhere.
+  // A turn ended, as the engine says or as the seat it ran under is about to change: its question given back to its chat's
+  // field where it never began, its refusal said where a cap or a door stopped it, with the allowance that refusal came
+  // with, its tool host closed, and how it ended kept for the foot to say where the person is elsewhere.
   func finished(_ turn: RoadmapDomain.OpenTurn.Turn, in chat: Chat, end: TurnEnd?) {
+    guard running?.turn == turn else { return }
+    // Records the engine never took, since another turn held it or their open failed, go, and the question is back; a turn
+    // it took ends as its host settled it, let go of included.
+    do { try engine.host.withdrawUntaken(turn) } catch {
+      if !(error is HostFailure) { telemetry.failure("roadmap-coach-turn", kind: "storage") }
+    }
     running = nil
     closeTools()
     if live?.message == turn.coach { live = nil }
@@ -335,8 +338,8 @@ import WindmillPlatform
       if withdrawn { telemetry.event("roadmap_coach_ask_refused", properties: ["reason": refused.reason]) }
     }
 
-    // A turn the person stopped has nothing to say, nor one the seat left.
-    guard asked != nil, end?.state != .stopped else { return }
+    // A turn the person stopped has nothing to say.
+    guard end?.state != .stopped else { return }
     let answered = !withdrawn && (end?.state == .completed || end?.state == .declined)
     let ended = Ended(about: chat.about, thread: withdrawn ? chat.thread : turn.thread, outcome: answered ? .ready : .failed)
     guard !isRead(ended) else { return }
@@ -547,13 +550,9 @@ import WindmillPlatform
     let open = chats.values.compactMap(\.thread)
     let gone = reported { try runner.read(CoachThread.scope) { read in try open.filter { try read.repository(CoachThread.self).find($0, in: .drawn) == nil } } }
     for thread in gone ?? [] { forget(thread) }
-    forgetReplacedWords(.orphaned)
+    // What this phone kept of the words its Applies replaced goes with the conversation or the roadmap it belonged to.
+    do { _ = try runner.runAct(ForgetReplacedWords()) } catch { telemetry.failure("roadmap-coach-apply", kind: Self.kind(error)) }
     reviewAgain()
-  }
-
-  // What this phone kept of the words its Applies replaced goes with what it belonged to.
-  func forgetReplacedWords(_ reach: ForgetReplacedWords.Reach) {
-    do { _ = try runner.runAct(ForgetReplacedWords(reach)) } catch { telemetry.failure("roadmap-coach-apply", kind: Self.kind(error)) }
   }
 
   // The copy changed under an open review: where its pending proposal stops folding, the opening runs
@@ -721,25 +720,27 @@ import WindmillPlatform
     }
   }
 
-  // Engine §5, the seat changes: a running turn ends interrupted, its pass dropped, before the seat is replaced, and Coach
-  // holds until the change has finished.
+  // Engine §5, a seat change begins, a sign-out's question among them, which the person may still call off: a running turn ends
+  // interrupted, its pass dropped, before the seat is replaced, and Coach holds until the change has finished.
   func seatWillChange() async {
     seatChanges += 1
+    if seatChanges == 1 { seatBefore = try? seat() }
     await engine.turn.seatWillChange()
-    // An account that signs out leaves none of its words on the phone; what was applied signed out goes on into the account.
-    if (try? seat().kind) == .bound { forgetReplacedWords(.all) }
+    if let running { finished(running.turn, in: running.chat, end: nil) }
     engine.host.seatDidChange()
-    closeTools()
-    notice = nil
-    // The chats are the seat's: their words, their photos, the question a turn took, how one ended and the review open go
-    // with it, and the pages that show them.
-    room?.closeChats()
-    (chats, asked, ended, reviewing) = ([:], nil, nil, nil)
-    images = [:]
   }
 
+  // The change has finished. One called off, refused or failed leaves the seat as it was, and the chats with it: their words,
+  // their photos, the conversation open in each and the review. Any other takes them, and the pages that show them.
   func seatChangeFinished() {
     seatChanges = max(0, seatChanges - 1)
+    guard seatChanges == 0 else { return }
+    let (before, now) = (seatBefore, try? seat())
+    seatBefore = nil
+    guard now != before else { return }
+    room?.closeChats()
+    (chats, images) = ([:], [:])
+    (ended, notice, reviewing, raisedAsk) = (nil, nil, nil, nil)
   }
 
   func stopSweeping() {

@@ -8,7 +8,7 @@ import SyncSchema
 // each kind's name before it is renamed. Apply cannot be taken back on the phone, so its record is where these words are read
 // and copied. The device that applied keeps them in one row of the proposal's, written in the act itself (`ApplyKeepingWords`),
 // and no other device has them. The row goes with the conversation and with the roadmap, whichever device deleted them
-// (`ForgetReplacedWords`), and with the seat.
+// (`ForgetReplacedWords`), and with the account's sign-out (`endsWithSignOut`).
 public struct ReplacedWords: Equatable, Sendable {
   // A step or a kind by its id and the name it had. A step that stays keeps its note, its subtasks and the person's own links,
   // so none of them is told of it, and the links it shares are where the change replaced them.
@@ -126,31 +126,18 @@ public struct ApplyKeepingWords: ActAction {
   }
 }
 
-// The words the device kept go with what they belong to: those of a proposal the copy no longer draws, its conversation or
-// its roadmap deleted on another device, once the device has read the person's list whole; and all of them as the account that
-// applied signs out. Only the ids of the proposals are read, so a record this build cannot read in full stands in no other's
-// way.
+// The words the device kept of a proposal the copy no longer draws, its conversation or its roadmap deleted on another device,
+// go once the device has read the person's list whole. Only the ids of the proposals are read, so a record this build cannot
+// read in full stands in no other's way.
 public struct ForgetReplacedWords: ActAction {
-  public enum Reach: Sendable {
-    case orphaned, all
-  }
-
-  public let reach: Reach
-
-  public init(_ reach: Reach) {
-    self.reach = reach
-  }
+  public init() {}
 
   public func load(_ read: ActReader) throws -> [String] {
     try read.inScope(Roadmap.scope) { (account: Reader) throws -> [String] in
       let kept = try account.devices(prefix: ReplacedWords.keyPrefix).members.map(\.key)
-      switch reach {
-      case .all: return kept
-      case .orphaned:
-        guard !kept.isEmpty, try account.caughtUpWithItsLog() else { return [] }
-        let standing = Set(try account.repository(CoachProposal.self).records(in: .drawn).filter(\.isVisible).map { ReplacedWords.key(of: ID($0.id)) })
-        return kept.filter { !standing.contains($0) }
-      }
+      guard !kept.isEmpty, try account.caughtUpWithItsLog() else { return [] }
+      let standing = Set(try account.repository(CoachProposal.self).records(in: .drawn).filter(\.isVisible).map { ReplacedWords.key(of: ID($0.id)) })
+      return kept.filter { !standing.contains($0) }
     }
   }
 

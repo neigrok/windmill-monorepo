@@ -340,7 +340,8 @@ chat over the whole screen, a page on the room's stack. New Step has no Coach: h
   Coach Read, Ask Coach from a Board row and a step's page, and the access states are built (`App/Sources/Roadmap/Coach/`);
   the proposal card, its review on the Graph and in a list, Apply as one act, and a photo are built too.
 - An Apply keeps the words it replaces or removes in one row of this device's (`ReplacedWords`, `replaced:<proposal>`), since
-  the phone has no Undo: the applied card's record shows them, and they go with the conversation, the roadmap or the account.
+  the phone has no Undo: the applied card's record shows them, and they go with the conversation or the roadmap, and as a
+  sign-out finishes. One called off, or an account deletion that failed, takes none.
 
 ## §9 Forms, colour and words
 

@@ -575,6 +575,7 @@ import WindmillPlatform
     for _ in 0..<500 where phone.coach.running == nil { await Task.yield() }
     try await Task.sleep(for: .milliseconds(500))
     await phone.coach.seatWillChange()
+    #expect(phone.coach.running == nil, "the turn is over before the seat changes")
     await asking.value
     #expect(try coachMessages(phone).map(\.state) == [.interrupted] && (marks(phone)) == 0 && phone.coach.running == nil)
   }
@@ -876,7 +877,7 @@ import WindmillPlatform
   }
 
   // F.33, F.34: an applied card opens the record of its Apply, which offers nothing and keeps the words it replaced on this
-  // phone, to copy; its conversation deleted, or the account signed out, the phone keeps none of them.
+  // phone, to copy; its conversation deleted, the phone keeps none of them.
   @Test func anAppliedProposalsRecordKeepsTheWordsItReplacedAndCopiesThem() async throws {
     let phone = try await phone()
     phone.coach.ask(in: phone.room, from: .foot)
@@ -937,19 +938,6 @@ import WindmillPlatform
     try phone.runner.read(CoachProposal.scope) { read in
       try Conversation.Shown(try #require(try read.repository(CoachProposal.self).find(proposal, in: .drawn)), in: read)
     }
-  }
-
-  @Test func theWordsAnApplyReplacedLeaveThePhoneWithTheAccount() async throws {
-    let phone = try await phone()
-    phone.coach.ask(in: phone.room, from: .foot)
-    await phone.coach.send("Remove Rig the boat", in: phone.chat)
-    let suggested = try #require(proposals(phone).first)
-    phone.coach.review(suggested.record)
-    phone.coach.apply(suggested.record.id)
-    #expect(try kept(phone).count == 1)
-
-    await phone.coach.seatWillChange()
-    #expect(try kept(phone).isEmpty)
   }
 
   // The links a change of them replaced are among the earlier words, each by its name and its address.
@@ -1333,9 +1321,31 @@ import WindmillPlatform
     #expect(question.pictures.map(\.id) == [added.id] && phone.chat.picture == nil)
   }
 
-  // Sign-out takes the chats with the seat: their words, their photos, the conversations and the review open, and the page.
-  @Test func aSeatChangeClosesTheChatWithItsDraftItsConversationAndItsReview() async throws {
+  // The question a sign-out asks is a seat change that may be called off, refused or fail: the seat as it was keeps its chats,
+  // the words an Apply replaced, the review open and the page.
+  @Test func aSignOutCalledOffLosesNothing() async throws {
     let phone = try await phone()
+    phone.coach.ask(in: phone.room, from: .foot)
+    await phone.coach.send("Remove Rig the boat", in: phone.chat)
+    let suggested = try #require(proposals(phone).first)
+    phone.coach.review(suggested.record)
+    phone.coach.apply(suggested.record.id)
+    phone.coach.openRecord(suggested.record)
+    phone.chat.field = "Half a question"
+    await phone.coach.attach(Self.photo(), from: .library, to: phone.chat)
+    let (chat, thread) = (phone.chat, phone.chat.thread)
+
+    await phone.coach.seatWillChange()
+    phone.coach.seatChangeFinished()
+
+    #expect(phone.chat === chat && chat.field == "Half a question" && chat.picture != nil && chat.thread == thread && thread != nil)
+    #expect(try kept(phone).count == 1 && phone.coach.reviewing?.proposal == suggested.record.id && phone.room.path.count == 1)
+  }
+
+  // Sign-out takes the chats with the seat: their words, their photos, the conversations and the review open, and the page.
+  @Test func aSeatThatLeftClosesTheChatWithItsDraftItsConversationAndItsReview() async throws {
+    let seat = Mutex(Agent.Seat(kind: .bound, key: "acct-1"))
+    let phone = try await phone(seat: { seat.withLock { $0 } })
     phone.coach.ask(in: phone.room, from: .foot)
     await phone.coach.send("Plan a supervised sail", in: phone.chat)
     let card = try #require(proposals(phone).first)
@@ -1343,8 +1353,9 @@ import WindmillPlatform
     phone.chat.field = "Half a question"
     await phone.coach.attach(Self.photo(), from: .library, to: phone.chat)
     await phone.coach.seatWillChange()
+    seat.withLock { $0 = Agent.Seat(kind: .anon, key: "installation") }
     phone.coach.seatChangeFinished()
-    #expect(phone.chat.isBlank && phone.chat.thread == nil && phone.coach.reviewing == nil && phone.room.path == [])
+    #expect(phone.coach.chats.isEmpty && phone.coach.images.isEmpty && phone.coach.reviewing == nil && phone.room.path == [])
   }
 
   // A conversation deleted forgets at once the photo its question kept on this phone.

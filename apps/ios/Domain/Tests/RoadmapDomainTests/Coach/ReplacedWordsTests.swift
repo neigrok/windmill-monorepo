@@ -6,7 +6,7 @@ import SyncCore
 import Testing
 
 // The words an Apply replaces (Roadmap · iOS F.34), kept by the device that applied and by no other, and how they go: with
-// their conversation, with their roadmap, whether this device deleted it or another did, and with the seat.
+// their conversation and with their roadmap, whether this device deleted it or another did, and with the account's sign-out.
 struct ReplacedWordsTests {
   typealias Applied = (phone: Harness, tree: ID<RoadmapEntry>, thread: ID<CoachThread>, proposal: ID<CoachProposal>)
 
@@ -81,7 +81,7 @@ struct ReplacedWordsTests {
 
   @Test func theWordsOfAConversationDeletedOnAnotherDeviceGoOnceThisOneHasReadThat() throws {
     let (phone, _, thread, proposal) = try Self.applied()
-    _ = try phone.runner.runAct(ForgetReplacedWords(.orphaned))
+    _ = try phone.runner.runAct(ForgetReplacedWords())
     #expect(try Self.words(on: phone, proposal) != nil, "their conversation stands")
 
     let tablet = phone.device()
@@ -90,7 +90,7 @@ struct ReplacedWordsTests {
     tablet.advance(ms: Constants.holdMs)
     tablet.sync()
     phone.sync()
-    _ = try phone.runner.runAct(ForgetReplacedWords(.orphaned))
+    _ = try phone.runner.runAct(ForgetReplacedWords())
     #expect(try Self.words(on: phone, proposal) == nil)
   }
 
@@ -128,9 +128,11 @@ struct ReplacedWordsTests {
     #expect(try ApplyTests.state(on: phone, proposal) == "stale" && Self.words(on: phone, proposal) == nil)
   }
 
-  @Test func everyWordGoesWithTheSeat() throws {
-    let (phone, _, _, proposal) = try Self.applied()
-    _ = try phone.runner.runAct(ForgetReplacedWords(.all))
-    #expect(try Self.words(on: phone, proposal) == nil)
+  // Keep leaves the person's own unsent work for the account's next sign-in, and no word an Apply replaced is that.
+  @Test func theWordsEndWithTheAccountsSignOutThoughTheDraftsAreKept() {
+    let rows: JSON.Object = ["replaced:p000000000000001": [:], "stepDrafts:t_0000000000000001": [:]]
+    #expect(RoadmapEntry.endsWithSignOut("roadmap", rows) == ["replaced:p000000000000001"])
+    #expect(RoadmapEntry.pendingWork("roadmap", rows) == ["stepDrafts:t_0000000000000001"])
+    #expect(RoadmapEntry.endsWithSignOut("gym", rows).isEmpty)
   }
 }
