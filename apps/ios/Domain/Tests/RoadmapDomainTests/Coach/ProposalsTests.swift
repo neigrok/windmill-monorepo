@@ -204,7 +204,7 @@ struct ProposalsTests {
     #expect(accepted.count > 10)
     for (each, raw) in zip(try AbilityCase.all(in: file).filter { $0.expect["proposal"] != nil }, accepted) {
       var minted = each.ids
-      guard case .minted(let proposal, _) = RoadmapProposals.answer(each.input, over: each.standing, about: each.about, ids: { _ in minted.removeFirst() }) else {
+      guard case .minted(let proposal, _) = RoadmapProposals.answer(each.input, over: each.standing, about: each.about, reads: each.reads, ids: { _ in minted.removeFirst() }) else {
         Issue.record("\(each.title) is refused")
         continue
       }

@@ -22,5 +22,6 @@
   "hue-taken": "another kind wears this colour; pick another.",
   "roadmap-changed": "the roadmap changed since you read it; read it again from the first page.",
   "no-change": "the step already holds this; nothing was written.",
+  "not-read": "this would replace a description or web links of the step that you have not read in full as they now are; read both with get_nodes, naming those fields, then send the whole new value.",
   "no-draft": "the New step form has closed, so nothing was filled."
 }
