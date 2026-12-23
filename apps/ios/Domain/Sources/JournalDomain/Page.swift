@@ -32,6 +32,9 @@ public struct PageDocument: Equatable, Sendable {
   public var isWritten: Bool { hasText }
   public var fields: [String: JSON] { ["body": .string(body), "mood": mood.map(JSON.init) ?? .null, "energy": energy.map(JSON.init) ?? .null, "source": .string(source)] }
 
+  // The names of the fields that differ from `other`'s, byte for byte.
+  func changed(from other: PageDocument) -> [String] { ["body", "mood", "energy", "source"].filter { fields[$0] != other.fields[$0] } }
+
   public init(json: JSON) throws {
     body = try json.member("body").asString()
     mood = try json.member("mood").isNull ? nil : Int(json.member("mood").asInteger())
