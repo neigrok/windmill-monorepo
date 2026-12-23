@@ -10,10 +10,12 @@ use sync_server::admission::result::Admitted;
 use sync_server::errors::RuleError;
 use sync_server::ports::call::{Built, BuiltDeltas, CallAdmits, Initial, IntentBuilder};
 use sync_server::ports::product::{Locked, ServerDelta};
+use sync_server::refusal::RefusalCode;
 
 use crate::door::held_account::{DoorDesk, HeldAccount, LockedAccount};
 use crate::door::writes::{DoorCommand, DoorWrite};
-use crate::log_tables::WorkoutTable;
+use crate::errors::AdmissionFault;
+use crate::log_tables::{SetTable, WorkoutTable};
 use crate::receipts::ReceiptTable;
 use crate::share_tables::WorkoutShareTable;
 
@@ -89,16 +91,16 @@ pub enum DoorAnswer<R> {
 type Decision<R> = Arc<Mutex<Option<Result<R, Refusal>>>>;
 
 // The library's one admit of a write. Its last decision is the one the engine committed, or the one that refused.
-pub struct DoorAdmits<'c, D: WriteAction, W, C, K> {
+pub struct DoorAdmits<'c, D: WriteAction, W, S, C, K> {
     action: &'c D,
-    desk: &'c DoorDesk<W, C, K>,
+    desk: &'c DoorDesk<W, S, C, K>,
     account: &'c AccountId,
     scope: ScopeRef,
     decision: Decision<D::Answer>,
 }
 
-impl<'c, D: WriteAction, W, C, K> DoorAdmits<'c, D, W, C, K> {
-    pub fn new(action: &'c D, desk: &'c DoorDesk<W, C, K>, account: &'c AccountId) -> Self {
+impl<'c, D: WriteAction, W, S, C, K> DoorAdmits<'c, D, W, S, C, K> {
+    pub fn new(action: &'c D, desk: &'c DoorDesk<W, S, C, K>, account: &'c AccountId) -> Self {
         Self {
             action,
             desk,
@@ -108,31 +110,36 @@ impl<'c, D: WriteAction, W, C, K> DoorAdmits<'c, D, W, C, K> {
         }
     }
 
-    pub fn answer(self, admitted: &Admitted) -> DoorAnswer<D::Answer> {
+    // The engine answers a fault of its own by the code `internal`, which refuses nothing: the write failed.
+    pub fn answer(self, admitted: &Admitted) -> Result<DoorAnswer<D::Answer>, AdmissionFault> {
         if admitted.is_refused() {
-            return DoorAnswer::Stopped {
+            if admitted.code() == RefusalCode::Internal.name() {
+                return Err(AdmissionFault::new(D::NAME));
+            }
+            return Ok(DoorAnswer::Stopped {
                 code: admitted.code().into(),
-            };
+            });
         }
 
         let decision = self.decision.lock().unwrap_or_else(PoisonError::into_inner).take();
         match decision {
-            Some(Ok(answer)) => DoorAnswer::Done(answer),
-            Some(Err(refusal)) => DoorAnswer::Refused(refusal),
+            Some(Ok(answer)) => Ok(DoorAnswer::Done(answer)),
+            Some(Err(refusal)) => Ok(DoorAnswer::Refused(refusal)),
             None => unreachable!("an admission answers ok only once its builder has decided"),
         }
     }
 }
 
-impl<'c, T, D, W, C, K> CallAdmits<T> for DoorAdmits<'c, D, W, C, K>
+impl<'c, T, D, W, S, C, K> CallAdmits<T> for DoorAdmits<'c, D, W, S, C, K>
 where
     T: Send,
     D: WriteAction,
     W: WorkoutTable<T>,
+    S: SetTable<T>,
     C: ReceiptTable<T>,
     K: WorkoutShareTable<T>,
 {
-    type Builder = DoorAdmit<'c, D, W, C, K>;
+    type Builder = DoorAdmit<'c, D, W, S, C, K>;
 
     fn first(&self) -> Self::Builder {
         DoorAdmit {
@@ -149,19 +156,20 @@ where
     }
 }
 
-pub struct DoorAdmit<'c, D: WriteAction, W, C, K> {
+pub struct DoorAdmit<'c, D: WriteAction, W, S, C, K> {
     action: &'c D,
-    desk: &'c DoorDesk<W, C, K>,
+    desk: &'c DoorDesk<W, S, C, K>,
     account: &'c AccountId,
     scope: ScopeRef,
     decision: Decision<D::Answer>,
 }
 
-impl<T, D, W, C, K> IntentBuilder<T> for DoorAdmit<'_, D, W, C, K>
+impl<T, D, W, S, C, K> IntentBuilder<T> for DoorAdmit<'_, D, W, S, C, K>
 where
     T: Send,
     D: WriteAction,
     W: WorkoutTable<T>,
+    S: SetTable<T>,
     C: ReceiptTable<T>,
     K: WorkoutShareTable<T>,
 {

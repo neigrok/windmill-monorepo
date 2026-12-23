@@ -82,20 +82,19 @@ impl<W, C> Start<W, C> {
             .map_err(|refusal| self.desk.refused(refusal))?;
 
         let changes = started.changes();
+        let left = |workout: &Workout| {
+            Receipt::start(&called, call.sent_args()).with_result(workout.id().as_str())
+        };
         let standing = match started.answer() {
-            StartAnswer::Created(id) => {
-                self.desk
-                    .add_receipt(call.intent().caller(), Receipt::start(&called, id), locked)
-                    .await?;
+            StartAnswer::Created(workout) => {
+                self.desk.add_receipt(call.intent().caller(), left(workout), locked).await?;
                 return Ok(self.desk.answer(call, changes, &rows));
             }
-            StartAnswer::Joined(id) => {
-                self.desk
-                    .add_receipt(call.intent().caller(), Receipt::start(&called, id), locked)
-                    .await?;
-                Some(id)
+            StartAnswer::Joined(workout) => {
+                self.desk.add_receipt(call.intent().caller(), left(workout), locked).await?;
+                Some(workout.id())
             }
-            StartAnswer::Standing(id) => Some(id),
+            StartAnswer::Standing(workout) => Some(workout.id()),
             StartAnswer::Deleted(_) => None,
         };
 

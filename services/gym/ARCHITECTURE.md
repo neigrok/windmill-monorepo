@@ -70,8 +70,8 @@ It holds no I/O, reads no clock, zone or random source, names no register stamp,
 - **Audit** (`audit.rs`): `LogAudit` reads every alive record of an account in one read. It names each that gym does not
   read, by its type, its id and the register it lacks, and rebuilds both tables from the rest to answer what differs.
   `rebuild` is how the copy fills the tables.
-- **Receipts** (`receipts.rs`, `request_hash.rs`): what a repeated call or set is answered from. `RequestHash` makes
-  every hash the C++ server's receipts hold; a hash its doors made is stored with the prefix `door:`.
+- **Receipts** (`receipts.rs`): the one way to know a call that is sent again. A write that carries an id leaves the digest
+  of what was sent, so the same body gets the record as it now stands and another body under that id is refused.
 
 ### `storage`
 
@@ -84,8 +84,9 @@ history. A link's row refers to its workout's, so it goes with it.
 
 One file an action, each named for what it does. `Reads` and `Writes` are the two ports a door holds them by.
 - **A write** (`writes.rs`) loads what it needs from the held account, asks the domain and answers with the records to
-  write. The decision and the write are one admission, so nothing can move between them. `DoorAnswer` tells gym's own refusal
-  from the engine's, which is an answer too and never lost.
+  write and the record as it leaves it. The decision and the write are one admission, so nothing can move between them, and
+  no write reads a second time once the lock is gone. `DoorAnswer` tells gym's own refusal from the engine's, which is an
+  answer too and never lost. The engine's own fault is neither: it is a failure, with its detail for the log.
 - **A read** (`reads.rs`) runs over one snapshot. It says itself whether an abandoned workout is closed first
   (`close_stale.rs`); a read of what a write has just left never does.
 
@@ -99,7 +100,8 @@ Gym's tools behind the shared protocol of [`service_mcp`](../../packages/service
   through `AccountGym`, the caller's gym. Each tool has its file in `tools/`, and `gym_tools.rs` names them all.
 - **Arguments** (`arguments.rs`): a value is built by the domain type that keeps its bound, and a refusal names its path.
 - **Refusals** (`refusals.rs`): the one place they are worded. A load past its bound or under its movement's floor has a code
-  of its own, `load-bound` and `load-floor`, as on every device. The service's own failure tells its detail to the log alone.
+  of its own, `load-bound` and `load-floor`, as on every device. The next step it advises is chosen from the tool and what
+  the tool met. The service's own failure tells its detail to the log alone.
 - **Shapes** (`shapes.rs`): the answers, each made from its entity.
 
 ## Tests
@@ -126,7 +128,8 @@ does the same through the tools:
   proposal says of its source aside, which names the agent here.
 - **`tools`** calls every tool once and holds each whole answer to its schema, and a refusal of each to its sentence.
 
-The hashes are held to [what C++ recorded](../../packages/api-contract/gym/sync/receipts/README.md).
+**No value a person entered prints.** An error tells the kind and the bound it broke, and the value types write their
+`Debug` by hand, so a line of a log can hold a workout and tell no weight, count, note or name. A test prints them.
 
 ## Dependency rule
 

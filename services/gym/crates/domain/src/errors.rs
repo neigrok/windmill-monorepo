@@ -15,20 +15,16 @@ use crate::proposal::Outdated;
 use crate::time::{Day, EpochMillis};
 use crate::values::{Load, SetNumber};
 
+// No error here holds what a person sent or stored: each tells the kind of thing it was and the bound it broke.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IdError {
     record: &'static str,
-    value: String,
     length: RangeInclusive<usize>,
 }
 
 impl IdError {
-    pub fn new(record: &'static str, value: &str, length: RangeInclusive<usize>) -> IdError {
-        IdError {
-            record,
-            value: value.to_owned(),
-            length,
-        }
+    pub fn new(record: &'static str, length: RangeInclusive<usize>) -> IdError {
+        IdError { record, length }
     }
 }
 
@@ -36,47 +32,31 @@ impl fmt::Display for IdError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
-            "a {} id is {} to {} of A-Z, a-z, 0-9, _ and -, and {:?} is not",
+            "a {} id is {} to {} of A-Z, a-z, 0-9, _ and -, and this one is not",
             self.record,
             self.length.start(),
-            self.length.end(),
-            self.value
+            self.length.end()
         )
     }
 }
 
 impl Error for IdError {}
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ValueError {
-    NotFinite {
-        quantity: &'static str,
-        value: f64,
-    },
-    LoadBound {
-        kg: f64,
-    },
-    LoadCents {
-        kg: f64,
-    },
+    NotFinite(&'static str),
+    LoadBound,
+    LoadCents,
     Range {
         quantity: &'static str,
-        value: i64,
         range: RangeInclusive<u32>,
     },
-    Step {
-        kg: f64,
-    },
-    BodyWeight {
-        kg: f64,
-    },
-    Day {
-        text: String,
-    },
-    Instant {
-        millis: i64,
-    },
+    Step,
+    BodyWeight,
+    Day,
+    Instant,
     EditEmpty,
+    Nul(&'static str),
     TextLength {
         text: &'static str,
         unit: &'static str,
@@ -88,60 +68,62 @@ pub enum ValueError {
 impl fmt::Display for ValueError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ValueError::NotFinite { quantity, value } => {
+            ValueError::NotFinite(quantity) => {
                 write!(
                     formatter,
-                    "a {quantity} is a finite number, and {value} is not"
+                    "a {quantity} is a finite number, and this one is not"
                 )
             }
-            ValueError::LoadBound { kg } => write!(
+            ValueError::LoadBound => write!(
                 formatter,
-                "a load lies within {} kg either way, and {kg} does not",
+                "a load lies within {} kg either way, and this one does not",
                 Load::MAX_KG
             ),
-            ValueError::LoadCents { kg } => {
+            ValueError::LoadCents => {
                 write!(
                     formatter,
-                    "a load is whole cents of a kilogram, and {kg} is not"
+                    "a load is whole cents of a kilogram, and this one is not"
                 )
             }
-            ValueError::Range {
-                quantity,
-                value,
-                range,
-            } => write!(
+            ValueError::Range { quantity, range } => write!(
                 formatter,
-                "{quantity} must be a whole number from {} to {}, and {value} is not",
+                "{quantity} must be a whole number from {} to {}, and this one is not",
                 range.start(),
                 range.end()
             ),
-            ValueError::Step { kg } => write!(
+            ValueError::Step => write!(
                 formatter,
-                "a movement's step is {} to {} kg, and {kg} is not",
+                "a movement's step is {} to {} kg, and this one is not",
                 Step::MIN_KG,
                 Step::MAX_KG
             ),
-            ValueError::BodyWeight { kg } => write!(
+            ValueError::BodyWeight => write!(
                 formatter,
-                "a body weighs {} to {} kg, and {kg} is not",
+                "a body weighs {} to {} kg, and this one does not",
                 BodyWeight::MIN_KG,
                 BodyWeight::MAX_KG
             ),
-            ValueError::Day { text } => {
+            ValueError::Day => {
                 write!(
                     formatter,
-                    "a day is written as 2026-01-31, and {text:?} is not"
+                    "a day is one of the calendar's, written as 2026-01-31, and this one is not"
                 )
             }
-            ValueError::Instant { millis } => write!(
+            ValueError::Instant => write!(
                 formatter,
-                "an instant is 1 to {} epoch milliseconds, and {millis} is not",
+                "an instant is 1 to {} epoch milliseconds, and this one is not",
                 EpochMillis::MAX.millis()
             ),
             ValueError::EditEmpty => {
                 write!(
                     formatter,
                     "an edit names what it changes, and this one names nothing"
+                )
+            }
+            ValueError::Nul(text) => {
+                write!(
+                    formatter,
+                    "{text} holds no NUL character, and this one does"
                 )
             }
             ValueError::TextLength {
@@ -165,32 +147,36 @@ impl Error for ValueError {}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShapeError {
     Id(IdError),
-    Count { count: i64 },
-    Week { millis: u64 },
+    Count,
+    Week,
     Member { path: String },
+    UnknownMember { path: String },
 }
 
 impl fmt::Display for ShapeError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ShapeError::Id(error) => error.fmt(formatter),
-            ShapeError::Count { count } => {
+            ShapeError::Count => {
                 write!(
                     formatter,
-                    "a tally counts from 0 to {}, and {count} is not",
+                    "a tally counts from 0 to {}, and this one does not",
                     Tally::MAX_COUNT
                 )
             }
-            ShapeError::Week { millis } => write!(
+            ShapeError::Week => write!(
                 formatter,
-                "a week is an instant from {} to {}, and {millis} is not",
+                "a week is an instant from {} to {}, and this one is not",
                 WeekInstant::RANGE.start(),
                 WeekInstant::RANGE.end()
             ),
             ShapeError::Member { path } => write!(
                 formatter,
-                "{path} is missing, unknown or of another type than its shape gives it"
+                "{path} is missing or of another type than its shape gives it"
             ),
+            ShapeError::UnknownMember { path } => {
+                write!(formatter, "{path} holds a member its shape does not name")
+            }
         }
     }
 }
@@ -325,10 +311,7 @@ pub enum Refusal {
     },
     BlankName(RecordRef),
     LoadBound(ValueError),
-    LoadFloor {
-        movement: MovementId,
-        load: Load,
-    },
+    LoadFloor(MovementId),
     UnknownRecord(RecordRef),
     RecordDead(RecordRef),
     UnknownMovement(MovementId),
@@ -366,10 +349,7 @@ pub enum Refusal {
 
     PlanUnguarded(WorkoutId),
     PlanAbsent(WorkoutId),
-    PlanRenamed {
-        held: String,
-        sent: String,
-    },
+    PlanRenamed(WorkoutId),
     PlanRepeats(MovementId),
     PlanLogged(MovementId),
 
@@ -461,7 +441,7 @@ impl Refusal {
             | Refusal::MissingRegister { .. }
             | Refusal::BlankName(_)
             | Refusal::LoadBound(_)
-            | Refusal::LoadFloor { .. }
+            | Refusal::LoadFloor(_)
             | Refusal::RoutineEmpty(_)
             | Refusal::SchemeEmpty(_)
             | Refusal::RoutineUncounted(_)
@@ -473,7 +453,7 @@ impl Refusal {
             | Refusal::WorkoutSent(_)
             | Refusal::PlanUnguarded(_)
             | Refusal::PlanAbsent(_)
-            | Refusal::PlanRenamed { .. }
+            | Refusal::PlanRenamed(_)
             | Refusal::PlanRepeats(_)
             | Refusal::SetRedated(_)
             | Refusal::SetNumberSpent(_)
@@ -538,11 +518,10 @@ impl fmt::Display for Refusal {
             Refusal::LoadBound(error)
             | Refusal::RevisionSpent(error)
             | Refusal::SetNumberSpent(error) => error.fmt(formatter),
-            Refusal::LoadFloor { movement, load } => write!(
+            Refusal::LoadFloor(movement) => write!(
                 formatter,
-                "movement {} is loaded with 0 kg or more, and {} is not",
-                movement.as_str(),
-                load.kg()
+                "movement {} is loaded with 0 kg or more, and this load is below it",
+                movement.as_str()
             ),
             Refusal::UnknownRecord(record) => write!(formatter, "the account holds no {record}"),
             Refusal::RecordDead(record) => write!(formatter, "{record} is deleted"),
@@ -662,12 +641,11 @@ impl fmt::Display for Refusal {
                 "workout {} has no plan to revise, or would be left without one",
                 workout.as_str()
             ),
-            Refusal::PlanRenamed { held, sent } => {
-                write!(
-                    formatter,
-                    "a plan keeps its routine name {held:?}, and {sent:?} is another"
-                )
-            }
+            Refusal::PlanRenamed(workout) => write!(
+                formatter,
+                "the plan of workout {} keeps the routine name it has",
+                workout.as_str()
+            ),
             Refusal::PlanRepeats(movement) => write!(
                 formatter,
                 "the plan would name movement {} once more than it did",

@@ -1,8 +1,6 @@
-use actions::read_workouts::ReadWorkoutsAction;
 use actions::reads::Reads;
 use actions::start_workout::StartWorkoutAction;
 use actions::writes::Writes;
-use domain::errors::{RecordRef, Refusal as DomainRefusal};
 use domain::ids::{RoutineId, WorkoutId};
 use domain::time::EpochMillis;
 use service_mcp::arguments::Arguments;
@@ -44,13 +42,6 @@ impl ToolCall for StartSession {
         let start =
             StartWorkoutAction::new(self.workout, self.started_at, self.routine, self.joins_open);
         let workout = gym.write(start).await?;
-
-        let written = gym.read(ReadWorkoutsAction::written(workout.clone())).await?;
-        match written.first() {
-            Some(read) => Ok(SessionOut::from(read.workout().workout())),
-            None => Err(Refusal::Read(DomainRefusal::RecordDead(
-                RecordRef::Workout(workout),
-            ))),
-        }
+        Ok(SessionOut::from(&workout))
     }
 }

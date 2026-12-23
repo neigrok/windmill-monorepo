@@ -1,5 +1,4 @@
 use actions::propose_routine::ProposeRoutineAction;
-use actions::read_proposal::ReadProposalAction;
 use actions::reads::Reads;
 use actions::writes::Writes;
 use domain::commands::propose_routine::{ProposeRoutine, RoutineAsk};
@@ -41,15 +40,14 @@ impl ToolCall for ProposeRoutineRemoval {
         gym: &AccountGym<'_, R, W>,
     ) -> Result<ProposedOut, Refusal> {
         let propose = ProposeRoutine::new(
-            self.id.clone(),
+            self.id,
             self.routine,
             RoutineAsk::Remove,
             self.summary.as_deref(),
             gym.source().clone(),
         )?;
-        gym.write(ProposeRoutineAction::new(propose)).await?;
+        let proposed = gym.write(ProposeRoutineAction::new(propose)).await?;
 
-        let read = gym.read(ReadProposalAction::new(self.id)).await?;
-        Ok(ProposedOut::new(&read, gym.origin()))
+        Ok(ProposedOut::new(&proposed, gym.origin()))
     }
 }

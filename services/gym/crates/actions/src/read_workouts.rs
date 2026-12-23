@@ -31,25 +31,11 @@ impl WorkoutRead {
 pub struct ReadWorkoutsAction {
     workouts: Vec<WorkoutId>,
     reviews: bool,
-    is_after_write: bool,
 }
 
 impl ReadWorkoutsAction {
     pub fn new(workouts: Vec<WorkoutId>, reviews: bool) -> Self {
-        Self {
-            workouts,
-            reviews,
-            is_after_write: false,
-        }
-    }
-
-    // A workout as a write has just left it: closing it here would end a past one before its sets are logged.
-    pub fn written(workout: WorkoutId) -> Self {
-        Self {
-            workouts: vec![workout],
-            reviews: false,
-            is_after_write: true,
-        }
+        Self { workouts, reviews }
     }
 }
 
@@ -57,7 +43,7 @@ impl ReadAction for ReadWorkoutsAction {
     type Answer = Vec<WorkoutRead>;
 
     fn closes_stale(&self) -> bool {
-        !self.is_after_write
+        true
     }
 
     async fn read<A: ReadAccount>(&self, account: &mut A) -> Result<Vec<WorkoutRead>, ReadFailure> {

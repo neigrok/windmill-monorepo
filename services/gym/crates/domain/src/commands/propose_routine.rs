@@ -2,14 +2,14 @@ use std::ops::RangeInclusive;
 
 use crate::errors::{RecordRef, Refusal, ValueError};
 use crate::ids::{RoutineId, RoutineProposalId};
-use crate::intent::{Creation, Guard, Named, Origin};
+use crate::intent::{Guard, Named, Origin};
 use crate::movement::Movements;
 use crate::plan::PlanEntry;
 use crate::proposal::{Diff, Proposal, ProposalSource, RoutineIntent, RoutineProposal};
 use crate::routine::Routine;
 use crate::rules::routine_proposals::propose_for_routine;
 use crate::time::EpochMillis;
-use crate::values::{EnteredText, Name};
+use crate::values::{EnteredText, Name, Words};
 
 // What an agent would make of a routine: its whole document, under a name or its own, or its removal.
 #[derive(Clone, Debug, PartialEq)]
@@ -58,7 +58,7 @@ pub struct ProposeRoutine {
     id: RoutineProposalId,
     routine: RoutineId,
     ask: RoutineAsk,
-    summary: String,
+    summary: Words,
     source: ProposalSource,
 }
 
@@ -79,7 +79,7 @@ impl ProposeRoutine {
             id,
             routine,
             ask,
-            summary: summary.into_text(),
+            summary: summary.into_words(),
             source,
         })
     }
@@ -96,26 +96,26 @@ impl ProposeRoutine {
         &self.ask
     }
 
-    // A proposal sent again stands as it was made, whatever became of it or of its routine since.
+    pub fn summary(&self) -> &str {
+        self.summary.as_str()
+    }
+
+    // The proposal as it lands, with what it was made over. The ones it takes the place of are its rule's to settle.
     pub fn run(
         &self,
         held: &Named<RoutineProposal>,
         routine: &Named<Routine>,
         movements: &Movements,
-        rivals: &[&RoutineProposal],
         now: EpochMillis,
-    ) -> Result<Creation<RoutineProposal>, Refusal> {
-        let named = RecordRef::RoutineProposal(self.id.clone());
-        let base_name = held.alive().and_then(RoutineProposal::base_name);
-        let base_name = base_name.cloned().unwrap_or_else(|| Name::new(""));
-        if held.holds(named, &self.proposal(&base_name, &[]), Self::asks_the_same)? {
-            return Ok(Creation::Standing);
-        }
-
+    ) -> Result<RoutineProposal, Refusal> {
+        held.refuse_taken(RecordRef::RoutineProposal(self.id.clone()))?;
         let routine = routine.standing(RecordRef::Routine(self.routine.clone()))?;
-        let proposal = self.proposal(routine.name(), routine.entries());
-        let change_count = proposal.proposal().changes().change_count(routine.entries());
-        if change_count == 0 && proposal.name() == routine.name() {
+
+        let proposal = self.proposal(routine);
+        let Some(base) = proposal.base(routine) else {
+            return Err(Refusal::RoutineUncounted(self.routine.clone()));
+        };
+        if base.change_count() == 0 {
             return Err(Refusal::ProposalChangesNothing(self.routine.clone()));
         }
 
@@ -125,30 +125,23 @@ impl ProposeRoutine {
             Guard::Missing,
             Some(routine),
             movements,
-            rivals,
+            &[],
             now,
         )?;
-        Ok(Creation::New(proposal))
+        Ok(proposal.with_base(&base, routine.name().clone()))
     }
 
-    pub fn proposal(&self, base_name: &Name, base: &[PlanEntry]) -> RoutineProposal {
-        let changes = Diff::new(base, self.ask.entries());
+    pub fn proposal(&self, routine: &Routine) -> RoutineProposal {
+        let changes = Diff::new(routine.entries(), self.ask.entries());
         let proposal = Proposal::new(self.id.clone(), changes, self.source.clone())
-            .with_summary(self.summary.clone());
+            .with_summary(self.summary().to_owned());
 
         RoutineProposal::new(
             self.routine.clone(),
             self.ask.intent(),
-            self.ask.name(base_name),
+            self.ask.name(routine.name()),
             proposal,
         )
-    }
-
-    pub fn asks_the_same(held: &RoutineProposal, sent: &RoutineProposal) -> bool {
-        held.routine() == sent.routine()
-            && held.intent() == sent.intent()
-            && held.name() == sent.name()
-            && held.proposal().changes().document() == sent.proposal().changes().document()
     }
 }
 
@@ -158,7 +151,7 @@ mod tests {
     use crate::ids::MovementId;
     use crate::movement::{Equipment, Pattern, SeedMovement, Seeds};
     use crate::plan::Targets;
-    use crate::proposal::Door;
+    use crate::proposal::{Door, ProposalBase};
     use crate::values::{RestSeconds, Revision};
 
     fn line(rest: i64) -> PlanEntry {
@@ -186,11 +179,7 @@ mod tests {
         .unwrap()
     }
 
-    fn run(
-        proposed: &ProposeRoutine,
-        held: &Named<RoutineProposal>,
-        routine: &Named<Routine>,
-    ) -> Result<Creation<RoutineProposal>, Refusal> {
+    fn run(proposed: &ProposeRoutine) -> Result<RoutineProposal, Refusal> {
         let bench = SeedMovement::new(
             MovementId::new("bench-press").unwrap(),
             Name::new("Bench press"),
@@ -201,44 +190,28 @@ mod tests {
         );
         let seeds = Seeds::new(vec![bench]);
         let movements = Movements::new(&seeds, vec![], vec![]);
-        proposed.run(held, routine, &movements, &[], EpochMillis::new(1_000))
+        let stands = Named::Alive(routine());
+        proposed.run(
+            &Named::Unknown,
+            &stands,
+            &movements,
+            EpochMillis::new(1_000),
+        )
     }
 
     #[test]
     fn a_proposal_that_changes_nothing_is_refused_and_a_rename_alone_is_a_change() {
-        let stands = Named::Alive(routine());
         let revise =
             |name: Option<&str>| propose(RoutineAsk::revise(name, vec![line(120)]).unwrap());
 
         let nothing = Err(Refusal::ProposalChangesNothing(routine().id().clone()));
-        assert_eq!(run(&revise(None), &Named::Unknown, &stands), nothing);
-        assert_eq!(
-            run(&revise(Some("Push")), &Named::Unknown, &stands),
-            nothing
-        );
+        assert_eq!(run(&revise(None)), nothing);
+        assert_eq!(run(&revise(Some("Push"))), nothing);
 
-        let Ok(Creation::New(made)) = run(&revise(Some("Press")), &Named::Unknown, &stands) else {
-            panic!("a rename is proposed");
-        };
-        assert_eq!(made.name().as_str(), "Press");
-    }
-
-    #[test]
-    fn a_proposal_sent_again_stands_after_its_routine_is_gone() {
-        let heavier = propose(RoutineAsk::revise(None, vec![line(180)]).unwrap());
-        let Ok(Creation::New(made)) = run(&heavier, &Named::Unknown, &Named::Alive(routine()))
-        else {
-            panic!("a new rest is proposed");
-        };
-
-        let held = Named::Alive(made.with_base_name(Name::new("Push")));
-        assert_eq!(run(&heavier, &held, &Named::Dead), Ok(Creation::Standing));
-
-        let named = RecordRef::RoutineProposal(RoutineProposalId::new("proposal-1").unwrap());
-        let lighter = propose(RoutineAsk::revise(None, vec![line(60)]).unwrap());
-        for other in [lighter, propose(RoutineAsk::Remove)] {
-            let answer = run(&other, &held, &Named::Alive(routine()));
-            assert_eq!(answer, Err(Refusal::IdTaken(named.clone())));
-        }
+        let made = run(&revise(Some("Press"))).unwrap();
+        let base = ProposalBase::new(Revision::FIRST, 1);
+        let expected =
+            revise(Some("Press")).proposal(&routine()).with_base(&base, Name::new("Push"));
+        assert_eq!(made, expected);
     }
 }

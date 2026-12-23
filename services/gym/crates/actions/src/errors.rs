@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
+use binding::errors::AdmissionFault;
 use domain::errors::Refusal;
 use sync_server::errors::{CallError, EngineRefusal, StoreFault};
 
@@ -8,6 +9,7 @@ use sync_server::errors::{CallError, EngineRefusal, StoreFault};
 #[derive(Debug)]
 pub enum WriteFailure {
     Account(StoreFault),
+    Admission(AdmissionFault),
     Call(CallError),
     Unserved(EngineRefusal),
     Exchanges { most: usize },
@@ -20,9 +22,9 @@ impl WriteFailure {
             Self::Call(CallError::Transient(_)) | Self::Unserved(_) | Self::Exchanges { .. } => {
                 true
             }
-            Self::Account(_) | Self::Call(CallError::Unrecorded { .. } | CallError::Fenced) => {
-                false
-            }
+            Self::Account(_)
+            | Self::Admission(_)
+            | Self::Call(CallError::Unrecorded { .. } | CallError::Fenced) => false,
         }
     }
 }
@@ -31,6 +33,7 @@ impl fmt::Display for WriteFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Account(fault) => write!(formatter, "{fault}"),
+            Self::Admission(fault) => write!(formatter, "{fault}"),
             Self::Call(error) => write!(formatter, "{error}"),
             Self::Unserved(refusal) => write!(formatter, "the engine took no call: {refusal}"),
             Self::Exchanges { most } => write!(
@@ -42,6 +45,12 @@ impl fmt::Display for WriteFailure {
 }
 
 impl Error for WriteFailure {}
+
+impl From<AdmissionFault> for WriteFailure {
+    fn from(fault: AdmissionFault) -> Self {
+        Self::Admission(fault)
+    }
+}
 
 // Why a read has no answer: gym refuses what it asks for, the store failed, or an abandoned workout could not be closed.
 #[derive(Debug)]

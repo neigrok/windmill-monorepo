@@ -8,11 +8,12 @@ use actions::read_workouts::ReadWorkoutsAction;
 use actions::revoke_share::RevokeShareAction;
 use actions::share_workout::ShareWorkoutAction;
 use actions::start_workout::StartWorkoutAction;
-use domain::commands::log_sets::{LogSets, SetStatus};
-use domain::ids::{MovementId, SetId, WorkoutId};
+use domain::commands::log_sets::{LogSets, LoggedBatch, SetOutcome};
+use domain::ids::{MovementId, RoutineId, SetId, WorkoutId};
 use domain::time::EpochMillis;
 use domain::values::{HeldLoad, Reps};
-use domain::workout::{LoggedSet, Span};
+use domain::workout::{LoggedSet, Span, Workout};
+use sqlx::{Connection, PgConnection};
 
 use crate::support::{Gym, with_postgres};
 
@@ -55,47 +56,140 @@ async fn listed(gym: &Gym<'_>) -> Vec<(String, usize, Option<EpochMillis>, bool)
     rows.collect()
 }
 
+// Each set of a batch by its id, what became of it and the number it holds.
+fn outcomes(batch: &LoggedBatch) -> Vec<(&str, &'static str, Option<u32>)> {
+    let outcomes = batch.sets().iter().map(|outcome| {
+        let number = outcome.set().and_then(LoggedSet::number).map(|number| number.count());
+        (outcome.id().as_str(), outcome.name(), number)
+    });
+    outcomes.collect()
+}
+
+async fn stored(gym: &Gym<'_>, id: &str) -> (Workout, Vec<LoggedSet>) {
+    let read = gym.read(&ReadWorkoutsAction::new(vec![workout(id)], false)).await;
+    let logged = read[0].workout();
+    (logged.workout().clone(), logged.sets().to_vec())
+}
+
 #[tokio::test]
 async fn a_workout_is_logged_once_however_often_it_is_sent() {
     with_postgres("logged", async |stores, options| {
         let gym = Gym::new(stores, options, at(0).millis()).await;
 
-        assert_eq!(gym.write(start("workout-1", 0)).await, workout("workout-1"));
-        assert_eq!(gym.write(start("workout-1", 0)).await, workout("workout-1"));
-        assert_eq!(gym.write(start("workout-2", 1)).await, workout("workout-1"));
+        let started = gym.write(start("workout-1", 0)).await;
+        assert_eq!(stored(&gym, "workout-1").await, (started.clone(), vec![]));
+        assert_eq!(gym.write(start("workout-1", 0)).await, started);
+        assert_eq!(gym.write(start("workout-2", 1)).await, started);
+        assert_eq!(
+            gym.refused(start("workout-1", 1)).await,
+            "workout workout-1 is there already and is not the one sent"
+        );
         gym.set_clock(at(30));
 
         let first = squat("set-0001", "workout-1", 100.0, 10);
         let second = squat("set-0002", "workout-1", 102.5, 15);
         let logged = gym.write(log("workout-1", vec![first.clone()])).await;
-        assert_eq!(logged.statuses(), [SetStatus::Created]);
-        let logged = gym.write(log("workout-1", vec![first.clone(), second.clone()])).await;
-        assert_eq!(logged.statuses(), [SetStatus::Replayed, SetStatus::Created]);
+        assert_eq!(outcomes(&logged), [("set-0001", "created", Some(1))]);
 
-        gym.write(FinishWorkoutAction::new(workout("workout-1"), at(20))).await;
-        gym.write(FinishWorkoutAction::new(workout("workout-1"), at(25))).await;
-        let late = squat("set-0003", "workout-1", 105.0, 18);
+        // Corrected since: the batch that brings it again leaves it as it stands.
+        gym.admit(&format!(
+            r#"{{"scope": "self/gym", "d": [{{"t": "set", "id": "set-0001", "born": "{}:0:srv",
+                "f": {{"reps": [6, null]}}}}]}}"#,
+            at(30).millis()
+        ))
+        .await;
+        let logged = gym.write(log("workout-1", vec![first.clone(), second.clone()])).await;
+        assert_eq!(
+            outcomes(&logged),
+            [
+                ("set-0001", "replayed", Some(1)),
+                ("set-0002", "created", Some(2))
+            ]
+        );
+        let answered: Vec<LoggedSet> =
+            logged.sets().iter().filter_map(SetOutcome::set).cloned().collect();
+        assert_eq!(answered[0].reps().count(), 6);
+        assert_eq!(stored(&gym, "workout-1").await, (started, answered));
+
+        // The number of a set that was deleted is not given again to a lower one.
+        gym.admit(&format!(
+            r#"{{"scope": "self/gym", "d": [{{"t": "set", "id": "set-0002", "born": "{}:2:srv",
+                "life": ["dead", null]}}]}}"#,
+            at(30).millis()
+        ))
+        .await;
+        let third = squat("set-0003", "workout-1", 105.0, 18);
+        let logged = gym.write(log("workout-1", vec![second, third])).await;
+        let (_, sets) = stored(&gym, "workout-1").await;
+        assert_eq!(
+            outcomes(&logged),
+            [
+                ("set-0002", "deleted", None),
+                (
+                    "set-0003",
+                    "created",
+                    sets[1].number().map(|number| number.count())
+                ),
+            ]
+        );
+
+        let finish = |minute: u64| FinishWorkoutAction::new(workout("workout-1"), at(minute));
+        let finished = gym.write(finish(20)).await;
+        assert_eq!(gym.write(finish(25)).await, finished);
+        assert_eq!(stored(&gym, "workout-1").await, (finished.clone(), sets));
+
+        // Both starts answer with the workout they came to, over as it is, and begin no other.
+        assert_eq!(gym.write(start("workout-1", 0)).await, finished);
+        assert_eq!(gym.write(start("workout-2", 1)).await, finished);
+        let late = squat("set-0004", "workout-1", 105.0, 18);
         assert_eq!(
             gym.refused(log("workout-1", vec![late])).await,
-            "set set-0003: workout workout-1 is over"
+            "set set-0004: workout workout-1 is over"
         );
         assert!(gym.write(log("workout-1", vec![first])).await.is_replayed());
-
-        let read = gym.read(&ReadWorkoutsAction::written(workout("workout-1"))).await;
-        let sets: Vec<(&str, u32, f64)> = read[0]
-            .workout()
-            .sets()
-            .iter()
-            .map(|set| {
-                let number = set.number().unwrap().count();
-                (set.id().as_str(), number, set.load().kg())
-            })
-            .collect();
-        assert_eq!(sets, [("set-0001", 1, 100.0), ("set-0002", 2, 102.5)]);
         assert_eq!(
             listed(&gym).await,
             [("workout-1".to_owned(), 2, Some(at(20)), false)]
         );
+
+        gym.write(DeleteWorkoutAction::new(workout("workout-1"))).await;
+        assert_eq!(
+            [
+                gym.refused(start("workout-1", 0)).await,
+                gym.refused(start("workout-2", 1)).await,
+            ],
+            [
+                "workout workout-1 is deleted",
+                "workout workout-1 is deleted"
+            ]
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_start_ahead_of_the_clock_or_of_no_routine_begins_nothing() {
+    with_postgres("begun", async |stores, options| {
+        let gym = Gym::new(stores, options, at(0).millis()).await;
+        let unknown = RoutineId::new("routine-9").unwrap();
+
+        assert_eq!(
+            [
+                gym.refused(start("workout-1", 20)).await,
+                gym.refused(StartWorkoutAction::new(
+                    workout("workout-1"),
+                    at(0),
+                    Some(unknown),
+                    true
+                ))
+                .await,
+            ],
+            [
+                "1792001200000 is 1200000 ms after now, which is 1792000000000",
+                "the account holds no routine routine-9",
+            ]
+        );
+        assert_eq!(listed(&gym).await, []);
     })
     .await;
 }
@@ -108,12 +202,20 @@ async fn a_workout_that_is_over_is_imported_whole_and_its_deletion_ends_its_link
             let sets = vec![squat(set, id, kg, from + 5)];
             ImportWorkoutAction::new(workout(id), Span::new(at(from), at(from + 10)), None, sets)
         };
+        let empty = || {
+            let span = Span::new(at(0), at(10));
+            ImportWorkoutAction::new(workout("workout-1"), span, None, vec![])
+        };
 
-        gym.write(import("workout-1", "set-0001", 100.0, 0)).await;
+        assert!(!gym.write(empty()).await.is_replayed());
+        assert!(gym.write(empty()).await.is_replayed());
         let imported = gym.write(import("workout-2", "set-0002", 110.0, 20)).await;
-        assert_eq!(imported.statuses(), [SetStatus::Created]);
+        let (_, sets) = stored(&gym, "workout-2").await;
+        assert_eq!(imported.sets(), [SetOutcome::Created(sets[0].clone())]);
+        assert!(!imported.is_replayed());
         let imported = gym.write(import("workout-2", "set-0002", 110.0, 20)).await;
-        assert_eq!(imported.statuses(), [SetStatus::Replayed]);
+        assert_eq!(imported.sets(), [SetOutcome::Replayed(sets[0].clone())]);
+        assert!(imported.is_replayed());
         assert_eq!(
             [
                 gym.refused(import("workout-2", "set-0002", 120.0, 20)).await,
@@ -127,20 +229,23 @@ async fn a_workout_that_is_over_is_imported_whole_and_its_deletion_ends_its_link
             ]
         );
 
-        let share = gym.write(ShareWorkoutAction::new(workout("workout-2"))).await;
-        let again = gym.write(ShareWorkoutAction::new(workout("workout-2"))).await;
-        assert_eq!(again, share);
-        assert!(gym.write(RevokeShareAction::new(workout("workout-2"))).await);
-        assert!(!gym.write(RevokeShareAction::new(workout("workout-2"))).await);
+        let share = || ShareWorkoutAction::new(workout("workout-2"));
+        let revoke = || RevokeShareAction::new(workout("workout-2"));
+        let first = gym.write(share()).await;
+        assert_eq!(gym.write(share()).await, first);
+        gym.write(revoke()).await;
+        gym.write(revoke()).await;
+        let second = gym.write(share()).await;
+        assert_ne!(second.token(), first.token());
+        gym.set_clock(second.expires_at());
+        assert_ne!(gym.write(share()).await.token(), second.token());
 
-        let share = gym.write(ShareWorkoutAction::new(workout("workout-2"))).await;
-        assert_ne!(again, share);
         gym.write(DeleteWorkoutAction::new(workout("workout-2"))).await;
         gym.write(DeleteWorkoutAction::new(workout("workout-2"))).await;
-        assert!(!gym.write(RevokeShareAction::new(workout("workout-2"))).await);
+        gym.write(revoke()).await;
         assert_eq!(
             [
-                gym.refused(ShareWorkoutAction::new(workout("workout-2"))).await,
+                gym.refused(share()).await,
                 gym.refused(DeleteWorkoutAction::new(workout("workout-9"))).await,
             ],
             [
@@ -150,7 +255,7 @@ async fn a_workout_that_is_over_is_imported_whole_and_its_deletion_ends_its_link
         );
 
         let replayed = gym.write(import("workout-2", "set-0002", 110.0, 20)).await;
-        assert_eq!(replayed.statuses(), [SetStatus::Deleted]);
+        assert_eq!(outcomes(&replayed), [("set-0002", "deleted", None)]);
         assert!(replayed.is_workout_deleted());
     })
     .await;
@@ -168,8 +273,6 @@ async fn an_abandoned_workout_is_closed_before_the_log_is_read_and_a_past_one_on
         gym.write(log("workout-1", sets)).await;
         gym.set_clock(at(600));
 
-        let written = gym.read(&ReadWorkoutsAction::written(workout("workout-1"))).await;
-        assert!(written[0].workout().workout().is_open());
         let last = gym.read(&ReadLastTimesAction::new(squats.to_vec())).await;
         assert_eq!(last, [LastTimeRead::Untrained(squats[0].clone())]);
         assert_eq!(
@@ -193,6 +296,25 @@ async fn an_abandoned_workout_is_closed_before_the_log_is_read_and_a_past_one_on
         let ids = [&first, &next].map(|page| page.rows()[0].workout().id().as_str().to_owned());
         assert_eq!(ids, ["workout-2", "workout-1"]);
         assert_eq!(next.next(), None);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_write_the_engine_fails_inside_is_a_failure_and_no_refusal() {
+    with_postgres("failed", async |stores, options| {
+        let gym = Gym::new(stores, options, at(0).millis()).await;
+        gym.write(start("workout-1", 0)).await;
+
+        let mut tables = PgConnection::connect_with(options).await.unwrap();
+        sqlx::query("alter table gym.sets rename to lost_sets").execute(&mut tables).await.unwrap();
+        tables.close().await.unwrap();
+
+        let sets = vec![squat("set-0001", "workout-1", 100.0, 0)];
+        assert_eq!(
+            gym.failed(log("workout-1", sets)).await,
+            "the engine failed inside, at log_sets"
+        );
     })
     .await;
 }

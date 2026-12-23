@@ -1,7 +1,8 @@
 use std::fmt;
 
-use domain::errors::{IdError, QueryError, RecordRef, Refusal as DomainRefusal, ValueError};
-use domain::ids::WorkoutId;
+use domain::errors::{
+    IdError, QueryError, Reason, RecordRef, Refusal as DomainRefusal, ValueError,
+};
 use service_mcp::arguments::ArgumentRefusal;
 use service_mcp::tools::{CallRefusal, ToolRefusal};
 
@@ -33,7 +34,6 @@ pub enum Refusal {
     // Gym's own, of what a read asks for or a write would do.
     Read(DomainRefusal),
     Write(DomainRefusal),
-    NoLiveLink(WorkoutId),
     // The engine's, of a write gym let through.
     Stopped {
         code: Box<str>,
@@ -63,7 +63,11 @@ impl Refusal {
 
     // As the endpoint answers and counts it: opened by the name the call sent, what failed inside told to the log alone.
     pub fn named(self, tool: Tool) -> ToolRefusal {
-        let refusal = ToolRefusal::new(format!("{}: {self}", tool.public_name()), self.outcome());
+        let sentence = match self.next_step(tool) {
+            Some(step) => format!("{}: {self} {step}", tool.public_name()),
+            None => format!("{}: {self}", tool.public_name()),
+        };
+        let refusal = ToolRefusal::new(sentence, self.outcome());
 
         match self {
             Refusal::Busy { detail } | Refusal::Failed { detail } => refusal.with_detail(detail),
@@ -76,7 +80,6 @@ impl Refusal {
             | Refusal::Cursor(_)
             | Refusal::Read(_)
             | Refusal::Write(_)
-            | Refusal::NoLiveLink(_)
             | Refusal::Stopped { .. }
             | Refusal::AnswerTooLong { .. }
             | Refusal::Call(_) => refusal,
@@ -88,7 +91,7 @@ impl Refusal {
         match self {
             Refusal::Argument(refusal) => refusal.outcome(),
             Refusal::Value {
-                error: ValueError::LoadBound { .. },
+                error: ValueError::LoadBound,
                 ..
             } => "load-bound",
             Refusal::Id { .. }
@@ -98,12 +101,12 @@ impl Refusal {
             | Refusal::CursorIdAlone
             | Refusal::Cursor(_) => ArgumentRefusal::OUTCOME,
             Refusal::Read(refusal) | Refusal::Write(refusal) => {
-                match matches!(refusal.cause(), DomainRefusal::LoadFloor { .. }) {
+                match matches!(refusal.cause(), DomainRefusal::LoadFloor(_)) {
                     true => "load-floor",
                     false => "refused",
                 }
             }
-            Refusal::NoLiveLink(_) | Refusal::Stopped { .. } => "refused",
+            Refusal::Stopped { .. } => "refused",
             Refusal::AnswerTooLong { .. } => "answer-too-long",
             Refusal::Call(refusal) => refusal.outcome(),
             Refusal::Busy { .. } => "busy",
@@ -111,33 +114,70 @@ impl Refusal {
         }
     }
 
-    // The next step worth taking about a refusal of gym's, where there is one a tool can take.
-    pub fn next_step(refusal: &DomainRefusal) -> Option<&'static str> {
+    // The next step worth taking, by the tool that was refused: one a tool can take, or the person.
+    pub fn next_step(&self, tool: Tool) -> Option<&'static str> {
+        match self {
+            Refusal::Read(refusal) | Refusal::Write(refusal) => Refusal::step_past(refusal, tool),
+            Refusal::Stopped { code } => (**code == *Reason::IdTaken.code())
+                .then_some("Another record has one of the ids sent: use new ones."),
+            Refusal::Argument(_)
+            | Refusal::Id { .. }
+            | Refusal::Value { .. }
+            | Refusal::Empty { .. }
+            | Refusal::Repeated { .. }
+            | Refusal::CursorIdAlone
+            | Refusal::Cursor(_)
+            | Refusal::AnswerTooLong { .. }
+            | Refusal::Call(_)
+            | Refusal::Busy { .. }
+            | Refusal::Failed { .. } => None,
+        }
+    }
+
+    pub fn step_past(refusal: &DomainRefusal, tool: Tool) -> Option<&'static str> {
         match refusal {
             DomainRefusal::UnknownMovement(_) => {
                 Some("Call gym_list_exercises for the ids there are.")
             }
+            DomainRefusal::RecordDead(record) if tool.mints(record) => {
+                Some("It was deleted on purpose, and its id with it: a new record takes a new id.")
+            }
+            DomainRefusal::RecordDead(RecordRef::Routine(_) | RecordRef::RoutineProposal(_))
+                if tool == Tool::ProposeRoutineRemoval =>
+            {
+                Some("The day is gone from the program, which is what this asked for.")
+            }
             DomainRefusal::UnknownRecord(record) | DomainRefusal::RecordDead(record) => {
                 match record {
                     RecordRef::Routine(_) => Some("Call gym_list_routines for the ids there are."),
+                    RecordRef::RoutineProposal(_) => Some(
+                        "It went with its routine: call gym_list_routines for the ids there are.",
+                    ),
                     RecordRef::Movement(_) => {
                         Some("Call gym_list_exercises for the ids there are.")
                     }
                     RecordRef::Workout(_) => Some("Call gym_list_sessions for the ids there are."),
-                    RecordRef::Note(_) => Some("Call gym_list_notes for what is kept."),
+                    RecordRef::Note(_) => {
+                        Some("The person deleted it on purpose: do not save it again.")
+                    }
                     RecordRef::Set(_) => {
                         Some("It was taken out of the log on purpose: do not log it again.")
                     }
-                    RecordRef::RoutineProposal(_) | RecordRef::WorkoutProposal(_) => None,
+                    RecordRef::WorkoutProposal(_) => None,
                 }
             }
-            DomainRefusal::LoadFloor { .. } => {
+            DomainRefusal::LoadFloor(_) => {
                 Some("A negative load is assistance, which this movement does not take.")
             }
-            DomainRefusal::WorkoutFinished(_) => {
-                Some("Log a workout that is over whole, with gym_import_session.")
-            }
-            DomainRefusal::WorkoutOpen(_) => Some("Finish it first, with gym_finish_session."),
+            DomainRefusal::WorkoutFinished(_) => Some(
+                "It takes no more sets from here. The person can add one to it in Windmill on the web.",
+            ),
+            DomainRefusal::WorkoutOpen(_) if tool == Tool::StartSession => Some(
+                "A workout that is over goes in whole with gym_import_session, which leaves the open one alone.",
+            ),
+            DomainRefusal::WorkoutOpen(_) => Some(
+                "Only a workout that is over is deleted: ask the person before you end one you did not start.",
+            ),
             DomainRefusal::WorkoutOverlap { .. } => {
                 Some("Read that one with gym_get_session: this may be the same workout.")
             }
@@ -153,7 +193,7 @@ impl Refusal {
             DomainRefusal::ProposalChangesNothing(_) => {
                 Some("Read it with gym_list_routines, and send it back with what is to change.")
             }
-            DomainRefusal::SetRefused { because, .. } => Refusal::next_step(because),
+            DomainRefusal::SetRefused { because, .. } => Refusal::step_past(because, tool),
             DomainRefusal::ServerField(_)
             | DomainRefusal::MissingRegister { .. }
             | DomainRefusal::BlankName(_)
@@ -172,7 +212,7 @@ impl Refusal {
             | DomainRefusal::FinishUndated { .. }
             | DomainRefusal::PlanUnguarded(_)
             | DomainRefusal::PlanAbsent(_)
-            | DomainRefusal::PlanRenamed { .. }
+            | DomainRefusal::PlanRenamed(_)
             | DomainRefusal::PlanRepeats(_)
             | DomainRefusal::PlanLogged(_)
             | DomainRefusal::SetRedated(_)
@@ -252,25 +292,8 @@ impl fmt::Display for Refusal {
             ),
             Refusal::Cursor(error) => error.fmt(formatter),
 
-            Refusal::Read(refusal) => {
-                write!(formatter, "{refusal}.")?;
-                match Refusal::next_step(refusal) {
-                    Some(step) => write!(formatter, " {step}"),
-                    None => Ok(()),
-                }
-            }
-            Refusal::Write(refusal) => {
-                write!(formatter, "{refusal}. Nothing was written.")?;
-                match Refusal::next_step(refusal) {
-                    Some(step) => write!(formatter, " {step}"),
-                    None => Ok(()),
-                }
-            }
-            Refusal::NoLiveLink(workout) => write!(
-                formatter,
-                "workout {} has no link that opens, so there is none to end.",
-                workout.as_str()
-            ),
+            Refusal::Read(refusal) => write!(formatter, "{refusal}."),
+            Refusal::Write(refusal) => write!(formatter, "{refusal}. Nothing was written."),
             Refusal::Stopped { code } => write!(
                 formatter,
                 "the log refuses this write, by the code {code:?}. Nothing was written."
@@ -294,7 +317,63 @@ impl fmt::Display for Refusal {
 
 #[cfg(test)]
 mod tests {
+    use domain::ids::{RoutineId, RoutineProposalId, SetId, WorkoutId};
+
     use super::*;
+
+    #[test]
+    fn the_next_step_is_chosen_from_the_tool_and_what_it_met() {
+        let workout = WorkoutId::new("workout-1").unwrap();
+        let dead_workout = Refusal::Write(DomainRefusal::RecordDead(RecordRef::Workout(
+            workout.clone(),
+        )));
+        let proposal = RecordRef::RoutineProposal(RoutineProposalId::new("proposal-1").unwrap());
+        let dead_proposal = Refusal::Write(DomainRefusal::RecordDead(proposal));
+        let routine = RecordRef::Routine(RoutineId::new("routine-1").unwrap());
+        let dead_routine = Refusal::Write(DomainRefusal::RecordDead(routine));
+        let over = Refusal::Write(DomainRefusal::SetRefused {
+            set: SetId::new("set-0001").unwrap(),
+            because: Box::new(DomainRefusal::WorkoutFinished(workout.clone())),
+        });
+        let open = Refusal::Write(DomainRefusal::WorkoutOpen(workout));
+        let taken = Refusal::Stopped {
+            code: "id-taken".into(),
+        };
+
+        let steps = [
+            (&dead_workout, Tool::StartSession),
+            (&dead_workout, Tool::FinishSession),
+            (&dead_routine, Tool::CreateRoutine),
+            (&dead_routine, Tool::ProposeRoutineChange),
+            (&dead_routine, Tool::ProposeRoutineRemoval),
+            (&dead_proposal, Tool::ProposeRoutineChange),
+            (&dead_proposal, Tool::ProposeRoutineRemoval),
+            (&over, Tool::LogSet),
+            (&open, Tool::StartSession),
+            (&open, Tool::DiscardSession),
+            (&taken, Tool::ImportSession),
+        ]
+        .map(|(refusal, tool)| format!("{}: {}", tool.name(), refusal.next_step(tool).unwrap()));
+
+        assert_eq!(
+            steps,
+            [
+                "start_session: It was deleted on purpose, and its id with it: a new record takes a new id.",
+                "finish_session: Call gym_list_sessions for the ids there are.",
+                "create_routine: It was deleted on purpose, and its id with it: a new record takes a new id.",
+                "propose_routine_change: Call gym_list_routines for the ids there are.",
+                "propose_routine_removal: The day is gone from the program, which is what this asked for.",
+                "propose_routine_change: It went with its routine: call gym_list_routines for the ids there are.",
+                "propose_routine_removal: The day is gone from the program, which is what this asked for.",
+                "log_set: It takes no more sets from here. The person can add one to it in Windmill on the web.",
+                "start_session: A workout that is over goes in whole with gym_import_session, which leaves the open \
+                 one alone.",
+                "discard_session: Only a workout that is over is deleted: ask the person before you end one you did \
+                 not start.",
+                "import_session: Another record has one of the ids sent: use new ones.",
+            ]
+        );
+    }
 
     #[test]
     fn a_failure_of_the_services_own_is_told_to_the_log_and_never_to_the_caller() {

@@ -2,63 +2,48 @@ use crate::errors::{RecordRef, Refusal, ValueError};
 use crate::ids::NoteId;
 use crate::intent::Named;
 use crate::note::Note;
-use crate::values::{EnteredText, Name};
+use crate::values::{EnteredText, Name, Words};
 
-// The note that holds a saved text, and its place on the page as it was saved, the first of them at 0.
+// The note that holds a saved text, and its place on the page, the first of them at 0.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NotePlace {
-    note: NoteId,
+pub struct Saved {
+    note: Note,
     position: usize,
+    is_new: bool,
 }
 
-impl NotePlace {
-    pub fn new(note: NoteId, position: usize) -> NotePlace {
-        NotePlace { note, position }
+impl Saved {
+    // A note that stands already, among all the account holds in the page's order.
+    pub fn standing(notes: &[Note], id: &NoteId) -> Result<Saved, Refusal> {
+        let Some(position) = notes.iter().position(|note| note.id() == id) else {
+            return Err(Refusal::RecordDead(RecordRef::Note(id.clone())));
+        };
+
+        Ok(Saved {
+            note: notes[position].clone(),
+            position,
+            is_new: false,
+        })
     }
 
-    pub fn note(&self) -> &NoteId {
+    pub fn created(note: Note, position: usize) -> Saved {
+        Saved {
+            note,
+            position,
+            is_new: true,
+        }
+    }
+
+    pub fn note(&self) -> &Note {
         &self.note
     }
 
     pub fn position(&self) -> usize {
         self.position
     }
-}
 
-// What the first save under an id came to, and whether it said what this one says.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FirstSave {
-    place: NotePlace,
-    is_same_text: bool,
-}
-
-impl FirstSave {
-    pub fn new(place: NotePlace, is_same_text: bool) -> FirstSave {
-        FirstSave {
-            place,
-            is_same_text,
-        }
-    }
-}
-
-// The answer to a save, and the note to write for it where none said so already.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Saved {
-    place: NotePlace,
-    created: Option<Note>,
-}
-
-impl Saved {
-    pub fn new(place: NotePlace, created: Option<Note>) -> Saved {
-        Saved { place, created }
-    }
-
-    pub fn place(&self) -> &NotePlace {
-        &self.place
-    }
-
-    pub fn created(&self) -> Option<&Note> {
-        self.created.as_ref()
+    pub fn is_new(&self) -> bool {
+        self.is_new
     }
 }
 
@@ -67,7 +52,7 @@ impl Saved {
 pub struct SaveNote {
     id: NoteId,
     title: Name,
-    body: String,
+    body: Words,
 }
 
 impl SaveNote {
@@ -78,7 +63,7 @@ impl SaveNote {
         Ok(SaveNote {
             id,
             title: Name::new(title.as_str()),
-            body: body.into_text(),
+            body: body.into_words(),
         })
     }
 
@@ -91,45 +76,27 @@ impl SaveNote {
     }
 
     pub fn body(&self) -> &str {
-        &self.body
+        self.body.as_str()
     }
 
     // `notes` are all the account holds, in the page's order, and `order` the key after the last of them.
-    pub fn run(
-        &self,
-        first: Option<&FirstSave>,
-        held: &Named<Note>,
-        notes: &[Note],
-        order: &str,
-    ) -> Result<Saved, Refusal> {
-        let named = RecordRef::Note(self.id.clone());
-
-        // A save sent again gets its first answer, even after the person edited the note or deleted it.
-        if let Some(first) = first {
-            return match first.is_same_text {
-                true => Ok(Saved::new(first.place.clone(), None)),
-                false => Err(Refusal::IdTaken(named)),
-            };
-        }
+    pub fn run(&self, held: &Named<Note>, notes: &[Note], order: &str) -> Result<Saved, Refusal> {
+        held.refuse_taken(RecordRef::Note(self.id.clone()))?;
 
         let note = Note::new(
             self.id.clone(),
             self.title.clone(),
-            self.body.clone(),
+            self.body().to_owned(),
             order.to_owned(),
         );
-        held.holds(named, &note, Note::says_the_same_as)?;
-
-        let standing = notes.iter().position(|held| held.says_the_same_as(&note));
-        if let Some(at) = standing {
-            let place = NotePlace::new(notes[at].id().clone(), at);
-            return Ok(Saved::new(place, None));
+        if let Some(same) = notes.iter().find(|held| held.says_the_same_as(&note)) {
+            return Saved::standing(notes, same.id());
         }
         if notes.len() >= Note::MOST {
             return Err(Refusal::NotesFull { count: notes.len() });
         }
-        let place = NotePlace::new(note.id().clone(), notes.len());
-        Ok(Saved::new(place, Some(note)))
+
+        Ok(Saved::created(note, notes.len()))
     }
 }
 
@@ -182,7 +149,7 @@ mod tests {
     #[test]
     fn a_new_note_lands_last_and_one_that_stands_already_answers_for_it() {
         let notes = [note(0), note(1)];
-        let run = |save: SaveNote, held: Named<Note>| save.run(None, &held, &notes, "a2");
+        let run = |save: SaveNote, held: Named<Note>| save.run(&held, &notes, "a2");
 
         let created = Note::new(
             id("note-new"),
@@ -190,24 +157,19 @@ mod tests {
             "Squat more".to_owned(),
             "a2".to_owned(),
         );
-        let place = NotePlace::new(id("note-new"), 2);
         assert_eq!(
             run(save("New goal"), Named::Unknown),
-            Ok(Saved::new(place, Some(created)))
+            Ok(Saved::created(created, 2))
         );
-        let place = NotePlace::new(id("note-0001"), 1);
         assert_eq!(
             run(save("Goal 1"), Named::Unknown),
-            Ok(Saved::new(place, None))
+            Saved::standing(&notes, &id("note-0001"))
         );
 
         let named = RecordRef::Note(id("note-new"));
-        let taken = Err(Refusal::IdTaken(named.clone()));
-        assert_eq!(run(save("New goal"), Named::Alive(note(0))), taken);
-        assert_eq!(run(save("New goal"), Named::Foreign), taken);
         assert_eq!(
-            run(save("New goal"), Named::Dead),
-            Err(Refusal::RecordDead(named))
+            run(save("New goal"), Named::Alive(note(0))),
+            Err(Refusal::IdTaken(named))
         );
     }
 
@@ -215,24 +177,10 @@ mod tests {
     fn a_full_page_takes_no_new_note_but_still_answers_for_one_it_holds() {
         let notes: Vec<Note> = (0..Note::MOST).map(note).collect();
 
-        let full = save("New goal").run(None, &Named::Unknown, &notes, "aA");
+        let full = save("New goal").run(&Named::Unknown, &notes, "aA");
         assert_eq!(full, Err(Refusal::NotesFull { count: 10 }));
 
-        let held = save("Goal 7").run(None, &Named::Unknown, &notes, "aA");
-        let place = NotePlace::new(id("note-0007"), 7);
-        assert_eq!(held, Ok(Saved::new(place, None)));
-    }
-
-    #[test]
-    fn a_save_sent_again_gets_its_first_answer_after_the_note_was_deleted() {
-        let place = NotePlace::new(id("note-new"), 4);
-        let repeat = |is_same_text: bool| {
-            let first = FirstSave::new(place.clone(), is_same_text);
-            save("As first sent").run(Some(&first), &Named::Dead, &[note(0)], "a1")
-        };
-
-        assert_eq!(repeat(true), Ok(Saved::new(place.clone(), None)));
-        let named = RecordRef::Note(id("note-new"));
-        assert_eq!(repeat(false), Err(Refusal::IdTaken(named)));
+        let held = save("Goal 7").run(&Named::Unknown, &notes, "aA");
+        assert_eq!(held, Saved::standing(&notes, &id("note-0007")));
     }
 }

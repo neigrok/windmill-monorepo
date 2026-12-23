@@ -1,12 +1,13 @@
 use binding::door::held_account::HeldAccount;
 use binding::door::write_action::{Decided, Undecided, WriteAction, Written};
 use binding::door::writes::DoorCommand;
-use binding::receipts::ReceiptKind;
+use binding::receipts::{Receipt, ReceiptKind};
 use domain::commands::import_workout::ImportWorkout;
-use domain::commands::log_sets::{LoggedBatch, SetClaim, SetStatus};
+use domain::commands::log_sets::LoggedBatch;
 use domain::errors::{RecordRef, Refusal};
 use domain::ids::{RoutineId, WorkoutId};
-use domain::workout::{LoggedSet, Span};
+use domain::intent::Named;
+use domain::workout::{LoggedSet, Span, Workout};
 
 // Logs a workout that is over, whole, once.
 pub struct ImportWorkoutAction {
@@ -52,20 +53,20 @@ impl WriteAction for ImportWorkoutAction {
     ) -> Result<Decided<LoggedBatch>, Undecided> {
         let id = self.workout.as_str();
         let command = self.command();
-        let receipt = account.find_receipt(ReceiptKind::Import, id).await?;
-        let held = account.find_named(id).await?;
+        let held: Named<Workout> = account.find_named(id).await?;
         let claims = account.find_claims(&self.sets).await?;
 
-        match receipt {
-            Some(receipt) if command.is_answered_by(&receipt) => {
-                let statuses = claims.iter().map(SetClaim::status).collect();
-                let imported = LoggedBatch::new(statuses, &held);
-                return Ok(Decided::new(imported, Written::Nothing));
-            }
-            Some(_) => {
+        let sent = Receipt::import(&self.workout, &command.args());
+        if let Some(first) = account.find_receipt(ReceiptKind::Import, id).await? {
+            if !first.answers(&sent) {
                 return Err(Refusal::IdTaken(RecordRef::Workout(self.workout.clone())).into());
             }
-            None => {}
+
+            let outcomes = self.sets.iter().zip(&claims);
+            let outcomes = outcomes.map(|(set, claim)| claim.outcome(set.id())).collect();
+            let imported = LoggedBatch::new(self.workout.clone(), outcomes, true)
+                .with_workout_deleted(held.alive().is_none());
+            return Ok(Decided::new(imported, Written::Nothing));
         }
 
         let routine = match &self.routine {
@@ -83,8 +84,6 @@ impl WriteAction for ImportWorkoutAction {
         import.clone().run(&held, &open, &crossed, now)?;
         import.refuse_entered(self.routine.as_ref(), &claims, &movements)?;
 
-        let statuses = vec![SetStatus::Created; self.sets.len()];
-        let imported = LoggedBatch::new(statuses, &held);
-        Ok(Decided::new(imported, Written::Command(command)))
+        Ok(Decided::new(import.logged()?, Written::Command(command)))
     }
 }

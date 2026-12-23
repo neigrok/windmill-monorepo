@@ -1,62 +1,145 @@
+use std::fmt;
 use std::ops::RangeInclusive;
 
 use unicode_normalization::UnicodeNormalization;
 
 use crate::errors::{RecordRef, Refusal, ValueError};
 
-// A load as a record holds it or a write brings it, not judged: today's bounds bind only what a write enters.
-#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
-pub struct HeldLoad(f64);
+// What a person or an agent wrote. A log line takes a value by its `Debug`, so this one tells its length and no letter.
+#[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Words(String);
 
-impl HeldLoad {
-    pub const ZERO: HeldLoad = HeldLoad(0.0);
-
-    pub fn new(kg: f64) -> Result<HeldLoad, ValueError> {
-        if !kg.is_finite() {
-            return Err(ValueError::NotFinite {
-                quantity: "load",
-                value: kg,
-            });
-        }
-
-        // A sum with zero drops the sign of a negative zero, which every wire writes as 0.
-        Ok(HeldLoad(kg + 0.0))
+impl Words {
+    pub fn new(text: String) -> Words {
+        Words(text)
     }
 
-    pub fn kg(self) -> f64 {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn into_text(self) -> String {
         self.0
     }
 
+    pub fn within_chars(
+        self,
+        text: &'static str,
+        range: RangeInclusive<usize>,
+    ) -> Result<Words, ValueError> {
+        let length = self.0.chars().count();
+        self.measured(text, "characters", length, range)
+    }
+
+    pub fn within_bytes(
+        self,
+        text: &'static str,
+        range: RangeInclusive<usize>,
+    ) -> Result<Words, ValueError> {
+        let length = self.0.len();
+        self.measured(text, "bytes", length, range)
+    }
+
+    // As a door takes it: no table holds a NUL.
+    pub fn measured(
+        self,
+        text: &'static str,
+        unit: &'static str,
+        length: usize,
+        range: RangeInclusive<usize>,
+    ) -> Result<Words, ValueError> {
+        if self.0.contains('\0') {
+            return Err(ValueError::Nul(text));
+        }
+        if !range.contains(&length) {
+            return Err(ValueError::TextLength {
+                text,
+                unit,
+                length,
+                range,
+            });
+        }
+
+        Ok(self)
+    }
+}
+
+impl fmt::Debug for Words {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "Words({} bytes)", self.0.len())
+    }
+}
+
+// A weight, whatever it weighs and whoever judges it. Its `Debug` keeps the number to itself.
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+pub struct Kg(f64);
+
+impl Kg {
+    pub const fn new(kg: f64) -> Kg {
+        Kg(kg)
+    }
+
+    pub const fn get(self) -> f64 {
+        self.0
+    }
+}
+
+impl fmt::Debug for Kg {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Kg(..)")
+    }
+}
+
+// A load as a record holds it or a write brings it, not judged: today's bounds bind only what a write enters.
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+pub struct HeldLoad(Kg);
+
+impl HeldLoad {
+    pub const ZERO: HeldLoad = HeldLoad(Kg::new(0.0));
+
+    pub fn new(kg: f64) -> Result<HeldLoad, ValueError> {
+        if !kg.is_finite() {
+            return Err(ValueError::NotFinite("load"));
+        }
+
+        // A sum with zero drops the sign of a negative zero, which every wire writes as 0.
+        Ok(HeldLoad(Kg::new(kg + 0.0)))
+    }
+
+    pub fn kg(self) -> f64 {
+        self.0.get()
+    }
+
     pub fn entered(self) -> Result<Load, ValueError> {
-        Load::new(self.0)
+        Load::new(self.kg())
     }
 }
 
 // A load a write may enter: whole cents within the bound, negative where a machine assists.
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
-pub struct Load(f64);
+pub struct Load(Kg);
 
 impl Load {
     pub const MAX_KG: f64 = 2_000.0;
 
     pub fn new(kg: f64) -> Result<Load, ValueError> {
         let held = HeldLoad::new(kg)?;
-        if held.0.abs() > Load::MAX_KG {
-            return Err(ValueError::LoadBound { kg });
+        if held.kg().abs() > Load::MAX_KG {
+            return Err(ValueError::LoadBound);
         }
-        if (held.0 * 100.0).round() / 100.0 != held.0 {
-            return Err(ValueError::LoadCents { kg });
+        if (held.kg() * 100.0).round() / 100.0 != held.kg() {
+            return Err(ValueError::LoadCents);
         }
 
         Ok(Load(held.0))
     }
 
     pub fn kg(self) -> f64 {
-        self.0
+        self.0.get()
     }
 
     pub fn is_assisted(self) -> bool {
-        self.0 < 0.0
+        self.kg() < 0.0
     }
 
     pub fn held(self) -> HeldLoad {
@@ -64,9 +147,15 @@ impl Load {
     }
 }
 
-// A whole number no write and no record holds outside its range.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+// A whole number no write and no record holds outside its range. Its `Debug` keeps the number to itself.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct Whole(u32);
+
+impl fmt::Debug for Whole {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Whole(..)")
+    }
+}
 
 impl Whole {
     fn new(
@@ -76,11 +165,7 @@ impl Whole {
     ) -> Result<Whole, ValueError> {
         match u32::try_from(value) {
             Ok(whole) if range.contains(&whole) => Ok(Whole(whole)),
-            Ok(_) | Err(_) => Err(ValueError::Range {
-                quantity,
-                value,
-                range,
-            }),
+            Ok(_) | Err(_) => Err(ValueError::Range { quantity, range }),
         }
     }
 }
@@ -175,23 +260,23 @@ impl Revision {
 
 // A name a person or an agent gives a record; one that shows nothing is held where it stands and never entered.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Name(String);
+pub struct Name(Words);
 
 impl Name {
     pub const BYTES: RangeInclusive<usize> = 1..=240;
 
     pub fn new(text: &str) -> Name {
-        Name(text.to_owned())
+        Name(Words::new(text.to_owned()))
     }
 
     // A name a door is given, composed and trimmed as every client enters one.
     pub fn entered(typed: &str) -> Result<Name, ValueError> {
         let entered = EnteredText::new(typed).within_bytes("a name", Name::BYTES)?;
-        Ok(Name(entered.0))
+        Ok(Name(entered.into_words()))
     }
 
     pub fn as_str(&self) -> &str {
-        &self.0
+        self.0.as_str()
     }
 
     pub fn refuse_blank(&self, named: RecordRef) -> Result<(), Refusal> {
@@ -202,25 +287,26 @@ impl Name {
     }
 
     pub fn is_blank(&self) -> bool {
-        self.0.chars().all(EnteredText::is_blank_letter)
+        self.as_str().chars().all(EnteredText::is_blank_letter)
     }
 }
 
 // Text a door is given, as every client enters it: composed to NFC, without the blanks around it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EnteredText(String);
+pub struct EnteredText(Words);
 
 impl EnteredText {
     pub fn new(typed: &str) -> EnteredText {
         let composed: String = typed.nfc().collect();
-        EnteredText(composed.trim_matches(EnteredText::is_blank_letter).to_owned())
+        let trimmed = composed.trim_matches(EnteredText::is_blank_letter);
+        EnteredText(Words::new(trimmed.to_owned()))
     }
 
     pub fn as_str(&self) -> &str {
-        &self.0
+        self.0.as_str()
     }
 
-    pub fn into_text(self) -> String {
+    pub fn into_words(self) -> Words {
         self.0
     }
 
@@ -229,16 +315,7 @@ impl EnteredText {
         text: &'static str,
         range: RangeInclusive<usize>,
     ) -> Result<EnteredText, ValueError> {
-        let length = self.0.chars().count();
-        match range.contains(&length) {
-            true => Ok(self),
-            false => Err(ValueError::TextLength {
-                text,
-                unit: "characters",
-                length,
-                range,
-            }),
-        }
+        self.0.within_chars(text, range).map(EnteredText)
     }
 
     pub fn within_bytes(
@@ -246,16 +323,7 @@ impl EnteredText {
         text: &'static str,
         range: RangeInclusive<usize>,
     ) -> Result<EnteredText, ValueError> {
-        let length = self.0.len();
-        match range.contains(&length) {
-            true => Ok(self),
-            false => Err(ValueError::TextLength {
-                text,
-                unit: "bytes",
-                length,
-                range,
-            }),
-        }
+        self.0.within_bytes(text, range).map(EnteredText)
     }
 
     // JavaScript's blanks, which every client trims by: the byte order mark is one and U+0085 is not.
@@ -280,6 +348,13 @@ impl EnteredText {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::body::BodyWeight;
+    use crate::ids::{MovementId, NoteId, SetId, WorkoutId};
+    use crate::movement::{Aliases, Equipment, OwnMovement, Pattern, Step};
+    use crate::note::Note;
+    use crate::plan::{Plan, PlanEntry, SetTarget, Targets};
+    use crate::time::EpochMillis;
+    use crate::workout::{LoggedSet, LoggedWorkout, Workout};
 
     #[test]
     fn a_held_load_keeps_what_an_old_record_holds_and_only_entering_it_is_judged() {
@@ -287,7 +362,7 @@ mod tests {
         assert_eq!(old.kg(), 2_500.0);
         assert_eq!(
             old.entered().unwrap_err().to_string(),
-            "a load lies within 2000 kg either way, and 2500 does not"
+            "a load lies within 2000 kg either way, and this one does not"
         );
 
         let heaviest = HeldLoad::new(2_000.0).unwrap();
@@ -297,7 +372,7 @@ mod tests {
 
         assert_eq!(
             Load::new(82.255).unwrap_err().to_string(),
-            "a load is whole cents of a kilogram, and 82.255 is not"
+            "a load is whole cents of a kilogram, and this one is not"
         );
         assert_eq!(
             Load::new(82.25).unwrap().held(),
@@ -311,7 +386,7 @@ mod tests {
         assert!(!Load::new(-0.0).unwrap().is_assisted());
         assert_eq!(
             HeldLoad::new(f64::NAN).unwrap_err().to_string(),
-            "a load is a finite number, and NaN is not"
+            "a load is a finite number, and this one is not"
         );
     }
 
@@ -320,15 +395,15 @@ mod tests {
         assert_eq!(Reps::new(500).unwrap().count(), 500);
         assert_eq!(
             Reps::new(501).unwrap_err().to_string(),
-            "a set's reps must be a whole number from 1 to 500, and 501 is not"
+            "a set's reps must be a whole number from 1 to 500, and this one is not"
         );
         assert_eq!(
             TargetReps::new(101).unwrap_err().to_string(),
-            "a target's reps must be a whole number from 1 to 100, and 101 is not"
+            "a target's reps must be a whole number from 1 to 100, and this one is not"
         );
         assert_eq!(
             RestSeconds::new(-15).unwrap_err().to_string(),
-            "a rest's seconds must be a whole number from 15 to 900, and -15 is not"
+            "a rest's seconds must be a whole number from 15 to 900, and this one is not"
         );
     }
 
@@ -341,6 +416,86 @@ mod tests {
         assert_eq!(Revision::FIRST.next().unwrap().count(), 2);
         assert!(SetNumber::after(Some(last_number)).is_err());
         assert!(last_revision.next().is_err());
+    }
+
+    // A line of a log prints a record by its `Debug`, so nothing a person entered may show in one.
+    #[test]
+    fn a_value_printed_for_a_log_tells_no_weight_count_or_word() {
+        let load = HeldLoad::new(81.25).unwrap();
+        let reps = Reps::new(37).unwrap();
+        let name = Name::new("Big secret");
+        let values = [
+            format!("{load:?}, {:?}", load.entered().unwrap()),
+            format!("{reps:?}, {:?}", TargetReps::new(37).unwrap()),
+            format!(
+                "{:?}, {:?}",
+                RestSeconds::new(37).unwrap(),
+                SetNumber::new(37)
+            ),
+            format!("{name:?}, {:?}", EnteredText::new("Big secret")),
+            format!(
+                "{:?}, {:?}",
+                BodyWeight::new(81.25).unwrap(),
+                Step::new(1.25)
+            ),
+        ];
+        assert_eq!(
+            values.join("\n"),
+            "HeldLoad(Kg(..)), Load(Kg(..))\n\
+             Reps(Whole(..)), TargetReps(Whole(..))\n\
+             RestSeconds(Whole(..)), Ok(SetNumber(Whole(..)))\n\
+             Name(Words(10 bytes)), EnteredText(Words(10 bytes))\n\
+             BodyWeight(Kg(..)), Ok(Step(Kg(..)))"
+        );
+
+        let movement = MovementId::new("back-squat").unwrap();
+        let target = SetTarget::new(Some(TargetReps::new(37).unwrap()), Some(load));
+        let line = PlanEntry::new(movement.clone(), Targets::new(Some(vec![target]), None));
+        let set = LoggedSet::new(
+            SetId::new("set-0001").unwrap(),
+            WorkoutId::new("workout-1").unwrap(),
+            movement.clone(),
+            load,
+            reps,
+            EpochMillis::new(1_000),
+        );
+        let workout = Workout::new(set.workout().clone(), EpochMillis::new(1_000))
+            .with_plan(Plan::new("Big secret".to_owned(), vec![line]));
+        let logged = LoggedWorkout::new(workout, vec![set.with_note("Big secret".to_owned())]);
+        let own = OwnMovement::new(
+            movement,
+            name.clone(),
+            Pattern::Squat,
+            Equipment::Barbell,
+            Step::new(1.25).unwrap(),
+            Aliases::new(vec![name.clone()]),
+        );
+        let note = Note::new(
+            NoteId::new("note-0001").unwrap(),
+            name,
+            "Big secret".to_owned(),
+            "a0".to_owned(),
+        );
+
+        let records = format!("{logged:?} {own:?} {note:?}");
+        for entered in ["Big secret", "81.25", "37", "1.25"] {
+            assert!(!records.contains(entered), "{entered} shows in {records}");
+        }
+    }
+
+    #[test]
+    fn a_nul_is_in_no_text_a_door_takes() {
+        let refused = [
+            Name::entered("Big\0day").unwrap_err().to_string(),
+            EnteredText::new("\0").within_chars("a title", 1..=60).unwrap_err().to_string(),
+        ];
+        assert_eq!(
+            refused,
+            [
+                "a name holds no NUL character, and this one does",
+                "a title holds no NUL character, and this one does",
+            ]
+        );
     }
 
     #[test]

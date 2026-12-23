@@ -39,9 +39,10 @@ create index sets_by_exercise on gym.sets (account, exercise, completed_at desc)
 create table gym.receipts (
   account text collate "C" not null,
   kind    text collate "C" not null
-    check (kind in ('start', 'import', 'correction', 'proposal', 'workout_proposal', 'set', 'note', 'movement')),
+    check (kind in ('start', 'import', 'correction', 'set', 'routine', 'proposal', 'applied_proposal',
+                    'applied_workout_proposal', 'movement', 'movement_edit', 'note')),
   id      text collate "C" not null,
-  digest  bytea,
+  digest  text collate "C",
   result  text,
   primary key (account, kind, id)
 );

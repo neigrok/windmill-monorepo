@@ -6,7 +6,6 @@ use actions::list_notes::ListNotesAction;
 use actions::list_routines::ListRoutinesAction;
 use actions::list_weigh_ins::ListWeighInsAction;
 use actions::propose_routine::ProposeRoutineAction;
-use actions::read_proposal::ReadProposalAction;
 use actions::save_note::SaveNoteAction;
 use actions::update_movement::UpdateMovementAction;
 use domain::commands::create_movement::CreateMovement;
@@ -15,7 +14,7 @@ use domain::commands::propose_routine::{ProposeRoutine, RoutineAsk};
 use domain::commands::save_note::SaveNote;
 use domain::commands::update_movement::UpdateMovement;
 use domain::ids::{MovementId, NoteId, RoutineId, RoutineProposalId, SetId, WorkoutId};
-use domain::movement::{Equipment, Pattern};
+use domain::movement::{Equipment, Movement, Pattern};
 use domain::plan::{PlanEntry, SetTarget, Targets};
 use domain::proposal::{Door, ProposalSource};
 use domain::time::{Day, EpochMillis};
@@ -34,34 +33,46 @@ fn fives(id: &str, kg: f64) -> PlanEntry {
     PlanEntry::new(movement(id), Targets::new(Some(vec![set; 3]), None))
 }
 
+fn sled(name: &str) -> CreateMovementAction {
+    let id = movement("john-sled");
+    let sled = CreateMovement::new(id, name, Pattern::Press, Equipment::Other, None);
+    CreateMovementAction::new(sled.unwrap())
+}
+
+async fn listed(gym: &Gym<'_>, id: &str) -> Movement {
+    let movements = gym.read(&ListMovementsAction).await;
+    let found = movements.into_iter().find(|held| held.id().as_str() == id);
+    found.unwrap()
+}
+
 #[tokio::test]
 async fn an_agent_adds_a_day_and_proposes_what_it_may_not_change() {
     with_postgres("program", async |stores, options| {
         let gym = Gym::new(stores, options, 1_792_000_000_000).await;
         let push_day = RoutineId::new("push-day-1").unwrap();
-        let sled = || {
-            let pattern = Pattern::Press;
-            CreateMovement::new(
-                movement("john-sled"),
-                "Sled",
-                pattern,
-                Equipment::Other,
-                None,
-            )
-        };
-        let day = || {
+        let day = |position: i64| {
             let entries = vec![fives("bench-press", 100.0), fives("john-sled", 60.0)];
-            CreateRoutine::new(push_day.clone(), "Push", 0, entries).unwrap()
+            let day = CreateRoutine::new(push_day.clone(), "Push", position, entries);
+            CreateRoutineAction::new(day.unwrap())
         };
 
         assert_eq!(
-            gym.refused(CreateRoutineAction::new(day())).await,
+            gym.refused(day(0)).await,
             "the account has no movement john-sled"
         );
-        gym.write(CreateMovementAction::new(sled().unwrap())).await;
-        gym.write(CreateMovementAction::new(sled().unwrap())).await;
-        gym.write(CreateRoutineAction::new(day())).await;
-        gym.write(CreateRoutineAction::new(day())).await;
+        let made = gym.write(sled("Sled")).await;
+        assert_eq!(gym.write(sled("Sled")).await, made);
+        assert_eq!(
+            gym.refused(sled("Big sled")).await,
+            "movement john-sled is there already and is not the one sent"
+        );
+
+        let created = gym.write(day(0)).await;
+        assert_eq!(gym.write(day(0)).await, created);
+        assert_eq!(
+            gym.refused(day(1)).await,
+            "routine push-day-1 is there already and is not the one sent"
+        );
 
         let set = LoggedSet::new(
             SetId::new("set-0001").unwrap(),
@@ -80,37 +91,60 @@ async fn an_agent_adds_a_day_and_proposes_what_it_may_not_change() {
         ))
         .await;
 
-        let proposal = RoutineProposalId::new("proposal-1").unwrap();
-        let propose = |kg: f64| {
+        let propose = |routine: &str, name: Option<&str>, kg: f64, summary: &str| {
             let source = ProposalSource::new(
                 Door::Mcp,
                 Some("john-key".to_owned()),
                 Some("John's agent".to_owned()),
                 None,
             );
-            let ask = RoutineAsk::revise(None, vec![fives("bench-press", kg)]).unwrap();
-            let summary = Some("Heavier, and no sled");
-            ProposeRoutine::new(proposal.clone(), push_day.clone(), ask, summary, source).unwrap()
+            let id = RoutineProposalId::new("proposal-1").unwrap();
+            let routine = RoutineId::new(routine).unwrap();
+            let ask = RoutineAsk::revise(name, vec![fives("bench-press", kg)]).unwrap();
+            let propose = ProposeRoutine::new(id, routine, ask, Some(summary), source);
+            ProposeRoutineAction::new(propose.unwrap())
         };
-        gym.write(ProposeRoutineAction::new(propose(105.0))).await;
-        gym.write(ProposeRoutineAction::new(propose(105.0))).await;
+        let proposed = gym.write(propose("push-day-1", None, 105.0, "No sled")).await;
+        assert_eq!(proposed.logged_count(set.movement()), 1);
+        assert_eq!(proposed.proposal().proposal().change_count(), Some(2));
+
+        // The same proposal as it now stands, with the day the commit gave it.
+        let standing = gym.write(propose("push-day-1", None, 105.0, "No sled")).await;
+        let made = proposed.proposal().proposal().clone();
+        let made_at = EpochMillis::new(1_792_000_000_000);
         assert_eq!(
-            gym.refused(ProposeRoutineAction::new(propose(110.0))).await,
-            "routine proposal proposal-1 is there already and is not the one sent"
+            standing.proposal().proposal(),
+            &made.with_created_at(made_at)
         );
+        assert_eq!(standing.logged_count(set.movement()), 1);
+
+        for other in [
+            propose("push-day-2", None, 105.0, "No sled"),
+            propose("push-day-1", Some("Press"), 105.0, "No sled"),
+            propose("push-day-1", None, 110.0, "No sled"),
+            propose("push-day-1", None, 105.0, "Heavier"),
+        ] {
+            assert_eq!(
+                gym.refused(other).await,
+                "routine proposal proposal-1 is there already and is not the one sent"
+            );
+        }
 
         let days = gym.read(&ListRoutinesAction::new(Some(push_day.clone()))).await;
-        let [day] = &days[..] else {
+        let [held] = &days[..] else {
             panic!("one day is asked for: {days:?}");
         };
-        assert_eq!(day.routine().entries().len(), 2);
-        assert_eq!(day.last_trained_at(), Some(set.completed_at()));
-        assert_eq!(day.pending().map(|proposed| proposed.id()), Some(&proposal));
+        assert_eq!(held.routine(), &created);
+        assert_eq!(held.last_trained_at(), Some(set.completed_at()));
+        assert_eq!(held.pending(), Some(standing.proposal()));
 
-        let read = gym.read(&ReadProposalAction::new(proposal)).await;
-        assert_eq!(read.logged_count(set.movement()), 1);
-        assert_eq!(read.proposal().proposal().change_count(), Some(2));
-        assert_eq!(read.proposal().proposal().summary(), "Heavier, and no sled");
+        // The person renames the day, and the same create answers with it as it now stands.
+        gym.admit(
+            r#"{"scope": "self/gym", "d": [{"t": "routine", "id": "push-day-1",
+                "born": "1792000000000:1:srv", "f": {"name": ["Push day", null]}}]}"#,
+        )
+        .await;
+        assert_eq!(gym.write(day(0)).await.name().as_str(), "Push day");
 
         let unknown = ListRoutinesAction::new(Some(RoutineId::new("pull-day-1").unwrap()));
         assert_eq!(
@@ -132,38 +166,55 @@ async fn a_note_and_an_edit_are_kept_once_however_often_they_are_sent() {
 
         let first = gym.write(save("note-0001", "Big goal")).await;
         gym.write(save("note-0002", "Small goal")).await;
-        assert_eq!(gym.write(save("note-0003", "Big goal")).await, first);
+        for id in ["note-0001", "note-0003", "note-0003"] {
+            let again = gym.write(save(id, "Big goal")).await;
+            assert_eq!((again.note().id(), again.position()), (first.note().id(), 0));
+        }
+        assert_eq!(
+            gym.refused(save("note-0001", "Other goal")).await,
+            "note note-0001 is there already and is not the one sent"
+        );
 
+        // A note the person deleted stays deleted, whoever sends it again.
         gym.admit(
             r#"{"scope": "self/gym", "d": [{"t": "note", "id": "note-0001",
                 "born": "1792000000000:0:srv", "life": ["dead", null]}]}"#,
         )
         .await;
-        assert_eq!(gym.write(save("note-0001", "Big goal")).await, first);
-        assert_eq!(
-            gym.refused(save("note-0001", "Other goal")).await,
-            "note note-0001 is there already and is not the one sent"
-        );
+        for id in ["note-0001", "note-0003"] {
+            assert_eq!(
+                gym.refused(save(id, "Big goal")).await,
+                "note note-0001 is deleted"
+            );
+        }
         let notes = gym.read(&ListNotesAction).await;
         let titles: Vec<&str> = notes.iter().map(|note| note.title().as_str()).collect();
         assert_eq!(titles, ["Small goal"]);
 
-        let edit = |name: &str| {
-            let id = movement("bench-press");
-            let update = UpdateMovement::new(id, Some(name), None, None).unwrap();
-            UpdateMovementAction::new(update, Some("request-1".to_owned()))
+        let edit = |id: &str, name: &str, request: &str| {
+            let update = UpdateMovement::new(movement(id), Some(name), None, None).unwrap();
+            UpdateMovementAction::new(update, Some(request.to_owned()))
         };
-        gym.write(edit("Flat bench")).await;
-        gym.write(edit("Flat bench")).await;
-        assert_eq!(gym.refused(edit("Incline bench")).await,
-            "the request id was used for another edit than this one of movement bench-press");
-
-        let movements = gym.read(&ListMovementsAction).await;
-        let bench = movements.iter().find(|held| held.id() == &movement("bench-press"));
-        let bench = bench.unwrap();
-        let aliases: Vec<&str> = bench.aliases().names().iter().map(|name| name.as_str()).collect();
-        assert_eq!(bench.name().as_str(), "Flat bench");
+        let edited = gym.write(edit("bench-press", "Flat bench", "request-1")).await;
+        let aliases: Vec<&str> =
+            edited.aliases().names().iter().map(|name| name.as_str()).collect();
+        assert_eq!(edited.name().as_str(), "Flat bench");
         assert_eq!(aliases, ["Bench Press"]);
+        assert_eq!(listed(&gym, "bench-press").await, edited);
+        assert_eq!(
+            gym.write(edit("bench-press", "Flat bench", "request-1")).await,
+            edited
+        );
+        assert_eq!(
+            gym.refused(edit("bench-press", "Incline bench", "request-1")).await,
+            "the request id was used for another edit than this one of movement bench-press"
+        );
+
+        let created = gym.write(sled("Sled")).await;
+        assert_eq!(listed(&gym, "john-sled").await, created);
+        let renamed = gym.write(edit("john-sled", "Big sled", "request-2")).await;
+        assert_eq!(listed(&gym, "john-sled").await, renamed);
+        assert_eq!(gym.write(sled("Sled")).await, renamed);
 
         for (day, kg) in [("2026-10-02", 81.5), ("2026-10-01", 82.0), ("2026-10-03", 81.0)] {
             gym.admit(&format!(

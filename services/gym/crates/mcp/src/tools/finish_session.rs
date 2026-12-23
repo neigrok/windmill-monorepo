@@ -1,8 +1,6 @@
 use actions::finish_workout::FinishWorkoutAction;
-use actions::read_workouts::ReadWorkoutsAction;
 use actions::reads::Reads;
 use actions::writes::Writes;
-use domain::errors::{RecordRef, Refusal as DomainRefusal};
 use domain::ids::WorkoutId;
 use domain::time::EpochMillis;
 use service_mcp::arguments::Arguments;
@@ -37,15 +35,8 @@ impl ToolCall for FinishSession {
         self,
         gym: &AccountGym<'_, R, W>,
     ) -> Result<SessionOut, Refusal> {
-        let finish = FinishWorkoutAction::new(self.workout.clone(), self.finished_at);
-        gym.write(finish).await?;
-
-        let written = gym.read(ReadWorkoutsAction::written(self.workout.clone())).await?;
-        match written.first() {
-            Some(read) => Ok(SessionOut::from(read.workout().workout())),
-            None => Err(Refusal::Read(DomainRefusal::RecordDead(
-                RecordRef::Workout(self.workout),
-            ))),
-        }
+        let finish = FinishWorkoutAction::new(self.workout, self.finished_at);
+        let workout = gym.write(finish).await?;
+        Ok(SessionOut::from(&workout))
     }
 }

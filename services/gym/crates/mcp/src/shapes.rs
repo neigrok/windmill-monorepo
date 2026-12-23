@@ -1,8 +1,7 @@
-use actions::read_proposal::ProposalRead;
+use actions::propose_routine::ProposedRoutine;
 use actions::read_workouts::WorkoutRead;
 use domain::addresses::AppOrigin;
 use domain::commands::log_sets::LoggedBatch;
-use domain::ids::WorkoutId;
 use domain::movement::Movement;
 use domain::plan::{Plan, PlanEntry, SetTarget, Targets};
 use domain::proposal::{DiffLine, LineChange, ProposalSource, ProposalState, RoutineProposal};
@@ -14,11 +13,12 @@ use domain::reads::receipt::ReadReceipt;
 use domain::reads::review::{
     ComparedMovement, Comparison, PersonalRecord, RecordKind, Review, TopSet,
 };
-use domain::workout::{Finish, LoggedSet, LoggedWorkout, Workout};
+use domain::routine::Routine;
+use domain::workout::{Finish, LoggedSet, Workout};
 use serde::{Serialize, Serializer};
 
 // A number a person reads: 100 kg goes out as 100, never as 100.0.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy)]
 pub struct NumberOut(f64);
 
 impl NumberOut {
@@ -37,7 +37,7 @@ impl Serialize for NumberOut {
 }
 
 // How much of the log an answer handed over, each row once. An answer that read none of it carries no tally.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Serialize)]
 pub struct TallyOut {
     sets: u32,
     sessions: u32,
@@ -57,7 +57,7 @@ impl TallyOut {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MovementOut {
     id: String,
@@ -88,7 +88,7 @@ impl From<&Movement> for MovementOut {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SetTargetOut {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -107,7 +107,7 @@ impl From<&SetTarget> for SetTargetOut {
 }
 
 // What a line asks for: an open one says nothing.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TargetsOut {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -135,7 +135,7 @@ impl From<&Targets> for TargetsOut {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanEntryOut {
     exercise_id: String,
@@ -153,14 +153,14 @@ impl From<&PlanEntry> for PlanEntryOut {
 }
 
 // A line of a routine, whose place counts from one.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 pub struct RoutineLineOut {
     position: usize,
     #[serde(flatten)]
     entry: PlanEntryOut,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoutineOut {
     id: String,
@@ -175,18 +175,8 @@ pub struct RoutineOut {
     pending_proposal: Option<ProposalSummaryOut>,
 }
 
-impl RoutineOut {
-    pub fn without_proposal(self) -> RoutineOut {
-        RoutineOut {
-            pending_proposal: None,
-            ..self
-        }
-    }
-}
-
-impl From<&ProgramDay> for RoutineOut {
-    fn from(day: &ProgramDay) -> Self {
-        let routine = day.routine();
+impl From<&Routine> for RoutineOut {
+    fn from(routine: &Routine) -> Self {
         let entries = (1..).zip(routine.entries()).map(|(position, entry)| RoutineLineOut {
             position,
             entry: PlanEntryOut::from(entry),
@@ -197,14 +187,24 @@ impl From<&ProgramDay> for RoutineOut {
             name: routine.name().as_str().to_owned(),
             position: routine.position(),
             revision: routine.revision().map(|revision| revision.count()),
-            last_trained_at: day.last_trained_at().map(|at| at.millis()),
+            last_trained_at: None,
             entries: entries.collect(),
-            pending_proposal: day.pending().map(ProposalSummaryOut::from),
+            pending_proposal: None,
         }
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+impl From<&ProgramDay> for RoutineOut {
+    fn from(day: &ProgramDay) -> Self {
+        Self {
+            last_trained_at: day.last_trained_at().map(|at| at.millis()),
+            pending_proposal: day.pending().map(ProposalSummaryOut::from),
+            ..Self::from(day.routine())
+        }
+    }
+}
+
+#[derive(Serialize)]
 pub struct ProposalSourceOut {
     door: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -227,7 +227,7 @@ impl From<&ProposalSource> for ProposalSourceOut {
 }
 
 // A proposal as its routine's row tells of it.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProposalSummaryOut {
     id: String,
@@ -256,7 +256,7 @@ impl From<&RoutineProposal> for ProposalSummaryOut {
 }
 
 // A line of a proposal, whose place counts from one; a line it would take out says how often the movement was logged.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiffLineOut {
     position: usize,
@@ -288,7 +288,7 @@ impl DiffLineOut {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProposalOut {
     #[serde(flatten)]
@@ -303,12 +303,12 @@ pub struct ProposalOut {
     changes: Vec<DiffLineOut>,
 }
 
-impl From<&ProposalRead> for ProposalOut {
-    fn from(read: &ProposalRead) -> Self {
-        let held = read.proposal();
+impl From<&ProposedRoutine> for ProposalOut {
+    fn from(proposed: &ProposedRoutine) -> Self {
+        let held = proposed.proposal();
         let proposal = held.proposal();
         let changes = (1..).zip(proposal.changes().lines()).map(|(position, line)| {
-            DiffLineOut::new(position, line, read.logged_count(line.movement()))
+            DiffLineOut::new(position, line, proposed.logged_count(line.movement()))
         });
 
         Self {
@@ -322,7 +322,7 @@ impl From<&ProposalRead> for ProposalOut {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 pub struct PlanOut {
     routine: String,
     entries: Vec<PlanEntryOut>,
@@ -338,7 +338,7 @@ impl From<&Plan> for PlanOut {
 }
 
 // A workout without its sets. `routineName` is the name a person gave it since; its plan keeps the routine's own.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionOut {
     id: String,
@@ -366,7 +366,7 @@ impl From<&Workout> for SessionOut {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SetOut {
     id: String,
@@ -394,7 +394,7 @@ impl From<&LoggedSet> for SetOut {
 }
 
 // A workout whole, with what it came to where that was asked.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 pub struct WorkoutOut {
     session: SessionOut,
     sets: Vec<SetOut>,
@@ -412,7 +412,7 @@ impl From<&WorkoutRead> for WorkoutOut {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 pub struct ReviewOut {
     stats: ReviewStatsOut,
     slight: bool,
@@ -422,7 +422,7 @@ pub struct ReviewOut {
     against: Option<ComparisonOut>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewStatsOut {
     duration_ms: u128,
@@ -449,7 +449,7 @@ impl From<&Review> for ReviewOut {
 }
 
 // What a workout did that none before it had: the new number and the one it passed, each in the record's own measure.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordOut {
     kind: &'static str,
@@ -481,7 +481,7 @@ impl From<&PersonalRecord> for RecordOut {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComparisonOut {
     session_id: String,
@@ -503,7 +503,7 @@ impl From<&Comparison> for ComparisonOut {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComparedMovementOut {
     exercise_id: String,
@@ -525,7 +525,7 @@ impl From<&ComparedMovement> for ComparedMovementOut {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TopSetOut {
     weight_kg: NumberOut,
@@ -544,7 +544,7 @@ impl From<TopSet> for TopSetOut {
 }
 
 // A set by its load and reps alone.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PerformedOut {
     weight_kg: NumberOut,
@@ -560,7 +560,7 @@ impl From<&PerformedSet> for PerformedOut {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MovementFactOut {
     exercise_id: String,
@@ -580,7 +580,7 @@ impl From<&MovementFact> for MovementFactOut {
 }
 
 // The workout's heaviest set, with the movement it was done on.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HeaviestSetOut {
     exercise_id: String,
@@ -589,7 +589,7 @@ pub struct HeaviestSetOut {
 }
 
 // A row of the log. A number that cannot be told is null, which no zero stands for.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LogRowOut {
     id: String,
@@ -631,7 +631,7 @@ impl From<&LogRow> for LogRowOut {
             set_count: row.set_count(),
             working_set_count: row.set_count(),
             tonnage_kg: row.tonnage_kg().map(NumberOut::new),
-            exercises: row.movement_names().iter().cloned().collect(),
+            exercises: row.movement_names().iter().map(|name| name.as_str().to_owned()).collect(),
             movements: progress.movements().iter().map(MovementFactOut::from).collect(),
             top_set,
             top_estimate_kg: progress.top_estimate_kg().map(Estimate::stated).map(NumberOut::new),
@@ -642,7 +642,7 @@ impl From<&LogRow> for LogRowOut {
 }
 
 // A set that stands in a movement's line: when, and the estimate it earned where it earned one.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MarkOut {
     at: u64,
@@ -664,7 +664,7 @@ impl From<&Mark> for MarkOut {
 }
 
 // What a batch of sets came to, each with the number the server gave it where it still stands.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoggedBatchOut {
     session_id: String,
@@ -674,7 +674,7 @@ pub struct LoggedBatchOut {
     sets: Vec<LoggedSetOut>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoggedSetOut {
     id: String,
@@ -683,26 +683,16 @@ pub struct LoggedSetOut {
     set_number: Option<u32>,
 }
 
-impl LoggedBatchOut {
-    // `sent` are the sets in the order they came; `stored` is their workout as it stands, none once it is deleted.
-    pub fn new(
-        workout: &WorkoutId,
-        sent: &[LoggedSet],
-        batch: &LoggedBatch,
-        stored: Option<&LoggedWorkout>,
-    ) -> LoggedBatchOut {
-        let kept = stored.map(LoggedWorkout::sets).unwrap_or_default();
-        let sets = sent.iter().zip(batch.statuses()).map(|(set, status)| {
-            let kept = kept.iter().find(|kept| kept.id() == set.id());
-            LoggedSetOut {
-                id: set.id().as_str().to_owned(),
-                status: status.name(),
-                set_number: kept.and_then(LoggedSet::number).map(|number| number.count()),
-            }
+impl From<&LoggedBatch> for LoggedBatchOut {
+    fn from(batch: &LoggedBatch) -> Self {
+        let sets = batch.sets().iter().map(|outcome| LoggedSetOut {
+            id: outcome.id().as_str().to_owned(),
+            status: outcome.name(),
+            set_number: outcome.set().and_then(LoggedSet::number).map(|number| number.count()),
         });
 
-        LoggedBatchOut {
-            session_id: workout.as_str().to_owned(),
+        Self {
+            session_id: batch.workout().as_str().to_owned(),
             applied: true,
             replayed: batch.is_replayed(),
             session_deleted: batch.is_workout_deleted(),
@@ -712,7 +702,7 @@ impl LoggedBatchOut {
 }
 
 // A proposal as the tools that make one answer it: where the person settles it, and what that means for the agent.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProposedOut {
     proposal: ProposalOut,
@@ -721,11 +711,11 @@ pub struct ProposedOut {
 }
 
 impl ProposedOut {
-    pub fn new(read: &ProposalRead, origin: &AppOrigin) -> ProposedOut {
-        let held = read.proposal();
+    pub fn new(proposed: &ProposedRoutine, origin: &AppOrigin) -> ProposedOut {
+        let held = proposed.proposal();
 
         ProposedOut {
-            proposal: ProposalOut::from(read),
+            proposal: ProposalOut::from(proposed),
             review_url: origin.proposal_url(held.id()),
             note: ProposedOut::standing(held),
         }

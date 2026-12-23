@@ -8,7 +8,7 @@ use domain::ids::{RoutineId, WorkoutId};
 use domain::time::EpochMillis;
 use domain::workout::Workout;
 
-// Begins a workout, or answers with the one a start under its id began or the one that is open.
+// Begins a workout, or answers with the open one it joins. Sent again, it answers with that same workout.
 pub struct StartWorkoutAction {
     workout: WorkoutId,
     started_at: EpochMillis,
@@ -30,27 +30,40 @@ impl StartWorkoutAction {
             joins_open,
         }
     }
+
+    pub fn command(&self) -> DoorCommand {
+        DoorCommand::Start {
+            workout: self.workout.clone(),
+            started_at: self.started_at,
+            routine: self.routine.clone(),
+            joins_open: self.joins_open,
+        }
+    }
 }
 
 impl WriteAction for StartWorkoutAction {
-    type Answer = WorkoutId;
+    type Answer = Workout;
 
     const NAME: &'static str = "start_workout";
 
-    async fn decide<A: HeldAccount>(
-        &self,
-        account: &mut A,
-    ) -> Result<Decided<WorkoutId>, Undecided> {
-        let receipt = account.find_receipt(ReceiptKind::Start, self.workout.as_str()).await?;
-        let begun = receipt.as_ref().and_then(Receipt::result);
-        let begun = begun.and_then(|begun| WorkoutId::new(begun).ok());
-        if let Some(begun) = begun {
+    async fn decide<A: HeldAccount>(&self, account: &mut A) -> Result<Decided<Workout>, Undecided> {
+        let id = self.workout.as_str();
+        let named = RecordRef::Workout(self.workout.clone());
+        let command = self.command();
+
+        let sent = Receipt::start(&self.workout, &command.args());
+        if let Some(first) = account.find_receipt(ReceiptKind::Start, id).await? {
+            if !first.answers(&sent) {
+                return Err(Refusal::IdTaken(named).into());
+            }
+
+            let begun = first.came_to(WorkoutId::new)?;
             let held = account.find_named::<Workout>(begun.as_str()).await?;
-            held.standing(RecordRef::Workout(begun.clone()))?;
-            return Ok(Decided::new(begun, Written::Nothing));
+            let workout = held.standing(RecordRef::Workout(begun))?;
+            return Ok(Decided::new(workout.clone(), Written::Nothing));
         }
 
-        let held = account.find_named(self.workout.as_str()).await?;
+        let held = account.find_named(id).await?;
         let open = account.find_open_workouts().await?;
         let routine = match &self.routine {
             Some(routine) => Some(account.find_named(routine.as_str()).await?),
@@ -69,20 +82,14 @@ impl WriteAction for StartWorkoutAction {
         match started.answer() {
             StartAnswer::Created(workout) => {
                 start.refuse_beginning(self.routine.as_ref(), now)?;
-                let command = DoorCommand::Start {
-                    workout: self.workout.clone(),
-                    started_at: self.started_at,
-                    routine: self.routine.clone(),
-                    joins_open: self.joins_open,
-                };
                 Ok(Decided::new(workout.clone(), Written::Command(command)))
             }
-            StartAnswer::Joined(workout) | StartAnswer::Standing(workout) => {
+            StartAnswer::Joined(workout) => {
+                account.add_receipt(sent.with_result(workout.id().as_str())).await?;
                 Ok(Decided::new(workout.clone(), Written::Nothing))
             }
-            StartAnswer::Deleted(workout) => {
-                Err(Refusal::RecordDead(RecordRef::Workout(workout.clone())).into())
-            }
+            StartAnswer::Standing(_) => Err(Refusal::IdTaken(named).into()),
+            StartAnswer::Deleted(_) => Err(Refusal::RecordDead(named).into()),
         }
     }
 }

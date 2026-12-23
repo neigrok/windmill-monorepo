@@ -6,7 +6,7 @@ use crate::errors::{Refusal, ValueError};
 use crate::ids::{MovementId, RoutineId, SetId, WorkoutId};
 use crate::plan::{Plan, PlanEntry};
 use crate::time::EpochMillis;
-use crate::values::{HeldLoad, Reps, Revision, SetNumber};
+use crate::values::{HeldLoad, Reps, Revision, SetNumber, Words};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClosedBy {
@@ -69,7 +69,7 @@ pub struct Workout {
     history_routine: Option<RoutineId>,
     plan: Option<Plan>,
     plan_revision: Option<Revision>,
-    display_name: Option<String>,
+    display_name: Option<Words>,
 }
 
 impl Workout {
@@ -127,7 +127,7 @@ impl Workout {
     }
 
     pub fn display_name(&self) -> Option<&str> {
-        self.display_name.as_deref()
+        self.display_name.as_ref().map(Words::as_str)
     }
 
     // The name it is shown by: the one a correction gave it, a blank one included, else its plan's.
@@ -195,7 +195,7 @@ impl Workout {
 
     pub fn with_display_name(self, display_name: Option<String>) -> Workout {
         Workout {
-            display_name,
+            display_name: display_name.map(Words::new),
             ..self
         }
     }
@@ -289,7 +289,7 @@ pub struct LoggedSet {
     number: Option<SetNumber>,
     load: HeldLoad,
     reps: Reps,
-    note: String,
+    note: Words,
     completed_at: EpochMillis,
 }
 
@@ -311,7 +311,7 @@ impl LoggedSet {
             number: None,
             load,
             reps,
-            note: String::new(),
+            note: Words::default(),
             completed_at,
         }
     }
@@ -342,7 +342,7 @@ impl LoggedSet {
     }
 
     pub fn note(&self) -> &str {
-        &self.note
+        self.note.as_str()
     }
 
     pub fn completed_at(&self) -> EpochMillis {
@@ -357,21 +357,18 @@ impl LoggedSet {
     }
 
     pub fn with_note(self, note: String) -> LoggedSet {
-        LoggedSet { note, ..self }
+        LoggedSet {
+            note: Words::new(note),
+            ..self
+        }
     }
 
     // A note a door is given, kept letter for letter, as every client keeps one.
     pub fn with_entered_note(self, note: &str) -> Result<LoggedSet, ValueError> {
-        if !LoggedSet::NOTE_BYTES.contains(&note.len()) {
-            return Err(ValueError::TextLength {
-                text: "a set's note",
-                unit: "bytes",
-                length: note.len(),
-                range: LoggedSet::NOTE_BYTES,
-            });
-        }
+        let note = Words::new(note.to_owned());
+        let note = note.within_bytes("a set's note", LoggedSet::NOTE_BYTES)?;
 
-        Ok(self.with_note(note.to_owned()))
+        Ok(LoggedSet { note, ..self })
     }
 
     pub fn with_load(self, load: HeldLoad) -> LoggedSet {

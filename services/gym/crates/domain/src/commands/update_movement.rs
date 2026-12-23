@@ -1,6 +1,6 @@
 use crate::errors::{Refusal, ValueError};
 use crate::ids::MovementId;
-use crate::movement::{Equipment, LoadCount, Movements};
+use crate::movement::{Equipment, LoadCount, Movement, Movements};
 use crate::values::Name;
 
 // What a movement is called and loaded with, as an agent was told to change it. What it leaves out stays.
@@ -15,7 +15,7 @@ pub struct UpdateMovement {
 // The same change by where a movement keeps it: an own name on the movement, all else in what the account says over it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MovementEdit {
-    movement: MovementId,
+    movement: Movement,
     own_name: Option<Name>,
     seed_name: Option<Name>,
     equipment: Option<Equipment>,
@@ -23,7 +23,8 @@ pub struct MovementEdit {
 }
 
 impl MovementEdit {
-    pub fn movement(&self) -> &MovementId {
+    // As the edit leaves it.
+    pub fn movement(&self) -> &Movement {
         &self.movement
     }
 
@@ -89,7 +90,7 @@ impl UpdateMovement {
             false => (None, self.name.clone()),
         };
         Ok(MovementEdit {
-            movement: self.movement.clone(),
+            movement: movement.edited(self.name.as_ref(), self.equipment, self.load_count),
             own_name,
             seed_name,
             equipment: self.equipment,
@@ -122,27 +123,43 @@ mod tests {
             Pattern::Pull,
             equipment,
             equipment.step(),
-            Aliases::default(),
+            Aliases::new(vec![Name::new("Old row")]),
         );
         let movements = Movements::new(&seeds, vec![row], vec![]);
 
-        let edit = |movement: &MovementId| {
+        let edited = [own, seed].map(|movement| {
             let dumbbell = Some(Equipment::Dumbbell);
             let one = Some(LoadCount::One);
-            UpdateMovement::new(movement.clone(), Some(" New name "), dumbbell, one)
-                .unwrap()
-                .run(&movements)
-                .unwrap()
-        };
-        let named =
-            |own_name: Option<&str>, seed_name: Option<&str>, movement: &MovementId| MovementEdit {
-                movement: movement.clone(),
-                own_name: own_name.map(Name::new),
-                seed_name: seed_name.map(Name::new),
-                equipment: Some(Equipment::Dumbbell),
-                load_count: Some(LoadCount::One),
-            };
-        assert_eq!(edit(&own), named(Some("New name"), None, &own));
-        assert_eq!(edit(&seed), named(None, Some("New name"), &seed));
+            let update = UpdateMovement::new(movement, Some(" New name "), dumbbell, one).unwrap();
+            let edit = update.run(&movements).unwrap();
+
+            let left = edit.movement();
+            let aliases: Vec<String> =
+                left.aliases().names().iter().map(|name| name.as_str().to_owned()).collect();
+            (
+                edit.own_name().map(|name| name.as_str().to_owned()),
+                edit.seed_name().map(|name| name.as_str().to_owned()),
+                left.name().as_str().to_owned(),
+                left.dumbbells(),
+                aliases,
+            )
+        });
+
+        let new_name = || "New name".to_owned();
+        let one = Some(LoadCount::One);
+        let old_names = vec!["Row".to_owned(), "Old row".to_owned()];
+        assert_eq!(
+            edited,
+            [
+                (Some(new_name()), None, new_name(), one, old_names),
+                (
+                    None,
+                    Some(new_name()),
+                    new_name(),
+                    one,
+                    vec!["Bench press".to_owned()]
+                ),
+            ]
+        );
     }
 }

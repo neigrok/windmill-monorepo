@@ -56,7 +56,6 @@ name = "binding"
 version = "0.0.0"
 dependencies = [
  "domain",
- "sha2",
  "sync_core",
  "sync_server",
 ]

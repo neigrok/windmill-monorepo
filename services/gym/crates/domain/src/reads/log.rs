@@ -7,6 +7,7 @@ use crate::reads::progress::{Progress, WorkoutProgress};
 use crate::reads::review::PersonalRecord;
 use crate::reads::standing::Standing;
 use crate::reads::volume::SetVolume;
+use crate::values::{Kg, Name};
 use crate::workout::{LoggedWorkout, Workout};
 
 // A workout as the log lists it.
@@ -14,8 +15,8 @@ use crate::workout::{LoggedWorkout, Workout};
 pub struct LogRow {
     workout: Workout,
     set_count: usize,
-    tonnage_kg: Option<f64>,
-    movement_names: BTreeSet<String>,
+    tonnage_kg: Option<Kg>,
+    movement_names: BTreeSet<Name>,
     progress: WorkoutProgress,
     closed_itself: bool,
     earned_record: bool,
@@ -26,12 +27,12 @@ impl LogRow {
         LogRow {
             workout: workout.workout().clone(),
             set_count: workout.sets().len(),
-            tonnage_kg: SetVolume::total_kg(SetVolume::all(workout.sets(), movements)),
+            tonnage_kg: SetVolume::total_kg(SetVolume::all(workout.sets(), movements)).map(Kg::new),
             movement_names: workout
                 .movements()
                 .into_iter()
                 .filter_map(|movement| movements.find(movement))
-                .map(|movement| movement.name().as_str().to_owned())
+                .map(|movement| movement.name().clone())
                 .collect(),
             progress: WorkoutProgress::new(workout),
             closed_itself: workout.closed_itself(),
@@ -76,10 +77,10 @@ impl LogRow {
 
     // Absent where a set's movement is unknown, so the sum would be short.
     pub fn tonnage_kg(&self) -> Option<f64> {
-        self.tonnage_kg
+        self.tonnage_kg.map(Kg::get)
     }
 
-    pub fn movement_names(&self) -> &BTreeSet<String> {
+    pub fn movement_names(&self) -> &BTreeSet<Name> {
         &self.movement_names
     }
 
@@ -104,11 +105,11 @@ pub struct LogPage {
 }
 
 impl LogPage {
-    // `found` is the page and one workout past it where there is one, `trained` all that hold a movement of the page's.
+    // `found` is the page and one workout past it where there is one, `log` every workout there is.
     pub fn new(
         found: &[LoggedWorkout],
         count: usize,
-        trained: Vec<LoggedWorkout>,
+        log: Vec<LoggedWorkout>,
         movements: &Movements,
     ) -> LogPage {
         let page = &found[..count.min(found.len())];
@@ -119,7 +120,7 @@ impl LogPage {
             };
         };
 
-        let earlier: Vec<LoggedWorkout> = trained
+        let earlier: Vec<LoggedWorkout> = log
             .into_iter()
             .filter(|workout| workout.workout().compare_start(oldest.workout()).is_lt())
             .collect();
@@ -216,7 +217,7 @@ mod tests {
         );
         assert_eq!(
             rows[0].movement_names(),
-            &BTreeSet::from(["Squat".to_owned()])
+            &BTreeSet::from([Name::new("Squat")])
         );
 
         let [_, fifth, fourth, third, _] = page;

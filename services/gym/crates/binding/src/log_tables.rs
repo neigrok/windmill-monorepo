@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::future::Future;
 
 use domain::ids::{MovementId, RoutineId, SetId, WorkoutId};
@@ -224,6 +225,14 @@ pub trait SetTable<H>: Send + Sync {
         handle: &mut H,
         account: &AccountId,
     ) -> impl Future<Output = Result<Vec<SetRow>, StoreFault>> + Send;
+
+    // How many sets of each of these movements the log holds. One that was never logged is left out.
+    fn count_by_movements(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        movements: &[MovementId],
+    ) -> impl Future<Output = Result<BTreeMap<MovementId, usize>, StoreFault>> + Send;
 
     fn put(
         &self,

@@ -22,7 +22,7 @@ impl EpochMillis {
     pub fn entered(millis: i64) -> Result<EpochMillis, ValueError> {
         match u64::try_from(millis) {
             Ok(entered) if (1..=EpochMillis::MAX.0).contains(&entered) => Ok(EpochMillis(entered)),
-            Ok(_) | Err(_) => Err(ValueError::Instant { millis }),
+            Ok(_) | Err(_) => Err(ValueError::Instant),
         }
     }
 
@@ -74,9 +74,7 @@ impl Day {
                 0..=3 | 5..=6 | 8.. => byte.is_ascii_digit(),
             });
         if !shape_fits {
-            return Err(ValueError::Day {
-                text: text.to_owned(),
-            });
+            return Err(ValueError::Day);
         }
 
         let digits = |range: std::ops::Range<usize>| {
@@ -87,6 +85,25 @@ impl Day {
             month: digits(5..7) as u8,
             day: digits(8..10) as u8,
         })
+    }
+
+    // A day a door is given: one the calendar has, as a weigh-in's own key need not be.
+    pub fn entered(text: &str) -> Result<Day, ValueError> {
+        let entered = Day::new(text)?;
+
+        let is_leap_year = entered.year.is_multiple_of(4)
+            && (!entered.year.is_multiple_of(100) || entered.year.is_multiple_of(400));
+        let month_length = match entered.month {
+            2 if is_leap_year => 29,
+            2 => 28,
+            4 | 6 | 9 | 11 => 30,
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            0 | 13.. => 0,
+        };
+        match (1..=month_length).contains(&entered.day) {
+            true => Ok(entered),
+            false => Err(ValueError::Day),
+        }
     }
 
     // The day an instant falls in under UTC, by Howard Hinnant's civil-from-days.
@@ -199,7 +216,7 @@ mod tests {
     }
 
     #[test]
-    fn a_day_is_ten_characters_of_digits_and_dashes_and_sorts_as_its_text() {
+    fn a_day_sorts_as_its_text_and_one_a_door_is_given_is_the_calendars() {
         let day = Day::new("2026-12-31").unwrap();
 
         assert_eq!(day, Day::utc(EpochMillis::new(1_798_675_200_000)));
@@ -207,7 +224,23 @@ mod tests {
         assert!(Day::new("2027-01-01").unwrap() > day);
         assert_eq!(
             Day::new("2026-1-31").unwrap_err().to_string(),
-            "a day is written as 2026-01-31, and \"2026-1-31\" is not"
+            "a day is one of the calendar's, written as 2026-01-31, and this one is not"
+        );
+
+        let sent = [
+            "2026-02-28",
+            "2026-02-29",
+            "2000-02-29",
+            "2100-02-29",
+            "2026-04-31",
+            "2026-12-31",
+            "2026-13-01",
+            "2026-00-10",
+            "2026-01-00",
+        ];
+        assert_eq!(
+            sent.map(|text| Day::entered(text).is_ok()),
+            [true, false, true, false, false, true, false, false, false]
         );
     }
 

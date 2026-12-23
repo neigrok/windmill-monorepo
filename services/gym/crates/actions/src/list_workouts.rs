@@ -1,7 +1,4 @@
-use std::collections::BTreeSet;
-
 use binding::door::read_account::ReadAccount;
-use domain::ids::MovementId;
 use domain::reads::history::PageCursor;
 use domain::reads::log::LogPage;
 
@@ -30,12 +27,9 @@ impl ReadAction for ListWorkoutsAction {
     async fn read<A: ReadAccount>(&self, account: &mut A) -> Result<LogPage, ReadFailure> {
         let found = account.find_page(self.cursor.as_ref(), self.count + 1).await?;
 
-        let performed: BTreeSet<&MovementId> =
-            found.iter().flat_map(|workout| workout.movements()).collect();
-        let performed: Vec<MovementId> = performed.into_iter().cloned().collect();
-        let trained = account.find_trained(&performed).await?;
+        let log = account.find_log().await?;
         let movements = account.find_movements().await?;
 
-        Ok(LogPage::new(&found, self.count, trained, &movements))
+        Ok(LogPage::new(&found, self.count, log, &movements))
     }
 }

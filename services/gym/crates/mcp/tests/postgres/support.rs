@@ -55,7 +55,7 @@ pub type Engine<'c> = CorpusEngine<
 // The writes on a test engine of its own, as the service runs them on its threads.
 pub struct EngineWrites<'c> {
     engine: Engine<'c>,
-    desk: DoorDesk<PgWorkouts, PgReceipts, PgWorkoutShares>,
+    desk: DoorDesk<PgWorkouts, PgSets, PgReceipts, PgWorkoutShares>,
 }
 
 impl Writes for EngineWrites<'_> {
@@ -70,7 +70,7 @@ impl Writes for EngineWrites<'_> {
 
         let called = self.engine.engine().call(&account, None, A::NAME, &args, &admits);
         let admitted = called.await.map_err(WriteFailure::Call)?;
-        Ok(admits.answer(&admitted))
+        Ok(admits.answer(&admitted)?)
     }
 }
 
@@ -95,8 +95,12 @@ impl<'c> AgentGym<'c> {
         let declarations = Arc::clone(binding.declarations());
         let tables = GymTables::new(PgWorkouts::new(), PgSets::new(), PgReceipts::new());
         let entropy = Arc::new(MemoryEntropy::new());
-        let shares = PgWorkoutShares::new();
-        let desk = DoorDesk::new(binding.desk(&tables).unwrap(), shares, entropy);
+        let desk = DoorDesk::new(
+            binding.desk(&tables).unwrap(),
+            PgSets::new(),
+            PgWorkoutShares::new(),
+            entropy,
+        );
         let read_desk = binding.read_desk(&tables);
 
         let pool = PgPoolOptions::new().max_connections(1);

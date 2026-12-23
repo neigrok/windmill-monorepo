@@ -6,7 +6,7 @@ use domain::ids::{MovementId, SetId, WorkoutId};
 use domain::plan::{PlanEntry, SetTarget, Targets};
 use domain::proposal::RoutineIntent;
 use domain::time::{Day, EpochMillis};
-use domain::values::{Load, Reps, RestSeconds, TargetReps};
+use domain::values::{Load, Reps, RestSeconds, TargetReps, Words};
 use domain::workout::LoggedSet;
 use service_mcp::arguments::{ArgumentRefusal, Arguments};
 
@@ -43,6 +43,9 @@ pub trait GymArguments<'a> {
     ) -> Result<Option<T>, Refusal>;
 
     fn optional_day(&self, name: &str) -> Result<Option<Day>, Refusal>;
+
+    // The id of a call itself, which names no record: any text its receipt can be kept under.
+    fn optional_request(&self, name: &str) -> Result<Option<String>, Refusal>;
 
     fn required_kg<T>(
         &self,
@@ -151,7 +154,20 @@ impl<'a> GymArguments<'a> for Arguments<'a> {
             return Ok(None);
         };
 
-        Day::new(sent).map(Some).map_err(|error| Refusal::Value {
+        Day::entered(sent).map(Some).map_err(|error| Refusal::Value {
+            argument: Some(self.path(name)),
+            error,
+        })
+    }
+
+    fn optional_request(&self, name: &str) -> Result<Option<String>, Refusal> {
+        let Some(sent) = self.optional_string(name, None)? else {
+            return Ok(None);
+        };
+
+        let request = Words::new(sent.to_owned());
+        let kept = request.within_chars("a request id", 1..=Self::ID_CHARS);
+        kept.map(|request| Some(request.into_text())).map_err(|error| Refusal::Value {
             argument: Some(self.path(name)),
             error,
         })

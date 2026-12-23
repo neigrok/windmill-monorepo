@@ -2,12 +2,12 @@ name: Gym CI
 
 # The gym service (services/gym), gym's backend rewritten in Rust: the crates' dependency rule, formatting, Clippy
 # with warnings denied and the tests, the Postgres ones included. They claim the server's share of the training
-# reads in packages/api-contract/gym/domain, hold Coach's calls and receipts to their shared shape, and claim
-# gym's rails corpus and the hashes its receipts remember in packages/api-contract/gym/sync. Its tools are
-# declared from catalog-3.json and claim the abilities each device's Coach answers. The service builds against the
-# sync-server library in packages/sync and the crates every product's service shares in packages/service. The
-# differential runs the JS reference's gym under Node: it draws histories of writes over a fixed list of seeds and
-# admits each, and the engine with gym's binding must answer each as it does, on the memory store and on Postgres.
+# reads in packages/api-contract/gym/domain, hold Coach's calls and receipts to their shared shape, and claim gym's
+# rails corpus in packages/api-contract/gym/sync. Its tools are declared from catalog-3.json and claim the abilities
+# each device's Coach answers. The service builds against the sync-server library in packages/sync and the crates
+# every product's service shares in packages/service. The differential runs the JS reference's gym under Node: it
+# draws histories of writes over a fixed list of seeds and admits each, and the engine with gym's binding must
+# answer each as it does, on the memory store and on Postgres.
 
 on:
   push:

@@ -12,7 +12,6 @@ use sync_server::ports::product::{ProductCommand, ServerDelta};
 use crate::commands::dispatch::GymCommand;
 use crate::declarations::GymType;
 use crate::deltas::ChangeDeltas;
-use crate::receipts::Receipt;
 use crate::stored_rows::StoredRows;
 use crate::wire::WireJson;
 
@@ -94,7 +93,7 @@ impl DoorWrite {
         deltas: &ChangeDeltas,
         rows: &StoredRows,
     ) -> Vec<ServerDelta> {
-        let id = edit.movement().as_str();
+        let id = edit.movement().id().as_str();
 
         let own = edit.own_name().map(|name| {
             let registers = vec![("name", WireJson::text(name.as_str()))];
@@ -192,11 +191,6 @@ impl DoorCommand {
             Some(routine) => args.str("routineId", routine.as_str()),
             None => args,
         }
-    }
-
-    // Whether the receipt is of this very import.
-    pub fn is_answered_by(&self, receipt: &Receipt) -> bool {
-        receipt.answers_import(&self.args())
     }
 
     pub fn intent(&self, scope: &str) -> Json {

@@ -2,10 +2,12 @@ use binding::door::held_account::HeldAccount;
 use binding::door::write_action::{Decided, Undecided, WriteAction, Written};
 use binding::door::writes::DoorWrite;
 use binding::receipts::{Receipt, ReceiptKind};
-use domain::commands::save_note::{NotePlace, SaveNote};
+use domain::commands::save_note::{SaveNote, Saved};
+use domain::errors::{RecordRef, Refusal};
+use domain::ids::NoteId;
 use domain::note::Note;
 
-// Keeps a note for the Coach, below the ones there are.
+// Keeps a note for the Coach, below the ones there are. Sent again, it answers with the note as it now stands.
 pub struct SaveNoteAction(SaveNote);
 
 impl SaveNoteAction {
@@ -15,32 +17,38 @@ impl SaveNoteAction {
 }
 
 impl WriteAction for SaveNoteAction {
-    type Answer = NotePlace;
+    type Answer = Saved;
 
     const NAME: &'static str = "save_note";
 
-    async fn decide<A: HeldAccount>(
-        &self,
-        account: &mut A,
-    ) -> Result<Decided<NotePlace>, Undecided> {
+    async fn decide<A: HeldAccount>(&self, account: &mut A) -> Result<Decided<Saved>, Undecided> {
         let save = &self.0;
         let id = save.id().as_str();
-        let receipt = account.find_receipt(ReceiptKind::Note, id).await?;
         let held = account.find_named(id).await?;
         let mut notes: Vec<Note> = account.find_all().await?;
         notes.sort_by(Note::compare_place);
 
-        let first = receipt.as_ref().and_then(|receipt| receipt.first_save(save));
-        let order = account.order_after(notes.last().map(Note::order));
-        let saved = save.run(first.as_ref(), &held, &notes, &order)?;
+        let sent = Receipt::note(save);
+        if let Some(first) = account.find_receipt(ReceiptKind::Note, id).await? {
+            if !first.answers(&sent) {
+                return Err(Refusal::IdTaken(RecordRef::Note(save.id().clone())).into());
+            }
 
-        if receipt.is_none() {
-            account.add_receipt(Receipt::note(save, saved.place())).await?;
+            let kept = first.came_to(NoteId::new)?;
+            return Ok(Decided::new(
+                Saved::standing(&notes, &kept)?,
+                Written::Nothing,
+            ));
         }
-        let written = match saved.created() {
-            Some(note) => Written::Records(vec![DoorWrite::Note(note.clone())]),
-            None => Written::Nothing,
+
+        let order = account.order_after(notes.last().map(Note::order));
+        let saved = save.run(&held, &notes, &order)?;
+
+        account.add_receipt(sent.with_result(saved.note().id().as_str())).await?;
+        let written = match saved.is_new() {
+            true => Written::Records(vec![DoorWrite::Note(saved.note().clone())]),
+            false => Written::Nothing,
         };
-        Ok(Decided::new(saved.place().clone(), written))
+        Ok(Decided::new(saved, written))
     }
 }

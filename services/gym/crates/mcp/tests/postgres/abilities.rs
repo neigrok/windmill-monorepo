@@ -35,6 +35,20 @@ struct Expected {
 }
 
 impl AbilityCase {
+    // A repeat is known by the receipt of the call it repeats, which no record tells of: the harness sends that call first.
+    fn is_repeat(&self) -> bool {
+        let sent = self.call.input.get("id");
+        let stands = self.given.records.iter().any(|record| record.get("id") == sent);
+        stands && self.expect.result.is_some()
+    }
+
+    // What stands before the call is first sent: not the record it makes.
+    fn records(&self) -> Vec<Value> {
+        let made = self.call.input.get("id").filter(|_| self.is_repeat());
+        let standing = self.given.records.iter();
+        standing.filter(|record| made.is_none() || record.get("id") != made).cloned().collect()
+    }
+
     // What this server says of itself where a device would name its own Coach, and a token no test can foresee.
     fn compared(answer: Value) -> Value {
         let mut answer = answer;
@@ -65,9 +79,9 @@ async fn every_ability_a_tool_serves_answers_as_the_contract_says() {
             let cases: Vec<AbilityCase> =
                 serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
             for case in cases {
-                let given = &case.given;
+                let records = case.records();
                 let gym =
-                    AgentGym::new(stores, options, case.now, &given.records, &given.shares).await;
+                    AgentGym::new(stores, options, case.now, &records, &case.given.shares).await;
                 let name = format!("gym_{}", case.call.name);
                 // The one ability no agent has: a workout in progress is the device's.
                 if !gym.names().contains(name.as_str()) {
@@ -75,6 +89,9 @@ async fn every_ability_a_tool_serves_answers_as_the_contract_says() {
                     continue;
                 }
 
+                if case.is_repeat() {
+                    gym.call(&name, case.call.input.clone()).await.unwrap();
+                }
                 let expected = match (case.expect.result, case.expect.refused) {
                     (Some(result), None) => Ok(result),
                     (None, Some(code)) => Err(code),

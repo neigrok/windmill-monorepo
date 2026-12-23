@@ -10,7 +10,7 @@ use crate::account_gym::{AccountGym, ToolCall};
 use crate::arguments::GymArguments;
 use crate::refusals::Refusal;
 
-// `revoke_share`: a workout's link opens no more.
+// `revoke_share`: no link opens the workout from now on, whether one did or not.
 pub struct RevokeShare {
     workout: WorkoutId,
 }
@@ -38,10 +38,7 @@ impl ToolCall for RevokeShare {
         self,
         gym: &AccountGym<'_, R, W>,
     ) -> Result<RevokedOut, Refusal> {
-        let was_live = gym.write(RevokeShareAction::new(self.workout.clone())).await?;
-        if !was_live {
-            return Err(Refusal::NoLiveLink(self.workout));
-        }
+        gym.write(RevokeShareAction::new(self.workout.clone())).await?;
 
         Ok(RevokedOut {
             revoked: true,

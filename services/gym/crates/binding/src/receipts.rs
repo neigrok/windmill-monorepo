@@ -1,39 +1,51 @@
 use std::future::Future;
 
-use domain::commands::save_note::{FirstSave, NotePlace, SaveNote};
+use domain::PRODUCT;
+use domain::commands::create_movement::CreateMovement;
+use domain::commands::create_routine::CreateRoutine;
+use domain::commands::propose_routine::{ProposeRoutine, RoutineAsk};
+use domain::commands::save_note::SaveNote;
 use domain::commands::update_movement::UpdateMovement;
-use domain::ids::{NoteId, RoutineProposalId, WorkoutId, WorkoutProposalId};
+use domain::errors::IdError;
+use domain::ids::{RoutineProposalId, WorkoutId, WorkoutProposalId};
 use domain::workout::LoggedSet;
+use sync_core::digest::PayloadDigest;
 use sync_core::id::AccountId;
+use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
-use sync_server::errors::StoreFault;
+use sync_server::errors::{RuleError, StoreFault};
 
-use crate::request_hash::RequestHash;
 use crate::wire::WireJson;
 
-// What a receipt is kept for: each call or record that may be sent again after its first answer was lost.
+// What a receipt is kept for: each record or call an id is sent for, which may be sent again after its answer was lost.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ReceiptKind {
     Start,
     Import,
     Correction,
-    RoutineProposal,
-    WorkoutProposal,
     Set,
-    Note,
+    Routine,
+    RoutineProposal,
+    AppliedRoutineProposal,
+    AppliedWorkoutProposal,
     Movement,
+    MovementEdit,
+    Note,
 }
 
 impl ReceiptKind {
-    pub const ALL: [ReceiptKind; 8] = [
+    pub const ALL: [ReceiptKind; 11] = [
         ReceiptKind::Start,
         ReceiptKind::Import,
         ReceiptKind::Correction,
-        ReceiptKind::RoutineProposal,
-        ReceiptKind::WorkoutProposal,
         ReceiptKind::Set,
-        ReceiptKind::Note,
+        ReceiptKind::Routine,
+        ReceiptKind::RoutineProposal,
+        ReceiptKind::AppliedRoutineProposal,
+        ReceiptKind::AppliedWorkoutProposal,
         ReceiptKind::Movement,
+        ReceiptKind::MovementEdit,
+        ReceiptKind::Note,
     ];
 
     pub fn name(self) -> &'static str {
@@ -41,49 +53,24 @@ impl ReceiptKind {
             ReceiptKind::Start => "start",
             ReceiptKind::Import => "import",
             ReceiptKind::Correction => "correction",
-            ReceiptKind::RoutineProposal => "proposal",
-            ReceiptKind::WorkoutProposal => "workout_proposal",
             ReceiptKind::Set => "set",
-            ReceiptKind::Note => "note",
+            ReceiptKind::Routine => "routine",
+            ReceiptKind::RoutineProposal => "proposal",
+            ReceiptKind::AppliedRoutineProposal => "applied_proposal",
+            ReceiptKind::AppliedWorkoutProposal => "applied_workout_proposal",
             ReceiptKind::Movement => "movement",
+            ReceiptKind::MovementEdit => "movement_edit",
+            ReceiptKind::Note => "note",
         }
     }
 }
 
-// What the first call asked for. A receipt C++ kept without its request holds the hash its doors made instead.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RequestDigest {
-    Request(RequestHash),
-    Door(RequestHash),
-}
-
-impl RequestDigest {
-    // What marks a door's hash where it is stored; a request's own stands bare.
-    const DOOR_MARK: &'static [u8] = b"door:";
-
-    pub fn new(stored: &[u8]) -> Option<Self> {
-        if let Ok(hashed) = stored.try_into() {
-            return Some(Self::Request(RequestHash::new(hashed)));
-        }
-
-        let hashed = stored.strip_prefix(Self::DOOR_MARK)?.try_into().ok()?;
-        Some(Self::Door(RequestHash::new(hashed)))
-    }
-
-    pub fn bytes(&self) -> Vec<u8> {
-        match self {
-            Self::Request(hash) => hash.bytes().to_vec(),
-            Self::Door(hash) => [Self::DOOR_MARK, hash.bytes()].concat(),
-        }
-    }
-}
-
-// The answer a repeat gets: what was asked, where it must ask the same, and what came of it, where that is told again.
+// What was first sent under an id, by its digest alone, and the record it came to where that is not the id's own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Receipt {
     kind: ReceiptKind,
     id: Box<str>,
-    digest: Option<RequestDigest>,
+    digest: Option<PayloadDigest>,
     result: Option<Box<str>>,
 }
 
@@ -91,7 +78,7 @@ impl Receipt {
     pub fn new(
         kind: ReceiptKind,
         id: &str,
-        digest: Option<RequestDigest>,
+        digest: Option<PayloadDigest>,
         result: Option<&str>,
     ) -> Self {
         Self {
@@ -102,80 +89,75 @@ impl Receipt {
         }
     }
 
-    // A start under this id is answered by the workout it began or joined.
-    pub fn start(called: &WorkoutId, resolved: &WorkoutId) -> Self {
-        Self::new(
-            ReceiptKind::Start,
-            called.as_str(),
-            None,
-            Some(resolved.as_str()),
-        )
+    pub fn sent(kind: ReceiptKind, id: &str, request: &Json) -> Self {
+        let digest = PayloadDigest::new(&Canonical::new(request));
+        Self::new(kind, id, Some(digest), None)
+    }
+
+    // Answered by the workout it began, its own, or by the one it joined.
+    pub fn start(called: &WorkoutId, request: &Json) -> Self {
+        Self::sent(ReceiptKind::Start, called.as_str(), request).with_result(called.as_str())
     }
 
     pub fn import(workout: &WorkoutId, request: &Json) -> Self {
-        let digest = RequestDigest::Request(RequestHash::canonical(request));
-        Self::new(ReceiptKind::Import, workout.as_str(), Some(digest), None)
+        Self::sent(ReceiptKind::Import, workout.as_str(), request)
     }
 
     pub fn correction(request_id: &str, workout: &WorkoutId, request: &Json) -> Self {
-        let digest = RequestDigest::Request(RequestHash::canonical(request));
-        Self::new(
-            ReceiptKind::Correction,
-            request_id,
-            Some(digest),
-            Some(workout.as_str()),
-        )
-    }
-
-    pub fn routine_proposal(applied: &RoutineProposalId) -> Self {
-        Self::new(ReceiptKind::RoutineProposal, applied.as_str(), None, None)
-    }
-
-    pub fn workout_proposal(applied: &WorkoutProposalId) -> Self {
-        Self::new(ReceiptKind::WorkoutProposal, applied.as_str(), None, None)
+        Self::sent(ReceiptKind::Correction, request_id, request).with_result(workout.as_str())
     }
 
     // A set as it was first logged, by a phone or a door alike, so either can send it again through the other.
     pub fn set(set: &LoggedSet) -> Self {
-        let request = WireJson::performed_set(set);
-        let digest = RequestDigest::Request(RequestHash::set(&request, set.workout().as_str()));
-        Self::new(ReceiptKind::Set, set.id().as_str(), Some(digest), None)
+        let request = ObjectBuilder::new()
+            .str("sessionId", set.workout().as_str())
+            .json("set", WireJson::performed_set(set))
+            .object();
+        Self::sent(ReceiptKind::Set, set.id().as_str(), &request)
     }
 
-    // Of the text its hash alone, so a deleted note is gone from here too, and what else its answer said: the place.
-    pub fn note(save: &SaveNote, place: &NotePlace) -> Self {
-        let answered = format!("{} {}", place.position(), place.note().as_str());
-        Self::new(
-            ReceiptKind::Note,
-            save.id().as_str(),
-            Some(RequestDigest::Request(Self::note_hash(save))),
-            Some(&answered),
+    pub fn routine(create: &CreateRoutine) -> Self {
+        let routine = create.routine();
+        let request = ObjectBuilder::new()
+            .str("name", routine.name().as_str())
+            .json("position", WireJson::count(routine.position()))
+            .json("entries", WireJson::entries(routine.entries()))
+            .object();
+        Self::sent(ReceiptKind::Routine, routine.id().as_str(), &request)
+    }
+
+    pub fn routine_proposal(propose: &ProposeRoutine) -> Self {
+        let ask = propose.ask();
+        let request = ObjectBuilder::new()
+            .str("routineId", propose.routine().as_str())
+            .str("intent", ask.intent().name())
+            .str("summary", propose.summary())
+            .json("entries", WireJson::entries(ask.entries()));
+        let request = match ask {
+            RoutineAsk::Revise {
+                name: Some(name), ..
+            } => request.str("name", name.as_str()),
+            RoutineAsk::Revise { name: None, .. } | RoutineAsk::Remove => request,
+        };
+        Self::sent(
+            ReceiptKind::RoutineProposal,
+            propose.id().as_str(),
+            &request.object(),
         )
     }
 
-    pub fn note_hash(save: &SaveNote) -> RequestHash {
+    pub fn movement(create: &CreateMovement) -> Self {
+        let movement = create.movement();
         let request = ObjectBuilder::new()
-            .str("title", save.title().as_str())
-            .str("body", save.body())
+            .str("name", movement.name().as_str())
+            .str("pattern", movement.pattern().name())
+            .str("equipment", movement.equipment().name())
+            .json("stepKg", WireJson::step(movement.step()))
             .object();
-        RequestHash::canonical(&request)
+        Self::sent(ReceiptKind::Movement, movement.id().as_str(), &request)
     }
 
-    // What the first save under this id came to, beside the one asked for now.
-    pub fn first_save(&self, save: &SaveNote) -> Option<FirstSave> {
-        let (position, note) = self.result()?.split_once(' ')?;
-        let place = NotePlace::new(NoteId::new(note).ok()?, position.parse().ok()?);
-
-        let asked = RequestDigest::Request(Self::note_hash(save));
-        Some(FirstSave::new(place, self.digest == Some(asked)))
-    }
-
-    pub fn movement(request_id: &str, update: &UpdateMovement) -> Self {
-        let digest = RequestDigest::Request(Self::movement_hash(update));
-        Self::new(ReceiptKind::Movement, request_id, Some(digest), None)
-    }
-
-    pub fn movement_hash(update: &UpdateMovement) -> RequestHash {
+    pub fn movement_edit(request_id: &str, update: &UpdateMovement) -> Self {
         let request = ObjectBuilder::new().str("exerciseId", update.movement().as_str());
         let request = match update.name() {
             Some(name) => request.str("name", name.as_str()),
@@ -189,11 +171,32 @@ impl Receipt {
             Some(load_count) => request.json("loadCount", WireJson::count(load_count.count())),
             None => request,
         };
-        RequestHash::canonical(&request.object())
+        Self::sent(ReceiptKind::MovementEdit, request_id, &request.object())
     }
 
-    pub fn answers_update(&self, update: &UpdateMovement) -> bool {
-        self.digest == Some(RequestDigest::Request(Self::movement_hash(update)))
+    pub fn note(save: &SaveNote) -> Self {
+        let request = ObjectBuilder::new()
+            .str("title", save.title().as_str())
+            .str("body", save.body())
+            .object();
+        Self::sent(ReceiptKind::Note, save.id().as_str(), &request)
+    }
+
+    // A proposal is applied once, whatever a repeat sends beside its id.
+    pub fn applied_routine_proposal(id: &RoutineProposalId) -> Self {
+        Self::new(ReceiptKind::AppliedRoutineProposal, id.as_str(), None, None)
+    }
+
+    pub fn applied_workout_proposal(id: &WorkoutProposalId) -> Self {
+        Self::new(ReceiptKind::AppliedWorkoutProposal, id.as_str(), None, None)
+    }
+
+    // Of a call another record than its id's answers: a start that joined, a note that stood already.
+    pub fn with_result(self, id: &str) -> Self {
+        Self {
+            result: Some(id.into()),
+            ..self
+        }
     }
 
     pub fn kind(&self) -> ReceiptKind {
@@ -204,7 +207,7 @@ impl Receipt {
         &self.id
     }
 
-    pub fn digest(&self) -> Option<&RequestDigest> {
+    pub fn digest(&self) -> Option<&PayloadDigest> {
         self.digest.as_ref()
     }
 
@@ -212,34 +215,15 @@ impl Receipt {
         self.result.as_deref()
     }
 
-    pub fn answers_import(&self, request: &Json) -> bool {
-        match self.digest {
-            Some(RequestDigest::Request(held)) => held == RequestHash::canonical(request),
-            Some(RequestDigest::Door(held)) => held == RequestHash::door_import(request),
-            None => false,
-        }
+    // The id of the record that answers the call.
+    pub fn came_to<I>(&self, new: fn(&str) -> Result<I, IdError>) -> Result<I, RuleError> {
+        let id = self.result.as_deref().unwrap_or(&self.id);
+        new(id).map_err(|error| RuleError::Store(StoreFault::adapter(PRODUCT, &error)))
     }
 
-    pub fn answers_correction(&self, workout: &WorkoutId, request: &Json) -> bool {
-        let is_same_request = match self.digest {
-            Some(RequestDigest::Request(held)) => held == RequestHash::canonical(request),
-            Some(RequestDigest::Door(held)) => held == RequestHash::door_correction(request),
-            None => false,
-        };
-        is_same_request && self.result() == Some(workout.as_str())
-    }
-
-    pub fn answers_logged(&self, set: &LoggedSet) -> bool {
-        self.answers_set(&WireJson::performed_set(set), set.workout())
-    }
-
-    pub fn answers_set(&self, request: &Json, workout: &WorkoutId) -> bool {
-        match self.digest {
-            Some(RequestDigest::Request(held) | RequestDigest::Door(held)) => {
-                held.holds_set(request, workout.as_str())
-            }
-            None => false,
-        }
+    // Whether the same was sent before: `sent` is the receipt this call would leave.
+    pub fn answers(&self, sent: &Receipt) -> bool {
+        self.digest.is_some() && self.digest == sent.digest
     }
 }
 
@@ -266,65 +250,4 @@ pub trait ReceiptTable<H>: Send + Sync {
         handle: &mut H,
         account: &AccountId,
     ) -> impl Future<Output = Result<(), StoreFault>> + Send;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn json(text: &str) -> Json {
-        Json::parse(text.as_bytes()).unwrap()
-    }
-
-    // As the table gives it back: a door's hash under its mark, a request's own bare.
-    fn stored(kind: ReceiptKind, digest: RequestDigest, result: Option<&str>) -> Receipt {
-        Receipt::new(
-            kind,
-            "john-request-1",
-            RequestDigest::new(&digest.bytes()),
-            result,
-        )
-    }
-
-    #[test]
-    fn a_receipt_a_door_kept_answers_the_request_its_door_hashed_and_no_other() {
-        let import = json(
-            r#"{"id": "john-workout-1", "startedAt": 1700000000000, "finishedAt": 1700003600000,
-                "sets": [{"id": "john-set-1", "exerciseId": "back-squat", "weightKg": 80, "reps": 5, "completedAt": 1700000300000}]}"#,
-        );
-        let longer = json(
-            r#"{"id": "john-workout-1", "startedAt": 1700000000000, "finishedAt": 1700007200000, "sets": []}"#,
-        );
-        let kept = RequestDigest::Door(RequestHash::door_import(&import));
-        let kept = stored(ReceiptKind::Import, kept, None);
-        let answers = [&import, &longer].map(|request| kept.answers_import(request));
-        assert_eq!(answers, [true, false]);
-
-        let workout = WorkoutId::new("john-workout-1").unwrap();
-        let other = WorkoutId::new("john-workout-2").unwrap();
-        let correction = json(
-            r#"{"sessionId": "john-workout-1", "requestId": "john-request-1", "startedAt": 1700000000000,
-                "finishedAt": 1700003600000, "sets": [{"id": "john-set-1", "exerciseId": "back-squat", "weightKg": 80, "reps": 5, "completedAt": 1700000300000}]}"#,
-        );
-        let kept = RequestDigest::Door(RequestHash::door_correction(&correction));
-        let kept = stored(ReceiptKind::Correction, kept, Some("john-workout-1"));
-        let answers = [&workout, &other].map(|id| kept.answers_correction(id, &correction));
-        assert_eq!(answers, [true, false]);
-    }
-
-    #[test]
-    fn a_receipt_of_a_request_does_not_answer_by_a_doors_hash() {
-        let import = json(
-            r#"{"id": "john-workout-1", "startedAt": 1700000000000, "finishedAt": 1700003600000,
-                "sets": [{"id": "john-set-1", "exerciseId": "back-squat", "weightKg": 80, "reps": 5, "completedAt": 1700000300000}]}"#,
-        );
-        let by_request = RequestDigest::Request(RequestHash::canonical(&import));
-        let by_door = RequestDigest::Request(RequestHash::door_import(&import));
-
-        let answers = [by_request, by_door]
-            .map(|digest| stored(ReceiptKind::Import, digest, None).answers_import(&import));
-
-        assert_eq!(answers, [true, false]);
-        assert_eq!(RequestDigest::new(b"door:short"), None);
-    }
 }

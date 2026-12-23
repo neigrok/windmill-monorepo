@@ -3,14 +3,14 @@ use std::ops::RangeInclusive;
 
 use crate::ids::NoteId;
 use crate::time::EpochMillis;
-use crate::values::Name;
+use crate::values::{Name, Words};
 
 // Something the lifter wants Coach to remember.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Note {
     id: NoteId,
     title: Name,
-    body: String,
+    body: Words,
     order: String,
     updated_at: Option<EpochMillis>,
 }
@@ -24,7 +24,7 @@ impl Note {
         Note {
             id,
             title,
-            body,
+            body: Words::new(body),
             order,
             updated_at: None,
         }
@@ -44,7 +44,7 @@ impl Note {
     }
 
     pub fn body(&self) -> &str {
-        &self.body
+        self.body.as_str()
     }
 
     // Its order key among the notes, which a move alone changes.

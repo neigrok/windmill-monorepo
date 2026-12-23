@@ -1,8 +1,7 @@
 use actions::log_sets::LogSetsAction;
-use actions::read_workouts::ReadWorkoutsAction;
 use actions::reads::Reads;
 use actions::writes::Writes;
-use domain::commands::log_sets::LogSets;
+use domain::commands::log_sets::{LogSets, SetOutcome};
 use domain::errors::{RecordRef, Refusal as DomainRefusal};
 use domain::ids::WorkoutId;
 use domain::workout::LoggedSet;
@@ -40,18 +39,12 @@ impl ToolCall for LogSet {
         let id = self.set.id().clone();
         let log = LogSets::new(self.workout.clone(), vec![self.set]);
         let logged = gym.write(LogSetsAction::new(log)).await?;
-        if logged.is_workout_deleted() {
-            let gone = RecordRef::Workout(self.workout);
-            return Err(Refusal::Write(DomainRefusal::RecordDead(gone)));
-        }
 
-        let written = gym.read(ReadWorkoutsAction::written(self.workout)).await?;
-        let mut stored = written.iter().flat_map(|read| read.workout().sets());
-        match stored.find(|set| *set.id() == id) {
-            Some(set) => Ok(SetOut::from(set)),
-            None => Err(Refusal::Write(DomainRefusal::RecordDead(RecordRef::Set(
-                id,
-            )))),
-        }
+        let gone = match logged.sets().first().and_then(SetOutcome::set) {
+            Some(set) => return Ok(SetOut::from(set)),
+            None if logged.is_workout_deleted() => RecordRef::Workout(self.workout),
+            None => RecordRef::Set(id),
+        };
+        Err(Refusal::Write(DomainRefusal::RecordDead(gone)))
     }
 }

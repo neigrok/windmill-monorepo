@@ -54,6 +54,7 @@ impl<W, C> CorrectSession<W, C> {
     ) -> Result<CommandOutcome, RuleError> {
         let args = CallArgs::new(call.args());
         let id = args.required("sessionId", WireValue::workout_id)?;
+        let request = args.required("requestId", WireValue::text)?;
         let mut set_ids = Vec::new();
         for set in args.list("sets")? {
             set_ids.push(set.required("id", WireValue::text)?);
@@ -64,7 +65,7 @@ impl<W, C> CorrectSession<W, C> {
         rows.named::<Workout>(id.as_str())?
             .standing(RecordRef::Workout(id.clone()))
             .map_err(|refusal| self.desk.refused(refusal))?;
-        if !receipt.answers_correction(&id, call.sent_args()) {
+        if !receipt.answers(&Receipt::correction(request, &id, call.sent_args())) {
             return Err(self.desk.repeat_differs());
         }
         rows.find(GymType::Set, &set_ids.iter().copied().collect(), locked).await?;

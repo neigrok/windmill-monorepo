@@ -13,7 +13,6 @@ pub mod list_workouts;
 pub mod log_sets;
 pub mod propose_routine;
 pub mod read_last_times;
-pub mod read_proposal;
 pub mod read_statistics;
 pub mod read_workouts;
 pub mod reads;

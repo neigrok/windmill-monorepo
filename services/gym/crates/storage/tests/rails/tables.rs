@@ -2,10 +2,12 @@ use std::sync::Arc;
 
 use binding::binding::GymTables;
 use binding::log_tables::{SetTable, WorkoutTable};
-use binding::receipts::{ReceiptKind, ReceiptTable};
+use binding::receipts::{Receipt, ReceiptKind, ReceiptTable};
 use domain::ids::{MovementId, SetId, WorkoutId};
 use domain::reads::history::PageCursor;
 use domain::time::EpochMillis;
+use domain::values::{HeldLoad, Reps};
+use domain::workout::LoggedSet;
 #[cfg(postgres_tests)]
 use storage::sets::PgSets;
 #[cfg(postgres_tests)]
@@ -174,12 +176,16 @@ async fn a_set_logged_leaves_a_receipt_that_answers_it_again_and_no_other() {
     let edited = &section.sets[&(john.clone(), SetId::new("john-set-new").unwrap())];
     let receipt = &section.receipts[&(john, ReceiptKind::Set, "john-set-new".into())];
 
-    let workout = WorkoutId::new("john-workout-00000").unwrap();
-    let repeat = |reps: u64| {
-        let request = format!(
-            r#"{{"id": "john-set-new", "exerciseId": "back-squat", "weightKg": 82.5, "reps": {reps}, "note": "Heavy day", "completedAt": 1700000300000}}"#
+    let repeat = |reps: i64| {
+        let set = LoggedSet::new(
+            SetId::new("john-set-new").unwrap(),
+            WorkoutId::new("john-workout-00000").unwrap(),
+            MovementId::new("back-squat").unwrap(),
+            HeldLoad::new(82.5).unwrap(),
+            Reps::new(reps).unwrap(),
+            EpochMillis::new(1_700_000_300_000),
         );
-        receipt.answers_set(&Json::parse(request.as_bytes()).unwrap(), &workout)
+        receipt.answers(&Receipt::set(&set.with_note("Heavy day".to_owned())))
     };
     assert_eq!(edited.reps().count(), 6);
     assert_eq!([repeat(5), repeat(6)], [true, false]);

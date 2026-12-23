@@ -33,7 +33,7 @@
     }
   },
   {
-    "case": "a workout with no live link is refused",
+    "case": "a workout with no link is answered the same",
     "seat": "bound",
     "now": 1790000000000,
     "zone": "UTC",
@@ -56,7 +56,12 @@
       "name": "revoke_share"
     },
     "expect": {
-      "refused": "refused"
+      "result": {
+        "revoked": true,
+        "sessionId": "sesCCCCCCCCCCCC1"
+      },
+      "sha256": "0d121eeacbdd96b84f9291198383fa2cf2a0963dd925a6d4b779e64045548fac",
+      "writes": []
     }
   }
 ]

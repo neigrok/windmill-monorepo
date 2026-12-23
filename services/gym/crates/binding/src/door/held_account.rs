@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -18,7 +18,7 @@ use sync_server::ports::product::Locked;
 
 use crate::declarations::{GymLink, GymType};
 use crate::desk::GymDesk;
-use crate::log_tables::WorkoutTable;
+use crate::log_tables::{SetTable, WorkoutTable};
 use crate::receipts::{Receipt, ReceiptKind, ReceiptTable};
 use crate::records::GymRecord;
 use crate::share_tables::WorkoutShareTable;
@@ -73,6 +73,12 @@ pub trait HeldAccount: Send {
         ids: &BTreeSet<&MovementId>,
     ) -> impl Future<Output = Result<Movements<'_>, RuleError>> + Send;
 
+    // How many sets of each of these movements the log holds. One that was never logged is left out.
+    fn count_logged(
+        &mut self,
+        movements: &[MovementId],
+    ) -> impl Future<Output = Result<BTreeMap<MovementId, usize>, RuleError>> + Send;
+
     fn find_receipt(
         &mut self,
         kind: ReceiptKind,
@@ -105,17 +111,19 @@ pub trait HeldAccount: Send {
     ) -> impl Future<Output = Result<(), RuleError>> + Send;
 }
 
-// What every door's write is decided with: the desk the commands have, and the links, which only a door makes.
-pub struct DoorDesk<W, C, K> {
+// What every door's write is decided with: the desk the commands have, the sets, and the links only a door makes.
+pub struct DoorDesk<W, S, C, K> {
     gym: GymDesk<W, C>,
+    sets: S,
     shares: K,
     entropy: Arc<dyn Entropy>,
 }
 
-impl<W, C, K> DoorDesk<W, C, K> {
-    pub fn new(gym: GymDesk<W, C>, shares: K, entropy: Arc<dyn Entropy>) -> Self {
+impl<W, S, C, K> DoorDesk<W, S, C, K> {
+    pub fn new(gym: GymDesk<W, C>, sets: S, shares: K, entropy: Arc<dyn Entropy>) -> Self {
         Self {
             gym,
+            sets,
             shares,
             entropy,
         }
@@ -127,8 +135,8 @@ impl<W, C, K> DoorDesk<W, C, K> {
 }
 
 // The account through one admission's lock: rows by the engine, and the rest by gym's own tables.
-pub struct LockedAccount<'a, T, L, W, C, K> {
-    desk: &'a DoorDesk<W, C, K>,
+pub struct LockedAccount<'a, T, L, W, S, C, K> {
+    desk: &'a DoorDesk<W, S, C, K>,
     account: &'a AccountId,
     now: EpochMillis,
     locked: &'a mut L,
@@ -136,9 +144,9 @@ pub struct LockedAccount<'a, T, L, W, C, K> {
     storage: PhantomData<fn() -> T>,
 }
 
-impl<'a, T, L, W, C, K> LockedAccount<'a, T, L, W, C, K> {
+impl<'a, T, L, W, S, C, K> LockedAccount<'a, T, L, W, S, C, K> {
     pub fn new(
-        desk: &'a DoorDesk<W, C, K>,
+        desk: &'a DoorDesk<W, S, C, K>,
         account: &'a AccountId,
         now: EpochMillis,
         locked: &'a mut L,
@@ -159,11 +167,12 @@ impl<'a, T, L, W, C, K> LockedAccount<'a, T, L, W, C, K> {
     }
 }
 
-impl<T, L, W, C, K> HeldAccount for LockedAccount<'_, T, L, W, C, K>
+impl<T, L, W, S, C, K> HeldAccount for LockedAccount<'_, T, L, W, S, C, K>
 where
     T: Send,
     L: Locked<T>,
     W: WorkoutTable<T>,
+    S: SetTable<T>,
     C: ReceiptTable<T>,
     K: WorkoutShareTable<T>,
 {
@@ -194,7 +203,7 @@ where
         for set in sets {
             let id = set.id().as_str();
             let receipt = self.find_receipt(ReceiptKind::Set, id).await?;
-            let is_same_set = receipt.map(|receipt| receipt.answers_logged(set));
+            let is_same_set = receipt.map(|receipt| receipt.answers(&Receipt::set(set)));
             claims.push(SetClaim::new(self.rows.named(id)?, is_same_set));
         }
         Ok(claims)
@@ -242,6 +251,14 @@ where
         self.rows.find_movements(&BTreeSet::new(), ids, seeds, self.locked).await?;
 
         Ok(self.rows.movements(seeds)?)
+    }
+
+    async fn count_logged(
+        &mut self,
+        movements: &[MovementId],
+    ) -> Result<BTreeMap<MovementId, usize>, RuleError> {
+        let storage = self.locked.storage();
+        Ok(self.desk.sets.count_by_movements(storage, self.account, movements).await?)
     }
 
     async fn find_receipt(

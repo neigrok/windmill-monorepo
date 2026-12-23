@@ -239,10 +239,16 @@ async fn every_tool_answers_with_what_it_read_or_left_behind() {
         json!({"url": format!("https://windmill.works/#/gym/shared/{token}"), "token": token,
             "expiresAt": at(60) + 30 * 24 * 60 * 60_000}),
     ));
+    let revoked = json!({"revoked": true, "sessionId": "workout-2"});
     steps.push((
         "gym_revoke_share",
         json!({"sessionId": "workout-2"}),
-        json!({"revoked": true, "sessionId": "workout-2"}),
+        revoked.clone(),
+    ));
+    steps.push((
+        "gym_revoke_share",
+        json!({"sessionId": "workout-2"}),
+        revoked,
     ));
     steps.push((
         "gym_discard_session",
@@ -294,6 +300,9 @@ async fn a_refused_call_says_what_decided_it_and_what_to_do_next() {
         })
         .collect();
 
+    let mut torn_note = squat("set-0002", 100.0, 5);
+    torn_note["note"] = json!("Big\u{0}set");
+
     let given = [
         (
             "gym_create_routine",
@@ -327,9 +336,11 @@ async fn a_refused_call_says_what_decided_it_and_what_to_do_next() {
         ),
         ("gym_last_time", json!({"exerciseId": "ex_other"})),
         ("gym_get_last_times", json!({"exerciseIds": []})),
+        ("gym_get_last_times", json!({"exerciseIds": ["back-squat"]})),
         ("gym_get_stats", json!({"exerciseId": ""})),
+        ("gym_get_stats", json!({"exerciseId": "ex_other"})),
         ("gym_list_notes", json!([])),
-        ("gym_list_bodyweight", json!({"from": "yesterday"})),
+        ("gym_list_bodyweight", json!({"from": "2026-13-01"})),
         (
             "gym_create_routine",
             json!({"id": "routine-2", "name": "Big day", "position": 0, "entries": [
@@ -342,11 +353,14 @@ async fn a_refused_call_says_what_decided_it_and_what_to_do_next() {
         ),
         ("gym_update_exercise", json!({"exerciseId": "back-squat"})),
         (
+            "gym_update_exercise",
+            json!({"exerciseId": "back-squat", "name": "Big squat", "requestId": "request\u{0}1"}),
+        ),
+        (
             "gym_save_note",
             json!({"id": "note-0001", "title": "Big goal", "body": "Squat 300 kg."}),
         ),
         ("gym_share_session", json!({"sessionId": "short"})),
-        ("gym_revoke_share", json!({"sessionId": "workout-1"})),
         (
             "gym_propose_routine_change",
             json!({"id": "proposal-1", "routineId": "routine-1", "name": null, "summary": null, "entries": [
@@ -375,6 +389,10 @@ async fn a_refused_call_says_what_decided_it_and_what_to_do_next() {
         (
             "gym_log_sets",
             json!({"sessionId": "workout-2", "sets": [squat("set-0001", 100.0, 5), squat("set-0002", 100.0, 501)]}),
+        ),
+        (
+            "gym_log_sets",
+            json!({"sessionId": "workout-2", "sets": [squat("set-0001", 100.0, 5), torn_note]}),
         ),
         (
             "gym_import_session",
@@ -422,40 +440,46 @@ async fn a_refused_call_says_what_decided_it_and_what_to_do_next() {
         "refused | gym_last_time: the account has no movement ex_other. Call gym_list_exercises for the ids \
          there are.",
         "invalid-arguments | gym_get_last_times: exerciseIds is an empty list: send at least one",
+        "answer-too-long | gym_get_last_times: the answer is 579574 bytes, and one call of this tool answers \
+         262144 at most: ask for fewer ids, or for one alone with gym_get_session or gym_last_time.",
         "invalid-arguments | gym_get_stats: argument \"exerciseId\" must be a non-empty string, got \"\"",
+        "refused | gym_get_stats: the account has no movement ex_other. Call gym_list_exercises for the ids \
+         there are.",
         "invalid-arguments | gym_list_notes: arguments must be a JSON object of this tool's named arguments, \
          got array",
-        "invalid-arguments | gym_list_bodyweight: from: a day is written as 2026-01-31, and \"yesterday\" is \
-         not",
-        "load-floor | gym_create_routine: movement back-squat is loaded with 0 kg or more, and -5 is not. \
+        "invalid-arguments | gym_list_bodyweight: from: a day is one of the calendar's, written as 2026-01-31, \
+         and this one is not",
+        "load-floor | gym_create_routine: movement back-squat is loaded with 0 kg or more, and this load is below it. \
          Nothing was written. A negative load is assistance, which this movement does not take.",
         "refused | gym_create_exercise: movement back-squat is there already and is not the one sent. Nothing \
          was written. An id repeats the call it was first sent with, unchanged: anything else takes a new \
          one.",
         "invalid-arguments | gym_update_exercise: an edit names what it changes, and this one names nothing",
+        "invalid-arguments | gym_update_exercise: requestId: a request id holds no NUL character, and this one \
+         does",
         "refused | gym_save_note: note note-0001 is there already and is not the one sent. Nothing was \
          written. An id repeats the call it was first sent with, unchanged: anything else takes a new one.",
         "invalid-arguments | gym_share_session: sessionId: a workout id is 8 to 64 of A-Z, a-z, 0-9, _ and -, \
-         and \"short\" is not",
-        "refused | gym_revoke_share: workout workout-1 has no link that opens, so there is none to end.",
+         and this one is not",
         "refused | gym_propose_routine_change: routine routine-1 reads as the proposal would leave it. \
          Nothing was written. Read it with gym_list_routines, and send it back with what is to change.",
         "refused | gym_propose_routine_removal: the account holds no routine routine-9. Nothing was written. \
          Call gym_list_routines for the ids there are.",
-        "refused | gym_start_session: workout workout-2 is open. Nothing was written. Finish it first, with \
-         gym_finish_session.",
-        "refused | gym_log_set: set set-0001: workout workout-1 is over. Nothing was written. Log a workout \
-         that is over whole, with gym_import_session.",
-        "load-bound | gym_log_set: weightKg: a load lies within 2000 kg either way, and 2000.01 does not",
-        "invalid-arguments | gym_log_set: weightKg: a load is whole cents of a kilogram, and 100.005 is not",
+        "refused | gym_start_session: workout workout-2 is open. Nothing was written. A workout that is over goes \
+         in whole with gym_import_session, which leaves the open one alone.",
+        "refused | gym_log_set: set set-0001: workout workout-1 is over. Nothing was written. It takes no more \
+         sets from here. The person can add one to it in Windmill on the web.",
+        "load-bound | gym_log_set: weightKg: a load lies within 2000 kg either way, and this one does not",
+        "invalid-arguments | gym_log_set: weightKg: a load is whole cents of a kilogram, and this one is not",
         "invalid-arguments | gym_log_sets: sets[1].reps: a set's reps must be a whole number from 1 to 500, \
-         and 501 is not",
+         and this one is not",
+        "invalid-arguments | gym_log_sets: sets[1].note: a set's note holds no NUL character, and this one does",
         "refused | gym_import_session: its time crosses workout workout-1. Nothing was written. Read that one \
          with gym_get_session: this may be the same workout.",
         "refused | gym_finish_session: 1792003600001 is 600001 ms after now, which is 1792003000000. Nothing \
          was written.",
-        "refused | gym_discard_session: workout workout-2 is open. Nothing was written. Finish it first, with \
-         gym_finish_session.",
+        "refused | gym_discard_session: workout workout-2 is open. Nothing was written. Only a workout that is \
+         over is deleted: ask the person before you end one you did not start.",
     ];
     assert_eq!(sentences, expected);
 }

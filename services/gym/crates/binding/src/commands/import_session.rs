@@ -49,12 +49,12 @@ impl<W, C> ImportSession<W, C> {
         L: Locked<T>,
         W: WorkoutTable<T>,
     {
-        if !receipt.answers_import(call.sent_args()) {
+        let args = CallArgs::new(call.args());
+        let id = args.required("id", WireValue::workout_id)?;
+        if !receipt.answers(&Receipt::import(&id, call.sent_args())) {
             return Err(self.desk.repeat_differs());
         }
 
-        let args = CallArgs::new(call.args());
-        let id = args.required("id", WireValue::text)?;
         let mut set_ids = Vec::new();
         for set in args.list("sets")? {
             set_ids.push(set.required("id", WireValue::text)?);
@@ -62,12 +62,12 @@ impl<W, C> ImportSession<W, C> {
 
         let mut rows = self.desk.rows(call.intent().scope());
         self.desk.find_open(call.intent().caller(), &mut rows, locked).await?;
-        rows.find(GymType::Workout, &BTreeSet::from([id]), locked).await?;
+        rows.find(GymType::Workout, &BTreeSet::from([id.as_str()]), locked).await?;
         rows.find(GymType::Set, &set_ids.iter().copied().collect(), locked).await?;
 
         let changes = close_stale_workouts(&rows.open_workouts()?, self.desk.now(call));
 
-        let mut writes = self.desk.deltas().standing(GymType::Workout, &[id], &rows);
+        let mut writes = self.desk.deltas().standing(GymType::Workout, &[id.as_str()], &rows);
         writes.extend(self.desk.deltas().standing(GymType::Set, &set_ids, &rows));
         Ok(self.desk.answer_with(call, &changes, writes, &rows))
     }

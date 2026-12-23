@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use binding::log_tables::{SetRow, SetTable, WorkoutRow, WorkoutTable};
 use binding::receipts::{Receipt, ReceiptKind, ReceiptTable};
 use domain::ids::{MovementId, SetId, WorkoutId};
@@ -149,6 +151,19 @@ impl<H: SectionHandle> SetTable<H> for MemoryTables {
         let mut rows = SetTable::find_all(self, handle, account).await?;
         rows.retain(|row| movements.contains(row.movement()));
         Ok(rows)
+    }
+
+    async fn count_by_movements(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        movements: &[MovementId],
+    ) -> Result<BTreeMap<MovementId, usize>, StoreFault> {
+        let mut counts = BTreeMap::new();
+        for row in SetTable::find_by_movements(self, handle, account, movements).await? {
+            *counts.entry(row.movement().clone()).or_default() += 1;
+        }
+        Ok(counts)
     }
 
     async fn find_all(

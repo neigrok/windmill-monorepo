@@ -16,24 +16,13 @@ pub struct StartWorkout {
     joins_open: bool,
 }
 
-// Which workout answers a start. Only a created one takes the start's id.
-#[derive(Clone, Debug, PartialEq, Eq)]
+// The workout that answers a start, as the start leaves it. Only a created one takes the start's id.
+#[derive(Clone, Debug, PartialEq)]
 pub enum StartAnswer {
-    Created(WorkoutId),
-    Joined(WorkoutId),
-    Standing(WorkoutId),
+    Created(Workout),
+    Joined(Workout),
+    Standing(Workout),
     Deleted(WorkoutId),
-}
-
-impl StartAnswer {
-    pub fn workout(&self) -> &WorkoutId {
-        match self {
-            StartAnswer::Created(workout)
-            | StartAnswer::Joined(workout)
-            | StartAnswer::Standing(workout)
-            | StartAnswer::Deleted(workout) => workout,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -95,7 +84,12 @@ impl StartWorkout {
         let mut changes = close_stale_workouts(open, now);
 
         match held {
-            Named::Alive(_) => return Ok(Started::new(changes, StartAnswer::Standing(self.id))),
+            Named::Alive(workout) => {
+                return Ok(Started::new(
+                    changes,
+                    StartAnswer::Standing(workout.clone()),
+                ));
+            }
             Named::Dead => return Ok(Started::new(changes, StartAnswer::Deleted(self.id))),
             Named::Unknown | Named::Foreign => {}
         }
@@ -110,16 +104,15 @@ impl StartWorkout {
             }
             return Ok(Started::new(
                 changes,
-                StartAnswer::Joined(workout.id().clone()),
+                StartAnswer::Joined(workout.workout().clone()),
             ));
         }
 
-        let workout = Workout::new(self.id.clone(), self.started_at);
-        changes.add(Change::WorkoutCreated(NewWorkout::new(
-            workout,
-            self.routine.as_ref(),
-        )));
-        Ok(Started::new(changes, StartAnswer::Created(self.id)))
+        let workout = Workout::new(self.id, self.started_at);
+        let created = NewWorkout::new(workout, self.routine.as_ref());
+        let answer = StartAnswer::Created(created.workout().clone());
+        changes.add(Change::WorkoutCreated(created));
+        Ok(Started::new(changes, answer))
     }
 }
 
@@ -151,12 +144,10 @@ mod tests {
         let now = EpochMillis::new(1_800_100_000_000);
         let open = [started("workout-1", EpochMillis::new(1_800_099_000_000))];
 
+        let joined = StartAnswer::Joined(open[0].workout().clone());
         assert_eq!(
             start(true).run(&Named::Unknown, &open, now),
-            Ok(Started::new(
-                Changes::default(),
-                StartAnswer::Joined(WorkoutId::new("workout-1").unwrap())
-            ))
+            Ok(Started::new(Changes::default(), joined))
         );
 
         let refusal = start(false).run(&Named::Unknown, &open, now).unwrap_err();
@@ -180,7 +171,7 @@ mod tests {
                     },
                     Change::WorkoutCreated(NewWorkout::new(own.clone(), None)),
                 ]),
-                StartAnswer::Created(own.id().clone())
+                StartAnswer::Created(own)
             ))
         );
     }
@@ -196,16 +187,13 @@ mod tests {
 
         assert_eq!(
             answered(Named::Alive(own.clone())),
-            (true, StartAnswer::Standing(own.id().clone()))
+            (true, StartAnswer::Standing(own.clone()))
         );
         assert_eq!(
             answered(Named::Dead),
             (true, StartAnswer::Deleted(own.id().clone()))
         );
-        assert_eq!(
-            answered(Named::Foreign),
-            (false, StartAnswer::Created(own.id().clone()))
-        );
+        assert_eq!(answered(Named::Foreign), (false, StartAnswer::Created(own)));
     }
 
     #[test]

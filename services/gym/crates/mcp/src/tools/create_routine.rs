@@ -1,9 +1,7 @@
 use actions::create_routine::CreateRoutineAction;
-use actions::list_routines::ListRoutinesAction;
 use actions::reads::Reads;
 use actions::writes::Writes;
 use domain::commands::create_routine::CreateRoutine as CreateRoutineCommand;
-use domain::errors::{RecordRef, Refusal as DomainRefusal};
 use domain::ids::RoutineId;
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::Effect;
@@ -40,15 +38,7 @@ impl ToolCall for CreateRoutine {
         self,
         gym: &AccountGym<'_, R, W>,
     ) -> Result<RoutineOut, Refusal> {
-        let id = self.create.routine().id().clone();
-        gym.write(CreateRoutineAction::new(self.create)).await?;
-
-        let days = gym.read(ListRoutinesAction::new(Some(id.clone()))).await?;
-        match days.first() {
-            Some(day) => Ok(RoutineOut::from(day).without_proposal()),
-            None => Err(Refusal::Read(DomainRefusal::RecordDead(
-                RecordRef::Routine(id),
-            ))),
-        }
+        let routine = gym.write(CreateRoutineAction::new(self.create)).await?;
+        Ok(RoutineOut::from(&routine))
     }
 }

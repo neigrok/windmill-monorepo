@@ -8,7 +8,7 @@ use crate::ids::{
 use crate::plan::{PlanEntry, Targets};
 use crate::routine::Routine;
 use crate::time::EpochMillis;
-use crate::values::{Name, Revision};
+use crate::values::{Name, Revision, Words};
 use crate::workout::LoggedWorkout;
 
 // Where a change was asked for: the app's own Coach, or an agent the person connected.
@@ -35,7 +35,7 @@ impl Door {
 pub struct ProposalSource {
     door: Door,
     connection: String,
-    agent: String,
+    agent: Words,
     thread: Option<ThreadId>,
 }
 
@@ -49,7 +49,7 @@ impl ProposalSource {
         ProposalSource {
             door,
             connection: connection.unwrap_or_default(),
-            agent: agent.unwrap_or_default(),
+            agent: agent.map(Words::new).unwrap_or_default(),
             thread,
         }
     }
@@ -79,7 +79,7 @@ impl ProposalSource {
 
     // A device proposes for its own Coach alone, and names no connection and no agent.
     pub fn is_a_device_s(&self) -> bool {
-        self.door == Door::Ask && self.connection.is_empty() && self.agent.is_empty()
+        self.door == Door::Ask && self.connection().is_none() && self.agent().is_none()
     }
 
     // Whether a newer proposal from the other source takes the place of one from this source.
@@ -380,13 +380,37 @@ impl<I> Settlement<I> {
     }
 }
 
+// What a proposal was made over, frozen as it lands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProposalBase {
+    revision: Revision,
+    change_count: u32,
+}
+
+impl ProposalBase {
+    pub fn new(revision: Revision, change_count: u32) -> ProposalBase {
+        ProposalBase {
+            revision,
+            change_count,
+        }
+    }
+
+    pub fn revision(&self) -> Revision {
+        self.revision
+    }
+
+    pub fn change_count(&self) -> u32 {
+        self.change_count
+    }
+}
+
 // What every proposal is, whatever it is over: the lines it changes, who asked for them, and where it stands.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Proposal<I> {
     id: I,
     changes: Diff,
     source: ProposalSource,
-    summary: String,
+    summary: Words,
     created_at: Option<EpochMillis>,
     base_revision: Option<Revision>,
     change_count: Option<u32>,
@@ -400,7 +424,7 @@ impl<I: Clone + PartialEq> Proposal<I> {
             id,
             changes,
             source,
-            summary: String::new(),
+            summary: Words::default(),
             created_at: None,
             base_revision: None,
             change_count: None,
@@ -423,7 +447,7 @@ impl<I: Clone + PartialEq> Proposal<I> {
 
     // Why, in the words of whoever proposed it, where they gave any.
     pub fn summary(&self) -> &str {
-        &self.summary
+        self.summary.as_str()
     }
 
     pub fn created_at(&self) -> Option<EpochMillis> {
@@ -506,7 +530,10 @@ impl<I: Clone + PartialEq> Proposal<I> {
     }
 
     pub fn with_summary(self, summary: String) -> Proposal<I> {
-        Proposal { summary, ..self }
+        Proposal {
+            summary: Words::new(summary),
+            ..self
+        }
     }
 
     pub fn with_created_at(self, created_at: EpochMillis) -> Proposal<I> {
@@ -623,6 +650,31 @@ impl RoutineProposal {
     pub fn with_base_name(self, base_name: Name) -> RoutineProposal {
         RoutineProposal {
             base_name: Some(base_name),
+            ..self
+        }
+    }
+
+    // What it is made over as it lands, a rename counted among its changes; nothing where the routine has no revision.
+    pub fn base(&self, routine: &Routine) -> Option<ProposalBase> {
+        let line_change_count = self.proposal.changes().change_count(routine.entries());
+        let name_change_count = u32::from(*routine.name() != self.name);
+
+        let revision = routine.revision()?;
+        Some(ProposalBase::new(
+            revision,
+            line_change_count + name_change_count,
+        ))
+    }
+
+    pub fn with_base(self, base: &ProposalBase, base_name: Name) -> RoutineProposal {
+        let proposal = self
+            .proposal
+            .with_base_revision(base.revision())
+            .with_change_count(base.change_count());
+
+        RoutineProposal {
+            base_name: Some(base_name),
+            proposal,
             ..self
         }
     }

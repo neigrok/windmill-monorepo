@@ -43,7 +43,7 @@ pub type Engine<'c> = CorpusEngine<
 // The writes on a test engine of its own, as the service runs them on its threads.
 pub struct EngineWrites<'c> {
     engine: Engine<'c>,
-    desk: DoorDesk<PgWorkouts, PgReceipts, PgWorkoutShares>,
+    desk: DoorDesk<PgWorkouts, PgSets, PgReceipts, PgWorkoutShares>,
 }
 
 impl Writes for EngineWrites<'_> {
@@ -58,7 +58,7 @@ impl Writes for EngineWrites<'_> {
 
         let called = self.engine.engine().call(&account, None, A::NAME, &args, &admits);
         let admitted = called.await.map_err(WriteFailure::Call)?;
-        Ok(admits.answer(&admitted))
+        Ok(admits.answer(&admitted)?)
     }
 }
 
@@ -82,6 +82,7 @@ impl<'c> Gym<'c> {
         let entropy = Arc::new(MemoryEntropy::new());
         let desk = DoorDesk::new(
             binding.desk(&tables).unwrap(),
+            PgSets::new(),
             PgWorkoutShares::new(),
             entropy,
         );
@@ -126,6 +127,14 @@ impl<'c> Gym<'c> {
             DoorAnswer::Done(_) => panic!("{} is let through", A::NAME),
             DoorAnswer::Refused(refusal) => refusal.to_string(),
             DoorAnswer::Stopped { code } => panic!("the engine stops {}: {code}", A::NAME),
+        }
+    }
+
+    // What a write that failed inside tells the log.
+    pub async fn failed<A: WriteAction + 'static>(&self, action: A) -> String {
+        match self.writes.write(&self.account, action).await {
+            Ok(_) => panic!("{} is answered", A::NAME),
+            Err(failure) => failure.to_string(),
         }
     }
 

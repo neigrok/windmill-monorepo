@@ -81,18 +81,15 @@ impl ToolCall for GetStats {
         self,
         gym: &AccountGym<'_, R, W>,
     ) -> Result<StatisticsOut, Refusal> {
-        let statistics = gym.read(ReadStatisticsAction).await?;
+        let statistics = gym.read(ReadStatisticsAction::new(self.movement)).await?;
 
         let mut receipt = ReadReceipt::default();
         for week in statistics.weeks() {
             receipt.saw_week(week.week());
         }
-        let lines = statistics.movements().iter();
-        let asked = lines
-            .filter(|line| self.movement.as_ref().is_none_or(|asked| line.movement() == asked));
         Ok(StatisticsOut {
             weeks: statistics.weeks().iter().map(WeekOut::from).collect(),
-            movements: asked.map(MovementLineOut::from).collect(),
+            movements: statistics.movements().iter().map(MovementLineOut::from).collect(),
             read: TallyOut::new(&receipt),
         })
     }

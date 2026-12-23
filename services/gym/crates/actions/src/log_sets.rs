@@ -1,7 +1,7 @@
 use binding::door::held_account::HeldAccount;
 use binding::door::write_action::{Decided, Undecided, WriteAction, Written};
 use binding::door::writes::DoorWrite;
-use domain::commands::log_sets::{LogSets, LoggedBatch, SetStatus};
+use domain::commands::log_sets::{LogSets, LoggedBatch, SetOutcome};
 use domain::workout::LoggedSet;
 
 // Logs sets into an open workout, each once, all of them or none.
@@ -29,19 +29,18 @@ impl WriteAction for LogSetsAction {
         let performed = log.sets().iter().map(LoggedSet::movement).collect();
         let movements = account.find_movements(&performed).await?;
 
-        let statuses = log.run(&workout, &claims, &movements, now)?;
+        let logged = log.run(&workout, &claims, &movements, now)?;
 
-        let created: Vec<DoorWrite> = log
-            .sets()
-            .iter()
-            .zip(&statuses)
-            .filter(|(_, status)| **status == SetStatus::Created)
+        // The number a set lands with is the engine's to give, so its write names none.
+        let sent = log.sets().iter().zip(logged.sets());
+        let created: Vec<DoorWrite> = sent
+            .filter(|(_, outcome)| SetOutcome::is_created(outcome))
             .map(|(set, _)| DoorWrite::Set(set.clone()))
             .collect();
         let written = match created.is_empty() {
             true => Written::Nothing,
             false => Written::Records(created),
         };
-        Ok(Decided::new(LoggedBatch::new(statuses, &workout), written))
+        Ok(Decided::new(logged, written))
     }
 }

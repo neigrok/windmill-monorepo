@@ -1,5 +1,4 @@
 use actions::import_workout::ImportWorkoutAction;
-use actions::read_workouts::{ReadWorkoutsAction, WorkoutRead};
 use actions::reads::Reads;
 use actions::writes::Writes;
 use domain::commands::log_sets::LogSets;
@@ -56,15 +55,11 @@ impl ToolCall for ImportSession {
         self,
         gym: &AccountGym<'_, R, W>,
     ) -> Result<ImportedOut, Refusal> {
-        let workout = self.workout.clone();
-        let sets = self.sets.clone();
         let import = ImportWorkoutAction::new(self.workout, self.span, self.routine, self.sets);
         let logged = gym.write(import).await?;
 
-        let written = gym.read(ReadWorkoutsAction::written(workout.clone())).await?;
-        let stored = written.first().map(WorkoutRead::workout);
         Ok(ImportedOut {
-            logged: LoggedBatchOut::new(&workout, &sets, &logged, stored),
+            logged: LoggedBatchOut::from(&logged),
             imported: !logged.is_workout_deleted(),
         })
     }

@@ -36,7 +36,7 @@ impl<W, C> ApplyWorkoutProposal<W, C> {
         self.desk
             .find_receipt(
                 call.intent().caller(),
-                ReceiptKind::WorkoutProposal,
+                ReceiptKind::AppliedWorkoutProposal,
                 id,
                 own,
             )
@@ -85,7 +85,7 @@ impl<W, C> ApplyWorkoutProposal<W, C> {
         self.desk
             .add_receipt(
                 call.intent().caller(),
-                Receipt::workout_proposal(&id),
+                Receipt::applied_workout_proposal(&id),
                 locked,
             )
             .await?;

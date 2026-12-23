@@ -1,9 +1,7 @@
 use actions::create_movement::CreateMovementAction;
-use actions::list_movements::ListMovementsAction;
 use actions::reads::Reads;
 use actions::writes::Writes;
 use domain::commands::create_movement::CreateMovement;
-use domain::errors::Refusal as DomainRefusal;
 use domain::ids::MovementId;
 use domain::movement::{Equipment, Pattern, Step};
 use service_mcp::arguments::{ArgumentRefusal, Arguments};
@@ -50,13 +48,7 @@ impl ToolCall for CreateExercise {
         self,
         gym: &AccountGym<'_, R, W>,
     ) -> Result<MovementOut, Refusal> {
-        let id = self.create.id().clone();
-        gym.write(CreateMovementAction::new(self.create)).await?;
-
-        let movements = gym.read(ListMovementsAction).await?;
-        match movements.iter().find(|movement| *movement.id() == id) {
-            Some(movement) => Ok(MovementOut::from(movement)),
-            None => Err(Refusal::Read(DomainRefusal::UnknownMovement(id))),
-        }
+        let movement = gym.write(CreateMovementAction::new(self.create)).await?;
+        Ok(MovementOut::from(&movement))
     }
 }

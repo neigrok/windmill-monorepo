@@ -190,8 +190,7 @@ impl<'a> Consequences<'a> {
                 let changes = log_set(set, maker, workout, self.rows.movements())?;
 
                 // The engine's serial writes the number; a movement that has none left is refused here.
-                let number = self.numbers.number(set)?;
-                self.numbers.take(set, number);
+                self.numbers.numbered(set)?;
                 Ok(changes)
             }
             Write::Changed { stored, joined } => {
@@ -258,7 +257,7 @@ impl<'a> Consequences<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::changes::{Change, ProposalBase};
+    use crate::changes::Change;
     use crate::coach::{Message, Role, Thread};
     use crate::ids::{
         MessageId, MovementId, RoutineId, RoutineProposalId, SetId, ThreadId, WorkoutId,
@@ -268,7 +267,8 @@ mod tests {
     use crate::movement::{Equipment, Movements, Pattern, SeedMovement, Seeds, Step};
     use crate::plan::{Plan, PlanEntry, SetTarget, Targets};
     use crate::proposal::{
-        Diff, Door, Proposal, ProposalSource, ProposalState, RoutineIntent, Settlement,
+        Diff, Door, Proposal, ProposalBase, ProposalSource, ProposalState, RoutineIntent,
+        Settlement,
     };
     use crate::values::{HeldLoad, Name, Reps, Revision, SetNumber};
     use crate::workout::{ClosedBy, Finish};

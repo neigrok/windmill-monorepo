@@ -4,7 +4,7 @@ use crate::errors::{RecordRef, Refusal};
 use crate::ids::{SetId, WorkoutId};
 use crate::intent::{Maker, Named};
 use crate::movement::Movements;
-use crate::rules::sets::{log_set, refuse_entered_set};
+use crate::rules::sets::{SetNumbers, log_set, refuse_entered_set};
 use crate::time::EpochMillis;
 use crate::workout::{LoggedSet, LoggedWorkout};
 
@@ -20,11 +20,11 @@ impl SetClaim {
         SetClaim { held, is_same_set }
     }
 
-    // What became of the set an import brought, when the import is sent again.
-    pub fn status(&self) -> SetStatus {
-        match self.held {
-            Named::Alive(_) => SetStatus::Replayed,
-            Named::Unknown | Named::Foreign | Named::Dead => SetStatus::Deleted,
+    // What became of a set that was logged before, when it is sent again.
+    pub fn outcome(&self, id: &SetId) -> SetOutcome {
+        match &self.held {
+            Named::Alive(set) => SetOutcome::Replayed(set.clone()),
+            Named::Unknown | Named::Foreign | Named::Dead => SetOutcome::Deleted(id.clone()),
         }
     }
 
@@ -42,49 +42,85 @@ impl SetClaim {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SetStatus {
-    Created,
-    Replayed,
-    Deleted,
+// What became of a set that was sent: the set as the log holds it, or its id where it was deleted since.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SetOutcome {
+    Created(LoggedSet),
+    Replayed(LoggedSet),
+    Deleted(SetId),
 }
 
-impl SetStatus {
-    pub fn name(self) -> &'static str {
+impl SetOutcome {
+    pub fn name(&self) -> &'static str {
         match self {
-            SetStatus::Created => "created",
-            SetStatus::Replayed => "replayed",
-            SetStatus::Deleted => "deleted",
+            SetOutcome::Created(_) => "created",
+            SetOutcome::Replayed(_) => "replayed",
+            SetOutcome::Deleted(_) => "deleted",
+        }
+    }
+
+    pub fn id(&self) -> &SetId {
+        match self {
+            SetOutcome::Created(set) | SetOutcome::Replayed(set) => set.id(),
+            SetOutcome::Deleted(id) => id,
+        }
+    }
+
+    pub fn set(&self) -> Option<&LoggedSet> {
+        match self {
+            SetOutcome::Created(set) | SetOutcome::Replayed(set) => Some(set),
+            SetOutcome::Deleted(_) => None,
+        }
+    }
+
+    pub fn is_created(&self) -> bool {
+        match self {
+            SetOutcome::Created(_) => true,
+            SetOutcome::Replayed(_) | SetOutcome::Deleted(_) => false,
         }
     }
 }
 
-// What became of a batch of sets, in the order they were sent, and whether their workout is gone.
-#[derive(Clone, Debug, PartialEq, Eq)]
+// What a batch of sets came to, in the order they were sent, whether it was logged before, and whether its workout is gone.
+#[derive(Clone, Debug, PartialEq)]
 pub struct LoggedBatch {
-    statuses: Vec<SetStatus>,
+    workout: WorkoutId,
+    sets: Vec<SetOutcome>,
+    is_replayed: bool,
     is_workout_deleted: bool,
 }
 
 impl LoggedBatch {
-    pub fn new<W>(statuses: Vec<SetStatus>, workout: &Named<W>) -> LoggedBatch {
+    pub fn new(workout: WorkoutId, sets: Vec<SetOutcome>, is_replayed: bool) -> LoggedBatch {
         LoggedBatch {
-            statuses,
-            is_workout_deleted: matches!(workout, Named::Dead),
+            workout,
+            sets,
+            is_replayed,
+            is_workout_deleted: false,
         }
     }
 
-    pub fn statuses(&self) -> &[SetStatus] {
-        &self.statuses
+    pub fn with_workout_deleted(self, is_workout_deleted: bool) -> LoggedBatch {
+        LoggedBatch {
+            is_workout_deleted,
+            ..self
+        }
+    }
+
+    pub fn workout(&self) -> &WorkoutId {
+        &self.workout
+    }
+
+    pub fn sets(&self) -> &[SetOutcome] {
+        &self.sets
+    }
+
+    pub fn is_replayed(&self) -> bool {
+        self.is_replayed
     }
 
     pub fn is_workout_deleted(&self) -> bool {
         self.is_workout_deleted
-    }
-
-    // Whether the batch was logged before, so this one wrote nothing.
-    pub fn is_replayed(&self) -> bool {
-        !self.statuses.contains(&SetStatus::Created)
     }
 }
 
@@ -111,24 +147,24 @@ impl LogSets {
         &self.sets
     }
 
-    // What becomes of each set, in the order sent. `claims` are in that order too.
+    // `claims` are what stands under each set's id, in the order the sets were sent.
     pub fn run(
         &self,
         workout: &Named<LoggedWorkout>,
         claims: &[SetClaim],
         movements: &Movements,
         now: EpochMillis,
-    ) -> Result<Vec<SetStatus>, Refusal> {
+    ) -> Result<LoggedBatch, Refusal> {
         LogSets::refuse_repeated(&self.sets)?;
 
-        let mut statuses = Vec::with_capacity(self.sets.len());
+        let mut outcomes = Vec::with_capacity(self.sets.len());
         for (set, claim) in self.sets.iter().zip(claims) {
-            let status = match (&claim.held, claim.is_same_set) {
-                (Named::Unknown, None) => SetStatus::Created,
+            outcomes.push(match (&claim.held, claim.is_same_set) {
+                (Named::Unknown, None) => SetOutcome::Created(set.clone()),
                 (Named::Alive(held), Some(true)) if held.workout() == &self.workout => {
-                    SetStatus::Replayed
+                    SetOutcome::Replayed(held.clone())
                 }
-                (Named::Unknown | Named::Dead, Some(true)) => SetStatus::Deleted,
+                (Named::Unknown | Named::Dead, Some(true)) => SetOutcome::Deleted(set.id().clone()),
                 (Named::Dead, None) => {
                     return Err(Refusal::RecordDead(RecordRef::Set(set.id().clone())));
                 }
@@ -138,25 +174,27 @@ impl LogSets {
                 | (_, Some(false)) => {
                     return Err(Refusal::IdTaken(RecordRef::Set(set.id().clone())));
                 }
-            };
-            statuses.push(status);
+            });
         }
-        if !statuses.contains(&SetStatus::Created) {
-            return Ok(statuses);
+        if !outcomes.iter().any(SetOutcome::is_created) {
+            let is_workout_deleted = matches!(workout, Named::Dead);
+            return Ok(LoggedBatch::new(self.workout.clone(), outcomes, true)
+                .with_workout_deleted(is_workout_deleted));
         }
 
         let workout = workout.standing(RecordRef::Workout(self.workout.clone()))?;
-        for (set, status) in self.sets.iter().zip(&statuses) {
-            if *status == SetStatus::Created {
-                LogSets::refuse_set(set, workout, movements, now).map_err(|because| {
-                    Refusal::SetRefused {
-                        set: set.id().clone(),
-                        because: Box::new(because),
-                    }
+        let mut numbers = SetNumbers::new(&workout.sets().iter().collect::<Vec<_>>());
+        for outcome in &mut outcomes {
+            if let SetOutcome::Created(set) = outcome {
+                let logged = LogSets::refuse_set(set, workout, movements, now)
+                    .and_then(|()| numbers.numbered(set));
+                *set = logged.map_err(|because| Refusal::SetRefused {
+                    set: set.id().clone(),
+                    because: Box::new(because),
                 })?;
             }
         }
-        Ok(statuses)
+        Ok(LoggedBatch::new(self.workout.clone(), outcomes, false))
     }
 
     pub fn refuse_repeated(sets: &[LoggedSet]) -> Result<(), Refusal> {
@@ -195,7 +233,7 @@ mod tests {
     use super::*;
     use crate::ids::MovementId;
     use crate::movement::{Equipment, Pattern, SeedMovement, Seeds};
-    use crate::values::{HeldLoad, Name, Reps};
+    use crate::values::{HeldLoad, Name, Reps, SetNumber};
     use crate::workout::{ClosedBy, Finish, Workout};
 
     fn at(minute: u64) -> EpochMillis {
@@ -221,7 +259,7 @@ mod tests {
         sets: Vec<LoggedSet>,
         workout: Workout,
         claims: &[SetClaim],
-    ) -> Result<Vec<SetStatus>, Refusal> {
+    ) -> Result<LoggedBatch, Refusal> {
         let squat = SeedMovement::new(
             MovementId::new("back-squat").unwrap(),
             Name::new("Back squat"),
@@ -232,7 +270,8 @@ mod tests {
         );
         let seeds = Seeds::new(vec![squat]);
         let movements = Movements::new(&seeds, vec![], vec![]);
-        let held = Named::Alive(LoggedWorkout::new(workout, vec![]));
+        let first = set("set-0000", 100.0, 11).with_number(SetNumber::new(4).unwrap());
+        let held = Named::Alive(LoggedWorkout::new(workout, vec![first]));
 
         LogSets::new(WorkoutId::new("workout-1").unwrap(), sets).run(
             &held,
@@ -255,13 +294,15 @@ mod tests {
             ]
         };
 
+        let logged = run(sent(), workout(), &[stands.clone(), deleted, free.clone()]);
+        let outcomes = vec![
+            SetOutcome::Replayed(set("set-0001", 100.0, 20)),
+            SetOutcome::Deleted(SetId::new("set-0002").unwrap()),
+            SetOutcome::Created(set("set-0003", 100.0, 22).with_number(SetNumber::new(5).unwrap())),
+        ];
         assert_eq!(
-            run(sent(), workout(), &[stands.clone(), deleted, free.clone()]),
-            Ok(vec![
-                SetStatus::Replayed,
-                SetStatus::Deleted,
-                SetStatus::Created
-            ])
+            logged,
+            Ok(LoggedBatch::new(workout().id().clone(), outcomes, false))
         );
 
         let other = SetClaim::new(Named::Alive(set("set-0002", 90.0, 21)), Some(false));
@@ -291,7 +332,7 @@ mod tests {
                 refused(set("set-0001", 100.0, 21), workout()),
             ],
             [
-                "set set-0002: movement back-squat is loaded with 0 kg or more, and -20 is not",
+                "set set-0002: movement back-squat is loaded with 0 kg or more, and this load is below it",
                 "set set-0002: 1540000 is before the workout began, at 1600000",
                 "set set-0002: 4960000 is 360000 ms after now, which is 4600000",
                 "set set-0001: workout workout-1 is over",
@@ -305,9 +346,10 @@ mod tests {
         let finished = workout().with_finish(Finish::new(at(30), Some(ClosedBy::Finish)));
         let stands = SetClaim::new(Named::Alive(set("set-0001", 100.0, 20)), Some(true));
 
+        let outcomes = vec![SetOutcome::Replayed(set("set-0001", 100.0, 20))];
         assert_eq!(
             run(vec![set("set-0001", 100.0, 20)], finished, &[stands]),
-            Ok(vec![SetStatus::Replayed])
+            Ok(LoggedBatch::new(workout().id().clone(), outcomes, true))
         );
     }
 }

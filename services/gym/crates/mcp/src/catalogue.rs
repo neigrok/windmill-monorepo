@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
+use domain::errors::RecordRef;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use service_mcp::tools::DeclaredTool;
@@ -98,6 +99,19 @@ impl Tool {
 
     pub fn public_name(self) -> String {
         format!("{}{}", Tool::PREFIX, self.name())
+    }
+
+    // Whether the tool makes a record of this kind under an id its caller chose.
+    pub fn mints(self, record: &RecordRef) -> bool {
+        match record {
+            RecordRef::Workout(_) => matches!(self, Tool::StartSession | Tool::ImportSession),
+            RecordRef::Routine(_) => self == Tool::CreateRoutine,
+            RecordRef::Movement(_) => self == Tool::CreateExercise,
+            RecordRef::Set(_)
+            | RecordRef::Note(_)
+            | RecordRef::RoutineProposal(_)
+            | RecordRef::WorkoutProposal(_) => false,
+        }
     }
 
     // "Gym · Get session": the product's word first, so a client's search groups one product's tools.
@@ -310,7 +324,8 @@ mod tests {
                 "name": "gym_revoke_share",
                 "title": "Gym \u{b7} Revoke share",
                 "description": "End a workout link now. The url stops resolving immediately, and a link that was \
-                                revoked, has expired, or never existed are one answer to whoever holds it.",
+                                revoked, has expired, or never existed are one answer to whoever holds it. A workout \
+                                with no link is answered the same: no link opens it now.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {"sessionId": {

@@ -1,9 +1,7 @@
-use actions::list_movements::ListMovementsAction;
 use actions::reads::Reads;
 use actions::update_movement::UpdateMovementAction;
 use actions::writes::Writes;
 use domain::commands::update_movement::UpdateMovement;
-use domain::errors::Refusal as DomainRefusal;
 use domain::ids::MovementId;
 use domain::movement::{Equipment, LoadCount};
 use service_mcp::arguments::Arguments;
@@ -33,14 +31,11 @@ impl ToolCall for UpdateExercise {
         let loaded = Equipment::all().map(|equipment| (equipment.name(), equipment));
         let equipment = arguments.optional_one_of("equipment", &loaded)?;
         let load_count = arguments.optional_whole("loadCount", LoadCount::new)?;
-        let request = match arguments.value("requestId") {
-            Some(_) => Some(arguments.required_string("requestId", Some(Arguments::ID_CHARS))?),
-            None => None,
-        };
+        let request = arguments.optional_request("requestId")?;
 
         Ok(Self {
             update: UpdateMovement::new(movement, name, equipment, load_count)?,
-            request: request.map(str::to_owned),
+            request,
         })
     }
 
@@ -48,13 +43,7 @@ impl ToolCall for UpdateExercise {
         self,
         gym: &AccountGym<'_, R, W>,
     ) -> Result<MovementOut, Refusal> {
-        let id = self.update.movement().clone();
-        gym.write(UpdateMovementAction::new(self.update, self.request)).await?;
-
-        let movements = gym.read(ListMovementsAction).await?;
-        match movements.iter().find(|movement| *movement.id() == id) {
-            Some(movement) => Ok(MovementOut::from(movement)),
-            None => Err(Refusal::Read(DomainRefusal::UnknownMovement(id))),
-        }
+        let movement = gym.write(UpdateMovementAction::new(self.update, self.request)).await?;
+        Ok(MovementOut::from(&movement))
     }
 }

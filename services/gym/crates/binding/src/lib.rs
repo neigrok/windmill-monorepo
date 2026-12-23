@@ -13,7 +13,6 @@ pub mod neighbours;
 pub mod projection;
 pub mod receipts;
 pub mod records;
-pub mod request_hash;
 pub mod rules;
 pub mod seeds;
 pub mod share_tables;

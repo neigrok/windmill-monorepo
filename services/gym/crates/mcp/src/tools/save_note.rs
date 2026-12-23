@@ -1,7 +1,7 @@
 use actions::reads::Reads;
 use actions::save_note::SaveNoteAction;
 use actions::writes::Writes;
-use domain::commands::save_note::SaveNote as SaveNoteCommand;
+use domain::commands::save_note::{SaveNote as SaveNoteCommand, Saved};
 use domain::ids::NoteId;
 use serde::Serialize;
 use service_mcp::arguments::Arguments;
@@ -30,6 +30,18 @@ pub struct KeptNoteOut {
     body: String,
 }
 
+impl From<&Saved> for KeptNoteOut {
+    fn from(saved: &Saved) -> Self {
+        let note = saved.note();
+        Self {
+            id: note.id().as_str().to_owned(),
+            position: saved.position(),
+            title: note.title().as_str().to_owned(),
+            body: note.body().to_owned(),
+        }
+    }
+}
+
 impl ToolCall for SaveNote {
     type Out = SavedNoteOut;
 
@@ -51,16 +63,11 @@ impl ToolCall for SaveNote {
         self,
         gym: &AccountGym<'_, R, W>,
     ) -> Result<SavedNoteOut, Refusal> {
-        let title = self.save.title().as_str().to_owned();
-        let body = self.save.body().to_owned();
-        let place = gym.write(SaveNoteAction::new(self.save)).await?;
+        let saved = gym.write(SaveNoteAction::new(self.save)).await?;
 
-        let note = KeptNoteOut {
-            id: place.note().as_str().to_owned(),
-            position: place.position(),
-            title,
-            body,
-        };
-        Ok(SavedNoteOut { saved: true, note })
+        Ok(SavedNoteOut {
+            saved: true,
+            note: KeptNoteOut::from(&saved),
+        })
     }
 }

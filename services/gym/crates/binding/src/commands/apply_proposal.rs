@@ -38,7 +38,7 @@ impl<W, C> ApplyProposal<W, C> {
         self.desk
             .find_receipt(
                 call.intent().caller(),
-                ReceiptKind::RoutineProposal,
+                ReceiptKind::AppliedRoutineProposal,
                 id,
                 own,
             )
@@ -80,7 +80,7 @@ impl<W, C> ApplyProposal<W, C> {
         self.desk
             .add_receipt(
                 call.intent().caller(),
-                Receipt::routine_proposal(&id),
+                Receipt::applied_routine_proposal(&id),
                 locked,
             )
             .await?;
