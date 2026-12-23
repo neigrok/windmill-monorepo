@@ -125,9 +125,9 @@ database prefix; its default includes the shell's process id.
 ```
 
 The Docker build runs the first gate without a database; backend CI then runs the five C++ suites
-with Postgres cases in that image against Postgres 16 with both databases. Run the Postgres recipe
-before pushing a change to a repository, write door or table. The subshell removes its databases on
-success or failure.
+with Postgres cases in that image against Postgres 16 with both databases. A change to a repository,
+write door or table gets its full run there, on the pull request; run the Postgres recipe here to chase
+a case that failed. The subshell removes its databases on success or failure.
 
 ## Signing in without mail
 
