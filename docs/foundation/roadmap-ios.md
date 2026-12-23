@@ -325,8 +325,8 @@ Share is one switch on a root (boards 09.1a to 09.2b). A roadmap gone into has n
 
 ## §8 Coach
 
-Coach is on the open screen, as the design rules: Ask Coach at the foot of the Board, the Graph and a step's page, and a
-sheet for its answers. New Step has no Coach: help with a step starts in Ask Coach.
+Coach is on the open screen, as the design rules: Ask Coach at the foot of the Board, the Graph and a step's page opens a
+chat over the whole screen, a page on the room's stack. New Step has no Coach: help with a step starts in Ask Coach.
 
 - It runs on the Coach engine's Swift libraries with roadmap's profile, and its abilities run on
   the phone's copy through `RoadmapDomain`.
@@ -334,7 +334,9 @@ sheet for its answers. New Step has no Coach: help with a step starts in Ask Coa
   in a browser is the same one on the phone.
 - Every build carries it, for a person signed in and signed out (R-2, Roadmap Coach R-11).
 - [Roadmap Coach](roadmap-coach.md) specifies it for both surfaces.
-- Its composer, a turn on the engine, a direct write's receipt, the conversation sheet, New Chat, History, What
+- A chat and a turn belong to no screen: the seat holds one chat for each thing asked about, with its conversation and its
+  draft, and a turn runs on while its chat is closed, the foot saying how it ended (`App/Sources/Roadmap/Coach/CoachChat.swift`).
+- Its composer, a turn on the engine, a direct write's receipt, the chat's page, New Chat, History, What
   Coach Read, Ask Coach from a Board row and a step's page, and the access states are built (`App/Sources/Roadmap/Coach/`);
   the proposal card, its review on the Graph and in a list, Apply as one act, and a photo are built too.
 

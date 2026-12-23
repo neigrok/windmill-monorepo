@@ -927,7 +927,8 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
 ## §13 Observability
 
 - The device emits, with no text of the person's or the model's:
-  - `roadmap_coach_opened`, with the entry it was opened from;
+  - `roadmap_coach_opened`, with the entry it was opened from and, on the iPhone, `finds`: `ask`, a chat to be typed in,
+    `turn`, the chat of the turn that runs, or `ready` or `failed`, the chat of a turn that ended out of sight;
   - `roadmap_coach_ask_refused`, with its reason, when a question could not be asked: offline, or an
     access state;
   - `roadmap_coach_turn`, with the turn's end state (§9), whether it was truncated, its refusal

@@ -9,9 +9,9 @@ is set aside ([Roadmap on iOS](../../foundation/roadmap-ios.md) R-13).
 
 Built from F: the bar with the title menu and one button for the other view, the Board of two-line rows, Locked's five
 nearest and Done on a list of its own, the foot, Find with its kinds, several steps selected, Roadmap Details, a
-roadmap gone into, a reader's cover, and deletes that ask once and are final. Built from S: a step's page with its words
-edited in place, its Details, and New Step. Not built: Coach on a full screen (F.11
-to F.17, F.30, F.33, F.34), which opens its sheet until then. [Roadmap on iOS](../../foundation/roadmap-ios.md) §13 lists the rest.
+roadmap gone into, a reader's cover, deletes that ask once and are final, and Coach over the whole screen. Built from S: a
+step's page with its words edited in place, its Details, and New Step. Not built: an applied proposal's record (F.33, F.34).
+[Roadmap on iOS](../../foundation/roadmap-ios.md) §13 lists the rest.
 Sections 00 to 14 are on the Roadmap file's [Roadmap ·
 iOS](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=648-2) page. Each board's caption names the SwiftUI
 element of every part, and each section ends with a NOTE of its stock parts, its differences from the web and the
@@ -38,7 +38,7 @@ the whole web product to iOS under the [rendering contract](ios-redesign.md). Ho
 | 08 · Guide | [`1450:33621`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1450-33621) | Reading, adding and editing a guide, its limit, guides from above |
 | 09 · Sharing and links | [`1447:10486`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1447-10486) | Share, Export, a shared link's cover, Fork, links that cannot open; the public gallery's 09.12a and 09.12b are marked ❌ and not built on the iPhone (Roadmap on iOS R-16) |
 | 10 · Offline, sync and the account | [`1450:35596`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1450-35596) | Offline, a step that landed in a changed roadmap, a step that came back, changes set aside, limits, the sign-in and sign-out questions, a load error |
-| 11 · Coach in the room | [`1449:15828`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1449-15828) | A turn, direct writes, the conversation sheet, History, proposals and their review, a photo, access states, the room before Coach opens |
+| 11 · Coach in the room | [`1449:15828`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1449-15828) | A turn, direct writes, the conversation, History, proposals and their review, a photo, access states; the chat stands over the whole screen as section F draws it |
 | 12 · Largest text, 320 pt and iOS 18 | [`1466:38026`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1466-38026) | The fallbacks, with one table of what differs on iOS 18 |
 | 13 · Left out, and where it lives | [`1467:38794`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1467-38794) | What the room does not do, and why |
 | 14 · A roadmap opened from many places | [`1893:39599`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1893-39599) | Attach a Roadmap as an outline with its loops, a subtree's pill and Roadmap row, the way back, completion elsewhere, the delete questions, Not found |
@@ -103,13 +103,24 @@ which opens the room.
 ## Coach is on the open screen
 
 Coach is not a tab. *Ask Coach* is the foot of the Board, the Graph and a step's page, a circle beside the page's primary.
-It raises the conversation as a `.sheet` at `.medium` with the keyboard up and
-`.presentationBackgroundInteraction(.enabled(upThrough: .medium))`, so the screen behind stays live; *History* and
-*New Chat* are in the sheet's bar. While a turn runs the foot's capsule says what Coach is doing. A direct write is
-told by its receipt in the conversation, and nothing takes it back but an ordinary edit. The conversation is drawn as
-11T draws it, in the chat both rooms share (10q in [consistency](../consistency.md)). A proposal's card offers
-*Reject* and *Review*; *Review* opens the one review sheet (the diff on the Graph, *Changes* one segment away), and
-*Apply* exists only there.
+It opens a chat over the whole screen (F.11), a page pushed on the room's stack with `.navigationTransition(.zoom)`: it
+grows out of the button and goes back into it by the back button, the edge swipe or a swipe down, and with Reduce Motion
+the two fade into each other. The bar holds *Coach* over what the chat is about, *History* and *New Chat*; the field
+names the step it is about, *Ask about Read the wind…*.
+
+- **There is one chat for each thing asked about**: the open roadmap, one step, a roadmap gone into, or every roadmap. Its
+  conversation, its words and its photo wait for the next time it opens. *Ask Coach* opens it with the keyboard up.
+- **A turn belongs to no screen.** Its chat closed, it runs on, and the foot's capsule, or the circle, says what Coach is
+  doing (F.16). Once it has ended there it says *Answer ready*, or *Coach couldn’t finish* (F.17). Either opens that chat
+  with the keyboard down, to be read, and the foot is *Ask Coach* again.
+- **A direct write is told by its receipt** in the conversation, and nothing takes it back but an ordinary edit. A receipt
+  opens its step's page over the chat, and Back returns to the line it was read on (F.15). What a turn adds to the Board
+  comes into view once the chat closes.
+- **History** is a page over the chat. A conversation picked there takes the chat's place, and *Delete* on its row asks
+  once, naming the suggested changes that go with it (F.30).
+- **The conversation** is drawn as 11T draws it, in the chat both rooms share (10q in [consistency](../consistency.md)).
+- **A proposal's card** offers *Reject* and *Review*. *Review* opens the one large sheet over the chat, the changes on
+  the Graph and *Changes* one segment away, and *Apply* exists only there.
 
 ## Rules of the room
 
