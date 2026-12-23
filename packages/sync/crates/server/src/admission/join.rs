@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use sync_core::delta::{Delta, TextBase, TextWrite};
@@ -13,10 +14,11 @@ use sync_core::stamp::{ServerStamp, Stamp};
 use sync_core::text::merge::MergedText;
 
 use crate::admission::working::{HeadWrite, HeldRow, JoinedRecord, Pending, Records, Working};
-use crate::ports::product::{IntentDelta, ServerDelta, WriteStamp};
+use crate::ports::product::{HistoryWrite, IntentDelta, ServerDelta, WriteStamp};
 use crate::ports::runtime::Compute;
 use crate::ports::store::{Revision, RevisionKey, TextField};
 use crate::refusal::{Refusal, RefusalCode};
+use crate::revisions::HistoryChange;
 
 // One pass of step 9 under its minted stamp; it owns the working set, so it runs off the loop whole.
 #[derive(Debug)]
@@ -186,10 +188,11 @@ impl<'j> JoinedSoFar<'j> {
         let mut after = joined.after();
         let type_decl = Arc::clone(after.type_decl());
 
-        // A head this admission wrote has no committed rev: no base names it and nothing archives it.
+        // A head this admission wrote has no committed rev: no base names it and no history takes it.
         let seq = self.working.next_seq(address.scope());
         let is_committed = |head: &Text| head.rev() > Seq::ZERO && head.rev() < seq;
-        let mut archived = Vec::new();
+        let mut histories = BTreeMap::new();
+        let merge_history = HistoryWrite::Archive(Object::default());
         for (field_id, write) in pending.texts() {
             let Some(field) = type_decl.field_by_id(field_id) else {
                 unreachable!("a delta writes texts of its own type's fields alone");
@@ -207,19 +210,32 @@ impl<'j> JoinedSoFar<'j> {
             }
 
             let unmoved = head.text() == stored.text() && head.merged() == stored.merged();
-            let archive = match write {
+            let history = match write {
                 HeadWrite::Merge(_) if unmoved => continue,
-                HeadWrite::Merge(_) => Some(Object::default()),
-                HeadWrite::Replace(replacement) => replacement.archive_for(stored.text()).cloned(),
+                HeadWrite::Merge(_) => &merge_history,
+                HeadWrite::Replace(replacement) => replacement.history(),
             };
             let Ok(written) = after.with_text(field, head) else {
                 unreachable!("a text write names a text field of its record's own type");
             };
             after = written;
-            if let Some(archive) = archive.filter(|_| is_committed(&stored)) {
-                let key = RevisionKey::new(text_field, stored.rev());
+
+            let archived = |archive: &Object| {
+                let key = RevisionKey::new(text_field.clone(), stored.rev());
                 let archived_at = self.working.server_now();
-                archived.push(Revision::new(key, stored.text(), archive, archived_at));
+                let revision = Revision::new(key, stored.text(), archive.clone(), archived_at);
+                HistoryChange::Archived(revision)
+            };
+            let change = match history {
+                HistoryWrite::Archive(archive) => is_committed(&stored).then(|| archived(archive)),
+                HistoryWrite::ArchiveNonempty(archive) => {
+                    let is_kept = is_committed(&stored) && !stored.text().is_empty();
+                    is_kept.then(|| archived(archive))
+                }
+                HistoryWrite::Forget => Some(HistoryChange::Forgotten),
+            };
+            if let Some(change) = change {
+                histories.insert(text_field, change);
             }
         }
 
@@ -261,7 +277,7 @@ impl<'j> JoinedSoFar<'j> {
 
         let record = record
             .with_earlier(joined_before)
-            .with_archived(archived)
+            .with_histories(histories)
             .with_write(identified.op(), pending.source())
             .with_parent(parent);
         Ok(record)
@@ -271,7 +287,7 @@ impl<'j> JoinedSoFar<'j> {
         delta.stamped(self.minted).map_err(|_| Refusal::new(RefusalCode::Invalid))
     }
 
-    // The head a write merges to over its base: a text, or a kept revision this admission did not write.
+    // The head a write merges to over its base: a text, or a kept revision this admission neither wrote nor forgot.
     fn merged(
         &self,
         text_field: &TextField,
@@ -284,8 +300,11 @@ impl<'j> JoinedSoFar<'j> {
                 return Err(Refusal::new(RefusalCode::BaseUnknown));
             }
             TextBase::Rev(rev) => {
+                let joined_before = self.records.get(text_field.row());
+                let history = joined_before.and_then(|joined| joined.histories().get(text_field));
+                let is_forgotten = history == Some(&HistoryChange::Forgotten);
                 let key = RevisionKey::new(text_field.clone(), *rev);
-                self.working.revision(&key).map(Revision::text)
+                self.working.revision(&key).filter(|_| !is_forgotten).map(Revision::text)
             }
             TextBase::Text(_) => None,
         };
@@ -321,6 +340,15 @@ mod tests {
     fn probe() -> Registry {
         let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
         Registry::load(&Json::parse(document).unwrap()).unwrap()
+    }
+
+    // The heads a record's joins put into its texts' histories.
+    fn archived(record: &JoinedRecord) -> Vec<&Revision> {
+        let archived = record.histories().values().filter_map(|change| match change {
+            HistoryChange::Archived(revision) => Some(revision),
+            HistoryChange::Forgotten => None,
+        });
+        archived.collect()
     }
 
     #[test]
@@ -418,7 +446,8 @@ mod tests {
             let working = working.with_identified(identified);
 
             let id = RecordId::new(&Json::String("oak".into())).unwrap();
-            let replacement = TextReplacement::new("Same memo", false, Object::default());
+            let history = HistoryWrite::Archive(Object::default());
+            let replacement = TextReplacement::new("Same memo", history);
             let replaced = CommandDelta::new(ServerDelta::new(Arc::clone(mark), id))
                 .with_replacement(memo, replacement)
                 .unwrap();
@@ -436,7 +465,7 @@ mod tests {
             };
             let text = record.after().record().text(memo).unwrap().clone();
             let archived: Vec<String> =
-                record.archived().iter().map(|revision| revision.text().to_string()).collect();
+                archived(record).iter().map(|revision| revision.text().to_string()).collect();
             (record.changed(), text, archived)
         };
 
@@ -462,7 +491,7 @@ mod tests {
         let server_now = EpochMs::new(1_000_000).unwrap();
         let mark = registry.type_decl("mark").unwrap();
         let memo = mark.field("memo").unwrap();
-        let replaced = |stored: &str, text: &str, archive_nonempty: bool| {
+        let replaced = |stored: &str, text: &str, history: fn(Object) -> HistoryWrite| {
             let intent = Json::parse(
                 br#"{"scope": "self/overlay/b_00000001", "cmd": {"name": "probe.captureOverlay", "args": {}}}"#,
             )
@@ -488,7 +517,7 @@ mod tests {
             };
             let replaced =
                 CommandDelta::new(ServerDelta::new(Arc::clone(mark), RecordId::named("oak")))
-                    .with_replacement(memo, TextReplacement::new(text, archive_nonempty, archive))
+                    .with_replacement(memo, TextReplacement::new(text, history(archive)))
                     .unwrap();
             let mut effects = Effects::new();
             effects.push(scope.clone(), replaced);
@@ -500,17 +529,17 @@ mod tests {
             let Some(record) = working.records().in_order().next() else {
                 unreachable!("the pass joined the mark");
             };
-            let archived = record.archived().iter().map(|revision| {
+            let archived = archived(record).into_iter().map(|revision| {
                 let archive = Canonical::new(&Json::Object(revision.archive().clone()));
                 format!("{:?} with {}", revision.text(), archive.as_str())
             });
             Ok(archived.collect::<Vec<String>>())
         };
 
-        let at_the_bound = replaced("Big memo", &"a".repeat(40), true);
-        let past_the_bound = replaced("Big memo", &"a".repeat(41), true);
-        let over_an_empty_head = replaced("", "Big memo", true);
-        let archiving_an_empty_head = replaced("", "Big memo", false);
+        let at_the_bound = replaced("Big memo", &"a".repeat(40), HistoryWrite::ArchiveNonempty);
+        let past_the_bound = replaced("Big memo", &"a".repeat(41), HistoryWrite::ArchiveNonempty);
+        let over_an_empty_head = replaced("", "Big memo", HistoryWrite::ArchiveNonempty);
+        let archiving_an_empty_head = replaced("", "Big memo", HistoryWrite::Archive);
 
         let big_memo = r#""Big memo" with {"reason":"Synthetic"}"#.to_string();
         let empty = r#""" with {"reason":"Synthetic"}"#.to_string();
@@ -561,7 +590,7 @@ mod tests {
             };
             let head = record.after().record().text(memo).cloned();
             let archived: Vec<u64> =
-                record.archived().iter().map(|revision| revision.key().rev().get()).collect();
+                archived(record).iter().map(|revision| revision.key().rev().get()).collect();
             (head, archived)
         };
 
@@ -625,8 +654,8 @@ mod tests {
             let Some(record) = working.records().in_order().next() else {
                 unreachable!("both passes joined the mark");
             };
-            let archived = record.archived().iter();
-            let archived: Vec<(u64, String)> = archived
+            let archived: Vec<(u64, String)> = archived(record)
+                .iter()
                 .map(|revision| (revision.key().rev().get(), revision.text().to_string()))
                 .collect();
             Ok(archived)
@@ -637,5 +666,88 @@ mod tests {
 
         assert_eq!(by_text, Ok(vec![(1, "Big memo".to_string())]));
         assert_eq!(by_rev, Err(Refusal::new(RefusalCode::BaseUnknown)));
+    }
+
+    #[test]
+    fn a_text_forgotten_keeps_no_head_whichever_write_came_first_and_leaves_a_later_one_no_base() {
+        let registry = probe();
+        let john = AccountId::new("John Doe").unwrap();
+        let server = Origin::Server { request: None };
+        let server_now = EpochMs::new(1_000_000).unwrap();
+        let mark = registry.type_decl("mark").unwrap();
+        let memo = mark.field("memo").unwrap();
+        let written = |writes: &[&str]| {
+            let intent = Json::parse(
+                br#"{"scope": "self/overlay/b_00000001", "cmd": {"name": "probe.captureOverlay", "args": {}}}"#,
+            )
+            .unwrap();
+            let intent = shape::check(&registry, &john, &server, &intent, server_now).unwrap();
+
+            let head = ScopeHead::overlay(john.clone(), TreeId::new("b_00000001").unwrap())
+                .with_seq(Seq::new(2).unwrap());
+            let scope = head.key().clone();
+            let row = Json::parse(
+                br#"{"t": "mark", "id": "oak", "x": {"memo": {"text": "Memo 2", "rev": 2, "merged": false}},
+                    "seq": 2, "rc": 1000, "ru": 1000}"#,
+            )
+            .unwrap();
+            let row = StoredRow::new(scope.clone(), &Row::decode(&registry, &row).unwrap());
+            let text_field = TextField::new(row.address().clone(), memo.id());
+            let first_rev = RevisionKey::new(text_field, Seq::new(1).unwrap());
+            let replaced_at = EpochMs::new(1000).unwrap();
+            let kept = Revision::new(first_rev, "Memo 1", Object::default(), replaced_at);
+            let working = Working::new(&john, intent, server_now)
+                .with_locked(vec![HeldScope::new(head, LockMode::NoKeyUpdate, false)])
+                .with_rows(vec![row])
+                .unwrap()
+                .with_revisions(vec![kept]);
+
+            let mut effects = Effects::new();
+            for write in writes {
+                let delta = ServerDelta::new(Arc::clone(mark), RecordId::named("oak"));
+                let delta = CommandDelta::new(delta);
+                let archive = HistoryWrite::Archive(Object::default());
+                let over_the_first = TextBase::Rev(Seq::new(1).unwrap());
+                let delta = match *write {
+                    "forget" => {
+                        let forgotten = TextReplacement::new("", HistoryWrite::Forget);
+                        delta.with_replacement(memo, forgotten)
+                    }
+                    "replace" => {
+                        delta.with_replacement(memo, TextReplacement::new("Memo 3", archive))
+                    }
+                    "merge" => delta.with_text(memo, TextWrite::new("Memo 3", over_the_first)),
+                    other => unreachable!("no write is named {other}"),
+                };
+                effects.push(scope.clone(), delta.unwrap());
+            }
+            let effects = ScopedEffects::commanded(&scope, &effects);
+            let appended = identity::apply_effects(&working, &effects).unwrap();
+            let working = working.with_appended(appended);
+
+            let working = JoinPass::new(working, None, MAX_RECORD_BYTES).run()?;
+            let Some(record) = working.records().in_order().next() else {
+                unreachable!("the pass joined the mark");
+            };
+            let head = record.after().record().text(memo).unwrap().text().to_string();
+            let changes = record.histories().values().map(|change| match change {
+                HistoryChange::Archived(revision) => format!("keeps {}", revision.text()),
+                HistoryChange::Forgotten => "forgotten".to_string(),
+            });
+            Ok((head, changes.collect::<Vec<String>>()))
+        };
+
+        let left = |head: &str, change: &str| Ok((head.to_string(), vec![change.to_string()]));
+        assert_eq!(written(&["replace"]), left("Memo 3", "keeps Memo 2"));
+        assert_eq!(written(&["forget"]), left("", "forgotten"));
+        assert_eq!(written(&["forget", "forget"]), left("", "forgotten"));
+        assert_eq!(written(&["forget", "replace"]), left("Memo 3", "forgotten"));
+        assert_eq!(written(&["replace", "forget"]), left("", "forgotten"));
+        assert_eq!(written(&["merge", "forget"]), left("", "forgotten"));
+
+        let over_a_forgotten_base = written(&["forget", "merge"]);
+        let base_unknown = Err(Refusal::new(RefusalCode::BaseUnknown));
+        assert_eq!(written(&["replace", "merge"]).map(|_| ()), Ok(()));
+        assert_eq!(over_a_forgotten_base, base_unknown);
     }
 }

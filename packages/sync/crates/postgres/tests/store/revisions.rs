@@ -138,7 +138,7 @@ async fn both_stores_keep_of_a_journals_replaced_texts_what_its_vectors_keep() {
     .await;
 }
 
-// Each bound alone, then all: ties of time and rev, a clock that steps back, texts put again and dropped, two scopes.
+// Each bound alone, then all: ties of time and rev, a clock set back, texts put again, dropped and forgotten, two scopes.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_budget_keeps_the_same_texts_in_both_stores_through_random_lives() {
@@ -150,7 +150,7 @@ async fn a_budget_keeps_the_same_texts_in_both_stores_through_random_lives() {
                 ("card", "big-task", "body"),
                 ("card", "big-task", "title"),
                 ("card", "Small-task", "title"),
-                ("mark", "big-task", "memo"),
+                ("meta", "big-task", "title"),
             ] {
                 let type_decl = store.registry().type_decl(type_name).unwrap();
                 let id = RecordId::new(&Json::String(id.into())).unwrap();
@@ -179,6 +179,7 @@ async fn a_budget_keeps_the_same_texts_in_both_stores_through_random_lives() {
 
         let mut mismatches = Vec::new();
         let mut pruned = [0; 5];
+        let mut forgotten_count = 0;
         for (at, budget) in budgets.iter().enumerate() {
             let memory = empty_memory(&store);
             sqlx::raw_sql("truncate sync.text_revisions").execute(&pool).await.unwrap();
@@ -208,6 +209,12 @@ async fn a_budget_keeps_the_same_texts_in_both_stores_through_random_lives() {
                 }
                 let is_pruned = next(5) > 0;
 
+                let mut forgotten = BTreeSet::new();
+                if next(6) == 0 {
+                    forgotten.insert(fields[usize::try_from(next(8)).unwrap()].clone());
+                    forgotten.insert(fields[usize::try_from(next(8)).unwrap()].clone());
+                }
+
                 let batches = || {
                     let mut batch = Batch::new();
                     for head in &heads {
@@ -218,6 +225,9 @@ async fn a_budget_keeps_the_same_texts_in_both_stores_through_random_lives() {
                     }
                     if let Some(key) = dropped {
                         batch.drop_revision(key.clone());
+                    }
+                    for field in &forgotten {
+                        batch.forget_text(field.clone());
                     }
                     if is_pruned {
                         let prune = BudgetPrune::new(*budget, replaced.clone(), archived_at);
@@ -230,15 +240,20 @@ async fn a_budget_keeps_the_same_texts_in_both_stores_through_random_lives() {
                 if in_memory != in_postgres {
                     mismatches.push(format!("budget {at} at step {step}"));
                 }
-                let standing: BTreeSet<&RevisionKey> =
+                let mut standing: BTreeSet<&RevisionKey> =
                     held.iter().map(Revision::key).chain(puts.keys()).collect();
-                pruned[at] += standing.len() - usize::from(dropped.is_some()) - in_memory.len();
+                standing.retain(|key| dropped != Some(*key));
+                let standing_count = standing.len();
+                standing.retain(|key| !forgotten.contains(key.field()));
+                forgotten_count += standing_count - standing.len();
+                pruned[at] += standing.len() - in_memory.len();
                 held = in_memory;
             }
         }
 
         assert_eq!(mismatches, Vec::<String>::new());
         assert!(pruned.iter().all(|pruned| *pruned > 20), "{pruned:?}");
+        assert!(forgotten_count > 100, "{forgotten_count}");
     })
     .await;
 }
