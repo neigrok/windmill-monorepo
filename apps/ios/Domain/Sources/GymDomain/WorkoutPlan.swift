@@ -224,15 +224,17 @@ extension Session {
   }
 }
 
-// What the receipt says a workout changed in its plan: the plan's diff against the one the workout started with, counted
-// as R118 counts a proposal without its name, and whether the change can be saved to the routine, only while the routine
-// stands at the revision the workout started from. The phone that made the first change kept the plan it started with. Any
-// other reads the routine as drawn, and only once the server's planRevision proves a change, so a routine that moved
-// under an unedited plan says nothing.
+// What the receipt says a workout changed in its plan: the plan's diff against the one the workout started with, the
+// places of the changes that moved, their count as R118 counts a proposal without its name, and whether the change can be
+// saved to the routine, only while the routine stands as the workout started from it: at the same revision and, on the
+// phone that made the first change and so kept the plan it started with, still reading as that plan, since an edit the log
+// has not stamped moves no revision. Any other phone reads the routine as drawn, and only once the server's planRevision
+// proves a change, so a routine that moved under an unedited plan says nothing.
 public struct PlanChanges: Equatable, Sendable {
   public enum Offer: String, Sendable { case save, routineChanged, none }
 
   public let changes: [RoutineChange]
+  public let moved: Set<Int>
   public let changeCount: Int
   public let offer: Offer
 
@@ -241,13 +243,15 @@ public struct PlanChanges: Equatable, Sendable {
     let kept = started?.routine == session?.plan?.routine ? started?.entries : nil
     let proven = session?.planRevision == nil ? nil : routine?.entries
     guard let session, let plan = session.plan, let base = kept ?? proven, plan.entries != base else {
-      changes = []; changeCount = 0; offer = .none; return
+      changes = []; moved = []; changeCount = 0; offer = .none; return
     }
     changes = RoutineChange.lines(from: base, to: plan.entries)
+    moved = Set(ProposalDiff.moves(changes, base: base).keys)
     changeCount = RoutineChange.count(changes, against: base)
     guard let routine, routine.entries != plan.entries else { offer = .none; return }
+    let readsAsStarted = kept.map { $0 == routine.entries } ?? true
     offer = switch (routine.revision, session.routineRevision) {
-    case let (now?, started?): now == started ? .save : .routineChanged
+    case let (now?, started?): now == started && readsAsStarted ? .save : .routineChanged
     default: .none
     }
   }

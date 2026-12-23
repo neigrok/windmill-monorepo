@@ -316,6 +316,12 @@ struct TrainingTests {
     #expect(try a.drawn(Session.self).isEmpty && b.drawn(Session.self).isEmpty)
     #expect(try a.notices(GymRefusal.self).isEmpty)
     #expect(try b.notices(GymRefusal.self).map(\.refusal) == [GymRefusal(Refused(.unknownRecord, subject: Self.sessionID.ref, path: .notice))])
+    let log = try b.runner.read(Session.scope) { try TrainingLog($0) }
+    #expect(try b.notices(GymRefusal.self).map { $0.isAnswered(by: log) } == [true])
+
+    // The same refusal on a phone that still draws the workout is news there.
+    let held = TrainingLog(sessions: [Session(id: Self.sessionID, startedAt: Instant(ms: Self.now))], sets: [], moment: log.moment, catalogue: log.catalogue)
+    #expect(try b.notices(GymRefusal.self).map { $0.isAnswered(by: held) } == [false])
   }
 
   @Test func importReceiptDistinguishesAnOmittedAndAnEmptyNoteDespiteIdenticalPrediction() throws {
