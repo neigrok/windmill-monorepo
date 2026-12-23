@@ -221,6 +221,17 @@ extension XCUIApplication {
   // systems and a text field on others.
   func stepField(_ identifier: String) -> XCUIElement { descendants(matching: .any).matching(identifier: identifier).firstMatch }
 
+  // Words typed as the description of a step that has none, on its page: the page has a place for one only while the
+  // keyboard is up, so the tap on the name raises it first.
+  func describeStep(_ words: String, file: StaticString = #filePath, line: UInt = #line) {
+    let description = stepField("roadmap-step-description")
+    XCTAssertFalse(description.exists, file: file, line: line)
+    stepField("roadmap-step-name").tap()
+    XCTAssertTrue(description.waitForHittable(timeout: 10), file: file, line: line)
+    description.tap()
+    description.typeText(words)
+  }
+
   // A step's Details, raised from its page's … menu.
   func openStepDetails(file: StaticString = #filePath, line: UInt = #line) {
     XCTAssertTrue(buttons["roadmap-step-more"].waitForHittable(timeout: 10), file: file, line: line)

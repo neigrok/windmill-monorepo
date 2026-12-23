@@ -62,6 +62,11 @@ import XCTest
     app.buttons["roadmap-complete"].tap()
     try stack.edit(tree, [["rename": "Tie a bowline", "to": "Tie a reef knot"]])
     app.navigationBars.buttons.element(boundBy: 0).tap()
+    // The completed row holds the Board as it was drawn, here as long as a band stands; the Graph and back settles it.
+    for view in ["Graph", "Board"] {
+      XCTAssertTrue(app.roadmapView(view).waitForHittable(timeout: 10))
+      app.roadmapView(view).tap()
+    }
     XCTAssertTrue(app.roadmapStep("Tie a reef knot").waitForExistence(timeout: 60), "the browser's rename reaches the phone")
     XCTAssertTrue(app.staticTexts["2 of 6 done"].exists)
     stack.wait("the phone's completion reaches the browser") { read in
@@ -78,11 +83,7 @@ import XCTest
     app.buttons["roadmap-new-step-create"].tap()
     XCTAssertTrue(app.roadmapStep("Reefing basics").waitForExistence(timeout: 10))
     stack.page(of: "Tie a reef knot", in: app)
-    let description = app.stepField("roadmap-step-description")
-    XCTAssertTrue(description.waitForHittable(timeout: 10))
-    description.tap()
-    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
-    description.typeText(" Practise it on the dock.")
+    app.describeStep("Practise it on the dock.")
     app.buttons["roadmap-edit-save"].tap()
     XCTAssertTrue(app.buttons["roadmap-edit-save"].waitForNonExistence(timeout: 10))
     app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -101,7 +102,7 @@ import XCTest
                   events: ["roadmap_board_step_action", "roadmap_board_create", "roadmap_step_edit", "roadmap_board_edit", "roadmap_landing"])
   }
 
-  // Roadmap on the engine §6 and INV-1: the phone types in Tie a bowline's description while a browser deletes the step. The
+  // Roadmap on the engine §6 and INV-1: the phone writes Tie a bowline's description while a browser deletes the step. The
   // delete reaches the phone with the page open, which stays with the words, says the step is gone and has no … menu; the
   // check brings the step back with them, the band says so once the phone reads it back, and the browser reads the step
   // again.
@@ -112,10 +113,7 @@ import XCTest
     XCTAssertTrue(app.staticTexts["1 of 6 done"].waitForExistence(timeout: 90))
     stack.page(of: "Tie a bowline", in: app)
     let description = app.stepField("roadmap-step-description"), gone = app.stepField("roadmap-step-gone")
-    XCTAssertTrue(description.waitForHittable(timeout: 10))
-    description.tap()
-    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
-    description.typeText(" Tied with eyes closed.")
+    app.describeStep("Tied with eyes closed.")
     XCTAssertTrue(app.buttons["roadmap-step-more"].exists && !gone.exists)
 
     try stack.edit(tree, [["delete": "Tie a bowline"]])
