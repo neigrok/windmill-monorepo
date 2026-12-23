@@ -5,7 +5,7 @@ import SyncCore
 
 // The training log as one read finds it. Each type is listed once as the phone holds it and once as the room draws it, the
 // counts are taken from those lists, and the queue is read once. Only a proposal the lifter has not decided asks for more:
-// the domain's Apply rule loads what it judges it by, for a workout proposal the sets and the movements again.
+// the domain's Apply rule loads what it judges it by, for a workout proposal its own workout and the movements again.
 nonisolated struct GymRead {
   let isAnonymous: Bool
   let log: TrainingLog
