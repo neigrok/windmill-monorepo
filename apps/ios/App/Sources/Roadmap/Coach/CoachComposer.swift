@@ -21,7 +21,7 @@ struct CoachComposer: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: RoomSpace.related) {
-      if let notice = coach.notice { CoachNoticeBand(notice: notice, coach: coach, app: app) }
+      if let notice = chat.notice { CoachNoticeBand(notice: notice, coach: coach, app: app) }
       if typing.wrappedValue, coach.running == nil, chat.field.isEmpty { suggestions }
       CoachCapsule(isTyping: typing.wrappedValue) {
         if let picture = chat.picture { draft(picture) }
@@ -38,20 +38,20 @@ struct CoachComposer: View {
         Task {
           defer { library = nil }
           do {
-            guard let data = try await item.loadTransferable(type: Data.self) else { return coach.photoFailed(from: .library, unexpected: false) }
+            guard let data = try await item.loadTransferable(type: Data.self) else { return coach.photoFailed(from: .library, unexpected: false, in: chat) }
             await coach.attach(data, from: .library, to: chat)
-          } catch { coach.photoFailed(from: .library, unexpected: true) }
+          } catch { coach.photoFailed(from: .library, unexpected: true, in: chat) }
         }
       }
       .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.image]) { chosen in
-        guard case .success(let url) = chosen else { return coach.photoFailed(from: .file, unexpected: true) }
+        guard case .success(let url) = chosen else { return coach.photoFailed(from: .file, unexpected: true, in: chat) }
         let opened = url.startAccessingSecurityScopedResource()
         defer { if opened { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url) else { return coach.photoFailed(from: .file, unexpected: true) }
+        guard let data = try? Data(contentsOf: url) else { return coach.photoFailed(from: .file, unexpected: true, in: chat) }
         Task { await coach.attach(data, from: .file, to: chat) }
       }
       .fullScreenCover(isPresented: $takingPhoto) {
-        CameraPicker(took: { data in Task { await coach.attach(data, from: .camera, to: chat) } }, failed: { coach.photoFailed(from: .camera, unexpected: true) },
+        CameraPicker(took: { data in Task { await coach.attach(data, from: .camera, to: chat) } }, failed: { coach.photoFailed(from: .camera, unexpected: true, in: chat) },
                      close: { takingPhoto = false }).ignoresSafeArea()
       }
   }

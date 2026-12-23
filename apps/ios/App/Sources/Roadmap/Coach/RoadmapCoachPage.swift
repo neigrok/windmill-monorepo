@@ -166,7 +166,7 @@ struct CoachThreadView: View {
     // An answer that ended with nothing to show for it says how it ended, one an earlier version of the app left running in
     // its New step form among them; the last one's notice says it over the composer while it stands there.
     let isSilent = text.isEmpty && proposals.isEmpty && message.receipts?.isEmpty != false
-    let isNoticed = coach.notice != nil && message.id == conversation.messages.last?.id
+    let isNoticed = chat.notice != nil && message.id == conversation.messages.last?.id
     if message.state != .running, isSilent, !isNoticed { rows.append(.piece(.ended(message.id, message.state))) }
     return rows
   }

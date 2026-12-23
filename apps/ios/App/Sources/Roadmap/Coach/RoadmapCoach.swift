@@ -168,12 +168,11 @@ import WindmillPlatform
   // The chats of the seat, by what each is about.
   @ObservationIgnored var chats: [About: Chat] = [:]
   var running: Running?
-  // How the last turn ended, until its chat is opened.
-  var ended: Ended?
+  // How many turns ended while the app lives, by which the last of them is known.
+  @ObservationIgnored var endings = 0
   var reviewing: Review?
   // The running answer's words as the engine hands them over, ahead of its record.
   var live: (message: ID<CoachMessage>, text: String)?
-  var notice: Notice?
   // The ask to turn Coach on a send raised over its chat, with the suggestion's words it sends, none for the field's.
   private(set) var raisedAsk: (ask: AiAsk, chat: Chat, words: String?)?
   // How many times the room has read its records: what a screen of Coach's draws again by, since it reads the copy through
@@ -213,11 +212,11 @@ import WindmillPlatform
 
   // Engine §7: before a question is sent, the allowance says whether one could be asked about it; while Coach is not turned
   // on, it is not read.
-  func readAllowance(about: About) async {
-    guard services.answers.coach.isOn, let seat = try? seat(), notice == nil || notice == .offline else { return }
-    guard let profile = try? profile.profile(seat: seat.kind, about: about.treeId, writes: writes(about: about)) else { return }
+  func readAllowance(in chat: Chat) async {
+    guard services.answers.coach.isOn, let seat = try? seat(), chat.notice == nil || chat.notice == .offline else { return }
+    guard let profile = try? profile.profile(seat: seat.kind, about: chat.about.treeId, writes: writes(about: chat.about)) else { return }
     guard let allowance = try? await engine.client.allowance(profile: profile, seat: seat), let code = try? allowance.member("code").asString() else { return }
-    notice = code == "ok" ? nil : Notice(code: code, allowance: AiAllowance(service: allowance), signedIn: seat.kind == .bound)
+    chat.notice = code == "ok" ? nil : Notice(code: code, allowance: AiAllowance(service: allowance), signedIn: seat.kind == .bound)
   }
 
   // Send (11.2): the question leaves the field and a turn opens its records and runs. With no connection, a seat the phone
@@ -232,13 +231,13 @@ import WindmillPlatform
       if stands(chat.about, showing: chat.thread) { raisedAsk = (ask, chat, words) }
       return
     }
-    guard online() else { return refuse(.offline) }
+    guard online() else { return refuse(.offline, in: chat) }
     // An anonymous seat asks on the installation's credential, taken first. The seat is read again after it: a sign-in while
     // it was taken changes the copy the turn writes to.
     let seat: Agent.Seat
     do {
       if try self.seat().kind == .anon {
-        do { try await installation() } catch { return refuse(online() ? .signIn : .offline) }
+        do { try await installation() } catch { return refuse(online() ? .signIn : .offline, in: chat) }
         // Coach turned off while the installation was taken: nothing is written, and the question stays in the field.
         guard services.ask(at: .sendToCoach) == nil else { return }
       }
@@ -279,9 +278,7 @@ import WindmillPlatform
     asked = (question, picture)
     chat.field = ""
     if picture != nil { chat.picture = nil }
-    notice = nil
-    chat.thread = turn.thread
-    ended = nil
+    (chat.thread, chat.ended, chat.notice) = (turn.thread, nil, nil)
     running = Running(turn: turn, chat: chat, line: Self.line(of: nil))
     let input = TurnInput(turnId: turn.coach.description, seat: seat, question: question,
                           pictures: picture.map { [Agent.Picture(pictureId: $0.id, mediaType: "image/jpeg", bytes: [UInt8]($0.model))] } ?? [])
@@ -309,7 +306,7 @@ import WindmillPlatform
   }
 
   // A turn ended, as the engine says or as the seat it ran under is about to change: its question given back to its chat's
-  // field where it never began, its refusal said where a cap or a door stopped it, with the allowance that refusal came
+  // field where it never began, its refusal said there where a cap or a door stopped it, with the allowance that refusal came
   // with, its tool host closed, and how it ended kept for the foot to say where the person is elsewhere.
   func finished(_ turn: RoadmapDomain.OpenTurn.Turn, in chat: Chat, end: TurnEnd?) {
     guard running?.turn == turn else { return }
@@ -334,21 +331,23 @@ import WindmillPlatform
     if let end, end.state == .failed || withdrawn {
       let failure = engine.client.failure.flatMap { $0.code == end.code ? $0 : nil }
       let refused = Notice(code: end.code, allowance: AiAllowance(service: failure?.allowance), signedIn: (try? seat())?.kind == .bound)
-      notice = refused
+      // One that ended in a conversation the person has left for another says nothing over that one.
+      if withdrawn || chat.thread == turn.thread { chat.notice = refused }
       if withdrawn { telemetry.event("roadmap_coach_ask_refused", properties: ["reason": refused.reason]) }
     }
 
     // A turn the person stopped has nothing to say.
     guard end?.state != .stopped else { return }
     let answered = !withdrawn && (end?.state == .completed || end?.state == .declined)
-    let ended = Ended(about: chat.about, thread: withdrawn ? chat.thread : turn.thread, outcome: answered ? .ready : .failed)
-    guard !isRead(ended) else { return }
-    self.ended = ended
+    endings += 1
+    let ended = Ended(thread: withdrawn ? chat.thread : turn.thread, outcome: answered ? .ready : .failed, order: endings)
+    guard !isRead(ended, in: chat) else { return }
+    chat.ended = ended
     if let room, room.faces { room.say(ended.outcome.words) }
   }
 
-  func refuse(_ notice: Notice) {
-    self.notice = notice
+  func refuse(_ notice: Notice, in chat: Chat) {
+    chat.notice = notice
     telemetry.event("roadmap_coach_ask_refused", properties: ["reason": notice.reason])
   }
 
@@ -415,18 +414,18 @@ import WindmillPlatform
       return try? CoachPhotoPreparation.modelCopy(of: original, attachment: attachment)
     }.value
     guard let prepared else {
-      notice = .photo
+      chat.notice = .photo
       return telemetry.event("roadmap_coach_picture_failed", properties: ["source": source.rawValue, "reason": "unsupported"])
     }
     chat.picture = prepared
-    if notice == .photo || notice == .photoUnloaded { notice = nil }
+    if chat.notice == .photo || chat.notice == .photoUnloaded { chat.notice = nil }
     telemetry.event("roadmap_coach_picture_added", properties: ["source": source.rawValue])
   }
 
   // A photo the library, the file or the camera could not hand over: the person reads that it could not be loaded, and an
   // error the phone did not expect is reported.
-  func photoFailed(from source: PhotoSource, unexpected: Bool) {
-    notice = .photoUnloaded
+  func photoFailed(from source: PhotoSource, unexpected: Bool, in chat: Chat) {
+    chat.notice = .photoUnloaded
     telemetry.event("roadmap_coach_picture_failed", properties: ["source": source.rawValue, "reason": "unloaded"])
     if unexpected { telemetry.failure("roadmap-coach-photo", kind: "unexpected") }
   }
@@ -672,8 +671,10 @@ import WindmillPlatform
 
   // A conversation gone leaves its chat as a new one, and no foot says how its last turn ended.
   func forget(_ thread: ID<CoachThread>) {
-    for chat in chats.values where chat.thread == thread { chat.thread = nil }
-    if ended?.thread == thread { ended = nil }
+    for chat in chats.values {
+      if chat.thread == thread { chat.thread = nil }
+      if chat.ended?.thread == thread { chat.ended = nil }
+    }
   }
 
   // MARK: - The process and the seat
@@ -731,16 +732,18 @@ import WindmillPlatform
   }
 
   // The change has finished. One called off, refused or failed leaves the seat as it was, and the chats with it: their words,
-  // their photos, the conversation open in each and the review. Any other takes them, and the pages that show them.
+  // their photos, the conversation open in each, how its last turn ended and the review. Any other takes them, and the pages that
+  // show them.
   func seatChangeFinished() {
     seatChanges = max(0, seatChanges - 1)
     guard seatChanges == 0 else { return }
     let (before, now) = (seatBefore, try? seat())
     seatBefore = nil
-    guard now != before else { return }
+    // A seat that could not be read is taken for another.
+    if let before, now == before { return }
     room?.closeChats()
     (chats, images) = ([:], [:])
-    (ended, notice, reviewing, raisedAsk) = (nil, nil, nil, nil)
+    (reviewing, raisedAsk) = (nil, nil)
   }
 
   func stopSweeping() {

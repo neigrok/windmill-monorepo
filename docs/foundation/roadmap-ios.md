@@ -334,8 +334,9 @@ chat over the whole screen, a page on the room's stack. New Step has no Coach: h
   in a browser is the same one on the phone.
 - Every build carries it, for a person signed in and signed out (R-2, Roadmap Coach R-11).
 - [Roadmap Coach](roadmap-coach.md) specifies it for both surfaces.
-- A chat and a turn belong to no screen: the seat holds one chat for each thing asked about, with its conversation and its
-  draft, and a turn runs on while its chat is closed, the foot saying how it ended (`App/Sources/Roadmap/Coach/CoachChat.swift`).
+- A chat and a turn belong to no screen: the seat holds one chat for each thing asked about, with its conversation, its
+  draft and how its last turn ended, and a turn runs on while its chat is closed, the foot saying how it ended
+  (`App/Sources/Roadmap/Coach/CoachChat.swift`).
 - Its composer, a turn on the engine, a direct write's receipt, the chat's page, New Chat, History, What
   Coach Read, Ask Coach from a Board row and a step's page, and the access states are built (`App/Sources/Roadmap/Coach/`);
   the proposal card, its review on the Graph and in a list, Apply as one act, and a photo are built too.

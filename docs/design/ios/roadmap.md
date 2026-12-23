@@ -113,7 +113,8 @@ as in every room's chat (10q in [consistency](../consistency.md)), where F.11 dr
   conversation, its words and its photo wait for the next time it opens. *Ask Coach* opens it with the keyboard up.
 - **A turn belongs to no screen.** Its chat closed, it runs on, and the foot's capsule, or the circle, says what Coach is
   doing (F.16). Once it has ended there it says *Answer ready*, or *Coach couldn’t finish* (F.17). Either opens that chat
-  with the keyboard down, to be read, and the foot is *Ask Coach* again.
+  with the keyboard down, to be read, and the foot is *Ask Coach* again. How a turn ended belongs to its chat: of two not yet
+  seen the foot says the latest, then the one before it.
 - **A direct write is told by its receipt** in the conversation, and nothing takes it back but an ordinary edit. A receipt
   opens its step's page over the chat, and Back returns to the line it was read on (F.15). In a chat opened from that
   step's own page the receipt goes back to the page and the chat closes: a step never stands twice on one stack. What a turn

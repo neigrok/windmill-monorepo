@@ -256,7 +256,7 @@ import WindmillPlatform
     #expect(answer.text == "Rig the boat. It’s open now, and Read the wind can wait.")
     #expect(answer.calls == [CoachCall(ability: CoachCall.context, treeId: phone.planted.tree.description, steps: 8, done: 2)])
     #expect(answer.receipts == [])
-    #expect(phone.coach.running == nil && phone.coach.ended == nil && phone.chat.field.isEmpty)
+    #expect(phone.coach.running == nil && phone.coach.unseen == nil && phone.chat.field.isEmpty)
     #expect(CoachThreadView.readLine(answer.calls) == "Read your roadmap · 8 steps")
     #expect(try marks(phone) == 0, "the end lets go of the mark")
     #expect(phone.coach.tools == nil, "a turn that ended keeps no tool host")
@@ -399,17 +399,17 @@ import WindmillPlatform
     #expect(phone.chat.opened == .read)
     phone.room.path = []
     await asking.value
-    let ended = phone.coach.ended
+    let ended = phone.coach.unseen
     phone.coach.ask(in: phone.room, about: read, from: .row)
     let row = phone.room.path
     phone.room.path = []
     phone.coach.ask(in: phone.room, from: .foot)
 
     #expect(running == [.coach(.init(treeId: tree), on: nil)])
-    #expect(ended == .init(about: .init(treeId: tree), thread: phone.chat.thread, outcome: .ready) && phone.chat.thread != nil)
+    #expect(ended?.chat === phone.chat && ended?.ended == .init(thread: phone.chat.thread, outcome: .ready, order: 1) && phone.chat.thread != nil)
     #expect(phone.room.said?.words == "Answer ready")
     #expect(row == [.coach(.init(treeId: tree, step: read), on: nil)])
-    #expect(phone.room.path == [.coach(.init(treeId: tree), on: nil)] && phone.chat.opened == .read && phone.coach.ended == nil)
+    #expect(phone.room.path == [.coach(.init(treeId: tree), on: nil)] && phone.chat.opened == .read && phone.coach.unseen == nil)
     #expect(events(phone, "roadmap_coach_opened").map { $0["finds"] } == ["ask", "turn", "ask", "ready"])
     #expect(["ask", "turn", "ready", "failed"].allSatisfy { TelemetryPrivacy.properties(["finds": $0])["finds"] != nil })
     phone.room.path = []
@@ -417,14 +417,66 @@ import WindmillPlatform
     #expect(phone.chat.opened == .ask, "read once, the foot asks again")
   }
 
+  // F.17: how a turn ended is its chat's own. Two that ended out of sight are said the latest first, and then the one before
+  // it, each until its chat is seen or asks again; and why one chat could not ask stands over no other.
+  @Test func eachChatKeepsHowItsOwnTurnEndedAndTheFootSaysTheLatestUnseenFirst() async throws {
+    let phone = try await phone()
+    phone.room.faces = true
+    let about = RoadmapCoach.About(treeId: phone.planted.tree.description), step = step("read", of: phone).id
+    let (roadmap, wind) = (phone.coach.chat(about: about), phone.coach.chat(about: .init(treeId: about.treeId, step: step)))
+    await phone.coach.send("What’s next?", in: roadmap)
+    phone.answering.refused = phone.answering.played.allowanceJSON
+    await phone.coach.send("How do I start?", in: wind)
+    #expect(phone.coach.unseen?.chat === wind && phone.coach.unseen?.ended.outcome == .failed)
+    #expect(wind.notice != nil && roadmap.notice == nil && wind.field == "How do I start?")
+
+    phone.coach.ask(in: phone.room, from: .foot)
+    #expect(phone.chat === wind && phone.coach.unseen?.chat === roadmap && phone.coach.unseen?.ended.outcome == .ready)
+    phone.room.path = []
+    phone.coach.ask(in: phone.room, from: .foot)
+    #expect(phone.chat === roadmap && phone.coach.unseen == nil)
+
+    phone.room.path = []
+    phone.answering.refused = nil
+    await phone.coach.send("And after it?", in: roadmap)
+    phone.coach.ask(in: phone.room, about: step, from: .row)
+    await phone.coach.send(in: wind)
+    #expect(phone.coach.unseen?.chat === roadmap, "seeing and asking in another chat leaves it unseen")
+  }
+
+  // A conversation opened in History while a turn runs stands in the turn's own chat: the turn ends unseen, says nothing over
+  // the conversation that stands, and its foot leads back to it. History offers no delete of it while Coach answers there.
+  @Test func aConversationOpenedInHistoryWhileATurnRunsHearsNothingOfIt() async throws {
+    let phone = try await phone()
+    phone.room.faces = true
+    phone.coach.ask(in: phone.room, from: .foot)
+    await phone.coach.send("What’s next?", in: phone.chat)
+    let chat = phone.chat, first = try #require(phone.coach.conversation(in: chat)?.thread)
+    chat.thread = nil
+    phone.replica.refuses.withLock { $0 = Self.ends }
+    let asking = Task { await phone.coach.send("take your time", in: chat) }
+    for _ in 0..<500 where phone.coach.running == nil { await Task.yield() }
+    let running = try #require(phone.coach.running?.turn.thread)
+
+    phone.coach.show(first, in: phone.room)
+    phone.coach.delete(running)
+    await asking.value
+
+    #expect(phone.chat === chat && chat.thread == first.id && chat.notice == nil)
+    #expect(phone.coach.unseen?.ended.thread == running && phone.coach.unseen?.ended.outcome == .failed)
+    phone.room.path = []
+    phone.coach.ask(in: phone.room, from: .foot)
+    #expect(chat.thread == running && phone.coach.unseen == nil && phone.coach.conversation(in: chat) != nil)
+  }
+
   // An answer that ends while the room is out of sight, its chat on top, is read as the room faces the person again.
   @Test func anAnswerThatEndedOverTheChatOutOfSightIsReadAsTheRoomReturns() async throws {
     let phone = try await phone()
     phone.coach.ask(in: phone.room, from: .foot)
     await phone.coach.send("What’s next?", in: phone.chat)
-    #expect(phone.coach.ended?.outcome == .ready && phone.room.said == nil)
+    #expect(phone.coach.unseen?.ended.outcome == .ready && phone.room.said == nil)
     phone.room.faces = true
-    #expect(phone.coach.ended == nil)
+    #expect(phone.coach.unseen == nil)
   }
 
   // A turn that failed out of sight says Coach couldn’t finish by the same rule, and one the person stopped says nothing.
@@ -438,11 +490,11 @@ import WindmillPlatform
     phone.room.path = []
     phone.coach.stop()
     await stopped.value
-    #expect(phone.coach.running == nil && phone.coach.ended == nil)
+    #expect(phone.coach.running == nil && phone.coach.unseen == nil)
 
     phone.replica.refuses.withLock { $0 = Self.ends }
     await phone.coach.send("What’s next?", in: chat)
-    #expect(phone.coach.ended?.outcome == .failed && phone.room.said?.words == "Coach couldn’t finish")
+    #expect(phone.coach.unseen?.ended.outcome == .failed && phone.room.said?.words == "Coach couldn’t finish")
   }
 
   // A link that sets the stack back while a turn runs closes the chat alone: the turn goes on, and the words typed since stay.
@@ -595,7 +647,7 @@ import WindmillPlatform
     phone.coach.ask(in: phone.room, from: .foot)
     phone.chat.field = "Should I add a night sail?"
     await phone.coach.send(in: phone.chat)
-    #expect(phone.chat.field == "Should I add a night sail?" && phone.coach.notice == .offline && phone.chat.thread == nil)
+    #expect(phone.chat.field == "Should I add a night sail?" && phone.chat.notice == .offline && phone.chat.thread == nil)
     #expect(try phone.runner.read(CoachThread.scope) { try $0.repository(CoachThread.self).all(in: .drawn) }.isEmpty)
     #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "offline"]])
   }
@@ -606,7 +658,7 @@ import WindmillPlatform
     phone.chat.field = "Should I add a night sail?"
     await phone.coach.send(in: phone.chat)
     #expect(phone.chat.field == "Should I add a night sail?" && phone.chat.thread == nil)
-    #expect(phone.coach.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)))
+    #expect(phone.chat.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)))
     #expect(try phone.runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).all(in: .drawn) }.isEmpty, "a turn never admitted is withdrawn")
     #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "allowanceUsed"]])
   }
@@ -624,7 +676,7 @@ import WindmillPlatform
     phone.chat.field = "Should I add a night sail?"
     await phone.coach.send(in: phone.chat)
     #expect(phone.answering.reads == 1, "the later request read the other allowance")
-    #expect(phone.coach.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)))
+    #expect(phone.chat.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)))
   }
 
   // An allowance earlier requests hold is not used up: the notice says what holds the request, in gym Coach's words since
@@ -639,8 +691,8 @@ import WindmillPlatform
       phone.coach.ask(in: phone.room, from: .foot)
       phone.chat.field = "Should I add a night sail?"
       await phone.coach.send(in: phone.chat)
-      #expect(phone.coach.notice == .allowanceHeld(signedIn: seat.kind == .bound))
-      #expect(phone.coach.notice?.words == said)
+      #expect(phone.chat.notice == .allowanceHeld(signedIn: seat.kind == .bound))
+      #expect(phone.chat.notice?.words == said)
       #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "allowanceUsed"]])
     }
   }
@@ -657,8 +709,8 @@ import WindmillPlatform
       phone.coach.ask(in: phone.room, from: .foot)
       phone.chat.field = "Should I add a night sail?"
       await phone.coach.send(in: phone.chat)
-      #expect(phone.coach.notice == .allowanceShort(signedIn: seat.kind == .bound))
-      #expect(phone.coach.notice?.words == said)
+      #expect(phone.chat.notice == .allowanceShort(signedIn: seat.kind == .bound))
+      #expect(phone.chat.notice?.words == said)
       #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "allowanceUsed"]])
     }
   }
@@ -720,7 +772,7 @@ import WindmillPlatform
     #expect(messages.filter(\.isCoach).map { [$0.state.rawValue, $0.refusal ?? "none"] } == [["failed", "none"]])
     #expect(try marks(phone) == 0)
     #expect(phone.chat.field.isEmpty)
-    #expect(phone.coach.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)))
+    #expect(phone.chat.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)))
     #expect(events(phone, "roadmap_coach_ask_refused").isEmpty)
     #expect(events(phone, "roadmap_coach_turn").map { [$0["state"], $0["code"]] } == [["failed", "subject_exhausted"]])
     #expect(phone.telemetry.failures.withLock { $0 }.map { [$0.name: $0.properties] } == [["roadmap-coach-turn": ["failure_kind": "refusal", "code": "stale"]]])
@@ -736,7 +788,7 @@ import WindmillPlatform
     await phone.coach.send(in: phone.chat)
     #expect(try phone.runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).all(in: .drawn) }.isEmpty)
     #expect(try marks(phone) == 0)
-    #expect(phone.chat.field == "Where do I start?" && phone.coach.notice == .didNotAnswer)
+    #expect(phone.chat.field == "Where do I start?" && phone.chat.notice == .didNotAnswer)
     #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "didNotAnswer"]])
     #expect(phone.telemetry.failures.withLock { $0 }.map { [$0.name: $0.properties] } == [["agent-host": ["failure_kind": "host"]]])
   }
@@ -1217,9 +1269,9 @@ import WindmillPlatform
   @Test func aFileThatIsNoPhotoIsRefusedAndTheCamerasPhotoIsPreparedAsALibrarysIs() async throws {
     let phone = try await phone()
     await phone.coach.attach(Data("not a photo".utf8), from: .file, to: phone.chat)
-    #expect(phone.chat.picture == nil && phone.coach.notice == .photo)
+    #expect(phone.chat.picture == nil && phone.chat.notice == .photo)
     await phone.coach.attach(Self.photo(), from: .camera, to: phone.chat)
-    #expect(phone.chat.picture?.width == 64 && phone.coach.notice == nil)
+    #expect(phone.chat.picture?.width == 64 && phone.chat.notice == nil)
     #expect(events(phone, "roadmap_coach_picture_added") == [["source": "camera"]])
     #expect(events(phone, "roadmap_coach_picture_failed") == [["source": "file", "reason": "unsupported"]])
     #expect(CoachComposer.sources(camera: false) == [.library, .file] && CoachComposer.sources(camera: true) == [.library, .camera, .file])
@@ -1229,12 +1281,12 @@ import WindmillPlatform
   // photo taken out of the draft is told.
   @Test func aPhotoThatCannotBeLoadedSaysSoAndOneRemovedFromTheDraftIsTold() async throws {
     let phone = try await phone()
-    phone.coach.photoFailed(from: .library, unexpected: true)
-    #expect(phone.coach.notice == .photoUnloaded && phone.chat.picture == nil)
+    phone.coach.photoFailed(from: .library, unexpected: true, in: phone.chat)
+    #expect(phone.chat.notice == .photoUnloaded && phone.chat.picture == nil)
     #expect(events(phone, "roadmap_coach_picture_failed") == [["source": "library", "reason": "unloaded"]])
     #expect(events(phone, "client_error") == [["operation": "roadmap-coach-photo", "failure_kind": "unexpected"]])
     await phone.coach.attach(Self.photo(), from: .library, to: phone.chat)
-    #expect(phone.coach.notice == nil && phone.chat.picture != nil)
+    #expect(phone.chat.notice == nil && phone.chat.picture != nil)
     phone.coach.removePhoto(from: phone.chat)
     #expect(phone.chat.picture == nil && events(phone, "roadmap_coach_picture_removed") == [[:]])
   }
@@ -1356,6 +1408,23 @@ import WindmillPlatform
     seat.withLock { $0 = Agent.Seat(kind: .anon, key: "installation") }
     phone.coach.seatChangeFinished()
     #expect(phone.coach.chats.isEmpty && phone.coach.images.isEmpty && phone.coach.reviewing == nil && phone.room.path == [])
+  }
+
+  // A seat that could not be read, before the change and after it, is taken for another: the chats of one account never stay
+  // for the next.
+  @Test func aSeatThatCannotBeReadTakesTheChats() async throws {
+    let isReadable = Mutex(true)
+    let phone = try await phone(seat: {
+      guard isReadable.withLock({ $0 }) else { throw AppFailure(message: "The account could not be read.") }
+      return Agent.Seat(kind: .bound, key: "acct-1")
+    })
+    phone.coach.ask(in: phone.room, from: .foot)
+    phone.chat.field = "Half a question"
+
+    isReadable.withLock { $0 = false }
+    await phone.coach.seatWillChange()
+    phone.coach.seatChangeFinished()
+    #expect(phone.coach.chats.isEmpty && phone.room.path == [])
   }
 
   // A conversation deleted forgets at once the photo its question kept on this phone.

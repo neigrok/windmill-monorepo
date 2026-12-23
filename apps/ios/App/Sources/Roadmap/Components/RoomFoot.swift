@@ -178,8 +178,9 @@ struct AskCoach: View {
 
   var body: some View {
     let works = coach.running != nil
-    let waits = coach.ended != nil
-    let words = coach.running?.line ?? coach.ended?.outcome.words ?? String(localized: "Ask Coach")
+    let ended = coach.unseen?.ended
+    let waits = ended != nil
+    let words = coach.running?.line ?? ended?.outcome.words ?? String(localized: "Ask Coach")
     Group {
       if fills {
         Button(action: ask) {
