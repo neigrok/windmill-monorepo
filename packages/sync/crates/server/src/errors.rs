@@ -1,4 +1,3 @@
-use std::any::Any;
 use std::error::Error;
 use std::fmt;
 use std::future::{self, Future};
@@ -165,24 +164,11 @@ impl fmt::Display for AdapterReport {
     }
 }
 
-// A panic caught where it is a failure like any other: what it said, when it said anything.
+// A panic caught where it is a failure like any other: that there was one, and nothing it said, which may be a person's words.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Panic {
-    message: Option<Box<str>>,
-}
+pub struct Panic;
 
 impl Panic {
-    // A message may quote a value of any size, and a log line takes its start.
-    pub const MAX_CHARS: usize = 500;
-
-    pub fn new(payload: &(dyn Any + Send)) -> Self {
-        let literal = payload.downcast_ref::<&str>().copied();
-        let message = literal.or_else(|| payload.downcast_ref::<String>().map(String::as_str));
-        Self {
-            message: message.map(|message| message.chars().take(Self::MAX_CHARS).collect()),
-        }
-    }
-
     // Work run to its end or to a panic, its failure then; all it held, an open transaction included, is dropped first.
     pub async fn catch<T, E: From<Self>>(work: impl Future<Output = Result<T, E>>) -> Result<T, E> {
         let mut work = pin!(work);
@@ -190,19 +176,17 @@ impl Panic {
             let polled = panic::catch_unwind(AssertUnwindSafe(|| work.as_mut().poll(context)));
             match polled {
                 Ok(polled) => polled,
-                Err(payload) => Poll::Ready(Err(E::from(Self::new(&*payload)))),
+                Err(_payload) => Poll::Ready(Err(E::from(Self))),
             }
         });
         caught.await
     }
 }
 
+// The process's own panic hook tells its place.
 impl fmt::Display for Panic {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.message {
-            Some(message) => write!(formatter, "a panic: {message}"),
-            None => formatter.write_str("a panic without a message"),
-        }
+        formatter.write_str("a panic")
     }
 }
 
@@ -1262,23 +1246,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_panic_is_the_failure_of_its_work_and_says_what_the_panic_said() {
+    async fn a_panic_is_the_failure_of_its_work_and_no_line_of_it_says_what_the_panic_said() {
         let finished = Panic::catch(async { Ok::<_, StoreFault>("Big task") }).await;
-        let said = Panic::catch(async { panic!("no such card") }).await;
-        let counted = Panic::catch(async { panic!("card {} of 3", 4) }).await;
-        let quoting = Panic::catch(async { panic!("no card {}", "a".repeat(1_000)) }).await;
+        let said = Panic::catch(async { panic!("Had tea.") }).await;
+        let quoting = Panic::catch(async { panic!("no card {}", "Had tea.") }).await;
         let silent = Panic::catch(async { panic_any(4) }).await;
 
-        let failures: [Result<(), StoreFault>; 4] = [said, counted, quoting, silent];
+        let panics: [Result<(), Panic>; 3] = [said, quoting, silent];
+        let told = panics.map(|failure| {
+            let panic = failure.unwrap_err();
+            let stored = StoreFault::from(panic.clone());
+            let asked = ActionFault::from(panic.clone());
+            format!("{panic}; {stored}; {asked}")
+        });
         assert_eq!(finished, Ok("Big task"));
         assert_eq!(
-            failures.map(|failure| failure.unwrap_err().to_string()),
-            [
-                "fault: a panic: no such card".to_string(),
-                "fault: a panic: card 4 of 3".to_string(),
-                format!("fault: a panic: no card {}", "a".repeat(492)),
-                "fault: a panic without a message".to_string(),
-            ]
+            told,
+            ["a panic; fault: a panic; the request ended in a panic"; 3]
         );
     }
 

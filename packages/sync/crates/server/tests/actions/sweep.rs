@@ -68,7 +68,7 @@ fn a_turn_logs_what_each_kind_removed_by_its_counts_and_a_kind_that_failed_with_
         [
             removed_one,
             &nothing("requests"),
-            "ERROR a sweep's batch failed kind=scopes more=false fault=fault: a panic: write 4 is past the end of the pool",
+            "ERROR a sweep's batch failed kind=scopes more=false fault=fault: a panic",
         ]
     );
 }

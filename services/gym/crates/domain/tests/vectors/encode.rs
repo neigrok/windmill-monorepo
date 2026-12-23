@@ -6,7 +6,7 @@ use domain::reads::progress::{Mark, MovementFact, PerformedSet, Progress};
 use domain::reads::record::MovementRecord;
 use domain::reads::review::{Comparison, PersonalRecord, RecordKind, Review, TopSet};
 use domain::reads::stats::Statistics;
-use domain::values::SetNumber;
+use domain::values::{Name, SetNumber};
 use domain::workout::{Finish, LoggedSet};
 use serde_json::{Map, Value, json};
 
@@ -211,7 +211,7 @@ fn set(set: &LoggedSet) -> Value {
 }
 
 pub fn record(record: &MovementRecord) -> Value {
-    let names = record.routine_names();
+    let names: Vec<&str> = record.routine_names().iter().map(Name::as_str).collect();
     let recent_days: Vec<Value> = record
         .recent_days()
         .iter()

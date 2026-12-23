@@ -119,21 +119,26 @@ held open:
 hand at once, so four of each of these:
 - **its message, parsed:** at most 200 000 marks (roadmap-service.md §7.3), which take up to 60 MiB; four at once from one
   account 231, and 32 from eight accounts 542;
-- **the roadmap it reads:** the same for every read, since each loads the whole roadmap;
+- **the roadmap it loads:** the same for every read and edit, since each loads the whole roadmap. Only two calls have
+  theirs at once, whatever accounts they are of: the next wait their turn, up to 10 s (roadmap-service.md §7.3);
 - **its answer, before it is counted and held:** at most one on each of the runtime's threads, one for each processor. The
-  longest takes some 50 MiB, the list of an account of 20 000 roadmaps. An answer past 16 MiB is counted to there and
-  never written.
+  longest takes some 50 MiB, the list of an account of 20 000 roadmaps. An answer past 16 MiB is counted and never
+  written.
 
 Measured the same day and way, with the deployed settings, but the parsed messages, which are heap in a test program:
 
 | Under way | One call | Four of one account at once |
 |---|---|---|
 | the marks and the tree of 10 000 steps with short ids, 20 000 edges, all done | 58, 47 MiB | 114, 153 MiB |
-| each read of the fullest roadmap: as many steps and edges, ids of 128 emoji and labels of 200 | 151 MiB | 233 to 498 MiB |
+| each read of the fullest roadmap: as many steps and edges, ids of 128 emoji and labels of 200 | 151 MiB | 232 to 383 MiB, all answered within 4.4 s |
+| the same reads by four clients that never pause, for 150 s | | 567 MiB |
+| an edit of one step of it | 151 MiB | 465 MiB, all answered within 6.3 s |
+| the same edits by four clients that never pause, for 150 s | | 743 MiB, and not killed |
 
-So two accounts that read such a roadmap four times at once, or three that send four of the densest messages, can still
-take the container past its limit (estimates), and Docker restarts it on the same store: a call it cut off is sent again
-under its `requestId` and lands once.
+**The worst:** three accounts that each send four of the densest messages at once, some 700 MiB beside what the doors hold
+(an estimate). That is accepted as it is. It can take the container past its limit, and edits of the fullest roadmap sent
+without a pause come near it. Docker then restarts it on the same store: a call it cut off is sent again under its
+`requestId` and lands once.
 
 **glibc keeps to two arenas** (`MALLOC_ARENA_MAX` in the image). By itself it gives each thread one, up to eight a
 processor, and each keeps what it freed: 16 imports at once with the deployed settings peaked at 244 MiB on a machine

@@ -30,6 +30,7 @@ use crate::credentials::platform::PlatformCredentials;
 use crate::credentials::revocation::Revocation;
 use crate::credentials::session_replicas::{PlatformSessionReplicas, ReplicaReporter};
 use crate::engine::accounts::EngineAccounts;
+use crate::engine::tool_line::ToolLine;
 use crate::engine::turns::AccountTurns;
 use crate::errors::StartError;
 use crate::internal;
@@ -270,14 +271,17 @@ where
         )
     }
 
-    // The product's tools at its MCP path, with the document that says who issues its tokens and its own origin policy.
-    pub fn with_mcp<T: Tools + 'static>(
+    // The product's tools at its MCP path in one line, with the document that says who issues its tokens and its origin policy.
+    pub fn with_mcp<T: Tools<Tool: PartialEq> + 'static>(
         self,
         config: &McpConfig,
         tools: T,
+        at_once: usize,
     ) -> Result<Self, StartError> {
         let product = self.product();
         let agents = self.agents.as_ref().ok_or(StartError::NoAgents(product))?;
+
+        let tools = ToolLine::new(tools, at_once)?;
         let endpoint = Endpoint::new(product.operation("mcp"), tools)?;
         let grants = endpoint.catalogue().grants();
         let protected_resource = ProtectedResource::new(product, config.api_url(), grants);
@@ -290,7 +294,7 @@ where
             Arc::clone(&agents.exchanges),
             Arc::clone(&self.threads),
             self.addresses.clone(),
-            McpRoute::<T, HostCredentials>::BODY_BYTES,
+            McpRoute::<ToolLine<T>, HostCredentials>::BODY_BYTES,
         );
         let origins = config.origins().clone();
         let route = McpRoute::new(product, endpoint, admission, origins.clone(), bodies);

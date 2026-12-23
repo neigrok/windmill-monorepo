@@ -290,6 +290,36 @@ impl<T: Copy> DeclaredTool<T> {
             .and_then(|()| Arguments::new(sent))
             .map_err(|refusal| refusal.named(&self.public_name))
     }
+
+    // What every answer passes before it is sent: one past the cap is refused by what its call has done.
+    pub fn fit(&self, answer: ToolAnswer) -> Result<ToolAnswer, ToolRefusal> {
+        if answer.bytes <= ToolAnswer::MOST_BYTES {
+            return Ok(answer);
+        }
+
+        let refusal = match answer.effect {
+            Effect::Read => CallRefusal::ReadTooLong {
+                bytes: answer.bytes,
+                less: self.less(),
+            },
+            Effect::Change { shown_by } => CallRefusal::ReplyTooLong { shown_by },
+        };
+        Err(refusal.named(&self.public_name))
+    }
+
+    // What a call of it may ask less by, in words: only what its schema takes, so a tool may have none.
+    pub fn less(&self) -> Option<&'static str> {
+        let schema = self.entry.get("inputSchema");
+        let properties = schema.and_then(|schema| schema.get("properties"));
+        let takes = |key: &str| properties.is_some_and(|keys| keys.get(key).is_some());
+
+        match (takes("fields"), takes("limit")) {
+            (true, true) => Some("fewer fields or a smaller limit"),
+            (true, false) => Some("fewer fields"),
+            (false, true) => Some("a smaller limit"),
+            (false, false) => None,
+        }
+    }
 }
 
 // A document the endpoint serves beside its tools, which costs an agent no tool slot.
@@ -339,22 +369,24 @@ pub enum Effect {
     Change { shown_by: &'static str },
 }
 
-// A tool's answer as its client reads it: its JSON as text and as `structuredContent`, within `MOST_BYTES` in all.
+// A tool's answer as its client reads it, its JSON as text and as `structuredContent`, with what its call has done.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToolAnswer {
     answer: Value,
+    effect: Effect,
     bytes: usize,
 }
 
 impl ToolAnswer {
-    // Over the longest page of a product's reads, and within the least room a service may give its agents.
+    // The most the endpoint sends: over a product's longest page, within the least room a service gives its agents.
     pub const MOST_BYTES: usize = 16 * 1024 * 1024;
 
-    // One past the cap is refused by what its call has done: a read is asked for less, a change is made.
-    pub fn new(answer: Value, effect: Effect) -> Result<ToolAnswer, CallRefusal> {
-        match WireText::length_within(&ToolResult::new(&answer), Self::MOST_BYTES) {
-            Some(bytes) => Ok(ToolAnswer { answer, bytes }),
-            None => Err(CallRefusal::AnswerTooLong(effect)),
+    pub fn new(answer: Value, effect: Effect) -> ToolAnswer {
+        let bytes = WireText::length(&ToolResult::new(&answer));
+        ToolAnswer {
+            answer,
+            effect,
+            bytes,
         }
     }
 
@@ -445,12 +477,22 @@ impl ToolRefusal {
     }
 }
 
-// Why a call of any product's is answered no JSON whatever its tool: unread, answered past the cap, or failed inside.
+// Why a call of any product's is answered no JSON whatever its tool: unread, not begun, answered past the cap, or failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CallRefusal {
     NoSuchTool,
-    NotGranted { grant: &'static str },
-    AnswerTooLong(Effect),
+    NotGranted {
+        grant: &'static str,
+    },
+    Busy,
+    // `less` is what the tool's calls may ask less by, none where its schema takes nothing of the kind.
+    ReadTooLong {
+        bytes: usize,
+        less: Option<&'static str>,
+    },
+    ReplyTooLong {
+        shown_by: &'static str,
+    },
     Failed,
 }
 
@@ -464,7 +506,8 @@ impl CallRefusal {
         match self {
             CallRefusal::NoSuchTool => "no-such-tool",
             CallRefusal::NotGranted { .. } => "not-granted",
-            CallRefusal::AnswerTooLong(_) => "answer-too-long",
+            CallRefusal::Busy => "busy",
+            CallRefusal::ReadTooLong { .. } | CallRefusal::ReplyTooLong { .. } => "answer-too-long",
             CallRefusal::Failed => "failed",
         }
     }
@@ -482,13 +525,22 @@ impl fmt::Display for CallRefusal {
                 "this connection was not granted {grant}, so it cannot run this tool. Reconnect and approve \
                  that level."
             ),
-            CallRefusal::AnswerTooLong(Effect::Read) => write!(
+            CallRefusal::Busy => write!(
                 formatter,
-                "the answer is longer than {} bytes, the most one call is answered with: ask for fewer fields or a \
-                 smaller limit.",
-                ToolAnswer::MOST_BYTES
+                "the tools are busy, so this call did not begin and wrote nothing. Send the same call again."
             ),
-            CallRefusal::AnswerTooLong(Effect::Change { shown_by }) => write!(
+            CallRefusal::ReadTooLong { bytes, less } => {
+                write!(
+                    formatter,
+                    "the answer is {bytes} bytes long, and the most one call is answered with is {}",
+                    ToolAnswer::MOST_BYTES
+                )?;
+                match less {
+                    Some(less) => write!(formatter, ": ask for {less}."),
+                    None => formatter.write_str("."),
+                }
+            }
+            CallRefusal::ReplyTooLong { shown_by } => write!(
                 formatter,
                 "the call is done and what it changed is kept, but its answer is longer than {} bytes, the most one \
                  call is answered with, so it is not sent. Read what changed with {shown_by}.",
@@ -547,23 +599,44 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_is_its_json_twice_and_past_the_cap_it_is_refused_by_what_its_call_has_done() {
+    fn an_answer_is_its_json_twice_and_past_the_cap_it_is_refused_in_words_true_of_its_tool() {
         let answer = json!({"beds": ["Caf\u{e9} \"Roses\""]});
-        let shown = ToolAnswer::new(answer, Effect::Read).unwrap();
+        let shown = ToolAnswer::new(answer, Effect::Read);
         let sent = WireText::new(&shown);
 
         // Each `x` is written twice, and the rest of this answer takes 82 bytes.
         let long = |bytes: usize| json!("x".repeat((bytes - 82) / 2));
-        let longest = ToolAnswer::new(long(16_777_216), Effect::Read).unwrap();
+        let taking = |name: &str, properties: Value| {
+            let schema = json!({"inputSchema": {"type": "object", "properties": properties}});
+            tool(name, "garden:read", schema)
+        };
+        let list_paths = taking("garden_list_paths", json!({"folder": {}}));
+        let longest = list_paths.fit(ToolAnswer::new(long(16_777_216), Effect::Read)).unwrap();
+
+        let watered = Effect::Change {
+            shown_by: "garden_list_beds",
+        };
         let past = [
-            Effect::Read,
-            Effect::Change {
-                shown_by: "garden_list_beds",
-            },
+            (
+                taking("garden_list_beds", json!({"fields": {}, "limit": {}})),
+                Effect::Read,
+            ),
+            (
+                taking("garden_get_bed", json!({"fields": {}})),
+                Effect::Read,
+            ),
+            (
+                taking("garden_find_beds", json!({"limit": {}})),
+                Effect::Read,
+            ),
+            (list_paths, Effect::Read),
+            (
+                taking("garden_water_bed", json!({"fields": {}, "limit": {}})),
+                watered,
+            ),
         ]
-        .map(|effect| {
-            let refusal = ToolAnswer::new(long(16_777_218), effect).unwrap_err();
-            let refusal = refusal.named("garden_water_bed");
+        .map(|(tool, effect)| {
+            let refusal = tool.fit(ToolAnswer::new(long(16_777_218), effect)).unwrap_err();
             (refusal.sentence().to_owned(), refusal.outcome())
         });
 
@@ -573,8 +646,14 @@ mod tests {
         );
         assert_eq!([shown.bytes(), longest.bytes()], [sent.len(), 16_777_216]);
         let refused = [
-            "garden_water_bed: the answer is longer than 16777216 bytes, the most one call is answered with: ask for \
-             fewer fields or a smaller limit.",
+            "garden_list_beds: the answer is 16777218 bytes long, and the most one call is answered with is \
+             16777216: ask for fewer fields or a smaller limit.",
+            "garden_get_bed: the answer is 16777218 bytes long, and the most one call is answered with is \
+             16777216: ask for fewer fields.",
+            "garden_find_beds: the answer is 16777218 bytes long, and the most one call is answered with is \
+             16777216: ask for a smaller limit.",
+            "garden_list_paths: the answer is 16777218 bytes long, and the most one call is answered with is \
+             16777216.",
             "garden_water_bed: the call is done and what it changed is kept, but its answer is longer than 16777216 \
              bytes, the most one call is answered with, so it is not sent. Read what changed with garden_list_beds.",
         ];

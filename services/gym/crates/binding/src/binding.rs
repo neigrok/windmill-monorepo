@@ -10,9 +10,10 @@ use sync_server::errors::StoreFault;
 use sync_server::ports::inverse::NoInverses;
 use sync_server::ports::product::{Binding, Elsewhere, Locked, ResolvedPart, RevisionsKept};
 
-use crate::commands::desk::CommandDesk;
 use crate::commands::dispatch::GymCommands;
 use crate::declarations::{Declarations, GymType};
+use crate::desk::GymDesk;
+use crate::door::read_account::ReadDesk;
 use crate::errors::{BindError, WireRefusals};
 use crate::projection::GymProjection;
 use crate::rules::GymRules;
@@ -21,7 +22,7 @@ use crate::seeds::SeedList;
 // Gym's three tables, each behind its port: the workouts and the sets of the log, and the receipts.
 pub struct GymTables<W, S, C> {
     workouts: Arc<W>,
-    sets: S,
+    sets: Arc<S>,
     receipts: Arc<C>,
 }
 
@@ -29,7 +30,7 @@ impl<W, S, C> GymTables<W, S, C> {
     pub fn new(workouts: W, sets: S, receipts: C) -> Self {
         Self {
             workouts: Arc::new(workouts),
-            sets,
+            sets: Arc::new(sets),
             receipts: Arc::new(receipts),
         }
     }
@@ -78,6 +79,27 @@ impl GymBinding {
         &self.declarations
     }
 
+    // The desk a command is decided at, and a door's write with the links beside it.
+    pub fn desk<W, S, C>(&self, tables: &GymTables<W, S, C>) -> Result<GymDesk<W, C>, BindError> {
+        Ok(GymDesk::new(
+            Arc::clone(&self.declarations),
+            Arc::new(WireRefusals::new(&self.registry)?),
+            Arc::clone(&self.seeds),
+            Arc::clone(&tables.workouts),
+            Arc::clone(&tables.receipts),
+        ))
+    }
+
+    // The desk a door's reads are made at, over the same tables.
+    pub fn read_desk<W, S, C>(&self, tables: &GymTables<W, S, C>) -> ReadDesk<W, S> {
+        ReadDesk::new(
+            Arc::clone(&self.declarations),
+            Arc::clone(&self.seeds),
+            Arc::clone(&tables.workouts),
+            Arc::clone(&tables.sets),
+        )
+    }
+
     pub fn into_binding<W, S, C>(
         self,
         tables: GymTables<W, S, C>,
@@ -85,17 +107,10 @@ impl GymBinding {
         let refusals = Arc::new(WireRefusals::new(&self.registry)?);
         let rules = GymRules::new(
             Arc::clone(&self.declarations),
-            Arc::clone(&refusals),
-            Arc::clone(&self.seeds),
-        );
-        let desk = CommandDesk::new(
-            Arc::clone(&self.declarations),
             refusals,
             Arc::clone(&self.seeds),
-            Arc::clone(&tables.workouts),
-            Arc::clone(&tables.receipts),
         );
-        let commands = GymCommands::new(desk)?;
+        let commands = GymCommands::new(self.desk(&tables)?)?;
         let inverses = NoInverses::new(&self.registry)?;
         let elsewhere = GymElsewhere::new(Arc::clone(&self.declarations), self.seeds);
         let projection = GymProjection::new(

@@ -395,8 +395,7 @@ mod tests {
             self.seen.lock().unwrap().push(seen);
             sleep(self.takes).await;
 
-            ToolAnswer::new(json!({"beds": [self.bed]}), Effect::Read)
-                .map_err(|refusal| refusal.named("garden_list_beds"))
+            Ok(ToolAnswer::new(json!({"beds": [self.bed]}), Effect::Read))
         }
     }
 

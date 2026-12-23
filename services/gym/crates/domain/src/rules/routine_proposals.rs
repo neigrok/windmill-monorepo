@@ -1,4 +1,4 @@
-use crate::changes::{Change, Changes, ProposalBase};
+use crate::changes::{Change, Changes};
 use crate::errors::{RecordRef, Refusal};
 use crate::intent::{Guard, Origin};
 use crate::movement::Movements;
@@ -50,14 +50,12 @@ pub fn propose_for_routine(
     lines.refuse_loads_past_bound()?;
     lines.refuse_loads_below_floor()?;
 
-    let Some(revision) = routine.revision() else {
+    let Some(base) = proposal.base(routine) else {
         return Err(Refusal::RoutineUncounted(routine.id().clone()));
     };
-    let line_change_count = changes.change_count(routine.entries());
-    let name_change_count = u32::from(routine.name() != proposal.name());
     let made = Change::RoutineProposalMade {
         proposal: proposal.id().clone(),
-        base: ProposalBase::new(revision, line_change_count + name_change_count),
+        base,
         routine_name: routine.name().clone(),
     };
 
@@ -74,7 +72,9 @@ mod tests {
     use crate::ids::{MovementId, RoutineId, RoutineProposalId};
     use crate::movement::{Equipment, Pattern, SeedMovement, Seeds, Step};
     use crate::plan::{PlanEntry, SetTarget, Targets};
-    use crate::proposal::{Door, Proposal, ProposalSource, ProposalState, Settlement};
+    use crate::proposal::{
+        Door, Proposal, ProposalBase, ProposalSource, ProposalState, Settlement,
+    };
     use crate::values::{HeldLoad, Name, Revision};
 
     fn seeds() -> Seeds {
@@ -305,8 +305,8 @@ mod tests {
                 "the line of movement squat lists no set; an open line has no list",
                 "the proposed changes are not the ones its document makes",
                 "the account has no movement unheard-of",
-                "a load lies within 2000 kg either way, and 2000.01 does not",
-                "movement squat is loaded with 0 kg or more, and -5 is not",
+                "a load lies within 2000 kg either way, and this one does not",
+                "movement squat is loaded with 0 kg or more, and this load is below it",
             ]
         );
     }

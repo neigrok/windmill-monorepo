@@ -144,11 +144,11 @@ impl<'j> CoachShape<'j> {
 
     pub fn refuse_other_members(&self, known: &[&str]) -> Result<(), ShapeError> {
         let object = self.value.as_object().ok_or_else(|| self.off_shape())?;
-        match object.members().iter().find(|(name, _)| !known.contains(&&**name)) {
-            Some((name, _)) => Err(ShapeError::Member {
-                path: format!("{}.{name}", self.path),
+        match object.members().iter().all(|(name, _)| known.contains(&&**name)) {
+            true => Ok(()),
+            false => Err(ShapeError::UnknownMember {
+                path: self.path.clone(),
             }),
-            None => Ok(()),
         }
     }
 

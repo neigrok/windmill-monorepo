@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use crate::coach::Tally;
 use crate::ids::{SetId, WorkoutId};
 use crate::time::Week;
-use crate::workout::{LoggedSet, Workout};
+use crate::workout::{LoggedSet, LoggedWorkout, Workout};
 
 // What a reply handed over, each row once however many reads named it, and the weeks the rows fall in.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -22,6 +22,14 @@ impl ReadReceipt {
     pub fn saw_workout(&mut self, workout: &Workout) {
         self.workouts.insert(workout.id().clone());
         self.weeks.insert(Week::holding(workout.started_at()));
+    }
+
+    // A workout whole, with every set it holds.
+    pub fn saw_logged(&mut self, logged: &LoggedWorkout) {
+        self.saw_workout(logged.workout());
+        for set in logged.sets() {
+            self.saw_set(set);
+        }
     }
 
     // A week the statistics name counts even where nothing was trained in it.

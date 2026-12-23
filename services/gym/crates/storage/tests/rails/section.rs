@@ -3,12 +3,13 @@ use std::sync::OnceLock;
 
 use binding::binding::GymBinding;
 use binding::log_tables::{SetRow, WorkoutRow};
-use binding::receipts::{Receipt, ReceiptKind, RequestDigest};
+use binding::receipts::{Receipt, ReceiptKind};
 use binding::records::{GymRecord, StoredRecord};
-use binding::request_hash::RequestHash;
 use domain::ids::{SetId, WorkoutId};
 use sync_core::declarations::registry::Registry;
+use sync_core::digest::PayloadDigest;
 use sync_core::id::{AccountId, ScopeKey, ScopePlace};
+use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::row::Row;
 use sync_memory::errors::{StateError, StateFault};
@@ -29,8 +30,11 @@ impl GymSection {
         ("starts", ReceiptKind::Start),
         ("imports", ReceiptKind::Import),
         ("corrections", ReceiptKind::Correction),
-        ("proposalApplies", ReceiptKind::RoutineProposal),
-        ("workoutProposalApplies", ReceiptKind::WorkoutProposal),
+        ("proposalApplies", ReceiptKind::AppliedRoutineProposal),
+        (
+            "workoutProposalApplies",
+            ReceiptKind::AppliedWorkoutProposal,
+        ),
         ("sets", ReceiptKind::Set),
     ];
 
@@ -56,19 +60,19 @@ impl GymSection {
     // A receipt as a corpus state writes one, by the request it was given, or as a section wrote it, by its digest.
     pub fn receipt(kind: ReceiptKind, id: &str, held: &Json) -> Option<Receipt> {
         let digest = |held: &Json| match held.as_str() {
-            Some(hex) => {
-                let bytes: Vec<u8> = hex
-                    .as_bytes()
-                    .chunks(2)
-                    .map(|pair| u8::from_str_radix(str::from_utf8(pair).unwrap(), 16).unwrap())
-                    .collect();
-                RequestDigest::new(&bytes)
-            }
-            None => Some(RequestDigest::Request(RequestHash::canonical(held))),
+            Some(hex) => PayloadDigest::parse(hex).ok(),
+            None => Some(PayloadDigest::new(&Canonical::new(held))),
         };
 
         match kind {
-            ReceiptKind::Start => Some(Receipt::new(kind, id, None, Some(held.as_str()?))),
+            // The reference keeps of a start the workout it came to alone, and the service what was sent beside it.
+            ReceiptKind::Start => match held.get("sessionId") {
+                Some(workout) => {
+                    let sent = digest(held.get("args")?);
+                    Some(Receipt::new(kind, id, sent, Some(workout.as_str()?)))
+                }
+                None => Some(Receipt::new(kind, id, None, Some(held.as_str()?))),
+            },
             ReceiptKind::Import | ReceiptKind::Set => {
                 Some(Receipt::new(kind, id, digest(held), None))
             }
@@ -81,18 +85,19 @@ impl GymSection {
                     Some(workout),
                 ))
             }
-            ReceiptKind::RoutineProposal | ReceiptKind::WorkoutProposal => {
+            ReceiptKind::AppliedRoutineProposal | ReceiptKind::AppliedWorkoutProposal => {
                 held.as_bool()?.then(|| Receipt::new(kind, id, None, None))
             }
-            ReceiptKind::Note | ReceiptKind::Movement => None,
+            ReceiptKind::Routine
+            | ReceiptKind::RoutineProposal
+            | ReceiptKind::Movement
+            | ReceiptKind::MovementEdit
+            | ReceiptKind::Note => None,
         }
     }
 
     pub fn held(receipt: &Receipt) -> Json {
-        let digest = receipt.digest().map(|digest| {
-            let hex: String = digest.bytes().iter().map(|byte| format!("{byte:02x}")).collect();
-            Json::String(hex.into())
-        });
+        let digest = receipt.digest().map(|digest| Json::String(digest.to_string().into()));
         match (digest, receipt.result()) {
             (None, None) => Json::Bool(true),
             (None, Some(result)) => Json::String(result.into()),
@@ -103,9 +108,16 @@ impl GymSection {
         }
     }
 
-    // The section without the seeds, which no table holds, or the sets' receipts, which the reference keeps none of.
+    // The section as the reference keeps one: no seeds, no set's receipt, and of a start's no digest of what was sent.
     pub fn compared(&self) -> Json {
-        let members = self.section();
+        let mut compared = self.clone();
+        for receipt in compared.receipts.values_mut() {
+            if receipt.kind() == ReceiptKind::Start {
+                *receipt = Receipt::new(receipt.kind(), receipt.id(), None, receipt.result());
+            }
+        }
+
+        let members = compared.section();
         let members = members.members().iter();
         let compared = members.filter(|(name, _)| !matches!(&**name, "seeds" | "sets")).cloned();
         Json::Object(Object::new(compared.collect()))

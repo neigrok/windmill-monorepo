@@ -72,6 +72,7 @@ pub const LEDGER: Ledger = {
             Claimed(Runner::EnvelopeCredentials),
         ),
         ("envelope/versions.json", Claimed(Runner::EnvelopeVersions)),
+        // The server makes the key after a last one alone: `tests/corpus/order_keys.rs` claims those vectors.
         ("fracindex/between.json", Client),
         ("fracindex/drop.json", Client),
         ("hlc/jump.json", Client),
