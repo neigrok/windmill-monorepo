@@ -19,19 +19,10 @@ impl WireText {
 
     // How long the value's text is, counted and written nowhere.
     pub fn length<T: Serialize>(value: &T) -> usize {
-        match WireText::length_within(value, usize::MAX) {
-            Some(length) => length,
-            None => unreachable!("no text in memory is longer than the longest"),
-        }
-    }
-
-    // As `length`, none where the text is past `most`, and counted no further.
-    pub fn length_within<T: Serialize>(value: &T, most: usize) -> Option<usize> {
-        let mut length = Length { bytes: 0, most };
-
+        let mut length = Length(0);
         match fmt::write(&mut length, format_args!("{}", WireJson(value))) {
-            Ok(()) => Some(length.bytes),
-            Err(fmt::Error) => None,
+            Ok(()) => length.0,
+            Err(error) => unreachable!("a JSON value is always counted: {error}"),
         }
     }
 
@@ -96,20 +87,13 @@ impl<T: Serialize> fmt::Display for WireJson<'_, T> {
     }
 }
 
-// Counts what is written to it, and refuses what would pass `most`.
-struct Length {
-    bytes: usize,
-    most: usize,
-}
+// Counts the bytes written to it.
+struct Length(usize);
 
 impl fmt::Write for Length {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        self.bytes = self.bytes.saturating_add(text.len());
-
-        match self.bytes > self.most {
-            true => Err(fmt::Error),
-            false => Ok(()),
-        }
+        self.0 += text.len();
+        Ok(())
     }
 }
 
@@ -176,18 +160,13 @@ mod tests {
     }
 
     #[test]
-    fn a_text_is_counted_unwritten_as_far_as_its_cap_and_held_as_a_string_in_another() {
+    fn a_text_is_counted_unwritten_and_held_as_a_string_in_another() {
         let answer = json!({"title": "Caf\u{e9} \"Big\" \u{1f600}\n", "done": [true, null, 1.5]});
         let written = WireText::new(&answer).into_string();
 
-        let counted = [0, written.len() - 1, written.len(), usize::MAX]
-            .map(|most| WireText::length_within(&answer, most));
         let held = WireText::new(&Quoted::new(&answer));
 
-        assert_eq!(
-            counted,
-            [None, None, Some(written.len()), Some(written.len())]
-        );
+        assert_eq!(WireText::length(&answer), written.len());
         assert_eq!(held, WireText::new(&Value::String(written)));
     }
 }

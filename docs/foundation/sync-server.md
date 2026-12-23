@@ -205,8 +205,8 @@ packages/sync/
   registry, is a precondition the engine cannot check: a part that answers one registry and reads a row
   it found honestly by a field of another reaches it, as does a caller holding two registries. It stops
   at a `panic!` worded from the type, the field and both fingerprints, never a silent default; admission
-  runs every part inside `Panic::catch`, so the intent is a counted `FaultCause::Panicked` fault naming
-  them, and the process goes on. `Delta` is a partial record of one declaration, and `Row`
+  runs every part inside `Panic::catch`, so the intent is a counted `FaultCause::Panicked` fault, whose
+  place the process's panic hook tells, and the process goes on. `Delta` is a partial record of one declaration, and `Row`
   a record in its place (`id`, `seq`, `rc`, `ru`) with its page form and, for a dead row of a revivable
   type, its `body`. `Joined::new(before, delta)` is engine.md's `joinRecord`. It is pure, refuses a
   delta of another registry, naming both fingerprints, or of another type, allocates nothing for a delta
@@ -2230,17 +2230,18 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
   text or number, since a rating or a lift is a person's as much as a sentence is. It holds the value's kind and
   the bound it broke (`a number above 10`), so neither its message nor its `Debug` can tell more. The numbers it
   prints are the engine's own, a seq, a time, a count or a length, and those of a registry's declaration
-  (`DeclaredValue`). A name or an id is quoted up to 40 bytes (`FoundName`, `FoundId`), and a panic's message up to
-  `Panic::MAX_CHARS`, so no client sets the length of a line. A product quotes a column it cannot read
-  (`UnreadColumn::quoted`) only where the column holds a closed set's name, an id or a count of its own. A data
-  exception of PostgreSQL (class 22) is told by its code, since its message quotes the value:
+  (`DeclaredValue`). A name or an id is quoted up to 40 bytes (`FoundName`, `FoundId`), so no client sets the length of a
+  line. A caught panic is told as `a panic`: its message is not kept, and the process's own panic hook tells its
+  place. A product quotes a column it cannot read (`UnreadColumn::quoted`) only where the column holds a closed set's
+  name, an id or a count of its own. A data exception of PostgreSQL (class 22) is told by its code, since its message
+  quotes the value:
   - a refused or failed `beforePull` run: `warn`, its scope, command and the answer or the `CallError`;
   - a push body that is not a push request: `info`, the `PushRequestError`;
   - a push that names another account than it is served as: `warn`; one whose replica is bound to another
     account: `warn`, the `AdmitError`;
   - a push that stopped at an intent: `warn`, its `n` and the `AdmitError`;
   - an admission of a replica's intent that faulted: `error`, the `StoreFault`;
-  - an admission whose publisher panicked after its commit: `error`, the `Panic`;
+  - an admission whose publisher panicked after its commit: `error`, that it did;
   - a push that could not bind its replica, so took no intent: the `StoreFault`, `warn` where it is
     transient and `error` where it is a fault;
   - what a push could not do beside its answer: `warn`, the fault or panic of taking its binding back, of
@@ -2260,8 +2261,7 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
     `LIVE_CLIENT_SOCKETS`, which one client reaches alone: `info`. The `LiveRefusal` names the bound;
   - a live socket's first message that is no frame: `info`, the `ClientFrameError`. The rest are counted on
     its line;
-  - a connection or a live socket that panicked: `error`, that it did, and nothing of its message, which may hold a
-    person's words. The process's own panic hook tells the place;
+  - a connection or a live socket that panicked: `error`, that it did;
   - a batch of a sweep: `info`, its kind, how many replicas, results, requests, scopes, rows and revisions
     it deleted, and whether more is left; `info` where another sweeper holds the place; and where it failed
     the `StoreFault`, `warn` where it is transient and `error` where it is a fault, with whether the pass
@@ -2272,7 +2272,7 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
     requests, scopes, rows and revisions it removed, and no account id; `info` for a push, a call or an
     upgrade of an erased account refused, and for a call's result left unwritten;
   - a request its door has no answer to: `warn` where its `StoreFault` or `CredentialsFault` is transient,
-    `error` for any other fault and for a panic, whose message it leaves out too. It is written once, where the fault came to light and before
+    `error` for any other fault and for a panic. It is written once, where the fault came to light and before
     anything more is waited for, so it is there though the client has left;
   - a connection closed at `Connections::OPEN`: `warn`, how many are open;
   - a listener that accepts nothing: `error`, the system's error, and it is asked again;
@@ -2313,7 +2313,6 @@ resources. Each is a constant in `sync_core::limits` or on the type it bounds, a
 | `AccountName::MAX_BYTES` | 320 bytes, an e-mail address's longest | `put_account` answers `PutAccountError::Name` before any statement |
 | `ClientFrame::MAX_SCOPE_BYTES` | 16 384, whose answer fits `LIVE_FRAME_BYTES` with every byte escaped | the client's frame is ignored |
 | `LiveHub::SHARDS` | 256 | — |
-| `Panic::MAX_CHARS` | 500 characters of a panic's message | the rest is cut |
 | `STATEMENT_TIMEOUT` | 5 s a statement of a write or a read | the transaction is undone: transient where it only waited for locks, else a fault (§7.3) |
 | `SWEEP_BATCH` | 500 replicas or requests a batch | the sweep says there is more, for its next turn |
 | `SWEEP_SCOPES` | 1 scope a batch | the same; a scope's rows have no bound of their own here, only their caps |

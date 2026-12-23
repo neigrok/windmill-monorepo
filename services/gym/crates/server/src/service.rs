@@ -58,6 +58,9 @@ pub type GymDoorDesk = DoorDesk<PgWorkouts, PgSets, PgReceipts, PgWorkoutShares,
 pub struct Service;
 
 impl Service {
+    // How many calls of its tools run at once: a read of the log loads all of it, and what that takes is in RUNBOOK.md.
+    pub const TOOLS_AT_ONCE: usize = 2;
+
     // Starts and serves until SIGTERM, SIGINT or `stop`, which stop the start too; logs once the failure it ends by.
     pub async fn run(
         config: &Config,
@@ -126,7 +129,10 @@ impl Service {
         ));
         let reads = StoreReads::new(store, tools_desk, Arc::clone(&agent_writes));
         let tools = GymTools::new(reads, agent_writes, origin, contract);
-        let running = host.with_mcp(config.mcp(), tools)?.listen(public, Router::new()).await?;
+        let running = host
+            .with_mcp(config.mcp(), tools, Self::TOOLS_AT_ONCE)?
+            .listen(public, Router::new())
+            .await?;
 
         Ok(running)
     }

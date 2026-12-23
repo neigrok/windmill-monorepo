@@ -175,7 +175,7 @@ impl<R: Reads, W: Edits> Tools for RoadmapTools<R, W> {
         Catalogue::new(server, grants, tools, vec![quickstart])
     }
 
-    // A tool's answer, refused whole past the tool's byte budget.
+    // A tool's answer, refused whole past the tool's own byte budget.
     async fn call(
         &self,
         tool: Tool,
@@ -209,7 +209,7 @@ impl<R: Reads, W: Edits> Tools for RoadmapTools<R, W> {
             | Tool::UpdateKind => None,
         };
         let answered = self.answer(tool, arguments, &caller).await.and_then(|answer| {
-            let answer = ToolAnswer::new(answer, tool.effect()).map_err(Refusal::Call)?;
+            let answer = ToolAnswer::new(answer, tool.effect());
             match budget {
                 Some(cap) if answer.bytes() > cap => {
                     Err(CallFailure::from(Refusal::AnswerTooLarge { cap }))

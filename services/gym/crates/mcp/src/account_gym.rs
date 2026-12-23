@@ -19,7 +19,7 @@ pub trait ToolCall: Sized + Send {
     // What the call has done by the time it is answered.
     const EFFECT: Effect;
     // The longest answer the tool sends, where its own promise is tighter than the endpoint's.
-    const MOST_BYTES: usize = ToolAnswer::MOST_BYTES;
+    const MOST_BYTES: Option<usize> = None;
 
     fn new(arguments: &Arguments<'_>) -> Result<Self, Refusal>;
 
@@ -71,14 +71,14 @@ impl<'a, R: Reads, W: Writes> AccountGym<'a, R, W> {
         let value = serde_json::to_value(out).map_err(|error| Refusal::Failed {
             detail: format!("the answer is no JSON: {error}"),
         })?;
-        let answer = ToolAnswer::new(value, C::EFFECT)?;
-        if answer.bytes() > C::MOST_BYTES {
-            return Err(Refusal::AnswerTooLong {
+        let answer = ToolAnswer::new(value, C::EFFECT);
+        match C::MOST_BYTES {
+            Some(most) if answer.bytes() > most => Err(Refusal::AnswerTooLong {
                 bytes: answer.bytes(),
-                most: C::MOST_BYTES,
-            });
+                most,
+            }),
+            Some(_) | None => Ok(answer),
         }
-        Ok(answer)
     }
 
     pub async fn read<A: ReadAction>(&self, action: A) -> Result<A::Answer, Refusal> {
