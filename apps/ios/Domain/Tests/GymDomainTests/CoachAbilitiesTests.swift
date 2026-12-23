@@ -348,6 +348,28 @@ struct CoachAbilitiesTests {
     #expect(Catalog.gym.ability(named: "no_such_ability") == nil)
   }
 
+  // Gym's service §7: a model that sends a routine back as `list_routines` answered it is refused, for the keys no write takes.
+  @Test func aKeyOfARoutineReadBackThatNoWriteTakesIsNoInput() throws {
+    let schema = JSONSchema(try #require(Catalog.gym.ability(named: "propose_routine_change")).input)
+    let line: JSON.Object = ["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 60]], "restSeconds": 120]
+    let proposal: JSON.Object = ["id": "proposal-1", "routineId": "routine-1", "name": .null, "summary": .null, "entries": [.object(line)]]
+    #expect(schema.fault(in: .object(proposal)) == nil)
+
+    let readBack: [(String, JSON)] = [("revision", 1), ("lastTrainedAt", 1_790_000_000_000), ("pendingProposal", ["id": "proposal-2"])]
+    let ofTheRoutine = readBack.map { (key: String, value: JSON) -> String? in
+      var sent = proposal
+      sent[key] = value
+      return schema.fault(in: .object(sent))?.description
+    }
+    #expect(ofTheRoutine == ["revision: not a property", "lastTrainedAt: not a property", "pendingProposal: not a property"])
+
+    var numbered = line
+    numbered["position"] = 1
+    var sent = proposal
+    sent["entries"] = [.object(numbered)]
+    #expect(schema.fault(in: .object(sent))?.description == "entries.0.position: not a property")
+  }
+
   // A bound strict mode cannot state moved out of the schema into the executor (R-11): the schema admits a session named
   // twice, and the executor refuses it as malformed before any rule reads the store.
   @Test func aSessionNamedTwiceIsMalformedInput() throws {

@@ -446,4 +446,22 @@ struct StepDraftTests {
     #expect(Set(try merged.asObject().members.map(\.key)) == ["step0001", "step0002"])
     #expect(RoadmapEntry.pendingWork("roadmap", [minted: ["step0001": draft], "made:t_0000000000000001": [:]]) == [minted])
   }
+
+  // Both seats of one phone hold a draft of one step: the account's changed its name and its note, the one typed signed out its
+  // description, its note and a new subtask.
+  @Test func twoDraftsOfOneStepKeepEveryWordOfBoth() throws {
+    let held = { (label: String, description: String, note: String) -> JSON in
+      ["label": .string(label), "description": .string(description), "color": "sky", "requires": [], "opens": [], "links": [], "note": .string(note)]
+    }
+    let account: JSON = ["isNew": false, "base": held("Big task", "", "Old note"), "held": held("Bigger task", "", "Typed signed in")]
+    let signedOut: JSON = ["isNew": false, "base": held("Big task", "About it", "Older note"), "held": held("Big task", "About it, at length", "Typed signed out"),
+                           "line": ["kind": "subtask", "text": "Small task", "was": ""]]
+    let key = "stepDrafts:t_0000000000000001"
+
+    let joined = RoadmapEntry.adoptDeviceRows("roadmap", [key: ["step0001": signedOut]], [key: ["step0001": account]])
+    #expect(joined == [key: ["step0001": [
+      "isNew": false, "base": held("Big task", "About it", "Old note"),
+      "held": held("Bigger task", "About it, at length", "Typed signed in\n\nTyped signed out"), "line": ["kind": "subtask", "text": "Small task", "was": ""],
+    ]]])
+  }
 }

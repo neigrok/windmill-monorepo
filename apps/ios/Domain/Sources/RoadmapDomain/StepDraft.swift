@@ -182,6 +182,29 @@ public struct StepDraft: Equatable, Sendable {
     return rest
   }
 
+  // The draft with another of its step: a text only one of them changed is that one's, and one both changed holds the words
+  // of both.
+  func adding(_ other: StepDraft) -> StepDraft {
+    var joined = self
+    let texts: [WritableKeyPath<Held, String>] = [\.fields.label, \.fields.description, \.note]
+    for text in texts where other.held[keyPath: text] != other.base[keyPath: text] {
+      guard held[keyPath: text] != base[keyPath: text] else {
+        joined.base[keyPath: text] = other.base[keyPath: text]
+        joined.held[keyPath: text] = other.held[keyPath: text]
+        continue
+      }
+      joined.held[keyPath: text] = RoadmapEntry.joinedWords(held[keyPath: text], other.held[keyPath: text])
+    }
+
+    guard let typed = other.line, !typed.isUntouched else { return joined }
+    guard let line, !line.isUntouched else {
+      joined.line = typed
+      return joined
+    }
+    joined.line?.text = RoadmapEntry.joinedWords(line.text, typed.text)
+    return joined
+  }
+
   // The step went on another device. The draft names it again as it is written, which brings the step back with the words.
   public mutating func followDeletion() {
     base.fields.label = ""
@@ -475,11 +498,11 @@ public struct StepDrafts: Sendable {
     return kept
   }
 
-  // The drafts with those of `others` whose step has none here.
+  // The drafts with those of `others`, two of one step as one.
   func joining(_ others: StepDrafts) -> StepDrafts {
-    var joined = self
-    joined.drafts += others.drafts.filter { draft(of: $0.step) == nil }
-    return joined
+    others.drafts.reduce(self) { joined, other in
+      joined.replacing(joined.draft(of: other.step)?.adding(other) ?? other, of: other.step)
+    }
   }
 
   // The row's value; none where no draft is left.

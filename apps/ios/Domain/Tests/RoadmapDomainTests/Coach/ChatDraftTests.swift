@@ -3,6 +3,11 @@ import DomainKitTesting
 @testable import RoadmapDomain
 import SyncAPI
 import SyncCore
+import SyncEngine
+import SyncReplica
+import SyncSchema
+import SyncStore
+import SyncTesting
 import Testing
 
 // What a person typed to Coach and has not sent, in the device's row of its roadmap: it comes back whole and on this device
@@ -131,7 +136,45 @@ struct ChatDraftTests {
     let kept: JSON = [["text": "Typed first", "picture": "photo0001"], ["step": "small000", "text": "About a step"]]
     let moved: JSON = [["text": "typed after", "picture": "photo0002"], ["step": "big00000", "text": "About another"]]
     #expect(RoadmapEntry.mergeDeviceRow("roadmap", "chatDrafts:t_0000000000000001", kept, moved) == [
-      ["step": "small000", "text": "About a step"], ["text": "Typed first typed after", "picture": "photo0001"], ["step": "big00000", "text": "About another"],
+      ["step": "small000", "text": "About a step"], ["text": "Typed first\n\ntyped after", "picture": "photo0001"], ["step": "big00000", "text": "About another"],
     ])
+  }
+
+  // A person signs out with a question typed and not sent, types another in the same chat, and signs in again.
+  @Test func aSignInOverAnotherDraftOfTheSameChatEndsWithTheWordsOfBoth() throws {
+    let hooks = DeviceHooks(pendingWork: RoadmapEntry.pendingWork, adoptRows: RoadmapEntry.adoptDeviceRows)
+    let store = try Store.inMemory(registry: Roadmap.registry, deviceHooks: hooks)
+    let engine = try SyncEngine(config: EngineConfig(appVersion: "1", surface: .ios, drivesLoops: false), store: store,
+                                transport: ScriptedTransport(), tokens: InMemoryTokenStore(), forkGuard: InMemoryForkGuardStore(),
+                                clock: SimClock(wallMs: 1_800_000_000_000).engineClock, random: SeededRandomSource(seed: 17),
+                                connectivity: SwitchedConnectivity())
+    let runner = ActionRunner(replica: engine, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0))
+    let identities = Identities(random: SeededRandomSource(seed: 42))
+    let signIn = { try store.signIn(account: "A", holdsRecords: ["roadmap": true], decisions: ["roadmap": .add], counted: [:], identities: identities).value }
+    let type = { (text: String) in _ = try runner.runAct(KeepChatDraft(ChatDraft(step: nil, text: text, picture: nil), in: nil, photo: nil)) }
+
+    #expect(try signIn().complete)
+    try type("Typed signed in")
+    _ = try store.signOut(choice: .keep, counted: nil, identities: identities)
+
+    try type("Typed signed out")
+    #expect(try signIn().complete)
+    #expect(try runner.read(RoadmapEntry.scope) { try ChatDrafts(of: nil, in: $0).drafts.map(\.text) } == ["Typed signed in\n\nTyped signed out"])
+  }
+
+  // The rule over each row two seats of one phone hold: two drafts of a chat, a draft of one seat alone, equal words, two notes.
+  @Test func aSignInKeepsTheWordsOfBothSeatsTheAccountsFirst() {
+    let account: JSON.Object = ["chatDrafts:all": [["text": "Typed signed in"]], "chatDrafts:t_0000000000000001": [["text": "The same words"]],
+                                "landing:t_0000000000000001": ["nodes": ["step0001"], "edges": [], "revived": [], "names": []]]
+    let signedOut: JSON.Object = ["chatDrafts:all": [["text": "Typed signed out"], ["step": "small000", "text": "About a step"]],
+                                  "chatDrafts:t_0000000000000001": [["text": "The same words"]], "made:t_0000000000000002": [:],
+                                  "landing:t_0000000000000001": ["nodes": ["step0002"], "edges": [], "revived": [], "names": []]]
+    #expect(RoadmapEntry.adoptDeviceRows("roadmap", signedOut, account) == [
+      "chatDrafts:all": [["text": "Typed signed in\n\nTyped signed out"], ["step": "small000", "text": "About a step"]],
+      "chatDrafts:t_0000000000000001": [["text": "The same words"]],
+      "landing:t_0000000000000001": ["nodes": ["step0001", "step0002"], "edges": [], "revived": [], "names": []],
+      "made:t_0000000000000002": [:],
+    ])
+    #expect(RoadmapEntry.adoptDeviceRows("gym", signedOut, account) == nil)
   }
 }
