@@ -64,7 +64,7 @@ import XCTest
     app.navigationBars.buttons.element(boundBy: 0).tap()
     // The completed row holds the Board as it was drawn, here as long as a band stands; the Graph and back settles it.
     for view in ["Graph", "Board"] {
-      XCTAssertTrue(app.roadmapView(view).waitForHittable(timeout: 10))
+      XCTAssertTrue(app.roadmapView(view).waitForHittable())
       app.roadmapView(view).tap()
     }
     XCTAssertTrue(app.roadmapStep("Tie a reef knot").waitForExistence(timeout: 60), "the browser's rename reaches the phone")
@@ -87,7 +87,7 @@ import XCTest
     app.buttons["roadmap-edit-save"].tap()
     XCTAssertTrue(app.buttons["roadmap-edit-save"].waitForNonExistence(timeout: 10))
     app.navigationBars.buttons.element(boundBy: 0).tap()
-    XCTAssertTrue(app.buttons["roadmap-new-step"].waitForHittable(timeout: 10))
+    XCTAssertTrue(app.buttons["roadmap-new-step"].waitForHittable())
     try stack.back()
     stack.kick(app)
 
@@ -177,7 +177,7 @@ import XCTest
     XCTAssertTrue(app.roadmapStep("Anchor at night").waitForExistence(timeout: 10))
     stack.page(of: "Read the wind", in: app)
     app.stepField("roadmap-new-subtask").tap()
-    XCTAssertTrue(app.buttons["roadmap-line-note"].waitForHittable(timeout: 10))
+    XCTAssertTrue(app.buttons["roadmap-line-note"].waitForHittable())
     app.buttons["roadmap-line-note"].tap()
     let note = app.stepField("roadmap-note-field")
     XCTAssertTrue(note.waitForExistence(timeout: 10) && app.keyboards.firstMatch.waitForExistence(timeout: 10))
@@ -206,7 +206,7 @@ import XCTest
     app.buttons["Copy"].tap()
     XCTAssertTrue(app.buttons["Copy"].waitForNonExistence(timeout: 5) && anchor.exists && written.exists)
     anchor.swipeLeft()
-    XCTAssertTrue(app.buttons["Discard"].waitForHittable(timeout: 5))
+    XCTAssertTrue(app.buttons["Discard"].waitForHittable())
     app.buttons["Discard"].tap()
     XCTAssertTrue(anchor.waitForNonExistence(timeout: 10) && written.exists)
     app.buttons["roadmap-set-aside-discard-all"].tap()
@@ -226,7 +226,7 @@ import XCTest
     try stack.plant("E2E Plan", done: ["Choose a sailing course"])
     let app = stack.launch()
     XCTAssertTrue(app.staticTexts["1 of 6 done"].waitForExistence(timeout: 90))
-    XCTAssertTrue(app.roadmapStep("Tie a bowline").waitForHittable(timeout: 10))
+    XCTAssertTrue(app.roadmapStep("Tie a bowline").waitForHittable())
     app.roadmapStep("Tie a bowline").swipeLeft()
     XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
     app.buttons["Delete"].tap()

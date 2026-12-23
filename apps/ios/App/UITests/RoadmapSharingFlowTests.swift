@@ -25,7 +25,8 @@ import XCTest
   // for Windmill, and a tap that lands as a sheet above it is still going is dropped and sent again.
   func turn(_ toggle: XCUIElement, on: Bool, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
     let control = toggle.switches.firstMatch
-    XCTAssertTrue(app.tap({ control.tap() }, until: { control.waitForValue(on ? "1" : "0", timeout: 5) }), file: file, line: line)
+    // A second tap would turn the switch back, so one that is only slow to say its value is waited for.
+    XCTAssertTrue(app.tap({ control.tap() }, until: { control.waitForValue(on ? "1" : "0", timeout: 20) }), file: file, line: line)
   }
 
   // Roadmap · iOS F.20, 08.1, 08.3 and 08.5, on the account's phone: the Guide's row in Roadmap Details counts the guide
@@ -179,7 +180,7 @@ import XCTest
     XCTAssertFalse(app.buttons["roadmap-step-more"].exists || app.buttons["roadmap-complete"].exists || app.stepField("roadmap-new-subtask").exists)
     app.stepField("roadmap-step-description").tap()
     XCTAssertFalse(app.buttons["roadmap-edit-cancel"].waitForExistence(timeout: 2))
-    XCTAssertTrue(fork.waitForHittable(timeout: 10))
+    XCTAssertTrue(fork.waitForHittable())
 
     fork.tap()
     XCTAssertTrue(app.staticTexts["0 of 8 done"].waitForExistence(timeout: 60) && close.waitForNonExistence(timeout: 5))
@@ -195,7 +196,7 @@ import XCTest
     XCTAssertFalse(app.navigationBars["You"].exists)
 
     let back = app.navigationBars.firstMatch.buttons.element(boundBy: 0)
-    XCTAssertTrue(back.waitForHittable(timeout: 10))
+    XCTAssertTrue(back.waitForHittable())
     back.tap()
     let title = app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Learn to sail")).firstMatch
     XCTAssertTrue(title.waitForExistence(timeout: 10) && app.roadmapStep("Tie a bowline").waitForExistence(timeout: 10))
@@ -300,7 +301,7 @@ import XCTest
     app.closeRoadmapDetails()
     app.openRoadmapMenu("Learn to sail")
     app.buttons["All Roadmaps…"].tap()
-    XCTAssertTrue(app.buttons["roadmap-list-new"].waitForHittable(timeout: 10))
+    XCTAssertTrue(app.buttons["roadmap-list-new"].waitForHittable())
     app.buttons["roadmap-list-new"].tap()
     XCTAssertTrue(app.buttons["roadmap-new-file"].waitForExistence(timeout: 10))
     app.buttons["roadmap-new-file"].tap()
@@ -324,6 +325,6 @@ import XCTest
     XCTAssertFalse(app.buttons["roadmap-cover-sign-in"].exists || app.buttons["roadmap-fork"].exists)
     app.buttons["roadmap-cover-close"].tap()
     XCTAssertTrue(app.buttons["roadmap-cover-close"].waitForNonExistence(timeout: 10))
-    XCTAssertTrue(app.buttons["room-menu"].waitForHittable(timeout: 10))
+    XCTAssertTrue(app.buttons["room-menu"].waitForHittable())
   }
 }

@@ -2,7 +2,6 @@ import SwiftUI
 import UIKit
 import Testing
 import CoreText
-import Synchronization
 import DomainKit
 import JournalDomain
 import SyncAPI
@@ -12,27 +11,6 @@ import SyncSchema
 import SyncTesting
 import WindmillPlatform
 @testable import Windmill
-
-// The engine as the journal reads it, counting each read of the clock.
-nonisolated final class ClockCountingReplica: Replica {
-  let base: any Replica
-  let clockReads = Mutex(0)
-  init(_ base: any Replica) { self.base = base }
-  func commit<T>(_ scope: ScopeRef, planned: ActiveBinding?, _ body: (any CommitContext) throws -> (SyncAPI.Gesture?, T)) throws -> (outcome: CommitOutcome?, value: T) {
-    try base.commit(scope, planned: planned, body)
-  }
-  func commitAct<T>(planned: ActiveBinding?, _ prepare: (any ActContext) throws -> (ActRequest?, T), segment: (T, Int, any CommitContext) throws -> SyncAPI.Gesture) throws -> (outcome: ActCommitOutcome?, value: T) {
-    try base.commitAct(planned: planned, prepare, segment: segment)
-  }
-  func cancelHeld(_ gestureId: String) throws -> Bool { try base.cancelHeld(gestureId) }
-  func requestInverse(_ actId: String, slots: [ActUndo.Segment]?) throws -> InverseResult { try base.requestInverse(actId, slots: slots) }
-  func readInverseResult(_ requestId: String) throws -> InverseResult { try base.readInverseResult(requestId) }
-  func releaseReversibleAct(_ actId: String) throws -> Bool { try base.releaseReversibleAct(actId) }
-  func read<T>(_ scope: ScopeRef, _ body: (any ScopeReader) throws -> T) throws -> T { try base.read(scope, body) }
-  func mintID(_ type: String) throws -> RecordID { try base.mintID(type) }
-  func physNow() throws -> Int64 { clockReads.withLock { $0 += 1 }; return try base.physNow() }
-  func dismissNotice(_ id: String) throws -> Bool { try base.dismissNotice(id) }
-}
 
 @Suite @MainActor struct JournalScreenTests {
   func editor(_ text: String) -> JournalEditorView {
@@ -53,7 +31,7 @@ nonisolated final class ClockCountingReplica: Replica {
       let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: nil,
                                  rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
                                  deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-      let replica = ClockCountingReplica(engine.replica)
+      let replica = ReadCountingReplica(engine.replica)
       let runner = ActionRunner(replica: replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
       for _ in 0..<count {
         let page = SavePage(day: try runner.moment().today, document: PageDocument(body: "An earlier walk."), retiring: ["placeholder", "scales"])
@@ -69,11 +47,11 @@ nonisolated final class ClockCountingReplica: Replica {
       defer { app.journal.saveTask?.cancel(); window.isHidden = true; window.rootViewController = nil }
       host.view.layoutIfNeeded()
       try await Task.sleep(for: .milliseconds(200))
-      replica.clockReads.withLock { $0 = 0 }
+      replica.forget()
       app.journal.error = "A change the canvas draws."
       host.view.setNeedsLayout(); host.view.layoutIfNeeded()
       try await Task.sleep(for: .milliseconds(200))
-      return replica.clockReads.withLock { $0 }
+      return replica.asked.clockReads
     }
     let few = try await clockReadsOfOneRender(pastPages: 2), many = try await clockReadsOfOneRender(pastPages: 12)
     #expect(few > 0 && many == few, "A render reads the clock \(few) times with 2 earlier pages and \(many) with 12")
