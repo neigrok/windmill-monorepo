@@ -118,6 +118,25 @@ function pendingDeviceRows(ctx, replica, product) {
     `device:${product}:${key}:${hashText(jcs(rows[key]))}`);
 }
 
+// What a sign-in asks of the anon replica's work: one signed-out decision for each product in which the account holds
+// records (`holdsRecords`) and that work is some, with the entry ids and device-work bytes it counts. It first releases
+// every held entry, and changes nothing else.
+export function signInQuestions(device, ctx, holdsRecords) {
+  const { registry } = ctx;
+  const anon = device.anonReplica();
+  if (!anon) return [];
+  releaseAll(anon, registry, ctx.ended);
+
+  return Object.keys(registry.products).sort().flatMap((product) => {
+    if (!holdsRecords[product]) return [];
+    const entries = entriesOf(registry, anon, product);
+    const pending = pendingDeviceRows(ctx, anon, product);
+    if (!entries.length && !pending.length) return [];
+    return [{ kind: 'signed-out', product, count: anonCount(registry, anon, product),
+      counted: [...entries.map((entry) => entry.localId), ...pending], ...(pending.length ? { pending: pending.length } : {}) }];
+  });
+}
+
 // Sign-in as `account`, after a hello whose holdsRecords is given. `decisions[product]` is 'add' or
 // 'discard', answering the question whose entry ids and device-work bytes `counted[product]` pins.
 // An incomplete sign-in changes nothing past the release of holds; changed work is asked again.
@@ -125,15 +144,7 @@ export function signIn(device, ctx, { account, holdsRecords, decisions = {}, cou
   const { registry } = ctx;
   const previous = device.activeReplica?.id;
   const anon = device.anonReplica();
-  if (anon) releaseAll(anon, registry, ctx.ended);
-  const due = Object.keys(registry.products).sort().flatMap((product) => {
-    if (!anon || !holdsRecords[product]) return [];
-    const entries = entriesOf(registry, anon, product);
-    const pending = pendingDeviceRows(ctx, anon, product);
-    if (!entries.length && !pending.length) return [];
-    return [{ kind: 'signed-out', product, count: anonCount(registry, anon, product),
-      counted: [...entries.map((entry) => entry.localId), ...pending], ...(pending.length ? { pending: pending.length } : {}) }];
-  });
+  const due = signInQuestions(device, ctx, holdsRecords);
   const answered = (decision) => (decisions[decision.product] === 'add' || decisions[decision.product] === 'discard')
     && sameCounted(counted[decision.product], decision.counted);
   if (!due.every(answered)) {

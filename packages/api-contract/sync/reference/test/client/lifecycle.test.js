@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
-import { cancelSignIn, signIn } from '../../client/lifecycle.js';
+import { cancelSignIn, signIn, signInQuestions } from '../../client/lifecycle.js';
 import { Device, Replica } from '../../client/replica.js';
 import { jcs } from '../../core/jcs.js';
 import { registry } from '../../vectors/fixtures.js';
@@ -34,6 +34,21 @@ test('a differing pending draft collision cannot adopt without its product merge
   const { device, ctx } = setup(true);
   delete ctx.adoptDeviceRows;
   assert.throws(() => signIn(device, ctx, { account: 'A', holdsRecords: { probe: false } }), /device-work-adoption-conflict/);
+});
+
+test('asking what a sign-in would do with signed-out work answers its question, and leaves no sign-in begun', () => {
+  const { device, ctx } = setup(false);
+  const before = structuredClone(device.toJSON());
+
+  assert.deepEqual(signInQuestions(device, ctx, { probe: false }), []);
+  const asked = signInQuestions(device, ctx, { probe: true });
+  assert.deepEqual(device.toJSON(), before);
+
+  assert.deepEqual(signIn(device, ctx, { account: 'A', holdsRecords: { probe: true } }), { complete: false, due: asked });
+  assert.deepEqual(asked.map(({ product, pending }) => ({ product, pending })), [{ product: 'probe', pending: 1 }]);
+
+  signIn(device, ctx, { account: 'A', holdsRecords: { probe: true }, decisions: { probe: 'add' } });
+  assert.deepEqual(signInQuestions(device, ctx, { probe: true }), []);
 });
 
 for (const choice of ['add', 'discard']) test(`device-only work pins its bytes before ${choice}`, () => {
