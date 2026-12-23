@@ -45,7 +45,7 @@ struct RoadmapCoachPage: View {
     guard let purpose = chat.opened else { return }
     chat.opened = nil
     typing = purpose == .ask
-    guard purpose == .read, let answer = coach.conversation(in: chat)?.messages.last, answer.isCoach, answer.state != .running, !answer.text.isEmpty else { return }
+    guard purpose == .read, let answer = chat.conversation?.messages.last, answer.isCoach, answer.state != .running, !answer.text.isEmpty else { return }
     reader.reveal(CoachThreadView.answerRow(answer.id))
   }
 
@@ -58,10 +58,9 @@ struct RoadmapCoachPage: View {
   // What the chat is about, written only here (F.11, F.14): the step's name, the roadmap's, or All roadmaps; and New Step,
   // of a conversation an earlier version of the app began in its form.
   var subtitle: String {
-    _ = coach.revision
     guard let treeId = chat.about.treeId else { return String(localized: "All roadmaps") }
     if let step { return step }
-    guard coach.conversation(in: chat)?.form == .newStep else { return roadmap.title(of: treeId) }
+    guard chat.conversation?.form == .newStep else { return roadmap.title(of: treeId) }
     return CoachHistoryView.newStep(roadmap.title(of: treeId))
   }
 }
@@ -76,7 +75,7 @@ struct CoachThreadView: View {
     case receipt(id: String, words: String, undone: Bool, opens: String?)
     case elsewhere(ID<CoachMessage>)
     case ended(ID<CoachMessage>, CoachMessageState)
-    case proposal(ID<CoachProposal>, revision: Int)
+    case proposal(CoachProposalCard.Content)
 
     var id: String {
       switch self {
@@ -84,7 +83,7 @@ struct CoachThreadView: View {
       case .receipt(let id, _, _, _): "receipt-\(id)"
       case .elsewhere(let message): "elsewhere-\(message)"
       case .ended(let message, _): "ended-\(message)"
-      case .proposal(let proposal, _): "proposal-\(proposal)"
+      case .proposal(let card): "proposal-\(card.id)"
       }
     }
   }
@@ -95,8 +94,7 @@ struct CoachThreadView: View {
   let reader: TranscriptReader
 
   var body: some View {
-    let _ = coach.revision
-    let conversation = coach.conversation(in: chat)
+    let conversation = chat.conversation
     // The steps an answer names are links where the conversation is about the roadmap on screen, whose room holds their pages (11.5).
     let links = roadmap.shown.flatMap { $0.id.description == conversation?.thread.treeId ? $0.links : nil } ?? AnswerLinks.none
     let content = TranscriptContent(conversation: conversation?.thread.id.description ?? "", asked: asked(in: conversation), rows: rows(in: conversation), links: links)
@@ -116,7 +114,7 @@ struct CoachThreadView: View {
 
   // The question this phone's turn answers: its words, or its photo where it has none.
   func asked(in conversation: Conversation?) -> String? {
-    guard let answer = conversation?.messages.first(where: { $0.id == coach.running?.turn.coach }), let question = Self.question(of: answer, in: conversation) else {
+    guard let answer = conversation?.messages.first(where: { $0.id == coach.writing?.turn.coach }), let question = Self.question(of: answer, in: conversation) else {
       return nil
     }
     return question.text.isEmpty ? question.pictures.first.map { Piece.photo($0).id } : question.id.description
@@ -135,7 +133,7 @@ struct CoachThreadView: View {
 
   func answer(_ message: CoachMessage, in conversation: Conversation) -> [TranscriptRow<Piece>] {
     let text = message.text
-    let running = coach.running?.turn.coach == message.id ? coach.running : nil
+    let running = coach.writing?.turn.coach == message.id ? coach.writing : nil
     let undone = Set(conversation.fates.filter { $0.messageId == message.id && $0.fate == "undone" }.map(\.receipt))
     var rows: [TranscriptRow<Piece>] = []
 
@@ -161,8 +159,8 @@ struct CoachThreadView: View {
     if message.state == .running, running == nil { rows.append(.piece(.elsewhere(message.id))) }
 
     // Each proposal the answer minted, as its card (11.9).
-    let proposals = conversation.proposals(of: message.id).compactMap { coach.proposal($0) }
-    rows += proposals.map { .piece(.proposal($0.record.id, revision: coach.revision)) }
+    let proposals = conversation.proposals(of: message.id).compactMap { coach.proposals[$0.proposal.id] }
+    rows += proposals.map { .piece(.proposal(CoachProposalCard.Content($0))) }
 
     // An answer that ended with nothing to show for it says how it ended, one an earlier version of the app left running in
     // its New step form among them; the last one's notice says it over the composer while it stands there.
@@ -184,10 +182,7 @@ struct CoachThreadView: View {
       }.accessibilityIdentifier("roadmap-coach-receipt")
     case .elsewhere: Text("Answering on another device…").font(.footnote).foregroundStyle(RoadmapPalette.inkDim)
     case .ended(_, let state): Text(Self.ending(state)).font(.footnote).foregroundStyle(RoadmapPalette.inkDim).accessibilityIdentifier("roadmap-coach-ended")
-    case .proposal(let id, _):
-      if let shown = coach.conversation(in: chat)?.proposals.first(where: { $0.proposal.id == id }), let proposal = coach.proposal(shown) {
-        CoachProposalCard(coach: coach, proposal: proposal)
-      }
+    case .proposal(let card): CoachProposalCard(coach: coach, content: card)
     }
   }
 
@@ -267,7 +262,6 @@ struct CoachHistoryView: View {
   @State private var asked: ID<CoachThread>?
 
   var body: some View {
-    let _ = coach.revision
     let history = coach.history(under: roadmap.standing)
     let now = coach.now()
     let keep = { (row: CoachHistory.Row) in only == nil || row.thread.treeId == only }
@@ -371,7 +365,6 @@ struct WhatCoachRead: View {
   let message: ID<CoachMessage>
 
   var body: some View {
-    let _ = coach.revision
     let calls = coach.calls(of: message)
     List {
       Section {

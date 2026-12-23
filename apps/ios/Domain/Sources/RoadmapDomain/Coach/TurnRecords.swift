@@ -460,22 +460,28 @@ public struct CoachHistory: Sendable, Equatable {
   public let current: [Row]
   public let other: [Row]
 
+  public init(current: [Row], other: [Row]) {
+    self.current = current
+    self.other = other
+  }
+
   public static func read(_ read: Reader, current: String?) throws -> CoachHistory {
-    let messages = try read.repository(CoachMessage.self).all(in: .drawn)
-    let proposals = read.repository(CoachProposal.self)
+    try CoachHistory(ConversationRecords(read), current: current)
+  }
+
+  public init(_ records: ConversationRecords, current: String?) throws {
+    let messages = try Repository<CoachMessage>.decode(records.messages)
     var latest: [ID<CoachThread>: Instant] = [:]
     for message in messages { latest[message.threadId] = max(latest[message.threadId] ?? message.at, message.at) }
     let asked = Dictionary(grouping: messages, by: \.threadId).compactMapValues { CoachForm(asked: $0) }
-    var minted: [ID<CoachThread>: (proposal: CoachProposal, born: Stamp)] = [:]
-    for proposal in try proposals.all(in: .drawn) {
-      let born = try proposals.record(proposal.id, in: .drawn)?.born ?? .unset
-      guard let held = minted[proposal.threadId] else { minted[proposal.threadId] = (proposal, born); continue }
-      if born > held.born || (born == held.born && held.proposal.id < proposal.id) { minted[proposal.threadId] = (proposal, born) }
+    var minted: [ID<CoachThread>: CoachProposal] = [:]
+    for record in records.proposals.filter(\.isVisible).sorted(by: CoachProposal.isBornBefore) {
+      let proposal = try CoachProposal(Fields(record))
+      minted[proposal.threadId] = proposal
     }
-    let rows = try read.repository(CoachThread.self).all(in: .drawn).map { thread in
+    let rows = try Repository<CoachThread>.decode(records.threads).map { thread in
       Row(thread: thread, at: latest[thread.id], form: asked[thread.id], proposal: try minted[thread.id].map {
-        Row.Proposal(id: $0.proposal.id, changes: ProposalReview.count($0.proposal.changes), state: try Conversation.Shown($0.proposal, in: read).state,
-                     undone: $0.proposal.undone)
+        Row.Proposal(id: $0.id, changes: ProposalReview.count($0.changes), state: try Conversation.Shown($0, in: records).state, undone: $0.undone)
       })
     }.sorted { a, b in
       switch (a.at, b.at) {
@@ -486,6 +492,6 @@ public struct CoachHistory: Sendable, Equatable {
       }
     }
     let about = { (row: Row) in current.map { row.thread.treeId == $0 } ?? false }
-    return CoachHistory(current: rows.filter(about), other: rows.filter { !about($0) })
+    self.init(current: rows.filter(about), other: rows.filter { !about($0) })
   }
 }

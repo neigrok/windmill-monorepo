@@ -824,9 +824,9 @@ reports `roadmap-coach-turn` (kind storage or unexpected; the profile with cause
 History's delete that throws reports it with write coachDelete, and words typed to Coach that the phone could not keep, read or let go with write coachDraft. A proposal's decisions report
 `roadmap-coach-apply` (kind storage or unexpected) where the review's opening, Apply, its settling or Reject
 throws, and where Coach settles a row found applying as it starts; a refused Apply is an event, never an Issue. A photo
-the library, a file or the camera fails to hand over reports `roadmap-coach-photo` (kind unexpected); a read of Coach's
-records for the conversation, History, a card, the review or a photo kept on the phone that throws reports
-`roadmap-coach-read` (kind storage or unexpected) once for each kind while the room lives; and the sweep of photo rows as
+the library, a file or the camera fails to hand over reports `roadmap-coach-photo` (kind unexpected); a view of Coach's
+records that fails, and a read for the conversation, History, a card, the review or a photo kept on the phone that throws, report
+`roadmap-coach-read` (kind storage or unexpected) once for each kind while the app lives; and the sweep of photo rows as
 Coach starts reports `roadmap-coach-turn` where it throws.
 A photo stays on the phone in its picture row and leaves it only as the model copy the AI service holds for the turn; a
 file that is no photo is a notice in the composer, never an Issue. History's delete asks once and is final, and tells no event: Roadmap Coach §13 names

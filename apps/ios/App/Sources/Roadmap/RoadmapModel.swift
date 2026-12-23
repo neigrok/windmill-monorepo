@@ -580,11 +580,6 @@ final class RoadmapModel {
     do { try read() }
     catch { fail(error) }
     if case .owner = role { readSetAside() }
-    if root === self, let coach {
-      // Coach's records are read with the room's, so a conversation shows what the copy holds of it as it changes.
-      for type in [CoachThread.type, CoachMessage.type, CoachProposal.type, CoachWriteFate.type] { _ = try? snapshot(CoachThread.scope, type) }
-      coach.readAgain()
-    }
     inside?.observe()
     links?.followPending(in: self)
     // Whether Windmill can be reached is read too: a reader's cover says it needs a connection, and a link waiting for the
@@ -637,9 +632,10 @@ final class RoadmapModel {
     roadmaps = account.list()
     // §6 The landing note of a roadmap gone from the person's list goes whole, so a roadmap that never opens again keeps
     // no name of its steps on the phone.
-    for gone in listed where !roadmaps.contains(where: { $0.id.utf8.elementsEqual(gone.id.utf8) }) {
-      _ = write(ClearLanding(tree: ID(RecordID(gone.id))), as: "clearLanding")
-    }
+    let gone = listed.filter { listed in !roadmaps.contains { $0.id.utf8.elementsEqual(listed.id.utf8) } }
+    for roadmap in gone { _ = write(ClearLanding(tree: ID(RecordID(roadmap.id))), as: "clearLanding") }
+    // What Coach shows of the roadmaps is read again once the room shows them, whichever it opens.
+    defer { coach?.roadmapsRead(left: !gone.isEmpty) }
     if let arrival, roadmaps.contains(where: { $0.id.utf8.elementsEqual(arrival.tree.utf8) }) {
       phone.set(arrival.tree, forKey: Self.lastOpen)
     } else if case .link(let link) = arrival {

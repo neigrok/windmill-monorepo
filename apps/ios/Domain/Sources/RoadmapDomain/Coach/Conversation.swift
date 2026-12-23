@@ -4,7 +4,7 @@ import SyncCore
 import SyncSchema
 
 // Roadmap Coach's records (roadmap-coach.md §9), kept in the person's `self/roadmap`: a conversation, its messages, the
-// proposals and write fates they carry; the read of one conversation and of a roadmap's pending proposal; what a turn writes
+// proposals and write fates they carry; the read of them all, of one conversation and of a roadmap's pending proposal; what a turn writes
 // as it opens, ends, fails where the record refused its end, or is withdrawn before it began (§8); and a proposal minted
 // (§7). A removal of any of them is held, as a roadmap's is, so one held delete can carry both.
 
@@ -251,14 +251,18 @@ public struct CoachProposal: ProductEntity, Writable, Removable, Equatable {
   // and then id, so where two devices each minted one before they synced the later stands; none where none is pending. An
   // earlier pending one reads as replaced, which the next proposal minted about the roadmap writes, or an Apply or a Reject of it.
   public static func pending(about treeId: String, in read: Reader) throws -> CoachProposal? {
-    let proposals = read.repository(CoachProposal.self)
-    var latest: (proposal: CoachProposal, born: Stamp)?
-    for proposal in try proposals.all(in: .drawn) where proposal.state == .pending && proposal.treeId.map({ $0.utf8.elementsEqual(treeId.utf8) }) == true {
-      let born = try proposals.record(proposal.id, in: .drawn)?.born ?? .unset
-      guard let held = latest else { latest = (proposal, born); continue }
-      if born > held.born || (born == held.born && held.proposal.id < proposal.id) { latest = (proposal, born) }
-    }
-    return latest?.proposal
+    try pending(about: treeId, among: read.repository(CoachProposal.self).records(in: .drawn))
+  }
+
+  static func pending(about treeId: String, among drawn: [Record]) throws -> CoachProposal? {
+    try drawn.filter(\.isVisible).sorted(by: isBornBefore).map { try CoachProposal(Fields($0)) }
+      .last { $0.state == .pending && $0.treeId?.utf8.elementsEqual(treeId.utf8) == true }
+  }
+
+  // The order proposals stand in: by birth, and two of one birth by their ids.
+  static func isBornBefore(_ a: Record, _ b: Record) -> Bool {
+    let (bornA, bornB) = (a.born ?? .unset, b.born ?? .unset)
+    return bornA != bornB ? bornA < bornB : a.id < b.id
   }
 }
 
@@ -284,6 +288,47 @@ public struct CoachWriteFate: ProductEntity, Removable, Equatable {
   }
 }
 
+// Coach's records as the device drew them at one moment, by the views a room follows or by one read of the store: every
+// conversation, message, write fate and proposal, and the rows of the Applies the device has yet to settle. What is read of
+// them decodes the records it asks for and no other, so one this build cannot read stands in no other's way.
+public struct ConversationRecords: Sendable, Equatable {
+  public let threads: [Record]
+  public let messages: [Record]
+  public let fates: [Record]
+  public let proposals: [Record]
+  public let applying: JSON.Object
+
+  public init(threads: [Record], messages: [Record], fates: [Record], proposals: [Record], applying: JSON.Object) {
+    self.threads = threads
+    self.messages = messages
+    self.fates = fates
+    self.proposals = proposals
+    self.applying = applying
+  }
+
+  public init(_ read: Reader) throws {
+    self.init(threads: try read.repository(CoachThread.self).records(in: .drawn), messages: try read.repository(CoachMessage.self).records(in: .drawn),
+              fates: try read.repository(CoachWriteFate.self).records(in: .drawn), proposals: try read.repository(CoachProposal.self).records(in: .drawn),
+              applying: try read.devices(prefix: ApplyingRow.prefix))
+  }
+
+  public func message(_ id: ID<CoachMessage>) throws -> CoachMessage? {
+    try messages.first { $0.isVisible && $0.id == id.record }.map { try CoachMessage(Fields($0)) }
+  }
+
+  public func proposal(_ id: ID<CoachProposal>) throws -> Conversation.Shown? {
+    try proposals.first { $0.isVisible && $0.id == id.record }.map { try Conversation.Shown(CoachProposal(Fields($0)), in: self) }
+  }
+
+  // The visible records of `drawn` whose `field` names one of `parents`.
+  static func children<Parent: Entity>(in drawn: [Record], via field: String, of parents: Set<ID<Parent>>) -> [Record] {
+    drawn.filter { record in
+      guard record.isVisible, let named = record.values[field], let id = try? RecordID(json: named) else { return false }
+      return parents.contains(ID(id))
+    }
+  }
+}
+
 // One conversation as the device draws it: none once the conversation is gone, its own delete still held included, so a
 // removed conversation shows no message and no write fate before the server's consequences arrive.
 public struct Conversation: Sendable, Equatable {
@@ -293,11 +338,12 @@ public struct Conversation: Sendable, Equatable {
     public let proposal: CoachProposal
     public let state: CoachProposalState
 
-    public init(_ proposal: CoachProposal, in read: Reader) throws {
+    init(_ proposal: CoachProposal, in records: ConversationRecords) throws {
       self.proposal = proposal
-      if try read.device(ApplyingRow.key(proposal.id)) != nil {
+      if records.applying[ApplyingRow.key(proposal.id)] != nil {
         state = .applied
-      } else if proposal.state == .pending, let treeId = proposal.treeId, try CoachProposal.pending(about: treeId, in: read)?.id != proposal.id {
+      } else if proposal.state == .pending, let treeId = proposal.treeId,
+                try CoachProposal.pending(about: treeId, among: records.proposals)?.id != proposal.id {
         state = .replaced
       } else {
         state = proposal.state
@@ -329,21 +375,19 @@ public struct Conversation: Sendable, Equatable {
     self.proposals = self.messages.flatMap { message in proposals.filter { $0.proposal.messageId == message.id } }
   }
 
+  // The conversation `thread` as `records` hold it; none where they hold no such conversation.
+  public init?(_ thread: ID<CoachThread>, in records: ConversationRecords) throws {
+    guard let found = records.threads.first(where: { $0.isVisible && $0.id == thread.record }) else { return nil }
+    let messages = try Repository<CoachMessage>.decode(ConversationRecords.children(in: records.messages, via: "threadId", of: [thread]))
+    let said = Set(messages.map(\.id))
+    let fates = try Repository<CoachWriteFate>.decode(ConversationRecords.children(in: records.fates, via: "messageId", of: said))
+    let minted = ConversationRecords.children(in: records.proposals, via: "messageId", of: said).sorted(by: CoachProposal.isBornBefore)
+    self.init(thread: try CoachThread(Fields(found)), messages: messages, fates: fates,
+              proposals: try minted.map { try Shown(CoachProposal(Fields($0)), in: records) })
+  }
+
   public static func read(_ read: Reader, thread: ID<CoachThread>) throws -> Conversation? {
-    guard let found = try read.repository(CoachThread.self).find(thread, in: .drawn) else { return nil }
-    let messages = try read.repository(CoachMessage.self).children(of: thread, via: "threadId", in: .drawn)
-    let fates = try messages.flatMap { try read.repository(CoachWriteFate.self).children(of: $0.id, via: "messageId", in: .drawn) }
-    let repository = read.repository(CoachProposal.self)
-    var shown: [Shown] = []
-    for message in messages {
-      var minted: [(born: Stamp, proposal: CoachProposal)] = []
-      for proposal in try repository.children(of: message.id, via: "messageId", in: .drawn) {
-        minted.append((try repository.record(proposal.id, in: .drawn)?.born ?? .unset, proposal))
-      }
-      minted.sort { $0.born != $1.born ? $0.born < $1.born : $0.proposal.id < $1.proposal.id }
-      shown += try minted.map { try Shown($0.proposal, in: read) }
-    }
-    return Conversation(thread: found, messages: messages, fates: fates, proposals: shown)
+    try Conversation(thread, in: ConversationRecords(read))
   }
 
   // The proposals a message minted, as the device shows them.

@@ -112,7 +112,7 @@ import WindmillPlatform
   // What the card and the review read of one proposal: its record as the device shows it, its review where its changes fold
   // over the copy as it stands, its rows, from the review or else read from the record alone, and the steps it names that
   // were deleted since.
-  struct Proposal {
+  struct Proposal: Equatable {
     let record: CoachProposal
     let state: CoachProposalState
     let review: ProposalReview?
@@ -169,6 +169,8 @@ import WindmillPlatform
   // The chats of the seat, by what each is about.
   @ObservationIgnored var chats: [About: Chat] = [:]
   var running: Running?
+  // The turn that ended last, until its end has reached the chat, which draws the answer as it was being written till then.
+  private(set) var ending: Running?
   // How many turns ended while the app lives, by which the last of them is known.
   @ObservationIgnored var endings = 0
   var reviewing: Review?
@@ -176,17 +178,22 @@ import WindmillPlatform
   var live: (message: ID<CoachMessage>, text: String)?
   // The ask to turn Coach on a send raised over its chat, with the suggestion's words it sends, none for the field's.
   private(set) var raisedAsk: (ask: AiAsk, chat: Chat, words: String?)?
-  // How many times the room has read its records: what a screen of Coach's draws again by, since it reads the copy through
-  // the runner.
-  private(set) var revision = 0 {
-    didSet { standingRead = nil }
-  }
-  // The standing roadmaps as the copy stood at the last revision, which every card and the review read, and each proposal read
-  // at that revision, so a streamed word folds nothing again.
-  @ObservationIgnored var standingRead: StandingRoadmaps?
-  @ObservationIgnored var proposalsRead: [ID<CoachProposal>: (revision: Int, proposal: Proposal?)] = [:]
-  // Each photo this phone keeps, decoded once, by its id.
-  @ObservationIgnored var images: [String: UIImage] = [:]
+  // Coach's records as its views last brought them, which History, What Coach Read and every chat that stands are read from.
+  private(set) var records: ConversationRecords?
+  // The proposals the chats and the review have shown, by their ids, each as its changes fold over the roadmaps as they stand.
+  private(set) var proposals: [ID<CoachProposal>: Proposal] = [:]
+  // The view of each type of Coach's records, kept so it stays live, and the observation now live over them: one begun later
+  // ends the one before it.
+  @ObservationIgnored var views: [String: RecordsView] = [:]
+  @ObservationIgnored var watch = 0
+  // The standing roadmaps since the room last read the person's, made as a proposal first asks for them, and what each of
+  // `proposals` was read from over them.
+  @ObservationIgnored var roadmaps: StandingRoadmaps?
+  @ObservationIgnored var folded: [ID<CoachProposal>: Conversation.Shown] = [:]
+  // What the phone keeps for conversations and roadmaps that have gone waits for its copy to catch up with its log.
+  @ObservationIgnored var owesForgetting = false
+  // Each photo this phone keeps, decoded once, by its id; none for one it does not keep.
+  @ObservationIgnored var images: [String: UIImage?] = [:]
   // The kinds of failure a read of Coach's records has reported, once each while the room lives.
   @ObservationIgnored var readFailures: Set<String> = []
   // The question a turn took from its chat's field, and its photo, given back if the turn is withdrawn.
@@ -277,6 +284,7 @@ import WindmillPlatform
     self.tools = tools
     engine.host.next = RoadmapTurnHost.Opened(turn: turn, about: about.treeId, step: about.step, seat: seat, tools: tools)
     asked = (question, picture)
+    ending = nil
     chat.field = ""
     if picture != nil { chat.picture = nil }
     keep(chat)
@@ -317,10 +325,14 @@ import WindmillPlatform
     do { try engine.host.withdrawUntaken(turn) } catch {
       if !(error is HostFailure) { telemetry.failure("roadmap-coach-turn", kind: "storage") }
     }
+    ending = running
     running = nil
     closeTools()
-    if live?.message == turn.coach { live = nil }
-    let withdrawn = (try? runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).find(turn.coach, in: .drawn) }) == nil
+    let held = try? runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).find(turn.coach, in: .drawn) }
+    let withdrawn = held == nil
+    // One taken back leaves the chat, and one let go of as it ran is another device's to end: the chat says so at once.
+    if withdrawn || held?.state == .running { stopWriting() }
+    settleEnding()
     let asked = self.asked
     self.asked = nil
     if withdrawn, let asked {
@@ -445,44 +457,44 @@ import WindmillPlatform
     CoachPictureRow(id: picture, json: reported { try runner.read(CoachMessage.scope) { try $0.device(CoachPicture.rowKey(picture)) } } ?? nil)
   }
 
-  // The photo a message sent from this phone keeps here, decoded once; none once its row is gone.
+  // The photo a message sent from this phone keeps here, asked of the store once.
   func image(_ picture: CoachPicture) -> UIImage? {
-    guard let kept = kept(picture.id) else {
-      images[picture.id] = nil
-      return nil
-    }
-    return image(of: kept)
-  }
-
-  // A photo's original, decoded once by its id: the draft's, or one a message keeps.
-  func image(of row: CoachPictureRow) -> UIImage? {
-    if let decoded = images[row.id] { return decoded }
-    let decoded = UIImage(data: row.original)
-    images[row.id] = decoded
+    if let decoded = images[picture.id] { return decoded }
+    let decoded = kept(picture.id).flatMap { UIImage(data: $0.original) }
+    images[picture.id] = .some(decoded)
     return decoded
   }
 
-  // A read of Coach's records that failed reports once for each kind while the room lives, and reads as nothing.
-  func reported<T>(_ read: () throws -> T) -> T? {
-    do { return try read() } catch {
-      if readFailures.insert(Self.kind(error)).inserted { telemetry.failure("roadmap-coach-read", kind: Self.kind(error)) }
-      return nil
-    }
+  // The photo a draft holds, decoded once.
+  func image(of row: CoachPictureRow) -> UIImage? {
+    if let decoded = images[row.id] { return decoded }
+    let decoded = UIImage(data: row.original)
+    images[row.id] = .some(decoded)
+    return decoded
   }
 
   // MARK: - Proposals
 
-  // The card and the review of one proposal, as the copy stands at this revision, read once a revision: its rows from the
-  // review where its changes fold, else from the record without opening the copy, a roadmap still arriving or gone among
-  // them.
-  func proposal(_ shown: Conversation.Shown) -> Proposal? {
+  // The proposals before the person, on the cards of the chats that stand and in the review, each read once until it or the
+  // roadmaps move. One whose chat closed stays as it was, for the page that goes, and is read again as it is next shown.
+  func readShown() {
+    let carded = openChats.flatMap { $0.conversation?.proposals ?? [] }
+    let reviewed = reviewing.flatMap { reviewing in reported { try records?.proposal(reviewing.proposal) } ?? nil }
+    for shown in carded + [reviewed].compactMap({ $0 }) where folded[shown.proposal.id] != shown {
+      let read = read(shown)
+      folded[shown.proposal.id] = shown
+      if read != proposals[shown.proposal.id] { proposals[shown.proposal.id] = read }
+    }
+  }
+
+  // The card and the review of one proposal over the standing roadmaps: its rows from the review where its changes fold, else
+  // from the record without opening the copy, a roadmap still arriving or gone among them; none for a record that names no
+  // roadmap.
+  func read(_ shown: Conversation.Shown) -> Proposal? {
     let record = shown.proposal
-    if let read = proposalsRead[record.id], read.revision == revision, read.proposal?.state == shown.state { return read.proposal }
-    guard let treeId = record.treeId, let standing = standingRead ?? reported({ try StandingRoadmaps(reading: runner) }) else { return nil }
-    standingRead = standing
-    let proposal = shown.state == .applied && !record.undone ? applied(record, to: treeId, in: standing) : suggested(record, shown.state, of: treeId, over: standing)
-    proposalsRead[record.id] = (revision, proposal)
-    return proposal
+    guard let treeId = record.treeId, let standing = roadmaps ?? reported({ try StandingRoadmaps(reading: runner) }) else { return nil }
+    roadmaps = standing
+    return shown.state == .applied && !record.undone ? applied(record, to: treeId, in: standing) : suggested(record, shown.state, of: treeId, over: standing)
   }
 
   func suggested(_ record: CoachProposal, _ state: CoachProposalState, of treeId: String, over standing: StandingRoadmaps) -> Proposal {
@@ -499,20 +511,13 @@ import WindmillPlatform
     return Proposal(record: record, state: .applied, review: review, rows: rows, deleted: [], words: words)
   }
 
-  // The proposal the review shows, as the conversation reads it.
-  func reviewed() -> Proposal? {
-    guard let reviewing else { return nil }
-    let shown = reported {
-      try runner.read(CoachProposal.scope) { read -> Conversation.Shown? in
-        try read.repository(CoachProposal.self).find(reviewing.proposal, in: .drawn).map { try Conversation.Shown($0, in: read) }
-      }
-    } ?? nil
-    return shown.flatMap { proposal($0) }
-  }
+  // The proposal the review shows.
+  var reviewed: Proposal? { reviewing.flatMap { proposals[$0.proposal] } }
 
   // An applied card opens its record (F.34), in the review's sheet.
-  func openRecord(_ proposal: CoachProposal) {
-    reviewing = Review(proposal: proposal.id, seat: room?.sync.binding())
+  func openRecord(_ id: ID<CoachProposal>) {
+    reviewing = Review(proposal: id, seat: room?.sync.binding())
+    readShown()
     telemetry.event("roadmap_proposal_review_opened", properties: ["decision": CoachProposalState.applied.rawValue])
   }
 
@@ -524,10 +529,10 @@ import WindmillPlatform
 
   // Review (11.10): the review sheet over the chat. Opening it marks out of date a proposal whose changes no longer fold
   // (11.11c, R-17), and one it cannot open yet says why, as an Apply would (11.14b, 11.14d).
-  func review(_ proposal: CoachProposal) {
-    guard proposal.treeId != nil else { return }
-    reviewing = Review(proposal: proposal.id, seat: room?.sync.binding())
-    reviewOpening(proposal.id)
+  func review(_ id: ID<CoachProposal>) {
+    reviewing = Review(proposal: id, seat: room?.sync.binding())
+    readShown()
+    reviewOpening(id)
     telemetry.event("roadmap_proposal_review_opened")
   }
 
@@ -545,25 +550,10 @@ import WindmillPlatform
     }
   }
 
-  // The room read its records again: what Coach's screens show is read again with them, a conversation gone, deleted on
-  // another device among the ways, leaves its chat, and an open review follows.
-  func readAgain() {
-    revision += 1
-    let open = chats.values.compactMap(\.thread)
-    let gone = reported { try runner.read(CoachThread.scope) { read in try open.filter { try read.repository(CoachThread.self).find($0, in: .drawn) == nil } } }
-    for thread in gone ?? [] { forget(thread) }
-    // What this phone kept of the words its Applies replaced goes with the conversation or the roadmap it belonged to, and what
-    // was typed about a roadmap goes with that one.
-    do { _ = try runner.runAct(ForgetReplacedWords()) } catch { telemetry.failure("roadmap-coach-apply", kind: Self.kind(error)) }
-    do { _ = try runner.runAct(ForgetChatDrafts()) } catch { room?.report(error, write: "coachDraft") }
-    followSteps()
-    reviewAgain()
-  }
-
   // The copy changed under an open review: where its pending proposal stops folding, the opening runs
   // again, so the proposal is out of date at once and never later rejected.
   func reviewAgain() {
-    guard let reviewing, reviewing.refused == nil, let shown = reviewed(), shown.state == .pending, shown.review == nil else { return }
+    guard let reviewing, reviewing.refused == nil, let reviewed, reviewed.state == .pending, reviewed.review == nil else { return }
     reviewOpening(reviewing.proposal)
   }
 
@@ -584,7 +574,7 @@ import WindmillPlatform
       return telemetry.event("roadmap_proposal_decided", properties: ["door": Door.review.rawValue, "code": refused.rawValue])
     }
     #endif
-    let read = reviewed()
+    let read = reviewed
     let outcome: ActOutcome<CoachProposalState, RoadmapRefusal>
     do { outcome = try runner.runAct(ApplyKeepingWords(id), binding: reviewing?.seat) } catch is ReplicaChanged {
       return
@@ -598,7 +588,9 @@ import WindmillPlatform
       room?.forget(receipt.gestureId)
       let changed = room?.rooms.first { $0.standing == read?.record.treeId }
       changed?.reading.bring(read?.review?.steps.filter { $0.mark == .added }.map(\.id) ?? [], intoView: true)
-      // The device's applying row is settled at once; a row a failure leaves is settled as Coach starts.
+      // The card says Applied by the device's applying row until the record does. The row is settled at once; one a failure
+      // leaves is settled as Coach starts.
+      readApplying()
       do { _ = try runner.runAct(SettleApplying()) } catch { telemetry.failure("roadmap-coach-apply", kind: Self.kind(error)) }
     case .committed(let state, _):
       decided(state, door: .review)
@@ -640,15 +632,121 @@ import WindmillPlatform
   }
 
   static func kind(_ error: any Error) -> String {
-    (error as? CommitFailure)?.kind == .storeFailure ? "storage" : "unexpected"
+    (error as? CommitFailure)?.kind == .storeFailure || error is RoadmapModel.UnreadableView ? "storage" : "unexpected"
   }
 
   // MARK: - Reading the records
 
-  // The conversation open in a chat, as the phone's copy holds it.
-  func conversation(in chat: Chat) -> Conversation? {
-    guard let thread = chat.thread else { return nil }
-    return reported { try runner.read(CoachThread.scope) { try Conversation.read($0, thread: thread) } } ?? nil
+  // Reads what the views of Coach's records hold, and again once any of them changes.
+  func observe() {
+    watch += 1
+    let current = watch
+    reported { try readRecords() }
+    withObservationTracking {
+      for view in views.values { _ = view.state }
+    } onChange: { [weak self] in
+      Task { @MainActor [weak self] in
+        guard let self, self.watch == current else { return }
+        self.observe()
+      }
+    }
+  }
+
+  // Coach's records once every view of them has loaded. No view brings the rows of the Applies yet to settle, which are read
+  // as the proposals move.
+  func readRecords() throws {
+    let threads = try drawn(CoachThread.type)
+    let messages = try drawn(CoachMessage.type)
+    let fates = try drawn(CoachWriteFate.type)
+    let proposals = try drawn(CoachProposal.type)
+    guard let threads, let messages, let fates, let proposals else { return }
+
+    let held = proposals == records?.proposals ? records?.applying : nil
+    let applying = try held ?? runner.read(CoachProposal.scope) { try $0.devices(prefix: ApplyingRow.prefix) }
+    take(ConversationRecords(threads: threads, messages: messages, fates: fates, proposals: proposals, applying: applying))
+  }
+
+  // What the view of one type of Coach's records holds, none until it has loaded.
+  func drawn(_ type: String) throws -> [Record]? {
+    guard let view = try views[type] ?? room?.records(CoachThread.scope, type) else { return nil }
+    views[type] = view
+    switch view.state {
+    case .loading: return nil
+    case .loaded(let snapshot): return snapshot.records
+    case .failed: throw RoadmapModel.UnreadableView()
+    }
+  }
+
+  func readApplying() {
+    guard let records, let applying = reported({ try runner.read(CoachProposal.scope) { try $0.devices(prefix: ApplyingRow.prefix) } }) else { return }
+    take(ConversationRecords(threads: records.threads, messages: records.messages, fates: records.fates, proposals: records.proposals, applying: applying))
+  }
+
+  // The records as they are now: a turn that ended is drawn as it ended, a conversation gone, deleted on another device among
+  // the ways, leaves its chat, and the chats that stand and an open review follow. What the phone kept for a conversation or a
+  // proposal that went goes too.
+  func take(_ read: ConversationRecords) {
+    guard read != records else { return }
+    let threadsGone = Self.gone(from: records?.threads, in: read.threads).map(ID<CoachThread>.init)
+    let proposalsGone = Self.gone(from: records?.proposals, in: read.proposals).map(ID<CoachProposal>.init)
+    records = read
+
+    settleEnding()
+    for thread in threadsGone { forget(thread) }
+    for proposal in proposalsGone where folded.removeValue(forKey: proposal) != nil { proposals[proposal] = nil }
+    followChats()
+    reviewAgain()
+
+    if !threadsGone.isEmpty || !proposalsGone.isEmpty { forgetKept() }
+  }
+
+  // The records the phone drew before and draws no more. One a send has just opened is not drawn yet, and has not gone.
+  static func gone(from before: [Record]?, in now: [Record]) -> [RecordID] {
+    guard let before, before != now else { return [] }
+    let stands = Set(now.filter(\.isVisible).map(\.id))
+    return before.filter { $0.isVisible && !stands.contains($0.id) }.map(\.id)
+  }
+
+  // The room read the person's roadmaps again: the proposals shown fold over them as they are now, what was typed about a step
+  // that has gone goes on elsewhere, an open review follows, and once a roadmap `left` the list so does what was kept for it.
+  func roadmapsRead(left: Bool) {
+    (roadmaps, folded) = (nil, [:])
+    readShown()
+    followSteps()
+    reviewAgain()
+    if left { forgetKept() }
+  }
+
+  // The turn the chat draws as being written: the one that runs, or the one whose end has yet to reach it.
+  var writing: Running? { running ?? ending }
+
+  // The turn that ended is drawn as its message says, once the records hold that end.
+  func settleEnding() {
+    guard let ending, let message = reported({ try records?.message(ending.turn.coach) }) ?? nil, message.state != .running else { return }
+    stopWriting()
+  }
+
+  func stopWriting() {
+    if live?.message == ending?.turn.coach { live = nil }
+    ending = nil
+  }
+
+  // What this phone kept of the words its Applies replaced goes with the conversation or the roadmap it belonged to, and what
+  // was typed about a roadmap goes with that one: at once, or, while the copy is behind its log and cannot say what went, as
+  // a later sweep finds it caught up.
+  func forgetKept() {
+    do { _ = try runner.runAct(ForgetReplacedWords()) } catch { telemetry.failure("roadmap-coach-apply", kind: Self.kind(error)) }
+    do { _ = try runner.runAct(ForgetChatDrafts()) } catch { room?.report(error, write: "coachDraft") }
+    owesForgetting = reported { try runner.read(CoachThread.scope) { try !$0.caughtUpWithItsLog() } } ?? true
+  }
+
+  // A read of Coach's records that failed reports once for each kind while the room lives, and reads as nothing.
+  @discardableResult
+  func reported<T>(_ read: () throws -> T) -> T? {
+    do { return try read() } catch {
+      if readFailures.insert(Self.kind(error)).inserted { telemetry.failure("roadmap-coach-read", kind: Self.kind(error)) }
+      return nil
+    }
   }
 
   // The moment by the phone's clock, which History's day words read.
@@ -658,12 +756,12 @@ import WindmillPlatform
 
   // What Coach read for one answer (11.8).
   func calls(of message: ID<CoachMessage>) -> [CoachCall] {
-    reported { try runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).find(message, in: .drawn)?.calls } }?.flatMap { $0 } ?? []
+    (reported { try records?.message(message)?.calls } ?? nil) ?? []
   }
 
   // History (11.7): every conversation, those of the roadmap it was opened over first.
   func history(under current: String?) -> CoachHistory? {
-    reported { try runner.read(CoachThread.scope) { try CoachHistory.read($0, current: current) } }
+    reported { try records.map { try CoachHistory($0, current: current) } } ?? nil
   }
 
   // Delete, once History has asked (11.7b): the conversation goes with its proposals, and is final.
@@ -675,8 +773,10 @@ import WindmillPlatform
     forget(thread)
   }
 
-  // A conversation gone leaves its chat as a new one, and no foot says how its last turn ended.
+  // A conversation gone leaves its chat as a new one, and no foot says how its last turn ended. Its photos go with it, and
+  // those of the others are decoded as they are next drawn.
   func forget(_ thread: ID<CoachThread>) {
+    images = [:]
     for chat in chats.values {
       if chat.thread == thread { chat.thread = nil }
       if chat.ended?.thread == thread { chat.ended = nil }
@@ -686,17 +786,20 @@ import WindmillPlatform
   // MARK: - The process and the seat
 
   // Engine §5: as the room starts, each turn this replica marks is read back, and a turn nobody ends is ended once its
-  // record has stood thirty minutes by the server's clock.
+  // record has stood thirty minutes by the server's clock. Coach follows its records from here on.
   func start() {
     guard sweep == nil else { return }
     // §7: a row found `applying` names an act that landed; its proposal is settled applied.
     do { _ = try runner.runAct(SettleApplying()) } catch { telemetry.failure("roadmap-coach-apply", kind: Self.kind(error)) }
     // The photos of a conversation deleted on another device, whose messages left by a pull, leave this phone too.
     do { _ = try runner.runAct(SweepPictures()) } catch { telemetry.failure("roadmap-coach-turn", kind: Self.kind(error)) }
+    forgetKept()
+    observe()
     sweep = Task { [weak self] in
       await self?.recover()
       while !Task.isCancelled {
         self?.endStale()
+        if self?.owesForgetting == true { self?.forgetKept() }
         try? await Task.sleep(for: .seconds(60))
       }
     }
@@ -749,7 +852,9 @@ import WindmillPlatform
     seatBefore = nil
     // A seat that could not be read is taken for another.
     if let before, now == before { return }
-    (reviewing, raisedAsk) = (nil, nil)
+    (reviewing, raisedAsk, roadmaps) = (nil, nil, nil)
+    // The copy now the room's may keep words of what went while the phone was elsewhere.
+    owesForgetting = true
 
     if before?.kind == .anon, now?.kind == .bound {
       for chat in chats.values {
@@ -762,7 +867,7 @@ import WindmillPlatform
       }
     } else {
       room?.closeChats()
-      (chats, images) = ([:], [:])
+      (chats, images, proposals, folded) = ([:], [:], [:], [:])
     }
   }
 
