@@ -240,7 +240,7 @@
     }
   },
   {
-    "name": "words the other side put in with more around them are put in once",
+    "name": "one run begins with the other: the longer stands for both",
     "input": {
       "base": "a",
       "head": "a b c",
@@ -252,19 +252,43 @@
     }
   },
   {
-    "name": "words head put in that mine has whole among its own are put in once",
+    "name": "mine's run ends with head's: mine's stands for both",
+    "input": {
+      "base": "a d",
+      "head": "a x y d",
+      "mine": "a w x y d"
+    },
+    "expect": {
+      "text": "a w x y d",
+      "conflict": false
+    }
+  },
+  {
+    "name": "head's run ends with mine's: head's stands for both",
+    "input": {
+      "base": "a d",
+      "head": "a w x y d",
+      "mine": "a x y d"
+    },
+    "expect": {
+      "text": "a w x y d",
+      "conflict": false
+    }
+  },
+  {
+    "name": "a run the other only holds inside its own is put in beside it: a conflict",
     "input": {
       "base": "a d",
       "head": "a x y d",
       "mine": "a w x y z d"
     },
     "expect": {
-      "text": "a w x y z d",
-      "conflict": false
+      "text": "a x y\n\nw x y z d",
+      "conflict": true
     }
   },
   {
-    "name": "a run is put in once where the other side has it whole, not where it has a part of it",
+    "name": "runs that share a part of each other are both put in: a conflict",
     "input": {
       "base": "a",
       "head": "a b c d",
@@ -273,6 +297,102 @@
     "expect": {
       "text": "a b c d\n\nc d e",
       "conflict": true
+    }
+  },
+  {
+    "name": "a set logged on each device: both stand, though they share a word",
+    "input": {
+      "base": "Squats: 8",
+      "head": "Squats: 8 5 10",
+      "mine": "Squats: 8 8 5"
+    },
+    "expect": {
+      "text": "Squats: 8 5 10\n\n8 5",
+      "conflict": true
+    }
+  },
+  {
+    "name": "a set logged on each device, the other way round",
+    "input": {
+      "base": "Squats: 8",
+      "head": "Squats: 8 8 5",
+      "mine": "Squats: 8 5 10"
+    },
+    "expect": {
+      "text": "Squats: 8 8 5\n\n5 10",
+      "conflict": true
+    }
+  },
+  {
+    "name": "a word put in before and after the one the other side wrote stands at both",
+    "input": {
+      "base": "no",
+      "head": "yes",
+      "mine": "yes no yes"
+    },
+    "expect": {
+      "text": "yes yes yes",
+      "conflict": false
+    }
+  },
+  {
+    "name": "a word put in before and after the one the other side wrote, the other way round",
+    "input": {
+      "base": "no",
+      "head": "yes no yes",
+      "mine": "yes"
+    },
+    "expect": {
+      "text": "yes yes yes",
+      "conflict": false
+    }
+  },
+  {
+    "name": "a word put in stands though the other side's new sentence has an equal one",
+    "input": {
+      "base": "I will call Ann.",
+      "head": "Rain all day and I did not sleep.",
+      "mine": "I will not call Ann."
+    },
+    "expect": {
+      "text": "Rain all day and I did not sleep.\n\nnot",
+      "conflict": true
+    }
+  },
+  {
+    "name": "a new sentence over a word put in that it has too",
+    "input": {
+      "base": "I will call Ann.",
+      "head": "I will not call Ann.",
+      "mine": "Rain all day and I did not sleep."
+    },
+    "expect": {
+      "text": "Rain all day and I not\n\ndid not sleep.",
+      "conflict": true
+    }
+  },
+  {
+    "name": "a paragraph head moved stands though mine deleted it: a known limit",
+    "input": {
+      "base": "Had tea. Read.",
+      "head": "Read. Had tea.",
+      "mine": ""
+    },
+    "expect": {
+      "text": "Read.",
+      "conflict": false
+    }
+  },
+  {
+    "name": "a paragraph mine moved stands though head deleted it: a known limit",
+    "input": {
+      "base": "Had tea. Read.",
+      "head": "",
+      "mine": "Read. Had tea."
+    },
+    "expect": {
+      "text": "Read.",
+      "conflict": false
     }
   },
   {
@@ -309,6 +429,42 @@
     "expect": {
       "text": "Read. Tea. Dinner. Walk.",
       "conflict": false
+    }
+  },
+  {
+    "name": "head's side of a conflict merged again changes nothing",
+    "input": {
+      "base": "a b c",
+      "head": "a x\n\ny c",
+      "mine": "a x c"
+    },
+    "expect": {
+      "text": "a x\n\ny c",
+      "conflict": false
+    }
+  },
+  {
+    "name": "mine's side of a conflict merged again changes nothing",
+    "input": {
+      "base": "a b c",
+      "head": "a x\n\ny c",
+      "mine": "a y c"
+    },
+    "expect": {
+      "text": "a x\n\ny c",
+      "conflict": false
+    }
+  },
+  {
+    "name": "a write merged again inside what the other side rewrote stands twice: a known limit",
+    "input": {
+      "base": "a b c d",
+      "head": "a x\n\ny d",
+      "mine": "a b y c d"
+    },
+    "expect": {
+      "text": "a x\n\ny\n\ny d",
+      "conflict": true
     }
   },
   {
@@ -356,6 +512,30 @@
     },
     "expect": {
       "text": "a x c",
+      "conflict": false
+    }
+  },
+  {
+    "name": "a word of a shared run is a neighbour in both texts: head's whitespace stands beside it",
+    "input": {
+      "base": "a b",
+      "head": "a\tx\nb",
+      "mine": "a x y b"
+    },
+    "expect": {
+      "text": "a\tx y b",
+      "conflict": false
+    }
+  },
+  {
+    "name": "a run that begins and ends with the other shares its beginning",
+    "input": {
+      "base": "a b",
+      "head": "a\tx\nb",
+      "mine": "a x y x b"
+    },
+    "expect": {
+      "text": "a\tx y x b",
       "conflict": false
     }
   },

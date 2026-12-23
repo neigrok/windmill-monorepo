@@ -1046,13 +1046,13 @@ process death, the next engine start releases it.
 *Proof.* Product checks and commands run inside the scope-locked admitting transaction (§6.1), and
 database constraints back them up.
 
-**INV-12 Merge keeps text.** The result of a text merge holds every run of words that `head` or `mine` put
-in, whole, and every base word that neither side took out, and no other word. A result over the field's cap is
+**INV-12 Merge keeps text.** The result of a text merge holds each base word that neither `head` nor `mine`
+took out, once, each run of words that either put in, whole, and no other word; two runs put in for one range
+of the base, one of which begins or ends with the other, stand as the longer. A result over the field's cap is
 refused `too-large`, and the notice holds `mine`.
 
-*Proof.* By §6.11 a base word stands unless a side's hunk took it out, and both sides' hunks put their runs in,
-apart from a run that is told once. That one stands whole in the other side's text, in words that count as put
-in there and so stand in one hunk, which puts them in.
+*Proof.* By §6.11 a base word stands unless a side's hunk took it out, and each hunk's run stands at its place,
+but for the shorter of two of one range, which the longer holds whole.
 
 **INV-13 Scope death is final.**
 
@@ -1803,19 +1803,17 @@ of non-whitespace; whitespace (ECMAScript `\s`) only stands between words, so ch
 
 - **Edits.** Each side's edit is a script from the base's words to its own. The common beginning is kept,
   then the common end. Between them runs the lexicographically least shortest script under keep < delete <
-  insert, which takes `(base words + 1) × (side words + 1)` cells; over `MERGE_WORK_CELLS`, all the base's
-  words there give way to all the side's. A *hunk* is a maximal run of changes: the base words that gave way
-  and the run of words put in for them.
-- **Told once.** A run one side put in is not put in again where the other side's text has it whole at the
-  same place, with a word of it put in there. That stretch's words then all count as put in by the other
-  side. Mine's runs look first, then head's; each takes the first such stretch after the last one taken, and
-  none holding a word of mine's that is told in head's. *The same place* is from the last word the other side
-  kept before the hunk to the first it kept after it: the stretch reaches into it or holds one of the two.
+  insert; where it changes over `MERGE_CHANGES` words, deletes and inserts together, all the base's words there
+  give way to all the side's. A *hunk* is a maximal run of changes: the range of the base that gave way, empty
+  or not, and the run of words put in for it.
 - **Result.** A base word stands unless a side took it out, and every run put in stands where it was put in:
   hunks go by their base start, then their end, head's first.
+- **Shared.** Where a hunk of head's and one of mine's have one range, the same start and end, and one run
+  begins with the other whole, or else ends with it, as a conflict's result does, the longer alone stands for
+  both, and the words of the shorter are in both texts.
 - **Conflict.** Hunks that share a base word, lie inside one another or put words in at one point contend for
-  one place. Where both sides still have words for it, head's stand first, then an empty line (`"\n\n"`),
-  then mine's.
+  one place. Where both sides have words for it and none for both, head's stand first, then an empty line
+  (`"\n\n"`), then mine's.
 - **Whitespace.** Between two words that are neighbours in both sides' texts stands head's whitespace, or
   mine's where head left the base's. Between neighbours in one of them stands that one's. Between two that
   only the merge brought together stands what precedes the second in its text, or what follows the first
@@ -1823,11 +1821,16 @@ of non-whitespace; whitespace (ECMAScript `\s`) only stands between words, so ch
   is chosen as between neighbours in both.
 
 So a side that changed nothing, or changed the same, yields the other text to the letter; words written beside
-a change stand beside it; and a deletion takes only the words it saw. The merge has two known limits:
-- A write merged again over its own result can add words twice where the other side's edits broke up its place:
-  0.1 to 1.4 % of such writes in simulated play over real prose.
-- A sentence written over one that the other device deleted loses the words the two share, since a script matches
-  words and not sentences.
+a change stand beside it; and a deletion takes only the words it saw. Where the merge must err, words stand
+twice, which a person sees and can delete. Four limits are known:
+- A write merged again over its own result (§7.11) can add words twice beside the other side's edits, and take
+  out words of theirs equal to some it took out: 22 % and 5 % of such writes in simulated play over real prose.
+  Two or more saves of one text sent again in turn can do so with no other side, since the later stands in for it.
+- Words a side moved, and old words in a stretch it changed by over `MERGE_CHANGES` words, count as put in, so
+  they stand though the other device deleted them.
+- A sentence written over one the other device deleted loses the words the two share: a script matches words.
+- A paragraph written without spaces is one word: two edits of it stand whole, one after the other, and any
+  edit of one the other device deleted brings all of it back.
 
 ### §6.12 Scope digest
 
@@ -3785,7 +3788,7 @@ product copy shows its generic refusal line.
 | `KEEPALIVE_BYTES` | 65 536 |
 | `ACCOUNT_ID_BYTES` | 64, an account id's UTF-8 bytes (§9.1) |
 | `REQUEST_ID_MAX_BYTES` | 1 024, a `requestId`'s UTF-8 bytes (§6.3). With its part's longest `#k` it fits every key and index that holds it, far within PostgreSQL's 2 704-byte index entry. |
-| `MERGE_WORK_CELLS` | 4 194 304 (what a `diff3` edit script compares word by word; above it, all gives way, §6.11) |
+| `MERGE_CHANGES` | 2048 words a `diff3` edit script deletes and inserts; above it, all gives way (§6.11) |
 
 ---
 
@@ -3878,8 +3881,8 @@ Each property keeps its number wherever it is cited.
 - **5.** `between(a, b)` lies strictly between `a` and `b`.
 - **6.** A scope digest maintained incrementally over any sequence of row inserts, replacements and
   deletions equals the digest recomputed from the resulting rows (§6.12).
-- **7.** A text merge keeps text (INV-12): over a few words that repeat, every run put in stands whole;
-  over words that never do, the result holds what INV-12 says and nothing else.
+- **7.** A text merge keeps text (INV-12), each word counted from both sides' scripts: over all texts of up
+  to 3 words over 3 letters, and over random longer ones.
 - **8.** Client: `clock-skew` recovery terminates (INV-14) under 409 and epoch returns, holds, undo,
   retire, keyed carriers, orphans and later gestures on the same records: with the server clock
   held still, every entry is acked or ends, and none requires a second `clock-skew` recovery.

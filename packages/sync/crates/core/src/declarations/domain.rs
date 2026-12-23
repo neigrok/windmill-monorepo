@@ -297,7 +297,7 @@ impl Shape {
                 }
                 object.members().iter().try_for_each(|(key, inner)| {
                     let Some(property) = properties.get(key) else {
-                        return Err(ValueError::new(ValueFault::UnknownProperty(key.clone())));
+                        return Err(ValueError::new(ValueFault::UnknownProperty));
                     };
                     property.check(inner).map_err(|error| error.within(key))
                 })
@@ -599,7 +599,7 @@ mod tests {
                 Err("1: a number, not a string".to_string()),
                 Ok(()),
                 Err("missing property text".to_string()),
-                Err(r#"unknown property "owner""#.to_string()),
+                Err("holds an unknown property".to_string()),
                 Ok(()),
                 Ok(()),
                 Ok(()),

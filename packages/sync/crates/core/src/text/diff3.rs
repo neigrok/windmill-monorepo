@@ -36,10 +36,27 @@ impl Place {
         places
     }
 
-    // The words one side puts in there, each by its index in that side's text.
-    pub fn put(&self, side: Side, edit: &Edit<'_>) -> Vec<usize> {
+    // The words put in there: one run for both sides, or head's, then mine's apart from them.
+    pub fn put(&self, texts: &Texts<'_, '_>) -> Vec<MergedWord> {
+        let heads = self.run(Side::Head);
+        let mut mines = self.run(Side::Mine);
+
+        let is_one_range = self.hunks.iter().all(|hunk| hunk.base() == (self.start..self.end));
+        if is_one_range && let Some(shared) = texts.shared_run(&heads, &mines) {
+            return shared;
+        }
+
+        if !heads.is_empty()
+            && let Some(first) = mines.first_mut()
+        {
+            first.is_apart = true;
+        }
+        [heads, mines].concat()
+    }
+
+    pub fn run(&self, side: Side) -> Vec<MergedWord> {
         let hunks = self.hunks.iter().filter(|hunk| hunk.side() == side);
-        hunks.flat_map(|hunk| edit.put(hunk)).collect()
+        hunks.flat_map(Hunk::words).map(|index| MergedWord::put(side, index)).collect()
     }
 }
 
@@ -51,6 +68,30 @@ pub struct MergedWord {
     mine: Option<usize>,
     // Mine's first word of a conflict, which an empty line sets apart from head's.
     is_apart: bool,
+}
+
+impl MergedWord {
+    pub fn put(side: Side, index: usize) -> Self {
+        match side {
+            Side::Head => Self {
+                head: Some(index),
+                ..Self::default()
+            },
+            Side::Mine => Self {
+                mine: Some(index),
+                ..Self::default()
+            },
+        }
+    }
+
+    // A word both sides put in, from each one's.
+    pub fn shared(self, other: Self) -> Self {
+        Self {
+            head: self.head.or(other.head),
+            mine: self.mine.or(other.mine),
+            ..self
+        }
+    }
 }
 
 // The texts a result takes its words from, and the whitespace between them.
@@ -68,6 +109,30 @@ impl<'a> Texts<'_, 'a> {
             unreachable!("a word of the result is head's or mine's");
         };
         found
+    }
+
+    // The longer of two runs where it begins with the shorter whole, or else ends with it.
+    pub fn shared_run(
+        &self,
+        heads: &[MergedWord],
+        mines: &[MergedWord],
+    ) -> Option<Vec<MergedWord>> {
+        let (longer, shorter) = if heads.len() < mines.len() {
+            (mines, heads)
+        } else {
+            (heads, mines)
+        };
+        let is_whole = |start: &usize| {
+            let mut stretch = longer[*start..].iter().zip(shorter);
+            stretch.all(|(ours, theirs)| self.word(ours) == self.word(theirs))
+        };
+        let start = [0, longer.len() - shorter.len()].into_iter().find(is_whole)?;
+
+        let mut run = longer.to_vec();
+        for (word, other) in run[start..].iter_mut().zip(shorter) {
+            *word = word.shared(*other);
+        }
+        Some(run)
     }
 
     // What stands between two neighbours of the result where they are neighbours, else beside one of them.
@@ -116,10 +181,13 @@ pub struct Diff3 {
 impl Diff3 {
     pub fn new(base: &str, head: &str, mine: &str) -> Self {
         let base = Words::new(base);
-        let mut head = Edit::new(Side::Head, &base, head);
-        let mut mine = Edit::new(Side::Mine, &base, mine);
-        mine.tell_once(&mut head);
-        head.tell_once(&mut mine);
+        let head = Edit::new(Side::Head, &base, head);
+        let mine = Edit::new(Side::Mine, &base, mine);
+        let texts = Texts {
+            base: &base,
+            head: head.words(),
+            mine: mine.words(),
+        };
 
         let mut standing = vec![MergedWord::default(); base.words().len()];
         for (position, word) in standing.iter_mut().enumerate() {
@@ -132,38 +200,15 @@ impl Diff3 {
             standing[position].mine = Some(index);
         }
 
-        let hunks = [head.hunks(), mine.hunks()].concat();
         let mut result: Vec<MergedWord> = Vec::new();
-        let mut conflict = false;
         let mut position = 0;
-        for place in Place::find_all(hunks) {
+        for place in Place::find_all([head.hunks(), mine.hunks()].concat()) {
             result.extend(&standing[position..place.start]);
+            result.extend(place.put(&texts));
             position = place.end;
-
-            let from_head = place.put(Side::Head, &head);
-            let from_mine = place.put(Side::Mine, &mine);
-            let is_contended = !from_head.is_empty() && !from_mine.is_empty();
-            conflict |= is_contended;
-
-            result.extend(from_head.into_iter().map(|index| MergedWord {
-                head: Some(index),
-                ..MergedWord::default()
-            }));
-            result.extend(
-                from_mine.into_iter().enumerate().map(|(order, index)| MergedWord {
-                    mine: Some(index),
-                    is_apart: is_contended && order == 0,
-                    ..MergedWord::default()
-                }),
-            );
         }
         result.extend(&standing[position..]);
 
-        let texts = Texts {
-            base: &base,
-            head: head.words(),
-            mine: mine.words(),
-        };
         let mut text = String::from(texts.end(Words::leading));
         for (index, word) in result.iter().enumerate() {
             if index > 0 {
@@ -177,7 +222,7 @@ impl Diff3 {
 
         Self {
             text: text.into(),
-            conflict,
+            conflict: result.iter().any(|word| word.is_apart),
         }
     }
 

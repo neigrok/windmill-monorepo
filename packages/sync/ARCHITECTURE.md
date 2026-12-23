@@ -129,10 +129,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `Canonical::write` and `Json`'s derived clone, equality and drop recurse on depth, which
     `JSON_MAX_DEPTH` bounds: a join of values that deep runs on a 2 MiB thread, as a test pins.
   - `text`: §6.11. `tokens` (ECMAScript `\s` runs, and a text's words with the whitespace around them),
-    `script` (`EditScript` keeps the common ends, and `LeastScript` compares what is between them, none past
-    `MERGE_WORK_CELLS`), `edit` (one side's edit: which words it kept, which it put in and which the other side's
-    text already has), `diff3` (the places both edits' hunks contend for, and the result's words and whitespace)
-    and `merge` (`MergedText`: the base, the merge and the merged flag; the cap, the store and the forgetting are
+    `script` (`EditScript` keeps the common ends, and `LeastScript` traces what is between them back from both,
+    none past `MERGE_CHANGES`), `edit` (one side's edit: which words it kept, and its hunks), `diff3` (the places
+    both edits' hunks contend for, the run that stands for both, and the result's words and whitespace) and
+    `merge` (`MergedText`: the base, the merge and the merged flag; the cap, the store and the forgetting are
     admission's).
   - `digest`: §6.12. `RowHash` is the SHA-256 of a text a row stores, an alive row's page form among
     them, and `RowHash::sha256` that of any stored text; `Digest` is four `u64` limbs that
@@ -146,9 +146,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `JoinError`; `MergeError`; `DigestError` and `CursorError`. They are plain data: the module imports no
     declaration or stamp, and a bound a refusal names travels in the refusal. An error's text reaches the log,
     so a value an error found prints through `FoundValue`: by its kind where it may hold a person's words, whole
-    where it is a number, a truth or null. A name, an id or a stamp prints through `FoundName`: whole up to 40
-    bytes of JCS, past that by its kind. A key an object repeats, and all a cursor holds, print by their place
-    alone. Only a stored scope key that does not read back prints whole.
+    where it is a number, a truth or null. A name prints through `FoundName` and a stored record's id through
+    `FoundId`: whole up to 40 bytes of JCS, past that by its kind. A stamp that does not read, and a member, a
+    field, a property or an argument no declaration names, may hold a person's words, so only their place and
+    what is wrong is told. A key an object repeats, and all a cursor holds, print by their place alone. Only a
+    stored scope key that does not read back prints whole.
 - **`sync_server`** holds the ports and the product binding (sync-server.md §6), admission, the live hub,
   and the actions built so far; the other doors' actions come with their nodes.
   - `ports::store`: `Store` names the registry its rows are read under, and opens a `WriteTransaction`, an

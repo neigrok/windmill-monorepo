@@ -8,8 +8,8 @@ use std::task::Poll;
 
 use sync_core::digest::RegistryFingerprint;
 use sync_core::errors::{
-    AccountNameError, CanonicalError, CursorError, ForeignDeclaration, JsonError, RecordError,
-    RefFieldError, StampError,
+    AccountNameError, CanonicalError, CursorError, ForeignDeclaration, FoundId, FoundName,
+    JsonError, RecordError, RefFieldError, StampError,
 };
 use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey, ScopeRef};
 use sync_core::jcs::Canonical;
@@ -296,7 +296,7 @@ impl fmt::Display for StoreFault {
             }) => write!(
                 formatter,
                 "fault: the stored {type_name} row {} in {} holds a {column} that is {error}",
-                row.key().id().canonical().as_str(),
+                FoundId::new(row.key().id().canonical()),
                 row.scope()
             ),
             Self::Fault(FaultCause::RowNotJson {
@@ -306,7 +306,7 @@ impl fmt::Display for StoreFault {
             }) => write!(
                 formatter,
                 "fault: the stored {type_name} row {} in {} is not JSON: {error}",
-                row.key().id().canonical().as_str(),
+                FoundId::new(row.key().id().canonical()),
                 row.scope()
             ),
             Self::Fault(FaultCause::RowMisplaced {
@@ -317,10 +317,11 @@ impl fmt::Display for StoreFault {
             }) => write!(
                 formatter,
                 "fault: the stored {type_name} row {} in {} names another record: t {}, id {}",
-                row.key().id().canonical().as_str(),
+                FoundId::new(row.key().id().canonical()),
                 row.scope(),
-                named_type.as_deref().unwrap_or("absent"),
-                named_id.as_ref().map_or("absent", Canonical::as_str)
+                named_type.as_deref().map_or("absent".to_string(), |name| FoundName::new(name)
+                    .to_string()),
+                named_id.as_ref().map_or("absent".to_string(), |id| FoundId::new(id).to_string())
             ),
             Self::Fault(FaultCause::RowMiscounted {
                 row,
@@ -331,7 +332,7 @@ impl fmt::Display for StoreFault {
             }) => write!(
                 formatter,
                 "fault: the stored {type_name} row {} in {} has {column} {} and its text has {}",
-                row.key().id().canonical().as_str(),
+                FoundId::new(row.key().id().canonical()),
                 row.scope(),
                 stored.map_or("absent".to_string(), |count| count.to_string()),
                 named.map_or("absent".to_string(), |count| count.to_string())
@@ -343,7 +344,7 @@ impl fmt::Display for StoreFault {
             }) => write!(
                 formatter,
                 "fault: the stored {type_name} row {} in {} is no {type_name} record: {error}",
-                row.key().id().canonical().as_str(),
+                FoundId::new(row.key().id().canonical()),
                 row.scope()
             ),
             Self::Fault(FaultCause::Clock(error)) => {
@@ -427,7 +428,7 @@ impl fmt::Display for StoreFault {
             Self::Fault(FaultCause::GoverningIdNoTree { id }) => write!(
                 formatter,
                 "fault: the governing id {} names no tree, so no tree scope can be made for it",
-                id.canonical().as_str()
+                FoundId::new(id.canonical())
             ),
             Self::Fault(FaultCause::ScopeTransition { scope, from, event }) => write!(
                 formatter,

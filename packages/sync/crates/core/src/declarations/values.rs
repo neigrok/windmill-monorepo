@@ -179,12 +179,8 @@ impl Registry {
             return Err(ValueError::new(ValueFault::NotAnObject(arguments.kind())));
         };
 
-        if let Some((unknown, _)) =
-            given.members().iter().find(|(name, _)| command.argument(name).is_none())
-        {
-            return Err(ValueError::new(ValueFault::UnknownArgument(
-                unknown.clone(),
-            )));
+        if given.members().iter().any(|(name, _)| command.argument(name).is_none()) {
+            return Err(ValueError::new(ValueFault::UnknownArgument));
         }
         let absent = command
             .arguments()

@@ -463,7 +463,7 @@ mod tests {
     fn an_entry_is_one_its_writer_writes() {
         assert_eq!(
             faults_after(r#""name":"John""#, &[(r#""account""#, r#""person""#)]),
-            [r#"line 2: "person" is no member it may hold"#]
+            ["line 2: holds an unknown member"]
         );
 
         assert_eq!(
@@ -473,7 +473,7 @@ mod tests {
 
         assert_eq!(
             faults_after(r#""name":"John""#, &[(r#""id""#, r#""key""#)]),
-            [r#"line 2: "key" is no member it may hold"#]
+            ["line 2: holds an unknown member"]
         );
 
         assert_eq!(
@@ -579,7 +579,7 @@ mod tests {
 
         assert_eq!(
             faults_after(r#""card0002""#, &[(r#""seq":5"#, r#""rc":1000,"seq":5"#)]),
-            [r#"line 10, acct:John Doe/probe, card "card0002": "rc" is no member it may hold"#]
+            [r#"line 10, acct:John Doe/probe, card "card0002": holds an unknown member"#]
         );
 
         assert_eq!(
@@ -929,14 +929,14 @@ mod tests {
         assert_eq!(
             faults_after(r#""card0001""#, &[(r#""mood""#, r#""mode""#)]),
             [
-                r#"line 9, acct:John Doe/probe, card "card0001": f.mode: the registry neither declares nor has retired the field"#
+                r#"line 9, acct:John Doe/probe, card "card0001": f: holds a field the registry neither declares nor has retired"#
             ]
         );
 
         assert_eq!(
             faults_after(r#""Second draft""#, &[(r#""memo""#, r#""nemo""#)]),
             [
-                r#"line 4, acct:Jane Doe/overlay/b_00000001, mark "big-task": x.nemo: the registry neither declares nor has retired the field"#
+                r#"line 4, acct:Jane Doe/overlay/b_00000001, mark "big-task": x: holds a field the registry neither declares nor has retired"#
             ]
         );
 
@@ -1038,6 +1038,25 @@ mod tests {
             ),
             [
                 r#"line 5, acct:Jane Doe/overlay/b_00000001, mark "big-task": x.memo: longer than 40 bytes"#
+            ]
+        );
+    }
+
+    #[test]
+    fn a_revision_under_a_blank_text_that_forgets_is_refused() {
+        let faults_under = |page: &str| {
+            let mut entries = changed(r#""First draft""#, &[(r#""memo""#, r#""diary""#)]);
+            let diary = format!(r#""x":{{"diary":{{"merged":false,"rev":2,"text":"{page}"}},"#);
+            entries[3] = entries[3].replace(r#""x":{"#, &diary);
+
+            faults(&hashed(&summed(&entries)))
+        };
+
+        assert_eq!(faults_under("Second draft"), Vec::<String>::new());
+        assert_eq!(
+            faults_under(" "),
+            [
+                r#"line 5, acct:Jane Doe/overlay/b_00000001, mark "big-task": a revision of diary at rev 1, whose text is blank and forgot its older versions"#
             ]
         );
     }
@@ -1316,7 +1335,7 @@ mod tests {
             );
             faults_after(r#""lap00001","life""#, &[(r#""runId""#, &note)])
         };
-        let undeclared = r#"line 12, acct:John Doe/probe, lap "lap00001": f.note: the registry neither declares nor has retired the field"#;
+        let undeclared = r#"line 12, acct:John Doe/probe, lap "lap00001": f: holds a field the registry neither declares nor has retired"#;
         assert_eq!(noted(1_048_326), [undeclared]);
         assert_eq!(
             noted(1_048_327),

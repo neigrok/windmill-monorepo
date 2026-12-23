@@ -155,7 +155,7 @@ impl fmt::Display for FoundValue<'_> {
     }
 }
 
-// A name, an id or a stamp an error found, quoted as JCS up to MAX_BYTES, and past that by its kind.
+// A name or an id an error found, quoted as JCS up to MAX_BYTES, and past that by its kind.
 pub struct FoundName<'a> {
     text: &'a str,
 }
@@ -177,6 +177,31 @@ impl fmt::Display for FoundName<'_> {
         }
 
         formatter.write_str(quoted.as_str())
+    }
+}
+
+// The id of a stored record an error names, quoted as a name is.
+pub struct FoundId<'a> {
+    id: &'a Canonical,
+}
+
+impl<'a> FoundId<'a> {
+    pub fn new(id: &'a Canonical) -> Self {
+        Self { id }
+    }
+}
+
+impl fmt::Display for FoundId<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let quoted = self.id.as_str();
+        if quoted.len() <= FoundName::MAX_BYTES {
+            return formatter.write_str(quoted);
+        }
+
+        let Ok(id) = Json::parse(quoted.as_bytes()) else {
+            unreachable!("a canonical text is JSON");
+        };
+        formatter.write_str(id.kind())
     }
 }
 
@@ -203,12 +228,12 @@ impl Error for DecimalError {}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StampError {
     NotText(Box<str>),
-    Colons(Box<str>),
-    MsNotDecimal(Box<str>),
+    Colons,
+    MsNotDecimal,
     MsBeyondSafe { ms: Box<str> },
-    CounterNotDecimal(Box<str>),
+    CounterNotDecimal,
     CounterBeyond { counter: Box<str> },
-    Actor { text: Box<str>, max_bytes: usize },
+    Actor { max_bytes: usize },
     PhysicalTimeBeyondSafe { phys_now: u64 },
     ClockExhausted { ms: u64, counter: u32 },
 }
@@ -217,20 +242,8 @@ impl fmt::Display for StampError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotText(found) => write!(formatter, "{found} is not a stamp string"),
-            Self::Colons(text) => {
-                write!(
-                    formatter,
-                    "the stamp {} lacks the two colons of ms:counter:actor",
-                    FoundName::new(text)
-                )
-            }
-            Self::MsNotDecimal(text) => {
-                write!(
-                    formatter,
-                    "the stamp {} has an ms that is not plain decimal",
-                    FoundName::new(text)
-                )
-            }
+            Self::Colons => formatter.write_str("a stamp lacks the two colons of ms:counter:actor"),
+            Self::MsNotDecimal => formatter.write_str("a stamp's ms is not plain decimal"),
             Self::MsBeyondSafe { ms } => {
                 write!(
                     formatter,
@@ -238,11 +251,9 @@ impl fmt::Display for StampError {
                     FoundName::new(ms)
                 )
             }
-            Self::CounterNotDecimal(text) => write!(
-                formatter,
-                "the stamp {} has a counter that is not plain decimal",
-                FoundName::new(text)
-            ),
+            Self::CounterNotDecimal => {
+                formatter.write_str("a stamp's counter is not plain decimal")
+            }
             Self::CounterBeyond { counter } => {
                 write!(
                     formatter,
@@ -250,10 +261,9 @@ impl fmt::Display for StampError {
                     FoundName::new(counter)
                 )
             }
-            Self::Actor { text, max_bytes } => write!(
+            Self::Actor { max_bytes } => write!(
                 formatter,
-                "{} holds no actor of 1 to {max_bytes} printable ASCII bytes",
-                FoundName::new(text)
+                "a stamp's actor is not 1 to {max_bytes} printable ASCII bytes"
             ),
             Self::PhysicalTimeBeyondSafe { phys_now } => {
                 write!(
@@ -431,7 +441,8 @@ impl fmt::Display for IdError {
             ),
             Self::ScopeKey(text) => write!(
                 formatter,
-                "{text:?} is no scope key: acct:<A>/<product>, tree:<T> or acct:<A>/overlay/<T>"
+                "{} is no scope key: acct:<A>/<product>, tree:<T> or acct:<A>/overlay/<T>",
+                FoundName::new(text)
             ),
             Self::Anonymous(scope) => {
                 write!(
@@ -1219,7 +1230,7 @@ pub enum ValueFault {
         max_items: u64,
     },
     MissingProperty(Box<str>),
-    UnknownProperty(Box<str>),
+    UnknownProperty,
     NotTheSingleton(Box<str>),
     TupleParts(usize),
     NulInId,
@@ -1231,7 +1242,7 @@ pub enum ValueFault {
     NotRanked(Json),
     NotEpochMs(Json),
     NotASerial(Json),
-    UnknownArgument(Box<str>),
+    UnknownArgument,
     MissingArgument(Box<str>),
     UnderNonObject,
     NamesNoTree(Box<str>),
@@ -1310,9 +1321,7 @@ impl fmt::Display for ValueError {
                 write!(formatter, "{items_length} items, more than {max_items}")
             }
             ValueFault::MissingProperty(name) => write!(formatter, "missing property {name}"),
-            ValueFault::UnknownProperty(name) => {
-                write!(formatter, "unknown property {}", FoundName::new(name))
-            }
+            ValueFault::UnknownProperty => formatter.write_str("holds an unknown property"),
             ValueFault::NotTheSingleton(id) => write!(formatter, "not the singleton id {id}"),
             ValueFault::TupleParts(parts) => write!(formatter, "not a {parts}-part key"),
             ValueFault::NulInId => write!(formatter, "an id holds no NUL"),
@@ -1340,13 +1349,7 @@ impl fmt::Display for ValueError {
                 "{} is not a serial from 1 to 2^53 - 1",
                 FoundValue::new(value)
             ),
-            ValueFault::UnknownArgument(name) => {
-                write!(
-                    formatter,
-                    "the argument {} is not declared",
-                    FoundName::new(name)
-                )
-            }
+            ValueFault::UnknownArgument => formatter.write_str("holds an undeclared argument"),
             ValueFault::MissingArgument(name) => {
                 write!(formatter, "the required argument {name} is missing")
             }
@@ -1494,7 +1497,7 @@ pub struct RecordError {
 #[derive(Clone, Debug, PartialEq)]
 pub enum RecordFault {
     NotAnObject(&'static str),
-    UnknownMember(Box<str>),
+    UnknownMember,
     MissingMember(&'static str),
     EmptyPart(&'static str),
     NotATypeName(Json),
@@ -1516,7 +1519,6 @@ pub enum RecordFault {
     },
     UndeclaredField {
         type_name: Box<str>,
-        field: Box<str>,
     },
     OtherTypeField {
         type_name: Box<str>,
@@ -1564,13 +1566,7 @@ impl fmt::Display for RecordError {
 
         match &self.fault {
             RecordFault::NotAnObject(found) => write!(formatter, "{found}, not an object"),
-            RecordFault::UnknownMember(name) => {
-                write!(
-                    formatter,
-                    "{} is no member it may hold",
-                    FoundName::new(name)
-                )
-            }
+            RecordFault::UnknownMember => formatter.write_str("holds an unknown member"),
             RecordFault::MissingMember(name) => write!(formatter, "missing member {name}"),
             RecordFault::EmptyPart(part) => write!(
                 formatter,
@@ -1632,13 +1628,10 @@ impl fmt::Display for RecordError {
             RecordFault::WrongPart { kind, part } => {
                 write!(formatter, "a {kind} field is not carried in {part}")
             }
-            RecordFault::UndeclaredField { type_name, field } => {
-                write!(
-                    formatter,
-                    "{} is no field the type {type_name} declares",
-                    FoundName::new(field)
-                )
-            }
+            RecordFault::UndeclaredField { type_name } => write!(
+                formatter,
+                "holds a field the type {type_name} does not declare"
+            ),
             RecordFault::OtherTypeField { type_name, field } => write!(
                 formatter,
                 "the field {field} is not the type {type_name}'s own but another type's"
@@ -1882,9 +1875,8 @@ mod tests {
     use super::*;
     use crate::declarations::pattern::Pattern;
     use crate::digest::Digest;
-    use crate::id::{AccountId, ReplicaId, RequestId, ScopeRef, TreeId};
+    use crate::id::{AccountId, RecordId, ReplicaId, RequestId, ScopeKey, ScopeRef, TreeId};
     use crate::number::{self, Number};
-    use crate::stamp::Stamp;
 
     #[test]
     fn a_refused_number_digest_pattern_merge_or_composition_names_its_fault() {
@@ -1921,27 +1913,20 @@ mod tests {
     }
 
     #[test]
-    fn a_refusal_quotes_a_name_or_an_id_up_to_forty_bytes_and_past_that_tells_its_kind() {
+    fn an_error_quotes_a_name_or_an_id_up_to_forty_bytes_and_past_that_tells_its_kind() {
         let refusals = ["a".repeat(38), "a".repeat(39)].map(|sent| {
-            let record = |fault| RecordError::new("f", fault).to_string();
-            let value = |fault| ValueError::new(fault).to_string();
+            let undeclared_type = RecordFault::UndeclaredType(sent.as_str().into());
             let refused_id = format!("{}/", &sent[1..]);
 
             [
-                record(RecordFault::UnknownMember(sent.as_str().into())),
-                record(RecordFault::UndeclaredType(sent.as_str().into())),
-                record(RecordFault::UndeclaredField {
-                    type_name: "task".into(),
-                    field: sent.as_str().into(),
-                }),
-                Stamp::parse(&sent).unwrap_err().to_string(),
-                value(ValueFault::UnknownProperty(sent.as_str().into())),
-                value(ValueFault::UnknownArgument(sent.as_str().into())),
+                FoundId::new(RecordId::named(&sent).canonical()).to_string(),
+                RecordError::new("t", undeclared_type).to_string(),
                 AccountId::new(&refused_id).unwrap_err().to_string(),
                 ReplicaId::new(&sent).unwrap_err().to_string(),
                 RequestId::new(&format!("{}#", &sent[1..])).unwrap_err().to_string(),
                 TreeId::new(&refused_id).unwrap_err().to_string(),
                 ScopeRef::new(&sent).unwrap_err().to_string(),
+                ScopeKey::parse(&sent).unwrap_err().to_string(),
             ]
         });
 
@@ -1952,30 +1937,24 @@ mod tests {
             refusals,
             [
                 [
-                    format!(r#"f: "{kept}" is no member it may hold"#),
-                    format!(r#"f: "{kept}" is no type the registry declares"#),
-                    format!(r#"f: "{kept}" is no field the type task declares"#),
-                    format!(r#"the stamp "{kept}" lacks the two colons of ms:counter:actor"#),
-                    format!(r#"unknown property "{kept}""#),
-                    format!(r#"the argument "{kept}" is not declared"#),
+                    format!(r#""{kept}""#),
+                    format!(r#"t: "{kept}" is no type the registry declares"#),
                     format!(r#""{refused_id}" is no account id: 1 to 64 bytes with no control character, quote, backslash or slash"#),
                     format!(r#""{kept}" is no replica id: rp_ and 32 lowercase hex digits"#),
                     format!(r#""{refused_request}" is no requestId: a nonempty string without # or NUL"#),
                     format!(r#""{refused_id}" is no tree id: a nonempty id without a slash or NUL"#),
                     format!(r#""{kept}" is no scope reference: self/<product>, tree/<T>, self/overlay/<T> or device/<product>"#),
+                    format!(r#""{kept}" is no scope key: acct:<A>/<product>, tree:<T> or acct:<A>/overlay/<T>"#),
                 ],
                 [
-                    "f: a string is no member it may hold".to_string(),
-                    "f: a string is no type the registry declares".to_string(),
-                    "f: a string is no field the type task declares".to_string(),
-                    "the stamp a string lacks the two colons of ms:counter:actor".to_string(),
-                    "unknown property a string".to_string(),
-                    "the argument a string is not declared".to_string(),
+                    "a string".to_string(),
+                    "t: a string is no type the registry declares".to_string(),
                     "a string is no account id: 1 to 64 bytes with no control character, quote, backslash or slash".to_string(),
                     "a string is no replica id: rp_ and 32 lowercase hex digits".to_string(),
                     "a string is no requestId: a nonempty string without # or NUL".to_string(),
                     "a string is no tree id: a nonempty id without a slash or NUL".to_string(),
                     "a string is no scope reference: self/<product>, tree/<T>, self/overlay/<T> or device/<product>".to_string(),
+                    "a string is no scope key: acct:<A>/<product>, tree:<T> or acct:<A>/overlay/<T>".to_string(),
                 ],
             ]
         );
