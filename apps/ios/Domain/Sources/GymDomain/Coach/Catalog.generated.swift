@@ -1210,7 +1210,7 @@ extension Catalog {
     Ability(
       name: "save_note",
       description: "Save a useful new user-provided insight for future coaching. Read list_notes first and avoid repeating existing information. Appends at the bottom of Notes, never edits, deletes or reorders existing notes. Exact title/body duplicates reuse the existing note. At most ten notes. Answers {saved:true,note:{id,position,title,body}} only after durable save. Reusing the same id and text replays that original receipt without changing or restoring a note the user later edited or deleted. Report only what the successful receipt proves.",
-      kind: .add, agent: .runs, seats: .bound, declared: true, strict: false,
+      kind: .add, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "saved a note",
       input: [
         "additionalProperties": false,

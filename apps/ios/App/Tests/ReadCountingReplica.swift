@@ -2,8 +2,8 @@ import Synchronization
 import SyncAPI
 import SyncCore
 
-// The engine as a room reads it, counted: reads of the store, the loads inside them, commits and reads of the clock. A test
-// states how many a path makes, so what a room pays is pinned without a clock.
+// The engine as a room reads it, counted: reads of the store, the loads inside them, which lists they read whole, commits and
+// reads of the clock. A test states how many a path makes, so what a room pays is pinned without a clock.
 nonisolated final class ReadCountingReplica: Replica {
   struct Counts: Equatable {
     var reads = 0
@@ -14,11 +14,14 @@ nonisolated final class ReadCountingReplica: Replica {
 
   let base: any Replica
   let counts = Mutex(Counts())
+  let lists = Mutex<[String: Int]>([:])
   init(_ base: any Replica) { self.base = base }
 
   // What the store was asked since the last `forget`.
   var asked: Counts { counts.withLock { $0 } }
-  func forget() { counts.withLock { $0 = Counts() } }
+  // How often each whole list was read since then: a type in a view, as `set drawn`, or the queue.
+  var listed: [String: Int] { lists.withLock { $0 } }
+  func forget() { counts.withLock { $0 = Counts() }; lists.withLock { $0 = [:] } }
 
   func commit<T>(_ scope: ScopeRef, planned: ActiveBinding?, _ body: (any CommitContext) throws -> (SyncAPI.Gesture?, T)) throws -> (outcome: CommitOutcome?, value: T) {
     counts.withLock { $0.commits += 1 }
@@ -56,13 +59,17 @@ nonisolated class CountingReader: ScopeReader {
     counter.counts.withLock { $0.loads += 1 }
     return try load()
   }
+  func listing<T>(_ list: String, _ load: () throws -> T) rethrows -> T {
+    counter.lists.withLock { $0[list, default: 0] += 1 }
+    return try counted(load)
+  }
 
   var isAnonymous: Bool { source.isAnonymous }
   func drawn(_ type: String, _ id: RecordID) throws -> Record? { try counted { try source.drawn(type, id) } }
   func stored(_ type: String, _ id: RecordID) throws -> Record? { try counted { try source.stored(type, id) } }
-  func drawn(_ type: String) throws -> [Record] { try counted { try source.drawn(type) } }
-  func stored(_ type: String) throws -> [Record] { try counted { try source.stored(type) } }
-  func records(_ type: String, in view: ViewMode) throws -> [Record] { try counted { try source.records(type, in: view) } }
+  func drawn(_ type: String) throws -> [Record] { try listing("\(type) drawn") { try source.drawn(type) } }
+  func stored(_ type: String) throws -> [Record] { try listing("\(type) stored") { try source.stored(type) } }
+  func records(_ type: String, in view: ViewMode) throws -> [Record] { try listing("\(type) \(view)") { try source.records(type, in: view) } }
   func drawn(_ type: String, where field: String, is id: RecordID) throws -> [Record] { try counted { try source.drawn(type, where: field, is: id) } }
   func stored(_ type: String, where field: String, is id: RecordID) throws -> [Record] { try counted { try source.stored(type, where: field, is: id) } }
   func spentBorn(_ type: String, _ id: RecordID) throws -> Stamp? { try counted { try source.spentBorn(type, id) } }
@@ -85,7 +92,7 @@ nonisolated final class CountingContext: CountingReader, CommitContext {
   var replica: String { context.replica }
   var now: Int64 { context.now }
   var actor: String { context.actor }
-  func commands() throws -> [QueuedCommand] { try counted { try context.commands() } }
+  func commands() throws -> [QueuedCommand] { try listing("queue") { try context.commands() } }
   func opaqueID() throws -> String { try context.opaqueID() }
   func mintID(_ type: String) throws -> RecordID { try context.mintID(type) }
 }

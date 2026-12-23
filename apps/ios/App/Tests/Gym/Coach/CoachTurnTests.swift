@@ -382,6 +382,127 @@ import WindmillPlatform
     #expect(events(phone, "coach_turn").map { $0["seat"] } == ["anon"])
   }
 
+  // The account a signed-out phone signs in to, which takes what the phone holds and answers it.
+  func signIn(_ phone: Phone) async throws {
+    let identity = phone.transport.identity(email: "signed-out-start@example.com")
+    let session = try await phone.runtime.gymEngine.signIn(account: identity.account, token: identity.token)
+    if !session.isComplete { try await session.complete(["gym": .add]) }
+    await phone.runtime.gymEngine.flushOnLeave()
+    phone.gym.refresh()
+    #expect(phone.gym.account == identity.account && !phone.gym.isAnonymous)
+  }
+
+  // Signed out this phone is the log: a change Coach proposes applies as the lifter decides it, its card settles at once with
+  // nothing to wait on, and the account takes the change at sign-in.
+  @Test func aSignedOutChangeAppliesOnThePhoneAndStaysAtSignIn() async throws {
+    let phone = try await phone(seat: "anon"), gym = phone.gym
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.rounds = [
+      .events(try asks([("propose_routine_change", ["id": "proposal-0001", "routineId": "rt_00000001", "name": "Push B", "summary": "Five kilos more.",
+                                                    "entries": [["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 85]]]]])])),
+      .events(try said("Apply it when you are ready."))]
+    try await send(phone, "Make Push A heavier")
+
+    let proposal = try #require(gym.proposals.first)
+    let card = ProposalCard(gym: gym, id: "proposal-0001", in: .conversation(TranscriptReader()))
+    #expect(card.stance == .open && card.title == "Push A" && card.subtitle == "2 suggested changes")
+    #expect(card.decision(stalled: false) == ProposalCard.Decision(title: "Apply", retries: false, applies: true, rejects: true))
+    let blocks = gym.coachDiff(proposal).blocks
+
+    #expect(gym.coachDecideProposal(proposal, apply: true) && gym.error == nil)
+    #expect(card.stance == .applied && card.landed && !card.pending && card.failure == nil)
+    #expect(card.title == "Applied · Push A" && card.subtitle == "2 changes" && gym.coachDiff(try #require(gym.proposals.first)).blocks == blocks)
+    #expect(gym.routines.map { "\($0.name) \($0.entries[0].sets?.compactMap(\.weightKg) ?? [])" }.sorted() == ["Pull A []", "Push B [85.0]"])
+    let decided = [["screen": "coach", "target": "routine", "action": "apply", "outcome": "decided"]]
+    #expect(events(phone, "gym_proposal_outcome") == decided && !gym.coachDecisionStalled(proposal.id))
+
+    try await signIn(phone)
+    #expect(card.stance == .applied && gym.notices.isEmpty)
+    #expect(gym.routines.map { "\($0.name) \($0.revision ?? 0)" }.sorted() == ["Pull A 1", "Push B 2"])
+    #expect(events(phone, "gym_proposal_outcome") == decided)
+  }
+
+  // A routine Coach removes signed out goes as the lifter decides it, with no receipt to wait on, and is gone from the account.
+  @Test func aSignedOutRemovalTakesTheRoutineAtOnce() async throws {
+    let phone = try await phone(seat: "anon"), gym = phone.gym
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.rounds = [.events(try asks([("propose_routine_removal", ["id": "proposal-0001", "routineId": "rt_00000002", "summary": "Not done in 8 weeks."])])),
+                            .events(try said("Pull A can go."))]
+    try await send(phone, "Remove Pull A")
+
+    #expect(gym.coachDecideProposal(try #require(gym.proposals.first), apply: true))
+    let card = ProposalCard(gym: gym, id: "proposal-0001", in: .conversation(TranscriptReader()))
+    #expect(card.stance == .applied && card.landed && !card.pending && card.title == "Applied · Pull A · routine removed")
+    #expect(gym.routines.map(\.name) == ["Push A"] && gym.coachRemovalReceipts.isEmpty)
+    #expect(events(phone, "gym_proposal_outcome") == [["screen": "coach", "target": "routine", "action": "apply", "outcome": "decided"]])
+
+    try await signIn(phone)
+    #expect(gym.routines.map(\.name) == ["Push A"] && gym.notices.isEmpty)
+  }
+
+  // Coach's change to the workout under way rewrites its plan as the lifter decides it, and the account opens the workout with
+  // that plan.
+  @Test func aSignedOutChangeToTheOpenWorkoutRewritesItsPlan() async throws {
+    let phone = try await phone(seat: "anon"), gym = phone.gym
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let session = try #require(gym.startWorkout(routineId: ID("rt_00000001")))
+    phone.service.rounds = [
+      .events(try asks([("propose_workout_change", ["id": "proposal-0001", "sessionId": session.json, "summary": "Squats after the bench.",
+                                                    "entries": [["exerciseId": "bench-press"], ["exerciseId": "back-squat", "sets": [["reps": 5, "weightKg": 100]]]]])])),
+      .events(try said("Apply it when you are ready."))]
+    try await send(phone, "Add squats today")
+
+    let proposal = try #require(gym.workoutProposals.first)
+    #expect(gym.coachWorkoutProposalStance(proposal) == .open && gym.coachDecides)
+    #expect(gym.coachDecideWorkoutProposal(proposal, apply: true) && gym.error == nil)
+    let applied = try #require(gym.workoutProposals.first)
+    #expect(gym.coachWorkoutProposalStance(applied) == .applied && gym.coachWorkoutChangeCount(applied) == 1)
+    #expect(gym.openSession?.plan?.entries.map(\.exerciseId.description) == ["bench-press", "back-squat"])
+    #expect(events(phone, "gym_proposal_outcome") == [["screen": "coach", "target": "workout", "action": "apply", "outcome": "decided"]])
+
+    try await signIn(phone)
+    #expect(gym.openSession?.id == session && gym.openSession?.planRevision == 2 && gym.notices.isEmpty)
+    #expect(gym.openSession?.plan?.entries.map(\.exerciseId.description) == ["bench-press", "back-squat"])
+  }
+
+  // Notes opens signed out on this phone, so Coach saves one there too, and the account takes it at sign-in.
+  @Test func aSignedOutTurnSavesANote() async throws {
+    let phone = try await phone(seat: "anon"), gym = phone.gym
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.rounds = [.events(try asks([("save_note", ["id": "note-0001", "title": "Shoulder", "body": "Hurts on a wide grip."])])),
+                            .events(try said("I will plan around it."))]
+    try await send(phone, "My shoulder hurts on a wide grip")
+
+    let answer = try #require(try messages(phone).last)
+    #expect(answer.state == .completed && answer.calls.last?.name == "save_note" && answer.calls.last?.outcome == .ok)
+    #expect(gym.notes.map { "\($0.title): \($0.body)" } == ["Shoulder: Hurts on a wide grip."])
+
+    try await signIn(phone)
+    #expect(gym.notes.map(\.title) == ["Shoulder"] && gym.notices.isEmpty)
+  }
+
+  // A workout finished signed out goes up as one import. Its sets stand as they were logged; the account plans it as its
+  // routine stands, without the change Coach made to it, and says nothing.
+  @Test func aWorkoutFinishedSignedOutKeepsItsSetsAtSignIn() async throws {
+    let phone = try await phone(seat: "anon"), gym = phone.gym
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let session = try #require(gym.startWorkout(routineId: ID("rt_00000001")))
+    phone.service.rounds = [
+      .events(try asks([("propose_workout_change", ["id": "proposal-0001", "sessionId": session.json, "summary": "Squats after the bench.",
+                                                    "entries": [["exerciseId": "bench-press"], ["exerciseId": "back-squat", "sets": [["reps": 5, "weightKg": 100]]]]])])),
+      .events(try said("Apply it when you are ready."))]
+    try await send(phone, "Add squats today")
+    #expect(gym.coachDecideWorkoutProposal(try #require(gym.workoutProposals.first), apply: true))
+    #expect(gym.run(AppendSet(TrainingSet(id: ID("set-0001"), sessionId: session, exerciseId: ID("back-squat"), weightKg: 100, reps: 5, completedAt: gym.dates.moment.now)))?.receipt != nil)
+    #expect(gym.run(FinishSession(id: session))?.receipt != nil)
+
+    try await signIn(phone)
+    let finished = try #require(gym.sessions.first { $0.id == session })
+    #expect(!finished.isOpen && gym.sets.map { "\($0.exerciseId) \($0.weightKg) \($0.reps)" } == ["back-squat 100.0 5"])
+    #expect(finished.plan?.entries.map(\.exerciseId.description) == ["bench-press"])
+    #expect(gym.workoutProposals.map(\.state) == [] && gym.notices.map { gym.message($0.refusal) } == [])
+  }
+
   // A share is the server's record, made through the Share door: the model reads the link the door made, and the call is
   // recorded on the Coach message like any other.
   @Test func aShareGoesThroughTheShareDoor() async throws {

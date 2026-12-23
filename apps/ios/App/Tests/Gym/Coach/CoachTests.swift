@@ -440,18 +440,19 @@ import SyncTesting
       #expect(cold.coachRemovalReceipts.count == 1)
     }
     let window = UIWindow(frame: UIScreen.main.bounds)
-    let host = RemovalReceiptHost(rootView: card.environment(\.scenePhase, .background))
+    gym.sceneActive = false
+    let host = RemovalReceiptHost(rootView: card)
     window.rootViewController = host; window.makeKeyAndVisible()
     defer { window.isHidden = true }
     try await settle { host.appeared }
     #expect(try runtime.runner.read(Gym.scope) { try RoutineRemovalReceipt.read($0).count } == 1)
     fault.point.withLock { $0 = .beforeCommit(.commit) }
-    host.rootView = card.environment(\.scenePhase, .active)
+    gym.sceneActive = true
     try await settle { telemetry.entries.withLock { $0.contains { $0.name == "client_error" && $0.properties["operation"] == "gym_action" } } }
     #expect(try runtime.runner.read(Gym.scope) { try RoutineRemovalReceipt.read($0).count } == 1)
     fault.point.withLock { $0 = nil }
     window.rootViewController = nil
-    window.rootViewController = RemovalReceiptHost(rootView: card.environment(\.scenePhase, .active))
+    window.rootViewController = RemovalReceiptHost(rootView: card)
     try await settle { (try? runtime.runner.read(Gym.scope) { try RoutineRemovalReceipt.read($0).isEmpty }) == true }
     #expect(card.proposal?.state == (refused ? "pending" : "applied"))
     let shownCold = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
@@ -974,7 +975,7 @@ import SyncTesting
     let card = ProposalCard(gym: gym, id: proposal.id.description, in: .conversation(TranscriptReader()), stallAfter: .milliseconds(200))
     #expect(card.pending && gym.coachQueuedDecision(proposal.id) == .apply)
     let window = UIWindow(frame: UIScreen.main.bounds)
-    window.rootViewController = RemovalReceiptHost(rootView: card.environment(\.scenePhase, .active)); window.makeKeyAndVisible()
+    window.rootViewController = RemovalReceiptHost(rootView: card); window.makeKeyAndVisible()
     defer { window.isHidden = true; window.rootViewController = nil }
     let outcomes = { telemetry.entries.withLock { $0.filter { $0.name == "gym_proposal_outcome" }.map(\.properties) } }
     #expect(card.decision(stalled: false) == .init(title: "Removing…", retries: false, applies: false, rejects: false))
@@ -1094,8 +1095,8 @@ import SyncTesting
     try await settle { runtime.gymEngine.status.online == false }
     let outcomes = { telemetry.entries.withLock { $0.filter { $0.name == "gym_proposal_outcome" }.map(\.properties) } }
     #expect(gym.coachDecideWorkoutProposal(try #require(gym.workoutProposals.first), apply: true))
-    gym.updateCoachProposals(CoachProposalsRead(replica: "another-replica", receipts: [], proposals: [], queued: [], outOfDate: [:],
-                                                workoutProposals: [], workoutQueued: [], workoutOutOfDate: [:]))
+    gym.updateCoachProposals(CoachProposalsRead(replica: "another-replica", receipts: [], proposals: [], stamps: [:], queued: [:], outOfDate: [:],
+                                                workoutProposals: [], workoutQueued: [:], workoutOutOfDate: [:]))
     #expect(outcomes().isEmpty)
     #expect(gym.workout.walk.startedPlan?.entries == [row], "The receipt reads the change from the plan the workout started with")
     connectivity.set(online: true)
@@ -1196,6 +1197,7 @@ import SyncTesting
     let fault = GymStoreFault(), telemetry = TelemetryRecorder()
     let gym = GymModel(runner: try GymModelTests().runtime(failing: fault, telemetry: telemetry).runner, aiServices: .answered(on: []), telemetry: telemetry)
     fault.point.withLock { $0 = .read }
+    gym.refresh()
     #expect(gym.coachProposalAwaitingReceipt(ID("unreadable-proposal")) && gym.coachProposalAwaitingReceipt(ID("unreadable-proposal")))
     #expect(gym.coachQueuedDecision(ID("unreadable-proposal")) == .unreadable && gym.coachDecisionStalled(ID("unreadable-proposal")))
     #expect(telemetry.entries.withLock { $0.filter { ["client_error", "gym_proposal_outcome"].contains($0.name) }.map { [$0.name: $0.properties] } } == [

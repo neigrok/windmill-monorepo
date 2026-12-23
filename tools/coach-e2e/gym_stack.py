@@ -5,6 +5,7 @@
 # it is stopped. The provider plays a story by the question a turn's first content ends with; the origin cuts one round's
 # stream mid-way, and once one round has ended the stack spends the rest of the account's month in its throwaway ledger.
 import argparse
+import hashlib
 import http.client
 import http.server
 import json
@@ -23,17 +24,19 @@ LEADS = json.loads((ROOT / "packages/api-contract/gym/coach/first-content.json")
 # The questions the suite asks, each the story the provider plays; any other is answered in words.
 ROUTINE, PROPOSAL, SHARE = "Make me a push day", "Make Push day heavier", "Share my last workout"
 STOP, LOST, SLOW, SPEND = "Take your time", "Lose the connection", "Answer slowly", "Use up my allowance"
-# The signed-out half of GymAnonymousCoachFlowTests asks for three days at once.
-SETUP = "Build a short full body routine for three days each week"
+# GymAnonymousCoachFlowTests, signed out, asks for three days at once, then for a change to the second.
+SETUP, SWAP = "Build a short full body routine for three days each week", "Swap chin-ups for pulldowns"
+# The code a phone types to sign in, in place of the one the backend mailed.
+SIGN_IN_CODE = "482913"
 # What the lifter and the provider write in the stories, by kind, which no log but the suite's may hold: the questions, the
 # answers, and the names of the routines and the proposal's summary.
 WRITTEN = {
-    "question": [ROUTINE, PROPOSAL, SHARE, STOP, LOST, SLOW, SPEND, SETUP],
+    "question": [ROUTINE, PROPOSAL, SHARE, STOP, LOST, SLOW, SPEND, SETUP, SWAP],
     "answer": ["Let me read your notes first.", "Start light, add five kilos a week, and rest two days.",
                "Rest is where you grow, so sleep well tonight.", "I see your picture: three days of full-body work.",
                "That was a long answer.", "Start with the empty bar and add five kilos a set.", "Push day is in your routines.",
                "Apply it when you are ready.", "Your notes are empty.", "Three full-body days are in your routines.", "That did not work."],
-    "name": ["Push day", "Full body A", "Full body B", "Full body C", "Five kilos more."],
+    "name": ["Push day", "Full body A", "Full body B", "Full body C", "Five kilos more.", "Pulldowns for chin-ups."],
 }
 
 
@@ -54,7 +57,7 @@ def results(body):
 # Anthropic's streaming Messages API, playing a story by the question: a question answered in words, a routine created, a
 # change proposed to it, the workout the lifter logged shared through the Share door, a picture seen, a round slow enough
 # to stop, to lose the connection under or to end the app in, and a round the stack then charges the month's whole
-# allowance. A round that carries the calls' results says what they came to.
+# allowance. A round that carries the calls' results says what they came to. It takes the backend's mail too.
 class Provider(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, *args):
@@ -62,6 +65,9 @@ class Provider(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        if self.path == "/emails":
+            self.server.stack.mail(body)
+            return self.json({"id": "local-fixture"})
         if self.path.endswith("count_tokens"):
             return self.json({"input_tokens": 10})
         question, told, picture = first_content(body)
@@ -78,11 +84,16 @@ class Provider(http.server.BaseHTTPRequestHandler):
         routines = told.get("list_routines", {}).get("routines", [])
         sessions = told.get("list_sessions", {}).get("sessions", [])
         bench = {"exerciseId": "bench-press", "sets": [{"reps": 5, "weightKg": 40}] * 3}
+        chin_up, pulldown = {"exerciseId": "chin-up", "sets": [{"reps": 8}] * 3}, {"exerciseId": "lat-pulldown", "sets": [{"reps": 8, "weightKg": 45}] * 3}
         if question == ROUTINE:
             return self.tool("create_routine", {"id": "push-day-0001", "name": "Push day", "position": 1, "entries": [bench]})
         if question == SETUP:
             return self.tools([("create_routine", {"id": "full-body-000" + str(day), "name": "Full body " + "ABC"[day - 1], "position": day,
-                                                   "entries": [bench]}) for day in (1, 2, 3)])
+                                                   "entries": [bench, chin_up] if day == 2 else [bench]}) for day in (1, 2, 3)])
+        if question == SWAP:
+            second = next((routine["id"] for routine in routines if routine.get("name") == "Full body B"), "")
+            return self.tool("propose_routine_change", {"id": "proposal-0002", "routineId": second, "name": None, "summary": "Pulldowns for chin-ups.",
+                                                        "entries": [bench, pulldown]})
         if question == PROPOSAL:
             push = next((routine["id"] for routine in routines if routine.get("name") == "Push day"), "")
             return self.tool("propose_routine_change", {"id": "proposal-0001", "routineId": push, "name": None, "summary": "Five kilos more.",
@@ -110,7 +121,7 @@ class Provider(http.server.BaseHTTPRequestHandler):
             content = result["content"]
             content = content if isinstance(content, str) else "".join(block.get("text", "") for block in content)
             return ["Here is the link: " + json.loads(content).get("url", "")]
-        return {ROUTINE: ["Push day is in your routines."], PROPOSAL: ["Apply it when you are ready."],
+        return {ROUTINE: ["Push day is in your routines."], PROPOSAL: ["Apply it when you are ready."], SWAP: ["Apply it when you are ready."],
                 STOP: ["Your notes are empty."], SETUP: ["Three full-body days are in your routines."]}.get(question, ["Done."])
 
     def said(self, words, pace=0.0):
@@ -224,11 +235,19 @@ class GymStack(LocalStack):
         self.serve(Provider, self.provider_port)
         self.serve(GymOrigin, self.origin_port)
         # The account holds no Windmill One, so its month is the free tier's.
-        self.start_backend(self.backend_port, origin, ["owner@example.com"], ["gym.coach"])
+        self.start_backend(self.backend_port, origin, ["owner@example.com"], ["gym.coach"],
+                           {"RESEND_BASE_URL": "http://127.0.0.1:" + str(self.provider_port), "RESEND_API_KEY": "local-fixture"})
         self.sign_in(self.account)
         self.start_ai(self.ai_port, self.internal_port, {"AI_ANTHROPIC_KEY": "local-fixture",
                       "AI_ANTHROPIC_URL": "http://127.0.0.1:" + str(self.provider_port)})
         self.account.write(self.session_file)
+
+    # A code the backend mailed is never written down: its row takes the code the suite types, before the phone hears of it.
+    def mail(self, message):
+        code = ((message.get("template") or {}).get("variables") or {}).get("sign_in_code", "")
+        mailed, typed = (hashlib.sha256(value.encode()).hexdigest() for value in (code, SIGN_IN_CODE))
+        self.sql(self.rest, "UPDATE magic_links SET code_hash = '" + typed + "' WHERE code_hash = '" + mailed + "'")
+        self.log("stack", "mail")
 
     def cut_once(self):
         with self.lock:

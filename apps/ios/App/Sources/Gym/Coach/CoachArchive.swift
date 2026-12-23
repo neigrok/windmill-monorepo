@@ -34,7 +34,7 @@ nonisolated struct CoachPhoneDraft: Codable, Equatable {
   var setupChoice: CoachSetupChoice?
 }
 
-// A question handed to Coach from elsewhere in the room, for the account it was asked under.
+// A question handed to Coach from elsewhere in the room, for the account it was asked under, or the seat signed out.
 nonisolated struct CoachHandoff: Identifiable, Equatable {
   var id = UUID()
   let account: String?

@@ -191,6 +191,7 @@ public struct ReissueWorkoutProposal: Action {
 }
 
 // A workout proposal with its workout: why it can no longer be applied, and what the log would answer a decision on it.
+// Signed out there is no log: the phone sets a proposal aside itself, and keeps with an Apply the count the log keeps.
 public struct WorkoutProposalState: Sendable {
   public enum Reason: String, Sendable {
     case replaced
@@ -213,16 +214,37 @@ public struct WorkoutProposalState: Sendable {
   public let proposal: WorkoutProposal?
   public let workout: OpenWorkout?
   public let moment: Moment
+  let isAnonymous: Bool
+  // Why this phone, signed out, set the waiting proposal aside.
+  let overtaken: Reason?
 
-  public init(proposal: WorkoutProposal?, workout: OpenWorkout?, moment: Moment) {
+  public init(proposal: WorkoutProposal?, workout: OpenWorkout?, moment: Moment, isAnonymous: Bool = false, overtaken: Reason? = nil) {
     self.proposal = proposal
     self.workout = workout
     self.moment = moment
+    self.isAnonymous = isAnonymous
+    self.overtaken = overtaken
   }
 
   public init(_ read: Reader, id: ID<WorkoutProposal>) throws {
     let proposal = try read.repository(WorkoutProposal.self).find(id, in: .stored)
-    self.init(proposal: proposal, workout: try proposal.map { try OpenWorkout(read, id: $0.sessionId) }, moment: read.moment)
+    self.init(proposal: proposal, workout: try proposal.map { try OpenWorkout(read, id: $0.sessionId) }, moment: read.moment,
+              isAnonymous: read.isAnonymous, overtaken: try proposal.flatMap { try Self.overtaken($0, in: read) })
+  }
+
+  // The stamps of the records say what the log would at sign-in, as a routine proposal's do: a later proposal of the workout
+  // by the same door and connection replaced this one, and a plan written since is not the plan it read.
+  static func overtaken(_ proposal: WorkoutProposal, in read: Reader) throws -> Reason? {
+    let proposals = read.repository(WorkoutProposal.self)
+    guard read.isAnonymous, proposal.state == "pending", let born = try proposals.record(proposal.id, in: .stored)?.born else { return nil }
+
+    let rivals = try proposals.all(in: .stored).filter {
+      $0.sessionId == proposal.sessionId && $0.door == proposal.door && $0.connection == proposal.connection
+    }
+    if try rivals.contains(where: { try (proposals.record($0.id, in: .stored)?.born ?? born) > born }) { return .replaced }
+
+    let planned = try read.repository(Session.self).record(proposal.sessionId, in: .stored)?.stamps["plan"] ?? born
+    return planned > born ? .workoutChanged : nil
   }
 
   // Null for a pending proposal that still applies and for one the lifter decided; otherwise the first reason of a newer
@@ -232,8 +254,10 @@ public struct WorkoutProposalState: Sendable {
     guard let proposal else { return nil }
     if proposal.state == "superseded" { return OutOfDate(proposal.supersededBy == nil ? .workoutChanged : .replaced) }
     guard proposal.state == "pending" else { return nil }
+    if overtaken == .replaced { return OutOfDate(.replaced) }
     guard let workout, let session = workout.session else { return OutOfDate(.workoutChanged) }
     if workout.isClosed { return OutOfDate(.workoutFinished) }
+    if overtaken == .workoutChanged { return OutOfDate(.workoutChanged) }
     if let base = proposal.baseRevision, base != session.planRevision ?? 1 { return OutOfDate(.workoutChanged) }
     // A plan edit this phone has not had confirmed moves no revision yet, so the stored plan itself must still be the
     // plan the proposal diffs, its kept lines included.
@@ -249,7 +273,7 @@ public struct WorkoutProposalState: Sendable {
     if proposal.state == "pending", applying, !(workout.map { $0.session != nil && $0.visible } ?? false) {
       return GymRefusal(Refused(.unknownRecord, subject: proposal.sessionId.ref, path: .predicted))
     }
-    if let outOfDate, proposal.state == "superseded" || applying {
+    if let outOfDate, applying || proposal.state == "superseded" || overtaken != nil {
       return GymRefusal(Refused(Gym.Codes.proposalSuperseded, subject: id.ref, detail: ["reason": .string(outOfDate.reason.rawValue)], path: .predicted))
     }
     if proposal.state == "pending" { return nil }
@@ -279,9 +303,12 @@ public struct ApplyWorkoutProposal: Action {
     if proposal.state == "applied" { return .unchanged(()) }
     try RoutineRules.bounded(proposal.changes)
     try RoutineRules.floored(proposal.changes, catalogue: workout.catalogue)
-    let applied = SessionPlan(routine: try WorkoutPlanRules.plan(of: session).routine, entries: proposal.document)
+    let plan = try WorkoutPlanRules.plan(of: session)
+    let applied = SessionPlan(routine: plan.routine, entries: proposal.document)
+    var settled: [String: JSON] = ["state": "applied", "settledAt": JSON(loaded.moment.now.ms)]
+    if loaded.isAnonymous { settled["changeCount"] = JSON(RoutineChange.count(proposal.changes, against: plan.entries)) }
     return .write(try Plan(running: Command(proposalId: id), predicting: [
-      .update(WorkoutProposal.self, id, ["state": "applied", "settledAt": JSON(loaded.moment.now.ms)]),
+      .update(WorkoutProposal.self, id, settled),
       .update(Session.self, session.id, ["plan": applied.json]),
     ]))
   }
