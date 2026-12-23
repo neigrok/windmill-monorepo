@@ -51,6 +51,13 @@ impl RevisionBudget {
     }
 }
 
+// What an admission makes of one text's history: the head it replaced joins it, or all of it goes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum HistoryChange {
+    Archived(Revision),
+    Forgotten,
+}
+
 // G6: how a batch cuts the histories it adds to, once its own revisions are in: by one policy, its binding's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RevisionPrune {

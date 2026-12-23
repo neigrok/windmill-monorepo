@@ -1,22 +1,19 @@
-// The replicas this build syncs, one per composition: the shared store first, which holds the seat, and at `own` roadmap's beside it.
+// The replicas this build syncs: one for each rails its products declare, serving the products that declare them.
 
-import { registry, roadmapRailsRegistry } from '../platform/sync/schema.js';
 import { SyncReplicas, SyncSession } from '../platform/sync/session.js';
-import { StoreName } from '../platform/sync/store.js';
-import { API_BASE, ROADMAP_API_BASE } from './apiBase.js';
 import { PRODUCTS } from './products.js';
-import { parsedRoadmapRails, ROADMAP_RAILS } from './roadmapRails.js';
 
-// The shared store speaks its whole composition at either position and serves the products its session names.
-export function deviceReplicas({ rails = ROADMAP_RAILS, api = API_BASE, roadmapApi = ROADMAP_API_BASE } = {}) {
-  const products = PRODUCTS.map((product) => product.id);
-  if (parsedRoadmapRails(rails) === 'shared')
-    return new SyncReplicas([new SyncSession({ registry, storeName: StoreName.shared(), base: api, products })]);
+// The rails of the shared store come first, whichever product declares them: that store holds the seat.
+export function deviceReplicas(products = PRODUCTS) {
+  const declared = new Set(products.map((product) => product.rails));
+  const seat = [...declared].find((rails) => rails.storeName.isShared());
+  if (!seat) throw new Error('no product declares the shared store, which holds the seat');
 
-  const sharedProducts = products.filter((product) => product !== 'roadmap');
-  return new SyncReplicas([
-    new SyncSession({ registry, storeName: StoreName.shared(), base: api, products: sharedProducts }),
-    new SyncSession({ registry: roadmapRailsRegistry(), storeName: new StoreName('roadmap'), base: `${roadmapApi}/roadmap`,
-      products: ['roadmap'] }),
-  ]);
+  const seatFirst = new Set([seat, ...declared]);
+
+  const sessions = [...seatFirst].map((rails) => {
+    const served = products.filter((product) => product.rails === rails).map((product) => product.id);
+    return new SyncSession({ ...rails, products: served });
+  });
+  return new SyncReplicas(sessions);
 }

@@ -452,7 +452,7 @@ its builds hear `426` from the switch and work on the device alone.
 | iPhone | the workout's review and the routine check read on the device (§8.2) |
 | Web, iPhone | journal's own store, and the carry into it (journal-service.md §10). The web's shared store goes to version 5 with it, which shuts an older tab out (journal-service.md R-13) |
 | Web, iPhone | **a store that waits says so.** A version 17 build that starts before the switch meets a hello that names no composition, and stops with its outbox whole. The iPhone shows that as "update the app" today (`AppRuntime.upgradeRequired`), to someone who just did. It MUST say that nothing is backed up yet |
-| Web | `/v1/me`'s `syncReplica` read as the composition `gym`'s, where `AuthClient` says `windmill` today |
+| Web | gym declares its rails (`products/gym/rails.js`): the registry of §6.1 on the shared store and address, with `/v1/me`'s `syncReplica` for its key. The shared rails, `windmill`'s, go |
 
 **One build switch.** Version 17's code lands on `main` before the window, and a merge there releases the web. So each app has
 one build position, 16 unless it is set to 17, as roadmap's `VITE_ROADMAP_RAILS` and `WM_ROADMAP_RAILS` are. The release

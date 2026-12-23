@@ -57,8 +57,9 @@ export async function verifyToken(token) {
   });
 }
 
-// The session's `user`, and the replica it last pushed for by composition, null before then; `heard` hears an answer under 500.
-export async function fetchMe({ heard = () => {} } = {}) {
+// The session's `user`, and the replica it last pushed for under each of `pushedReplicaKeys`, null before then; `heard` hears
+// an answer under 500.
+export async function fetchMe({ pushedReplicaKeys = [], heard = () => {} } = {}) {
   let response;
   try { response = await fetch(`${API_BASE}/v1/me`, { credentials: 'include', signal: AbortSignal.timeout(10000) }); }
   catch {
@@ -66,16 +67,13 @@ export async function fetchMe({ heard = () => {} } = {}) {
     return undefined;
   }
   heard(response.status < 500);
-  if (response.status === 401) return { user: null, pushedReplicas: { windmill: null, roadmap: null } };
+  if (response.status === 401) return { user: null, pushedReplicas: {} };
   if (!response.ok) return undefined;
   try {
-    const { user, syncReplica, roadmapReplica } = await response.json();
+    const me = await response.json();
 
-    const pushedReplicas = {
-      windmill: typeof syncReplica === 'string' ? syncReplica : null,
-      roadmap: typeof roadmapReplica === 'string' ? roadmapReplica : null,
-    };
-    return { user, pushedReplicas };
+    const pushedReplicas = Object.fromEntries(pushedReplicaKeys.map((key) => [key, typeof me[key] === 'string' ? me[key] : null]));
+    return { user: me.user, pushedReplicas };
   } catch { return undefined; }
 }
 

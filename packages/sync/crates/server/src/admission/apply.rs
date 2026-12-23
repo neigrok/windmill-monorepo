@@ -11,6 +11,7 @@ use crate::admission::working::{HeldRow, Working};
 use crate::ports::product::{Change, Committed, Origin, RevisionsKept};
 use crate::ports::publisher::Frame;
 use crate::ports::store::{Batch, Epoch, ScopeHead, TextField};
+use crate::revisions::HistoryChange;
 
 // Steps 13 to 15: the batch to commit, the changes a projection reads, and the frames to publish.
 #[derive(Debug)]
@@ -60,9 +61,14 @@ impl Applied {
                 None => head,
             };
 
-            for revision in record.archived() {
-                replaced_texts.insert(revision.key().field().clone());
-                batch.keep_revision(revision.clone());
+            for (field, change) in record.histories() {
+                match change {
+                    HistoryChange::Archived(revision) => {
+                        replaced_texts.insert(field.clone());
+                        batch.keep_revision(revision.clone());
+                    }
+                    HistoryChange::Forgotten => batch.forget_text(field.clone()),
+                }
             }
 
             let key = record.address().key();

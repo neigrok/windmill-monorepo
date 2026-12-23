@@ -817,20 +817,26 @@ impl Stamped<LifeState> {
     }
 }
 
+// What a replacement makes of its text's history: the head it replaces joins it, under the binding's metadata, or all goes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum HistoryWrite {
+    Archive(Object),
+    ArchiveNonempty(Object),
+    Forget,
+}
+
 // A command's internal replacement of a text head, which no intent's text write can be.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextReplacement {
     text: Box<str>,
-    archive_nonempty: bool,
-    archive: Object,
+    history: HistoryWrite,
 }
 
 impl TextReplacement {
-    pub fn new(text: &str, archive_nonempty: bool, archive: Object) -> Self {
+    pub fn new(text: &str, history: HistoryWrite) -> Self {
         Self {
             text: text.into(),
-            archive_nonempty,
-            archive,
+            history,
         }
     }
 
@@ -838,24 +844,31 @@ impl TextReplacement {
         &self.text
     }
 
-    // The binding's metadata for the revision of the head it replaces, none where that head is not kept.
-    pub fn archive_for(&self, head: &str) -> Option<&Object> {
-        let kept = !self.archive_nonempty || !head.is_empty();
-        kept.then_some(&self.archive)
+    pub fn history(&self) -> &HistoryWrite {
+        &self.history
     }
 
-    // The normalized replacement, every member named.
+    // The normalized replacement, every member its history write has named.
     pub fn to_json(&self) -> Json {
-        let members = BTreeMap::from([
-            (Box::from("text"), Json::String(self.text.clone())),
-            (Box::from("replace"), Json::Bool(true)),
-            (
-                Box::from("archiveNonempty"),
-                Json::Bool(self.archive_nonempty),
-            ),
-            (Box::from("archive"), Json::Object(self.archive.clone())),
-        ]);
-        Json::Object(Object::new(members))
+        let history = match &self.history {
+            HistoryWrite::Archive(archive) => vec![
+                ("archiveNonempty", Json::Bool(false)),
+                ("archive", Json::Object(archive.clone())),
+            ],
+            HistoryWrite::ArchiveNonempty(archive) => vec![
+                ("archiveNonempty", Json::Bool(true)),
+                ("archive", Json::Object(archive.clone())),
+            ],
+            HistoryWrite::Forget => vec![("forget", Json::Bool(true))],
+        };
+
+        let replaced = [
+            ("text", Json::String(self.text.clone())),
+            ("replace", Json::Bool(true)),
+        ];
+        let members = replaced.into_iter().chain(history);
+        let members = members.map(|(name, member)| (Box::from(name), member));
+        Json::Object(Object::new(members.collect()))
     }
 }
 
@@ -1438,6 +1451,7 @@ impl Committed {
 #[cfg(test)]
 mod tests {
     use sync_core::delta::TextBase;
+    use sync_core::jcs::Canonical;
     use sync_core::record::Record;
 
     use super::*;
@@ -1453,7 +1467,8 @@ mod tests {
         let id = RecordId::new(&Json::String("big-tag".into())).unwrap();
         let carried = WriteStamp::Carried(Stamp::parse("1000:0:r_aaaaaaaaaaaa").unwrap());
         let write = TextWrite::new("Big memo", TextBase::Text("".into()));
-        let replacement = TextReplacement::new("Big memo", true, Object::default());
+        let history = HistoryWrite::ArchiveNonempty(Object::default());
+        let replacement = TextReplacement::new("Big memo", history);
 
         let delta = ServerDelta::new(Arc::clone(mark), id)
             .with_register(done, Json::Bool(true), carried)
@@ -1494,6 +1509,28 @@ mod tests {
                 Some(foreign.into()),
                 Some(foreign.into()),
                 Some("a lww field is not carried in x".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_replacement_is_measured_as_its_text_and_what_it_makes_of_the_history() {
+        let archive = Json::parse(br#"{"reason": "Synthetic"}"#).unwrap();
+        let archive = archive.as_object().unwrap();
+
+        let measured = [
+            HistoryWrite::Archive(archive.clone()),
+            HistoryWrite::ArchiveNonempty(archive.clone()),
+            HistoryWrite::Forget,
+        ]
+        .map(|history| Canonical::new(&TextReplacement::new("Big memo", history).to_json()));
+
+        assert_eq!(
+            measured.each_ref().map(Canonical::as_str),
+            [
+                r#"{"archive":{"reason":"Synthetic"},"archiveNonempty":false,"replace":true,"text":"Big memo"}"#,
+                r#"{"archive":{"reason":"Synthetic"},"archiveNonempty":true,"replace":true,"text":"Big memo"}"#,
+                r#"{"forget":true,"replace":true,"text":"Big memo"}"#,
             ]
         );
     }
