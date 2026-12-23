@@ -337,6 +337,11 @@ chat over the whole screen, a page on the room's stack. New Step has no Coach: h
 - A chat and a turn belong to no screen: the seat holds one chat for each thing asked about, with its conversation, its
   draft and how its last turn ended, and a turn runs on while its chat is closed, the foot saying how it ended
   (`App/Sources/Roadmap/Coach/CoachChat.swift`).
+- What a person types to Coach and has not sent, with its photo, is a draft of the domain's (`ChatDraft`) that the phone
+  keeps in a device row (`chatDrafts:<roadmap>`, `chatDrafts:all`), one for each thing asked about, at the moments it keeps
+  `stepDrafts`. A sign-in takes it along; at a sign-out it counts as unsaved work, and goes with *Discard* and with the
+  account's deletion. A step deleted hands its words to the chat about its roadmap, a roadmap gone into that went hands its
+  to the chat about the one outside, and a roadmap deleted takes its own along.
 - Its composer, a turn on the engine, a direct write's receipt, the chat's page, New Chat, History, What
   Coach Read, Ask Coach from a Board row and a step's page, and the access states are built (`App/Sources/Roadmap/Coach/`);
   the proposal card, its review on the Graph and in a list, Apply as one act, and a photo are built too.

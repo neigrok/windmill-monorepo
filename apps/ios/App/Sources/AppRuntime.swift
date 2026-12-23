@@ -405,8 +405,8 @@ final class AppRuntime {
   // What every product does to its own device rows as the engine applies the server's answers: gym's coach-import
   // receipts follow a joined routine or movement, and its Live Activity record a joined workout; each product's key for a
   // row keyed by a write map's joined id, in turn, until one drops it, and roadmap's two landing notes become one (engine
-  // §7.7); the result writes above; the work the person has not saved, the journal's and a step's being written; and
-  // the words an Apply of Coach's replaced, which end with the account's sign-out.
+  // §7.7); the result writes above; the work the person has not saved, the journal's, a step's being written and what was
+  // typed to Coach; and the words an Apply of Coach's replaced, which end with the account's sign-out.
   nonisolated static let deviceHooks = DeviceHooks(
     rewriteValue: { product, key, value, type, from, to in
       WorkoutActivityRecord.rewriteDeviceValue(product, key, ImportCoachRoutineBatch.rewriteDeviceValue(product, key, value, type, from, to), type, from, to)

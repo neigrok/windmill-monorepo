@@ -68,30 +68,33 @@ extension ID where E == RoadmapEntry {
 
 extension RoadmapEntry {
   // Engine §7.7 write map step 1's keys for roadmap: a subtree the server joined to the one another device planted under the
-  // same step first. The device's note of what it added there, and the drafts of its steps, follow to the joined subtree,
-  // where the steps went, and where a row of the joined subtree stands already the two become one (`mergeDeviceRow`), so
-  // the device still tells of each step it added and keeps each draft; its row saying it made the subtree goes, as this
-  // device did not make the joined one and reads it as read only once it has pulled it.
+  // same step first. The device's note of what it added there, the drafts of its steps and what was typed to Coach about it
+  // follow to the joined subtree, where the steps went, and where a row of the joined subtree stands already the two become
+  // one (`mergeDeviceRow`), so the device still tells of each step it added and keeps each draft; its row saying it made the
+  // subtree goes, as this device did not make the joined one and reads it as read only once it has pulled it.
   public static let renameDeviceKey: DeviceKeyRename = { product, key, type, from, to in
     guard product == "roadmap", type == Self.type else { return key }
     let minted = ID<RoadmapEntry>(from), joined = ID<RoadmapEntry>(to)
     if key == minted.made { return nil }
     if key == StepDrafts.key(of: minted) { return StepDrafts.key(of: joined) }
+    if key == ChatDrafts.key(of: minted) { return ChatDrafts.key(of: joined) }
     return key == LandingNote.key(of: minted) ? LandingNote.key(of: joined) : key
   }
 
   public static let mergeDeviceRow: DeviceRowMerge = { product, key, kept, moved in
     guard product == "roadmap" else { return kept }
     if key.hasPrefix(StepDrafts.keyPrefix) { return StepDrafts(row: kept).joining(StepDrafts(row: moved)).json ?? kept }
+    if key.hasPrefix(ChatDrafts.keyPrefix) { return ChatDrafts(row: kept).joining(ChatDrafts(row: moved)).json ?? kept }
     guard key.hasPrefix(LandingNote.keyPrefix) else { return kept }
     let note = LandingNote(row: moved)
     return LandingNote(row: kept).adding(nodes: note.nodes, edges: note.edges, revived: note.revived, names: note.names).json
   }
 
-  // The device's rows that hold words a person has not confirmed: a sign-out counts each and asks before it discards them.
+  // The device's rows that hold words a person has not confirmed, of a step or to Coach: a sign-out counts each and asks
+  // before it discards them.
   public static let pendingWork: PendingDeviceWork = { product, rows in
     guard product == "roadmap" else { return [] }
-    return rows.members.map(\.key).filter { $0.hasPrefix(StepDrafts.keyPrefix) }
+    return rows.members.map(\.key).filter { $0.hasPrefix(StepDrafts.keyPrefix) || $0.hasPrefix(ChatDrafts.keyPrefix) }
   }
 
   // The words the device's Applies replaced end with the account's sign-out, whatever the person keeps of the unsent work.
@@ -414,7 +417,9 @@ public struct DeleteRoadmap: ActAction {
       let proposals = try account.repository(CoachProposal.self).records(in: .drawn).filter(\.isVisible)
         .compactMap { try? CoachProposal(Fields($0)) }.filter { $0.treeId.map(trees.contains) ?? false }.map(\.id).sorted()
       let messages = try conversations.flatMap { try account.repository(CoachMessage.self).children(of: $0, via: "threadId", in: .stored) }
-      let keys = under.flatMap { [LandingNote.key(of: $0), $0.made, StepDrafts.key(of: $0)] } + proposals.map(ReplacedWords.key(of:))
+      let photos = try under.flatMap { try ChatDrafts(of: $0, in: account).pictures }
+      let keys = under.flatMap { [LandingNote.key(of: $0), $0.made, StepDrafts.key(of: $0), ChatDrafts.key(of: $0)] }
+        + proposals.map(ReplacedWords.key(of:)) + photos
       let rows = try keys.filter { try account.device($0) != nil }
       return Loaded(roadmap: try account.repository(RoadmapEntry.self).find(tree, in: .drawn), rows: rows,
                     conversations: conversations, messages: messages, proposals: proposals)

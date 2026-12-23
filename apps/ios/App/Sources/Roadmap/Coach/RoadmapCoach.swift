@@ -278,6 +278,7 @@ import WindmillPlatform
     asked = (question, picture)
     chat.field = ""
     if picture != nil { chat.picture = nil }
+    keep(chat)
     (chat.thread, chat.ended, chat.notice) = (turn.thread, nil, nil)
     running = Running(turn: turn, chat: chat, line: Self.line(of: nil))
     let input = TurnInput(turnId: turn.coach.description, seat: seat, question: question,
@@ -324,8 +325,9 @@ import WindmillPlatform
     if withdrawn, let asked {
       let gone = (try? runner.read(CoachThread.scope) { try $0.repository(CoachThread.self).find(turn.thread, in: .drawn) }) == nil
       // Words typed since the question left stay after it.
-      chat.field = TextSpec.isBlank(chat.field) ? asked.question : "\(asked.question) \(chat.field)"
+      chat.field = ChatDraft.joined(asked.question, chat.field)
       chat.picture = asked.picture ?? chat.picture
+      keep(chat)
       if gone, chat.thread == turn.thread { chat.thread = nil }
     }
     if let end, end.state == .failed || withdrawn {
@@ -437,14 +439,15 @@ import WindmillPlatform
     telemetry.event("roadmap_coach_picture_removed")
   }
 
-  // The photo a message sent from this phone keeps here; none on another device, which shows it unavailable.
-  func kept(_ picture: CoachPicture) -> CoachPictureRow? {
-    CoachPictureRow(id: picture.id, json: reported { try runner.read(CoachMessage.scope) { try $0.device(CoachPicture.rowKey(picture.id)) } } ?? nil)
+  // The photo a message sent from this phone, or a draft, keeps here, by its id; none on another device, which shows it
+  // unavailable.
+  func kept(_ picture: String) -> CoachPictureRow? {
+    CoachPictureRow(id: picture, json: reported { try runner.read(CoachMessage.scope) { try $0.device(CoachPicture.rowKey(picture)) } } ?? nil)
   }
 
   // The photo a message sent from this phone keeps here, decoded once; none once its row is gone.
   func image(_ picture: CoachPicture) -> UIImage? {
-    guard let kept = kept(picture) else {
+    guard let kept = kept(picture.id) else {
       images[picture.id] = nil
       return nil
     }
@@ -549,8 +552,11 @@ import WindmillPlatform
     let open = chats.values.compactMap(\.thread)
     let gone = reported { try runner.read(CoachThread.scope) { read in try open.filter { try read.repository(CoachThread.self).find($0, in: .drawn) == nil } } }
     for thread in gone ?? [] { forget(thread) }
-    // What this phone kept of the words its Applies replaced goes with the conversation or the roadmap it belonged to.
+    // What this phone kept of the words its Applies replaced goes with the conversation or the roadmap it belonged to, and what
+    // was typed about a roadmap goes with that one.
     do { _ = try runner.runAct(ForgetReplacedWords()) } catch { telemetry.failure("roadmap-coach-apply", kind: Self.kind(error)) }
+    do { _ = try runner.runAct(ForgetChatDrafts()) } catch { room?.report(error, write: "coachDraft") }
+    followSteps()
     reviewAgain()
   }
 
@@ -722,18 +728,20 @@ import WindmillPlatform
   }
 
   // Engine §5, a seat change begins, a sign-out's question among them, which the person may still call off: a running turn ends
-  // interrupted, its pass dropped, before the seat is replaced, and Coach holds until the change has finished.
+  // interrupted, its pass dropped, before the seat is replaced, what is typed is kept, and Coach holds until the change has
+  // finished.
   func seatWillChange() async {
     seatChanges += 1
     if seatChanges == 1 { seatBefore = try? seat() }
     await engine.turn.seatWillChange()
     if let running { finished(running.turn, in: running.chat, end: nil) }
     engine.host.seatDidChange()
+    keepChats()
   }
 
-  // The change has finished. One called off, refused or failed leaves the seat as it was, and the chats with it: their words,
-  // their photos, the conversation open in each, how its last turn ended and the review. Any other takes them, and the pages that
-  // show them.
+  // The change has finished. One called off, refused or failed leaves the seat as it was, and the chats with it. A sign-in
+  // takes what is typed into the account, after the words the account already keeps there, and each chat begins anew. An
+  // account that left takes the chats and their pages with it.
   func seatChangeFinished() {
     seatChanges = max(0, seatChanges - 1)
     guard seatChanges == 0 else { return }
@@ -741,9 +749,18 @@ import WindmillPlatform
     seatBefore = nil
     // A seat that could not be read is taken for another.
     if let before, now == before { return }
-    room?.closeChats()
-    (chats, images) = ([:], [:])
     (reviewing, raisedAsk) = (nil, nil)
+
+    if before?.kind == .anon, now?.kind == .bound {
+      for chat in chats.values {
+        (chat.seat, chat.thread, chat.ended, chat.notice) = (room?.sync.binding(), nil, nil, nil)
+        if let kept = keptDraft(about: chat.about), kept.text != chat.field { chat.field = ChatDraft.joined(kept.text, chat.field) }
+        keep(chat)
+      }
+    } else {
+      room?.closeChats()
+      (chats, images) = ([:], [:])
+    }
   }
 
   func stopSweeping() {

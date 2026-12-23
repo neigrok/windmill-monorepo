@@ -818,10 +818,12 @@ composition. (R-4) They join the registry that holds a roadmap's structure
 | `coachProposal` | §7 |
 | `coachWriteFate` | What became of one receipt's write after its turn ended: undone, or refused by the server |
 
-A device also keeps rows of its own, which do not sync: the mark (§8), `applying` (§7) and a
+A device also keeps rows of its own, which do not sync: the mark (§8), `applying` (§7), on the iPhone the words an Apply
+replaced and those typed to Coach and not sent ([Roadmap on iOS](roadmap-ios.md) §8), and a
 picture's original and the copy the model reads, as gym keeps one, written by the turn's opening with its records and
 forgotten by its withdrawal, by the conversation's delete and by its roadmap's, at once though the delete is held, so an
-Undo brings back the conversation and not the photo; and, as Coach starts, every picture row no message names any more,
+Undo brings back the conversation and not the photo; and, as Coach starts, every picture row no message and no draft names
+any more,
 as a conversation deleted on another device leaves (`SweepPictures`), on a copy caught up with its log: the device's own
 signed out, or one whose first pull has ended and whose log stands clean. A copy behind its log forgets no photo, since a
 message naming one may not have arrived yet.

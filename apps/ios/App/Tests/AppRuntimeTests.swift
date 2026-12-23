@@ -23,7 +23,7 @@ import SyncTesting
   }
 
   // Roadmap Coach is every build's: a launch with no argument, as a Release build's, makes the room's Coach, and the engine
-  // awaits roadmap's binding as the seat changes, so a sign-in takes the draft typed under the seat before it (Coach D-10).
+  // awaits roadmap's binding as the seat changes, so a sign-in takes what is typed into the account (Coach D-10).
   @Test(.timeLimit(.minutes(1))) func aLaunchWithNoArgumentMakesTheRoomsCoachAndTheEngineAwaitsItAtASignIn() async throws {
     let server = JournalModelTransport(), identity = server.identity(email: "roadmap-coach@example.com")
     let suite = "roadmap-coach-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
@@ -37,11 +37,14 @@ import SyncTesting
     #expect(coach.room === room && runtime.roadmapBinding.coach === coach)
     coach.chat(about: .init(treeId: nil)).field = "What’s next?"
     try await model.signIn(identity)
-    #expect(coach.chat(about: .init(treeId: nil)).field.isEmpty)
+    #expect(coach.chat(about: .init(treeId: nil)).field == "What’s next?")
+    coach.chats = [:]
+    #expect(coach.chat(about: .init(treeId: nil)).field == "What’s next?", "the account's copy keeps it")
   }
 
   // An account's sign-out over the app's own engine. Called off, it loses neither what is typed to Coach nor the words an Apply
-  // replaced. Finished, though the person keeps the unsent work, the phone has neither.
+  // replaced. Finished with Keep, what is typed waits for the account's next sign-in, as the person asked, and the words an
+  // Apply replaced are gone; finished with Discard, what is typed goes too.
   @Test(.timeLimit(.minutes(1))) func aSignOutTakesTheAccountsWordsOnlyOnceItFinishes() async throws {
     let server = JournalModelTransport(), identity = server.identity(email: "roadmap-words@example.com")
     let suite = "roadmap-words-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
@@ -63,18 +66,32 @@ import SyncTesting
       let proposal = try RoadmapFixture.mint([["op": "rename", "nodeId": .string(rig.description), "label": .string("Rig \(UUID().uuidString.prefix(8))")]], about: created.tree, in: turn, by: runner)
       _ = try runner.runAct(ApplyKeepingWords(proposal))
     }
-    let kept = { () throws -> Int in try runner.read(RoadmapEntry.scope) { try $0.devices(prefix: "replaced:").members.count } }
+    let kept = { () throws -> [Int] in
+      try runner.read(RoadmapEntry.scope) { try [$0.devices(prefix: "replaced:").members.count, $0.devices(prefix: "chatDrafts:").members.count] }
+    }
     let about = RoadmapCoach.About(treeId: created.tree.description)
     try apply()
     coach.chat(about: about).field = "Half a question"
 
     await model.beginSignOut()
+    #expect(try kept() == [1, 1] && (model.signOutSession?.pending ?? 0) == 1)
     await model.cancelSignOut()
-    #expect(try kept() == 1 && coach.chat(about: about).field == "Half a question")
+    #expect(try kept() == [1, 1] && coach.chat(about: about).field == "Half a question")
 
     await model.beginSignOut()
     await model.finishSignOut(.keep)
-    #expect(try kept() == 0 && coach.chat(about: about).isBlank)
+    #expect(try kept() == [0, 0] && coach.chat(about: about).isBlank)
+    try await model.signIn(identity)
+    #expect(try kept() == [0, 1] && coach.chat(about: about).field == "Half a question")
+
+    for _ in 0..<500 where try runner.read(RoadmapEntry.scope, { try $0.repository(RoadmapEntry.self).find(created.tree, in: .drawn) }) == nil {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(coach.chat(about: about).field == "Half a question", "nor is it let go of as the roadmap comes back")
+    await model.beginSignOut()
+    await model.finishSignOut(.discard)
+    try await model.signIn(identity)
+    #expect(try kept() == [0, 0] && coach.chat(about: about).isBlank)
   }
 
   // An earlier version of the app held a step's delete for its Undo. This one, opened on the store it left, lets the delete

@@ -3951,7 +3951,9 @@ the old bundle's roadmap `T` and the words of each record it set aside, Roadmap 
 (`{}`: this device made the roadmap `T`, which reads as read while its scopes boot; an account change lets it go, and a
 subtree the server joins to another loses it, §7.7 step 1), `stepDrafts:<T>` (`localOnly`: the words a person typed on the
 steps of the roadmap `T` and has not confirmed, one draft per step by the step's id, with the text each started from; pending
-work a sign-out counts), `runningTurn:<turnId>`, `applying:<proposalId>` (`{stamp}`), `replaced:<proposalId>`
+work a sign-out counts), `chatDrafts:<T>` and `chatDrafts:all` (`localOnly`: the words and the photo a person has not sent to
+Coach about the roadmap `T` or about every roadmap, one draft for each thing asked about, by its step's id; pending work as
+the drafts of steps are), `runningTurn:<turnId>`, `applying:<proposalId>` (`{stamp}`), `replaced:<proposalId>`
 (`localOnly`: the words an Apply on this device replaced or removed, kept until the proposal, its conversation or its roadmap
 is deleted or the account's sign-out finishes) and `picture:<id>` (`localOnly`), as
 [Roadmap Coach](roadmap-coach.md) §7–§9 use them.

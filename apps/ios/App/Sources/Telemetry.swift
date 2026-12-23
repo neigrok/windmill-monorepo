@@ -220,7 +220,7 @@ nonisolated enum TelemetryPrivacy {
     "steps": ["1-100", "101-1000", "1001-5000", "5001-10000"],
     "write": ["mark", "DeleteNode", "release", "createRoadmap", "title", "deleteRoadmap", "CreateNode", "EditNode", "workspace", "note",
               "BulkRecolor", "BulkDelete", "AddKind", "RenameKind", "DescribeKind", "RecolorKind", "RemoveKind", "guide", "ImportSubgraph", "pointer", "clearLanding", "dismissNotice", "draft",
-              "visibility", "coachWrite", "coachDelete"],
+              "visibility", "coachWrite", "coachDelete", "coachDraft"],
     "refusal": ["invalid", "gone", "taken", "tooLarge", "full", "roadmapGone", "unreachable", "notARoot", "stepOpensARoadmap", "depthLimit", "other", "startingStep"],
     "appearance": ["light", "dark", "system"],
     "method": ["GET", "POST", "PUT", "DELETE", "email", "apple"],

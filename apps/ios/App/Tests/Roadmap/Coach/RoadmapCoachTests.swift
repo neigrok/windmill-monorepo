@@ -516,7 +516,8 @@ import WindmillPlatform
   }
 
   // A step deleted elsewhere while its chat stands over its page: the chat keeps its place and its words, about the roadmap
-  // by its name now, and Back leads to the Board, never to the page of a step that is gone.
+  // by its name now, and Back leads to the Board, never to the page of a step that is gone. The words go on in the chat about
+  // the roadmap, since the step's can be opened no more.
   @Test func aChatOutlivesTheStepItIsAbout() async throws {
     let phone = try await phone()
     let read = step("read", of: phone).id
@@ -532,6 +533,8 @@ import WindmillPlatform
     #expect(phone.room.path.count == 2 && phone.chat.field == "How do I start?" && page.subtitle == "Learn to sail")
     phone.room.path.removeLast()
     #expect(phone.room.path == [])
+    phone.coach.ask(in: phone.room, from: .foot)
+    #expect(phone.chat.field == "How do I start?" && phone.coach.chat(about: .init(treeId: phone.planted.tree.description, step: read)).isBlank)
   }
 
   // Back from a chat over the page of a step that went lets go of that page alone: the chat under it stands.
@@ -572,6 +575,26 @@ import WindmillPlatform
     #expect(phone.room.stack == [])
     #expect(outside.field == "Half a question. Which words first? Is this one common?")
     #expect(phone.coach.chat(about: inside).isBlank && phone.coach.chat(about: .init(treeId: inside.treeId, step: word)).isBlank)
+  }
+
+  // What is typed to Coach, with its photo, outlives the app, and goes once its question is sent.
+  @Test func whatIsTypedInAChatOutlivesTheApp() async throws {
+    let phone = try await phone()
+    let read = RoadmapCoach.About(treeId: phone.planted.tree.description, step: step("read", of: phone).id)
+    phone.coach.ask(in: phone.room, from: .foot)
+    phone.chat.field = "What is this?"
+    await phone.coach.attach(Self.photo(), from: .library, to: phone.chat)
+    let photo = try #require(phone.chat.picture)
+    phone.coach.chat(about: read).field = "How do I start?"
+    phone.room.flush()
+
+    phone.coach.chats = [:]
+    #expect(phone.chat.field == "What is this?" && phone.chat.picture == photo && phone.coach.chat(about: read).field == "How do I start?")
+
+    await phone.coach.send(in: phone.chat)
+    phone.coach.chats = [:]
+    #expect(phone.chat.isBlank && phone.coach.kept(photo.id) == photo, "the question sent keeps its photo")
+    #expect(phone.coach.chat(about: read).field == "How do I start?")
   }
 
   // F.30: the question a conversation's delete asks names the changes that still wait for an answer, and nothing else.
@@ -1255,7 +1278,7 @@ import WindmillPlatform
     #expect(phone.chat.picture == nil && phone.chat.field.isEmpty)
     let question = try #require(phone.coach.conversation(in: phone.chat)?.messages.first)
     #expect(question.pictures == [CoachPicture(id: picture.id, mediaType: picture.mediaType, localOnly: true)])
-    #expect(phone.coach.kept(question.pictures[0]) == picture, "the photo is kept on this phone, in its row")
+    #expect(phone.coach.kept(question.pictures[0].id) == picture, "the photo is kept on this phone, in its row")
     let card = try #require(proposals(phone).first)
     #expect(card.rows.map { ProposalWords.headline($0).0 } == ["Add Sail with an instructor", "Add Capsize drill", "Add Man overboard", "Add Heave to"])
     let answer = try #require(phone.coach.conversation(in: phone.chat)?.messages.last)
@@ -1394,6 +1417,26 @@ import WindmillPlatform
     #expect(try kept(phone).count == 1 && phone.coach.reviewing?.proposal == suggested.record.id && phone.room.path.count == 1)
   }
 
+  // A sign-in takes the chats into the account: the words and the photo stay where they were typed, and the conversation, how
+  // its last turn ended and why it could not ask stay behind.
+  @Test func aSignInKeepsWhatIsTypedAndBeginsEachChatAnew() async throws {
+    let seat = Mutex(Agent.Seat(kind: .anon, key: "installation"))
+    let phone = try await phone(seat: { seat.withLock { $0 } })
+    phone.coach.ask(in: phone.room, from: .foot)
+    await phone.coach.send("What’s next?", in: phone.chat)
+    let chat = phone.chat
+    chat.field = "Half a question"
+    chat.notice = .allowanceUsed(signedIn: false, renews: nil)
+    await phone.coach.attach(Self.photo(), from: .library, to: chat)
+
+    await phone.coach.seatWillChange()
+    seat.withLock { $0 = Agent.Seat(kind: .bound, key: "acct-1") }
+    phone.coach.seatChangeFinished()
+
+    #expect(phone.chat === chat && phone.room.path.count == 1 && chat.field == "Half a question" && chat.picture != nil)
+    #expect(chat.thread == nil && chat.notice == nil && phone.coach.unseen == nil)
+  }
+
   // Sign-out takes the chats with the seat: their words, their photos, the conversations and the review open, and the page.
   @Test func aSeatThatLeftClosesTheChatWithItsDraftItsConversationAndItsReview() async throws {
     let seat = Mutex(Agent.Seat(kind: .bound, key: "acct-1"))
@@ -1436,9 +1479,9 @@ import WindmillPlatform
     await phone.coach.send(in: phone.chat)
     let thread = try #require(phone.chat.thread)
     let picture = try #require(phone.coach.conversation(in: phone.chat)?.messages.first?.pictures.first)
-    #expect(phone.coach.kept(picture) != nil)
+    #expect(phone.coach.kept(picture.id) != nil)
     phone.coach.delete(thread)
-    #expect(phone.coach.kept(picture) == nil && phone.coach.image(picture) == nil)
+    #expect(phone.coach.kept(picture.id) == nil && phone.coach.image(picture) == nil)
   }
 
   // As Coach starts, the photo of a conversation deleted on another device, whose message left by a pull, leaves this phone,

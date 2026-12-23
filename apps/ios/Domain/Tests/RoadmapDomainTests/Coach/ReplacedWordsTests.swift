@@ -130,9 +130,9 @@ struct ReplacedWordsTests {
 
   // Keep leaves the person's own unsent work for the account's next sign-in, and no word an Apply replaced is that.
   @Test func theWordsEndWithTheAccountsSignOutThoughTheDraftsAreKept() {
-    let rows: JSON.Object = ["replaced:p000000000000001": [:], "stepDrafts:t_0000000000000001": [:]]
+    let rows: JSON.Object = ["replaced:p000000000000001": [:], "stepDrafts:t_0000000000000001": [:], "chatDrafts:t_0000000000000001": []]
     #expect(RoadmapEntry.endsWithSignOut("roadmap", rows) == ["replaced:p000000000000001"])
-    #expect(RoadmapEntry.pendingWork("roadmap", rows) == ["stepDrafts:t_0000000000000001"])
+    #expect(RoadmapEntry.pendingWork("roadmap", rows) == ["chatDrafts:t_0000000000000001", "stepDrafts:t_0000000000000001"])
     #expect(RoadmapEntry.endsWithSignOut("gym", rows).isEmpty)
   }
 }

@@ -502,12 +502,13 @@ public struct MoveStep: ActAction {
 }
 
 // §5 Delete a step: held, and the step's death alone. Its links stay, unread while it is absent, and return with it. The
-// draft the device kept of the step goes with it, and so do those of the subtree it owns.
+// draft the device kept of the step goes with it, and so do those of the subtree it owns and what was typed to Coach about it.
 public struct DeleteStep: ActAction {
   public struct Loaded {
     let step: RoadmapStep?
     let drafts: StepDrafts
-    // The device's rows of the drafts kept in the subtree the step owns, and in every subtree under that.
+    // The device's rows of the drafts kept in the subtree the step owns, and in every subtree under that, and of what was
+    // typed to Coach there, with its photos.
     let under: [String]
   }
 
@@ -523,7 +524,8 @@ public struct DeleteStep: ActAction {
     let drawn = try read.inScope(tree.tree) { (scope: Reader) throws -> RoadmapStep? in try scope.repository(RoadmapStep.self).find(step, in: .drawn) }
     return try read.inScope(RoadmapEntry.scope) { (account: Reader) throws -> Loaded in
       let subtrees = try drawn?.branch.map { try $0.withSubtrees(in: account) } ?? []
-      let under = try subtrees.map(StepDrafts.key(of:)).filter { try account.device($0) != nil }
+      let kept = try subtrees.flatMap { [StepDrafts.key(of: $0), ChatDrafts.key(of: $0)] + (try ChatDrafts(of: $0, in: account).pictures) }
+      let under = try kept.filter { try account.device($0) != nil }
       return Loaded(step: drawn, drafts: try StepDrafts(of: tree, in: account), under: under)
     }
   }
