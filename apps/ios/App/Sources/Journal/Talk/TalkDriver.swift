@@ -1016,7 +1016,7 @@ extension TalkDriver {
     let access = try TalkAccess.make(runtime: runtime, telemetry: telemetry, standings: standings, services: services, microphone: microphone,
                                      transport: transport ?? TalkFixture.transport(for: runtime), clock: clock)
     let driver = try TalkDriver(
-      runner: runtime.runner, access: access,
+      runner: runtime.journalRunner, access: access,
       capture: MicrophoneCapture(microphone: microphone, foreground: ApplicationForeground(), telemetry: access.telemetry),
       room: room, backgroundTime: runtime.background, keepAwake: { ScreenAwake.app.keep($0, for: .talk) },
       clock: clock,

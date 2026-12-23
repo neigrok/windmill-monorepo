@@ -15,10 +15,10 @@ import SyncTesting
 // offline while it neither sends nor pulls: what the other phone sends meanwhile reaches the server first.
 @Suite(.serialized) @MainActor struct RoadmapLandingTests {
   func phone() -> (engine: SteppedEngine, runner: ActionRunner, memory: UserDefaults, suite: String) {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "acct-1",
-                               rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let engine = SteppedEngine(registry: Roadmap.registry, startMs: 1_790_424_000_000, account: "acct-1",
+                               rules: RoadmapServerRules())
     let suite = "roadmap-landing-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
+    return (engine, ActionRunner(replica: engine.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -51,7 +51,7 @@ import SyncTesting
 
   // The other phone's runner, as the app's: it holds no removal.
   func elsewhere(_ other: SteppedEngine) -> ActionRunner {
-    ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
   }
 
   func board(_ model: RoadmapModel) -> [String] {

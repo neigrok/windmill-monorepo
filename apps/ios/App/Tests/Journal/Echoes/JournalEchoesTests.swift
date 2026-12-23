@@ -649,9 +649,8 @@ import WindmillPlatform
   // Echoes left off (ai-consent.md): the server finds no new echoes, and those it found before still list, show and open.
   @Test func echoesFoundBeforeStayAndOpenWhileEchoesIsLeftOff() async throws {
     let fixture = Fixture(); defer { fixture.close() }
-    let harness = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                          deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+    let harness = Harness(registry: Journal.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                          rules: JournalServerRules())
 
     let services = AiServicesModel.answered(on: [])
     let ask = try #require(services.ask(at: .openJournal))
@@ -670,9 +669,8 @@ import WindmillPlatform
 
   @Test func anEmptyJournalDoesNotFetchAndAStalledEchoReadNeverBlocksTypingOrSaving() async throws {
     let fixture = Fixture(); defer { fixture.close() }
-    let harness = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                          deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+    let harness = Harness(registry: Journal.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                          rules: JournalServerRules())
     let journal = try JournalModel(runner: harness.runner, preferences: fixture.preferences, aiServices: .answered(on: []), echoService: fixture.service)
     defer { journal.saveTask?.cancel(); journal.echoes.suspend() }
     journal.echoes.activate(JournalEchoAccess(account: "account-a", today: journal.today.text, available: true))
@@ -687,8 +685,7 @@ import WindmillPlatform
     journal.type("First private line. Writing continues while echoes wait.")
     #expect(journal.save() && !journal.dirty && journal.error == nil)
     #expect(fixture.service.pendingLists[0] != nil)
-    let room = try harness.runner.read(Journal.scope, JournalRoom.init)
-    #expect(room.days.first(where: { $0.day == journal.today })?.document.body == "First private line. Writing continues while echoes wait.")
+    #expect(try harness.runner.pages().map(\.document.body) == ["First private line. Writing continues while echoes wait."])
     fixture.service.finishList(0, .failure(URLError(.notConnectedToInternet))); await reading.value
     #expect(journal.document.body == "First private line. Writing continues while echoes wait.")
     #expect(journal.error == nil && journal.room?.days.first?.backup == .savedHere && journal.echoes.pages.isEmpty)

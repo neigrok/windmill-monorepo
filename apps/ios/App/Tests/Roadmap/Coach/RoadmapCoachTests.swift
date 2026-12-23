@@ -178,10 +178,10 @@ import WindmillPlatform
   func phone(account: String? = "acct-1", allowance: PlayedAiService.Allowance = .ok, online: Bool = true,
              seat read: (@MainActor () throws -> Agent.Seat)? = nil, installation: @escaping @MainActor () async throws -> Void = {},
              textEvery: Duration = .zero, services: AiServicesModel = .answered(on: [.coach])) async throws -> Phone {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, seed: 1, account: account,
-                               rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let engine = SteppedEngine(registry: Roadmap.registry, startMs: 1_790_424_000_000, seed: 1, account: account,
+                               rules: RoadmapServerRules())
     let replica = FaultyReplica(engine.replica)
-    let runner = ActionRunner(replica: replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    let runner = ActionRunner(replica: replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
     let telemetry = TelemetryRecorder()
     let room = RoadmapModel(records: { scope, type in try engine.records(scope, type, .drawn, visibleOnly: false) }, runner: runner,
                             phone: UserDefaults(suiteName: "coach-\(UUID().uuidString)")!, telemetry: telemetry,

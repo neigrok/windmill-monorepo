@@ -52,7 +52,7 @@ extension GymRESTClient {
     let status = (error as? GymRESTFailure)?.status
     let offline = [.notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed].contains((error as? URLError)?.code)
     let kind = offline ? "offline" : (error as? URLError)?.code == .timedOut ? "timeout" : status != nil ? "http" : error is DecodingError ? "decode" : "transport"
-    var properties = ["operation": "gym_rest", "route": "/v1/gym", "method": method, "failure_kind": kind]
+    var properties = ["operation": "gym_rest", "route": "/gym/v1", "method": method, "failure_kind": kind]
     if let status { properties["status"] = String(status) }
     return (properties, !offline && !ExpectedStatuses.contains(status))
   }

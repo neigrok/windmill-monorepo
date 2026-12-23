@@ -30,6 +30,7 @@ final class ScenarioRun {
   func run() async {
     do {
       guard let scenario = Scenarios.named(name) else { throw Failed(description: "no scenario is named \(name)") }
+      try await probe.reauthenticate()
       try await scenario(self)
       finish(failure: nil)
     } catch {
@@ -107,7 +108,7 @@ final class ScenarioRun {
   // MARK: The engine, as a scenario drives it
 
   func start() async {
-    await probe.engine.start()
+    await probe.replicas.start()
     note("the engine started")
   }
 

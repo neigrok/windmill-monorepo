@@ -178,7 +178,7 @@ struct FinishAheadOfSets: Action {
   }
 
   @Test func refusedImportIsReviewedInspectedFixedAndRetriedAgainstTheAccount() async throws {
-    let server = JournalModelTransport(), remote = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), remote = try LineageFlowTests().fixture(server)
     let identity = server.identity(email: "refused-import-recovery@example.com")
     try await remote.signIn(identity)
     let now = try remote.runner.moment().now.ms
@@ -234,19 +234,19 @@ struct FinishAheadOfSets: Action {
   }
 
   @Test func aSavedWorkoutsRefusalIsItsRowsNotTheRoomsAndARetryAnswersIt() async throws {
-    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server)
     try await model.signIn(server.identity(email: "recovery-notices@example.com"))
     let runtime = try #require(model.runtime), gym = model.gym
     await runtime.gymEngine.start()
     #expect(await WorkoutStateTests.until { model.refresh(); return gym.log?.firstPullComplete == true })
     let now = try gym.runner.moment().now.ms
     var routine = Draft(new: Routine(id: gym.runner.mint(Routine.self), name: "Private routine", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
-    server.state.withLock { $0.server.refuse(code: .invalid) }
+    server.state.withLock { $0.gym.refuse(code: .invalid) }
     guard case .saved = gym.save(&routine) else { Issue.record("the routine is saved on the phone"); return }
     await runtime.gymEngine.flushOnLeave()
     let copy = finished("refused-on-the-phone", exercise: ID("bench-press"), from: now - 90_000, to: now - 80_000, sets: [1_000])
     #expect(gym.run(SaveSignedOutWorkouts(workouts: [copy]))?.receipt != nil)
-    server.state.withLock { $0.server.refuse(code: Gym.Codes.unknownExercise) }
+    server.state.withLock { $0.gym.refuse(code: Gym.Codes.unknownExercise) }
     #expect(gym.keepAdoptedWorkout(copy.session.id))
     await runtime.gymEngine.flushOnLeave()
     #expect(await WorkoutStateTests.until { model.refresh(); return gym.recoveryNotices.count == 2 })
@@ -268,7 +268,7 @@ struct FinishAheadOfSets: Action {
   }
 
   @Test func aRecoveryCommitThatFailsReportsUnderItsOwnOperationAndKeepsTheCopy() async throws {
-    let server = JournalModelTransport(), fault = GymStoreFault(), recorder = TelemetryRecorder()
+    let server = ModelBackend(), fault = GymStoreFault(), recorder = TelemetryRecorder()
     let model = try LineageFlowTests().fixture(server, crashPoints: CrashPoints { point in
       if fault.point.withLock({ $0 == point }) { throw AppFailure(message: "private recovery failure detail") }
     }, telemetry: recorder)
@@ -298,7 +298,7 @@ struct FinishAheadOfSets: Action {
   }
 
   @Test func liveActivityOffersCannotCrossConflictingAdoptionOrKeepImports() async throws {
-    let server = JournalModelTransport(), remote = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), remote = try LineageFlowTests().fixture(server)
     let identity = server.identity(email: "activity-conflict-adoption@example.com")
     try await remote.signIn(identity)
     let accountWorkout = try #require(remote.gym.startWorkout(following: ID("bench-press")))
@@ -471,7 +471,7 @@ struct FinishAheadOfSets: Action {
   // A copy kept for a stranded set owns the gestures recovery queued, not every later write on its records: a refused
   // edit of a set that landed reaches the room's band.
   @Test func aSavedCopyOwnsOnlyRecoverysGestures() async throws {
-    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server)
     try await model.signIn(server.identity(email: "recovery-owns@example.com"))
     let runtime = try #require(model.runtime), gym = model.gym
     await runtime.gymEngine.start()
@@ -481,7 +481,7 @@ struct FinishAheadOfSets: Action {
     #expect(gym.run(StartSession(id: id, startedAt: Instant(ms: now - 60_000)))?.receipt != nil)
     await runtime.gymEngine.flushOnLeave()
     let stranded = TrainingSet(id: ID("owned-stranded"), sessionId: id, exerciseId: bench, weightKg: 60, reps: 5, completedAt: Instant(ms: now - 50_000))
-    server.state.withLock { $0.server.refuse(code: Gym.Codes.sessionFinished) }
+    server.state.withLock { $0.gym.refuse(code: Gym.Codes.sessionFinished) }
     #expect(gym.run(AppendSet(stranded))?.receipt != nil)
     await runtime.gymEngine.flushOnLeave()
     let landed = TrainingSet(id: ID("owned-landed"), sessionId: id, exerciseId: bench, weightKg: 60, reps: 5, completedAt: Instant(ms: now - 40_000))
@@ -493,7 +493,7 @@ struct FinishAheadOfSets: Action {
     #expect(gym.workoutsToReview.map { "\($0.id) \($0.reason.rawValue) \($0.strandedSets.map(\.id.description))" } == ["owned-session session-finished [\"owned-stranded\"]"] && gym.notices.isEmpty)
     let current = try #require(gym.sets.first { $0.id == landed.id })
     var edited = current; edited.weightKg = 70
-    server.state.withLock { $0.server.refuse(code: .invalid) }
+    server.state.withLock { $0.gym.refuse(code: .invalid) }
     #expect(gym.run(CorrectSet(edited, original: current))?.receipt != nil)
     await runtime.gymEngine.flushOnLeave()
     #expect(await WorkoutStateTests.until { model.refresh(); return gym.recoveryNotices.count == 2 })
@@ -505,9 +505,9 @@ struct FinishAheadOfSets: Action {
   // The saved workouts are parsed and reconciled once per engine change, not on every refresh.
   @Test func savedWorkoutsAreReadOncePerChange() async throws {
     let fault = WorkoutFaultTransport(), runtime = try WorkoutStateTests.faultRuntime(fault), engine = runtime.gymEngine
-    let identity = fault.model.identity(email: "recovery-read-once@example.com")
-    #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
-    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
+    let identity = fault.base.identity(email: "recovery-read-once@example.com")
+    #expect(try await runtime.replicas.signIn(account: identity.account, token: identity.token).isComplete)
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime)
     let copy = finished("read-once", exercise: WorkoutStateTests().first, from: 1_000_000, to: 2_000_000, sets: [1_000])
     #expect(gym.run(SaveSignedOutWorkouts(workouts: [copy]))?.receipt != nil)
     #expect(gym.adoptionWorkouts == [copy])

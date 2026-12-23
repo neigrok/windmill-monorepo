@@ -16,7 +16,6 @@ import WindmillPlatform
 
 @Observable @MainActor
 final class AppModel {
-  let runner: ActionRunner
   let telemetry: any Telemetry
   let preferences: UserDefaults
   let runtime: AppRuntime?
@@ -113,11 +112,8 @@ final class AppModel {
   // Why the last Sign out could not begin or be carried out; the next Sign out clears it.
   var signOutRefusal: String?
   var adoptionAnswers: [String: LineageAnswer] = [:]
-  var journalAdoptionPages: Int?
-  // The roadmaps made signed out that still stand, which the sign-in question names: one made and deleted is not named.
-  var roadmapsMadeSignedOut: Int?
-  // The Coach conversations made signed out that still stand, which the sign-in question names beside them (10.7).
-  var conversationsMadeSignedOut: Int?
+  // What each room holds from before the sign-in, as its question names it.
+  var signedOutWork: [Room: SignedOutWork] = [:]
   var appearance: Appearance
   var updateRequiredAtSignIn = false
   var updateAlert = false
@@ -125,12 +121,11 @@ final class AppModel {
   @ObservationIgnored var updateAlertShown = false
   @ObservationIgnored var observationTask: Task<Void, Never>?
   @ObservationIgnored var timerTask: Task<Void, Never>?
-  @ObservationIgnored var polledThrough: UInt64?
+  @ObservationIgnored var polledThrough: [UInt64]?
   @ObservationIgnored var backupTask: Task<Void, Never>?
   @ObservationIgnored var authTask: Task<Void, Never>?
   @ObservationIgnored var recoveryDue: ContinuousClock.Instant?
   @ObservationIgnored var recoveryDelayMs = Constants.backoffBaseMs
-  @ObservationIgnored var catchUp = CatchUp.idle
   // The door outside the app opened while the shell could not bring a room forward, opened as soon as it can (`open(_:)`),
   // and whether what keeps it waiting is watched.
   @ObservationIgnored var pendingDoor: Door?
@@ -191,14 +186,6 @@ final class AppModel {
     var asks: Bool { self == .adoption || self == .discardAdoption }
   }
 
-  // The catch-up of the replicas a stop left behind: one runs at a time, and a stop that clears while it runs owes one
-  // more after it.
-  enum CatchUp {
-    case idle
-    case running
-    case runningWithAnotherOwed
-  }
-
   struct PendingSignIn {
     let identity: AuthIdentity
     let method: String
@@ -207,15 +194,22 @@ final class AppModel {
     var receiptPending: Bool
   }
 
-  init(runner: ActionRunner, preferences: UserDefaults, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), authRetryNow: @escaping () -> Date = Date.init, subscriptionStore: (any SubscriptionStore)? = nil, subscriptionTransport: (any SubscriptionTransport)? = nil) throws {
-    self.runner = runner; self.preferences = preferences; self.runtime = runtime; self.telemetry = telemetry; self.authRetryNow = authRetryNow
+  // The app over its runtime, each room on its own product's store.
+  convenience init(runtime: AppRuntime, preferences: UserDefaults, telemetry: any Telemetry = NoopTelemetry(), authRetryNow: @escaping () -> Date = Date.init, subscriptionStore: (any SubscriptionStore)? = nil, subscriptionTransport: (any SubscriptionTransport)? = nil) throws {
+    try self.init(journal: runtime.journalRunner, gym: runtime.gymRunner, preferences: preferences, runtime: runtime, telemetry: telemetry,
+                  authRetryNow: authRetryNow, subscriptionStore: subscriptionStore, subscriptionTransport: subscriptionTransport)
+  }
+
+  // `runtime`: none for a model that reads its two rooms alone, as unit tests make it.
+  init(journal journalRunner: ActionRunner, gym gymRunner: ActionRunner, preferences: UserDefaults, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), authRetryNow: @escaping () -> Date = Date.init, subscriptionStore: (any SubscriptionStore)? = nil, subscriptionTransport: (any SubscriptionTransport)? = nil) throws {
+    self.preferences = preferences; self.runtime = runtime; self.telemetry = telemetry; self.authRetryNow = authRetryNow
     // The account's door where the build has a server to reach; a board's model server keeps the answers on the phone.
     let door: any AiServicesDoor = if let runtime, !runtime.settings.modelServer { AiServicesREST(runtime: runtime, telemetry: telemetry) }
       else { UnreachableAiServicesDoor() }
     aiServices = AiServicesModel(door: door, preferences: preferences, account: try? runtime?.account(), clock: runtime?.wall ?? SystemClock(),
                                  telemetry: telemetry)
-    journal = try JournalModel(runner: runner, preferences: preferences, aiServices: aiServices, runtime: runtime, telemetry: telemetry)
-    gym = GymModel(runner: runner, aiServices: aiServices, runtime: runtime, telemetry: telemetry, phone: preferences)
+    journal = try JournalModel(runner: journalRunner, preferences: preferences, aiServices: aiServices, runtime: runtime, telemetry: telemetry)
+    gym = GymModel(runner: gymRunner, aiServices: aiServices, runtime: runtime, telemetry: telemetry, phone: preferences)
     subscription = SubscriptionModel(
       store: subscriptionStore ?? runtime?.subscriptionStore ?? NoopSubscriptionStore(),
       transport: subscriptionTransport ?? runtime?.subscriptionTransport ?? UnconfiguredSubscriptionTransport(),
@@ -257,7 +251,7 @@ final class AppModel {
     }
     subscription.sessionProvider = { [weak self] in
       guard let self, let account = self.account else { return nil }
-      let token = self.authPaused ? nil : self.runtime?.replicas.primary.tokens.token(for: account)
+      let token = self.authPaused ? nil : self.runtime?.replicas.tokens.token(for: account)
       return SubscriptionSession(accountId: account, token: token)
     }
     refresh()
@@ -266,7 +260,7 @@ final class AppModel {
       accountName = preferences.string(forKey: "accountName:\(account)") ?? ""
     }
     if account != nil || journal.room?.stance == .holding || gym.hasData { welcome = false }
-    if let runtime, let pending = try runtime.replicas.primary.store.read({ try $0.deviceMeta()?.meta.pendingSignIn }), let token = runtime.replicas.primary.tokens.token(for: pending) {
+    if let runtime, let pending = try runtime.replicas.primary.pendingSignIn(), let token = runtime.replicas.tokens.token(for: pending) {
       let identity = AuthIdentity(account: pending, token: token, name: preferences.string(forKey: "accountName:\(pending)") ?? "",
                                 email: preferences.string(forKey: "accountEmail:\(pending)") ?? "")
       pendingSignIn = PendingSignIn(identity: identity, method: preferences.string(forKey: "pendingAuthMethod") ?? "email", linked: preferences.bool(forKey: "pendingAuthLinked"), needsAppleAttachment: false, receiptPending: false)
@@ -287,14 +281,14 @@ final class AppModel {
   func holdGym() { gym.accountChanging = signingOut || signOutSession != nil || discardOwed != nil }
   var appleSessionToken: SessionToken? {
     guard !authPaused, let account else { return nil }
-    return runtime?.replicas.primary.tokens.token(for: account)
+    return runtime?.replicas.tokens.token(for: account)
   }
 
   func reportBoundary(_ operation: String, error: any Error) {
     guard Store.failureKind(error) == nil, !(error is KeychainError), !(error is CancellationError),
           (error as? EngineError) != .unreachable, (error as? EngineError) != .upgradeRequired else { return }
-    // A stopped store's hello filed the stop itself (`sync_composition`).
-    if case .compositionStopped? = error as? EngineError { return }
+    // A stopped store's hello filed the stop itself (`sync_registry`).
+    if case .registryStopped? = error as? EngineError { return }
     telemetry.failure(operation, kind: "unexpected")
   }
   func screenViewed(_ screen: String) { telemetry.event("first_run_screen_viewed", properties: ["screen": screen]) }
@@ -401,8 +395,7 @@ final class AppModel {
     return counts.isEmpty ? nil : counts.formatted(.list(type: .and, width: .narrow).locale(.app))
   }
 
-  // The roadmaps on this phone that stand on their own, read from the store that serves roadmap, its own once roadmap syncs
-  // on its own rails: the Roadmap room lists them only once it has been opened.
+  // The roadmaps on this phone that stand on their own: the Roadmap room lists them only once it has been opened.
   func standingRoadmaps() throws -> Int {
     try runtime?.roadmapRunner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).all(in: .drawn).count { $0.parent == nil } } ?? 0
   }
@@ -459,17 +452,18 @@ final class AppModel {
   // A room's visible headline records in the account's replica, as the hello tallies them, read past the room's own view.
   func restoreLanded(_ room: Room) -> Int {
     let landed = try? room == .journal
-      ? runner.read(Journal.scope) { try $0.repository(Page.self).all(in: .drawn).count }
-      : runner.read(Gym.scope) { try $0.repository(Session.self).all(in: .drawn).count }
+      ? journal.runner.read(Journal.scope) { try $0.repository(Page.self).all(in: .drawn).count }
+      : gym.runner.read(Gym.scope) { try $0.repository(Session.self).all(in: .drawn).count }
     return landed ?? 0
   }
   func restoreArrived(_ room: Room) -> Bool {
-    (try? runner.read(room == .journal ? Journal.scope : Gym.scope) { read in try !read.isAnonymous && read.firstPullComplete() }) ?? false
+    let (runner, scope) = room == .journal ? (journal.runner, Journal.scope) : (gym.runner, Gym.scope)
+    return (try? runner.read(scope) { read in try !read.isAnonymous && read.firstPullComplete() }) ?? false
   }
 
-  // The clock re-reads the journal, the account and the connection once the store moves; the gym observes its own records.
+  // The clock re-reads the journal, the account and the connection once a store moves; the gym observes its own records.
   func poll() {
-    polledThrough = runtime?.replicas.primary.lastChange
+    polledThrough = runtime?.lastChanges
     journal.refresh()
     journal.recoverTalk()
     if runtime?.connectivity?.isOnline == false {
@@ -487,27 +481,35 @@ final class AppModel {
     }
   }
 
-  // Since the last poll the store moved, the journal's day turned, or a read failed.
+  // Since the last poll a store moved, the journal's day turned, or a read failed.
   var pollDue: Bool {
-    runtime?.replicas.primary.lastChange != polledThrough || journal.editorDay != journal.today || journal.readFailed
+    runtime?.lastChanges != polledThrough || journal.dayTurned || journal.readFailed
   }
 
   // The scene's phase: the journal draws a take's settled words alone while it is not active (journal-talk.md §5.3).
   func scenePhaseChanged(_ phase: ScenePhase) {
     journal.sceneActive = phase == .active
     switch phase {
-    case .inactive: if journal.dirty { _ = journal.preserveDraft() }
+    case .inactive: keepTyping()
     case .background: background()
     case .active:
       refresh()
       Task { await aiServices.read() }
-    @unknown default: if journal.dirty { _ = journal.preserveDraft() }
+    @unknown default: keepTyping()
     }
   }
 
   // Leaving ends a Talk take with the words it has (journal-talk.md R-5), has the phone keep what is being written of a step
   // in the Roadmap room, and sends its band away.
-  func background() { journal.talk?.background(); journal.background(); gym.background(); roadmap?.flush() }
+  func background() { journal.talk?.background(); keepTyping(); gym.background(); roadmap?.flush() }
+
+  // What is typed and not yet kept is kept as the app leaves the front: nothing on the phone asks before it goes, and the
+  // system may end the app there without a word to it.
+  func keepTyping() {
+    if journal.dirty { journal.save() }
+    gym.workout.flushRack()
+    roadmap?.keepWriting()
+  }
 
   @discardableResult func flushRooms() -> Bool {
     if journal.dirty && !journal.save() { error = journal.error; return false }
@@ -543,7 +545,8 @@ final class AppModel {
       observationTask = Task { [weak self] in
         for await event in events {
           self?.refresh()
-          if event == .compositionCleared { self?.catchUpReplicas() }
+          // A store the stop kept from the account joins it now: the timer goes on with the backup.
+          if event == .registryCleared { self?.syncStarted = false; self?.recoveryDue = nil }
         }
       }
     }
@@ -573,7 +576,6 @@ final class AppModel {
     await withTaskCancellationHandler { await backup.value } onCancel: { backup.cancel() }
     guard !Task.isCancelled, !backup.isCancelled else { return }
     refresh()
-    catchUpReplicas()
     runtime.updateTelemetryIdentity()
     refreshSubscriptionIfNeeded()
     if !syncStarted {
@@ -581,45 +583,6 @@ final class AppModel {
       telemetry.event("auth_restore", properties: ["outcome": outcome])
     }
     if !welcome, !restoring, selectedRoom == .journal { journal.automaticallyShowInk() }
-  }
-
-  // A replica a stop left out of the account's sign-in joins it once the stop clears (§2.4 Product rails), and one the
-  // replica list set aside as it opened, for holding an account the seat does not, joins the seat's
-  // (`SyncReplicas.catchUp()`), outside any account change,
-  // holding one off while it runs, as a sign-in does; one that asks a signed-out decision opens the adoption question, as a
-  // resumed sign-in does. Nothing is held while no replica is behind, so a launch with every replica following the seat
-  // changes nothing. A stop that clears while a catch-up runs is caught up once more after it.
-  func catchUpReplicas() {
-    switch catchUp {
-    case .running, .runningWithAnotherOwed:
-      catchUp = .runningWithAnotherOwed
-      return
-    case .idle:
-      break
-    }
-    guard syncStarted, !accountTransition, !working, pendingSignIn == nil, signInSession?.isComplete != false,
-          signOutSession == nil, discardOwed == nil, let runtime, (try? runtime.replicas.leftBehind().isEmpty) == false else { return }
-
-    let generation = authGeneration
-    accountTransition = true
-    catchUp = .running
-    Task {
-      do {
-        if let caughtUp = try await runtime.replicas.catchUp() {
-          setSignInSession(caughtUp)
-          if !caughtUp.isComplete, pendingAdoptions.isEmpty { try await completeAdoption(caughtUp) }
-          if signInSession?.isComplete == false { sheet = .adoption }
-          refresh()
-        }
-      } catch {
-        reportBoundary("auth_sign_in", error: error)
-      }
-
-      let another = catchUp == .runningWithAnotherOwed
-      catchUp = .idle
-      if authGeneration == generation { accountTransition = false }
-      if another { catchUpReplicas() }
-    }
   }
 
   func startBackup() -> Task<Void, Never> {
@@ -645,8 +608,11 @@ final class AppModel {
     await runtime.replicas.start()
     guard !Task.isCancelled, authGeneration == generation else { return }
     do {
-      let resumed = restoring ? try await runtime.replicas.resumeSignIn() : nil
+      // A sign-in cut short, or a store that never joined the account: every store joins it, or the question for the work
+      // made signed out opens. An account change the person began meanwhile goes first.
+      let resumed = try await runtime.replicas.resumeSignIn()
       try Task.checkCancellation()
+      guard restoring || (!accountTransition && !working && signOutSession == nil && discardOwed == nil) else { return }
       setSignInSession(resumed)
       if let resumed, !resumed.isComplete, pendingAdoptions.isEmpty { try await completeAdoption(resumed) }
       if resumed?.isComplete != false, let active = try runtime.account(), active == preferences.string(forKey: "coachAdoptionAccount") {
@@ -1022,13 +988,12 @@ final class AppModel {
     }
   }
 
-  // The pending sign-in given up: the phone is left as it was before it, signed out with its work, every replica the
-  // sign-in bound signed out again, the verified session is revoked, and nothing resumes at the next launch. Where no
-  // replica holds the sign-in any longer, it completed or was given up first: the question closes, and its session stays.
+  // The pending sign-in given up: the phone is left as it was before it, signed out with its work, every store the sign-in
+  // bound signed out again, the verified session is revoked, and nothing resumes at the next launch. Where the sign-in is
+  // pending no longer, it completed or was given up first: the question closes, and its session stays.
   func cancelSignIn() async {
     guard signInPending, !working, !accountTransition, let runtime,
           let account = pendingSignIn?.identity.account ?? signInSession?.account else { return }
-    let session = signInSession
     let method = pendingSignIn?.method ?? preferences.string(forKey: "pendingAuthMethod") ?? "email"
     cancelAuthentication()
     choose("cancel", screen: "auth_pending")
@@ -1039,7 +1004,7 @@ final class AppModel {
     let cancelled: Bool
     do {
       let revocation = try runtime.prepareRevocation(account: account)
-      cancelled = if let session { try await runtime.replicas.cancel(session) } else { try await runtime.replicas.cancelSignIn(account: account) }
+      cancelled = try await runtime.replicas.cancelSignIn(account: account)
       if !cancelled, let revocation { try? runtime.revocations.delete(for: revocation) }
     } catch { reportBoundary("auth_sign_in", error: error); self.error = String(localized: "Couldn't cancel the sign-in. Try again."); return }
 
@@ -1068,12 +1033,12 @@ final class AppModel {
       try? await runtime.auth.logout(token: identity.token)
       throw AppFailure(message: Self.sameAccountRequired)
     }
-    // Signing in again to the account the phone holds changes no replica and releases nothing. A sign-in that changes the
+    // Signing in again to the account the phone holds changes no store and releases nothing. A sign-in that changes the
     // seat settles it however it ends.
     let changing = account == nil
     if changing { beforeAccountChange() }
     defer { if changing { journal.talkSeatSettled() } }
-    if gym.isAnonymous, let source = try? runtime.runner.read(Gym.scope, { "anonymous:" + $0.replica }) {
+    if gym.isAnonymous, let source = try? gym.runner.read(Gym.scope, { "anonymous:" + $0.replica }) {
       if preferences.string(forKey: "coachAdoptionSource") != source || preferences.string(forKey: "coachAdoptionAccount") != identity.account {
         preferences.set(false, forKey: "coachAdoptionDiscard")
       }
@@ -1101,8 +1066,8 @@ final class AppModel {
     if presentResult, authGeneration == generation { presentSignInResult() }
   }
 
-  // A replica says its pause is over a moment after it takes the sign-in again, and until then the account has no token to
-  // read with. What follows that sign-in waits for it, 3 s at most, so a replica that never says so holds no step up.
+  // A store says its pause is over a moment after it takes the sign-in again, and until then the account has no token to
+  // read with. What follows that sign-in waits for it, 3 s at most, so a store that never says so holds no step up.
   func pauseCleared() async {
     let deadline = ContinuousClock.now.advanced(by: .seconds(3))
     while authPaused, ContinuousClock.now < deadline {
@@ -1186,7 +1151,7 @@ final class AppModel {
     preferences.removeObject(forKey: "accountName:\(account)"); preferences.removeObject(forKey: "accountEmail:\(account)")
     talkStandings.forget()
     journal.liftInk()
-    self.account = nil; journal.document = PageDocument(); journal.dirty = false; journal.editing = false; error = nil
+    self.account = nil; journal.forgetPage(); error = nil
     appleTicket = nil; signInMethods = []; accountEmail = ""; accountName = ""; appleLinkedReceipt = false
     email = ""; code = ""; codeSentAt = nil; appleReceiptEmail = ""
     keepDismissed = false; welcome = true; preferences.set(true, forKey: "roomWelcomeRequired"); preferences.removeObject(forKey: "lastRoom"); clearAdoptionAnswers(); refresh()
@@ -1269,18 +1234,13 @@ final class AppModel {
     return Room.allCases.compactMap { room in decisions.first { $0.product == room.rawValue && adoptionAnswers[$0.product] == nil } }
   }
 
-  // What each pending room holds on this phone, by type; the journal's pages are its written days.
-  var adoptionCounts: [Room: [String: Int]] {
-    pendingAdoptions.reduce(into: [:]) { counts, decision in
-      guard let room = Room(rawValue: decision.product) else { return }
-      counts[room] = decision.counts
-      if room == .journal, let journalAdoptionPages { counts[room]?[Page.type] = journalAdoptionPages }
-      if room == .roadmap, let roadmapsMadeSignedOut { counts[room]?[RoadmapEntry.type] = roadmapsMadeSignedOut }
-      if room == .roadmap, let conversationsMadeSignedOut { counts[room]?[RoadmapDomain.CoachThread.type] = conversationsMadeSignedOut }
-    }
+  // The question of the rooms still unanswered, and what the other rooms hold, which joins the account whatever is answered,
+  // but for a room already answered Discard.
+  var adoptionQuestion: AdoptionQuestion {
+    let asked = Set(pendingAdoptions.compactMap { Room(rawValue: $0.product) })
+    let joining = signedOutWork.filter { !asked.contains($0.key) && adoptionAnswers[$0.key.rawValue] != .discard }
+    return AdoptionQuestion(asked: signedOutWork.filter { asked.contains($0.key) }, joining: joining)
   }
-
-  var adoptionQuestion: AdoptionQuestion { AdoptionQuestion(counts: adoptionCounts) }
 
   var adoptionAlertTitle: String {
     if identityTaken { return String(localized: "Apple ID already in use") }
@@ -1328,7 +1288,7 @@ final class AppModel {
 
   func setSignInSession(_ session: JoinedSignIn?) {
     signInSession = session
-    adoptionAnswers = [:]; journalAdoptionPages = nil; roadmapsMadeSignedOut = nil; conversationsMadeSignedOut = nil
+    adoptionAnswers = [:]; signedOutWork = [:]
     guard let session, !session.isComplete else { clearAdoptionAnswers(); return }
     if let data = preferences.data(forKey: "roomAdoption"),
       let saved = try? JSONDecoder().decode(SavedAdoption.self, from: data), saved.account == session.account {
@@ -1339,37 +1299,45 @@ final class AppModel {
         }
       }
     }
-    if session.decisions.contains(where: { $0.product == "journal" }), adoptionAnswers["journal"] == nil {
-      do {
-        var days = try runner.read(Journal.scope) { read in
-          var days = Set(try JournalRoom(read).days.map(\.day))
-          if let raw = try read.device(EditorDraft.key) {
-            let draft = try EditorDraft(json: raw)
-            if draft.document.isWritten { days.insert(draft.day) }
-          }
-          return days
-        }
-        if journal.document.isWritten { days.insert(journal.editorDay) }
-        journalAdoptionPages = days.count
-        if days.isEmpty { adoptionAnswers["journal"] = .add }
-      } catch { reportBoundary("auth_adopt", error: error) }
+    for work in session.decisions + session.joins {
+      guard let room = Room(rawValue: work.product) else { continue }
+      do { signedOutWork[room] = try signedOutWork(work, in: room) } catch { reportBoundary("auth_adopt", error: error) }
     }
-    // Added or discarded, a roadmap made and deleted signed out stays deleted, so with none standing the work joins the
-    // account unasked, its conversations with it, as the web's room answers it. A conversation made and deleted is not named.
-    // Roadmap's runner reads the store that serves roadmap, its own once roadmap syncs on its own rails.
-    if session.decisions.contains(where: { $0.product == Room.roadmap.rawValue }), adoptionAnswers[Room.roadmap.rawValue] == nil,
-      let roadmapRunner = runtime?.roadmapRunner {
-      do {
-        let standing = try standingRoadmaps()
-        roadmapsMadeSignedOut = standing
-        conversationsMadeSignedOut = try roadmapRunner.read(RoadmapDomain.CoachThread.scope) { try $0.repository(RoadmapDomain.CoachThread.self).all(in: .drawn).count }
-        if standing == 0 { adoptionAnswers[Room.roadmap.rawValue] = .add }
-      } catch { reportBoundary("auth_adopt", error: error) }
+    if signedOutWork[.gym] == nil, let drafts = try? unsentToCoach(), drafts > 0 { signedOutWork[.gym] = SignedOutWork(unsaved: drafts) }
+    // Added or discarded, a page left blank and a roadmap made and deleted signed out change nothing the person sees, so
+    // with no written page, or no roadmap standing, the work joins the account unasked, as the web's rooms answer it.
+    for (room, type) in [(Room.journal, Page.type), (.roadmap, RoadmapEntry.type)] where adoptionAnswers[room.rawValue] == nil {
+      guard session.decisions.contains(where: { $0.product == room.rawValue }), signedOutWork[room]?.counts[type] == 0 else { continue }
+      adoptionAnswers[room.rawValue] = .add
     }
   }
 
+  // A room's work made signed out, as the phone shows it: a page once it is written, a roadmap and a conversation while they
+  // stand, and what was typed and not saved, gym Coach's conversations kept on the phone alone among it.
+  func signedOutWork(_ work: SignedOutDecision, in room: Room) throws -> SignedOutWork {
+    var held = SignedOutWork(counts: work.counts, unsaved: work.pending)
+    switch room {
+    case .journal:
+      held.counts[Page.type] = try journal.readRoom().days.count
+    case .roadmap:
+      held.counts[RoadmapEntry.type] = try standingRoadmaps()
+      held.counts[RoadmapDomain.CoachThread.type] = try runtime?.roadmapRunner.read(RoadmapDomain.CoachThread.scope) {
+        try $0.repository(RoadmapDomain.CoachThread.self).all(in: .drawn).count
+      }
+    case .gym:
+      held.unsaved += try unsentToCoach()
+    }
+    return held
+  }
+
+  // The conversations with gym's Coach this phone alone keeps for the signed-out seat, which a Discard of gym deletes.
+  func unsentToCoach() throws -> Int {
+    guard let source = preferences.string(forKey: "coachAdoptionSource") else { return 0 }
+    return try CoachDraftStore().archive(source).entries.count
+  }
+
   func clearAdoptionAnswers() {
-    adoptionAnswers = [:]; journalAdoptionPages = nil; roadmapsMadeSignedOut = nil; conversationsMadeSignedOut = nil
+    adoptionAnswers = [:]; signedOutWork = [:]
     preferences.removeObject(forKey: "roomAdoption")
   }
 
@@ -1397,7 +1365,7 @@ final class AppModel {
     try await session.complete(adoptionAnswers)
     try finishCoachAdoption(discard: discardGym)
     runtime?.updateTelemetryIdentity()
-    journal.document = PageDocument(); journal.dirty = false; journal.editing = false
+    journal.forgetPage()
     signInSession = nil; clearAdoptionAnswers(); sheet = signsInOverYou ? .you : nil; welcome = false; refresh()
   }
 

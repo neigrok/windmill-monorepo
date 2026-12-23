@@ -48,7 +48,7 @@ enum ShellFixture {
 
   #if DEBUG && targetEnvironment(simulator)
   // Sam's journal, backed up, whose session then ended: the page written since waits on this phone.
-  static func endSession(_ model: AppModel, runtime: AppRuntime, server: JournalModelTransport) async {
+  static func endSession(_ model: AppModel, runtime: AppRuntime, server: ModelBackend) async {
     let identity = server.identity(email: "sam@example.com")
     model.openJournal()
     try? await model.signIn(identity)

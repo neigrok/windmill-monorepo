@@ -123,8 +123,8 @@ One `.large` sheet over the workout (W.13 `2369:17201`), all of it one list:
 
 - **The head.** *Well done.*, or *Ended early.* below four sets, over the workout in one line: *56 min · 15 sets ·
   4,978 kg*, a fact only while it is known. The phone's first signed-out receipt adds *Only on this phone · Keep it* under it.
-- **The record**, once the log has reviewed the workout and only when it set one: the medal, *Pull-up 12.5 × 8* and
-  *Past 10 from 15 Oct*, in `gym/record`. Nothing holds its place while the review is read.
+- **The record**, reviewed on the phone against the account's whole log and only when it set one: the medal, *Pull-up 12.5 × 8* and
+  *Past 10 from 15 Oct*, in `gym/record`. Nothing holds its place while the log is still arriving.
 - **The movements**, a line each in the order they were logged, then the ones planned and never begun, *Not started*,
   then the ones taken out of the plan, *Removed*. The reading trails the name: *4 × 5 · 100*, or set by set where the
   sets differ, *12.5 × 8 › 10 × 8*; it goes under the name where the two do not fit a line. Under the name, in the

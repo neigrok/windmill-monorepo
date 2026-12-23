@@ -26,14 +26,14 @@ import WindmillPlatform
     let telemetry = TelemetryRecorder()
     let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"], bundle: .tests),
                                  directory: URL.temporaryDirectory.appending(path: UUID().uuidString), service: "works.windmill.roadmap-tests.\(UUID())")
-    let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime, telemetry: telemetry)
+    let model = try AppModel(runtime: runtime, preferences: preferences, telemetry: telemetry)
     #expect(model.roadmap != nil && model.welcome)
     model.openRoom(.roadmap)
     #expect(model.selectedRoom == .roadmap && !model.welcome && preferences.string(forKey: "lastRoom") == "roadmap")
     model.switchRoom(.gym); model.switchRoom(.roadmap)
     let rooms = telemetry.entries.withLock { $0.filter { ["first_run_choice", "room_switched"].contains($0.name) }.map { "\($0.name) \($0.properties["action"] ?? $0.properties["room"] ?? "")" } }
     #expect(rooms == ["first_run_choice open_roadmap", "room_switched gym", "room_switched roadmap"])
-    #expect(try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime).selectedRoom == .roadmap)
+    #expect(try AppModel(runtime: runtime, preferences: preferences).selectedRoom == .roadmap)
   }
 
   @Test func ordinaryBackupPreservesAnUnfinishedAdoption() async throws {
@@ -46,7 +46,9 @@ import WindmillPlatform
     #expect(model.adoptionAnswers.isEmpty && model.account == nil && model.sheet == .adoption)
     await model.adopt(.add, asked: model.pendingAdoptions)
     #expect(model.account == owner.account && model.sheet == nil && !model.editorReadOnly)
-    #expect(model.journal.document.body == "Local page" && model.gym.routines.contains { $0.id == localRoutine })
+    #expect(model.gym.routines.contains { $0.id == localRoutine })
+    try await AppScenario.backedUp(model)
+    #expect(model.journal.document.body == "Account page\n\nLocal page")
   }
 
   @Test func adoptionCanBeDeferredWithoutDiscardingLocalWork() async throws {
@@ -62,7 +64,7 @@ import WindmillPlatform
   }
 
   @Test func stalledLaunchKeepsLocalEditingAndRoomSwitchingAvailable() async throws {
-    let server = JournalModelTransport(), transport = DelayedJournalTransport(base: server, delayHello: true)
+    let server = ModelBackend(), transport = DelayedJournalTransport(base: server, delayHello: true)
     let model = try LineageFlowTests().fixture(server, syncTransport: transport)
     model.openJournal()
     let start = Task { await model.start() }
@@ -81,7 +83,7 @@ import WindmillPlatform
   }
 
   @Test func cancelledPendingHelloCannotSwitchAccountsOrLockOfflineWriting() async throws {
-    let server = JournalModelTransport(), transport = DelayedJournalTransport(base: server, delayHello: true)
+    let server = ModelBackend(), transport = DelayedJournalTransport(base: server, delayHello: true)
     let model = try LineageFlowTests().fixture(server, syncTransport: transport)
     model.openJournal(); model.sheet = .code; model.email = "offline@example.com"; model.code = "482913"
     let request = Task { await model.verifyCode() }
@@ -95,17 +97,17 @@ import WindmillPlatform
   }
 
   func routine(_ model: AppModel, name: String) throws -> ID<Routine> {
-    let id = model.runner.mint(Routine.self)
+    let id = model.gym.runner.mint(Routine.self)
     var draft = Draft(new: Routine(id: id, name: name, entries: [RoutineEntry(exerciseId: ID("back-squat"))]))
-    let result = model.runner.save(&draft, SaveRoutine.self)
+    let result = model.gym.runner.save(&draft, SaveRoutine.self)
     let receipt: Receipt<CommitReceipt>? = if case .saved(let receipt) = result { receipt } else { nil }
     _ = try #require(receipt)
     model.refresh()
     return id
   }
 
-  func twoRooms(telemetry: any Telemetry = NoopTelemetry()) async throws -> (JournalModelTransport, AuthIdentity, AppModel, ID<Routine>) {
-    let server = JournalModelTransport(), existing = try LineageFlowTests().fixture(server)
+  func twoRooms(telemetry: any Telemetry = NoopTelemetry()) async throws -> (ModelBackend, AuthIdentity, AppModel, ID<Routine>) {
+    let server = ModelBackend(), existing = try LineageFlowTests().fixture(server)
     let owner = server.identity(email: "two-rooms@example.com")
     try await existing.signIn(owner)
     existing.journal.type("Account page"); existing.journal.done()
@@ -120,8 +122,8 @@ import WindmillPlatform
 
   func workoutSettled(_ model: AppModel, _ id: ID<Session>) async throws {
     for _ in 0..<1_000 {
-      let settled = try model.runner.read(Gym.scope) { try $0.confirmed(Session.self, id) != nil }
-      let pending = try model.runtime!.replicas.primary.store.read { try $0.device().activeReplica.outbox.contains { $0.scope == Gym.scope } }
+      let settled = try model.gym.runner.read(Gym.scope) { try $0.confirmed(Session.self, id) != nil }
+      let pending = try model.runtime!.gymEngine.store.read { try !$0.device().activeReplica.outbox.isEmpty }
       if settled && !pending { model.refresh(); return }
       try await Task.sleep(for: .milliseconds(10))
     }
@@ -129,12 +131,12 @@ import WindmillPlatform
   }
 
   @Test func adoptingFinishedAndOpenWorkoutsNeverLosesSetsOrJoinsAnotherDevice() async throws {
-    let server = JournalModelTransport(), remote = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), remote = try LineageFlowTests().fixture(server)
     let identity = server.identity(email: "workout-adoption@example.com")
     try await remote.signIn(identity)
     let accountWorkout = ID<Session>("remote-workout-01")
-    let now = try remote.runner.moment().now.ms
-    _ = try remote.runner.run(StartSession(id: accountWorkout, startedAt: Instant(ms: now - 60_000)))
+    let now = try remote.gym.runner.moment().now.ms
+    _ = try remote.gym.runner.run(StartSession(id: accountWorkout, startedAt: Instant(ms: now - 60_000)))
     await remote.runtime?.replicas.start()
     try await workoutSettled(remote, accountWorkout)
 
@@ -143,14 +145,14 @@ import WindmillPlatform
     let finished = ID<Session>("anon-finished-01"), open = ID<Session>("anon-open-01")
     var expected: [TrainingSet] = []
     for (id, start) in [(finished, now - 40_000), (open, now - 10_000)] {
-      _ = try local.runner.run(StartSession(id: id, startedAt: Instant(ms: start)))
+      _ = try local.gym.runner.run(StartSession(id: id, startedAt: Instant(ms: start)))
       for i in 0..<2 {
-        let set = TrainingSet(id: local.runner.mint(TrainingSet.self), sessionId: id, exerciseId: ID("bench-press"),
+        let set = TrainingSet(id: local.gym.runner.mint(TrainingSet.self), sessionId: id, exerciseId: ID("bench-press"),
                               weightKg: Double(60 + i), reps: 8,
                               note: "Preserved set \(i)", completedAt: Instant(ms: start + Int64(i + 1) * 1_000))
-        _ = try local.runner.run(AppendSet(set)); expected.append(set)
+        _ = try local.gym.runner.run(AppendSet(set)); expected.append(set)
       }
-      if id == finished { _ = try local.runner.run(FinishSession(id: id, finishedAt: Instant(ms: start + 3_000))) }
+      if id == finished { _ = try local.gym.runner.run(FinishSession(id: id, finishedAt: Instant(ms: start + 3_000))) }
     }
     try await local.signIn(server.identity(email: identity.email))
     #expect(local.pendingAdoptions.map(\.product) == ["gym"])
@@ -163,22 +165,22 @@ import WindmillPlatform
     #expect(Set(local.gym.sets.filter { $0.sessionId == finished }.map(\.id)) == Set(expected.filter { $0.sessionId == finished }.map(\.id)))
     #expect(local.gym.sets.allSatisfy { $0.sessionId != accountWorkout })
     #expect(local.gym.openSession?.id == accountWorkout)
-    #expect(try local.runtime!.replicas.primary.store.read { try $0.device().activeReplica.outbox.allSatisfy { $0.scope != Gym.scope || !$0.isQueued } })
+    #expect(try local.runtime!.gymEngine.store.read { try $0.device().activeReplica.outbox.allSatisfy { !$0.isQueued } })
     #expect(local.gym.adoptionWorkouts.map { $0.session.id } == [open])
     let captured = try #require(local.gym.adoptionWorkouts.first)
     #expect(captured.sets.map(\.fields) == expected.filter { $0.sessionId == open }.map(\.fields))
     for notice in local.gym.notices { local.gym.dismissNotice(notice.id) }
     local.gym.stop()
-    let reopened = try AppModel(runner: local.runner, preferences: local.preferences, runtime: local.runtime)
+    let reopened = try AppModel(runtime: local.runtime, preferences: local.preferences)
     #expect(reopened.gym.adoptionWorkouts == [captured])
     connectivity.set(online: false)
-    for _ in 0..<100 where reopened.runtime!.replicas.primary.status.online { try await Task.sleep(for: .milliseconds(5)) }
-    #expect(!reopened.runtime!.replicas.primary.status.online)
+    for _ in 0..<100 where reopened.runtime!.gymEngine.status.online { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(!reopened.runtime!.gymEngine.status.online)
     reopened.gym.keepAdoptedWorkout(open)
     reopened.gym.keepAdoptedWorkout(open)
-    #expect(try reopened.runner.read(Gym.scope) { try $0.commands().filter { $0.command.name == "gym.importSession" && $0.command.args["id"] == open.json }.count } == 1)
+    #expect(try reopened.gym.runner.read(Gym.scope) { try $0.commands().filter { $0.command.name == "gym.importSession" && $0.command.args["id"] == open.json }.count } == 1)
     connectivity.set(online: true)
-    reopened.runtime!.replicas.primary.foreground()
+    reopened.runtime!.replicas.foreground()
     try await workoutSettled(reopened, open)
     reopened.refresh()
     #expect(reopened.gym.adoptionWorkouts.isEmpty)
@@ -186,14 +188,14 @@ import WindmillPlatform
     #expect(reopened.gym.sessions.first { $0.id == open }?.finishedAt == captured.sets.last?.completedAt)
     #expect(Set(reopened.gym.sets.map(\.id)) == Set(expected.map(\.id)))
     for set in expected { #expect(reopened.gym.sets.first { $0.id == set.id }?.fields == set.fields) }
-    remote.runtime?.replicas.primary.foreground()
+    remote.runtime?.replicas.foreground()
     for _ in 0..<1_000 {
       remote.refresh()
       if Set(remote.gym.sets.map(\.id)) == Set(expected.map(\.id)) { break }
       try await Task.sleep(for: .milliseconds(10))
     }
     #expect(Set(remote.gym.sets.map(\.id)) == Set(expected.map(\.id)))
-    #expect(try reopened.runtime!.replicas.primary.store.read { try $0.device().activeReplica.outbox.allSatisfy { $0.scope != Gym.scope || !$0.isQueued } })
+    #expect(try reopened.runtime!.gymEngine.store.read { try $0.device().activeReplica.outbox.allSatisfy { !$0.isQueued } })
     remote.gym.stop(); reopened.gym.stop()
   }
 
@@ -201,7 +203,7 @@ import WindmillPlatform
     let recorder = TelemetryRecorder()
     let (_, owner, model, localRoutine) = try await twoRooms(telemetry: recorder)
     #expect(model.account == nil && model.editorReadOnly && model.sheet == .adoption)
-    #expect(model.pendingAdoptions.map(\.product) == ["journal", "gym"] && model.adoptionCounts[.journal]?[Page.type] == 1)
+    #expect(model.pendingAdoptions.map(\.product) == ["journal", "gym"] && model.signedOutWork[.journal]?.counts[Page.type] == 1)
     #expect(model.adoptionAlertTitle == "Add to your account?")
     #expect(model.adoptionAlertMessage == "This phone has 1 routine and 1 journal page from before you signed in. Your account already has training and journal pages. Add them, or discard them from this phone.")
     #expect(model.adoptionButtons == [.add, .discard, .cancelSignIn] && model.adoptionButtons.map(\.title) == ["Add", "Discard", "Cancel sign-in"])
@@ -229,14 +231,15 @@ import WindmillPlatform
   @Test func partialAnswerSurvivesModelRelaunchWithoutAskingJournalAgain() async throws {
     let (_, owner, model, localRoutine) = try await twoRooms()
     try model.saveAdoptionAnswers(["journal": .add], session: try #require(model.signInSession))
-    let restored = try AppModel(runner: model.runner, preferences: model.preferences, runtime: model.runtime)
+    let restored = try AppModel(runtime: model.runtime, preferences: model.preferences)
     await restored.start()
     defer {
       restored.timerTask?.cancel(); restored.observationTask?.cancel(); restored.gym.stop()
     }
     #expect(restored.account == nil && restored.sheet == .adoption && restored.editorReadOnly)
     #expect(restored.adoptionAnswers == ["journal": .add])
-    #expect(restored.pendingAdoptions.map(\.product) == ["gym"] && restored.adoptionCounts == [.gym: ["routine": 1]])
+    #expect(restored.pendingAdoptions.map(\.product) == ["gym"] && restored.adoptionQuestion.phrase == "1 routine")
+    #expect(restored.adoptionQuestion.joins == "Either way, 1 journal page will join your account.")
     await restored.adopt(.add, asked: restored.pendingAdoptions)
     #expect(restored.account == owner.account && restored.sheet == nil && restored.pendingAdoptions.isEmpty)
     #expect(restored.gym.routines.contains { $0.id == localRoutine })
@@ -248,7 +251,8 @@ import WindmillPlatform
     await model.adopt(.discard, asked: model.pendingAdoptions)
     #expect(model.account == nil && model.sheet == .adoption && model.error != nil)
     #expect(model.adoptionAnswers == ["journal": .discard])
-    #expect(model.pendingAdoptions.map(\.product) == ["gym"] && model.adoptionCounts == [.gym: [Routine.type: 2]])
+    #expect(model.pendingAdoptions.map(\.product) == ["gym"] && model.adoptionQuestion.phrase == "2 routines")
+    #expect(model.adoptionQuestion.joins == nil, "the page answered Discard joins nothing")
     #expect(model.gym.routines.count == 2)
     await model.adopt(.discard, asked: model.pendingAdoptions)
     #expect(model.account != nil && model.sheet == nil)
@@ -256,24 +260,24 @@ import WindmillPlatform
   }
 
   @Test func gymAdoptionNamesWeighInsButNeverPreferencesOrMovementNames() async throws {
-    let server = JournalModelTransport(), existing = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), existing = try LineageFlowTests().fixture(server)
     try await existing.signIn(server.identity(email: "gym-counts@example.com"))
     _ = try routine(existing, name: "Account routine")
     await existing.beginSignOut(); await existing.finishSignOut(.keep)
     let model = try LineageFlowTests().fixture(server)
     var weighIn = Draft(new: WeighIn(day: model.journal.today, kg: 82.4))
-    let weighInResult = model.runner.save(&weighIn, SaveWeighIn.self)
+    let weighInResult = model.gym.runner.save(&weighIn, SaveWeighIn.self)
     let weighInReceipt: Receipt<CommitReceipt>? = if case .saved(let receipt) = weighInResult { receipt } else { nil }
     _ = try #require(weighInReceipt)
     var preferences = Draft(new: GymPreferences())
     preferences.current.units = "lb"
-    let preferencesResult = model.runner.save(&preferences, SavePreferences.self)
+    let preferencesResult = model.gym.runner.save(&preferences, SavePreferences.self)
     let preferencesReceipt: Receipt<CommitReceipt>? = if case .saved(let receipt) = preferencesResult { receipt } else { nil }
     _ = try #require(preferencesReceipt)
-    _ = try #require(try model.runner.run(RenameExercise(ID("back-squat"), name: "Renamed squat")).receipt)
+    _ = try #require(try model.gym.runner.run(RenameExercise(ID("back-squat"), name: "Renamed squat")).receipt)
     try await model.signIn(server.identity(email: "gym-counts@example.com"))
     #expect(model.account == nil && model.pendingAdoptions.map(\.product) == ["gym"])
-    #expect(model.adoptionCounts == [.gym: [WeighIn.type: 1, GymPreferences.type: 1, ExerciseName.type: 1]])
+    #expect(model.signedOutWork == [.gym: SignedOutWork(counts: [WeighIn.type: 1, GymPreferences.type: 1, ExerciseName.type: 1])])
     #expect(model.adoptionAlertMessage == "This phone has 1 weigh-in from before you signed in. Your account already has training. Add it, or discard it from this phone.")
     model.sheet = .discardAdoption
     #expect(model.adoptionAlertTitle == "Discard 1 weigh-in?")
@@ -286,7 +290,7 @@ import WindmillPlatform
     let runtime = try #require(model.runtime)
     for _ in 0..<1_000 {
       let confirmed = try runtime.roadmapRunner.read(RoadmapEntry.scope) { try $0.confirmed(RoadmapEntry.self, tree) != nil }
-      let pending = try runtime.replicas.primary.store.read { try $0.device().activeReplica.outbox.contains { $0.state != .acked } }
+      let pending = try runtime.roadmapEngine.store.read { try $0.device().activeReplica.outbox.contains { $0.state != .acked } }
       if confirmed && !pending { return }
       try await Task.sleep(for: .milliseconds(10))
     }
@@ -302,7 +306,7 @@ import WindmillPlatform
   // leaves the account's own alone.
   @Test(arguments: [LineageAnswer.add, .discard])
   func aRoadmapMadeSignedOutIsNamedAtSignInAndAddJoinsItToTheAccount(answer: LineageAnswer) async throws {
-    let server = JournalModelTransport(), existing = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), existing = try LineageFlowTests().fixture(server)
     let owner = server.identity(email: "roadmap-adoption@example.com")
     try await existing.signIn(owner)
     let sail = try RoadmapFixture.plantLearnToSail(try #require(existing.runtime).roadmapRunner).tree
@@ -318,7 +322,7 @@ import WindmillPlatform
     }
     try await local.signIn(server.identity(email: owner.email))
     #expect(local.account == nil && local.sheet == .adoption && local.pendingAdoptions.map(\.product) == ["roadmap"])
-    #expect(local.adoptionCounts[.roadmap]?[RoadmapEntry.type] == 1)
+    #expect(local.signedOutWork[.roadmap]?.counts[RoadmapEntry.type] == 1)
     #expect(local.adoptionAlertMessage == "This phone has 1 roadmap from before you signed in. Your account already has roadmaps. Add it, or discard it from this phone.")
     if answer == .discard {
       await local.press(.discard, asked: local.pendingAdoptions)
@@ -338,7 +342,7 @@ import WindmillPlatform
   // the account never has them. Either way the phone signed out holds none of the account's roadmaps.
   @Test(arguments: [SignOutChoice.keep, .discard])
   func roadmapChangesTheAccountHasNotConfirmedAreCountedAtSignOutAndKeptOrDiscarded(choice: SignOutChoice) async throws {
-    let server = JournalModelTransport(), connectivity = SwitchedConnectivity()
+    let server = ModelBackend(), connectivity = SwitchedConnectivity()
     let model = try LineageFlowTests().fixture(server, connectivity: connectivity)
     let owner = server.identity(email: "roadmap-sign-out@example.com")
     try await model.signIn(owner)
@@ -374,7 +378,7 @@ import WindmillPlatform
   // count as they always have, one change each, and a roadmap made, which writes its entry and its steps apart, counts
   // as one change though the engine holds two entries for it.
   @Test func theSignOutQuestionCountsEachActOnceSoARoadmapMadeIsOneChange() async throws {
-    let server = JournalModelTransport(), connectivity = SwitchedConnectivity()
+    let server = ModelBackend(), connectivity = SwitchedConnectivity()
     let model = try LineageFlowTests().fixture(server, connectivity: connectivity)
     defer { model.gym.stop() }
     try await model.signIn(server.identity(email: "roadmap-acts@example.com"))
@@ -403,7 +407,7 @@ import WindmillPlatform
   // Roadmap · iOS 10.7: a roadmap made and deleted on a phone signed out is not named at sign-in, though the engine counts
   // it: added or discarded it stays deleted. Beside a roadmap that stands, the question names that one alone.
   @Test func aRoadmapMadeAndDeletedSignedOutIsNotNamedAtSignIn() async throws {
-    let server = JournalModelTransport(), existing = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), existing = try LineageFlowTests().fixture(server)
     let owner = server.identity(email: "roadmap-deleted@example.com")
     try await existing.signIn(owner)
     let sail = try RoadmapFixture.plantLearnToSail(try #require(existing.runtime).roadmapRunner).tree
@@ -421,7 +425,7 @@ import WindmillPlatform
     }
     try await local.signIn(server.identity(email: owner.email))
     #expect(local.sheet == .adoption && local.pendingAdoptions.map(\.product) == ["roadmap"])
-    #expect(local.pendingAdoptions.first?.counts[RoadmapEntry.type] == 2 && local.adoptionCounts[.roadmap]?[RoadmapEntry.type] == 1)
+    #expect(local.pendingAdoptions.first?.counts[RoadmapEntry.type] == 2 && local.signedOutWork[.roadmap]?.counts[RoadmapEntry.type] == 1)
     #expect(local.adoptionAlertMessage == "This phone has 1 roadmap from before you signed in. Your account already has roadmaps. Add it, or discard it from this phone.")
     await local.adopt(.add, asked: local.pendingAdoptions)
     await local.runtime?.replicas.start()
@@ -433,7 +437,7 @@ import WindmillPlatform
   // stand: one withdrawn before its answer began is not, though the engine counts it. Add takes them to the account with
   // the roadmap they are about.
   @Test func conversationsMadeSignedOutAreNamedBesideTheRoadmapsAtSignIn() async throws {
-    let server = JournalModelTransport(), existing = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), existing = try LineageFlowTests().fixture(server)
     let owner = server.identity(email: "roadmap-conversations@example.com")
     try await existing.signIn(owner)
     let sail = try RoadmapFixture.plantLearnToSail(try #require(existing.runtime).roadmapRunner).tree
@@ -455,7 +459,7 @@ import WindmillPlatform
     }
     try await local.signIn(server.identity(email: owner.email))
     #expect(local.sheet == .adoption && local.pendingAdoptions.map(\.product) == ["roadmap"])
-    #expect(local.pendingAdoptions.first?.counts[RoadmapDomain.CoachThread.type] == 3 && local.adoptionCounts[.roadmap]?[RoadmapDomain.CoachThread.type] == 2)
+    #expect(local.pendingAdoptions.first?.counts[RoadmapDomain.CoachThread.type] == 3 && local.signedOutWork[.roadmap]?.counts[RoadmapDomain.CoachThread.type] == 2)
     #expect(local.adoptionAlertMessage
             == "This phone has 1 roadmap and 2 conversations from before you signed in. Your account already has roadmaps. Add them, or discard them from this phone.")
     await local.press(.discard, asked: local.pendingAdoptions)
@@ -469,7 +473,7 @@ import WindmillPlatform
   // With no roadmap made signed out left standing, the roadmap work joins the account unasked, as the journal's does with
   // no page written, and the roadmap deleted stays deleted.
   @Test func roadmapWorkWithNoRoadmapStandingJoinsTheAccountUnasked() async throws {
-    let server = JournalModelTransport(), existing = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), existing = try LineageFlowTests().fixture(server)
     let owner = server.identity(email: "roadmap-none-standing@example.com")
     try await existing.signIn(owner)
     let sail = try RoadmapFixture.plantLearnToSail(try #require(existing.runtime).roadmapRunner).tree
@@ -495,18 +499,18 @@ import WindmillPlatform
     let model = try OnboardingLaunchTests().model()
     _ = try routine(model, name: "A routine already here")
     #expect(model.journal.room?.days.isEmpty == true && model.preferences.string(forKey: "lastRoom") == nil)
-    let restored = try AppModel(runner: model.runner, preferences: model.preferences)
+    let restored = try AppModel.again(model)
     #expect(restored.gym.hasData && !restored.welcome)
   }
 
   @Test func anonymousLastRoomPersistsWithoutGymOrJournalWriting() throws {
     let model = try OnboardingLaunchTests().model()
     model.openRoom(.gym)
-    let gymLaunch = try AppModel(runner: model.runner, preferences: model.preferences)
+    let gymLaunch = try AppModel.again(model)
     #expect(gymLaunch.account == nil && gymLaunch.selectedRoom == .gym && !gymLaunch.welcome)
     #expect(!gymLaunch.gym.hasData && gymLaunch.journal.room?.days.isEmpty == true)
     gymLaunch.switchRoom(.journal)
-    let journalLaunch = try AppModel(runner: model.runner, preferences: model.preferences)
+    let journalLaunch = try AppModel.again(model)
     #expect(journalLaunch.account == nil && journalLaunch.selectedRoom == .journal && !journalLaunch.welcome)
   }
 
@@ -525,8 +529,7 @@ import WindmillPlatform
   @Test func failedGymReadBlocksSignInUntilRoomCanBeFlushed() async throws {
     let fault = GymStoreFault(), recorder = TelemetryRecorder()
     let runtime = try GymModelTests().runtime(failing: fault, telemetry: recorder)
-    let model = try AppModel(runner: runtime.runner, preferences: UserDefaults(suiteName: UUID().uuidString)!,
-                             runtime: runtime, telemetry: recorder)
+    let model = try AppModel(runtime: runtime, preferences: UserDefaults(suiteName: UUID().uuidString)!, telemetry: recorder)
     fault.point.withLock { $0 = .read }; model.gym.refresh()
     #expect(model.gym.readFailed)
     let identity = AuthIdentity(account: "blocked-account", token: SessionToken("unused-token"), name: "You", email: "blocked@example.com")
@@ -540,7 +543,7 @@ import WindmillPlatform
 
   @Test func updateRequiredAtSignInAsksOnceKeepsTheSignInPendingAndTheRoomsOpen() async throws {
     let recorder = TelemetryRecorder()
-    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server, telemetry: recorder)
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server, telemetry: recorder)
     let updates = { recorder.entries.withLock { $0.filter { $0.name == "client_update_required" }.map(\.properties) } }
     model.openJournal()
     server.state.withLock { $0.upgradeRequired = true }
@@ -567,7 +570,7 @@ import WindmillPlatform
 
   // Signed out nothing syncs, so the alert names what the update unlocks.
   @Test func theUpdateAlertNamesSyncingOnlyForAnAccount() async throws {
-    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server)
     #expect(model.updateMessage == "Update Windmill to sign in. Your work is saved on this phone.")
     try await model.signIn(server.identity(email: "message@example.com"))
     #expect(model.updateMessage == "Update Windmill to keep syncing. Your work is saved on this phone.")
@@ -577,7 +580,7 @@ import WindmillPlatform
   // which revokes the verified session and leaves nothing for the next launch to resume.
   @Test func aPendingSignInIsASectionOfYouAndCanBeCancelled() async throws {
     let recorder = TelemetryRecorder()
-    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server, telemetry: recorder)
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server, telemetry: recorder)
     let runtime = try #require(model.runtime)
     model.openJournal()
     server.state.withLock { $0.upgradeRequired = true }
@@ -587,7 +590,7 @@ import WindmillPlatform
     #expect(model.identityTitle == "Not signed in" && model.identityStatus == "Syncing paused" && model.syncingPaused)
     let pending = try #require(model.pendingSignIn)
     #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == pending.identity.account)
-    #expect(runtime.replicas.primary.tokens.token(for: pending.identity.account) == pending.identity.token)
+    #expect(runtime.replicas.tokens.token(for: pending.identity.account) == pending.identity.token)
     model.openYou()
     #expect(model.sheet == .you)
     await model.cancelSignIn()
@@ -597,20 +600,20 @@ import WindmillPlatform
     #expect(!model.updateRequiredAtSignIn && model.updateTrigger == "sync")
     #expect(model.preferences.string(forKey: "pendingAuthMethod") == nil)
     #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == nil)
-    #expect(runtime.replicas.primary.tokens.token(for: pending.identity.account) == nil)
+    #expect(runtime.replicas.tokens.token(for: pending.identity.account) == nil)
     for _ in 0..<100 where server.state.withLock({ $0.sessions[pending.identity.token.value] != nil }) { try await Task.sleep(for: .milliseconds(20)) }
     #expect(server.state.withLock { $0.sessions[pending.identity.token.value] } == nil, "the verified session is revoked")
     #expect(recorder.entries.withLock { $0.filter { $0.name == "auth_signed_in" }.map(\.properties) } ==
             [["method": "email", "outcome": "failed"], ["method": "email", "outcome": "cancelled"]])
     #expect(recorder.entries.withLock { $0.filter { $0.name == "first_run_choice" }.map(\.properties) }.contains(["screen": "auth_pending", "action": "cancel"]))
-    let relaunched = try AppModel(runner: model.runner, preferences: model.preferences, runtime: runtime, telemetry: recorder)
+    let relaunched = try AppModel(runtime: runtime, preferences: model.preferences, telemetry: recorder)
     #expect(relaunched.pendingSignIn == nil && !relaunched.restoringSignIn && relaunched.sheet == nil)
   }
 
   // Sign out raises one question over You and answers it there; its choices are You's.
   @Test func signOutAsksOverYouAndCountsWhatTheAccountHasNotConfirmed() async throws {
     let recorder = TelemetryRecorder()
-    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server, telemetry: recorder)
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server, telemetry: recorder)
     try await model.signIn(server.identity(email: "asks-once@example.com"))
     model.sheet = .you
     recorder.entries.withLock { $0.removeAll() }
@@ -629,14 +632,14 @@ import WindmillPlatform
   // An answer the sign-out cannot carry out closes the question, keeps the account and says why under Sign out until it is tapped again.
   @Test func aRefusedSignOutEndsItsQuestionAndKeepsTheReasonUntilSignOutIsTappedAgain() async throws {
     let recorder = TelemetryRecorder()
-    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server, telemetry: recorder)
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server, telemetry: recorder)
     let identity = server.identity(email: "refused@example.com")
     try await model.signIn(identity)
     model.journal.type("Counted"); model.journal.save(); model.journal.done()
     model.sheet = .you
     await model.beginSignOut()
     let asked = try #require(model.signOutSession)
-    #expect(try model.runner.run(SavePage(day: model.journal.today, document: PageDocument(body: "Written while asked"))).refusal == nil)
+    #expect(try model.journal.runner.run(SavePage(day: model.journal.today, document: PageDocument(body: "Written while asked"), typedOver: PageDocument(body: "Counted"))).refusal == nil)
     recorder.entries.withLock { $0.removeAll() }
     await model.finishSignOut(.discard)
     #expect(model.account == identity.account && model.sheet == .you && model.signOutSession == nil && !model.editorReadOnly)
@@ -655,7 +658,7 @@ import WindmillPlatform
   @Test(arguments: [(TxName.commit, "Couldn't save on this phone. Your writing stays in the editor. Try again."),
                     (TxName.signOutRelease, "Couldn't sign out. Try again.")])
   func aSignOutThatCannotBeginSaysWhyUnderSignOut(_ failing: TxName, _ reason: String) async throws {
-    let fault = GymStoreFault(), recorder = TelemetryRecorder(), server = JournalModelTransport()
+    let fault = GymStoreFault(), recorder = TelemetryRecorder(), server = ModelBackend()
     let model = try LineageFlowTests().fixture(server, crashPoints: CrashPoints { point in
       if fault.point.withLock({ $0 == point }) { throw AppFailure(message: "private-fault-marker") }
     }, telemetry: recorder)
@@ -677,7 +680,7 @@ import WindmillPlatform
 
   // An answer that fails for a reason of the phone's own is one written sentence under Sign out, never the error's own text.
   @Test func aSignOutAnswerThatFailsSaysOneWrittenSentence() async throws {
-    let fault = GymStoreFault(), recorder = TelemetryRecorder(), server = JournalModelTransport()
+    let fault = GymStoreFault(), recorder = TelemetryRecorder(), server = ModelBackend()
     let model = try LineageFlowTests().fixture(server, crashPoints: CrashPoints { point in
       if fault.point.withLock({ $0 == point }) { throw AppFailure(message: "private-fault-marker") }
     }, telemetry: recorder)
@@ -699,7 +702,7 @@ import WindmillPlatform
   // A finished sign-out takes the account's name and address off this phone, whichever way it ends, and the sign-in steps
   // open blank for whoever signs in next.
   @Test(arguments: [SignOutChoice.keep, .discard]) func aFinishedSignOutLeavesNoNameOrAddressOnThePhone(_ choice: SignOutChoice) async throws {
-    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server)
     let identity = server.identity(email: "residue@example.com")
     let residue = { ["accountName:", "accountEmail:"].map { model.preferences.string(forKey: $0 + identity.account) } }
     let steps = { [model.email, model.code, model.appleReceiptEmail, model.codeSentAt == nil ? "-" : "sent"] }
@@ -715,7 +718,7 @@ import WindmillPlatform
 
   // You's identity is the account's name, or its email, never "You"; its one line is the account's backup, paused or not.
   @Test func youNamesTheAccountAndStatesWhetherItIsBackedUp() async throws {
-    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server)
     #expect(model.identityTitle == "Not signed in" && model.identityStatus == nil)
     let identity = server.identity(email: "named@example.com")
     try await model.signIn(identity)
@@ -725,10 +728,10 @@ import WindmillPlatform
     await model.runtime?.replicas.start()
     for _ in 0..<200 where model.identityStatus != "Backed up" { try await Task.sleep(for: .milliseconds(20)) }
     #expect(model.identityStatus == "Backed up" && !model.syncingPaused)
-    let relaunched = try AppModel(runner: model.runner, preferences: model.preferences, runtime: model.runtime)
+    let relaunched = try AppModel(runtime: model.runtime, preferences: model.preferences)
     #expect(relaunched.identityTitle == "Sam" && relaunched.accountEmail == "named@example.com")
     model.preferences.removeObject(forKey: "accountName:\(try #require(model.account))")
-    let unnamed = try AppModel(runner: model.runner, preferences: model.preferences, runtime: model.runtime)
+    let unnamed = try AppModel(runtime: model.runtime, preferences: model.preferences)
     #expect(unnamed.identityTitle == "named@example.com")
     server.state.withLock { $0.sessions[identity.token.value] = nil }
     model.journal.type("Waiting on the sign-in"); model.journal.save(); model.journal.done()
@@ -740,7 +743,7 @@ import WindmillPlatform
   // Signed out, You says in one line what this phone keeps, one count for each room that holds something; a phone that
   // holds nothing is only not signed in.
   @Test func signedOutYouSaysInOneLineWhatThisPhoneKeeps() throws {
-    let model = try LineageFlowTests().fixture(JournalModelTransport())
+    let model = try LineageFlowTests().fixture(ModelBackend())
     let identity = { [model.identityTitle, model.identityStatus] }
     #expect(identity() == ["Not signed in", nil])
     _ = try routine(model, name: "Push A")
@@ -755,7 +758,7 @@ import WindmillPlatform
   // A paused account signs in again from You: the step stands over it, closing the step leaves You paused, and the account's
   // own sign-in brings back You, backed up.
   @Test func aPausedAccountSignsInAgainOverYou() async throws {
-    let recorder = TelemetryRecorder(), server = JournalModelTransport()
+    let recorder = TelemetryRecorder(), server = ModelBackend()
     let model = try LineageFlowTests().fixture(server, telemetry: recorder)
     let identity = server.identity(email: "again@example.com")
     try await model.signIn(identity)
@@ -796,7 +799,7 @@ import WindmillPlatform
     let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"], bundle: .tests),
                                  directory: URL.temporaryDirectory.appending(path: UUID().uuidString), service: service)
     let server = try #require(runtime.auth.fake), identity = server.identity(email: "again@example.com")
-    let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
+    let model = try AppModel(runtime: runtime, preferences: preferences)
     defer {
       model.gym.stop(); runtime.replicas.leave()
       try? KeychainTokenStore(service: service).delete(for: identity.account)
@@ -824,20 +827,20 @@ import WindmillPlatform
 
   @Test func theEnginesUpdateFlagSpeaksOncePerLaunch() async throws {
     let recorder = TelemetryRecorder()
-    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server, telemetry: recorder)
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server, telemetry: recorder)
     try await model.signIn(server.identity(email: "flag@example.com"))
     model.noticeUpdateRequired()
     #expect(!model.updateAlert && !model.updateRequired)
     server.state.withLock { $0.upgradeRequired = true }
     await model.runtime?.replicas.start()
-    for _ in 0..<100 where model.runtime?.replicas.primary.status.upgradeRequired != true { try await Task.sleep(for: .milliseconds(20)) }
+    for _ in 0..<100 where model.runtime?.upgradeRequired != true { try await Task.sleep(for: .milliseconds(20)) }
     model.noticeUpdateRequired()
     #expect(model.updateAlert && model.updateTrigger == "sync" && model.identityStatus == "Syncing paused")
     #expect(model.updateMessage == "Update Windmill to keep syncing. Your work is saved on this phone.")
     model.updateAlertPresented()
     model.getUpdate(); model.updateOpened(true); model.noticeUpdateRequired()
     #expect(!model.updateAlert && !model.updateOpenFailed)
-    let relaunched = try AppModel(runner: model.runner, preferences: model.preferences, runtime: model.runtime, telemetry: recorder)
+    let relaunched = try AppModel(runtime: model.runtime, preferences: model.preferences, telemetry: recorder)
     relaunched.noticeUpdateRequired()
     #expect(relaunched.updateAlert)
     relaunched.updateAlertPresented()
@@ -851,7 +854,7 @@ import WindmillPlatform
     let (_, model) = try JournalModelTests().fixture(telemetry: recorder)
     #expect(model.appearance == .system)
     model.chooseAppearance(.dark); model.chooseAppearance(.dark)
-    #expect(try AppModel(runner: model.runner, preferences: model.preferences).appearance == .dark)
+    #expect(try AppModel.again(model).appearance == .dark)
     #expect(AppModel.Appearance.allCases.map(\.style) == [.light, .dark, .unspecified])
     #expect(recorder.entries.withLock { $0.filter { $0.name == "appearance_chosen" }.map(\.properties) } == [["appearance": "dark"]])
   }
@@ -859,7 +862,7 @@ import WindmillPlatform
   // Signing out, the Roadmap room keeps nothing of the account: neither the ids of the notices it told nor, in memory, a
   // roadmap's name or a change set aside.
   @Test func signOutLeavesTheRoadmapRoomNothingOfTheAccount() async throws {
-    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server)
     defer { model.gym.stop() }
     try await model.signIn(server.identity(email: "roadmap-signing-out@example.com"))
     let room = try #require(model.roadmap)
@@ -878,7 +881,7 @@ import WindmillPlatform
 
   // Signing out with Discard, and a launch after, leave the answers on the phone as they stood: mirrored from the account, never given signed out.
   @Test func signingOutWithDiscardKeepsTheAnswersMirroredFromTheAccount() async throws {
-    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server)
     defer { model.gym.stop() }
     try await model.signIn(server.identity(email: "answers-kept@example.com"))
     let account = try #require(model.account)
@@ -901,7 +904,7 @@ import WindmillPlatform
   // end. Then You, standing over the journal, closes, the Roadmap room comes to the front, and the step's page opens on the
   // roadmap the address names, not on the one the room last showed.
   @Test func aRoadmapLinkWaitsOutAnAccountChangeThenClosesYouAndOpensItsStepInTheRoadmapRoom() async throws {
-    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server)
     defer { model.gym.stop() }
     try await model.signIn(server.identity(email: "roadmap-link@example.com"))
     let runner = try #require(model.runtime).roadmapRunner
@@ -933,7 +936,7 @@ import WindmillPlatform
   // signed out pulls nothing, so the room follows an address in the person's own form at once: one it does not hold raises
   // a cover.
   @Test func aURLOpensTheWorkoutByTheAppsSchemeTheRoadmapRoomByTheSiteAndNothingByAnotherHost() async throws {
-    let server = JournalModelTransport(), telemetry = TelemetryRecorder()
+    let server = ModelBackend(), telemetry = TelemetryRecorder()
     let model = try LineageFlowTests().fixture(server, telemetry: telemetry)
     defer { model.gym.stop() }
     let roadmap = try #require(model.roadmap)
@@ -960,7 +963,7 @@ import WindmillPlatform
   // and is followed then. A door that comes meanwhile takes its place: a quick action opens at once, as it always has,
   // and the link it overtook is told so and never followed.
   @Test func aLinkWaitsOutASignInsArrivalAndALaterDoorTakesItsPlace() async throws {
-    let server = JournalModelTransport(), telemetry = TelemetryRecorder()
+    let server = ModelBackend(), telemetry = TelemetryRecorder()
     let model = try LineageFlowTests().fixture(server, telemetry: telemetry)
     defer { model.gym.stop() }
     let roadmap = try #require(model.roadmap)
@@ -998,7 +1001,7 @@ import WindmillPlatform
   // A door onto another room overtakes a link the Roadmap room still holds, waiting for the room's first read: the link is
   // told so, and once the room has read, it is never followed.
   @Test func aQuickActionOvertakesALinkTheRoadmapRoomHoldsAndItNeverLands() async throws {
-    let server = JournalModelTransport(), telemetry = TelemetryRecorder()
+    let server = ModelBackend(), telemetry = TelemetryRecorder()
     let model = try LineageFlowTests().fixture(server, telemetry: telemetry)
     defer { model.gym.stop() }
     let roadmap = try #require(model.roadmap)
@@ -1021,7 +1024,7 @@ import WindmillPlatform
   }
 
   @Test func signOutKeepPreservesBothRoomsForTheirAccountOnly() async throws {
-    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server)
     let owner = server.identity(email: "gym-lineage@example.com")
     try await model.signIn(owner)
     model.journal.type("Owner page before autosave"); model.journal.saveTask?.cancel()

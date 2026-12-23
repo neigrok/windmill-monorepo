@@ -13,8 +13,8 @@ import SyncTesting
 
 @Suite(.serialized) @MainActor struct RenameMovementTests {
   func fixture(account: String? = nil) -> (Harness, GymModel) {
-    let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: account,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let harness = Harness(holdRemovals: false, registry: Gym.registry, start: Instant(ms: 1_790_424_000_000), account: account,
+                          rules: GymServerRules())
     return (harness, GymModel(runner: harness.runner, aiServices: .answered(on: [])))
   }
 
@@ -197,18 +197,12 @@ import SyncTesting
   }
 
   @Test func accountRenameMakesFormerNameSearchableBeforeAndAfterSync() async throws {
-    let transport = JournalModelTransport(), store = try Store.inMemory(registry: SyncSchema.registry)
-    let tokens = InMemoryTokenStore()
-    let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios), store: store,
-                                transport: transport, tokens: tokens, forkGuard: InMemoryForkGuardStore(),
-                                clock: .system, random: SeededRandomSource(seed: 17), connectivity: SwitchedConnectivity())
-    let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"], bundle: .tests), engine: engine,
-                             auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner, revocations: InMemoryTokenStore())
-    defer { try? engine.leave() }
+    let transport = ModelBackend()
+    let runtime = try AppRuntime.inMemory(transport, drivesLoops: true), engine = runtime.gymEngine
+    defer { try? runtime.replicas.leave() }
     let identity = transport.identity(email: "movement-owner@example.com")
-    _ = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
-    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
+    _ = try await runtime.replicas.signIn(account: identity.account, token: identity.token)
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime)
     let seed = try #require(gym.catalogue.find(ID("back-squat")))
     #expect(gym.renameMovement(seed, to: "My squat"))
     #expect(gym.catalogue.find(seed.id)?.aliases == ["Back Squat"])
@@ -216,7 +210,7 @@ import SyncTesting
     #expect(immediate.matches.map(\.id) == [seed.id] && immediate.matches.first?.alias == "Back Squat")
     await engine.start(); await engine.flushOnLeave(); engine.foreground()
     let scope = ScopeKey(.product(account: identity.account, name: "gym")), key = RecordKey(ExerciseName.type, seed.id.record)
-    #expect(transport.state.withLock { $0.server.state.rows[scope]?[key]?.lattice.fields["aliases"]?.value } == .array([.string("Back Squat")]))
+    #expect(transport.state.withLock { $0.gym.state.rows[scope]?[key]?.lattice.fields["aliases"]?.value } == .array([.string("Back Squat")]))
     for _ in 0..<100 where gym.catalogue.find(seed.id)?.aliases.contains("Back Squat") != true {
       try await Task.sleep(for: .milliseconds(5)); gym.refresh()
     }

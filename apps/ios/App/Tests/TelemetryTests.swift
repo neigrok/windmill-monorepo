@@ -606,13 +606,13 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
                    "score": "0.94", "count": "3", "echo_id": "private-marker", "page_id": "private-marker",
                    "source_id": "private-marker", "target_id": "private-marker"]
     #expect(TelemetryPrivacy.properties(content).isEmpty)
-    let diagnostics = content.merging(["operation": "journal_echoes", "route": "/v1/journal", "method": "GET",
+    let diagnostics = content.merging(["operation": "journal_echoes", "route": "/journal/v1", "method": "GET",
                                        "failure_kind": "http", "status": "503"]) { _, new in new }
     #expect(TelemetryPrivacy.properties(diagnostics, durationMs: 42) ==
-            ["operation": .label("journal_echoes"), "route": .label("/v1/journal"), "method": .label("GET"),
+            ["operation": .label("journal_echoes"), "route": .label("/journal/v1"), "method": .label("GET"),
              "failure_kind": .label("http"), "status": .label("503"), "duration_ms": .number(42)])
     #expect(TelemetryPrivacy.properties(["operation": "journal_echoes_private-marker",
-                                        "route": "/v1/journal/echoes/private-marker"]).isEmpty)
+                                        "route": "/journal/v1/echoes/private-marker"]).isEmpty)
   }
 
   @Test func restoredEchoEventsStripTextDatesScoresIdentifiersAndCounts() async throws {
@@ -651,13 +651,13 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
   @Test func echoFailureScrubberPreservesStaticOperationAndRejectsContent() throws {
     let event = Event(level: .error)
     event.message = SentryMessage(formatted: "private-marker")
-    event.tags = ["operation": "journal_echoes", "route": "/v1/journal", "failure_kind": "decode", "method": "GET",
+    event.tags = ["operation": "journal_echoes", "route": "/journal/v1", "failure_kind": "decode", "method": "GET",
                   "text": "private-marker", "excerpt": "private-marker", "date": "2026-10-08",
                   "score": "0.94", "echo_id": "private-marker", "count": "3"]
     event.extra = ["body": "private-marker"]
     event.context = ["echo": ["text": "private-marker", "date": "2026-10-08", "count": 3]]
     let scrubbed = try #require(CrashReports.scrub(event))
-    #expect(scrubbed.tags == ["operation": "journal_echoes", "route": "/v1/journal", "failure_kind": "decode",
+    #expect(scrubbed.tags == ["operation": "journal_echoes", "route": "/journal/v1", "failure_kind": "decode",
                               "method": "GET", "platform": "ios", "app_language": Locale.app.language.languageCode!.identifier])
     #expect(scrubbed.message == nil && scrubbed.extra == nil)
     #expect(scrubbed.context?.isEmpty != false)
@@ -1027,11 +1027,8 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
   }
 
   @Test func firstRunReportsChoicesAndSaveWithoutText() throws {
-    let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                          deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     let recorder = TelemetryRecorder()
-    let model = try AppModel(runner: harness.runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, telemetry: recorder)
+    let model = try AppModel.overRooms(telemetry: recorder)
     model.openJournal(); model.journal.type("private-marker"); #expect(model.journal.save()); model.journal.done(); model.keep(); model.closeKeep()
     let entries = recorder.entries.withLock { $0 }
     #expect(entries.filter { $0.name == "journal_line_saved" }.count == 1)

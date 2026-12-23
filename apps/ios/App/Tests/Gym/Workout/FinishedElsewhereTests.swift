@@ -28,7 +28,7 @@ import SyncTesting
   }
 
   func phones() async throws -> Phones {
-    let server = JournalModelTransport(), connectivity = SwitchedConnectivity()
+    let server = ModelBackend(), connectivity = SwitchedConnectivity()
     let identity = server.identity(email: "two-phones@example.com")
     let here = try LineageFlowTests().fixture(server, connectivity: connectivity)
     try await here.signIn(identity)

@@ -57,8 +57,8 @@ import SyncTesting
         return .write(plan)
       }
     }
-    let phone = Harness(holdRemovals: false, registry: SyncSchema.registry, start: fixtures.start, account: "workout-tests",
-                        rules: ComposedServerRules.windmill(registry: SyncSchema.registry), deviceHooks: AppRuntime.deviceHooks)
+    let phone = Harness(holdRemovals: false, registry: Gym.registry, start: fixtures.start, account: "workout-tests",
+                        rules: GymServerRules(), deviceHooks: AppRuntime.deviceHooks)
     let tablet = phone.device()
     phone.sync()
     let started: [ID<Session>] = [ID(RecordID("session00")), ID(RecordID("session01"))]
@@ -120,7 +120,7 @@ import SyncTesting
       try? runtime.gymEngine.leave()
       preferences.removePersistentDomain(forName: suite)
     }
-    let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
+    let model = try AppModel(runtime: runtime, preferences: preferences)
     #expect(await WorkoutFixture.prepare(board, model: model))
     let gym = model.gym, workout = gym.workout, started = try #require(workout.session), seeded = workout.sets
     #expect(gym.isAnonymous && seeded.count == 2)
@@ -128,9 +128,9 @@ import SyncTesting
     #expect(abs(serverNow - SystemClock().nowMs()) < 60_000, "the model server reads the phone's own clock, not the board's still one")
     await runtime.gymEngine.start()
     #expect(await WorkoutStateTests.until {
-      (try? runtime.storageRead { try $0.device().activeReplica.meta.offset.clockReading }) != nil
+      (try? runtime.storageRead(of: runtime.gymEngine) { try $0.device().activeReplica.meta.offset.clockReading }) != nil
     })
-    let offset = try runtime.storageRead { try $0.device().activeReplica.meta.serverOffsetMs }
+    let offset = try runtime.storageRead(of: runtime.gymEngine) { try $0.device().activeReplica.meta.serverOffsetMs }
     #expect(abs(offset) < 1_000)
     gym.refresh(); workout.reconcile()
     let offer = try #require(workout.activityOffer())
@@ -150,8 +150,8 @@ import SyncTesting
     let clock = SimClock(wallMs: fixtures.start.ms), runtime = try WorkoutStateTests.faultRuntime(WorkoutFaultTransport(), clock: clock.engineClock)
     let reading = clock.reading()
     _ = try runtime.gymEngine.store.hear(.ok(try HelloResponse(json: ["serverTime": JSON(integerLiteral: reading.wall + offset), "epoch": "e", "schema": 16, "minSchema": 16])), timing: .init(send: reading, recv: reading))
-    #expect(try runtime.storageRead { try $0.device().activeReplica.meta.serverOffsetMs } == offset)
-    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
+    #expect(try runtime.storageRead(of: runtime.gymEngine) { try $0.device().activeReplica.meta.serverOffsetMs } == offset)
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime)
     #expect(gym.run(CreateExercise(Exercise(id: fixtures.first, name: "Workout squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)))?.receipt != nil)
     let workout = try fixtures.begin(gym), session = try #require(workout.session)
     let controller = WorkoutActivityController(gym: gym), offer = try #require(workout.activityOffer())
@@ -177,11 +177,11 @@ import SyncTesting
     gym.refresh(); workout.reconcile()
     let before = Date(timeIntervalSince1970: Double(clock.nowMs()) / 1000)
     #expect(before < logged.state.staleAt && workout.canLog)
-    #expect(SessionRules.autoCloseAt(session, sets: retained, now: try runtime.runner.moment().now) == nil)
+    #expect(SessionRules.autoCloseAt(session, sets: retained, now: try runtime.gymRunner.moment().now) == nil)
     clock.advance(ms: 1)
     let atBoundary = Date(timeIntervalSince1970: Double(clock.nowMs()) / 1000)
     #expect(atBoundary == logged.state.staleAt)
-    #expect(SessionRules.autoCloseAt(session, sets: retained, now: try runtime.runner.moment().now) == last.completedAt)
+    #expect(SessionRules.autoCloseAt(session, sets: retained, now: try runtime.gymRunner.moment().now) == last.completedAt)
     gym.refresh(); workout.reconcile()
     #expect(!workout.canLog && !workout.logActivityOffer(next) && workout.sets == retained)
   }
@@ -206,7 +206,7 @@ import SyncTesting
     let clock = SimClock(wallMs: fixtures.start.ms), runtime = try WorkoutStateTests.faultRuntime(WorkoutFaultTransport(), clock: clock.engineClock)
     let reading = clock.reading(), firstOffset: Int64 = 3_600_000
     _ = try runtime.gymEngine.store.hear(.ok(try HelloResponse(json: ["serverTime": JSON(integerLiteral: reading.wall + firstOffset), "epoch": "e", "schema": 16, "minSchema": 16])), timing: .init(send: reading, recv: reading))
-    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime)
     #expect(gym.run(CreateExercise(Exercise(id: fixtures.first, name: "Workout squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)))?.receipt != nil)
     let workout = try fixtures.begin(gym), session = try #require(workout.session), controller = WorkoutActivityController(gym: gym)
     let offer = try #require(workout.activityOffer())
@@ -215,7 +215,7 @@ import SyncTesting
     let retained = workout.sets, before = try controller.content(session: session, offer: workout.activityOffer())
     let corrected = clock.reading(), currentOffset: Int64 = -3_600_000
     _ = try runtime.gymEngine.store.hear(.ok(try HelloResponse(json: ["serverTime": JSON(integerLiteral: corrected.wall + currentOffset), "epoch": "e", "schema": 16, "minSchema": 16])), timing: .init(send: corrected, recv: corrected))
-    #expect(try runtime.storageRead { try $0.device().activeReplica.meta.serverOffsetMs } == currentOffset)
+    #expect(try runtime.storageRead(of: runtime.gymEngine) { try $0.device().activeReplica.meta.serverOffsetMs } == currentOffset)
     let after = try controller.content(session: session, offer: before.state.offer)
     let shift = Double(firstOffset - currentOffset) / 1000
     #expect(after.state.startedAt == before.state.startedAt.addingTimeInterval(shift))
@@ -227,7 +227,7 @@ import SyncTesting
 
   @Test func activityPayloadRefusesAnUnreadableClockCorrection() throws {
     let fault = GymStoreFault(), runtime = try GymModelTests().runtime(failing: fault)
-    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime), workout = try fixtures.begin(gym)
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime), workout = try fixtures.begin(gym)
     let session = try #require(workout.session), controller = WorkoutActivityController(gym: gym)
     let previous = try controller.content(session: session, offer: workout.activityOffer())
     fault.point.withLock { $0 = .read }
@@ -289,7 +289,7 @@ import SyncTesting
     let workout = try fixtures.begin(gym), stale = try #require(workout.activityOffer())
     let suite = "activity-intent-" + UUID().uuidString, preferences = UserDefaults(suiteName: suite)!
     defer { preferences.removePersistentDomain(forName: suite) }
-    let app = try AppModel(runner: harness.runner, preferences: preferences, telemetry: recorder)
+    let app = try AppModel.overRooms(gym: harness.runner, preferences: preferences, telemetry: recorder)
     #expect(app.gym.hideWorkout())
     let previous = WorkoutActivityIntentHandler.model
     WorkoutActivityIntentHandler.model = app
@@ -303,7 +303,7 @@ import SyncTesting
 
   @Test(arguments: [(false, false), (false, true), (true, false), (true, true)])
   func activityOpeningDuringPendingSignInRestoresLocalWorkoutWithoutLogging(viaIntent: Bool, deferred: Bool) async throws {
-    let server = JournalModelTransport(), connectivity = SwitchedConnectivity(), recorder = TelemetryRecorder()
+    let server = ModelBackend(), connectivity = SwitchedConnectivity(), recorder = TelemetryRecorder()
     let initial = try LineageFlowTests().fixture(server, connectivity: connectivity, telemetry: recorder)
     let runtime = try #require(initial.runtime), id = try #require(initial.gym.startWorkout(following: ID("bench-press")))
     let initialWorkout = initial.gym.workout
@@ -313,9 +313,9 @@ import SyncTesting
     #expect(initial.gym.hideWorkout())
     let identity = server.identity(email: "activity-open-pending@example.com")
     connectivity.set(online: false)
-    await #expect(throws: EngineError.unreachable) { try await runtime.gymEngine.signIn(account: identity.account, token: identity.token) }
+    await #expect(throws: EngineError.unreachable) { try await runtime.replicas.signIn(account: identity.account, token: identity.token) }
 
-    let app = try AppModel(runner: initial.runner, preferences: initial.preferences, runtime: runtime, telemetry: recorder)
+    let app = try AppModel(runtime: runtime, preferences: initial.preferences, telemetry: recorder)
     if deferred { app.closeSheet() }
     let workout = app.gym.workout, record = try #require(try workout.activityRecord())
     #expect(app.pendingSignIn != nil && app.signInDeferred == deferred && app.editorReadOnly == !deferred)
@@ -485,13 +485,13 @@ import SyncTesting
 
   @Test(arguments: [(false, false), (true, false), (true, true)])
   func accountChangeEndsBeforeDormancyAndPreservesManualDismissal(systemActivityGone: Bool, alreadyDismissed: Bool) async throws {
-    let transport = JournalModelTransport(), owner = transport.identity(email: "activity-owner@example.com")
+    let transport = ModelBackend(), owner = transport.identity(email: "activity-owner@example.com")
     let directory = FileManager.default.temporaryDirectory.appending(path: "activity-owner-" + UUID().uuidString)
     let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"], bundle: .tests),
-      directory: directory, service: "works.windmill.activity-test." + UUID().uuidString, transports: GivenTransports(shared: transport))
-    defer { try? runtime.gymEngine.tokens.delete(for: owner.account) }
-    #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
-    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
+      directory: directory, service: "works.windmill.activity-test." + UUID().uuidString, transports: transport)
+    defer { try? runtime.replicas.tokens.delete(for: owner.account) }
+    #expect(try await runtime.replicas.signIn(account: owner.account, token: owner.token).isComplete)
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime)
     _ = try #require(gym.startWorkout(following: ID("back-squat")))
     let workout = gym.workout, replica = try runtime.gymEngine.activeReplica()
     gym.startWorkoutActivity()
@@ -499,14 +499,14 @@ import SyncTesting
     record.activityID = systemActivityGone ? "previous-system-activity" : nil; record.dismissed = alreadyDismissed
     #expect(workout.keepActivity(record))
     gym.accountChanging = true
-    let cancelled = try await runtime.gymEngine.signOut()
+    let cancelled = try await runtime.replicas.signOut()
     #expect(try workout.activityRecord()?.activityID == nil)
     #expect(try workout.activityRecord()?.dismissed == (systemActivityGone || alreadyDismissed))
     await cancelled.cancel()
     #expect(try runtime.gymEngine.activeReplica() == replica)
-    let signOut = try await runtime.gymEngine.signOut()
+    let signOut = try await runtime.replicas.signOut()
     _ = try await signOut.finish(.keep)
-    #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
+    #expect(try await runtime.replicas.signIn(account: owner.account, token: owner.token).isComplete)
     gym.refresh(); workout.reconcile()
     #expect(try runtime.gymEngine.activeReplica() == replica)
     #expect(try workout.activityRecord()?.activityID == nil)
@@ -526,20 +526,20 @@ import SyncTesting
   }
 
   @Test func anonymousAdoptionOnTheSameReplicaRevokesTheOfferUntilExplicitRestore() async throws {
-    let fault = WorkoutFaultTransport(), owner = fault.model.identity(email: "activity-adoption@example.com")
-    let accountRuntime = try GymModelTests().runtime(transport: fault.model)
-    #expect(try await accountRuntime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
+    let fault = WorkoutFaultTransport(), owner = fault.base.identity(email: "activity-adoption@example.com")
+    let accountRuntime = try GymModelTests().runtime(transport: fault.base)
+    #expect(try await accountRuntime.replicas.signIn(account: owner.account, token: owner.token).isComplete)
     let accountGym = GymModel(runner: accountRuntime.runner, aiServices: .answered(on: []), runtime: accountRuntime)
     #expect(accountGym.run(SaveNoteCall(Note(id: accountGym.runner.mint(Note.self), title: "Account note")))?.receipt != nil)
     await accountRuntime.gymEngine.flushOnLeave()
 
     let runtime = try WorkoutStateTests.faultRuntime(fault), recorder = TelemetryRecorder()
-    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime, telemetry: recorder)
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime, telemetry: recorder)
     _ = try #require(gym.startWorkout(following: ID("back-squat")))
     let workout = gym.workout
     let old = try #require(workout.activityOffer()), replica = try runtime.gymEngine.activeReplica()
     #expect(gym.isAnonymous && workout.sets.isEmpty)
-    let signIn = try await runtime.gymEngine.signIn(account: owner.account, token: owner.token)
+    let signIn = try await runtime.replicas.signIn(account: owner.account, token: owner.token)
     #expect(!signIn.isComplete && signIn.decisions.map(\.product) == ["gym"])
     #expect(!gym.accountTransition && !workout.activityIdentityResolved)
     #expect(workout.activityOffer() == nil && !workout.logActivityOffer(old) && workout.sets.isEmpty)
@@ -561,7 +561,7 @@ import SyncTesting
 
   @Test(arguments: [false, true])
   func pendingAdoptionKeepsForegroundLoggingAndRestoreLocal(deferred: Bool) async throws {
-    let server = JournalModelTransport(), remote = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), remote = try LineageFlowTests().fixture(server)
     let identity = server.identity(email: "activity-pending-adoption@example.com")
     try await remote.signIn(identity)
     let accountWorkout = try #require(remote.gym.startWorkout(following: ID("bench-press")))
@@ -597,7 +597,7 @@ import SyncTesting
     connectivity.set(online: true)
     await local.retryAuthenticatedSignIn()
     await local.adopt(.add, asked: local.pendingAdoptions)
-    #expect(local.account == nil && local.adoptionCounts[.gym]?["set"] == 2)
+    #expect(local.account == nil && local.signedOutWork[.gym]?.counts["set"] == 2)
     for _ in 0..<3 where !local.pendingAdoptions.isEmpty { await local.adopt(.add, asked: local.pendingAdoptions) }
     #expect(local.account == identity.account)
     await local.runtime?.gymEngine.start()
@@ -616,7 +616,7 @@ import SyncTesting
   }
 
   @Test func setDeletedDuringPendingAdoptionStaysDeletedThroughTheRecoverySnapshot() async throws {
-    let server = JournalModelTransport(), remote = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), remote = try LineageFlowTests().fixture(server)
     let identity = server.identity(email: "activity-pending-delete@example.com")
     try await remote.signIn(identity)
     let accountWorkout = try #require(remote.gym.startWorkout(following: ID("bench-press")))
@@ -651,7 +651,7 @@ import SyncTesting
 
   @Test(arguments: ["append", "correct", "delete"])
   func localChangesDuringHelloSurviveAutomaticBindAndRemoteWorkoutConflict(change: String) async throws {
-    let server = JournalModelTransport(), remote = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), remote = try LineageFlowTests().fixture(server)
     let identity = server.identity(email: "activity-auto-bind@example.com")
     try await remote.signIn(identity)
     let delayed = CapturedWorkoutHelloTransport(base: server)
@@ -696,7 +696,7 @@ import SyncTesting
   }
 
   @Test func failedRecoverySnapshotAbortsBindAndReleasesTraining() async throws {
-    let server = JournalModelTransport(), delayed = CapturedWorkoutHelloTransport(base: server)
+    let server = ModelBackend(), delayed = CapturedWorkoutHelloTransport(base: server)
     let fault = GymStoreFault(), telemetry = TelemetryRecorder()
     let model = try LineageFlowTests().fixture(server, syncTransport: delayed, crashPoints: CrashPoints { point in
       if fault.point.withLock({ $0 == point }) { throw AppFailure(message: "private recovery snapshot detail") }
@@ -717,7 +717,7 @@ import SyncTesting
     model.refresh(); workout.reconcile()
     #expect(model.account == nil && model.gym.isAnonymous)
     #expect(try runtime.gymEngine.activeReplica() == originalReplica)
-    #expect(try runtime.storageRead { try $0.device().meta.pendingSignIn } == identity.account)
+    #expect(try runtime.replicas.primary.pendingSignIn() == identity.account)
     #expect(!model.gym.accountTransition && !model.gym.replicaChanging && runtime.gymBinding.seatChanges == 0)
     #expect(workout.sets == retained && workout.logSet())
     let failures = telemetry.entries.withLock { $0.filter { $0.name == "client_error" && $0.properties["operation"] == "gym_action" } }
@@ -729,7 +729,7 @@ import SyncTesting
 
   @Test(arguments: [false, true])
   func cancelledBindReleasesTrainingWithoutClearingTheAccountGuard(accountGuard: Bool) async throws {
-    let server = JournalModelTransport(), gate = WorkoutSeatGate()
+    let server = ModelBackend(), gate = WorkoutSeatGate()
     let model = try LineageFlowTests().fixture(server, bindings: [gate])
     let runtime = try #require(model.runtime), originalReplica = try runtime.gymEngine.activeReplica()
     _ = try #require(model.gym.startWorkout(following: ID("bench-press")))
@@ -1089,22 +1089,19 @@ import SyncTesting
   }
 }
 
-nonisolated final class CapturedWorkoutHelloTransport: SyncTransport {
-  let base: JournalModelTransport
+nonisolated final class CapturedWorkoutHelloTransport: StagedServices {
+  let base: ModelBackend
   let gate = TransportGate()
-  init(base: JournalModelTransport) { self.base = base }
-  func hello(token: SessionToken?) async -> Reply<HelloResponse> {
-    let reply = await base.hello(token: token)
-    await gate.wait()
+  init(base: ModelBackend) { self.base = base }
+  func hello(_ product: String, token: SessionToken?) async -> Reply<HelloResponse> {
+    let reply = await base.service(product).hello(token: token)
+    if product == "gym" { await gate.wait() }
     return reply
   }
-  func push(_ request: PushRequest, token: SessionToken) async -> Reply<PushResponse> { await base.push(request, token: token) }
-  func pull(_ request: PullRequest, token: SessionToken?) async -> Reply<PullResponse> { await base.pull(request, token: token) }
-  func openLive(token: SessionToken) async -> Reply<any LiveConnection> { .unreachable }
 }
 
 nonisolated final class WorkoutSeatGate: ProductBinding {
-  let product = "gym-test"
+  let product = "gym"
   let gate = TransportGate()
   func seatWillChange() async { await gate.wait() }
 }

@@ -20,13 +20,14 @@ final class Probe {
   let transport: FaultInjectingTransport
   let tokens: KeychainTokenStore
   let engine: SyncEngine
+  let replicas: SyncReplicas
   let lifecycle: AppLifecycle
   let events: EventRecorder
 
   init(settings: LaunchSettings) throws {
     self.settings = settings
     registry = try Self.probeRegistry()
-    storage = try ProtectedStorage.standard()
+    storage = try ProtectedStorage(directory: URL.applicationSupportDirectory.appending(path: "SyncProbe"))
     store = try Store(path: storage.databasePath, registry: registry, limits: Limits(holdMs: settings.holdMs))
     clock = FaultClock(skewMs: settings.skewMs)
     transport = FaultInjectingTransport(HTTPTransport(baseURL: settings.backend, schema: registry.version), log: log)
@@ -35,9 +36,9 @@ final class Probe {
       config: EngineConfig(appVersion: "probe", surface: .ios), store: store, transport: transport, tokens: tokens,
       forkGuard: storage.forkGuard, clock: EngineClock(wall: clock, sleeper: ContinuousClock()), random: SystemRandom(),
       connectivity: transport.connectivity)
-    lifecycle = AppLifecycle(replicas: SyncReplicas(engine), signals: .application, time: RecordedBackgroundTime(ApplicationBackgroundTime(), log: log))
+    replicas = try SyncReplicas([engine])
+    lifecycle = AppLifecycle(replicas: replicas, signals: .application, time: RecordedBackgroundTime(ApplicationBackgroundTime(), log: log))
     events = EventRecorder(engine.events())
-    try reauthenticate()
   }
 
   // The registry the app carries as a resource: probe.registry.json from the sync contract.
@@ -48,21 +49,21 @@ final class Probe {
     return try Registry(json: JSON(parsing: [UInt8](try Data(contentsOf: url))))
   }
 
-  // Dev sign-in by launch arguments: a replica bound to `-account` takes `-token` as its session token, which clears a
-  // pause a 401 set. A replica signed out waits for `signIn()`, so a scenario chooses when.
-  func reauthenticate() throws {
+  // Dev sign-in by launch arguments, before anything else the launch does: a replica bound to `-account` takes `-token` as
+  // its session token, which clears a pause a 401 set. A replica signed out waits for `signIn()`, so a scenario chooses when.
+  func reauthenticate() async throws {
     let bound = try boundAccount()
     log.record([
       "kind": "launch", "account": settings.account.map(JSON.string) ?? .null, "token": .bool(settings.token != nil),
       "bound": bound.map(JSON.string) ?? .null,
     ])
     guard let account = settings.account, let token = settings.token, bound == account else { return }
-    try engine.reauthenticate(token: SessionToken(token))
+    _ = try await replicas.signIn(account: account, token: SessionToken(token))
   }
 
-  func signIn() async throws -> SignInSession {
+  func signIn() async throws -> JoinedSignIn {
     guard let account = settings.account, let token = settings.token else { throw ProbeError("no -account and -token to sign in with") }
-    return try await engine.signIn(account: account, token: SessionToken(token))
+    return try await replicas.signIn(account: account, token: SessionToken(token))
   }
 
   // MARK: The store as it stands

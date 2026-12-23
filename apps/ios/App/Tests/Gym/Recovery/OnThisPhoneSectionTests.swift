@@ -43,8 +43,8 @@ import SyncTesting
 
   // Keep, Retry and Save and retry say why they wait: a paused account waits on a sign-in, a log never read on a connection.
   @Test func aWaitingRecoverySaysWhatItWaitsOn() {
-    let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let harness = Harness(holdRemovals: false, registry: Gym.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                          rules: GymServerRules())
     let gym = GymModel(runner: harness.runner, aiServices: .answered(on: []))
     let log = { (complete: Bool) in
       TrainingLog(sessions: [], sets: [], moment: Moment(now: Instant(ms: 1_790_424_000_000), zone: FixedZone(offsetSeconds: 0)),

@@ -159,13 +159,13 @@ extension GymModel {
     do {
       guard !accountTransition else { throw AppFailure(message: String(localized: "Wait for the account change to finish.")) }
       guard !sharingNeedsSignIn, let owner = account else { throw AppFailure(message: String(localized: "Sharing needs your account. Sign in first.")) }
-      let data = try await rest.request("/v1/gym/sessions/\(id)/share", method: "POST")
+      let data = try await rest.request("/gym/v1/sessions/\(id)/share", method: "POST")
       try Task.checkCancellation()
       guard account == owner, !accountTransition, !authPaused else { throw CancellationError() }
       let share: SessionPublicLink
       do { share = try JSONDecoder().decode(SessionPublicLink.self, from: data) }
       catch {
-        telemetry.event("api_request_failed", properties: ["method": "POST", "route": "/v1/gym", "operation": "gym_rest", "failure_kind": "decode"])
+        telemetry.event("api_request_failed", properties: ["method": "POST", "route": "/gym/v1", "operation": "gym_rest", "failure_kind": "decode"])
         telemetry.failure("gym_rest", kind: "decode")
         throw error
       }
@@ -183,7 +183,7 @@ extension GymModel {
     do {
       guard !accountTransition else { throw AppFailure(message: String(localized: "Wait for the account change to finish.")) }
       guard !sharingNeedsSignIn, let owner = account else { throw AppFailure(message: String(localized: "Sharing needs your account. Sign in first.")) }
-      _ = try await rest.request("/v1/gym/sessions/\(id)/share", method: "DELETE")
+      _ = try await rest.request("/gym/v1/sessions/\(id)/share", method: "DELETE")
       try Task.checkCancellation()
       guard account == owner, !accountTransition, !authPaused else { throw CancellationError() }
       telemetry.event("gym_action", properties: ["screen": "session_share", "outcome": "ok"])

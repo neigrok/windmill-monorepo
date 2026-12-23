@@ -24,7 +24,10 @@ struct ProbeApp: App {
       if let scenario {
         Text("Running \(scenario.name)").task { await scenario.run() }
       } else {
-        ProbeScreens(probe: probe).task { await probe.engine.start() }
+        ProbeScreens(probe: probe).task {
+          do { try await probe.reauthenticate() } catch { fatalError("the probe could not re-authenticate: \(error)") }
+          await probe.replicas.start()
+        }
       }
     }
   }

@@ -2,9 +2,16 @@ import JournalDomain
 import GymDomain
 import RoadmapDomain
 
+// What a room holds from before the sign-in: its records by type, and what was typed and not saved.
+struct SignedOutWork: Equatable {
+  var counts: [String: Int] = [:]
+  var unsaved = 0
+}
+
 // The sign-in question (23d–23j, Roadmap · iOS 10.7), one for every room due: what the phone holds by kind, sets inside
-// their workouts, and what the account holds. Settings, movement names, proposals, a roadmap's own records and Coach's
-// messages go unnamed; a room holding only those counts changes.
+// their workouts, what was typed and not saved, and what the account holds. Settings, movement names, proposals, a
+// roadmap's own records and Coach's messages go unnamed; a room holding only those counts changes. An answer reaches only
+// what its question named, so the work no answer covers, which joins the account either way, is named beside it.
 struct AdoptionQuestion: Equatable {
   // The rooms the question names, in the order it names them, each with what the account holds of it.
   static let rooms: [(room: AppModel.Room, held: String)] = [
@@ -27,22 +34,35 @@ struct AdoptionQuestion: Equatable {
   let kinds: Int
   let single: Bool
   let account: String
+  // What joins the account whatever is answered, in its own words; none where nothing does.
+  let joins: String?
 
-  // `counts` holds each pending room's records by type, so every room the answer applies to is named.
-  init(counts: [AppModel.Room: [String: Int]]) {
-    let parts = Self.rooms.compactMap { counts[$0.room] }.flatMap { room in
-      let held = Self.named.compactMap { type, counted in room[type].flatMap { $0 > 0 ? ($0, counted($0)) : nil } }
-      let changes = room.filter { $0.key != JournalState.type }.values.reduce(0, +)
-      return held.isEmpty ? [(changes, String(localized: "\(changes) changes", locale: .app))] : held
-    }
-    phrase = Self.joined(parts.map(\.1))
+  // `asked` holds the work of each room the answer applies to, so every one is named; `joining` that of the others.
+  init(asked: [AppModel.Room: SignedOutWork], joining: [AppModel.Room: SignedOutWork] = [:]) {
+    let parts = Self.rooms.compactMap { asked[$0.room] }.flatMap(Self.parts(of:))
+    phrase = Self.joined(parts.map(\.said))
     kinds = parts.count
-    single = parts.count == 1 && parts[0].0 == 1
-    account = Self.joined(Self.rooms.filter { counts[$0.room] != nil }.map(\.held))
+    single = parts.count == 1 && parts[0].count == 1
+    account = Self.joined(Self.rooms.filter { asked[$0.room] != nil }.map(\.held))
+
+    let unasked = Self.rooms.compactMap { joining[$0.room] }.flatMap(Self.parts(of:)).filter { $0.count > 0 }.map(\.said)
+    joins = unasked.isEmpty ? nil : String(localized: "Either way, \(Self.joined(unasked)) will join your account.",
+                                           comment: "Under the sign-in question, the work it does not ask about: Either way, 1 routine will join your account.")
+  }
+
+  // A room's work in the words the question counts it by.
+  static func parts(of work: SignedOutWork) -> [(count: Int, said: String)] {
+    let held = named.compactMap { type, counted in work.counts[type].flatMap { $0 > 0 ? (count: $0, said: counted($0)) : nil } }
+    let changes = work.counts.filter { $0.key != JournalState.type }.values.reduce(0, +)
+    let unnamed = held.isEmpty && (changes > 0 || work.unsaved == 0)
+      ? [(count: changes, said: String(localized: "\(changes) changes", locale: .app))] : []
+    let unsaved = work.unsaved > 0 ? [(count: work.unsaved, said: String(localized: "\(work.unsaved) unsaved changes", locale: .app))] : []
+    return held + unnamed + unsaved
   }
 
   var title: String { String(localized: "Add to your account?") }
-  var message: String {
+  var message: String { said(question) }
+  var question: String {
     single
       ? String(localized: "This phone has \(phrase) from before you signed in. Your account already has \(account). Add it, or discard it from this phone.",
                comment: "The sign-in question about one thing: 1 routine; training")
@@ -52,10 +72,14 @@ struct AdoptionQuestion: Equatable {
   var discardTitle: String {
     kinds < 3 ? String(localized: "Discard \(phrase)?", comment: "Discard 1 routine and 1 journal page?") : String(localized: "Discard all of it?")
   }
-  var discardMessage: String {
+  var discardMessage: String { said(discarded) }
+  var discarded: String {
     if kinds >= 3 { return String(localized: "\(phrase) are deleted from this phone. You can’t undo this.", comment: "2 workouts, 1 routine and 3 journal pages are deleted…") }
     return single ? String(localized: "It is deleted from this phone. You can’t undo this.") : String(localized: "They are deleted from this phone. You can’t undo this.")
   }
+
+  // A question with what joins either way in a paragraph of its own under it.
+  func said(_ question: String) -> String { [question, joins].compactMap { $0 }.joined(separator: "\n\n") }
 
   // *a*, *a and b*, *a, b and c*.
   static func joined(_ parts: [String]) -> String {

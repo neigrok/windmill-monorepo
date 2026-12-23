@@ -40,7 +40,7 @@ import XCTest
     let data = try Data(contentsOf: root.appendingPathComponent("packages/api-contract/sync/gym.registry.json"))
     let registry = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     let schema = try XCTUnwrap(registry["version"] as? Int)
-    var request = URLRequest(url: try XCTUnwrap(URL(string: try XCTUnwrap(server) + "/v1/gym/" + path)))
+    var request = URLRequest(url: try XCTUnwrap(URL(string: try XCTUnwrap(server) + "/gym/v1/" + path)))
     request.setValue("Bearer " + (try XCTUnwrap(identity["token"])), forHTTPHeaderField: "Authorization")
     request.setValue(String(schema), forHTTPHeaderField: "Sync-Schema")
     return request

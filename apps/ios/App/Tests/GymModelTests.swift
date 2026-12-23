@@ -18,23 +18,16 @@ import WindmillPlatform
 
 @Suite(.serialized) @MainActor struct GymModelTests {
   func fixture() -> (Harness, GymModel) {
-    let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let harness = Harness(holdRemovals: false, registry: Gym.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                          rules: GymServerRules())
     return (harness, GymModel(runner: harness.runner, aiServices: .answered(on: [])))
   }
 
-  func runtime(failing: GymStoreFault = GymStoreFault(), telemetry: any Telemetry = NoopTelemetry(), transport: any SyncTransport = JournalModelTransport(), drivesLoops: Bool = false,
+  func runtime(failing: GymStoreFault = GymStoreFault(), telemetry: any Telemetry = NoopTelemetry(), transport: any ServiceTransports = ModelBackend(), drivesLoops: Bool = false,
                connectivity: SwitchedConnectivity = SwitchedConnectivity(), installation: AiInstallation? = nil) throws -> AppRuntime {
-    let store = try Store.inMemory(registry: SyncSchema.registry, crashPoints: CrashPoints { point in
+    try AppRuntime.inMemory(transport, drivesLoops: drivesLoops, connectivity: connectivity, crashPoints: CrashPoints { point in
       if failing.point.withLock({ $0 == point }) { throw AppFailure(message: "private injected storage detail") }
-    }, deviceHooks: DeviceHooks(commandResultWrites: AppRuntime.commandResultWrites))
-    let tokens = InMemoryTokenStore()
-    let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios, drivesLoops: drivesLoops), store: store,
-                                transport: transport, tokens: tokens, forkGuard: InMemoryForkGuardStore(),
-                                clock: .system, random: SeededRandomSource(seed: 17), connectivity: connectivity, telemetry: telemetry)
-    let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-    return AppRuntime(settings: AppSettings(arguments: ["app", "-server", "http://127.0.0.1:1"], bundle: .tests), engine: engine,
-                      auth: NativeAuth(baseURL: URL(string: "http://127.0.0.1:1")), runner: runner, revocations: InMemoryTokenStore(), telemetry: telemetry, installation: installation ?? AiInstallation(baseURL: URL(string: "http://127.0.0.1:1"), credentials: InstallationMemoryStore(), telemetry: telemetry))
+    }, installation: installation, telemetry: telemetry)
   }
 
   @Test func anonymousGymUsesEngineAndNeverPushes() throws {
@@ -48,6 +41,35 @@ import WindmillPlatform
     #expect(harness.server.rows(Gym.scope, of: nil).isEmpty)
     let reopened = GymModel(runner: harness.runner, aiServices: .answered(on: []))
     #expect(reopened.notes.map(\.title) == ["Local"] && reopened.isAnonymous)
+  }
+
+  // A routine this phone lacks may be on its way from another device: the log asked for again answers only once it has come
+  // whole, with what was written since, and never where the wait is called off.
+  @Test func theLogAskedForAgainIsWholeAndReadBeforeARoutineIsSaidToBeGone() async throws {
+    let server = ModelBackend(), identity = server.identity(email: "awaited-routine@example.com"), pulls = HeldPulls(server, of: "gym")
+    let phone = try runtime(transport: pulls, drivesLoops: true)
+    let gym = GymModel(runner: phone.gymRunner, aiServices: .answered(on: []), runtime: phone)
+    _ = try await phone.replicas.signIn(account: identity.account, token: identity.token)
+    await phone.gymEngine.start()
+    #expect(await gym.pullLog())
+
+    let laptop = try runtime(transport: server)
+    _ = try await laptop.replicas.signIn(account: identity.account, token: identity.token)
+    var draft = Draft(new: Routine(id: laptop.gymRunner.mint(Routine.self), name: "Elsewhere", entries: [RoutineEntry(exerciseId: ID("back-squat"))]))
+    _ = laptop.gymRunner.save(&draft, SaveRoutine.self)
+    await pulls.gate.setBlocked()
+    try await laptop.sendAll()
+
+    let calledOff = Task { await gym.pullLog() }
+    for _ in 0..<500 where await !pulls.gate.waiting { try await Task.sleep(for: .milliseconds(10)) }
+    calledOff.cancel()
+    #expect(await !calledOff.value)
+    #expect(gym.routines.isEmpty)
+
+    let asked = Task { await gym.pullLog() }
+    await pulls.gate.release()
+    #expect(await asked.value)
+    #expect(gym.routines.map(\.name) == ["Elsewhere"])
   }
 
   @Test func sessionStateFollowsStartAndFinishPredictions() throws {
@@ -103,14 +125,14 @@ import WindmillPlatform
     #expect(!draft.isNew && gym.notes.map(\.title) == ["Pending"])
   }
 
-  @Test func inactiveThenActivePreservesLiveConnectionAndPersistsDraft() async throws {
+  @Test func inactiveThenActivePreservesLiveConnectionAndSavesWhatWasTyped() async throws {
     let transport = GymLifecycleTransport(), runtime = try runtime(transport: transport, drivesLoops: true)
     let identity = transport.base.identity(email: "gym-inactive@example.com")
-    #expect(try await runtime.gymEngine.signIn(account: identity.account, token: identity.token).isComplete)
+    #expect(try await runtime.replicas.signIn(account: identity.account, token: identity.token).isComplete)
     let suite = "gym-inactive-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
     defer { preferences.removePersistentDomain(forName: suite) }
     AiServicesModel.keep(answeredOn: AiFeature.allCases, in: preferences)
-    let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
+    let model = try AppModel(runtime: runtime, preferences: preferences)
     let gym = model.gym, id = gym.runner.mint(Note.self)
     gym.start()
     await runtime.gymEngine.start()
@@ -122,17 +144,11 @@ import WindmillPlatform
     model.journal.saveTask?.cancel()
     #expect(model.journal.dirty && receipt.releaseAt == nil)
     let restGeneration = gym.rest.generation
-    let journalCommands = try runtime.runner.read(Journal.scope) { Set(try $0.commands().map(\.gestureId)) }
     model.scenePhaseChanged(.inactive)
-    let remainingJournalCommands = try runtime.runner.read(Journal.scope) { Set(try $0.commands().map(\.gestureId)) }
-    #expect(remainingJournalCommands.isSubset(of: journalCommands))
-    let storedDraft = try runtime.runner.read(Journal.scope) { try $0.device(EditorDraft.key).map(EditorDraft.init(json:)) }
-    let draft = try #require(storedDraft)
-    #expect(draft.document == model.journal.document && draft.day == model.journal.editorDay)
-    let restored = try JournalModel(runner: runtime.runner, preferences: preferences, aiServices: .answered(on: []), runtime: runtime)
-    #expect(restored.dirty && restored.document == draft.document)
+    #expect(!model.journal.dirty)
+    let restored = try JournalModel(runner: runtime.journalRunner, preferences: preferences, aiServices: .answered(on: []), runtime: runtime)
+    #expect(!restored.dirty && restored.document.body == "Saved during the interruption")
     try await Task.sleep(for: .milliseconds(20))
-    #expect(model.journal.dirty)
     #expect(!transport.socket.isClosed && transport.opens.withLock { $0 } == 1)
     #expect(gym.rest.generation == restGeneration)
     #expect(gym.notes.isEmpty)
@@ -147,19 +163,19 @@ import WindmillPlatform
   }
 
   @Test func backgroundKeepsImmediateDeletesDurable() throws {
-    let runtime = try runtime(), gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
+    let runtime = try runtime(), gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime)
     let id = gym.runner.mint(Note.self)
     gym.run(SaveNoteCall(Note(id: id, title: "Gone")))
     let receipt = try #require(gym.run(DeleteNote(id))?.receipt)
     gym.background()
     #expect(receipt.releaseAt == nil && gym.notes.isEmpty)
     #expect(try runtime.gymEngine.store.read { try $0.device().activeReplica.outbox.allSatisfy { $0.state != .held } })
-    #expect(GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime).notes.isEmpty)
+    #expect(GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime).notes.isEmpty)
   }
 
   @Test func failedFlushReportsFailureAndCanRetry() throws {
     let fault = GymStoreFault(), runtime = try runtime(failing: fault)
-    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime), id = gym.runner.mint(Note.self)
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime), id = gym.runner.mint(Note.self)
     gym.run(SaveNoteCall(Note(id: id, title: "Pending delete")))
     let receipt = try #require(gym.run(DeleteNote(id))?.receipt)
     fault.point.withLock { $0 = .beforeCommit(.release) }
@@ -172,7 +188,7 @@ import WindmillPlatform
   @Test func failedReadPreservesLastStateAndReportsOnlyBoundedFailure() throws {
     let fault = GymStoreFault(), telemetry = TelemetryRecorder()
     let runtime = try runtime(failing: fault, telemetry: telemetry)
-    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime, telemetry: telemetry), id = gym.runner.mint(Note.self)
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime, telemetry: telemetry), id = gym.runner.mint(Note.self)
     gym.run(SaveNoteCall(Note(id: id, title: "Private title")))
     fault.point.withLock { $0 = .read }; gym.refresh()
     #expect(gym.readFailed && gym.notes.map(\.id) == [id])
@@ -183,9 +199,9 @@ import WindmillPlatform
   }
 
   @Test func observesGymChangesFromTheSharedRuntime() async throws {
-    let runtime = try runtime(), gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime), id = runtime.runner.mint(Note.self)
+    let runtime = try runtime(), gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime), id = runtime.gymRunner.mint(Note.self)
     gym.start()
-    _ = try runtime.runner.run(SaveNoteCall(Note(id: id, title: "Observed")))
+    _ = try runtime.gymRunner.run(SaveNoteCall(Note(id: id, title: "Observed")))
     for _ in 0..<100 where gym.notes.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
     #expect(gym.notes.map(\.id) == [id])
     gym.stop(); #expect(gym.observationTask == nil)
@@ -193,9 +209,9 @@ import WindmillPlatform
 
   // Fix set closes as its save returns, so the session behind it shows the fix from the save alone: no tick, event or sync runs between.
   @Test func aFixedSetIsOnTheLogTheMomentItSaves() throws {
-    let runtime = try runtime(), gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
+    let runtime = try runtime(), gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime)
     gym.start(); defer { gym.stop() }
-    let now = try runtime.runner.moment().now.ms, session = gym.runner.mint(Session.self)
+    let now = try runtime.gymRunner.moment().now.ms, session = gym.runner.mint(Session.self)
     let set = ImportedSet(id: gym.runner.mint(TrainingSet.self), exerciseId: SeedExercises.all.first!.id, weightKg: 107.5, reps: 5,
                           completedAt: Instant(ms: now - 86_400_000))
     let imported = try #require(gym.run(ImportSession(id: session, startedAt: Instant(ms: now - 87_000_000),
@@ -210,17 +226,17 @@ import WindmillPlatform
 
   @Test func restRejectsAnonymousRequestsWithoutNetwork() async throws {
     let runtime = try runtime(), rest = GymRESTClient(runtime: runtime, telemetry: NoopTelemetry())
-    await #expect(throws: AppFailure.self) { try await rest.request("/v1/gym/sessions/sesAAAAAAAAAAAA1/share", method: "POST") }
+    await #expect(throws: AppFailure.self) { try await rest.request("/gym/v1/sessions/sesAAAAAAAAAAAA1/share", method: "POST") }
     #expect(rest.tasks.isEmpty)
   }
 
   @Test func serverRefusalRemainsVisibleUntilDismissed() async throws {
-    let transport = JournalModelTransport(), runtime = try runtime(transport: transport)
+    let transport = ModelBackend(), runtime = try runtime(transport: transport)
     let identity = transport.identity(email: "gym-owner@example.com")
-    let signIn = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
+    let signIn = try await runtime.replicas.signIn(account: identity.account, token: identity.token)
     #expect(signIn.isComplete)
-    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
-    transport.state.withLock { $0.server.refuse(code: .cap, detail: ["type": .string(Note.type), "cap": 10]) }
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime)
+    transport.state.withLock { $0.gym.refuse(code: .cap, detail: ["type": .string(Note.type), "cap": 10]) }
     gym.run(SaveNoteCall(Note(id: gym.runner.mint(Note.self), title: "Refused by server")))
     await runtime.gymEngine.flushOnLeave(); gym.refresh()
     #expect(gym.notices.count == 1 && gym.refusal == .full(type: Note.type, cap: 10, .notice))
@@ -231,9 +247,9 @@ import WindmillPlatform
   }
 
   func rest(_ reply: GymWireProtocol.Reply, telemetry: TelemetryRecorder) async throws -> (GymRESTClient, AppRuntime) {
-    let transport = JournalModelTransport(), runtime = try runtime(telemetry: telemetry, transport: transport)
+    let transport = ModelBackend(), runtime = try runtime(telemetry: telemetry, transport: transport)
     let identity = transport.identity(email: "gym-rest@example.com")
-    _ = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
+    _ = try await runtime.replicas.signIn(account: identity.account, token: identity.token)
     GymWireProtocol.state.withLock { $0 = GymWireProtocol.State(reply: reply) }
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [GymWireProtocol.self]; config.httpShouldSetCookies = false; config.httpCookieStorage = nil
@@ -245,23 +261,23 @@ import WindmillPlatform
     let body = #"{"code":"not-found","error":"Private refusal detail"}"#
     let (rest, runtime) = try await rest(.http(404, body), telemetry: telemetry)
     do {
-      _ = try await rest.request("/v1/gym/sessions/sesAAAAAAAAAAAA1/share", method: "POST")
+      _ = try await rest.request("/gym/v1/sessions/sesAAAAAAAAAAAA1/share", method: "POST")
       Issue.record("Expected REST refusal")
     } catch let refusal as GymRESTFailure {
       #expect(refusal.status == 404 && refusal.body == Data(body.utf8) && refusal.message == "Private refusal detail")
     }
-    let token = try #require(try runtime.account().flatMap { runtime.gymEngine.tokens.token(for: $0) })
+    let token = try #require(try runtime.account().flatMap { runtime.replicas.tokens.token(for: $0) })
     #expect(GymWireProtocol.state.withLock { $0.requests.map(\.authorization) } == ["Bearer \(token.value)"])
-    #expect(GymWireProtocol.state.withLock { $0.requests.map(\.schema) } == [String(SyncSchema.version)])
+    #expect(GymWireProtocol.state.withLock { $0.requests.map(\.schema) } == [String(Gym.registry.version)])
     let entries = telemetry.entries.withLock { $0.filter { $0.properties["operation"] == "gym_rest" } }
     #expect(entries.map(\.name) == ["api_request_failed"])
-    #expect(entries[0].properties == ["method": "POST", "route": "/v1/gym", "operation": "gym_rest", "failure_kind": "http", "status": "404"])
+    #expect(entries[0].properties == ["method": "POST", "route": "/gym/v1", "operation": "gym_rest", "failure_kind": "http", "status": "404"])
   }
 
   @Test(arguments: [URLError.Code.notConnectedToInternet, .timedOut])
   func restClassifiesOfflineAndTimeoutWithoutContent(code: URLError.Code) async throws {
     let telemetry = TelemetryRecorder(), (rest, _) = try await rest(.failure(code), telemetry: telemetry)
-    await #expect(throws: URLError.self) { try await rest.request("/v1/gym/threads") }
+    await #expect(throws: URLError.self) { try await rest.request("/gym/v1/threads") }
     let entries = telemetry.entries.withLock { $0.filter { $0.properties["operation"] == "gym_rest" } }
     #expect(entries.map(\.name) == (code == .notConnectedToInternet ? ["api_request_failed"] : ["api_request_failed", "client_error"]))
     #expect(entries.first?.properties["failure_kind"] == (code == .notConnectedToInternet ? "offline" : "timeout"))
@@ -271,25 +287,25 @@ import WindmillPlatform
   @Test func restUpdateRequiredKeepsTheServerSentenceAndReportsOnlyTheExpectedEvent() async throws {
     let telemetry = TelemetryRecorder(), body = #"{"code":"client-update-required","error":"Update Windmill to keep using Gym."}"#
     let (rest, _) = try await rest(.http(426, body), telemetry: telemetry)
-    do { _ = try await rest.request("/v1/gym/threads"); Issue.record("Expected update refusal") }
+    do { _ = try await rest.request("/gym/v1/threads"); Issue.record("Expected update refusal") }
     catch let failure as GymRESTFailure {
       #expect(failure.status == 426 && failure.body == Data(body.utf8) && failure.message == "Update Windmill to keep using Gym.")
     }
-    #expect(GymWireProtocol.state.withLock { $0.requests.map(\.schema) } == [String(SyncSchema.version)])
+    #expect(GymWireProtocol.state.withLock { $0.requests.map(\.schema) } == [String(Gym.registry.version)])
     #expect(telemetry.entries.withLock { $0.filter { $0.properties["operation"] == "gym_rest" }.map(\.name) } == ["api_request_failed"])
   }
 
   @Test func restReportsHTTP408AsUnexpected() async throws {
     let telemetry = TelemetryRecorder(), (rest, _) = try await rest(.http(408, #"{"error":"private timeout detail"}"#), telemetry: telemetry)
-    await #expect(throws: GymRESTFailure.self) { try await rest.request("/v1/gym/threads") }
+    await #expect(throws: GymRESTFailure.self) { try await rest.request("/gym/v1/threads") }
     let entries = telemetry.entries.withLock { $0.filter { $0.properties["operation"] == "gym_rest" } }
     #expect(entries.map(\.name) == ["api_request_failed", "client_error"])
-    #expect(entries.first?.properties == ["method": "GET", "route": "/v1/gym", "operation": "gym_rest", "failure_kind": "http", "status": "408"])
+    #expect(entries.first?.properties == ["method": "GET", "route": "/gym/v1", "operation": "gym_rest", "failure_kind": "http", "status": "408"])
   }
 
   @Test func cancelStopsStalledRestWorkAndEmitsNoFailure() async throws {
     let telemetry = TelemetryRecorder(), (rest, _) = try await rest(.stalled, telemetry: telemetry)
-    let request = Task { try await rest.request("/v1/gym/threads") }
+    let request = Task { try await rest.request("/gym/v1/threads") }
     for _ in 0..<100 where GymWireProtocol.state.withLock({ $0.requests.isEmpty }) { try await Task.sleep(for: .milliseconds(5)) }
     #expect(GymWireProtocol.state.withLock { $0.requests.count } == 1)
     rest.cancel()
@@ -299,7 +315,7 @@ import WindmillPlatform
 
   @Test func aRecordViewsReadOnEveryRenderReportsItsFailureOncePerLaunch() throws {
     let fault = GymStoreFault(), telemetry = TelemetryRecorder()
-    let gym = GymModel(runner: try runtime(failing: fault, telemetry: telemetry).runner, aiServices: .answered(on: []), telemetry: telemetry)
+    let gym = GymModel(runner: try runtime(failing: fault, telemetry: telemetry).gymRunner, aiServices: .answered(on: []), telemetry: telemetry)
     let reports = { telemetry.entries.withLock { $0.filter { $0.name == "client_error" }.map(\.properties) } }
     #expect(reports().isEmpty)
     fault.point.withLock { $0 = .read }
@@ -326,7 +342,7 @@ import WindmillPlatform
 
   @Test func lateSuccessIsRejectedAfterRequestGenerationChanges() async throws {
     let telemetry = TelemetryRecorder(), (rest, _) = try await rest(.stalled, telemetry: telemetry)
-    let request = Task { try await rest.request("/v1/gym/threads") }
+    let request = Task { try await rest.request("/gym/v1/threads") }
     for _ in 0..<100 where GymWireProtocol.state.withLock({ $0.active == nil }) { try await Task.sleep(for: .milliseconds(5)) }
     let transport = try #require(GymWireProtocol.state.withLock { $0.active })
     // A transport completing during cancellation can deliver success; the captured generation must still refuse it.
@@ -367,14 +383,12 @@ nonisolated final class GymWireProtocol: URLProtocol, @unchecked Sendable {
   override func stopLoading() { Self.state.withLock { if $0.active === self { $0.active = nil } } }
 }
 
-nonisolated final class GymLifecycleTransport: SyncTransport {
-  let base = JournalModelTransport()
+nonisolated final class GymLifecycleTransport: StagedServices {
+  let base = ModelBackend()
   let socket = FakeLiveConnection()
   let opens = Mutex(0)
-  func hello(token: SessionToken?) async -> Reply<HelloResponse> { await base.hello(token: token) }
-  func push(_ request: PushRequest, token: SessionToken) async -> Reply<PushResponse> { await base.push(request, token: token) }
-  func pull(_ request: PullRequest, token: SessionToken?) async -> Reply<PullResponse> { await base.pull(request, token: token) }
-  func openLive(token: SessionToken) async -> Reply<any LiveConnection> {
+  func openLive(_ product: String, token: SessionToken) async -> Reply<any LiveConnection> {
+    guard product == "gym" else { return .unreachable }
     opens.withLock { $0 += 1 }
     return .answered(.ok(socket))
   }
@@ -384,9 +398,9 @@ nonisolated final class GymLifecycleTransport: SyncTransport {
 extension GymModelTests {
   func faulted() throws -> (GymStoreFault, GymModel, Routine) {
     let fault = GymStoreFault(), runtime = try runtime(failing: fault)
-    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime)
     let exercise = Exercise(id: ID("cause-squat"), name: "Cause squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)
-    #expect(try runtime.runner.run(CreateExercise(exercise)).receipt != nil)
+    #expect(try runtime.gymRunner.run(CreateExercise(exercise)).receipt != nil)
     gym.refresh()
     var draft = Draft(new: Routine(id: gym.runner.mint(Routine.self), name: "Cause A", entries: [RoutineEntry(exerciseId: exercise.id)]))
     #expect(gym.saveRoutine(&draft))

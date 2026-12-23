@@ -183,7 +183,7 @@ scenario_fork_guard(){
   launch "$A" fork-origin fork-guard/origin -account "$ACCOUNT" -token "$first"
   check "$(await_report "$A" fork-origin 30)" true "phone A synced a card"
   xcrun simctl terminate "$A" "$BUNDLE" >/dev/null 2>&1
-  local from to; from="$(container "$A")/Library/Application Support/WindmillSync"; to="$(container "$B")/Library/Application Support/WindmillSync"
+  local from to; from="$(container "$A")/Library/Application Support/SyncProbe"; to="$(container "$B")/Library/Application Support/SyncProbe"
   mkdir -p "$to"
   for file in "$from"/*; do case "$(basename "$file")" in fork-guard|*-shm) ;; *) cp "$file" "$to/";; esac; done
   check "$(ls "$to" | tr '\n' ' ')" "sync.sqlite sync.sqlite-wal " "phone B holds A's store and not its fork guard's copy"

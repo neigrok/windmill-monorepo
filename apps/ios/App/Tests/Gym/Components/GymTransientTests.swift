@@ -80,7 +80,7 @@ import SyncSchema
   }
 
   @Test func everyRemovalPersistsAcrossRelaunchWithoutTransientControls() throws {
-    let runtime = try GymModelTests().runtime(), gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
+    let runtime = try GymModelTests().runtime(), gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime)
     let today = try gym.runner.moment().today, start = try gym.runner.moment().now.ms - 3_600_000
     let note = gym.runner.mint(Note.self), session = gym.runner.mint(Session.self)
     var routine = Draft(new: Routine(id: gym.runner.mint(Routine.self), name: "Push A",
@@ -98,7 +98,7 @@ import SyncSchema
     #expect(gym.logDeleteWeighIn(day: today))
     #expect(gym.run(DeleteSet(sets[0].id))?.receipt != nil && gym.run(DiscardSession(session))?.receipt != nil)
     #expect(GymTransient(gym: gym).shown == nil)
-    let relaunched = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
+    let relaunched = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime)
     #expect(relaunched.notes.isEmpty && relaunched.routines.isEmpty && relaunched.sessions.isEmpty)
     #expect(relaunched.log?.sets(session: session) == [] && relaunched.log?.readout(session: session) == nil)
     #expect(relaunched.bodyweight?.entries.isEmpty == true)
@@ -109,7 +109,7 @@ import SyncSchema
     let (_, gym) = GymModelTests().fixture()
     let notice = DomainNotice<GymRefusal>(Notice(id: "notice:refused/0", product: "gym", scope: Gym.scope,
       code: .cap, detail: .object(["type": .string(Routine.type), "cap": 10]),
-      content: NoticeContent(), at: 0), registry: SyncSchema.registry)
+      content: NoticeContent(), at: 0), registry: Gym.registry)
     gym.notices = [notice]
     gym.error = gym.message(notice.refusal)
     let transient = GymTransient(gym: gym)

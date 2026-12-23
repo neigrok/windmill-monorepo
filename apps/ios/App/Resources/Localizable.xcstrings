@@ -15507,6 +15507,179 @@
         }
       }
     },
+    "%lld unsaved changes" : {
+      "comment" : "What was typed on this phone before signing in and not saved, counted in the sign-in question",
+      "localizations" : {
+        "bn" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lldটি অসংরক্ষিত পরিবর্তন"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lldটি অসংরক্ষিত পরিবর্তন"
+                }
+              }
+            }
+          }
+        },
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ungespeicherte Änderung"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ungespeicherte Änderungen"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld unsaved change"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld unsaved changes"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld de cambios sin guardar"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld cambio sin guardar"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld cambios sin guardar"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld de modifications non enregistrées"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld modification non enregistrée"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld modifications non enregistrées"
+                }
+              }
+            }
+          }
+        },
+        "id" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld perubahan yang belum disimpan"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld de alterações não salvas"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld alteração não salva"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld alterações não salvas"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld несохранённых изменения"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld несохранённых изменений"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld несохранённое изменение"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld несохранённого изменения"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld up next" : {
       "comment" : "The title of Next's menu on the Graph: how many steps are Up next",
       "localizations" : {
@@ -31339,52 +31512,6 @@
         }
       }
     },
-    "Couldn't keep the draft on this phone. Your writing stays in the editor. Try saving again." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "এই ফোনে খসড়াটি রাখা যায়নি। আপনার লেখা এডিটরেই আছে। আবার সেভ করার চেষ্টা করুন।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Entwurf ließ sich nicht auf diesem iPhone behalten. Dein Text bleibt im Editor. Versuch noch einmal zu speichern."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pudo guardar el borrador en este teléfono. Lo que escribiste sigue en el editor. Vuelve a intentar guardar."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impossible de garder le brouillon sur ce téléphone. Ton texte reste dans l’éditeur. Réessaie d’enregistrer."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Draf tidak bisa disimpan di ponsel ini. Tulisanmu tetap di editor. Coba simpan lagi."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Não foi possível guardar o rascunho neste celular. O que você escreveu continua no editor. Tente salvar de novo."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не удалось сохранить черновик на этом телефоне. Текст остаётся в редакторе. Попробуй сохранить ещё раз."
-          }
-        }
-      }
-    },
     "Couldn't open the journal on this phone. %@" : {
       "comment" : "The app could not start; the system's description of the error follows",
       "localizations" : {
@@ -36585,6 +36712,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Доступ к редактированию закрыт."
+          }
+        }
+      }
+    },
+    "Either way, %@ will join your account." : {
+      "comment" : "Under the sign-in question, the work it does not ask about: Either way, 1 routine will join your account.",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "যেটাই বেছে নিন, %@ আপনার অ্যাকাউন্টে যোগ হবে।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "So oder so kommt in dein Konto: %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En cualquier caso, esto pasa a tu cuenta: %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans tous les cas, ceci ira dans ton compte : %@."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apa pun pilihanmu, %@ tetap masuk ke akunmu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De qualquer jeito, isto entra na sua conta: %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В аккаунт в любом случае перейдёт: %@."
           }
         }
       }
@@ -66829,52 +67003,6 @@
         }
       }
     },
-    "The log didn’t answer. The workout is saved." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "লগ সাড়া দেয়নি। ওয়ার্কআউটটি সেভ হয়েছে।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das Protokoll hat nicht geantwortet. Das Training ist gespeichert."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El registro no respondió. El entrenamiento está guardado."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le carnet n’a pas répondu. La séance est enregistrée."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Log tidak menjawab. Latihan sudah tersimpan."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O registro não respondeu. O treino está salvo."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Журнал не ответил. Тренировка сохранена."
-          }
-        }
-      }
-    },
     "The microphone disconnected, so Talk stopped." : {
       "localizations" : {
         "bn" : {
@@ -69349,6 +69477,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Не удалось сохранить страницу. Текст остаётся в редакторе."
+          }
+        }
+      }
+    },
+    "This page is full. Shorten it to save what you typed." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "এই পাতা ভরে গেছে। যা লিখেছেন তা সেভ করতে পাতাটি ছোট করুন।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Seite ist voll. Kürze sie, um das Geschriebene zu speichern."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta página está llena. Acórtala para guardar lo que has escrito."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette page est pleine. Raccourcis-la pour enregistrer ce que tu as écrit."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Halaman ini penuh. Persingkat untuk menyimpan yang kamu ketik."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta página está cheia. Encurte-a para salvar o que você escreveu."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эта страница заполнена. Сократи её, чтобы сохранить написанное."
           }
         }
       }
@@ -77411,52 +77585,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Черновик не сохранился. Попробуй ещё раз."
-          }
-        }
-      }
-    },
-    "Your draft is kept on this phone. Shorten this page before it can be backed up." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "আপনার খসড়া এই ফোনে রাখা আছে। ব্যাকআপ নেওয়ার আগে এই পাতাটি ছোট করুন।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dein Entwurf bleibt auf diesem iPhone. Kürze diese Seite, damit sie gesichert werden kann."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu borrador se conserva en este teléfono. Acorta esta página para poder hacer una copia de seguridad."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ton brouillon est gardé sur ce téléphone. Raccourcis cette page pour qu’elle puisse être sauvegardée."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Drafmu disimpan di ponsel ini. Persingkat halaman ini agar bisa dicadangkan."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seu rascunho fica guardado neste celular. Encurte esta página para que ela possa ter backup."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Черновик сохранён на этом телефоне. Сократи страницу, чтобы её можно было сохранить в резервной копии."
           }
         }
       }

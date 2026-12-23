@@ -8,7 +8,7 @@ struct RoadmapFixtureTests {
   // The phone corrects its clock by the time in each answer, so a hello or a pull that comes between two completions must
   // read the same clock the phone does: answered with an earlier time, it would set the phone back to the completion before.
   @Test func aHelloAndAPullBetweenTwoCompletionsNeverSetTheOtherPhonesClockBack() async throws {
-    let server = JournalModelTransport(wall: BoardClock())
+    let server = ModelBackend(wall: BoardClock())
     let phone = RoadmapFixture.SteppingBoardClock()
     let token = server.identity(email: "john.doe@example.com").token
 
@@ -18,8 +18,8 @@ struct RoadmapFixtureTests {
       phone.step(to: completed * 1_000)
 
       let asked = phone.reading()
-      guard case .answered(let hello) = await server.hello(token: token),
-            case .answered(let pull) = await server.pull(PullRequest(scopes: [PullRequest.Pulled(scope: .product("roadmap"), cursor: nil)]), token: token) else {
+      guard case .answered(let hello) = await server.service("roadmap").hello(token: token),
+            case .answered(let pull) = await server.service("roadmap").pull(PullRequest(scopes: [PullRequest.Pulled(scope: .product("roadmap"), cursor: nil)]), token: token) else {
         Issue.record("the model server did not answer")
         return
       }

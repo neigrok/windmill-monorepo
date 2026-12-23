@@ -285,13 +285,13 @@ final class GymModel {
       updateCoachProposals(snapshot.coach)
       if let runtime {
         // The active replica's meta and notices, with no entry read.
-        let replica = try runtime.storageRead { tx in
+        let replica = try runtime.storageRead(of: runtime.gymEngine) { tx in
           try tx.replica(tx.activeReplica(), entries: .init(), notices: true, journal: .unread)
         }
         guard let replica else { throw StoreError.noDevice }
         publish(\.account, replica.meta.state == .bound ? replica.meta.account : nil)
         publish(\.authPaused, replica.meta.authPaused)
-        publish(\.recoveryNotices, replica.notices.filter { $0.scope == Gym.scope }.map { DomainNotice<GymRefusal>($0, registry: SyncSchema.registry) })
+        publish(\.recoveryNotices, replica.notices.filter { $0.scope == Gym.scope }.map { DomainNotice<GymRefusal>($0, registry: Gym.registry) })
         phoneFinishes.follow(snapshot.log, queued: snapshot.queuedFinishes, removed: snapshot.removedFinishes, notices: recoveryNotices)
         let incoming = recoveryNotices.filter { notice in
           !notice.notice.isDismissed && !phoneFinishes.answers(notice, in: snapshot.log) && !adoptionWorkouts.contains { $0.owns(notice) }
@@ -394,6 +394,20 @@ final class GymModel {
     catch { self.error = String(localized: "Gym could not keep pending changes. Try again."); report("gym_flush", error) }
   }
 
+  // Asks for the log again, since what this phone pulled before may lack what was written since, and returns once it has come
+  // whole and is read; false where the wait was called off first.
+  func pullLog() async -> Bool {
+    guard let engine = runtime?.gymEngine else { return false }
+
+    engine.foreground()
+    while !engine.pulledSinceStart(Gym.scope) {
+      do { try await Task.sleep(for: .milliseconds(200)) } catch { return false }
+    }
+
+    refresh()
+    return true
+  }
+
   // A refresh sets what it read only where it changed, so an engine event or the clock that changes nothing redraws
   // nothing: a screen redrawn under an open menu rebuilds the menu and drops the tap on it.
   func publish<Value: Equatable>(_ keyPath: ReferenceWritableKeyPath<GymModel, Value>, _ value: Value) {
@@ -457,12 +471,12 @@ final class GymModel {
     guard let runtime, let baseURL = runtime.settings.baseURL,
           let account = try runtime.account(), !runtime.gymEngine.status.authPaused,
           let token = runtime.gymEngine.tokens.token(for: account) else { throw AppFailure(message: String(localized: "Sign in to use this part of Gym.")) }
-    guard path.hasPrefix("/v1/gym/"), !path.contains(".."),
+    guard path.hasPrefix("/gym/v1/"), !path.contains(".."),
           let url = URL(string: path, relativeTo: baseURL)?.absoluteURL,
           url.host == baseURL.host, url.scheme == baseURL.scheme, url.port == baseURL.port else { throw AppFailure(message: String(localized: "Gym could not open this request.")) }
     var request = URLRequest(url: url)
     request.httpMethod = method; request.httpBody = body
-    request.setValue(String(SyncSchema.version), forHTTPHeaderField: "Sync-Schema")
+    request.setValue(String(Gym.registry.version), forHTTPHeaderField: "Sync-Schema")
     request.setValue("Bearer \(token.value)", forHTTPHeaderField: "Authorization")
     if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
     let id = UUID(), task = Task { try await NativeAuth.data(for: request, session: session) }
@@ -499,7 +513,7 @@ final class GymModel {
       }
       let elapsed = started.duration(to: .now).components
       let ms = elapsed.seconds * 1_000 + elapsed.attoseconds / 1_000_000_000_000_000
-      var properties = ["method": method, "route": "/v1/gym", "operation": "gym_rest", "failure_kind": kind]
+      var properties = ["method": method, "route": "/gym/v1", "operation": "gym_rest", "failure_kind": kind]
       if let status { properties["status"] = String(status) }
       telemetry.event("api_request_failed", properties: properties, durationMs: ms)
       if kind != "offline", !expectedRefusal { telemetry.failure("gym_rest", kind: kind, properties: properties, durationMs: ms) }

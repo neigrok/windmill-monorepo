@@ -26,12 +26,11 @@ enum TalkFixture {
       model.keepDismissed = true
       for (offset, body) in [(2, "Quiet day. Parser notes done; nothing else moved at all."),
                              (1, "Long day. The walk home was the best part — the rain had just stopped and the street smelled of it.")] {
-        let zone = FixedZone(offsetSeconds: DeviceZone().offsetSeconds(at: Instant(ms: BoardClock().nowMs())) - offset * 86_400)
-        let runner = ActionRunner(replica: runtime.journalEngine, registry: SyncSchema.registry, zone: zone)
-        let saved = try runner.run(SavePage(day: model.journal.today.adding(days: -offset), document: PageDocument(body: body), retiring: ["placeholder", "scales"]))
+        let saved = try runtime.journalRunner(daysAgo: offset).run(
+          SavePage(day: model.journal.today.adding(days: -offset), document: PageDocument(body: body), typedOver: PageDocument()))
         guard saved.refusal == nil else { throw PlayedTake.Unavailable() }
       }
-      let saved = try runtime.runner.run(SavePage(day: model.journal.today, document: PageDocument(body: script.page), retiring: ["placeholder", "scales"]))
+      let saved = try runtime.journalRunner.run(SavePage(day: model.journal.today, document: PageDocument(body: script.page), typedOver: PageDocument()))
       guard saved.refusal == nil else { throw PlayedTake.Unavailable() }
       model.refresh()
       let take = try PlayedTake(script, model: model, runtime: runtime)
@@ -167,7 +166,10 @@ enum TalkFixture {
     let service = PlayedTalkService(allowance: script.allowance), microphone = PlayedMicrophone(script.microphone), clock = SkippingClock()
     (self.script, self.service, self.microphone, self.clock) = (script, service, microphone, clock)
     let day = model.journal.today
-    elsewhere = { body in _ = try runtime.runner.run(SaveWords(day: day, body: body, retiring: [])) }
+    elsewhere = { body in
+      let page = try runtime.journalRunner.read(Journal.scope) { try PageDocument.drawn($0, on: day) }
+      _ = try runtime.journalRunner.run(SavePage(day: day, document: PageDocument(body: body), typedOver: page))
+    }
     let telemetry = TalkTelemetry(model.telemetry)
     let transport: any AiTransport = script.passRefusal.map { PassDoorRefusing(service, code: $0) } ?? service
     let online = script.online
@@ -179,8 +181,8 @@ enum TalkFixture {
                             subscription: BoardSubscription(windmillOne: script.windmillOne), client: client, microphone: microphone,
                             telemetry: telemetry, standings: model.talkStandings, services: model.aiServices, clock: clock)
     let runner = script.beforeMidnight.map { seconds in
-      ActionRunner(replica: runtime.journalEngine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 43_200 - seconds), holdRemovals: false)
-    } ?? runtime.runner
+      ActionRunner(replica: runtime.journalEngine, registry: Journal.registry, zone: FixedZone(offsetSeconds: 43_200 - seconds), holdRemovals: false)
+    } ?? runtime.journalRunner
     var calls = 0
     driver = try TalkDriver(
       runner: runner, access: access,

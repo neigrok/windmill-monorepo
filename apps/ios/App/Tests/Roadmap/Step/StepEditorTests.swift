@@ -13,10 +13,10 @@ import SyncTesting
 @Suite(.serialized) @MainActor struct StepEditorTests {
   // A phone's engine in step mode on the model server, the runner roadmap's actions take, and what the phone remembers.
   func phone(account: String? = "acct-1") -> (engine: SteppedEngine, runner: ActionRunner, memory: UserDefaults, suite: String) {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: account,
-                               rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let engine = SteppedEngine(registry: Roadmap.registry, startMs: 1_790_424_000_000, account: account,
+                               rules: RoadmapServerRules())
     let suite = "step-editor-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
+    return (engine, ActionRunner(replica: engine.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -97,7 +97,7 @@ import SyncTesting
   func otherPhone(of engine: SteppedEngine) -> (engine: SteppedEngine, runner: ActionRunner) {
     let other = engine.device()
     engine.sync()
-    return (other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false))
+    return (other, ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false))
   }
 
   // The words an editor holds: its name, its description, its note and the line being written.
@@ -605,7 +605,7 @@ import SyncTesting
   // Words being typed as the phone signs in to an account that takes its roadmaps along go with them: the step's page holds
   // them, and what is typed after is kept in the account's row.
   @Test func wordsBeingTypedGoAlongWithTheirRoadmapAtASignIn() async throws {
-    let server = JournalModelTransport()
+    let server = ModelBackend()
     let app = try LineageFlowTests().fixture(server)
     defer { app.gym.stop() }
     let model = try #require(app.roadmap)
@@ -855,7 +855,7 @@ import SyncTesting
   // Words typed before a sign-out are their account's: they count among the work it has not taken, another account that signs
   // in finds none of them, and once their own is back they stand on the step, never listed as lost while its roadmaps come.
   @Test func wordsKeptThroughASignOutComeBackWithTheirAccountAlone() async throws {
-    let server = JournalModelTransport()
+    let server = ModelBackend()
     let app = try LineageFlowTests().fixture(server)
     defer { app.gym.stop() }
     let model = try #require(app.roadmap)

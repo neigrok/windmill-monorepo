@@ -54,8 +54,8 @@ import SyncSchema
       directory = directory.deletingLastPathComponent()
     }
     let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: directory.appending(path: "packages/api-contract/roadmap/layout/learn-to-sail.json")))
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                        rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let phone = Harness(registry: Roadmap.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                        rules: RoadmapServerRules())
     let id = try RoadmapFixture.plantLearnToSail(phone.runner).tree
 
     let picture = try await GraphPicture(GraphPicture.Steps(of: try read(id, on: phone)))
@@ -76,8 +76,8 @@ import SyncSchema
   // A step marked done moves no seat: the picture after it stands on the seats and captions of the one before, with
   // the step complete, what it opened available and its links lit. A step added is seated anew.
   @Test func aStepMarkedDoneKeepsEverySeatAndAStepAddedIsSeatedAnew() async throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                        rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let phone = Harness(registry: Roadmap.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                        rules: RoadmapServerRules())
     let planted = try RoadmapFixture.plantLearnToSail(phone.runner)
     let before = try await GraphPicture(GraphPicture.Steps(of: try read(planted.tree, on: phone)))
 

@@ -7,38 +7,24 @@ before a file existed builds and tests without that file, every test still passi
 
 The default build connects to `https://windmill.works` and saves on the phone without an account.
 Configure `WM_SERVER_BASE_URL` with a local server origin, such as `http://127.0.0.1:8089`, or launch
-with `-server` followed by that URL. The engine appends `/v1/sync`; native authentication uses
-`/v1/auth`. See [the full local server recipe](../../../backend/RUNNING.md). Sessions come from the response body
+with `-server` followed by that URL. Every product's service stands under its own name on that one server, and the
+account, the subscription and AI under `/v1`; native authentication uses `/v1/auth`. See [the full local server recipe](../../../backend/RUNNING.md). Sessions come from the response body
 and are kept in Keychain; native authentication does not retain cookies.
 
-Roadmap syncs where `WM_ROADMAP_RAILS` says (engine §2.4 Product rails). `shared`, the default, keeps today's one
-replica: gym, journal and roadmap in the shared composition, through the platform's server. `own` adds roadmap's own
-replica, composition `roadmap`, which syncs through the roadmap service's doors under `<base>/roadmap/v1/sync` and sends
-a roadmap's progress and fork requests there too; the shared replica keeps its store, its names and its whole registry,
-and serves the products the rails do not compose, gym and journal (`RoadmapRails.replicas` derives both lists from the
-registries, and reads the rails registry at `own` alone). Each replica syncs through the transport its recipe asks of
-one factory (`ReplicaTransports`, in `ReplicaWiring.swift`): HTTP to its server at its registry's version, or the in-app
-model server. Roadmap's store is `WindmillSync.rails.roadmap` beside the shared one, its sessions under the Keychain
-service `works.windmill.app.rails.roadmap`, and each of its reports carries `rails: roadmap`. The shared replica is the
-seat, and leads both the account and its session credential: the replica list, as it opens and before anything reads a
-store, sets aside with Keep any other replica holding an account the seat does not, and hands the seat's token to one
-holding the seat's account, bound or signing in, under another, then keeps that rule again before every sign-in, its
-resume, sign-out and catch-up (`SyncReplicas`), so a store a build at the other position left behind never speaks for a
-former account or under a former session. The shell reads the account across every replica: Backed up, kept work, a
-session refused, an update needed; offline is the device's network path, which every replica reads alike. A signed-out
-session's logout waits while any replica still holds its token for the signed-in account: until that replica takes the
-seat's token at a sign-in, a resume, a catch-up or the next launch, or the account signs out. Production serves the
-roadmap service on the platform's host, so a Release build refuses `WM_ROADMAP_SERVER_BASE_URL`; a Debug build points at
-a local one with it (an origin with a valid port, refused at `shared`, where nothing reaches it) or a Debug simulator
-launch with `-roadmap-server`, and a Debug simulator launch may name the position with `-roadmap-rails`.
-`Tools/prepare_build.py` refuses any other value when the app is built, and a bundle whose `WMRoadmapRails` says another
-fails at launch, before any store opens, naming the value. Only the launch reads the built position
-(`AppRuntime.launch`); a runtime made anywhere else, the unit tests' among them, is at `shared` unless handed `own`, so
-the tests pass whatever position the host app was built at. The cut-over's TestFlight build sets `WM_ROADMAP_RAILS: own`
-beside `WM_APPLE_SIGN_IN_ENABLED` in the upload job of `.github/workflows/ios-release.yml`. Debug boards and scenarios
-on the in-app model server serve the shared composition alone, so a model-server launch at `own` is refused, naming the
-board or `-model-server` that asked and the position to launch it at; every `-board` plays the model server, so no board
-launches at `own`.
+The phone keeps one store a product, roadmap, gym and journal (engine §2.4 One registry a product), each with its own
+engine and service: roadmap's syncs through `<base>/roadmap/v1/sync`, gym's through `<base>/gym/v1/sync` and journal's
+through `<base>/journal/v1/sync`. A product's own requests go to its service too: gym's shares and Coach's under
+`/gym/v1`, journal's echoes and Talk's under `/journal/v1`, and a roadmap's forks and progress at the addresses the
+roadmap service keeps. `AppRuntime` builds the three from the domains' registries over one `ServiceTransports`, HTTP or
+the in-app model of each service, and holds them as `SyncReplicas`: one session, one account change over all of them,
+roadmap's the seat that says whose phone it is. A room writes and reads through its own store's runner (`roadmapRunner`,
+`gymRunner`, `journalRunner`); the shell reads the account across all three: *Backed up*, kept work, a session refused,
+an update needed, while offline is the device's network path, which every store reads alike. A store that never joined
+the account the seat holds, its service out of reach as the person signed in, joins once it answers, by the shell's one
+loop. The stores stand under `WindmillStores` in Application Support, a folder a product. A phone updated from a build
+of one store for every product signs in again: its folder, `WindmillSync`, is deleted unread at the launch, and a
+deletion that fails is reported (`storage_delete`) and tried again at the next. A person's words stay out of every
+report, and each one of a store's says its `product`.
 
 Apple sign-in is off by default and the built app declares no Sign in with Apple entitlement.
 Set `WM_APPLE_SIGN_IN_ENABLED=YES` only for a server configured for native Apple verification; the
@@ -182,8 +168,8 @@ wrote (`AppModel.signOutChanges`, so a roadmap made is one change), and keeps do
 finished sign-out also forgets which roadmap the room had open and each roadmap's view.
 
 Routine-removal reviews commit their proposal snapshot beside the Apply command in the replica's
-`rack:removalReceipts` device row. `AppRuntime.commandResultWrites` composes Journal's claim binding
-and Gym's durable removal outcomes; test stores which host these reviews install that same binding.
+`rack:removalReceipts` device row, whose outcome Gym's `commandResultWrites` writes as the answer lands
+(`AppRuntime.deviceHooks`); test stores which host these reviews install the same hooks.
 Retries reuse the pending decision. Pending and settled receipts survive engine/store relaunch and
 account switches. Routines exposes unseen settled receipts; an active, visible review acknowledges
 its receipt after showing the outcome, while the current model keeps the successful review available.
@@ -871,7 +857,9 @@ or a refused push holds it back. Use `run(_:)` for GymDomain actions, `save(_:)`
 `dismissNotice(_:)`, and `refresh()`; `start()`/`stop()` observe engine changes. The app constructs Gym's
 ActionRunner with immediate removals. Whole-workout and conversation deletes ask for confirmation;
 there is no Undo band or deletion delay. `flush()` keeps pending work before account transitions.
-An inactive scene persists Journal drafts while Gym live sync and REST work continue.
+What is typed and not saved is saved as the app leaves the front (`AppModel.scenePhaseChanged`), in the background time
+the runtime borrows for it, while Gym's live sync and REST work continue; nothing asks first, so a word typed a moment
+before the app is killed is on the phone.
 Gym's `accountTransition` pauses training only while sign-out is open (`accountChanging`, set by the
 app) and while the engine changes the replica (`replicaChanging`, set by `GymBinding`). Pending
 sign-in, hello and adoption questions leave training available. `rest` is the authenticated
@@ -1179,17 +1167,18 @@ holds the page. The room menu, the top bar's one item, leaves while the person w
 is not built. The room counts no words and draws no saved state: while saving works nothing
 shows. While writing, the keyboard's own bar, UIKit's toolbar since SwiftUI's keyboard toolbar never
 reaches the UIKit editor, holds Done alone, trailing. A save the phone could not make says so in ink
-under the page with its cloud symbol, and a borderless *Try again* while the writing waits unsaved. A save sends the words alone (`SaveWords`): the page keeps the ratings the phone
-holds for it at that moment, another surface's included, and its source when it is `spoken`; a page emptied of words
-is removed whole. While the person writes, the editor takes the page the store holds only where it holds no writing itself or
-its words have just joined the account's page (`JournalModel.refresh`), by their claim or by a save, so the next words are
-never saved over a page that is not on the screen. The text view tells each change with the text it held before it
-(`JournalBodyText.didType`): where that is not the page's, as before it has drawn a page that came or while an input method
-holds words marked, the change is an edit of the words it shows, which join the page once. A save says which page its
-words were typed over where that is not the account's own (`typedOver`): on a phone signed in that has not read today yet they join the account's page and never replace
-it, and emptied again they leave it alone. The draft keeps that page, so what a relaunch finds is saved the same way; a draft
-that names none, as an older build's, joins. Words an input method still holds marked count as typing unsaved (`JournalModel.typingUnsaved`),
-though a save has taken them as they stood: claims and the page wait until they are finished.
+under the page with its cloud symbol, and a borderless *Try again* while the writing waits unsaved. A save (`SavePage`)
+names the page as the editor holds it and the page it was typed over, and writes what differs: the ratings another surface
+set and a `spoken` source stay, and words that came to the page meanwhile, from another device or under this one's hand,
+are joined, none lost (engine §6.11). A page emptied of words is removed whole; one the phone had not read is left alone.
+The editor takes the page the store holds whenever nothing typed is unsaved (`JournalModel.refresh`), the caret keeping
+its place in the text, so no save goes over a page that is not on the screen. The text view tells each change with the
+text it held before it (`JournalBodyText.didType`): where that is not the page's, as before it has drawn a page that
+came, the change is an edit of the words it shows, which join the page once. Words an input method still holds marked
+count as typing unsaved (`JournalModel.typingUnsaved`), though a save has taken them as they stood: the page waits until
+they are finished. A page the account refused stands in the editor with its words, the room says it is not backed up, and
+the next save carries them (`JournalRoom.Day.refusals`). A page over its limit is not saved, and the room says to shorten
+it: *This page is full. Shorten it to save what you typed.*
 An echo sheet up when an account sheet is asked for steps aside first (`AppModel.roomSheetUp`), since one
 presenter holds one sheet.
 The room seat (`RoomMenu`) is the room's symbol, heard by the room's name: a native menu of the three rooms (`AppModel.Room`),
@@ -1226,7 +1215,7 @@ hello tallies by the same rule (`SignInRestore`), and opens the room the person 
 in; the other keeps arriving behind it. A lost connection or session opens that room at once, and so do ten seconds
 in which nothing lands (a hung pull, a server backing off).
 One hand-drawn Caveat ink note, *Just start typing* at the lit caret, appears automatically only on a true first Journal open. Previous Journal
-visits, retained history, drafts and unreadable state suppress automatic presentation; restored sign-in
+visits, retained history and unreadable state suppress automatic presentation; restored sign-in
 stays quiet. Writing or a tap lifts it, and so does a press of Talk that begins a take
 that goes on to connect, which retires the placeholder as the first keystroke does (`JournalModel.liftFirstRunNotes`); a
 press refused, or one the take ends at once, retires nothing, and the sign-in sheet a signed-out press opens lifts the
@@ -1237,19 +1226,16 @@ the journal actions; `journal-history-refused` leaves today's save refused as `J
 suffix exercises the journal's Reduce Motion scroll.
 Focus and dismissal emit the bounded `first_run_choice` actions `write` and `done_writing` on the
 `journal` screen, without page content. When the local day changes at
-midnight or after a timezone change, the whole open draft, including its saved prefix, carries into
-today and is combined with today's existing page; words an input method still holds stay as they are, and their save joins them
-to what today holds, the account's page or a claim. Yesterday's saved page stays intact. The carried words are typed on
-today's page, which is `spoken` only when Talk has written into it. The draft is
-persisted on each edit in the active replica before autosave, and is restored across backgrounding,
-termination and relaunch. An over-limit combined page stays as a durable draft until shortened.
+midnight or after a timezone change, what is typed is saved on the day it was typed, and today's page opens as the phone
+holds it (`JournalModel.turnDay`); words an input method still holds stay until they are finished, and a save that failed
+keeps its day on the screen until the person changes the page.
 
-Startup reads the local replica and leaves room controls available while hello, sync and retained
+Startup reads the phone's stores and leaves room controls available while hello, sync and retained
 session revocations run. First-pull status controls backup labels and first-run invitations, not
 local editing. Account requests can be dismissed with Back, Close or Done; cancellation suppresses
 late navigation, and a pending sign-in or adoption can be deferred while the phone remains usable. Adoption and
 sign-out flush dirty writing and recount before completion. A paused session plainly shows that backup
-is paused and offers email or Apple sign-in to the same account; reauthentication retains its replica.
+is paused and offers email or Apple sign-in to the same account; reauthentication retains its replicas.
 Delete account, from You signed in, confirms with the account's email, flushes and holds every
 room and door as sign-out does, sends `DELETE /v1/me` naming the signed-in user id, then
 discards this phone's copy and the account's Coach drafts; 27d waits for that discard, and Done returns
@@ -1267,7 +1253,7 @@ Offline boundary observations:
 | Startup hello and pending-session recovery | Local reads and ordinary launch controls do not wait for hello. The engine bounds hello at `REQUEST_TIMEOUT_MS`, skips a known missing path, and ignores late cancellation results. Pending account recovery can be deferred with Done. |
 | Local journal, routines, sets, preferences and movement rename | Read and commit against the local replica. First-pull status describes incomplete history and backup confidence. Workout logging and restoration remain local during pending sign-in, including before Cancel sign-in. Adoption recounts any new work before completion. |
 | Auth and Gym REST | No wait for connectivity; 8-second idle and 15-second total deadlines. Back, Close and Done cancel active auth work. Late responses cannot navigate or change the active account after cancellation. |
-| Workout Finish | No wait, whatever the network: Finish saves the finish on the phone with its prediction, the receipt shows from it, and the engine sends `gym.finish` after every set logged before it. The receipt reads its review once the log has answered the finish. A finish the server refuses gives the workout back to logging and takes its receipt down. A finish queued without its prediction keeps Log set and Finish locked until the log answers it, and its receipt follows the confirmation. Unconfirmed sets on an already-synced workout remain editable. At accessibility text sizes a message above the rack wraps in a bounded band while Log set and Hide remain reachable. |
+| Workout Finish | No wait, whatever the network: Finish saves the finish on the phone with its prediction, the receipt shows from it, and the engine sends `gym.finish` after every set logged before it. The receipt reads its review from the log on the phone, once the account's whole log is here. A finish the server refuses gives the workout back to logging and takes its receipt down. A finish queued without its prediction keeps Log set and Finish locked until the log answers it, and its receipt follows the confirmation. Unconfirmed sets on an already-synced workout remain editable. At accessibility text sizes a message above the rack wraps in a bounded band while Log set and Hide remain reachable. |
 | Coach turns | Each model round is one call to the AI service under the round's own deadline. A stream that breaks is read again from the round's result, *Reconnecting…* showing until the service answers; a refusal the service lifts in moments is asked again within its window, and any other ends the turn with the boards' words. A pass door that fails behind a proxy is Coach not answering. Stop ends the turn stopped before its next round or call, with no connection needed; the round in flight finishes on the service. A turn keeps running under a background task while the system lends time. |
 | Revocation and telemetry | Run independently of launch, room refresh and local sign-out. Offline events stay queued; repeated connection failures coalesce into one content-free state. |
 

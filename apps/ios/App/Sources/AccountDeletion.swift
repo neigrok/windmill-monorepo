@@ -63,7 +63,7 @@ extension AppModel {
       defer { accountTransition = false }
       return await settleDeletion(owed)
     }
-    guard let token = runtime.replicas.primary.tokens.token(for: account) else { return failDeletion(reporting: "keychain") }
+    guard let token = runtime.replicas.tokens.token(for: account) else { return failDeletion(reporting: "keychain") }
     journal.editing = false
     guard flushRooms() else { return failDeletion(reporting: "flush") }
     beforeAccountChange()

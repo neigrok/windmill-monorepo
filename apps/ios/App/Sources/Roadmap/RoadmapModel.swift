@@ -1059,11 +1059,15 @@ final class RoadmapModel {
     stackBand = nil
   }
 
-  // The app leaves the front or the account changes: the phone keeps what is being written of any step on the stack and to
-  // Coach, and the band goes.
-  func flush() {
+  // The phone keeps what is being written of any step on the stack and to Coach.
+  func keepWriting() {
     for editor in rooms.flatMap(\.openEditors) { editor.keep() }
     root.coach?.keepChats()
+  }
+
+  // The app goes to the background or the account changes: what is being written is kept, and the band goes.
+  func flush() {
+    keepWriting()
     root.letBandGo()
   }
 
