@@ -75,12 +75,14 @@ for (const bound of ['count', 'bytes']) test(`Chromium: stalled live ${bound} ov
     await page.evaluate(async ({ registryPath, referencePath, name }) => {
       const { BrowserSyncEngine } = await import('/src/platform/sync/engine.js');
       const { Registry } = await import(`/@fs${referencePath}core/registry.js`);
+      const { StoreName } = await import('/src/platform/sync/store.js');
+      const { signIn } = await import('/test/platform/sync/signIn.js');
       const probe = await (await fetch(`/@fs${registryPath}`)).json();
       window.failures = [];
-      window.engine = await BrowserSyncEngine.open({ name, registry: new Registry(probe), base: '', draw: () => 100,
+      window.engine = await BrowserSyncEngine.open({ storeName: new StoreName(name), registry: new Registry(probe), base: '', draw: () => 100,
         telemetry: { failure(name) { window.failures.push(name); }, event() {} } });
       window.observation = engine.observe('self/probe');
-      window.signedin = await engine.signIn('A');
+      window.signedin = await signIn(engine, 'A');
       await engine.start();
     }, { registryPath, referencePath, name: `live-${bound}` });
     await page.waitForFunction(() => engine.live.socket?.readyState === 1 && engine.device.activeReplica.cursors['self/probe']?.booted,
@@ -109,12 +111,12 @@ for (const bound of ['count', 'bytes']) test(`Chromium: stalled live ${bound} ov
       bytes: engine.live.queuedBytes, stored: observation.getSnapshot().stored })),
     { frames: 1, queued: 0, bytes: 0, stored: [row] });
     await context.setOffline(true);
-    const persisted = await page.evaluate(async (name) => {
+    const persisted = await page.evaluate(async () => {
       const Constructor = engine.constructor, registry = engine.registry;
       engine.close(); releaseLive();
-      window.engine = await Constructor.open({ name, registry, telemetry: { failure() {}, event() {} } });
+      window.engine = await Constructor.open({ storeName: engine.store.name, registry, telemetry: { failure() {}, event() {} } });
       return engine.observe('self/probe').getSnapshot().stored;
-    }, `live-${bound}`);
+    });
     assert.deepEqual(persisted, [row]);
   } finally { await context.close(); }
 });

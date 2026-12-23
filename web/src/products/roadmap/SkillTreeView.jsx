@@ -113,7 +113,7 @@ export function SkillTreeView({ treeId, demo = false }) {
   const { toast, showToast, toastShown, dismissToast, dismissToastIf, runToastAction } = useRoadmapToast();
   const legendKit = useLegend(room);
   const { legend, legendRef, highlightedKindId, highlightedKindIdRef, clearHighlightedKind } = legendKit;
-  const { workspaceByNode, hydrateWorkspaces, adoptWorkspaces, pushArcs, ...workspaceActions } = useWorkspace(room);
+  const { workspaceByNode, adoptWorkspaces, pushArcs, ...workspaceActions } = useWorkspace(room);
   const activity = useActivity({ sceneRef, selectedId });
   const { emit, ticker, feedVisible, feedSummonedRef, closeActivity } = activity;
   const { coachAllowed, demoCompletions, ctaEcho, noteCompletion } = useDemoCoach({ demo, status });
@@ -150,7 +150,7 @@ export function SkillTreeView({ treeId, demo = false }) {
   const landing = useRoomLanding({ room, treeId });
   const load = useRoomLoad({
     treeId, accountId: account?.id ?? null, demo, shared, breakpoint, placeKept, room, scene, framing, structure, progressActs, activity,
-    legend: legendKit, workspace: { hydrateWorkspaces, adoptWorkspaces, pushArcs }, selection, showToast, dismissToast, desktopEditorRef,
+    legend: legendKit, workspace: { adoptWorkspaces, pushArcs }, selection, showToast, dismissToast, desktopEditorRef,
     onRemoteProgress: (remote) => {
       const marking = coach?.marking() ?? null;
       const said = progressActs.adoptRemote(remote, marking?.treeId === treeId ? marking : null);

@@ -164,18 +164,19 @@ A browser that refuses a store, blocks it or fills it is not supported (R-7). Th
 storage; where that is denied, nothing is shown.
 
 **Cleared.** A browser can clear a site's storage and keep its session cookie, so the page starts as a new device and
-every change it had not sent is gone. The backend remembers each session's replica, the browser counts a clear once,
+every change it had not sent is gone. The backend remembers each session's replicas, the browser counts a clear of each store once,
 and nothing tells the person (R-7; [open problems](local-first-open-problems.md) LP-4).
 
-- **What the backend keeps.** Every push answered `200` records its replica as the replica of the session it was
+- **What the backend keeps.** Each product keeps its own store, so each can be cleared, and is told, on its own. Every
+  push a product's service answers `200` records its replica as that product's replica of the session it was
   served through, the cookie's when the request sends one, else the bearer's. `GET /v1/me` reads its caller from the
-  same header lines by the same rule (engine §9.1), so it answers that session's replica as `syncReplica`, `null`
-  until the session's first accepted push ([backend/AUTH.md](../../backend/AUTH.md)). A new sign-in is a new session,
-  so it starts at `null`.
+  same header lines by the same rule (engine §9.1), so it answers that session's replicas, `roadmapReplica`,
+  `gymReplica` and `journalReplica`, each `null` until the session's first accepted push there
+  ([backend/AUTH.md](../../backend/AUTH.md)). A new sign-in is a new session, so all three start at `null`.
 - **What is not a clear.** A re-identify gives the active replica a new id within one session (a push answered
-  `replica-forked`, `replica-foreign` or `gap`, and an epoch change; engine §7.11), and `syncReplica` names the old id
-  until the new one's first accepted push. So the browser counts a clear only when `syncReplica` is none of the
-  replica ids its own store has held that a session can still name (its replicas' and the latest it let go), and
+  `replica-forked`, `replica-foreign` or `gap`, and an epoch change; engine §7.11), and the session names the old id
+  until the new one's first accepted push. So a store counts a clear only when its product's replica there is none of the
+  replica ids it has held that a session can still name (its replicas' and the latest it let go), and
   says nothing on `null`.
 
 ## §8 The domain on the web

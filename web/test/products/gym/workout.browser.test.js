@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { GymProduct } from '../../../../packages/api-contract/sync/reference/gym/product.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { registry } from '../../../src/platform/sync/schema.js';
+import { registry } from '../../../src/products/gym/registry.js';
 import { SeedExercises } from '../../../src/products/gym/domain/seedExercises.js';
 import { withBrowserErrors } from '../roadmap/browserFixture.js';
 import { browserWith, ledger, loggable, steps, engineOpen, said } from './workoutFixture.mjs';
@@ -144,7 +144,7 @@ test('Chromium: a plan edit another tab made stale is refused, its draft kept, a
 
 test('Chromium: a set logged with no connection is kept through a reload and sent when there is one', async (t) => {
   const { context, tab } = await browserWith(t);
-  await context.route('**/v1/sync/push', (route) => route.abort('internetdisconnected'));
+  await context.route('**/gym/v1/sync/push', (route) => route.abort('internetdisconnected'));
   const page = await tab();
   await page.getByRole('button', { name: 'Empty workout', exact: true }).click();
   await page.getByPlaceholder(/Search/).fill('back squat');
@@ -164,8 +164,8 @@ test('Chromium: a set logged with no connection is kept through a reload and sen
   let state = ServerState.empty({ epoch: 'gym-live', accounts: { A: { name: 'A' } } });
   state.product.seeds = Object.fromEntries(SeedExercises.all.map((seed) => [String(seed.id.record), seed.fields()]));
   const answered = [];
-  await context.unroute('**/v1/sync/push');
-  await context.route('**/v1/sync/push', (route) => {
+  await context.unroute('**/gym/v1/sync/push');
+  await context.route('**/gym/v1/sync/push', (route) => {
     const request = JSON.parse(route.request().postData() ?? '{}');
     const out = push({ state, registry, product: new GymProduct(), account: 'A', request, serverNow: Date.now() });
     state = out.state;

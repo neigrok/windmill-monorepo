@@ -8,21 +8,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomInt } from 'node:crypto';
 import { register } from 'node:module';
-import { hello } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
-import { Id } from '../../../../src/platform/domain-kit/entities.js';
-import { ActionRunner, EngineReplica } from '../../../../src/platform/domain-kit/runner.js';
-import { FixedZone } from '../../../../src/platform/domain-kit/time.js';
-import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
-import { registry } from '../../../../src/platform/sync/schema.js';
-import { CoachMessage, CoachPictureRow, CoachProposal, CoachThread, Conversation, EndTurn, MintProposal, OpenTurn, WithdrawTurn } from '../../../../src/products/roadmap/domain/conversation.js';
-import { CreateRoadmap, CreateSubtree, DeleteRoadmap, WriteRoadmap } from '../../../../src/products/roadmap/domain/roadmaps.js';
-import { ChangeStep } from '../../../../src/products/roadmap/domain/steps.js';
-import { MarkStep } from '../../../../src/products/roadmap/domain/progress.js';
-import { environment } from '../../../platform/sync/fakes.js';
-import { browserWith } from '../../gym/harness.mjs';
+import { hello } from '../../../../packages/api-contract/sync/reference/server/pull.js';
+import { Id } from '../../../src/platform/domain-kit/entities.js';
+import { ActionRunner, EngineReplica } from '../../../src/platform/domain-kit/runner.js';
+import { FixedZone } from '../../../src/platform/domain-kit/time.js';
+import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
+import { ROADMAP_RAILS } from '../../../src/products/roadmap/rails.js';
+import { registry } from '../../../src/products/roadmap/registry.js';
+import { CoachMessage, CoachPictureRow, CoachProposal, CoachThread, Conversation, EndTurn, MintProposal, OpenTurn, WithdrawTurn } from '../../../src/products/roadmap/domain/conversation.js';
+import { CreateRoadmap, CreateSubtree, DeleteRoadmap, WriteRoadmap } from '../../../src/products/roadmap/domain/roadmaps.js';
+import { ChangeStep } from '../../../src/products/roadmap/domain/steps.js';
+import { MarkStep } from '../../../src/products/roadmap/domain/progress.js';
+import { environment } from '../../platform/sync/fakes.js';
+import { signIn } from '../../platform/sync/signIn.js';
+import { browserWith } from '../gym/harness.mjs';
 
 // Coach's own code, loaded where the browser keeps a row of its, reads its prompt as Vite hands it over.
-register('../../../jsxLoader.mjs', import.meta.url);
+register('../../jsxLoader.mjs', import.meta.url);
 
 const note = { nodes: ['n2'], edges: [['n1', 'n2']], revived: [], names: [{ id: 'n1', name: 'Read the wind' }] };
 
@@ -52,21 +54,21 @@ async function device(t, { holdsRoadmaps }) {
 const roadmapDue = (result) => result.due.find((question) => question.product === 'roadmap');
 
 test('signed out, the browser’s roadmaps meet an account that holds roadmaps: the question names each standing one, in the order they were made, and a subtree’s work is its root’s', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
+  const accountAnswers = await import('../../../src/products/roadmap/accountAnswers.js');
   const { engine, runner, plant } = await device(t, { holdsRoadmaps: true });
   const sail = await plant('Learn to sail', ['Read the wind']);
   await plant('  ');
   const gone = await plant('Learn to row');
   assert.equal((await runner.runAct(new DeleteRoadmap(gone.tree))).kind, 'committed');
   assert.equal((await runner.runAct(new CreateSubtree(sail.tree, sail.steps['Read the wind']))).kind, 'committed');
-  const result = await engine.signIn('A');
+  const result = await signIn(engine, 'A');
   const due = roadmapDue(result);
   const told = [];
-  const words = await accountChange.signInWords(engine, due, (name, props) => told.push([name, props]));
+  const words = await accountAnswers.signInWords(engine, due, (name, props) => told.push([name, props]));
   words.onStep('shown');
   words.onStep('add');
   words.onStep('unknown');
-  assert.deepEqual({ complete: result.complete, adoption: accountChange.adoptionAnswer(engine, due), words: { ...words, onStep: typeof words.onStep }, told }, {
+  assert.deepEqual({ complete: result.complete, adoption: accountAnswers.adoptionAnswer(engine, due), words: { ...words, onStep: typeof words.onStep }, told }, {
     complete: false,
     adoption: null,
     words: {
@@ -81,18 +83,18 @@ test('signed out, the browser’s roadmaps meet an account that holds roadmaps: 
 });
 
 test('one roadmap is asked of in the singular, and work that changes no roadmap the list holds is added without asking', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
+  const accountAnswers = await import('../../../src/products/roadmap/accountAnswers.js');
   const one = await device(t, { holdsRoadmaps: true });
   await one.plant('Learn to sail');
-  const asked = roadmapDue(await one.engine.signIn('A'));
-  const words = await accountChange.signInWords(one.engine, asked, () => {});
+  const asked = roadmapDue(await signIn(one.engine, 'A'));
+  const words = await accountAnswers.signInWords(one.engine, asked, () => {});
 
   const none = await device(t, { holdsRoadmaps: true });
   const gone = await none.plant('Learn to row');
   assert.equal((await none.runner.runAct(new DeleteRoadmap(gone.tree))).kind, 'committed');
-  const unseen = roadmapDue(await none.engine.signIn('A'));
-  assert.deepEqual({ lead: words.lead, items: words.items, note: words.note, asked: accountChange.adoptionAnswer(one.engine, asked),
-    unseen: accountChange.adoptionAnswer(none.engine, unseen) }, {
+  const unseen = roadmapDue(await signIn(none.engine, 'A'));
+  assert.deepEqual({ lead: words.lead, items: words.items, note: words.note, asked: accountAnswers.adoptionAnswer(one.engine, asked),
+    unseen: accountAnswers.adoptionAnswer(none.engine, unseen) }, {
     lead: '1 roadmap on this browser can join your account.', items: ['Learn to sail'], note: 'Choosing Discard removes this browser roadmap.',
     asked: null, unseen: 'add',
   });
@@ -108,7 +110,7 @@ async function answered(runner, tree, question = 'Where do I start?') {
 }
 
 test('signed out, Coach’s conversations beside the browser’s roadmaps: the question counts both in one sentence (10.4), one made and withdrawn is not counted, and each step is told with both counts', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
+  const accountAnswers = await import('../../../src/products/roadmap/accountAnswers.js');
   const { engine, runner, plant } = await device(t, { holdsRoadmaps: true });
   const sail = await plant('Learn to sail', ['Read the wind']);
   await plant('Learn to row');
@@ -118,12 +120,12 @@ test('signed out, Coach’s conversations beside the browser’s roadmaps: the q
   const { thread, person, coach } = withdrawn.result;
   const turn = { thread: new Id(thread, CoachThread), person: new Id(person, CoachMessage), coach: new Id(coach, CoachMessage) };
   assert.equal((await runner.runAct(new WithdrawTurn(turn))).kind, 'committed');
-  const due = roadmapDue(await engine.signIn('A'));
+  const due = roadmapDue(await signIn(engine, 'A'));
   const told = [];
-  const words = await accountChange.signInWords(engine, due, (name, props) => told.push([name, props]));
+  const words = await accountAnswers.signInWords(engine, due, (name, props) => told.push([name, props]));
   words.onStep('shown');
   words.onStep('discard');
-  assert.deepEqual({ adoption: accountChange.adoptionAnswer(engine, due), words: { ...words, onStep: typeof words.onStep }, told }, {
+  assert.deepEqual({ adoption: accountAnswers.adoptionAnswer(engine, due), words: { ...words, onStep: typeof words.onStep }, told }, {
     adoption: null,
     words: {
       title: 'Add to your account?',
@@ -137,27 +139,48 @@ test('signed out, Coach’s conversations beside the browser’s roadmaps: the q
   });
 });
 
+test('asked with another product’s work, roadmap counts its own kind by kind, its roadmaps by name; a roadmap made and deleted here is counted by its changes', async (t) => {
+  const accountAnswers = await import('../../../src/products/roadmap/accountAnswers.js');
+  const { engine, runner, plant } = await device(t, { holdsRoadmaps: true });
+  const gone = await plant('Learn to row');
+  assert.equal((await runner.runAct(new DeleteRoadmap(gone.tree))).kind, 'committed');
+  const deleted = await accountAnswers.signInWork(engine, roadmapDue(await signIn(engine, 'A')), () => {});
+
+  const sail = await plant('Learn to sail');
+  await plant('Learn to swim');
+  await answered(runner, sail.tree);
+  const told = [];
+  const work = await accountAnswers.signInWork(engine, roadmapDue(await signIn(engine, 'A')), (name, props) => told.push([name, props]));
+  work.onStep('shown');
+
+  assert.deepEqual({ deleted: { items: deleted.items, total: deleted.total }, work: { items: work.items, total: work.total }, told }, {
+    deleted: { items: [{ label: '2 changes' }], total: 2 },
+    work: { items: [{ label: '2 roadmaps', detail: 'Learn to sail · Learn to swim' }, { label: '1 conversation' }], total: 3 },
+    told: [['roadmap_signin', { step: 'shown', roadmaps: '2-5', conversations: '1' }]],
+  });
+});
+
 test('signed out, work that holds conversations and no roadmap of the browser’s own is added without asking (roadmap-on-the-engine §5)', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
+  const accountAnswers = await import('../../../src/products/roadmap/accountAnswers.js');
   const { engine, runner } = await device(t, { holdsRoadmaps: true });
   await answered(runner, null, 'What should I learn?');
-  const due = roadmapDue(await engine.signIn('A'));
-  assert.deepEqual({ count: due.count, adoption: accountChange.adoptionAnswer(engine, due) }, { count: { coachMessage: 2, coachThread: 1 }, adoption: 'add' });
+  const due = roadmapDue(await signIn(engine, 'A'));
+  assert.deepEqual({ count: due.count, adoption: accountAnswers.adoptionAnswer(engine, due) }, { count: { coachMessage: 2, coachThread: 1 }, adoption: 'add' });
 });
 
 test('an account that holds no roadmaps takes the browser’s without a question', async (t) => {
   const { engine, plant } = await device(t, { holdsRoadmaps: false });
   await plant('Learn to sail');
-  const result = await engine.signIn('A');
+  const result = await signIn(engine, 'A');
   assert.deepEqual({ complete: result.complete, due: result.due, state: engine.device.activeReplica.meta.state,
     lineage: [...new Set(engine.device.activeReplica.entries().map((entry) => entry.lineage))] },
   { complete: true, due: [], state: 'bound', lineage: ['A'] });
 });
 
 test('at sign-out the question counts the person’s unsent changes of roadmap’s, one an act, and names each roadmap they change with how many', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
+  const accountAnswers = await import('../../../src/products/roadmap/accountAnswers.js');
   const { engine, runner, plant } = await device(t, { holdsRoadmaps: false });
-  assert.equal((await engine.signIn('A')).complete, true);
+  assert.equal((await signIn(engine, 'A')).complete, true);
   const sail = await plant('Learn to sail', ['Read the wind']);
   const row = await plant('Learn to row');
   assert.equal((await runner.runAct(new ChangeStep(sail.tree, sail.steps['Read the wind'], { description: 'Watch the water' }))).kind, 'committed');
@@ -165,7 +188,7 @@ test('at sign-out the question counts the person’s unsent changes of roadmap�
   engine.online = false;
   const question = await engine.beginSignOut();
   const told = [];
-  const words = await accountChange.signOutWords(engine, question, (name, props) => told.push([name, props]));
+  const words = await accountAnswers.signOutWords(engine, question, (name, props) => told.push([name, props]));
   words.onStep('shown');
   words.onStep('keep');
   words.onStep('add');
@@ -183,19 +206,19 @@ test('at sign-out the question counts the person’s unsent changes of roadmap�
 });
 
 test('a new roadmap is one change, its record and its first words one act, and so is a gesture composed over a roadmap’s steps and its marks', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
+  const accountAnswers = await import('../../../src/products/roadmap/accountAnswers.js');
   const { engine, runner, plant } = await device(t, { holdsRoadmaps: false });
-  assert.equal((await engine.signIn('A')).complete, true);
+  assert.equal((await signIn(engine, 'A')).complete, true);
   const sail = await plant('Learn to sail', ['Read the wind']);
   const step = sail.steps['Read the wind'];
   engine.online = false;
   const made = await engine.beginSignOut();
-  const madeWords = await accountChange.signOutWords(engine, made);
+  const madeWords = await accountAnswers.signOutWords(engine, made);
   await engine.cancelSignOut();
   const composed = await runner.runComposed([new ChangeStep(sail.tree, step, { description: 'Watch the water' }), new MarkStep(sail.tree, step, 'complete')]);
   const scopes = new Set(engine.device.activeReplica.entries().slice(2).map((entry) => entry.scope));
   const both = await engine.beginSignOut();
-  const bothWords = await accountChange.signOutWords(engine, both);
+  const bothWords = await accountAnswers.signOutWords(engine, both);
   assert.deepEqual({ made: [made.unsent, madeWords.lead, madeWords.items], composed: composed.kind, scopes: scopes.size,
     both: [both.unsent, bothWords.lead, bothWords.items] }, {
     made: [2, '1 change hasn’t reached your account.', ['Learn to sail · 1 change']],
@@ -206,32 +229,32 @@ test('a new roadmap is one change, its record and its first words one act, and s
 });
 
 test('a sign-out question that counts nothing, or another product’s change, keeps the shell’s words', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
+  const accountAnswers = await import('../../../src/products/roadmap/accountAnswers.js');
   const { engine, plant } = await device(t, { holdsRoadmaps: false });
-  assert.equal((await engine.signIn('A')).complete, true);
+  assert.equal((await signIn(engine, 'A')).complete, true);
   engine.online = false;
   const clean = await engine.beginSignOut();
-  const cleanWords = await accountChange.signOutWords(engine, clean);
+  const cleanWords = await accountAnswers.signOutWords(engine, clean);
   await engine.cancelSignOut();
   await plant('Learn to sail');
   const roadmapOnly = await engine.beginSignOut();
   const foreign = { ...roadmapOnly, unsent: roadmapOnly.unsent + 1, pending: 1, counted: [...roadmapOnly.counted, 'device:journal:claim:digest'] };
-  assert.deepEqual({ clean: cleanWords, foreign: await accountChange.signOutWords(engine, foreign), mine: (await accountChange.signOutWords(engine, roadmapOnly))?.title },
+  assert.deepEqual({ clean: cleanWords, foreign: await accountAnswers.signOutWords(engine, foreign), mine: (await accountAnswers.signOutWords(engine, roadmapOnly))?.title },
     { clean: null, foreign: null, mine: 'Keep unsent changes?' });
 });
 
 for (const choice of ['keep', 'discard']) {
   test(`signing out with ${choice === 'keep' ? 'Keep' : 'Discard'} leaves no landing note, no row saying the device made a roadmap and no told notice on the device`, async (t) => {
-    const { forgetReplicaRoom } = await import('../../../../src/products/roadmap/carry/accountChange.js');
+    const { forgetReplicaRoom } = await import('../../../src/products/roadmap/accountAnswers.js');
     const { engine } = await device(t, { holdsRoadmaps: false });
-    await engine.signIn('A');
+    await signIn(engine, 'A');
     await engine.write(null, (device) => Object.assign(device.activeReplica.deviceRows('roadmap'), { 'landing:t_0000000000000001': note, 'made:t_0000000000000001': {} }));
     globalThis.window.localStorage.setItem('windmill:roadmap:kept-told', JSON.stringify(['notice:g1/0']));
     await engine.finishSignOut({ choice });
     await engine.write(null, (device) => Object.assign(device.activeReplica.deviceRows('roadmap'), { 'landing:t_0000000000000002': note, 'made:t_0000000000000002': {} }));
     const rowsOf = async () => (await engine.store.read()).device.replicas.map((replica) => [replica.meta.state, replica.device.roadmap ?? {}]);
     const before = await rowsOf();
-    await forgetReplicaRoom({ engine });
+    await forgetReplicaRoom(engine);
     assert.deepEqual({ before, after: await rowsOf(), told: globalThis.window.localStorage.getItem('windmill:roadmap:kept-told') }, {
       before: choice === 'keep'
         ? [['anon', { 'landing:t_0000000000000002': note, 'made:t_0000000000000002': {} }], ['dormant', { 'landing:t_0000000000000001': note, 'made:t_0000000000000001': {} }]]
@@ -242,23 +265,18 @@ for (const choice of ['keep', 'discard']) {
   });
 }
 
-// The old bundle's stores and the account sweep, on a browser that ran the old bundle: its localStorage lists its keys and
-// its IndexedDB holds the old sync database, as a browser's do. Each account's other devices reach one model server.
+// The account sweep, on a browser whose localStorage lists its keys as a browser's does. Each account's other devices reach
+// one model server.
 
 const { IDBFactory, IDBKeyRange } = await import('fake-indexeddb');
-const { ServerState } = await import('../../../../../packages/api-contract/sync/reference/server/state.js');
-const { pull, push } = await import('../../../../../packages/api-contract/sync/reference/server/pull.js').then(async (pulling) => ({ ...pulling, ...await import('../../../../../packages/api-contract/sync/reference/server/push.js') }));
-const { RoadmapProduct } = await import('../../../../../packages/api-contract/sync/reference/roadmap/product.js');
-const { FakeChannels, FakeLocks } = await import('../../../platform/sync/fakes.js');
-const { roadmapRegistry } = await import('../domain/vectors.js');
-const { RoadmapScopes } = await import('../../../../src/products/roadmap/domain/roadmapRules.js');
-const { Roadmap, RoadmapMeta, SetVisibility } = await import('../../../../src/products/roadmap/domain/roadmaps.js');
-const { CarryOver } = await import('../../../../src/products/roadmap/carry/CarryOver.js');
-const { OldStores } = await import('../../../../src/products/roadmap/carry/OldStores.js');
-const { Complete } = await import('../../../../src/products/roadmap/domain/progress.js');
-const { LocalTreeRegistry } = await import('../../../../src/products/roadmap/persistence/LocalTreeRegistry.js');
-const { plantOldStores } = await import('./oldStoresFixture.js');
-const { SyncStore } = await import('../../../../src/products/roadmap/carry/oldFormat/SyncStore.js');
+const { ServerState } = await import('../../../../packages/api-contract/sync/reference/server/state.js');
+const { pull, push } = await import('../../../../packages/api-contract/sync/reference/server/pull.js').then(async (pulling) => ({ ...pulling, ...await import('../../../../packages/api-contract/sync/reference/server/push.js') }));
+const { RoadmapProduct } = await import('../../../../packages/api-contract/sync/reference/roadmap/product.js');
+const { FakeChannels, FakeLocks } = await import('../../platform/sync/fakes.js');
+const { roadmapRegistry } = await import('./domain/vectors.js');
+const { RoadmapScopes } = await import('../../../src/products/roadmap/domain/roadmapRules.js');
+const { Roadmap, RoadmapMeta, SetVisibility } = await import('../../../src/products/roadmap/domain/roadmaps.js');
+const { Complete } = await import('../../../src/products/roadmap/domain/progress.js');
 
 class Server {
   constructor() {
@@ -299,35 +317,21 @@ function keyedStorage() {
   return storage;
 }
 
-// One browser that ran the old bundle, its storage the new bundle's engine shares.
-function oldBrowser(t) {
-  const storage = keyedStorage();
-  const listening = { addEventListener() {}, removeEventListener() {} };
-  const page = { indexedDB: new IDBFactory(), window: { localStorage: storage, ...listening }, localStorage: storage, document: { visibilityState: 'visible', ...listening },
-    WebSocket: NoSocket, fetch: async () => { throw new TypeError('no network in the old bundle'); } };
-  for (const [key, value] of Object.entries(page)) {
-    const prior = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-    t.after(() => {
-      if (prior) Object.defineProperty(globalThis, key, prior);
-      else delete globalThis[key];
-    });
-  }
-  return { storage, engines: new IDBFactory(), locks: new FakeLocks(), channels: new FakeChannels() };
-}
+// A browser of its own: storage, locks and channels.
+const ownDisk = () => ({ engines: new IDBFactory(), locks: new FakeLocks(), channels: new FakeChannels() });
 
-// A tab of the new bundle on `disk`, live over `server`, signed in as `account` or signed out.
+// A tab on `disk`, live over `server`, signed in as `account` or signed out.
 async function tab(t, disk, server, account = null) {
   const transport = {
     account,
     request: async (endpoint, request) => server.answer(endpoint, request, transport.account, () => engine.reading()),
     openLive: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
   };
-  const engine = await BrowserSyncEngine.open({ indexedDB: disk.engines, keyRange: IDBKeyRange, registry: roadmapRegistry, transport, timers: globalThis,
+  const engine = await BrowserSyncEngine.open({ indexedDB: disk.engines, keyRange: IDBKeyRange, storeName: ROADMAP_RAILS.storeName, registry: roadmapRegistry, transport, timers: globalThis,
     now: Date.now, monotonic: () => Math.floor(performance.now()), navigator: { onLine: true, locks: disk.locks, storage: { persist: async () => true } },
     document: null, window: null, leadership: { locks: disk.locks, channel: disk.channels.open }, telemetry: { event() {}, failure() {} } });
   t.after(() => engine.close());
-  if (account) assert.equal((await engine.signIn(account)).complete, true);
+  if (account) assert.equal((await signIn(engine, account)).complete, true);
   await engine.start();
   return engine;
 }
@@ -347,26 +351,6 @@ async function until(engine, seen, what) {
 
 const sent = (engine) => until(engine, () => engine.device.activeReplica.outbox.every((entry) => entry.state === 'acked'), 'every entry acknowledged');
 const titleOf = (engine, tree) => runnerOf(engine).read(RoadmapScopes.tree(tree), (read) => read.repository(RoadmapMeta).all('drawn')[0]?.title ?? null);
-
-// The old bundle's room on a roadmap of `owner`'s the server keeps, its graft as the old server sent it, then changes
-// made offline and never sent: a rename, a new step, a deleted step, a mark and a subtask (6 changes as the room counts).
-const EDITED_OFFLINE = { t_00000000000000a1: ['Learn to row', 'A', 'row-a1-of-A'], t_00000000000000a2: ['Learn to dive', 'A', 'dive-a2-of-A'],
-  t_00000000000000b1: ['Learn to knit', 'B', 'knit-b1-of-B'] };
-async function editedOffline(tree, title, owner) {
-  const [plantedTitle, plantedOwner, fixture] = EDITED_OFFLINE[tree];
-  assert.deepEqual([title, owner], [plantedTitle, plantedOwner], 'a roadmap the fixtures hold');
-  globalThis.window.wmDeviceConfirmation = { owner };
-  await plantOldStores(fixture);
-}
-
-// A one-step roadmap the old bundle planted with nobody signed in.
-function plantedSignedOut(title = 'Learn to sail') {
-  globalThis.window.wmDeviceConfirmation = { owner: null };
-  return plantOldStores(`${title.toLowerCase().replaceAll(' ', '-')}-one-step`);
-}
-
-// The old sync database's roadmaps.
-const oldRecords = async () => (await new SyncStore().treeIds()).sort();
 
 // What the browser keeps beside each roadmap's records, planted for `trees`: the legend and both ledgers.
 function plantResidue(trees) {
@@ -393,21 +377,20 @@ function residue(names) {
 
 for (const answer of ['discard', 'add', 'cancel']) {
   test(`a sign-in answered ${answer === 'cancel' ? 'with Escape' : answer === 'add' ? 'Add' : 'Discard'} ${answer === 'discard' ? 'takes what the browser kept beside the roadmaps its Discard took, once the sign-in completes' : 'keeps what the browser kept beside its roadmaps'}, and leaves every other roadmap’s`, async (t) => {
-    const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
+    const accountAnswers = await import('../../../src/products/roadmap/accountAnswers.js');
     const { engine, plant } = await device(t, { holdsRoadmaps: true });
     globalThis.window.localStorage = keyedStorage();
     const sail = await plant('Learn to sail', ['Read the wind']);
     const other = 't_00000000000000dd';
     plantResidue([sail.tree, other]);
     plantPlace(sail.tree);
-    const due = roadmapDue(await engine.signIn('A'));
-    const words = await accountChange.signInWords(engine, due, () => {});
-    const forgotten = words.onStep(answer);
+    const due = roadmapDue(await signIn(engine, 'A'));
+    const words = await accountAnswers.signInWords(engine, due, () => {});
+    words.onStep(answer);
     await pause(0);
     const asked = residue({ [sail.tree]: 'sail', [other]: 'other' });
-    if (answer === 'cancel') await engine.cancelSignIn('A');
-    else assert.equal((await engine.signIn('A', { decisions: { roadmap: answer }, counted: { roadmap: due.counted } })).complete, true);
-    await forgotten;
+    if (answer === 'cancel') await engine.cancelSignIn(engine.device.meta.session.id);
+    else assert.equal((await signIn(engine, 'A', { decisions: { roadmap: answer }, counted: { roadmap: due.counted } })).complete, true);
     const kept = ['windmill:card:unit', 'windmill:legend:other', 'windmill:milestones:other', 'windmill:return:other', 'windmill:shared:t_00000000000000cc'];
     const all = [...kept, 'windmill:last-place', 'windmill:legend:sail', 'windmill:milestones:sail', 'windmill:return:sail'].sort();
     assert.deepEqual({ asked, answered: residue({ [sail.tree]: 'sail', [other]: 'other' }), state: engine.getSnapshot().state },
@@ -415,113 +398,42 @@ for (const answer of ['discard', 'add', 'cancel']) {
   });
 }
 
-test('at sign-out the question names the account’s roadmaps waiting in the old stores beside its unsent work, and its Discard takes exactly those it counted: what an old tab wrote since, another account’s and the anonymous ones stay', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
-  const disk = oldBrowser(t);
-  const server = new Server();
-  await editedOffline('t_00000000000000a1', 'Learn to row', 'A');
-  await editedOffline('t_00000000000000a2', 'Learn to dive', 'A');
-  await editedOffline('t_00000000000000b1', 'Learn to knit', 'B');
-  const anonymous = await plantedSignedOut();
-  const engine = await tab(t, disk, server, 'A');
-  engine.setOnline(false);
-  assert.equal((await runnerOf(engine).runAct(new CreateRoadmap('Learn to swim'))).kind, 'committed');
-  const question = await engine.beginSignOut();
-  const told = [];
-  const words = await accountChange.signOutWords(engine, question, (name, props) => told.push([name, props]));
-  assert.deepEqual({ lead: words.lead, items: words.items, note: words.note }, {
-    lead: '13 changes haven’t reached your account.',
-    items: ['Learn to swim · 1 change', 'Learn to row · 6 changes', 'Learn to dive · 6 changes'],
-    note: 'Keep them for your next sign-in. Discard removes them from this browser.',
-  });
-  await plantOldStores('dive-a2-renamed-by-an-old-tab', { only: 'records' });
-  words.onStep('discard');
-  assert.equal((await engine.finishSignOut({ choice: 'discard', counted: question.counted })).complete, true);
-  await accountChange.forgetReplicaRoom({ engine, previous: 'A', track: (name, props) => told.push([name, props]) });
-  assert.deepEqual({ old: await oldRecords(), rows: Object.keys(new LocalTreeRegistry().entries()).sort(), told }, {
-    old: ['t_00000000000000a2', 't_00000000000000b1', anonymous].sort(),
-    rows: ['t_00000000000000a2', 't_00000000000000b1', anonymous].sort(),
-    told: [['roadmap_signout', { step: 'discard', changes: '6-20' }], ['roadmap_carry', { stage: 'discarded', roadmaps: '1' }]],
-  });
-});
-
-test('a sign-out question with nothing unsent in the replica still names the account’s waiting roadmaps, and its Keep takes none of them', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
-  const disk = oldBrowser(t);
-  const server = new Server();
-  await editedOffline('t_00000000000000a1', 'Learn to row', 'A');
-  const engine = await tab(t, disk, server, 'A');
-  engine.setOnline(false);
-  const question = await engine.beginSignOut();
-  const words = await accountChange.signOutWords(engine, question, () => {});
-  assert.deepEqual({ unsent: question.unsent, lead: words.lead, items: words.items }, { unsent: 0, lead: '6 changes haven’t reached your account.', items: ['Learn to row · 6 changes'] });
-  words.onStep('keep');
-  assert.equal((await engine.finishSignOut({ choice: 'keep' })).complete, true);
-  await accountChange.forgetReplicaRoom({ engine, previous: 'A' });
-  assert.deepEqual(await oldRecords(), ['t_00000000000000a1']);
-});
-
-test('a Discard its question did not word, in the shell’s words, takes no old store; an account’s closure takes every old roadmap whose row names it', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
-  const disk = oldBrowser(t);
-  const server = new Server();
-  await editedOffline('t_00000000000000a1', 'Learn to row', 'A');
-  await editedOffline('t_00000000000000b1', 'Learn to knit', 'B');
-  const anonymous = await plantedSignedOut();
-  const engine = await tab(t, disk, server, 'A');
-  engine.setOnline(false);
-  const asked = await engine.beginSignOut();
-  const words = await accountChange.signOutWords(engine, { ...asked, counted: [...asked.counted, 'device:journal:claim:digest'] }, () => {});
-  assert.equal((await engine.finishSignOut({ choice: 'discard', counted: asked.counted })).complete, true);
-  await accountChange.forgetReplicaRoom({ engine, previous: 'A' });
-  const unworded = await oldRecords();
-  engine.transport.account = 'A';
-  assert.equal((await engine.signIn('A')).complete, true);
-  await engine.write(null, (device) => { device.meta.closingAccount = { account: 'A', sessionId: 'session-a' }; });
-  assert.equal((await engine.finishSignOut({ choice: 'discard' })).complete, true);
-  await accountChange.forgetReplicaRoom({ engine, previous: 'A' });
-  assert.deepEqual({ words, unworded, closed: await oldRecords() },
-    { words: null, unworded: ['t_00000000000000a1', 't_00000000000000b1', anonymous].sort(), closed: ['t_00000000000000b1', anonymous].sort() });
-});
-
 for (const leaving of ['keep', 'discard', 'closure']) {
   test(`${leaving === 'closure' ? 'an account’s closure' : `a sign-out with ${leaving === 'keep' ? 'Keep' : 'Discard'}`} leaves no legend, ledger, last place or share residue of the account’s roadmaps in localStorage, and the anonymous roadmaps’ stay`, async (t) => {
-    const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
-    const disk = oldBrowser(t);
-    const server = new Server();
-    const anonymous = await plantedSignedOut();
-    const engine = await tab(t, disk, server, 'A');
+    const accountAnswers = await import('../../../src/products/roadmap/accountAnswers.js');
+    browserWith();
+    globalThis.window.localStorage = keyedStorage();
+    const engine = await tab(t, ownDisk(), new Server(), 'A');
     engine.setOnline(false);
     const made = await runnerOf(engine).runAct(new CreateRoadmap('Learn to swim'));
     const mine = String(made.result.tree);
-    plantResidue([mine, 't_00000000000000a1', anonymous]);
+    plantResidue([mine, 't_00000000000000a1']);
     plantPlace(mine);
-    const before = residue({ [mine]: 'mine', t_00000000000000a1: 'other', [anonymous]: 'anonymous' });
+    const before = residue({ [mine]: 'mine', t_00000000000000a1: 'other' });
+
     if (leaving === 'closure') await engine.write(null, (device) => { device.meta.closingAccount = { account: 'A', sessionId: 'session-a' }; });
     assert.equal((await engine.finishSignOut({ choice: leaving === 'keep' ? 'keep' : 'discard' })).complete, true);
     const signedOut = await runnerOf(engine).runAct(new CreateRoadmap('Learn to float'));
     plantResidue([String(signedOut.result.tree)]);
-    await accountChange.forgetReplicaRoom({ engine, previous: 'A' });
-    assert.deepEqual({ before, after: residue({ [mine]: 'mine', t_00000000000000a1: 'other', [anonymous]: 'anonymous', [String(signedOut.result.tree)]: 'float' }), old: await oldRecords() }, {
-      before: ['windmill:card:unit', 'windmill:last-place', 'windmill:legend:anonymous', 'windmill:legend:mine', 'windmill:legend:other', 'windmill:milestones:anonymous',
-        'windmill:milestones:mine', 'windmill:milestones:other', 'windmill:return:anonymous', 'windmill:return:mine', 'windmill:return:other', 'windmill:shared:t_00000000000000cc'],
-      after: ['windmill:legend:anonymous', 'windmill:legend:float', 'windmill:milestones:anonymous', 'windmill:milestones:float',
-        'windmill:return:anonymous', 'windmill:return:float'],
-      old: [anonymous],
+    await accountAnswers.forgetReplicaRoom(engine);
+
+    assert.deepEqual({ before, after: residue({ [mine]: 'mine', t_00000000000000a1: 'other', [String(signedOut.result.tree)]: 'float' }) }, {
+      before: ['windmill:card:unit', 'windmill:last-place', 'windmill:legend:mine', 'windmill:legend:other', 'windmill:milestones:mine',
+        'windmill:milestones:other', 'windmill:return:mine', 'windmill:return:other', 'windmill:shared:t_00000000000000cc'],
+      after: ['windmill:legend:float', 'windmill:milestones:float', 'windmill:return:float'],
     });
   });
 }
 
 test('signed out, work on another’s public roadmap is named by its changes as this browser showed it, never by the name another account’s replica holds on this shared browser, and the Discard takes what it named', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
-  const disk = oldBrowser(t);
+  const accountAnswers = await import('../../../src/products/roadmap/accountAnswers.js');
   const server = new Server();
-  const phone = await tab(t, { engines: new IDBFactory(), locks: new FakeLocks(), channels: new FakeChannels() }, server, 'C');
+  const phone = await tab(t, ownDisk(), server, 'C');
   const made = await runnerOf(phone).runAct(new CreateRoadmap('Open water', { steps: [{ key: 'float', label: 'Float' }], links: [] }));
   assert.equal((await runnerOf(phone).runAct(new SetVisibility(String(made.result.tree), 'public'))).kind, 'committed');
   await sent(phone);
   const tree = String(made.result.tree);
-  const engine = await tab(t, disk, server, 'C');
+  const engine = await tab(t, ownDisk(), server, 'C');
   await engine.subscribe(RoadmapScopes.tree(tree));
   await until(engine, () => titleOf(engine, tree) === 'Open water', 'the roadmap on the shared browser');
   engine.setOnline(false);
@@ -533,206 +445,22 @@ test('signed out, work on another’s public roadmap is named by its changes as 
   await until(engine, () => titleOf(engine, tree) === 'Open water', 'the public roadmap, signed out');
   assert.equal((await runnerOf(engine).runAct(Complete(tree, made.result.steps.float))).kind, 'committed');
   assert.equal((await runnerOf(engine).runAct(new CreateRoadmap('Learn to sail'))).kind, 'committed');
-  const other = await tab(t, { engines: new IDBFactory(), locks: new FakeLocks(), channels: new FakeChannels() }, server, 'B');
+  const other = await tab(t, ownDisk(), server, 'B');
   assert.equal((await runnerOf(other).runAct(new CreateRoadmap('Learn to knit'))).kind, 'committed');
   await sent(other);
   engine.transport.account = 'B';
-  const due = roadmapDue(await engine.signIn('B'));
-  const words = await accountChange.signInWords(engine, due, () => {});
+  const due = roadmapDue(await signIn(engine, 'B'));
+  const words = await accountAnswers.signInWords(engine, due, () => {});
   assert.deepEqual({ dormant: engine.device.replicas.some((replica) => replica.meta.state === 'dormant' && JSON.stringify(replica.outbox).includes('Secret plan')),
-    adoption: accountChange.adoptionAnswer(engine, due), lead: words.lead, items: words.items, note: words.note, secret: JSON.stringify(words).includes('Secret plan') }, {
+    adoption: accountAnswers.adoptionAnswer(engine, due), lead: words.lead, items: words.items, note: words.note, secret: JSON.stringify(words).includes('Secret plan') }, {
     dormant: true, adoption: null, lead: '1 roadmap on this browser can join your account.', items: ['Open water · 1 change', 'Learn to sail'],
     note: 'Choosing Discard removes this browser roadmap.', secret: false,
   });
-  assert.equal((await engine.signIn('B', { decisions: { roadmap: 'discard' }, counted: { roadmap: due.counted } })).complete, true);
+  assert.equal((await signIn(engine, 'B', { decisions: { roadmap: 'discard' }, counted: { roadmap: due.counted } })).complete, true);
   assert.deepEqual(engine.device.activeReplica.entries().filter((entry) => engine.registry.productOfRef(entry.scope) === 'roadmap').length, 0);
 });
 
-test('a sign-in’s Discard takes the old stores of each roadmap the carry-over carried into the work it counted, the one deleted since among them, while they hold what the question saw, so no later sign-out brings it back; one an old tab wrote since the question, and one it never counted, stay', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
-  const disk = oldBrowser(t);
-  const server = new Server();
-  const phone = await tab(t, { engines: new IDBFactory(), locks: new FakeLocks(), channels: new FakeChannels() }, server, 'A');
-  assert.equal((await runnerOf(phone).runAct(new CreateRoadmap('Learn to knot'))).kind, 'committed');
-  await sent(phone);
-  const sail = await plantedSignedOut('Learn to sail');
-  const swim = await plantedSignedOut('Learn to swim');
-  const dive = await plantedSignedOut('Learn to dive');
-  await editedOffline('t_00000000000000b1', 'Learn to knit', 'B');
-  const engine = await tab(t, disk, server);
-  const told = [];
-  const reported = [];
-  const carry = new CarryOver({ session: { getSnapshot: () => ({ engine, ready: true }), subscribe: () => () => {} }, locks: disk.locks,
-    report: (operation, error, tags) => reported.push({ operation, tags }), track: () => {} });
-  carry.start();
-  t.after(() => carry.stop());
-  const settled = async () => {
-    await until(engine, () => carry.binding === engine.activeBinding(), 'the carry-over taking up the active replica');
-    for (let running = null; running !== carry.running;) {
-      running = carry.running;
-      await running;
-    }
-  };
-  const listed = () => runnerOf(engine).read(RoadmapScopes.account, (read) => read.repository(Roadmap).all('drawn').map((roadmap) => titleOf(engine, roadmap.id.record)).sort());
-  await settled();
-  const carried = listed();
-  assert.equal((await runnerOf(engine).runAct(new DeleteRoadmap(dive))).kind, 'committed');
-  engine.transport.account = 'A';
-  const due = roadmapDue(await engine.signIn('A'));
-  const words = await accountChange.signInWords(engine, due, (name, props) => told.push([name, props]), { report: (operation, error, tags) => reported.push({ operation, tags }) });
-  await plantOldStores('learn-to-swim-one-step-renamed-by-an-old-tab', { only: 'records' });
-  const forgotten = words.onStep('discard');
-  assert.equal((await engine.signIn('A', { decisions: { roadmap: 'discard' }, counted: { roadmap: due.counted } })).complete, true);
-  await forgotten;
-  await settled();
-  const discarded = { old: await oldRecords(), rows: Object.keys(new LocalTreeRegistry().entries()).sort() };
-  assert.equal((await engine.finishSignOut({ choice: 'keep' })).complete, true);
-  engine.transport.account = null;
-  await settled();
-  assert.deepEqual({ carried, items: words.items, discarded, signedOut: listed(), told, reported }, {
-    carried: ['Learn to dive', 'Learn to sail', 'Learn to swim'],
-    items: ['Learn to sail', 'Learn to swim'],
-    discarded: { old: [swim, 't_00000000000000b1'].sort(), rows: [swim, 't_00000000000000b1'].sort() },
-    signedOut: ['Learn to swim'],
-    told: [['roadmap_signin', { step: 'discard', roadmaps: '2-5', conversations: '0' }], ['roadmap_carry', { stage: 'discarded', roadmaps: '2-5' }]],
-    reported: [],
-  });
-});
-
-// A tab's carry-over, started as the app starts it, with what it tells; `settled` waits for its runs to be done.
-function carryingOn(t, disk, engine) {
-  const tracked = [];
-  const carry = new CarryOver({ session: { getSnapshot: () => ({ engine, ready: true }), subscribe: () => () => {} }, locks: disk.locks,
-    report: () => {}, track: (name, props) => tracked.push({ name, ...props }) });
-  carry.start();
-  t.after(() => carry.stop());
-  const settled = async () => {
-    await until(engine, () => carry.binding === engine.activeBinding(), 'the carry-over taking up the active replica');
-    for (let running = null; running !== carry.running;) {
-      running = carry.running;
-      await running;
-    }
-  };
-  return { carry, tracked, settled };
-}
-
-// The old stores of a page that closes as the sign-in completes: they read as the browser's do, and a delete never answers.
-function closingStores() {
-  const stores = new OldStores();
-  stores.discard = () => new Promise(() => {});
-  return stores;
-}
-
-// What the carry-over notes of a sign-in's Discard in this browser's storage.
-const discardNote = (disk) => JSON.parse(disk.storage.getItem('windmill:roadmap:carry-notes') ?? 'null')?.discarded ?? null;
-
-// A browser that carried an old roadmap into the anon replica, asked to sign in as A, who holds a roadmap of its own.
-async function askedToSignIn(t) {
-  const disk = oldBrowser(t);
-  const server = new Server();
-  const phone = await tab(t, ownDisk(), server, 'A');
-  assert.equal((await runnerOf(phone).runAct(new CreateRoadmap('Learn to knot'))).kind, 'committed');
-  await sent(phone);
-  const sail = await plantedSignedOut('Learn to sail');
-  const engine = await tab(t, disk, server);
-  const carrying = carryingOn(t, disk, engine);
-  await carrying.settled();
-  engine.transport.account = 'A';
-  const due = roadmapDue(await engine.signIn('A'));
-  return { disk, server, sail, engine, due, ...carrying };
-}
-
-test('a sign-in’s Discard whose tab closes before its take is done is finished by the next load: the note it leaves names roadmaps by id alone, and no later sign-out brings the roadmap back', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
-  const { disk, server, sail, engine, due, carry } = await askedToSignIn(t);
-  const words = await accountChange.signInWords(engine, due, () => {}, { stores: closingStores() });
-  words.onStep('discard');
-  const noted = discardNote(disk);
-  carry.stop();
-  assert.equal((await engine.signIn('A', { decisions: { roadmap: 'discard' }, counted: { roadmap: due.counted } })).complete, true);
-  await engine.close();
-  const closed = { old: await oldRecords(), noted: discardNote(disk) !== null };
-  const next = await tab(t, disk, server, 'A');
-  const loaded = carryingOn(t, disk, next);
-  await loaded.settled();
-  const finished = { old: await oldRecords(), note: discardNote(disk) };
-  assert.equal((await next.finishSignOut({ choice: 'keep' })).complete, true);
-  next.transport.account = null;
-  await loaded.settled();
-  const fingerprint = noted?.roadmaps?.[sail];
-  assert.deepEqual({ noted: { ...noted, roadmaps: Object.keys(noted?.roadmaps ?? {}) }, fingerprint: /^[\w-]{32}$/.test(fingerprint ?? ''), words: JSON.stringify(noted).includes('Learn to sail'),
-    closed, finished, signedOut: listed(next), discarded: loaded.tracked.filter(({ stage }) => stage === 'discarded') }, {
-    noted: { account: 'A', roadmaps: [sail], trees: [sail] }, fingerprint: true, words: false,
-    closed: { old: [sail], noted: true }, finished: { old: [], note: null }, signedOut: 0,
-    discarded: [{ name: 'roadmap_carry', stage: 'discarded', roadmaps: '1' }],
-  });
-});
-
-test('a sign-in’s Discard the page finishes as its own carry-over runs is finished by one of them at a time, under the carry-over’s lock, and told once', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
-  const disk = oldBrowser(t);
-  const server = new Server();
-  const phone = await tab(t, ownDisk(), server, 'A');
-  assert.equal((await runnerOf(phone).runAct(new CreateRoadmap('Learn to knot'))).kind, 'committed');
-  await sent(phone);
-  await plantedSignedOut('Learn to sail');
-  const stores = new OldStores();
-  const discard = stores.discard.bind(stores);
-  const at = { now: 0, most: 0 };
-  stores.discard = async (taken) => {
-    at.now += 1;
-    at.most = Math.max(at.most, at.now);
-    await pause(50);
-    try { return await discard(taken); } finally { at.now -= 1; }
-  };
-  const engine = await tab(t, disk, server);
-  const tracked = [];
-  const carry = new CarryOver({ session: { getSnapshot: () => ({ engine, ready: true }), subscribe: () => () => {} }, stores, locks: disk.locks,
-    report: () => {}, track: (name, props) => tracked.push({ name, ...props }) });
-  carry.start();
-  t.after(() => carry.stop());
-  const settled = async () => {
-    await until(engine, () => carry.binding === engine.activeBinding(), 'the carry-over taking up the active replica');
-    for (let running = null; running !== carry.running;) {
-      running = carry.running;
-      await running;
-    }
-  };
-  await settled();
-  engine.transport.account = 'A';
-  const due = roadmapDue(await engine.signIn('A'));
-  const words = await accountChange.signInWords(engine, due, (name, props) => tracked.push({ name, ...props }), { stores, locks: disk.locks });
-  const forgotten = words.onStep('discard');
-  assert.equal((await engine.signIn('A', { decisions: { roadmap: 'discard' }, counted: { roadmap: due.counted } })).complete, true);
-  await Promise.all([forgotten, settled()]);
-  assert.deepEqual({ most: at.most, old: await oldRecords(), note: discardNote(disk), discarded: tracked.filter(({ stage }) => stage === 'discarded') },
-    { most: 1, old: [], note: null, discarded: [{ name: 'roadmap_carry', stage: 'discarded', roadmaps: '1' }] });
-});
-
-for (const answer of ['add', 'cancel']) {
-  test(`a sign-in’s Discard the person takes back with ${answer === 'add' ? 'Add' : 'Escape'} lets its note go and takes nothing, and so does a note an Add left behind unheard`, async (t) => {
-    const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
-    const { disk, sail, engine, due, settled, tracked } = await askedToSignIn(t);
-    const words = await accountChange.signInWords(engine, due, () => {}, { stores: closingStores() });
-    words.onStep('discard');
-    const noted = discardNote(disk) !== null;
-    words.onStep(answer);
-    const heard = discardNote(disk);
-    const unheard = await accountChange.signInWords(engine, due, () => {}, { stores: closingStores() });
-    unheard.onStep('discard');
-    if (answer === 'cancel') await engine.cancelSignIn('A');
-    else assert.equal((await engine.signIn('A', { decisions: { roadmap: 'add' }, counted: { roadmap: due.counted } })).complete, true);
-    await settled();
-    const left = discardNote(disk);
-    assert.deepEqual({ noted, heard, left, held: answer === 'add' ? listed(engine) : 0, kept: answer === 'cancel' ? await oldRecords() : [sail],
-      discarded: tracked.filter(({ stage }) => stage === 'discarded') },
-    { noted: true, heard: null, left: null, held: answer === 'add' ? 2 : 0, kept: [sail], discarded: [] });
-  });
-}
-
-// Coach's records, made signed out and taken through each answer to the account and a second browser of it. A browser of
-// its own: storage, locks and channels.
-const ownDisk = () => ({ engines: new IDBFactory(), locks: new FakeLocks(), channels: new FakeChannels() });
+// Coach's records, made signed out and taken through each answer to the account and a second browser of it.
 
 // A pending proposal about `tree` on Coach's answer, minted as Coach's tool host mints one: a rename of `step`, its base
 // left empty, since nothing here applies it.
@@ -772,8 +500,8 @@ for (const answer of ['add', 'discard']) {
     assert.equal((await runnerOf(engine).runAct(new OpenTurn({ about: { treeId: null }, question: 'And after that?' }))).kind, 'committed');
     const before = coachOf(engine);
     engine.transport.account = 'A';
-    const due = roadmapDue(await engine.signIn('A'));
-    assert.equal((await engine.signIn('A', { decisions: { roadmap: answer }, counted: { roadmap: due.counted } })).complete, true);
+    const due = roadmapDue(await signIn(engine, 'A'));
+    assert.equal((await signIn(engine, 'A', { decisions: { roadmap: answer }, counted: { roadmap: due.counted } })).complete, true);
     await sent(engine);
     const second = await tab(t, ownDisk(), server, 'A');
     await until(second, () => listed(second) === (answer === 'add' ? 2 : 1), 'the account’s list on a second browser');
@@ -795,7 +523,7 @@ for (const answer of ['add', 'discard']) {
 }
 
 test('signed out, a conversation beside work on another’s public roadmap: the question counts the browser’s roadmaps, its conversations and the changes to another’s roadmap (10.4)', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
+  const accountAnswers = await import('../../../src/products/roadmap/accountAnswers.js');
   const server = new Server();
   const owner = await tab(t, ownDisk(), server, 'C');
   const made = await runnerOf(owner).runAct(new CreateRoadmap('Open water', { steps: [{ key: 'float', label: 'Float' }], links: [] }));
@@ -812,8 +540,8 @@ test('signed out, a conversation beside work on another’s public roadmap: the 
   assert.equal((await runnerOf(holder).runAct(new CreateRoadmap('Learn to knit'))).kind, 'committed');
   await sent(holder);
   engine.transport.account = 'B';
-  const due = roadmapDue(await engine.signIn('B'));
-  const words = await accountChange.signInWords(engine, due, () => {});
+  const due = roadmapDue(await signIn(engine, 'B'));
+  const words = await accountAnswers.signInWords(engine, due, () => {});
   assert.deepEqual({ lead: words.lead, items: words.items, note: words.note, discard: words.discard }, {
     lead: 'This browser has 1 roadmap, 1 conversation, and 1 change from before you signed in. Your account already has roadmaps. Add them, or discard them from this browser.',
     items: [],
@@ -845,14 +573,14 @@ test('a sign-in’s Discard takes roadmap’s device rows from the browser with 
   await askedWithPhoto(runnerOf(engine), String(made.result.tree));
   const before = coachRows(engine);
   engine.transport.account = 'A';
-  const due = roadmapDue(await engine.signIn('A'));
-  assert.equal((await engine.signIn('A', { decisions: { roadmap: 'discard' }, counted: { roadmap: due.counted } })).complete, true);
+  const due = roadmapDue(await signIn(engine, 'A'));
+  assert.equal((await signIn(engine, 'A', { decisions: { roadmap: 'discard' }, counted: { roadmap: due.counted } })).complete, true);
   assert.deepEqual({ before, after: coachRows(engine), seat: engine.device.activeReplica.meta.state, conversations: coachOf(engine).conversations },
     { before: ['picture', 'runningTurn'], after: [], seat: 'bound', conversations: [] });
 });
 
 test('a sign-out ends each turn the browser marks before it sends what it holds, its finish takes Coach’s rows from the account’s replica, and a browser that keeps none loads nothing of Coach', async (t) => {
-  const { roadmapRoutes: { sync } } = await import('../../../../src/products/roadmap/routes.js');
+  const { roadmapRoutes: { sync } } = await import('../../../src/products/roadmap/routes.js');
   const server = new Server();
   const engine = await tab(t, ownDisk(), server, 'A');
   const made = await runnerOf(engine).runAct(new CreateRoadmap('Learn to sail'));

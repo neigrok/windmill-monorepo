@@ -4,6 +4,7 @@ import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
 import { isAlive, latticeOf, compareRecords } from '../../../../../packages/api-contract/sync/reference/core/rows.js';
 import { Rng } from '../oracle-adapters/fixtures.js';
 import { environment, until } from '../fakes.js';
+import { signIn } from '../signIn.js';
 
 for (let seed = 1; seed <= 20; seed++) {
   test(`IndexedDB runtime replay: seed ${seed}, 80 steps, request/reply loss, duplicate replies, reload, holds and auth expiry`, { timeout: 60_000 }, async (t) => {
@@ -16,7 +17,7 @@ for (let seed = 1; seed <= 20; seed++) {
     };
     let engine = await open();
     t.after(() => engine.close());
-    env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+    env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
     const request = env.transport.request.bind(env.transport);
     for (let step = 0; step < 80; step++) {
       env.timers.time += 1000;
@@ -41,7 +42,7 @@ for (let seed = 1; seed <= 20; seed++) {
         coverage['auth expiry']++;
         env.transport.account = null; engine.kickPull(); await engine.pull();
         assert.equal(engine.device.activeReplica.meta.authPaused, true);
-        env.transport.account = 'A'; await engine.signIn('A');
+        env.transport.account = 'A'; await signIn(engine, 'A');
       }
       if (step % 19 === 0) { coverage.reload++; engine.close(); engine = await open(); }
       engine.kick(); await engine.send(); engine.kickPull(); await engine.pull();
@@ -142,7 +143,7 @@ for (let seed = 1; seed <= 20; seed++) {
       const old = await put(6, { hold: true });
       await put(5, { supersede: [engine.device.activeReplica.entry(old.localIds[0]).gestureId] }); hit('supersede');
       env.transport.account = 'A';
-      assert.equal((await engine.signIn('A')).complete, true); hit('silent add');
+      assert.equal((await signIn(engine, 'A')).complete, true); hit('silent add');
       await until(() => engine.leader); await drain();
       const request = env.transport.request.bind(env.transport);
       await put();
@@ -188,12 +189,12 @@ for (let seed = 1; seed <= 20; seed++) {
         if (fault === '401') env.transport.response = async () => ({ response: { status: 401, body: null }, timing: { send: engine.reading(), recv: engine.reading() } });
         engine.kickPull(); await engine.pull();
         assert.equal(engine.device.activeReplica.meta.authPaused, true); assert.deepEqual(await pulled(), before); hit(fault);
-        env.transport.response = null; env.transport.account = 'A'; await engine.signIn('A');
+        env.transport.response = null; env.transport.account = 'A'; await signIn(engine, 'A');
       }
       await put(); env.transport.account = 'B';
       const beforeMismatch = await pulled(); await engine.send();
       assert.equal(engine.device.activeReplica.meta.authPaused, true); assert.deepEqual(await pulled(), beforeMismatch); hit('account mismatch');
-      env.transport.account = 'A'; await engine.signIn('A'); await drain();
+      env.transport.account = 'A'; await signIn(engine, 'A'); await drain();
       for (const [fault, delta] of [['clock ahead', 600_000], ['clock behind', -600_000]]) {
         const realNow = engine.now;
         engine.now = () => env.timers.time + delta;
@@ -257,7 +258,7 @@ for (let seed = 1; seed <= 20; seed++) {
       env.transport.request = request; await drain();
       const beforeForeign = await pulled();
       await engine.receiveFrame({ op: 'change', scope: 'self/probe', as: 'B', epoch: env.state.epoch, seq: scope.seq + 1, rows: [] });
-      assert.deepEqual(await pulled(), beforeForeign); await engine.signIn('A');
+      assert.deepEqual(await pulled(), beforeForeign); await signIn(engine, 'A');
       const snapshot = (await engine.store.read()).device.toJSON();
       await put(); await drain();
       await engine.write(null, (device) => { const restored = new Device(snapshot); device.replicas = restored.replicas; device.activeReplica = restored.activeReplica; device.meta = restored.meta; });
@@ -297,12 +298,12 @@ for (let seed = 1; seed <= 20; seed++) {
       for (const choice of ['add', 'discard']) {
         await engine.finishSignOut({ choice: 'discard' }); hit('sign-out discard');
         await put();
-        const question = await engine.signIn('A'); assert.equal(question.complete, false); hit('incomplete sign-in');
-        assert.equal((await engine.signIn('A', { decisions: { probe: choice }, counted: { probe: question.due[0].counted } })).complete, true);
+        const question = await signIn(engine, 'A'); assert.equal(question.complete, false); hit('incomplete sign-in');
+        assert.equal((await signIn(engine, 'A', { decisions: { probe: choice }, counted: { probe: question.due[0].counted } })).complete, true);
         hit(`decision ${choice}`); await until(() => engine.leader); await drain();
       }
       await engine.finishSignOut({ choice: 'keep' }); hit('sign-out keep');
-      await engine.signIn('A'); await until(() => engine.leader); await drain();
+      await signIn(engine, 'A'); await until(() => engine.leader); await drain();
       const local = (await engine.store.read()).device.activeReplica;
       assert.equal(scopeDigest(local.confirmedRows('self/probe')), env.state.scope('acct:A/probe').digest);
       assert.ok(!local.known['self/probe']);

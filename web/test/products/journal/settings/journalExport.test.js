@@ -6,6 +6,7 @@ import { buildJournalArchive, exportedPages, journalMarkdown } from '../../../..
 import { savePage, SCOPE } from '../../../../src/products/journal/pages.js';
 import { EDITOR_DRAFT_KEY } from '../../../../src/products/journal/domain/page.js';
 import { environment, tick, until } from '../../../platform/sync/fakes.js';
+import { signIn } from '../../../platform/sync/signIn.js';
 import { journalRegistry, journalProduct } from '../../../platform/sync/oracle-adapters/journal.js';
 import { ServerState } from '../../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
@@ -158,16 +159,16 @@ test('pages the replica cannot hand fail the export at its first step, and an ex
 test('an export started for one account fails when another signs in before its first pull ends', async (t) => {
   const { env, engine } = await browser(t);
   env.transport.account = 'B';
-  await engine.signIn('B');
+  await signIn(engine, 'B');
   await savePage(engine, page('kept by B'));
   for (let i = 0; i < 4; i++) { await engine.send(); await engine.pull(); }
   await engine.finishSignOut({ choice: 'discard' });
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   const exported = exportedPages(engine, 60_000).then((pages) => pages.map(({ body }) => body), (error) => error.reason);
   await engine.finishSignOut({ choice: 'discard' });
   env.transport.account = 'B';
-  await engine.signIn('B');
+  await signIn(engine, 'B');
   await until(() => engine.leader);
   for (let i = 0; i < 4; i++) { await engine.send(); await engine.pull(); }
   assert.equal(engine.observe(SCOPE).getSnapshot().firstPullComplete, true);
@@ -190,7 +191,7 @@ test('the export lets go of the journal it watched, whichever way it ends', asyn
   });
   assert.deepEqual(await exportedPages(engine), []);
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   await assert.rejects(exportedPages(engine, 20), { reason: 'first_pull_timeout' });
   const changed = exportedPages(engine, 60_000).then(() => 'resolved', (error) => error.reason);
   await engine.finishSignOut({ choice: 'discard' });
@@ -202,11 +203,11 @@ test('the export lets go of the journal it watched, whichever way it ends', asyn
 test('a bound replica exports the account\'s pages once its first pull of the journal ends, asking the backend for none', async (t) => {
   const { env, engine } = await browser(t);
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   await savePage(engine, page('kept by the account'));
   for (let i = 0; i < 4; i++) { await engine.send(); await engine.pull(); }
   await engine.finishSignOut({ choice: 'discard' });
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   assert.equal(engine.observe(SCOPE).getSnapshot().firstPullComplete, false);
   const files = downloads(t);
   let settled = false;
@@ -223,7 +224,7 @@ test('a bound replica exports the account\'s pages once its first pull of the jo
 test('a first pull that never ends fails the export rather than writing a partial file', async (t) => {
   const { env, engine } = await browser(t);
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   await assert.rejects(exportedPages(engine, 20), { reason: 'first_pull_timeout' });
   await assert.rejects(exportedPages(null), { reason: 'no_replica' });
 });

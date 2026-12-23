@@ -4,8 +4,7 @@ import React from 'react';
 import { SyncReplicas, SyncSession } from '../../../src/platform/sync/session.js';
 import { StoreName } from '../../../src/platform/sync/store.js';
 import { SyncReplicasContext, useSyncNotices, useSyncRecords } from '../../../src/platform/sync/react.js';
-import { registry } from '../../../src/platform/sync/schema.js';
-import { registryAt } from './oracle-adapters/fixtures.js';
+import { registry } from './oracle-adapters/fixtures.js';
 
 const { ReactCurrentDispatcher } = React.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED;
 
@@ -36,16 +35,16 @@ function boundEngine(bound, scope, body) {
   return { engine, records, notices };
 }
 
-// A replica of `registry` serving `products`, its engine open and the shell settled on account A.
-function settledOnA(registry, storeName, products, engine) {
-  const session = new SyncSession({ registry, storeName, base: '', products });
+// `product`'s replica, its engine open and the shell settled on account A.
+function settledOnA(product, engine) {
+  const session = new SyncSession({ product, registry, storeName: new StoreName(product), base: '' });
   session.publish({ engine, ready: true, signedIn: true, account: 'A' });
   return session;
 }
 
 test('a room draws the records and notices of the replica the shell settled, and nothing of another account\'s while the shell catches up', () => {
   const own = boundEngine('A', 'self/journal', 'A wrote this');
-  const replicas = new SyncReplicas([settledOnA(registry, StoreName.shared(), ['gym', 'journal', 'roadmap'], own.engine)]);
+  const replicas = new SyncReplicas([settledOnA('journal', own.engine)]);
 
   assert.deepEqual({
     records: drawn(replicas, () => useSyncRecords('journal', 'self/journal')),
@@ -53,7 +52,7 @@ test('a room draws the records and notices of the replica the shell settled, and
   }, { records: own.records, notices: own.notices });
 
   const another = boundEngine('B', 'self/journal', 'B wrote this');
-  const caughtUp = new SyncReplicas([settledOnA(registry, StoreName.shared(), ['gym', 'journal', 'roadmap'], another.engine)]);
+  const caughtUp = new SyncReplicas([settledOnA('journal', another.engine)]);
 
   assert.deepEqual({
     records: drawn(caughtUp, () => useSyncRecords('journal', 'self/journal')),
@@ -65,13 +64,10 @@ test('a room draws the records and notices of the replica the shell settled, and
   });
 });
 
-test('each product draws from the replica that serves it, and a room with no replicas above it draws nothing', () => {
-  const shared = boundEngine('A', 'self/journal', 'Shared journal page');
-  const rails = boundEngine('A', 'self/probe', 'Probe rails page');
-  const replicas = new SyncReplicas([
-    settledOnA(registry, StoreName.shared(), ['gym', 'journal', 'roadmap'], shared.engine),
-    settledOnA(registryAt(17), new StoreName('probe'), ['probe'], rails.engine),
-  ]);
+test('each product draws from its own replica, and a room with no replicas above it draws nothing', () => {
+  const journal = boundEngine('A', 'self/journal', 'Journal page');
+  const probe = boundEngine('A', 'self/probe', 'Probe page');
+  const replicas = new SyncReplicas([settledOnA('journal', journal.engine), settledOnA('probe', probe.engine)]);
 
   const bodies = [
     drawn(replicas, () => useSyncRecords('journal', 'self/journal')),
@@ -79,18 +75,6 @@ test('each product draws from the replica that serves it, and a room with no rep
     drawn(null, () => useSyncRecords('journal', 'self/journal')),
   ].map((records) => records.drawn.map((row) => row.f.body));
 
-  assert.deepEqual(bodies, [['Shared journal page'], ['Probe rails page'], []]);
-});
-
-test('a product is served by one replica alone, a store holds one replica alone, and a replica serves only the products its composition holds', () => {
-  const shared = () => new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: ['gym', 'journal', 'roadmap'] });
-  const journal = () => new SyncSession({ registry, storeName: new StoreName('journal'), base: '', products: ['journal'] });
-
-  assert.throws(() => new SyncReplicas([shared(), journal()]), { message: 'a product is served by one replica alone: journal by two' });
-  assert.throws(() => new SyncSession({ registry: registryAt(17), storeName: new StoreName('probe'), base: '', products: ['probe', 'gym'] }),
-    { message: 'the composition probe has no product gym' });
-  assert.throws(() => new SyncReplicas([shared()]).of('probe'), { message: 'no replica serves probe' });
-  assert.throws(() => new SyncReplicas([new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: ['journal'] }),
-    new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: ['gym'] })]),
-  { message: 'a store holds one replica alone: wm-sync by two' });
+  assert.deepEqual(bodies, [['Journal page'], ['Probe page'], []]);
+  assert.throws(() => replicas.of('gym'), { message: 'gym has no replica' });
 });

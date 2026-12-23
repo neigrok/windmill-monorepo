@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { hello } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { registry } from '../../../src/platform/sync/schema.js';
+import { registry } from '../../../src/products/journal/registry.js';
 import { beacon, withBrowserErrors } from '../roadmap/browserFixture.js';
 import { catalogImports } from '../../../scripts/catalogs.js';
 
@@ -21,39 +21,27 @@ import { SignInDoorProvider } from '/src/shell/auth/SignInDoor.jsx';
 import EntitlementsProvider from '/src/shell/billing/EntitlementsProvider.jsx';
 import { Shell } from '/src/shell/chrome/Shell.jsx';
 import { AiServiceAskHost } from '/src/shell/ai-services/AiServiceAskHost.jsx';
-import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
-import { registry } from '/src/platform/sync/schema.js';
 import { deviceReplicas } from '/src/shell/replicas.js';
 import { localDay } from '/src/products/journal/localDay.js';
+import { leaveVisit } from '/test/shell/visit.js';
 import '/src/styles/global.css';
 
+// The page's replicas, as the app's entry builds them; a test reaches the journal's through \`window.journalReplica\`.
+const replicas = deviceReplicas();
+const journalReplica = replicas.of('journal');
+window.journalReplica = journalReplica;
+
+const stamp = '1:0:srv';
 const dayBefore = (days) => {
   const at = new Date(localDay() + 'T12:00:00');
   at.setDate(at.getDate() - days);
   return at.toISOString().slice(0, 10);
 };
 
-// A visit of this browser's, in this tab or another: it signs \`account\` in, after signing out whoever it held, and leaves
-// its pages, \`daysAgo\` before today, in the browser's copy.
-window.seed = async ({ response, pages, account, signOutFirst = false }) => {
-  const timing = { send: { wall: Date.now(), mono: 0, boot: 'seed' }, recv: { wall: Date.now(), mono: 0, boot: 'seed' } };
-  const engine = await BrowserSyncEngine.open({ registry, document: null, window: null,
-    navigator: { onLine: false, locks: navigator.locks, storage: navigator.storage },
-    transport: { request: async () => ({ response, timing }) }, telemetry: { failure() {}, event() {} } });
-  if (signOutFirst) {
-    await engine.beginSignOut();
-    await engine.finishSignOut({ choice: 'keep' });
-  }
-  await engine.signIn(account);
-  const stamp = '1:0:srv';
-  await engine.write(null, (device) => {
-    pages.forEach(({ daysAgo, text }, index) => device.activeReplica.putConfirmed('self/journal', { t: 'page', id: dayBefore(daysAgo),
-      seq: index + 1, rc: 1, ru: 1, x: { body: { text, rev: 1, base: null } },
-      f: { mood: [null, stamp], energy: [null, stamp], source: ['typed', stamp], documentStamp: [{ ms: 1, counter: 0, actor: 'srv' }, stamp] } }));
-    device.activeReplica.cursors['self/journal'] = { ...device.activeReplica.cursorOf('self/journal'), booted: true };
-  }, ['self/journal']);
-  engine.close();
-};
+// An earlier visit of this browser's, in this tab or another, that left \`account\`'s \`pages\`, \`daysAgo\` before today.
+window.leaveVisit = ({ account, pages }) => leaveVisit(replicas, { account, product: 'journal', rows: pages.map(({ daysAgo, text }) => ({
+  t: 'page', id: dayBefore(daysAgo), rc: 1, ru: 1, x: { body: { text, rev: 1, base: null } },
+  f: { mood: [null, stamp], energy: [null, stamp], source: ['typed', stamp], documentStamp: [{ ms: 1, counter: 0, actor: 'srv' }, stamp] } })) });
 
 function Seat() {
   const { status } = useAuth();
@@ -61,9 +49,7 @@ function Seat() {
 }
 
 window.mount = () => {
-  const replicas = deviceReplicas();
-  window.replicas = replicas;
-  window.replica = () => replicas.seat.engine?.getSnapshot() ?? null;
+  window.replica = () => journalReplica.engine?.getSnapshot() ?? null;
   window.room = createRoot(document.getElementById('root'));
   window.room.render(React.createElement(AuthProvider, { replicas },
     React.createElement(EntitlementsProvider, null, React.createElement(SignInDoorProvider, null, React.createElement(Seat),
@@ -110,10 +96,9 @@ const words = (account, day) => `${account} wrote on day ${day}. ${'The evening 
 
 // A visit of `account`'s that leaves its pages of the last twelve days in the browser's copy, from `page`, the tab under
 // test or another.
-function visit(page, account, { signOutFirst = false } = {}) {
-  return page.evaluate((seed) => window.seed(seed), {
-    account, signOutFirst,
-    response: hello({ state: ServerState.empty({ epoch: 'journal-boot', accounts: { A: { name: 'A' }, B: { name: 'B' } } }), registry, account, serverTime: Date.now() }),
+function visit(page, account) {
+  return page.evaluate((visit) => window.leaveVisit(visit), {
+    account,
     pages: Array.from({ length: 12 }, (_, index) => ({ daysAgo: index + 1, text: words(account, index + 1) })),
   });
 }
@@ -130,9 +115,9 @@ async function boot(t, { height = 1000, readAiServices = (route) => route.fulfil
   t.after(() => context.close());
   await context.route('**/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path === '/v1/me') return route.fulfill({ status: 200, contentType: 'application/json', body: '{"user":{"id":"A","name":"Ann"}}' });
+    if (path === '/v1/me') return route.fulfill({ status: 200, contentType: 'application/json', body: '{"user":{"id":"A","name":"Ann"},"session":"s1"}' });
     if (path === '/v1/me/ai-services') return readAiServices(route);
-    if (path === '/v1/sync/hello') return route.fulfill({ status: 200, contentType: 'application/json',
+    if (path === '/journal/v1/sync/hello') return route.fulfill({ status: 200, contentType: 'application/json',
       body: JSON.stringify(hello({ state: ServerState.empty({ epoch: 'journal-boot', accounts: { A: { name: 'A' } } }), registry, account: 'A', serverTime: Date.now() }).body) });
     return undefined;
   });
@@ -161,7 +146,7 @@ test('Chromium: another tab’s account is not drawn under this tab’s: the jou
     const other = await context.newPage();
     await other.goto(`${origin}/journal-boot#/journal`);
     await other.waitForFunction(() => window.entryReady);
-    await visit(other, 'B', { signOutFirst: true });
+    await visit(other, 'B');
     // Well inside the shell's 20 s account poll, which would sign A back in.
     await page.getByText('A wrote on day 1.').waitFor({ state: 'detached', timeout: 5000 });
     await page.waitForTimeout(1000);
@@ -216,7 +201,7 @@ test('Chromium: a page restored from the back/forward cache keeps the canvas, wh
       return window.canvasBefore.scrollTop;
     });
     const restored = await page.evaluate(async () => {
-      const { engine } = window.replicas.seat;
+      const { engine } = window.journalReplica;
       window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
       // The typed burst's save comes due while the engine is suspended.
       await new Promise((resolve) => setTimeout(resolve, 800));
@@ -231,7 +216,7 @@ test('Chromium: a page restored from the back/forward cache keeps the canvas, wh
     });
     assert.deepEqual(restored, { suspended: { closed: true, entries: 0, sameCanvas: true }, sameCanvas: true, closed: false,
       scrollTop: before, typed: 'Typed before the page was cached' });
-    await page.waitForFunction(() => window.replicas.seat.engine.device.activeReplica.entries('self/journal')
+    await page.waitForFunction(() => window.journalReplica.engine.device.activeReplica.entries('self/journal')
       .some((entry) => entry.intent.cmd?.args.body === 'Typed before the page was cached'));
     assert.deepEqual(await page.evaluate(() => window.issues ?? []), []);
   });
@@ -249,10 +234,10 @@ test('Chromium: a save the back/forward cache held while another tab signed A ou
     const other = await context.newPage();
     await other.goto(`${origin}/journal-boot#/journal`);
     await other.waitForFunction(() => window.entryReady);
-    await visit(other, 'B', { signOutFirst: true });
+    await visit(other, 'B');
     await other.close();
     const restored = await page.evaluate(async () => {
-      const { engine } = window.replicas.seat;
+      const { engine } = window.journalReplica;
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
       await engine.restoring;
       await new Promise((resolve) => setTimeout(resolve, 300));

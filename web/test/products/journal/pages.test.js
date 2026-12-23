@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { SyncSession } from '../../../src/platform/sync/session.js';
 import { StoreName } from '../../../src/platform/sync/store.js';
 import { corpus } from '../../../src/products/journal/pages.js';
-import { registry } from '../../../src/platform/sync/schema.js';
+import { registry } from '../../../src/products/journal/registry.js';
 import { heldReplicas } from '../../platform/sync/fakes.js';
 
 // The corpus is the replica's written pages, read on the device: no request, and only for the account it holds.
@@ -34,7 +34,7 @@ test('the corpus reads the replica for its own account, and makes no REST reques
 });
 
 test('the corpus is empty and failed before the engine is ready', () => {
-  const journal = new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: ['journal'] });
+  const journal = new SyncSession({ product: 'journal', registry, storeName: new StoreName('journal'), base: '' });
 
   assert.deepEqual(corpus(journal, { account: 'A' }), { pages: [], source: 'failed' });
 });

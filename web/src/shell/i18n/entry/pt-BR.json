@@ -102,6 +102,7 @@
   "shell.syncDecisions.discardTitle": "Jogar fora {work}?",
   "shell.syncDecisions.failed": "O que você mudou continua aqui. Só não deu pra terminar agora. Tenta de novo quando tiver internet.",
   "shell.syncDecisions.heldWork": "outras coisas",
+  "shell.syncDecisions.joins": "De qualquer jeito, isso entra na sua conta: {work}.",
   "shell.syncDecisions.keep": "Guardar",
   "shell.syncDecisions.signOutClean": "Suas páginas e seus treinos continuam na sua conta e saem desse aparelho.",
   "shell.syncDecisions.signOutTitle": "Sair da conta?",

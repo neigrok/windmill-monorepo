@@ -8,7 +8,7 @@ import { Decision } from '../../../../src/platform/domain-kit/actions.js';
 import { Id } from '../../../../src/platform/domain-kit/entities.js';
 import { Plan } from '../../../../src/platform/domain-kit/plans.js';
 import { Instant } from '../../../../src/platform/domain-kit/time.js';
-import { registry } from '../../../../src/platform/sync/schema.js';
+import { registry } from '../../../../src/products/gym/registry.js';
 import { Catalogue, Exercise } from '../../../../src/products/gym/domain/catalogue.js';
 import { GymRefusals, refusalForm } from '../../../../src/products/gym/domain/gymRules.js';
 import { SeedExercises } from '../../../../src/products/gym/domain/seedExercises.js';

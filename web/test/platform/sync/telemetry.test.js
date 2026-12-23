@@ -49,26 +49,19 @@ test('a composition stop carries why it stopped and the composition the server n
     ['composition', {}]]);
 });
 
-test('a store of its own rails names them on each event and failure, and the shared store names none', () => {
+test('each event and failure a store reports carries its name', () => {
   const reported = [];
-  const record = (rails) => syncTelemetry({ rails, event: (name, props) => reported.push(['event', name, props]),
+  const telemetry = syncTelemetry({ rails: 'roadmap', event: (name, props) => reported.push(['event', name, props]),
     failure: (operation, tags) => reported.push(['failure', operation, tags]) });
-  const own = record('roadmap');
-  const shared = record(null);
 
-  own.event('sync-commit', { outcome: 'ok' });
-  own.failure('transport');
-  own.failure('composition', { stopped: 'composition-mismatch', served: 'windmill' });
-
-  shared.event('sync-commit', { outcome: 'ok' });
-  shared.failure('transport');
+  telemetry.event('sync-commit', { outcome: 'ok' });
+  telemetry.failure('transport');
+  telemetry.failure('composition', { stopped: 'composition-mismatch', served: 'windmill' });
 
   assert.deepEqual(reported, [
     ['event', 'sync-commit', { outcome: 'ok', rails: 'roadmap' }],
     ['failure', 'transport', { rails: 'roadmap' }],
     ['failure', 'composition', { stopped: 'composition-mismatch', served: 'windmill', rails: 'roadmap' }],
-    ['event', 'sync-commit', { outcome: 'ok' }],
-    ['failure', 'transport', {}],
   ]);
 });
 

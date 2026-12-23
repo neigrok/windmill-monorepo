@@ -5,7 +5,7 @@ import test from 'node:test';
 import { GymProduct } from '../../../../../packages/api-contract/sync/reference/gym/product.js';
 import { Id } from '../../../../src/platform/domain-kit/entities.js';
 import { Instant, Moment, FixedZone } from '../../../../src/platform/domain-kit/time.js';
-import { registry } from '../../../../src/platform/sync/schema.js';
+import { registry } from '../../../../src/products/gym/registry.js';
 import { Exercise } from '../../../../src/products/gym/domain/catalogue.js';
 import { CoachRoutineImport, ImportCoachRoutineBatch } from '../../../../src/products/gym/domain/coachOnboarding.js';
 import { Routine, RoutineEntry, RoutineValue, SetTarget } from '../../../../src/products/gym/domain/routines.js';

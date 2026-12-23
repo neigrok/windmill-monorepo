@@ -112,19 +112,21 @@ export function environment() {
       return socket;
     },
   };
-  const options = { indexedDB, keyRange: IDBKeyRange, registry, timers, now: () => timers.time, monotonic: () => timers.time,
+  const options = { indexedDB, keyRange: IDBKeyRange, storeName: new StoreName('test'), registry, timers, now: () => timers.time, monotonic: () => timers.time,
     navigator: { onLine: true, locks, storage: { persist: () => { persisted++; return Promise.resolve(true); } } },
     document: null, window: null, leadership: { locks, channel: channels.open }, transport, newReplicaId,
     newActor: () => 'r_aaaaaaaaaaaa', draw: (bound) => Math.max(1, Math.floor(bound / 2)),
-    telemetry: { event: (name, props) => events.push({ name, props }), failure: (name) => failures.push(name) } };
+    // The store's name, which every event of one environment carries, is left out: telemetry.test.js pins it.
+    telemetry: { event: (name, { rails, ...props }) => events.push({ name, props }), failure: (name) => failures.push(name) } };
   return { options, indexedDB, locks, channels, timers, transport, events, failures, requests, sockets,
     get persisted() { return persisted; }, get state() { return state; }, set state(value) { state = value; } };
 }
 
-// The device's replicas as an opened page holds them, for what reaches a product's replica through them: one session of
-// `engine`'s composition, serving each of its products, published as `snapshot` says over a ready one.
+// The device's replicas as an opened page holds them, for what reaches a product's replica through them: the one session of
+// `engine`'s product, published as `snapshot` says over a ready one.
 export function heldReplicas(engine, snapshot = {}) {
-  const session = new SyncSession({ registry: engine.registry, storeName: StoreName.shared(), base: '', products: Object.keys(engine.registry.products) });
+  const [product] = Object.keys(engine.registry.products);
+  const session = new SyncSession({ product, registry: engine.registry, storeName: new StoreName(product), base: '' });
   session.engine = engine;
   session.publish({ engine, ready: true, ...snapshot });
   return new SyncReplicas([session]);

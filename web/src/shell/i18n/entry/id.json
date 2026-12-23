@@ -102,6 +102,7 @@
   "shell.syncDecisions.discardTitle": "Buang {work}?",
   "shell.syncDecisions.failed": "Perubahanmu masih ada di sini, tapi ini belum selesai. Coba lagi kalau udah online.",
   "shell.syncDecisions.heldWork": "data lain",
+  "shell.syncDecisions.joins": "Apa pun pilihanmu, {work} tetap masuk ke akunmu.",
   "shell.syncDecisions.keep": "Simpan",
   "shell.syncDecisions.signOutClean": "Halaman dan log kamu tetap ada di akunmu, tapi nggak ada lagi di perangkat ini.",
   "shell.syncDecisions.signOutTitle": "Logout?",

@@ -23,7 +23,7 @@ import { PictureDrawn, usePictureMotion } from './pictureMotion.js';
 import { t } from '../i18n/entry/index.js';
 import './site.css';
 
-// The header and the footer name the rooms in the brand's order, whatever the registry's.
+// The header and the footer name every room of the registry in the brand's order (test/shell/marketing/SiteChrome.test.js).
 const ROOMS = ['roadmap', 'gym', 'journal'].map((id) => PRODUCTS.find((product) => product.id === id));
 
 // The footer's columns. A static page in this look writes the same footer by hand, and test/public/pages.test.mjs holds

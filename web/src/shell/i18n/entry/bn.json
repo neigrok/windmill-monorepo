@@ -102,6 +102,7 @@
   "shell.syncDecisions.discardTitle": "{work} বাদ দেবে?",
   "shell.syncDecisions.failed": "এখন শেষ হলো না। তুমি যা বদলেছো, এখানেই আছে। নেট এলে আবার চেষ্টা করো।",
   "shell.syncDecisions.heldWork": "কিছু কাজ",
+  "shell.syncDecisions.joins": "যেটাই বাছো, {work} তোমার অ্যাকাউন্টে যোগ হবে।",
   "shell.syncDecisions.keep": "রেখে দাও",
   "shell.syncDecisions.signOutClean": "তোমার পাতা আর লগ অ্যাকাউন্টে থেকে যাবে, শুধু এই ডিভাইস থেকে সরে যাবে।",
   "shell.syncDecisions.signOutTitle": "লগ আউট করবে?",

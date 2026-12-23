@@ -8,6 +8,7 @@ import { CarryOver, OldStores, dropUnclaimedPages, forgetClosedAccount, forgetUn
 import { CarryLedger, Seat } from '../../../src/products/journal/domain/carry.js';
 import { adoptDeviceRows, onSyncResult, pagesOf, pendingClaimWork, recoveredDrafts, savePage, SCOPE, watchClaims } from '../../../src/products/journal/pages.js';
 import { environment, until } from '../../platform/sync/fakes.js';
+import { signIn } from '../../platform/sync/signIn.js';
 import { journalRegistry, journalProduct } from '../../platform/sync/oracle-adapters/journal.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
@@ -97,14 +98,14 @@ test('each seat\'s owed pages carry into its own replica as that replica becomes
     assert.deepEqual(pagesOf(engine).map(({ day: date, body, mood, energy }) => ({ date, body, mood, energy })), [{ date: '2026-09-25', body: 'anon', mood: 3, energy: 8 }]);
     assert.equal(engine.device.replicas.length, 1);
 
-    env.transport.account = 'A'; await engine.signIn('A'); await carry.running;
+    env.transport.account = 'A'; await signIn(engine, 'A'); await carry.running;
     assert.deepEqual([...data.data.keys()], ['wm.journal.v2.pages.u.B']);
     assert.deepEqual(claims(engine).map(({ day: date, body }) => ({ day: date, body })), [{ day: '2026-09-25', body: 'anon' }, { day, body: 'owed A' }]);
     await converge(engine);
     assert.deepEqual(bodies(pagesOf(engine)), [{ day: '2026-09-25', body: 'anon' }, { day, body: 'owed A' }]);
 
     await engine.finishSignOut({ choice: 'keep' });
-    env.transport.account = 'B'; await engine.signIn('B'); await carry.running;
+    env.transport.account = 'B'; await signIn(engine, 'B'); await carry.running;
     assert.equal(data.length, 0);
     assert.deepEqual(claims(engine).map(({ body }) => body), ['owed B']);
     assert.deepEqual(told, { reports: [], events: [
@@ -151,7 +152,7 @@ test('a store an old tab changed after a blocked deletion carries its new page, 
     assert.equal(data.length, 0);
     assert.deepEqual(claims(engine).map(({ body }) => body), ['original words', 'new contribution']);
     assert.deepEqual(bodies(recoveredDrafts(engine)), [{ day, body: 'corrected words' }]);
-    env.transport.account = 'A'; await engine.signIn('A'); await converge(engine);
+    env.transport.account = 'A'; await signIn(engine, 'A'); await converge(engine);
     assert.deepEqual(bodies(pagesOf(engine)), [{ day, body: 'original words' }, { day: nextDay, body: 'new contribution' }]);
     assert.deepEqual(bodies(recoveredDrafts(engine)), [{ day, body: 'corrected words' }]);
   } finally { engine.close(); }
@@ -227,7 +228,7 @@ test('an owed page the browser never read wins over a newer copy the account sen
   try {
     const carry = await carrying(engine, data);
     assert.equal(data.length, 2);
-    env.transport.account = 'A'; await engine.signIn('A'); await carry.running;
+    env.transport.account = 'A'; await signIn(engine, 'A'); await carry.running;
     assert.deepEqual(claims(engine).map(({ body }) => body), ['unsent contribution']);
     assert.deepEqual(recoveredDrafts(engine), []);
     assert.equal(data.length, 0);
@@ -241,7 +242,7 @@ test('oversized writing stays editable while the pages beside it carry, and the 
   const data = storage({ 'wm.journal.v2.pages.anon': stored(entry(body, { read: false }), entry('valid older page', { date: '2026-09-26', read: false })) });
   const originalWindow = globalThis.window;
   globalThis.window = { addEventListener() {} };
-  const session = new SyncSession({ registry: journalRegistry, storeName: StoreName.shared(), base: '', products: ['journal'] });
+  const session = new SyncSession({ product: 'journal', registry: journalRegistry, storeName: new StoreName('journal'), base: '' });
   try {
     await session.open({ ...env.options, prepare: (opened) => new CarryOver(opened, { stores: new OldStores(data), locks: null, track: () => {} }).start() });
     assert.deepEqual({ ready: session.snapshot.ready, error: session.snapshot.error, closed: session.engine.closed }, { ready: true, error: false, closed: false });
@@ -268,7 +269,7 @@ test('a run a sign-in overtakes writes nothing and leaves every store whole; eac
     if (!overtaken) {
       overtaken = true;
       env.transport.account = 'A';
-      await engine.signIn('A');
+      await signIn(engine, 'A');
     }
     return commitAct(...args);
   };
@@ -298,7 +299,7 @@ test('before the seat changes the pages its replica\'s ledger records leave thei
   const { setItem, removeItem } = data;
   data.setItem = () => { throw new Error('storage denied'); };
   try {
-    env.transport.account = 'A'; await engine.signIn('A');
+    env.transport.account = 'A'; await signIn(engine, 'A');
     const carry = await carrying(engine, data, told);
     data.setItem = setItem;
     data.setItem(key, stored(carried, since, unread));
@@ -307,7 +308,7 @@ test('before the seat changes the pages its replica\'s ledger records leave thei
     assert.equal(data.data.get(key), stored(since, unread));
     await engine.finishSignOut({ choice: 'discard' }); await carry.running;
     assert.equal(data.data.get(key), stored(since, unread));
-    await engine.signIn('A'); await carry.running;
+    await signIn(engine, 'A'); await carry.running;
     assert.deepEqual(claims(engine).map(({ body }) => body), ['written since in an old tab']);
     assert.equal(data.data.get(key), JSON.stringify(unread));
     assert.deepEqual(told, { reports: [['journal-migration', 'read'], ['journal-migration', 'clear']], events: [
@@ -343,7 +344,7 @@ test('a carry that fails leaves an account\'s owed pages, which its sign-out\'s 
   const owed = stored(entry('owed one', { date: '2026-09-20' }), entry('owed two', { date: '2026-09-21' }));
   const data = storage({ [key]: owed });
   try {
-    env.transport.account = 'A'; await engine.signIn('A');
+    env.transport.account = 'A'; await signIn(engine, 'A');
     const transact = engine.store.transact;
     engine.store.transact = async (change, options = {}) => {
       if (!options.readonly) throw new Error('quota');
@@ -354,7 +355,7 @@ test('a carry that fails leaves an account\'s owed pages, which its sign-out\'s 
     seatWillChange(engine, data, told);
     await engine.finishSignOut({ choice: 'discard' }); await carry.running;
     assert.equal(data.data.get(key), owed);
-    await engine.signIn('A'); await carry.running;
+    await signIn(engine, 'A'); await carry.running;
     assert.deepEqual(claims(engine).map(({ body }) => body), ['owed one', 'owed two']);
     assert.equal(data.length, 0);
     assert.deepEqual(told, { reports: [['journal-migration', 'write']], events: [
@@ -374,7 +375,7 @@ test('a sign-in between two acts leaves the signed-out stores only what is still
   let acts = 0;
   engine.commitAct = async (...args) => {
     acts += 1;
-    if (acts === 2) { env.transport.account = 'A'; await engine.signIn('A'); }
+    if (acts === 2) { env.transport.account = 'A'; await signIn(engine, 'A'); }
     return commitAct(...args);
   };
   try {
@@ -385,7 +386,7 @@ test('a sign-in between two acts leaves the signed-out stores only what is still
     assert.equal(data.data.get(key), stored(...pages.slice(20)));
     await engine.finishSignOut({ choice: 'keep' }); await carry.running;
     assert.equal(data.length, 0);
-    env.transport.account = 'B'; await engine.signIn('B'); await carry.running;
+    env.transport.account = 'B'; await signIn(engine, 'B'); await carry.running;
     assert.deepEqual(claims(engine).map(({ body }) => body), Array.from({ length: 10 }, (_, index) => `signed out ${index + 20}`));
     assert.deepEqual(told, { reports: [], events: [
       ['journal_carry', { seat: 'anon', outcome: 'carried', pages: '6-20' }],
@@ -400,7 +401,7 @@ test('a signed-out page whose store would not change leaves it before a sign-in,
   const data = storage({ 'wm.journal.v2.pages.anon': stored(entry('signed out words', { read: false })) });
   const { removeItem } = data;
   try {
-    env.transport.account = 'A'; await engine.signIn('A');
+    env.transport.account = 'A'; await signIn(engine, 'A');
     await savePage(engine, doc('the account\'s page')); await converge(engine);
     await engine.finishSignOut({ choice: 'keep' });
     data.removeItem = () => { throw new Error('storage denied'); };
@@ -409,7 +410,7 @@ test('a signed-out page whose store would not change leaves it before a sign-in,
     assert.equal(data.length, 1);
     seatWillChange(engine, data, told);
     assert.equal(data.length, 0);
-    assert.equal((await engine.signIn('A', { decisions: { journal: 'discard' } })).complete, true);
+    assert.equal((await signIn(engine, 'A', { decisions: { journal: 'discard' } })).complete, true);
     await carry.running;
     await engine.finishSignOut({ choice: 'keep' }); await carry.running;
     assert.equal(engine.device.activeReplica.meta.state, 'anon');
@@ -459,7 +460,7 @@ test('no carry writes into a replica while its sign-out question stands; it runs
   const told = { events: [], reports: [] };
   const data = storage({ 'wm.journal.v2.pages.u.A': stored(entry('owed A')) });
   try {
-    env.transport.account = 'A'; await engine.signIn('A');
+    env.transport.account = 'A'; await signIn(engine, 'A');
     engine.setOnline(false);
     await engine.beginSignOut();
     const carry = await carrying(engine, data, told);
@@ -573,7 +574,7 @@ test('unattributed pages wait in storage through sign-in, restore as claims that
     await carrying(engine, data);
     assert.equal(unclaimedPages(stores).length, 1);
     assert.deepEqual(pagesOf(engine), []);
-    env.transport.account = 'A'; await engine.signIn('A');
+    env.transport.account = 'A'; await signIn(engine, 'A');
     assert.equal(unclaimedPages(stores).length, 1);
     assert.equal(await restoreUnclaimedPages('A', { engine, stores, track }), 1);
     assert.equal(data.length, 0);
@@ -592,7 +593,7 @@ test('an oversized unattributed page restores for correction, once, without bloc
   const body = 'quarantined writing '.repeat(8_000);
   const stores = new OldStores(storage({ 'wm.journal.pages.unclaimed': stored(entry(body)) }));
   try {
-    env.transport.account = 'A'; await engine.signIn('A');
+    env.transport.account = 'A'; await signIn(engine, 'A');
     assert.equal(await restoreUnclaimedPages('A', { engine, stores, track: () => {} }), 1);
     assert.deepEqual(unclaimedPages(stores), []);
     assert.equal(pagesOf(engine).find((page) => page.day === day).body, body);
@@ -618,19 +619,19 @@ test('every sign-out, Keep or Discard, forgets the unattributed pages, so the ne
   // What an old tab of the bundle before the engine writes, which no account can be shown to own.
   const unattributed = (body, date) => data.setItem('wm.journal.v2.pages.unclaimed', stored(entry(body, { date }), { invalid: entry('no day')[day] }));
   try {
-    env.transport.account = 'A'; await engine.signIn('A');
+    env.transport.account = 'A'; await signIn(engine, 'A');
     assert.equal(await restoreUnclaimedPages('A', { engine, ...options }), 1);
     await converge(engine);
     unattributed('written in an old tab', '2026-09-21');
     data.setItem('wm.journal.pages', stored(entry('a cached copy', { date: '2026-09-22', owed: false })));
     await signOut('keep');
     assert.deepEqual([...data.data.keys()], []);
-    env.transport.account = 'B'; await engine.signIn('B');
+    env.transport.account = 'B'; await signIn(engine, 'B');
     assert.deepEqual(unclaimedPages(stores), []);
     unattributed('written in an old tab again', '2026-09-23');
     await signOut('discard');
     assert.deepEqual([...data.data.keys()], []);
-    env.transport.account = 'A'; await engine.signIn('A');
+    env.transport.account = 'A'; await signIn(engine, 'A');
     await until(() => engine.leader); engine.kickPull(); await engine.pull();
     assert.deepEqual(unclaimedPages(stores), []);
     assert.deepEqual(bodies(pagesOf(engine)), [{ day: '2026-09-20', body: 'restored before the sign-out' }]);
@@ -652,7 +653,7 @@ test('a sign-out forgets the unattributed pages the first bundle on the engine l
   const told = { events: [], reports: [] };
   const page = { day, body: 'left in the metadata', mood: null, energy: null, source: 'typed', stamp: '100:0:legacy' };
   try {
-    env.transport.account = 'A'; await engine.signIn('A');
+    env.transport.account = 'A'; await signIn(engine, 'A');
     await engine.write(null, (device) => { device.meta.journalUnclaimed = [page]; });
     assert.equal((await engine.finishSignOut({ choice: 'keep' })).complete, true);
     assert.equal(await forgetUnclaimedPages({ engine, stores, track: (name, props) => told.events.push([name, props]), report: (operation, stage) => told.reports.push([operation, stage]) }), 1);
@@ -672,7 +673,7 @@ test('a restore asks for the account the replica is bound to, told and not repor
   const options = { engine, stores, track: (name, props) => told.events.push([name, props]), report: (operation, stage) => told.reports.push([operation, stage]) };
   try {
     await assert.rejects(restoreUnclaimedPages('A', options), ReplicaChanged);
-    env.transport.account = 'A'; await engine.signIn('A');
+    env.transport.account = 'A'; await signIn(engine, 'A');
     await assert.rejects(restoreUnclaimedPages('B', options), ReplicaChanged);
     const revision = engine.revision;
     const listed = unclaimedPages(stores).map((page) => page.key);
@@ -697,11 +698,11 @@ test('a restore the account changes under writes nothing into the next account\'
   const options = { engine, stores: new OldStores(data), track: (name, props) => told.events.push([name, props]), report: (operation, stage) => told.reports.push([operation, stage]) };
   const commitAct = engine.commitAct.bind(engine);
   try {
-    env.transport.account = 'A'; await engine.signIn('A');
+    env.transport.account = 'A'; await signIn(engine, 'A');
     engine.commitAct = async (...args) => {
       engine.commitAct = commitAct;
       await engine.finishSignOut({ choice: 'keep' });
-      env.transport.account = 'B'; await engine.signIn('B');
+      env.transport.account = 'B'; await signIn(engine, 'B');
       return commitAct(...args);
     };
     await assert.rejects(restoreUnclaimedPages('A', options), ReplicaChanged);
@@ -736,7 +737,7 @@ test('the first version\'s cached copies of an account\'s pages are neither list
   const stores = new OldStores(data);
   try {
     assert.deepEqual(unclaimedPages(stores).map(({ body }) => body), ['unsent before scoping']);
-    env.transport.account = 'A'; await engine.signIn('A');
+    env.transport.account = 'A'; await signIn(engine, 'A');
     assert.equal(await restoreUnclaimedPages('A', { engine, stores, track: () => {} }), 1);
     assert.deepEqual(claims(engine).map(({ body }) => body), ['unsent before scoping']);
     assert.equal(data.length, 0);

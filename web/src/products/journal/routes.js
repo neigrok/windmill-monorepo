@@ -8,7 +8,7 @@ import { CarryOver, forgetClosedAccount, forgetUnclaimedPages, settleSeat } from
 import { adoptDeviceRows, isWritten, onSyncResult, pagesOf, pendingClaimWork, recoveredDrafts, watchClaims } from './pages.js';
 import { frontPicture } from './marketing/frontPicture.js';
 import { TalkStanding } from './talk/standing.js';
-import { SHARED_RAILS } from '../../shell/sharedRails.js';
+import { JOURNAL_RAILS } from './rails.js';
 import { t } from './i18n/entry/index.js';
 
 // The room, once a page asks for it. Talk comes with it, so a take runs only in a page that asked.
@@ -44,7 +44,7 @@ export const journalRoutes = {
   landingAfterSignIn,
   render,
   preloadApp: importJournalApp,
-  rails: SHARED_RAILS,
+  rails: JOURNAL_RAILS,
   // How the journal rides the browser engine; the shell composes every product's hooks into it.
   sync: {
     prepare: async (engine) => { await new CarryOver(engine).start(); watchClaims(engine); },

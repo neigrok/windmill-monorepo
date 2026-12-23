@@ -6,10 +6,10 @@ import { Id } from '../../../../src/platform/domain-kit/entities.js';
 import { Reader, Views } from '../../../../src/platform/domain-kit/reading.js';
 import { FixedZone, Instant, Moment } from '../../../../src/platform/domain-kit/time.js';
 import { translateUndo } from '../../../../src/platform/domain-kit/translation.js';
-import { Registry } from '../../../../../packages/api-contract/sync/reference/core/registry.js';
 import { CreateRoadmap, CreateSubtree, DeleteRoadmap, Roadmap, SetVisibility, WriteRoadmap, readRoadmap, redoCreateSubtree } from '../../../../src/products/roadmap/domain/roadmaps.js';
 import { RoadmapProduct } from '../../../../../packages/api-contract/sync/reference/roadmap/product.js';
 import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
+import { registry as roadmapRegistry } from '../../../../src/products/roadmap/registry.js';
 import { Harness } from '../../../platform/domain-kit/harness.js';
 import { RoadmapRules } from '../../../../src/products/roadmap/domain/ruleBook.js';
 import { ProductCorpus } from '../../../platform/domain-kit/productCorpus.js';
@@ -38,7 +38,7 @@ import { diagnose, pointerDiagnostics } from '../../../../src/products/roadmap/d
 /** @typedef {import('../../../../src/platform/domain-kit/values.js').Json} Json */
 /** @typedef {import('../../../platform/domain-kit/vectors.js').Vector} Vector */
 
-export const roadmapRegistry = new Registry(Contract.json('sync/roadmap.registry.json'));
+export { roadmapRegistry };
 export const roadmapBook = new RoadmapRules(roadmapRegistry).book;
 
 // A scope's records as the corpus README states them: `confirmed`, the server's copy as the device pulled it, defaults

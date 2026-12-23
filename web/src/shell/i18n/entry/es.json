@@ -102,6 +102,7 @@
   "shell.syncDecisions.discardTitle": "¿Borrar {work}?",
   "shell.syncDecisions.failed": "Tus cambios siguen aquí, pero esto se quedó a medias. Prueba otra vez cuando tengas internet.",
   "shell.syncDecisions.heldWork": "cosas guardadas",
+  "shell.syncDecisions.joins": "En cualquier caso, esto pasa a tu cuenta: {work}.",
   "shell.syncDecisions.keep": "Dejar aquí",
   "shell.syncDecisions.signOutClean": "Tus páginas y tus entrenos se quedan en tu cuenta y salen de este dispositivo.",
   "shell.syncDecisions.signOutTitle": "¿Salir de tu cuenta?",

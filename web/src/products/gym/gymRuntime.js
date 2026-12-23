@@ -13,7 +13,7 @@ import { Valid } from '../../platform/domain-kit/validation.js';
 import { Violation } from '../../platform/domain-kit/values.js';
 import { CommitError } from '../../../../packages/api-contract/sync/reference/client/commit.js';
 import { ReplicaChanged } from '../../platform/sync/engine.js';
-import { registry } from '../../platform/sync/schema.js';
+import { registry } from './registry.js';
 import { useSyncRecords, useSyncReplica } from '../../platform/sync/react.js';
 import { captureError } from '../../telemetry/sentry.js';
 import { track } from '../../telemetry/beacon.js';

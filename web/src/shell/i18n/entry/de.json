@@ -102,6 +102,7 @@
   "shell.syncDecisions.discardTitle": "{work} wegwerfen?",
   "shell.syncDecisions.failed": "Deine Änderungen sind noch da, nur fertig geworden sind wir gerade nicht. Versuch's nochmal, wenn du wieder online bist.",
   "shell.syncDecisions.heldWork": "andere Sachen",
+  "shell.syncDecisions.joins": "So oder so kommt in dein Konto: {work}.",
   "shell.syncDecisions.keep": "Behalten",
   "shell.syncDecisions.signOutClean": "Deine Seiten und dein Log bleiben in deinem Konto. Von diesem Gerät sind sie dann weg.",
   "shell.syncDecisions.signOutTitle": "Abmelden?",

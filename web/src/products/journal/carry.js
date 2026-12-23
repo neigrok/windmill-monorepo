@@ -150,7 +150,7 @@ export class CarryOver {
 
   consider() {
     const { engine } = this;
-    if (engine.closed || engine.getSnapshot().pendingSignIn || engine.signingOut || engine.device.meta.signOut) return;
+    if (engine.closed || engine.signingOut || engine.device.meta.signOut) return;
     const binding = engine.activeBinding();
     if (binding === this.binding) return;
     this.binding = binding;

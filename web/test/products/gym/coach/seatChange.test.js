@@ -5,7 +5,7 @@ import test from 'node:test';
 register('../../../jsxLoader.mjs', import.meta.url);
 
 const { GymProduct } = await import('../../../../../packages/api-contract/sync/reference/gym/product.js');
-const { registry } = await import('../../../../src/platform/sync/schema.js');
+const { registry } = await import('../../../../src/products/gym/registry.js');
 const { AiClient } = await import('../../../../src/platform/ai/client.js');
 const { CoachMessage } = await import('../../../../src/products/gym/domain/coach/conversation.js');
 const { DeleteConversation, Mark, PictureCopy } = await import('../../../../src/products/gym/domain/coach/turn.js');

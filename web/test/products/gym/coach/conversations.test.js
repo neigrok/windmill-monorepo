@@ -5,7 +5,7 @@ import test from 'node:test';
 register('../../../jsxLoader.mjs', import.meta.url);
 
 const { Reader, Views } = await import('../../../../src/platform/domain-kit/reading.js');
-const { registry } = await import('../../../../src/platform/sync/schema.js');
+const { registry } = await import('../../../../src/products/gym/registry.js');
 const { Instant, Moment } = await import('../../../../src/platform/domain-kit/time.js');
 const { viewRecords } = await import('../../../platform/domain-kit/vectors.js');
 const { conversationView, historyRows } = await import('../../../../src/products/gym/coach/conversations.js');

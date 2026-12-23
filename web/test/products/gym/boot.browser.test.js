@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { hello } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { registry } from '../../../src/platform/sync/schema.js';
+import { registry } from '../../../src/products/gym/registry.js';
 import { beacon, withBrowserErrors } from '../roadmap/browserFixture.js';
 import { catalogImports } from '../../../scripts/catalogs.js';
 
@@ -19,36 +19,20 @@ import { createRoot } from 'react-dom/client';
 import AuthProvider, { useAuth } from '/src/shell/auth/AuthProvider.jsx';
 import { SignInDoorProvider } from '/src/shell/auth/SignInDoor.jsx';
 import { Shell } from '/src/shell/chrome/Shell.jsx';
-import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
-import { registry } from '/src/platform/sync/schema.js';
 import { deviceReplicas } from '/src/shell/replicas.js';
+import { leaveVisit } from '/test/shell/visit.js';
 import { reidentify } from '/@fs${repo}packages/api-contract/sync/reference/client/lifecycle.js';
 import '/src/styles/global.css';
 
-// The page's replicas, as the app's entry builds them; a test reaches their engine through \`window.replicas\`.
+// The page's replicas, as the app's entry builds them; a test reaches gym's through \`window.gymReplica\`.
 const replicas = deviceReplicas();
-window.replicas = replicas;
+const gymReplica = replicas.of('gym');
+window.gymReplica = gymReplica;
 
-// A visit of this browser's, in this tab or another: it signs \`account\` in, after signing out whoever it held.
-window.seed = async ({ response, rows, account = 'A', signOutFirst = false }) => {
-  const timing = { send: { wall: Date.now(), mono: 0, boot: 'seed' }, recv: { wall: Date.now(), mono: 0, boot: 'seed' } };
-  const engine = await BrowserSyncEngine.open({ registry, document: null, window: null,
-    navigator: { onLine: false, locks: navigator.locks, storage: navigator.storage },
-    transport: { request: async () => ({ response, timing }) }, telemetry: { failure() {}, event() {} } });
-  if (signOutFirst) {
-    await engine.beginSignOut();
-    await engine.finishSignOut({ choice: 'keep' });
-  }
-  await engine.signIn(account);
-  await engine.write(null, (device) => {
-    rows.forEach((row, index) => device.activeReplica.putConfirmed('self/gym', { ...row, seq: index + 1 }));
-    device.activeReplica.cursors['self/gym'] = { ...device.activeReplica.cursorOf('self/gym'), booted: true };
-  }, ['self/gym']);
-  engine.close();
-};
+window.leaveVisit = (visit) => leaveVisit(replicas, { product: 'gym', ...visit });
 
 // The server's answer to this replica moved on, as a push refused \`replica-forked\` moves it: same account, a new wire id.
-window.reidentify = () => replicas.seat.engine.write(null, (device, context) => reidentify(device.activeReplica, context));
+window.reidentify = () => gymReplica.engine.write(null, (device, context) => reidentify(device.activeReplica, context));
 
 function Seat() {
   const { status } = useAuth();
@@ -63,7 +47,7 @@ window.mount = (hash = '#/gym/routines') => {
     drew.disconnect();
   });
   drew.observe(document.body, { childList: true, subtree: true, characterData: true });
-  window.replica = () => replicas.seat.engine?.getSnapshot() ?? null;
+  window.replica = () => gymReplica.engine?.getSnapshot() ?? null;
   createRoot(document.getElementById('root')).render(React.createElement(AuthProvider, { replicas },
     React.createElement(SignInDoorProvider, null, React.createElement(Seat),
       React.createElement(Shell, { location: { pathname: '/app/gym', hash, search: '' } }))));
@@ -103,11 +87,10 @@ after(async () => {
 });
 
 // A visit of `account`'s that leaves its routine in the browser's copy, from `page`, the tab under test or another.
-function visit(page, account, { signOutFirst = false } = {}) {
+function visit(page, account) {
   const stamp = '1:0:srv';
-  return page.evaluate((seed) => window.seed(seed), {
-    account, signOutFirst,
-    response: hello({ state: ServerState.empty({ epoch: 'gym-boot', accounts: { A: { name: 'A' }, B: { name: 'B' } } }), registry, account, serverTime: Date.now() }),
+  return page.evaluate((visit) => window.leaveVisit(visit), {
+    account,
     rows: [{ t: 'routine', id: `routineBoot${account}`, born: stamp, life: ['alive', stamp],
       f: { name: [`Held routine ${account}`, stamp], position: [0, stamp], entries: [[{ exerciseId: 'bench-press' }], stamp] } }],
   });
@@ -125,10 +108,10 @@ async function boot(t, { seeded, me, hash = '#/gym/routines' }) {
   await context.route('**/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname;
     asked.push(path);
-    if (path === '/v1/me' && me === 'nobody') return route.fulfill({ status: 200, contentType: 'application/json', body: '{"user":null}' });
-    if (path === '/v1/me' && me === 'A') return route.fulfill({ status: 200, contentType: 'application/json', body: '{"user":{"id":"A","name":"Ann"}}' });
+    if (path === '/v1/me' && me === 'nobody') return route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"sign in"}' });
+    if (path === '/v1/me' && me === 'A') return route.fulfill({ status: 200, contentType: 'application/json', body: '{"user":{"id":"A","name":"Ann"},"session":"s1"}' });
     if (path === '/v1/auth/logout') return route.fulfill({ status: 204 });
-    if (path === '/v1/sync/hello' && me === 'A') return route.fulfill({ status: 200, contentType: 'application/json',
+    if (path === '/gym/v1/sync/hello' && me === 'A') return route.fulfill({ status: 200, contentType: 'application/json',
       body: JSON.stringify(hello({ state: ServerState.empty({ epoch: 'gym-boot', accounts: { A: { name: 'A' } } }), registry, account: 'A', serverTime: Date.now() }).body) });
     return undefined;
   });
@@ -218,7 +201,7 @@ test('Chromium: a page restored from the back/forward cache keeps the room, a ty
     const restored = await page.evaluate(async () => {
       window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
       await new Promise((frame) => requestAnimationFrame(() => setTimeout(frame, 50)));
-      const { engine } = window.replicas.seat;
+      const { engine } = window.gymReplica;
       const suspended = { closed: engine.closed, sameRoom: document.querySelector('.gym-room') === window.roomBefore };
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
       await engine.restoring;
@@ -241,7 +224,7 @@ test('Chromium: another tab’s account is not drawn under this tab’s, which w
     const other = await context.newPage();
     await other.goto(`${origin}/gym-boot#/gym`);
     await other.waitForFunction(() => window.entryReady);
-    await visit(other, 'B', { signOutFirst: true });
+    await visit(other, 'B');
     // Well inside the shell's 20 s account poll, which would sign A back in.
     await page.locator('.gym-routine-name').waitFor({ state: 'detached', timeout: 5000 });
     assert.deepEqual(await page.evaluate(() => ({ seat: document.getElementById('auth-state').textContent,

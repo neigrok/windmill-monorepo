@@ -4,6 +4,7 @@ import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
 import { nextPush } from '../../../../../packages/api-contract/sync/reference/client/sender.js';
 import { row, st } from '../oracle-adapters/fixtures.js';
 import { environment, until } from '../fakes.js';
+import { signIn } from '../signIn.js';
 
 for (const act of [false, true]) test(`${act ? 'act segment' : 'raw commit'} runs once when scoped predictions require later target hydration`, async () => {
   const env = environment();
@@ -82,7 +83,7 @@ test('a malformed private scoped receipt acknowledges its entry with no receipt 
   const env = environment(), engine = await BrowserSyncEngine.open(env.options);
   try {
     await engine.start(); await until(() => engine.leader);
-    env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+    env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
     await engine.commit('self/probe', [], { cmd: { name: 'probe.capture', args: {} } });
     await engine.write(null, (device, ctx) => nextPush(device.activeReplica, ctx));
     const reading = { wall: 1000, mono: 1000, boot: 'test' };

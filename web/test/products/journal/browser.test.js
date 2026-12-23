@@ -11,14 +11,16 @@ const fixture = `
   import React from 'react';
   import { createRoot } from 'react-dom/client';
   import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
-  import { registry } from '/src/platform/sync/schema.js';
+  import { registry } from '/src/products/journal/registry.js';
   import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
   import { SyncReplicasContext } from '/src/platform/sync/react.js';
   import { StoreName } from '/src/platform/sync/store.js';
   import { usePages } from '/src/products/journal/usePages.js';
   import { localDay } from '/src/products/journal/localDay.js';
+  import { signIn } from '/test/platform/sync/signIn.js';
+  window.signIn = signIn;
   let root, replicas;
-  // The page's rooms, under the replicas the open store is held by.
+  // The page's rooms, under the replicas, the journal's alone, the open store is held by.
   function draw(element) {
     root.render(React.createElement(SyncReplicasContext.Provider, { value: replicas }, element));
   }
@@ -27,12 +29,12 @@ const fixture = `
     if (endpoint !== 'hello' || !window.helloAs) throw new Error('offline');
     const at = Date.now();
     return { response: { status: 200, body: { serverTime: at, epoch: 'ep-1', as: window.helloAs, schema: registry.version,
-      minSchema: registry.minVersion, holdsRecords: Object.fromEntries(Object.keys(registry.products).map((product) => [product, false])) } },
+      minSchema: registry.minVersion, holdsRecords: { journal: false } } },
     timing: { send: { wall: at, mono: at, boot: 'test' }, recv: { wall: at, mono: at, boot: 'test' } } };
   }
   export async function open(name, { carry = false, legacy = null, unread = false } = {}) {
     const storeName = new StoreName(name);
-    replicas = new SyncReplicas([new SyncSession({ registry, storeName, base: '', products: Object.keys(registry.products) })]);
+    replicas = new SyncReplicas([new SyncSession({ product: 'journal', registry, storeName, base: '' })]);
     window.replicas = replicas;
     const options = { registry,
       transport: { request: hello, openLive() { throw new Error('offline'); } },
@@ -168,7 +170,7 @@ test('Chromium: an equivalent source edit keeps its echo and Read highlights the
     const original = `e\u0301 before. ${quote} after.`;
     const sourceDay = '2026-05-29';
     const opened = [];
-    await page.route('**/v1/journal/echoes**', async (route) => {
+    await page.route('**/journal/v1/echoes**', async (route) => {
       if (route.request().method() === 'POST') {
         opened.push(new URL(route.request().url()).pathname);
         return route.fulfill({ status: 204 });
@@ -205,7 +207,7 @@ test('Chromium: an equivalent source edit keeps its echo and Read highlights the
     await page.waitForFunction(() => !document.querySelector('.je-ink-open'));
     assert.equal(new URL(page.url()).hash, '#/journal');
     assert.deepEqual(await page.evaluate(() => window.echoes.hops), []);
-    assert.deepEqual(opened, ['/v1/journal/echoes/2026-10-01/2026-05-29/opened']);
+    assert.deepEqual(opened, ['/journal/v1/echoes/2026-10-01/2026-05-29/opened']);
   } finally { await context.close(); }
 });
 
@@ -432,7 +434,7 @@ test('Chromium: a browser from before the engine carries each seat\'s owed pages
       claims: [{ day: '2026-09-28', body: 'written signed out', mood: null, energy: null }], ledger: 1, meta: [],
     });
 
-    await first.evaluate(async () => { window.helloAs = 'A'; await engine.signIn('A'); });
+    await first.evaluate(async () => { window.helloAs = 'A'; await signIn(engine, 'A'); });
     await waitGone('wm.journal.v2.pages.u.A');
     assert.deepEqual(await seen(), {
       stores: ['wm.journal.pages.u.B', 'wm.journal.v2.pages.unclaimed'], replica: 'A',
@@ -456,7 +458,7 @@ test('Chromium: a browser from before the engine carries each seat\'s owed pages
     await first.getByText('Deleted from this browser.', { exact: true }).waitFor();
     assert.deepEqual(await first.evaluate(() => ({ store: localStorage.getItem('wm.journal.pages.unclaimed'), revision: engine.revision })), { store: null, revision });
 
-    await first.evaluate(async () => { await engine.finishSignOut({ choice: 'keep' }); window.helloAs = 'B'; await engine.signIn('B'); });
+    await first.evaluate(async () => { await engine.finishSignOut({ choice: 'keep' }); window.helloAs = 'B'; await signIn(engine, 'B'); });
     await waitGone('wm.journal.pages.u.B');
     assert.deepEqual(await seen(), { stores: [], replica: 'B', claims: [{ day: '2026-09-30', body: 'owed to B', mood: 5, energy: 5 }], ledger: 1, meta: [] });
 
@@ -865,7 +867,7 @@ test('Chromium: words a sign-in overtakes before their save, and those typed on 
         return read;
       };
       window.helloAs = 'A';
-      await engine.signIn('A');
+      await signIn(engine, 'A');
     });
     await page.waitForFunction(() => window.settling && engine.getSnapshot().account === 'A');
     await textbox.press('End');
@@ -1060,7 +1062,8 @@ test('Chromium: words typed as a joining save lands, before the joined page is d
     await holdClock(writing);
     await textbox.fill('New words');
     await claimLeft(other);
-    // The next key arrives once the save has settled and before a task draws what it left.
+    // The next key arrives once the save has settled and before a task draws what it left. The store's other writes, such as
+    // the one just before the save here, bring none.
     await writing.evaluate(() => {
       const transact = engine.store.transact;
       const type = async () => {
@@ -1071,12 +1074,20 @@ test('Chromium: words typed as a joining save lands, before the joined page is d
         editor.dispatchEvent(new Event('input', { bubbles: true }));
       };
       engine.store.transact = async (body, options) => {
-        engine.store.transact = transact;
-        const landed = await transact(body, options);
-        type();
+        let saved = false;
+        const landed = await transact((device) => {
+          const decided = body(device);
+          saved = Boolean(decided?.value?.writing);
+          return decided;
+        }, options);
+        if (saved && engine.store.transact !== transact) {
+          engine.store.transact = transact;
+          type();
+        }
         return landed;
       };
     });
+    await writing.evaluate(() => engine.write(null, () => {}, ['self/journal']));
     await passStage(writing);
     await writing.waitForFunction(() => window.drawnAtKey !== undefined);
     await passStage(writing);

@@ -9,12 +9,13 @@ import { nextPush } from '../../../../packages/api-contract/sync/reference/clien
 import { Cursor } from '../../../../packages/api-contract/sync/reference/core/wire.js';
 import { scopeDigest } from '../../../../packages/api-contract/sync/reference/core/digest.js';
 import { hashText } from '../../../src/platform/sync/core/encoding.js';
-import { STORE_VERSION } from '../../../src/platform/sync/store.js';
+import { IndexedDBStore, STORE_VERSION } from '../../../src/platform/sync/store.js';
 import { jcs, sameJson } from '../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { environment, until, tick } from './fakes.js';
+import { signIn } from './signIn.js';
 import { OTHER, overlayScope, product, productScope, registry, registryAt, row, serverState, st, treeScope } from './oracle-adapters/fixtures.js';
 import { Registry } from '../../../../packages/api-contract/sync/reference/core/registry.js';
 import { composeRegistry } from '../../../../packages/api-contract/sync/reference/core/composition.js';
@@ -60,7 +61,7 @@ test('source10 retains exact ready work against server8 and delivers once after 
     return result;
   };
   const engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   await engine.commit('self/probe', card());
   const before = structuredClone(engine.device.activeReplica.entries());
   const next = engine.device.activeReplica.meta.nextN;
@@ -102,7 +103,7 @@ test('a write an older bundle queued is drawn by declaration, and pushed and sto
     return result;
   };
   const older = await open(env);
-  env.transport.account = 'A'; await older.signIn('A'); await until(() => older.leader);
+  env.transport.account = 'A'; await signIn(older, 'A'); await until(() => older.leader);
   await older.pull();
   minimum = current.version;
   await older.commit('self/probe', [{ op: 'update', t: 'card', id: 'card0000', f: { title: 'New', mood: 'glad' } }]);
@@ -149,7 +150,7 @@ test('an older leader pushes a newer tab\'s write with the field its own registr
     return { response: out.response, timing: { send: reading, recv: reading } };
   };
   const leader = await open(env);
-  env.transport.account = 'A'; await leader.signIn('A'); await until(() => leader.leader);
+  env.transport.account = 'A'; await signIn(leader, 'A'); await until(() => leader.leader);
   await leader.pull();
   const newerTab = await BrowserSyncEngine.open({ ...env.options, registry: newer });
   try {
@@ -169,7 +170,7 @@ test('an older leader pushes a newer tab\'s write with the field its own registr
 
 test('only a 200 hello says the app is too old by its minSchema', async () => {
   const env = environment(), engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   await engine.commit('self/probe', card());
   const request = env.transport.request.bind(env.transport);
   env.transport.request = async (endpoint, ...args) => {
@@ -200,7 +201,7 @@ test('from composition 17 a started engine says only hello until one names its c
   let served = 'probe';
   composedHello(env, rails, () => served);
   const signedIn = await open(env);
-  await signedIn.signIn('A');
+  await signIn(signedIn, 'A');
   signedIn.close();
 
   served = 'windmill';
@@ -256,7 +257,56 @@ test('from composition 17 a started engine says only hello until one names its c
   engine.close();
 });
 
-test('the hello the sender says before a push stops the whole store as the gate\'s own does, and a sign-in the stop holds writes nothing and asks nothing', async () => {
+test('from composition 17 a signed-out store that holds no tree open asks the server nothing, and says its hello as it opens one', async () => {
+  const rails = registryAt(17);
+  const env = environment();
+  env.options.registry = rails;
+  composedHello(env, rails, () => 'probe');
+  const engine = await open(env);
+  const said = () => env.requests.map(({ endpoint }) => endpoint);
+
+  await engine.commit('self/probe', card());
+  engine.setOnline(false);
+  engine.setOnline(true);
+  engine.setVisible(false);
+  engine.setVisible(true);
+  env.timers.advance(60_000);
+  await engine.write(null, () => {});
+  const alone = said();
+
+  await engine.subscribe('tree/b_00000001');
+  await until(() => { env.timers.advance(0); return said().includes('pull') && !engine.pulling; });
+  assert.deepEqual({ alone, opened: said(), filed: env.failures }, { alone: [], opened: ['hello', 'pull'], filed: [] });
+  engine.close();
+});
+
+test('a cookie no live session holds costs a signed-out store nothing: its hello and its pull go without it, and only a sign-in\'s question sends it', async () => {
+  const rails = registryAt(17);
+  const env = environment();
+  env.options.registry = rails;
+  composedHello(env, rails, () => 'probe');
+  const served = env.transport.request;
+  const answers = [];
+  env.transport.request = async (endpoint, request, options) => {
+    const answer = await served(endpoint, request, options);
+    if (!options.anonymous) answer.response = { status: 401, body: { error: 'unauthenticated', as: null } };
+    answers.push(`${endpoint} ${options.anonymous ? 'alone' : 'with the cookie'} ${answer.response.status}`);
+    return answer;
+  };
+  const engine = await open(env);
+
+  await engine.subscribe('tree/b_00000001');
+  await until(() => { env.timers.advance(0); return answers.some((answer) => answer.startsWith('pull')) && !engine.pulling; });
+  await engine.hearSession({ id: 'ses_first', account: 'A', pushedReplica: null });
+  await engine.commit('self/probe', card());
+  const asked = await engine.askSignIn('ses_first');
+
+  assert.deepEqual({ answers, asked, filed: env.failures },
+    { answers: ['hello alone 200', 'pull alone 200', 'hello with the cookie 401'], asked: { failed: true }, filed: ['auth'] });
+  engine.close();
+});
+
+test('the hello the sender says before a push stops the whole store as the gate\'s own does', async () => {
   const rails = registryAt(17);
   const env = environment();
   env.options.registry = rails;
@@ -264,31 +314,18 @@ test('the hello the sender says before a push stops the whole store as the gate\
   let served = 'probe';
   composedHello(env, rails, () => served);
   const engine = await open(env);
-  await engine.signIn('A');
-  await until(() => engine.getSnapshot().compositionStop === null && !engine.gate.holds());
+  await signIn(engine, 'A');
+  await until(() => { env.timers.advance(0); return !engine.gate.holds(); });
 
   served = 'windmill';
   await engine.commit('self/probe', card());
   env.requests.length = 0;
   await engine.send();
   await until(() => !engine.sending);
-  const sent = env.requests.map(({ endpoint }) => endpoint);
 
-  const meta = structuredClone(engine.device.meta);
-  const writes = [];
-  const write = engine.write.bind(engine);
-  engine.write = (...args) => { writes.push(args[0]); return write(...args); };
-  const signedIn = await engine.signIn('A');
-  await engine.refresh();
-
-  assert.deepEqual({ sent, stop: engine.getSnapshot().compositionStop, signedIn, writes, asked: env.requests.length, meta: engine.device.meta,
-    filed: env.failures }, {
+  assert.deepEqual({ sent: env.requests.map(({ endpoint }) => endpoint).filter((endpoint) => endpoint !== 'pull'), stop: engine.getSnapshot().compositionStop, filed: env.failures }, {
     sent: ['hello'],
     stop: { stopped: 'composition-mismatch', expected: 'probe', served: 'windmill' },
-    signedIn: { complete: false, compositionStop: { stopped: 'composition-mismatch', expected: 'probe', served: 'windmill' } },
-    writes: [],
-    asked: 1,
-    meta,
     filed: ['composition'],
   });
   engine.close();
@@ -302,6 +339,7 @@ test('every tab of a store hears the stop its leader\'s hello heard, and its cle
   let served = 'windmill';
   composedHello(env, rails, () => served);
   const leader = await open(env);
+  await leader.subscribe('tree/b_00000001');
   env.timers.advance(0);
   await until(() => leader.getSnapshot().compositionStop !== null);
   const follower = await BrowserSyncEngine.open({ ...env.options, newActor: () => 'r_bbbbbbbbbbbb' });
@@ -337,7 +375,7 @@ test('a newer store version opening the device store makes the engine let go of 
   await engine.commit('self/probe', card());
   const newer = engine.store.database.version + 1;
   await new Promise((resolve, reject) => {
-    const request = env.indexedDB.open('wm-sync', newer);
+    const request = env.indexedDB.open(env.options.storeName.database(), newer);
     request.onsuccess = () => { request.result.close(); resolve(); };
     request.onerror = () => reject(request.error);
     request.onblocked = () => reject(new Error('the older tab kept the store open'));
@@ -354,7 +392,7 @@ test('a newer store version opening the device store makes the engine let go of 
 
 test('a delayed hello cannot number work after the account credential generation changes', async () => {
   const env = environment(), engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   await engine.commit('self/probe', card());
   const before = structuredClone(engine.device.activeReplica.entries());
   let complete;
@@ -375,7 +413,7 @@ test('a delayed hello cannot number work after the account credential generation
 
 test('a delayed hello cannot number work after the local server epoch changes', async () => {
   const env = environment(), engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A');
+  env.transport.account = 'A'; await signIn(engine, 'A');
   await engine.commit('self/probe', card());
   const before = structuredClone(engine.device.activeReplica.entries());
   const next = engine.device.activeReplica.meta.nextN;
@@ -444,7 +482,7 @@ test('a stored notice that does not decode hides only itself, stays as stored an
     await engine.commit('self/probe', card('card0002'));
     assert.equal(await engine.dismissNotice('notice:g2/0'), false);
     const { device } = await engine.store.read([]);
-    assert.deepEqual({ stored: device.activeReplica.notices, reports }, { stored, reports: [['storage', { reads_failed: '3' }]] });
+    assert.deepEqual({ stored: device.activeReplica.notices, reports }, { stored, reports: [['storage', { reads_failed: '3', rails: 'test' }]] });
   } finally { engine.close(); }
 });
 
@@ -452,7 +490,7 @@ test('an outgrown orphan whose origin notice is gone ends with a notice of its o
   const env = environment();
   env.options.limits = { PUSH_MAX_BYTES: 1500 };
   const engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   const created = { t: 'card', id: 'card0009', born: st(900), life: ['alive', st(900)], f: { body: ['x'.repeat(2000), st(900)], title: ['Nine', st(900)] } };
   const edited = { t: 'card', id: 'card0009', born: st(900), f: { title: ['Ninth', st(901)] } };
   await engine.write(null, (device) => {
@@ -543,25 +581,32 @@ test('the engine’s own release, which no caller hears, reports its broken step
 
 // A bundle of the version before meets the store this one upgraded; this bundle's own upgrade of a store aborts. Each
 // open fails reporting its own operation once, and the store keeps what it held.
-test('an older bundle meeting a newer store reports store-version, an aborted upgrade store-upgrade, each once, and the store keeps its work', async () => {
+test('an aborted upgrade reports store-upgrade and a bundle older than the store store-version, each once, and the store keeps its work', async () => {
   const env = environment(), engine = await open(env);
   await engine.commit('self/probe', card('card0001'));
   const expected = (await engine.store.read()).device.toJSON();
   engine.close();
-  const older = { open: (name) => env.indexedDB.open(name, STORE_VERSION - 1) };
-  await assert.rejects(BrowserSyncEngine.open({ ...env.options, indexedDB: older }), (error) => error.operation === 'store-version');
-  assert.deepEqual(env.failures, ['store-version']);
-  const newer = { open(name) {
+
+  const aborted = { open(name) {
     const request = env.indexedDB.open(name, STORE_VERSION + 1);
     request.addEventListener('upgradeneeded', () => { request.transaction.abort(); });
     return request;
   } };
-  await assert.rejects(BrowserSyncEngine.open({ ...env.options, indexedDB: newer }), (error) => error.operation === 'store-upgrade');
-  assert.deepEqual(env.failures, ['store-version', 'store-upgrade']);
-  const reopened = await open(env);
-  try {
-    assert.deepEqual({ version: reopened.store.version, device: (await reopened.store.read()).device.toJSON() }, { version: STORE_VERSION, device: expected });
-  } finally { reopened.close(); }
+  await assert.rejects(BrowserSyncEngine.open({ ...env.options, indexedDB: aborted }), (error) => error.operation === 'store-upgrade');
+  assert.deepEqual(env.failures, ['store-upgrade']);
+
+  await new Promise((resolve, reject) => {
+    const request = env.indexedDB.open(env.options.storeName.database(), STORE_VERSION + 1);
+    request.onsuccess = () => { request.result.close(); resolve(); };
+    request.onerror = () => reject(request.error);
+  });
+  await assert.rejects(BrowserSyncEngine.open(env.options), (error) => error.operation === 'store-version');
+  assert.deepEqual(env.failures, ['store-upgrade', 'store-version']);
+
+  const kept = await IndexedDBStore.open({ indexedDB: env.indexedDB, keyRange: env.options.keyRange, name: env.options.storeName,
+    version: STORE_VERSION + 1, newReplicaId: env.options.newReplicaId });
+  assert.deepEqual((await kept.read()).device.toJSON(), expected);
+  kept.close();
 });
 
 test('dismissing a notice the active replica does not hold answers false, changes nothing and reports nothing', async () => {
@@ -576,7 +621,7 @@ test('dismissing a notice the active replica does not hold answers false, change
 
 test('a store failure while sending or pulling reports storage once and never as transport', async () => {
   const env = environment(), engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   await engine.commit('self/probe', card());
   const transact = engine.store.transact.bind(engine.store), quota = new DOMException('quota', 'QuotaExceededError');
   engine.store.transact = (change, options) => (options?.readonly ? transact(change, options) : Promise.reject(quota));
@@ -588,7 +633,7 @@ test('a store failure while sending or pulling reports storage once and never as
 
 test('a product hook that throws while a push result applies reports hook, never transport, and the push goes again', async () => {
   const env = environment(), engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   await engine.commit('self/probe', card());
   engine.onPushResult = () => { throw new Error('a product bug'); };
   await engine.send(); await until(() => !engine.sending);
@@ -611,7 +656,7 @@ test('a product hook that throws while a push result applies reports hook, never
 const joinedTree = 'tree/b_00000002';
 async function waitingOnAJoin(env) {
   const engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   await engine.write(null, (device) => {
     const replica = device.activeReplica;
     replica.meta.serverEpoch = 'ep-1';
@@ -670,7 +715,7 @@ test('a joined scope whose pulls fail while the whole server answers 503 is neve
 
 test('a burst of writes in one minute never starves the transport failure that follows it', async () => {
   const env = environment(), engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   for (let n = 0; n < 40; n++) await engine.commit('self/probe', [{ op: 'put', t: 'day', id: `2026-10-${String(n % 28 + 1).padStart(2, '0')}`, present: true, f: { score: n % 11 } }]);
   assert.ok(env.events.filter(({ name }) => name === 'sync-writer').length > 0);
   env.transport.request = async () => { throw new Error('offline'); };
@@ -717,7 +762,7 @@ test('every publication reads every scope the replica holds: a tree pulled unobs
   }));
   const engine = await open(env);
   try {
-    env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+    env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
     for (let round = 0; round < 3; round++) { engine.kickPull(); await engine.pull(); }
     assert.equal(engine.views.has(tree), false);
     const view = engine.observe(tree).getSnapshot();
@@ -728,7 +773,7 @@ test('every publication reads every scope the replica holds: a tree pulled unobs
 test('the engine snapshot says the connection: offline from the browser, unreachable after a request failed, online once one answers, in every tab', async () => {
   const env = environment(), engine = await open(env), other = await peer(env);
   try {
-    env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+    env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
     const told = [];
     engine.observeEngine(() => told.push(engine.getSnapshot().connection));
     assert.equal(engine.getSnapshot().connection, 'online');
@@ -755,7 +800,7 @@ test('the engine snapshot says the connection: offline from the browser, unreach
 test('an observation names the drawn records an outbox entry still changes and counts its scope\'s entries by state', async () => {
   const env = environment(), engine = await open(env);
   try {
-    env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+    env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
     const view = engine.observe('self/probe');
     await engine.commit('self/probe', card('card0001'), { hold: true });
     await engine.commit('self/probe', card('card0002'));
@@ -807,12 +852,12 @@ test('the first tab releases held work; a second tab preserves the current Undo 
 
 test('same-account refreshes preserve holds until Undo or their original deadline', async () => {
   const env = environment(), engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   const first = await engine.commit('self/probe', card(), { hold: true });
   const held = engine.device.activeReplica.entry(first.localIds[0]);
   const deadline = held.releaseAt;
   for (let n = 0; n < 3; n++) {
-    assert.equal((await engine.signIn('A')).complete, true);
+    assert.equal((await signIn(engine, 'A')).complete, true);
     await engine.send();
     assert.equal(engine.device.activeReplica.entry(first.localIds[0]).state, 'held');
     assert.equal(engine.device.activeReplica.entry(first.localIds[0]).releaseAt, deadline);
@@ -821,7 +866,7 @@ test('same-account refreshes preserve holds until Undo or their original deadlin
   assert.equal(await engine.undo(held.gestureId), true);
   const second = await engine.commit('self/probe', card('card0002'), { hold: true });
   env.timers.advance(engine.device.activeReplica.entry(second.localIds[0]).releaseAt - env.timers.time - 1);
-  await engine.signIn('A'); await engine.send();
+  await signIn(engine, 'A'); await engine.send();
   assert.equal(engine.device.activeReplica.entry(second.localIds[0]).state, 'held');
   env.timers.advance(1);
   await until(() => engine.device.activeReplica.entry(second.localIds[0]).state === 'ready');
@@ -860,6 +905,35 @@ test('persisted restore reopens storage and coordination and retains observation
   writer.close(); await until(() => engine.leader);
   await engine.commit('self/probe', card('card0002'));
   assert.equal(observation.getSnapshot().drawn.length, 2);
+  engine.close();
+});
+
+test('a tab opened behind another with no connection hears both change while its store opens: it leads, and ends the session it owes', async () => {
+  const env = environment();
+  lifecycle(env);
+  const ended = [];
+  env.options.endSession = async (session) => { ended.push(session); };
+  const before = await open(env);
+  env.transport.account = 'A';
+  await signIn(before, 'A');
+  const { id } = before.device.meta.session;
+  before.setOnline(false);
+  await before.finishSignOut({ choice: 'keep' });
+  before.close();
+
+  env.options.document.visibilityState = 'hidden';
+  env.options.navigator.onLine = false;
+  const engine = await BrowserSyncEngine.open(env.options);
+  const opened = { visible: engine.visible, connection: engine.getSnapshot().connection };
+  env.options.document.visibilityState = 'visible';
+  env.options.navigator.onLine = true;
+  await engine.start();
+  await until(() => engine.leader && engine.owedSession() === null);
+
+  assert.deepEqual({ opened, visible: engine.visible, connection: engine.getSnapshot().connection, ended: [...new Set(ended)] }, {
+    opened: { visible: false, connection: 'offline' },
+    visible: true, connection: 'online', ended: [id],
+  });
   engine.close();
 });
 
@@ -912,11 +986,11 @@ test('a write waiting on a restore that fails fails as the store; one issued aft
   await assert.rejects(waiting, (error) => error instanceof CommitError && error.kind === 'store');
   assert.deepEqual(env.failures, ['storage']);
   const settled = (promise) => promise.then(() => 'landed', (error) => `${error.constructor.name}:${error.kind}`);
-  const given = [settled(engine.commit('self/probe', card('card0002'))), settled(engine.signIn('A'))];
+  const given = [settled(engine.commit('self/probe', card('card0002'))), settled(signIn(engine, 'A'))];
   let answers = null;
   Promise.all(given).then((each) => { answers = each; });
   for (let turn = 0; turn < 5; turn++) await tick();
-  assert.deepEqual({ answers, failures: env.failures }, { answers: ['CommitError:store', 'CommitError:store'], failures: ['storage', 'storage', 'storage', 'auth'] });
+  assert.deepEqual({ answers, failures: env.failures }, { answers: ['CommitError:store', 'CommitError:store'], failures: ['storage', 'storage', 'storage'] });
   engine.store.reopen = reopen;
   dispatch('pageshow');
   const later = engine.commit('self/probe', card('card0003'));
@@ -936,10 +1010,10 @@ test('a write waiting on a suspended page fails as the store when the engine clo
 });
 
 const seatMoves = {
-  'signs A out and B in': { seat: async (engine, env) => { env.transport.account = 'A'; await engine.signIn('A'); },
-    move: async (other, env) => { await other.finishSignOut({ choice: 'keep' }); env.transport.account = 'B'; await other.signIn('B'); } },
+  'signs A out and B in': { seat: async (engine, env) => { env.transport.account = 'A'; await signIn(engine, 'A'); },
+    move: async (other, env) => { await other.finishSignOut({ choice: 'keep' }); env.transport.account = 'B'; await signIn(other, 'B'); } },
   'binds the anon replica in place to B': { seat: (engine) => engine.commit('self/probe', card('card0009')),
-    move: async (other, env) => { env.transport.account = 'B'; assert.equal((await other.signIn('B')).complete, true); } },
+    move: async (other, env) => { env.transport.account = 'B'; assert.equal((await signIn(other, 'B')).complete, true); } },
 };
 for (const [name, { seat, move }] of Object.entries(seatMoves)) test(`a commit and an act the back/forward cache held while another tab ${name} land in no seat, tell not-writable and report nothing`, async () => {
   const env = environment(), dispatch = lifecycle(env), engine = await open(env);
@@ -980,7 +1054,7 @@ test('hello, push and pull converge the persisted browser views with the referen
   const env = environment(), engine = await open(env);
   await engine.commit('self/probe', card());
   env.transport.account = 'A';
-  assert.equal((await engine.signIn('A')).complete, true);
+  assert.equal((await signIn(engine, 'A')).complete, true);
   await until(() => engine.leader);
   await engine.send();
   assert.equal(engine.device.activeReplica.outbox[0].state, 'acked');
@@ -995,7 +1069,7 @@ test('hello, push and pull converge the persisted browser views with the referen
 
 test('auth loss or a foreign principal pauses sync and changes no pulled data', async () => {
   const env = environment(), engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A');
+  env.transport.account = 'A'; await signIn(engine, 'A');
   await until(() => engine.leader);
   await engine.commit('self/probe', card()); await engine.send(); await engine.pull();
   const before = structuredClone(engine.device.activeReplica.confirmed);
@@ -1003,7 +1077,7 @@ test('auth loss or a foreign principal pauses sync and changes no pulled data', 
   engine.kickPull(); await engine.pull();
   assert.equal(engine.device.activeReplica.meta.authPaused, true);
   assert.deepEqual(engine.device.activeReplica.confirmed, before);
-  env.transport.account = 'A'; await engine.signIn('A');
+  env.transport.account = 'A'; await signIn(engine, 'A');
   assert.equal(engine.device.activeReplica.meta.authPaused, false);
   assert.equal(engine.live.k, 0);
   engine.close();
@@ -1012,13 +1086,14 @@ test('auth loss or a foreign principal pauses sync and changes no pulled data', 
 test('426 broadcasts an upgrade stop to every tab and still permits offline local commits', async () => {
   const env = environment(), a = await open(env), b = await BrowserSyncEngine.open(env.options);
   await b.start();
+  await a.commit('self/probe', card());
   env.transport.response = async () => ({ response: { status: 426 }, timing: {} });
-  await a.signIn('A');
+  await signIn(a, 'A');
   await until(() => b.upgradeRequired);
   assert.equal(a.getSnapshot().upgradeRequired, true);
   assert.equal(b.getSnapshot().upgradeRequired, true);
-  await b.commit('self/probe', card());
-  assert.equal(b.device.activeReplica.outbox.length, 1);
+  await b.commit('self/probe', card('card0002'));
+  assert.equal(b.device.activeReplica.outbox.length, 2);
   a.close(); b.close();
 });
 
@@ -1028,15 +1103,15 @@ test('sign-in pins Add/Discard decisions and sign-out Keep isolates dormant acco
   env.transport.account = 'A';
   const response = { status: 200, body: { as: 'A', holdsRecords: { probe: true }, epoch: 'ep-1', serverTime: 1000, schema: 1, minSchema: 1 } };
   env.transport.response = async () => ({ response, timing: { send: { wall: 1000, mono: 1000, boot: 'test' }, recv: { wall: 1000, mono: 1000, boot: 'test' } } });
-  let result = await engine.signIn('A');
+  let result = await signIn(engine, 'A');
   assert.equal(result.complete, false);
   assert.equal(engine.device.activeReplica.meta.state, 'anon');
   assert.equal(env.requests.filter(({ endpoint }) => endpoint === 'push').length, 0);
   const old = result.due[0].counted;
   await engine.commit('self/probe', card('card0002'));
-  result = await engine.signIn('A', { decisions: { probe: 'add' }, counted: { probe: old } });
+  result = await signIn(engine, 'A', { decisions: { probe: 'add' }, counted: { probe: old } });
   assert.equal(result.complete, false);
-  result = await engine.signIn('A', { decisions: { probe: 'add' }, counted: { probe: result.due[0].counted } });
+  result = await signIn(engine, 'A', { decisions: { probe: 'add' }, counted: { probe: result.due[0].counted } });
   assert.equal(result.complete, true);
   await engine.finishSignOut({ choice: 'keep' });
   assert.equal(engine.device.dormantOf('A').outbox.length, 2);
@@ -1048,10 +1123,10 @@ test('sign-in pins Add/Discard decisions and sign-out Keep isolates dormant acco
 const deviceDraftWork = (product, rows) => product === 'probe' ? Object.keys(rows).filter((key) => key === 'rack' || key.startsWith('picture:')) : [];
 
 const bindingChanges = {
-  'a sign-in to a new replica': { before: async () => {}, change: (engine) => engine.signIn('A'), keepsReplica: false },
+  'a sign-in to a new replica': { before: async () => {}, change: (engine) => signIn(engine, 'A'), keepsReplica: false },
   'a sign-in that binds the anon replica in place': { before: (engine) => engine.commit('self/probe', card('card0009')),
-    change: (engine) => engine.signIn('A'), keepsReplica: true },
-  'a sign-out': { before: (engine) => engine.signIn('A'), change: (engine) => engine.finishSignOut({ choice: 'keep' }), keepsReplica: false },
+    change: (engine) => signIn(engine, 'A'), keepsReplica: true },
+  'a sign-out': { before: (engine) => signIn(engine, 'A'), change: (engine) => engine.finishSignOut({ choice: 'keep' }), keepsReplica: false },
 };
 for (const [name, { before, change, keepsReplica }] of Object.entries(bindingChanges)) test(`an act planned before ${name} throws ReplicaChanged, writes nothing, reports no failure and tells its commit not-writable, and one planned after it commits`, async () => {
   const env = environment(), engine = await open(env);
@@ -1139,7 +1214,7 @@ test('a sign-in another tab completes in place stops the leader\'s socket, so a 
   const deliver = socket.onmessage;
   await tab.commit('self/probe', card('card0009'));
   env.transport.account = 'B';
-  assert.equal((await tab.signIn('B')).complete, true);
+  assert.equal((await signIn(tab, 'B')).complete, true);
   await until(() => leader.device.activeReplica.meta.state === 'bound');
   deliver({ data: JSON.stringify({ op: 'not-found', scope: tree, as: null }) });
   await until(() => !leader.live.draining);
@@ -1152,7 +1227,7 @@ test('a sign-in another tab completes in place stops the leader\'s socket, so a 
 test('an act planned before a re-identify of the active replica commits: the binding outlives the replica\'s id', async () => {
   const env = environment(), engine = await open(env);
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   const planned = { replica: engine.activeReplica(), binding: engine.activeBinding() };
   await engine.write(null, (device, ctx) => reidentify(device.activeReplica, ctx));
   assert.deepEqual({ sameReplica: engine.activeReplica() === planned.replica, sameBinding: engine.activeBinding() === planned.binding },
@@ -1170,7 +1245,7 @@ test('sign-in carries a device-only draft into an empty account and reopening re
   await engine.commit('self/probe', [], { local: { rack: draft } });
   assert.deepEqual(engine.device.activeReplica.entries(), []);
   env.transport.account = 'A';
-  assert.deepEqual(await engine.signIn('A'), { complete: true, due: [] });
+  assert.deepEqual(await signIn(engine, 'A'), { complete: true, due: [] });
   const stored = (await engine.store.read()).device;
   assert.deepEqual(stored.activeReplica.deviceRows('probe'), { rack: draft });
   assert.equal(stored.replicas.filter((replica) => replica.device.probe?.rack).length, 1);
@@ -1190,7 +1265,7 @@ test('sign-in lets the product retain both device-only drafts when a dormant acc
     } };
   const engine = await BrowserSyncEngine.open(options);
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   const own = { day: '2026-10-07', document: { body: 'account writing', mood: 0, energy: null, source: 'typed' } };
   const incoming = { day: '2026-10-07', document: { body: 'anonymous writing', mood: null, energy: 0, source: 'typed' } };
   await engine.commit('self/probe', [], { local: { rack: own } });
@@ -1211,14 +1286,14 @@ test('sign-in lets the product retain both device-only drafts when a dormant acc
       if (adopting) { aborted++; engine.store.transact = transact; transaction.abort(); }
     } });
   };
-  await assert.rejects(engine.signIn('A'), (error) => error instanceof CommitError && error.kind === 'store');
+  await assert.rejects(signIn(engine, 'A'), (error) => error instanceof CommitError && error.kind === 'store');
   assert.equal(aborted, 1);
   const interrupted = await BrowserSyncEngine.open(options);
   const retained = (await interrupted.store.read()).device.toJSON();
   assert.deepEqual({ active: retained.active, replicas: retained.replicas }, { active: before.active, replicas: before.replicas });
   interrupted.close();
   calls.length = 0;
-  assert.deepEqual(await engine.signIn('A'), { complete: true, due: [] });
+  assert.deepEqual(await signIn(engine, 'A'), { complete: true, due: [] });
   assert.deepEqual(calls, [{ product: 'probe', incoming: { rack: incoming }, kept: { rack: own } }]);
   const stored = (await engine.store.read()).device;
   assert.deepEqual(stored.activeReplica.deviceRows('probe'), { rack: own, 'picture:incoming': incoming });
@@ -1233,12 +1308,12 @@ test('sign-in refuses a differing pending draft collision without its product me
   const env = environment();
   const engine = await BrowserSyncEngine.open({ ...env.options, pendingDeviceWork: deviceDraftWork });
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   await engine.commit('self/probe', [], { local: { rack: { body: 'account writing' } } });
   await engine.finishSignOut({ choice: 'keep' });
   await engine.commit('self/probe', [], { local: { rack: { body: 'anonymous writing' } } });
   const before = (await engine.store.read()).device.toJSON();
-  await assert.rejects(engine.signIn('A'), /device-work-adoption-conflict/);
+  await assert.rejects(signIn(engine, 'A'), /device-work-adoption-conflict/);
   const after = (await engine.store.read()).device.toJSON();
   assert.deepEqual({ active: after.active, replicas: after.replicas }, { active: before.active, replicas: before.replicas });
   assert.equal(engine.device.activeReplica.meta.state, 'anon');
@@ -1254,15 +1329,15 @@ for (const choice of ['add', 'discard']) test(`sign-in byte-pins a device-only d
   env.transport.response = async () => ({ response, timing: { send: { wall: 1000, mono: 1000, boot: 'test' }, recv: { wall: 1000, mono: 1000, boot: 'test' } } });
   const expected = (value) => ({ complete: false, due: [{ kind: 'signed-out', product: 'probe', count: {},
     counted: [`device:probe:rack:${hashText(jcs(value))}`], pending: 1 }] });
-  const question = await engine.signIn('A');
+  const question = await signIn(engine, 'A');
   assert.deepEqual(question, expected(draft));
   assert.equal(engine.device.activeReplica.meta.state, 'anon');
   assert.equal(env.requests.some(({ endpoint }) => endpoint === 'push'), false);
   await engine.commit('self/probe', [], { local: { rack: changed } });
-  const stale = await engine.signIn('A', { decisions: { probe: choice }, counted: { probe: question.due[0].counted } });
+  const stale = await signIn(engine, 'A', { decisions: { probe: choice }, counted: { probe: question.due[0].counted } });
   assert.deepEqual(stale, expected(changed));
   assert.deepEqual(engine.device.activeReplica.deviceRows('probe'), { rack: changed });
-  const completed = await engine.signIn('A', { decisions: { probe: choice }, counted: { probe: stale.due[0].counted } });
+  const completed = await signIn(engine, 'A', { decisions: { probe: choice }, counted: { probe: stale.due[0].counted } });
   assert.deepEqual(completed, { complete: true, due: stale.due });
   assert.deepEqual(engine.device.activeReplica.deviceRows('probe'), choice === 'add' ? { rack: changed } : {});
   assert.equal(engine.device.replicas.some((replica) => replica.meta.state === 'anon' && replica.device.probe?.rack), false);
@@ -1271,7 +1346,7 @@ for (const choice of ['add', 'discard']) test(`sign-in byte-pins a device-only d
 
 test('process death between push result transactions keeps ackThrough unmoved and resend recovers', async () => {
   const env = environment(); let engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   await engine.commit('self/probe', card('card0001'));
   await engine.commit('self/probe', card('card0002'));
   const original = engine.write.bind(engine); let recorded = 0;
@@ -1292,7 +1367,7 @@ test('process death between push result transactions keeps ackThrough unmoved an
 
 test('process death between IndexedDB page chunks leaves the cursor unmoved and reboots into staging', async () => {
   const env = environment(); let engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   const handle = engine.device.activeReplica.storageHandle;
   const rows = Array.from({ length: 130 }, (_, index) => ({ t: 'day', id: `2026-01-${String(index).padStart(2, '0')}`,
     seq: 1, rc: 1, ru: 1, life: ['alive', '1:0:srv'], f: { score: [1, '1:0:srv'] } }));
@@ -1313,7 +1388,7 @@ test('process death between IndexedDB page chunks leaves the cursor unmoved and 
 
 test('a pull chunk hashes the rows it brings before it takes the writer, and in the writer only a replaced row this engine has not hashed', async () => {
   const env = environment(); let engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   const handle = engine.device.activeReplica.storageHandle;
   const day = (index, seq) => ({ t: 'day', id: `2026-01-${String(index).padStart(2, '0')}`, seq, rc: 1, ru: seq,
     life: ['alive', '1:0:srv'], f: { score: [seq, `${seq}:0:srv`] } });
@@ -1360,7 +1435,7 @@ test('a pull chunk hashes the rows it brings before it takes the writer, and in 
 test('a pull chunk sizes the next from its own write\'s hold, though another write commits while the chunk publishes', async () => {
   const env = environment(), engine = await open(env);
   try {
-    env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+    env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
     let heldMs = 5;
     const transact = engine.store.transact.bind(engine.store);
     engine.store.transact = async (...args) => {
@@ -1387,7 +1462,7 @@ test('a pull chunk sizes the next from its own write\'s hold, though another wri
 
 test('server retry floors and clock-skew backoff survive kicks; sender resends ambiguous work', async () => {
   const env = environment(), engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   await engine.commit('self/probe', card());
   env.transport.response = async (endpoint) => endpoint === 'hello' ? readyHello(env) : ({ response: { status: 503, body: { retryAfterMs: 5000 } }, timing: {} });
   await engine.send();
@@ -1406,7 +1481,7 @@ test('active-replica changes are delivered once to each tab after durable storag
   const eventsA = [], eventsB = [];
   a.onEvent((event) => eventsA.push(event)); b.onEvent((event) => eventsB.push(event));
   const previous = a.activeReplica();
-  env.transport.account = 'A'; await a.signIn('A');
+  env.transport.account = 'A'; await signIn(a, 'A');
   await until(() => eventsB.length === 1 && b.activeReplica() === a.activeReplica());
   const expected = { event: 'activeReplicaChanged', previous, replica: a.activeReplica() };
   assert.deepEqual(eventsA, [expected]); assert.deepEqual(eventsB, [expected]);
@@ -1414,16 +1489,17 @@ test('active-replica changes are delivered once to each tab after durable storag
   a.close(); b.close();
 });
 
-test('a delayed hello cannot complete an older account sign-in after another sign-in starts', async () => {
+test('a sign-in whose hello is delayed binds nothing once another account\'s session follows it', async () => {
   const env = environment(), engine = await open(env);
+  await engine.commit('self/probe', card());
   let answerFirst, answerSecond;
   env.transport.response = () => new Promise((resolve) => {
     if (!answerFirst) answerFirst = resolve;
     else answerSecond = resolve;
   });
-  const first = engine.signIn('A');
+  const first = signIn(engine, 'A');
   await until(() => Boolean(answerFirst));
-  const second = engine.signIn('B');
+  const second = signIn(engine, 'B');
   await until(() => Boolean(answerSecond));
   const response = (as) => ({ response: { status: 200, body: { as, epoch: 'ep-1', serverTime: 1000,
     schema: 1, minSchema: 1, holdsRecords: { probe: false } } },
@@ -1436,7 +1512,7 @@ test('a delayed hello cannot complete an older account sign-in after another sig
 
 test('a delayed push result for an old wire replica cannot acknowledge a renumbered entry', async () => {
   const env = environment(), engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   await engine.commit('self/probe', card());
   const handle = engine.device.activeReplica.storageHandle;
   const request = await engine.write(null, (device, ctx) => nextPush(device.activeReplica, ctx));
@@ -1453,7 +1529,7 @@ test('a delayed push result for an old wire replica cannot acknowledge a renumbe
 for (const first of ['gap', 'success']) test(`a restore learned from ${first} durably replays an acknowledged create before its offline delete`, async () => {
   const env = environment();
   let engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   await engine.commit('self/probe', card());
   await engine.send();
   assert.deepEqual(engine.device.activeReplica.entries().map(({ state }) => state), ['acked']);
@@ -1486,7 +1562,7 @@ for (const first of ['gap', 'success']) test(`a restore learned from ${first} du
 
 test('a malformed authenticated gap backs off as a transport failure without altering persisted work', async () => {
   const env = environment(), engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   await engine.commit('self/probe', card());
   await engine.send();
   await engine.commit('self/probe', [{ op: 'delete', t: 'card', id: 'card0001' }]);
@@ -1509,7 +1585,7 @@ test('a join renames the id it mapped in the product\'s device rows and in the r
   const rewriteDeviceValue = (product, key, value, type, from, to) => (product === 'probe' && type === 'run' && value?.run === from ? { ...value, run: to } : value);
   env.options.rewriteDeviceValue = rewriteDeviceValue;
   const engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   const start = (id) => ({ cmd: { name: 'probe.start', args: { id, startedAt: env.timers.time, join: true } },
     predict: [{ op: 'create', t: 'run', id, f: { startedAt: env.timers.time } }] });
   await engine.commit('self/probe', card(), start('run00001'));
@@ -1540,7 +1616,7 @@ test('a join moves the rows keyed by the id it mapped, and the rows an act journ
     return key === `picture:${from}-copy` ? null : key;
   };
   const engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   const start = (id) => ({ cmd: { name: 'probe.start', args: { id, startedAt: env.timers.time, join: true } },
     predict: [{ op: 'create', t: 'run', id, f: { startedAt: env.timers.time } }] });
   await engine.commit('self/probe', card(), start('run00001'));
@@ -1570,7 +1646,7 @@ test('a join merges a row moved onto a key a row holds through the product\'s me
     const env = environment();
     Object.assign(env.options, hooks);
     const engine = await open(env);
-    env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+    env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
     const start = (id, local) => ({ cmd: { name: 'probe.start', args: { id, startedAt: env.timers.time, join: true } },
       predict: [{ op: 'create', t: 'run', id, f: { startedAt: env.timers.time } }], local });
     await engine.commit('self/probe', card(), start('run00001', { 'picture:run00001': { lap: 1 } }));
@@ -1599,7 +1675,7 @@ test('a join merges a row moved onto a key a row holds through the product\'s me
 test('changed-epoch successes and product receipts commit together, survive reload, and discard only untrusted refusals', async () => {
   const env = environment();
   let engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   await engine.write(null, (device) => { device.activeReplica.meta.serverEpoch = 'ep-1'; });
   for (const id of ['card0001', 'card0002', 'card0003']) await engine.commit('self/probe', card(id));
   const request = await engine.write(null, (device, ctx) => nextPush(device.activeReplica, ctx));
@@ -1646,7 +1722,7 @@ test('changed-epoch successes and product receipts commit together, survive relo
 
 test('a pull adopting the first epoch between push transactions cannot leave an acknowledgement in another epoch', async () => {
   const env = environment(), engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   await engine.commit('self/probe', card());
   const request = await engine.write(null, (device, ctx) => nextPush(device.activeReplica, ctx));
   const handle = engine.device.activeReplica.storageHandle;
@@ -1701,7 +1777,7 @@ test('an anon replica answered as an account stays paused through the sign-in, a
   env.transport.account = 'A';
   await engine.pull();
   assert.deepEqual(reading(engine), { state: 'anon', authPaused: true, firstPullComplete: false, rows: [] });
-  assert.equal((await engine.signIn('A')).complete, true);
+  assert.equal((await signIn(engine, 'A')).complete, true);
   assert.equal((await engine.finishSignOut({ choice: 'keep' })).complete, true);
   env.transport.account = null;
   engine.close();
@@ -1712,71 +1788,155 @@ test('an anon replica answered as an account stays paused through the sign-in, a
   engine.close();
 });
 
-for (const [left, gone] of [['no credential', true], ['another account\'s credential', false]])
-  test(`an anon replica a live frame served as an account paused, whose cancelled sign-in's cleanup leaves ${left}, ${gone ? 'resumes' : 'stays paused'}`, async () => {
-    const env = environment(), tree = 'tree/b_00000001';
-    env.state = new ServerState(serverState({
-      scopes: { 'acct:A/probe': productScope('A'), 'tree:b_00000001': treeScope('A', 'b_00000001') },
-      rows: { 'acct:A/probe': [row({ t: 'board', id: 'b_00000001', life: ['alive', st(1)], born: st(1), seq: 1 })],
-        'tree:b_00000001': [row({ t: 'meta', id: 'meta', f: { visibility: ['public', st(1)] }, seq: 1 })] },
-    }));
-    const cleared = [];
-    env.options.credentials = { clear: async (account) => { cleared.push(account); return gone; } };
-    const engine = await open(env);
-    await engine.commit('self/probe', card());
-    await engine.subscribe(tree);
-    await engine.pull();
-    env.transport.account = 'A';
-    assert.equal((await engine.signIn('A')).complete, false);
-    await engine.receiveFrame({ op: 'change', scope: tree, as: 'A' });
-    assert.deepEqual({ authPaused: engine.device.activeReplica.meta.authPaused, canSync: engine.canSync() }, { authPaused: true, canSync: false });
-    await engine.cancelSignIn('A');
-    env.transport.account = gone ? null : 'B';
-    await engine.cleanupCredentials();
-    assert.deepEqual({ cleared, state: engine.device.activeReplica.meta.state, authPaused: engine.device.activeReplica.meta.authPaused,
-      canSync: engine.canSync(), owed: engine.device.meta.clearCredential },
-    { cleared: ['A'], state: 'anon', authPaused: !gone, canSync: gone, owed: undefined });
-    engine.close();
-  });
+test('an anon replica a live frame served as an account paused resumes once the session a Cancel owes has ended, and pauses again where another account\'s session serves it', async () => {
+  const env = environment(), tree = 'tree/b_00000001';
+  env.state = new ServerState(serverState({
+    scopes: { 'acct:A/probe': productScope('A'), 'tree:b_00000001': treeScope('A', 'b_00000001') },
+    rows: { 'acct:A/probe': [row({ t: 'board', id: 'b_00000001', life: ['alive', st(1)], born: st(1), seq: 1 })],
+      'tree:b_00000001': [row({ t: 'meta', id: 'meta', f: { visibility: ['public', st(1)] }, seq: 1 })] },
+  }));
+  const ended = [];
+  env.options.endSession = async (session) => { ended.push(session); };
+  const engine = await open(env);
+  const reading = () => ({ authPaused: engine.device.activeReplica.meta.authPaused, canSync: engine.canSync() });
+  await engine.commit('self/probe', card());
+  await engine.subscribe(tree);
+  await engine.pull();
+  env.transport.account = 'A';
+  assert.equal((await signIn(engine, 'A')).complete, false);
+  const session = engine.device.meta.session.id;
 
-test('cancelling a pending sign-in drops it and owes the account\'s credential in one write, leaving the anon replica active with its work; a store whose sign-in completed changes nothing', async () => {
+  await engine.receiveFrame({ op: 'change', scope: tree, as: 'A' });
+  const served = reading();
+  await engine.cancelSignIn(session);
+  await engine.endOwedSession();
+  const resumed = reading();
+  await engine.receiveFrame({ op: 'change', scope: tree, as: 'B' });
+
+  assert.deepEqual({ ended: ended.map((id) => id === session), served, resumed, servedAgain: reading(), state: engine.device.meta.session.state },
+    { ended: [true], served: { authPaused: true, canSync: false }, resumed: { authPaused: false, canSync: true }, servedAgain: { authPaused: true, canSync: false }, state: 'ended' });
+  engine.close();
+});
+
+test('a Cancel owes the session its end in one write, leaving the anon replica active with its work, and the end is sent by the session\'s id; a store already bound changes nothing', async () => {
   const env = environment();
-  const cleared = [];
-  env.options.credentials = { clear: async (account) => { cleared.push(account); return true; } };
+  const ended = [];
+  env.options.endSession = async (session) => { ended.push(session); };
   const engine = await open(env);
   await engine.commit('self/probe', card());
   const replica = engine.activeReplica();
   const entries = structuredClone(engine.device.activeReplica.entries());
-  assert.deepEqual(await engine.signIn('A'), { complete: false, authPaused: true });
+  await engine.hearSession({ id: 'ses_first', account: 'A', pushedReplica: null });
   const writes = [];
   const write = engine.write.bind(engine);
   engine.write = (...args) => { writes.push(args[0]); return write(...args); };
-  await engine.cancelSignIn('A');
-  assert.deepEqual({ writes, pendingSignIn: engine.device.meta.pendingSignIn, owed: engine.device.meta.clearCredential, cleared,
-    replica: engine.activeReplica(), state: engine.device.activeReplica.meta.state, entries: engine.device.activeReplica.entries() },
-  { writes: [null], pendingSignIn: undefined, owed: 'A', cleared: [], replica, state: 'anon', entries });
-  await engine.cleanupCredentials();
-  assert.deepEqual({ cleared, owed: engine.device.meta.clearCredential }, { cleared: ['A'], owed: undefined });
+
+  assert.equal(await engine.cancelSignIn('ses_first'), true);
+  assert.deepEqual({ writes, session: engine.device.meta.session, ended, replica: engine.activeReplica(), state: engine.device.activeReplica.meta.state,
+    entries: engine.device.activeReplica.entries() },
+  { writes: [null], session: { id: 'ses_first', account: 'A', pushedReplica: null, state: 'owed' }, ended: [], replica, state: 'anon', entries });
+
+  await engine.endOwedSession();
+  assert.deepEqual({ ended, state: engine.device.meta.session.state, again: await engine.cancelSignIn('ses_first') }, { ended: ['ses_first'], state: 'ended', again: false });
+
   env.transport.account = 'A';
-  assert.equal((await engine.signIn('A')).complete, true);
+  assert.equal((await signIn(engine, 'A')).complete, true);
   const bound = structuredClone(engine.device.meta);
-  assert.equal(await engine.cancelSignIn('A'), false);
+  assert.equal(await engine.cancelSignIn(bound.session.id), false);
   assert.deepEqual({ meta: engine.device.meta, state: engine.device.activeReplica.meta.state }, { meta: bound, state: 'bound' });
   engine.close();
 });
 
-test('a sign-in supersedes a credential deletion owed for an earlier session: the credential the browser holds is the one signing in', async () => {
+test('a read made before a Cancel brings the session back in no tab, after a reload neither, and binds nothing; the next session does', async () => {
   const env = environment();
-  env.options.credentials = { clear: async () => { throw new Error('network unavailable'); } };
-  const engine = await open(env);
-  assert.equal((await engine.signIn('A')).complete, false);
-  await engine.cancelSignIn('A');
-  await engine.cleanupCredentials();
-  assert.equal(engine.device.meta.clearCredential, 'A');
+  env.options.endSession = async () => {};
   env.transport.account = 'A';
-  assert.equal((await engine.signIn('A')).complete, true);
-  assert.deepEqual({ owed: engine.device.meta.clearCredential, pendingSignIn: engine.device.meta.pendingSignIn, account: engine.device.activeReplica.meta.account },
-    { owed: undefined, pendingSignIn: undefined, account: 'A' });
+  const engine = await open(env);
+  const other = await BrowserSyncEngine.open({ ...env.options, newActor: () => 'r_bbbbbbbbbbbb' });
+  const read = { id: 'ses_first', account: 'A', pushedReplica: null };
+  await engine.hearSession(read);
+  const asked = await other.refresh().then(() => other.askSignIn('ses_first'));
+  await engine.cancelSignIn('ses_first');
+  await engine.endOwedSession();
+
+  await other.hearSession(read);
+  const late = await other.signIn('ses_first', asked);
+  other.close();
+  engine.close();
+  const reloaded = await open(env);
+  await reloaded.hearSession(read);
+  const reloadedLate = await reloaded.signIn('ses_first', asked);
+  const stands = { state: reloaded.device.activeReplica.meta.state, session: reloaded.device.meta.session.state };
+  const next = await signIn(reloaded, 'A');
+
+  assert.deepEqual({ late, reloadedLate, stands, next }, { late: { complete: false, superseded: true }, reloadedLate: { complete: false, superseded: true },
+    stands: { state: 'anon', session: 'ended' }, next: { complete: true, due: [] } });
+  reloaded.close();
+});
+
+test('a read of the account another tab overtook changes nothing: the session heard since it was asked stands, and so does an end still owed', async () => {
+  const engine = await open(environment());
+  const first = { id: 'ses_first', account: 'A', pushedReplica: null };
+  const second = { id: 'ses_second', account: 'B', pushedReplica: null };
+  await engine.hearSession(first);
+
+  const asked = engine.knownSession();
+  await engine.hearSession(second);
+  const stale = await engine.hearSession(first, asked);
+  const nobody = await engine.hearSession(null, asked);
+  const stands = structuredClone(engine.device.meta.session);
+
+  await engine.cancelSignIn('ses_second');
+  const third = await engine.hearSession({ id: 'ses_third', account: 'A', pushedReplica: null });
+
+  assert.deepEqual({ stale, nobody, stands, third, session: engine.device.meta.session }, { stale: false, nobody: false, stands: { ...second, state: 'held' },
+    third: false, session: { ...second, state: 'owed' } });
+  engine.close();
+});
+
+test('a hello refused because another tab\'s Cancel ended the session is overtaken, while one refused or stopped with nothing changed is a failure', async () => {
+  const env = environment();
+  const engine = await open(env);
+  const other = await BrowserSyncEngine.open({ ...env.options, newActor: () => 'r_bbbbbbbbbbbb' });
+  await engine.commit('self/probe', card());
+
+  const refused = await signIn(engine, 'A');
+  const { request } = env.transport;
+  env.transport.request = async () => { throw new DOMException('stopped', 'AbortError'); };
+  const stopped = await signIn(engine, 'A');
+  const failures = env.failures.splice(0);
+  env.transport.request = async (...args) => {
+    await other.refresh();
+    await other.cancelSignIn(other.device.meta.session.id);
+    return request.apply(env.transport, args);
+  };
+  const overtaken = await signIn(engine, 'A');
+
+  assert.deepEqual({ refused, stopped, failures, overtaken, since: env.failures }, { refused: { complete: false, failed: true }, stopped: { complete: false, failed: true },
+    failures: ['auth', 'auth'], overtaken: { complete: false, superseded: true }, since: [] });
+  engine.close();
+  other.close();
+});
+
+test('a sign-in with no signed-out work says no hello, and work that comes before its bind is asked about; one that asks nothing more binds what came with it', async () => {
+  const env = environment();
+  env.transport.account = 'A';
+  const engine = await open(env);
+  await engine.hearSession({ id: 'ses_first', account: 'A', pushedReplica: null });
+
+  const asked = await engine.askSignIn('ses_first');
+  const hellos = env.requests.length;
+  await engine.commit('self/probe', card());
+  const late = await engine.signIn('ses_first', asked);
+  await engine.commit('self/probe', card('card0002'));
+  const discarded = { decisions: { probe: 'discard' }, counted: { probe: late.due[0].counted } };
+  const joined = await engine.signIn('ses_first', { ...asked, ...discarded, asks: false });
+
+  assert.deepEqual({ asked, hellos, late: { complete: late.complete, due: late.due.map(({ product, count }) => ({ product, count })) }, joined: joined.complete,
+    bound: engine.device.activeReplica.entries().map((entry) => entry.intent.d[0].id) }, {
+    asked: { due: [], joins: [], holdsRecords: { probe: true } }, hellos: 0, late: { complete: false, due: [{ product: 'probe', count: { card: 1 } }] }, joined: true,
+    bound: ['card0001', 'card0002'],
+  });
   engine.close();
 });
 
@@ -1784,7 +1944,7 @@ test('the session owner\'s records ride the engine\'s calls: a device cleanup cl
   const env = environment();
   const engine = await open(env);
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   await assert.rejects(engine.recordAccountClosure('B', 'session-1'), /account changed during closure/);
   await engine.recordAccountClosure('A', 'session-1');
   assert.deepEqual(engine.device.meta.closingAccount, { account: 'A', sessionId: 'session-1' });
@@ -1801,18 +1961,22 @@ test('the session owner\'s records ride the engine\'s calls: a device cleanup cl
   engine.close();
 });
 
-test('a bound replica pauses once the session owner finds the browser holds another credential, or none; an unknown answer changes nothing', async () => {
+test('a bound replica pauses while the browser holds another account\'s session, or none, and resumes with one of its own; an unknown answer changes nothing', async () => {
   const env = environment();
   const engine = await open(env);
   env.transport.account = 'A';
-  await engine.signIn('A');
-  await engine.credentialHeld(undefined);
-  await engine.credentialHeld('A');
-  assert.equal(engine.device.activeReplica.meta.authPaused, false);
-  await engine.credentialHeld(null);
-  assert.deepEqual({ authPaused: engine.device.activeReplica.meta.authPaused, canSync: engine.canSync(),
-    paused: env.events.filter(({ name }) => name === 'sync-auth-paused').map(({ props }) => props.outcome) },
-  { authPaused: true, canSync: false, paused: ['paused'] });
+  await signIn(engine, 'A');
+  const { session } = engine.device.meta;
+  const reads = [undefined, session, null, { id: 'ses_second', account: 'A', pushedReplica: null }, { id: 'ses_third', account: 'B', pushedReplica: null }];
+
+  const paused = [];
+  for (const read of reads) {
+    await engine.hearSession(read);
+    paused.push(engine.device.activeReplica.meta.authPaused);
+  }
+
+  assert.deepEqual({ paused, told: env.events.filter(({ name }) => name === 'sync-auth-paused').map(({ props }) => props.outcome) },
+    { paused: [false, false, true, false, true], told: ['paused', 'released', 'paused'] });
   engine.close();
 });
 
@@ -1821,7 +1985,7 @@ test('the store remembers the replica ids it lets go, one a re-identify replaced
   let engine = await open(env);
   const anon = engine.activeReplica();
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   const bound = engine.activeReplica();
   await engine.write(null, (device, ctx) => reidentify(device.activeReplica, ctx));
   const reidentified = engine.activeReplica();
@@ -1838,24 +2002,25 @@ test('a store the browser cleared is told once, by one of two tabs, and a reload
   const cleared = () => env.events.filter(({ name }) => name === 'sync-store-cleared');
   let a = await open(env);
   env.transport.account = 'A';
-  await a.signIn('A'); await until(() => a.leader);
+  await signIn(a, 'A'); await until(() => a.leader);
   await a.commit('self/probe', card());
   await a.send();
   const pushedFor = a.activeReplica();
   a.close();
-  await new Promise((resolve, reject) => Object.assign(env.indexedDB.deleteDatabase('wm-sync'), { onsuccess: resolve, onerror: reject }));
+  await new Promise((resolve, reject) => Object.assign(env.indexedDB.deleteDatabase(env.options.storeName.database()), { onsuccess: resolve, onerror: reject }));
   a = await open(env);
   const b = await peer(env);
-  await a.signIn('A');
+  await signIn(a, 'A');
   await until(() => b.activeReplica() === a.activeReplica());
   assert.deepEqual({ a: a.getSnapshot().storeCleared, b: b.getSnapshot().storeCleared, told: cleared() }, { a: false, b: false, told: [] });
-  await Promise.all([a.sessionReplica('A', pushedFor), b.sessionReplica('A', pushedFor)]);
+  const read = { ...a.device.meta.session, pushedReplica: pushedFor };
+  await Promise.all([a.hearSession(read), b.hearSession(read)]);
   await until(() => b.getSnapshot().storeCleared);
-  await a.sessionReplica('A', pushedFor);
+  await a.hearSession(read);
   assert.deepEqual({ a: a.getSnapshot().storeCleared, told: cleared() }, { a: true, told: [{ name: 'sync-store-cleared', props: {} }] });
   a.close(); b.close();
   a = await open(env);
-  await a.sessionReplica('A', pushedFor);
+  await a.hearSession(read);
   assert.deepEqual({ storeCleared: a.getSnapshot().storeCleared, told: cleared().length, ids: JSON.stringify(env.events).includes('rp_'), failures: env.failures },
     { storeCleared: true, told: 1, ids: false, failures: [] });
   a.close();
@@ -1865,7 +2030,7 @@ test('the store keeps the latest 32 replica ids it let go, in the order it let t
   const env = environment();
   const engine = await open(env);
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   const letGo = [];
   for (let turn = 0; turn < 40; turn++) {
     letGo.push(engine.activeReplica());
@@ -1880,12 +2045,12 @@ test('the store keeps the latest 32 replica ids it let go, in the order it let t
 async function clearedWithSignedOutWork(env) {
   let engine = await open(env);
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   await engine.commit('self/probe', card('card0001'));
   await engine.send();
   const pushedFor = engine.activeReplica();
   engine.close();
-  await new Promise((resolve, reject) => Object.assign(env.indexedDB.deleteDatabase('wm-sync'), { onsuccess: resolve, onerror: reject }));
+  await new Promise((resolve, reject) => Object.assign(env.indexedDB.deleteDatabase(env.options.storeName.database()), { onsuccess: resolve, onerror: reject }));
   engine = await open(env);
   env.transport.account = null;
   await engine.commit('self/probe', card('card0002'));
@@ -1897,17 +2062,16 @@ test('a cleared store read while the sign-in question stands is told as the answ
   const env = environment();
   const { engine, pushedFor } = await clearedWithSignedOutWork(env);
   const told = () => env.events.filter(({ name }) => name === 'sync-store-cleared');
-  const asked = await engine.signIn('A');
-  await engine.sessionReplica('A', pushedFor);
+  const asked = await signIn(engine, 'A', { pushedReplica: pushedFor });
   assert.deepEqual({ complete: asked.complete, state: engine.getSnapshot().state, storeCleared: engine.getSnapshot().storeCleared, told: told() },
     { complete: false, state: 'anon', storeCleared: false, told: [] });
   const [due] = asked.due;
-  assert.equal((await engine.signIn('A', { decisions: { [due.product]: 'add' }, counted: { [due.product]: due.counted } })).complete, true);
+  assert.equal((await signIn(engine, 'A', { decisions: { [due.product]: 'add' }, counted: { [due.product]: due.counted }, pushedReplica: pushedFor })).complete, true);
   assert.deepEqual({ storeCleared: engine.getSnapshot().storeCleared, mark: engine.device.meta.storeCleared, told: told() },
     { storeCleared: true, mark: { account: 'A' }, told: [{ name: 'sync-store-cleared', props: {} }] });
   await until(() => engine.leader);
   await engine.send();
-  await engine.sessionReplica('A', engine.activeReplica());
+  await engine.hearSession({ ...engine.device.meta.session, pushedReplica: engine.activeReplica() });
   assert.deepEqual({ storeCleared: engine.getSnapshot().storeCleared, told: told().length, failures: env.failures }, { storeCleared: true, told: 1, failures: [] });
   engine.close();
 });
@@ -1915,21 +2079,19 @@ test('a cleared store read while the sign-in question stands is told as the answ
 test('the clear mark is its account\'s: a Discard sign-out and another account\'s seat read no clear and tell none, and the account\'s own seat reads it again', async () => {
   const env = environment();
   const { engine, pushedFor } = await clearedWithSignedOutWork(env);
-  const [due] = (await engine.signIn('A')).due;
-  await engine.signIn('A', { decisions: { [due.product]: 'add' }, counted: { [due.product]: due.counted } });
-  await engine.sessionReplica('A', pushedFor);
+  const [due] = (await signIn(engine, 'A')).due;
+  await signIn(engine, 'A', { decisions: { [due.product]: 'add' }, counted: { [due.product]: due.counted }, pushedReplica: pushedFor });
   const seen = () => ({ account: engine.getSnapshot().account, storeCleared: engine.getSnapshot().storeCleared });
   const seats = [seen()];
   const asked = await engine.finishSignOut({ choice: 'discard', counted: [] });
   assert.equal((await engine.finishSignOut({ choice: 'discard', counted: asked.counted })).complete, true);
   seats.push(seen());
   env.transport.account = 'B';
-  await engine.signIn('B');
-  await engine.sessionReplica('B', `rp_${'b'.repeat(32)}`);
+  await signIn(engine, 'B');
   seats.push(seen());
   assert.equal((await engine.finishSignOut({ choice: 'keep' })).complete, true);
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   seats.push(seen());
   assert.deepEqual({ seats, mark: engine.device.meta.storeCleared, told: env.events.filter(({ name }) => name === 'sync-store-cleared').length },
     { seats: [{ account: 'A', storeCleared: true }, { account: null, storeCleared: false }, { account: 'B', storeCleared: false },
@@ -1941,32 +2103,32 @@ const unknownReplica = `rp_${'f'.repeat(32)}`;
 const noClear = {
   'the id a re-identify replaced, answered before the new one\'s first push': async (env) => {
     const engine = await open(env);
-    env.transport.account = 'A'; await engine.signIn('A');
+    env.transport.account = 'A'; await signIn(engine, 'A');
     const old = engine.activeReplica();
     await engine.write(null, (device, ctx) => reidentify(device.activeReplica, ctx));
     return { engine, account: 'A', pushedReplica: old };
   },
   'a new sign-in, whose session has pushed for no replica': async (env) => {
     const engine = await open(env);
-    env.transport.account = 'A'; await engine.signIn('A');
+    env.transport.account = 'A'; await signIn(engine, 'A');
     return { engine, account: 'A', pushedReplica: null };
   },
   'an answer for another account than the one the replica is bound to': async (env) => {
     const engine = await open(env);
-    env.transport.account = 'A'; await engine.signIn('A');
+    env.transport.account = 'A'; await signIn(engine, 'A');
     return { engine, account: 'B', pushedReplica: unknownReplica };
   },
   'a signed-out replica': async (env) => ({ engine: await open(env), account: 'A', pushedReplica: unknownReplica }),
   'the bound replica\'s own id, which its pushes carry': async (env) => {
     const engine = await open(env);
-    env.transport.account = 'A'; await engine.signIn('A');
+    env.transport.account = 'A'; await signIn(engine, 'A');
     return { engine, account: 'A', pushedReplica: engine.activeReplica() };
   },
 };
 for (const [name, arrange] of Object.entries(noClear)) test(`no cleared store is told for ${name}`, async () => {
   const env = environment();
   const { engine, account, pushedReplica } = await arrange(env);
-  await engine.sessionReplica(account, pushedReplica);
+  await engine.hearSession({ id: 'ses_read', account, pushedReplica });
   assert.deepEqual({ storeCleared: engine.getSnapshot().storeCleared, marked: engine.device.meta.storeCleared,
     told: env.events.filter(({ name }) => name === 'sync-store-cleared'), failures: env.failures },
   { storeCleared: false, marked: undefined, told: [], failures: [] });
@@ -2038,7 +2200,7 @@ test('Talk\'s mark stays in device/journal: the save beside it pushes without it
     ready.response.body.holdsRecords = { gym: false, journal: false, roadmap: false };
     return ready;
   };
-  env.transport.account = 'A'; await current.signIn('A'); await until(() => current.leader);
+  env.transport.account = 'A'; await signIn(current, 'A'); await until(() => current.leader);
   await current.commit('self/journal', [{ op: 'write', t: 'journalState', id: 'journalState', f: { placeholder: 'retired' } }],
     { local: { talkTake: mark } });
   await current.send();
@@ -2069,7 +2231,7 @@ test('a product drops one kind of its device rows from every replica in one writ
   const engine = await open(env);
   const picture = { at: 1 };
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   await engine.commit('self/probe', [], { local: { 'picture:account01': picture, rack: { body: 'account' } } });
   await engine.finishSignOut({ choice: 'keep' });
   await engine.commit('self/probe', card(), { local: { 'picture:anon0001': picture, rack: { body: 'anon' } } });
@@ -2091,29 +2253,36 @@ test('a product drops one kind of its device rows from every replica in one writ
   engine.close();
 });
 
-test('finished offline sign-out durably owes cookie cleanup; restart retries a failed cleanup', async () => {
+test('a sign-out finished offline durably owes its session\'s end; a restart retries one that failed, by the same id though the browser signed in since', async () => {
   const env = environment();
-  let calls = 0;
-  env.options.credentials = { clear: async () => { calls++; throw new Error('network unavailable'); } };
+  const ended = [];
+  env.options.endSession = async (session) => { ended.push(session); throw new Error('network unavailable'); };
   let engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A');
+  env.transport.account = 'A'; await signIn(engine, 'A');
+  const { id } = engine.device.meta.session;
   engine.setOnline(false);
   await engine.commit('self/probe', card());
   const question = await engine.beginSignOut();
   assert.equal(question.unsent, 1);
   await engine.finishSignOut({ choice: 'keep', counted: question.counted });
-  assert.equal(calls, 0);
-  assert.equal(engine.device.meta.clearCredential, 'A');
+  const offline = { ended: [...ended], owed: engine.owedSession() === id };
   engine.close();
+
   env.options.navigator.onLine = true;
   engine = await open(env);
-  assert.equal(calls, 1);
-  assert.equal(engine.device.meta.clearCredential, 'A');
-  assert.equal(engine.device.activeReplica.meta.state, 'anon');
-  engine.credentials.clear = async (account) => { assert.equal(account, 'A'); calls++; };
-  await engine.cleanupCredentials();
-  assert.equal(engine.device.meta.clearCredential, undefined);
-  assert.equal(calls, 2);
+  const restarted = { ended: ended.map((session) => session === id), owed: engine.owedSession() === id, state: engine.device.activeReplica.meta.state };
+  engine.endSession = async (session) => { ended.push(session); };
+  await engine.endOwedSession();
+  const settled = { ended: ended.map((session) => session === id), session: engine.device.meta.session.state };
+  await engine.hearSession({ id: 'ses_second', account: 'B', pushedReplica: null });
+  await engine.endOwedSession();
+
+  assert.deepEqual({ offline, restarted, settled, since: { ended: ended.length, held: engine.holdsSession('ses_second') } }, {
+    offline: { ended: [], owed: true },
+    restarted: { ended: [true], owed: true, state: 'anon' },
+    settled: { ended: [true, true], session: 'ended' },
+    since: { ended: 2, held: true },
+  });
   engine.close();
 });
 
@@ -2136,23 +2305,20 @@ function cookieBrowser(env) {
   }));
 }
 
-test('a sign-out made offline deletes the credential it owes before the live socket reopens, so the reopened socket serves the anon replica as nobody and it stays unpaused and pulling', async () => {
+test('a sign-out made offline ends the session it owes before the live socket reopens, so the reopened socket serves the anon replica as nobody and it stays unpaused and pulling', async () => {
   const env = environment(), tree = 'tree/b_00000001';
   cookieBrowser(env);
-  env.options.credentials = { clear: async (account) => {
-    if (env.transport.account === account) env.transport.account = null;
-    return env.transport.account === null;
-  } };
+  env.options.endSession = async () => { env.transport.account = null; };
   const engine = await open(env);
   env.transport.account = 'A';
-  assert.equal((await engine.signIn('A')).complete, true);
+  assert.equal((await signIn(engine, 'A')).complete, true);
   engine.setOnline(false);
   assert.equal((await engine.finishSignOut({ choice: 'keep' })).complete, true);
-  assert.equal(engine.device.meta.clearCredential, 'A');
+  assert.notEqual(engine.owedSession(), null);
   await engine.subscribe(tree);
   const sockets = env.sockets.length;
   engine.setOnline(true);
-  for (let i = 0; i < 100 && engine.device.meta.clearCredential !== undefined; i++) await tick();
+  await until(() => engine.owedSession() === null);
   await engine.pull();
   engine.follow();
   const socket = env.sockets.at(-1);
@@ -2162,45 +2328,45 @@ test('a sign-out made offline deletes the credential it owes before the live soc
   await until(() => !engine.live.draining);
   const pulls = env.requests.filter(({ endpoint }) => endpoint === 'pull').length;
   await engine.pull();
-  assert.deepEqual({ reopened: env.sockets.length > sockets, servedAs: socket.servedAs, owed: engine.device.meta.clearCredential,
-    state: engine.device.activeReplica.meta.state, authPaused: engine.device.activeReplica.meta.authPaused, canSync: engine.canSync(),
+  assert.deepEqual({ reopened: env.sockets.length > sockets, servedAs: socket.servedAs, state: engine.device.activeReplica.meta.state,
+    authPaused: engine.device.activeReplica.meta.authPaused, canSync: engine.canSync(),
     pulled: env.requests.filter(({ endpoint }) => endpoint === 'pull').length > pulls },
-  { reopened: true, servedAs: null, owed: undefined, state: 'anon', authPaused: false, canSync: true, pulled: true });
+  { reopened: true, servedAs: null, state: 'anon', authPaused: false, canSync: true, pulled: true });
   engine.close();
 });
 
-test('while a credential\'s deletion is owed and cannot run, the anon replica pulls but opens no live socket, and closes one it held', async () => {
+test('while a session\'s end is owed and cannot be sent, the anon replica pulls but opens no live socket, and closes one it held', async () => {
   const env = environment(), tree = 'tree/b_00000001';
   cookieBrowser(env);
-  env.options.credentials = { clear: async () => { throw new Error('network unavailable'); } };
+  env.options.endSession = async () => { throw new Error('network unavailable'); };
   const engine = await open(env);
   await engine.subscribe(tree);
   await engine.pull();
   engine.follow();
   const held = env.sockets.at(-1);
-  assert.deepEqual(await engine.signIn('A'), { complete: false, authPaused: true });
-  await engine.cancelSignIn('A');
-  await engine.cleanupCredentials();
+  await engine.hearSession({ id: 'ses_first', account: 'A', pushedReplica: null });
+  await engine.cancelSignIn('ses_first');
+  await engine.endOwedSession();
   const sockets = env.sockets.length;
   const pulls = env.requests.filter(({ endpoint }) => endpoint === 'pull').length;
   engine.kickPull([tree]);
   await engine.pull();
   engine.follow();
-  assert.deepEqual({ owed: engine.device.meta.clearCredential, held: held.readyState, opened: env.sockets.length - sockets, live: engine.live.running,
+  assert.deepEqual({ owed: engine.owedSession(), held: held.readyState, opened: env.sockets.length - sockets, live: engine.live.running,
     pulled: env.requests.filter(({ endpoint }) => endpoint === 'pull').length > pulls, authPaused: engine.device.activeReplica.meta.authPaused },
-  { owed: 'A', held: 3, opened: 0, live: false, pulled: true, authPaused: false });
+  { owed: 'ses_first', held: 3, opened: 0, live: false, pulled: true, authPaused: false });
   engine.close();
 });
 
 test('an anon replica a frame paused stays paused on its own, whatever time passes, until the session owner reads that the browser holds no credential; each turn is told once', async () => {
   const env = environment(), tree = 'tree/b_00000001';
   cookieBrowser(env);
-  env.options.credentials = { clear: async () => false };
+  env.options.endSession = async () => {};
   const engine = await open(env);
   const told = () => env.events.filter(({ name }) => name === 'sync-auth-paused').map(({ props }) => props.outcome);
   try {
     env.transport.account = 'A';
-    assert.equal((await engine.signIn('A')).complete, true);
+    assert.equal((await signIn(engine, 'A')).complete, true);
     await engine.subscribe(tree);
     assert.equal((await engine.finishSignOut({ choice: 'keep' })).complete, true);
     const before = told().length;
@@ -2209,11 +2375,11 @@ test('an anon replica a frame paused stays paused on its own, whatever time pass
     const requests = env.requests.length;
     for (let i = 0; i < 20; i++) { env.timers.advance(15_000); await tick(); }
     const waited = { authPaused: engine.device.activeReplica.meta.authPaused, requests: env.requests.length - requests };
-    await engine.credentialHeld(undefined);
-    await engine.credentialHeld('A');
+    await engine.hearSession(undefined);
+    await engine.hearSession({ id: 'ses_other', account: 'A', pushedReplica: null });
     const unknownOrHeld = engine.device.activeReplica.meta.authPaused;
     env.transport.account = null;
-    await engine.credentialHeld(null);
+    await engine.hearSession(null);
     await engine.pull();
     assert.deepEqual({ waited, unknownOrHeld, authPaused: engine.device.activeReplica.meta.authPaused, canSync: engine.canSync(),
       told: told().slice(before), pulled: env.requests.slice(requests).some(({ endpoint }) => endpoint === 'pull') }, {
@@ -2227,7 +2393,7 @@ test('an anon replica a frame paused stays paused on its own, whatever time pass
 
 test('changed sign-out work re-pins Discard; Cancel resumes the account', async () => {
   const env = environment(), engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); engine.setOnline(false);
+  env.transport.account = 'A'; await signIn(engine, 'A'); engine.setOnline(false);
   await engine.commit('self/probe', card());
   const question = await engine.beginSignOut();
   await engine.commit('self/probe', card('card0002'));
@@ -2241,16 +2407,15 @@ test('changed sign-out work re-pins Discard; Cancel resumes the account', async 
 });
 
 
-test('a peer sign-out durably supersedes a delayed hello even after reload', async () => {
+test('another tab\'s Cancel durably supersedes a sign-in whose hello is delayed, even after a reload', async () => {
   const env = environment(), a = await open(env);
-  env.transport.account = 'A'; await a.signIn('A');
+  await a.commit('self/probe', card());
   const b = await peer(env);
   let reply;
-  const transport = env.transport.request;
-  env.transport.request = (endpoint, ...args) => endpoint === 'hello' ? new Promise((resolve) => { reply = resolve; }) : transport.call(env.transport, endpoint, ...args);
-  const delayed = a.signIn('A'); await until(() => !!reply);
-  b.setOnline(false); const question = await b.beginSignOut();
-  await b.finishSignOut({ choice: 'keep', counted: question.counted });
+  env.transport.response = () => new Promise((resolve) => { reply = resolve; });
+  const delayed = signIn(a, 'A'); await until(() => !!reply);
+  await b.refresh();
+  assert.equal(await b.cancelSignIn(b.device.meta.session.id), true);
   reply({ response: { status: 200, body: { as: 'A', epoch: 'ep-1', serverTime: 1000, schema: 1, minSchema: 1, holdsRecords: { probe: false } } }, timing: {} });
   assert.deepEqual(await delayed, { complete: false, superseded: true });
   await a.refresh(); assert.equal(a.device.activeReplica.meta.state, 'anon');
@@ -2261,7 +2426,7 @@ test('a peer sign-out durably supersedes a delayed hello even after reload', asy
 
 test('shared sign-out pauses numbering across leadership handoff; Cancel and owner death resume', async () => {
   const env = environment(), leader = await open(env);
-  env.transport.account = 'A'; await leader.signIn('A'); await until(() => leader.leader);
+  env.transport.account = 'A'; await signIn(leader, 'A'); await until(() => leader.leader);
   const owner = await peer(env); owner.setOnline(false);
   const question = await owner.beginSignOut();
   await owner.commit('self/probe', card());
@@ -2279,7 +2444,7 @@ test('shared sign-out pauses numbering across leadership handoff; Cancel and own
 
 test('follower bounded flush runs via leader; stalled request is abandoned at the shared deadline', async () => {
   const env = environment(), leader = await open(env);
-  env.transport.account = 'A'; await leader.signIn('A'); await until(() => leader.leader);
+  env.transport.account = 'A'; await signIn(leader, 'A'); await until(() => leader.leader);
   const owner = await peer(env);
   await owner.commit('self/probe', card());
   let request;
@@ -2300,7 +2465,7 @@ test('follower bounded flush runs via leader; stalled request is abandoned at th
 
 test('idle leader reconciles a committed outbox without a channel hint and honors durable retry floors', async () => {
   const env = environment(), leader = await open(env);
-  env.transport.account = 'A'; await leader.signIn('A'); await until(() => leader.leader);
+  env.transport.account = 'A'; await signIn(leader, 'A'); await until(() => leader.leader);
   await leader.send();
   const writer = await peer(env); writer.coordination.post = () => {};
   await writer.commit('self/probe', card()); writer.close();
@@ -2381,22 +2546,24 @@ test('closing during publication retains the committed work without reporting th
 test('426 is durable without channel delivery; all requests including hello stop until build changes', async () => {
   const env = environment(), a = await open(env), b = await peer(env);
   a.coordination.post = () => {};
+  await a.commit('self/probe', card());
   env.transport.response = async () => ({ response: { status: 426 }, timing: {} });
-  await a.signIn('A'); const count = env.requests.length;
-  assert.deepEqual(await b.signIn('A'), { complete: false, upgradeRequired: true });
+  await signIn(a, 'A'); const count = env.requests.length;
+  await b.refresh();
+  assert.deepEqual(await signIn(b, 'A'), { complete: false, upgradeRequired: true });
   assert.equal(env.requests.length, count);
   a.close(); b.close();
   const reopened = await BrowserSyncEngine.open(env.options);
   assert.equal(reopened.upgradeRequired, true);
-  await reopened.signIn('A'); assert.equal(env.requests.length, count); reopened.close();
+  await signIn(reopened, 'A'); assert.equal(env.requests.length, count); reopened.close();
   const upgraded = await BrowserSyncEngine.open({ ...env.options, appVersion: '2' });
   assert.equal(upgraded.upgradeRequired, false);
-  await upgraded.signIn('A'); assert.equal(env.requests.length, count + 1); upgraded.close();
+  await signIn(upgraded, 'A'); assert.equal(env.requests.length, count + 1); upgraded.close();
 });
 
 test('sign-out owner death resumes pulls when the outbox is empty; overlapping begins hold one owner lock', async () => {
   const env = environment(), leader = await open(env);
-  env.transport.account = 'A'; await leader.signIn('A'); await until(() => leader.leader);
+  env.transport.account = 'A'; await signIn(leader, 'A'); await until(() => leader.leader);
   const owner = await peer(env); owner.setOnline(false);
   const begin = owner.beginSignOut();
   await assert.rejects(owner.beginSignOut(), /already in progress/);
@@ -2412,7 +2579,7 @@ test('sign-out owner death resumes pulls when the outbox is empty; overlapping b
 
 for (const endpoint of ['push', 'pull']) test(`a ${endpoint} paused on its writer cannot start networking after going offline`, async () => {
   const env = environment(), engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   await engine.commit('self/probe', card());
   const count = env.requests.filter((request) => request.endpoint === endpoint).length;
   const write = engine.write.bind(engine);
@@ -2451,7 +2618,7 @@ for (const stop of ['close', 'handoff']) test(`a request stalled on storage does
 
 for (const stop of ['response', 'page']) test(`a pull whose ${stop} lands as the engine closes stores nothing and reports no storage failure`, async () => {
   const env = environment(), engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   await engine.commit('self/probe', card());
   await engine.send();
   const request = env.transport.request.bind(env.transport), storePages = engine.storePages.bind(engine);
@@ -2469,18 +2636,18 @@ for (const stop of ['response', 'page']) test(`a pull whose ${stop} lands as the
 
 test('stale sign-out cannot finish against another account after a missed invalidation', async () => {
   const env = environment(), stale = await open(env);
-  env.transport.account = 'A'; await stale.signIn('A'); await until(() => stale.leader);
+  env.transport.account = 'A'; await signIn(stale, 'A'); await until(() => stale.leader);
   const peerEngine = await peer(env);
   const oldView = stale.device;
   stale.coordination.channel.onmessage = null;
   peerEngine.coordination.post = () => {};
   await peerEngine.finishSignOut({ choice: 'keep' });
-  env.transport.account = 'B'; await peerEngine.signIn('B');
+  env.transport.account = 'B'; await signIn(peerEngine, 'B');
   stale.device = oldView;
   assert.equal(stale.device.activeReplica.meta.account, 'A');
   await assert.rejects(stale.finishSignOut({ choice: 'keep' }), /account changed during sign-out/);
   const { device } = await peerEngine.store.read();
-  assert.deepEqual({ account: device.activeReplica.meta.account, owed: device.meta.clearCredential }, { account: 'B', owed: undefined });
+  assert.deepEqual({ account: device.activeReplica.meta.account, session: device.meta.session.state }, { account: 'B', session: 'held' });
   stale.close(); peerEngine.close();
 });
 
@@ -2488,7 +2655,7 @@ test('a bound reader opening a foreign tree follows its own overlay and schedule
   const env = environment(), engine = await open(env);
   try {
     env.transport.account = 'B';
-    await engine.signIn('B');
+    await signIn(engine, 'B');
     await until(() => engine.leader);
     await engine.subscribe('tree/b_00000001');
     assert.deepEqual(engine.scopes(), ['self/probe', 'tree/b_00000001', 'self/overlay/b_00000001']);
@@ -2507,7 +2674,7 @@ test('pages that share a chunk see a board the same answer killed: its tree page
   }));
   const engine = await open(env);
   try {
-    env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+    env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
     for (let round = 0; round < 3; round++) { engine.kickPull(); await engine.pull(); }
     assert.deepEqual(engine.device.activeReplica.confirmedRows(tree).map(({ id }) => id), ['oak']);
     const replica = engine.device.activeReplica;
@@ -2547,7 +2714,7 @@ for (const denial of ['page', 'frame']) test(`a reader overlay survives ack and 
   const engine = await open(env);
   let other;
   try {
-    env.transport.account = 'B'; await engine.signIn('B'); await until(() => engine.leader);
+    env.transport.account = 'B'; await signIn(engine, 'B'); await until(() => engine.leader);
     await engine.subscribe(tree); await engine.pull();
     const view = engine.observe(overlay);
     assert.deepEqual(view.getSnapshot().drawn, []);
@@ -2600,13 +2767,13 @@ test('an open anonymous tree resolves its overlay separately for each bound acco
     await engine.subscribe(tree);
     assert.deepEqual(engine.scopes(), [tree]);
     await assert.rejects(engine.subscribe(overlay), /tree/);
-    env.transport.account = 'B'; await engine.signIn('B');
+    env.transport.account = 'B'; await signIn(engine, 'B');
     assert.deepEqual(engine.scopes(), ['self/probe', tree, overlay]);
     engine.setOnline(false);
     await engine.beginSignOut(); await engine.finishSignOut({ choice: 'keep' });
     assert.deepEqual(engine.scopes(), [tree]);
     assert.deepEqual(engine.observe(overlay).getSnapshot().drawn, []);
-    env.transport.account = 'A'; engine.setOnline(true); await engine.signIn('A');
+    env.transport.account = 'A'; engine.setOnline(true); await signIn(engine, 'A');
     assert.deepEqual(engine.scopes(), ['self/probe', tree, overlay]);
     assert.deepEqual(engine.observe(overlay).getSnapshot().drawn, []);
   } finally { engine.close(); }
@@ -2704,7 +2871,7 @@ test('a public tree read signed out goes from the device at a sign-in that leave
     const anon = engine.activeReplica();
     const read = { scopes: Object.keys(engine.device.activeReplica.confirmed), rows: await atRest() };
     env.transport.account = 'B';
-    assert.equal((await engine.signIn('B')).complete, true);
+    assert.equal((await signIn(engine, 'B')).complete, true);
     await engine.unsubscribe(tree);
     env.timers.advance(0);
     await until(() => engine.store.garbage.size === 0);
@@ -2758,7 +2925,7 @@ test('a bound replica forgets the not-found of another account\'s tree it may no
   const stored = async () => (await engine.store.read()).device.activeReplica.known;
   try {
     env.transport.account = 'B';
-    assert.equal((await engine.signIn('B')).complete, true);
+    assert.equal((await signIn(engine, 'B')).complete, true);
     await engine.subscribe(denied);
     await engine.subscribe(dead);
     await engine.pull();
@@ -2777,7 +2944,7 @@ test('a bound replica forgets the not-found of another account\'s tree it may no
 test('an opted act journals in IndexedDB, and its Undo survives a reopen, reports its wait and settles through the reference server', async () => {
   const env = environment(), engine = await open(env);
   env.transport.account = 'A';
-  assert.equal((await engine.signIn('A')).complete, true);
+  assert.equal((await signIn(engine, 'A')).complete, true);
   await until(() => engine.leader);
   await engine.commit('self/probe', card());
   await engine.send(); await engine.pull();
@@ -2819,7 +2986,7 @@ test('a tag deleted on another device keeps its dead row\'s seq in IndexedDB, so
   }));
   const serverOak = () => env.state.rows['tree:b_00000001'][JSON.stringify(['tag', 'oak'])];
   const engine = await open(env);
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   for (let round = 0; round < 3; round++) { engine.kickPull(); await engine.pull(); }
   env.state = push({ state: env.state, registry, product, account: 'A', serverNow: env.timers.time, request: { replica: 'rp_0000000000000000000000000000000b',
     account: 'A', ackThrough: 0, intents: [{ n: 1, scope: tree, d: [{ ...oak, life: ['dead', st(2, 0, OTHER)] }] }] } }).state;
@@ -2857,7 +3024,7 @@ test('a Redo asked signed out on a fresh browser draws the day and waits for an 
   const redo = await engine.requestInverse(cancelled.inverseActId);
   assert.deepEqual([cancelled.kind, redo.kind, redo.localChanged], ['cancelled', 'pending', true]);
   env.transport.account = 'A';
-  assert.equal((await engine.signIn('A')).complete, true);
+  assert.equal((await signIn(engine, 'A')).complete, true);
   await until(() => engine.leader);
   await engine.send();
   assert.deepEqual([engine.device.activeReplica.meta.serverEpoch, env.requests.filter(({ endpoint }) => endpoint === 'push').length], [null, 0]);
@@ -2911,7 +3078,7 @@ for (const [name, { signedOut, signedIn, whilePulling, afterPull }] of Object.en
   env.transport.request = (endpoint, body, options) => (endpoint === 'pull' && !pullsFlow
     ? new Promise((resolve) => pulls.push(() => resolve(request(endpoint, body, options)))) : request(endpoint, body, options));
   env.transport.account = 'A';
-  assert.equal((await engine.signIn('A')).complete, true);
+  assert.equal((await signIn(engine, 'A')).complete, true);
   await until(() => engine.leader);
   await signedIn?.(engine);
   const run = async (ms) => {
@@ -2956,7 +3123,7 @@ for (const [name, { signedOut, signsOut }] of Object.entries(flushes)) test(`an 
   const request = env.transport.request.bind(env.transport);
   env.transport.request = (endpoint, body, options) => (endpoint === 'pull' ? new Promise(() => {}) : request(endpoint, body, options));
   env.transport.account = 'A';
-  assert.equal((await leader.signIn('A')).complete, true);
+  assert.equal((await signIn(leader, 'A')).complete, true);
   await until(() => leader.leader);
   const other = await peer(env);
   for (let k = 0; k < 20; k++) { env.timers.advance(0); await tick(); }

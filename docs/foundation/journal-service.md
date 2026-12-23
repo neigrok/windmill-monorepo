@@ -55,7 +55,7 @@ Two things set it apart from roadmap:
 
 | C++ today | In the service |
 |---|---|
-| `GET /v1/journal/page/{date}`, `/pages`, `/export`, and the HLC `since` cursor | burned: no app calls them. Settings' *Export pages* builds its file on the device from its own copy (`journalExport.js`), so no promise on the support page depends on the server. Only test scripts read them (`web/scripts/e2e-journal.mjs`, `tools/talk-e2e` and three of `backend/test/e2e`); those that outlive the C++ journal move to a sync pull |
+| `GET /v1/journal/page/{date}`, `/pages`, `/export`, and the HLC `since` cursor | burned: no app calls them. Settings' *Export pages* builds its file on the device from its own copy (`journalExport.js`), so no promise on the support page depends on the server. Only test scripts read them (`tools/talk-e2e` and three of `backend/test/e2e`); those that outlive the C++ journal move to a sync pull |
 | `POST /v1/journal/transcribe`, answering 410 | burned, the 410 with it |
 | `POST /v1/journal/echoes/{day}/offer/dismiss`, `journal_echo_offer_dismissal`, and the fields `entitled`, `offerRetired` and `withheldWords` | burned: neither app reads or calls them |
 | Nudges: domain, sweep, API, repository, mail, webhook stream, `journal_nudge`, `journal_nudge_day`, the web's nudge panel | burned (R-3): off in production, where the repository sets no `JOURNAL_NUDGE_*` value, so the panel never shows |

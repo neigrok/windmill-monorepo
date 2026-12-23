@@ -561,7 +561,8 @@ gym, journal and roadmap. Roadmap's rails serve the composition `roadmap`
 ([roadmap-service.md](roadmap-service.md)). Gym's rails serve the composition `gym`
 (`packages/api-contract/gym/sync/composition.json`, version 17, minimum 17) from the service
 [gym-service.md](gym-service.md) specifies. A client keeps one store for each rails it syncs with, with its own
-replicas, door base and live socket, and each store speaks its rails' composition alone.
+replicas, door base and live socket, and each store speaks its rails' composition alone. The web keeps three, in this
+order: roadmap's, journal's and gym's, under the door bases `/roadmap`, `/journal` and `/gym`.
 
 - **Composition in hello.** From composition version `HELLO_COMPOSITION_SCHEMA` (17), every `200` hello MUST
   answer `composition` (§9.2), the name its composition manifest gives (`composition`). A registry served without
@@ -572,10 +573,11 @@ replicas, door base and live socket, and each store speaks its rails' compositio
   `HELLO_COMPOSITION_SCHEMA` (above). Every implementation names the threshold as one constant, as it names the
   version that declares a keyed revival's values.
 - **Hello first.** A replica whose composition's `version` is `HELLO_COMPOSITION_SCHEMA` or more sends no pull,
-  push or live upgrade after an engine start until a `200` hello names its composition. A `200` hello that names
-  none, or another, MUST stop it: the replica applies nothing of that hello, not its offset sample (§10.4), its
-  `schema` (§9.2) or its `as` (§9.1), and reports why, `composition-missing`, or `composition-mismatch` with the
-  name served.
+  push or live upgrade after an engine start until a `200` hello names its composition. A store with nothing to
+  send or pull need not say one: the browser's signed-out replica says its first as it opens a tree. A `200`
+  hello that names none, or another, MUST stop it: the replica applies nothing of that hello, not its offset
+  sample (§10.4), its `schema` (§9.2) or its `as` (§9.1), and reports why, `composition-missing`, or
+  `composition-mismatch` with the name served.
 - **The stop.** A stop holds the whole store, every replica of it, as `upgradeRequired` does (§7.4): it is kept
   in memory, published in `SyncStatus` as `compositionStop` with its reason, and filed once as a telemetry issue.
   While it holds, the store sends no pull, push or live upgrade, and commits queue as they do offline. Hello is
@@ -603,7 +605,9 @@ replicas, door base and live socket, and each store speaks its rails' compositio
 The store MUST provide atomic, durable transactions spanning every table below.
 
 ```ts
-type DeviceMeta  = { forkGuard?: string, pendingSignIn?: { account: string } }  // one per local database
+type DeviceMeta  = { forkGuard?: string, pendingSignIn?: { account: string },
+                     session?: { id: string, account: string, pushedReplica: string | null,
+                                 state: 'held'|'owed'|'ended' } }  // one per local database
 type ReplicaMeta = { replica: string, state: 'anon'|'bound'|'dormant', account?: string,
                      nextN: number, hlc: {ms: number, counter: number}, hlcHigh: Stamp, admittedHigh: Stamp,
                      serverOffsetMs: number, offsetSamples: {offset: number, rtt: number}[],
@@ -695,7 +699,12 @@ type VersionReference = { kind: 'accepted', epoch: string | null, version: E7Ver
   re-identify replaced, a removed replica's), which with its replicas' ids are every id a session can still name, and
   `storeCleared`, its mark of a clear the backend reported, naming the account it was told for ([the web as a
   device](web-device-parity.md) §7 Cleared).
-- `DeviceMeta.pendingSignIn`: an incomplete sign-in, resumed at the next engine start (§7.10).
+- `DeviceMeta.session`, the browser engine's alone: the last session this store heard the browser holds (§9.1), by its
+  `id`, whose it is, and the replica it last pushed for to this store's service. It is `held` until the person ends it
+  here, by a sign-out or by the Cancel of a sign-in; then `owed`, until the server has answered its end; then `ended`. A
+  session's id proves nothing to the server, so the store holds no credential.
+- `DeviceMeta.pendingSignIn`: an incomplete sign-in, resumed at the next engine start (§7.10). The browser engine keeps
+  none: each read of the account asks again.
 - `DeviceRow`: a product's own device work, which only its product reads and writes. The browser
   engine answers the active replica's rows of a product (`readDeviceRows(product)`, frozen, the same
   object while they stand), and drops one kind of them, the registry's device row `row` matched by
@@ -2973,12 +2982,15 @@ before its own result is recorded; its resend then carries another digest, the s
 
 ### §7.8 Multi-tab (web)
 
-- The leader holds `navigator.locks` lock `wm-sync@<store>:<replica>` and runs the sender, the
-  puller and the live socket. `<store>` is the IndexedDB version of the device store (§2.5).
+- The browser keeps one device store (§2.5) for each product, and each has its own leader, locks and channel: a tab may
+  lead one and follow another. A store's names carry its product's, `<rails>`: its database is `wm-sync/<rails>`. Its
+  locks and channel carry its IndexedDB version too, `<store>`.
+- The leader holds `navigator.locks` lock `wm-sync/<rails>@<store>:<replica>` and runs the sender, the
+  puller and the live socket.
 - A tab requests the lock when it becomes visible. A hidden tab releases it once a peer announces
   it is visible.
 - Tabs post `hello {visible}`, `visible`, `hidden`, `bye`, `changed(scope, ids)`, `upgrade` and
-  `activeReplicaChanged(previous, replica)` on `BroadcastChannel('wm-sync@<store>:<replica>')`, and a tab
+  `activeReplicaChanged(previous, replica)` on `BroadcastChannel('wm-sync/<rails>@<store>:<replica>')`, and a tab
   answers a peer's `hello` with its own. A tab posts `scopes(open)`, the trees it holds open, none among them, on every
   open and close of one and in answer to a peer's `hello` or `visible`; the leader reconciles its set and pulls every scope on each,
   so a tab that starts beside an idle leader is answered with a pull asked after its start (§7.9). A tab that knows no other live tab is the last tab. A tab
@@ -2989,11 +3001,8 @@ before its own result is recorded; its resend then carries another digest, the s
   stored it; a tab reads the store again before it counts them (§7.9). A tab compares
   `activeReplica()` with its channel's id on every `hello`, `visible` and lock acquisition, and
   rekeys its channel and lock.
-- Every tab holds the lock `wm-tab@<store>` in shared mode while it lives. A tab that finds it unheld
+- Every tab holds the lock `wm-tab/<rails>@<store>` in shared mode while it lives. A tab that finds it unheld
   (`navigator.locks.query()`) when it starts is the first tab.
-- **Store names.** A store of a composition's own rails (§2.4 Product rails) carries its name after a slash in its
-  database, lock and channel names (`wm-sync/<rails>`, `wm-tab/<rails>@<store>`, `wm-sync/<rails>@<store>:<replica>`),
-  and the shared store keeps the names above.
 - **Store versions.** Every lock and channel name carries the device store's IndexedDB version, and
   the registry version keys none: two bundles of one store version share the store, so they share one
   leader. Raising the store version shuts out every older bundle. The upgrade closes an older tab's
@@ -3002,8 +3011,7 @@ before its own result is recorded; its resend then carries another digest, the s
   counts it as a peer or hears it. A leader pulls only its own registry's scopes, so a bundle whose
   registry adds a product raises the store version. An older bundle whose open fails changes nothing
   in the store and tells the person that the device's saved work could not open and to reload.
-  The store is at version 4: control records, and cached rows keyed `[generation, id]` with one index,
-  `type` (the web sync README lists each version's layout).
+  The store is at version 1: control records, and cached rows keyed `[generation, id]` with one index, `type`.
 - A tab whose connection an upgrade closes (`versionchange`) can keep nothing more. It releases its
   locks and its channel at once, and stops sync as a `426` does (§7.5). It reloads only when that
   loses nothing on its screen: the person has given no input (a key, a pointer, a touch or a wheel)
@@ -3012,8 +3020,6 @@ before its own result is recorded; its resend then carries another digest, the s
   then it shows the update prompt, which says that work saved before the update stays and that
   anything typed since will not save. Once input or a failed write stands, the prompt stands until
   the person reloads.
-  A bundle released before these names (store version 2) keeps its unversioned locks and its
-  channel until its page closes, reading and writing nothing.
 - Every tab reads views from its device store and commits through §7.1. Each publication of a tab's views, at open
   and after every change to the store, its own or a peer's, reads every scope of the active replica whole,
   whether or not anything in the tab observes it, so a read of a scope answers the rows the device stored for
@@ -3193,7 +3199,8 @@ owns the whole entry and every projection, including projections into another pr
 uses distinct `(scope, type, id)` across those effects; an entry is never split between product
 choices. It first releases every held
 entry into the durable queue (Undo does not survive sign-in), before the decisions. While it is
-incomplete, `DeviceMeta.pendingSignIn` holds A.
+incomplete, `DeviceMeta.pendingSignIn` holds A. The browser, whose sign-in binds several stores, takes this rule in its
+own order (**One sign-in over several stores**, below).
 - Entries of lineage A, a `dormant(A)` replica's included, are sent without asking.
 - Entries and pending product device work of the `anon` replica are added to A without asking for
   each product in which A holds no records.
@@ -3209,13 +3216,39 @@ incomplete, `DeviceMeta.pendingSignIn` holds A.
   sign-in is not complete: the
   `anon` replica stays active, no replica changes and nothing is sent. Leaving an incomplete
   sign-in changes nothing more; it resumes, with a new hello and every decision still due, at the
-  next engine start. Cancelling it as A (the JS reference's `cancelSignIn(device, A)`; the browser
-  engine's `cancelSignIn(A)`, which records the credential's deletion in the same transaction; Swift
+  next engine start. Cancelling it as A (the JS reference's `cancelSignIn(device, A)`; Swift
   `SyncEngine.cancelSignIn(account: A)`, and `cancelSignIn()` for the pending account, store transaction
   `signInCancel`; Kotlin `Engine.cancelSignIn(A)`, and `SyncRuntime.abandonSignIn`, which runs the same
   `dropPendingSignIn(A)` in its own transaction for the attempt whose credential is still A's) clears `pendingSignIn` when it names A, leaves another account's as it was, and deletes A's
   credential: the `anon` replica stays active and nothing resumes. Once a sign-in completed, there is
   none to cancel, and a cancel refuses.
+- **One sign-in over several stores** (§2.4 Product rails), as the browser makes it: one question for the signed-out work
+  of every store, put before any store binds, so a Cancel has nothing to undo. Its session is the one the page's read of the
+  account found (§9.1), and every step below names it by its id: one that finds a store holding that session no longer binds
+  nothing, and the page reads the account again. `ReplicaTransitions` keeps the order:
+  1. **Ask.** A store bound to another account first signs out with Keep (**Account change**, below). Then every store not
+     bound to A is asked, all at once, what the sign-in asks of it (`askSignIn`), which changes no replica. One with no
+     signed-out work asks nothing and says no hello, so its service's fault holds no sign-in back; it binds as if A held
+     records of its product, so work that comes meanwhile is asked about. One with work needs a `200` hello, served as A,
+     that names its composition. Without it the whole sign-in fails, in sight and with nothing bound, and the next read of
+     the account tries again.
+  2. **Answer.** One question counts the due work of every store, and one Add or Discard answers it all. Where other
+     signed-out work joins A whatever the answer, in a product A holds no records of (`askSignIn`'s `joins`) or by its
+     product's own decision, the question says so in one sentence that counts it. Once it is answered every store's work
+     is read again, and work the answer did not count is asked about too, still with nothing
+     bound.
+  3. **Bind.** The stores bind one after another, always in their one order (§2.4), on the device alone: no service is asked
+     between two binds, and each store says its own hello once it is bound. From the first bind on nothing is asked: a later
+     store whose work changed since joins A whole, what was answered Discard with it, since what came can rest on it. A
+     page that dies between two binds leaves the later stores `anon` with their work, and the next page asks about them.
+  4. **Cancel.** Every store the sign-in would bind owes the session its end (`session.state`), in the order of the binds;
+     then the session is ended (**Credentials**, below). Every store stays as it was before the sign-in: an `anon` one keeps
+     its work, and one bound to A before stays bound and `authPaused`. A Cancel cut short is finished by the next page,
+     which ends an owed session before it reads the account.
+
+  The first in that order of the stores the sign-in binds (`SyncReplicas.settling`) settles an answer in one tab against a
+  Cancel in another: the one that writes there first stands, and the other changes nothing. No read of the account from before a Cancel binds a store after it, not even in a tab that
+  never hears of it.
 - **Adoption boundary:** entries of another account's lineage are never adopted. A `dormant(B)`
   replica stays dormant.
 
@@ -3279,14 +3312,19 @@ Then, in one local transaction:
   Cancel ends the session with A signed in: the sender resumes, and the released holds stay
   released. A sign-out is not durable: a process death before the finish leaves A signed in, as
   Cancel does, and nothing resumes it.
+
+  Over the browser's several stores a sign-out begins in every store bound to A at once, puts one question for the work of
+  all of them, and finishes them in their one order, the seat's first. A page that dies between two finishes leaves the later stores
+  bound: the next page to find the seat's store signed out, and no one signed in, finishes theirs with Keep.
 - **Credentials.** The engine keeps an account's credential only while the account is bound or its
   sign-in is pending (`pendingSignIn`). Engine start deletes every other stored credential, so a
   deletion a finished sign-out did not reach (a process death after its transaction) is retried
-  there. In a browser, a reconnection retries it too, before the live socket opens again, and while a
-  deletion is owed no live socket stays open (§9.1). A deletion that leaves no credential unpauses
-  the active `anon` replica (§9.1): the session owner's port answers whether it did. A browser
-  sign-in drops a deletion owed for an earlier session: the credential the browser holds is the one
-  signing in.
+  there. A browser's credential is its session cookie, which the engine never sees: a finished sign-out and
+  a Cancel owe the session its end instead, by its id (`DeviceMeta.session`). Each store that owes it sends
+  `DELETE /v1/sessions/{id}`, whose `204`, `401` and `404` all say the session is over. It is sent at once, at an
+  engine start, on a reconnection and before each read of the account, and until it is answered no live socket stays
+  open (§9.1). Naming the session it ends, it never touches one the browser signed in to since. Once it is answered
+  the active `anon` replica unpauses (§9.1).
 - **Discard unsent** (explicit, for `dormant`): delete the replica. Its entries end `discarded`.
 - **Account change:** signing in as another account while A is `authPaused` is a sign-out of A,
   then a sign-in.
@@ -3511,21 +3549,36 @@ depends on the principal; a `400`, `413`, `426` or `503` is handled by its statu
 engine's `anon` replica handles a `200`, and a frame, whose `as` is an account the same way: its
 requests carry no credential, but its live socket carries whatever cookie the browser holds, such as
 one a sign-in set before it completed. No re-authentication ends that pause, since the replica has no
-account: the credential going does. So while a credential's deletion is owed (§7.10 **Credentials**)
-the browser engine keeps its live socket closed, and its anonymous pulls go on; a reconnection runs the
-deletion before the socket opens again. A finished sign-out makes the `anon` replica active unpaused, and
-a deletion that leaves the browser no credential (§7.10 **Credentials**) unpauses the active `anon`
-replica; one that leaves another account's cookie in place does not. The session owner learns whose
-credential the browser holds outside the sync endpoints too, and tells the browser engine
-(`credentialHeld(account)`, `null` for none): a bound replica whose account's credential the browser
-no longer holds is `authPaused` as a `401` would pause it, and a paused `anon` replica unpauses once
-the browser holds none. The session owner tells it what its reads of the account find, and that is
-what ends a paused `anon` replica's pause while no deletion is owed and no sign-in is pending: the
-web shell reads `/v1/me` once the engine opens or is restored, on focus, on reconnection and every
-20 s, outside a sign-out or an account closure. The engine asks no one itself. Each of those reads also tells the browser
-engine whether the server answered (an answer under 500), as its own requests do, so a signed-out engine, which sends
-nothing of its own, knows when the server is out of reach while the browser reports itself online. A frame's `as` never
-deletes a credential: it may name a cookie a sign-in set before the sign-in recorded `pendingSignIn`.
+account: the session going does. So while a session's end is owed (§7.10 **Credentials**)
+the browser engine keeps its live socket closed, and its anonymous pulls go on. A finished sign-out makes the
+`anon` replica active unpaused, and so does the answer to the end it owed; where another account's session rides
+the next frame, that pauses it again. A frame's `as` never ends a session.
+
+**The browser's session.** A browser engine sees no credential, so its session owner tells it which session the browser
+holds. The web shell reads `GET /v1/me`: once the stores open or are restored, on focus, on reconnection and every 20 s,
+outside a sign-out or an account closure; as a sign-out that put a read off goes from every store, one whose tab closed
+included, which its engine drops within a second; and again at once after a read that was overtaken (below), at most three
+times in a row. A `200` names the
+`user`, the `session` by its id, and the replica that session last pushed for to each product's service, `null` before its
+first push (`roadmapReplica`, `journalReplica`, `gymReplica`). A `401` says the browser holds none. Any other answer, and one with no
+session's id, says nothing. Every store hears each read (`hearSession`):
+- it keeps the session named as the one `held`, unless the person ended that session here;
+- its bound replica is `authPaused` while the browser holds no session of its account, as a `401` would pause it, and
+  resumes once it does; its paused `anon` replica resumes once the browser holds none;
+- it refuses a read another tab **overtook**, changing nothing: since the read was asked the store has heard of another
+  session, or it still owes a session its end. The page then drops the whole read, signing no one in or out by it, and
+  reads the account again.
+
+A sign-out, and the change to another account, reaches the stores one after another in their one order (§2.4), so a page
+that closes on the way leaves later stores bound to the account that left. The next page finishes it before it reads the
+account, with Keep and without the server. Another tab may be signing in at that moment, and it binds in the same order, so
+the page reads the first store last, and takes a store bound beside it for a leftover only where that first store is `anon`,
+knows a session, and does not hold one of the same account. The write itself leaves a store that has heard of a later
+session since it was read.
+
+Each read also tells every engine whether the server answered (an answer under 500), as its own requests do, so a
+signed-out engine, which sends nothing of its own, knows when the server is out of reach while the browser reports itself
+online.
 
 An HTTP request is checked in this order, and the first failing check answers:
 1. the registry version (above);
@@ -3619,6 +3672,10 @@ iff `acct:A/<p>` holds a row that `visible` (§7.6) accepts, of a `primary` type
 query over visible rows (§6.5). A row of a `visibleWhen` type counts only while one of its fields
 holds a value, so an account whose rows are all empty holds none. A sign-in's lineage rule uses the
 hello that precedes it (§7.10).
+
+The hello an `anon` replica says for itself carries no credential, as its pull carries none (§9.1), so a browser whose
+cookie no live session holds still opens a public tree. Only the hello a sign-in asks of a store before it binds
+(§7.10) carries the session's.
 
 A deployment MAY compose and bind a product it withholds: it holds nothing of it. Its `holdsRecords` is false and
 its `holdings` count 0; a pull answers its product scope as an absent one (§6.7 step 2) and its trees and overlays
@@ -3948,7 +4005,8 @@ as ≤200 chars is a bound in that unit, the field's, or its domain's when neste
 with rows `landing:<T>` (`{nodes, edges, revived, names?}`: the device's own new steps and links, the steps its
 own changes revived, and the name of each step it linked from, until the person has been told,
 [Roadmap on the sync engine](roadmap-on-the-engine.md) §6), `carry:<T>` (the carry-over's ledger of what it carried of
-the old bundle's roadmap `T` and the words of each record it set aside, Roadmap on the sync engine §8.2), `made:<T>`
+the old bundle's roadmap `T` and the words of each record it set aside, Roadmap on the sync engine §8.2; nothing
+writes it any more), `made:<T>`
 (`{}`: this device made the roadmap `T`, which reads as read while its scopes boot; an account change lets it go, and a
 subtree the server joins to another loses it, §7.7 step 1), `runningTurn:<turnId>`, `applying:<proposalId>` (`{stamp}`) and `picture:<id>` (`localOnly`), as
 [Roadmap Coach](roadmap-coach.md) §7–§9 use them.

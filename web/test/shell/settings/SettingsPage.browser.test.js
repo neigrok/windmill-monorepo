@@ -150,7 +150,7 @@ function account({ fails = [], refuses = [], lapsed = [], unread = [], slow = 0,
     const { pathname } = new URL(request.url());
     const read = `${request.method()} ${pathname}`;
     if (slow && request.method() === 'GET' && pathname !== '/v1/me') await new Promise((done) => setTimeout(done, slow));
-    if (read === 'GET /v1/me') return answer(route, 200, { user: { id: 'account-A', name: 'Sam Tester', email: 'sam@example.com' }, signInMethods: methods, syncReplica: null });
+    if (read === 'GET /v1/me') return answer(route, 200, { user: { id: 'account-A', name: 'Sam Tester', email: 'sam@example.com' }, session: 's1', signInMethods: methods });
     if (read === 'GET /v1/subscription') return answer(route, 200, subscription);
     if (read === 'POST /v1/ai/passes') {
       state.ai.push({ read, use: request.postDataJSON() });

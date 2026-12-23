@@ -22,7 +22,7 @@ function allowance(now, limit) {
   };
 }
 
-// Failures, step events and writer timings (each minute's first writes) spend their own allowances; a rails store's reports carry its name as `rails`.
+// Failures, step events and writer timings (each minute's first writes) spend their own allowances; a store's reports carry its name as `rails`.
 export function syncTelemetry({ event = (name, props) => track(name.replaceAll('-', '_'), props),
   failure = (operation, tags) => captureError('sync', `sync-${operation}`, '', '/sync', tags),
   now = Date.now, limit = 30, writerLimit = 10, rails = null } = {}) {

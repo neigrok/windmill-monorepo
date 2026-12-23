@@ -376,8 +376,7 @@ export class RetireFirstRun {
 
 // The ledger of what the carry took of one seat's pages into a replica, the replica's device row `carry:<seat>`, written
 // in the act that takes them: each page of the act by its digest, whether the act wrote it or found it held. A page
-// leaves its store only once the ledger records it (as roadmap-on-the-engine §8.2's INV-4 holds for roadmap). The row
-// never leaves the device.
+// leaves its store only once the ledger records it. The row never leaves the device.
 export class CarryLedger {
   /** @type {Set<string>} */
   #pages;

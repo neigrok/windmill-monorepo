@@ -2,7 +2,7 @@
 
 import { Rule, RuleBook } from '../../../platform/domain-kit/rules.js';
 import { ChoiceSpec, Path, TextSpec, Violation } from '../../../platform/domain-kit/values.js';
-import { registry } from '../../../platform/sync/schema.js';
+import { registry } from '../registry.js';
 import { JournalState, JournalStateRules, Page } from './page.js';
 
 /** @typedef {import('../../../platform/domain-kit/values.js').Json} Json */

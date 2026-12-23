@@ -8,6 +8,7 @@ import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
 import { savePage, SCOPE } from '../../../../src/products/journal/pages.js';
 import { EDITOR_DRAFT_KEY } from '../../../../src/products/journal/domain/page.js';
 import { environment, heldReplicas } from '../../../platform/sync/fakes.js';
+import { signIn } from '../../../platform/sync/signIn.js';
 import { journalRegistry, journalProduct } from '../../../platform/sync/oracle-adapters/journal.js';
 import { ServerState } from '../../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
@@ -40,7 +41,7 @@ async function section(t, { account = null, lapsed = false } = {}) {
   t.after(() => engine.close());
   if (account) {
     env.transport.account = account;
-    await engine.signIn(account);
+    await signIn(engine, account);
   }
   const seat = lapsed ? null : account;
   provideReplicas(t, heldReplicas(engine, { signedIn: Boolean(seat), account: seat }));

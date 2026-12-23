@@ -138,7 +138,7 @@ for (const engine of ['Chromium', 'WebKit']) {
       if (process.env.WM_COPY_SCREENSHOTS) await page.screenshot({ path: `${process.env.WM_COPY_SCREENSHOTS}/${engine}-note-late-failure.png` });
       await page.getByRole('button', { name: 'Done', exact: true }).click();
       await note.waitFor({ state: 'detached' });
-      assert.deepEqual(await page.evaluate(() => window.writes), [{ action: 'onSetNote', nodeId: 'wind', value: 'Still drafting after the failure' }]);
+      assert.deepEqual(await page.evaluate(() => window.writes), [{ action: 'onSetNote', nodeId: 'wind', value: { opened: '', text: 'Still drafting after the failure' } }]);
       assert.equal(await page.getByRole('region', { name: 'Couldn’t copy link', exact: true }).count(), 1);
       assert.deepEqual(errors, []);
     } finally { await page.context().close(); }

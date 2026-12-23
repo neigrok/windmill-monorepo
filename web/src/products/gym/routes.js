@@ -7,7 +7,7 @@ import { gymLandingHead } from './marketing/landingHead.js';
 import { sharedLogTokenOf, sharedTokenOf } from './log.js';
 import { adoptGymDeviceRows, createGymApi, gymCommandResult, gymDeviceWork, gymLiveHint, signInWork, watchBrowserCopies } from './gymRuntime.js';
 import { frontPicture } from './marketing/frontPicture.js';
-import { SHARED_RAILS } from '../../shell/sharedRails.js';
+import { GYM_RAILS } from './rails.js';
 import { t } from './i18n/entry/index.js';
 import { forgetRetiredCoach } from './coach/retiredCoach.js';
 import { renameDeviceKey } from './domain/workoutRack.js';
@@ -63,7 +63,7 @@ export const gymRoutes = {
   landingAfterSignIn,
   render,
   preloadApp: importGymApp,
-  rails: SHARED_RAILS,
+  rails: GYM_RAILS,
   // How the gym rides the browser engine; the shell composes every product's hooks into it.
   // As a sign-out begins, Coach ends its running turn and forgets what it kept in the browser (gym Coach on the AI
   // service §5). Before the seat changes, each signed-out workout is saved for adoption; the sign-in question, asked

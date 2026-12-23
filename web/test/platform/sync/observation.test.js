@@ -12,6 +12,7 @@ import { noticesOfProduct } from '../../../../packages/api-contract/sync/referen
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { environment, until } from './fakes.js';
+import { signIn } from './signIn.js';
 import { WholeObservation } from './oracle-adapters/wholeObservation.js';
 import { overlayScope, product, productScope, registry, row, Rng, serverState, st, treeScope } from './oracle-adapters/fixtures.js';
 
@@ -83,7 +84,7 @@ for (let seed = 1; seed <= 20; seed++) test(`scope observations equal the refere
     }
   };
   try {
-    await engine.signIn('A'); await writer.signIn('A');
+    await signIn(engine, 'A'); await signIn(writer, 'A');
     await sync(engine); await sync(writer);
     const alive = (source) => source.observe(tree).getSnapshot().drawn.filter((record) => record.t === 'tag' && record.life?.[0] === 'alive').map((record) => record.id);
     const pick = (list) => list[rng.int(list.length)];
@@ -126,7 +127,7 @@ test('a pulled page opens only its writes, a chunk\'s and the settle\'s: no publ
   await engine.start();
   await until(() => engine.leader);
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   env.transport.response = () => new Promise(() => {});
   await engine.subscribe('tree/b1');
   const hold = engine.observe('tree/b1');
@@ -152,7 +153,7 @@ test('a pull chunk\'s publication reads only the rows that chunk wrote, the firs
   await engine.start();
   await until(() => engine.leader);
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   env.transport.response = () => new Promise(() => {});
   await engine.subscribe('tree/b1');
   const hold = engine.observe('tree/b1');
@@ -204,7 +205,7 @@ test('a product\'s notices are observed in every scope: a tree\'s scope-dead not
   const read = () => noticesOfProduct(engine.device.activeReplica, registry, 'probe');
   const shown = () => notices.getSnapshot().notices.map(({ scope, code, dismissed, content }) => ({ scope, code, dismissed, dependents: content.dependents?.length ?? 0 }));
   try {
-    await engine.signIn('A'); await writer.signIn('A');
+    await signIn(engine, 'A'); await signIn(writer, 'A');
     for (const each of [engine, engine, writer, writer]) await sync(each);
     const quiet = notices.getSnapshot();
     await engine.commit(tree, [{ op: 'update', t: 'tag', id: 'oak', f: { label: 'Old oak' } }]);

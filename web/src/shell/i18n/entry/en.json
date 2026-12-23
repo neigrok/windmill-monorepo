@@ -102,6 +102,7 @@
   "shell.syncDecisions.discardTitle": "Discard {work}?",
   "shell.syncDecisions.failed": "Couldn’t finish just now. Your changes are still here. Try again when connected.",
   "shell.syncDecisions.heldWork": "work of its own",
+  "shell.syncDecisions.joins": "Either way, {work} will join your account.",
   "shell.syncDecisions.keep": "Keep",
   "shell.syncDecisions.signOutClean": "Your pages and log stay in your account and leave this device.",
   "shell.syncDecisions.signOutTitle": "Sign out?",

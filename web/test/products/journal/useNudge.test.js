@@ -19,6 +19,6 @@ test('a signed-out seat asks for no nudge schedule, and a signed-in one reads it
   await settle(8);
   assert.deepEqual({ signedOut, signedIn: { asked, loading: run.log.loading, armed: run.log.armed } }, {
     signedOut: { asked: [], loading: false, armed: false },
-    signedIn: { asked: ['/v1/journal/nudge'], loading: false, armed: true },
+    signedIn: { asked: ['/journal/v1/nudge'], loading: false, armed: true },
   });
 });

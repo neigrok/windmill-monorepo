@@ -3,7 +3,7 @@
 import { captureError } from '../../telemetry/sentry.js';
 import { API_BASE } from '../../shell/apiBase.js';
 
-const base = `${API_BASE}/v1/journal`;
+const base = `${API_BASE}/journal/v1`;
 
 async function call(path, options = {}) {
   try {

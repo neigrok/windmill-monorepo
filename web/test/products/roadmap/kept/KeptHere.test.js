@@ -4,9 +4,23 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { browserWith, gymAccount, loadScreen, renderHook, settle } from '../../gym/harness.mjs';
+import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
+import { registry } from '../../../../src/products/roadmap/registry.js';
+import { environment, heldReplicas } from '../../../platform/sync/fakes.js';
+import { signIn } from '../../../platform/sync/signIn.js';
+import { browserWith, loadScreen, provideReplicas, renderHook, settle } from '../../gym/harness.mjs';
 
 const stamp = '1000:0:r_aaaaaaaaaaaa';
+// A signed-in account's roadmap replica in a real browser engine, which every render of the test reads.
+async function roadmapAccount(t) {
+  const { options } = environment();
+  const engine = await BrowserSyncEngine.open({ ...options, registry });
+  t.after(() => engine.close());
+
+  await signIn(engine, 'A');
+  provideReplicas(t, heldReplicas(engine, { signedIn: true, account: 'A' }));
+  return engine;
+}
 const notice = (n, scope, d, code = 'scope-dead') => ({ id: `notice:g${n}/0`, scope, code, content: { d }, at: 1800000000000 });
 // The list Kept on this browser renders, null while it is closed.
 const listIn = (tree) => tree.props.children[0] && tree.props.children[0].props.children;
@@ -14,7 +28,7 @@ const listIn = (tree) => tree.props.children[0] && tree.props.children[0].props.
 test('the account menu is offered Kept here with the count of changes the list shows, the list opens from it, and the row leaves with the last change', async (t) => {
   browserWith();
   Object.assign(globalThis.window, { setTimeout: () => 0, clearTimeout: () => {} });
-  const { engine } = await gymAccount(t);
+  const engine = await roadmapAccount(t);
   await engine.write(null, (device) => device.activeReplica.notices.push(
     notice(1, 'tree/t_0000000000000001', [{ t: 'node', id: 'a', f: { label: ['Read the wind', stamp], description: ['Spot the shifts.', stamp] } }]),
     notice(2, 'self/overlay/t_0000000000000001', [{ t: 'progress', id: 'a', f: { mark: [{ status: 'complete', outOfOrder: false }, stamp] } }]),
@@ -44,7 +58,7 @@ test('the account menu is offered Kept here with the count of changes the list s
 test('the records the carry-over set aside in the replica’s ledger join the list: those the boards give words to are counted, each is told once, and the list is handed them', async (t) => {
   browserWith();
   Object.assign(globalThis.window, { setTimeout: () => 0, clearTimeout: () => {} });
-  const { engine } = await gymAccount(t);
+  const engine = await roadmapAccount(t);
   const kept = (id, reason, subject, values) => ({ id, reason, subject, values, named: 'Read the wind' });
   await engine.write(null, (device) => {
     device.activeReplica.deviceRows('roadmap')['carry:t_0000000000000001'] = { to: null, frontier: {}, items: {}, marks: null, kept: [
@@ -74,7 +88,7 @@ test('the records the carry-over set aside in the replica’s ledger join the li
 test('a refusal the carry-over settles is its own: not in the list, not told and not reported, while every other notice is', async (t) => {
   browserWith();
   Object.assign(globalThis.window, { setTimeout: () => 0, clearTimeout: () => {} });
-  const { engine } = await gymAccount(t);
+  const engine = await roadmapAccount(t);
   const created = 't_0000000000000001';
   const ledger = { frontier: {}, items: {}, marks: null, kept: [] };
   await engine.write(null, (device) => {

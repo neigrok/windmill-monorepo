@@ -10,7 +10,7 @@ layer a product's feature domains are declared on, beside the Swift `DomainKit` 
 A kit file imports the shared `packages/api-contract/sync/reference/core/<name>.js` by relative
 path, the web's `sync/core/encoding.js` and `content.js`, and kit files; a product domain
 (`src/products/<p>/domain/`, and its feature folders such as gym's `coach/`) imports the same core modules, the kit,
-`platform/sync/schema.js` and its own domain, never above it. No clock, randomness, platform global, console, locale, rounding (the quantum's is
+its product's `registry.js` and its own domain, never above it. No clock, randomness, platform global, console, locale, rounding (the quantum's is
 `core/values.js`) or concurrency; `runner.js`, the one impure file, alone awaits the engine. Every
 file opts into `tsc --checkJs` with `// @ts-check`. `npm run check:domain` first runs
 `test/domain-layering.test.js`, which parses every file with acorn and enforces these rules with a

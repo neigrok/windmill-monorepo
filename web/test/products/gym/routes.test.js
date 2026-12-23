@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { gymRoutes } from '../../../src/products/gym/routes.js';
 import { gymLandingHead } from '../../../src/products/gym/marketing/landingHead.js';
 import { SITE_ORIGIN } from '../../../src/shell/marketing/siteIdentity.js';
+import { signIn } from '../../platform/sync/signIn.js';
 
 const GYM = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/products/gym');
 
@@ -173,11 +174,11 @@ test('on the engine, a browser\'s saved workouts join the account beside those i
   t.after(() => engine.close());
   const keep = (copies) => engine.write(null, (device) => { device.activeReplica.device.gym = { ...device.activeReplica.device.gym, 'rack:adoption': copies }; });
   env.transport.account = 'A';
-  assert.equal((await engine.signIn('A')).complete, true);
+  assert.equal((await signIn(engine, 'A')).complete, true);
   await keep({ accountCopy: { session: { id: 'accountCopy' }, sets: [] } });
   await engine.beginSignOut();
   assert.equal((await engine.finishSignOut({ choice: 'keep' })).complete, true);
   await keep({ browserCopy: { session: { id: 'browserCopy' }, sets: [] } });
-  assert.equal((await engine.signIn('A')).complete, true);
+  assert.equal((await signIn(engine, 'A')).complete, true);
   assert.deepEqual(Object.keys(engine.readDeviceRows('gym')['rack:adoption']).sort(), ['accountCopy', 'browserCopy']);
 });

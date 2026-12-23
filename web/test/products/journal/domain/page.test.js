@@ -5,7 +5,7 @@ import test from 'node:test';
 import { IDSource, decision } from '../../../../src/platform/domain-kit/actions.js';
 import { Reader, Views } from '../../../../src/platform/domain-kit/reading.js';
 import { translate } from '../../../../src/platform/domain-kit/translation.js';
-import { registry } from '../../../../src/platform/sync/schema.js';
+import { registry } from '../../../../src/products/journal/registry.js';
 import { JournalRoom, JOURNAL_SCOPE, PageDocument } from '../../../../src/products/journal/domain/page.js';
 import { EditorDraft, JournalWriting, PendingClaim, PreserveEditorDraft, RetireJournalInvitation, SavePage } from '../../../../src/products/journal/domain/writing.js';
 import { momentOf, viewRecords } from '../../../platform/domain-kit/vectors.js';

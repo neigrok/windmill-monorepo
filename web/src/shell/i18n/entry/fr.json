@@ -102,6 +102,7 @@
   "shell.syncDecisions.discardTitle": "Supprimer {work} ?",
   "shell.syncDecisions.failed": "Ça s’est pas fini. Tes changements sont toujours là. Réessaie quand t’as du réseau.",
   "shell.syncDecisions.heldWork": "d’autres choses",
+  "shell.syncDecisions.joins": "Dans tous les cas, ça ira dans ton compte : {work}.",
   "shell.syncDecisions.keep": "Garder",
   "shell.syncDecisions.signOutClean": "Tes pages et ton carnet restent dans ton compte et sont enlevés de cet appareil.",
   "shell.syncDecisions.signOutTitle": "Se déconnecter ?",

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DocumentDataScope } from '../../../src/shell/auth/accountChange.js';
+import { DocumentDataScope } from '../../../src/shell/auth/documentDataScope.js';
 
 test('only a usable holder resolves startup; a hint cannot resolve a pending scope', () => {
   const scope = new DocumentDataScope();

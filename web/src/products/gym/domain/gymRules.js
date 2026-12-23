@@ -2,7 +2,7 @@
 
 import { Rule, RuleBook } from '../../../platform/domain-kit/rules.js';
 import { ChoiceSpec, CountSpec, NumberSpec, TextSpec, Violation } from '../../../platform/domain-kit/values.js';
-import { registry } from '../../../platform/sync/schema.js';
+import { registry } from '../registry.js';
 import { WeighIn, WeighInRules } from './bodyweight.js';
 import { Preferences, PreferencesRules } from './preferences.js';
 import { Note, NoteRules } from './notes.js';

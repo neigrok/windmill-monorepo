@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
-import { registry } from '../../../src/platform/sync/schema.js';
+import { registry } from '../../../src/products/gym/registry.js';
 import { environment, FakeTimers, heldReplicas, tick, until } from '../../platform/sync/fakes.js';
-import { DeviceSeat, SEAT_WILL_CHANGE_MS } from '../../../src/shell/auth/accountChange.js';
+import { signIn } from '../../platform/sync/signIn.js';
+import { DeviceSeat, SEAT_WILL_CHANGE_MS } from '../../../src/shell/auth/deviceSeat.js';
 import { hello } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { reidentify } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
 import { GymRefusal, isStoreFailure } from '../../../src/products/gym/errors.js';
@@ -37,7 +38,7 @@ async function open(t) {
     send: { wall: env.timers.time, mono: env.timers.time, boot: 'test' }, recv: { wall: env.timers.time, mono: env.timers.time, boot: 'test' },
   } });
   let engine = await BrowserSyncEngine.open(env.options);
-  assert.equal((await engine.signIn('A')).complete, true);
+  assert.equal((await signIn(engine, 'A')).complete, true);
   const events = [], failures = [];
   const api = createGymApi(engine, { event: (operation, outcome) => events.push({ operation, outcome }), failure: (operation) => failures.push(operation) });
   t.after(() => engine.close());
@@ -112,7 +113,7 @@ test('a sign-in that binds the anon replica in place refuses the signed-out API 
   await signedOut.saveBodyweight('1970-01-01', { weightKg: 82 });
   await assert.rejects(signedOut.saveBodyweight('1970-01-01', { weightKg: -5 }), { code: 'invalid' });
   const replica = engine.activeReplica();
-  assert.equal((await engine.signIn('A')).complete, true);
+  assert.equal((await signIn(engine, 'A')).complete, true);
   assert.deepEqual([engine.activeReplica(), engine.getSnapshot().state], [replica, 'bound']);
   const owed = structuredClone(engine.device.activeReplica.outbox);
   await assert.rejects(signedOut.saveBodyweight('1970-01-02', { weightKg: 83 }),
@@ -181,8 +182,8 @@ test('unreadable frozen plans allow unrelated set fixes and held workout deletio
 test('authoritative gym fields and independent routine creation snapshots survive persisted engine restart', async (t) => {
   const opened = await open(t);
   const { api, engine, reopen } = opened;
-  assert.equal(registry.version, 16);
-  assert.equal(registry.minVersion, 16);
+  assert.equal(registry.version, 17);
+  assert.equal(registry.minVersion, 17);
   const receipt = { id: routine.id, name: 'Original lower', position: 0, revision: 1, entries: [{ position: 1, exerciseId: 'bench-press' }] };
   const rows = [
     { t: 'routine', id: routine.id, born: '1000:0:srv', life: ['alive', '1000:0:srv'], fields: { name: routine.name, position: routine.position, entries: routine.entries, revision: 7, createdEntries: 3 } },
@@ -291,13 +292,13 @@ test('account polls and focus refreshes keep a gym delete held for its full nine
   const first = await api.holdDeath('note', 'note000001');
   env.timers.advance(4000);
   for (let n = 0; n < 3; n++) {
-    await engine.signIn('A'); await engine.send();
+    await signIn(engine, 'A'); await engine.send();
     assert.equal(engine.device.activeReplica.entries().at(-1).state, 'held');
   }
   assert.equal(endpoints.includes('push'), false);
   assert.equal(await api.undoDeath(first), true);
   await api.holdDeath('note', 'note000001');
-  env.timers.advance(8999); await engine.signIn('A'); await engine.send();
+  env.timers.advance(8999); await signIn(engine, 'A'); await engine.send();
   assert.equal(engine.device.activeReplica.entries().at(-1).state, 'held');
   assert.equal(endpoints.includes('push'), false);
   env.timers.advance(1);
@@ -892,7 +893,7 @@ test('an older build\'s signed-out workouts holding sets past the load bound are
   const replicas = heldReplicas(browser.engine);
   await new DeviceSeat(products, replicas, { timers: new FakeTimers(), reportWillChange: (product, outcome) => reported.push([product, outcome]) })
     .willChange(replicas.seat);
-  assert.equal((await browser.engine.signIn('A')).complete, true);
+  assert.equal((await signIn(browser.engine, 'A')).complete, true);
   const adoption = browser.runner.read(Session.scope, (read) => read.device('rack:adoption'));
   assert.deepEqual({ reported, account: browser.engine.getSnapshot().account, adoption: Object.keys(adoption ?? {}).sort(), saved: saved(),
     commands: commands(), sets: sets(), events, failures }, {
@@ -933,7 +934,7 @@ for (const [stalled, lands] of [[1, false], [2, true]]) test(`a seat that change
   for (let turn = 0; turn < 20; turn++) await tick();
   timers.advance(SEAT_WILL_CHANGE_MS);
   await changing;
-  assert.equal((await engine.signIn('A')).complete, true);
+  assert.equal((await signIn(engine, 'A')).complete, true);
   release();
   for (let turn = 0; turn < 50; turn++) await tick();
   assert.deepEqual({ reported, account: engine.getSnapshot().account, saved: saved(), commands: commands(), sets: sets(), events }, lands
@@ -949,7 +950,7 @@ test('a seat that moved before the hook ran refuses it as not-writable, and a st
   await moved.run(StartSession({ id: finished, startedAt: new Instant(DEFAULT_NOW - 60_000) }));
   await moved.run(FinishSession({ id: finished, finishedAt: new Instant(DEFAULT_NOW - 40_000) }));
   const before = createGymApi(moved.browser.engine, moved.told);
-  assert.equal((await moved.browser.engine.signIn('A')).complete, true);
+  assert.equal((await signIn(moved.browser.engine, 'A')).complete, true);
   await before.saveSignedOutWorkouts();
   assert.deepEqual({ events: moved.events, failures: moved.failures },
     { events: [{ operation: 'workout-adopt', outcome: 'refused', code: 'not-writable' }], failures: [] });

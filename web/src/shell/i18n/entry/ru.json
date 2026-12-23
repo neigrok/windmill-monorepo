@@ -102,6 +102,7 @@
   "shell.syncDecisions.discardTitle": "Удалить: {work}?",
   "shell.syncDecisions.failed": "Твои изменения на месте. А вот закончить пока не получилось — попробуй ещё раз, когда появится интернет.",
   "shell.syncDecisions.heldWork": "свои записи",
+  "shell.syncDecisions.joins": "В аккаунт в любом случае перейдёт: {work}.",
   "shell.syncDecisions.keep": "Оставить",
   "shell.syncDecisions.signOutClean": "Страницы и журнал останутся в твоём аккаунте, а с этого устройства сотрутся.",
   "shell.syncDecisions.signOutTitle": "Выйти?",

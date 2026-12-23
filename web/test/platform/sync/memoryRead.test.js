@@ -3,6 +3,7 @@ import test from 'node:test';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
 import { IndexedDBStore } from '../../../src/platform/sync/store.js';
 import { environment, until, tick } from './fakes.js';
+import { signIn } from './signIn.js';
 
 // Every publication a tab answers from what its own write committed must be the device a fresh connection reads from
 // IndexedDB at that revision: its meta, every replica's controls (outbox, journal, inverse requests, cancellations,
@@ -27,7 +28,7 @@ for (const seed of [1, 2, 3, 4, 5, 6]) test(`a publication after the tab's own w
   await engine.start();
   await until(() => engine.leader);
   env.transport.account = 'A';
-  assert.equal((await engine.signIn('A')).complete, true);
+  assert.equal((await signIn(engine, 'A')).complete, true);
   const opened = { count: 0 };
   const transaction = engine.store.database.transaction.bind(engine.store.database);
   engine.store.database.transaction = (stores, mode, options) => { opened.count++; return transaction(stores, mode, options); };
@@ -37,7 +38,7 @@ for (const seed of [1, 2, 3, 4, 5, 6]) test(`a publication after the tab's own w
     const before = opened.count;
     const answer = await read(scopes, options);
     if (options.committed === undefined || opened.count !== before) return answer;
-    const fresh = await IndexedDBStore.open({ indexedDB: env.indexedDB, keyRange: env.options.keyRange, newReplicaId: () => assert.fail('initialized') });
+    const fresh = await IndexedDBStore.open({ indexedDB: env.indexedDB, keyRange: env.options.keyRange, name: env.options.storeName, newReplicaId: () => assert.fail('initialized') });
     try {
       const stored = await fresh.read(scopesOf);
       if (stored.revision === answer.revision) compared.push([whole(answer), whole(stored)]);

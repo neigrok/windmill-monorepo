@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { build } from 'vite';
 import { between } from '../../../../packages/api-contract/sync/reference/core/fracindex.js';
-import { Registry } from '../../../../packages/api-contract/sync/reference/core/registry.js';
+import { registry } from '../../../src/products/roadmap/registry.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
@@ -23,8 +23,6 @@ import { scene } from './skillTreeViewHost.js';
 import { catalogImports } from '../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const registryJson = readFileSync(new URL('../../../../packages/api-contract/sync/roadmap.registry.json', import.meta.url), 'utf8');
-const registry = new Registry(JSON.parse(registryJson));
 
 // The demo as `backend/db/schema.sql` seeds it: its kinds, and its steps in the rooms' order (by id), each with what it
 // follows.
@@ -56,15 +54,16 @@ const DEMO_STEPS = STEPS.map(([id, label, icon, color, prerequisites], index) =>
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { Registry } from '${root}../packages/api-contract/sync/reference/core/registry.js';
+import { registry } from '/src/products/roadmap/registry.js';
 import { HttpTransport } from '/src/platform/sync/transport.js';
 import { SyncReplicasContext } from '/src/platform/sync/react.js';
 import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
 import { StoreName } from '/src/platform/sync/store.js';
+import { signIn } from '/test/platform/sync/signIn.js';
 import { roadmapRoutes } from '/src/products/roadmap/routes.js';
 import { readNavigation, subscribeNavigation } from '/src/shell/navigation.js';
 import { ProductSessions } from '/src/shell/ProductSessions.jsx';
-import { DocumentDataScope } from '/src/shell/auth/accountChange.js';
+import { DocumentDataScope } from '/src/shell/auth/documentDataScope.js';
 import { stepDraftSession } from '/src/products/roadmap/step/StepDraftSession.js';
 import '/src/styles/global.css';
 const params = new URLSearchParams(location.search);
@@ -72,14 +71,13 @@ const account = params.get('account');
 const demo = ${JSON.stringify(DEMO_TREE_ID)};
 Object.assign(window, { events: [], issues: [], syncFailures: [], ceremonies: [], revealed: [], revealFrames: [], cameraCalls: [] });
 const boot = crypto.randomUUID();
-const transport = new HttpTransport({ schema: 13, base: '', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
+const transport = new HttpTransport({ schema: registry.version, base: '/roadmap', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
   socket: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
   fetch: (url, options) => fetch(url, { ...options, headers: { ...options.headers, 'x-fixture-account': account ?? '' } }) });
-const registry = new Registry(${registryJson});
-const replicas = new SyncReplicas([new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) })]);
+const replicas = new SyncReplicas([new SyncSession({ product: 'roadmap', registry, storeName: new StoreName('roadmap'), base: '/roadmap' })]);
 const engine = await replicas.seat.open({ transport, appVersion: '1',
-  credentials: { clear: async () => {} }, telemetry: { event() {}, failure(operation) { window.syncFailures.push(operation); } } });
-if (account && engine.device.activeReplica.meta.state !== 'bound') await engine.signIn(account);
+  telemetry: { event() {}, failure(operation) { window.syncFailures.push(operation); } } });
+if (account && engine.device.activeReplica.meta.state !== 'bound') await signIn(engine, account);
 replicas.seat.publish({ signedIn: Boolean(account) });
 // The house account's demo, as the move leaves it: a public roadmap of its list, its steps and links, and one mark of the
 // account's own that the demo never shows.
@@ -161,9 +159,9 @@ function serve(files) {
   return createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
     const json = (status, body) => { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(body)); };
-    if (url.pathname.startsWith('/v1/sync/')) {
+    if (url.pathname.startsWith('/roadmap/v1/sync/')) {
       const account = request.headers['x-fixture-account'] || null;
-      const endpoint = url.pathname.slice('/v1/sync/'.length);
+      const endpoint = url.pathname.slice('/roadmap/v1/sync/'.length);
       let text = '';
       for await (const chunk of request) text += chunk;
       const serverNow = Date.now();
@@ -181,10 +179,6 @@ function serve(files) {
       const marks = serverRows(`acct:u_house/overlay/${DEMO_TREE_ID}`).filter((row) => row.t === 'progress')
         .map((row) => ({ node: row.id, status: row.f.mark[0].status, at: `${Date.now()}:0:srv` }));
       return json(200, { marks, subtrees: [] });
-    }
-    if (url.pathname === '/v1/me') {
-      const account = /(?:^|; )fixture=(u_[a-z]+)/.exec(request.headers.cookie ?? '')?.[1] ?? null;
-      return json(200, { user: account ? { id: account } : null });
     }
     if (url.pathname.endsWith('/activity')) return json(200, { events: [] });
     if (url.pathname.startsWith('/v1/')) return json(200, {});
@@ -240,7 +234,6 @@ async function plantDemo() {
 async function visitDemo({ account = null } = {}) {
   const context = await newContext();
   try {
-    if (account) await context.addCookies([{ name: 'fixture', value: account, url: origin }]);
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     const failures = [];
@@ -250,7 +243,7 @@ async function visitDemo({ account = null } = {}) {
     page.on('console', (message) => { if (message.type() === 'error') failures.push(message.text()); });
     page.on('request', (request) => {
       const url = new URL(request.url());
-      if (url.pathname.startsWith('/v1/') && !url.pathname.startsWith('/v1/sync/')) requests.push(`${request.method()} ${url.pathname}`);
+      if (url.pathname.startsWith('/v1/')) requests.push(`${request.method()} ${url.pathname}`);
     });
     page.on('websocket', (socket) => sockets.push(new URL(socket.url()).pathname));
     await page.goto(`${origin}/room${account ? `?account=${account}` : ''}#/demo`);

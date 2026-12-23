@@ -8,6 +8,7 @@ import { ActionRunner, EngineReplica } from '../../../src/platform/domain-kit/ru
 import { FixedZone } from '../../../src/platform/domain-kit/time.js';
 import { pagesOf, savePage, watchClaims, onSyncResult, SCOPE } from '../../../src/products/journal/pages.js';
 import { environment, until } from '../../platform/sync/fakes.js';
+import { signIn } from '../../platform/sync/signIn.js';
 import { journalRegistry, journalProduct } from '../../platform/sync/oracle-adapters/journal.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
@@ -54,7 +55,7 @@ test('a save planned under the signed-out seat that comes due after a sign-in bo
   await savePage(engine, doc('typed earlier, signed out'));
   const planned = { replica: engine.activeReplica(), binding: engine.activeBinding() };
   env.transport.account = 'A';
-  assert.equal((await engine.signIn('A')).complete, true);
+  assert.equal((await signIn(engine, 'A')).complete, true);
   const told = env.events.length;
   await assert.rejects(savePage(engine, doc('typed before the seat moved'), { binding: planned.binding }), ReplicaChanged);
   assert.deepEqual({ sameReplica: engine.activeReplica() === planned.replica, account: engine.getSnapshot().account,
@@ -69,7 +70,7 @@ test('a claim reconcile a sign-out overtakes is refused as the seat change it is
   const { env, engine } = await setup({ watch: false });
   await savePage(engine, doc('signed out page'));
   env.transport.account = 'A';
-  assert.equal((await engine.signIn('A')).complete, true);
+  assert.equal((await signIn(engine, 'A')).complete, true);
   const write = engine.write.bind(engine);
   let release, waiting = 0;
   const held = new Promise((resolve) => { release = resolve; });
@@ -109,7 +110,7 @@ test('anonymous autosaves supersede per day; offline restart retains the full la
 test('an edit behind a delayed claim survives restart and reconciles after result and covering pull', async () => {
   const { engine, env } = await setup();
   await savePage(engine, doc('frozen'));
-  env.transport.account = 'A'; await engine.signIn('A');
+  env.transport.account = 'A'; await signIn(engine, 'A');
   await savePage(engine, doc('newer typing'));
   assert.equal(engine.device.activeReplica.entries(SCOPE)[0].intent.cmd.name, 'journal.claimPage');
   assert.equal(engine.device.activeReplica.entries(SCOPE)[0].intent.cmd.args.body, 'frozen');
@@ -145,7 +146,7 @@ test('sign-in adopts an offline editor-only draft into the account without an ou
     await assert.rejects(savePage(engine, doc(body)), /journal-local-refusal/);
     assert.equal(engine.device.activeReplica.entries(SCOPE).length, 0);
     env.transport.account = 'A';
-    assert.equal((await engine.signIn('A')).complete, true);
+    assert.equal((await signIn(engine, 'A')).complete, true);
     assert.equal(engine.device.activeReplica.meta.account, 'A');
     assert.equal(pagesOf(engine).find((page) => page.day === day)?.body, body);
     engine.close();
@@ -159,12 +160,12 @@ test('returning sign-in preserves both account and anonymous drafts when their d
   const { engine, env } = await setup({ watch: false });
   const accountBody = 'A'.repeat(131073), anonymousBody = 'B'.repeat(131073);
   try {
-    env.transport.account = 'A'; await engine.signIn('A');
+    env.transport.account = 'A'; await signIn(engine, 'A');
     await assert.rejects(savePage(engine, doc(accountBody)), /journal-local-refusal/);
     await engine.finishSignOut({ choice: 'keep' });
     await savePage(engine, doc('anonymous seed'));
     await assert.rejects(savePage(engine, doc(anonymousBody)), /journal-local-refusal/);
-    assert.equal((await engine.signIn('A', { decisions: { journal: 'add' } })).complete, true);
+    assert.equal((await signIn(engine, 'A', { decisions: { journal: 'add' } })).complete, true);
     assert.equal(pagesOf(engine).find((page) => page.day === day)?.body, accountBody);
     assert.deepEqual(recoveredDrafts(engine).map(({ day, body }) => ({ day, body })), [{ day, body: anonymousBody }]);
     const persisted = (await engine.store.read()).device;
@@ -180,23 +181,23 @@ test('returning sign-in preserves both account and anonymous drafts when their d
 test('Keep hides journal pending edits from another account and resumes them only for their owner', async () => {
   const { engine, env } = await setup();
   await savePage(engine, doc('claim'));
-  env.transport.account = 'A'; await engine.signIn('A');
+  env.transport.account = 'A'; await signIn(engine, 'A');
   await savePage(engine, doc('edit A')); engine.setOnline(false);
   const question = await engine.beginSignOut();
   assert.equal(question.unsent, 2);
   await engine.finishSignOut({ choice: 'keep', counted: question.counted });
   assert.equal(pagesOf(engine).length, 0);
-  env.transport.account = 'B'; await engine.signIn('B');
+  env.transport.account = 'B'; await signIn(engine, 'B');
   assert.equal(pagesOf(engine).length, 0);
   await engine.finishSignOut({ choice: 'keep' });
-  env.transport.account = 'A'; await engine.signIn('A');
+  env.transport.account = 'A'; await signIn(engine, 'A');
   assert.equal(pagesOf(engine)[0].body, 'edit A');
   engine.close();
 });
 
 test('a server-refused document survives reload and a corrected save retires its notice', async () => {
   const { engine, env } = await setup();
-  env.transport.account = 'A'; await engine.signIn('A');
+  env.transport.account = 'A'; await signIn(engine, 'A');
   await savePage(engine, doc('seed')); await converge(engine);
   const body = 'x'.repeat(131073);
   // Recover a command retained by an older client, before local body validation.
@@ -218,10 +219,10 @@ test('a server-refused document survives reload and a corrected save retires its
 
 test('a refused claim retains its receipt and edits through failed commits and restart without appending again', async () => {
   const { engine, env } = await setup();
-  env.transport.account = 'A'; await engine.signIn('A'); await converge(engine);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await converge(engine);
   await savePage(engine, doc('unseen account prose')); await converge(engine);
   engine.setOnline(false); await engine.finishSignOut({ choice: 'keep' });
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   const transport = env.transport.request;
   env.transport.request = async (endpoint, request) => {
     if (endpoint === 'pull') throw new Error('stalled account read');
@@ -268,7 +269,7 @@ test('a refused claim retains its receipt and edits through failed commits and r
 // The account's own page stands again once its claim is refused, through a reload, with nothing left to say or to send.
 for (const emptied of ['before the refusal', 'after it']) test(`a refused claim whose page was emptied ${emptied} leaves the account's page standing`, async () => {
   const { engine, env } = await setup();
-  env.transport.account = 'A'; await engine.signIn('A'); await converge(engine);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await converge(engine);
   await savePage(engine, doc('account prose')); await converge(engine);
 
   engine.setOnline(false);
@@ -309,7 +310,7 @@ test('a locally oversized anonymous replacement survives reload without retiring
 test('keeping the first page leaves its scale invitation due until an answer or dismissal', async () => {
   const { engine, env } = await setup();
   const page = { ...doc('first page'), mood: null };
-  env.transport.account = 'A'; await engine.signIn('A');
+  env.transport.account = 'A'; await signIn(engine, 'A');
   await savePage(engine, page); await converge(engine);
   await savePage(engine, { ...page, body: 'more words' });
   let state = engine.observe(SCOPE).getSnapshot().drawn.find((row) => row.t === 'journalState');
@@ -325,7 +326,7 @@ test('keeping the first page leaves its scale invitation due until an answer or 
 // A save that hands `spoken`, as Talk's does, marks the page; the editor's typing over it keeps it spoken until its words are gone.
 test('the editor typing over a spoken page keeps it spoken, and an emptied page goes typed', async () => {
   const { engine, env } = await setup();
-  env.transport.account = 'A'; await engine.signIn('A'); await converge(engine);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await converge(engine);
   const page = () => {
     const row = engine.device.activeReplica.confirmedRow(SCOPE, 'page', day);
     return { body: row.x.body.text, source: row.f.source[0] };
@@ -348,10 +349,10 @@ test('the editor typing over a spoken page keeps it spoken, and an emptied page 
 
 test('writing before the first account pull joins unseen prose instead of replacing it', async () => {
   const { engine, env } = await setup();
-  env.transport.account = 'A'; await engine.signIn('A'); await converge(engine);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await converge(engine);
   await savePage(engine, doc('already in the account')); await converge(engine);
   engine.setOnline(false); await engine.finishSignOut({ choice: 'keep' });
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   assert.equal(engine.observe(SCOPE).getSnapshot().firstPullComplete, false);
   assert.equal(pagesOf(engine).length, 0);
   await savePage(engine, doc('written before the read'));
@@ -363,7 +364,7 @@ test('writing before the first account pull joins unseen prose instead of replac
 
 for (const order of ['pull-before-result', 'result-before-pull']) test(`engine claim receipt reconciles newer text: ${order}`, async () => {
   const { engine, env } = await setup();
-  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
   await savePage(engine, doc('frozen contribution'));
   const transport = env.transport.request;
   let reply, release;
@@ -402,7 +403,7 @@ for (const anonymous of [true, false]) test(`a post-decision storage abort prese
   const { engine, env } = await setup();
   try {
     if (!anonymous) {
-      env.transport.account = 'A'; await engine.signIn('A'); await converge(engine);
+      env.transport.account = 'A'; await signIn(engine, 'A'); await converge(engine);
     }
     await savePage(engine, doc('durable draft'));
     if (!anonymous) await converge(engine);
@@ -446,7 +447,7 @@ test('reconciliation rolls back pending removal and its clock write after a stor
   const { engine, env } = await setup({ watch: false });
   try {
     await savePage(engine, doc('frozen'));
-    env.transport.account = 'A'; await engine.signIn('A');
+    env.transport.account = 'A'; await signIn(engine, 'A');
     await savePage(engine, { ...doc('newer writing'), mood: null });
     await converge(engine);
     engine.setOnline(false);
@@ -507,7 +508,7 @@ test('pending writing takes precedence over an older save refusal notice', async
 // today in its notices; the save of today that follows asks whether they still speak.
 async function claimsAndNotices(claims) {
   const { engine, env } = await setup();
-  env.transport.account = 'A'; await engine.signIn('A'); await converge(engine);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await converge(engine);
   engine.setOnline(false);
   for (const { day: claimed, claimId, refusal } of claims) {
     const base = { body: `claimed on ${claimed}`, mood: 1, energy: null, source: 'typed' };

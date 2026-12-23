@@ -11,7 +11,7 @@ import { Id } from '../../../../src/platform/domain-kit/entities.js';
 import { ActionRunner, EngineReplica } from '../../../../src/platform/domain-kit/runner.js';
 import { FixedZone } from '../../../../src/platform/domain-kit/time.js';
 import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
-import { registry } from '../../../../src/platform/sync/schema.js';
+import { registry } from '../../../../src/products/roadmap/registry.js';
 import { RoadmapKind } from '../../../../src/products/roadmap/domain/kinds.js';
 import { StepMark } from '../../../../src/products/roadmap/domain/progress.js';
 import { Roadmap, RoadmapMeta } from '../../../../src/products/roadmap/domain/roadmaps.js';
@@ -20,6 +20,7 @@ import { RoadmapLink, RoadmapStep } from '../../../../src/products/roadmap/domai
 import { BirthFailure, ReplicaBirth } from '../../../../src/products/roadmap/room/ReplicaBirth.js';
 import { FIRST_COPY_MS } from '../../../../src/products/roadmap/room/ReplicaReading.js';
 import { FakeTimers, environment, until } from '../../../platform/sync/fakes.js';
+import { signIn } from '../../../platform/sync/signIn.js';
 import { browserWith } from '../../gym/harness.mjs';
 
 // A browser's engine on the composed registry, signed out until `signIn`, whose server answers only a hello, as A, an
@@ -121,7 +122,7 @@ test('a plan whose legend is the genesis kinds is born with them, under their ow
 
 test('signed in, a birth is the account’s, which the engine sends', async (t) => {
   const { engine, runner, birth } = await browser(t);
-  assert.equal((await engine.signIn('A')).complete, true);
+  assert.equal((await signIn(engine, 'A')).complete, true);
   const { treeId, local } = await birth.plant({ title: 'Learn to swim', nodes: [{ id: 'root', label: 'Learn to swim', icon: 'sparkles', color: 'terracotta', prerequisites: [] }] });
   assert.deepEqual({ local, listed: held(runner, treeId).listed, state: engine.getSnapshot().state }, { local: false, listed: true, state: 'bound' });
 });
@@ -150,7 +151,7 @@ test('a plan the domain refuses is not born: two kinds of one hue, and a name pa
 
 test('a roadmap whose creation committed is born, though its done steps cannot be marked: the birth answers it once, and the marks report alone', async (t) => {
   const { engine, birth, reported } = await browser(t);
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   afterCreation(engine, () => engine.finishSignOut({ choice: 'keep' }));
   const { treeId, local } = await birth.plant(sail('complete'));
   assert.deepEqual({ local, reported, replicas: engine.device.replicas.map((replica) => [replica.meta.state, replica.entries().some((entry) => entry.scope === RoadmapScopes.tree(treeId))]) }, {
@@ -160,7 +161,7 @@ test('a roadmap whose creation committed is born, though its done steps cannot b
 
 test('a birth begun signed out is told as the anon replica’s, though a sign-in completes before its marks', async (t) => {
   const { engine, runner, birth, reported } = await browser(t);
-  afterCreation(engine, () => engine.signIn('A'));
+  afterCreation(engine, () => signIn(engine, 'A'));
   const { treeId, local } = await birth.plant(sail('complete'));
   assert.deepEqual({ local, reported, state: engine.getSnapshot().state, marked: held(runner, treeId).marked }, { local: true, reported: [], state: 'bound', marked: ['Rig the boat'] });
 });

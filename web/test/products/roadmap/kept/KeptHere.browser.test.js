@@ -20,10 +20,11 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import '/src/styles/global.css';
 import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
-import { registry } from '/src/platform/sync/schema.js';
+import { registry } from '/src/products/roadmap/registry.js';
 import { SyncReplicasContext } from '/src/platform/sync/react.js';
 import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
 import { StoreName } from '/src/platform/sync/store.js';
+import { signIn } from '/test/platform/sync/signIn.js';
 import { KeptHere } from '/src/products/roadmap/kept/KeptHere.jsx';
 import { KeptList } from '/src/products/roadmap/kept/KeptList.jsx';
 import { useOfferedAccountRows } from '/src/shell/ProductSessions.jsx';
@@ -33,8 +34,8 @@ import { CreateRoadmap } from '/src/products/roadmap/domain/roadmaps.js';
 
 const stamp = '1000:0:r_aaaaaaaaaaaa';
 const reading = () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot: 'kept' });
-const hello = { status: 200, body: { serverTime: Date.now(), epoch: 'ep-1', as: 'A', schema: registry.version, minSchema: registry.minVersion,
-  holdsRecords: Object.fromEntries(Object.keys(registry.products).map((product) => [product, false])), holdings: {} } };
+const hello = { status: 200, body: { serverTime: Date.now(), epoch: 'ep-1', as: 'A', composition: registry.name, schema: registry.version, minSchema: registry.minVersion,
+  holdsRecords: { roadmap: false }, holdings: {} } };
 const transport = {
   request: async (endpoint) => {
     if (endpoint !== 'hello') throw new Error('offline');
@@ -45,10 +46,10 @@ const transport = {
 window.events = [];
 window.issues = [];
 // The account's engine, bound and never started, so nothing but the page writes to it, held by the page's one replica.
-const replicas = new SyncReplicas([new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) })]);
+const replicas = new SyncReplicas([new SyncSession({ product: 'roadmap', registry, storeName: new StoreName('roadmap'), base: '' })]);
 window.engineReady = (async () => {
   const engine = await BrowserSyncEngine.open({ storeName: new StoreName('kept-test'), registry, transport, telemetry: { event() {}, failure() {} } });
-  if (engine.device.activeReplica.meta.state !== 'bound') await engine.signIn('A');
+  if (engine.device.activeReplica.meta.state !== 'bound') await signIn(engine, 'A');
   replicas.seat.engine = engine;
   replicas.seat.publish({ engine, ready: true, signedIn: true });
   window.engine = engine;

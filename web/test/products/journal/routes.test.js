@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { journalRoutes } from '../../../src/products/journal/routes.js';
 import { CarryLedger, OldStore, Seat } from '../../../src/products/journal/domain/carry.js';
 import { EditorDraft, PendingClaim } from '../../../src/products/journal/domain/writing.js';
-import { registry } from '../../../src/platform/sync/schema.js';
+import { registry } from '../../../src/products/journal/registry.js';
 
 test('journal registers its one settings section, lazily, with its rail mark, its export and the browser\'s own copy', () => {
   const { section, icon, exports, signedOut } = journalRoutes.settingsSections;
