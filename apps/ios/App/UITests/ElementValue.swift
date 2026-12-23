@@ -179,6 +179,16 @@ extension XCUIApplication {
     XCTAssertTrue(field.waitForValue(load))
   }
 
+  // The open workout's name opens its menu, and one of its items is taken by its name: a title's menu carries no identifier
+  // of its items.
+  func chooseFromWorkoutTitle(_ item: String, within seconds: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
+    let bar = navigationBars.containing(.button, identifier: "workout-assembly").firstMatch
+    XCTAssertTrue(bar.waitForExistence(timeout: seconds), "the workout's bar", file: file, line: line)
+    let name = bar.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", bar.identifier)).firstMatch
+    XCTAssertTrue(tap({ name.tap() }, until: { buttons[item].waitForExistence(timeout: 3) }), "the workout's menu", file: file, line: line)
+    buttons[item].tap()
+  }
+
   // A tap can go unanswered and leave the screen as it was: a control redrawn under it is rebuilt and drops it
   // (GymModel.publish), and a sheet's list lets one go while it settles. A tap whose answer has not come is sent once more,
   // which asks the same of the screen again.

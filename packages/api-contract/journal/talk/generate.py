@@ -101,10 +101,11 @@ def save_scenes():
                 'f': {'mood': [mood, stamp], 'energy': [None, stamp], 'source': [source, stamp], 'documentStamp': [{'ms': at, 'counter': counter, 'actor': actor}, stamp]},
                 'x': {'body': {'text': body, 'rev': 1, 'merged': False}}}
 
-    def scene(name, body, source, mark, drawn, now, decision, while_page=None, devices=None, day=DAY):
+    def scene(name, body, source, mark, drawn, now, decision, while_page=None, devices=None, day=DAY, typed_over=None):
         given = {'action': 'SaveSpoken', 'input': {'day': day, 'body': body, 'source': source, 'mark': mark, 'whilePage': while_page},
                  'records': {'drawn': drawn}, 'ids': [], 'now': now, 'offsetSeconds': 0, 'actor': ACTOR}
         if devices is not None: given['devices'] = devices
+        if typed_over is not None: given['input']['typedOver'] = {'body': typed_over[0], 'mood': None, 'energy': None, 'source': typed_over[1]}
         return {'name': name, 'input': given, 'expect': {'decision': decision}}
 
     def write(changes=(), cmd=None, predict=(), local=(), result=None):
@@ -131,6 +132,8 @@ def save_scenes():
              'latest': {'body': 'Local', 'mood': None, 'energy': None, 'source': 'typed'}, 'touched': [],
              'retirements': {'placeholder': 'retired', 'privacyLine': 'retired', 'firstPage': 'retired'}, 'claimResult': None, 'refusal': None}
     claimed = placed('Local', [first])
+    account = 'Account words.'
+    met = mark_of('', [first], [NOON + 3900])
     large = 'a' * 131051 + '\n\n' + first
     return [
         scene('the press writes the mark alone', None, 'spoken', pressed, [page(before, 'typed', 7)], NOON,
@@ -163,6 +166,14 @@ def save_scenes():
               saved(before, 'typed', 7, NOON + 9000, None, retired('placeholder', 'privacyLine', 'firstPage', 'scales')), while_page=digest(whole)),
         scene('Undo on a day that had no page removes it', '', 'typed', None, [page(first, 'spoken', None, NOON + 6800, 0, ACTOR)], NOON + 9000,
               saved('', 'typed', None, NOON + 9000, None, []), while_page=digest(first)),
+        scene('words spoken before the day was read join the page the account holds', first, 'spoken', met, [page(account, 'typed', 7)], NOON + 3900,
+              saved(placed(account, [first]), 'spoken', 7, NOON + 3900, met, retired('placeholder', 'privacyLine', 'firstPage', 'scales')), typed_over=('', 'typed')),
+        scene('the next settled turn takes the place of the words that joined the page', both, 'spoken', None,
+              [page(placed(account, [first]), 'spoken', 7, NOON + 3900, 0, ACTOR)], NOON + 6800,
+              saved(placed(account, [both]), 'spoken', 7, NOON + 6800, None, retired('placeholder', 'privacyLine', 'firstPage', 'scales')), typed_over=(first, 'spoken')),
+        scene('a passage emptied after it joined the page leaves the account its words', '', 'typed', None,
+              [page(placed(account, [first]), 'spoken', 7, NOON + 3900, 0, ACTOR)], NOON + 6800,
+              saved(account, 'spoken', 7, NOON + 6800, None, retired('placeholder', 'privacyLine', 'firstPage', 'scales')), typed_over=(first, 'spoken')),
     ]
 
 

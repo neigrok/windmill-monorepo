@@ -190,6 +190,7 @@ struct FakeAuthRepository : AuthRepository {
   bool foldedFirst = false;
   std::optional<ReleaseMoved> releaseMoved;  // how the fence's release of every drop moves before it commits
   bool erasureOwed = false;
+  std::set<std::string> owedErasures;        // ids endAccount answered owed, each until the account is erased
   int nextUserId = 0;
   int nextSessionId = 0;
   // The keys a close revokes with the account's sessions; none without it. The fake models no connected tool.
@@ -249,11 +250,12 @@ struct FakeAuthRepository : AuthRepository {
     closures.emplace(operation.operationId, CloseRow{userId, operation, receipt});
     return {receipt, std::move(closed.revoked)};
   }
-  bool reviveUser(const UserId& userId, UnixMs now) override {
+  Revival reviveUser(const UserId& userId, UnixMs now) override {
     auto it = usersById.find(userId.str());
-    if (it == usersById.end() || !it->second.deletedAt || closeIsFinal(it->second, now)) return false;
+    if (it == usersById.end() || !it->second.deletedAt || closeIsFinal(it->second, now)) return Revival::refused;
+    if (owedErasures.contains(userId.str())) return Revival::erasureOwed;
     setDeleted(userId, std::nullopt);
-    return true;
+    return Revival::revived;
   }
   std::vector<std::string> deleteUser(const UserId& userId) {
     auto it = usersById.find(userId.str());
@@ -284,13 +286,18 @@ struct FakeAuthRepository : AuthRepository {
     auto it = usersById.find(userId.str());
     if (it == usersById.end() || !closeIsFinal(it->second, now)) return false;
     deleteUser(userId);
+    owedErasures.erase(userId.str());
     erased.push_back(userId.str());
     return true;
   }
-  // `erasureOwed` plays a roadmap service yet to erase: the final account stays, holding its address.
+  // `erasureOwed` plays a roadmap service yet to erase: the final account stays, holding its address, and no sign-in
+  // revives it, whatever its clock reads.
   AccountEnd endAccount(const UserId& userId, UnixMs now) override {
     const auto it = usersById.find(userId.str());
-    if (erasureOwed && it != usersById.end() && closeIsFinal(it->second, now)) return AccountEnd::owed;
+    if (erasureOwed && it != usersById.end() && closeIsFinal(it->second, now)) {
+      owedErasures.insert(userId.str());
+      return AccountEnd::owed;
+    }
     return eraseAccount(userId, now) ? AccountEnd::erased : AccountEnd::notFinal;
   }
 
@@ -314,9 +321,10 @@ struct FakeAuthRepository : AuthRepository {
     if (identity.appleRefreshToken) appleRefreshTokens.insert_or_assign(identity.subject, *identity.appleRefreshToken);
     return true;
   }
-  std::optional<User> signInApple(const ProviderIdentity& identity, const UserId& userId,
+  std::variant<std::optional<User>, ErasureOwed> signInApple(const ProviderIdentity& identity, const UserId& userId,
       const std::string& sessionDigest, UnixMs expiresAt, const std::string& userAgent, UnixMs now) override {
     auto user = findUserById(userId);
+    if (user && owedErasures.contains(userId.str())) return ErasureOwed{};
     const auto owner = findIdentity(Provider::apple, identity.subject);
     if (!user || (owner && *owner != userId)) return std::nullopt;
     insertSession(sessionDigest, userId, expiresAt, userAgent, now);
@@ -374,6 +382,7 @@ struct FakeAuthRepository : AuthRepository {
       UnixMs expiresAt, const std::string& userAgent, const std::string& codeLinkDigest = "") override {
     const auto ticket = findAppleTicket(digest, now);
     if (!ticket) return {AppleTicketOutcome::expired, std::nullopt};
+    if (target && owedErasures.contains(target->str())) return {AppleTicketOutcome::erasureOwed, std::nullopt};
     if (!codeLinkDigest.empty()) {
       if (!consumeLink(codeLinkDigest, now)) return {AppleTicketOutcome::codeRefused, std::nullopt};
       if (!target) return {AppleTicketOutcome::noAccount, std::nullopt};

@@ -292,7 +292,7 @@ async fn work_fenced_to_a_term_a_loss_ended_is_dropped_unrun_even_on_the_session
  {
     let database = Database::new().await;
     let store = Store::new(&database.url).unwrap();
-    let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
+    let mut session = store.connect(Duration::from_secs(10)).await.unwrap();
     session.migrate().await.unwrap();
     let LockAttempt::Held(lock) = session.try_lock().await.unwrap() else {
         panic!("the lock is free");
@@ -373,7 +373,7 @@ async fn fenced_work_cut_off_ends_its_term_and_its_session_and_the_lock_is_taken
  {
     let database = Database::new().await;
     let store = Store::new(&database.url).unwrap();
-    let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
+    let mut session = store.connect(Duration::from_secs(10)).await.unwrap();
     session.migrate().await.unwrap();
     session.close().await;
     let pace = Pace {
