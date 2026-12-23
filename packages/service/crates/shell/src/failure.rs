@@ -6,13 +6,14 @@ use serde_json::error::Category;
 
 use crate::product::Product;
 
-// How a door's failure is told: the sender's to mend, ours for good, a moment's to pass, or ours to report.
+// How a door's failure is told: the sender's to mend, ours for good, a moment's to pass, ours to report, or reported already.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Refused,
     Failed,
     Transient,
     Fault,
+    Reported,
 }
 
 impl Outcome {
@@ -21,7 +22,7 @@ impl Outcome {
             Self::Refused => "refused",
             Self::Failed => "failed",
             Self::Transient => "transient",
-            Self::Fault => "fault",
+            Self::Fault | Self::Reported => "fault",
         }
     }
 }
@@ -60,6 +61,10 @@ pub enum Failure {
         cause: String,
     },
     Fault {
+        cause: String,
+    },
+    // A fault whose cause is in an ERROR line of its own already: one fault is one report.
+    Reported {
         cause: String,
     },
 }
@@ -109,12 +114,19 @@ impl Failure {
         }
     }
 
+    pub fn reported(cause: &dyn fmt::Display) -> Self {
+        Self::Reported {
+            cause: cause.to_string(),
+        }
+    }
+
     pub fn outcome(&self) -> Outcome {
         match self {
             Self::Refused { .. } => Outcome::Refused,
             Self::Failed { .. } => Outcome::Failed,
             Self::Busy { .. } => Outcome::Transient,
             Self::Fault { .. } => Outcome::Fault,
+            Self::Reported { .. } => Outcome::Reported,
         }
     }
 
@@ -122,7 +134,7 @@ impl Failure {
         match self {
             Self::Refused { status, .. } | Self::Failed { status, .. } => *status,
             Self::Busy { .. } => StatusCode::SERVICE_UNAVAILABLE,
-            Self::Fault { .. } => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Fault { .. } | Self::Reported { .. } => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 
@@ -130,7 +142,7 @@ impl Failure {
         match self {
             Self::Refused { code, .. } | Self::Failed { code, .. } => code,
             Self::Busy { .. } => "busy",
-            Self::Fault { .. } => "internal",
+            Self::Fault { .. } | Self::Reported { .. } => "internal",
         }
     }
 
@@ -146,7 +158,7 @@ impl Failure {
                 "the {name} service is busy for now: send the request again {}",
                 sender.resends()
             ),
-            Self::Fault { .. } => {
+            Self::Fault { .. } | Self::Reported { .. } => {
                 format!("the {name} service failed, and the failure is reported")
             }
         }
@@ -161,7 +173,7 @@ impl Failure {
                 tracing::info!(operation, outcome = outcome.name(), status, micros, error = %self);
             }
             (Outcome::Refused, Sender::Service)
-            | (Outcome::Transient, Sender::App | Sender::Service) => {
+            | (Outcome::Transient | Outcome::Reported, Sender::App | Sender::Service) => {
                 tracing::warn!(operation, outcome = outcome.name(), status, micros, error = %self);
             }
             (Outcome::Failed | Outcome::Fault, Sender::App | Sender::Service) => {
@@ -176,9 +188,10 @@ impl fmt::Display for Failure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Refused { logged, .. } => formatter.write_str(logged),
-            Self::Failed { cause, .. } | Self::Busy { cause } | Self::Fault { cause } => {
-                formatter.write_str(cause)
-            }
+            Self::Failed { cause, .. }
+            | Self::Busy { cause }
+            | Self::Fault { cause }
+            | Self::Reported { cause } => formatter.write_str(cause),
         }
     }
 }

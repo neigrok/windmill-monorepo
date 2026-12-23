@@ -272,5 +272,5 @@ Read as a test — each from this file in the repo, never a bundled copy — by:
 
 ## `gym-history.md`
 
-Filtered workout history, complete scope totals and progress, local month indexes, snapshot/live log
-links and the display name a workout correction sets. Session reads and workout shares keep their own fields.
+What a shared log answers and the links to it: filtered workout history, complete scope totals and progress, local
+month indexes, snapshot and live links; and the display name a workout correction sets.

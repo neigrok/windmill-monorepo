@@ -32,6 +32,16 @@ UNITS = {
         "packages/api-contract/roadmap/sync/roadmap.registry.json": True,
         RECIPE: True,
     },
+    # As roadmap's does, services/gym/Dockerfile copies the two shared packages, and the contract's files the service embeds.
+    "GYM_INPUTS": {
+        "services/gym/": True,
+        "packages/sync/": True,
+        "packages/service/": True,
+        "packages/api-contract/gym/sync/gym.registry.json": True,
+        "packages/api-contract/gym/catalog-3.json": True,
+        "packages/api-contract/gym/movements.json": True,
+        RECIPE: True,
+    },
 }
 
 

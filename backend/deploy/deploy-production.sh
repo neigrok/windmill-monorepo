@@ -15,21 +15,21 @@ if ! command -v flock > /dev/null 2>&1; then
 fi
 
 # The host's lock (README.md, "The host's lock"). Ops · roadmap copy holds .vps-ops.lock for its whole run on the host,
-# which goes on to its end when its connection is lost, and its start-roadmap while it starts the service. The deploy
-# takes the lock before it touches compose or any image and keeps it to its end, waiting 10 minutes at most for the
-# operation that holds it, so it never prunes or recreates under a copy.
+# which goes on to its end when its connection is lost. The deploy takes the lock before it touches compose or any image
+# and keeps it to its end, waiting 10 minutes at most for the operation that holds it, so it never prunes or recreates
+# under a copy.
 exec 9> .vps-ops.lock
 if ! flock -n 9; then
-  printf 'NOTE another operation holds the host (~/windmill/.vps-ops.lock): a roadmap copy, its start-roadmap, or an earlier deploy still running there; the deploy waits for it to end, 10 minutes at most\n'
+  printf 'NOTE another operation holds the host (~/windmill/.vps-ops.lock): a copy of product data or an earlier deploy still running there; the deploy waits for it to end, 10 minutes at most\n'
   if ! flock -w 600 9; then
-    printf 'FAIL another operation still holds the host (~/windmill/.vps-ops.lock) after 10 minutes: a roadmap copy, its start-roadmap, or an earlier deploy still running there; nothing was deployed, so run Deploy to VPS again once it has ended\n' >&2
+    printf 'FAIL another operation still holds the host (~/windmill/.vps-ops.lock) after 10 minutes: a copy of product data or an earlier deploy still running there; nothing was deployed, so run Deploy to VPS again once it has ended\n' >&2
     exit 1
   fi
 fi
 
 # The product services, in the order they are pinned and started (README.md, "What a new product adds"). Each runs on a
 # database of its own that `<product>-db` provisions, from the image <PRODUCT>_IMAGE pins.
-products=(roadmap)
+products=(roadmap gym)
 # What a product's variables begin with: ROADMAP for roadmap.
 prefix() {
   tr '[:lower:]' '[:upper:]' <<< "$1"

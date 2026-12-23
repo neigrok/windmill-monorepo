@@ -1,34 +1,30 @@
 use std::collections::BTreeSet;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use binding::binding::RoadmapBinding;
 use binding::stored_account::{AccountRead, StoredAccount};
-use domain::addresses::AppOrigin;
 use domain::ids::TreeId;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use storage::batch::PgBatchWriter;
+use storage::schema::MIGRATOR;
 use sync_core::clock::EpochMs;
 use sync_postgres::import::import_store::ImportStore;
+use sync_postgres::migrate::migrate;
 use sync_postgres::store::{PgStore, PgWrite};
 use sync_server::ports::store::{Batch, Store, WriteTransaction};
 
 use crate::errors::CopyError;
 use crate::projections::Projections;
 use crate::rails::{RailsImport, RailsMap};
-use crate::report::{CopyReport, Mode, Step};
+use crate::report::{CopyReport, Step};
 use crate::source::{SourceDatabase, SourceSnapshot};
-use crate::verification::cpp_answers::CppAnswers;
-use crate::verification::service_reads::ServiceReads;
 use crate::verification::verify_copy::VerifyCopy;
 
 // Copies roadmap from the C++ server's database into the service's.
 pub struct CopyRoadmap {
     source: SourceDatabase,
-    target: Arc<PgStore>,
+    target: PgStore,
     binding: RoadmapBinding,
-    answers: PathBuf,
-    origin: AppOrigin,
     server_now: EpochMs,
 }
 
@@ -38,8 +34,6 @@ impl CopyRoadmap {
         source: SourceDatabase,
         target: PgConnectOptions,
         binding: RoadmapBinding,
-        answers: PathBuf,
-        origin: AppOrigin,
         server_now: EpochMs,
     ) -> CopyRoadmap {
         let pool = PgPoolOptions::new().max_connections(1);
@@ -47,22 +41,18 @@ impl CopyRoadmap {
 
         CopyRoadmap {
             source,
-            target: Arc::new(target),
+            target,
             binding,
-            answers,
-            origin,
             server_now,
         }
     }
 
     // Each step passed or caught is told to the report; the target's transaction opens once the source is mapped.
     pub async fn run(&self, report: &mut CopyReport) -> Result<(), CopyError> {
-        self.refuse_occupied().await.map_err(|error| report.stop(Step::Refuse, error))?;
-        report.pass(Step::Refuse);
+        self.open().await.map_err(|error| report.stop(Step::Open, error))?;
+        report.pass(Step::Open);
 
         let snapshot = self.source.read().await.map_err(|error| report.stop(Step::Read, error))?;
-        let answers =
-            CppAnswers::read(&self.answers).map_err(|error| report.stop(Step::Read, error))?;
         for scope in snapshot.scopes() {
             for (type_name, counts) in scope.counts() {
                 report.count(scope.key().as_str(), &type_name, counts);
@@ -85,32 +75,25 @@ impl CopyRoadmap {
         report.project(projections.counts().clone());
         report.pass(Step::Write);
 
-        let reads = ServiceReads::new(&self.target, self.binding.codec(), self.origin.clone());
-        let verify = VerifyCopy::new(self.binding.registry(), &snapshot, &answers, &reads);
+        let verify = VerifyCopy::new(self.binding.registry(), &snapshot);
         verify.run(&mut write, report).await.map_err(|error| report.stop(Step::Verify, error))?;
         report.pass(Step::Verify);
 
-        let ended = match report.mode() {
-            Mode::Copy => write.commit(Batch::new()).await,
-            Mode::Rehearsal => write.rollback().await,
-        };
-        ended.map_err(|fault| report.stop(Step::Commit, CopyError::from(fault)))?;
+        let committed = write.commit(Batch::new()).await;
+        committed.map_err(|fault| report.stop(Step::Commit, CopyError::from(fault)))?;
         report.pass(Step::Commit);
 
         Ok(())
     }
 
-    // Refused where the target holds a scope or a row of roadmap's tables, read in a snapshot closed at once.
-    pub async fn refuse_occupied(&self) -> Result<(), CopyError> {
-        let mut read = self.target.read().await?;
+    // The target made the service's store as its first start makes it; one that was made before is refused.
+    pub async fn open(&self) -> Result<(), CopyError> {
+        migrate(self.target.pool()).await?;
+        MIGRATOR.run(self.target.pool()).await?;
 
-        if read.scopes().holds_any().await? {
-            return Err(CopyError::TargetHoldsScopes);
-        }
-
-        let held = PgBatchWriter::tables().count_rows(read.connection()).await?;
-        if let Some((table, rows)) = held.into_iter().find(|(_, rows)| *rows > 0) {
-            return Err(CopyError::TargetHoldsRows { table, rows });
+        let created = self.target.create().await?;
+        if !created {
+            return Err(CopyError::TargetUsed);
         }
 
         Ok(())

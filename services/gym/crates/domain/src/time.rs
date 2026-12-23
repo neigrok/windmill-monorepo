@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::errors::{Refusal, ValueError};
+use crate::errors::{QueryError, Refusal, ValueError};
 
 // An instant the lifter's wall clock reads, as the wire carries it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -51,6 +51,51 @@ impl EpochMillis {
     // Nothing for an instant ahead of this one: a device's clock may date a set before its workout began.
     pub fn since(self, earlier: EpochMillis) -> Duration {
         Duration::from_millis(self.0.saturating_sub(earlier.0))
+    }
+}
+
+// The instants from one on and before another: what a reader narrows the log to, and what a link opens of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Period {
+    from: EpochMillis,
+    until: EpochMillis,
+}
+
+impl Period {
+    pub const WHOLE: Period = Period {
+        from: EpochMillis::EPOCH,
+        until: EpochMillis::MAX,
+    };
+
+    pub fn new(from: EpochMillis, until: EpochMillis) -> Result<Period, QueryError> {
+        if from >= until {
+            return Err(QueryError::RangeEmpty { from, until });
+        }
+        if until > EpochMillis::MAX {
+            return Err(QueryError::InstantPastEnd { at: until });
+        }
+
+        Ok(Period { from, until })
+    }
+
+    pub fn from(self) -> EpochMillis {
+        self.from
+    }
+
+    pub fn until(self) -> EpochMillis {
+        self.until
+    }
+
+    pub fn holds(self, at: EpochMillis) -> bool {
+        self.from <= at && at < self.until
+    }
+
+    // The instants both hold, if there is one.
+    pub fn common(self, other: Period) -> Option<Period> {
+        let from = self.from.max(other.from);
+        let until = self.until.min(other.until);
+
+        (from < until).then_some(Period { from, until })
     }
 }
 

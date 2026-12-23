@@ -1,0 +1,34 @@
+[package]
+name = "copy"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The one-off copy of journal's data from the C++ server into the service's database (journal-service.md §9).
+[[bin]]
+name = "journal-copy"
+path = "src/main.rs"
+
+[dependencies]
+binding = { path = "../../crates/binding" }
+echoes = { path = "../../crates/echoes" }
+pages = { path = "../../crates/pages" }
+storage = { path = "../../crates/storage" }
+sync_core = { path = "../../../../packages/sync/crates/core" }
+sync_postgres = { path = "../../../../packages/sync/crates/postgres" }
+sync_server = { path = "../../../../packages/sync/crates/server" }
+
+# No `macros`: each statement is checked on a real database.
+sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "runtime-tokio"] }
+tokio = { version = "1.54.1", features = ["macros", "rt"] }
+
+[dev-dependencies]
+sync_conformance = { path = "../../../../packages/sync/crates/conformance" }
+
+# The PostgreSQL tests, one crate: the fixture copied, and each refusal.
+[[test]]
+name = "postgres"
+path = "tests/postgres/main.rs"
+
+[lints]
+workspace = true

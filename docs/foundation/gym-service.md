@@ -5,8 +5,8 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Sections, 
 
 ## §0 Status and scope
 
-**Status:** Designed on 2026-12-22; the switch was made simpler on 2026-12-23 (§3). The seed movements, the domain and the
-binding are built. Until the switch gym runs inside the C++ backend on `main`. The work is the node `gym-server` of the Rust
+**Status:** Designed on 2026-12-22; the switch was made simpler on 2026-12-23 (§3). The service and the copy (§9) are built.
+Until the switch gym runs inside the C++ backend on `main`. The work is the node `gym-server` of the Rust
 engine tree (`t_b367a955fc55bdce`) and those around it.
 
 **Scope:** `services/gym` is a Rust service that owns everything gym keeps on a server:
@@ -91,8 +91,8 @@ services/gym/
     actions/    one file an action: load, decide, persist
     storage/    PostgreSQL repositories, one for each table of the schema `gym`
     mcp/        gym's 24 tools and their catalogue
-    rest/       the share routes, one file each
-    server/     composition root, configuration, telemetry names
+    rest/       what the share routes answer
+    server/     composition root, configuration, the share routes, one file each
   tools/copy/   the move in (§9)
   tests/api/    one functional crate, laid out as the routes are
   migrations/
@@ -311,7 +311,13 @@ the platform (`PUT /internal/sessions/{sid}/replicas/gym`), which `/v1/me` answe
 | `POST`, `GET /gym/v1/log-shares`, `DELETE /gym/v1/log-shares/{id}` | the owner, on the web |
 | `GET /gym/v1/shared-logs/{token}` | anyone with the link |
 
-- **The bodies** are `gym-history.md`'s. `GET /log-shares` takes `limit` and `offset`.
+- **The bodies** are `gym-history.md`'s, and every answer is JSON, one to a path that is no text included. `GET /log-shares`
+  takes `limit` and `offset`. A query with a parameter no route knows is refused.
+- **What a link opens passes one line,** both routes together: one read at a time, as each may load the whole log. The next
+  waits its turn 10 s at most, then answers `503 busy`. The owner's routes, the phone and the agents are not in it.
+- **What a link's answers hold until they are read** is counted in a room of its own, 16 MiB and 4 MiB an address, so
+  what strangers leave unread takes nothing from the sync doors. With no room it answers `busy`.
+- **A share names no account.** What a link opens says nothing of whose it is.
 - **Everything else** a device reads from its own log, or an agent asks through MCP. The iPhone's two reads
   (`GET /sessions/{id}/review`, `GET /routines/{id}`) move onto the device: it holds both answers.
 - **`tools/lift-import`** is deleted (R-11). An agent imports through `gym_import_session`.
@@ -324,6 +330,8 @@ snapshot link froze. Tokens are copied, so every link sent keeps working.
   tool's is, so a link and its workout's death cannot cross. Minting twice answers the same link. Revoking is idempotent: it
   answers that no link opens the workout now, whether one did or not, `204` over REST and `revoked` over MCP.
 - A live link reads the owner's log through the one `history` read. A snapshot reads only its frozen rows.
+- A revoked log link keeps its row, so its id makes no other. What its snapshot froze is deleted with the revocation, and
+  an expired snapshot's when its account makes the next link.
 - The death of a workout deletes its link, in the projection's transaction: `gym.session_shares` refers to `gym.sessions`,
   and its row goes with the workout's.
 - The page itself is the web app's (`/#/gym/shared/<token>`), so the service draws no HTML.
@@ -335,40 +343,70 @@ credential. An account's deletion completes only when every service has acknowle
 
 ## §9 The copy
 
-`tools/copy` fills the empty database once, on the day of the switch, from the dump and a scratch C++ server over it:
-1. **Read** each account's gym scope through that server's own sync address, with a session minted for it there. A pull
-   gives every row as the engine holds it, with its `seq`, `rc`, `ru` and stamps, so no typed table is mapped a second time.
-2. **Import** the rows in the library's form (sync-server.md §9.6), ids kept, under a fresh epoch.
-3. **Fill** gym's own tables: sessions and sets projected from the rows, and the share links from their C++ tables, so every
-   link sent keeps working.
-4. **Verify:** each scope's digest and row counts equal the C++ server's, and the library's audit is clean. Then commit.
+`tools/copy` fills a new database once, on the day of the switch, from what the C++ database holds restored on a scratch
+PostgreSQL, and a scratch C++ server over it. [tools/products-copy](../../tools/products-copy/README.md) runs it with
+roadmap's and journal's: its `pull.py` asks that server, and the Rust program `gym-copy` reads the answers from its stdin.
+It opens the database as the service's first start does, refusing one that was opened before, and does the rest in one
+transaction of it:
+1. **Read** each account's gym scope through that server's own sync address, with a session minted for it there. A
+   pull gives every row as the engine holds it, with its `seq`, `rc`, `ru` and stamps, and every spent id, so no typed
+   table is mapped a second time. The answers are the training log in the clear, so they go down a pipe, untouched, and are
+   in no file. By SQL the program reads what a pull does not say: the accounts' names, and the share links.
+2. **Prove** the pull: the rows sum to the digest the server told and still keeps, at the same `seq`. A pull hides a
+   row the engine never took, so the rows and the spent ids are also counted, type by type, in the C++ tables. The digest
+   covers no spent id, so each is held to its own row there: its type, id, `born`, life stamp and `seq`. A value the
+   engine never stamped is in no pull and stays behind: the report counts those by table and column.
+3. **Map** to this service's registry. Version 17 keeps every field of version 16 under the same rule, so gym drops
+   nothing and its digests stay as they were. A field it does not declare, or a value off its field's rule, stops the
+   copy, named by record and field and never by the value. So does a link, or a set a snapshot froze, that breaks a rule
+   of the service's own types.
+4. **Write** the records through the library's import (sync-server.md §9.6), ids kept, under a fresh epoch; it takes
+   an empty store alone. Then gym's own tables: workouts and sets projected from the rows just written, and the share
+   links from their C++ tables, so every link sent keeps working. The revoked and the expired come too, and open nothing,
+   as before. What a snapshot froze is kept as the C++ server reads it, where a pair of dumbbells moves its load twice.
+5. **Verify** what was written, read back: each head, row and spent id against the pull, each account and each link with
+   what it froze against the source, the library's digest audit and gym's audit of its own tables (§6.3). Then commit.
+
+Whatever does not hold stops the copy with nothing written.
 
 **Not copied:** receipts, since a call begun before the switch is not repeated after it.
 
-It runs as a CI workflow on the host. Its report names scopes, types, ids and rules, never a note, a name or a message, and is
-encrypted to the ops key, since the repository's logs are public.
+It runs as a CI workflow on the host. Its report names scopes, types, ids and rules, never a note, a name, a message or a
+link's token, and is encrypted to the ops key, since the repository's logs are public.
 
 ## §12 The host
 
 One machine of 3.8 GB carries everything. Gym's database is one more database and role in the one PostgreSQL
-(`windmill_gym`), and joins the backup workflow. Its connections are 13 like roadmap's, which with journal's 8 makes 79 of
-97. It starts with 4 workers. Memory is measured once all three run.
+(`windmill_gym`), and joins the backup workflow.
+- **2 workers,** a connection each, 4 connections for hello and the doors' own reads, and the session of the store's claim.
+  That is 7, and with roadmap's 9, journal's 8 and the other services' 45, 69 of the 97 PostgreSQL gives.
+- **2 tools and 1 read by a link at once,** whoever asks. A read of the log loads every set of it, which no other sum
+  counts. The next waits its turn 10 s at most. Of the 4 connections this leaves one for a hello and `/health`.
+- **512 MiB** for the container. [RUNBOOK.md](../../services/gym/RUNBOOK.md#memory) has the sum and what was measured. It is
+  measured again on the host once all three services run.
 
 ## §13 Testing
 
 - **`domain`.** Unit tests, and the server's share of `packages/api-contract/gym/domain/training-reads.json`.
 - **`binding`.** The 413 cases of `packages/api-contract/gym/sync/corpus/admit.json`, which the library leaves to the
   product, over both stores; a conversation's death finding its proposals through their `threadId`, and an imported
-  proposal whose conversation is gone; a differential fuzz against the JS reference and the C++ server; the costs of
-  §6.2; the audit of §6.3.
+  proposal whose conversation is gone; a differential fuzz against the JS reference; the costs of §6.2; the audit of §6.3;
+  the links' tables, written with given rows and read back.
 - **`mcp`.** `abilities-3`, and one call of every tool (§7).
-- **`tests/api`.** Sync over HTTP and the socket, each REST route, the internal doors, on a real PostgreSQL, happy
-  paths only.
-- **The copy.** Every digest equals the source's. An edited row stops it with the target empty.
-- **Privacy.** A test inserts synthetic text into notes, names, messages and tokens and scans every captured line.
+- **`tests/api`.** The service whole on a real PostgreSQL, beside a platform the test plays, laid out as the routes are:
+  - an agent logs a workout, and a phone's pull shows it;
+  - a push is told to a live socket, and an abandoned workout is closed before it is pulled;
+  - a workout's link opens until it is ended or its workout dies;
+  - a live link shows the log as it stands and a snapshot as it stood, each until it is ended;
+  - reads by a link go one at a time while the phone is served, and what nobody reads fills only its own room;
+  - an account's erasure leaves no row of it in any table of gym.
+- **The copy.** Every digest equals the source's. Each link that opened opens the same at its token, and a revoked or
+  expired one opens nothing. An edited row stops it with the target empty.
+- **Privacy.** A test of `tests/api` puts a synthetic word wherever a person can write one, a load and a count nobody else
+  has, and scans every captured line for them, for the credentials and for the links' tokens.
 
 **Telemetry** is `sync.*` from the library, and `gym.mcp.<tool>`, `gym.rest.<route>` and `gym.internal.<door>` with
-an outcome and a duration. The share tokens in a path are redacted, as C++ redacts them. The events the analytics
+an outcome and a duration. No line holds a path, so none holds a link's token. The events the analytics
 service counts (`gym_set_logged` and the others) come from the apps through the platform's own door, so nothing
 moves.
 

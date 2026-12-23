@@ -110,7 +110,8 @@ impl Tool {
             RecordRef::Set(_)
             | RecordRef::Note(_)
             | RecordRef::RoutineProposal(_)
-            | RecordRef::WorkoutProposal(_) => false,
+            | RecordRef::WorkoutProposal(_)
+            | RecordRef::LogShare(_) => false,
         }
     }
 

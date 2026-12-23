@@ -1,4 +1,4 @@
-use axum::body::{Body, Bytes};
+use axum::body::Body;
 use service_mcp::answers::AnswerRoom;
 use service_mcp::protocol::TransportRefusal;
 use service_mcp::wire::WireText;
@@ -6,6 +6,7 @@ use sync_http::allowance::Share;
 use sync_http::errors::ShareRefusal;
 
 use crate::product::Product;
+use crate::public::answer::HeldAnswer;
 
 // One request's share of the agents' room, which its answers take over from its body until the last byte has left.
 pub struct AnswerShare {
@@ -20,10 +21,7 @@ impl AnswerShare {
 
     // The answers on their way, given up with their last byte or with their connection.
     pub fn body(self, answers: WireText) -> Body {
-        Body::from(Bytes::from_owner(AnswerText {
-            text: answers.into_string(),
-            _share: self.share,
-        }))
+        HeldAnswer::new(answers, self.share).into_body()
     }
 }
 
@@ -50,18 +48,6 @@ impl AnswerRoom for AnswerShare {
                 unreachable!("a request that holds a share has its exchange")
             }
         })
-    }
-}
-
-// The answers' text and the share that holds it, dropped together.
-struct AnswerText {
-    text: String,
-    _share: Share,
-}
-
-impl AsRef<[u8]> for AnswerText {
-    fn as_ref(&self) -> &[u8] {
-        self.text.as_bytes()
     }
 }
 

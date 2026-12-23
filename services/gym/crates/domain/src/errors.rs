@@ -5,7 +5,7 @@ use std::ops::RangeInclusive;
 use crate::body::BodyWeight;
 use crate::coach::{Message, MessageState, Tally, WeekInstant};
 use crate::ids::{
-    MessageId, MovementId, NoteId, RoutineId, RoutineProposalId, SetId, WorkoutId,
+    LogShareId, MessageId, MovementId, NoteId, RoutineId, RoutineProposalId, SetId, WorkoutId,
     WorkoutProposalId,
 };
 use crate::intent::ServerField;
@@ -216,7 +216,7 @@ impl fmt::Display for QueryError {
             ),
             QueryError::Limit { limit, bounds } => write!(
                 formatter,
-                "a page holds {} to {} workouts, and {limit} is not",
+                "a page is {} to {} long, and {limit} is not",
                 bounds.start(),
                 bounds.end()
             ),
@@ -235,6 +235,7 @@ pub enum RecordRef {
     RoutineProposal(RoutineProposalId),
     WorkoutProposal(WorkoutProposalId),
     Set(SetId),
+    LogShare(LogShareId),
 }
 
 impl fmt::Display for RecordRef {
@@ -251,6 +252,7 @@ impl fmt::Display for RecordRef {
                 write!(formatter, "workout proposal {}", id.as_str())
             }
             RecordRef::Set(id) => write!(formatter, "set {}", id.as_str()),
+            RecordRef::LogShare(id) => write!(formatter, "log link {}", id.as_str()),
         }
     }
 }
@@ -419,6 +421,7 @@ pub enum Refusal {
         set: SetId,
         because: Box<Refusal>,
     },
+    LogShareOver(LogShareId),
 }
 
 impl Refusal {
@@ -478,9 +481,10 @@ impl Refusal {
             Refusal::WorkoutOpen(_) => Reason::WorkoutOpen,
             Refusal::WorkoutOverlap { crossed } => Reason::WorkoutOverlap { crossed },
             Refusal::WorkoutHeld(_) => Reason::WorkoutHeld,
-            Refusal::WorkoutIdTaken(_) | Refusal::IdTaken(_) | Refusal::EditRepeatDiffers(_) => {
-                Reason::IdTaken
-            }
+            Refusal::WorkoutIdTaken(_)
+            | Refusal::IdTaken(_)
+            | Refusal::EditRepeatDiffers(_)
+            | Refusal::LogShareOver(_) => Reason::IdTaken,
             Refusal::FinishBeforeStart { .. }
             | Refusal::FinishAhead { .. }
             | Refusal::FinishUndated { .. }
@@ -801,6 +805,11 @@ impl fmt::Display for Refusal {
             Refusal::SetRefused { set, because } => {
                 write!(formatter, "set {}: {because}", set.as_str())
             }
+            Refusal::LogShareOver(share) => write!(
+                formatter,
+                "log link {} is over, and its id opens no other",
+                share.as_str()
+            ),
         }
     }
 }

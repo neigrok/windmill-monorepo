@@ -21,7 +21,7 @@ worker of its own, and an orchard with no MCP at all.
 3. **Its start:** `Settings::new(product, &variables)`, then `Host::start(&settings, clock, binding, &migrator)`. The
    host lends what the product's own parts are composed from: `store()`, `engine()`, `clock()`, `app_turns()` and
    `agent_turns()` (a caller's share of the engine's threads), `ceiling()` for a kind of long call, `app_admission()` and
-   `app_bodies(most)` for its REST routes.
+   `app_bodies(most)` for its REST routes, and `address_room(…)` for the answers of routes that ask for nobody.
 4. **What it adds:**
    - `with_mcp(&mcp_config, tools, at_once)?`, where `tools` implements `Tools` and `at_once` is how many of their calls
      run together, which follows from what the product's fullest answer takes. The route, the line in front of the tools, the
@@ -99,14 +99,16 @@ error enum of its own with a `From` into it.
   push reports.
 - **The engine's calls** (`engine/`): `AccountTurns` runs one call on the engine's threads within its account's share of
   them, and the work keeps its turn to its end though its caller hangs up. `ToolLine` (`tool_line.rs`) is `Tools` over a
-  product's own, one fair line in front of every call, reads and edits alike: `at_once` run together, and the next wait their
-  turn in the order they came, up to `PATIENCE` (10 s), then answer `CallRefusal::Busy`, begun in nothing. A caller that
-  leaves gives up its turn. A call under way has its `ToolPlace` as its task's own (`tokio::task_local`), where `AccountTurns`
+  product's own, a `Line` in front of every call, reads and edits alike: one with no place in time answers
+  `CallRefusal::Busy`. A call under way has its `ToolPlace` as its task's own (`tokio::task_local`), where `AccountTurns`
   finds it and keeps it with the work's turn. So no product wires a place, but one whose tool starts a task of its own before
   it asks for a turn would lose it. `ToolCalls` is what a product's tools ask of the
   engine, which implements it: a built call admitted. `EngineAccounts` is the port `Accounts` of the
   internal doors: an erasure runs one at a time per account (`ErasureTurns`, 64 stripes picked by a per-process
   `RandomState`) and under a `CallCeiling` of the erasures' own, past which it is `503`.
+- **A line** (`line.rs`): `Line` stands in front of work that takes much of the memory: `at_once` run together, and the next
+  wait in the order they asked, up to `PATIENCE` (10 s), then get a `NoPlace`, begun in nothing. One who stops waiting gives
+  the turn up. A `Place` is held as long as it lives, so whoever does the work keeps it.
 - **The public layer** (`public/`): `PublicLayer` wraps the whole public router, the sync doors among them. It answers a
   preflight (`cors.rs`), except the MCP path's, whose route keeps a policy of its own (`McpPolicy`), then holds the client's
   address to `RateLimit` (25 a second in bursts of 50), a `429` dressed like any answer. No preflight is counted. The address
@@ -116,11 +118,14 @@ error enum of its own with a `From` into it.
     is taken before the memory is, never past the route's bound, and given back with the `HeldBody`. A refused request's body
     it discards on an exchange of the address, for `DISCARD` (5 s) at most, so a client still sending reads the refusal; an
     address with every exchange taken is answered at once.
+  - `answer.rs`: `HeldAnswer` is an answer's text and the `Share` it is counted in, given back together with its last byte or
+    with its connection. `AddressRoom` shares out a room of its own by the address a request comes from, for routes anyone may
+    ask: what strangers leave unread takes nothing from the sync doors.
   - `app_admission.rs` admits the web's cookie or the iPhone's bearer: a lone credential naming no one reads as anonymous,
     two that disagree are refused, and malformed ones refused as malformed. `rest.rs`: `RestRoute` answers and logs a
     route's answer once, a refusal as `{error, code}`.
   - `mcp/`: `McpRoute` refuses from the head alone, the origin, then the credential, then the transport's headers. The body's
-    share becomes the answer's (`AnswerShare`), held until its last byte has left or its connection is gone. A body past
+    share becomes the answer's (`AnswerShare`, a `HeldAnswer` once it is written). A body past
     `BODY_BYTES` or `MOST_MARKS` is `413`, and a refusal for want of room or at the stop `503` with `Retry-After`. `McpAdmission` reads the bearer alone and answers `401` naming the document
     `protected_resource.rs` serves, whose scopes are the catalogue's grants.
 - **The internal listener** (`internal/`): `GET /health`, open, `{"status":"ready"}` while the database answers, else
@@ -129,8 +134,9 @@ error enum of its own with a `From` into it.
   one file per route under `routes/`. `InternalDoor` names a door and logs its answer once; every failure answers
   `{code, error}`, whose sentence never says what failed. A door takes its body as `Result<Bytes, BytesRejection>`, so one
   past `InternalDoor::BODY_BYTES` (2 MiB) is answered and logged as the rest are.
-- **Failures** (`failure.rs`, `errors.rs`): `Failure` is why a request was not served: refused, failed, busy or a fault. It
-  gives the status, the code, the sentence and the level its line is logged at, once for REST and the internal doors.
+- **Failures** (`failure.rs`, `errors.rs`): `Failure` is why a request was not served: refused, failed, busy, a fault, or a
+  fault reported already. It gives the status, the code, the sentence and the level its line is logged at, once for REST and
+  the internal doors. One fault is one ERROR line: where the engine told it with its cause, the route's own line is a WARN.
   What a body said is told to its sender alone: a line has a `BodyFault`, the kind of the fault and where the body stopped.
 - **Telemetry** (`telemetry.rs`): a JSON line on stdout for each event of our own crates from INFO up, errors to Sentry
   where a DSN is set, and a panic one `ERROR` line by its worker's name and its location, never its message. Whose a line is
