@@ -68,6 +68,7 @@ tools/                     standalone operational tools
   lift-import/              imports Lift training history over the gym API
   resend-webhook-probe/     sends a signed synthetic bounce to verify webhook configuration
   coach-e2e/                drives the device engines through local pass and AI services
+  mac-build-slots/          lets two builds at a time run on the Mac that every session shares
 docs/                       product strategy, current contracts, design canon and unresolved work
 .github/workflows/          build, test, release-input and deployment workflows
 ```
@@ -111,7 +112,7 @@ Raw design tokens are mirrored in `web/src/styles/tokens/` and
 | `journal.yml` | on a change to the journal service or the vectors it claims: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which claim a page's rules in `packages/api-contract/journal/domain` and in the sync corpus's journal vectors |
 | `gym.yml` | on a change to the gym service, the sync-server library it builds against or the vectors it claims: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which need PostgreSQL and Node: they claim the server's share of `packages/api-contract/gym/domain/training-reads.json`, gym's sync corpus and the hashes of its receipts in `packages/api-contract/gym/sync`, and replay random histories against the JS reference |
 | `ops-ci.yml` | on a change to a script the ops workflows run on the production host: test it on synthetic data, reaching no server |
-| `tools.yml` | run the Lift importer suite |
+| `tools.yml` | run the Lift importer suite and the Mac build slots' tests |
 | `contract.yml` | check the sync corpus is what the JS reference generates; run the reference's tests and a fixed-seed replay fuzz |
 | `coach.yml` | check the shared Coach turn stories match their declarations and the AI wire shapes, and Journal Talk's stories match theirs, the pause rule, the AI wire's live messages and the mark's registry row |
 | `deploy.yml` | deploy a successful backend main-push SHA or a main-reachable commit SHA; sync minimum changes require an exact manual cutoff acknowledgement |
