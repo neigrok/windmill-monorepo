@@ -3110,7 +3110,8 @@ Then, in one local transaction:
   3. The finish, in one local transaction. Acked entries resolve: the server holds them. On Keep:
      delete A's confirmed rows, `SpentId` rows, cursors, `KnownScope` rows and staging, preserve its
      durable product device rows, and set `state := dormant`; remaining entries and pending work
-     resume on the next sign-in as A. On Discard:
+     resume on the next sign-in as A. A product may name, in an optional hook, the device rows that end with a
+     sign-out; Keep deletes those too, in the same transaction, and Cancel none. On Discard:
      delete the replica with its device rows, and its entries end `discarded`. Discard removes them from this device; it
      cannot recall a sent entry the server may already have admitted.
   4. The `anon` replica, created if absent, becomes the active one, unpaused (§9.1), and A's
@@ -3780,7 +3781,13 @@ own changes revived, and the name of each step it linked from, until the person 
 [Roadmap on the sync engine](roadmap-on-the-engine.md) §6), `carry:<T>` (the carry-over's ledger of what it carried of
 the old bundle's roadmap `T` and the words of each record it set aside, Roadmap on the sync engine §8.2), `made:<T>`
 (`{}`: this device made the roadmap `T`, which reads as read while its scopes boot; an account change lets it go, and a
-subtree the server joins to another loses it, §7.7 step 1), `runningTurn:<turnId>`, `applying:<proposalId>` (`{stamp}`) and `picture:<id>` (`localOnly`), as
+subtree the server joins to another loses it, §7.7 step 1), `stepDrafts:<T>` (`localOnly`: the words a person typed on the
+steps of the roadmap `T` and has not confirmed, one draft per step by the step's id, with the text each started from; pending
+work a sign-out counts), `chatDrafts:<T>` and `chatDrafts:all` (`localOnly`: the words and the photo a person has not sent to
+Coach about the roadmap `T` or about every roadmap, one draft for each thing asked about, by its step's id; pending work as
+the drafts of steps are), `runningTurn:<turnId>`, `applying:<proposalId>` (`{stamp}`), `replaced:<proposalId>`
+(`localOnly`: the words an Apply on this device replaced or removed, kept until the proposal, its conversation or its roadmap
+is deleted or the account's sign-out finishes) and `picture:<id>` (`localOnly`), as
 [Roadmap Coach](roadmap-coach.md) §7–§9 use them.
 **Surfaces:** web, iOS. Roadmap's server-origin doors (MCP, the fork) are Roadmap on the sync engine
 §7's. **Subscriptions** (§7.9): a tree and its overlay for each `tree` record the replica holds; a reader's

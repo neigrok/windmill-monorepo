@@ -44,10 +44,9 @@ final class GraphBench: GraphRoom {
   @ObservationIgnored var lines: [String] = []
   @ObservationIgnored var tag = "bench graph · "
 
-  // No step is ever selected, and Fit never stands.
+  // No step is ever selected.
   var selected: String? { nil }
   func select(_ step: String?) {}
-  func unfit() {}
 
   init(asked: UserDefaults = .standard) {
     steps = asked.object(forKey: "steps").map { _ in asked.integer(forKey: "steps") }

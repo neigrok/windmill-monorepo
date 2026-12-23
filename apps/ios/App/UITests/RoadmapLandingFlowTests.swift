@@ -50,30 +50,26 @@ import XCTest
     answer.tap()
     XCTAssertTrue(app.navigationBars["Set Aside"].waitForNonExistence(timeout: 10))
 
-    let title = app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Learn to sail")).firstMatch
-    XCTAssertTrue(title.waitForHittable(timeout: 10))
-    title.tap()
-    XCTAssertTrue(app.buttons["All Roadmaps…"].waitForExistence(timeout: 5))
+    app.openRoadmapMenu("Learn to sail")
     XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "Set Aside")).firstMatch.exists)
   }
 
-  // Roadmap · iOS 10.2 and 10.3: Reefing basics, made offline after Read the wind, which another phone deleted first,
-  // lands following Name the boat parts. The band says so once, washing the step; Show opens its page, whose footer says
+  // Roadmap · iOS F.10, 10.2 and 10.3: Reefing basics, made offline after Read the wind, which another phone deleted first,
+  // lands following Name the boat parts. The foot says so once, washing the step; a tap opens its page, whose footer says
   // when this phone made it and why; once the band has gone, nothing tells it again.
   func testAStepThatLandedPastADeleteIsToldOnceByTheBandAndItsPage() {
     let app = launch("roadmap-sync-landed")
-    let band = app.staticTexts["Reefing basics synced · it now follows Name the boat parts"]
-    XCTAssertTrue(app.buttons["roadmap-show"].waitForHittable(timeout: 60))
-    XCTAssertTrue(band.exists)
+    XCTAssertTrue(app.roadmapBand.waitForHittable(timeout: 60))
+    XCTAssertEqual(app.roadmapBand.label, "Reefing basics synced, Now follows Name the boat parts")
     XCTAssertTrue(app.staticTexts["3 of 8 done"].exists && !app.roadmapStep("Read the wind").exists)
 
-    app.buttons["roadmap-show"].tap()
+    app.roadmapBand.tap()
     XCTAssertTrue(app.roadmapStepPage("Reefing basics"))
     let footer = app.staticTexts["roadmap-step-landed"]
     XCTAssertTrue(footer.waitForExistence(timeout: 5))
     XCTAssertTrue(footer.label.hasPrefix("Made on this phone on "))
     XCTAssertTrue(footer.label.hasSuffix(". Read the wind was deleted on another device before it synced, so this step now follows Name the boat parts."))
-    XCTAssertFalse(band.exists)
+    XCTAssertFalse(app.roadmapBand.exists)
     XCTAssertTrue(app.descendants(matching: .any)["roadmap-step-status"].label.contains("Up next"))
   }
 }

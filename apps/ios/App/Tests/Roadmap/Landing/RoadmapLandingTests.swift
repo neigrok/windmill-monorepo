@@ -18,7 +18,7 @@ import SyncTesting
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "acct-1",
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let suite = "roadmap-landing-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -49,7 +49,7 @@ import SyncTesting
     return planted
   }
 
-  // The other phone's runner, whose removals the engine holds not at all, as a phone that has left its band behind.
+  // The other phone's runner, as the app's: it holds no removal.
   func elsewhere(_ other: SteppedEngine) -> ActionRunner {
     ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
   }
@@ -85,7 +85,7 @@ import SyncTesting
 
   // The line the band offers, where it offers one.
   func offered(_ model: RoadmapModel) -> RoadmapModel.Landed.Line? {
-    guard case .landed(let line)? = model.band?.says else { return nil }
+    guard case .landed(let line)? = model.band else { return nil }
     return line
   }
 
@@ -93,9 +93,15 @@ import SyncTesting
   // the band.
   func drawn(_ model: RoadmapModel) throws -> RoadmapModel.Landed.Line {
     let line = try #require(offered(model))
-    #expect(model.drawsBand(away: false, inSheet: false))
+    #expect(model.drawsBand(typing: false, inSheet: false))
     #expect(model.seen(line))
     return line
+  }
+
+  // The Board's rows washed while the band tells of their step, by the step's name.
+  func washed(_ model: RoadmapModel) -> [String] {
+    guard let open = model.shown else { return [] }
+    return open.groups.flatMap(\.rows).filter { BoardRow(roadmap: model, open: open, row: $0).told }.map(\.step.label)
   }
 
   // The lines the phone's note says of a roadmap now, as the next visit would read them.
@@ -112,9 +118,9 @@ import SyncTesting
 
   // Roadmap · iOS 10.1 to 10.3. Offline, the phone makes Reefing basics after Read the wind, and the account's other phone
   // deletes Read the wind, the server taking its delete first. Once the phone syncs, the step lands and follows Name the
-  // boat parts past the deleted step, so it stands Up next. The band says so once, with Show, which opens its page, whose
-  // footer says when the phone made it and why it follows what it follows. The phone's note lets the line go, so the
-  // next visit tells nothing.
+  // boat parts past the deleted step, so it stands Up next. The band says so once, its row washed meanwhile, with Show,
+  // which opens its page, whose footer says when the phone made it and why it follows what it follows. The phone's note
+  // lets the line go, so the next visit tells nothing.
   @Test func aStepMadeOfflineInARoadmapChangedElsewhereIsToldOnceByTheBandAndOneFooter() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
@@ -133,48 +139,47 @@ import SyncTesting
     other.leave()
 
     model.newStep(from: .foot)
-    let draft = try #require(model.draft)
-    draft.name = "Reefing basics"
-    draft.kind = "olive"
-    draft.toggle(try row("Read the wind", in: model), in: .requires)
-    draft.toggle(try row("Leave the dock", in: model), in: .opens)
-    draft.save()
-    #expect(model.band?.says == .created(step: "Reefing basics", in: .locked))
+    let editor = try #require(model.creating)
+    editor.name = "Reefing basics"
+    editor.take(.kind("olive"))
+    editor.toggle(try row("Read the wind", in: model), in: .requires)
+    editor.toggle(try row("Leave the dock", in: model), in: .opens)
+    editor.confirm()
+    #expect(model.creating == nil && model.band == nil)
     await shows(model, board: ["3 of 9", "upNext: Read the wind, Tie a bowline", "locked: Reefing basics, Leave the dock, Sail a triangle, Sail solo",
                                "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
     #expect(offered(model) == nil)
-    model.endBand()
 
     engine.sync()
     await shows(model, board: ["3 of 8", "upNext: Reefing basics, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
                                "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
-    let step = draft.step.description
+    let step = editor.step.description
     #expect(try noted(planted.tree, by: runner) == 1)
     let line = try drawn(model)
     #expect(try !model.seen(line) && noted(planted.tree, by: runner) == 0)
-    #expect(model.band?.says.words == "Reefing basics synced · it now follows Name the boat parts")
-    #expect(model.band?.arrived == [step] && model.band?.undo == nil && model.band?.lasts == .seconds(6))
+    #expect([line.heading, line.detail, line.band]
+            == ["Reefing basics synced", "Now follows Name the boat parts", "Reefing basics synced · it now follows Name the boat parts"])
+    #expect(washed(model) == ["Reefing basics"])
     let made = try #require(model.shown?.tree.step(step)?.createdAt).date.formatted(.dateTime.day().month(.abbreviated))
     #expect(model.lines(on: step).map(\.footer)
             == ["Made on this phone on \(made). Read the wind was deleted on another device before it synced, so this step now follows Name the boat parts."])
 
     model.showLanded(line)
-    #expect(model.path == [.step(step, by: .band)] && model.band == nil)
+    #expect(model.path == [.step(step, by: .band)] && model.band == nil && washed(model) == [])
     #expect(model.lines(on: step) == [line])
 
     let next = room(engine, runner, memory)
     await shows(next, board: board(model), on: engine)
     #expect(next.band == nil && next.lines(on: step).isEmpty)
     #expect(events(telemetry) == [
-      "roadmap_room_opened ", "roadmap_board_create door=foot step=open view=board", "roadmap_board_create coached=false column=locked step=saved",
+      "roadmap_room_opened ", "roadmap_board_create door=foot step=open view=board", "roadmap_board_create column=locked step=saved",
       "roadmap_landing place=band rule=follows", "roadmap_board_step_open column=upNext door=band surface=document",
     ])
   }
 
   // A line is told only once its band is drawn where the person can see it. The step lands while New Roadmap stands over
-  // the room, then while the step form stands with a field holding the keyboard: the band offers the line, no foot draws it,
-  // and nothing is told, the phone's note keeping it. Once the field lets the keyboard go, the form's foot draws the band
-  // and the line is told, once.
+  // the room, and then New Step: the band offers the line, no foot draws it, and nothing is told, the phone's note keeping
+  // it. Once New Step has gone and no field holds the keyboard, the foot draws the band and the line is told, once.
   @Test func aLineWaitsWhileNoOneCanSeeItsBandAndIsToldOnceItIsDrawn() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
@@ -197,16 +202,16 @@ import SyncTesting
     engine.sync()
     await reads(model, on: engine) { offered(model) != nil }
     let line = try #require(offered(model))
-    #expect(try !model.drawsBand(away: false, inSheet: false) && noted(planted.tree, by: runner) == 1)
+    #expect(try !model.drawsBand(typing: false, inSheet: false) && noted(planted.tree, by: runner) == 1)
 
     model.newRoadmap?.cancel()
     model.newStep(from: .foot)
-    #expect(model.draft != nil && offered(model) == line)
-    #expect(!model.drawsBand(away: false, inSheet: false) && !model.drawsBand(away: true, inSheet: true))
+    #expect(model.creating != nil && offered(model) == line && !model.drawsBand(typing: false, inSheet: false))
     #expect(try noted(planted.tree, by: runner) == 1)
     #expect(!events(telemetry).contains { $0.hasPrefix("roadmap_landing") })
 
-    #expect(model.drawsBand(away: false, inSheet: true))
+    model.creating?.cancel()
+    #expect(!model.drawsBand(typing: true, inSheet: false) && model.drawsBand(typing: false, inSheet: false))
     #expect(model.seen(line) && !model.seen(line))
     #expect(try noted(planted.tree, by: runner) == 0)
     #expect(events(telemetry).filter { $0.hasPrefix("roadmap_landing") } == ["roadmap_landing place=band rule=follows"])
@@ -270,11 +275,10 @@ import SyncTesting
     }
     other.leave()
 
-    model.edit(try #require(model.shown?.page(of: tie.description)))
-    let draft = try #require(model.draft)
-    draft.description = "A loop that holds, tied with my eyes closed."
-    draft.save()
-    model.endBand()
+    model.path = [.step(tie.description, by: .card)]
+    let editor = try #require(model.editor(of: tie.description))
+    editor.description = "A loop that holds, tied with my eyes closed."
+    editor.confirm()
     engine.sync()
     let edited = { (room: RoadmapModel) -> Bool in room.shown?.tree.step(tie.description)?.description == "A loop that holds, tied with my eyes closed." }
     await reads(model, on: engine) { edited(model) }
@@ -298,15 +302,16 @@ import SyncTesting
     await reads(model, on: engine) { offered(model) != nil }
     #expect(board(model) == atRest)
     let line = try drawn(model)
-    #expect(line.rule == .cameBack && model.band?.arrived == [triangle.description])
-    #expect(model.band?.says.words == "Sail a triangle is back · you edited it while it was removed elsewhere")
+    #expect(line.rule == .cameBack)
+    #expect([line.heading, line.detail, line.band]
+            == ["Sail a triangle is back", "You edited it while it was removed elsewhere", "Sail a triangle is back · you edited it while it was removed elsewhere"])
     #expect(model.lines(on: triangle.description).map(\.footer) == ["Sail a triangle is back · you edited it while it was removed elsewhere"])
     let back = { (room: RoadmapModel) -> Bool in room.shown?.tree.step(triangle.description)?.description == "Reach, tack and return." }
     await reads(elsewhereRoom, on: other) { back(elsewhereRoom) }
     #expect(back(elsewhereRoom) && board(elsewhereRoom) == atRest && elsewhereRoom.band == nil)
     #expect(events(telemetry) == [
-      "roadmap_room_opened ", "roadmap_step_edit door=page step=open",
-      "roadmap_board_edit description=true kind=false links=false name=false opens=false prerequisites=false roadmap=false step=saved",
+      "roadmap_room_opened ", "roadmap_board_step_open column=upNext door=card surface=document",
+      "roadmap_board_edit description=true kind=false links=false name=false opens=false prerequisites=false step=saved",
       "roadmap_landing place=band rule=cameBack",
     ])
   }
