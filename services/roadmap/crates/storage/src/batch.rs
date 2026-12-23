@@ -5,13 +5,13 @@ use domain::errors::{BatchError, OptimisticLockingError};
 use domain::ids::{AccountId, TreeId, TreeSeq};
 use domain::repositories::BatchWriter;
 use sqlx::PgConnection;
+use sync_postgres::store::PgHandle;
 use sync_server::errors::StoreFault;
 
 use crate::activity::PgActivity;
 use crate::forks::PgForks;
 use crate::listings::PgListings;
 use crate::refreshes::PgRefreshes;
-use crate::schema::PgHandle;
 
 // Writes a batch through each table's repository, every refresh row in tree order so no two writers wait in a circle.
 pub struct PgBatchWriter {

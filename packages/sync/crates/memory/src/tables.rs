@@ -94,8 +94,7 @@ impl<P: Clone> Tables<P> {
         if !batch.purges().is_empty() || !batch.rows().is_empty() {
             Arc::make_mut(&mut self.rows).apply(batch);
         }
-        let writes_revisions = !batch.revisions().is_empty() || batch.revision_prune().is_some();
-        if !batch.purges().is_empty() || writes_revisions {
+        if !batch.purges().is_empty() || batch.writes_revisions() {
             Arc::make_mut(&mut self.revisions).apply(batch);
         }
         if !batch.replicas().is_empty() {
@@ -1136,6 +1135,14 @@ impl RevisionTable {
                 TableWrite::Delete => {
                     self.revisions.remove(key);
                 }
+            }
+        }
+
+        for field in batch.forgotten_texts() {
+            let forgotten: Vec<RevisionKey> =
+                self.find_by_field(field).map(Revision::key).cloned().collect();
+            for key in forgotten {
+                self.revisions.remove(&key);
             }
         }
 

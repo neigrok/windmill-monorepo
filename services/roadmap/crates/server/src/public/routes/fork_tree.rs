@@ -2,12 +2,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use actions::calls::ServerCalls;
-use axum::Json;
-use axum::body::Bytes;
-use axum::extract::{Path, State};
+use actions::errors::{CallFailure, ForkFailure};
+use axum::extract::{Path, Request, State};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
 use domain::ids::{RequestId, TreeId};
 use domain::plans::fork::ForkRequest;
 use domain::plans::planned::Grant;
@@ -15,6 +15,10 @@ use domain::reads::reader::Reader;
 use domain::values::TreeTitle;
 use rest::fork_tree::ForkOut;
 use serde::Deserialize;
+use sync_core::id::AccountId as EngineAccount;
+use sync_core::limits::ByteCount;
+use sync_http::head::Peer;
+use sync_server::client::Client;
 
 use crate::errors::{ApiError, SentError};
 use crate::public::routes::{AppRoute, AppRoutes};
@@ -31,6 +35,8 @@ pub struct ForkTreeIn {
 impl ForkTreeIn {
     pub const IDEMPOTENCY_KEY: &str = "idempotency-key";
     pub const JSON: &str = "application/json";
+    // Far past any fork: an id, a request id and a title.
+    pub const BODY_BYTES: ByteCount = ByteCount::new(2 * 1024 * 1024);
 
     // A JSON object, sent as JSON as both apps send it.
     pub fn new(headers: &HeaderMap, body: &[u8]) -> Result<ForkTreeIn, SentError> {
@@ -87,32 +93,45 @@ impl ForkTreeIn {
 pub async fn fork_tree<C: ServerCalls>(
     State(routes): State<Arc<AppRoutes<C>>>,
     Path(id): Path<String>,
-    headers: HeaderMap,
-    body: Bytes,
+    Extension(peer): Extension<Peer>,
+    request: Request,
 ) -> Response {
     let began = Instant::now();
+    let (head, body) = request.into_parts();
+    let headers = &head.headers;
+    let mut body = body.into_data_stream();
 
     let answered: Result<Response, ApiError> = async {
-        let Reader::Account(caller) = routes.admission().admit(&headers).await? else {
+        let Reader::Account(caller) = routes.admission().admit(headers).await? else {
             return Err(SentError::SignedOut.into());
         };
-        let source = TreeId::new(&id).map_err(|_| SentError::Tree(id.clone()))?;
-        let sent = ForkTreeIn::new(&headers, &body)?;
-        let request = sent.request(&headers)?;
-        let asked = sent.asked(source)?;
+        let Ok(account) = EngineAccount::new(caller.as_str()) else {
+            return Err(ForkFailure::Call(CallFailure::Caller(caller)).into());
+        };
 
+        let held = routes.fork_bodies().read(Client::Account(account), &mut body).await?;
+        let source = TreeId::new(&id).map_err(|_| SentError::Tree(id.clone()))?;
+        let sent = ForkTreeIn::new(headers, held.bytes())?;
+        // Let go once it is parsed: the fork takes a share of the same account's room.
+        drop(held);
+
+        let request = sent.request(headers)?;
+        let asked = sent.asked(source)?;
         let forked = routes.fork().run(&caller, &Grant::all(), &request, &asked).await?;
 
         Ok((StatusCode::CREATED, Json(ForkOut::from(forked))).into_response())
     }
     .await;
 
+    if answered.is_err() {
+        routes.fork_bodies().discard(peer, headers, &mut body).await;
+    }
     AppRoute::ForkTree.answer(began, answered)
 }
 
 #[cfg(test)]
 mod tests {
-    use actions::errors::{ForkFailure, StoredFailure};
+    use actions::errors::StoredFailure;
     use axum::http::HeaderValue;
     use serde_json::{Value, json};
 

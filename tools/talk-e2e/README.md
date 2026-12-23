@@ -57,6 +57,8 @@ the suite alone:
   grant. `allowance` `funded` leaves the grant whole; `short` leaves it one `LIVE_SLICE`, a minute of audio, the least a
   session is admitted under. `events` names every `journal_talk_` event the case's account must post, in the order the
   phone stamps them, each with the properties that must equal the event's; what else an event may carry is said below.
+  One marked `mayCome` turns on a race the case does not decide: it may be missing, and where it comes it is held to its
+  place and its properties as the others are.
   `reports` names the Sentry reports the case must cause, each `{"operation", "kind"}`; none by default. It clears the
   faults, starts the provider's sessions afresh and notes the ledger. A case begun again, as a retried test is, keeps
   its earlier attempt in the evidence, marked retried.

@@ -74,7 +74,7 @@ async function account(t, { me: signedIn = { id: 'A', name: 'Ada' }, alongside =
   const forgotten = [];
   t.mock.method(roadmapRoutes, 'forgetDevice', (change) => forgotten.push(change));
   let opened;
-  const session = new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: PRODUCTS.map((product) => product.id) });
+  const session = new SyncSession({ registry, storeName: StoreName.shared(), base: '', pushedReplicaKey: 'syncReplica', products: PRODUCTS.map((product) => product.id) });
   const replicas = new SyncReplicas([session, ...alongside]);
   t.mock.method(session, 'open', (options) => { opened = options; engine.credentials = options.credentials; return Promise.resolve(engine); });
   session.engine = engine;
@@ -282,7 +282,7 @@ test('each replica is told the replica its session last pushed for under its own
 
   const probe = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/sync/probe.registry.json', import.meta.url), 'utf8'));
   const railsRegistry = new Registry({ ...probe, registry: 'roadmap' });
-  const railsSession = new SyncSession({ registry: railsRegistry, storeName: new StoreName('roadmap'), base: '', products: ['probe'] });
+  const railsSession = new SyncSession({ registry: railsRegistry, storeName: new StoreName('roadmap'), base: '', pushedReplicaKey: 'roadmapReplica', products: ['probe'] });
   t.mock.method(railsSession, 'open', () => Promise.resolve(railsEngine));
   railsSession.engine = railsEngine;
   railsSession.opening = Promise.resolve(railsEngine);

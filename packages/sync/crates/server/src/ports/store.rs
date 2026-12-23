@@ -1011,7 +1011,7 @@ impl StoredRow {
     // An alive row stores its page form and its hash, a dead one its thin form and its body if any.
     pub fn new(scope: ScopeKey, row: &Row) -> Self {
         let type_decl = Arc::clone(row.type_decl());
-        let address = RowAddress::new(scope, RecordKey::new(type_decl.id(), row.id().clone()));
+        let address = RowAddress::new(scope, row.key());
         let page_form = row.page_form();
 
         let state = match page_form.hash() {
@@ -2135,6 +2135,7 @@ pub struct Batch {
     purges: BTreeMap<ScopeKey, PurgeEnd>,
     rows: BTreeMap<RowAddress, RowWrite>,
     revisions: BTreeMap<RevisionKey, TableWrite<Revision>>,
+    forgotten_texts: BTreeSet<TextField>,
     revision_prune: Option<RevisionPrune>,
     replicas: BTreeMap<ReplicaId, TableWrite<Replica>>,
     results: BTreeMap<ReplicaId, ResultWrite>,
@@ -2188,6 +2189,11 @@ impl Batch {
         self.revisions.insert(key, TableWrite::Delete);
     }
 
+    // The text's whole history goes, whatever this batch keeps of it, before a prune weighs the rest.
+    pub fn forget_text(&mut self, field: TextField) {
+        self.forgotten_texts.insert(field);
+    }
+
     // G6: the cut its histories take once this batch's revisions are in, the one a binding's policy states.
     pub fn prune_revisions(&mut self, prune: RevisionPrune) {
         self.revision_prune = Some(prune);
@@ -2226,8 +2232,7 @@ impl Batch {
             && self.scopes.is_empty()
             && self.purges.is_empty()
             && self.rows.is_empty();
-        let kept =
-            self.revisions.is_empty() && self.revision_prune.is_none() && self.replicas.is_empty();
+        let kept = !self.writes_revisions() && self.replicas.is_empty();
         let answered = self.results.is_empty() && self.requests.is_empty();
         engine_rows && kept && answered
     }
@@ -2271,8 +2276,19 @@ impl Batch {
         &self.revisions
     }
 
+    pub fn forgotten_texts(&self) -> &BTreeSet<TextField> {
+        &self.forgotten_texts
+    }
+
     pub fn revision_prune(&self) -> Option<&RevisionPrune> {
         self.revision_prune.as_ref()
+    }
+
+    // Whether it touches the revision table: a revision kept or dropped, a text forgotten or a history cut.
+    pub fn writes_revisions(&self) -> bool {
+        !self.revisions.is_empty()
+            || !self.forgotten_texts.is_empty()
+            || self.revision_prune.is_some()
     }
 
     pub fn replicas(&self) -> &BTreeMap<ReplicaId, TableWrite<Replica>> {

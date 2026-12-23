@@ -494,6 +494,22 @@ impl fmt::Display for EditFailure {
 impl Error for EditFailure {}
 
 impl EditFailure {
+    // A call that failed before any answer, its last attempt's decline among them: `writing` is what its plan writes.
+    pub fn failed_call(
+        failure: CallFailure,
+        writing: Vec<EditPart>,
+        request: Option<&RequestId>,
+    ) -> EditFailure {
+        match failure {
+            CallFailure::Declined => EditFailure::Busy(Resend::Same),
+            CallFailure::Unserved(_) | CallFailure::Exchanges { .. } => {
+                EditFailure::Busy(Resend::unwritten(request))
+            }
+            CallFailure::Caller(_) => EditFailure::Call(failure),
+            CallFailure::Call(_) => EditFailure::Busy(Resend::after_failure(writing, request)),
+        }
+    }
+
     // The engine's refusal of an edit of `tree`, if any; only one before any admit landed says nothing was written.
     pub fn engine(tree: Option<TreeId>, refusal: CallRefusal<PlannedRefusal>) -> EditFailure {
         match refusal {

@@ -1,0 +1,103 @@
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use domain::commands::start_workout::{StartAnswer, StartWorkout};
+use domain::ids::WorkoutId;
+use domain::intent::Named;
+use domain::workout::Workout;
+use sync_core::id::RecordId;
+use sync_server::errors::RuleError;
+use sync_server::ports::product::{CommandCall, CommandOutcome, Locked, OwnScope, WriteEntry};
+
+use crate::commands::call_args::CallArgs;
+use crate::commands::desk::CommandDesk;
+use crate::declarations::GymType;
+use crate::log_tables::WorkoutTable;
+use crate::receipts::{Receipt, ReceiptKind, ReceiptTable};
+use crate::wire::WireValue;
+
+// `gym.start`: a workout under the id its device minted, or the one that is open already.
+pub struct Start<W, C> {
+    desk: Arc<CommandDesk<W, C>>,
+}
+
+impl<W, C> Start<W, C> {
+    pub fn new(desk: Arc<CommandDesk<W, C>>) -> Self {
+        Self { desk }
+    }
+
+    pub async fn find_receipt<T, O>(
+        &self,
+        call: &CommandCall<'_>,
+        own: &mut O,
+    ) -> Result<Option<Receipt>, RuleError>
+    where
+        O: OwnScope<T>,
+        C: ReceiptTable<T>,
+    {
+        let called = CallArgs::new(call.args()).required("id", WireValue::text)?;
+        self.desk.find_receipt(call, ReceiptKind::Start, called, own).await
+    }
+
+    // A receipt answers by the workout the first call began or joined, whatever has become of it.
+    pub async fn run<T, L>(
+        &self,
+        call: &CommandCall<'_>,
+        receipt: Option<Receipt>,
+        locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError>
+    where
+        L: Locked<T>,
+        W: WorkoutTable<T>,
+        C: ReceiptTable<T>,
+    {
+        let args = CallArgs::new(call.args());
+        let called = args.required("id", WireValue::workout_id)?;
+        let started_at = args.required("startedAt", WireValue::instant)?;
+        let joins_open = args.required("joinOpenSession", WireValue::flag)?;
+        let routine = args.optional("routineId", WireValue::text)?;
+        let now = self.desk.now(call);
+
+        let answered = receipt.as_ref().and_then(Receipt::result);
+        let resolved = answered.and_then(|id| WorkoutId::new(id).ok()).unwrap_or(called.clone());
+
+        let mut rows = self.desk.rows(call);
+        self.desk.find_open(call, &mut rows, locked).await?;
+        rows.find(
+            GymType::Workout,
+            &BTreeSet::from([resolved.as_str()]),
+            locked,
+        )
+        .await?;
+        rows.find(GymType::Routine, &routine.into_iter().collect(), locked).await?;
+
+        let held = match rows.named::<Workout>(resolved.as_str())? {
+            Named::Unknown if receipt.is_some() => Named::Dead,
+            held @ (Named::Unknown | Named::Foreign | Named::Dead | Named::Alive(_)) => held,
+        };
+        let open = rows.open_workouts()?;
+        let routine = routine.map(|id| rows.named(id)).transpose()?;
+        let started = StartWorkout::new(resolved, started_at, routine, joins_open)
+            .run(&held, &open, now)
+            .map_err(|refusal| self.desk.refused(refusal))?;
+
+        let changes = started.changes();
+        let standing = match started.answer() {
+            StartAnswer::Created(id) => {
+                self.desk.add_receipt(call, Receipt::start(&called, id), locked).await?;
+                return Ok(self.desk.answer(call, changes, &rows));
+            }
+            StartAnswer::Joined(id) => {
+                self.desk.add_receipt(call, Receipt::start(&called, id), locked).await?;
+                Some(id)
+            }
+            StartAnswer::Standing(id) => Some(id),
+            StartAnswer::Deleted(_) => None,
+        };
+
+        let row = standing.and_then(|id| rows.row(GymType::Workout, id.as_str()));
+        let called = RecordId::named(called.as_str());
+        let writes = row.map(|row| WriteEntry::resolved(row, &called)).into_iter().collect();
+        Ok(self.desk.answer_with(call, changes, writes, &rows))
+    }
+}

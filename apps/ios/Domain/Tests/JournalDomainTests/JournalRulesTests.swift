@@ -12,8 +12,10 @@ struct JournalRulesTests {
                    "talk/saves.json"].map { "journal/" + $0 }
     // TalkTests.story runs every file of Talk's stories folder.
     let stories = "journal/talk/takes/"
+    // Journal's own registry and corpus are the engine's: the sync reference reads and replays them.
+    let rails = "journal/sync/"
     let files = try Contract.files(under: "journal")
-    #expect(files.filter { !$0.hasPrefix(stories) } == handled)
+    #expect(files.filter { !$0.hasPrefix(stories) && !$0.hasPrefix(rails) } == handled)
     #expect(files.contains { $0.hasPrefix(stories) }, "the stories folder holds no story")
   }
 

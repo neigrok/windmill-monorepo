@@ -184,6 +184,7 @@ impl Column {
         }
     }
 
+    // `found` is told as it is: of a text that holds a product's content, its kind.
     pub fn unexpected(self, found: String, expected: &'static str) -> ColumnError {
         ColumnError::Unexpected {
             column: self.name,

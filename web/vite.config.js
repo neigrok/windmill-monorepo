@@ -5,7 +5,7 @@ import { staticPageAssets } from './scripts/staticPageAssets.js';
 import { appBoot } from './scripts/appBoot.js';
 import { appSiteAssociation } from './scripts/appSiteAssociation.js';
 import { BUILD_TARGET, catalogChunk, catalogImports } from './scripts/catalogs.js';
-import { parsedRoadmapRails } from './src/shell/roadmapRails.js';
+import { parsedRoadmapRails } from './src/products/roadmap/rails.js';
 
 // https://vite.dev/config/
 export default defineConfig({

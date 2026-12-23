@@ -1,3 +1,4 @@
+use domain::PRODUCT;
 use domain::deeds::{ActivityRow, Deed, Deeds};
 use domain::ids::{AccountId, GestureId, KindId, StepId, TreeId, TreeSeq};
 use domain::records::Hue;
@@ -6,11 +7,9 @@ use domain::time::EpochMillis;
 use serde_json::{Value, json};
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
-use sync_postgres::errors::store_fault;
+use sync_postgres::errors::{UnreadColumn, store_fault};
+use sync_postgres::store::PgHandle;
 use sync_server::errors::StoreFault;
-
-use crate::errors::UnreadColumn;
-use crate::schema::PgHandle;
 
 // `roadmap.activity`: one row per tree and seq, its deeds as JSON.
 #[derive(Default)]
@@ -55,8 +54,8 @@ impl PgActivity {
         let deeds: String = row.try_get("deeds").map_err(store_fault)?;
         let at: i64 = row.try_get("at").map_err(store_fault)?;
 
-        let tree =
-            TreeId::new(&tree).map_err(|_| UnreadColumn::new("roadmap.activity.tree", &tree))?;
+        let tree = TreeId::new(&tree)
+            .map_err(|_| UnreadColumn::quoted(PRODUCT, "roadmap.activity.tree", &tree))?;
 
         Ok(ActivityRow::new(
             tree,
@@ -110,7 +109,7 @@ impl PgActivity {
     }
 
     pub fn stored_deeds(text: &str) -> Result<Deeds, UnreadColumn> {
-        let unread = || UnreadColumn::new("roadmap.activity.deeds", text);
+        let unread = || UnreadColumn::new(PRODUCT, "roadmap.activity.deeds", text.as_bytes());
         let Ok(Value::Array(told)) = serde_json::from_str::<Value>(text) else {
             return Err(unread());
         };
@@ -358,12 +357,12 @@ mod tests {
         ]);
 
         let stored = PgActivity::deeds_json(&deeds);
-        let unknown = PgActivity::stored_deeds(r#"[{"deed":"tidied"}]"#);
+        let unknown = PgActivity::stored_deeds(r#"[{"deed":"tidied","label":"Big task"}]"#);
 
         assert_eq!(PgActivity::stored_deeds(&stored), Ok(deeds));
         assert_eq!(
             unknown.map_err(|error| error.to_string()),
-            Err(r#"roadmap.activity.deeds holds "[{\"deed\":\"tidied\"}]", which roadmap does not read"#.to_owned())
+            Err("roadmap.activity.deeds holds 38 bytes, which roadmap does not read".to_owned())
         );
     }
 }

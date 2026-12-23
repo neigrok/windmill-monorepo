@@ -1,0 +1,822 @@
+[
+  {
+    "hash": "ea3d6f2a759ea80467f824cfc73cd3a2a0cc40cf0833531839eb35417177bdbb",
+    "kind": "set",
+    "name": "a set with every member",
+    "request":
+    {
+      "completedAt": 1760000060000,
+      "exerciseId": "back-squat",
+      "id": "set00000001",
+      "note": "Heavy day",
+      "reps": 5,
+      "setNumber": 3,
+      "weightKg": 82.5
+    },
+    "session": "session0001"
+  },
+  {
+    "hash": "781a0c26031137ba727d53562c1d3066fe0f2cfde6e78d50fdeb860c0cc7646d",
+    "kind": "set",
+    "name": "a set without a note hashes an empty one",
+    "request":
+    {
+      "completedAt": 1760000060000,
+      "exerciseId": "back-squat",
+      "id": "set00000001",
+      "reps": 5,
+      "weightKg": 82.5
+    },
+    "session": "session0001"
+  },
+  {
+    "hash": "83979ddc3f54a4f6678da8eff05fd0b505d359d5f61937da2af0d4cff082be43",
+    "kind": "set",
+    "name": "a whole load is hashed as a real",
+    "request":
+    {
+      "completedAt": 1760000060000,
+      "exerciseId": "back-squat",
+      "id": "set00000001",
+      "reps": 5,
+      "weightKg": 80
+    },
+    "session": "session0001"
+  },
+  {
+    "hash": "781a0c26031137ba727d53562c1d3066fe0f2cfde6e78d50fdeb860c0cc7646d",
+    "kind": "set",
+    "name": "a load is hashed to the cent",
+    "request":
+    {
+      "completedAt": 1760000060000,
+      "exerciseId": "back-squat",
+      "id": "set00000001",
+      "reps": 5,
+      "weightKg": 82.499999000000003
+    },
+    "session": "session0001"
+  },
+  {
+    "hash": "9a20724584150248d80915fe84d0bf05453c10c7a62f157e69cda04f152a3375",
+    "kind": "set",
+    "name": "half a cent rounds away from zero",
+    "request":
+    {
+      "completedAt": 1760000060000,
+      "exerciseId": "back-squat",
+      "id": "set00000001",
+      "reps": 5,
+      "weightKg": 0.125
+    },
+    "session": "session0001"
+  },
+  {
+    "hash": "34f71096c577b2a65ea686aea2bc2c00d37a74b979cadaa087a55511bddcbdbf",
+    "kind": "set",
+    "name": "an assisted load is negative",
+    "request":
+    {
+      "completedAt": 1760000060000,
+      "exerciseId": "dip",
+      "id": "set00000001",
+      "reps": 5,
+      "weightKg": -20.25
+    },
+    "session": "session0001"
+  },
+  {
+    "hash": "1a602dc1d054497be5889ce48dfdf28a69f4bd86f6288ac9211c46d8c655128c",
+    "kind": "set",
+    "name": "a load of minus zero is zero",
+    "request":
+    {
+      "completedAt": 1760000060000,
+      "exerciseId": "dip",
+      "id": "set00000001",
+      "reps": 5,
+      "weightKg": -0.0
+    },
+    "session": "session0001"
+  },
+  {
+    "hash": "1a602dc1d054497be5889ce48dfdf28a69f4bd86f6288ac9211c46d8c655128c",
+    "kind": "set",
+    "name": "a load that rounds to minus zero is zero",
+    "request":
+    {
+      "completedAt": 1760000060000,
+      "exerciseId": "dip",
+      "id": "set00000001",
+      "reps": 5,
+      "weightKg": -0.001
+    },
+    "session": "session0001"
+  },
+  {
+    "hash": "7784bf517caf4ac9931bae788edfb117edcb59631b118227f6e19537a252f77f",
+    "kind": "set",
+    "name": "a cent no binary fraction holds",
+    "request":
+    {
+      "completedAt": 1760000060000,
+      "exerciseId": "back-squat",
+      "id": "set00000001",
+      "reps": 5,
+      "weightKg": 1000.1
+    },
+    "session": "session0001"
+  },
+  {
+    "hash": "c00b6390013452e413ae8de7993e50ee6f027425797f263d00b736d038e2d534",
+    "kind": "set",
+    "name": "a cent under a tenth",
+    "request":
+    {
+      "completedAt": 1760000060000,
+      "exerciseId": "back-squat",
+      "id": "set00000001",
+      "reps": 5,
+      "weightKg": 0.070000000000000007
+    },
+    "session": "session0001"
+  },
+  {
+    "hash": "6bc4c64e9f9d21a6f6bcdb83daff5144abe6cedcd47c2caf4f8cc5d14f3035c6",
+    "kind": "set",
+    "name": "a note in ASCII only: quotes, slashes and controls",
+    "request":
+    {
+      "completedAt": 1760000060000,
+      "exerciseId": "back-squat",
+      "id": "set00000001",
+      "note": "a \"b\" \\ / \b\f\n\r\t \u0001 \u001f ",
+      "reps": 5,
+      "weightKg": 82.5
+    },
+    "session": "session0001"
+  },
+  {
+    "hash": "7cbedbc3cb8bcf76de8884a96f401d8233029e9a90b13c456f8664d493da308a",
+    "kind": "set",
+    "name": "a note past ASCII: an accent, a separator and an emoji",
+    "request":
+    {
+      "completedAt": 1760000060000,
+      "exerciseId": "back-squat",
+      "id": "set00000001",
+      "note": "D\u00e9j\u00e0 \u2028 \ud83d\udcaa",
+      "reps": 5,
+      "weightKg": 82.5
+    },
+    "session": "session0001"
+  },
+  {
+    "hash": "ac0baa17c54e0e9d80a685d2a11719258cf11b963124d9c7ee95a5f3f7bc89ff",
+    "kind": "set",
+    "name": "a receipt that hashed an RPE of 1.0 holds the set without one",
+    "repeats":
+    [
+      {
+        "holds": true,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "note": "Heavy day",
+          "reps": 5,
+          "weightKg": 82.5
+        },
+        "session": "session0001"
+      },
+      {
+        "holds": true,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "note": "Heavy day",
+          "reps": 5,
+          "setNumber": 2,
+          "weightKg": 82.5
+        },
+        "session": "session0001"
+      },
+      {
+        "holds": false,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "note": "Heavy day",
+          "reps": 5,
+          "weightKg": 85
+        },
+        "session": "session0001"
+      },
+      {
+        "holds": false,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "note": "Heavy day",
+          "reps": 5,
+          "weightKg": 82.5
+        },
+        "session": "session0002"
+      }
+    ],
+    "request":
+    {
+      "completedAt": 1760000060000,
+      "exerciseId": "back-squat",
+      "id": "set00000001",
+      "note": "Heavy day",
+      "reps": 5,
+      "rpe": 1.0,
+      "weightKg": 82.5
+    },
+    "session": "session0001"
+  },
+  {
+    "hash": "77d11a47609f57c8463ba3be08cc4560ef0b619242f4aa0c136440de59a71d2e",
+    "kind": "set",
+    "name": "a receipt that hashed an RPE of 7.3 holds the set without one",
+    "repeats":
+    [
+      {
+        "holds": true,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "note": "Heavy day",
+          "reps": 5,
+          "weightKg": 82.5
+        },
+        "session": "session0001"
+      },
+      {
+        "holds": true,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "note": "Heavy day",
+          "reps": 5,
+          "setNumber": 2,
+          "weightKg": 82.5
+        },
+        "session": "session0001"
+      },
+      {
+        "holds": false,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "note": "Heavy day",
+          "reps": 5,
+          "weightKg": 85
+        },
+        "session": "session0001"
+      },
+      {
+        "holds": false,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "note": "Heavy day",
+          "reps": 5,
+          "weightKg": 82.5
+        },
+        "session": "session0002"
+      }
+    ],
+    "request":
+    {
+      "completedAt": 1760000060000,
+      "exerciseId": "back-squat",
+      "id": "set00000001",
+      "note": "Heavy day",
+      "reps": 5,
+      "rpe": 7.2999999999999998,
+      "weightKg": 82.5
+    },
+    "session": "session0001"
+  },
+  {
+    "hash": "8d6ab46b7450dba9a58778c15b94ba229e1a86584a604e6d436984eb7b4931b8",
+    "kind": "set",
+    "name": "a receipt that hashed an RPE of 8.0 holds the set without one",
+    "repeats":
+    [
+      {
+        "holds": true,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "note": "Heavy day",
+          "reps": 5,
+          "weightKg": 82.5
+        },
+        "session": "session0001"
+      },
+      {
+        "holds": true,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "note": "Heavy day",
+          "reps": 5,
+          "setNumber": 2,
+          "weightKg": 82.5
+        },
+        "session": "session0001"
+      },
+      {
+        "holds": false,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "note": "Heavy day",
+          "reps": 5,
+          "weightKg": 85
+        },
+        "session": "session0001"
+      },
+      {
+        "holds": false,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "note": "Heavy day",
+          "reps": 5,
+          "weightKg": 82.5
+        },
+        "session": "session0002"
+      }
+    ],
+    "request":
+    {
+      "completedAt": 1760000060000,
+      "exerciseId": "back-squat",
+      "id": "set00000001",
+      "note": "Heavy day",
+      "reps": 5,
+      "rpe": 8.0,
+      "weightKg": 82.5
+    },
+    "session": "session0001"
+  },
+  {
+    "hash": "268664497daa6d4805a6679b24b2eb7ec5ee15fe1198fdfa25433ba0304ae9d8",
+    "kind": "set",
+    "name": "a receipt that hashed an RPE of 10.0 holds the set without one",
+    "repeats":
+    [
+      {
+        "holds": true,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "note": "Heavy day",
+          "reps": 5,
+          "weightKg": 82.5
+        },
+        "session": "session0001"
+      },
+      {
+        "holds": true,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "note": "Heavy day",
+          "reps": 5,
+          "setNumber": 2,
+          "weightKg": 82.5
+        },
+        "session": "session0001"
+      },
+      {
+        "holds": false,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "note": "Heavy day",
+          "reps": 5,
+          "weightKg": 85
+        },
+        "session": "session0001"
+      },
+      {
+        "holds": false,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "note": "Heavy day",
+          "reps": 5,
+          "weightKg": 82.5
+        },
+        "session": "session0002"
+      }
+    ],
+    "request":
+    {
+      "completedAt": 1760000060000,
+      "exerciseId": "back-squat",
+      "id": "set00000001",
+      "note": "Heavy day",
+      "reps": 5,
+      "rpe": 10.0,
+      "weightKg": 82.5
+    },
+    "session": "session0001"
+  },
+  {
+    "hash": "981ed323cd362e1ac8c9d0e8255aa1fe4148b5d350eaab243f021688fdce5226",
+    "kind": "set",
+    "name": "an RPE no set could be rated with is held by no repeat",
+    "repeats":
+    [
+      {
+        "holds": false,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "reps": 5,
+          "weightKg": 82.5
+        },
+        "session": "session0001"
+      }
+    ],
+    "request":
+    {
+      "completedAt": 1760000060000,
+      "exerciseId": "back-squat",
+      "id": "set00000001",
+      "reps": 5,
+      "rpe": 10.5,
+      "weightKg": 82.5
+    },
+    "session": "session0001"
+  },
+  {
+    "hash": "ce26d766c77ce44c3dd91522230639d867150e8dba04b72fc7fbf82bbe7d0cbc",
+    "kind": "set",
+    "name": "an RPE between two tenths is held by no repeat",
+    "repeats":
+    [
+      {
+        "holds": false,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "reps": 5,
+          "weightKg": 82.5
+        },
+        "session": "session0001"
+      }
+    ],
+    "request":
+    {
+      "completedAt": 1760000060000,
+      "exerciseId": "back-squat",
+      "id": "set00000001",
+      "reps": 5,
+      "rpe": 7.25,
+      "weightKg": 82.5
+    },
+    "session": "session0001"
+  },
+  {
+    "hash": "781a0c26031137ba727d53562c1d3066fe0f2cfde6e78d50fdeb860c0cc7646d",
+    "kind": "set",
+    "name": "a receipt without an RPE holds the same set and no other",
+    "repeats":
+    [
+      {
+        "holds": true,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "reps": 5,
+          "weightKg": 82.5
+        },
+        "session": "session0001"
+      },
+      {
+        "holds": true,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "note": "",
+          "reps": 5,
+          "weightKg": 82.5
+        },
+        "session": "session0001"
+      },
+      {
+        "holds": false,
+        "request":
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "reps": 6,
+          "weightKg": 82.5
+        },
+        "session": "session0001"
+      },
+      {
+        "holds": false,
+        "request":
+        {
+          "completedAt": 1760000060001,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "reps": 5,
+          "weightKg": 82.5
+        },
+        "session": "session0001"
+      }
+    ],
+    "request":
+    {
+      "completedAt": 1760000060000,
+      "exerciseId": "back-squat",
+      "id": "set00000001",
+      "reps": 5,
+      "weightKg": 82.5
+    },
+    "session": "session0001"
+  },
+  {
+    "hash": "1531a87d2dc6af2b62586b7526b43062db241b52152e54b93475fff2b4fb19a8",
+    "kind": "import",
+    "name": "an import hashes its sets each by its own hash",
+    "request":
+    {
+      "finishedAt": 1760003600000,
+      "id": "session0003",
+      "routineId": "routine0001",
+      "sets":
+      [
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "reps": 5,
+          "weightKg": 82.5
+        },
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "dip",
+          "id": "set00000002",
+          "note": "Slow",
+          "reps": 12,
+          "weightKg": 0
+        }
+      ],
+      "startedAt": 1760000000000
+    }
+  },
+  {
+    "hash": "585c06514e6ef7119396851a3d8fbc328b4a6219e0494a48bbfbf1b257c0b498",
+    "kind": "import",
+    "name": "an import from no routine",
+    "request":
+    {
+      "finishedAt": 1760003600000,
+      "id": "session0003",
+      "sets":
+      [
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "reps": 5,
+          "weightKg": 82.5
+        },
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "dip",
+          "id": "set00000002",
+          "note": "Slow",
+          "reps": 12,
+          "weightKg": 0
+        }
+      ],
+      "startedAt": 1760000000000
+    }
+  },
+  {
+    "hash": "0d01f5561dfda6f5b2a3a5003e2301d56442528898b1ef42e88df0d96df045c2",
+    "kind": "import",
+    "name": "an import of no sets",
+    "request":
+    {
+      "finishedAt": 1760003600000,
+      "id": "session0003",
+      "sets": [],
+      "startedAt": 1760000000000
+    }
+  },
+  {
+    "hash": "71b749e061be8ed87268b6e1e56434da2fe8ca5fde85c9e0703c99b27e21d6fe",
+    "kind": "correction",
+    "name": "a correction is hashed without its workout's id",
+    "request":
+    {
+      "finishedAt": 1760003600000,
+      "requestId": "fix-000001",
+      "routineName": "Legs",
+      "sessionId": "session0001",
+      "sets":
+      [
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "reps": 5,
+          "setNumber": 1,
+          "weightKg": 82.5
+        },
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000002",
+          "reps": 4,
+          "setNumber": 2,
+          "weightKg": 80.0
+        }
+      ],
+      "startedAt": 1760000000000
+    }
+  },
+  {
+    "hash": "bb7a5328376516c8c285e67ee49c89813419abe280f115f431bcd3f89fac50be",
+    "kind": "correction",
+    "name": "a correction that clears the name and keeps the other sets",
+    "request":
+    {
+      "finishedAt": 1760003600000,
+      "preserveOtherSets": true,
+      "requestId": "fix-000001",
+      "routineName": null,
+      "sessionId": "session0001",
+      "sets":
+      [
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "note": "D\u00e9j\u00e0 vu",
+          "reps": 5,
+          "setNumber": 1,
+          "weightKg": 100.0
+        }
+      ],
+      "startedAt": 1760000000000
+    }
+  },
+  {
+    "hash": "2edb350888d2c54090a3ad823385cf5533efbd97df2a26098992677a88a720f3",
+    "kind": "canonical",
+    "name": "a request in canonical JSON: members by name, whole numbers bare",
+    "request":
+    {
+      "finishedAt": 1760003600000,
+      "requestId": "fix-000001",
+      "routineName": "Legs",
+      "sessionId": "session0001",
+      "sets":
+      [
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "reps": 5,
+          "setNumber": 1,
+          "weightKg": 82.5
+        },
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000002",
+          "reps": 4,
+          "setNumber": 2,
+          "weightKg": 80.0
+        }
+      ],
+      "startedAt": 1760000000000
+    }
+  },
+  {
+    "hash": "877abbf399d54f21950c09baedf982ab5b843467ed183004364f7279c62552a6",
+    "kind": "canonical",
+    "name": "canonical JSON keeps text past ASCII as it is",
+    "request":
+    {
+      "finishedAt": 1760003600000,
+      "preserveOtherSets": false,
+      "requestId": "fix-000001",
+      "routineName": "D\u00e9j\u00e0 \ud83d\udcaa \u2028",
+      "sessionId": "session0001",
+      "sets":
+      [
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "note": "a \"b\" \\ / \n \u0001",
+          "reps": 5,
+          "setNumber": 1,
+          "weightKg": -0.0
+        }
+      ],
+      "startedAt": 1760000000000
+    }
+  },
+  {
+    "hash": "e421f67eaf8d98903d2c663d7e56123c016c4f7dfa9c2ec12336f44e7a938a59",
+    "kind": "canonical",
+    "name": "an import in canonical JSON",
+    "request":
+    {
+      "finishedAt": 1760003600000,
+      "id": "session0003",
+      "routineId": "routine0001",
+      "sets":
+      [
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "back-squat",
+          "id": "set00000001",
+          "reps": 5,
+          "weightKg": 82.5
+        },
+        {
+          "completedAt": 1760000060000,
+          "exerciseId": "dip",
+          "id": "set00000002",
+          "note": "Slow",
+          "reps": 12,
+          "weightKg": 0
+        }
+      ],
+      "startedAt": 1760000000000
+    }
+  },
+  {
+    "hash": "a9de2a13b67cafce87a6573378152473d7851f93971a63c04459c0542a43e026",
+    "kind": "canonical",
+    "name": "canonical JSON of loads at the edges of their digits",
+    "request":
+    {
+      "sets":
+      [
+        0.10000000000000001,
+        1e+21,
+        9.9999999999999995e-08,
+        1.2345678901234568e+20,
+        0.30000000000000004,
+        -2.5
+      ]
+    }
+  }
+]

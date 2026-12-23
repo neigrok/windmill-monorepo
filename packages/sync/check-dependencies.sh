@@ -32,13 +32,14 @@ sync_http -> sync_core'
 # Crates outside the workspace each crate but sync_core may depend on, one `crate -> dependency`
 # per line. The design allows sync_postgres the stream a statement answers in (futures-util), sync_server
 # tokio and tracing, sync_http what serves HTTP/1.1 and its WebSocket on tokio, and the test-only
-# sync_conformance what its relay between a store and its PostgreSQL server needs.
+# sync_conformance what its relay between a store and its PostgreSQL server and its scratch databases need.
 OUTSIDE_ALLOWED_EDGES='sync_postgres -> sqlx
 sync_postgres -> futures-util
 sync_postgres -> tokio
 sync_probe -> sqlx
 sync_server -> tokio
 sync_server -> tracing
+sync_conformance -> futures-util
 sync_conformance -> sqlx
 sync_conformance -> tokio
 sync_http -> axum

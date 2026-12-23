@@ -6,6 +6,7 @@ use actions::calls::PlannedCalls;
 use actions::change_edges::ChangeEdges;
 use actions::create_node::CreateNode;
 use actions::delete_node::DeleteNode;
+use actions::delete_tree::DeleteTree;
 use actions::edit_tree::EditTree;
 use actions::edits::{Landed, Replies, Sending};
 use actions::errors::{CallFailure, EditFailure};
@@ -424,12 +425,12 @@ fn create_opening(id: &str, opens: &str) -> CreateNode {
     CreateNode::new(tree("t_0000000000000001"), node)
 }
 
-// Ann's subtree t_…2 killed, with t_…3 under it, as her own phone or another tool would.
-fn kill_inner() -> Json {
-    json(
-        r#"{"scope": "self/roadmap", "d": [{"t": "tree", "id": "t_0000000000000002",
-            "life": ["dead", null], "born": "1000:0:r_aaaaaaaaaaaa"}]}"#,
-    )
+// Ann's tree killed, with every subtree under it, as her own phone or another tool would.
+fn kill(tree: &str) -> Json {
+    json(&format!(
+        r#"{{"scope": "self/roadmap", "d": [{{"t": "tree", "id": "{tree}",
+            "life": ["dead", null], "born": "1000:0:r_aaaaaaaaaaaa"}}]}}"#
+    ))
 }
 
 // Ann's t_…1 as she reads it: each standing step with the tree its alive pointer opens, if any.
@@ -629,6 +630,95 @@ async fn a_resend_under_its_request_writes_once_and_answers_the_reply_the_first_
         assert_eq!(
             stood,
             Stood::new(3, &["a", "b", "c", "n"], &["e"], &["a -> b"])
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_resend_answers_its_stored_reply_once_its_tree_is_deleted_and_a_new_call_answers_as_gone()
+{
+    with_postgres("edits_resend_gone", async |stores, _tables, _options| {
+        let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
+        let edits = edit_tree(stores, EngineCalls::new(&engine));
+        let request = |id: &str| Some(RequestId::new(id).unwrap());
+        let creating = sent("create n").with_request(request("req-create"));
+        let deleting = sent("delete").with_request(request("req-delete"));
+        let step = create("n", "New task", &[]);
+        let deletion = DeleteTree::new(tree("t_0000000000000001"));
+
+        let created = edits.run(&ann(), &creating, &step, &LandedAt).await;
+        let deleted = edits.run(&ann(), &deleting, &deletion, &LandedAt).await;
+
+        let created_again = edits.run(&ann(), &creating, &step, &LandedAt).await;
+        let deleted_again = edits.run(&ann(), &deleting, &deletion, &LandedAt).await;
+        let under_the_deletes_request =
+            sent("create n").with_request(request("req-delete"));
+        let conflicting = edits.run(&ann(), &under_the_deletes_request, &step, &LandedAt).await;
+
+        let sent_anew = sent("delete").with_request(request("req-new"));
+        let new = edits.run(&ann(), &sent_anew, &deletion, &LandedAt).await;
+        let new_again = edits.run(&ann(), &sent_anew, &deletion, &LandedAt).await;
+
+        assert_eq!(
+            [created, deleted].map(answered),
+            ["written at 2", "written at 2"]
+        );
+        assert_eq!(
+            [created_again, deleted_again, conflicting].map(answered),
+            [
+                "written at 2",
+                "written at 2",
+                "failed: the request id was sent before with other arguments: send this call under a new one"
+            ]
+        );
+        assert_eq!(
+            [new, new_again].map(answered),
+            [
+                "failed: no tree t_0000000000000001 the caller may read",
+                "failed: no tree t_0000000000000001 the caller may read"
+            ]
+        );
+    })
+    .await;
+}
+
+// Ann closes her tree under Bob's mark, then her phone kills it under her own edit: the engine keeps each refusal.
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn an_edit_whose_tree_is_gone_by_its_call_answers_so_each_time_it_is_sent() {
+    with_postgres("edits_gone_by_call", async |stores, _tables, _options| {
+        let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
+        let request = |id: &str| Some(RequestId::new(id).unwrap());
+
+        let close = r#"{"scope": "tree/t_0000000000000001", "d": [{"t": "meta", "id": "meta",
+            "f": {"visibility": ["private", null]}}]}"#;
+        let closing = Racing::new(EngineCalls::new(&engine), vec![json(close)], false);
+        let edits = edit_tree(stores, closing);
+        let bob = Caller::new(AccountId::new("B"), &[Grant::Read, Grant::Write]);
+        let marking = sent("bob marks b").with_request(request("req-mark"));
+        let marked = edits.run(&bob, &marking, &mark("b"), &LandedAt).await;
+        let marked_again = edits.run(&bob, &marking, &mark("b"), &LandedAt).await;
+
+        let death = kill("t_0000000000000001");
+        let killing = Racing::new(EngineCalls::new(&engine), vec![death], false);
+        let edits = edit_tree(stores, killing);
+        let creating = sent("create n").with_request(request("req-create"));
+        let node = create("n", "New task", &[]);
+        let created = edits.run(&ann(), &creating, &node, &LandedAt).await;
+        let created_again = edits.run(&ann(), &creating, &node, &LandedAt).await;
+
+        let other = sent("create m").with_request(request("req-create"));
+        let conflicting = edits.run(&ann(), &other, &node, &LandedAt).await;
+
+        assert_eq!(
+            [marked, marked_again, created, created_again].map(answered),
+            ["failed: no tree t_0000000000000001 the caller may read"; 4]
+        );
+        assert_eq!(
+            answered(conflicting),
+            "failed: the request id was sent before with other arguments: send this call under a new one"
         );
     })
     .await;
@@ -898,7 +988,11 @@ async fn a_pointer_planned_to_a_tree_that_dies_before_the_call_never_lands_on_a_
         let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
         let raced = edit_tree(
             stores,
-            Racing::new(EngineCalls::new(&engine), vec![kill_inner()], false),
+            Racing::new(
+                EngineCalls::new(&engine),
+                vec![kill("t_0000000000000002")],
+                false,
+            ),
         );
 
         let pointed = raced
@@ -1085,7 +1179,7 @@ async fn a_resend_never_lands_a_kept_pointer_to_a_tree_that_died_since_and_its_r
         let node = create_opening("n", "t_0000000000000002");
 
         let cut = edits.run(&ann(), &sending, &node, &LandedAt).await;
-        admit_as(&engine, "A", &kill_inner()).await;
+        admit_as(&engine, "A", &kill("t_0000000000000002")).await;
         engine.wall().set(EpochMs::new(10_000 + 60_001).unwrap());
 
         let resent = edits.run(&ann(), &sending, &node, &LandedAt).await;

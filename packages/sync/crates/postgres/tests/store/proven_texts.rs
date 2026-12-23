@@ -180,6 +180,62 @@ async fn a_revision_or_an_answer_that_is_still_json_but_not_the_one_kept_is_a_fa
     .await;
 }
 
+// An answer and an archive hold what people wrote, and a fault's text reaches the log.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_proven_text_of_another_shape_is_a_fault_that_quotes_none_of_it() {
+    with_store("misshapen_texts", async |store, pool| {
+        let kept = Kept::new();
+        kept.fill(&store).await;
+
+        let misshapen = [
+            r#""Big task""#,
+            r#"[{"k":"Big task","result":"Small task"}]"#,
+            r#"[{"result":"Big task"}]"#,
+            r#"[{"k":0,"answer":"Big task"}]"#,
+        ];
+        let mut told = Vec::new();
+        for text in misshapen {
+            sqlx::query(
+                "with revised as (update sync.text_revisions
+                                  set archive = $1, archive_hash = sha256(convert_to($1, 'UTF8')))
+                 update sync.requests set parts = $1, parts_hash = sha256(convert_to($1, 'UTF8'))",
+            )
+            .bind(text)
+            .execute(&pool)
+            .await
+            .unwrap();
+            let [revision, _, request] = kept.read(&store).await;
+            told.push([revision, request]);
+        }
+
+        let archive = "fault: postgres: sync.text_revisions.archive holds";
+        let parts = "fault: postgres: sync.requests.parts holds";
+        assert_eq!(
+            told,
+            [
+                [
+                    format!("{archive} a string, not an object"),
+                    format!("{parts} a string, not a list of parts"),
+                ],
+                [
+                    format!("{archive} an array, not an object"),
+                    format!("{parts} a string, not a part's k"),
+                ],
+                [
+                    format!("{archive} an array, not an object"),
+                    format!("{parts} a part without a k, not a part's k"),
+                ],
+                [
+                    format!("{archive} an array, not an object"),
+                    format!("{parts} a part without a result, not a part's result"),
+                ],
+            ]
+        );
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_store_filled_before_its_texts_were_proven_has_them_hashed_as_the_store_hashes_them() {

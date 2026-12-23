@@ -16,7 +16,6 @@ sync_core = { path = "../../../../packages/sync/crates/core" }
 sync_memory = { path = "../../../../packages/sync/crates/memory" }
 sync_postgres = { path = "../../../../packages/sync/crates/postgres" }
 
-futures-util = "0.3.31"
 sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "runtime-tokio"] }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
 

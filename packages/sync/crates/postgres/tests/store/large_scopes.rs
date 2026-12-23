@@ -86,6 +86,34 @@ async fn a_budget_reads_its_own_accounts_entries_and_no_kept_text_beside_few_lar
     assert_eq!(beside_thousands_small, own_entries_alone);
 }
 
+// One index entry and one row of each version that goes, however many texts; with a prune, also the entries its budget weighs.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_forgotten_text_reads_its_own_versions_beside_few_large_or_thousands_small_accounts() {
+    let mut beside_few_large = Vec::new();
+    with_store("forgets_few_large", async |store, pool| {
+        beside_few_large = forgets_beside(&store, &pool, 4, 5000).await;
+    })
+    .await;
+
+    let mut beside_thousands_small = Vec::new();
+    with_store("forgets_thousands_small", async |store, pool| {
+        beside_thousands_small = forgets_beside(&store, &pool, 2000, 5).await;
+    })
+    .await;
+
+    let own_versions_alone = [
+        "force_custom_plan, one text's 300 of 500: entries text_revisions 300, rows 300",
+        "force_custom_plan, one text's 300 of 500, another replaced: entries text_revisions 800, rows 300",
+        "force_custom_plan, all 500 of 201 texts: entries text_revisions 500, rows 500",
+        "force_generic_plan, one text's 300 of 500: entries text_revisions 300, rows 300",
+        "force_generic_plan, one text's 300 of 500, another replaced: entries text_revisions 800, rows 300",
+        "force_generic_plan, all 500 of 201 texts: entries text_revisions 500, rows 500",
+    ];
+    assert_eq!(beside_few_large, own_versions_alone);
+    assert_eq!(beside_thousands_small, own_versions_alone);
+}
+
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_dying_tree_locks_only_its_overlays_beside_few_large_trees_or_many_small_ones() {
@@ -1325,6 +1353,22 @@ async fn keyed_reads(store: &PgStore, registry: &Registry, john: &ScopeKey) -> V
     reads
 }
 
+// Leaves no dead index entry and every page marked visible, which one vacuum does not while a session reads an older view.
+async fn vacuum_whole(pool: &PgPool, table: &str) {
+    let vacuum = format!("vacuum (analyze, index_cleanup on) {table}");
+    let unmarked = "select relpages - relallvisible from pg_class where oid = $1::text::regclass";
+
+    for _ in 0..100 {
+        sqlx::query(AssertSqlSafe(vacuum.clone())).execute(pool).await.unwrap();
+        let pages: i32 = sqlx::query_scalar(unmarked).bind(table).fetch_one(pool).await.unwrap();
+        if pages == 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("a hundred vacuums left pages of {table} unmarked: another session holds an older view");
+}
+
 // One text replaced in accounts of 9, 499 and 500 long kept ones beside others of `each`, vacuumed before each; none commits.
 async fn budget_prunes_beside(
     store: &PgStore,
@@ -1391,8 +1435,7 @@ async fn budget_prunes_beside(
     let mut reads = Vec::new();
     for plan in ["force_custom_plan", "force_generic_plan"] {
         for (name, size) in measured {
-            let leave_no_dead_entry = "vacuum (analyze, index_cleanup on) sync.text_revisions";
-            sqlx::query(leave_no_dead_entry).execute(pool).await.unwrap();
+            vacuum_whole(pool, "sync.text_revisions").await;
 
             let scope = probe_scope(name).key().clone();
             let added = kept(&scope, size + 1, "Biggest task");
@@ -1422,6 +1465,105 @@ async fn budget_prunes_beside(
                 entries_after.since(&entries),
                 rows_after - rows,
                 chunks_after.since(&chunks).replace(&toast, "TOAST")
+            ));
+        }
+    }
+    reads
+}
+
+// A text of 300 versions forgotten, alone, as another is replaced and with 200 more, beside accounts of `each`; none commits.
+async fn forgets_beside(store: &PgStore, pool: &PgPool, others: u64, each: u64) -> Vec<String> {
+    let card = store.registry().type_decl("card").unwrap();
+    let kept = |scope: &ScopeKey, n: u64, rev: u64| {
+        let id = RecordId::new(&Json::String(format!("card{n:05}").into())).unwrap();
+        let row = RowAddress::new(scope.clone(), RecordKey::new(card.id(), id));
+        let title = TextField::new(row, card.field("title").unwrap().id());
+        let key = RevisionKey::new(title, Seq::new(rev).unwrap());
+        let archived_at = EpochMs::new(1000 + rev).unwrap();
+        Revision::new(key, "Big task", Object::default(), archived_at)
+    };
+
+    let john = probe_scope("John Doe");
+    let mut batch = Batch::new();
+    for rev in 1..=300 {
+        batch.keep_revision(kept(john.key(), 1, rev));
+    }
+    for n in 2..=201 {
+        batch.keep_revision(kept(john.key(), n, 1));
+    }
+    batch.put_scope(john.clone());
+    store.maintain().await.unwrap().commit(batch).await.unwrap();
+
+    let users: Vec<u64> = (1..=others).collect();
+    for hundred in users.chunks(100) {
+        let mut batch = Batch::new();
+        for user in hundred {
+            let head = probe_scope(&format!("Other Doe {user:04}"));
+            for n in 1..=each {
+                batch.keep_revision(kept(head.key(), n, 1));
+            }
+            batch.put_scope(head);
+        }
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+
+    let whole_time = Duration::from_millis(u64::MAX);
+    let budget = RevisionBudget::new(10, 500, ByteCount::new(8 << 20), whole_time);
+    let forgotten = kept(john.key(), 1, 1).key().field().clone();
+    let added = kept(john.key(), 2, 301);
+    let forgotten_alone = || {
+        let mut batch = Batch::new();
+        batch.forget_text(forgotten.clone());
+        batch
+    };
+    let forgotten_beside_a_replaced_one = || {
+        let replaced = BTreeSet::from([added.key().field().clone()]);
+        let prune = BudgetPrune::new(budget, replaced, added.archived_at());
+        let mut batch = forgotten_alone();
+        batch.keep_revision(added.clone());
+        batch.prune_revisions(RevisionPrune::Within(prune));
+        batch
+    };
+    let all_forgotten = || {
+        let mut batch = Batch::new();
+        for n in 1..=201 {
+            batch.forget_text(kept(john.key(), n, 1).key().field().clone());
+        }
+        batch
+    };
+
+    let rows_read = "select sum(pg_stat_get_xact_tuples_fetched(indexrelid))::bigint
+                     from pg_index where indrelid = 'sync.text_revisions'::regclass";
+    let mut reads = Vec::new();
+    for plan in ["force_custom_plan", "force_generic_plan"] {
+        let measured = [
+            ("one text's 300 of 500", forgotten_alone()),
+            (
+                "one text's 300 of 500, another replaced",
+                forgotten_beside_a_replaced_one(),
+            ),
+            ("all 500 of 201 texts", all_forgotten()),
+        ];
+        for (name, batch) in measured {
+            vacuum_whole(pool, "sync.text_revisions").await;
+
+            let mut write = store.maintain().await.unwrap();
+            let set_plan = format!("set local plan_cache_mode = {plan}");
+            sqlx::query(AssertSqlSafe(set_plan)).execute(write.connection()).await.unwrap();
+            let entries = IndexReads::new(write.connection(), "sync", &["text_revisions"]).await;
+            let rows: i64 =
+                sqlx::query_scalar(rows_read).fetch_one(write.connection()).await.unwrap();
+            write.revisions().write(&batch).await.unwrap();
+            let entries_after =
+                IndexReads::new(write.connection(), "sync", &["text_revisions"]).await;
+            let rows_after: i64 =
+                sqlx::query_scalar(rows_read).fetch_one(write.connection()).await.unwrap();
+            write.rollback().await.unwrap();
+
+            reads.push(format!(
+                "{plan}, {name}: entries {}, rows {}",
+                entries_after.since(&entries),
+                rows_after - rows
             ));
         }
     }

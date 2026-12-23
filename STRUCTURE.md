@@ -61,8 +61,9 @@ services/
                             the crate pages, the rules of a page, its save and its signed-out claim; its
                             tests claim the share of journal's vectors those rules decide
   gym/                      Rust workspace of gym's backend, rewritten from backend/products/gym: the
-                            crate domain, the records, rules, commands and reads of training; its tests
-                            claim the server's share of the training reads
+                            crates domain, the records, rules, commands and reads of training, binding,
+                            gym on the sync library's ports, and storage, its PostgreSQL tables; its
+                            tests claim the server's share of the training reads and gym's sync corpus
 tools/                     standalone operational tools
   lift-import/              imports Lift training history over the gym API
   resend-webhook-probe/     sends a signed synthetic bounce to verify webhook configuration
@@ -82,7 +83,8 @@ room machinery.
   `platform/infra/main.cpp` builds dependencies and mounts routes. Roadmap and gym also implement
   `ToolHost`; `CompositeToolHost` filters their MCP tools by the caller's grant.
 - **Web:** `shell/products.js` composes product route tables and settings sections. Shared settings
-  and marketing surfaces consume that registry. Showcase reaches a product only through its
+  and marketing surfaces consume that registry, and `shell/replicas.js` builds the browser's sync stores
+  from the rails each product declares there. Showcase reaches a product only through its
   `showcase.js` entry point; `test/shell-boundaries` checks those imports.
 - **Native:** Android products depend on `:platform`; Android implements gym. Each phone holds a
   sync engine client, which names no product, and the domain kit with the product domains on it.
@@ -107,7 +109,7 @@ Raw design tokens are mirrored in `web/src/styles/tokens/` and
 | `analytics.yml` | on a change to the analytics service, its database's provisioning or what it reads (`packages/api-contract/ai`, `backend/db/schema.sql`): check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which read the AI door's shared example with the service's own adapter and check the AI's shared pools keep one name for each kind; analytics database isolation; the backend reader, which on a database built from `schema.sql` gets every function's count and no table, and fails on a dropped or renamed column a function reads; build its image and run it hardened until it holds its lock, turns healthy and stops on SIGTERM |
 | `roadmap.yml` | on a change to the roadmap service, the sync-server library it builds against, its database's provisioning or its block in the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which claim the server's read vectors in `packages/api-contract/roadmap/domain` and the sync corpus's credentials vectors; build its image and run it until it creates and claims its store, turns healthy, answers an address past its rate `429` and stops on SIGTERM; roadmap database isolation; run the image as the production compose file does, its internal listener answering on `internal-doors` alone |
 | `journal.yml` | on a change to the journal service or the vectors it claims: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which claim a page's rules in `packages/api-contract/journal/domain` and in the sync corpus's journal vectors |
-| `gym.yml` | on a change to the gym service or the vectors it claims: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which claim the server's share of `packages/api-contract/gym/domain/training-reads.json` |
+| `gym.yml` | on a change to the gym service, the sync-server library it builds against or the vectors it claims: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which need PostgreSQL and Node: they claim the server's share of `packages/api-contract/gym/domain/training-reads.json`, gym's sync corpus and the hashes of its receipts in `packages/api-contract/gym/sync`, and replay random histories against the JS reference |
 | `ops-ci.yml` | on a change to a script the ops workflows run on the production host: test it on synthetic data, reaching no server |
 | `tools.yml` | run the Lift importer suite |
 | `contract.yml` | check the sync corpus is what the JS reference generates; run the reference's tests and a fixed-seed replay fuzz |

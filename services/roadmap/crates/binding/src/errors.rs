@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
+use domain::PRODUCT;
 use domain::errors::{
     AccountError, CommandRefusal, FolderError, Refusal as DomainRefusal, RoadmapError,
 };
@@ -10,7 +11,7 @@ use sync_core::errors::JsonError;
 use sync_core::errors::RegistryError;
 use sync_core::json::Json;
 use sync_server::errors::ProductCodeError;
-use sync_server::errors::{AdapterReport, BindingError, FaultCause, RuleError, StoreFault};
+use sync_server::errors::{BindingError, RuleError, StoreFault};
 use sync_server::ports::store::RowAddress;
 use sync_server::refusal::{ProductCode, Refusal, RefusalCode};
 
@@ -19,16 +20,6 @@ use sync_server::refusal::{ProductCode, Refusal, RefusalCode};
 pub enum BindError {
     NotJson(JsonError),
     Registry(RegistryError),
-    NoType(&'static str),
-    NoField {
-        type_name: &'static str,
-        field: &'static str,
-    },
-    UndecodedType(Box<str>),
-    UndecodedField {
-        type_name: &'static str,
-        field: Box<str>,
-    },
     RefParent {
         type_name: &'static str,
         field: &'static str,
@@ -61,24 +52,6 @@ impl fmt::Display for BindError {
         match self {
             Self::NotJson(error) => write!(formatter, "the registry is not JSON: {error}"),
             Self::Registry(error) => write!(formatter, "the registry does not load: {error}"),
-            Self::NoType(type_name) => {
-                write!(
-                    formatter,
-                    "the registry declares no type {type_name:?}, which roadmap reads"
-                )
-            }
-            Self::NoField { type_name, field } => write!(
-                formatter,
-                "the registry's {type_name:?} declares no field {field:?}, which roadmap reads"
-            ),
-            Self::UndecodedType(type_name) => write!(
-                formatter,
-                "the registry declares a type {type_name:?}, which roadmap does not decode"
-            ),
-            Self::UndecodedField { type_name, field } => write!(
-                formatter,
-                "the registry's {type_name:?} declares a field {field:?}, which roadmap does not decode"
-            ),
             Self::RefParent { type_name, field } => write!(
                 formatter,
                 "the registry's {type_name:?} field {field:?} is its type's parent, which the store finds children by, and roadmap reads records by it as a ref"
@@ -128,12 +101,12 @@ impl From<ProductCodeError> for BindError {
     }
 }
 
-// A stored or written value the domain does not take: the row it sits in, the field, and the value.
+// A stored or written value the domain does not take: the row it sits in, the field, and the value's kind alone.
 #[derive(Debug)]
 pub struct CodecError {
     row: RowAddress,
     field: &'static str,
-    value: Option<Json>,
+    held: Option<&'static str>,
 }
 
 impl CodecError {
@@ -141,7 +114,7 @@ impl CodecError {
         Self {
             row,
             field,
-            value: value.cloned(),
+            held: value.map(Json::kind),
         }
     }
 }
@@ -150,12 +123,11 @@ impl fmt::Display for CodecError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let scope = self.row.scope().as_str();
         let id = self.row.key().id().canonical().as_str();
-        match &self.value {
-            Some(value) => write!(
+        match self.held {
+            Some(held) => write!(
                 formatter,
-                "{scope} {id}: {} holds {}, which roadmap does not read",
-                self.field,
-                value.kind()
+                "{scope} {id}: {} holds {held}, which roadmap does not read",
+                self.field
             ),
             None => write!(
                 formatter,
@@ -170,8 +142,7 @@ impl Error for CodecError {}
 
 impl From<CodecError> for StoreFault {
     fn from(error: CodecError) -> Self {
-        let report = AdapterReport::new("roadmap", &error.to_string());
-        StoreFault::Fault(FaultCause::Adapter(report))
+        StoreFault::adapter(PRODUCT, &error)
     }
 }
 
@@ -293,10 +264,7 @@ impl From<StoredAccountError> for StoreFault {
             StoredAccountError::Codec(error) => StoreFault::from(error),
             StoredAccountError::Roadmap(_)
             | StoredAccountError::Account(_)
-            | StoredAccountError::Folders(_) => {
-                let report = AdapterReport::new("roadmap", &error.to_string());
-                StoreFault::Fault(FaultCause::Adapter(report))
-            }
+            | StoredAccountError::Folders(_) => StoreFault::adapter(PRODUCT, &error),
         }
     }
 }
@@ -414,3 +382,36 @@ impl fmt::Display for SubtreeRefusal {
 }
 
 impl Error for SubtreeRefusal {}
+
+#[cfg(test)]
+mod tests {
+    use sync_core::id::{RecordId, RecordKey};
+
+    use super::*;
+    use crate::binding::RoadmapBinding;
+    use crate::codec::RoadmapType;
+
+    #[test]
+    fn a_value_the_domain_does_not_take_is_told_by_its_kind_and_never_quoted() {
+        let binding = RoadmapBinding::new().unwrap();
+        let codec = binding.codec();
+        let meta = RecordKey::new(
+            codec.type_decl(RoadmapType::Meta).id(),
+            RecordId::named("meta"),
+        );
+        let tree = TreeId::new("t_0000000000000001").unwrap();
+        let row = RowAddress::new(codec.tree_scope(tree), meta);
+        let title = Json::String("John Doe's title".into());
+
+        let unread = CodecError::new(row.clone(), "ord", Some(&title));
+
+        assert_eq!(
+            unread.to_string(),
+            r#"tree:t_0000000000000001 "meta": ord holds a string, which roadmap does not read"#
+        );
+        assert_eq!(
+            format!("{unread:?}"),
+            format!(r#"CodecError {{ row: {row:?}, field: "ord", held: Some("a string") }}"#)
+        );
+    }
+}

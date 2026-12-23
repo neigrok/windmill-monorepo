@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use domain::PRODUCT;
 use domain::changes::{Change, Changes};
 use domain::coach::{
     CoachMessage, CoachProposal, CoachThread, CoachWriteFate, MessageRole, MessageState, Payload,
@@ -27,7 +28,7 @@ use sync_core::declarations::types::TypeDecl;
 use sync_core::delta::{Delta, TextBase, TextWrite};
 use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{
-    AccountId, ProductName, RecordId, RecordKey, ScopeKey, ScopePlace, TreeId as ScopeTree, TypeId,
+    AccountId, RecordId, RecordKey, ScopeKey, ScopePlace, TreeId as ScopeTree, TypeId,
 };
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
@@ -39,7 +40,8 @@ use sync_core::stamp::{Actor, Stamp};
 use sync_core::versions::Slot;
 use sync_server::ports::inverse::Evidence;
 use sync_server::ports::product::{
-    CommandDelta, Effects, IntentDelta, IntentView, ServerDelta, WriteEntry, WriteStamp,
+    CommandDelta, Effects, IntentDelta, IntentView, ProductType, ServerDelta, TypeTable,
+    WriteEntry, WriteStamp,
 };
 use sync_server::ports::store::RowAddress;
 
@@ -65,8 +67,8 @@ pub enum RoadmapType {
     CoachWriteFate,
 }
 
-impl RoadmapType {
-    pub const ALL: [RoadmapType; 15] = [
+impl ProductType for RoadmapType {
+    const ALL: &'static [RoadmapType] = &[
         RoadmapType::Tree,
         RoadmapType::Folder,
         RoadmapType::Meta,
@@ -84,7 +86,7 @@ impl RoadmapType {
         RoadmapType::CoachWriteFate,
     ];
 
-    pub fn name(self) -> &'static str {
+    fn name(self) -> &'static str {
         match self {
             RoadmapType::Tree => "tree",
             RoadmapType::Folder => "folder",
@@ -104,8 +106,7 @@ impl RoadmapType {
         }
     }
 
-    // Every field of the type, each resolved when the codec is built.
-    pub fn fields(self) -> &'static [&'static str] {
+    fn fields(self) -> &'static [&'static str] {
         match self {
             RoadmapType::Tree => &["parent", "folder"],
             RoadmapType::Folder => &["name", "guide"],
@@ -164,7 +165,9 @@ impl RoadmapType {
             RoadmapType::CoachWriteFate => &["messageId", "receipt", "fate", "code"],
         }
     }
+}
 
+impl RoadmapType {
     pub fn overlay_record(self) -> Option<OverlayRecord> {
         match self {
             RoadmapType::Progress => Some(OverlayRecord::Progress),
@@ -402,8 +405,7 @@ impl StoredStamps {
     }
 
     pub fn keep(&mut self, scope: &ScopeKey, row: &Row) {
-        let key = RecordKey::new(row.record().type_decl().id(), row.id().clone());
-        let address = RowAddress::new(scope.clone(), key);
+        let address = RowAddress::new(scope.clone(), row.key());
         let lattices = row.record().lattices();
 
         if let Some(born) = lattices.born() {
@@ -426,53 +428,14 @@ impl StoredStamps {
 
 // The one place that knows both shapes: engine records and deltas, and domain records and changes.
 pub struct RecordCodec {
-    registry: Arc<Registry>,
-    types: BTreeMap<RoadmapType, Arc<TypeDecl>>,
-    by_id: BTreeMap<TypeId, RoadmapType>,
-    product: ProductName,
+    types: TypeTable<RoadmapType>,
 }
 
 impl RecordCodec {
     pub fn new(registry: Arc<Registry>) -> Result<Self, BindError> {
         // Every type and field the registry holds is one the codec decodes, so no row it meets is of an unknown type.
-        for decl in registry.types() {
-            let named = RoadmapType::ALL.into_iter().find(|known| known.name() == decl.name());
-            let Some(roadmap_type) = named else {
-                return Err(BindError::UndecodedType(decl.name().into()));
-            };
-            for field in decl.fields() {
-                if !roadmap_type.fields().contains(&field.name()) {
-                    return Err(BindError::UndecodedField {
-                        type_name: roadmap_type.name(),
-                        field: field.name().into(),
-                    });
-                }
-            }
-        }
-
-        let mut types = BTreeMap::new();
-        let mut by_id = BTreeMap::new();
-        for roadmap_type in RoadmapType::ALL {
-            let type_name = roadmap_type.name();
-            let decl = registry.type_decl(type_name).ok_or(BindError::NoType(type_name))?;
-            for &field in roadmap_type.fields() {
-                if decl.field(field).is_none() {
-                    return Err(BindError::NoField { type_name, field });
-                }
-            }
-            by_id.insert(decl.id(), roadmap_type);
-            types.insert(roadmap_type, Arc::clone(decl));
-        }
-
-        let Ok(product) = ProductName::new("roadmap") else {
-            unreachable!("roadmap is a product name");
-        };
-        let codec = Self {
-            registry,
-            types,
-            by_id,
-            product,
-        };
+        let types = TypeTable::new(PRODUCT, registry)?;
+        let codec = Self { types };
 
         for link in RoadmapLink::ALL {
             let field = codec.field(link.roadmap_type(), link.field());
@@ -485,25 +448,19 @@ impl RecordCodec {
 
     // The registry every declaration the codec holds was resolved under.
     pub fn registry(&self) -> &Registry {
-        &self.registry
+        self.types.registry()
     }
 
     pub fn registry_fingerprint(&self) -> RegistryFingerprint {
-        self.registry.fingerprint()
+        self.registry().fingerprint()
     }
 
     pub fn type_decl(&self, roadmap_type: RoadmapType) -> &Arc<TypeDecl> {
-        let Some(decl) = self.types.get(&roadmap_type) else {
-            unreachable!("every type was resolved when the codec was built");
-        };
-        decl
+        self.types.type_decl(roadmap_type)
     }
 
     fn field(&self, roadmap_type: RoadmapType, name: &'static str) -> &FieldDecl {
-        let Some(field) = self.type_decl(roadmap_type).field(name) else {
-            unreachable!("every field the codec names was resolved when it was built");
-        };
-        field
+        self.types.field(roadmap_type, name)
     }
 
     // A field roadmap reads its type's records by, which the store finds through its index.
@@ -522,10 +479,7 @@ impl RecordCodec {
     }
 
     pub fn roadmap_type(&self, type_decl: &TypeDecl) -> RoadmapType {
-        let Some(roadmap_type) = self.by_id.get(&type_decl.id()) else {
-            unreachable!("the engine holds the types of the registry the binding was built with");
-        };
-        *roadmap_type
+        self.types.product_type(type_decl.id())
     }
 
     // The engine's id of a domain account; none for one the engine cannot name, which holds nothing.
@@ -534,10 +488,7 @@ impl RecordCodec {
     }
 
     pub fn account_scope(&self, account: &AccountId) -> ScopeKey {
-        ScopeKey::named(&ScopePlace::Product {
-            account: account.clone(),
-            product: self.product.clone(),
-        })
+        self.types.account_scope(account)
     }
 
     pub fn tree_scope(&self, tree: TreeId) -> ScopeKey {
@@ -2082,10 +2033,7 @@ impl RecordCodec {
     }
 
     pub fn roadmap_type_id(&self, type_id: TypeId) -> RoadmapType {
-        let Some(roadmap_type) = self.by_id.get(&type_id) else {
-            unreachable!("the codec addresses only the registry's types");
-        };
-        *roadmap_type
+        self.types.product_type(type_id)
     }
 
     fn value<'r, R: Registers>(

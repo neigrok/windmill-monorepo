@@ -133,6 +133,7 @@ bundle.
 | `server/push.js`, `server/pull.js`, `server/requests.js` | §6.2 and §6.6, §6.7 and §6.8 and §9.2, §6.3 |
 | `probe/product.js` | the probe's product rules (its Appendix A) |
 | `gym/product.js` | gym's product rules and R118 metadata (A.2) |
+| `gym/rails.js` | those rules as gym's own service judges them, from version 17: a create carries every register gym reads its record by |
 | `journal/product.js` | journal's whole-page save and claim rules, content clock and audit pruning (A.3) |
 | `journal/client.js` | durable pending-claim edits and result/covering-pull reconciliation before a newer-stamped save (A.3) |
 | `roadmap/product.js` | roadmap's server rules (A.1): its commands and their inverses, a change's revival, a root's visibility and its branch's reach, a roadmap's death with its subtrees, its pointer steps and Coach's records about it, the owner's workspace and Coach's records |

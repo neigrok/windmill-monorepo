@@ -13,7 +13,7 @@ use crate::line::Operation;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShareRefusal {
     ClientExchanges,
-    ClientHeld { asked: ByteCount },
+    ClientHeld { asked: ByteCount, bound: ByteCount },
     DoorsHeld { asked: ByteCount, bound: ByteCount },
 }
 
@@ -35,11 +35,11 @@ impl fmt::Display for ShareRefusal {
                 "its client has {} exchanges under way already",
                 Allowance::CLIENT_EXCHANGES
             ),
-            Self::ClientHeld { asked } => write!(
+            Self::ClientHeld { asked, bound } => write!(
                 formatter,
                 "its client would hold {} bytes of the {} it may",
                 asked.get(),
-                Allowance::CLIENT_HELD.get()
+                bound.get()
             ),
             Self::DoorsHeld { asked, bound } => write!(
                 formatter,

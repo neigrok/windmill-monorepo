@@ -169,36 +169,24 @@ pub async fn with_postgres<T>(
     test_name: &str,
     test: impl AsyncFnOnce(&sync_conformance::postgres::InPostgres) -> T,
 ) -> T {
-    use std::env;
-    use std::panic::{AssertUnwindSafe, resume_unwind};
-    use std::process;
     use std::sync::Arc;
 
-    use futures_util::FutureExt;
-    use sqlx::postgres::PgConnectOptions;
-    use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection};
     use sync_conformance::postgres::InPostgres;
+    use sync_conformance::scratch_database::ScratchDatabase;
 
-    let maintenance: PgConnectOptions =
-        env::var("ROADMAP_TEST_DATABASE_URL").unwrap().parse().unwrap();
-    let name = format!("roadmap_pg_test_{test_name}_{}", process::id());
-    let mut admin = PgConnection::connect_with(&maintenance).await.unwrap();
-    admin.execute(AssertSqlSafe(format!("create database {name}"))).await.unwrap();
+    let name = format!("roadmap_pg_test_{test_name}");
+    let database = ScratchDatabase::new("ROADMAP_TEST_DATABASE_URL", &name).await.unwrap();
 
-    let outcome = AssertUnwindSafe(async {
-        let registry = Arc::clone(RoadmapBinding::new().unwrap().registry());
-        let stores = InPostgres::new(&maintenance.clone().database(&name), registry).await.unwrap();
-        let tested = test(&stores).await;
-        stores.close().await;
-        tested
-    })
-    .catch_unwind()
-    .await;
+    database
+        .lend(async |options| {
+            let registry = Arc::clone(RoadmapBinding::new().unwrap().registry());
+            let stores = InPostgres::new(options, registry).await.unwrap();
 
-    let drop = format!("drop database if exists {name} with (force)");
-    admin.execute(AssertSqlSafe(drop)).await.unwrap();
-    match outcome {
-        Ok(tested) => tested,
-        Err(panic) => resume_unwind(panic),
-    }
+            let tested = test(&stores).await;
+
+            stores.close().await;
+            tested
+        })
+        .await
+        .unwrap()
 }

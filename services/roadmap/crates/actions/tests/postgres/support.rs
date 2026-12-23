@@ -1,7 +1,4 @@
-use std::env;
-use std::panic::{AssertUnwindSafe, resume_unwind};
 use std::path::PathBuf;
-use std::process;
 use std::sync::Arc;
 
 use actions::calls::{CallPlace, PlannedCalls, ServerCalls};
@@ -16,9 +13,8 @@ use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
 use binding::rules::RoadmapRules;
 use domain::ids::{AccountId, RequestId, TreeId};
 use domain::time::EpochMillis;
-use futures_util::FutureExt;
+use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection, PgPool};
 use storage::activity::PgActivity;
 use storage::batch::PgBatchWriter;
 use storage::forks::PgForks;
@@ -29,6 +25,7 @@ use sync_conformance::families::admit::AdmitProduct;
 use sync_conformance::families::corpus_engine::CorpusEngine;
 use sync_conformance::names::CorpusPath;
 use sync_conformance::postgres::InPostgres;
+use sync_conformance::scratch_database::ScratchDatabase;
 use sync_core::clock::EpochMs;
 use sync_core::id::AccountId as EngineAccount;
 use sync_core::json::Json;
@@ -152,35 +149,28 @@ pub async fn with_postgres<T>(
     test_name: &str,
     test: impl AsyncFnOnce(&InPostgres, &PgPool, &PgConnectOptions) -> T,
 ) -> T {
-    let maintenance: PgConnectOptions =
-        env::var("ROADMAP_TEST_DATABASE_URL").unwrap().parse().unwrap();
-    let name = format!("roadmap_pg_test_{test_name}_{}", process::id());
-    let mut admin = PgConnection::connect_with(&maintenance).await.unwrap();
-    admin.execute(AssertSqlSafe(format!("create database {name}"))).await.unwrap();
+    let name = format!("roadmap_pg_test_{test_name}");
+    let database = ScratchDatabase::new("ROADMAP_TEST_DATABASE_URL", &name).await.unwrap();
 
-    let outcome = AssertUnwindSafe(async {
-        let options = maintenance.clone().database(&name);
-        let registry = Arc::clone(RoadmapBinding::new().unwrap().registry());
-        let stores = InPostgres::new(&options, registry).await.unwrap();
-        let tables =
-            PgPoolOptions::new().max_connections(4).connect_with(options.clone()).await.unwrap();
-        MIGRATOR.run(&tables).await.unwrap();
+    database
+        .lend(async |options| {
+            let registry = Arc::clone(RoadmapBinding::new().unwrap().registry());
+            let stores = InPostgres::new(options, registry).await.unwrap();
+            let tables = PgPoolOptions::new()
+                .max_connections(4)
+                .connect_with(options.clone())
+                .await
+                .unwrap();
+            MIGRATOR.run(&tables).await.unwrap();
 
-        let tested = test(&stores, &tables, &options).await;
+            let tested = test(&stores, &tables, options).await;
 
-        tables.close().await;
-        stores.close().await;
-        tested
-    })
-    .catch_unwind()
-    .await;
-
-    let drop = format!("drop database if exists {name} with (force)");
-    admin.execute(AssertSqlSafe(drop)).await.unwrap();
-    match outcome {
-        Ok(tested) => tested,
-        Err(panic) => resume_unwind(panic),
-    }
+            tables.close().await;
+            stores.close().await;
+            tested
+        })
+        .await
+        .unwrap()
 }
 
 // Ann's roadmaps 1 to `count`, each public, of one step, and one more of hers, t_0000000000000fff, private.

@@ -201,14 +201,14 @@ impl<T: ToolCalls> PlannedCalls for EngineCalls<T> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeMap;
     use std::future;
     use std::num::NonZeroUsize;
     use std::pin::pin;
 
     use actions::calls::CallCeiling;
     use binding::binding::RoadmapBinding;
-    use binding::calls::edit::{EditCall, EditedTree};
+    use binding::calls::edit::EditCall;
     use binding::calls::fork::ForkCall;
     use binding::calls::planned::LandedAdmits;
     use binding::errors::{CallRefusal, StoredRefusal};
@@ -316,9 +316,7 @@ mod tests {
         );
 
         let john = AccountId::new("u-john-doe");
-        let tree = TreeId::new("t_0000000000000001").unwrap();
-        let edited = EditedTree::new(tree, true, BTreeSet::new());
-        let call = Arc::new(EditCall::declined(&codec, "update_nodes", "{}", &edited));
+        let call = Arc::new(EditCall::declined("update_nodes", "{}"));
 
         let first = PlannedCalls::call(&calls, &john, None, Arc::clone(&call));
         let hung_up_while_its_work_ran = tokio::select! {

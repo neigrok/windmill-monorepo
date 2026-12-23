@@ -652,8 +652,8 @@ roadmap that does not exist, deliberately.
 
 ## 6. Point the frontend at it
 
-Nothing to swap. `HttpTreeRepository` takes its base URL from `web/src/shell/apiBase.js`, which
-resolves to `http://localhost:8088` outside a production build. Run the server on `:8088`, then
+Nothing to swap. `HttpTreeRepository` takes its base URL from `web/src/products/roadmap/rails.js`, which
+falls back to `web/src/shell/apiBase.js`'s, `http://localhost:8088` outside a production build. Run the server on `:8088`, then
 `cd ../web && npm run dev`. `VITE_API_BASE_URL` overrides.
 
 ## 7. Tests

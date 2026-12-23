@@ -2,15 +2,13 @@ use std::collections::BTreeMap;
 use std::env;
 use std::io;
 use std::net::SocketAddr;
-use std::panic::{AssertUnwindSafe, resume_unwind};
-use std::process;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::Json;
 use axum::http::StatusCode;
 use axum::routing::{post, put};
-use futures_util::{FutureExt, StreamExt};
+use futures_util::StreamExt;
 use reqwest::{Method, RequestBuilder};
 use serde_json::{Value, json};
 use server::clock::WallClock;
@@ -18,8 +16,8 @@ use server::config::{Config, Variables};
 use server::errors::RunError;
 use server::service::Service;
 use server::telemetry::Telemetry;
-use sqlx::postgres::PgConnectOptions;
-use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection};
+use sqlx::{AssertSqlSafe, PgConnection};
+use sync_conformance::scratch_database::ScratchDatabase;
 use sync_server::ports::clock::Clock;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
@@ -37,26 +35,18 @@ use url::Url;
 
 // A database beside ROADMAP_TEST_DATABASE_URL's for one test, by its URL, dropped even if the test fails.
 pub async fn with_database(test_name: &str, test: impl AsyncFnOnce(&str)) {
-    let maintenance = env::var("ROADMAP_TEST_DATABASE_URL")
-        .expect("ROADMAP_TEST_DATABASE_URL names the database to create test databases beside");
-    let name = format!("roadmap_pg_test_{test_name}_{}", process::id());
-    let mut database_url = Url::parse(&maintenance).unwrap();
-    database_url.set_path(&format!("/{name}"));
-    let admin_options: PgConnectOptions = maintenance.parse().unwrap();
-    let mut admin = PgConnection::connect_with(&admin_options).await.unwrap();
+    let variable = "ROADMAP_TEST_DATABASE_URL";
+    let name = format!("roadmap_pg_test_{test_name}");
+    let database = ScratchDatabase::new(variable, &name).await.unwrap();
 
-    let outcome = AssertUnwindSafe(async {
-        admin.execute(AssertSqlSafe(format!("create database {name}"))).await.unwrap();
-        test(database_url.as_str()).await;
-    })
-    .catch_unwind()
-    .await;
-
-    let drop = format!("drop database if exists {name} with (force)");
-    admin.execute(AssertSqlSafe(drop)).await.unwrap();
-    if let Err(panic) = outcome {
-        resume_unwind(panic);
-    }
+    database
+        .lend(async |options| {
+            let mut database_url = Url::parse(&env::var(variable).unwrap()).unwrap();
+            database_url.set_path(&format!("/{}", options.get_database().unwrap()));
+            test(database_url.as_str()).await;
+        })
+        .await
+        .unwrap();
 }
 
 // What a replica of the account pushes, through the token it resolves by: its intents, numbered from 1.
@@ -162,6 +152,10 @@ impl Served {
             stop,
             task,
         }
+    }
+
+    pub fn public_address(&self) -> SocketAddr {
+        self.public
     }
 
     pub fn public_url(&self, path: &str) -> String {

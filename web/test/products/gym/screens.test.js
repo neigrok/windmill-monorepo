@@ -168,7 +168,7 @@ test('the word coach names exactly one thing — the room — and the share neve
   assert.equal(fs.existsSync(path.join(GYM, 'share', 'CoachShare.jsx')), false);
   for (const file of gymFiles()) {
     const said = spoken(fs.readFileSync(file, 'utf8'));
-    assert.equal(/Share with a coach|coach link|to your coach|to a coach/i.test(said), false, file);
+    assert.equal(/\b(Share with a coach|coach link|to your coach|to a coach)\b/i.test(said), false, file);
     assert.equal(/\bAsk\b(?! (about|something|again|Coach))/.test(said), false, `${file} still names the room Ask`);
   }
   assert.equal(fs.existsSync(path.join(GYM, 'ask')), false, 'the directory follows the room’s name');

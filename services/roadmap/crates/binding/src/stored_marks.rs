@@ -3,7 +3,6 @@ use std::sync::Arc;
 use domain::ids::{AccountId as DomainAccount, TreeId};
 use domain::records::Mark;
 use domain::time::EpochMillis;
-use sync_core::id::RecordKey;
 use sync_server::ports::store::{ReadTransaction, RowAddress};
 
 use crate::codec::{RecordCodec, RoadmapType};
@@ -30,8 +29,7 @@ impl StoredMarks {
 
         let mut marks = Vec::new();
         for row in rows.iter().filter(|row| row.record().is_alive()) {
-            let key = RecordKey::new(row.record().type_decl().id(), row.id().clone());
-            let address = RowAddress::new(overlay.clone(), key);
+            let address = RowAddress::new(overlay.clone(), row.key());
             let mark = codec.mark(&address, row.record())?;
             marks.push(mark.with_recorded_at(EpochMillis::new(row.ru().get())));
         }

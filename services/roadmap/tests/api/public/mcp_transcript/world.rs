@@ -20,7 +20,7 @@ use domain::gallery::Fork;
 use domain::ids::{AccountId, GestureId, TreeId, TreeSeq};
 use domain::plans::planned::{Caller, Grant};
 use domain::repositories::{ActivityRepository, BatchWriter, ForkRepository};
-use mcp::protocol::{Endpoint, Posted, TransportHeaders};
+use mcp::protocol::{Endpoint, Messages, Posted, TransportHeaders};
 use mcp::sessions::{CredentialKey, Holder};
 use serde_json::{Value, json};
 use server::engine_calls::EngineCalls;
@@ -59,6 +59,7 @@ type Calls = EngineCalls<
 // The fixture's world served as the service serves it, over the memory store: its engine, calls, edits and endpoint.
 pub struct World {
     endpoint: Endpoint<StoreReads<SharedStore>, StoreEdits<SharedStore, Calls>>,
+    clock: Arc<SteppedClock>,
 }
 
 impl World {
@@ -139,9 +140,11 @@ impl World {
         let reads = StoreReads::new(door_store, codec);
         let world = World {
             endpoint: Endpoint::new(reads, edits, AppOrigin::new(fixture.app_origin())),
+            clock: Arc::clone(&clock),
         };
 
         for roadmap in fixture.roadmaps() {
+            clock.start_at(roadmap.created_at());
             ids.start_at(roadmap.id());
             world.found(roadmap).await;
         }
@@ -189,6 +192,7 @@ impl World {
         let mut answers = Vec::new();
         for step in transcript.steps() {
             answers.push(world.answer(step.caller(), step.method(), step.params()).await);
+            world.clock.advance();
         }
         answers
     }
@@ -203,8 +207,8 @@ impl World {
 
         let initialize = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}});
         let no_headers = TransportHeaders::new(None, None).unwrap();
-        let body = initialize.to_string();
-        let opening = self.endpoint.post(&holder, &caller, &no_headers, body.as_bytes(), now);
+        let sent = Messages::new(initialize.to_string().as_bytes()).unwrap();
+        let opening = self.endpoint.post(&holder, &caller, &no_headers, &sent, now);
         let Posted::Answered {
             opened: Some(session),
             ..
@@ -215,8 +219,8 @@ impl World {
 
         let request = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
         let headers = TransportHeaders::new(Some(session.as_str().as_bytes()), None).unwrap();
-        let body = request.to_string();
-        let posting = self.endpoint.post(&holder, &caller, &headers, body.as_bytes(), now);
+        let sent = Messages::new(request.to_string().as_bytes()).unwrap();
+        let posting = self.endpoint.post(&holder, &caller, &headers, &sent, now);
         let Posted::Answered { body, .. } = posting.await.unwrap() else {
             panic!("{method} was not answered");
         };
@@ -261,28 +265,32 @@ impl Store for SharedStore {
     }
 }
 
-// The fixture's clock: each reading is one step after the one before it.
+// The fixture's clock: it stands while a call runs, and the replay moves it a step on after each.
 struct SteppedClock {
-    next: AtomicU64,
+    now_ms: AtomicU64,
     step_ms: u64,
 }
 
 impl SteppedClock {
     fn new(step_ms: u64) -> Self {
         Self {
-            next: AtomicU64::new(step_ms),
+            now_ms: AtomicU64::new(0),
             step_ms,
         }
     }
 
     fn start_at(&self, now_ms: u64) {
-        self.next.store(now_ms, Ordering::SeqCst);
+        self.now_ms.store(now_ms, Ordering::SeqCst);
+    }
+
+    fn advance(&self) {
+        self.now_ms.fetch_add(self.step_ms, Ordering::SeqCst);
     }
 }
 
 impl Clock for SteppedClock {
     fn now(&self) -> EpochMs {
-        EpochMs::new(self.next.fetch_add(self.step_ms, Ordering::SeqCst)).unwrap()
+        EpochMs::new(self.now_ms.load(Ordering::SeqCst)).unwrap()
     }
 }
 

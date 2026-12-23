@@ -11,12 +11,14 @@ on:
       - '.github/workflows/ops-ci.yml'
       - '.github/workflows/ops-gym-journal-census.yml'
       - 'backend/db/schema.sql'
+      - 'backend/products/journal/domain/Page.h'
   pull_request:
     paths:
       - '.github/ops/**'
       - '.github/workflows/ops-ci.yml'
       - '.github/workflows/ops-gym-journal-census.yml'
       - 'backend/db/schema.sql'
+      - 'backend/products/journal/domain/Page.h'
   workflow_dispatch:
 
 permissions:
@@ -52,3 +54,19 @@ jobs:
       - uses: actions/checkout@v5
       - name: The census counts what is there, and can neither write, wait nor leak
         run: python3 .github/ops/gym_journal_census_test.py --maintenance-db postgresql://postgres:ci@127.0.0.1:5432/postgres
+
+  journal-emptied-pages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: [5432:5432]
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Only what emptied pages left is counted and erased
+        run: python3 .github/ops/journal_emptied_pages_test.py --maintenance-db postgresql://postgres:ci@127.0.0.1:5432/postgres

@@ -1,7 +1,7 @@
 {
-  "roadmap.home.resume": "Continuar {name} →",
-  "roadmap.home.start": "Empezar tu árbol →",
-  "roadmap.landing.firstTreeInBrowser": "No necesitas cuenta: tu primer árbol se guarda en tu navegador.",
+  "roadmap.home.resume": "Seguir con {name} →",
+  "roadmap.home.start": "Empezar tu roadmap →",
+  "roadmap.landing.firstTreeInBrowser": "No hace falta cuenta: tu primer roadmap se guarda en tu navegador.",
   "roadmap.ago.minutes": "{count, plural, one {hace # minuto} many {hace # de minutos} other {hace # minutos}}",
   "roadmap.ago.hours": "{count, plural, one {hace # hora} many {hace # de horas} other {hace # horas}}",
   "roadmap.ago.days": "{count, plural, one {hace # día} many {hace # de días} other {hace # días}}",
