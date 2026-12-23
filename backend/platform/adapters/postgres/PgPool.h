@@ -14,7 +14,7 @@
 
 namespace wm {
 
-// Every connection stayed borrowed past the acquire timeout. Transient to the sync engine (§6.6).
+// Every connection stayed borrowed past the acquire timeout.
 struct PgPoolExhausted : std::runtime_error {
   using std::runtime_error::runtime_error;
 };

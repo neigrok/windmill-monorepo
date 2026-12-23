@@ -39,11 +39,6 @@ std::optional<FeatureAnswer> AiConsent::answer(AiFeature feature) const {
   return stored->second;
 }
 
-bool AiConsent::isOn(AiFeature feature) const {
-  const std::optional<FeatureAnswer> stored = answer(feature);
-  return stored && stored->answer == AiAnswer::on;
-}
-
 std::optional<FeatureAnswer> AiConsent::replacement(AiFeature feature, FeatureAnswer given, UnixMs nowMs) const {
   if (given.answeredAtMs > nowMs + kAnsweredAheadMs) given.answeredAtMs = nowMs;
 
@@ -51,10 +46,6 @@ std::optional<FeatureAnswer> AiConsent::replacement(AiFeature feature, FeatureAn
   if (stored && given.answeredAtMs <= stored->answeredAtMs) return std::nullopt;
 
   return given;
-}
-
-bool AiConsent::turnsOn(AiFeature feature, const FeatureAnswer& replacement) const {
-  return replacement.answer == AiAnswer::on && !isOn(feature);
 }
 
 }

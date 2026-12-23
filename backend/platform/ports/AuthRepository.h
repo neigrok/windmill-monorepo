@@ -30,15 +30,15 @@ struct StoredSignInCode {
   std::string forkSource;
 };
 
-// `id` is the session's public handle, which the revoke endpoint and credential resolution name it by.
+// `id` is the session's public handle, which GET /v1/me, the revoke endpoint and credential resolution name it by.
 struct StoredSession {
   std::string id;
+  std::string digest;
   UserId user;
   UnixMs expiresAt = 0;
-  // The replicas the session last pushed for (SessionReplicas): the platform's sync, roadmap's and journal's. Each nullopt
-  // before its first.
-  std::optional<std::string> syncReplica;
+  // The replica the session last pushed each product for (SessionReplicas), each nullopt before its first.
   std::optional<std::string> roadmapReplica;
+  std::optional<std::string> gymReplica;
   std::optional<std::string> journalReplica;
 };
 
@@ -69,11 +69,10 @@ struct SignInMethod {
   bool relay = false;
 };
 
-// Every credential a close takes from the account, in the transaction that closes it: the digests of its sessions and
-// how many API keys went. The grants, codes and tokens of its connected tools go with them, uncounted. None comes back
-// with the account.
+// How many sessions and API keys a close takes from the account, in the transaction that closes it. The grants, codes
+// and tokens of its connected tools go with them, uncounted. None comes back with the account.
 struct RevokedCredentials {
-  std::vector<std::string> sessions;
+  std::size_t sessions = 0;
   std::size_t keys = 0;
 };
 
@@ -114,7 +113,7 @@ struct AuthRepository : SessionReplicas {
 
   // Accounts whose close is final at `now`, the earliest final first, at most `limit`.
   virtual std::vector<UserId> finalClosedAccounts(UnixMs now, int limit) = 0;
-  // Deletes the account and every database row any product keys to it, in one transaction, while its close is still
+  // Deletes the account and every row the platform keys to it, in one transaction, while its close is still
   // final at `now`: checked under the account's row lock, so a revive that commits first keeps it. True when the
   // account was erased.
   virtual bool eraseAccount(const UserId& userId, UnixMs now) = 0;
@@ -139,14 +138,12 @@ struct AuthRepository : SessionReplicas {
       UnixMs now) = 0;
   virtual std::vector<SignInMethod> signInMethods(const UserId& userId) = 0;
   virtual bool unbindIdentity(Provider provider, const UserId& userId) = 0;
-  // How a door that drops an account ended. Folded: the digests of the sessions the dropped account held, which went
-  // with it. Refused: it holds data by then, or nothing can prove it empty. Gone: a concurrent link dropped it first.
-  // Spent: a concurrent use of the link spent it first. ReleaseMoved: the release of the account's fence its link owed
-  // moved before the link held the account's row, before its fence stood or before the drop committed, so the same
-  // request may go through in a moment. The door's own writes all roll back but by Folded.
-  struct Folded {
-    std::vector<std::string> revokedSessions;
-  };
+  // How a door that drops an account ended. Folded: it is gone, its sessions with it. Refused: it holds data by then, or
+  // nothing can prove it empty. Gone: a concurrent link dropped it first. Spent: a concurrent use of the link spent it
+  // first. ReleaseMoved: the release of the account's fence its link owed moved before the link held the account's row,
+  // before its fence stood or before the drop committed, so the same request may go through in a moment. The door's own
+  // writes all roll back but by Folded.
+  struct Folded {};
   struct FoldRefused {};
   struct FoldedAccountGone {};
   struct FoldLinkSpent {};
@@ -208,7 +205,9 @@ struct AuthRepository : SessionReplicas {
   // insertSession for a sign-in that followed a fork of `forkSource`, its plant owed in the session's transaction.
   virtual void insertForkedSession(const std::string& digest, const UserId& user, UnixMs expiresAt,
                                    const std::string& userAgent, UnixMs seenAt, const std::string& forkSource) = 0;
+  // The session as it stands, expired or not; none once it is revoked.
   virtual std::optional<StoredSession> findSession(const std::string& digest) = 0;
+  virtual std::optional<StoredSession> findSessionById(const std::string& sessionId) = 0;
   // Rolls the window forward, stamps last_seen, and heals user_agent when non-empty (empty leaves the stored value).
   // True only when a session row was updated.
   virtual bool refreshSession(const std::string& digest, UnixMs expiresAt, UnixMs seenAt,
@@ -217,13 +216,10 @@ struct AuthRepository : SessionReplicas {
 
   // Most-recent first.
   virtual std::vector<SessionRow> listSessions(const UserId& userId) = 0;
-  // Scoped to the owner, so a foreign id matches nothing. Returns the deleted row's digest,
-  // or nullopt when nothing matched.
-  virtual std::optional<std::string> revokeSession(const UserId& userId, const std::string& sessionId) = 0;
-  // Drops every session but the one whose digest is kept. Returns the dropped rows' digests.
-  virtual std::vector<std::string> revokeSessionsExcept(const UserId& userId, const std::string& keepDigest) = 0;
-  // Returns the dropped rows' digests.
-  virtual std::vector<std::string> revokeAllSessions(const UserId& userId) = 0;
+  // Scoped to the owner, so a foreign id matches nothing. One already gone changes nothing.
+  virtual void revokeSession(const UserId& userId, const std::string& sessionId) = 0;
+  // Drops every session but the one whose digest is kept.
+  virtual void revokeSessionsExcept(const UserId& userId, const std::string& keepDigest) = 0;
 };
 
 }

@@ -11,16 +11,8 @@ workout proposals. R118 metadata reads remain optional
 for legacy records. The pinned rule book covers ten entities, `WorkoutProposal` the newest; `RoutineCreation`
 decodes separately.
 
-The server claims the `training-reads.json` cases that make an estimate, by the one e1RM rule it holds as
-`Estimate` (`backend/products/gym/domain/Progress.h`), and the cases that list a movement's sets: every `GymEstimate` and
-`GymEstimateScore` case in its domain suite (`backend/test/products/gym/domain/ProgressTest.cpp`), and every
-`StatsProgress` case and `TrainingHistory` review, stats, last-time, last-sets and record case over Postgres
-(`backend/test/products/gym/application/TrainingReadsCorpusTest.cpp`), which seeds each case's records into the engine's
-stores and reads them through `TrainingService`. The server's wire states a review's, the statistics' and a record's
-estimates to a tenth, so those expectations are stated the same way before the bytes are compared, and it numbers every
-set it holds, so a set a case leaves unnumbered is compared without its number. That test names the cases the server
-answers otherwise, each by the one field it reads by another rule, and the one case its store cannot hold (a set
-without its session).
+Gym's service claims the `training-reads.json` cases that make an estimate: every `GymEstimate` and `GymEstimateScore`
+case, in `services/gym/crates/domain/tests/vectors/`.
 
 The ability conformance corpus beside this one, `../abilities/` ([README](../../README.md)), is claimed by the Swift replica
 executor (`apps/ios/Domain/Sources/GymDomain/Coach/`, `CoachAbilitiesTests`) and the Kotlin one
@@ -33,9 +25,9 @@ are compared with the server's golden. The Coach `thread` and `message` entities
 client on `main` or a released build writes, with each call's optional `round`. A call records its read as identities,
 or as counts with `readTruncated: true`; its outcome is `ok` or an ability refusal code; a created record is a routine,
 movement, note or proposal of either kind. The server admits a write of either register only in its shape (`invalid`
-otherwise; `backend/products/gym/sync/GymRules.cpp`), and the sync reference reads the same file
-(`../../sync/reference/gym/product.js`). It uses only the JSON Schema keywords `backend/platform/adapters/json/JsonSchema.h`
-reads, and no definition whose `$ref`s and `anyOf` branches come back to it: both readers refuse such a file as it loads.
+otherwise): gym's service holds its types to the file (`tests/vectors/coach_message.rs` of its domain), and the sync
+reference reads it (`../../sync/reference/gym/product.js`). No definition's `$ref`s and `anyOf` branches come back to it:
+the reference refuses such a file as it loads.
 
 ## Files
 

@@ -114,7 +114,7 @@ TEST(pg_account_closure_is_atomic_and_a_new_repository_recovers_the_same_result)
   ClosureDatabase h;
   const auto first = h.close(h.auth, h.operation, "closure-session", h.now);
   CHECK_EQ(first.receipt, h.expected());
-  CHECK_EQ(first.revoked.sessions, (std::vector<std::string>{"closure-session"}));
+  CHECK_EQ(first.revoked.sessions, std::size_t{1});
   CHECK_EQ(first.revoked.keys, std::size_t{1});
   CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, 1}));
   CHECK_EQ(h.auth.findUserById(h.account)->closesAt, std::optional<UnixMs>{h.expected().closesAt});
@@ -123,7 +123,7 @@ TEST(pg_account_closure_is_atomic_and_a_new_repository_recovers_the_same_result)
   CHECK_EQ(restarted.closureReceipt(h.account, h.operation, h.now + 10000), h.expected());
   const auto retry = h.close(restarted, h.operation, "closure-session", h.now + 10000);
   CHECK_EQ(retry.receipt, h.expected());
-  CHECK(retry.revoked.sessions.empty());
+  CHECK_EQ(retry.revoked.sessions, std::size_t{0});
   CHECK_EQ(retry.revoked.keys, std::size_t{0});
   auto conflicting = h.operation;
   conflicting.proofDigest = std::string(64, 'b');
@@ -190,7 +190,7 @@ TEST(pg_account_closure_legacy_first_preserves_deadline_and_refuses_a_second_ope
   ClosureDatabase h;
   const auto first = h.auth.closeAccount(h.account, h.now, closesAt(h.now));
   CHECK_EQ(first.closesAt, closesAt(h.now));
-  CHECK_EQ(first.revoked.sessions, (std::vector<std::string>{"closure-session"}));
+  CHECK_EQ(first.revoked.sessions, std::size_t{1});
   CHECK_EQ(first.revoked.keys, std::size_t{1});
   CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, 0}));
   CHECK_EQ(h.close(h.auth, h.operation, "closure-session", h.now + 1000).receipt,
@@ -328,7 +328,7 @@ TEST(pg_account_closure_legacy_close_leaves_no_token_usable_after_restoration) {
 TEST(pg_account_closure_schema_fences_existing_closed_accounts_idempotently) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   ClosureDatabase h;
-  h.auth.revokeAllSessions(h.account);
+  h.auth.revokeSessionsExcept(h.account, "");
   std::ifstream file{WM_SCHEMA_SQL};
   REQUIRE(file.is_open());
   const std::string schema{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
@@ -398,8 +398,7 @@ struct AccountDoors {
   OpenSslTokenGenerator tokens;
   fake::FakeEmail email;
   fake::FakeAccountFootprint footprint;
-  fake::FakeSessionRevocations revocations;
-  AuthService auth{h.auth, email, tokens, clock, footprint, revocations, "https://windmill.example.com"};
+  AuthService auth{h.auth, email, tokens, clock, footprint, "https://windmill.example.com"};
   McpKeyService keys{*h.keys, tokens, clock};
 
   // A person signing in by the link their mail carries; within the grace it brings a closed account back.
@@ -421,7 +420,7 @@ TEST(pg_account_closure_takes_every_api_key_and_a_sign_in_within_the_grace_bring
   const auto closed = doors.auth.closeAccount(h.account);
   CHECK_EQ(closed.closesAt, closesAt(h.now));
   CHECK_EQ(closed.revoked.keys, std::size_t{2});
-  CHECK_EQ(doors.revocations.digests, (std::vector<std::string>{"closure-session"}));
+  CHECK_EQ(closed.revoked.sessions, std::size_t{1});
   CHECK_FALSE(doors.keys.resolveKey(old.token).has_value());
   CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, 0}));
 
@@ -484,7 +483,7 @@ TEST(pg_account_closure_receipt_replayed_after_a_sign_in_leaves_the_new_api_key_
   const auto replay = doors.auth.closeAccount(h.account, operation, proof, requestedAt,
                                               doors.tokens.digestOf(restored.sessionSecret));
   CHECK_EQ(replay.receipt, closed.receipt);
-  CHECK(replay.revoked.sessions.empty());
+  CHECK_EQ(replay.revoked.sessions, std::size_t{0});
   CHECK_EQ(replay.revoked.keys, std::size_t{0});
   CHECK_FALSE(h.auth.findUserById(h.account)->deletedAt.has_value());
   const auto caller = doors.keys.resolveKey(fresh.token);
@@ -589,7 +588,7 @@ TEST(pg_account_closure_a_legacy_close_queued_behind_a_receipted_one_keeps_its_d
   CHECK_EQ(receipted.get().receipt, h.expected());
   const auto queued = legacy.get();
   CHECK_EQ(queued.closesAt, h.expected().closesAt);
-  CHECK(queued.revoked.sessions.empty());
+  CHECK_EQ(queued.revoked.sessions, std::size_t{0});
   CHECK_EQ(queued.revoked.keys, std::size_t{0});
   CHECK_EQ(h.auth.findUserById(h.account)->closesAt, std::optional<UnixMs>{h.expected().closesAt});
   CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, 1}));

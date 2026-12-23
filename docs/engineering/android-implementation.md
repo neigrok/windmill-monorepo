@@ -920,7 +920,7 @@ source/schema/file-hash artifact first. The helper passes 33 script checks plus 
 web class, including rejection of symlinks before hashing. An actual local anonymous hello at
 schema 10/minimum 10 admitted the matching client and held both mismatch directions, which
 proves the local decision and the modeled workflow boundary. Current source is registry 16 /
-minimum 16; the [coordinated cutoff](../../backend/deploy/README.md#coordinated-client-cutoff) records what production's hello advertises.
+minimum 16.
 
 The simplification pass keeps decimal normalization, exact estimate ordering, checked aggregates
 and sender readiness at shared boundaries. Native receipt integration reuses text wrapping and
@@ -952,8 +952,8 @@ Paired Dark/Daylight detail, bottom actions and the five-set confirmation are ac
 
 The shared read still has a separate top-set representation: Kotlin
 `gym/domain/…/sync/TrainingReads.kt`'s `effort`, Swift
-`apps/ios/Domain/Sources/GymDomain/TrainingHistory.swift`'s `best`, and backend
-`backend/products/gym/domain/Review.cpp`'s `topSetOf` count sets at the top load.
+`apps/ios/Domain/Sources/GymDomain/TrainingHistory.swift`'s `best`, and the server's
+`topSetOf` count sets at the top load.
 `apps/ios/App/Sources/Gym/Workout/WorkoutReceipt.swift`'s `Effort.reading` renders the scalar tuple.
 The shared `packages/api-contract/gym/domain/training-reads.json` corpus preserves that shape.
 Those verified paths require a separately coordinated all-set/range contract update; this Android

@@ -220,7 +220,7 @@ TEST(apple_both_signedin_doors_attach_or_takeover_empty_accounts_and_refuse_data
       noCookie(r);
       if (other) {
         CHECK(!f.repo.findUserById(other->id));
-        CHECK_EQ(f.revocations.digests, (std::vector<std::string>{f.tokens.digestOf("s-other")}));
+        CHECK(!f.repo.findSession(f.tokens.digestOf("s-other")));
       }
     }
   }

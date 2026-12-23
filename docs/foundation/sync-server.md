@@ -6,7 +6,7 @@ invariants (`INV-n`) and rulings (`R-n`) are numbered so reviews, code and roadm
 ## §0 Status and scope
 
 **Status:** Being built in `packages/sync`, whose [ARCHITECTURE.md](../../packages/sync/ARCHITECTURE.md)
-says what exists. The C++ server in `backend/platform` serves every product today. The build order
+says what exists. The roadmap service runs it; gym's and journal's are being built on it. The build order
 lives in the Rust tree (`t_b367a955fc55bdce`). Its step `implement-sync-server` opens the build tree,
 and each node there lands as one pull request.
 

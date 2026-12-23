@@ -42,7 +42,7 @@ TEST(ai_installation_network_identity_is_canonical_and_never_trusts_ambiguous_he
   CHECK_EQ(aiInstallationClientAddress({}, "::ffff:192.0.2.1", AiInstallationProxy::Direct), std::optional<std::string>{"192.0.2.1"});
   CHECK_EQ(aiInstallationClientAddress({{"CF-Connecting-IP", " 2001:0DB8:0:0:0:0:0:1 \t"}}, "127.0.0.1", AiInstallationProxy::Cloudflare),
            std::optional<std::string>{"2001:db8::"});
-  for (const auto& headers : std::vector<sync::HeaderOccurrences>{
+  for (const auto& headers : std::vector<HeaderOccurrences>{
       {}, {{"CF-Connecting-IP", ""}}, {{"CF-Connecting-IP", "192.0.2.1, 192.0.2.2"}},
       {{"CF-Connecting-IP", "192.0.2.1"}, {"cf-connecting-ip", "192.0.2.1"}},
       {{"CF-Connecting-IP", "[::1]"}}, {{"CF-Connecting-IP", "::1%lo0"}},
@@ -65,9 +65,8 @@ struct InstallationHarness {
   OpenSslTokenGenerator installationTokens;
   FakeClock clock;
   FakeAccountFootprint footprint;
-  FakeSessionRevocations revocations;
   std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(accounts, email, authTokens, clock, footprint,
-                                                                    revocations, "https://windmill.works");
+                                                                    "https://windmill.works");
   FakeAiInstallationRepository rows;
   std::shared_ptr<InstallationFailures> failures = std::make_shared<InstallationFailures>();
   wm::test::DrogonLoopback::Connection wire;

@@ -1,13 +1,12 @@
 #include "platform/adapters/http/InternalDoors.h"
 
+#include "platform/adapters/crypto/Sha256.h"
 #include "platform/adapters/http/Caller.h"  // secretEqual
 #include "platform/adapters/http/JsonReply.h"
 #include "platform/adapters/http/WriteRoutes.h"
-#include "platform/ai_service/AiText.h"  // kFeatureUnasked, kFeatureOff
+#include "platform/adapters/json/JsonText.h"
 #include "platform/application/WriteObservation.h"
 #include "platform/domain/Ids.h"
-#include "platform/domain/sync/Digest.h"
-#include "platform/domain/sync/Jcs.h"
 
 #include <netdb.h>
 #include <sys/socket.h>
@@ -110,29 +109,23 @@ struct ResolveRequest {
 
 // `{"token": <string>, "audience": "app" | "mcp"}` as strict JSON; a field the door does not know is ignored.
 std::optional<ResolveRequest> resolveRequest(std::string_view body) {
-  Json::Value request;
-  try {
-    request = sync::parseJson(body);
-  } catch (const sync::JsonError&) {
-    return std::nullopt;
-  }
-  if (!request.isObject() || !request["token"].isString() || !request["audience"].isString()) return std::nullopt;
-  const std::string audience = request["audience"].asString();
-  if (audience == "app") return ResolveRequest{request["token"].asString(), Audience::app};
-  if (audience == "mcp") return ResolveRequest{request["token"].asString(), Audience::mcp};
+  const std::optional<Json::Value> request = parseWhole(std::string(body));
+  if (!request || !request->isObject()) return std::nullopt;
+
+  const Json::Value& token = (*request)["token"];
+  const Json::Value& audience = (*request)["audience"];
+  if (!token.isString() || !audience.isString()) return std::nullopt;
+  if (audience == "app") return ResolveRequest{token.asString(), Audience::app};
+  if (audience == "mcp") return ResolveRequest{token.asString(), Audience::mcp};
   return std::nullopt;
 }
 
 // `{"replica": "rp_<32 lowercase hex>"}` as strict JSON; a field the door does not know is ignored.
 std::optional<std::string> reportedReplica(std::string_view body) {
-  Json::Value report;
-  try {
-    report = sync::parseJson(body);
-  } catch (const sync::JsonError&) {
-    return std::nullopt;
-  }
-  if (!report.isObject() || !report["replica"].isString()) return std::nullopt;
-  const std::string replica = report["replica"].asString();
+  const std::optional<Json::Value> report = parseWhole(std::string(body));
+  if (!report || !report->isObject() || !(*report)["replica"].isString()) return std::nullopt;
+
+  const std::string replica = (*report)["replica"].asString();
   if (!isReplicaId(replica)) return std::nullopt;
   return replica;
 }
@@ -145,16 +138,15 @@ struct AiPassAsked {
 // `{"account": <string>, "feature": "echoes"}` as strict JSON; a field the door does not know is ignored. A pass speaks
 // for an account and names no feature, so the one feature journal's calls are made for is the only one it may ask about.
 std::optional<AiPassAsked> askedPass(std::string_view body) {
-  Json::Value asked;
-  try {
-    asked = sync::parseJson(body);
-  } catch (const sync::JsonError&) {
-    return std::nullopt;
-  }
-  if (!asked.isObject() || !asked["account"].isString() || !asked["feature"].isString()) return std::nullopt;
-  const std::optional<AiFeature> feature = parseAiFeature(asked["feature"].asString());
+  const std::optional<Json::Value> asked = parseWhole(std::string(body));
+  if (!asked || !asked->isObject()) return std::nullopt;
+
+  const Json::Value& account = (*asked)["account"];
+  const Json::Value& named = (*asked)["feature"];
+  if (!account.isString() || !named.isString()) return std::nullopt;
+  const std::optional<AiFeature> feature = parseAiFeature(named.asString());
   if (feature != AiFeature::echoes) return std::nullopt;
-  return AiPassAsked{asked["account"].asString(), *feature};
+  return AiPassAsked{account.asString(), *feature};
 }
 
 drogon::HttpResponsePtr passRefusal(std::string_view code) {
@@ -228,7 +220,7 @@ std::optional<InternalListener> InternalListener::from(const char* address,
 InternalListener::InternalListener(std::string host, std::uint16_t port,
                                    const std::map<ProductService, std::string>& platformSecrets)
     : host_(std::move(host)), port_(port) {
-  for (const auto& [service, secret] : platformSecrets) secretDigests_.emplace(service, sync::sha256(secret).hex());
+  for (const auto& [service, secret] : platformSecrets) secretDigests_.emplace(service, sha256Hex(secret));
 }
 
 drogon::HttpResponsePtr InternalListener::admit(const drogon::HttpRequestPtr& request) const {
@@ -250,7 +242,7 @@ std::optional<ProductService> InternalListener::asker(const drogon::HttpRequestP
   if (!presented) return std::nullopt;
 
   // Compared with every service's, so the time taken says nothing of whose it is.
-  const std::string digest = sync::sha256(*presented).hex();
+  const std::string digest = sha256Hex(*presented);
   std::optional<ProductService> holder;
   for (const auto& [service, secretDigest] : secretDigests_)
     if (secretEqual(digest, secretDigest)) holder = service;
@@ -346,8 +338,8 @@ void InternalDoorsApi::signAiPass(const drogon::HttpRequestPtr& req, HttpCallbac
     // The person's answer, or an account that ended, is no fault of either service.
     finishCurrentWriteUnchanged();
     switch (*refusal) {
-      case ServerPassRefusal::featureUnasked: cb(passRefusal(kFeatureUnasked)); return;
-      case ServerPassRefusal::featureOff: cb(passRefusal(kFeatureOff)); return;
+      case ServerPassRefusal::featureUnasked: cb(passRefusal("feature_unasked")); return;
+      case ServerPassRefusal::featureOff: cb(passRefusal("feature_off")); return;
       case ServerPassRefusal::accountGone: cb(bare(drogon::k404NotFound)); return;
     }
     return;

@@ -11,7 +11,7 @@
 
 namespace wm {
 
-// How far a CREDENTIAL reaches, enforced at the tool boundary; ownership is checked by the product.
+// How far a CREDENTIAL reaches, enforced by the product's service at its tools; ownership is checked there too.
 // No level implies another: naming `write` grants neither `read` nor `delete`.
 enum class Access { read, write, del };  // `del` because `delete` is a keyword; the wire spells it out
 
@@ -21,13 +21,6 @@ inline std::string toString(Access access) {
   return "read";
 }
 
-// The one refusal a missing grant gets, wherever the gate stands: the composite for a tool's own
-// level, and a tool for a level one of its arguments needs beyond that.
-inline std::string notGrantedSentence(const std::string& product, Access access) {
-  return "this connection was not granted " + product + ":" + toString(access) +
-         ", so it cannot run this tool. Reconnect and approve that level.";
-}
-
 inline std::optional<Access> parseAccess(const std::string& level) {
   if (level == "read") return Access::read;
   if (level == "write") return Access::write;
@@ -35,8 +28,8 @@ inline std::optional<Access> parseAccess(const std::string& level) {
   return std::nullopt;
 }
 
-// A set of (product, level) pairs. The product is an opaque string: a grant naming a product this
-// server does not serve matches no tool.
+// A set of (product, level) pairs. The product is an opaque string: a grant naming a product no service
+// serves matches no tool.
 class ToolScope {
 public:
   using Grant = std::pair<std::string, Access>;
@@ -120,7 +113,7 @@ struct ToolConnection {
   bool operator==(const ToolConnection&) const = default;
 };
 
-// Resolved once at the transport's authentication point and carried unchanged to the tool.
+// Resolved once for a product's service, which carries it unchanged to the tool.
 struct ToolCaller {
   UserId user;
   ToolScope scope;

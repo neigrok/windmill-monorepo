@@ -1747,8 +1747,7 @@ words centred beneath in balanced lines.
 - **Echoes · the voice-note label is the page's.** An echoed passage reads *from your voice note* by its page's
   `source` (`journal.echoes.spoken` on the web, `JournalEchoMatch.provenance` on iOS), and a page that holds spoken
   words stays `spoken` under typing and when a signed-out page is joined into it (Journal Talk §5.3), so typed
-  words on such a page carry the label; `backend/products/journal/ECHOES.md` says spoken passages are labelled
-  separately. Owner ruling (2026-11-29): the label stays at the page's level and is reworded so it is true of a
+  words on such a page carry the label. Owner ruling (2026-11-29): the label stays at the page's level and is reworded so it is true of a
   page that holds a voice note, on the iPhone and the web. The words are a designer's to draft and the owner's to
   approve; the work is tracked on the dogfood node `echoes-voice-note-label-is-per-page`.
 - **iOS journal without mood and energy (owner, 2026-11-08).** The iOS room draws no scale rows, no
@@ -2830,5 +2829,3 @@ store retries and the Close account dialog's store notices are drawn at 🚀 fro
   stylesheet arrives. Check and remove the resulting landing layout shift.
 - **F25 · Changelog.** The public changelog contains only July entries. Keep its material-change
   record consistent with the commitment in Terms.
-- **F27 · Nudge template.** `ResendNudgeSender.cpp` references `journal-nudge`, but no template
-  is checked into `web/emails/`. Recover and version its source before editing its copy.

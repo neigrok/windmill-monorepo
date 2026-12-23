@@ -7,8 +7,8 @@
 namespace wm {
 
 AuthService::AuthService(AuthRepository& repo, EmailSender& email, TokenGenerator& tokens, Clock& clock,
-                         AccountFootprint& footprint, SessionRevocations& revocations, std::string appBaseUrl)
-    : repo_(repo), email_(email), tokens_(tokens), clock_(clock), footprint_(footprint), revocations_(revocations),
+                         AccountFootprint& footprint, std::string appBaseUrl)
+    : repo_(repo), email_(email), tokens_(tokens), clock_(clock), footprint_(footprint),
       appBaseUrl_(std::move(appBaseUrl)) {}
 
 void AuthService::requestLink(const std::string& rawEmail, const std::string& forkSource,
@@ -236,10 +236,7 @@ AuthService::AttachResult AuthService::attachIdentity(const UserId& userId, cons
     const AuthRepository::TakeOverOutcome takeover = repo_.takeOverIdentity(identity, *bound, userId, clock_.nowMs());
     const std::optional<AttachResult> unmoved = std::visit(
         overloaded{
-            [&](const AuthRepository::Folded& folded) -> std::optional<AttachResult> {
-              revocations_.revoked(folded.revokedSessions);
-              return std::nullopt;
-            },
+            [](const AuthRepository::Folded&) -> std::optional<AttachResult> { return std::nullopt; },
             [](const AuthRepository::FoldRefused&) -> std::optional<AttachResult> {
               return AttachResult{AttachOutcome::takenByAnother};
             },
@@ -293,8 +290,7 @@ AuthService::LinkResult AuthService::linkAccount(const UserId& caller, const std
   const User surviving = *found ? **found : repo_.createUser(link->email, nameFromEmail(link->email));
   const AuthRepository::FoldOutcome fold = repo_.foldAccount(caller, surviving.id, digest, now);
   return std::visit(overloaded{
-                        [&](const AuthRepository::Folded& folded) -> LinkResult {
-                          revocations_.revoked(folded.revokedSessions);
+                        [&](const AuthRepository::Folded&) -> LinkResult {
                           LOG_INFO << "auth: empty account folded into another folded=" << caller.str()
                                    << " surviving=" << surviving.id.str();
                           return {LinkOutcome::linked, mintSession(surviving, ctx, now)};
@@ -445,11 +441,9 @@ std::optional<UnixMs> AuthService::touch(const std::string& digest, const Sessio
   }
 }
 
-PushedReplicas AuthService::replicasOf(const std::string& sessionDigest) {
-  if (sessionDigest.empty()) return {};
-  const std::optional<StoredSession> session = repo_.findSession(sessionDigest);
-  if (!session) return {};
-  return PushedReplicas{session->syncReplica, session->roadmapReplica, session->journalReplica};
+std::optional<StoredSession> AuthService::storedSession(const std::string& digest) {
+  if (digest.empty()) return std::nullopt;
+  return repo_.findSession(digest);
 }
 
 bool AuthService::recordServiceReplica(ProductService service, const std::string& sessionId,
@@ -460,7 +454,6 @@ bool AuthService::recordServiceReplica(ProductService service, const std::string
 void AuthService::signOut(const std::string& sessionDigest) {
   if (sessionDigest.empty()) return;
   repo_.deleteSession(sessionDigest);
-  revocations_.revoked({sessionDigest});
 }
 
 std::optional<User> AuthService::updateName(const UserId& userId, const std::string& rawName) {
@@ -478,33 +471,35 @@ std::vector<SessionView> AuthService::listSessions(const UserId& userId, const s
   return views;
 }
 
-AuthService::RevokeOutcome AuthService::revokeSession(const UserId& userId, const std::string& sessionId,
-                                                      const std::string& currentDigest) {
-  const std::optional<std::string> revokedDigest = repo_.revokeSession(userId, sessionId);
-  if (!revokedDigest) return RevokeOutcome::notFound;
-  revocations_.revoked({*revokedDigest});
-  if (*revokedDigest == currentDigest) return RevokeOutcome::revokedCurrent;
-  return RevokeOutcome::revoked;
+AuthService::RevokeOutcome AuthService::revokeSession(const std::optional<UserId>& caller, const std::string& sessionId,
+                                                      const std::optional<std::string>& currentDigest) {
+  const std::optional<StoredSession> session = repo_.findSessionById(sessionId);
+  if (!session) return RevokeOutcome::ended;
+
+  const bool callers = caller && session->user == *caller;
+  if (!callers && sessionExpired(session->expiresAt, clock_.nowMs())) return RevokeOutcome::ended;
+  if (!caller) return RevokeOutcome::unproven;
+  if (!callers) return RevokeOutcome::anothers;
+
+  repo_.revokeSession(*caller, sessionId);
+  if (session->digest == currentDigest) return RevokeOutcome::endedCurrent;
+  return RevokeOutcome::ended;
 }
 
 void AuthService::signOutEverywhere(const UserId& userId, const std::string& currentDigest) {
-  revocations_.revoked(repo_.revokeSessionsExcept(userId, currentDigest));
+  repo_.revokeSessionsExcept(userId, currentDigest);
   LOG_INFO << "auth: signed out everywhere user=" << userId.str();
 }
 
 LegacyCloseResult AuthService::closeAccount(const UserId& userId) {
   const UnixMs now = clock_.nowMs();
-  LegacyCloseResult result = repo_.closeAccount(userId, now, closesAt(now));
-  if (!result.revoked.sessions.empty()) revocations_.revoked(result.revoked.sessions);
-  return result;
+  return repo_.closeAccount(userId, now, closesAt(now));
 }
 
 AccountCloseResult AuthService::closeAccount(const UserId& userId, const std::string& operationId,
     const std::string& proof, UnixMs requestedAt, const std::string& sessionDigest) {
   const AccountClosure operation{operationId, tokens_.digestOf("account-closure:" + proof), requestedAt};
-  auto result = repo_.closeWithReceipt(userId, operation, sessionDigest, clock_);
-  if (!result.revoked.sessions.empty()) revocations_.revoked(result.revoked.sessions);
-  return result;
+  return repo_.closeWithReceipt(userId, operation, sessionDigest, clock_);
 }
 
 ClosureReceipt AuthService::closureReceipt(const UserId& userId, const std::string& operationId,

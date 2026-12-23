@@ -12,8 +12,7 @@
 namespace wm {
 
 // The two replies every JSON endpoint makes, and the one rule for how Drogon writes them. An
-// endpoint that wants a different shape (OAuth's RFC 6749 error object, the SSE stream's code-only
-// frames) writes its own on purpose.
+// endpoint that wants a different shape (OAuth's RFC 6749 error object) writes its own on purpose.
 
 // Every double in a reply Drogon serialises — this file's two, and every `newHttpJsonResponse`
 // elsewhere — carries kJsonDoubleDigits significant digits, the same rule as `dump`, so every

@@ -21,9 +21,8 @@ struct Harness {
   FakeTokens tokens;
   std::shared_ptr<FakeClock> clock = std::make_shared<FakeClock>();
   FakeAccountFootprint footprint;
-  FakeSessionRevocations revocations;
   std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(
-      authRepo, email, tokens, *clock, footprint, revocations, "https://windmill.works");
+      authRepo, email, tokens, *clock, footprint, "https://windmill.works");
   FakeMcpKeyRepository keyRepo;
   std::shared_ptr<McpKeyService> keys = std::make_shared<McpKeyService>(keyRepo, tokens, *clock);
   McpKeyApi api{auth, keys};

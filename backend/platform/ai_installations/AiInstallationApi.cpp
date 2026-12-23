@@ -51,7 +51,7 @@ Json::Value installationBody(bool bound, const AiInstallationAllowance& quoted) 
 
 }
 
-std::optional<std::string> aiInstallationClientAddress(const sync::HeaderOccurrences& headers,
+std::optional<std::string> aiInstallationClientAddress(const HeaderOccurrences& headers,
                                                       const std::string& peer, AiInstallationProxy proxy) {
   std::optional<std::string> forwarded;
   for (const auto& [name, value] : headers) {

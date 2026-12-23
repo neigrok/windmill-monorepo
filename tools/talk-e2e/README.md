@@ -26,6 +26,9 @@ The ports are, in this order, the backend's, the AI service's public and interna
 control listener's. A port already taken stops the run before it starts anything, naming the port. Its databases are
 named by `--database-prefix` (`wm_talk_e2e_`) on the Postgres socket in `/tmp`, on the port `PGPORT` names or 5432.
 
+The stack starts the server and no journal service, so a page syncs nowhere on it: it waits for the journal service beside the
+server.
+
 ## Stopping
 
 The run removes the session file first, then releases the origin's holds and connections, tells every process group it

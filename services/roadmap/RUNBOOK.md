@@ -1,9 +1,9 @@
 # Operating the roadmap service
 
 The [architecture](ARCHITECTURE.md) describes the crates; the [specification](../../docs/foundation/roadmap-service.md)
-the doors, the store and the cut-over. Production runs it dark while its three secrets are set: on an empty database of
-its own, with no route of Caddy's to it. How it is deployed, its secrets, its database and the switch that routes to it
-are in [backend/deploy/README.md](../../backend/deploy/README.md#the-roadmap-service).
+the doors, the store and the cut-over. Production runs it on a database of its own, and Caddy routes roadmap's paths to it.
+How it is deployed, its secrets and its database are in
+[backend/deploy/README.md](../../backend/deploy/README.md#the-product-services).
 
 Never paste a session token, a cookie, `ROADMAP_PLATFORM_SECRET`, `ROADMAP_INTERNAL_SECRET` or a client's address
 into tickets, chat or logs. The service's own lines name none of them, nor any roadmap text.
@@ -229,7 +229,7 @@ services hold different secrets.
 
 Every public answer carries `Vary: Origin`, and a listed origin's also `Access-Control-Allow-Origin` and
 `Access-Control-Allow-Credentials: true`. A preflight answers `204`. `/roadmap/mcp` keeps a CORS policy of its
-own, as the C++ backend's MCP does, so the layer dresses none of its answers and counts none of its preflights.
+own, so the layer dresses none of its answers and counts none of its preflights.
 Each address in `CF-Connecting-IP` may send 25 requests a second in bursts of 50; past it the answer is `429
 {"code":"rate_limited","error":"rate limited"}` and a `roadmap.public.rate_limit` line. A request without the
 header is served uncounted and leaves a line with `addressed=false`: in production that means Caddy or

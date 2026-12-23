@@ -15,15 +15,6 @@ on:
         description: Full main commit SHA of the image to deploy
         required: true
         type: string
-      expected_old_minimum:
-        description: Exact live sync minimum for a coordinated change (0 for a fresh host)
-        type: string
-      expected_new_minimum:
-        description: Exact candidate sync minimum for a coordinated change
-        type: string
-      expected_image_id:
-        description: Exact sha256 Docker image content ID for a coordinated change
-        type: string
 
 # The lock is taken under the same condition the job runs under. A run this workflow skips (a pull
 # request's or a red Backend CI/CD) waits nowhere, so it cannot cancel a deploy that is waiting.
@@ -105,34 +96,23 @@ jobs:
           ANALYTICS_TELEGRAM_TOKEN: ${{ secrets.ANALYTICS_TELEGRAM_TOKEN }}
           ANALYTICS_TELEGRAM_CHAT_ID: ${{ secrets.ANALYTICS_TELEGRAM_CHAT_ID }}
           ANALYTICS_TELEGRAM_OWNER_ID: ${{ secrets.ANALYTICS_TELEGRAM_OWNER_ID }}
-          # The roadmap service's three, set together or not at all: the password of windmill_roadmap, its database role;
-          # the bearer of the server's internal doors, which the service presents; and the bearer of the service's own,
-          # which the server will present. None ⇒ the deploy leaves the service out (backend/deploy/README.md).
+          # Each product service's three, checked below (backend/deploy/README.md, "The product services"): the password of
+          # its database role, the bearer the service presents at the server's internal doors, and the bearer the server
+          # presents at the service's own.
           ROADMAP_DB_PASSWORD: ${{ secrets.ROADMAP_DB_PASSWORD }}
           ROADMAP_PLATFORM_SECRET: ${{ secrets.ROADMAP_PLATFORM_SECRET }}
           ROADMAP_INTERNAL_SECRET: ${{ secrets.ROADMAP_INTERNAL_SECRET }}
-          # Whether Caddy sends the service roadmap's paths, on or off. Off until the cut-over: the service stands dark.
-          ROADMAP_ROUTES: ${{ vars.ROADMAP_ROUTES || 'off' }}
           DOMAIN_APP: ${{ vars.DOMAIN_APP }}
           DOMAIN_API: ${{ vars.DOMAIN_API }}
           ACME_EMAIL: ${{ secrets.ACME_EMAIL }}
-          # Optional shared MCP bearer — /mcp stays gated by OAuth + per-user keys when this is empty:
-          WINDMILL_MCP_TOKEN: ${{ secrets.WINDMILL_MCP_TOKEN }}
           # Service API keys (compose defaults them empty ⇒ that feature stays dark):
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-          # Resend's Svix signing secret. Empty ⇒ the webhook endpoint refuses every delivery.
-          RESEND_WEBHOOK_SECRET: ${{ secrets.RESEND_WEBHOOK_SECRET }}
           AMPLITUDE_API_KEY: ${{ secrets.AMPLITUDE_API_KEY }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           SENTRY_ENVIRONMENT: ${{ vars.SENTRY_ENVIRONMENT || 'production' }}
           SENTRY_LOG_LEVEL: ${{ vars.SENTRY_LOG_LEVEL || 'info' }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          # Bearer for POST /v1/admin/reminders/sweep. Unset ⇒ that route 404s.
-          REMINDERS_ADMIN_TOKEN: ${{ secrets.REMINDERS_ADMIN_TOKEN }}
-          # Bearers for POST /v1/admin/journal/{nudge,echo}/sweep. Unset ⇒ each route 403s.
-          JOURNAL_NUDGE_ADMIN_TOKEN: ${{ secrets.JOURNAL_NUDGE_ADMIN_TOKEN }}
-          JOURNAL_ECHO_ADMIN_TOKEN: ${{ secrets.JOURNAL_ECHO_ADMIN_TOKEN }}
           # Windmill One's owners. Addresses are secrets, so this public log masks them. Unset ⇒ none.
           WINDMILL_OWNER_EMAILS: ${{ secrets.WINDMILL_OWNER_EMAILS }}
           # Config (variables; safe compose defaults when unset):
@@ -152,13 +132,6 @@ jobs:
           AI_INSTALLATION_IP_HMAC_KEY: ${{ secrets.AI_INSTALLATION_IP_HMAC_KEY }}
           AI_INSTALLATION_ISSUES_PER_DAY: ${{ vars.AI_INSTALLATION_ISSUES_PER_DAY || '10' }}
           AI_INSTALLATION_GENERATIONS_PER_HOUR: ${{ vars.AI_INSTALLATION_GENERATIONS_PER_HOUR || '30' }}
-          # The reminder engine's arming pair: an empty allowlist means NOBODY, so ENABLED alone
-          # arms no account.
-          REMINDERS_ENABLED: ${{ vars.REMINDERS_ENABLED }}
-          REMINDERS_ALLOWLIST: ${{ secrets.REMINDERS_ALLOWLIST }}
-          # Same rule for nudges; naming an id also reveals journal's nudge settings panel to that account.
-          JOURNAL_NUDGE_ENABLED: ${{ vars.JOURNAL_NUDGE_ENABLED }}
-          JOURNAL_NUDGE_ALLOWLIST: ${{ secrets.JOURNAL_NUDGE_ALLOWLIST }}
           APPLE_NATIVE_ENABLED: ${{ vars.APPLE_NATIVE_ENABLED || '0' }}
           APPLE_CLIENT_ID: ${{ vars.APPLE_CLIENT_ID || '' }}
           # The Sign in with Apple key and the seal over the refresh tokens it lets the server keep (backend/AUTH.md,
@@ -170,12 +143,6 @@ jobs:
           APPLE_TOKEN_SEAL_KEY: ${{ secrets.APPLE_TOKEN_SEAL_KEY }}
           WINDMILL_MCP_ALLOWED_ORIGINS: ${{ vars.WINDMILL_MCP_ALLOWED_ORIGINS }}
           IMAGE_TAG: ${{ inputs.image_tag || github.event.workflow_run.head_sha }}
-          # The oldest image this branch's compose, .env and schema start (backend/deploy/README.md, "Rollback floor").
-          IMAGE_FLOOR: 35d3d8c70bc79943e38d01bfaba6d946e00168cc
-          SYNC_DEPLOY_MODE: ${{ github.event_name == 'workflow_dispatch' && 'manual' || 'automatic' }}
-          SYNC_OLD_MINIMUM: ${{ inputs.expected_old_minimum }}
-          SYNC_NEW_MINIMUM: ${{ inputs.expected_new_minimum }}
-          SYNC_IMAGE_ID: ${{ inputs.expected_image_id }}
         run: |
           set -euo pipefail
           if [[ ! "$IMAGE_TAG" =~ ^[a-f0-9]{40}$ ]]; then
@@ -187,20 +154,6 @@ jobs:
             echo 'Refusing deploy: the selected image commit must be reachable from origin/main.' >&2
             exit 1
           fi
-          if ! git merge-base --is-ancestor "$IMAGE_FLOOR" "$IMAGE_TAG" 2> /dev/null; then
-            echo 'Refusing deploy: the selected image is older than the rollback floor this branch deploys over.' >&2
-            exit 1
-          fi
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-          Path("sync-cutover.json").write_text(json.dumps({
-              "mode": os.environ["SYNC_DEPLOY_MODE"],
-              "oldMinimum": os.environ["SYNC_OLD_MINIMUM"],
-              "newMinimum": os.environ["SYNC_NEW_MINIMUM"],
-              "imageId": os.environ["SYNC_IMAGE_ID"]}) + "\n")
-          PY
 
           # Cloudflare's edge ranges, fetched live, falling back to the committed compose default
           # rather than a second copy of the list. Must never render empty: an empty remote_ip matcher
@@ -350,12 +303,12 @@ jobs:
             for key in POSTGRES_PASSWORD SUBSCRIPTIONS_DB_PASSWORD SUBSCRIPTIONS_INTERNAL_TOKEN AI_DB_PASSWORD ANALYTICS_DB_PASSWORD \
                        ANALYTICS_READER_DB_PASSWORD ANALYTICS_TIME_ZONE ANALYTICS_TELEGRAM_TOKEN \
                        ANALYTICS_TELEGRAM_CHAT_ID ANALYTICS_TELEGRAM_OWNER_ID \
-                       ROADMAP_DB_PASSWORD ROADMAP_PLATFORM_SECRET ROADMAP_INTERNAL_SECRET ROADMAP_ROUTES \
+                       ROADMAP_DB_PASSWORD ROADMAP_PLATFORM_SECRET ROADMAP_INTERNAL_SECRET \
                        AI_PASS_KEYS AI_CARRY_KEY \
                        AI_PASS_PRIVATE_SEED AI_PASS_KID AI_PASS_MIN_VERSIONS AI_PASS_ENVIRONMENT \
                        AI_FUNDING_SECRET AI_OPERATOR_SECRET AI_READER_SECRET AI_ANTHROPIC_KEY AI_OPENAI_KEY \
                        DOMAIN_APP DOMAIN_API ACME_EMAIL CF_IPS \
-                       RESEND_API_KEY RESEND_FROM RESEND_WEBHOOK_SECRET \
+                       RESEND_API_KEY RESEND_FROM \
                        AI_INSTALLATIONS_ENABLED AI_INSTALLATION_IP_HMAC_KEY \
                        AI_INSTALLATION_ISSUES_PER_DAY AI_INSTALLATION_GENERATIONS_PER_HOUR \
                        SENTRY_DSN SENTRY_ENVIRONMENT SENTRY_LOG_LEVEL \
@@ -363,14 +316,11 @@ jobs:
                        WINDMILL_EVENTS_RETENTION_DAYS WINDMILL_FEEDBACK_RETENTION_DAYS \
                        WINDMILL_SERVER_ERROR_RETENTION_DAYS \
                        GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET \
-                       REMINDERS_ENABLED REMINDERS_ALLOWLIST REMINDERS_ADMIN_TOKEN \
-                       JOURNAL_NUDGE_ENABLED JOURNAL_NUDGE_ALLOWLIST JOURNAL_NUDGE_ADMIN_TOKEN \
-                       JOURNAL_ECHO_ADMIN_TOKEN \
                        APPLE_NATIVE_ENABLED APPLE_CLIENT_ID APPLE_TEAM_ID APPLE_KEY_ID APPLE_TOKEN_SEAL_KEY \
                        WINDMILL_OWNER_EMAILS SUBSCRIPTIONS_PURCHASABLE_STORES \
                        SUBSCRIPTIONS_APP_STORE_API_ISSUER_ID SUBSCRIPTIONS_APP_STORE_API_KEY_ID \
                        WINDMILL_COOKIE_RETIRED_DOMAINS \
-                       WINDMILL_MCP_ALLOWED_ORIGINS WINDMILL_MCP_TOKEN; do
+                       WINDMILL_MCP_ALLOWED_ORIGINS; do
               printf '%s=%s\n' "$key" "${!key}"
             done
             # A PEM spans lines, which one .env line cannot hold; the service reads it with its line breaks removed.
@@ -378,9 +328,8 @@ jobs:
             printf 'APPLE_PRIVATE_KEY=%s\n' "$(printf '%s' "${APPLE_PRIVATE_KEY:-}" | tr -d '\r\n')"
           } >> rendered.env
 
-          # Some of the roadmap service's secrets without the others, or a malformed one, is refused by name here.
-          roadmap_service=$(python3 backend/deploy/roadmap_settings.py rendered.env)
-          echo "Roadmap service: $roadmap_service"
+          # A product service's secret that is unset, malformed or repeated is refused by name here.
+          python3 backend/deploy/product_settings.py rendered.env
 
           printf '%s\n' "$SSH_KEY" > deploy_key && chmod 600 deploy_key
           PORT="${SSH_PORT:-22}"
@@ -389,20 +338,10 @@ jobs:
           OPTIONS="-o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -o ServerAliveCountMax=6"
           SSH="ssh -i deploy_key -p ${PORT} ${OPTIONS}"
 
-          # Roadmap on the sync engine runs only on the first commit that serves it there and those after it, which the host's
-          # roadmap-engine.floor names (backend/deploy/README.md, "Roadmap's switch onto the sync engine"): an older image
-          # ignores the switch and serves roadmap's own sync beside the engine's. Read before anything reaches the host.
-          floor=$($SSH "$SSH_USER@$SSH_HOST" 'cat ~/windmill/roadmap-engine.floor 2> /dev/null || true' < /dev/null)
-          if [ -n "$floor" ] && { [[ ! "$floor" =~ ^[a-f0-9]{40}$ ]] || ! git merge-base --is-ancestor "$floor" "$IMAGE_TAG" 2> /dev/null; }; then
-            echo 'Refusing deploy: roadmap is on the sync engine, and the selected image is older than the commit its cutover ran from.' >&2
-            exit 1
-          fi
-
           # A folder left by a refused candidate would take the next copy inside it, so it goes first.
           $SSH "$SSH_USER@$SSH_HOST" 'mkdir -p ~/windmill && rm -rf ~/windmill/subscriptions-db.next ~/windmill/ai-db.next ~/windmill/analytics-db.next ~/windmill/roadmap-db.next'
           scp -i deploy_key -P "${PORT}" ${OPTIONS} \
-            backend/deploy/deploy-production.sh backend/deploy/sync_compatibility.py backend/deploy/roadmap_settings.py \
-            sync-cutover.json rendered.env \
+            backend/deploy/deploy-production.sh backend/deploy/product_settings.py rendered.env \
             "$SSH_USER@$SSH_HOST:windmill/"
           scp -r -i deploy_key -P "${PORT}" ${OPTIONS} \
             backend/deploy/subscriptions-db "$SSH_USER@$SSH_HOST:windmill/subscriptions-db.next"

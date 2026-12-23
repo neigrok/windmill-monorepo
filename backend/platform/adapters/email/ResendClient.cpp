@@ -15,8 +15,7 @@ std::string emailSafeTitle(const std::string& title) {
   safe.reserve(title.size());
   for (unsigned char c : title) {
     if (c == '<' || c == '>') continue;  // markup, in a body
-    // Control characters, in a HEADER: a CR or LF ends the header. Multi-byte UTF-8 is all >= 0x80
-    // and passes untouched.
+    // Control characters, a CR or LF among them. Multi-byte UTF-8 is all >= 0x80 and passes untouched.
     if (c < 0x20 || c == 0x7F) continue;
     safe.push_back(static_cast<char>(c));
   }
@@ -24,22 +23,13 @@ std::string emailSafeTitle(const std::string& title) {
 }
 
 Json::Value resendEmailBody(const std::string& from, const std::string& to,
-                            const std::string& templateId, const Json::Value& variables,
-                            const Json::Value& headers) {
+                            const std::string& templateId, const Json::Value& variables) {
   Json::Value body(Json::objectValue);
   body["from"] = from;
   body["to"] = to;
   body["template"]["id"] = templateId;
   body["template"]["variables"] = variables;
-  if (!headers.empty()) body["headers"] = headers;
   return body;
-}
-
-Json::Value reminderUnsubscribeHeaders(const std::string& unsubscribeUrl) {
-  Json::Value headers(Json::objectValue);
-  headers["List-Unsubscribe"] = "<" + unsubscribeUrl + ">";
-  headers["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click";
-  return headers;
 }
 
 ResendClient::ResendClient(std::string apiKey, std::string from, std::string baseUrl)
@@ -48,8 +38,7 @@ ResendClient::ResendClient(std::string apiKey, std::string from, std::string bas
 }
 
 void ResendClient::send(const Email& to, const std::string& templateId,
-                        const Json::Value& variables, const Json::Value& headers,
-                        std::function<void(bool)> done) {
+                        const Json::Value& variables, std::function<void(bool)> done) {
   if (apiKey_.empty()) {
     done(false);
     return;
@@ -57,7 +46,7 @@ void ResendClient::send(const Email& to, const std::string& templateId,
   Json::StreamWriterBuilder builder;
   builder["indentation"] = "";
   const std::string payload =
-      Json::writeString(builder, resendEmailBody(from_, to.value, templateId, variables, headers));
+      Json::writeString(builder, resendEmailBody(from_, to.value, templateId, variables));
 
   auto client = drogon::HttpClient::newHttpClient(baseUrl_, loop_.getLoop());
 

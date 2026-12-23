@@ -23,4 +23,4 @@ Count observed second-product activation in the holdout too, since some users wi
 themselves. Retain the invitation only if the incremental gain clears the predeclared threshold without a
 material primary-product loss. If the sample is too small to resolve either quantity, leave rollout
 deferred. Do not infer subscription value from a second-product visit.
-[Roadmap measure](../../../backend/db/FUNNEL.md) · [Pilot scorecard](../funnels.md)
+[Pilot scorecard](../funnels.md)

@@ -6,7 +6,6 @@
 #include "platform/ports/EmailSender.h"
 #include "platform/ports/McpKeyRepository.h"
 #include "platform/ports/OAuthRepository.h"
-#include "platform/ports/SessionRevocations.h"
 #include "platform/ports/TokenGenerator.h"
 #include "platform/subscriptions/EntitlementCopy.h"
 
@@ -166,8 +165,8 @@ struct FakeAuthRepository : AuthRepository {
     std::string userAgent;
     UnixMs lastSeenMs = 0;
     UnixMs createdAtMs = 0;
-    std::optional<std::string> syncReplica;
     std::optional<std::string> roadmapReplica;
+    std::optional<std::string> gymReplica;
     std::optional<std::string> journalReplica;
   };
   std::map<std::string, LinkRow> links;             // digest -> row
@@ -220,11 +219,12 @@ struct FakeAuthRepository : AuthRepository {
     usersByEmail[it->second.email.value].name = name;
   }
   LegacyCloseResult closeAccount(const UserId& userId, UnixMs now, UnixMs deadline) override {
-    RevokedCredentials revoked{revokeAllSessions(userId), keys ? keys->revokeAll(userId) : 0};
+    const std::size_t ended = std::erase_if(sessions, [&](const auto& session) { return session.second.user == userId; });
+    const RevokedCredentials revoked{ended, keys ? keys->revokeAll(userId) : 0};
     const auto user = findUserById(userId);
-    if (user && user->closesAt) return {*user->closesAt, std::move(revoked)};
+    if (user && user->closesAt) return {*user->closesAt, revoked};
     setDeleted(userId, now, deadline);
-    return {deadline, std::move(revoked)};
+    return {deadline, revoked};
   }
   ClosureReceipt closureReceipt(const UserId& userId, const AccountClosure& operation, UnixMs now) override {
     if (failClosure) throw std::runtime_error("private closure storage failure");
@@ -247,9 +247,9 @@ struct FakeAuthRepository : AuthRepository {
     if (!user || user->deletedAt || !session || session->user != userId || now >= session->expiresAt)
       return {{ClosureOutcome::unauthorized}, {}};
     ClosureReceipt receipt{ClosureOutcome::closed, closesAt(now), now + AuthPolicy::closeReceiptLifetimeMs};
-    LegacyCloseResult closed = closeAccount(userId, now, receipt.closesAt);
+    const LegacyCloseResult closed = closeAccount(userId, now, receipt.closesAt);
     closures.emplace(operation.operationId, CloseRow{userId, operation, receipt});
-    return {receipt, std::move(closed.revoked)};
+    return {receipt, closed.revoked};
   }
   Revival reviveUser(const UserId& userId, UnixMs now) override {
     auto it = usersById.find(userId.str());
@@ -258,16 +258,13 @@ struct FakeAuthRepository : AuthRepository {
     setDeleted(userId, std::nullopt);
     return Revival::revived;
   }
-  std::vector<std::string> deleteUser(const UserId& userId) {
+  void deleteUser(const UserId& userId) {
     auto it = usersById.find(userId.str());
-    if (it == usersById.end()) return {};
+    if (it == usersById.end()) return;
     usersByEmail.erase(it->second.email.value);
     usersById.erase(it);
-    for (auto row = identities.begin(); row != identities.end();) {
-      if (row->second == userId) row = identities.erase(row);
-      else ++row;
-    }
-    return revokeSessionsWhere([&](const auto& session) { return session.second.user == userId; });
+    std::erase_if(identities, [&](const auto& door) { return door.second == userId; });
+    std::erase_if(sessions, [&](const auto& session) { return session.second.user == userId; });
   }
   // The earliest final first, as the real one orders them; ties fall to the id.
   std::vector<UserId> finalClosedAccounts(UnixMs now, int limit) override {
@@ -358,7 +355,8 @@ struct FakeAuthRepository : AuthRepository {
     if (releaseMoved) return *releaseMoved;
     identities.at({toString(identity.provider), identity.subject}) = to;
     if (identity.appleRefreshToken) appleRefreshTokens.insert_or_assign(identity.subject, *identity.appleRefreshToken);
-    return Folded{deleteUser(from)};
+    deleteUser(from);
+    return Folded{};
   }
   void insertAppleTicket(const std::string& digest, const StoredAppleTicket& ticket) override {
     appleTickets.insert_or_assign(digest, ticket);
@@ -420,7 +418,8 @@ struct FakeAuthRepository : AuthRepository {
     link->second.consumedAt = now;
     for (auto& [key, owner] : identities)
       if (owner == from) owner = to;
-    return Folded{deleteUser(from)};
+    deleteUser(from);
+    return Folded{};
   }
 
   void insertLink(const std::string& digest, const std::string& codeDigest, const Email& email,
@@ -481,8 +480,13 @@ struct FakeAuthRepository : AuthRepository {
   std::optional<StoredSession> findSession(const std::string& digest) override {
     auto it = sessions.find(digest);
     if (it == sessions.end()) return std::nullopt;
-    return StoredSession{it->second.id, it->second.user, it->second.expiresAt, it->second.syncReplica,
-                         it->second.roadmapReplica, it->second.journalReplica};
+    return StoredSession{it->second.id, digest, it->second.user, it->second.expiresAt, it->second.roadmapReplica,
+                         it->second.gymReplica, it->second.journalReplica};
+  }
+  std::optional<StoredSession> findSessionById(const std::string& sessionId) override {
+    for (const auto& [digest, record] : sessions)
+      if (record.id == sessionId) return findSession(digest);
+    return std::nullopt;
   }
   bool refreshSession(const std::string& digest, UnixMs expiresAt, UnixMs seenAt,
                       const std::string& userAgent) override {
@@ -494,20 +498,13 @@ struct FakeAuthRepository : AuthRepository {
     return true;
   }
   void deleteSession(const std::string& digest) override { sessions.erase(digest); }
-  Recorded recordSyncReplica(const std::string& sessionDigest, const UserId& account, const std::string& replica) override {
-    auto it = sessions.find(sessionDigest);
-    if (it == sessions.end() || it->second.user != account) return Recorded::absent;
-    if (it->second.syncReplica == replica) return Recorded::unchanged;
-    it->second.syncReplica = replica;
-    return Recorded::changed;
-  }
   bool recordServiceReplica(ProductService service, const std::string& sessionId, const std::string& replica,
                             UnixMs now) override {
     for (auto& [digest, record] : sessions) {
       if (record.id != sessionId || sessionExpired(record.expiresAt, now)) continue;
       switch (service) {
         case ProductService::roadmap: record.roadmapReplica = replica; break;
-        case ProductService::gym: record.syncReplica = replica; break;
+        case ProductService::gym: record.gymReplica = replica; break;
         case ProductService::journal: record.journalReplica = replica; break;
       }
       return true;
@@ -523,33 +520,15 @@ struct FakeAuthRepository : AuthRepository {
     }
     return out;
   }
-  std::optional<std::string> revokeSession(const UserId& userId, const std::string& sessionId) override {
-    for (auto it = sessions.begin(); it != sessions.end(); ++it) {
-      if (it->second.id == sessionId && it->second.user == userId) {
-        std::string digest = it->first;
-        sessions.erase(it);
-        return digest;
-      }
-    }
-    return std::nullopt;
+  void revokeSession(const UserId& userId, const std::string& sessionId) override {
+    std::erase_if(sessions, [&](const auto& session) {
+      return session.second.id == sessionId && session.second.user == userId;
+    });
   }
-  std::vector<std::string> revokeSessionsExcept(const UserId& userId, const std::string& keepDigest) override {
-    return revokeSessionsWhere([&](const auto& session) { return session.second.user == userId && session.first != keepDigest; });
-  }
-  std::vector<std::string> revokeAllSessions(const UserId& userId) override {
-    return revokeSessionsWhere([&](const auto& session) { return session.second.user == userId; });
-  }
-  std::vector<std::string> revokeSessionsWhere(const std::function<bool(const std::pair<const std::string, SessionRecord>&)>& revokes) {
-    std::vector<std::string> revoked;
-    for (auto it = sessions.begin(); it != sessions.end();) {
-      if (!revokes(*it)) {
-        ++it;
-        continue;
-      }
-      revoked.push_back(it->first);
-      it = sessions.erase(it);
-    }
-    return revoked;
+  void revokeSessionsExcept(const UserId& userId, const std::string& keepDigest) override {
+    std::erase_if(sessions, [&](const auto& session) {
+      return session.second.user == userId && session.first != keepDigest;
+    });
   }
 
   void setDeleted(const UserId& userId, std::optional<UnixMs> at, std::optional<UnixMs> closesAt = std::nullopt) {
@@ -570,12 +549,6 @@ struct FakeAccountFootprint : AccountFootprint {
     if (unanswered) throw FootprintUnanswered(*unanswered);
     return withData.count(userId.str()) > 0;
   }
-};
-
-// Every digest the account service reported revoked, in order.
-struct FakeSessionRevocations : SessionRevocations {
-  std::vector<std::string> digests;
-  void revoked(const std::vector<std::string>& revoked) override { digests.insert(digests.end(), revoked.begin(), revoked.end()); }
 };
 
 struct FakeOAuthRepository : OAuthRepository {

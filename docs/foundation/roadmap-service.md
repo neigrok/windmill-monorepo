@@ -31,7 +31,7 @@ The C++ roadmap went through several changes of direction, and each one left its
 - the socket-era CRDT room now plans MCP writes;
 - a legacy command algebra still drives the activity feed;
 - two loaders feed one read domain, and they already disagree;
-- reminders, adoption and the legacy tables are still built and deployed;
+- reminders, adoption and the legacy tables were still built and deployed;
 - gallery reads scan every owner's roadmaps under time budgets.
 
 The owner ruled on 2026-12-12:
@@ -159,7 +159,7 @@ answers is a read of it:
 - **Guides:** the folder's guide first, then the eight nearest non-empty guides, farthest first
   (§5.5).
 
-The shapes and caps of these reads are today's (`backend/products/roadmap/domain/read`). They are pinned
+The shapes and caps of these reads are those roadmap had in C++. They are pinned
 by the shared vectors in `packages/api-contract/roadmap/domain`, which this crate claims.
 
 ### §5.3 Rules

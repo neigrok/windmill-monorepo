@@ -404,8 +404,7 @@ void fatalLogSignal(int signal) {
 }
 }
 
-void installLogTee(std::shared_ptr<SentryClient> sentry, SentryClient::Level minimum,
-                   std::FILE* output) {
+void installLogTee(std::shared_ptr<SentryClient> sentry, SentryClient::Level minimum) {
   stopLogTee();
   constexpr trantor::Logger::LogLevel outputLevels[] = {trantor::Logger::kTrace, trantor::Logger::kDebug,
       trantor::Logger::kInfo, trantor::Logger::kWarn, trantor::Logger::kError, trantor::Logger::kFatal};
@@ -418,7 +417,7 @@ void installLogTee(std::shared_ptr<SentryClient> sentry, SentryClient::Level min
     if (fstat(backup, &info) != 0 || !S_ISREG(info.st_mode)) { close(backup); backup = -1; }
     else fchmod(backup, 0600);
   }
-  auto queue = std::make_shared<AsyncLogQueue>(fileno(output), [sentry](std::uint64_t count) {
+  auto queue = std::make_shared<AsyncLogQueue>(fileno(stdout), [sentry](std::uint64_t count) {
     sentry->log(SentryClient::Level::warn, "log_queue_overflow dropped=" + std::to_string(count), "LogTee.cpp:0");
   }, 1024, std::chrono::seconds(5), backup);
   if (backup >= 0) close(backup);

@@ -19,7 +19,6 @@ on:
       - 'packages/api-contract/sync/roadmap.registry.json'
       - 'packages/api-contract/journal/talk/**'
       - 'packages/api-contract/sync/journal.registry.json'
-      - 'backend/products/roadmap/domain/Command.h'
       - 'web/src/products/roadmap/domain/roadmapRules.js'
       - 'docs/foundation/roadmap-coach.md'
       - '.github/workflows/coach.yml'
@@ -41,7 +40,6 @@ on:
       - 'packages/api-contract/sync/roadmap.registry.json'
       - 'packages/api-contract/journal/talk/**'
       - 'packages/api-contract/sync/journal.registry.json'
-      - 'backend/products/roadmap/domain/Command.h'
       - 'web/src/products/roadmap/domain/roadmapRules.js'
       - 'docs/foundation/roadmap-coach.md'
       - '.github/workflows/coach.yml'
@@ -68,7 +66,7 @@ jobs:
         run: |
           python3 packages/api-contract/gym/strict.py
           python3 packages/api-contract/gym/strict_test.py
-      - name: Check Roadmap Coach's catalog and vectors, and its caps against the backend's and the web's
+      - name: Check Roadmap Coach's catalog and vectors, and its caps against the registry's and the web's
         run: |
           python3 packages/api-contract/roadmap/check.py
           python3 packages/api-contract/roadmap/check_test.py

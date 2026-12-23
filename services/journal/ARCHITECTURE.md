@@ -1,6 +1,6 @@
 # Windmill journal service — architecture
 
-Journal's backend, rewritten in Rust from the C++ `backend/products/journal`. Specification:
+Journal's backend. Specification:
 [journal-service.md](../../docs/foundation/journal-service.md). The repository's layout is in
 [STRUCTURE.md](../../STRUCTURE.md); this file holds what of the service exists and its dependency rule.
 

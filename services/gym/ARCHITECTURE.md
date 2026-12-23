@@ -1,6 +1,6 @@
 # Windmill gym service — architecture
 
-Gym's backend, rewritten in Rust from the C++ `backend/products/gym`. Specification:
+Gym's backend. Specification:
 [gym-service.md](../../docs/foundation/gym-service.md). The repository's layout is in
 [STRUCTURE.md](../../STRUCTURE.md); this file holds what of the service exists and its dependency rule.
 

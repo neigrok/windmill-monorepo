@@ -140,7 +140,7 @@ The web logs a workout (R-2). It is no longer only a mirror.
   stay in the browser's storage until Settings restores them, through the runner, which takes an
   account, or discards those listed, signed in or out, which writes nothing to the engine; every
   sign-out forgets them (R-9).
-- Echoes, nudges and Talk are the server's by nature on every surface (§6).
+- Echoes and Talk are the server's by nature on every surface (§6).
 
 ## §6 What stays a backend call
 
@@ -151,7 +151,6 @@ The web logs a workout (R-2). It is no longer only a mirror.
 | A link a stranger opens: a shared workout, a shared log, their recipient pages | the server mints and serves it |
 | The connected log and MCP | an outside assistant writes as the server |
 | A model call: Coach's rounds, Talk, the derivation of echoes | provider keys and metering, through the AI service or the backend |
-| What the server sends on a schedule: nudges | the server sends mail |
 | Product events and feedback | intake |
 | Echo feedback: dismissed, useful, opened | account state the server derives from; the same on the iPhone |
 
@@ -167,15 +166,15 @@ storage; where that is denied, nothing is shown.
 every change it had not sent is gone. The backend remembers each session's replica, the browser counts a clear once,
 and nothing tells the person (R-7; [open problems](local-first-open-problems.md) LP-4).
 
-- **What the backend keeps.** Every push answered `200` records its replica as the replica of the session it was
-  served through, the cookie's when the request sends one, else the bearer's. `GET /v1/me` reads its caller from the
-  same header lines by the same rule (engine §9.1), so it answers that session's replica as `syncReplica`, `null`
-  until the session's first accepted push ([backend/AUTH.md](../../backend/AUTH.md)). A new sign-in is a new session,
-  so it starts at `null`.
+- **What the backend keeps.** Each product's service reports the replica of every push it answered `200` as the replica of the
+  session it was served through, the cookie's when the request sends one, else the bearer's. `GET /v1/me` reads its caller
+  from the same header lines by the same rule (engine §9.1), so it answers that session's replica of each product, as
+  `roadmapReplica`, `gymReplica` and `journalReplica`, each `null` until the session's first accepted push of that product
+  ([backend/AUTH.md](../../backend/AUTH.md)). A new sign-in is a new session, so all three start at `null`.
 - **What is not a clear.** A re-identify gives the active replica a new id within one session (a push answered
-  `replica-forked`, `replica-foreign` or `gap`, and an epoch change; engine §7.11), and `syncReplica` names the old id
-  until the new one's first accepted push. So the browser counts a clear only when `syncReplica` is none of the
-  replica ids its own store has held that a session can still name (its replicas' and the latest it let go), and
+  `replica-forked`, `replica-foreign` or `gap`, and an epoch change; engine §7.11), and the product's field names the old id
+  until the new one's first accepted push. So the browser counts a clear of a product's store only when its field is none of the
+  replica ids that store has held that a session can still name (its replicas' and the latest it let go), and
   says nothing on `null`.
 
 ## §8 The domain on the web

@@ -45,50 +45,8 @@ if [[ ! -d roadmap-db.next ]]; then
   printf 'FAIL candidate roadmap-db folder is missing\n' >&2
   exit 1
 fi
-# Roadmap's switch onto the sync engine is the host's own (README.md, "Roadmap's switch onto the sync engine"): no
-# deploy renders or changes roadmap-engine.env, so none can turn roadmap back to its own sync. Compose reads it into
-# the server; once nothing below refuses, a missing one is created empty, which keeps roadmap's scopes withheld.
-roadmap_switch=
-[[ ! -e roadmap-engine.env ]] || roadmap_switch=$(cat roadmap-engine.env)
-if [[ -n "$roadmap_switch" && "$roadmap_switch" != ROADMAP_ENGINE_ENABLED=1 ]]; then
-  printf 'FAIL roadmap-engine.env holds something other than ROADMAP_ENGINE_ENABLED=1\n' >&2
-  exit 1
-fi
-# The cutover's floor and the database decide too: once a cutover ran here, or the engine holds roadmap's scopes, a server
-# off the engine would serve roadmap's old tables beside them, so a switch lost or emptied is refused, not recreated off.
-if [[ -z "$roadmap_switch" && -s roadmap-engine.floor ]]; then
-  printf 'FAIL roadmap-engine.floor says roadmap is on the sync engine here, and roadmap-engine.env does not say ROADMAP_ENGINE_ENABLED=1\n' >&2
-  exit 1
-fi
-if [[ -z "$roadmap_switch" && -f .env ]]; then
-  # A database that is down is started as it stands, as the deploy would start it anyway, so that it can answer.
-  if [[ -z "$(docker compose ps -q db 2> /dev/null)" ]]; then
-    docker compose up -d --no-deps --no-recreate db > /dev/null 2>&1 || true
-    for ((attempt = 0; attempt < 120; attempt++)); do
-      docker compose exec -T db pg_isready --username=windmill --dbname=windmill > /dev/null 2>&1 && break
-      sleep 1
-    done
-  fi
-  on_engine=$(docker compose exec -T db psql --username=windmill --dbname=windmill -XAtq -v ON_ERROR_STOP=1 \
-    -c "select to_regclass('public.sync_scopes') is not null" 2> /dev/null) || on_engine=unread
-  if [[ "$on_engine" == t ]]; then
-    on_engine=$(docker compose exec -T db psql --username=windmill --dbname=windmill -XAtq -v ON_ERROR_STOP=1 \
-      -c "select exists (select 1 from sync_scopes where kind <> 'product' or key like 'acct:%/roadmap')" 2> /dev/null) ||
-      on_engine=unread
-  fi
-  if [[ "$on_engine" == t ]]; then
-    printf 'FAIL the database holds roadmap on the sync engine, and roadmap-engine.env does not say ROADMAP_ENGINE_ENABLED=1\n' >&2
-    exit 1
-  fi
-  if [[ "$on_engine" != f ]]; then
-    printf 'FAIL whether the database holds roadmap on the sync engine could not be read\n' >&2
-    exit 1
-  fi
-fi
-[[ -e roadmap-engine.env ]] || : > roadmap-engine.env
-# The site's pause, which Caddy mounts and only roadmap's cutover and Ops · maintenance set and lift (README.md,
-# "Pause the site"), and the App Store door's switch, which Ops · subscriptions sets and lifts; a deploy keeps both as
-# they are.
+# The site's pause, which Caddy mounts and only Ops · maintenance sets and lifts (README.md, "Pause the site"), and the
+# App Store door's switch, which Ops · subscriptions sets and lifts; a deploy keeps both as they are.
 mkdir -p maintenance
 # Validate before pruning, pulling, changing HBA, or promoting any live file.
 python3 - rendered.env <<'PYAI'
@@ -152,15 +110,17 @@ reader_password_refused=
 if [[ -n "$reader_password" && ! "$reader_password" =~ ^[0-9a-f]{64}$ ]]; then
   reader_password_refused='ANALYTICS_READER_DB_PASSWORD is not 64 lowercase hex characters'
 fi
-# The roadmap service runs only while its three secrets are set (README.md, "The roadmap service"). None set leaves it
-# out with a NOTE; some without the others, a malformed one, or routes on with no service to take them refuse the deploy
-# here, named, before anything on the host changes. An image this deploy cannot pin leaves the service out as it does
-# analytics: `roadmap_left_out` says why, and the run turns red once every other unit has passed.
-roadmap_service=$(python3 "$(dirname "$0")/roadmap_settings.py" rendered.env)
-roadmap_left_out=
+# Each product service needs its three secrets (README.md, "The product services"): one missing or malformed refuses the
+# deploy here, named, before anything on the host changes.
+python3 "$(dirname "$0")/product_settings.py" rendered.env
 candidate_env=.env.next
 verification=$(mktemp -d)
 trap 'rm -f "$candidate_env"; rm -rf "$verification"' EXIT
+# A lost .env holds the database's password, which the one rendered would replace.
+if [[ ! -f .env && -f docker-compose.yml ]]; then
+  printf 'FAIL live deployment environment is missing\n' >&2
+  exit 1
+fi
 live() {
   [[ ! -f .env ]] || sed -n "s/^$1=//p" .env
 }
@@ -170,7 +130,7 @@ write_candidate() {
   mv "$verification/candidate.env" "$candidate_env"
 }
 # What is left out keeps every line the live deployment holds for it, so nothing of it changes: the analytics service
-# its own lines and its reader's, the reader its password, and the roadmap service its own lines, its routes among them.
+# its own lines and its reader's, and the reader its password.
 keep_live() {
   local key
   for key in "$@"; do
@@ -181,7 +141,6 @@ keep_live() {
 }
 analytics_lines=(ANALYTICS_DB_PASSWORD ANALYTICS_READER_DB_PASSWORD ANALYTICS_TIME_ZONE ANALYTICS_TELEGRAM_TOKEN
                  ANALYTICS_TELEGRAM_CHAT_ID ANALYTICS_TELEGRAM_OWNER_ID ANALYTICS_INPUTS ANALYTICS_IMAGE)
-roadmap_lines=(ROADMAP_DB_PASSWORD ROADMAP_PLATFORM_SECRET ROADMAP_INTERNAL_SECRET ROADMAP_ROUTES ROADMAP_INPUTS ROADMAP_IMAGE)
 cp rendered.env "$candidate_env"
 [[ -z "$analytics_left_out" ]] || keep_live "${analytics_lines[@]}"
 [[ -z "$reader_password_refused" ]] || keep_live ANALYTICS_READER_DB_PASSWORD
@@ -225,6 +184,13 @@ replacement() {
     echo "the image it is pinned to is not on this host"
   fi
 }
+# The content ID of the image the candidate compose names for a service, once it is here.
+content_id() {
+  local image
+  image=$("${candidate[@]}" config --format json |
+    python3 -c 'import json, sys; print(json.load(sys.stdin)["services"][sys.argv[1]]["image"])' "$1")
+  docker image inspect --format '{{.Id}}' "$image"
+}
 # The backend's commit, BACKEND_TAG, names the embedder's image and the server's release, so an unchanged backend
 # keeps it too. Only the server and its migration are pinned by content ID: every other image the backend's services
 # run, the embedder's at that commit, Caddy's and PostgreSQL's at its digest among them, is pulled on every deploy, so a
@@ -245,8 +211,13 @@ else
   printf "NOTE backend: pulls this commit's image, since %s\n" "$backend_replaced"
   write_candidate BACKEND_TAG "$(sed -n 's/^IMAGE_TAG=//p' "$candidate_env")"
   "${candidate[@]}" pull "${backend[@]}"
+  server_id=$(content_id server)
+  if [[ ! "$server_id" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+    printf 'FAIL candidate server image has no immutable content ID\n' >&2
+    exit 1
+  fi
+  write_candidate SERVER_IMAGE "$server_id"
 fi
-python3 "$(dirname "$0")/sync_compatibility.py" preflight "$candidate_env" sync-cutover.json "$verification/sync.json"
 # A subscription service that changed runs the image built for this commit, pinned to the content ID it was pulled as,
 # like the server and the migration. A commit that has none, as an image built before Backend CI published the service,
 # keeps the container the live service runs, untouched: recreating it under the candidate compose could start an
@@ -260,9 +231,7 @@ if [[ -z "$subscriptions_replaced" ]]; then
   subscriptions_id=$(live SUBSCRIPTIONS_IMAGE)
   printf 'NOTE subscription service: nothing it is built from changed, so it keeps its image, %s\n' "$subscriptions_id"
 elif "${candidate[@]}" pull subscriptions; then
-  subscriptions_image=$("${candidate[@]}" config --format json |
-    python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["subscriptions"]["image"])')
-  subscriptions_id=$(docker image inspect --format '{{.Id}}' "$subscriptions_image")
+  subscriptions_id=$(content_id subscriptions)
   if [[ ! "$subscriptions_id" =~ ^sha256:[a-f0-9]{64}$ ]]; then
     printf 'FAIL candidate subscription image has no immutable content ID\n' >&2
     exit 1
@@ -281,11 +250,11 @@ else
 fi
 write_candidate SUBSCRIPTIONS_IMAGE "$subscriptions_id"
 
-# The AI, analytics and roadmap services are pinned the same way, but one that changed and has no image for this commit keeps the
-# image the live deployment pins it to, while that is still on this host. For a unit it cannot pin it writes nothing and
-# says why in `unpinned`.
+# The AI, product and analytics services are pinned the same way, but one that changed and has no image for this commit
+# keeps the image the live deployment pins it to, while that is still on this host. For a unit it cannot pin it writes
+# nothing and says why in `unpinned`, which refuses the deploy for every unit but analytics.
 pin() {
-  local name=$1 service=$2 inputs=$3 pinned=$4 replaced image id
+  local name=$1 service=$2 inputs=$3 pinned=$4 replaced id
   unpinned=
   replaced=$(replacement "$inputs" "$pinned")
   [[ -z "$replaced" ]] || printf "NOTE %s service: pulls this commit's image, since %s\n" "$name" "$replaced"
@@ -293,9 +262,7 @@ pin() {
     id=$(live "$pinned")
     printf 'NOTE %s service: nothing it is built from changed, so it keeps its image, %s\n' "$name" "$id"
   elif "${candidate[@]}" pull "$service"; then
-    image=$("${candidate[@]}" config --format json |
-      python3 -c 'import json, sys; print(json.load(sys.stdin)["services"][sys.argv[1]]["image"])' "$service")
-    id=$(docker image inspect --format '{{.Id}}' "$image")
+    id=$(content_id "$service")
     if [[ ! "$id" =~ ^sha256:[a-f0-9]{64}$ ]]; then
       unpinned="candidate $name image has no immutable content ID"
       return 0
@@ -312,23 +279,21 @@ pin() {
   fi
   write_candidate "$pinned" "$id"
 }
-pin AI ai AI_INPUTS AI_IMAGE
-if [[ -n "$unpinned" ]]; then
-  printf 'FAIL %s\n' "$unpinned" >&2
-  exit 1
-fi
+pin_or_refuse() {
+  pin "$@"
+  if [[ -n "$unpinned" ]]; then
+    printf 'FAIL %s\n' "$unpinned" >&2
+    exit 1
+  fi
+}
+pin_or_refuse AI ai AI_INPUTS AI_IMAGE
+pin_or_refuse roadmap roadmap ROADMAP_INPUTS ROADMAP_IMAGE
 if [[ -n "$analytics_password" && -z "$analytics_left_out" ]]; then
   pin analytics analytics ANALYTICS_INPUTS ANALYTICS_IMAGE
   analytics_left_out=$unpinned
   [[ -z "$analytics_left_out" ]] || keep_live "${analytics_lines[@]}"
 fi
-if [[ "$roadmap_service" == deploy ]]; then
-  pin roadmap roadmap ROADMAP_INPUTS ROADMAP_IMAGE
-  roadmap_left_out=$unpinned
-  [[ -z "$roadmap_left_out" ]] || keep_live "${roadmap_lines[@]}"
-fi
-
-# The inspected images and sync minimum are approved before any migration or container changes.
+# Every image is pinned before any migration or container changes.
 [[ ! -f .env ]] || cp .env .env.bak
 mv "$candidate_env" .env
 mv docker-compose.next.yml docker-compose.yml
@@ -352,6 +317,14 @@ if docker compose exec -T caddy cat /etc/caddy/Caddyfile > "$verification/Caddyf
    cmp -s Caddyfile "$verification/Caddyfile.before"; then
   caddy_changed=0
 fi
+# Waits up to 60 s for a container to say how it is: `health` is what it says last, after `attempt` seconds.
+await_health() {
+  for ((attempt=0; attempt<60; attempt++)); do
+    health=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1")
+    [[ "$health" == healthy || "$health" == unhealthy ]] && break
+    sleep 1
+  done
+}
 # The ledger services wait for provisioning and start after backend verification, below.
 if ! docker compose up -d --pull never "${backend[@]}"; then
   printf 'FAIL backend containers did not start on the promoted files; .env.bak holds the previous .env\n' >&2
@@ -421,30 +394,15 @@ try:
             capture_output=True, timeout=5)
         if check.returncode:
             raise SystemExit("FAIL running server installation network key is unavailable")
-    roadmap = "1" if open("roadmap-engine.env").read().strip() else ""
-    if server["environment"].get("ROADMAP_ENGINE_ENABLED", "") != roadmap:
-        raise SystemExit("FAIL compose does not read roadmap-engine.env into the server")
-    check = subprocess.run(["docker", "compose", "exec", "-T", "server", "sh", "-eu", "-c",
-        'if [ -n "$1" ]; then grep -Fzxq -- "ROADMAP_ENGINE_ENABLED=$1" /proc/1/environ; '
-        'else ! grep -Ezq -- "^ROADMAP_ENGINE_ENABLED=" /proc/1/environ; fi', "sh", roadmap, "roadmap-switch"],
-        capture_output=True, timeout=5)
-    if check.returncode:
-        raise SystemExit("FAIL running server ROADMAP_ENGINE_ENABLED differs from roadmap-engine.env")
-    # An image that does not act on the switch serves roadmap's old sync beside the engine's (spec §8.3).
-    if roadmap:
-        retired = subprocess.run(["docker", "compose", "exec", "-T", "server", "curl", "--silent", "--output", "/dev/null",
-            "--max-time", "5", "--write-out", "%{http_code}", "http://127.0.0.1:8080/v1/socket"], capture_output=True,
-            text=True, timeout=10)
-        if retired.stdout != "410":
-            raise SystemExit("FAIL the running server does not retire roadmap's socket while roadmap is on the sync engine")
 except Exception:
     raise SystemExit("FAIL server runtime verification could not complete")
 PY
-python3 "$(dirname "$0")/sync_compatibility.py" verify "$verification/sync.json"
-rm -f .env.bak rendered.env sync-cutover.json
-if [[ -n "$roadmap_switch" ]]; then
-  printf 'PASS roadmap: the server runs with ROADMAP_ENGINE_ENABLED=1, kept from roadmap-engine.env\n'
+await_health "$(docker compose ps -q server)"
+if [[ "$health" != healthy ]]; then
+  printf 'FAIL running server was %s after %s s\n' "$health" "$attempt" >&2
+  exit 1
 fi
+rm -f .env.bak rendered.env
 # The subscription database's one-shot ran with `up`, and nothing there waits on it, so its outcome is read
 # here, once the backend is verified. A FAIL turns this run red while the backend stays deployed and serving,
 # and leaves the services beside it as they were.
@@ -484,12 +442,7 @@ start_subscriptions() {
     fi
     subscriptions=$(docker compose ps -aq subscriptions)
   fi
-  for ((attempt=0; attempt<60; attempt++)); do
-    health=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
-      "$subscriptions")
-    [[ "$health" == healthy || "$health" == unhealthy ]] && break
-    sleep 1
-  done
+  await_health "$subscriptions"
   if [[ "$health" != healthy ]]; then
     printf 'FAIL subscription service was %s after %s s; the backend is deployed and serving\n' "$health" "$attempt" >&2
     return 1
@@ -547,11 +500,7 @@ start_beside() {
     return 1
   fi
   container=$(docker compose ps -aq "$service")
-  for ((attempt=0; attempt<60; attempt++)); do
-    health=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container")
-    [[ "$health" == healthy || "$health" == unhealthy ]] && break
-    sleep 1
-  done
+  await_health "$container"
   if [[ "$health" != healthy ]]; then
     printf 'FAIL %s service was %s after %s s; the backend is deployed and serving\n' "$name" "$health" "$attempt" >&2
     return 1
@@ -602,19 +551,9 @@ if [[ -n "$reader_password_refused" ]]; then
     "$reader_password_refused" >&2
   reader_status=1
 fi
-# The roadmap service is dark: no route of Caddy's leads to it while ROADMAP_ROUTES is off, so one that does not start
-# turns the run red and reaches nobody.
-roadmap_status=0
-if [[ -n "$roadmap_left_out" ]]; then
-  printf 'FAIL roadmap service: %s, so its database is not provisioned and the service is not started; the backend is deployed and serving\n' \
-    "$roadmap_left_out" >&2
-  roadmap_status=1
-elif [[ "$roadmap_service" == deploy ]]; then
-  (set -e; start_after_ai_db roadmap roadmap roadmap-db ROADMAP_IMAGE 'waiting up to 15 s for it to stop')
-  roadmap_status=$?
-else
-  printf 'NOTE roadmap service: its secrets are not set, so its database is not provisioned and the service is not started\n'
-fi
+# With no roadmap service running, Caddy answers its paths 502.
+(set -e; start_after_ai_db roadmap roadmap roadmap-db ROADMAP_IMAGE 'waiting up to 15 s for it to stop')
+roadmap_status=$?
 set -e
 failed=
 [[ $subscriptions_status -eq 0 ]] || failed='the subscription service'
@@ -627,4 +566,4 @@ if [[ -n "$failed" ]]; then
   printf 'FAIL deploy: %s did not pass; the backend is deployed and serving\n' "$failed" >&2
   exit 1
 fi
-printf 'PASS deployed: immutable image, sync compatibility, process environment and Caddy verified; DB password preserved\n'
+printf 'PASS deployed: immutable image, process environment and Caddy verified; DB password preserved\n'

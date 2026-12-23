@@ -1,6 +1,6 @@
 # Windmill roadmap service — architecture
 
-Roadmap's backend, rewritten in Rust from the C++ `backend/products/roadmap`. Specification:
+Roadmap's backend. Specification:
 [roadmap-service.md](../../docs/foundation/roadmap-service.md). The repository's layout is in
 [STRUCTURE.md](../../STRUCTURE.md); this file holds what of the service exists and its dependency rule.
 
@@ -83,8 +83,8 @@ I/O, the one crate `check-dependencies.sh` allows it.
   feed's `since` and `limit`, and `ActivityEvent`, a row told by the roadmap as it stands now: a one-deed row in its
   own sentence, a row of several summed by verb, C++ `ActivityFeed`'s words), `guides`, `legend` (with the hue a roadmap wears most), `search` and
   `diagnostics` (a roadmap's `GraphFaults`, the cycles and broken edges a write can bring in, inside its
-  `Diagnostics`, and its pointers'). Their results, caps and orders are those of
-  `backend/products/roadmap/domain/read`; each cap is a constant of the type whose rule it bounds. `head`'s
+  `Diagnostics`, and its pointers'). Their results, caps and orders are those
+  roadmap had in C++; each cap is a constant of the type whose rule it bounds. `head`'s
   `TreeHead` is a tree as the reads keyed by its id find it, which decides whether a `Reader` reads on (a signed-in
   account or no one, `reads/reader.rs`), and `Around` what of the owner's account the read then loads;
   `neighbourhood`'s `Neighbourhood` is the one rule of the waves
