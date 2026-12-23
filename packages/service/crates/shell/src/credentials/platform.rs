@@ -1,48 +1,32 @@
-use std::time::Duration;
+use std::sync::Arc;
 
 use axum::http::StatusCode;
+use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use service_mcp::tools::AgentName;
 use sync_core::clock::EpochMs;
 use sync_core::id::AccountId;
 use sync_server::errors::CredentialsFault;
 use sync_server::ports::principal::{Session, SessionId, SessionToken};
-use url::Url;
 
 use crate::credentials::credential::{
     AppSession, Audience, Credential, CredentialId, CredentialSource, McpCredential, McpKind,
 };
+use crate::credentials::platform_client::PlatformClient;
 use crate::errors::PlatformError;
 use crate::product::Product;
-use crate::settings::{PlatformConfig, Secret};
 
 // The C++ backend's credentials through its resolve door; no report names a token.
 pub struct PlatformCredentials {
     product: Product,
-    client: reqwest::Client,
-    resolve_url: Url,
-    secret: Secret,
+    platform: Arc<PlatformClient>,
 }
 
 impl PlatformCredentials {
-    pub const ADAPTER: &str = "platform";
     pub const DOOR: &str = "POST /internal/credentials/resolve";
-    pub const PATH: &str = "/internal/credentials/resolve";
 
-    // A request waits no longer for who it is served as: the door reads one row.
-    pub const DEADLINE: Duration = Duration::from_secs(2);
-
-    pub fn new(product: Product, config: &PlatformConfig) -> Result<Self, reqwest::Error> {
-        let client = reqwest::Client::builder().timeout(Self::DEADLINE).build()?;
-        let mut resolve_url = config.url().clone();
-        resolve_url.set_path(Self::PATH);
-
-        Ok(Self {
-            product,
-            client,
-            resolve_url,
-            secret: config.secret().clone(),
-        })
+    pub fn new(product: Product, platform: Arc<PlatformClient>) -> Self {
+        Self { product, platform }
     }
 
     pub async fn resolve_token(
@@ -55,9 +39,8 @@ impl PlatformCredentials {
             audience: audience.name(),
         };
         let response = self
-            .client
-            .post(self.resolve_url.clone())
-            .bearer_auth(self.secret.expose())
+            .platform
+            .request(Method::POST, &["internal", "credentials", "resolve"])
             .json(&request)
             .send()
             .await
@@ -199,7 +182,7 @@ impl TryFrom<SessionIn> for AppSession {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
 
     use axum::Json;
     use axum::extract::State;
@@ -209,14 +192,14 @@ mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
-    use crate::settings::Variables;
+    use crate::settings::{PlatformConfig, Variables};
 
     #[tokio::test]
     async fn the_door_resolves_each_kind_for_the_audiences_it_serves_or_fails_by_what_it_said() {
         let asked = Arc::new(Mutex::new(Vec::new()));
         let door = axum::Router::new()
             .route(
-                PlatformCredentials::PATH,
+                "/internal/credentials/resolve",
                 post(
                     async |State(asked): State<Arc<Mutex<Vec<Value>>>>,
                            headers: HeaderMap,
@@ -325,7 +308,8 @@ mod tests {
                 ("GARDEN_PLATFORM_SECRET".into(), secret.into()),
             ]);
             let config = PlatformConfig::new(garden, &Variables::new(variables)).unwrap();
-            PlatformCredentials::new(garden, &config).unwrap()
+            let platform = PlatformClient::new(&config).unwrap();
+            PlatformCredentials::new(garden, Arc::new(platform))
         };
         let credentials = platform(format!("http://{address}"), "Big secret");
         let strangers = platform(format!("http://{address}"), "Wrong secret");

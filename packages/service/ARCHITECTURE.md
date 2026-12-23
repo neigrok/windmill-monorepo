@@ -92,8 +92,10 @@ error enum of its own with a `From` into it.
 - **Credentials** (`credentials/`): `credential.rs` holds what a token resolves to, an `AppSession`, which is a library
   `Session` and whether it is the owner of Windmill's, or an
   `McpCredential` with its agent's name and its grants by name, the `Audience` that asks (`App` or `Mcp`) and the
-  `CredentialSource` port. `PlatformCredentials` (`platform.rs`) speaks the resolve door's wire (roadmap-service.md
-  §8.5) within `DEADLINE`: an unreachable, late, broken-off or `502`-`504` platform is transient, any other answer it
+  `CredentialSource` port. `PlatformClient` (`platform_client.rs`) is the one way to the platform's internal doors: it
+  holds the platform's secret and the `DEADLINE` of a request, follows no redirect and takes no proxy from the
+  environment. `PlatformCredentials` (`platform.rs`) speaks the resolve door's wire (roadmap-service.md
+  §8.5) through it: an unreachable, late, broken-off or `502`-`504` platform is transient, any other answer it
   cannot read a fault, each worded from what the door said. `CredentialCache` (`cache.rs`) stands in front of it: each
   answer kept `KEEP` (30 s) by the audience and the token's SHA-256, never past its expiry; a fault is never kept;
   credentials and unknown tokens are bounded apart, the oldest going first, so a flood of unknown tokens pushes out no

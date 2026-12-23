@@ -43,7 +43,7 @@ docker build --build-context sync=packages/sync --build-context service=packages
 | `JOURNAL_DATABASE_URL` | required | `postgres://` or `postgresql://` URL of the service's database. Never a pooler that pools by transaction: the store's claim is its session's |
 | `JOURNAL_PUBLIC_ADDRESS` | `0.0.0.0:8090` | the public listener, which only Caddy reaches |
 | `JOURNAL_INTERNAL_ADDRESS` | `0.0.0.0:8091` | the internal listener. Production names the service's alias on `internal-doors`, `journal-internal:8091`, so it answers there only |
-| `JOURNAL_ENGINE_CONNECTIONS` | `8` | the engine's pool, one worker for each connection. Production sets `4` ([Memory](#memory)) |
+| `JOURNAL_ENGINE_CONNECTIONS` | `8` | the engine's pool, one worker for each connection. Production sets `2` ([Memory](#memory)) |
 | `JOURNAL_DOOR_CONNECTIONS` | `4` | the pool of hello, the doors' own reads and Echoes. Production sets `3` |
 | `JOURNAL_DOORS_HELD_MIB` | `256` | the MiB requests may hold, all of it the doors', since journal serves no agents. `68` or more, the longest answer. Production sets `128` ([Memory](#memory)) |
 | `WINDMILL_APP_URL` | required | the app's origin, the first the CORS layer lists |
@@ -60,7 +60,7 @@ A variable the service cannot start by stops it before it listens: one line on s
 `windmill-journal: <variable> <what it must hold>`, and exit `1`. None of the three services it asks is asked at start: an
 unreachable platform shows first as `503`s, an unreachable embedder or AI service as Echoes that waits.
 
-In production the service holds at most 8 connections: the two pools and the session of the store's claim.
+In production the service holds at most 6 connections: the two pools and the session of the store's claim.
 
 ## Memory
 
@@ -72,32 +72,35 @@ sum, in MiB:
 |---|---|
 | at rest | 7 |
 | held by the doors (`JOURNAL_DOORS_HELD_MIB`) | 128 |
-| an answer each worker makes, 68 each, for 4 (`JOURNAL_ENGINE_CONNECTIONS`) | 272 |
+| an answer each worker makes, 68 each, for 2 (`JOURNAL_ENGINE_CONNECTIONS`) | 136 |
 | buffers of 1 024 connections, 128 KiB each | 128 |
 | the page that Echoes compares with the account's newest 20 000 passages | 70 |
-| **the most** | **605** |
-| `mem_limit` | 704 |
+| **the most** | **469** |
+| `mem_limit` | 512 |
 
 `backend/test/deploy/deploy_production_test.py` holds the table to the compose file and the library's limits. One page is
 compared at a time, whoever asks, and its passages are let go before the curator is asked, so its share is never there twice.
 
-Measured on 2026-12-23 on a Mac, by the process's physical footprint, with the settings deployed and an unoptimised build;
-the container was not measured yet. The answers were read by clients on the same machine:
+Measured on 2026-12-24 on a Mac by the process's physical footprint, with the settings deployed and an unoptimised build,
+each page compared with 20 000 passages of 384 numbers; the container was not measured yet:
 
-| Under way | Footprint | Its peak |
+| Under way | Footprint after | Its peak |
 |---|---|---|
 | nothing | 5 MiB | 5 MiB |
-| 6 pulls of 64 MiB at once, three times over (one scope named 64 times): 15 answered, 3 told `503` to ask again | 242 MiB | 470 MiB |
-| a page of 10 passages judged against 20 000 of 384 numbers | 13 MiB | 48 MiB |
-| a page of 100 | 23 MiB | 56 MiB |
-| a page of 1 000, about the longest there can be | 46 MiB | 74 MiB |
+| 6 pulls of 64 MiB at once, three times over (one scope named 64 times), each read as it comes: all answered | 12 MiB | 75 MiB |
+| a page of 10 passages judged | 8 MiB | 45 MiB |
+| a page of 100 | 14 MiB | 50 MiB |
+| together: 1 000 heads of 60 kB that never end, 4 accounts' 12 pulls of 64 MiB that wait 6 s to be read (3 answered, 9 told `503`), and a page of 1 000 passages compared | 130 MiB, the heads and the page still there | 224 MiB |
+
+They were taken with `MallocLargeCache=0`. Without it the Mac's allocator keeps large pieces that the service gave back, and
+the same pulls showed anything from 190 to 1 126 MiB. The image's allocator, glibc's, returns pieces of that size as they are freed.
 
 The choice among the passages took under 2 s for the page of 100 and 12 s for that of 1 000, reading them included, with that
 one crate optimised. It runs on a thread of its own: of a listing asked every few milliseconds meanwhile the median took 3 to
 5 ms and the longest under 140, as long beside the page of 10 as beside that of 1 000.
 
 **On the host** the AI service and roadmap's, both at their limits, leave 346 MiB
-([roadmap's runbook](../roadmap/RUNBOOK.md#memory)). So all three at their limits at once are 358 MiB more than it has, and it
+([roadmap's runbook](../roadmap/RUNBOOK.md#memory)). So all three at their limits at once are 166 MiB more than it has, and it
 has no swap. At rest this service takes about what roadmap's does.
 
 ## Echoes

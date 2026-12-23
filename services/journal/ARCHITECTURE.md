@@ -125,7 +125,8 @@ most; an account that was erased meanwhile ends it.
 - **Answer echoes, signal echoes** (`answer_echoes.rs`, `signal_echoes.rs`): the person's yes or no, and what they did with
   an echo. Either may be told twice.
 - **Compare page** (`compare_page.rs`): a page beside the account's newest 20,000 passages, and what was chosen of them, on a
-  thread of its own. The worker and the explanation take turns, since the passages fill tens of megabytes.
+  thread of its own. The worker and the explanation take turns, since the passages fill tens of megabytes. A comparison
+  hears no stop, so `main` ends the process without waiting for one.
 - **List echoes, explain page** (`list_echoes.rs`, `explain_page.rs`): what the apps show, and why a page has the echoes it
   has, by choosing again among what is stored. Neither calls a model or writes.
 - **Measure owed work** (`measure_owed_work.rs`): what the watch asks every hour.

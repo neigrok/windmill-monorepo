@@ -17,7 +17,7 @@ DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 # Where each product's service listens, the MiB its container may take and what of the host it is shown.
 PRODUCTS = {
     "roadmap": {"public": 8086, "internal": 8087, "memory": 768, "mounts": [("/srv/windmill-web", False)]},
-    "journal": {"public": 8090, "internal": 8091, "memory": 704, "mounts": []},
+    "journal": {"public": 8090, "internal": 8091, "memory": 512, "mounts": []},
 }
 
 

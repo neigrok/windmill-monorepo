@@ -2094,7 +2094,7 @@ esac
 
         # At rest, and what a worker of its own takes beside the doors, in MiB as measured: each RUNBOOK.md, "Memory".
         for product, rest, beside, deployed in (("roadmap", 7, 0, (4, 256, 663, 768)),
-                                                ("journal", 7, 70, (4, 128, 605, 704))):
+                                                ("journal", 7, 70, (2, 128, 469, 512))):
             with self.subTest(product):
                 service = re.split(r"\n  (?! )", compose.split("\n  " + product + ":\n", 1)[1], maxsplit=1)[0]
                 workers = int(re.search(r'_ENGINE_CONNECTIONS: "(\d+)"', service)[1])

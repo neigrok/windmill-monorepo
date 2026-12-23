@@ -27,6 +27,7 @@ use sync_server::threads::{CallCeiling, EngineThreads};
 use crate::clock::OsEntropy;
 use crate::credentials::cache::CredentialCache;
 use crate::credentials::platform::PlatformCredentials;
+use crate::credentials::platform_client::PlatformClient;
 use crate::credentials::revocation::Revocation;
 use crate::credentials::session_replicas::{PlatformSessionReplicas, ReplicaReporter};
 use crate::engine::accounts::EngineAccounts;
@@ -119,10 +120,11 @@ where
         let database = settings.database();
         let registry = Arc::clone(binding.registry());
 
-        let platform = PlatformCredentials::new(product, settings.platform());
-        let platform = platform.map_err(StartError::Platform)?;
-        let credentials = Arc::new(CredentialCache::new(platform, Arc::clone(&clock)));
-        let platform_replicas = PlatformSessionReplicas::new(product, settings.platform())?;
+        let platform = PlatformClient::new(settings.platform()).map_err(StartError::Platform)?;
+        let platform = Arc::new(platform);
+        let credentials = PlatformCredentials::new(product, Arc::clone(&platform));
+        let credentials = Arc::new(CredentialCache::new(credentials, Arc::clone(&clock)));
+        let platform_replicas = PlatformSessionReplicas::new(product, platform);
 
         let workers = database.engine_connections().workers();
         let threads = Arc::new(EngineThreads::new(workers).map_err(StartError::EngineThreads)?);

@@ -460,10 +460,10 @@ the service `/journal/v1/*` on both hosts, ahead of the backend.
 is roadmap-service.md §8.1's.
 
 **Size.** Journal's rows are few and its pushes small, so it starts with half of roadmap's workers:
-- connections: 4 for the engine, 3 for the doors and the worker, 1 for the claim. That makes 8, and 66 of PostgreSQL's 97
+- connections: 2 for the engine, 3 for the doors and the worker, 1 for the claim. That makes 6, and 64 of PostgreSQL's 97
   in use with roadmap's 13;
 - memory: 128 MiB for what the doors hold, all of it theirs, and 70 MiB for the page that Echoes compares. The container's
-  limit, 704 MiB, is the sum of the most it can hold ([the runbook](../../services/journal/RUNBOOK.md#memory)), and is
+  limit, 512 MiB, holds the sum of the most it can take, 469 ([the runbook](../../services/journal/RUNBOOK.md#memory)), and is
   measured again on the deployed image on the real host beside the other two.
 
 **Database.** A database `windmill_journal` and a role of its name in the one PostgreSQL container, made by the

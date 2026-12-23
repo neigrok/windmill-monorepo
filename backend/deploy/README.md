@@ -576,7 +576,7 @@ Echoes, journal's also asks the AI service at `ai:8084` and the embedder at `emb
 
 The container has a read-only root, a 1 MiB memory-backed `/tmp`, no Linux capabilities, no privilege escalation, core
 dumps disabled and a limit of 768 MiB, worked out with its workers and what its doors hold in
-[its runbook](../../services/roadmap/RUNBOOK.md#memory); journal's is 704, worked out in
+[its runbook](../../services/roadmap/RUNBOOK.md#memory); journal's is 512, worked out in
 [its own](../../services/journal/RUNBOOK.md#memory). The deployed web, `~/windmill/web`, is mounted read-only: the
 service serves its pages from it and does not start on a host where the web was never deployed. Journal's mounts nothing.
 

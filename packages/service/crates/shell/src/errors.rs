@@ -14,10 +14,10 @@ use sync_server::errors::{
     AdapterReport, BindingError, CredentialsFault, EngineRefusal, FenceError, PutAccountError,
     StoreFault,
 };
-use url::Url;
 
 use crate::credentials::credential::McpKind;
 use crate::credentials::platform::PlatformCredentials;
+use crate::credentials::platform_client::PlatformClient;
 use crate::failure::{BodyFault, Failure};
 use crate::internal::doors::InternalDoor;
 use crate::product::Product;
@@ -111,7 +111,6 @@ pub enum StartError {
     ClockFloor(StampError),
     Claim(ServeError),
     Platform(reqwest::Error),
-    PlatformUrl(Url),
     NoAgents(Product),
     Catalogue(CatalogueError),
     Bind {
@@ -166,10 +165,6 @@ impl fmt::Display for StartError {
                     "the client of the platform's doors was not built: {error}"
                 )
             }
-            Self::PlatformUrl(url) => write!(
-                formatter,
-                "the platform's url {url} takes no path, so its doors cannot be named under it"
-            ),
             Self::NoAgents(product) => write!(
                 formatter,
                 "the {} service keeps no room for agents: a product that serves them says so by `with_agents`",
@@ -272,7 +267,7 @@ impl fmt::Display for PlatformError {
             Self::Late => write!(
                 formatter,
                 "{door} did not answer within {} ms",
-                PlatformCredentials::DEADLINE.as_millis()
+                PlatformClient::DEADLINE.as_millis()
             ),
             Self::BrokenOff => write!(formatter, "{door} broke off its answer before its end"),
             Self::Unavailable(status) | Self::Refused(status) => {
@@ -298,7 +293,7 @@ impl Error for PlatformError {}
 
 impl From<PlatformError> for CredentialsFault {
     fn from(error: PlatformError) -> Self {
-        let report = AdapterReport::new(PlatformCredentials::ADAPTER, &error.to_string());
+        let report = AdapterReport::new(PlatformClient::ADAPTER, &error.to_string());
         match error {
             PlatformError::Unreachable
             | PlatformError::Late

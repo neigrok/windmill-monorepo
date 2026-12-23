@@ -477,9 +477,9 @@ services:
     # As roadmap's: 5 s for its connections and for a call of Echoes' under way, and about as long after that.
     stop_grace_period: 15s
     # Room for the most it may hold with the settings below, in MiB: 7 at rest, 128 held by the doors, 68 for an answer
-    # each of its 4 workers makes, 128 of connection buffers, 70 for the page that Echoes compares, 605 in all, and 99
+    # each of its 2 workers makes, 128 of connection buffers, 70 for the page that Echoes compares, 469 in all, and 43
     # over (services/journal/RUNBOOK.md, "Memory"). They change together, as roadmap's do.
-    mem_limit: 704m
+    mem_limit: 512m
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,size=1m,mode=1777
@@ -493,7 +493,7 @@ services:
       journal-db:
         condition: service_completed_successfully
     environment:
-      JOURNAL_ENGINE_CONNECTIONS: "4"
+      JOURNAL_ENGINE_CONNECTIONS: "2"
       JOURNAL_DOOR_CONNECTIONS: "3"
       JOURNAL_DOORS_HELD_MIB: "128"
       # JOURNAL_DB_PASSWORD is hex, so it sits in the URL unescaped.
