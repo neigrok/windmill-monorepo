@@ -15,8 +15,8 @@ engine tree (`t_b367a955fc55bdce`) and those around it.
 - the share links, and the history a shared log shows;
 - the closing of a workout nobody finished.
 
-**Not here:** What gym's records mean stays in [engine.md](engine.md) A.2 and Appendix C and in the registry
-(`packages/api-contract/sync/gym.registry.json`). Coach's turns run on the devices
+**Not here:** What gym's records mean stays in [engine.md](engine.md) A.2 and in the registry
+(`packages/api-contract/gym/sync/gym.registry.json`). Coach's turns run on the devices
 ([gym-coach-on-ai-service.md](gym-coach-on-ai-service.md)); the server holds a conversation's records as it holds
 any other. Sessions, OAuth and accounts stay in the C++ backend.
 
@@ -76,7 +76,7 @@ saying so.
 
 Gym moves with roadmap and journal in one downtime: [roadmap-service.md](roadmap-service.md) §10 and §11. It gets addresses
 of its own, shaped like roadmap's: `/gym/v1/sync`, `/gym/v1/…` and `/gym/mcp`. `/v1/sync`, `/v1/gym` and `/mcp` go with the C++
-engine. Its composition is named `gym`, and every app keeps it in a store of its own, which starts empty.
+engine. Every app keeps gym in a store of its own, which starts empty.
 
 ## §4 Structure
 
@@ -122,7 +122,7 @@ Two crates of `packages/service` are shared and not written twice
 
 - **Values** hold their own bounds: `Load` (finite, two decimals, ±2 000 kg, negative for assisted work), `Reps`
   (1–500), a plan's `TargetReps` (1–100), `RestSeconds`, `MovementId`. A value from outside the bounds that an old
-  record holds is read and shown as it stands (engine.md Appendix C): `HeldLoad` is such a load, and only a new write is
+  record holds is read and shown as it stands: `HeldLoad` is such a load, and only a new write is
   judged, as a `Load`. What an old record may hold is the registry's declared domain, which the import checks (§9), so
   nothing outside it ever reaches the service.
 - **`Message`** holds `calls` and `receipt` as types, which the binding decodes from their JSON. The JSON Schema file

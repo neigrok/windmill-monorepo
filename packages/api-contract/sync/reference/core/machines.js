@@ -19,7 +19,7 @@ export const INTENT_MACHINE = [
   { from: ['sent'], event: 'refuse', to: ['refused'] },
   { from: ['sent'], event: 'transport', to: ['sent'] },
   { from: ['sent'], event: 'reidentify', to: ['ready'] },
-  { from: ['sent'], event: 'skew-return', to: ['ready'] },
+  { from: ['sent'], event: 'return', to: ['ready'] },
   { from: ['sent'], event: 'rewind', to: ['ready'] },
   { from: ['ready'], event: 'vacate', to: ['resolved'] },
   { from: ['acked'], event: 'resolve', to: ['resolved'] },

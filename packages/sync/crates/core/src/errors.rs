@@ -1,7 +1,5 @@
 use std::error::Error;
 use std::fmt;
-use std::io;
-use std::path::PathBuf;
 
 use crate::digest::{RegistryFingerprint, RowHash};
 use crate::id::AccountName;
@@ -728,7 +726,6 @@ pub enum Violation {
     Id(IdError),
     Scope(Box<str>),
     DomainType(Box<str>),
-    DeclaredAndRetired(Box<str>),
     BoundWithoutUnit(u64),
     Quantum(f64),
     IdDefinitions(Box<[&'static str]>),
@@ -907,9 +904,6 @@ impl fmt::Display for Violation {
                 "{scope:?} is not product:<product>, tree or overlay"
             ),
             Self::DomainType(kind) => write!(formatter, "{kind:?} is no domain type"),
-            Self::DeclaredAndRetired(name) => {
-                write!(formatter, "{name} is both declared and retired")
-            }
             Self::BoundWithoutUnit(bound) => write!(formatter, "the bound {bound} states no unit"),
             Self::Quantum(step) => write!(
                 formatter,
@@ -1379,114 +1373,6 @@ impl fmt::Display for ValueError {
 
 impl Error for ValueError {}
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum CompositionError {
-    Unreadable {
-        path: PathBuf,
-        kind: io::ErrorKind,
-    },
-    NotJson {
-        path: PathBuf,
-        error: JsonError,
-    },
-    TooLarge {
-        path: PathBuf,
-        limit: u64,
-    },
-    ManifestNotObject(&'static str),
-    ManifestMembers(Box<[Box<str>]>),
-    CompositionName(Json),
-    RegistryList(Json),
-    RegistryFileName(Json),
-    RepeatedRegistry(Box<str>),
-    MissingRegistry(Box<str>),
-    Member {
-        file: Box<str>,
-        error: RegistryError,
-    },
-    VersionsDisagree {
-        file: Box<str>,
-        version: u64,
-        min_version: u64,
-        shared_version: u64,
-        shared_min_version: u64,
-    },
-    RepeatedProduct(Box<str>),
-    RepeatedType(Box<str>),
-    RepeatedCommand(Box<str>),
-    Joined(RegistryError),
-}
-
-impl fmt::Display for CompositionError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unreadable { path, kind } => {
-                write!(formatter, "{} cannot be read: {kind}", path.display())
-            }
-            Self::NotJson { path, error } => {
-                write!(formatter, "{} is not JSON: {error}", path.display())
-            }
-            Self::TooLarge { path, limit } => {
-                write!(formatter, "{} is larger than {limit} bytes", path.display())
-            }
-            Self::ManifestNotObject(found) => {
-                write!(
-                    formatter,
-                    "a composition manifest is an object, not {found}"
-                )
-            }
-            Self::ManifestMembers(members) => write!(
-                formatter,
-                "a composition manifest holds composition and registries, not [{}]",
-                members.join(", ")
-            ),
-            Self::CompositionName(name) => write!(
-                formatter,
-                "{} is not a composition name matching ^[a-z][a-z0-9-]*$",
-                FoundValue::new(name)
-            ),
-            Self::RegistryList(registries) => write!(
-                formatter,
-                "the registries {} are not a nonempty list",
-                FoundValue::new(registries)
-            ),
-            Self::RegistryFileName(file) => write!(
-                formatter,
-                "{} is not a file name matching ^[a-z][a-z0-9-]*\\.registry\\.json$",
-                FoundValue::new(file)
-            ),
-            Self::RepeatedRegistry(file) => write!(formatter, "the composition lists {file} twice"),
-            Self::MissingRegistry(file) => write!(
-                formatter,
-                "the composition lists {file}, which is not there"
-            ),
-            Self::Member { file, error } => {
-                write!(formatter, "{file} does not load on its own: {error}")
-            }
-            Self::VersionsDisagree {
-                file,
-                version,
-                min_version,
-                shared_version,
-                shared_min_version,
-            } => write!(
-                formatter,
-                "{file} declares versions {min_version} to {version}, where the registries before it declare {shared_min_version} to {shared_version}"
-            ),
-            Self::RepeatedProduct(product) => {
-                write!(formatter, "two registries declare the product {product}")
-            }
-            Self::RepeatedType(name) => write!(formatter, "two registries declare the type {name}"),
-            Self::RepeatedCommand(name) => {
-                write!(formatter, "two registries declare the command {name}")
-            }
-            Self::Joined(error) => write!(formatter, "the joined registry does not load: {error}"),
-        }
-    }
-}
-
-impl Error for CompositionError {}
-
 // A record, row or delta refused at decode: where it sits ("f.title", "x.notes.rev", "t") and why.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RecordError {
@@ -1879,7 +1765,7 @@ mod tests {
     use crate::number::{self, Number};
 
     #[test]
-    fn a_refused_number_digest_pattern_merge_or_composition_names_its_fault() {
+    fn a_refused_number_digest_pattern_or_merge_names_its_fault() {
         let refusals = [
             Number::new(f64::INFINITY).unwrap_err().to_string(),
             number::plain_decimal("007").unwrap_err().to_string(),
@@ -1893,7 +1779,6 @@ mod tests {
                 head_rev: 5,
             }
             .to_string(),
-            CompositionError::RepeatedRegistry("probe.registry.json".into()).to_string(),
         ];
 
         assert_eq!(
@@ -1907,7 +1792,6 @@ mod tests {
                 "'G' at 63 is not a lowercase hexadecimal digit",
                 r#"the pattern "abc" is not anchored by ^ and $"#,
                 "the base rev 2 is neither the head rev 5 nor a kept revision",
-                "the composition lists probe.registry.json twice",
             ]
         );
     }

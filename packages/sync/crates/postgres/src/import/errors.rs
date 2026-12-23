@@ -399,7 +399,7 @@ impl fmt::Display for ImportRule {
             Self::IdOffRule(error) => write!(formatter, "id: {error}"),
             Self::UnknownField { part } => write!(
                 formatter,
-                "{part}: holds a field the registry neither declares nor has retired"
+                "{part}: holds a field the registry does not declare"
             ),
             Self::Lifeless => write!(formatter, "no life, where its type has one"),
             Self::Unborn => write!(formatter, "alive without a born, which its type's ids have"),

@@ -4,6 +4,7 @@
 import { ZERO_DIGEST } from '../core/digest.js';
 import { setOwn } from '../core/maps.js';
 import { compactRow, compareRecords, isAlive, recordKey, sortedMap } from '../core/rows.js';
+import { keptRevisions } from './revisions.js';
 
 function scopeJson(scope) {
   const out = { kind: scope.kind, owner: scope.owner, state: scope.state, seq: scope.seq, counters: sortedMap(scope.counters), digest: scope.digest };
@@ -196,11 +197,7 @@ export class ServerState {
     if (forgotten.size > 0) this.revisions[scope] = this.revisions[scope].filter((revision) => !forgotten.has(revision));
   }
 
-  keepRevision(scope, revision, keep) {
-    this.revisions[scope] ??= [];
-    this.revisions[scope].push(revision);
-    const same = this.revisionsOf(scope, revision.t, revision.id, revision.field).sort((a, b) => a.rev - b.rev);
-    const drop = new Set(same.slice(0, Math.max(0, same.length - keep)));
-    this.revisions[scope] = this.revisions[scope].filter((r) => !drop.has(r));
+  keepRevisions(scope, replaced, kept, serverNow) {
+    if (replaced.length > 0) this.revisions[scope] = keptRevisions([...(this.revisions[scope] ?? []), ...replaced], replaced, kept, serverNow);
   }
 }

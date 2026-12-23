@@ -1,0 +1,180 @@
+[
+  {
+    "name": "a page with words counts, with when it was last written",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          }
+        },
+        "scopes": {
+          "acct:A/journal": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "b6262879dab9c7e4d311f4b7c1f7967766f3309ebcb0faf072129d935b29bad1"
+          }
+        },
+        "rows": {
+          "acct:A/journal": [
+            {
+              "t": "page",
+              "id": "2026-10-01",
+              "x": {
+                "body": {
+                  "text": "Had tea.",
+                  "rev": 3,
+                  "merged": false
+                }
+              },
+              "seq": 3,
+              "rc": 1000,
+              "ru": 3000
+            }
+          ]
+        }
+      },
+      "account": "A",
+      "serverTime": 9000
+    },
+    "expect": {
+      "response": {
+        "status": 200,
+        "body": {
+          "serverTime": 9000,
+          "epoch": "ep-1",
+          "as": "A",
+          "schema": 17,
+          "minSchema": 17,
+          "registry": "journal",
+          "holdsRecords": {
+            "journal": true
+          },
+          "holdings": {
+            "journal": {
+              "count": 1,
+              "lastWrittenAt": 3000
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a deleted page, a rating without words and an invitation hold no page",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          }
+        },
+        "scopes": {
+          "acct:A/journal": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 5,
+            "counters": {},
+            "digest": "8eaaf86eb09bf89844d7e403472cbfb520ece2341ee36cdbab6d6f42faffcbef"
+          }
+        },
+        "rows": {
+          "acct:A/journal": [
+            {
+              "t": "journalState",
+              "id": "journalState",
+              "f": {
+                "firstPage": [
+                  "retired",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "placeholder": [
+                  "retired",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "privacyLine": [
+                  "retired",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 5,
+              "rc": 1000,
+              "ru": 5000
+            },
+            {
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "mood": [
+                  null,
+                  "3000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "x": {
+                "body": {
+                  "text": "",
+                  "rev": 3,
+                  "merged": false
+                }
+              },
+              "seq": 3,
+              "rc": 1000,
+              "ru": 3000
+            },
+            {
+              "t": "page",
+              "id": "2026-10-02",
+              "f": {
+                "mood": [
+                  7,
+                  "4000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 4,
+              "rc": 1000,
+              "ru": 4000
+            }
+          ]
+        }
+      },
+      "account": "A",
+      "serverTime": 9000
+    },
+    "expect": {
+      "response": {
+        "status": 200,
+        "body": {
+          "serverTime": 9000,
+          "epoch": "ep-1",
+          "as": "A",
+          "schema": 17,
+          "minSchema": 17,
+          "registry": "journal",
+          "holdsRecords": {
+            "journal": false
+          },
+          "holdings": {
+            "journal": {
+              "count": 0,
+              "lastWrittenAt": null
+            }
+          }
+        }
+      }
+    }
+  }
+]

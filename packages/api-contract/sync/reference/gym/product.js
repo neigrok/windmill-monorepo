@@ -17,6 +17,18 @@ const COACH_REGISTERS = ['replica', 'state', 'truncated', 'receipt', 'calls'];
 const FINAL_REGISTERS = ['state', 'text', 'receipt', 'calls'];
 // The shapes a Coach message's calls and receipt take, as every client writes them (gym/domain/README.md).
 const COACH_MESSAGE_SHAPES = acyclic(JSON.parse(readFileSync(new URL('../../../gym/domain/coach-message.schema.json', import.meta.url), 'utf8')));
+// A.2 "Whole creates": the registers gym reads a record by, which its create carries.
+const NEEDED = {
+  routine: ['name', 'entries'],
+  exercise: ['name', 'pattern', 'equipment', 'stepKg'],
+  session: ['startedAt'],
+  set: ['sessionId', 'exerciseId', 'weightKg', 'reps', 'completedAt'],
+  note: ['title'],
+  proposal: ['routineId', 'intent', 'door', 'changes'],
+  workoutProposal: ['sessionId', 'door', 'changes'],
+  thread: ['title'],
+  message: ['threadId', 'role', 'at'],
+};
 const DAY_MS = 86_400_000;
 const MAX_SET_NUMBER = 2_147_483_647;
 const MAX_REVISION = 2_147_483_647;
@@ -567,6 +579,12 @@ export class GymProduct {
   // Product rules on the joined records, record by record in intent order; the deltas they append are
   // the rules' server writes and the consequences of a death (§2.2).
   check(ctx, records) {
+    for (const { original, after } of records) {
+      if (!isAlive(after) || (original !== undefined && isAlive(original))) continue;
+      const unset = (NEEDED[after.t] ?? []).find((field) => !isSet(valueOf(after, field)));
+      if (unset !== undefined) throw new Refusal(unset === 'exerciseId' ? 'unknown-exercise' : 'invalid');
+    }
+
     const metadata = {
       routine: ['revision', 'createdEntries'], proposal: ['baseRevision', 'baseName', 'changeCount'], note: ['updatedAt'],
       session: ['planRevision', 'routineRevision'], workoutProposal: ['baseRevision', 'changeCount'],

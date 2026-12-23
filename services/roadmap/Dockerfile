@@ -17,14 +17,12 @@ RUN grep -qxF "channel = \"${RUST_VERSION}\"" /pinned/rust-toolchain.toml \
  || { echo "the image's Rust ${RUST_VERSION} is not the release rust-toolchain.toml pins" >&2; exit 1; }
 
 # The service's crates name the packages' by their paths in the repository, so all sit where they do there.
-# The library's crates embed its migrations at compile time, the binding embeds the rails registry, and the copy the
-# C++ server's registry it reads the source by.
+# The library's crates embed its migrations at compile time, and the binding embeds the rails registry.
 COPY --from=sync Cargo.toml /src/packages/sync/Cargo.toml
 COPY --from=sync crates /src/packages/sync/crates
 COPY --from=service Cargo.toml /src/packages/service/Cargo.toml
 COPY --from=service crates /src/packages/service/crates
 COPY --from=contract roadmap/sync/roadmap.registry.json /src/packages/api-contract/roadmap/sync/roadmap.registry.json
-COPY --from=contract sync/roadmap.registry.json /src/packages/api-contract/sync/roadmap.registry.json
 WORKDIR /src/services/roadmap
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates

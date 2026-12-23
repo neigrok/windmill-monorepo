@@ -1,5 +1,4 @@
 pub mod clock;
-pub mod composition;
 pub mod cursor;
 pub mod declarations;
 pub mod delta;

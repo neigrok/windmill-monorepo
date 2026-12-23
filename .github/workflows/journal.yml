@@ -1,9 +1,8 @@
 name: Journal CI
 
 # The journal service (services/journal), journal's backend rewritten in Rust: the crates' dependency rule,
-# formatting, Clippy with warnings denied and the tests, which claim the share of the vectors in
-# packages/api-contract that a page's rules decide, and read the version the embedder reports from its source. So far
-# the service is its two domain crates, `pages` and `echoes`, which need no database.
+# formatting, Clippy with warnings denied and the tests, which read the version the embedder reports from its source.
+# So far the service is its two domain crates, `pages` and `echoes`, which need no database.
 
 on:
   push:
@@ -12,8 +11,6 @@ on:
       - 'services/journal/**'
       - 'services/embedder/embedder.js'
       - 'packages/sync/check-comments.awk'
-      - 'packages/api-contract/journal/domain/values.json'
-      - 'packages/api-contract/sync/corpus/journal/admit.json'
       - '.github/workflows/journal.yml'
       - '!services/journal/**/*.md'
   pull_request:
@@ -21,8 +18,6 @@ on:
       - 'services/journal/**'
       - 'services/embedder/embedder.js'
       - 'packages/sync/check-comments.awk'
-      - 'packages/api-contract/journal/domain/values.json'
-      - 'packages/api-contract/sync/corpus/journal/admit.json'
       - '.github/workflows/journal.yml'
       - '!services/journal/**/*.md'
   workflow_dispatch:

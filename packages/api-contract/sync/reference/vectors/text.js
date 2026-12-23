@@ -1,7 +1,7 @@
 // text/{tokens,script,diff3,merge}.json: the §6.11 text merge, from tokenization to base resolution.
 
 import { CONSTANTS } from '../core/constants.js';
-import { diff3, editScript, mergeText, mergedFlag, splitWords, tokenize } from '../server/textmerge.js';
+import { diff3, editScript, mergeText, mergedFlag, splitWords, tokenize } from '../core/textmerge.js';
 import { vector } from './fixtures.js';
 
 const TOKENS = [

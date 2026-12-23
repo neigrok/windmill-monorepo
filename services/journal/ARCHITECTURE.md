@@ -6,32 +6,22 @@ Journal's backend. Specification:
 
 ## What exists
 
-The workspace and its two domain crates: `pages`, what a journal page is and how a save or a signed-out claim changes
-it, and `echoes`, which older passages a page echoes and what is owed for it. Neither holds I/O, reads a clock, or knows
-JSON or an engine type. The sync binding, storage, the models, the actions and the doors come later; until they do,
-nothing calls either.
+The workspace and its two domain crates: `pages`, what a journal page is to the service, and `echoes`, which older
+passages a page echoes and what is owed for it. Neither holds I/O, reads a clock, or knows JSON or an engine type. The
+sync binding, storage, the models, the actions and the doors come later; until they do, nothing calls either.
 
 ### `pages`
 
 It depends on no crate.
 
 - **Day** (`day.rs`): one that exists in the Gregorian calendar, from year 1 to 9999, and the month it is in.
-- **Document** (`document.rs`): a page's words, its two ratings and how the words arrived. `Document` is what a write
-  may leave: its `Body` within the bound, and empty where it holds no writing. `HeldDocument` is what a page holds,
-  not judged, since a page from before the bounds may be longer than a write may be, or rated without a word. It has
-  the one test for writing, over ECMAScript's whitespace. `Document::joined` makes one document of a day written in
-  two places; a text already part of the other, in whole words, is not added again. Neither rule knows of claims.
-  `Debug` prints a body's length, and never a word or a rating.
-- **Clock** (`clock.rs`): `DocumentStamp`, by which the later of two documents stands, and `ContentClock`, the
-  server's own clock for the stamps it mints. Both are apart from the engine's stamps and clock.
-- **Claim** (`claim.rs`): what a signed-out device wrote on a day, and the receipt that it reached the account.
-- **Page** (`page.rs`): `held`, a page as its row holds it; `first`, a day's first save; `save` and `claim`, each a
-  pure step from the page that stands to what is to be stored. A write is stored only through the last three.
-- **Errors** (`errors.rs`): a value outside its bound, a body too long, a clock at its end, and why a claim is
-  refused. No message repeats a person's words or ratings.
+- **Clock** (`clock.rs`): an instant the server's wall clock reads, and the month it falls in.
+- **Document** (`document.rs`): a page's words and how they arrived, with the one test for writing, over ECMAScript's
+  whitespace. `Debug` prints a body's length, and never a word.
+- **Errors** (`errors.rs`): why a text names no day.
 
-The binding keeps what is the engine's: the codes a refusal answers on the wire, the refusal of U+0000, and the
-digest of a claim's raw arguments, by which it tells a retry from another claim under the same id.
+A page's text, its ratings and its older versions are the engine's: the binding will add the calendar and the budget of
+older versions, and run journal's vectors.
 
 ### `echoes`
 
@@ -70,13 +60,11 @@ No type that holds a person's words, their hash, a vector, a pass or the name of
 
 ## Tests
 
-Each rule is pinned beside its code. `pages/tests/vectors` claims the cases a page's rules decide in
-[admit.json](../../packages/api-contract/sync/corpus/journal/admit.json) and
-[values.json](../../packages/api-contract/journal/domain/values.json), and names each case it leaves to the engine
-or its binding. `echoes/tests/walk` runs two accounts through random saves, claims, answers, lapses, restarts, new
-versions and a clock set back, over a small store that writes a batch as storage will. It checks after each step that no
-page is forgotten, paid for twice or judged from a body it no longer has. Beside it, short stories hold what a person
-would notice: a backlog, a writer who pauses, a new embedder, an edit of an old day, a page that is never answered.
+Each rule is pinned beside its code. `echoes/tests/walk` runs two accounts through random saves, claims,
+answers, lapses, restarts, new versions and a clock set back, over a small store that writes a batch as storage will. It
+checks after each step that no page is forgotten, paid for twice or judged from a body it no longer has. Beside it, short
+stories hold what a person would notice: a backlog, a writer who pauses, a new embedder, an edit of an old day, a page
+that is never answered.
 
 ## Dependency rule
 

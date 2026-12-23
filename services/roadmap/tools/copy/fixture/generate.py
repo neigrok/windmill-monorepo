@@ -717,10 +717,8 @@ def dump_source(database: str, out: Path):
 
 
 def sync_schema() -> int:
-    contract = REPOSITORY / "packages/api-contract/sync"
-    composition = json.loads((contract / "composition.json").read_text())
-    [version] = {json.loads((contract / name).read_text())["version"] for name in composition["registries"]}
-    return version
+    registry = REPOSITORY / "services/roadmap/tools/copy/old_server/roadmap.registry.json"
+    return json.loads(registry.read_text())["version"]
 
 
 def adopt(args) -> int:

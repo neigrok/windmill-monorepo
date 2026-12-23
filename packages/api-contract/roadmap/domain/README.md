@@ -13,7 +13,7 @@ reversed too, and the scenes of `undo.json` (`UndoTests.swift`). Its `CorpusTest
 (roadmap-on-the-engine.md §8.2), so Swift and the server name it and run none of it.
 The pure reads below take normalized domain records; the actions, `values.json`
 and `rules.json` follow [the domain kit](../../../../docs/foundation/domain-kit.md) §15.3 over engine
-rows and `../../sync/roadmap.registry.json` (see [Actions](#actions)). No operation reads storage,
+rows and `../sync/roadmap.registry.json` (see [Actions](#actions)). No operation reads storage,
 time, randomness or localization.
 
 ## Pure reads

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-const gym = JSON.parse(readFileSync(new URL('../../packages/api-contract/sync/gym.registry.json', import.meta.url), 'utf8'));
+const gym = JSON.parse(readFileSync(new URL('../../services/gym/tools/copy/old_server/gym.registry.json', import.meta.url), 'utf8'));
 
 // `code` is the machine word; `sentence` is for a human and must never be branched on.
 export class GymRefusal extends Error {

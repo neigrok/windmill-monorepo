@@ -49,6 +49,22 @@ export function latticeOf(record) {
   return out;
 }
 
+// A record-shaped `{t, f?, x?}` with only the fields and texts its type declares: what a view draws and a restore names.
+// One of a type the registry does not know stays as written.
+export function declaredDelta(delta, registry) {
+  const type = registry.type(delta.t);
+  if (type === undefined) return delta;
+
+  const declared = { ...delta };
+  for (const part of ['f', 'x']) {
+    if (delta[part] === undefined) continue;
+    const named = Object.entries(delta[part]).filter(([name]) => type.field(name) !== undefined);
+    if (named.length) declared[part] = Object.fromEntries(named);
+    else delete declared[part];
+  }
+  return declared;
+}
+
 export function compactRow(row) {
   const out = { t: row.t, id: row.id };
   if (row.life !== undefined) out.life = row.life;

@@ -52,10 +52,6 @@ export function restorableSlotFault(type, slot) {
   return field?.kind === 'text' && field.writer === 'client' ? null : `${type.type}.${slot.name} is not a client text`;
 }
 
-// The composed version that declares a keyed revival's values (§2.4): a client sends them only to a server that
-// advertised it.
-export const REVIVAL_VALUES_SCHEMA = 14;
-
 // A keyed record's life brought back alive: its death kept no field (§6.10 G1), so its restore carries the record's values.
 export function revivesKeyed(type, slot, before) {
   return type.identity === 'keyed' && slot.kind === 'life' && before === 'alive';
@@ -359,7 +355,7 @@ export function evaluateRestore(registry, { stored, spent, epoch }, args) {
         if (written.f) delta.f = { ...delta.f, ...written.f };
         if (written.x) delta.x = { ...delta.x, ...written.x };
       } else if (op.slot.kind === 'field') delta.f = { ...delta.f, [op.slot.name]: [op.before, null] };
-      else delta.x = { ...delta.x, [op.slot.name]: { text: op.before, replace: true, archiveNonempty: false, archive: {} } };
+      else delta.x = { ...delta.x, [op.slot.name]: { text: op.before, replace: true } };
       outcomes.push({ index, s: 'applied' });
       return undefined;
     }

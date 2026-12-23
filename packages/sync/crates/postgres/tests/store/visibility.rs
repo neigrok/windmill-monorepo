@@ -26,7 +26,7 @@ use crate::database::{probe_registry, probe_scope, row_write, with_registry_stor
 
 // The journal, whose pages are visible while one of these fields holds a value.
 fn journal(visible_when: &str) -> Arc<Registry> {
-    let document = include_str!("../../../../../api-contract/sync/journal.registry.json");
+    let document = include_str!("../../../../../api-contract/journal/sync/journal.registry.json");
     let declared = document.replace(
         "\"visibleWhen\": [\n        \"body\"\n      ]",
         &format!("\"visibleWhen\": {visible_when}"),

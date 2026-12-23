@@ -282,7 +282,7 @@ of 2026-09-26 on its lifecycle; the entries below are where an app still differs
 
 ### Durable draft adoption on native clients
 
-The owner ruling in domain-kit C.2 and engine §7.10 requires device-only drafts to participate in
+The owner ruling in engine §7.10 requires device-only drafts to participate in
 sign-in and keeps distinct colliding writing recoverable. Web and the reference implement that
 contract. Native lifecycle follow-ups remain: iOS `SyncReplica/Lifecycle.swift` gates adoption on
 outbox entries and keeps the destination row on a device-key collision; Android

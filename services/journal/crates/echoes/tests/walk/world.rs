@@ -16,7 +16,7 @@ use echoes::versions::{EmbedVersion, JudgeVersion, PipelineVersions, SegmentVers
 use echoes::work::Work;
 use pages::clock::EpochMillis;
 use pages::day::Day;
-use pages::document::{HeldDocument, Source};
+use pages::document::{Document, Source};
 
 use crate::store::Store;
 
@@ -422,7 +422,7 @@ impl World {
     fn save(&mut self, name: &str, number: usize, body: String) {
         let account = AccountId::new(name);
         let key = (account.clone(), World::day(number));
-        let document = HeldDocument::new(body.clone(), None, None, Source::Typed);
+        let document = Document::new(body.clone(), Source::Typed);
 
         let saved = match self.store.pages.get(&key).cloned() {
             Some(page) => {

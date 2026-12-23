@@ -8,7 +8,7 @@ so reviews, code and roadmap nodes can cite them.
 
 **Status:** Approved by the owner on 2026-11-17. In production roadmap syncs through the
 [sync engine](engine.md), beside gym and journal: the registry is pinned
-(`packages/api-contract/sync/roadmap.registry.json`, composed beside gym's and journal's), the
+(`packages/api-contract/roadmap/sync/roadmap.registry.json`), the
 engine's JavaScript reference model server carries its rules ([engine](engine.md) Appendix A.1),
 [the roadmap service](roadmap-service.md) binds roadmap and serves its scopes, and the web's room
 reads the device's copy (§8.4). Production's roadmaps are in the engine, adopted by §8.1's rules. No change of a
@@ -149,9 +149,8 @@ Roadmap Coach's records join this registry as [Roadmap Coach](roadmap-coach.md) 
   diagnostics report the other.
 - `guideInherited` is cleared by the server when the owner writes the guide.
 - The list of a person's roadmaps is their own `tree` records. A.1's `track` is not built.
-- The registry joins the composition beside gym's and journal's. The registry and the composition
-  are at version 16, minimum 16 (`packages/api-contract/sync/roadmap.registry.json`). Roadmap leaves
-  that composition for rails of its own at the cut-over ([roadmap-service.md](roadmap-service.md) §11).
+- The registry is roadmap's own (`packages/api-contract/roadmap/sync/roadmap.registry.json`), which its service serves
+  ([roadmap-service.md](roadmap-service.md) §6.1).
 
 **Commands**
 

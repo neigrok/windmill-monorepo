@@ -40,7 +40,6 @@ pub enum Shape {
     Object {
         properties: BTreeMap<Box<str>, Domain>,
         required: Box<[Box<str>]>,
-        retired: Box<[Box<str>]>,
     },
 }
 
@@ -176,16 +175,9 @@ impl Shape {
                 }
 
                 let required = members.names("required", Name::Member, 0)?.unwrap_or_default();
-                let retired = members.names("retired", Name::Member, 1)?.unwrap_or_default();
-                if let Some(both) = retired.iter().find(|name| properties.contains_key(**name)) {
-                    let violation = Violation::DeclaredAndRetired((*both).into());
-                    return Err(RegistryError::new(members.place(), violation));
-                }
-
                 Ok(Self::Object {
                     properties,
                     required: required.into_iter().map(Box::from).collect(),
-                    retired: retired.into_iter().map(Box::from).collect(),
                 })
             }
             DomainKind::Boolean => Ok(Self::Boolean),
@@ -340,7 +332,7 @@ impl DomainKind {
             Self::String => &["type", "nullable", "enum", "pattern", "unit", "min", "max"],
             Self::Number => &["type", "nullable", "integer", "min", "max", "quantum"],
             Self::Array => &["type", "nullable", "items", "maxItems"],
-            Self::Object => &["type", "nullable", "properties", "required", "retired"],
+            Self::Object => &["type", "nullable", "properties", "required"],
             Self::Boolean | Self::FracKey | Self::Stamp | Self::Id | Self::Json => {
                 &["type", "nullable"]
             }
