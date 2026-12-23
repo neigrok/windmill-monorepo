@@ -125,7 +125,9 @@ enum WorkoutFixture {
     gym.workout.reconcile()
     gym.workout.select(board.hasSuffix("-logged") ? ID("dumbbell-bench-press") : ID("pull-up"))
     if recorded {
-      // The receipt offers Save once the log has said which revision of the routine the workout started from.
+      // The receipt offers Save once the log has said which revision of the routine the workout started from, which a pull
+      // brings: the engine asks for one as the app comes back.
+      try? runtime.gymEngine.leave(); runtime.gymEngine.foreground()
       for _ in 0..<50 where gym.workout.session?.routineRevision == nil { try? await Task.sleep(for: .milliseconds(100)); gym.refresh() }
       finishWithARecord(gym, id: id, now: now)
     }
