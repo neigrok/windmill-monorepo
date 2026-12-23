@@ -7,12 +7,12 @@ One Vite/React superapp for roadmap, journal and gym. Brand rules are in [AGENTS
 
 - `shell/` owns routing, account, billing, settings, marketing chrome and platform services.
   `shell/products.js` composes product registrations.
-- `products/<product>/` owns each product's routes, UI and domain logic. Products may use shell
-  platform services but cannot import another product or the `/app` chrome.
+- `products/<product>/` owns each product's routes, UI and domain logic, and the rails it syncs on.
+  Products may use shell platform services but cannot import another product or the `/app` chrome.
 - `design-system/`, `styles/` and `telemetry/` are product-neutral.
 
-`test/shell-boundaries.test.mjs` checks imports, product landing registrations and public entry
-points. Tests mirror `src/` under `test/`.
+`test/shell-boundaries.test.mjs` checks imports, product landing registrations, declared rails and public
+entry points. Tests mirror `src/` under `test/`.
 
 ## Navigation
 
@@ -431,8 +431,9 @@ work from before on the device. A product may word its sign-out too (`sync.signO
 all its own and that no notice joins), with flow 50's Keep and quiet Discard. Each due product is asked in turn. Account closure records a durable intent and discards that
 account's device data without a second question, recovering interrupted cleanup before ordinary auth refresh: each
 product's `forgetDevice` hears `closed` for it.
-The device runs one sync replica per composition (`SyncReplicas`, built once in `src/shell/replicas.js`: one shared
-replica, and roadmap's own beside it where the build's `VITE_ROADMAP_RAILS` is `own`); the auth provider opens each and drives it through every sign-in, sign-out and account switch, and each
+The device runs one sync replica per composition (`SyncReplicas`, built once in `src/shell/replicas.js` from the `rails`
+each product declares: one shared replica, and roadmap's own beside it where the build's `VITE_ROADMAP_RAILS` is `own`);
+the auth provider opens each and drives it through every sign-in, sign-out and account switch, and each
 product reaches its own replica, never a module singleton. `platform/sync/react.js` exports `useSyncSession(product)`,
 `useSyncReplica(product)`, `useSeatReplica()`, `useSyncEngine(product)`, `useSyncRecords(product, scope)` and
 `useSyncNotices(product)`; code that is not a hook takes the session or the engine as a collaborator. Records and notices

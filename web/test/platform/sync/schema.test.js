@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { registry, roadmapRailsRegistry } from '../../../src/platform/sync/schema.js';
+import { registry } from '../../../src/platform/sync/schema.js';
+import { roadmapRails } from '../../../src/products/roadmap/rails.js';
 
 test('the browser schema preserves manifest member order and its exact interval', () => {
   const directory = new URL('../../../../packages/api-contract/sync/', import.meta.url);
@@ -15,7 +16,7 @@ test('the browser schema preserves manifest member order and its exact interval'
 });
 
 test('the shared composition keeps roadmap at the version the C++ hello serves, beside roadmap\'s own rails at the version whose hello names them', () => {
-  const described = [registry, roadmapRailsRegistry()].map((each) => ({ composition: each.name, version: each.version,
+  const described = [registry, roadmapRails({ position: 'own' }).registry].map((each) => ({ composition: each.name, version: each.version,
     minVersion: each.minVersion, products: Object.keys(each.products), governs: each.governingType?.type ?? null }));
 
   assert.deepEqual(described, [

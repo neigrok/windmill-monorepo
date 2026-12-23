@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { StoreName } from '../src/platform/sync/store.js';
 import { PRODUCTS } from '../src/shell/products.js';
 import { LANDING_HEADS } from '../src/shell/marketing/landingHeads.js';
 
@@ -104,6 +105,14 @@ function entryLoaded(starts) {
   return loaded;
 }
 
+// A product's own contract, its rails' composition among it, lies under its name in packages/api-contract/.
+const CONTRACTS_DIR = path.resolve(SRC, '../../packages/api-contract') + path.sep;
+function contractOwnerOf(target) {
+  if (!target.startsWith(CONTRACTS_DIR)) return null;
+  const [owner] = target.slice(CONTRACTS_DIR.length).split(path.sep);
+  return PRODUCTS.some((product) => product.id === owner) ? owner : null;
+}
+
 function productOf(absolutePath) {
   if (!absolutePath.startsWith(PRODUCTS_DIR)) return null;
   return absolutePath.slice(PRODUCTS_DIR.length).split(path.sep)[0];
@@ -151,7 +160,7 @@ function catalogOwnerOf(target) {
   return path.join(SRC, ...parts.slice(0, at));
 }
 
-const violations = { shellIntoProducts: [], productIntoProduct: [], productIntoAppChrome: [], catalogAcrossOwners: [], catalogByLoading: [], computedImports: [] };
+const violations = { shellIntoProducts: [], productIntoProduct: [], productIntoAppChrome: [], contractAcrossOwners: [], catalogAcrossOwners: [], catalogByLoading: [], computedImports: [] };
 
 // A dynamic import whose module is not a string literal leads somewhere no rule here can see. A catalog tier's index
 // alone names its catalogs by locale, as the build reads them (scripts/catalogs.js); the catalog test checks each one.
@@ -188,6 +197,10 @@ for (const file of sourceFiles(SRC)) {
     if (fromProduct && (target + path.sep).startsWith(APP_CHROME_DIR)) {
       violations.productIntoAppChrome.push(`src/${relativeFile}:${line} imports ${specifier} — products must never import from the /app chrome`);
     }
+    const contractOwner = contractOwnerOf(target);
+    if (contractOwner && contractOwner !== fromProduct) {
+      violations.contractAcrossOwners.push(`src/${relativeFile}:${line} imports ${specifier} — only product "${contractOwner}" reads its own contract`);
+    }
     const catalogOwner = catalogOwnerOf(target);
     if (catalogOwner && !file.startsWith(path.join(catalogOwner, 'i18n') + path.sep)) {
       const owner = `src/${path.relative(SRC, catalogOwner)}`;
@@ -218,6 +231,10 @@ test('every dynamic import names its module as a string literal', () => {
 
 test('no product imports from the /app chrome', () => {
   assert.deepEqual(violations.productIntoAppChrome, []);
+});
+
+test('a product\'s own contract is read by that product alone', () => {
+  assert.deepEqual(violations.contractAcrossOwners, []);
 });
 
 test('every catalog is read only by its owner, through its i18n/index.js', () => {
@@ -323,6 +340,23 @@ const handoffMalformed = PRODUCTS
 
 test('a product that declares the device hand-off declares it as a function', () => {
   assert.deepEqual(handoffMalformed, []);
+});
+
+// The rails seam. The shell builds its stores from the rails each product declares (src/shell/replicas.js), and an option a
+// declaration misspells reaches the session as nothing: a store synced under `undefined`, or never told it was cleared.
+const railsGaps = ({ id, rails }) => [
+  ...(rails?.registry?.products?.[id] ? [] : ['rails.registry (a composition that carries it)']),
+  ...(rails?.storeName instanceof StoreName ? [] : ['rails.storeName']),
+  ...(typeof rails?.base === 'string' ? [] : ['rails.base']),
+  ...(isText(rails?.pushedReplicaKey) ? [] : ['rails.pushedReplicaKey']),
+];
+const railsMissing = PRODUCTS
+  .map((product) => [product, railsGaps(product)])
+  .filter(([, gaps]) => gaps.length > 0)
+  .map(([product, gaps]) => `product "${product.id}" declares no ${gaps.join(', ')}`);
+
+test('every product declares the rails it syncs on', () => {
+  assert.deepEqual(railsMissing, []);
 });
 
 // The crawlable seam. LANDING_HEADS used to be a hand-written list on the shell side that restated,

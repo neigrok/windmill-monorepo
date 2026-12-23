@@ -1,5 +1,5 @@
-import { ROADMAP_API_BASE } from '../../../shell/apiBase.js';
 import { AuthError } from '../../../shell/auth/AuthClient.js';
+import { ROADMAP_API_BASE } from '../rails.js';
 import { ShareStats } from '../share/ShareStats.js';
 
 // The server caps a page at 60.
