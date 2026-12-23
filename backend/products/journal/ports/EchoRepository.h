@@ -144,7 +144,6 @@ inline int occurrenceAt(const std::string& body, const std::string& text, int lo
   return -1;
 }
 
-// Ceiling on the comparison set held warm for one account; no page is refused for it.
 // HOW MANY TIMES A PAGE MAY FAIL BEFORE IT IS LEFT ALONE. An unsettled pass leaves the page due, so
 // without a bound a page that fails for a reason nothing will fix — a body the embedder cannot read,
 // a vendor that dislikes it — is re-derived on every pass forever, buying a segmenter call each time
@@ -152,6 +151,7 @@ inline int occurrenceAt(const std::string& body, const std::string& text, int lo
 // and was read by nobody. Editing the body resets it, because that is a different page.
 constexpr int kCurationRetries = 6;
 
+// Ceiling on the comparison set read for one account; no page is refused for it.
 constexpr int kCorpusSpans = 20'000;
 
 // Owner-scoped throughout. Entitlement is decided by the read layer, not here and not by the sweep.
@@ -189,9 +189,9 @@ struct EchoRepository {
   virtual std::vector<StoredSpan> spansOf(const UserId& user, const LocalDate& day) = 0;
 
   // Returns exactly what it stored, minted ids and all. `body` is the page these passages were cut
-  // from: storage keeps its hash, which is how the next pass knows the bytes did not move. It comes
-  // from the caller and never from the page row, so a save that landed mid-derivation cannot make
-  // this claim about bytes nobody cut.
+  // from: storage keeps its hash, which is how the next pass knows the bytes did not move. A page
+  // that holds another text by now, or none, stores nothing and answers nothing: the save that moved
+  // it made it due again.
   virtual std::vector<Vectored> replaceSpans(const UserId& user, const LocalDate& day,
                                              const std::vector<SpanWrite>& spans,
                                              const std::string& embedVersion,
@@ -219,6 +219,7 @@ struct EchoRepository {
   virtual void recordPageSignal(const UserId& user, const LocalDate& triggerDay,
                                 EchoSignal kind) = 0;
 
+  // Stores a row only while both its passages stand.
   virtual void replaceEchoes(const UserId& user, const LocalDate& triggerDay,
                              const CuratedEchoes& curated) = 0;
 

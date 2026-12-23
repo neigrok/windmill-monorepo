@@ -452,7 +452,7 @@ a.journal-link:focus-visible {
 .journal-controls {
   position: relative;
   display: grid;
-  grid-template-columns: 54px 1fr 30px;
+  grid-template-columns: minmax(54px, max-content) 1fr 30px;
   column-gap: 10px;
   row-gap: 10px;
   align-items: center;
@@ -474,6 +474,7 @@ a.journal-link:focus-visible {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.09em;
   text-transform: uppercase;
+  white-space: nowrap;
   color: var(--journal-ink-dim);
 }
 
@@ -999,7 +1000,7 @@ a.journal-link:focus-visible {
 /* Phone: the row carries the 44px thumb rule, and the numeral's tap target is the whole 34 × 44 cell. */
 @media (max-width: 684px) {
   .journal-controls {
-    grid-template-columns: 58px 1fr 34px;
+    grid-template-columns: minmax(58px, max-content) 1fr 34px;
     column-gap: 8px;
     row-gap: 4px;
     margin-top: 10px;

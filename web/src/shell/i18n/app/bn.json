@@ -1,15 +1,15 @@
 {
   "shell.chrome.home": "হোম",
   "shell.chrome.homeMark": "Windmill — হোম",
-  "shell.chrome.rooms": "রুম",
+  "shell.chrome.rooms": "বিভাগ",
   "shell.chrome.roomActions": "আরও অপশন",
-  "shell.home.notOpen": "এখনো খোলেনি",
-  "shell.home.preOpenBody": "{tagline} — এখানে এখনো এর কোনো রুম নেই, আর এর পরিচিতি পাতায় লেখা আছে এটি কোন অবস্থায় আছে।",
-  "shell.home.readAbout": "এ সম্পর্কে পড়ুন →",
-  "shell.home.statusBoth": "{open} {openCount, plural, one {আজ খোলা} other {আজ খোলা}}; {preOpen} {preOpenCount, plural, one {খুললে যোগ দেবে} other {খুললে যোগ দেবে}}।",
-  "shell.home.statusOpen": "{products} {count, plural, one {আজ খোলা} other {আজ খোলা}}।",
-  "shell.home.statusPreOpen": "{products} {count, plural, one {খুললে যোগ দেবে} other {খুললে যোগ দেবে}}।",
-  "shell.install.copy": "Windmill আপনার হোম স্ক্রিনে থাকতে পারে — অফলাইনেও খোলে।",
+  "shell.home.notOpen": "এখনো চালু হয়নি",
+  "shell.home.preOpenBody": "{tagline} — এখানে এখনো চালু হয়নি। কতদূর এগিয়েছে, এর পরিচিতি পাতায় লেখা আছে।",
+  "shell.home.readAbout": "আরও জানুন →",
+  "shell.home.statusBoth": "{open} {openCount, plural, one {এখন চালু আছে} other {এখন চালু আছে}}। {preOpen} {preOpenCount, plural, one {চালু হলে যোগ হবে} other {চালু হলে যোগ হবে}}।",
+  "shell.home.statusOpen": "{products} {count, plural, one {এখন চালু আছে} other {এখন চালু আছে}}।",
+  "shell.home.statusPreOpen": "{products} {count, plural, one {চালু হলে যোগ হবে} other {চালু হলে যোগ হবে}}।",
+  "shell.install.copy": "Windmill হোম স্ক্রিনে রাখুন, অফলাইনেও খুলবে।",
   "shell.install.install": "ইনস্টল করুন",
-  "shell.install.notNow": "এখন নয়"
+  "shell.install.notNow": "এখন না"
 }

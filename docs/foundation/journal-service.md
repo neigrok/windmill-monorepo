@@ -70,7 +70,6 @@ Three things make its move harder than roadmap's:
 | `POST /v1/journal/echoes/{day}/offer/dismiss`, `journal_echo_offer_dismissal`, and the fields `entitled`, `offerRetired` and `withheldWords` | burned: neither app reads or calls them |
 | Nudges: domain, sweep, API, repository, mail, webhook stream, `journal_nudge`, `journal_nudge_day`, the web's nudge panel | burned (R-3): off in production, where the repository sets no `JOURNAL_NUDGE_*` value, so the panel never shows |
 | `EchoDerivations` (the in-memory queue), `PageWatcher`, `JournalFeed`, the six-hour repair pass, the catch-up queue and its 24-hour scan | one owed row a page, and one worker (§7) |
-| `WarmEchoRepository`, a 15-minute cache of an account's passages | gone: a derivation reads the passages once and drops them (§7.3) |
 | `corpusStamp`, an md5 over the account's passages and body stamps | gone: a page is reopened by what changed (§7.2) |
 | `POST /v1/admin/journal/echo/sweep` | gone: with owed rows there is nothing to sweep. A rejudge is a version change |
 | `journal_page`'s stamp columns and `updated_at`, `journal_sync_state`, `journal_page_revision` | the library's own rows and revisions |
@@ -285,6 +284,10 @@ R-9 offers a simpler rule.
 whether it holds writing, its source, the hash of its body, and, where the body changed, that a derivation is owed
 (§7.2). A save that changed the mood alone moves no body, so it owes nothing.
 
+A save that leaves a page with no writing owes nothing either: the same transaction deletes the day's spans and every
+echo from it or into it, whether Echoes is on or off, and settles the page. The pages that quoted it are looked at again
+with the account's other later days (§7.2). No echo is served with either side on a page that holds no writing.
+
 `scopes_purged` and `account_erased` delete the account's rows from every table below.
 
 | Table of schema `journal` | One row for each | Replaces |
@@ -358,13 +361,14 @@ what it spent in the last day, and how many pages of a backlog it cut this month
 
 | What happened | Which pages | When |
 |---|---|---|
-| A save changed the body | that page | after a quiet that grows with the judgements the page has had in the last day: 8 s, then 1 min, 10 min and 1 h. Before the first, at once where the body has grown or shrunk by 400 bytes since the wait opened |
+| A save changed the body and left writing | that page | after a quiet that grows with the judgements the page has had in the last day: 8 s, then 1 min, 10 min and 1 h. Before the first, at once where the body has grown or shrunk by 400 bytes since the wait opened |
 | A page's passages changed | the pages whose echoes point at it, the newest 20 | at once |
 | A page's passages changed | the account's settled pages of later days | after 6 h of quiet, so a day of edits is one new look |
 | A model, prompt or knob changed its version | the account's settled and resting pages, if it wrote in the last 24 h | when nothing else can be claimed, and after every other page |
 | The person turned Echoes on | none is marked: they have been due since they were saved | now that the account may be served |
 
-- **A save while Echoes is off still marks the page due.** So turning Echoes on needs no scan and no catch-up queue.
+- **A save while Echoes is off still marks the page due**, unless it leaves no writing (§6.4). So turning Echoes on needs
+  no scan and no catch-up queue.
 - **Why the quiet grows.** A page has four judgements a day (§7.5), and a save meanwhile refuses the answer of the one under
   way (INV-3). At 8 s each time, somebody who pauses and types on would spend all four before they stopped, and see no echo
   until the next day. Growing, the last look comes after the writing.
@@ -397,7 +401,9 @@ Each step is an action, and none holds a database connection while a model is as
    `cut` in one transaction. The cut is paid for, so a judgement that fails later does not buy it again, as today. Where
    only the embedder's version moved, the stored passages are embedded again and no cut is bought.
 3. **`JudgePage`** loads the page's passages and the account's newest 20,000, retrieves, selects and asks the curator, and
-   stores the echoes and the page's new state in one transaction.
+   stores the echoes and the page's new state in one transaction. An echo that names a passage cleared meanwhile is left
+   out: the echo page of each day it points at is locked first, in day order, its own included, and the span must still
+   stand.
 
 If the page was saved meanwhile, its row has moved on, either write is refused, and the page is due already. So **INV-3: no
 passage and no echo is stored from a body the page no longer has.**

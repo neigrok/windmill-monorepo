@@ -78,7 +78,6 @@
 #include "products/journal/adapters/postgres/PgNudgeRepository.h"
 #include "products/journal/application/EchoDerivations.h"
 #include "products/journal/sync/JournalFeed.h"
-#include "products/journal/application/WarmEchoRepository.h"
 #include "products/journal/routes.h"
 #include "products/gym/adapters/mcp/GymToolCatalog.h"
 #include "products/gym/adapters/mcp/GymTools.h"
@@ -1252,15 +1251,12 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     journalCurator = std::make_shared<AiServiceCurator>(aiService);
     journalSegmenter = std::make_shared<AiServiceSegmenter>(aiService);
   }
-  auto journalSpans = std::make_shared<PgEchoRepository>(pool);
-  // The live path, the repair pass and the read layer must all hold this one object, or one of them
-  // reads a staler copy.
-  auto journalEchoes = std::make_shared<WarmEchoRepository>(*journalSpans, *systemClock);
+  auto journalEchoes = std::make_shared<PgEchoRepository>(pool);
   const char* journalEchoAdminEnv = std::getenv("JOURNAL_ECHO_ADMIN_TOKEN");
   auto journalEchoSweep = std::make_shared<EchoSweep>(*journalEchoes, *aiConsent, *journalSegmenter, *journalEmbedder,
                                                       *journalCurator, *systemClock, SelectionRules{}, SweepBudget{});
-  lifetime.watch(journalEchoSweep, journalEchoes, journalSpans, aiConsent, journalSegmenter, journalEmbedder,
-                 journalCurator, systemClock, sentry);
+  lifetime.watch(journalEchoSweep, journalEchoes, aiConsent, journalSegmenter, journalEmbedder, journalCurator,
+                 systemClock, sentry);
   journalEchoSweep->start();
   // Derives on its own thread, never a drogon request thread: a curator call is seconds long.
   auto journalEchoDerivations =

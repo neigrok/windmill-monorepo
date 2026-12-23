@@ -375,6 +375,7 @@ button.gym-set:hover {
 
 /* One header shape wherever a title has a door beside it. */
 .gym-log-head {
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
 }

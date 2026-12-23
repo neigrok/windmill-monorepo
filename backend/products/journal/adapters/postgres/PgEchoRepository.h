@@ -1,6 +1,7 @@
 #pragma once
 
 #include "platform/adapters/postgres/PgPool.h"
+#include "platform/ports/SyncStore.h"
 #include "products/journal/ports/EchoRepository.h"
 
 #include <memory>
@@ -61,6 +62,13 @@ public:
 
 private:
   std::shared_ptr<PgPool> pool_;
+};
+
+// The echo tables' part in a save that leaves a page with no writing, on that save's own transaction.
+class PgPageEchoes {
+public:
+  // The day's passages, and every echo from it or into it.
+  void erase(sync::SyncTxn& txn, const UserId& user, const LocalDate& day);
 };
 
 }
