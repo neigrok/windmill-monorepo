@@ -883,6 +883,8 @@ public struct Reader {                                  // valid only inside one
   public func device(_ key: String) throws -> JSON?    // device/<product> rows (engine §2.5)
   public func firstPullComplete() throws -> Bool       // engine §7.9, for the reader's scope
   public func caughtUpWithItsLog() throws -> Bool      // a record the copy lacks is gone, not still arriving
+  public func unsentWrites<E: Entity>(_ id: ID<E>) throws -> [String]   // the gestures signed out that wrote a record
+  public func confirmedText<E: Entity>(_ id: ID<E>, _ field: String) throws -> TextState?   // the server's copy of a text
 }
 ```
 
@@ -892,6 +894,15 @@ signed out (`isAnonymous`), which no server feeds, or one whose first pull has e
 what no record names any more, a Coach picture or the mark of a turn whose message is gone, asks it
 first and forgets nothing while it is false. The web kit's `Reader.caughtUpWithItsLog()` answers the
 same, and the Kotlin kit's gym domain keeps it as `Reader.caughtUpWithItsLog`.
+
+`unsentWrites(id)` answers, oldest first, the gestures that wrote the record signed out and were never sent, a held one
+among them: a save that says all they said takes their place, by `Plan.supersede` in the same commit (engine §7.1 step 4), so one write waits for a
+sign-in. It is empty once an account holds the copy. The web kit answers the same.
+
+`confirmedText(id, field)` is Swift's: the text the server holds with its version, `TextState {text, rev, merged}`, nil where
+it holds none. A write typed over a text the server had confirmed names that text by its `rev` alone (engine §6.11), so a
+save the server refused is read back beside it (`PageEdit.refused`, Appendix C.2). The web reads
+that text in the engine's own snapshot, outside a `Reader`.
 
 A `Reader` exists only inside `ActionRunner.run` and `ActionRunner.read`, over the engine's
 `CommitContext` or `ScopeReader`. Inside `run` it holds the store's writer (Swift engine §5.2), so
@@ -1919,7 +1930,7 @@ the engine's test support (ER-9). Kotlin's `Harness` has the same members over `
 
 ```swift
 @Test func secondEditorSeesStale() throws {
-  let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), rules: GymServerDouble())
+  let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), rules: GymServerDouble())
   let b = a.device()
   var new = Draft(new: Routine(id: a.runner.mint(Routine.self)))
   new.current.name = "Push"
@@ -2039,7 +2050,7 @@ run. Records are engine §9.1 `Row`s listed per view (`drawn`, `stored`), which 
 |---|---|
 | `domain/rules.json` | the rule book and entity facts, pinned (§6.3) |
 | `domain/values.json` | each LOCAL rule: spec cases, the kit's value-vector forms (§15.2) over a spec of the book, and entity cases (`{entity, id, fields, now, offsetSeconds}` → `{fields}` or `{violation}`) pinning check order |
-| `domain/<feature>-actions.json` | each action and draft save of a feature: `{action, input, records: {drawn, stored?, device?}, ids, firstPullComplete?, anonymous?, checkpoint?, now, offsetSeconds}` → `{decision}`: the action's `load` and `decision` over the records and the device keys, `stored` defaulting to `drawn`, minting `ids` in order, opaque ones included; a draft save's decision over the draft its editor opens there. Each scope's reader answers `firstPullComplete` (true by default), and in the Swift and web kits `isAnonymous` from `anonymous` (false by default), the copy being the device's own signed out, and `checkpoint()` from `checkpoint`, `{epoch, cleanSeq}`, each part null where the case gives none; the Kotlin kit, whose gym cases state neither, fails a case that states either |
+| `domain/<feature>-actions.json` | each action and draft save of a feature: `{action, input, records: {drawn, stored?, device?}, ids, firstPullComplete?, anonymous?, checkpoint?, now, offsetSeconds}` → `{decision}`: the action's `load` and `decision` over the records and the device keys, `stored` defaulting to `drawn`, minting `ids` in order, opaque ones included; a draft save's decision over the draft its editor opens there. Each scope's reader answers `firstPullComplete` (true by default), and in the Swift and web kits `isAnonymous` from `anonymous` (false by default), the copy being the device's own signed out, and `checkpoint()` from `checkpoint`, `{epoch, cleanSeq}`, each part null where the case gives none; the Kotlin kit, whose gym cases state neither, fails a case that states either. A scene signed out may list `saves`, `{gestureId, day}` each, oldest first: what `unsentWrites` answers of the record keyed by that day, whose type the product's runner names |
 | `domain/README.md` | each action's and read's `input` and result, and the forms of the product refusal |
 | `rules/<read>.json` | each derived read (§7.4; for gym, gym Coach §3.5 `rules/`): `{read, input?, records: {drawn, stored?}, firstPullComplete?, anonymous?, checkpoint?, now, offsetSeconds}` → `{result}`, the read over a reader of the records in its scope at the moment, which answers the scene as an action's does; a read of plain values names them and no records (`collation.json`, §4.6) |
 
@@ -2090,7 +2101,7 @@ stated here; ER-10 is the Kotlin engine owner's.
 |---|---|---|
 | ER-1 | `SyncAPI` (Kotlin `:sync-api`, plain JVM) holds the values of D-2, the `Replica` port and the readers, and depends only on `SyncCore`. Every value type has a public memberwise initialiser. | Swift engine §5.2 |
 | ER-2 | `Replica.commit<T>(scope, body) -> (outcome: CommitOutcome?, value: T)`: the body may return no gesture, which writes nothing and ticks no clock. It throws only before its transaction commits. | engine §7.1, the read-and-commit form |
-| ER-3 | `ScopeReader` and `CommitContext` offer `stored(type)` and `drawn(type)` (visible records), lookups by id (the folded record, visible or not), the born of the scope's spent id of a record (nil where it keeps none), `device(key)` and `firstPullComplete()`. Swift's also offer `records(type, in: view)`, every folded record of a type, visible or not, in id-byte order, which a `RecordsView` asked with `visibleOnly: false` observes, and `spentSeq(type, id)`, the `seq` that spent id keeps; and a Swift `Record` carries the stamp of each lattice register (`stamps`) and its confirmed row's `seq`. | engine §7.6, §7.9, §7.5, §2.5 `DeviceRow` and `SpentId`, §9.1 |
+| ER-3 | `ScopeReader` and `CommitContext` offer `stored(type)` and `drawn(type)` (visible records), lookups by id (the folded record, visible or not), the born of the scope's spent id of a record (nil where it keeps none), `device(key)` and `firstPullComplete()`. Swift's also offer `records(type, in: view)`, every folded record of a type, visible or not, in id-byte order, which a `RecordsView` asked with `visibleOnly: false` observes, and `spentSeq(type, id)`, the `seq` that spent id keeps; `unsentWrites(type, id)`, the gestures signed out that wrote a record, oldest first; and `confirmedText(type, id, field)`, a confirmed text with its `rev`; and a Swift `Record` carries the stamp of each lattice register (`stamps`) and its confirmed row's `seq`. | engine §7.6, §7.9, §7.5, §7.1 step 4, §6.11, §2.5 `DeviceRow` and `SpentId`, §9.1 |
 | ER-4 | `Change.create(…, anchor: OrderAnchor?)` and `Change.move(t, id, to: OrderAnchor)`; the anchor may be a member only `stored` holds. | engine D-25, §7.1 step 4 |
 | ER-5 | `Gesture.guards: [RegisterRef]` guards exactly the lattice registers named; a text field is never guarded. | engine §7.1 step 6, D-19 |
 | ER-6 | `Gesture.retire: [RecordRef]` undoes held, command-free gestures whose every delta removes a named record, in the commit's transaction; `CommitReceipt.retired` lists them. | engine §7.1 step 4, §8.1, INV-10 |
@@ -2228,7 +2239,7 @@ public enum GymRefusal: ProductRefusal, Equatable {
 }
 
 public enum GymRules {
-  public static let book = RuleBook(registry: SyncSchema.registry, entities: [Routine.self, Note.self, Exercise.self],
+  public static let book = RuleBook(registry: Gym.registry, entities: [Routine.self, Note.self, Exercise.self],
                                     rules: RoutineRules.rules + NoteRules.rules)
 }
 ```
@@ -2419,6 +2430,12 @@ day it was typed, before it shows another day. A refusal or store failure keeps 
 shown. It never erases the input or reports backup merely because an action returned `committed`. Whenever nothing typed
 in it is unsaved, the editor takes the page the store holds.
 
+A save the server refuses has left the page and stands only in its notice. `PageEdit.refused(change, confirmed, page)` reads it
+back as what was typed and what it was typed over, and `joinedTo(page)` joins that to the page as it now stands, by the
+engine's `diff3`. The room draws the joined page, typed over the store's, so the next save sends the words again; once one
+is kept, the notice goes. In Swift the room itself does it, over the notices its caller must give
+(`JournalRoom(read, refused:)`).
+
 `journalState` is a non-primary, client-written singleton. Its fields `placeholder`, `privacyLine`,
 `firstPage` and `scales` are ranked strings: `pending: 0`, `retired: 1`, default `pending`. Each
 retirement is monotone; a later device writing `pending` cannot re-offer it. This state follows the
@@ -2442,8 +2459,9 @@ first keystroke, and nothing reopens it. Arrow frames, fonts, accessibility fall
 state belong to the UI.
 
 A save status names its real durability. Signed out, kept content is saved on this phone and the
-quiet Keep invitation appears only after the scale invitation is answered or dismissed, one
-invitation at a time; it opens the shell's sign-in door. Signed-in pages never show Keep.
+quiet Keep invitation opens the shell's sign-in door. The web shows it only after the scale invitation is
+answered or dismissed, one invitation at a time; the iPhone asks no scales question, so it shows Keep once the
+first page is kept (`JournalRoom.keepDue`). Signed-in pages never show Keep.
 Signed in, locally committed content is still pending backup until the account confirms it;
 only then may the meta line say **backed up**.
 Offline or refused content keeps its truthful local/pending state. No page shows a spinner or a

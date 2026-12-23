@@ -35,7 +35,8 @@ struct TalkWritingTests {
                       ["Walked to the river. Rain", "Walked to the river."]])
   }
 
-  // Signed out, a take's words join the page the phone drew, each save in the place of the one before, and Undo takes them out and leaves the day's rating.
+  // Signed out, a take's words join the page the phone drew, each save in the place of the one before, and Undo takes them out
+  // and leaves the day's ratings, the one given while the take ran among them.
   @Test func aTakeSignedOutSavesItsWordsAndItsUndoThroughTheEngine() throws {
     let phone = try JournalDomainTests.Device()
     let day = JournalDomainTests.day
@@ -65,13 +66,16 @@ struct TalkWritingTests {
     let turnSavesPageAndMark = settled.page == spoken && settled.mark?.json == mark(spoken.body, 20)
     #expect(turnSavesPageAndMark)
 
+    let rated = PageDocument(body: spoken.body, mood: 6, energy: 8, source: "spoken")
+    _ = try phone.runner.run(SavePage(day: day, document: rated, typedOver: spoken))
+
     _ = try step(.end)
     let ended = try step(.heard(callId: "AAAAAAAAAAAAAAAAAAAAAA", .ended(code: nil, text: "Walked to the river.")))
-    let endClearsTheMark = ended.page == spoken && ended.mark == nil
+    let endClearsTheMark = ended.page == rated && ended.mark == nil
     #expect(endClearsTheMark)
 
     let undone = try step(.undo)
-    let undoReturnsThePage = undone.page == typed && undone.mark == nil
+    let undoReturnsThePage = undone.page == PageDocument(body: typed.body, mood: 6, energy: 8) && undone.mark == nil
     #expect(undoReturnsThePage)
     #expect(Set(try phone.outbox().filter { $0.intent.deltas.contains { $0.key.type == "page" } }.map(\.gestureId)).count == 1)
   }

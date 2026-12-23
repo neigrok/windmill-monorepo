@@ -94,7 +94,7 @@ struct JournalRulesTests {
   }
 
   static func decision<A: Action>(_ action: A, _ vector: Vector) throws -> JSON where A.Result == Void, A.Refusal == JournalRefusal {
-    try ProductCorpus(JournalRules.book).decision(of: action, vector, result: { _ in .null }, refusal: \.form)
+    try ProductCorpus(JournalRules.book, savesOf: Page.type).decision(of: action, vector, result: { _ in .null }, refusal: \.form)
   }
 }
 
