@@ -97,7 +97,9 @@ struct CoachThreadView: View {
   var body: some View {
     let _ = coach.revision
     let conversation = coach.conversation(in: chat)
-    let content = TranscriptContent(conversation: conversation?.thread.id.description ?? "", asked: asked(in: conversation), rows: rows(in: conversation))
+    // The steps an answer names are links where the conversation is about the roadmap on screen, whose room holds their pages (11.5).
+    let links = roadmap.shown.flatMap { $0.id.description == conversation?.thread.treeId ? $0.links : nil } ?? AnswerLinks.none
+    let content = TranscriptContent(conversation: conversation?.thread.id.description ?? "", asked: asked(in: conversation), rows: rows(in: conversation), links: links)
     CoachTranscript(content: content, style: .roadmap, reader: reader, live: {
       coach.live.map { LiveAnswer(row: Self.answerRow($0.message), text: $0.text) }
     }, openReceipt: { footer in roadmap.path.append(.coachRead(ID(RecordID(footer)))) }, openLink: openLink) { piece in
@@ -107,7 +109,7 @@ struct CoachThreadView: View {
 
   // A step an answer names opens on its page; any other link is the system's.
   func openLink(_ url: URL) -> OpenURLAction.Result {
-    guard url.scheme == "windmill-step", let step = url.host() else { return .systemAction }
+    guard url.scheme == RoadmapModel.OpenRoadmap.stepScheme, let step = url.host() else { return .systemAction }
     roadmap.go(to: .step(step, by: .link))
     return .handled
   }
@@ -122,8 +124,7 @@ struct CoachThreadView: View {
 
   func rows(in conversation: Conversation?) -> [TranscriptRow<Piece>] {
     guard let conversation else { return [] }
-    let links = links(treeId: conversation.thread.treeId)
-    return conversation.messages.flatMap { $0.isCoach ? answer($0, in: conversation, links: links) : question($0) }
+    return conversation.messages.flatMap { $0.isCoach ? answer($0, in: conversation) : question($0) }
   }
 
   // A question as its bubble, with its photo over it (11.16c).
@@ -132,7 +133,7 @@ struct CoachThreadView: View {
     return message.text.isEmpty ? photos : photos + [.question(id: message.id.description, text: message.text)]
   }
 
-  func answer(_ message: CoachMessage, in conversation: Conversation, links: AnswerLinks) -> [TranscriptRow<Piece>] {
+  func answer(_ message: CoachMessage, in conversation: Conversation) -> [TranscriptRow<Piece>] {
     let text = message.text
     let running = coach.running?.turn.coach == message.id ? coach.running : nil
     let undone = Set(conversation.fates.filter { $0.messageId == message.id && $0.fate == "undone" }.map(\.receipt))
@@ -140,7 +141,7 @@ struct CoachThreadView: View {
 
     // An answer in words says what Coach read for it, the photo first where its question carried one (11.16c); a direct
     // write's answer is its receipt alone (11.6c). The footer goes by the answer's id, which its receipt opens.
-    rows.append(.answer(id: Self.answerRow(message.id), text: text, growing: running != nil, links: links))
+    rows.append(.answer(id: Self.answerRow(message.id), text: text, growing: running != nil))
     if let running {
       rows.append(.footer(id: message.id.description, .working(running.line)))
     } else if !text.isEmpty, message.state != .running {
@@ -239,15 +240,6 @@ struct CoachThreadView: View {
     }
     if context.treeId == nil { return String(localized: "Read your roadmaps · \(steps)", locale: .app, comment: "Under a Coach answer: how many roadmaps Coach read") }
     return String(localized: "Read your roadmap · \(steps) steps", locale: .app, comment: "Under a Coach answer: how many steps Coach read")
-  }
-
-  // Each step an answer names is a link to the step's page (11.5), where the page stands in the room of the roadmap the
-  // conversation is about.
-  func links(treeId: String?) -> AnswerLinks {
-    guard let treeId, treeId == roadmap.standing else { return .none }
-    return AnswerLinks(roadmap.steps(of: treeId).compactMap { step in
-      URL(string: "windmill-step://\(step.id)").map { AnswerLinks.Target(name: step.label, url: $0) }
-    })
   }
 }
 
@@ -425,11 +417,6 @@ extension RoadmapModel {
   // A roadmap's name as the room's list shows it.
   func title(of treeId: String) -> String {
     roadmaps.first { $0.id == treeId }?.name ?? ListedRoadmap.name(of: account.location(of: treeId).title)
-  }
-
-  // The steps a roadmap shows, each by its name.
-  func steps(of treeId: String) -> [(id: String, label: String)] {
-    (account.trees.first { $0.id == treeId }?.nodes ?? []).filter(\.present).map { ($0.id, $0.label) }
   }
 
   func label(of step: String, in treeId: String) -> String? {

@@ -1,71 +1,6 @@
 import SwiftUI
 import UIKit
 
-// A row of a conversation: its words are drawn here, one way in both rooms, and a piece, such as a card, by the room.
-nonisolated enum TranscriptRow<Piece: Equatable & Identifiable & Sendable>: Equatable, Identifiable where Piece.ID == String {
-  case question(id: String, text: String)
-  case answer(id: String, text: String, growing: Bool, links: AnswerLinks)
-  case footer(id: String, AnswerFooter.State)
-  // What came with the question under it: its time, its photo.
-  case lead(Piece)
-  case piece(Piece)
-
-  var id: String {
-    switch self {
-    case .question(let id, _), .answer(let id, _, _, _), .footer(let id, _): id
-    case .lead(let piece), .piece(let piece): piece.id
-    }
-  }
-
-  // The words of an answer still coming, whose next ones may wait for the batch.
-  var isGrowingAnswer: Bool {
-    switch self {
-    case .answer(_, _, let growing, _): growing
-    case .question, .footer, .lead, .piece: false
-    }
-  }
-
-  // The row as drawn: a growing answer takes the words that came ahead of its record, and one with no words is no row.
-  func drawn(_ live: LiveAnswer?) -> TranscriptRow? {
-    guard case .answer(let id, let recorded, let growing, let links) = self else { return self }
-    let text = growing && live?.row == id ? live?.text ?? recorded : recorded
-    return text.isEmpty ? nil : .answer(id: id, text: text, growing: growing, links: links)
-  }
-
-  func gap(below previous: TranscriptRow?) -> CGFloat {
-    switch (previous, self) {
-    case (nil, _), (.answer, .footer): 0
-    case (.lead, .question), (.lead, .lead), (.question, .question): RoomSpace.small
-    case (.question, _), (.lead, _), (_, .question), (_, .lead): TranscriptSpace.band
-    case (.answer, _), (.footer, _), (.piece, _): TranscriptSpace.paragraph
-    }
-  }
-}
-
-// What a room has on screen. It says which conversation this is and which question just left, so the list guesses neither.
-nonisolated struct TranscriptContent<Piece: Equatable & Identifiable & Sendable>: Equatable where Piece.ID == String {
-  let conversation: String
-  // The row of the question on its way or being answered: new, it flies from the composer to its place.
-  let asked: String?
-  let rows: [TranscriptRow<Piece>]
-
-  func drawn(_ live: LiveAnswer?) -> TranscriptContent {
-    TranscriptContent(conversation: conversation, asked: asked, rows: rows.compactMap { $0.drawn(live) })
-  }
-
-  // Whether only the words of answers still coming differ.
-  func differsInWords(from other: TranscriptContent) -> Bool {
-    conversation == other.conversation && asked == other.asked && rows.map(\.id) == other.rows.map(\.id)
-      && zip(rows, other.rows).allSatisfy { $0 == $1 || $0.isGrowingAnswer && $1.isGrowingAnswer }
-  }
-}
-
-// The words of the running answer as they come, and the row they belong to.
-nonisolated struct LiveAnswer: Equatable, Sendable {
-  let row: String
-  let text: String
-}
-
 // What the room asks of its transcript, whether the reader left the end, and what they opened in its rows.
 @Observable final class TranscriptReader {
   fileprivate(set) var showsJump = false
@@ -212,9 +147,8 @@ where Piece.ID == String {
   private let sizer = TranscriptCell()
   private let footMask = FootMask()
 
-  private var content = TranscriptContent<Piece>(conversation: "", asked: nil, rows: [])
-  private var rows: [TranscriptRow<Piece>] { content.rows }
-  private var answers: [String: StreamedAnswer] = [:]
+  private var shown = TranscriptRows<Piece>()
+  private var rows: [TranscriptRow<Piece>] { shown.content.rows }
   private var setting: TranscriptSetting
   private var waiting: TranscriptContent<Piece>?
   private var shownAt: TimeInterval = 0
@@ -302,7 +236,7 @@ where Piece.ID == String {
     self.setting = setting
 
     let wait = shownAt + Self.batch - CACurrentMediaTime()
-    guard content.differsInWords(from: self.content), setting == before, wait > 0 else {
+    guard content.differsInWords(from: shown.content), setting == before, wait > 0 else {
       commit(content)
       if !setting.keepsHeights(from: before) { remeasure() } else if setting != before { redraw() }
       return
@@ -321,22 +255,16 @@ where Piece.ID == String {
 
   private func commit(_ content: TranscriptContent<Piece>) {
     waiting = nil
-    guard content != self.content else { return }
-
-    let known = Dictionary(uniqueKeysWithValues: self.rows.enumerated().map { ($0.element.id, $0.element.gap(below: $0.offset == 0 ? nil : self.rows[$0.offset - 1])) })
-    let before = Dictionary(uniqueKeysWithValues: self.rows.map { ($0.id, $0) })
+    guard content != shown.content else { return }
 
     // A conversation opened is shown at its end at once; what comes to the one on screen, or a first question to an empty one, is eased.
-    let sent = content.asked == self.content.asked ? nil : content.asked
-    let isOpened = rows.isEmpty ? sent == nil : content.conversation != self.content.conversation
+    let sent = content.asked == shown.content.asked ? nil : content.asked
+    let isOpened = rows.isEmpty ? sent == nil : content.conversation != shown.content.conversation
     let eased = eases && !isOpened
     if isOpened { place.returned() }
 
-    self.content = content
     shownAt = CACurrentMediaTime()
-    readAnswers(unlessIn: before)
-
-    let changed = rows.indices.filter { before[rows[$0].id] != rows[$0] || known[rows[$0].id] != gap(at: $0) }.map { rows[$0].id }
+    let changed = shown.show(content, at: shownAt)
     let ids = rows.map(\.id)
     let isNew = ids != layout.stack.rows.map(\.id)
 
@@ -359,26 +287,6 @@ where Piece.ID == String {
     run()
   }
 
-  // Only an answer whose words changed is read again, however long the conversation.
-  private func readAnswers(unlessIn before: [String: TranscriptRow<Piece>]) {
-    var read: [String: StreamedAnswer] = [:]
-    for row in rows {
-      guard case .answer(let id, let text, let growing, let links) = row else { continue }
-
-      var answer = answers[id] ?? StreamedAnswer()
-      guard before[id] != row || answers[id] == nil else {
-        read[id] = answer
-        continue
-      }
-
-      answer.update(text, growing: growing, links: links, at: shownAt)
-      read[id] = answer
-    }
-    answers = read
-  }
-
-  private func gap(at index: Int) -> CGFloat { rows[index].gap(below: index == 0 ? nil : rows[index - 1]) }
-
   // Draws a row into the cell it is about to be seen in, at the height it is known to take.
   private func seat(_ id: String, in cell: TranscriptCell) {
     draw(id, in: cell)
@@ -394,7 +302,7 @@ where Piece.ID == String {
 
   private func draw(_ id: String, in cell: TranscriptCell) {
     guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
-    let gap = gap(at: index)
+    let gap = shown.content.gap(above: index)
 
     // A cell takes another row's place with none of its state, and content keeps its whole height while its row grows.
     let content = rowView(rows[index]).id(id).fixedSize(horizontal: false, vertical: true)
@@ -408,7 +316,7 @@ where Piece.ID == String {
   @ViewBuilder private func rowView(_ row: TranscriptRow<Piece>) -> some View {
     switch row {
     case .question(_, let text): QuestionBubble(text: text, style: style)
-    case .answer(let id, _, _, _): AnswerProse(answer: answers[id] ?? StreamedAnswer(), style: style)
+    case .answer(let id, _, _): AnswerProse(answer: shown.answers[id] ?? StreamedAnswer(), style: style)
     case .footer(let id, let state): AnswerFooter(state: state, style: style) { [weak self] in self?.doors.openReceipt(id) }
     case .lead(let piece), .piece(let piece): self.piece(piece)
     }
