@@ -194,6 +194,7 @@ async fn the_rust_server_answers_every_step_as_the_reference_over_postgres() {
                 "call ok with a scoped receipt",
                 "call ok with a write map",
                 "call refused cap",
+                "call refused clock-skew",
                 "call refused forbidden",
                 "call refused id-spent",
                 "call refused id-taken",

@@ -566,7 +566,7 @@ mod tests {
         assert_eq!(
             faults_after(r#""b_00000001","life""#, &[(r#""alive""#, r#""asleep""#)]),
             [
-                r#"line 7, acct:John Doe/probe, board "b_00000001": life: the state "asleep" is neither alive nor dead"#
+                r#"line 7, acct:John Doe/probe, board "b_00000001": life: the state is a string, neither alive nor dead"#
             ]
         );
 

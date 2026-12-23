@@ -1,32 +1,6 @@
 use std::iter;
 
-use crate::errors::ScriptError;
 use crate::limits::MERGE_WORK_CELLS;
-use crate::text::tokens::{Token, Tokens};
-
-// Work an edit script may take, (from tokens + 1) × (to tokens + 1) cells within MERGE_WORK_CELLS.
-pub struct ScriptWork<'t, 'a> {
-    from: &'t Tokens<'a>,
-    to: &'t Tokens<'a>,
-}
-
-impl<'t, 'a> ScriptWork<'t, 'a> {
-    pub const MAX_CELLS: u64 = MERGE_WORK_CELLS as u64;
-
-    pub fn new(from: &'t Tokens<'a>, to: &'t Tokens<'a>) -> Result<Self, ScriptError> {
-        let from_position_count = from.tokens().len() as u64 + 1;
-        let to_position_count = to.tokens().len() as u64 + 1;
-        let cells = from_position_count.saturating_mul(to_position_count);
-        if cells > Self::MAX_CELLS {
-            return Err(ScriptError::OverWorkBound {
-                cells,
-                max: Self::MAX_CELLS,
-            });
-        }
-
-        Ok(Self { from, to })
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
@@ -48,99 +22,46 @@ impl Op {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Step<'a> {
     op: Op,
-    token: Token<'a>,
+    word: &'a str,
 }
 
 impl<'a> Step<'a> {
-    pub fn new(op: Op, token: Token<'a>) -> Self {
-        Self { op, token }
+    pub fn new(op: Op, word: &'a str) -> Self {
+        Self { op, word }
     }
 
     pub fn op(&self) -> Op {
         self.op
     }
 
-    pub fn token(&self) -> Token<'a> {
-        self.token
+    pub fn word(&self) -> &'a str {
+        self.word
     }
 }
 
-// Which edit of the base a hunk belongs to: the stored head's, or the write's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Side {
-    Head,
-    Mine,
-}
-
-// One side's maximal run of deletions and insertions: the base range [start, end) and what replaces it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Hunk<'a> {
-    side: Side,
-    start: usize,
-    end: usize,
-    inserted: Vec<Token<'a>>,
-}
-
-impl<'a> Hunk<'a> {
-    pub(crate) fn new(side: Side, start: usize) -> Self {
-        Self {
-            side,
-            start,
-            end: start,
-            inserted: Vec::new(),
-        }
-    }
-
-    // The hunk takes the next base token into its range.
-    pub(crate) fn delete(&mut self) {
-        self.end += 1;
-    }
-
-    pub(crate) fn insert(&mut self, token: Token<'a>) {
-        self.inserted.push(token);
-    }
-
-    pub fn side(&self) -> Side {
-        self.side
-    }
-
-    pub fn start(&self) -> usize {
-        self.start
-    }
-
-    pub fn end(&self) -> usize {
-        self.end
-    }
-
-    pub fn inserted(&self) -> &[Token<'a>] {
-        &self.inserted
-    }
-
-    pub fn is_whitespace_only(&self, base: &Tokens<'_>) -> bool {
-        let deleted = &base.tokens()[self.start..self.end];
-        deleted.iter().chain(&self.inserted).all(|token| token.is_whitespace())
-    }
-}
-
-// The least shortest edit script under keep < delete < insert, traced on demand from its distances.
-pub struct EditScript<'t, 'a> {
-    from: &'t Tokens<'a>,
-    to: &'t Tokens<'a>,
+// The least shortest script under keep < delete < insert, traced from its distances.
+pub struct LeastScript<'t, 'a> {
+    from: &'t [&'a str],
+    to: &'t [&'a str],
     width: usize,
     distances: Vec<u32>,
 }
 
-impl<'t, 'a> EditScript<'t, 'a> {
-    pub fn new(work: ScriptWork<'t, 'a>) -> Self {
-        let from = work.from.tokens();
-        let to = work.to.tokens();
-        let mut script = Self {
-            from: work.from,
-            to: work.to,
-            width: to.len() + 1,
-            distances: vec![0; (from.len() + 1) * (to.len() + 1)],
-        };
+impl<'t, 'a> LeastScript<'t, 'a> {
+    // None where its (from + 1) × (to + 1) cells are over MERGE_WORK_CELLS, before any work is done.
+    pub fn new(from: &'t [&'a str], to: &'t [&'a str]) -> Option<Self> {
+        let width = to.len() + 1;
+        let cells = width.saturating_mul(from.len() + 1);
+        if cells > MERGE_WORK_CELLS {
+            return None;
+        }
 
+        let mut script = Self {
+            from,
+            to,
+            width,
+            distances: vec![0; cells],
+        };
         for from_at in (0..=from.len()).rev() {
             for to_at in (0..=to.len()).rev() {
                 let distance = match (from.get(from_at), to.get(to_at)) {
@@ -158,8 +79,7 @@ impl<'t, 'a> EditScript<'t, 'a> {
                 script.distances[from_at * script.width + to_at] = distance;
             }
         }
-
-        script
+        Some(script)
     }
 
     // The fewest edits that turn from[from_at..] into to[to_at..].
@@ -167,58 +87,64 @@ impl<'t, 'a> EditScript<'t, 'a> {
         self.distances[from_at * self.width + to_at]
     }
 
-    // Keep an equal token, else delete when that stays on a shortest script, else insert.
+    // Keep an equal word, else delete when that stays on a shortest script, else insert.
     pub fn steps(&self) -> impl Iterator<Item = Step<'a>> + '_ {
-        let from = self.from.tokens();
-        let to = self.to.tokens();
         let mut from_at = 0;
         let mut to_at = 0;
 
         iter::from_fn(move || {
-            let kept = from.get(from_at).filter(|token| to.get(to_at) == Some(*token));
-            if let Some(token) = kept {
+            let ours = self.from.get(from_at);
+            let theirs = self.to.get(to_at);
+            if let Some(word) = ours.filter(|word| theirs == Some(*word)) {
                 from_at += 1;
                 to_at += 1;
-                return Some(Step::new(Op::Keep, *token));
+                return Some(Step::new(Op::Keep, word));
             }
 
-            let deleted = from
-                .get(from_at)
+            let deleted = ours
                 .filter(|_| self.distance(from_at + 1, to_at) + 1 == self.distance(from_at, to_at));
-            if let Some(token) = deleted {
+            if let Some(word) = deleted {
                 from_at += 1;
-                return Some(Step::new(Op::Delete, *token));
+                return Some(Step::new(Op::Delete, word));
             }
 
-            let token = to.get(to_at)?;
+            let word = theirs?;
             to_at += 1;
-            Some(Step::new(Op::Insert, *token))
+            Some(Step::new(Op::Insert, word))
         })
     }
+}
 
-    // The script's hunks as one side's, built as the trace goes, with no steps kept.
-    pub fn hunks(&self, side: Side) -> Vec<Hunk<'a>> {
-        let mut hunks = Vec::new();
-        let mut open: Option<Hunk<'a>> = None;
-        let mut position = 0;
-        for step in self.steps() {
-            match step.op() {
-                Op::Keep => {
-                    hunks.extend(open.take());
-                    position += 1;
-                }
-                Op::Delete => {
-                    open.get_or_insert_with(|| Hunk::new(side, position)).delete();
-                    position += 1;
-                }
-                Op::Insert => {
-                    open.get_or_insert_with(|| Hunk::new(side, position)).insert(step.token());
-                }
+// From one text's words to another's: the common ends stay, between them the least script, or all gives way past its bound.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditScript<'a>(Vec<Step<'a>>);
+
+impl<'a> EditScript<'a> {
+    pub fn new(from: &[&'a str], to: &[&'a str]) -> Self {
+        let beginning = from.iter().zip(to).take_while(|(ours, theirs)| ours == theirs).count();
+        let (kept_first, from) = from.split_at(beginning);
+        let to = &to[beginning..];
+
+        let same_from_the_end = |(ours, theirs): &(&&str, &&str)| ours == theirs;
+        let end = from.iter().rev().zip(to.iter().rev()).take_while(same_from_the_end).count();
+        let (from, kept_last) = from.split_at(from.len() - end);
+        let to = &to[..to.len() - end];
+
+        let mut steps = Vec::with_capacity(beginning + from.len() + to.len() + end);
+        steps.extend(kept_first.iter().map(|word| Step::new(Op::Keep, word)));
+        match LeastScript::new(from, to) {
+            Some(least) => steps.extend(least.steps()),
+            None => {
+                steps.extend(from.iter().map(|word| Step::new(Op::Delete, word)));
+                steps.extend(to.iter().map(|word| Step::new(Op::Insert, word)));
             }
         }
+        steps.extend(kept_last.iter().map(|word| Step::new(Op::Keep, word)));
+        Self(steps)
+    }
 
-        hunks.extend(open);
-        hunks
+    pub fn steps(&self) -> &[Step<'a>] {
+        &self.0
     }
 }
 
@@ -227,25 +153,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_script_keeps_the_earliest_match_and_deletes_what_is_left_once_the_target_runs_out() {
-        let from = Tokens::new("Big task Big task");
-        let to = Tokens::new("Big task");
+    fn a_script_keeps_the_common_ends_and_between_them_the_earliest_match() {
+        let from = ["Big", "task", "for", "John", "today"];
+        let to = ["Big", "job", "for", "for", "Jane", "today"];
 
-        let script = EditScript::new(ScriptWork::new(&from, &to).unwrap());
+        let script = EditScript::new(&from, &to);
 
         let steps: Vec<(&str, &str)> =
-            script.steps().map(|step| (step.op().name(), step.token().text())).collect();
+            script.steps().iter().map(|step| (step.op().name(), step.word())).collect();
         assert_eq!(
             steps,
             [
                 ("keep", "Big"),
-                ("keep", " "),
-                ("keep", "task"),
-                ("delete", " "),
-                ("delete", "Big"),
-                ("delete", " "),
                 ("delete", "task"),
+                ("insert", "job"),
+                ("keep", "for"),
+                ("delete", "John"),
+                ("insert", "for"),
+                ("insert", "Jane"),
+                ("keep", "today"),
             ]
         );
+    }
+
+    #[test]
+    fn a_least_script_is_none_one_word_past_its_bound() {
+        let within = vec!["a"; 2_047];
+        let past = vec!["a"; 2_048];
+
+        assert!(LeastScript::new(&within, &within).is_some());
+        assert!(LeastScript::new(&within, &past).is_none());
     }
 }

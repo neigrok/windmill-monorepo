@@ -759,48 +759,28 @@ U+202F, U+205F, U+3000, U+FEFF. U+0085, U+180E and U+200B are not whitespace.
 
 ### `text/script.json` — server
 
-`input: {a, b}` (texts) · `expect: {script: [[op, token], …]}` with `op` ∈ `keep | delete | insert`:
-the edit script from `tokens(a)` to `tokens(b)`. Of all shortest scripts (fewest deletes plus
-inserts), it is the lexicographically least under the op order `keep < delete < insert`: walking
-from the start, keep while the tokens are equal, else delete if a shortest script continues with that
-deletion, else insert. Equal tokens are kept as early as they can be (Myers' greedy diagonal), and a
-deletion precedes an insertion. Any algorithm giving the same script passes; the reference computes it
+`input: {a, b}` (texts) · `expect: {script: [[op, word], …]}` with `op` ∈ `keep | delete | insert`: §6.11's edit
+script from `a`'s words to `b`'s, its non-whitespace tokens. The common beginning is kept, then the common end.
+Between them, of all shortest scripts (fewest deletes plus inserts), it is the lexicographically least under
+`keep < delete < insert`: walking from the start, keep while the words are equal, else delete if a shortest script
+continues with that deletion, else insert. Any algorithm giving the same script passes; the reference computes it
 with a quadratic table of remaining distances.
 
 ### `text/diff3.json` — server
 
-`input: {base, head, mine}` · `expect: {text, conflict}`: §6.11 `diff3` over the scripts above.
-- A hunk is a maximal run of edits in one side's script: a base range `[start, end)` and its
-  replacement tokens (a pure insertion has `start = end`).
-- Hunks of both sides are sorted by `(start, end, head first)` and chained into regions while the
-  next hunk touches the region (`hunk.start ≤ region.end`).
-- A hunk is *whitespace-only* when every token it deletes or inserts is whitespace.
-- Stable base tokens outside regions are emitted once. With `H` and `M` each side's text over the
-  region's base range, a region emits, taking the first rule that applies:
-  1. the changed side's text, when only one side has hunks in it;
-  2. `H`, when `H = M`;
-  3. `H`, when every hunk of both sides is whitespace-only;
-  4. the other side's text, when every hunk of one side is whitespace-only (a word change beats a
-     whitespace edit, and so does a deletion);
-  5. the other side's text, when `H` or `M` is empty;
-  6. otherwise a conflict: `rtrim(H) + "\n\n" + ltrim(M)`, trimming the whitespace set above, and
-     `conflict` is true.
-- Edits to neighbouring words, which a stable whitespace token separates, never share a region, so
-  they merge.
+`input: {base, head, mine}` · `expect: {text, conflict}`: §6.11 `diff3`, the base with both edits carried out.
+`conflict` is true where both sides put words in at one place, and the result holds them apart.
 
 ### `text/merge.json` — server
 
 `input: {stored: {text, rev, merged}, base: {rev} | {text}, mine, revisions: [{rev, text}]}` ·
 `expect: {text, conflict, merged, baseText}` or `{refuse: "base-unknown"}`: §6.11 steps 1–2 and the
-merged flag of step 4. When a `diff3` edit script, base → head or base → mine, would take over
-`MERGE_WORK_CELLS` cells, `(base tokens + 1) × (side tokens + 1)`, the whole text is one conflict:
-`rtrim(head) + "\n\n" + ltrim(mine)`, with `conflict` and `merged` true.
+merged flag of step 4.
 - `{rev}` equal to `stored.rev` resolves to `stored.text`; another rev resolves from `revisions`,
-  or refuses `base-unknown`.
-- `{text: ""}` resolves to the head when `mine`'s tokens start with all of the head's, and to `mine`
-  when the head's tokens start with all of `mine`'s.
-- Then `mine = head` → head; `base = head` → mine; `base = mine` → head; otherwise `diff3`.
+  or refuses `base-unknown`. `{text}` is the base as it stands.
 - `merged = conflict ∨ (stored.merged ∧ baseText ≠ stored.text)`.
+- The long texts sit at `MERGE_WORK_CELLS` cells, `(base words + 1) × (side words + 1)` between the common ends,
+  and one word past it, where all the base's words between them give way to all the side's.
 
 ## Server files
 
@@ -878,7 +858,7 @@ runs the rules of touched types alone.
 | `commands.json` | the probe commands |
 | `check.json` | the parent rule and the run-delete consequence (laps die only when the run's joined life turns dead) |
 | `serial.json`, `caps.json`, `lifecycle.json` | steps 11, 12 and 15 through admission |
-| `text.json` | §6.11 through admission, and §6.4's command replacements: the field bound, when the outgoing head is archived and under what metadata, one equal to the head, and a text written twice in one admission, whose committed head alone is archived and whose head between the writes no base names, neither `{rev: 0}` nor the seq the admission takes |
+| `text.json` | §6.11 through admission, and §6.4's command replacements: the field bound, when the outgoing head is archived and under what metadata, one equal to the head, and a text written twice in one admission, whose committed head alone is archived and whose head between the writes no base names, neither `{rev: 0}` nor the seq the admission takes; and step 5 over `mark.diary`, which the registry marks `blankForgets`: a delete before and after an edit it never saw, one that moves no head, and what a text written beside the blank one keeps |
 | `server-stamps.json` | §10.3: one tick per pass of step 9, after observing the registers the server deltas write, as stored and as a same-intent client delta writes them |
 | `restore.json` | K-3 (engine.md §6.4): `probe.restore`, `probe.restoreTree` and `probe.restoreOverlay` hold or skip each operation by its own condition (a field's version, a text's revision, an absent field of one birth, a created record's footprint and row sequence, an id still free, the epoch), as the scope stood before the intent, and write what holds under a fresh server stamp, a keyed record's revival with the values it carries where the stored record is dead (a record found alive keeps its own), with `{inverse: {outcomes}}` in the scoped detail's `command`; operations on one record read it as stored and write one delta, and a create finds present what an earlier operation wrote, and stores a `time` past the skew bound as the server's now; malformed operations are `invalid`; `probe.unbranch` kills the board a branch created, with its tree, and takes back the parent title while its evidence holds, skips whole when the created tree moved or its caller wrote into its overlay, is `invalid` without proof of the board and tree whatever else its evidence breaks, and is no replay when called again; evidence of any other scope holds while its caller reads it alive, and an absent tree, a dead one and another account's private one all read as absent, in evidence and among targets, the caller's own overlay standing or falling with its tree; a record of a type without life is no created one; an inverse command whose detail reports no outcome is a technical contract fault that commits nothing |
 | `references.json` | E-8 through admission: `probe.sprout` creates its child with its `parent`, answers the subtree a step owns, admits a step in an absent tree, keeps the same step id in another tree apart, and refuses a taken proposed child; malformed typed leaves (a number, outside the tag pattern, empty, no board id) in arguments and in a nested `parent` are `invalid` with the state unchanged; a null `parent` names nothing; `probe.adopt` creates, answers a labelled tag of its own tree only, and refuses a taken id |

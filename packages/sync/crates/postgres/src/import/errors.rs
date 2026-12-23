@@ -5,7 +5,7 @@ use std::io;
 use sync_core::clock::EpochMs;
 use sync_core::digest::RowHash;
 use sync_core::errors::{
-    AccountNameError, DigestError, FoundText, JsonError, RecordError, ValueError,
+    AccountNameError, DigestError, FoundValue, JsonError, RecordError, ValueError,
 };
 use sync_core::id::{AccountId, ScopeKey};
 use sync_core::json::Json;
@@ -306,7 +306,7 @@ impl fmt::Display for ImportRule {
             Self::NotACount(member, found) => write!(
                 formatter,
                 "{member}: {} is not a count from 0 to 2^53 - 1",
-                FoundText::new(found)
+                FoundValue::new(found)
             ),
             Self::NotADigest(error) => write!(formatter, "digest: {error}"),
             Self::NotAState { state, dated: true } => {

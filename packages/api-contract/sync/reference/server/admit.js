@@ -15,7 +15,7 @@ import { checkArgument, checkFieldValue, checkId, lengthIn } from '../core/value
 import { aloneResponseBytes, holdsNul } from '../core/wire.js';
 import { accessOf, scopeKeyOf } from './access.js';
 import { decide, opOf } from './identity.js';
-import { mergeText, mergedFlag } from './textmerge.js';
+import { isBlank, mergeText, mergedFlag } from './textmerge.js';
 
 export class Refusal extends Error {
   constructor(code, detail) {
@@ -482,7 +482,7 @@ class Admission {
       const after = { t: change.delta.t, id: change.delta.id, ...joinRecord(change.type, before ? latticeOf(before) : {}, latticeOf(change.delta)) };
       if (before?.x) after.x = structuredClone(before.x);
       if (before?.v || change.delta.v) after.v = { ...(before?.v ?? {}), ...(change.delta.v ?? {}) };
-      const { texts, revisions } = this.mergeTexts(change, before);
+      const { texts, revisions, forgotten } = this.mergeTexts(change, before, known?.forgotten);
       if (Object.keys(texts).length) after.x = { ...(after.x ?? {}), ...texts };
       const joinedFields = after.f;
       if (!isAlive(after) && !change.type.revivable) for (const part of ['f', 'x', 'v']) delete after[part];
@@ -500,7 +500,8 @@ class Admission {
         joinedFields,
         isNew: known ? known.isNew : change.idState.state === 'none' || change.idState.state === 'foreign',
         after,
-        revisions: [...(known?.revisions ?? []), ...revisions],
+        revisions: [...(known?.revisions ?? []), ...revisions].filter((revision) => !forgotten.has(revision.field)),
+        forgotten,
       });
     }
   }
@@ -558,35 +559,36 @@ class Admission {
     this.join();
   }
 
-  mergeTexts(change, before) {
+  // The texts a change stores, the heads they replace, and with those of its record's earlier changes the fields
+  // whose older versions are forgotten (§6.11 step 5).
+  mergeTexts(change, before, forgottenBefore = new Set()) {
     const texts = {};
     const revisions = [];
+    const forgotten = new Set(forgottenBefore);
+    const { t, id } = change.delta;
     for (const [name, write] of Object.entries(change.delta.x ?? {})) {
       const field = change.type.field(name);
       const stored = before?.x?.[name] ?? { text: '', rev: 0, merged: false };
-      if (write.replace === true && change.source === 'command') {
-        if (lengthIn(field.unit, write.text) > field.max) throw new Refusal('too-large');
-        texts[name] = { text: write.text, rev: null, merged: false };
-        if (stored.rev > 0 && (!write.archiveNonempty || stored.text !== '')) {
-          revisions.push({ ...write.archive, t: change.delta.t, id: change.delta.id, field: name, rev: stored.rev, text: stored.text });
-        }
-        continue;
-      }
-      const merge = mergeText({
+      const replaces = write.replace === true && change.source === 'command';
+      const merge = replaces ? { text: write.text, conflict: false, baseText: stored.text } : mergeText({
         stored,
         base: write.base,
         mine: write.text,
-        revisionText: (rev) => this.work.revisionsOf(change.scopeKey, change.delta.t, change.delta.id, name).find((r) => r.rev === rev)?.text,
+        revisionText: (rev) => (forgotten.has(name) ? undefined : this.work.revisionsOf(change.scopeKey, t, id, name).find((r) => r.rev === rev)?.text),
         limits: this.limits,
       });
       if (merge.refuse) throw new Refusal(merge.refuse);
       if (lengthIn(field.unit, merge.text) > field.max) throw new Refusal('too-large');
+
+      if (field.blankForgets && (isBlank(write.text) || isBlank(merge.text))) forgotten.add(name);
       const merged = mergedFlag(stored, merge);
-      if (merge.text === stored.text && merged === stored.merged) continue;
+      if (!replaces && merge.text === stored.text && merged === stored.merged) continue;
       texts[name] = { text: merge.text, rev: null, merged };
-      if (stored.rev > 0) revisions.push({ t: change.delta.t, id: change.delta.id, field: name, rev: stored.rev, text: stored.text });
+      if (stored.rev > 0 && (!write.archiveNonempty || stored.text !== '')) {
+        revisions.push({ ...write.archive, t, id, field: name, rev: stored.rev, text: stored.text });
+      }
     }
-    return { texts, revisions };
+    return { texts, revisions, forgotten };
   }
 
   // Step 10's parent rule, over the joined records: a create or update whose parent is not alive, or
@@ -648,8 +650,12 @@ class Admission {
 
   // Step 13 for one scope: seq, counters, typed rows, spent ids, text revisions, rc/ru and the digest.
   apply(scopeKey) {
-    const changed = [...this.records.values()]
-      .filter((record) => record.scopeKey === scopeKey && !sameJson(comparable(record.original), comparable(record.after)));
+    const records = [...this.records.values()].filter((record) => record.scopeKey === scopeKey);
+    for (const { delta, forgotten } of records) {
+      for (const field of forgotten) this.work.forgetRevisions(scopeKey, delta.t, delta.id, field);
+    }
+
+    const changed = records.filter((record) => !sameJson(comparable(record.original), comparable(record.after)));
     this.changed.push(...changed);
     if (changed.length === 0) return;
     const scope = this.work.scope(scopeKey);

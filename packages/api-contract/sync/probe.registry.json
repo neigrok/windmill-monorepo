@@ -206,7 +206,8 @@
       "fields": {
         "done": { "kind": "lww", "writer": "client", "domain": { "type": "boolean", "nullable": true } },
         "memo": { "kind": "text", "writer": "client", "unit": "bytes", "max": 40 },
-        "opens": { "kind": "lww", "writer": "client", "ref": "board" }
+        "opens": { "kind": "lww", "writer": "client", "ref": "board" },
+        "diary": { "kind": "text", "writer": "client", "unit": "bytes", "max": 40, "blankForgets": true }
       }
     }
   ],

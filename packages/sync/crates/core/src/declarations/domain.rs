@@ -582,7 +582,7 @@ mod tests {
                 Err("1 chars is shorter than 2".to_string()),
                 Err("5 chars is longer than 4".to_string()),
                 Ok(()),
-                Err(r#""dusk" is not one of the domain's values"#.to_string()),
+                Err("a string is not one of the domain's values".to_string()),
                 Ok(()),
                 Err("does not match ^[a-z]+$".to_string()),
                 Ok(()),
@@ -605,9 +605,9 @@ mod tests {
                 Ok(()),
                 Ok(()),
                 Ok(()),
-                Err(format!("{smallest_order:?} is not an order key")),
-                Err(r#""a0V0" is not an order key"#.to_string()),
-                Err(r#""a" is not an order key"#.to_string()),
+                Err("a string is not an order key".to_string()),
+                Err("a string is not an order key".to_string()),
+                Err("a string is not an order key".to_string()),
             ]
         );
     }

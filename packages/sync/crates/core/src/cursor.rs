@@ -131,9 +131,8 @@ impl Cursor {
             return Err(CursorError::NotAnObject(value.kind()));
         };
 
-        let unknown = members.members().iter().find(|(name, _)| !Self::MEMBERS.contains(&&**name));
-        if let Some((name, _)) = unknown {
-            return Err(CursorError::UnknownMember(name.clone()));
+        if members.members().iter().any(|(name, _)| !Self::MEMBERS.contains(&&**name)) {
+            return Err(CursorError::UnknownMember);
         }
 
         let member = |name: &'static str| members.get(name).ok_or(CursorError::MissingMember(name));
@@ -301,17 +300,17 @@ mod tests {
                 "not unpadded base64url: Invalid symbol 61, offset 36.",
                 "not canonical: the cursor re-encodes differently from byte 35",
                 "not canonical: the cursor re-encodes differently from byte 3",
-                r#""z" is no member of a cursor"#,
-                r#"the mode "rewind" is neither boot nor live"#,
+                "a cursor has no member but a, e, k, m and s",
+                "the mode is a string, neither boot nor live",
                 "a live cursor carries no asOf",
                 "a boot cursor carries its asOf",
                 "the asOf 5 is below the seq 6",
                 "s: 1.5 is not a seq from 0 to 2^53 - 1",
-                r#"the key "card" is not [type, id]"#,
-                "the key's type 7 is not a string",
-                r#"the key's id [["learn-rust"],[]] is not a record id: a string or a nonempty array of record ids"#,
+                "the key is a string, not [type, id]",
+                "the key's type is 7, not a string",
+                "the key's id is an array, not a record id: a string or a nonempty array of record ids",
                 "not JSON: a lone surrogate at byte 22",
-                r#"not JSON: "e" at byte 9 is a key its object already has"#,
+                "not JSON: the key at byte 9 is one its object already has",
                 "not canonical: the cursor re-encodes differently from byte 33",
             ]
         );

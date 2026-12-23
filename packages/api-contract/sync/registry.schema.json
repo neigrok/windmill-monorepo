@@ -709,6 +709,10 @@
           "type": "integer",
           "minimum": 1
         },
+        "blankForgets": {
+          "description": "On a text field: a blank text forgets every older version of the field (§6.11 step 5).",
+          "const": true
+        },
         "domain": {
           "$ref": "#/$defs/domain"
         },
@@ -821,6 +825,20 @@
               "unit",
               "max"
             ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "blankForgets"
+            ]
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "const": "text"
+              }
+            }
           }
         },
         {

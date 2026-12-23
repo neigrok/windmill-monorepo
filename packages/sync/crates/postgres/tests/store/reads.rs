@@ -150,7 +150,7 @@ async fn a_read_answers_a_row_as_stored_and_only_a_decoded_read_decodes_it() {
         assert_eq!(answered, [stampless, stampless]);
         assert_eq!(
             decoded.to_string(),
-            r#"fault: the stored lap row "lap00001" in acct:John Doe/probe is no lap record: f.runId: "run00001" is not a register [value, stamp]"#
+            r#"fault: the stored lap row "lap00001" in acct:John Doe/probe is no lap record: f.runId: a string is not a register [value, stamp]"#
         );
     })
     .await;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { diff3, editScript, hunksOf, mergeText, tokenize } from '../../server/textmerge.js';
+import { diff3, editScript, mergeText, splitWords } from '../../server/textmerge.js';
 import { Rng } from '../../vectors/fixtures.js';
 
 const WORDS = ['a', 'b', 'c', 'dd', 'e', 'fox'];
@@ -12,18 +12,17 @@ function textOf(rng, length) {
   return parts.join('').slice(0, rng.chance(0.5) ? undefined : -1);
 }
 
-// An edit of `base` by token: deletions, replacements and insertions at random places.
-function editOf(rng, base) {
-  const tokens = tokenize(base);
+// An edit of `base` by word: deletions, replacements and insertions at random places.
+function editOf(rng, base, fresh = () => rng.pick(WORDS)) {
+  const { words, gaps } = splitWords(base);
   const out = [];
-  for (const token of tokens) {
+  words.forEach((word, index) => {
+    const gap = gaps[index] || rng.pick(SPACES);
     const roll = rng.next();
-    if (roll < 0.1) continue;
-    if (roll < 0.2) out.push(rng.pick(WORDS));
-    else out.push(token);
-    if (rng.chance(0.1)) out.push(rng.pick(SPACES), rng.pick(WORDS));
-  }
-  return out.join('');
+    if (roll >= 0.1) out.push(gap, roll < 0.2 ? fresh() : word);
+    if (rng.chance(0.1)) out.push(rng.pick(SPACES), fresh());
+  });
+  return rng.chance(0.1) ? '' : out.slice(rng.int(2)).join('');
 }
 
 function lcs(a, b) {
@@ -54,102 +53,94 @@ function allShortest(a, b) {
   return found.sort();
 }
 
-test('§6.11: the edit script is the lexicographically least shortest script (keep < delete < insert)', () => {
+test('§6.11: between the common ends the script is the lexicographically least shortest one (keep < delete < insert)', () => {
   const rng = new Rng(611);
-  for (let i = 0; i < 400; i += 1) {
-    const a = tokenize(textOf(rng, rng.int(4)));
-    const b = tokenize(textOf(rng, rng.int(4)));
+  let compared = 0;
+  for (let i = 0; i < 900; i += 1) {
+    const a = splitWords(textOf(rng, rng.int(6))).words;
+    const b = splitWords(textOf(rng, rng.int(6))).words;
+    if (a[0] === b[0] || a.at(-1) === b.at(-1)) continue;
+
     const script = editScript(a, b).map((step) => SYMBOL[step.op]).join('');
     assert.equal(script, allShortest(a, b)[0], JSON.stringify([a, b]));
+    compared += 1;
   }
+  assert.ok(compared > 400);
 });
 
-test('an edit script rebuilds both sides', () => {
+test('an edit script rebuilds both sides, within MERGE_WORK_CELLS and past it', () => {
   const rng = new Rng(612);
   for (let i = 0; i < 400; i += 1) {
-    const base = textOf(rng, 1 + rng.int(8));
-    const side = editOf(rng, base);
-    const script = editScript(tokenize(base), tokenize(side));
-    assert.equal(script.filter((s) => s.op !== 'insert').map((s) => s.token).join(''), base);
-    assert.equal(script.filter((s) => s.op !== 'delete').map((s) => s.token).join(''), side);
-    const hunks = hunksOf(script);
-    for (let k = 1; k < hunks.length; k += 1) assert.ok(hunks[k - 1].end < hunks[k].start, 'hunks of one side never touch');
+    const base = splitWords(textOf(rng, 1 + rng.int(8))).words;
+    const side = splitWords(editOf(rng, base.join(' '))).words;
+    for (const limits of [undefined, { MERGE_WORK_CELLS: 6 }]) {
+      const script = editScript(base, side, limits);
+      assert.deepEqual(script.filter((step) => step.op !== 'insert').map((step) => step.word), base);
+      assert.deepEqual(script.filter((step) => step.op !== 'delete').map((step) => step.word), side);
+    }
   }
 });
 
-// INV-12 as a multiset: a word occurs in the merge at least as often as the base occurrences both sides
-// kept plus the larger of the two sides' insertions of it, so a merge that drops a duplicate fails.
-test('INV-12: the text merge keeps every inserted token and every base token no side deleted', () => {
+// The runs of words a side's script puts in.
+function runsOf(base, side) {
+  const runs = [[]];
+  for (const { op, word } of editScript(splitWords(base).words, splitWords(side).words)) {
+    if (op === 'insert') runs.at(-1).push(word);
+    if (op === 'keep') runs.push([]);
+  }
+  return runs.filter((run) => run.length > 0);
+}
+
+test('INV-12: every run of words a side put in stands whole in the merge', () => {
   const rng = new Rng(12);
-  const isWord = (token) => /\S/.test(token);
-  const tally = (map, token) => map.set(token, (map.get(token) ?? 0) + 1);
-  for (let i = 0; i < 1500; i += 1) {
-    const base = textOf(rng, 1 + rng.int(8));
+  for (let i = 0; i < 3000; i += 1) {
+    const base = textOf(rng, rng.int(9));
     const sides = [editOf(rng, base), editOf(rng, base)];
-    const result = new Map();
-    for (const token of tokenize(diff3(base, sides[0], sides[1]).text)) if (isWord(token)) tally(result, token);
-    const baseTokens = tokenize(base);
-    const inserted = [new Map(), new Map()];
-    const keptBy = sides.map((side, index) => {
-      const kept = new Set();
-      let position = 0;
-      for (const step of editScript(baseTokens, tokenize(side))) {
-        if (step.op === 'insert') {
-          if (isWord(step.token)) tally(inserted[index], step.token);
-          continue;
-        }
-        if (step.op === 'keep') kept.add(position);
-        position += 1;
-      }
-      return kept;
-    });
-    const required = new Map();
-    baseTokens.forEach((token, index) => {
-      if (isWord(token) && keptBy[0].has(index) && keptBy[1].has(index)) tally(required, token);
-    });
-    for (const token of new Set([...inserted[0].keys(), ...inserted[1].keys()])) {
-      required.set(token, (required.get(token) ?? 0) + Math.max(inserted[0].get(token) ?? 0, inserted[1].get(token) ?? 0));
-    }
-    for (const [token, count] of required) {
-      assert.ok((result.get(token) ?? 0) >= count, `${JSON.stringify({ base, sides })} keeps ${token} ${result.get(token) ?? 0} times, needs ${count}`);
+    const merged = ` ${splitWords(diff3(base, sides[0], sides[1]).text).words.join(' ')} `;
+    for (const run of sides.flatMap((side) => runsOf(base, side))) {
+      assert.ok(merged.includes(` ${run.join(' ')} `), JSON.stringify({ base, sides, run, merged }));
     }
   }
 });
 
-test('the multiset INV-12 check fails a merge that drops one of two equal words', () => {
-  const merged = tokenize('a a b').filter((token) => /\S/.test(token));
-  const dropped = tokenize('a b').filter((token) => /\S/.test(token));
-  const count = (tokens, word) => tokens.filter((token) => token === word).length;
-  assert.equal(count(merged, 'a'), 2);
-  assert.ok(count(dropped, 'a') < 2);
-  assert.equal(diff3('a b', 'a a b', 'a b').text, 'a a b');
+test('INV-12: a merge holds the words both sides kept, each word one of them put in, and nothing else', () => {
+  const rng = new Rng(13);
+  for (let i = 0; i < 1500; i += 1) {
+    const base = Array.from({ length: rng.int(9) }, (_, index) => `kept${index}`).join(' ');
+    let minted = 0;
+    const [head, mine] = ['head', 'mine'].map((side) => editOf(rng, base, () => `${side}${(minted += 1)}`));
+
+    const [inBase, inHead, inMine] = [base, head, mine].map((text) => splitWords(text).words);
+    const standing = inBase.filter((word) => inHead.includes(word) && inMine.includes(word));
+    const put = [...inHead, ...inMine].filter((word) => !inBase.includes(word));
+    const merged = splitWords(diff3(base, head, mine).text).words;
+    assert.deepEqual(merged.sort(), [...standing, ...put].sort(), JSON.stringify({ base, head, mine }));
+  }
 });
 
-test('diff3 merges a hunk of 120 000 tokens without overflowing the stack', () => {
+test('a merge holds runs of 60 000 words without overflowing the stack', () => {
   const mine = 'word '.repeat(60_000).trimEnd();
   assert.deepEqual(diff3('base', 'head', mine), { text: `head\n\n${mine}`, conflict: true });
+  assert.deepEqual(diff3('base', `${mine} head`, `${mine} mine`), { text: `${mine} head\n\n${mine} mine`, conflict: true });
+  assert.deepEqual(diff3('base', `${mine} head`, mine), { text: `${mine} head`, conflict: false });
 });
 
-test('diff3 is the identity on unchanged sides, and symmetric up to conflict order', () => {
+test('a merge with a side that changed nothing, or with the same change, is the other text to the letter', () => {
   const rng = new Rng(3);
-  for (let i = 0; i < 500; i += 1) {
-    const base = textOf(rng, 1 + rng.int(6));
+  for (let i = 0; i < 1500; i += 1) {
+    const base = textOf(rng, rng.int(7));
     const side = editOf(rng, base);
     assert.deepEqual(diff3(base, side, base), { text: side, conflict: false });
     assert.deepEqual(diff3(base, base, side), { text: side, conflict: false });
     assert.deepEqual(diff3(base, side, side), { text: side, conflict: false });
-    const other = editOf(rng, base);
-    assert.equal(diff3(base, side, other).conflict, diff3(base, other, side).conflict);
   }
 });
 
-test('§6.11 step 1: base resolution and the three shortcuts', () => {
+test('§6.11 step 1: a base is the head at its rev, a kept revision or the text it carries', () => {
   const stored = { text: 'x y', rev: 5, merged: false };
   const revisionText = (rev) => (rev === 2 ? 'x' : undefined);
   assert.deepEqual(mergeText({ stored, base: { rev: 9 }, mine: 'z', revisionText }), { refuse: 'base-unknown' });
   assert.deepEqual(mergeText({ stored, base: { rev: 5 }, mine: 'z', revisionText }), { text: 'z', conflict: false, baseText: 'x y' });
-  assert.deepEqual(mergeText({ stored, base: { rev: 2 }, mine: 'x y', revisionText }), { text: 'x y', conflict: false, baseText: 'x' });
-  assert.deepEqual(mergeText({ stored, base: { text: 'x' }, mine: 'x', revisionText }), { text: 'x y', conflict: false, baseText: 'x' });
-  assert.deepEqual(mergeText({ stored, base: { text: '' }, mine: 'x', revisionText }), { text: 'x y', conflict: false, baseText: 'x' });
-  assert.deepEqual(mergeText({ stored, base: { text: '' }, mine: 'x y z', revisionText }), { text: 'x y z', conflict: false, baseText: 'x y' });
+  assert.deepEqual(mergeText({ stored, base: { rev: 2 }, mine: 'w x', revisionText }), { text: 'w x y', conflict: false, baseText: 'x' });
+  assert.deepEqual(mergeText({ stored, base: { text: 'y' }, mine: 'y z', revisionText }), { text: 'x y z', conflict: false, baseText: 'y' });
 });

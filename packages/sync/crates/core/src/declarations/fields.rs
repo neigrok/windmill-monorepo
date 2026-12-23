@@ -20,6 +20,7 @@ pub struct FieldDecl {
     target: Option<TypeId>,
     parent: bool,
     bounds: Option<Bounds>,
+    blank_forgets: bool,
     domain: Option<Domain>,
     opens: Option<Box<[Box<str>]>>,
     default: Option<Json>,
@@ -45,6 +46,7 @@ impl FieldDecl {
         "unit",
         "min",
         "max",
+        "blankForgets",
         "domain",
         "serialNext",
         "rank",
@@ -74,6 +76,7 @@ impl FieldDecl {
         let parent = members.truth("parent")?;
 
         let bounds = Bounds::new(&members)?;
+        let blank_forgets = members.truth("blankForgets")?;
         let domain = members
             .get("domain")
             .map(|domain| Domain::new(domain, &members.within("domain")))
@@ -89,6 +92,12 @@ impl FieldDecl {
         }
         if matches!(kind, FieldKind::Text) && bounds.and_then(|bounds| bounds.max()).is_none() {
             return Err(RegistryError::new(place, Violation::TextWithoutMax));
+        }
+        if blank_forgets && !matches!(kind, FieldKind::Text) {
+            return Err(RegistryError::new(
+                place,
+                Violation::ForgetsOffText(kind.name()),
+            ));
         }
         if opens.is_some() && writer != Writer::Server {
             return Err(RegistryError::new(place, Violation::OpensClientWritten));
@@ -142,6 +151,7 @@ impl FieldDecl {
             target,
             parent,
             bounds,
+            blank_forgets,
             domain,
             opens: opens.map(|opens| opens.into_iter().map(Box::from).collect()),
             default,
@@ -187,6 +197,11 @@ impl FieldDecl {
 
     pub fn bounds(&self) -> Option<Bounds> {
         self.bounds
+    }
+
+    // Whether a blank text of this field forgets every older version of it.
+    pub fn blank_forgets(&self) -> bool {
+        self.blank_forgets
     }
 
     pub fn domain(&self) -> Option<&Domain> {

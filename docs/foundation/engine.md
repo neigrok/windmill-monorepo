@@ -518,6 +518,7 @@ The engine applies:
   value other than null or `""`; a text field must contain a non-whitespace code point under §6.11's
   ECMAScript whitespace set. Without it, the record is visible iff it holds any lattice register
   or text, whatever the value; serial values do not count.
+- `blankForgets` marks a text field whose blank text forgets its older versions (§6.11 step 5).
 - `governs: tree`: each record of the type governs `tree:<id>` (D-5). A governing type is minted,
   in the `global` id space, and not revivable.
 - `revivable` marks a minted or derived type whose death is not terminal (D-8): its dead rows keep their
@@ -1045,18 +1046,13 @@ process death, the next engine start releases it.
 *Proof.* Product checks and commands run inside the scope-locked admitting transaction (§6.1), and
 database constraints back them up.
 
-**INV-12 Merge keeps text.** The result of a text merge contains:
-- every non-whitespace token that `head` or `mine` inserted or changed relative to the base;
-- every non-whitespace base token that neither side deleted.
+**INV-12 Merge keeps text.** The result of a text merge holds every run of words that `head` or `mine` put
+in, whole, and every base word that neither side took out, and no other word. A result over the field's cap is
+refused `too-large`, and the notice holds `mine`.
 
-Containment is per token occurrence of the edit scripts (§6.11), not a count of equal tokens
-(§11.2 property 7). A result over the field's cap is refused `too-large`, and the notice holds
-`mine`.
-
-*Proof.* Every diff3 region (§6.11) is stable, a one-sided change, a region where a side changes
-only whitespace, which emits the other side (head's when both do), or a conflict that emits both
-changed sides. Over `MERGE_WORK_CELLS` the whole text is one conflict region, which emits both sides
-whole.
+*Proof.* By §6.11 a base word stands unless a side's hunk took it out, and both sides' hunks put their runs in,
+apart from a run that is told once. That one stands whole in the other side's text, in words that count as put
+in there and so stand in one hunk, which puts them in.
 
 **INV-13 Scope death is final.**
 
@@ -1774,7 +1770,7 @@ MUST be keyed by `(scope, seq)` and MUST NOT answer an admission.
 - **G4.** `sync_requests` rows whose `started_at` is older than `REQUEST_RETENTION` are deleted.
 - **G5.** A scope dead for `SCOPE_HORIZON` loses its typed rows and `sync_spent` rows. Its
   `sync_scopes` row stays, with digest 0.
-- **G6.** Text revisions follow Appendix A.
+- **G6.** Text revisions follow Appendix A, and go at once where a blank text forgets them (§6.11 step 5).
 
 ### §6.11 Text merge
 
@@ -1788,47 +1784,50 @@ Let `head` be the stored text. A head this admission wrote has no rev until §6.
 it, so no base names it and nothing archives it. The head it replaced, if committed, is the one
 archived, at step 13, so until then its rev names nothing either.
 
-1. **Base.**
-   - `{rev}` equal to the field's rev → `head`.
-   - Otherwise `revisionText(rev)`; if absent → `base-unknown`.
-   - `{text}` → that text. An empty base text becomes `head` when `mine` extends `head`, and
-     `mine` when `head` extends `mine` (`x` extends `y` when `y`'s tokens are a prefix of `x`'s).
-2. **Merge.**
-   - `mine = head` → `head`.
-   - Else `base = head` → `mine`.
-   - Else `base = mine` → `head`.
-   - Else → `diff3(base, head, mine)`. Each of its edit scripts, base → head and base → mine,
-     takes `(base tokens + 1) × (side tokens + 1)` cells. When either would take more than
-     `MERGE_WORK_CELLS`, no script is computed: the whole text is one conflict region, emitting
-     `rtrim(head) + "\n\n" + ltrim(mine)`, so `merged` becomes true. Step 3 applies to it as to
-     any result.
+1. **Base.** `{rev}` equal to the field's rev → `head`; any other rev → `revisionText(rev)`, and if absent
+   → `base-unknown`. `{text}` → that text.
+2. **Merge.** `diff3(base, head, mine)`, below.
 3. **Cap.** A result over the field's `max` → `too-large`. A text field's bound applies to this
    result only, so a text over it is never `invalid` (§6.1 step 2).
 4. **Store.** A result whose text and `merged` both equal the stored ones changes nothing. Otherwise
    the previous head goes to the revision table under its rev, and the new rev is this intent's seq.
-   `merged := conflict ∨ (merged ∧ baseText ≠ headText)`, where `conflict` means a region emitted
-   both sides. A change of `merged` alone is a change.
+   `merged := conflict ∨ (merged ∧ baseText ≠ headText)`. A change of `merged` alone is a change.
+5. **Forget.** Where the registry marks the field `blankForgets`, a blank text is a deletion: when what is
+   written or what is stored holds nothing but whitespace, the field's older versions go and the head it
+   replaces is not kept. They go also where the head stays as it was, since an older version may hold the
+   deleted words when the head no longer does. This holds for a command's replacement too, and for the
+   whole admission: a text it writes after the blank one starts a new history.
 
-`diff3(base, head, mine)`:
-- **Tokens:** maximal runs of whitespace (ECMAScript `\s`) and of non-whitespace.
-- **Scripts:** `base→head` and `base→mine` are each the lexicographically least shortest edit script
-  under keep < delete < insert: equal tokens are kept as early as possible, and a deletion precedes
-  an insertion.
-- **Hunks:** each script's maximal runs of deletions and insertions, as base ranges with their
-  replacement tokens. A hunk is *whitespace-only* when every token it deletes or inserts is
-  whitespace.
-- **Regions:** hunks chain into one region when their base ranges overlap or touch. Base tokens
-  outside every region are emitted once. With `H` and `M` the region's text after head's and mine's
-  hunks, a region emits:
-  - the changed side's text, when only one side has hunks in it;
-  - `H`, when `H = M`;
-  - `H`, when every hunk of both sides is whitespace-only;
-  - the other side's text, when every hunk of one side is whitespace-only;
-  - the other side's text, when `H` or `M` is empty;
-  - otherwise a conflict: `rtrim(H) + "\n\n" + ltrim(M)`.
+`diff3(base, head, mine)` is the base with both edits carried out, word by word. A **word** is a maximal run
+of non-whitespace; whitespace (ECMAScript `\s`) only stands between words, so changing it is never a conflict.
 
-  A whitespace-only hunk so never conflicts, and edits to neighbouring words, which a whitespace
-  token separates, merge without one.
+- **Edits.** Each side's edit is a script from the base's words to its own. The common beginning is kept,
+  then the common end. Between them runs the lexicographically least shortest script under keep < delete <
+  insert, which takes `(base words + 1) × (side words + 1)` cells; over `MERGE_WORK_CELLS`, all the base's
+  words there give way to all the side's. A *hunk* is a maximal run of changes: the base words that gave way
+  and the run of words put in for them.
+- **Told once.** A run one side put in is not put in again where the other side's text has it whole at the
+  same place, with a word of it put in there. That stretch's words then all count as put in by the other
+  side. Mine's runs look first, then head's; each takes the first such stretch after the last one taken, and
+  none holding a word of mine's that is told in head's. *The same place* is from the last word the other side
+  kept before the hunk to the first it kept after it: the stretch reaches into it or holds one of the two.
+- **Result.** A base word stands unless a side took it out, and every run put in stands where it was put in:
+  hunks go by their base start, then their end, head's first.
+- **Conflict.** Hunks that share a base word, lie inside one another or put words in at one point contend for
+  one place. Where both sides still have words for it, head's stand first, then an empty line (`"\n\n"`),
+  then mine's.
+- **Whitespace.** Between two words that are neighbours in both sides' texts stands head's whitespace, or
+  mine's where head left the base's. Between neighbours in one of them stands that one's. Between two that
+  only the merge brought together stands what precedes the second in its text, or what follows the first
+  where the second opened its own; head's text is asked first. The whitespace at the two ends of the result
+  is chosen as between neighbours in both.
+
+So a side that changed nothing, or changed the same, yields the other text to the letter; words written beside
+a change stand beside it; and a deletion takes only the words it saw. The merge has two known limits:
+- A write merged again over its own result can add words twice where the other side's edits broke up its place:
+  0.1 to 1.4 % of such writes in simulated play over real prose.
+- A sentence written over one that the other device deleted loses the words the two share, since a script matches
+  words and not sentences.
 
 ### §6.12 Scope digest
 
@@ -3786,7 +3785,7 @@ product copy shows its generic refusal line.
 | `KEEPALIVE_BYTES` | 65 536 |
 | `ACCOUNT_ID_BYTES` | 64, an account id's UTF-8 bytes (§9.1) |
 | `REQUEST_ID_MAX_BYTES` | 1 024, a `requestId`'s UTF-8 bytes (§6.3). With its part's longest `#k` it fits every key and index that holds it, far within PostgreSQL's 2 704-byte index entry. |
-| `MERGE_WORK_CELLS` | 4 194 304 (a `diff3` edit script; above it, one whole-text conflict, §6.11 step 2) |
+| `MERGE_WORK_CELLS` | 4 194 304 (what a `diff3` edit script compares word by word; above it, all gives way, §6.11) |
 
 ---
 
@@ -3879,8 +3878,8 @@ Each property keeps its number wherever it is cited.
 - **5.** `between(a, b)` lies strictly between `a` and `b`.
 - **6.** A scope digest maintained incrementally over any sequence of row inserts, replacements and
   deletions equals the digest recomputed from the resulting rows (§6.12).
-- **7.** A text merge keeps text (INV-12), checked per token occurrence of the edit scripts, not by
-  counts of equal tokens.
+- **7.** A text merge keeps text (INV-12): over a few words that repeat, every run put in stands whole;
+  over words that never do, the result holds what INV-12 says and nothing else.
 - **8.** Client: `clock-skew` recovery terminates (INV-14) under 409 and epoch returns, holds, undo,
   retire, keyed carriers, orphans and later gestures on the same records: with the server clock
   held still, every entry is acked or ends, and none requires a second `clock-skew` recovery.
@@ -4173,7 +4172,7 @@ create is pending.
 those the table names.
 
 **Display names.** `routine.name`, `exercise.name`, `exerciseName.name`, `note.title` and a revision's
-`proposedName` are blank when they hold nothing but whitespace, the set §6.11 tokenises on. A create
+`proposedName` are blank when they hold nothing but whitespace, §6.11's set. A create
 or a write setting a blank name register is `invalid`, including a newer stamp carrying the same
 blank value, whoever writes it. Clients trim before they write; admission keeps a name as it arrives.
 A historical blank name stays readable and permits writes to other fields. A revision proposal

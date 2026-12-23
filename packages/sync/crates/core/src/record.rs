@@ -778,9 +778,7 @@ impl Record {
     // Whether a field holds a value other than null or "", a text one with a non-whitespace character.
     pub fn is_set(&self, field: &FieldDecl) -> bool {
         match (self.text(field), self.lattices.register(field)) {
-            (Some(text), _) => {
-                text.text().chars().any(|character| !Token::is_whitespace_char(character))
-            }
+            (Some(text), _) => !Token::is_blank(text.text()),
             (None, Some(register)) => {
                 !matches!(register.value(), Json::Null) && register.value().as_str() != Some("")
             }
@@ -1139,12 +1137,12 @@ mod tests {
             [
                 r#""z" is no member it may hold"#,
                 "the part f holds no field, where a record leaves an empty part out",
-                r#"life: "alive" is not a life [state, stamp]"#,
-                r#"life: the state "gone" is neither alive nor dead"#,
+                "life: a string is not a life [state, stamp]",
+                "life: the state is a string, neither alive nor dead",
                 "born: 5 is not a stamp string",
                 r#"born: the stamp "5:0" lacks the two colons of ms:counter:actor"#,
-                r#"f.title: "Big task" is not a register [value, stamp]"#,
-                r#"f.stage: "started" is not a ranked value"#,
+                "f.title: a string is not a register [value, stamp]",
+                "f.stage: a string is not a ranked value",
                 "x.title: a lww field is not carried in x",
                 "x.notes: missing member merged",
                 r#"x.notes: "foo" is no member it may hold"#,
@@ -1236,7 +1234,7 @@ mod tests {
             [
                 "the field done is not the type task's own but another type's",
                 "a text field is not carried in f",
-                r#""Big task" is not a ranked value"#,
+                "a string is not a ranked value",
             ]
         );
     }

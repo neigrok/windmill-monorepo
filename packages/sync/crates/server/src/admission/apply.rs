@@ -39,6 +39,17 @@ impl Applied {
         let mut replaced_texts: BTreeSet<TextField> = BTreeSet::new();
 
         for record in working.records().in_order() {
+            for (field, change) in record.histories() {
+                match change {
+                    HistoryChange::Archived(revision) if record.changed() => {
+                        replaced_texts.insert(field.clone());
+                        batch.keep_revision(revision.clone());
+                    }
+                    HistoryChange::Archived(_) => {}
+                    HistoryChange::Forgotten => batch.forget_text(field.clone()),
+                }
+            }
+
             let Some(row_write) = record.row_write() else {
                 continue;
             };
@@ -60,16 +71,6 @@ impl Applied {
                 Some(open) => head.with_open(open),
                 None => head,
             };
-
-            for (field, change) in record.histories() {
-                match change {
-                    HistoryChange::Archived(revision) => {
-                        replaced_texts.insert(field.clone());
-                        batch.keep_revision(revision.clone());
-                    }
-                    HistoryChange::Forgotten => batch.forget_text(field.clone()),
-                }
-            }
 
             let key = record.address().key();
             let type_name = registry.type_decl_by_id(key.type_id()).name();
