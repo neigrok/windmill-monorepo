@@ -231,8 +231,10 @@ import XCTest
   // before it was ended, for as long as the service's answer is held at the origin; then that answer replaces the part once,
   // and a fresh launch pulls that page from the server. The ended take tells no end of its own.
   func testATakeTheAppWasEndedDuringIsRecoveredFromTheService() throws {
+    // The relaunched app says it waits where its first poll comes before its first pull has ended.
+    let waiting: [String: Any] = ["name": "journal_talk_recovery_waiting", "reason": "scope", "mayCome": true]
     let recovered: [String: Any] = ["name": "journal_talk_recovered", "cause": "recovered", "sessions": 1, "answered": 1, "gone": 0, "written": 1]
-    let (control, app) = try begin(events: [["name": "journal_talk_started", "open": "slow"], recovered])
+    let (control, app) = try begin(events: [["name": "journal_talk_started", "open": "slow"], waiting, recovered])
     talk(app)
     wait("A turn settles and words of the next arrive", on: control) { state in
       state.sessions.first.map { !$0.settled.isEmpty && !$0.arriving.isEmpty } ?? false
