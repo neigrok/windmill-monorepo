@@ -234,6 +234,38 @@ test('an owner asks what to do next and reads the answer as it streams, with Sto
   });
 });
 
+test('a reader who scrolls back while an answer streams is left where they read, and follows it again from its end', async (t) => {
+  const page = await room.ownersRoom(t);
+  await page.locator('[data-room-action="coach"]').click();
+  const scroller = page.locator('.st-coach-scroll');
+  const place = () => scroller.evaluate((list) => ({ top: list.scrollTop, gap: Math.round(list.scrollHeight - list.clientHeight - list.scrollTop) }));
+  const scrollTo = (top) => scroller.evaluate((list, to) => new Promise((done) => {
+    list.scrollTop = to;
+    requestAnimationFrame(() => requestAnimationFrame(done));
+  }), top);
+  const long = 'Read the wind before you leave the dock.\n\n'.repeat(40);
+
+  await play(page, { chunks: [`${long}First part.`, `\n\n${long}Second part.`], pause: true });
+  await ask(page, 'what should I do next');
+  await answered(page, 'First part.');
+  const followed = await place();
+
+  await scrollTo(100);
+  await page.evaluate(() => window.aiResume());
+  await answered(page, 'Second part.');
+  await settled(page);
+  const readingBack = await place();
+
+  await scrollTo(1_000_000);
+  await play(page, { text: `${long}Third part.` });
+  await ask(page, 'and after that');
+  await answered(page, 'Third part.');
+  await settled(page);
+
+  assert.deepEqual({ followed: followed.gap, readingBack: readingBack.top, returned: (await place()).gap, failures: page.failures },
+    { followed: 0, readingBack: 100, returned: 0, failures: [] });
+});
+
 test('an answer in Markdown is a bubble a block, as board 07.1 draws it: its heading a heading, its list a list, its quote and code framed apart with the code on the sunken surface, its rule a bare hairline across the column, and its step link a button in the brand ink', async (t) => {
   const page = await room.ownersRoom(t);
   await page.locator('[data-room-action="coach"]').click();

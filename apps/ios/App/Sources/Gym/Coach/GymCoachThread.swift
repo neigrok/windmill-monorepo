@@ -221,8 +221,8 @@ struct GymCoachThread: View {
     case .signIn:
       Button(action: signIn) { Text("Sign in").frame(maxWidth: .infinity) }.buttonStyle(RoomPrimaryStyle(room: .gym)).font(.headline)
         .accessibilityIdentifier("coach-sign-in")
-    case .workoutProposal(let id): WorkoutProposalCard(gym: gym, id: id)
-    case .proposal(let id): ProposalCard(gym: gym, id: id)
+    case .workoutProposal(let id): WorkoutProposalCard(gym: gym, id: id, reader: reader)
+    case .proposal(let id): ProposalCard(gym: gym, id: id, in: .conversation(reader))
     case .routines(_, let ids): CreatedRoutinesCard(gym: gym, ids: ids, openRoutine: openRoutine, keepRoutines: keepRoutines)
     case .note(let id): SavedNoteCard(gym: gym, id: id, open: notes)
     case .movement(let id): MadeMovementCard(gym: gym, id: id)

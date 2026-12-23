@@ -4,7 +4,7 @@ import Testing
 
 @Suite struct TranscriptMotionTests {
   @Test func growthNeverPassesItsTargetAcrossRetargets() {
-    var growth = RowGrowth(from: 0, to: 26)
+    var growth = RowGrowth(from: 0, to: 26, scale: 3)
     var heights = [growth.height]
 
     for frame in 1...120 {
@@ -21,7 +21,7 @@ import Testing
 
   @Test func growthTakesBetweenItsShortestAndLongestTime() {
     let frames = [4.0, 26, 200].map { height in
-      var growth = RowGrowth(from: 0, to: height)
+      var growth = RowGrowth(from: 0, to: height, scale: 3)
       var count = 0
       while !growth.isFinished {
         growth.advance(by: 1 / 100)
@@ -36,18 +36,17 @@ import Testing
   }
 
   @Test func jumpLandsOnAnEndThatMovedOnTheWay() {
-    var glide = JumpGlide(curve: .fromRest)
-    var offset: CGFloat = 0
+    var glide = JumpGlide(curve: .fromRest, from: 0)
     var end: CGFloat = 900
-    var offsets = [offset]
+    var offsets = [glide.position]
 
     while !glide.isFinished {
       if offsets.count == 20 { end = 960 }
-      offset += (end - offset) * glide.advance(by: 1 / 60)
-      offsets.append(offset)
+      glide.advance(by: 1 / 60, toward: end)
+      offsets.append(glide.position)
     }
 
-    #expect(offset == 960)
+    #expect(offsets.last == 960)
     #expect(zip(offsets, offsets.dropFirst()).allSatisfy { $0 <= $1 })
   }
 
@@ -89,9 +88,93 @@ import Testing
     #expect(place == ReaderPlace())
   }
 
+  // Scrolled back from far up, the coast ends short of an end that a new paragraph has just put farther off.
+  @Test func readerWhoReachesTheEndFollowsThoughMoreTextComesBeforeTheListRests() {
+    var place = ReaderPlace()
+    place.beganDrag(at: 1_000)
+    place.dragged(to: 600, end: 1_000)
+    place.settled(at: 600, end: 1_000)
+    #expect(place.mode == .browsing)
+
+    place.beganDrag(at: 600)
+    place.dragged(to: 1_000, end: 1_000)
+    #expect(place.mode == .following)
+    #expect(!place.showsJump)
+
+    place.dragged(to: 1_000, end: 1_200)
+    place.settled(at: 1_000, end: 1_200)
+    #expect(place == ReaderPlace())
+  }
+
+  @Test func coastBackLandsOnTheEndFromAsFarAsLeavingTakes() {
+    var returning = ReaderPlace()
+    returning.left()
+    returning.beganDrag(at: 500)
+    returning.dragged(to: 700, end: 1_000)
+    let short = returning.released(toward: 870, end: 1_000)
+    let near = returning.released(toward: 890, end: 1_000)
+    returning.settled(at: 1_000, end: 1_060)
+
+    #expect([short, near] == [870, 1_000])
+    #expect(returning == ReaderPlace())
+  }
+
+  // Reading up a little by the end is left alone past the return distance, and a nudge is taken back.
+  @Test func releaseHeadingUpStaysUnlessItWasANudge() {
+    let rests = [970.0, 940].map { offset in
+      var place = ReaderPlace()
+      place.beganDrag(at: 1_000)
+      place.dragged(to: offset, end: 1_000)
+      return place.released(toward: offset, end: 1_000)
+    }
+
+    #expect(rests == [1_000, 940])
+  }
+
+  // The keyboard leaves as a drag begins: the list rides down with it, which is not the reader leaving the end.
+  @Test func readerCarriedByTheKeyboardHasNotLeftTheEnd() {
+    var place = ReaderPlace()
+    place.beganDrag(at: 1_000)
+    place.carried(by: -300)
+    place.dragged(to: 690, end: 700)
+    #expect(place.mode == .following)
+  }
+
+  @Test func heldRoomDrainsSmoothlyAndGoesWhereTheReaderNoLongerStands() {
+    var room = HeldRoom()
+    room.footFell(by: 300, standing: 300)
+    var rides: [CGFloat] = []
+    while room.height > 0 { rides.append(room.advance(by: 1 / 60, standing: room.height)) }
+
+    #expect(abs(rides.reduce(0, +) - 300) < 0.001)
+    #expect(rides.allSatisfy { $0 >= 0 && $0 < 34 })
+    #expect((20...40).contains(rides.count))
+
+    room.footFell(by: 300, standing: 300)
+    let ride = room.advance(by: 1 / 60, standing: 0)
+    #expect(ride == 0)
+    #expect(room == HeldRoom())
+  }
+
+  // The list moves by whole pixels, so a height between two would shake every row under it.
+  @Test func rowsOnTheMoveStandOnWholePixels() {
+    var stack = RowStack(margin: 12, scale: 3)
+    stack.arrange(["answer", "working"], eased: true)
+    stack.measured("answer", height: 61, eased: true)
+    stack.measured("working", height: 44, eased: true)
+
+    var places: [CGFloat] = []
+    for _ in 1...30 {
+      stack.advance(by: 1 / 120)
+      places += stack.places.map { $0.y * 3 }
+    }
+
+    #expect(places.allSatisfy { abs($0 - $0.rounded()) < 0.001 })
+  }
+
   // A line landing in the last row, and the working line leaving, move the end by no more than a line's glide a frame.
   @Test func endNeverJumpsAsRowsComeAndGo() {
-    var stack = RowStack(margin: 12)
+    var stack = RowStack(margin: 12, scale: 3)
     stack.arrange(["question"], eased: false)
     stack.measured("question", height: 40, eased: false)
     var heights = [stack.height]
@@ -114,7 +197,7 @@ import Testing
 
   // An answer that grows out of sight, and every row at a new text size, stands at its last height until it is measured.
   @Test func aRowOutdatedKeepsItsHeightUntilItIsMeasuredAgain() {
-    var stack = RowStack(margin: 10)
+    var stack = RowStack(margin: 10, scale: 3)
     stack.arrange(["question", "answer"], eased: false)
     stack.measured("question", height: 50, eased: false)
     stack.measured("answer", height: 300, eased: false)

@@ -8,28 +8,33 @@ nonisolated struct RowGrowth: Equatable, Sendable {
   // The most a frame's movement differs from the last one's, in points at 60 Hz.
   static let frameChange: CGFloat = 1.5
 
-  private(set) var height: CGFloat
   private(set) var target: CGFloat
+  private let scale: CGFloat
+  private var exact: CGFloat
   private var speed: CGFloat = 0
   private var from: CGFloat = 0
   private var startSpeed: CGFloat = 0
   private var elapsed: TimeInterval = 0
   private var duration: TimeInterval = 0
 
-  init(from height: CGFloat, to target: CGFloat) {
-    self.height = height
+  init(from height: CGFloat, to target: CGFloat, scale: CGFloat) {
+    self.exact = height
     self.target = target
+    self.scale = scale
     retarget(target)
   }
+
+  // Whole pixels, as the list itself moves by, so the rows under this one never tremble against it.
+  var height: CGFloat { (exact * scale).rounded() / scale }
 
   var isFinished: Bool { elapsed >= duration }
 
   mutating func retarget(_ target: CGFloat) {
-    let distance = target - height
+    let distance = target - exact
     let eased = min(max((1 / 60) * sqrt(6 * abs(distance) / Self.frameChange), Self.shortest), Self.longest)
 
     self.target = target
-    from = height
+    from = exact
     elapsed = 0
     duration = max(eased, 1.5 * abs(distance) / Self.topSpeed)
 
@@ -43,7 +48,7 @@ nonisolated struct RowGrowth: Equatable, Sendable {
     elapsed += frame
 
     guard !isFinished else {
-      height = target
+      exact = target
       speed = 0
       return
     }
@@ -51,7 +56,7 @@ nonisolated struct RowGrowth: Equatable, Sendable {
     let part = CGFloat(elapsed / duration)
     let span = target - from
     let lead = startSpeed * duration
-    height = max(0, from + lead * part * (1 - part) * (1 - part) + span * part * part * (3 - 2 * part))
+    exact = max(0, from + lead * part * (1 - part) * (1 - part) + span * part * part * (3 - 2 * part))
     speed = (lead * (1 - 4 * part + 3 * part * part) + span * 6 * part * (1 - part)) / duration
   }
 }
@@ -71,20 +76,28 @@ nonisolated struct JumpGlide: Equatable, Sendable {
   static let stiffness = 7.0
 
   let curve: Curve
+  // Finer than the pixels the list moves by, so the last steps neither stall nor hop.
+  private(set) var position: CGFloat
   private var elapsed: TimeInterval = 0
 
-  init(curve: Curve) {
+  init(curve: Curve, from position: CGFloat) {
     self.curve = curve
+    self.position = position
   }
 
   var isFinished: Bool { elapsed >= Self.duration }
 
-  // The share of the way still left that this frame covers.
-  mutating func advance(by frame: TimeInterval) -> CGFloat {
+  // Covers this frame's share of the way still left to the end.
+  mutating func advance(by frame: TimeInterval, toward end: CGFloat) {
     let before = covered(elapsed / Self.duration)
     elapsed += frame
-    guard !isFinished else { return 1 }
-    return CGFloat((covered(elapsed / Self.duration) - before) / (1 - before))
+
+    guard !isFinished else {
+      position = end
+      return
+    }
+
+    position += (end - position) * CGFloat((covered(elapsed / Self.duration) - before) / (1 - before))
   }
 
   private func covered(_ part: Double) -> Double {
@@ -126,6 +139,32 @@ nonisolated struct SendFlight: Equatable, Sendable {
   }
 }
 
+// Room kept under a finger as the keyboard leaves: the words stay with the finger and ride down after the composer.
+nonisolated struct HeldRoom: Equatable, Sendable {
+  static let pace = 18.0
+
+  private(set) var height: CGFloat = 0
+  private var speed = 0.0
+
+  // The composer's top fell by `distance` under the finger, or rose. A reader stands in no more room than `standing`.
+  mutating func footFell(by distance: CGFloat, standing: CGFloat) {
+    height = min(max(0, height + distance), max(0, standing))
+  }
+
+  // One frame of the ride, and how far down it takes the reader. Room they scrolled out of goes without moving them.
+  mutating func advance(by frame: TimeInterval, standing: CGFloat) -> CGFloat {
+    let held = min(height, max(0, standing))
+    let decay = exp(-Self.pace * frame)
+    let push = speed + Self.pace * Double(held)
+    let left = CGFloat((Double(held) + push * frame) * decay)
+
+    speed = (speed - Self.pace * push * frame) * decay
+    height = left
+    if left < 0.5 { self = HeldRoom() }
+    return held - height
+  }
+}
+
 // Whether the reader follows the end, where new text arrives, or browses, where only their own hand moves the view.
 nonisolated struct ReaderPlace: Equatable, Sendable {
   enum Mode: Equatable, Sendable {
@@ -133,39 +172,61 @@ nonisolated struct ReaderPlace: Equatable, Sendable {
     case browsing
   }
 
-  // A drag this far from where it began, or from the end, leaves the end.
+  // A drag this far from where it began, or from the end, leaves the end; one heading back lands on the end from as far.
   static let leaveDistance: CGFloat = 120
   static let restDistance: CGFloat = 1
-  // A reader who comes to rest this near the end has come back to it.
+  // A reader who comes to rest this near the end, or this near where their drag left it, is still there.
   static let returnDistance: CGFloat = 44
 
   private(set) var mode = Mode.following
   private(set) var showsJump = false
   private var dragStart: CGFloat?
+  private var draggedTo: CGFloat?
+  private var isReturning = false
+  private var isLanding = false
 
   mutating func beganDrag(at offset: CGFloat) {
     dragStart = mode == .following ? offset : nil
+    draggedTo = offset
+    isReturning = false
+    isLanding = false
   }
 
+  // A reader who reaches the end follows from that moment, though the hand still holds the list and more text comes.
   mutating func dragged(to offset: CGFloat, end: CGFloat) {
-    let travelled = dragStart.map { $0 - offset } ?? (end - offset)
+    if let draggedTo, offset != draggedTo { isReturning = offset > draggedTo }
+    draggedTo = offset
 
-    if end - offset <= Self.restDistance {
+    guard end - offset > Self.restDistance else {
+      mode = .following
       showsJump = false
-    } else if travelled > Self.leaveDistance {
-      mode = .browsing
-      showsJump = true
+      dragStart = offset
+      return
     }
+
+    let travelled = dragStart.map { $0 - offset } ?? (end - offset)
+    guard travelled > Self.leaveDistance else { return }
+    mode = .browsing
+    showsJump = true
   }
 
-  // At rest the reader follows from the end or close by it; text that came under a finger that went nowhere keeps them there.
-  mutating func settled(at offset: CGFloat, end: CGFloat) {
-    let travelled = dragStart.map { $0 - offset } ?? (end - offset)
-    let stays = mode == .following && dragStart != nil && travelled <= Self.restDistance
+  // The list moved with what it shows, not by the hand.
+  mutating func carried(by shift: CGFloat) {
+    dragStart = dragStart.map { $0 + shift }
+    draggedTo = draggedTo.map { $0 + shift }
+  }
 
-    mode = stays || end - offset <= Self.returnDistance ? .following : .browsing
-    showsJump = mode == .browsing
-    dragStart = nil
+  // The hand let go and the list would coast to `rest`: where it lands, which is the end for a reader back by it.
+  mutating func released(toward rest: CGFloat, end: CGFloat) -> CGFloat {
+    let reach = isReturning ? Self.leaveDistance : Self.returnDistance
+    isLanding = away(at: rest, end: end) <= reach
+    return isLanding ? max(rest, end) : rest
+  }
+
+  // At rest the reader follows from the end or close by it, and browses anywhere else.
+  mutating func settled(at offset: CGFloat, end: CGFloat) {
+    let isBack = isLanding || away(at: offset, end: end) <= Self.returnDistance
+    if isBack { returned() } else { left() }
   }
 
   mutating func left() {
@@ -176,5 +237,10 @@ nonisolated struct ReaderPlace: Equatable, Sendable {
 
   mutating func returned() {
     self = ReaderPlace()
+  }
+
+  // Text that came under a following reader's finger put the end farther off, not the reader.
+  private func away(at offset: CGFloat, end: CGFloat) -> CGFloat {
+    min(end - offset, dragStart.map { $0 - offset } ?? .infinity)
   }
 }
