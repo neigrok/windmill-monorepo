@@ -43,7 +43,7 @@ extension RoadmapModel {
         let steps = read.repository(RoadmapStep.self)
         return try deleting.filter { try steps.find($0, in: .stored) != nil }
       }
-      return try StandingRoadmaps.Copy(tree: tree, listed: held.listed, records: records, overlay: held.overlay, held: undoable.map(\.description))
+      return try StandingRoadmaps.Copy(tree: tree, listed: held.listed, records: records, overlay: held.overlaid, held: undoable.map(\.description))
     }
     return StandingRoadmaps(copies: copies, listRead: drawn.listRead)
   }
