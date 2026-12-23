@@ -224,7 +224,8 @@ import WindmillPlatform
     let onEntry = offers()
     relaunched.switchRoom(.gym); relaunched.switchRoom(.journal)
 
-    #expect([whileWriting, onDone, inTheGym, atLaunch, onEntry, offers()] == [0, 1, 1, 1, 2, 2])
+    let said: [Int] = [whileWriting, onDone, inTheGym, atLaunch, onEntry, offers()]
+    #expect(said == [0, 1, 1, 1, 2, 2])
   }
 
   // A claim the account took leaves once the account's journal has been read past it, though that touches no record: the
