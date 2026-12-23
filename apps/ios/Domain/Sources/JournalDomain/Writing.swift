@@ -59,6 +59,14 @@ public struct PageEdit: Equatable, Sendable {
       energy: written.contains("energy") ? document.energy : page.energy,
       source: written.contains("source") ? document.source : page.source)
   }
+
+  // `page` without this edit's words, whichever of them it holds.
+  public func removedFrom(_ page: PageDocument) -> PageDocument {
+    guard changesWords else { return page }
+    var removed = page
+    removed.body = TextMerge.diff3(base: document.body, head: page.body, mine: typedOver.body).text
+    return removed
+  }
 }
 
 // A day as the device holds it in the write's own transaction: its page, and, signed out, where no server joins two edits, the

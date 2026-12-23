@@ -140,6 +140,25 @@ struct JournalDomainTests {
     #expect(kept.document == typed && kept.backup == .backedUp)
   }
 
+  @Test func wordsOfARefusedSaveGoWithTheNextOneThoughASaveTypedOverThemStillDrawsThem() throws {
+    let phone = Self.phone()
+    let account = PageDocument(body: "Account words.")
+    _ = try phone.runner.run(SavePage(day: Self.day, document: account, typedOver: PageDocument()))
+    phone.sync()
+
+    phone.server.refuse(next: 1, code: .tooLarge, detail: nil)
+    let first = PageDocument(body: "Account words. Refused.")
+    _ = try phone.runner.run(SavePage(day: Self.day, document: first, typedOver: account))
+    phone.sync()
+    _ = try phone.runner.run(SavePage(day: Self.day, document: PageDocument(body: "Second. Account words. Refused."), typedOver: first))
+
+    let shown = try Self.room(phone).page(on: Self.day)
+    #expect(shown.document.body == "Second. Account words. Refused.")
+    _ = try phone.runner.run(SavePage(day: Self.day, document: PageDocument(body: "Third. " + shown.document.body), typedOver: shown.typedOver))
+    phone.sync()
+    #expect(try Self.documents([phone, phone.device()]).first == [PageDocument(body: "Third. Second. Account words. Refused.")])
+  }
+
   // A text write names the text it was typed over, or that text's version where it was the account's own.
   @Test func theWordsAndAnswersOfARefusedSaveStandInThePageThatCameAfterIt() throws {
     let page = PageDocument(body: "Account words.", mood: 3)
