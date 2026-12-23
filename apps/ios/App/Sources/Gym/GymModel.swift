@@ -55,6 +55,7 @@ final class GymModel {
   var preferences = GymPreferences()
   var restSettings = RestSettings()
   var proposals: [Proposal] = []
+  var proposalStamps: [ID<Proposal>: ProposalStamps] = [:]
   var personalCounts: [String: Int] = [:]
   var workoutHidden = false
   // The workouts whose `gym.finish` the log holds unanswered.
@@ -87,9 +88,9 @@ final class GymModel {
   @ObservationIgnored var proposalReadReplica: String?
   var coachRemovalReceipts: [RoutineRemovalReceipt] = []
   var outOfDateProposals: [ID<Proposal>: CoachOutOfDate] = [:]
-  // The proposals whose Apply or Reject the log has yet to answer, and the workout proposals.
-  @ObservationIgnored var queuedCoachDecisions: Set<ID<Proposal>> = []
-  @ObservationIgnored var queuedWorkoutDecisions: Set<ID<WorkoutProposal>> = []
+  // The decisions the log has yet to answer, on the routine proposals and on the workout proposals.
+  var queuedCoachDecisions: [ID<Proposal>: CoachQueuedDecision] = [:]
+  @ObservationIgnored var queuedWorkoutDecisions: [ID<WorkoutProposal>: CoachQueuedDecision] = [:]
   @ObservationIgnored var shownCoachRemovals: [String: Proposal] = [:]
   @ObservationIgnored var awaitedCoachDecisions: [ID<Proposal>: CoachQueuedDecision] = [:]
   // The Applies this phone sent this launch: on their way to the log, then landed or refused once its answer arrives. One
@@ -133,11 +134,8 @@ final class GymModel {
   var openSession: Session? { log?.open }
   // Every date the room shows, in its locale, read at the log's moment, or at the device's before the log is read.
   var dates: GymDate { log.map { GymDate($0.moment, locale: locale) } ?? GymDate(locale: locale) }
-  // When the log took a proposal: its record's server stamp, none while the phone has not yet sent it.
-  func proposalCreatedAt(_ proposal: Proposal) -> Instant? {
-    do { return try runner.read(Gym.scope) { try $0.repository(Proposal.self).record(proposal.id, in: .stored)?.rc }.map { Instant(ms: $0) } }
-    catch { report("gym_read", error); return nil }
-  }
+  // When the log took a proposal, none while the phone has not yet sent it.
+  func proposalCreatedAt(_ proposal: Proposal) -> Instant? { proposalStamps[proposal.id]?.taken }
   var accountTransition: Bool { accountChanging || replicaChanging }
   func accountTransitionChanged() {
     existingWorkoutActivity?.schedule()
@@ -213,12 +211,11 @@ final class GymModel {
         }
       }
     }
-    // Day labels, record windows and a stale workout's close move with the clock, never faster than a minute.
     clockTask = Task { [weak self] in
       while !Task.isCancelled {
         try? await Task.sleep(for: .seconds(60))
         guard let self, !Task.isCancelled else { return }
-        self.refresh()
+        self.turnMinute()
       }
     }
     readChange()
@@ -271,6 +268,18 @@ final class GymModel {
     refresh()
   }
 
+  // Day labels, record windows and a stale workout's close move with the clock, never faster than a minute, over the records
+  // the last read brought. A new day moves the bodyweight's window too, and a workout that goes stale closes what waits on
+  // it, so the log is read again for them, as it is after a read that failed.
+  func turnMinute() {
+    guard !readFailed, let log, let moment = try? runner.moment() else { refresh(); return }
+    let next = TrainingLog(sessions: log.sessions, sets: log.sets, moment: moment, firstPullComplete: log.firstPullComplete, catalogue: log.catalogue)
+    guard moment.today == log.moment.today, next.open?.id == log.open?.id else { refresh(); return }
+
+    if !log.drawsTheSame(as: next) { self.log = next }
+    existingWorkoutActivity?.schedule()
+  }
+
   func stop() {
     observationGeneration += 1; scopeViews = []
     observationTask?.cancel(); observationTask = nil; clockTask?.cancel(); clockTask = nil; rest.cancel()
@@ -292,35 +301,15 @@ final class GymModel {
         }
         publish(\.adoptionWorkouts, saved)
       }
-      let snapshot = try runner.read(Gym.scope) { read in
-        let storedSessions = try read.repository(Session.self).all(in: .stored)
-        let counts = [Session.type: storedSessions.count,
-                      Routine.type: try read.repository(Routine.self).all(in: .stored).count,
-                      TrainingSet.type: try read.repository(TrainingSet.self).all(in: .stored).count,
-                      Note.type: try read.repository(Note.self).all(in: .stored).count,
-                      WeighIn.type: try read.repository(WeighIn.self).all(in: .stored).count,
-                      Exercise.type: try read.repository(Exercise.self).all(in: .stored).count,
-                      ExerciseName.type: try read.repository(ExerciseName.self).all(in: .stored).count,
-                      Proposal.type: try read.repository(Proposal.self).all(in: .stored).count,
-                      GymPreferences.type: try read.repository(GymPreferences.self).all(in: .stored).count]
-        let training = try TrainingLog(read)
-        let hidden = try training.open.map { try WorkoutWalk(read.device(WorkoutWalk.key($0.id))).hidden } ?? false
-        return (log: training, queuedFinishes: try read.queuedFinishes(), removedFinishes: try read.removedFinishes(), catalogue: try Catalogue(read),
-                routines: Routine.ordered(try read.repository(Routine.self).all(in: .drawn)),
-                notes: try read.repository(Note.self).all(in: .drawn), bodyweight: try Bodyweight(read),
-                preferences: try read.repository(GymPreferences.self).find(ID("prefs"), in: .drawn) ?? GymPreferences(),
-                restSettings: try GymDomain.restSettings(read),
-                coach: try Self.readCoachProposals(read), anonymous: read.isAnonymous, counts: counts, hidden: hidden,
-                planUnreadable: storedSessions.contains(where: \.planUnreadable) || training.sessions.contains(where: \.planUnreadable))
-      }
-      if log.map({ !$0.drawsTheSame(as: snapshot.log) }) ?? true { log = snapshot.log }
-      publish(\.catalogue, snapshot.catalogue); publish(\.routines, snapshot.routines); publish(\.notes, snapshot.notes)
-      publish(\.bodyweight, snapshot.bodyweight); publish(\.preferences, snapshot.preferences)
-      publish(\.restSettings, snapshot.restSettings)
-      publish(\.isAnonymous, snapshot.anonymous); publish(\.personalCounts, snapshot.counts); publish(\.workoutHidden, snapshot.hidden)
-      publish(\.queuedFinishes, snapshot.queuedFinishes)
-      if snapshot.planUnreadable { report("gym_read", UnreadablePlan()) }
-      updateCoachProposals(snapshot.coach)
+      let read = try runner.read(Gym.scope) { try GymRead($0) }
+      if log.map({ !$0.drawsTheSame(as: read.log) }) ?? true { log = read.log }
+      publish(\.catalogue, read.log.catalogue); publish(\.routines, read.routines); publish(\.notes, read.notes)
+      publish(\.bodyweight, read.bodyweight); publish(\.preferences, read.preferences)
+      publish(\.restSettings, read.restSettings)
+      publish(\.isAnonymous, read.isAnonymous); publish(\.personalCounts, read.counts); publish(\.workoutHidden, read.workoutHidden)
+      publish(\.queuedFinishes, read.queuedFinishes)
+      if read.planUnreadable { report("gym_read", UnreadablePlan()) }
+      updateCoachProposals(read.proposals)
       if let runtime {
         // The active replica's meta and notices, with no entry read.
         let replica = try runtime.storageRead { tx in
@@ -330,9 +319,9 @@ final class GymModel {
         publish(\.account, replica.meta.state == .bound ? replica.meta.account : nil)
         publish(\.authPaused, replica.meta.authPaused)
         publish(\.recoveryNotices, replica.notices.filter { $0.scope == Gym.scope }.map { DomainNotice<GymRefusal>($0, registry: SyncSchema.registry) })
-        phoneFinishes.follow(snapshot.log, queued: snapshot.queuedFinishes, removed: snapshot.removedFinishes, notices: recoveryNotices)
+        phoneFinishes.follow(read.log, queued: read.queuedFinishes, removed: read.removedFinishes, notices: recoveryNotices)
         let incoming = recoveryNotices.filter { notice in
-          !notice.notice.isDismissed && !phoneFinishes.answers(notice, in: snapshot.log) && !adoptionWorkouts.contains { $0.owns(notice) }
+          !notice.notice.isDismissed && !phoneFinishes.answers(notice, in: read.log) && !adoptionWorkouts.contains { $0.owns(notice) }
         }
         if let latest = incoming.last, !notices.contains(where: { $0.id == latest.id }) {
           refusal = latest.refusal; error = message(latest.refusal)
@@ -553,9 +542,6 @@ final class GymModel {
             .cannotFindHost, .dnsLookupFailed, .timedOut].contains(error.code)
   }
 }
-
-// A session whose saved plan this build cannot read: the session still draws, and the read reports it once.
-nonisolated struct UnreadablePlan: Error {}
 
 nonisolated struct GymRESTFailure: Error, LocalizedError {
   let status: Int

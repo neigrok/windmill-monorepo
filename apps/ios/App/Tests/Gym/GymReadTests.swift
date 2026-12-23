@@ -12,8 +12,8 @@ import SyncTesting
 import struct RoadmapDomain.OpenTurn
 @testable import Windmill
 
-// What Gym reads the training log for: its own records changing, and the log answering what this phone waits on. Another
-// room's write and a status that ticks leave it unread.
+// What Gym reads the training log for, and what one read of it costs. The log is read when its own records change and when
+// the log answers what this phone waits on; another room's write and a status that ticks leave it unread.
 @Suite(.serialized) @MainActor struct GymReadTests {
   @MainActor struct Phone {
     let runtime: AppRuntime
@@ -168,5 +168,77 @@ import struct RoadmapDomain.OpenTurn
     #expect(saved(runner.save(&edit, SaveDraft<Routine, GymRefusal>.self)))
     #expect(await WorkoutStateTests.until { gym.proposals.map(gym.coachProposalStance) == [.outOfDate(.routineChanged)] })
     #expect(!gym.coachDecideProposal(try #require(gym.proposals.first), apply: true) && gym.routines.map(\.name) == ["Small routine"])
+  }
+
+  // MARK: - What a read costs
+
+  @Test func aRefreshListsEachTypeOnce() async throws {
+    let phone = try await signedInPhone(), gym = phone.gym, routine = try bigRoutine(gym)
+    try await settle(phone)
+    #expect(gym.run(ProposeRoutine(id: ID("big-change"), routineId: routine.id, name: "Bigger routine", entries: routine.current.entries, summary: "Rename it."))?.receipt != nil)
+    try await settle(phone)
+    phone.replica.forget()
+
+    gym.refresh()
+
+    #expect(phone.replica.listed == [
+      "exercise drawn": 1, "exercise stored": 1, "exerciseName drawn": 1, "exerciseName stored": 1, "note drawn": 1, "note stored": 1,
+      "prefs stored": 1, "proposal drawn": 1, "proposal stored": 1, "queue": 1, "routine drawn": 1, "routine stored": 1,
+      "session drawn": 1, "session stored": 1, "set drawn": 1, "set stored": 1, "weighin drawn": 1, "weighin stored": 1, "workoutProposal drawn": 1,
+    ])
+  }
+
+  @Test func routinesDrawWithoutTheStore() async throws {
+    let phone = try await phone(), gym = phone.gym, routine = try bigRoutine(gym)
+    #expect(gym.run(ProposeRoutine(id: ID("big-change"), routineId: routine.id, name: "Bigger routine", entries: routine.current.entries, summary: "Rename it."))?.receipt != nil)
+    #expect(gym.run(ProposeRoutine(id: ID("bigger-change"), routineId: routine.id, name: "Biggest routine", entries: routine.current.entries, summary: "Rename it."))?.receipt != nil)
+    phone.replica.forget()
+
+    #expect(gym.routineProposals.map { "\(gym.proposalTitle($0)): \(gym.proposalLine($0))" } == ["Big routine · 1 change: From Coach"])
+    #expect(gym.proposals.map(gym.coachProposalStance) == [.outOfDate(.replaced), .open])
+    #expect(gym.routinesByLastTraining.map(gym.routineLine) == ["1 movement · never trained"])
+
+    #expect(phone.replica.asked == ReadCountingReplica.Counts())
+  }
+
+  @Test func aMinuteTurningReadsNothing() async throws {
+    let clock = SimClock(wallMs: 1_790_424_000_000)
+    let phone = try await phone(clock: EngineClock(wall: clock, sleeper: clock)), gym = phone.gym
+    let workout = try #require(gym.startWorkout(following: ID("bench-press")))
+    try await turn()
+    phone.replica.forget()
+
+    clock.advance(ms: 60_000)
+    gym.turnMinute()
+
+    #expect(phone.replica.asked == ReadCountingReplica.Counts(clockReads: 1))
+    #expect(gym.dates.moment.now == Instant(ms: 1_790_424_060_000) && gym.openSession?.id == workout)
+  }
+
+  @Test func aStaleWorkoutClosesOnTheMinute() async throws {
+    let clock = SimClock(wallMs: 1_790_424_000_000)
+    let phone = try await phone(clock: EngineClock(wall: clock, sleeper: clock)), gym = phone.gym
+    let workout = try #require(gym.startWorkout(following: ID("bench-press")))
+    let change = ProposeWorkout(id: ID("big-change"), sessionId: workout, entries: [RoutineEntry(exerciseId: ID("back-squat"))], summary: "Squat today.")
+    #expect(gym.run(change)?.receipt != nil)
+    #expect(gym.workoutProposals.map(gym.coachWorkoutProposalStance) == [.open])
+
+    clock.advance(ms: SessionRules.staleAfterMs)
+    gym.turnMinute()
+
+    #expect(gym.openSession == nil && gym.sessions.map(\.closedBy) == ["stale"])
+    #expect(gym.workoutProposals.map(gym.coachWorkoutProposalStance) == [.outOfDate(.workoutFinished)])
+  }
+
+  // The bodyweight's days and its last day move with the date.
+  @Test func aNewDayIsRead() async throws {
+    let clock = SimClock(wallMs: 1_790_424_000_000)
+    let phone = try await phone(clock: EngineClock(wall: clock, sleeper: clock)), gym = phone.gym
+    let today = try #require(gym.bodyweight?.today)
+
+    clock.advance(ms: 86_400_000)
+    gym.turnMinute()
+
+    #expect(gym.bodyweight?.today == today.adding(days: 1))
   }
 }

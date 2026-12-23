@@ -868,8 +868,13 @@ preferences/proposals, sessions/sets/openSession, account/isAnonymous/authPaused
 refusal/error/readFailed, and the one unsent rule: signed out nothing is unsent; signed in,
 `unsentSets(_:)` and `sessionIsUnsent(_:)` mark what the log has not confirmed while no connection, a paused session
 or a refused push holds it back. Use `run(_:)` for GymDomain actions, `save(_:)` for drafts,
-`dismissNotice(_:)`, and `refresh()`; `start()`/`stop()` observe engine changes. The app constructs Gym's
-ActionRunner with immediate removals. Whole-workout and conversation deletes ask for confirmation;
+`dismissNotice(_:)`, and `refresh()`. `refresh()` reads the room as one `GymRead` (`Sources/Gym/GymRead.swift`), which lists
+each type once as the phone holds it and once as the room draws it, so what a view shows of a proposal comes from the
+model and not from the store. Between `start()` and `stop()` the room is read when a record or a refusal of the log
+changes, when the account or its pause does, and, while a finish, a decision, a removal's receipt or a saved workout waits
+on the log (`awaitsLog`), when the log settles any entry. The connection, the pushes and another room's writes read
+nothing. Each minute moves the log's moment over the records already read; a new day and an open workout gone stale are
+read. The app constructs Gym's ActionRunner with immediate removals. Whole-workout and conversation deletes ask for confirmation;
 there is no Undo band or deletion delay. `flush()` keeps pending work before account transitions.
 An inactive scene persists Journal drafts while Gym live sync and REST work continue.
 Gym's `accountTransition` pauses training only while sign-out is open (`accountChanging`, set by the

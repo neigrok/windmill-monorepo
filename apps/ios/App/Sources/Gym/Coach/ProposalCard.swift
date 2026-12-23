@@ -24,7 +24,6 @@ struct ProposalCard: View {
   @State var confirmingRemoval = false
   // The sheet's field rows stand under their change's title, past its symbol's column.
   @ScaledMetric(relativeTo: .body) var column = 32.0
-  @Environment(\.scenePhase) var phase
   @Environment(\.dismiss) var dismiss
 
   init(gym: GymModel, id: String, in presentation: Presentation, stallAfter: Duration = .seconds(15)) {
@@ -128,7 +127,7 @@ struct ProposalCard: View {
       }
     }.sensoryFeedback(.success, trigger: landed)
       .onAppear { acknowledgeReceipt() }
-      .onChange(of: phase) { _, _ in acknowledgeReceipt() }
+      .onChange(of: gym.sceneActive) { _, _ in acknowledgeReceipt() }
       .onChange(of: stance) { _, _ in acknowledgeReceipt() }
       .task(id: "\(pending):\(resent)") {
         stalled = false
@@ -200,7 +199,7 @@ struct ProposalCard: View {
   }
 
   func acknowledgeReceipt() {
-    guard phase == .active, !pending, let proposal else { return }
+    guard gym.sceneActive, !pending, let proposal else { return }
     gym.coachRemovalReceiptShown(proposal.id, owner: gym.account)
   }
 }
