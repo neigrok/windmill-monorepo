@@ -42,18 +42,15 @@ struct AbilitiesCorpusTests {
     #expect(["setting": setting ?? .null] == each["expect"], "\(title)")
   }
 
-  // §5 What a read saw, as the tool host notes it for a proposal's base: each case's read over the case's roadmaps, and the
-  // stamps it notes.
+  // §5 What a read saw, as the tool host notes it: each case's read over the case's roadmaps, the stamps it notes, and the
+  // words the turn has read once it has.
   @Test(arguments: try AbilityCase.all(in: seenFile))
   func seen(_ each: AbilityCase) throws {
-    let answer: JSON? = if case .result(let read) = RoadmapAbilities.answer(each.name, each.input, over: each.standing, about: each.about, ids: { "" }) {
-      read
-    } else {
-      nil
+    var reads = each.reads
+    if case .result(let answer) = RoadmapAbilities.answer(each.name, each.input, over: each.standing, about: each.about, reads: reads, ids: { "" }) {
+      reads.note(answer, of: try each.input["treeId"].map { try $0.asString() }, over: each.standing)
     }
-    let treeId = try each.input["treeId"].map { try $0.asString() }
-    let noted = answer.map { RecordStamps.seen(by: $0, of: treeId, over: each.standing) } ?? []
-    let form: JSON = ["seen": .array(noted.map { (stamps: RecordStamps) in stamps.json })]
+    let form: JSON = ["seen": .array(reads.seen.map(\.json)), "words": .array(reads.words.map(\.json))]
     #expect(form == each.expect, "\(each)\n  got    \(form.jcsText)\n  expect \(each.expect.jcsText)")
   }
 
@@ -61,7 +58,7 @@ struct AbilitiesCorpusTests {
   func ability(_ each: AbilityCase) throws {
     var minted = each.ids
     var drawn = 0
-    let answer = RoadmapAbilities.answer(each.name, each.input, over: each.standing, about: each.about) {
+    let answer = RoadmapAbilities.answer(each.name, each.input, over: each.standing, about: each.about, reads: each.reads) {
       drawn += 1
       return minted.isEmpty ? "" : minted.removeFirst()
     }
@@ -82,7 +79,7 @@ struct AbilitiesCorpusTests {
   func proposal(_ each: AbilityCase) throws {
     var minted = each.ids
     var drawn = 0
-    let answer = RoadmapProposals.answer(each.input, over: each.standing, about: each.about, seen: each.seen, proposed: each.proposed) { _ in
+    let answer = RoadmapProposals.answer(each.input, over: each.standing, about: each.about, reads: each.reads, proposed: each.proposed) { _ in
       drawn += 1
       return minted.isEmpty ? "" : minted.removeFirst()
     }
@@ -124,7 +121,8 @@ struct AbilityCase: Sendable, CustomTestStringConvertible {
   let name: String
   let about: String?
   let standing: StandingRoadmaps
-  let seen: [RecordStamps]
+  // What the turn has read.
+  let reads: TurnReads
   // The roadmaps the turn has proposed about already.
   let proposed: [String]
   let ids: [String]
@@ -152,9 +150,14 @@ struct AbilityCase: Sendable, CustomTestStringConvertible {
                        f: Dictionary(uniqueKeysWithValues: try $0.member("f").asObject().members.map { ($0.key, try $0.value.asString()) }))
         }
       }
+      let words = try (given["words"]?.asArray() ?? []).map {
+        StepWords(tree: try $0.member("tree").asString(), step: try $0.member("step").asString(), description: try $0["description"]?.asString(),
+                  links: try $0["links"]?.asArray())
+      }
       let call = try each.member("call")
       return AbilityCase(file: file, name: try call.member("name").asString(), about: try each.optionalString("about"),
-                         standing: StandingRoadmaps(trees: trees, held: held, subtasks: subtasks, stamps: try stamps("stamps")), seen: try stamps("seen"),
+                         standing: StandingRoadmaps(trees: trees, held: held, subtasks: subtasks, stamps: try stamps("stamps")),
+                         reads: TurnReads(seen: try stamps("seen"), words: words),
                          proposed: try (given["proposed"]?.asArray() ?? []).map { try $0.asString() },
                          ids: try (given["ids"]?.asArray() ?? []).map { try $0.asString() }, draft: given["draft"], input: try call.member("input"),
                          expect: try each.member("expect"), title: try each.member("case").asString())

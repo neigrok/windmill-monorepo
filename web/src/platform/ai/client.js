@@ -5,6 +5,9 @@ import { captureError } from '../../telemetry/sentry.js';
 
 const TRANSIENT = new Set(['busy', 'paused', 'rate_limited', 'concurrency_exhausted', 'accounting_unavailable', 'provider_unavailable']);
 const DEFECTS = new Set(['invalid_request', 'too_large', 'provider_rejected', 'funding_required', 'conflict', 'call_unknown', 'invalid-answer', 'untrusted-origin', 'unsupported-media-type']);
+// What the allowance or a shared pool answers once it is spent. A pass states the plan the account held as it was signed, so one
+// that met such an answer is not asked under again: the next request states the plan the account holds then.
+const SPENT = new Set(['subject_exhausted', 'free_month_exhausted', 'free_day_exhausted']);
 const uncertain = new Set(['busy', 'accounting_unavailable']);
 const AFTER_LOSS = new Set(['rate_limited', 'busy', 'accounting_unavailable']);
 const CALL_ID = /^[A-Za-z0-9_-]{22,64}$/;
@@ -108,7 +111,11 @@ export class AiClient {
         if (pass.failure) return pass;
         const response = await this.transport.request({ method: 'GET', path: '/v1/allowance', pass });
         if (generation !== this.generation) return { failure: { source: 'pass', code: null, admission: 'none', allowance: null } };
-        if (response.status === 200) { validateAllowance(response.body); return response.body; }
+        if (response.status === 200) {
+          validateAllowance(response.body);
+          if (SPENT.has(response.body.code)) this.forgetPass();
+          return response.body;
+        }
         validateRefusal(response.body, response.status);
         if (response.body?.code === 'pass_expired' && !refreshed) { refreshed = true; continue; }
         return this.failure('text', response.body?.code ?? 'invalid-answer', 'none', response.body?.allowance ?? null);
@@ -208,6 +215,7 @@ export class AiClient {
   }
 
   failure(source, code, admission, allowance = null, error = undefined) {
+    if (SPENT.has(code)) this.forgetPass();
     if (DEFECTS.has(code) || code?.startsWith('pass_') || code === 'picture_gone' || (source === 'transport' && code !== null)) this.telemetry.failure('ai-call', error);
     return { failure: { source, code, admission, allowance } };
   }

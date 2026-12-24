@@ -163,11 +163,15 @@ the first account pass that names the installation
 
 - **A pass.** The client asks the pass door when it holds no pass, or one with less than
   `PASS_REFRESH` left. A call refused `pass_expired` fetches a new pass and asks once more under the
-  same `callId`; a second `pass_expired` is a defect. `pass_missing`, `pass_signature`,
-  `pass_audience` and `pass_malformed` are defects too: the client stops and reports. Once a text
-  request may have been admitted, a temporary refresh failure (connection loss, rate limiting or
-  backend unavailability) stays inside that round's asking-again window; it cannot withdraw the
-  turn or restart the clock. A definitive pass refusal ends it with its admission evidence intact.
+  same `callId`; a second `pass_expired` is a defect. A pass under which the allowance or a shared
+  pool answers that it is spent, on a call or on a read of the allowance, is dropped: it states the
+  plan the account held as it was signed, and the next request fetches one that states the plan the
+  account holds then. (Android's client keeps such a pass until it runs out.) `pass_missing`,
+  `pass_signature`, `pass_audience` and `pass_malformed` are defects too: the client stops and
+  reports. Once a text request may have been admitted, a temporary refresh failure (connection
+  loss, rate limiting or backend unavailability) stays inside that round's asking-again window; it
+  cannot withdraw the turn or restart the clock. A definitive pass refusal ends it with its
+  admission evidence intact.
 - **A call.** `PUT /v1/calls/{callId}/text?label=<label>` with the pass as `Authorization: Bearer`.
   The client sends no cookie and no installation credential to the service's routes. They are on
   the API origin the device already talks to

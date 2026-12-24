@@ -217,13 +217,17 @@ final class AppModel {
     aiServices = AiServicesModel(door: door, preferences: preferences, account: try? runtime?.account(), clock: runtime?.wall ?? SystemClock(),
                                  telemetry: telemetry)
     journal = try JournalModel(runner: runner, preferences: preferences, aiServices: aiServices, runtime: runtime, telemetry: telemetry)
-    gym = GymModel(runner: runner, aiServices: aiServices, runtime: runtime, telemetry: telemetry, phone: preferences)
-    subscription = SubscriptionModel(
+    let subscription = SubscriptionModel(
       store: subscriptionStore ?? runtime?.subscriptionStore ?? NoopSubscriptionStore(),
       transport: subscriptionTransport ?? runtime?.subscriptionTransport ?? UnconfiguredSubscriptionTransport(),
       allowanceReader: runtime?.allowanceReader,
       telemetry: telemetry
     )
+    self.subscription = subscription
+    gym = GymModel(runner: runner, aiServices: aiServices, runtime: runtime, telemetry: telemetry, phone: preferences,
+                   coach: { try GymCoach.make(gym: $0, runtime: $1, reach: { subscription.windmillOneReach }) })
+    runtime?.gymBinding.adoption = CoachAdoption(phone: preferences)
+    runtime?.gymBinding.settleConversations()
     roadmap = runtime.map { (runtime: AppRuntime) -> RoadmapModel in
       // The room holds roadmap's notices view and the engine's status, so both stay live and observed.
       let (engine, notices) = (runtime.roadmapEngine, runtime.roadmapEngine.notices("roadmap"))
@@ -237,7 +241,7 @@ final class AppModel {
     // Roadmap Coach in the room, in every build, signed in and signed out (roadmap-ios.md §8).
     if let roadmap, let runtime {
       do {
-        let coach = try RoadmapCoach.make(runtime: runtime, telemetry: telemetry, services: aiServices)
+        let coach = try RoadmapCoach.make(runtime: runtime, telemetry: telemetry, services: aiServices, reach: { subscription.windmillOneReach })
         coach.room = roadmap
         roadmap.coach = coach
         coach.start()
@@ -394,7 +398,7 @@ final class AppModel {
   // One count for each room that holds something: 3 pages, 1 workout, 1 roadmap.
   var phoneHoldings: String? {
     let pages = journal.room?.days.filter { $0.document.isWritten }.count ?? 0
-    let roadmaps = (try? standingRoadmaps()) ?? 0
+    let roadmaps = roadmap?.rootCount ?? 0
     let counts = [
       pages == 0 ? nil : String(localized: "\(pages) pages", locale: .app, comment: "The written journal pages this phone holds, in You"),
       gym.phoneCount,
@@ -404,7 +408,7 @@ final class AppModel {
   }
 
   // The roadmaps on this phone that stand on their own, read from the store that serves roadmap, its own once roadmap syncs
-  // on its own rails: the Roadmap room lists them only once it has been opened.
+  // on its own rails: a sign-in decides by them, which waits for no view.
   func standingRoadmaps() throws -> Int {
     try runtime?.roadmapRunner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).all(in: .drawn).count { $0.parent == nil } } ?? 0
   }
@@ -681,9 +685,6 @@ final class AppModel {
       try Task.checkCancellation()
       setSignInSession(resumed)
       if let resumed, !resumed.isComplete, pendingAdoptions.isEmpty { try await completeAdoption(resumed) }
-      if resumed?.isComplete != false, let active = try runtime.account(), active == preferences.string(forKey: "coachAdoptionAccount") {
-        try finishCoachAdoption(discard: preferences.bool(forKey: "coachAdoptionDiscard"))
-      }
       syncStarted = true
       recoveryDue = nil; recoveryDelayMs = Constants.backoffBaseMs
       refresh()
@@ -1076,7 +1077,7 @@ final class AppModel {
     } catch { reportBoundary("auth_sign_in", error: error); self.error = String(localized: "Couldn't cancel the sign-in. Try again."); return }
 
     pendingSignIn = nil; signInSession = nil; appleAuthorization = nil
-    preferences.removeObject(forKey: "coachAdoptionSource"); preferences.removeObject(forKey: "coachAdoptionAccount"); preferences.removeObject(forKey: "coachAdoptionDiscard")
+    runtime.gymBinding.adoption?.forget()
     restoringSignIn = false; signInDeferred = false; updateRequiredAtSignIn = false; error = nil
     preferences.removeObject(forKey: "pendingAuthMethod"); preferences.removeObject(forKey: "pendingAuthLinked")
     clearAdoptionAnswers()
@@ -1106,11 +1107,7 @@ final class AppModel {
     if changing { beforeAccountChange() }
     defer { if changing { journal.talkSeatSettled() } }
     if gym.isAnonymous, let source = try? runtime.runner.read(Gym.scope, { "anonymous:" + $0.replica }) {
-      if preferences.string(forKey: "coachAdoptionSource") != source || preferences.string(forKey: "coachAdoptionAccount") != identity.account {
-        preferences.set(false, forKey: "coachAdoptionDiscard")
-      }
-      preferences.set(source, forKey: "coachAdoptionSource")
-      preferences.set(identity.account, forKey: "coachAdoptionAccount")
+      runtime.gymBinding.adoption?.owe(from: source, to: identity.account)
     }
     accountName = identity.name
     accountEmail = identity.email.nilIfEmpty ?? email
@@ -1123,7 +1120,6 @@ final class AppModel {
       setSignInSession(try await runtime.replicas.signIn(account: identity.account, token: identity.token))
       if !changing { await pauseCleared() }
       if let session = signInSession, !session.isComplete, pendingAdoptions.isEmpty { try await completeAdoption(session) }
-      if signInSession?.isComplete == true { try finishCoachAdoption(discard: preferences.bool(forKey: "coachAdoptionDiscard")) }
     }
     catch { reportBoundary("auth_sign_in", error: error); throw error }
     runtime.updateTelemetryIdentity()
@@ -1414,20 +1410,9 @@ final class AppModel {
     adoptionAnswers = answers
   }
 
-  func finishCoachAdoption(discard: Bool) throws {
-    guard let source = preferences.string(forKey: "coachAdoptionSource"),
-          let account = preferences.string(forKey: "coachAdoptionAccount") else { return }
-    try CoachDraftStore().adopt(from: source, account: account, discard: discard)
-    preferences.removeObject(forKey: "coachAdoptionSource")
-    preferences.removeObject(forKey: "coachAdoptionAccount")
-    preferences.removeObject(forKey: "coachAdoptionDiscard")
-  }
-
   func completeAdoption(_ session: JoinedSignIn) async throws {
-    let discardGym = adoptionAnswers["gym"] == .discard
-    preferences.set(discardGym, forKey: "coachAdoptionDiscard")
+    runtime?.gymBinding.adoption?.answer(discard: adoptionAnswers["gym"] == .discard)
     try await session.complete(adoptionAnswers)
-    try finishCoachAdoption(discard: discardGym)
     runtime?.updateTelemetryIdentity()
     journal.document = PageDocument(); journal.dirty = false; journal.editing = false
     signInSession = nil; clearAdoptionAnswers(); sheet = signsInOverYou ? .you : nil; welcome = false; refresh()

@@ -304,9 +304,12 @@ re-onboarding. The first run's only job is to get one page written and be worth 
   apart from supportive conversation.
 - **A set note is a record; a note is directive.** Lifter-typed set notes are data, never
   instruction. Notes are written for Coach, and Coach follows them.
-- **The read receipt is always visible**, under four rules: counts are by identity, so one workout
-  read twice is one workout; a summary claims only what it named; a refused read counts nothing; and
-  a reply that read nothing says so in words — never *read 0 sets*.
+- **The read receipt says only what its words name**, under four rules: counts are by identity, so one
+  workout read twice is one workout; a summary claims only what it named; a refused read counts
+  nothing; and *Read nothing from your log*, never *read 0 sets*, stands only where Coach asked for no
+  read. On iOS and the web that answer must also have made or proposed something: words alone have no
+  receipt, and neither has an answer whose only reads those words do not name, such as Notes and the
+  program. Android names such reads by their catalog phrases, and every answer there has a receipt.
 - **A limit is said once**, with the server's accurate reason and the recovery that exists; the draft
   is kept, and there is no countdown.
 - **Progress refuses every number it lacks.** No line across a gap, no moving average, fitted trend,

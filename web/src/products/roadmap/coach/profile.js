@@ -54,7 +54,7 @@ export class RoadmapProfile {
       effort: seat === 'bound' ? 'medium' : 'low',
       output: { maxTokens: 2_000, minTokens: 1_024 },
       label: RoadmapProfile.label,
-      limits: { modelCalls: 8, abilityCalls: 12, writes: 6 },
+      limits: { modelCalls: 12, abilityCalls: 20, writes: 6 },
     };
   }
 

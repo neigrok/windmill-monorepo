@@ -197,9 +197,9 @@ struct CoachNoticeBand: View {
   // signed in.
   var way: (title: String, action: () -> Void)? {
     switch notice {
-    case .allowanceUsed(signedIn: false, _), .allowanceHeld(signedIn: false), .allowanceShort(signedIn: false), .signIn:
+    case .allowanceUsed(signedIn: false, _, _), .allowanceHeld(signedIn: false, _), .allowanceShort(signedIn: false, _), .signIn:
       (String(localized: "Sign In"), { app.openYou() })
-    case .allowanceUsed(signedIn: true, _), .allowanceHeld(signedIn: true), .allowanceShort(signedIn: true), .capacityUsed:
+    case .allowanceUsed(signedIn: true, _, _), .allowanceHeld(signedIn: true, _), .allowanceShort(signedIn: true, _), .capacityUsed:
       (String(localized: "Use Your Agent"), { app.openYou() })
     case .update: (String(localized: "Update"), { UIApplication.shared.open(AppSettings.updateDestination) })
     default: nil

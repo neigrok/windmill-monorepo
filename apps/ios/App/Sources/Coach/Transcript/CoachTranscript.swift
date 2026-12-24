@@ -27,7 +27,6 @@ protocol TranscriptJumping: AnyObject {
 struct TranscriptSetting: Equatable {
   let typeSize: DynamicTypeSize
   let appearance: ColorScheme
-  let phase: ScenePhase
   let locale: Locale
   let scale: CGFloat
 
@@ -49,13 +48,12 @@ struct CoachTranscript<Piece: Equatable & Identifiable & Sendable, PieceView: Vi
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.colorScheme) private var appearance
-  @Environment(\.scenePhase) private var phase
   @Environment(\.locale) private var locale
   @Environment(\.displayScale) private var scale
 
   var body: some View {
     let content = content.drawn(live())
-    let setting = TranscriptSetting(typeSize: typeSize, appearance: appearance, phase: phase, locale: locale, scale: scale)
+    let setting = TranscriptSetting(typeSize: typeSize, appearance: appearance, locale: locale, scale: scale)
     let doors = TranscriptDoors(openReceipt: openReceipt, openLink: openLink)
     GeometryReader { room in
       TranscriptList(content: content, style: style, reader: reader, setting: setting, reducesMotion: reduceMotion, foot: room.safeAreaInsets.bottom, doors: doors) {
@@ -308,7 +306,7 @@ where Piece.ID == String {
     let content = rowView(rows[index]).id(id).fixedSize(horizontal: false, vertical: true)
       .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak self] height in self?.resized(id, to: height + gap) }
       .tint(style.room.accent).environment(\.openURL, OpenURLAction { [weak self] in self?.doors.openLink($0) ?? .discarded })
-      .environment(\.dynamicTypeSize, setting.typeSize).environment(\.colorScheme, setting.appearance).environment(\.scenePhase, setting.phase)
+      .environment(\.dynamicTypeSize, setting.typeSize).environment(\.colorScheme, setting.appearance)
       .environment(\.locale, setting.locale).environment(\.calendar, setting.locale.calendar)
     cell.show(content, gap: gap)
   }
