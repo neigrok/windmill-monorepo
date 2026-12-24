@@ -7,9 +7,9 @@
 namespace wm {
 
 AuthService::AuthService(AuthRepository& repo, EmailSender& email, TokenGenerator& tokens, Clock& clock,
-                         AccountFootprint& footprint, std::string appBaseUrl)
+                         AccountFootprint& footprint, std::string appBaseUrl, std::optional<ReviewerSignIn> reviewer)
     : repo_(repo), email_(email), tokens_(tokens), clock_(clock), footprint_(footprint),
-      appBaseUrl_(std::move(appBaseUrl)) {}
+      appBaseUrl_(std::move(appBaseUrl)), reviewer_(std::move(reviewer)) {}
 
 void AuthService::requestLink(const std::string& rawEmail, const std::string& forkSource,
                               const std::optional<ForkDescription>& forkDescription,
@@ -28,8 +28,14 @@ void AuthService::requestLink(const std::string& rawEmail, const std::string& fo
 
   // Mint and persist both credentials before deferring the send.
   const MintedToken link = tokens_.mint();
-  const std::string code = tokens_.mintCode();
+  const bool isReviewer = reviewer_ && reviewer_->email == *email;
+  const std::string code = isReviewer ? reviewer_->code : tokens_.mintCode();
   repo_.insertLink(link.digest, tokens_.digestOf(code), *email, now, linkExpiry(now), forkSource);
+
+  if (isReviewer) {
+    done(RequestResult::sent);
+    return;
+  }
 
   auto resolve = [done = std::move(done)](bool ok) {
     done(ok ? RequestResult::sent : RequestResult::unreachable);

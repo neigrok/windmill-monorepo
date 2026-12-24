@@ -74,6 +74,7 @@ tools/                     standalone operational tools
   gym-e2e/                  drives the gym on the local stack, for the iPhone's suites, with an account for each case
   coach-e2e/                drives Coach on the local stack, and the device engines through local pass and AI services
   talk-e2e/                 drives Journal Talk on the local stack, for the iPhone's suite and in Chromium
+  reviewer-account/         makes and fills the account a store's reviewer signs in to
   mac-build-slots/          lets two builds at a time run on the Mac that every session shares, and sends iOS jobs to a second Mac
   products-copy/            moves the three products' data out of the C++ server's database, once
 docs/                       product strategy, current contracts, design canon and unresolved work

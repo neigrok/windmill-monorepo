@@ -251,6 +251,9 @@ services:
       AI_INSTALLATION_GENERATIONS_PER_HOUR: ${AI_INSTALLATION_GENERATIONS_PER_HOUR:-30}
       # The people building this, comma-separated: they hold Windmill One. Empty → nobody is an owner.
       WINDMILL_OWNER_EMAILS: ${WINDMILL_OWNER_EMAILS:-}
+      # The account a store's reviewer signs in to and its code (AUTH.md, The reviewer's account). Both empty → none.
+      WINDMILL_REVIEWER_EMAIL: ${WINDMILL_REVIEWER_EMAIL:-}
+      WINDMILL_REVIEWER_CODE: ${WINDMILL_REVIEWER_CODE:-}
       # Windmill One (docs/foundation/subscriptions.md §5.3). The stores GET /v1/subscription offers a buy control for
       # (app_store, play_store); empty → the paid line is closed on every store, and any other name stays closed and is
       # reported at start.
