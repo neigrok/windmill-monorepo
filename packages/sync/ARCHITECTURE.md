@@ -121,6 +121,10 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     parsed with its slot so a revision never names a register; `Footprint` is a row sequence with every
     version the row held then. `SlotVersion::held` lists a record's versions, the fields its
     declaration no longer names included, and `changed` is what one write moved.
+  - `receipt`: engine.md §6.4's scoped effect receipt, one type for the server that writes it and a client
+    that keeps it. `EffectReceipt` is one scope's seq before and after, none while no scope stood, with a
+    `RowReceipt` for each row the admission changed: the row's seqs, and the `SlotVersion` of every slot it
+    moved, read against the row as it was locked.
   - `delta`: D-12's `Delta`, a partial record of one declaration read through the same `Lattices`
     reader, with a text field's `TextWrite {text, base}`. A delta names only declared fields. `Lattices::places` is
     the place a record takes in each list of its type, an order field with the key it holds.
@@ -356,8 +360,8 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     `gates` holds the owner gates in stripes, each account's by the `KeyHash` it is given, `RandomKeyHash` in a
     service; no scope has a gate of its own. `Attempts` is step 15's reruns, an admission's or an erasure's
     death of a tree: the owners each one learned, held from the next one's start, and their bound.
-    `scoped_receipt` builds the receipt of a `scopedEffects` command from the rows as locked and as
-    applied and holds it to its two bounds. `bounds` is the admission's four byte bounds, which a test
+    `scoped_receipt` builds the receipt of a `scopedEffects` command, the core's `EffectReceipt`s origin
+    first, from the rows as locked and as applied and holds it to its two bounds. `bounds` is the admission's four byte bounds, which a test
     can only shrink (`Engine::with_bounds`).
     A panic is caught around an intent's opening and around each transaction of its admission, and is a
     fault there like any other (`FaultCause::Panicked`), so it is counted under the gates and an intent that
@@ -825,7 +829,7 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
 
 | Crate | State |
 |---|---|
-| `sync_core` | built: `json`, `number`, `order_key`, `codes`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
+| `sync_core` | built: `json`, `number`, `order_key`, `codes`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `seq`, `record`, `versions`, `receipt`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
 | `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `hello`, `live`, `retention`, `erasure`, `fence`, `threads`, `revisions`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`, `erase_account`, `put_account`, `fence_account`, `release_fence`), `refusal`, `errors` |
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `account_fences`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
