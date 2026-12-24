@@ -9,12 +9,12 @@ import XCTest
     XCUIDevice.shared.press(.home)
     let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
     shortcuts.launch()
-    let whatsNew = shortcuts.buttons["Continue"], library = shortcuts.navigationBars.buttons["Library"]
+    let whatsNew = shortcuts.buttons["Continue"], back = shortcuts.navigationBars.buttons["BackButton"]
     let windmill = shortcuts.buttons["Windmill"]
-    let opened = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in whatsNew.exists || library.exists || windmill.exists }, object: nil)
+    let opened = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in whatsNew.exists || back.exists || windmill.exists }, object: nil)
     XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 15), .completed, "Shortcuts opens")
     if whatsNew.exists { whatsNew.tap() }
-    if !windmill.exists, library.waitForExistence(timeout: 10) { library.tap() }
+    if !windmill.exists, back.waitForExistence(timeout: 10) { back.tap() }
     XCTAssertTrue(windmill.waitForExistence(timeout: 10)); windmill.tap()
     let tiles = shortcuts.cells.containing(.staticText, identifier: "Log set").firstMatch
     XCTAssertTrue(tiles.waitForExistence(timeout: 10))
