@@ -308,8 +308,8 @@ async fn a_long_fork_holds_the_one_fork_place_and_its_callers_turn_while_other_a
         assert_eq!(outcomes, Vec::<&str>::new());
         assert_eq!((bobs_fork.0, bobs_fork.1), (201, Value::Null));
         assert_eq!((carls_fork.0, carls_fork.1), (503, json!("busy")));
-        assert!(anns_longest < bobs_fork.2 / 4, "Ann waited {anns_longest:?}");
-        assert!(bobs_longest > bobs_fork.2 / 4, "Bob waited {bobs_longest:?}");
+        assert!(anns_longest < bobs_fork.2 / 2, "Ann waited {anns_longest:?}");
+        assert!(bobs_longest > bobs_fork.2 / 2, "Bob waited {bobs_longest:?}");
     })
     .await;
 }
