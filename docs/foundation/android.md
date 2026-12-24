@@ -1,0 +1,861 @@
+# Windmill for Android
+
+The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Decisions (`D-n`), rejected shapes (`X-n`),
+requests to the Rust client's design (`RC-n`) and questions for the owner (`Q-n`) are numbered so reviews, code and
+roadmap nodes can cite them.
+
+## §0 Status and scope
+
+**Status:** A design. Nothing of it is built. Building starts after the iPhone's 1.0 is public. Nothing old is kept:
+the first step (§12, step 1) removes the present Android app and everything that serves it alone (Appendix A).
+
+**Scope:** The whole app: what it is, its shape, where Kotlin ends and Rust begins, how the Rust client is hosted on a
+phone, what stands around the app, how it is proven, how it reaches Google Play, and the order it is built in.
+
+**Not here:**
+
+- **What each screen is.** [The table of screens](../design/android/screens.md) has one row for every screen and
+  state, with the iPhone's board and what becomes of it on Android. This document cites its rows (`SH-`, `RM-`, `GY-`,
+  `JO-`).
+- **How it looks.** The look is settled in Figma (D-15).
+- **What a replica does.** That is [engine.md](engine.md), and how its client half is written once in Rust is
+  `sync-client.md`, on the branch `rust-client`. "Client 4" below means step 4 of that document's build order.
+- **What a product's records and rules are.** Those are the products' own documents and vectors.
+
+**How sure each thing is.** What is said of this repository was read in it. What is said of Android and Google Play
+carries a mark like [S4] and stands in Appendix B with its date. *Assumed* marks what nobody has measured or tried
+yet; the step that settles it is named.
+
+## §1 What the app is
+
+- **D-1 The iPhone's 1.0 is the model.** The three products, Roadmap, Gym and Journal; Coach in Roadmap and Gym; Talk
+  and echoes in Journal; one account; every screen with a signed-out and a signed-in form. Structure, flows, content,
+  words and calm are the iPhone's. What the system owns is Android's: Back, notifications, the ways in from outside
+  the app, the share sheet, the photo picker, Google's sign-in sheet and Google Play's purchase sheet.
+- **D-2 What only Android has, and why it earns its place.** The workout as an ongoing notification with *Log set* in
+  it (GY-45 to GY-48) and a Quick Settings tile (GY-49), which are the iPhone's Live Activity and Control Center
+  control in the system's own form; wide windows (SH-95, GY-85, JO-35) and a turned screen, drawn first for the
+  workout (GY-44), because Android does not let an app refuse them on a large screen [S1]; and two things Google Play
+  asks for: *Report this answer* (RM-114, GY-89) and a new phone that opens signed in (SH-96).
+- **Not in the first version:** widgets, Health Connect, text shared into the app, two panes side by side. Each has
+  its row marked *Later*, and nothing below is shaped by them.
+
+## §2 The line between Kotlin and Rust
+
+- **D-3 Everything with a rule in it is Rust. Kotlin draws, words, and talks to the system.**
+
+The sync client is Rust by the owner's order. The question is whether the line stops there. Three places were weighed:
+
+- **A** Rust holds the sync client only. Kotlin holds the store, the products' rules, Coach and Talk.
+- **B** Rust holds the client, its store and the products' rules. Kotlin holds Coach's turn, Talk's take and the
+  Graph's geometry.
+- **C** Rust holds all of that. Kotlin holds screens, words, and what the system and the network give.
+
+| | A | B | C |
+|---|---|---|---|
+| **What Kotlin must write a second time** | Everything below the screens but the client. In Swift today that is about 26,500 lines without generated code: the kit 3,100, gym 7,000, roadmap 11,400, journal 1,900, the Graph's layout 2,400, Coach's turn 600. | The Graph's layout, Coach's turn and Talk's take: more than 3,000 lines, and the hardest to get right. | Nothing. |
+| **Where a rule lives** | In four places: JS, Swift, Rust on the servers, Kotlin. | In three. | In three, and in two on the day the iPhone moves here too. |
+| **What crosses the boundary** | Stored rows as bytes, once for each round of each decision, and small calls for every stamp and key. | A person's act and what a screen shows. | The same, and what the network said. |
+| **Size of the library in the app** | *Assumed* 2 to 3 MB for a phone's processor: the replica is estimated at 0.9 to 1.2 MB raw (sync-client.md §10), SQLite about as much. | *Assumed* 4 to 6 MB. | *Assumed* 5 to 7 MB. |
+| **Start** | The library loads, three registries are read. | The same. | The same. |
+| **Debugging** | Two languages meet in the middle of every write. | They meet at an act and a view. Below it, everything runs in a test on the Mac. | The same, and Coach's and Talk's faults are replayed there too. |
+| **Crash reports** | Kotlin's, and Rust's for the client. | Kotlin's for screens, Rust's for the rest. Rust's need their symbols kept with each upload. | The same. |
+| **Build** | A change of a rule builds Kotlin. | A change of a rule builds Rust for a processor and links it, then builds Kotlin. A change of a screen builds Kotlin only. | The same. |
+| **What a newcomer must know** | Kotlin deeply, Rust at one door. | Rust for what the app does, Kotlin for how it looks. | The same, with no exception to remember. |
+| **What the shared vectors prove** | That Kotlin's copy agrees with the others, every time a rule changes. | That Rust agrees with Swift and JS. Android has no copy to check. | The same, for Coach's turn stories, Talk's stories and the Graph's numbers too. |
+
+**C is chosen.** Three facts decide it.
+
+1. *The rules exist in Rust already.* `services/gym/crates/domain`, `services/roadmap/crates/domain` and
+   `services/journal/crates/pages` hold the products' records, values, rules and reads with no I/O and no clock, and
+   claim shared vectors. They were read, not tried on a phone. They do not cover everything a phone needs: the
+   services judge a write and never compose one, so the kit's drafts and acts, the reads only a screen asks for, a
+   pasted plan's reading, Coach's abilities on the device and the Graph's layout are new in Rust. That is a port held
+   to vectors that exist, not an invention.
+2. *The boundary gets smaller as Rust takes more.* A sentence such as "log this set" and a picture of a screen are
+   small and typed. A decision's rows are neither. In A the loop of sync-client.md §3.5 crosses the boundary in both
+   directions several times for one tap; in C it runs inside one SQLite transaction in one language, and a product's
+   function reads through plain calls.
+3. *What cannot be seen on a screen is what goes wrong.* Below the screens everything then runs natively on a Mac,
+   with a process killed at every step, in seconds and without an emulator. On this project's hardware that decides
+   whether it is run at all.
+
+**What C costs, plainly.** The app is some megabytes larger. Two toolchains build it. A preview cannot call Rust, so
+screens are drawn from values and never from the library (D-14). Android Studio's database view does not see the
+stores. A person who knows only Kotlin can change how a screen looks and not what it does. And the servers and the
+phone then share the code that decides, so a mistake in a shared rule is made by both, and agrees with itself. The
+vectors guard against that only because Swift and JS stay independent of it: as long as one of them does, a rule has a
+second opinion.
+
+**What stays Kotlin, though it could be Rust.** The network, because the system's proxy, certificates and battery
+rules are the system's; every sentence a person reads, because Android's resources handle eight languages, plurals and
+text size; and the drawing.
+
+## §3 Where things live
+
+```text
+packages/
+  products/                    what each product is, for a service and a device alike: records, values, rules, reads
+    crates/
+      roadmap/  gym/  journal/ no I/O, no clock; moved out of services/ (D-4)
+  sync/crates/
+    replica/                   the client's decisions (sync-client.md)
+    replica_sqlite/            sync_replica_sqlite: the replica over SQLite: its file, its loop, its readers (§5)
+  device/                      a phone's app below its screens; names no phone and no screen
+    ARCHITECTURE.md  check-dependencies.sh
+    crates/
+      kit/                     what every product writes through: drafts, acts, refusals, ids, local days
+      account/                 whose the phone is: sign-in and sign-out over three stores, deletion, the answers about AI,
+                               the plan, the queue of events, and phone.db
+      ai/                      one call to the AI service: the pass, the wire, a stream read as it comes
+      coach/                   a Coach turn, for any product (coach-engine.md)
+      roadmap/                 the Board, a step, kinds, titles, links, pasted plans, Coach's abilities and proposals
+      graph/                   the Graph's geometry; imports nothing
+      gym/                     routines, the workout in flight, the log, records, weigh-ins, Coach's abilities
+      journal/                 the page, its echoes, Talk's take
+      app/                     the composition root: one Device, its orders and what it hears (§4)
+      android/                 the binding: typed values and calls that only delegate (UniFFI)
+      testing/                 a device against the real services' rules in one process, scenes for pictures
+apps/android/
+  README.md                    how to build, run, drive and release
+  app/                         one activity, the driver, the receiver, the tile, the job; the composition root
+  core/                        the binding's generated Kotlin and the library; nothing written by hand but its loading
+  system/                      what the system and the network give: HTTP, sockets, keys, Google, Play, microphone, photos
+  design/                      theme, type, the stock controls dressed, the few controls of our own
+  shell/                       introduction, Where to start?, sign-in, You, AI services, Windmill One
+  coach/                       a conversation on the screen: transcript, composer, photo
+  roadmap/  gym/  journal/     the rooms' screens
+  drive/                       the release drive (§11.3)
+```
+
+**One-way dependencies**, checked by a script beside each workspace and in CI:
+
+```text
+Rust    android -> app -> account, roadmap, gym, journal
+        roadmap, gym -> coach -> ai      journal -> ai      roadmap -> graph
+        account, roadmap, gym, journal -> kit -> sync_replica_sqlite -> sync_replica -> sync_core
+        roadmap, gym, journal -> their own crate of packages/products
+Kotlin  app -> every other module but drive
+        roadmap, gym -> coach      shell, coach, roadmap, gym, journal -> design, core      system -> core
+```
+
+- A crate of `packages/device` is named `device_` and its folder, so none shares a name with a service's or a
+  product's.
+- No product's crate or module names another's. `design` names no product and no `core` type.
+- A room never sees `system`: `app` gives it what it needs as a named interface, so a screen is tested without a
+  phone.
+- Only `packages/device/crates/android` may name `uniffi`; only `sync_replica_sqlite` may name `rusqlite`; only
+  `packages/device/crates/testing` may depend on a service or on `sync_server`.
+
+- **D-4 The products' rules get a home that is not a server's.** `services/gym/crates/domain`,
+  `services/roadmap/crates/domain` and `services/journal/crates/pages` move to `packages/products/crates/` as
+  `product_gym`, `product_roadmap` and `product_journal`. A device that depended on a folder of a service would read
+  as if the phone ran the server. Two crates named `domain` cannot stand in one workspace either. The move changes no
+  line of behaviour, and the services' own tests prove it.
+- **D-5 `packages/device` names no phone.** Only its binding crate does. Nothing in this plan moves the iPhone there,
+  and nothing waits for it; but a second home for these rules would be the wrong shape if the iPhone ever takes them.
+
+## §4 The boundary
+
+- **D-6 Rust never calls Kotlin.** Kotlin calls, and each call answers one value that holds what came of it, what it
+  changed, and what the host has to do next. There is no callback interface, no runtime of threads in Rust and nothing
+  to wait for: a call works and returns.
+
+The door in Rust, as shape and not as final names:
+
+```rust
+pub struct Device {/* the account, the three rooms, the AI client */}
+
+impl Device {
+    pub fn new(place: &DataPlace, start: DeviceStart) -> Result<Device, OpenError>;
+    pub fn hear(&self, lane: Lane, heard: Heard) -> Turn;
+    pub fn step(&self, lane: Lane) -> Turn;
+}
+
+pub struct Turn {
+    changed: Changed,
+    orders: Vec<Order>,
+    more: Vec<Lane>,
+    reports: Vec<Report>,
+}
+
+pub struct GymAnswer {
+    outcome: GymOutcome,
+    turn: Turn,
+}
+
+pub enum GymOutcome {
+    Done,
+    Made(RecordId),
+    Refused(GymRefusal),
+    NotWritten,
+}
+```
+
+There are three kinds of call.
+
+- **An act** is something a person did, a method of its product: `start_workout`, `log_set`, `complete_step`,
+  `save_page`. It answers the product's one answer type. A refusal is a code with its values, never a sentence: Kotlin
+  has the words.
+- **A read** answers what a screen shows, whole and ready to draw: a step's page, the workout, a proposal's review. It
+  also answers what it was made from, so the host knows when to ask again.
+- **What was heard** is everything from outside: an answer or a piece of a stream, a frame of the live connection, a
+  timer that fired, a tenth of a second of sound for Talk, the app coming to the front or leaving it, the network
+  coming or going, the clock or zone changing. It names the lane it is for (§5.2); what concerns every store is said
+  to each.
+
+**Orders** are a closed list, and the driver in `app/` carries each one out and decides nothing: send this request and
+read its answer whole or as a stream; cancel it; open, feed or close a socket; arm or disarm a timer; keep or forget a
+secret; ask Google Play what it holds. Every condition ("only in the front", "not before", "after this one") is
+decided before the order is made (sync-client.md C-10).
+
+- **D-7 A credential is named, not carried.** An order says *as the account*, *as this installation* or *with this
+  pass*, and the driver adds the header from its vault. Rust sees a session's token once, in the answer that brings
+  it, as a type that has no text form, and hands it straight to the vault.
+- **D-8 A list crosses as a frozen picture read in windows.** The Board of 5,000 steps, the log and a transcript are
+  objects that never change: the list asks one for its count, for the keys and rows of the window it draws, and for
+  the place of a row. A change makes a new object, and the old one is let go. So what crosses is what a screen shows,
+  and a list never shows two moments at once.
+- **D-9 One change is drawn in one frame.** When a call has changed something, the driver asks again every open read
+  the change touches, and hands all the new values to the screens in one assignment. The Board, the title and the foot
+  never disagree for a frame. (The iPhone paid for this lesson.)
+- **One tap, whole.** *Log set* is tapped. The screen calls its action with what the rack shows. `app` puts
+  `gym.log_set(…)` into gym's lane; the button rests until the answer, and nothing is drawn that is not written. In
+  Rust, in one transaction: the workout is read, the rule judges the set, the kit makes the act, the replica decides,
+  the batch is written, the transaction commits. The answer says *made*, with the set's id, what changed, and the
+  orders: send this body, arm this timer. The driver reads the open screens again, draws them in one frame, changes
+  the notification, and carries out the orders. A refusal, or *not written*, is drawn the same way: the rack as it is,
+  with the reason.
+- **The binding is UniFFI's**, pinned to an exact version. Its Kotlin bindings call through JNA today; a JNI form with
+  less cost for each call is marked experimental [S2]. The app starts on the shipped one, and `core` is the one module
+  that would notice the change. JNA's cost for a call is in the order of a microsecond on a desktop JVM [S3]; a screen
+  makes a few calls, never one for each row. Step 3 measures it on a phone. The build of `core` runs Cargo for the
+  phone and for the Mac and makes the Kotlin from the built library, so nothing generated is kept in the repository.
+
+## §5 The client on a phone
+
+`sync_replica_sqlite` is the host of which sync-client.md §6 speaks, written in Rust and naming no product. It opens
+one SQLite file, runs the loop of sync-client.md §3.5 inside one transaction, lends a product's functions their
+readers, and says what changed.
+
+### §5.1 The store
+
+- **D-10 One SQLite file for each product**, `roadmap.db`, `journal.db` and `gym.db`, as engine.md §2.4 has one
+  registry and one store for each. A fourth, `phone.db`, holds what belongs to the phone and to no product: whether
+  the introduction was seen, the appearance, the last room, the signed-out answers about AI, events not yet sent, a
+  purchase not yet handed over. It is a plain keyed table that `sync_replica_sqlite` opens and `account` owns.
+- **The library brings its own SQLite** (`rusqlite` with SQLite compiled in). The system's differs from one Android to
+  the next, 3.28 to 3.50 across the versions this app runs on [S4], and one of ours is the same in a test on the Mac.
+- **Settings of every connection:** a write-ahead log, `synchronous=FULL`, foreign keys on, a busy timeout. One
+  connection writes, a few only read. A writer opens with `BEGIN IMMEDIATE`.
+- **Two tables**, and the store knows nothing of what a key means (sync-client.md §6.1):
+
+```sql
+CREATE TABLE body (
+    id INTEGER PRIMARY KEY,
+    place BLOB NOT NULL UNIQUE,
+    value BLOB NOT NULL
+) STRICT;
+
+CREATE TABLE search (
+    place BLOB NOT NULL,
+    body INTEGER NOT NULL REFERENCES body (id) ON DELETE CASCADE,
+    PRIMARY KEY (place, body)
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX search_by_body ON search (body);
+```
+
+  `place` is the table's number and the key's parts as bytes whose order is the key's order (RC-2), so a range is two
+  byte strings. A body can be several megabytes, a photo waiting for Coach. So `body` MUST NOT be `WITHOUT ROWID`: its
+  key is found in an index that holds no value, and looking for a neighbour never reads a photo. (The iPhone's store
+  had it the other way, and a key's lookup read the photo beside it.) `search` holds only small rows and may be; its
+  second index is what a deleted or rewritten body finds its search keys by.
+- **Records on the screen stay decoded.** A roadmap that is open, and the open workout, keep their drawn records in
+  memory; a change names the records it moved, and only those are read again. This is a copy, so it is held to one
+  property: after every step of the replay fuzz it equals a whole fresh read.
+
+### §5.2 Threads
+
+- **D-11 One call is one transaction, and the main thread never waits for one.**
+- Each store has one writer connection behind a lock, which is what makes the loop right whatever Kotlin does. In
+  Kotlin each store has one *lane*, a dispatcher that runs one call at a time. It takes what the system said first,
+  then what a person did, in order, then the store's own steps (a page's chunks, a batch of answers), as
+  sync-client.md §4 asks of a host's queue. `Turn.more` names the lane that has a step to run, and the driver calls
+  `step` once for each, so a tap waits for one step and never for a pull.
+- The receiver, the tile and the job run in the app's own process, so there is one instance of the engine and nothing
+  to lead.
+- Reads run beside the writer on the read connections, off the main thread.
+- What two stores do together (a sign-in, a sign-out) takes the lanes one after another, in the order engine.md §7.10
+  gives them: `account` holds where the change stands and names the next lane through `more`.
+- Rust reads the clocks and the system's random source itself: the wall clock, and the clock that counts sleep. Kotlin
+  gives what only Android's own interfaces know: the folders, the machine's boot count, the zone and each change of
+  it. A local day is reckoned in Rust from the phone's own zone tables, which the `jiff` library can read on Android
+  [S33]; *assumed* until step 8 does it.
+- The first call builds the device off the main thread while the system's splash stands. A store that does not open
+  shows SH-02 and is never deleted by itself.
+
+### §5.3 Leaving, sleeping and dying
+
+- **D-12 The app runs in front, and at most one short job runs behind it.** No foreground service, no push message, no
+  exact alarm, no wake lock of ours.
+
+What Android does, and what the design makes of it:
+
+| What happens | What is so | What the app does |
+|---|---|---|
+| The app leaves the front (`ON_STOP` of the process) | engine.md §7.3 releases what is held and flushes. | The driver says *behind*. What is ready is sent at once; the live connection closes; a take of Talk ends (journal-talk.md §5.4). |
+| Ten seconds or so later | A process with nothing on the screen is frozen, and its TCP connections are ended [S5]. | Nothing may depend on finishing. If something is still owed, one unique job of WorkManager, asked for at the moment of leaving, waits for a network, opens the stores with nobody present, sends, and ends when the replica says it owes nothing (RC-4). |
+| Doze, or a bucket for apps seldom used | No network, and jobs wait for a window [S6] [S7]. | The job waits. The work is in the store, and opening the app sends it. No screen ever claims that something was synced when it was not. |
+| The process is killed, at any instant | Whatever a call had answered is on the disk; whatever it had not is not. | The next start runs the engine's start. Requests in flight are lost and sent again under the same ids. A Coach turn or a take of Talk is found again by its mark (coach-engine.md D-6, journal-talk.md §5.6). |
+| The app comes back after hours | Timers did not run while it was frozen. | Every timer is compared again with the clock that counts sleep (RC-6), the live connection opens anew, and what changed elsewhere is pulled. |
+
+- **The live connection** is one socket for each product, open only while the app is in front, carried by OkHttp like
+  every other request. When it opens, closes and is tried again is decided in `sync_replica_sqlite`, since
+  sync-client.md leaves that to the host and the driver decides nothing.
+- **What a person typed and did not save outlives the process.** A form's words are kept in the activity's saved state
+  while they are small. A form that can hold much (a step's text, a chat's draft, a pasted plan, a photo) keeps them
+  as the product's own device row, as `stepDrafts` and `chatDrafts` already are in roadmap's registry. The stack of
+  screens is saved state too, by ids and never by values.
+- **A workout needs no running process.** The notification counts the time by itself, *Log set* starts the process
+  through a receiver, and the set is written before the notification changes.
+
+### §5.4 Failure
+
+- **D-13 A panic is a failed turn, never a crash and never a quiet one.** The binding is built to unwind; UniFFI turns
+  an unwinding panic into an exception, which a build that aborts cannot do [S8]. The one entry of the library catches
+  it first: the transaction is gone with the connection that held it, that store is closed and opened again from its
+  file, and the act answers `NotWritten`. The report holds the kind of the call and the file and line of the panic. It
+  never holds the panic's text, which might quote a person's words. A second panic in the same store in one run of the
+  process stops that store's engine and shows its status.
+- `unwrap` and `expect` are refused by the workspace's lints, as they are in `packages/sync`; `packages/device`
+  refuses `panic!` and unchecked indexing as well.
+- A full disk, or a store another program damaged, is a failure with a screen (GY-43, JO-09, SH-02), not a panic.
+
+## §6 The screens
+
+- **D-14 A screen is a function of a value.** Jetpack Compose with Material 3's stock controls, one activity, and
+  Navigation 3 for the stack of screens, whose stable line is current [S9]. A screen takes the record Rust answered
+  and a set of named actions, and calls nothing itself. So a preview, a picture test and the app draw the same
+  function, and none of the first two loads the library. The driver keeps the open reads and their last values and
+  outlives the activity, so turning the phone reads nothing again; what a screen keeps for itself is only what is not
+  yet an act: an open menu, typed words, the place in a list. No framework for injection: `app` builds the parts by
+  hand in one file.
+- **D-15 The look.** Structure, flows, content, words and calm are the iPhone's. What the system owns is Android's,
+  and wherever the iPhone uses a stock control the app uses Android's stock control. Glass is not imitated. The
+  decisions themselves, colours, type, shapes, motion, the bars, live in Figma: the Design System file holds the
+  style, and the Shell, Roadmap, Gym and Journal files hold the boards. `design/` is their one place in code. Rules
+  that hold for every row stand at the head of [the table of screens](../design/android/screens.md).
+- **One typeface family**, Inter, with Caveat for the journal's ink; the system's face where Inter has no letters, as
+  for Bengali.
+- **Back is the system's**, with the screen beneath shown as the gesture runs, which apps built for Android 16 and
+  later get by default [S1]. Everything that opens is on one stack, so there is one answer to Back.
+- **Large windows** show one column of a readable width in the first version. Rotation, a folded phone and a window
+  made smaller by hand never lose a word or a place.
+- **Everything has a name for TalkBack**, every gesture has a twin in a menu, and every screen is drawn at 200 % text.
+
+## §7 The account
+
+### §7.1 Signing in
+
+- **D-16 Two doors: Google's own sheet and a code by email.** Signing in is never asked for before a person wants
+  something that needs it.
+- *Google.* The system's Credential Manager shows Google's sheet and answers a signed statement of who the person is,
+  with a nonce of ours in it [S10]. The backend has Google only as redirects of a browser today
+  (`/v1/auth/google/start` and `/callback`), so it needs a door for that statement: `POST /v1/auth/google/native`, the
+  counterpart of `/v1/auth/apple/native`, with a nonce the server gave, checked once.
+- *Email.* `POST /v1/auth/magic-link` with `door: "app"` and `POST /v1/auth/verify-code` with a bearer session, as the
+  iPhone has it. No change on the server.
+- *A person who signed up with Apple* comes in by the email code, if their account has an address they can read mail
+  at. One who hid their address from us has no way in on Android until there is a third door (Q-3).
+- What a sign-in does to work already on the phone is engine.md §7.10, with its two questions (SH-22, SH-23).
+- The session's token and the AI installation's credential lie in one file under a key of the Android Keystore,
+  outside every backup. A key the system lost means signing in again, never a crash.
+
+### §7.2 A new phone
+
+- **D-17 A new phone set up from the old one opens signed in, with nothing lost.** From April 2027 Google Play
+  requires the first half of every app with an account, through the Restore Credentials API [S11]. It is a key pair
+  the system carries to the new phone; the server keeps the public half and accepts a signed challenge for a session.
+  The backend needs three doors: keep a key, give a challenge, exchange a signature. Signing out removes the key.
+- **The stores go too,** so a signed-out person loses nothing either. All four files are in the device-to-device
+  transfer and in the cloud copy, the cloud copy only where it is encrypted end to end, a flag Android has for this
+  [S12]. The tokens, the installation's credential and the fork guard are in neither (`noBackupFilesDir`), so the copy
+  knows that it is a copy, takes a new replica id (engine.md §7.11) and drops the events the old phone still sends. A
+  file goes with its write-ahead log; Android closes the app while it copies [S12].
+- Android's cloud copy ends at 25 MB for an app [S12]. A phone whose files are larger has the direct transfer alone.
+  This is a limit we state and do not work around.
+- The privacy policy MUST say that a person's own Google backup can hold a copy, before the first version is public.
+
+### §7.3 Leaving
+
+Signing out, and deleting the account with its thirty days of grace, are the iPhone's flows (SH-40 to SH-42, SH-47 to
+SH-52). Google Play asks for a way to delete in the app and one on the web [S13]; the web has it.
+
+## §8 Around the app
+
+- **D-18 Notifications: one, and only because a person started a workout.** An ongoing notification with the movement,
+  the set and its target, the time since the last set, *Log set* and *Open*. Android 16 may show it as a Live Update
+  with a chip in the status bar: a workout the person started is one of the uses Google names, and a notification
+  qualifies by its form (a standard style, a title, ongoing, no layout of ours) [S14]. The right to notify is asked at
+  the first Start (GY-47), and *No* costs only the notification. It goes by itself when the rule for a stale workout
+  closes it. Nothing else notifies.
+- **D-19 Links.** The app opens what the iPhone opens: a shared roadmap's page `/t/…`, and a roadmap in the web app.
+  Android 15 and later read finer rules from the site's own file, with fragments and exclusions; Android 14 and
+  earlier read only the paths in the manifest, and the finer rules cannot open what the manifest does not name [S15].
+  So the manifest names `/t/` alone and narrowly, the site's file gives the rest where a phone understands it, and an
+  address the app does not know goes back to the browser. The file names the certificate Google signs with, which is
+  not ours (§10).
+- **Sharing out** is the system's sheet with a link or a file. Export writes the same JSON and image as the iPhone.
+- **Photos** come from the system's picker and the system's camera, so the app asks for neither right. The microphone
+  is asked for at the first press of Talk.
+- **D-20 Windmill One is sold through Google Play, under the rules that stand.** Google Play lets an app sell a
+  digital subscription only through its own billing and lets it lead nobody elsewhere to pay [S16]; there are
+  programmes for some countries, which the first version leaves alone.
+  - The subscription service gains a `play_store` adapter, which subscriptions.md §3.5 already describes: a purchase
+    token and the chain of tokens behind it, the account's hint, Google's message as a hint and then a read of the
+    state; its door `/v1/stores/play-store/notifications`; and a claim door,
+    `POST /v1/subscription/play-store/claims`.
+  - The phone claims a purchase through the backend and the service acknowledges it once it is bound: a purchase
+    nobody acknowledges in three days is given back to the buyer [S17]. A purchase waiting for its payment entitles no
+    one.
+  - On each open the app asks Google Play what it holds, so there is no *Restore purchases*.
+  - R-8 of subscriptions.md is settled and applies as it stands: no buy control while the account holds a live
+    subscription from any store, and an account charged twice is told so and where to cancel.
+  - Until the paid line is open for `play_store`, `purchasable` does not name it, and no screen offers, prices or
+    mentions a purchase.
+- **D-21 The AI service from an Android phone.**
+  - A signed-in phone asks for passes as the account. A signed-out one as an installation: `POST /v1/ai/installations`
+    issues it a credential, as on the iPhone. **The iPhone does not use App Attest** (gym_coach.md §8.2), so nothing
+    has to stand in its place: what limits a signed-out person's cost is the allowance of each installation, the
+    limits for each network address, and the service's own ceiling for everyone.
+  - Google's counterpart is the Play Integrity API. It would tie the app to Play's services for a signed-out person's
+    first question, has a default limit of 10,000 requests a day, and its memory of a device across a reinstall is a
+    beta [S18]. It is not used. It is added at one door, where an installation is issued, if the ceiling for
+    signed-out people is ever reached by installations that ask nothing else.
+  - Nothing goes to a model before the person has turned that feature on (SH-53 to SH-59).
+  - **An answer can be reported in the app** (RM-114, GY-89). Google Play asks it of apps whose AI answers are central
+    to them [S19]. The report goes to `POST /v1/feedback` and carries the question's and the answer's beginning, as
+    much as that door's 2,000 bytes hold, shown to the person before it is sent.
+- **D-22 It tells us what fails, and never what a person wrote.** Sentry for Kotlin and for native code, with Rust's
+  symbols and the shrinker's map kept with each upload; Android's own record of why the last process ended (a crash, a
+  freeze, too much memory) read at the next start and reported once. Events go through `POST /v1/events` as `android`,
+  queued in `phone.db`. Rust's reports are a closed list of names, codes and counts. Every step of §12 ships with its
+  events and its failures; there is no later step for telemetry. An `ANDROID_OBSERVABILITY` page beside the iPhone's
+  lists them.
+- **D-23 The words are the iPhone's, in eight languages from the first screen.** Each Kotlin module holds its own
+  strings. A script fills them from the iPhone's catalog, and in CI lists every Android sentence whose English differs
+  from the iPhone's: each needs its reason in a short list (it names Google, a gesture, or *phone*). A string ships in
+  all eight languages or not at all. Android's own page chooses the app's language, from Android 13 on [S20]. Numbers
+  keep Latin digits, as on the iPhone.
+- **No text says that the journal is private, unshared or never processed.** This holds for the store's listing too.
+
+## §9 Which phones
+
+- **D-24 Android 11 and later, 64-bit phones, built for the newest Android.** By Google's figures of 1 October 2026
+  about 88 % of phones run Android 11 or later, and about 78 % run Android 12 or later [S21]. Several of the app's
+  eight languages are spoken where older phones are common (*assumed*; the console shows it once people come), so the
+  tenth part in between is worth the little it costs. Google Play takes a new app only if it targets at most one
+  year's older Android, API 36 today [S22]; the app targets API 37 from its first day, so nothing has to be moved to
+  it later.
+- The library is built for `arm64-v8a`, and for `x86_64` in test builds only. It MUST be aligned for memory pages of
+  16 KB, which Google Play asks of every app with native code [S23]; the pinned NDK does it, and a check on the built
+  bundle holds it.
+
+## §10 Release
+
+- **D-25 Google Play is the only way out.** No file to download by hand.
+- **The name.** `works.windmill.app`, the iPhone's. Files under that name were once given out by hand, signed with a
+  key of ours. Google now registers each name to a verified developer and may ask for a proof with a key that already
+  signed it [S24]. So that key is kept until the name is registered. Whoever has the old app removes it by hand first,
+  since Android refuses an update signed by another key. If Google refuses the name, it becomes
+  `works.windmill.android`: nothing else depends on it but Google's sign-in settings and the site's file for links.
+- **Signing.** Google holds the key that signs what phones receive; we hold a key that signs what we upload. A lost
+  upload key is replaced through the console; a leaked one signs nothing a phone accepts.
+- **The way up.** One workflow, started by hand, `android-release.yml`: build the bundle, check it (§11.2), upload it
+  to the internal test. The first bundle goes up by hand, since Google's interface for programs only changes an app
+  that exists [S25]. From the internal test a version is promoted, never built again.
+- **What Google Play asks before the first public version:** the privacy policy's address; whether there are ads
+  (none); an account the reviewer can use, which `tools/reviewer-account` makes with a code that does not change,
+  since a reviewer gets no mail; the audience's age; the content rating; which data is collected and why; the health
+  declaration, which every app must file and in which Gym is *Activity and Fitness* [S26]; the web address for
+  deleting an account; pictures and texts for the listing in eight languages.
+- **Thresholds that cost visibility:** 1.09 % of people meeting a crash in a day, 0.47 % meeting a freeze [S11]. Both
+  are read with every upload.
+- **The kind of developer account** decides whether a public version must first pass a closed test with at least
+  twelve people over fourteen days [S32] (Q-1).
+
+## §11 How it is proven
+
+- **D-26 Each layer is proven where it is cheapest, and the phone proves only what a phone alone can.**
+
+### §11.1 The ladder
+
+| Where it runs | What it proves |
+|---|---|
+| **Rust, on the Mac and in CI, with no Android** | Every shared vector of the kit, the three products, Coach's turns, Talk's stories, the Graph and the AI wire. The client's corpus and transcripts through SQLite, by the same runner the replica uses. The replay fuzz with a process killed at every step, over real files. A device and the real services' rules in one process: a tap, the server's admission, a second phone. |
+| **Kotlin, on a JVM** | The binding: every call once, against the library built for the Mac. The driver: each order carried out, with a played network. The words: complete in eight languages. |
+| **Pictures, on a JVM** | Each screen from scenes that Rust made (`testing`), so a picture shows what the rules would answer: light and dark, 360 dp, the largest text, a long language, a wide window; and what TalkBack would read. Compared with the board once, by a person, and with itself after that. |
+| **On a phone, by cable** | The release drive (§11.3), the flows only the system can show, and the budgets. |
+
+- Pictures run on Robolectric with a library that draws Compose there. Google's own tool for it is being moved into
+  the Android build plugin, and the form that stands alone is no longer kept up [S27]; it is looked at again when it
+  is stable.
+- What the shared vectors prove on Android: that this Rust and the Swift and JS answer alike. There is no Kotlin
+  column in any vector. Before each upload the vectors also run once on a phone's own processor, since that is where
+  the library runs.
+
+### §11.2 What is checked of every bundle
+
+Its size against the budget; 16 KB alignment; the list of permissions, exactly (network, notifications and their
+promoted form, microphone, billing, and what WorkManager adds); no cleartext traffic; all eight languages; symbols
+kept; and that no text of a panic or a record's type names stands in the library.
+
+### §11.3 The release drive
+
+- **D-27 No upload without the drive, from the first upload on.** The counterpart of `tools/release-e2e` for the
+  iPhone: the build that ships, with its shrinking and its optimised library, on a real phone.
+  1. Fill an account with a year of work on the local stack (`tools/release-e2e/grown.mjs`, which both phones share).
+  2. Install the last upload's twin (below), sign in, wait until everything is there, write in each room.
+  3. Install the new version's twin over it. Open it. Everything stands.
+  4. Kill it from outside in the middle of a workout, a page and a Coach answer. Open it again. Everything stands.
+  5. Turn the network off, write in each room, kill it, turn the network on, open it: it is on the server once.
+  6. Sign out and in again.
+- What it installs is the upload's *twin*: the same commit built the same way, but for the address it speaks to and a
+  key of the Mac's own that signs it. A check of both bundles says that they differ in nothing else. The twin is kept
+  with its upload, so the next drive has a version to update from. The phone reaches the Mac's stack through the cable
+  (`adb reverse`), so no right to the local network is needed.
+- The drive exists before the first upload, when it only installs, opens, kills and opens again, and grows with each
+  step of §12.
+- **Seven flows a phone alone can show**, driven there too: the first plain open; Google's sheet to a signed-in room;
+  a workout logged from the notification with the screen locked and the process dead; the tile; a link from another
+  app; the microphone taken by a call during a take; the stores after a transfer. Everything else is proven below.
+
+### §11.4 The machines
+
+- **D-28 Phones on a cable, not emulators on the Mac.** An emulator beside a build is more than the Mac holds. Two
+  phones do the work: a slow one with the oldest Android we serve or near it, which carries the budgets, and one with
+  the newest Android. A phone costs the Mac nothing while it runs.
+- Emulators run on GitHub's Linux machines, which can accelerate them [S28], for a nightly pass over the seven flows
+  on Android versions no phone of ours has. Nothing waits for them.
+- Google's own farm of phones, Firebase Test Lab, is being shut down in 2027 [S29], so nothing is built on it.
+- Rust's build for the Mac is shared by everything that tests; the build for a phone is made only for a phone.
+
+### §11.5 Budgets
+
+Aims we set, to be confirmed or corrected with figures at the step named. Measured on the slow phone, over the account
+of §11.3, on the release build.
+
+| What | Aim | First measured |
+|---|---|---|
+| The library for one processor, stripped | 7 MB; passing it stops the work for a look | step 3 |
+| A call that does nothing, there and back | 20 µs | step 3 |
+| From a tap on the icon to the last room drawn | 1 s | step 9 |
+| From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
+| The Board of 5,000 steps: first drawn, and after a mark | 300 ms, 50 ms | step 14 |
+| Frames late while scrolling the Board, the log or an answer that arrives | 1 in 100 | steps 13, 14, 27 |
+| Memory after an hour of use | no growth between the second and the tenth pass through the rooms | step 20 |
+
+## §12 The build order
+
+Each step is one pull request, or two where a server's half stands alone; whole, tested, small enough to review.
+*Needs* names the steps before it, *client n* the step of `sync-client.md` that must have landed, and *boards* the
+rows of the table of screens that must be drawn. A step waits for its own boards and for no others. Rows marked
+*Later* or *Not at all* are never needed.
+
+**The ground.** Nothing here waits for the Rust client.
+
+| # | Step | What it proves | Needs | Boards |
+|---|---|---|---|---|
+| 1 | **The old app goes.** Everything of Appendix A, first and alone. | Every other workflow is green; no document, test or page names what is gone. | the iPhone's 1.0 | — |
+| 2 | **The products' rules get their home** (D-4). | The services' own tests, their images, their dependency checks. No behaviour moves. | — | — |
+| 3 | **The bridge.** `packages/device` with `app` and `android`, `apps/android` with `app` and `core`, the Kotlin made at build time, CI. One page: it runs the products' read vectors on the phone and shows size, start and the cost of a call. Sentry catches a Kotlin crash, a Rust panic and a native crash. | That the line of §2 holds at its price. The figures decide between JNA and JNI, and whether anything of §4 must change, while there is nothing to change yet. | 2 | — |
+| 4 | **A place at Google Play.** The account, the app's entry and name, the keys, the site's file for links, `android-release.yml`, the first drive, the first upload to the internal test: the page of step 3, under the app's icon. | The way from a commit to a phone, before anything depends on it. | 3, Q-1 | SH-03 |
+| 5 | **The look.** `design/`: theme, type, the stock controls dressed, our few own; a page that shows them all. | Pictures of each control, light and dark, at 200 % text. | 3 | the style and the components in the Design System file |
+| 6 | **The shell.** The introduction, Where to start?, the room menu, three empty rooms, You signed out, the appearance, the languages, wide windows, the stack of screens and Back. | The first thing that looks like Windmill, on a phone, through the internal test. | 4, 5 | SH-01, SH-02, SH-04 to SH-12, SH-27, SH-31, SH-32, SH-36, SH-43, SH-94, SH-95 |
+
+**The store.**
+
+| # | Step | What it proves | Needs | Boards |
+|---|---|---|---|---|
+| 7 | **`sync_replica_sqlite`.** The replica on SQLite: the store, the loop, the readers, what changed, the panic's path, `phone.db`. | The client's corpus through SQLite; a kill at every step over real files; a photo beside a key's neighbours; no `WITHOUT ROWID` under a value. | client 3c to begin, client 4 to end | — |
+| 8 | **`kit`.** Drafts, acts, refusals, ids, local days and zones. | The kit's vectors. | 7 | — |
+
+**Signed out: each room whole on one phone.** The three strings, 9, 10 to 13 and 14 to 17, can go side by side after
+step 8.
+
+| # | Step | What it proves | Needs | Boards |
+|---|---|---|---|---|
+| 9 | **Journal: the page.** Tonight, writing, earlier pages, the menu, a page deleted. | **The first version worth keeping on a phone.** One person, one room, no account, and nothing written is lost when the phone kills the app. Every layer of §3 is used once. | 6, 8 | JO-01 to JO-12, JO-35, JO-37 |
+| 10 | **Gym: routines and movements.** | Forms, dragging, pickers; the catalogue; routine and movement vectors. | 6, 8 | GY-09 to GY-11, GY-13, GY-15 to GY-21, GY-23, GY-85 |
+| 11 | **Gym: the workout.** | The rack, sets, rest, swaps, the receipt; killed in the middle and found again. | 10 | GY-12, GY-24 to GY-37, GY-39 to GY-44 |
+| 12 | **Gym: outside the app.** The notification, the tile, the shortcuts of all rooms. | A set logged with the process dead and the screen locked. | 11 | GY-45 to GY-49, SH-92 |
+| 13 | **Gym: the log and the records.** | The reads: history, records, weigh-ins, over a year of work. | 11 | GY-50 to GY-55, GY-59 to GY-64 |
+| 14 | **Roadmap: the Board.** Titles, lists, marks, swipes, several at once, New Step, a pasted plan, Set Aside. | The largest list there is, at 5,000 steps, against its budget. | 6, 8 | RM-001 to RM-014, RM-016, RM-025 to RM-029, RM-031 to RM-034, RM-053 to RM-056, RM-089 to RM-091 |
+| 15 | **Roadmap: the step, kinds, the guide, Details, export.** | Editing text, notes, subtasks, links, requirements; the words of an unsaved step after a kill. | 14 | RM-039 to RM-043, RM-045 to RM-052, RM-058 to RM-062, RM-081 |
+| 16 | **Roadmap: the Graph.** | The layout's vectors bit for bit in Rust; drawing 5,000 steps under a finger. | 14 | RM-020 to RM-024 |
+| 17 | **Roadmap: roadmaps inside roadmaps.** | Openings, outlines, ways back, steps completed elsewhere. | 15 | RM-063, RM-064, RM-066, RM-067, RM-070 to RM-074, RM-076 |
+
+**The account.** Needs the whole client.
+
+| # | Step | What it proves | Needs | Boards |
+|---|---|---|---|---|
+| 18 | **The driver and the network.** Push, pull, the live connection, leaving, the job behind, against the local stack with a session given by the test. `android` joins the surfaces of roadmap's and journal's registries. | Two phones in one test; a kill between every order and its answer; no network, bad network, a frozen process. | client 8; one room of 9, 11, 14 | JO-10, RM-017, RM-018, RM-030 |
+| 19 | **Signing in and out.** By email first, then Google with its door on the backend. The two questions, You and Account signed in, syncing paused, the update asked for. | The lineage rules over three stores, and every cut-short sign-in taken up again. | 18 | SH-13 to SH-25, SH-28 to SH-30, SH-33 to SH-42, SH-44, SH-45, GY-14 |
+| 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19 | — |
+| 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. | A phone set up from another opens signed in, as a new replica, signed-out work included. | 19 | SH-96 |
+| 22 | **Deleting the account.** | The answer lost on the way, and the phone that asks again. | 19 | SH-47 to SH-52 |
+| 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19 | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
+| 24 | **Gym: workouts the account has not taken.** | Each reason, fixed and tried again. | 13, 19 | GY-65 to GY-68 |
+
+**What answers.**
+
+| # | Step | What it proves | Needs | Boards |
+|---|---|---|---|---|
+| 25 | **The AI service from this phone.** The ask, AI services, the installation, the pass, one call. | The wire's fixtures; no word leaves before *Turn on*. | 19 | SH-53 to SH-59 |
+| 26 | **A Coach turn**, for no product. | Every turn story: the gate, a lost connection, a refused pass, a kill in each round. | 3 to begin, 8 to end | — |
+| 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
+| 28 | **Coach in Roadmap**, with its review. | Roadmap's ability vectors; a proposal applied, undone by a newer one, too old. | 17, 25, 26 | RM-019, RM-092 to RM-110, RM-114 |
+| 29 | **Echoes.** | An echo opened on its day and back. | 9, 25 | JO-15 to JO-18 |
+| 30 | **Talk.** | Talk's stories; a take cut by a call, by leaving, by a dead connection. | 9, 25 | JO-20 to JO-34 |
+
+**Windmill One, and the public.**
+
+| # | Step | What it proves | Needs | Boards |
+|---|---|---|---|---|
+| 31 | **The plan, seen.** What the account holds, from whichever store. | Every state of the entitlement's fixtures. | 19 | SH-35, SH-82 to SH-86, SH-91 |
+| 32 | **Google Play in the subscription service.** The adapter, its message door, the claim. No app needed. | Its own tests with played messages: renewed, on hold, given back, bought again, bought twice. | Q-2 | — |
+| 33 | **The sale.** | A purchase with a test card killed at every step and found again. | 4, 31, 32 | SH-72 to SH-79, SH-81, SH-87 to SH-90 |
+| 34 | **Connected tools**, once the iPhone and the server have them. | — | 19 | SH-60 to SH-69 |
+| 35 | **Google Play's papers and the listing.** Pictures from the final build; the texts of our own pages that speak of Android. | Every declaration of §10 filed; the reviewer's account tried by somebody else. | all that ships | — |
+| 36 | **The test round, then the public version.** A closed test, a part of all phones, then all. | Crash and freeze figures below §10's thresholds with real people. | 35 | — |
+
+- **What can begin before the Rust client is done:** steps 1 to 6, step 16's layout, step 26's turn, step 32, the
+  products' new reads and Coach's abilities as pure functions over given records, and every screen, drawn from scenes.
+  What cannot: step 7's end, and everything that writes.
+- **The large ones** are 7, 11, 14, 15, 19, 27, 28 and 30. Where one grows past what a person can review, it splits by
+  its rows, and each part is whole. The small ones are 5, 8, 20, 22, 24, 29 and 31.
+- **What is paper and can begin at any time:** the account at Google Play (step 4). Its checks take as long as Google
+  takes.
+- **Two strings a second pair of hands can take at any time:** the Graph (16), and the server's halves (Google's door
+  of 19, the restore key's doors of 21, the claim and the adapter of 32).
+- **If the owner puts the sale off** (Q-2), steps 32 and 33 follow step 36, and RM-106, GY-07, GY-78 and JO-22 say
+  what is missing and offer nothing.
+
+## §13 What can go wrong
+
+1. **The boundary is dearer than it looks on a cheap phone.** Drawing 5,000 steps, or an answer that arrives word by
+   word, could spend its time copying values between two languages. *Noticed:* at step 3, before anything stands on
+   it, and at step 14 by the Board's budget. *Then:* JNI in place of JNA, wider windows, flat arrays for the Graph.
+   Moving rules back to Kotlin is not among the answers.
+2. **The Rust client comes late, or comes shaped for a browser.** The web is its first host, and a phone's needs (§14)
+   can be found out only by a phone's host. *Noticed:* at step 7, which runs the same corpus through SQLite the day
+   client 4 lands, long before the client is whole. *Then:* the ground, the Graph's layout, Coach's turn and every
+   screen drawn from scenes go on without it, and RC-1 to RC-10 are sent now.
+3. **Google's gate.** A new account must be verified, one kind of account must pass a test round, the other needs a
+   number that takes its time to get, and the rules for new apps change each year. These are other people's clocks.
+   *Noticed:* at step 4, which is fourth so that every surprise is early, and at each upload to the internal test.
+   *Then:* the internal test carries the app to our own phones whatever the public version waits for.
+4. **What happens only in the shipped build on somebody else's phone.** Shrinking removes a class the binding reaches
+   by its name; a maker's battery saver kills the process at once; a phone with little memory ends it in the middle;
+   Android 17 limits an app's memory [S30]. *Noticed:* by the drive before each upload, on the slow phone; and after
+   it by the reason Android gives for each ended process, which the next start reports (D-22).
+
+## §14 What the Rust client's design still lacks for a phone
+
+Requests to `sync-client.md`, each complete in itself; a section named inside one is that document's. This document
+assumes them: where one is refused, its own section in brackets at the end changes.
+
+- **RC-1 A host written in Rust.** §3 describes a host on the other side of a language boundary, and §5.1 foresees
+  `sync_replica_ffi`. Please make the five calls public over the library's own types, in the shape of
+  `Replica::decide(&self, call: &Call, slice: &Slice) -> Decision`, and likewise `prepare`, `read` and `mint`, with
+  `door.rs` as the byte form of exactly these and of nothing more. A Rust host then packs no frame, `Lacks` never
+  leaves the language, and a product's functions and hooks (§3.6) are functions of the host that read through `read`
+  inside the same transaction. C-4 stands: the replica still calls nobody. Please put the crate `sync_replica_sqlite`
+  (SQLite, the loop of §3.5, the readers, the change) into §5.1 in the place of `sync_replica_ffi`, allowed to depend
+  on `sync_core`, `sync_replica`, `rusqlite` and a source of random bytes, and let `sync_conformance`'s client-step
+  runner take a host as a parameter, so the corpus runs through memory and through SQLite alike. *(§3, §5)*
+- **RC-2 One encoding of a key to bytes.** §6.1 says that a number orders before a text, a text by its UTF-8 bytes,
+  and that a limited range must end at the same record in every host, and leaves the encoding to each host. Please
+  define in `sync_core` one encoding of a key's parts to bytes whose bytewise order is that order (a part's kind, then
+  a whole number at a fixed width or a text with an escaped end, and a key before every longer key it begins), with
+  corpus vectors, and state a range as two such byte strings. SQLite compares a `BLOB` that way. IndexedDB does so for
+  a binary key, which may also be the form step 9's store port is looking for. *(§5.1)*
+- **RC-3 A panic that unwinds.** §8's row for a trap describes a module that is gone. Please add the row for a host in
+  the same process: the library is built and tested under `panic = "unwind"` as well as `"abort"`; the host catches at
+  its one entry; the transaction ends with its connection; `Replica`, being immutable, is still good; the host's
+  `Instance` is dropped and a new one started by `engineStart`; what is reported is the call's kind and the panic's
+  file and line, never its message, since C-8 cannot promise what a standard library's message quotes. *(§5.4)*
+- **RC-4 Nobody present.** `presence` knows a tab that is visible, hidden or leaving. A phone also opens a store with
+  no person in front of it: a job that sends what is left, a set logged from a notification. Please add that state as
+  the host's word at `engineStart` and in `prepare`: in it the replica sends what is ready and takes the answers,
+  opens no live connection, pulls nothing the answers do not owe, and arms no timer but the sender's. And please let
+  every `next` say when nothing is left to do or to wait for, so that a job ends because the replica said so. *(§5.3)*
+- **RC-5 What a store owes, without the writer.** When the app leaves the front the host must know whether to ask the
+  system for that job. `due` answers the first hold, the sender's next entry and `pushRetryAt`. Please let it also
+  answer the plain question: does anything stand held, ready, or sent without an answer, in the replica that may send
+  now? *(§5.3)*
+- **RC-6 Timers on a machine that sleeps.** §3.4 compares a wall-clock deadline again when its timer fires. A frozen
+  process fires every timer late and several at once. Please say the same of every timer of the closed list, those on
+  the monotonic clock included: it may be reported late by any time, and what hears it compares its deadline with
+  `moment` again and arms it anew if it has not come; that `mono` on a phone is the clock that counts sleep; that
+  `boot` may be any value that changes with each start of the machine, on Android the system's boot count; and that a
+  host may report one `awake` in place of every timer that is due. *(§5.3)*
+- **RC-7 Leaving, where there is one instance.** §3.7 has `leaving` and §3.4 `LEAVE_DEBOUNCE_MS` for tabs. Please say
+  what a phone's *behind* runs, in order (`releaseAll`, the push of what is ready, the live connection's close), that
+  `LEAVE_DEBOUNCE_MS` does not apply, and that coming back to the front, engine.md §7.9's re-pull and the live
+  connection follow from that one word. *(§5.3)*
+- **RC-8 Three stores and one account.** engine.md §7.10 orders one account change over the iPhone's three stores, and
+  the web has an order of its own. The replica decides for one store. Please say which part of that order is the
+  replica's and which is a host's, and give the host's part as one pure function in Rust: from where each store
+  stands, which store takes which request next. With transcripts for a change cut short after each store. Without it
+  each phone writes the hardest part of signing in again. *(§5.2, §7.1)*
+- **RC-9 Large bodies.** A body can be a photo of several megabytes. Please let a selection carry a bound in bytes
+  beside its count, let it ask for keys and lengths without bodies, and say that no decision but the photo's own asks
+  for such a body. *(§5.1)*
+- **RC-10 Two points where a phone can settle what is open.** *P-1:* please settle it as the leaning has it, the
+  store's layout version refuses the older build. Google Play gives a phone no older version than it has, and Android
+  does not restore a copy made by a newer version of an app unless the app asks for it [S31], so on Android the case
+  is a developer's own. *The fork guard:* its second copy is a file outside the store and cannot commit with it.
+  Please state the order, the store's transaction first and the file after it, and that a process killed between the
+  two re-identifies once more at its next start and loses nothing. *(§7.2)*
+
+## §15 Rejected shapes
+
+- **X-1 The replica alone in Rust, its frames across the binding, the rules in Kotlin.** §2's A. It is the smallest
+  change to `sync-client.md` and the largest amount of code: a fourth copy of every rule, and the busiest boundary of
+  the three.
+- **X-2 The store in Kotlin, over the system's SQLite or Room.** The loop would leave Rust for each load. The system's
+  SQLite is another version on almost every Android [S4], and no test on the Mac would run the store that ships.
+- **X-3 The network in Rust.** It would bring a runtime of threads, a second TLS and a second store of certificates,
+  to replace what the system does with the phone's battery in mind. It holds no rule of ours (sync-client.md X-1 says
+  the same).
+- **X-4 Callbacks, or streams that push from Rust.** A second thread of control, with Kotlin run under a Rust frame.
+  An answer that says what changed does the same work and can be read in a test.
+- **X-5 The screens shared too** (Compose on both phones, or a web view). The iPhone's screens are native and done,
+  and on Android the system's own controls are the point (D-15).
+- **X-6 Kotlin Multiplatform for the rules.** It shares with the iPhone what Rust shares with the servers as well, and
+  the client is Rust already.
+- **X-7 A foreground service for a workout, or for Coach's answer.** It would keep a process alive to count seconds a
+  notification counts by itself, and to hold a stream that is found again by its id. It costs battery, a right to
+  explain and a declaration at Google Play.
+- **X-8 The services' folders as a phone's dependency.** §3, D-4.
+- **X-9 One database for the three products.** One slow pull of a roadmap would hold a set being logged, and engine.md
+  has one registry and one epoch for each product.
+- **X-10 Colours taken from the person's wallpaper.** Each room's colour says where one is.
+
+## §16 Open
+
+**For the owner.** Each with its options is on a page of its own; no step but the one named waits for it.
+
+- **Q-1 Which kind of developer account** stands behind the app. Step 4.
+- **Q-2 Whether Windmill One is sold in the first public version.** Steps 32 and 33.
+- **Q-3 Whether there is a third door for people who came with Apple.** Step 19.
+- **Q-4 Which phones are bought to test on.** Step 4, whose first drive needs one; both by step 9.
+
+**Not known yet.**
+
+- The library's size, its start and the cost of a call on a phone: step 3.
+- How much of the services' rules serves a phone without change. They were read; no phone's act has been written over
+  them: step 10 is the first to know.
+- Whether Google treats a training log as a *health app* that needs an organization's account. Its page asks that of
+  "health apps, such as medical apps and human subjects research apps" [S26], and its list of health features includes
+  *Activity and Fitness*. An organization's account ends the question.
+- Whether Google will ask for proof of the app's name (§10): step 4.
+
+## Appendix A: What the first step removes, and what only looks like Android's
+
+**Goes whole.**
+
+- `apps/android/`: every module (`app`, `platform`, `gym`, `agent`, `domain-kit`, `domain-kit-testing`, `sync-api`,
+  `sync-core`, `sync-engine`, `sync-model-server`, `sync-schema`, `sync-testing`), its Gradle files, `tools/` with the
+  release script, the schema generator and the picture capture, `release-signing.json`, `README.md` and
+  `SYNC_FOUNDATION.md`. One file moves out first: `tools/combining_ranges.py` makes the table in
+  `web/src/platform/domain-kit/collation.js`, so it goes to `web/scripts/`.
+- `.github/workflows/android.yml`.
+- `androidgym_tasks/`.
+- `docs/ANDROID_OBSERVABILITY.md`; `docs/engineering/android-*.md`, twelve files; `engineering.md` at the root of the
+  repository, which is a note on that app's recovery screens.
+- `apps/ios/App/PARITY.md`, which measures the iPhone against that app, and the line of `apps/ios/App/README.md` that
+  points to it.
+
+**Loses its part about Android.** The present app is what each of these describes; the new one writes its own lines as
+it is built.
+
+- `STRUCTURE.md` (the tree, the native rule, the tokens' mirror, the workflow's row, the release paragraph, the map)
+  and `.gitignore`.
+- `docs/index.md` (*Gym · Android* and the links to its tasks), `docs/design/consistency.md`, `brand-foundations.md`,
+  `readme.md`, `guidelines/system-architecture.md`, `guidelines/thumb-reach.md`, `ios/routines.md`;
+  `docs/figma-organization.md`; `docs/engineering/account-delete-reconciliation.md`; the marketing pages that speak of
+  a file to install.
+- `docs/foundation/`: `engine.md` (what "Kotlin" does beside Swift), `domain-kit.md` (the Kotlin kit),
+  `coach-engine.md` §3, `mobile/gym_coach.md`, `gym-coach-on-ai-service.md`, `local-first-open-problems.md`,
+  `roadmap-on-the-engine.md`, `roadmap-service.md`, `web-device-parity.md`, `gym-service.md`, `journal-talk.md`.
+- `packages/api-contract/`: the READMEs that name a Kotlin runner (the root's, `domain-kit/`, `gym/domain/`,
+  `gym/coach/`, `sync/`, `sync/benchmarks/`, `sync/corpus/`) and the note inside `gym-ladder.json`. **No contract file
+  is Android's alone:** each one it reads is read by the web, the iPhone or a service too.
+- `tools/coach-e2e/run.py`: the surface `android` and what only it starts.
+- `.claude/skills/domain-feature/SKILL.md` and `.claude/agents/`: the Kotlin columns.
+- `backend/AUTH.md` and `backend/OBSERVABILITY.md`: what that app sends. The rule that the live cookie is written
+  first in an answer exists because of that app; the step finds out whether anything else reads it so, and keeps it if
+  anything does.
+- `web/`: `platform/domain-kit/README.md` and the comment in `collation.js`; the comments that name
+  `MovementPicker.kt`, `LadderTests` and `NameCodePointTests.kt`; and the sentences people read: `privacy.html`,
+  `pricing.html`, `support.html`, and *Where it runs* on Gym's page in eight languages. They MUST be true on the day
+  the old app is gone.
+
+**Outside the repository**, each done by hand with the owner's word: the files published under `android-v…` releases;
+the old app's project in Sentry and its secret in GitHub; its Figma pages, which the designers archive. The old
+signing key is **kept** until the name is registered (§10).
+
+**Looks like Android's and stays.**
+
+- `packages/api-contract/gym-ladder.json` and everything in its `gym/`, `domain-kit/`, `agent/turns/`, `sync/corpus/`,
+  `sync/reference/`: shared.
+- The word `android` as a kind of client: in the registries' `surfaces` and their schema,
+  `packages/sync/crates/core/src/declarations/products.rs`, `services/ai`, `packages/api-contract/ai/check.py`,
+  `backend/platform/ai_passes`, the events' door and its Amplitude adapter. The new app is that client.
+- The Swift and JS runners that claim the same vectors, whatever their comments say of Kotlin.
+- `web/src/shell/settings/format.js`, which names a browser on Android in the list of sessions.
+- `services/gym/tools/copy/old_server/`, a frozen copy of a registry.
+- The tags `android-v…` in git's history.
+
+## Appendix B: Sources
+
+Read on 2026-12-24. A date in brackets is the page's own or its release's.
+
+| | What it says | Where |
+|---|---|---|
+| S1 | Apps built for Android 16 draw to the edges, get Back's preview by default, and cannot fix orientation or size on screens of 600 dp or more; Android 17 takes the way out of the last away | developer.android.com/about/versions/16/behavior-changes-16, …/17/behavior-changes-17 |
+| S2 | Kotlin bindings over JNA; `uniffi-bindgen-kotlin-jni`, "experimental … use at your own risk"; 0.33.0 [2026-11-20] | github.com/mozilla/uniffi-rs, CHANGELOG |
+| S3 | JNA 0.7 to 1.3 µs for a call on a desktop JVM; not UniFFI's own figures, and not a phone's | github.com/zakgof/java-native-benchmark; mail.openjdk.org, panama-dev [2023] |
+| S4 | The system's SQLite: 3.28 on API 30 to 3.50 on API 37 | developer.android.com/reference/android/database/sqlite/package-summary |
+| S5 | A cached process is frozen after 10 seconds on Android 14 and later; its TCP connections are ended; a job, an intent or its return thaws it | source.android.com/docs/core/perf/cached-apps-freezer |
+| S6 | Doze: no network, no jobs, no ordinary alarms until a window | developer.android.com/training/monitoring-device-state/doze-standby |
+| S7 | How long jobs may run for each standby bucket, and Android 16's changes to it | developer.android.com/topic/performance/power/power-details |
+| S8 | Calls are wrapped in `catch_unwind`; not possible where a panic aborts | mozilla.github.io/uniffi-rs, internals, rust_calls |
+| S9 | Navigation 3 1.2.2 stable; Material 3 1.5.0 stable; Compose 1.13.1 stable [2026-12-16] | developer.android.com/jetpack/androidx/releases/navigation3, …/compose-material3, …/compose |
+| S10 | Sign in with Google through Credential Manager, the nonce, the check on the server; `androidx.credentials` 1.6.0 stable [2026-07-29] | developer.android.com/identity/sign-in/credential-manager-siwg-implementation; …/releases/credentials |
+| S11 | Google Play's technical requirements: restoring a sign-in without a tap from April 2027, thresholds for crashes and freezes, 64-bit, 16 KB | support.google.com/googleplay/android-developer/answer/17492799; developer.android.com/identity/sign-in/restore-credentials |
+| S12 | Auto Backup: 25 MB in the cloud, the rules for cloud and direct transfer, a cloud copy only where it is encrypted, `noBackupFilesDir` | developer.android.com/identity/data/autobackup |
+| S13 | An account made in an app can be deleted in it and on the web | support.google.com/googleplay/android-developer/answer/13327111 |
+| S14 | Live Updates: which notifications qualify, starting a workout among the examples, the status chip | developer.android.com/develop/ui/views/notifications/live-update |
+| S15 | Finer link rules on Android 15 and later; they cannot widen the manifest | developer.android.com/training/app-links/configure-assetlinks |
+| S16 | Digital subscriptions through Google Play's billing; no leading elsewhere outside its programmes | support.google.com/googleplay/android-developer/answer/9858738 |
+| S17 | A new subscription not acknowledged in three days is refunded; grace, hold, pause; purchases asked for on open; Billing Library 9.2.1 [2026-12-08] | developer.android.com/google/play/billing/lifecycle/subscriptions, …/integrate, …/release-notes |
+| S18 | Play Integrity: 10,000 requests a day by default; device recall is a beta with conditions | developer.android.com/google/play/integrity/overview, …/device-recall |
+| S19 | AI-generated content: text chatbots central to an app are in scope; reporting an answer without leaving the app | support.google.com/googleplay/android-developer/answer/14094294, …/13985936 |
+| S20 | A language for each app in the system's settings from Android 13 | developer.android.com/guide/topics/resources/app-languages |
+| S21 | Shares of Android versions on 1 October 2026, Google's figures as heise.de reports them; the sums are ours | heise.de [2026] |
+| S22 | New apps target API 36 from 31 August 2026 | developer.android.com/google/play/requirements/target-sdk |
+| S23 | 16 KB pages for every app with native code; updates without it are refused from 1 February 2027 | developer.android.com/guide/practices/page-sizes |
+| S24 | Every app is registered to a verified developer; how a name already given out is proven | support.google.com/android-developer-console/answer/16640821; android-developers.googleblog.com [2026-06] |
+| S25 | The publishing interface changes an app that exists; the first upload is by hand | developers.google.com/android-publisher/edits |
+| S26 | Which accounts must be an organization's; the health declaration for every app, and its list of features | support.google.com/googleplay/android-developer/answer/13634885, …/10788890, …/14738291 |
+| S27 | The stand-alone plugin for picture tests is no longer kept up; test suites of the build plugin take its place | developer.android.com/studio/preview/compose-screenshot-testing |
+| S28 | Hardware acceleration for Android emulators on GitHub's Linux machines [2024-04-02] | github.blog/changelog |
+| S29 | Firebase Test Lab is deprecated and ends on 30 September 2027 | firebase.google.com/support/releases [2026-09-30] |
+| S30 | Limits on an app's memory in Android 17, and how an ended process names its reason | developer.android.com/about/versions/17/behavior-changes-all |
+| S31 | `restoreAnyVersion` is what lets an app take a copy a newer version made | developer.android.com/guide/topics/manifest/application-element |
+| S32 | Personal accounts made after 13 November 2023: twelve testers, fourteen days in a row, before a public version; the internal test is open before that | support.google.com/googleplay/android-developer/answer/14151465 |
+| S33 | `jiff` reads Android's own zone tables | docs.rs/jiff |
