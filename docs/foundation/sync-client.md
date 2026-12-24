@@ -568,7 +568,11 @@ above the products, and is not this document's.
 
 The iPhone keeps its Swift engine. Its store already runs load, plan, batch over planners that are pure and
 take the instance as a value (`apps/ios/Sync/Sources/SyncStore`), so this host would serve it too. Whether it
-moves is the owner's (Q-2). A binding of the door for a host written in Swift or Kotlin is rejected (X-13).
+moves is the owner's (Q-2). If it does, its files come in two forms that differ in one table, for as long as
+the app stays installed: `device_row` is `WITHOUT ROWID` where build 72 or an earlier one made the file, and an
+ordinary table with the same primary key where 1.0 did. Statements over it name no `rowid`, open no incremental
+blob and say their order, so one set serves both. A binding of the door for a host written in Swift or Kotlin
+is rejected (X-13).
 
 ## §6 What the host keeps
 
