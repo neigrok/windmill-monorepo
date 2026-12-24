@@ -38,7 +38,7 @@ mod tests {
     use sync_server::ports::principal::{Principal, Session, SessionToken, Sessions};
 
     use super::*;
-    use crate::credentials::credential::{Audience, Credential};
+    use crate::credentials::credential::{AppSession, Audience, Credential};
 
     // Knows every token as John's phone, and counts how often it is asked.
     struct FakePlatform {
@@ -53,7 +53,8 @@ mod tests {
             _audience: Audience,
         ) -> Result<Option<Credential>, CredentialsFault> {
             self.asked.fetch_add(1, Ordering::SeqCst);
-            Ok(Some(Credential::Session(self.phone.clone())))
+            let session = AppSession::new(self.phone.clone(), false);
+            Ok(Some(Credential::Session(session)))
         }
     }
 

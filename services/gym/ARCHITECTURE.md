@@ -130,12 +130,10 @@ What every product's service has around its product is
 - **The share routes** (`public/routes/`): one file a route. The shell's `AppAdmission` tells whose request it is; a route a
   link opens asks for nobody. `AppRoute` answers and logs each once, as `gym.rest.<route>`, with its outcome, status and
   time and nothing of what was asked: a refusal's sentence, which may quote the path, is told to the caller alone.
-- **What links open** (`public/shared_reads.rs`): `SharedReads` holds the two reads by a link, the `Line` they pass one at a
-  time and the `AddressRoom` their answers are held in. What it reads comes with its `ReaderTurn`, by which alone it is
-  answered. The turn ends once the answer is made, and the room is given back once it is read. A read runs on a
-  thread of its own, as counting a whole log would hold up every other request, and goes on to its end though its reader
-  hangs up, with its place, as its connection is busy till then. The answer is `no-store`, and its address, which holds the
-  token, is told to no other site.
+- **What links open** (`public/shared_reads.rs`): `SharedReads` holds the two reads by a link, which pass the shell's
+  `HeavyReads` one at a time and share its room by the address that asks, as anyone may. What it reads comes with its
+  `ReaderTurn`, by which alone it is answered. The answer is `no-store`, and its address, which holds the token, is told to
+  no other site.
 - **Time zones** (`public/time_zone.rs`): a history's months are counted in the zone it is asked in, by the names of a
   library that carries its own list, so the image needs none.
 

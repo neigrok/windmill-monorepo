@@ -161,7 +161,7 @@ mod tests {
     use sync_server::ports::principal::{Session, SessionId};
 
     use super::*;
-    use crate::credentials::credential::{CredentialId, McpKind};
+    use crate::credentials::credential::{AppSession, CredentialId, McpKind};
     use crate::telemetry::CapturedLines;
 
     // The platform as admission meets it: John's read key, his app session, an outage, and no one else.
@@ -189,7 +189,7 @@ mod tests {
                 "john-doe-session" => {
                     let expires_at = EpochMs::new(4_102_444_800_000).unwrap();
                     let session = Session::new(SessionId::new("s-john"), john, expires_at);
-                    Ok(Some(Credential::Session(session)))
+                    Ok(Some(Credential::Session(AppSession::new(session, false))))
                 }
                 "outage" => {
                     let report = AdapterReport::new("platform", "John Doe's platform restarts");

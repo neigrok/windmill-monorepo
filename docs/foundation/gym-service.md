@@ -379,7 +379,7 @@ link's token, and is encrypted to the ops key, since the repository's logs are p
 One machine of 3.8 GB carries everything. Gym's database is one more database and role in the one PostgreSQL
 (`windmill_gym`), and joins the backup workflow.
 - **2 workers,** a connection each, 4 connections for hello and the doors' own reads, and the session of the store's claim.
-  That is 7, and with roadmap's 9, journal's 8 and the other services' 45, 69 of the 97 PostgreSQL gives.
+  That is 7, and with roadmap's 9, journal's 6 and the other services' 45, 67 of the 97 PostgreSQL gives.
 - **2 tools and 1 read by a link at once,** whoever asks. A read of the log loads every set of it, which no other sum
   counts. The next waits its turn 10 s at most. Of the 4 connections this leaves one for a hello and `/health`.
 - **512 MiB** for the container. [RUNBOOK.md](../../services/gym/RUNBOOK.md#memory) has the sum and what was measured. It is

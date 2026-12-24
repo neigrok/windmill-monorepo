@@ -67,7 +67,7 @@ export function GymApp({ hash, inShell = false }) {
   const legacyConnect = /^#\/gym\/connect(\/|$|\?)/.test(hash || '');
   React.useEffect(() => { forgetRetiredCoach(); }, []);
   React.useEffect(() => {
-    if (legacyConnect) navigate('/app/connect', { replace: true });
+    if (legacyConnect) navigate('/app/connect?product=gym', { replace: true });
   }, [legacyConnect]);
   const sharedToken = sharedTokenOf(hash);
   const sharedLogToken = sharedLogTokenOf(hash);

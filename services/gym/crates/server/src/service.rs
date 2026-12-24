@@ -98,11 +98,13 @@ impl Service {
             Arc::clone(&door_desk),
         ));
         let shared_reads = SharedReads::new(
-            host.address_room(
+            host.heavy_reads(
+                SharedReads::AT_ONCE,
                 SharedReads::HELD,
                 SharedReads::ADDRESS_HELD,
                 SharedReads::ADDRESS_REQUESTS,
             ),
+            host.addresses().clone(),
             ReadSharedWorkoutAction::new(
                 Arc::clone(&store),
                 workout_desk,
@@ -132,7 +134,7 @@ impl Service {
         let public = routes::router(app);
 
         let agent_writes = Arc::new(EngineWrites::new(
-            host.agent_turns(),
+            host.agent_turns()?,
             Arc::clone(host.engine()),
             door_desk,
         ));

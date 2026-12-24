@@ -49,6 +49,10 @@ createdb -h /tmp --template=template0 --encoding=UTF8 windmill_roadmap
 
 `web/scripts/roadmap-rig/start-backend.sh` starts it beside the server ([§5](#5-exercise-it)).
 
+The gym service (`services/gym`) does the same with `windmill_gym`, and the journal service (`services/journal`) with
+`windmill_journal`; what they run by is in [gym's runbook](../services/gym/RUNBOOK.md#configuration) and
+[journal's](../services/journal/RUNBOOK.md#configuration).
+
 The subscription service (`services/subscriptions`) keeps its ledger in a database of its own, owned by
 a role of the same name. Locally the role needs no password, since Homebrew's cluster trusts every
 connection over its socket, and the service migrates the empty database itself when it starts:
@@ -136,10 +140,10 @@ three of the calls the platform owes (below). Neither side sets a minimum length
 whitespace or a control character, so one generated as `SUBSCRIPTIONS_INTERNAL_TOKEN` is (`openssl rand -hex 32`) passes
 both.
 
-In production the GitHub secret `ROADMAP_PLATFORM_SECRET`, 64 lowercase hex characters, opens it
-([deploy/README.md](deploy/README.md#the-product-services)). Compose gives the `server` service the alias
-`server-internal` on `internal-doors` and `WINDMILL_INTERNAL_ADDRESS: server-internal:8081`; the roadmap service, on
-`internal-doors` too, takes `ROADMAP_PLATFORM_URL: http://server-internal:8081` and the same secret. The alias resolves on
+In production the GitHub secrets `ROADMAP_PLATFORM_SECRET`, `GYM_PLATFORM_SECRET` and `JOURNAL_PLATFORM_SECRET`, 64
+lowercase hex characters each, open it ([deploy/README.md](deploy/README.md#the-product-services)). Compose gives the
+`server` service the alias `server-internal` on `internal-doors` and `WINDMILL_INTERNAL_ADDRESS: server-internal:8081`; the
+product services, on `internal-doors` too, take it as their `<SERVICE>_PLATFORM_URL` with their own secret. The alias resolves on
 that network only, so neither Caddy nor any service off it reaches the doors. A secret set without the address binds
 `127.0.0.1:8081` inside the container, which no other container reaches.
 
@@ -179,7 +183,8 @@ curl -sS http://127.0.0.1:8081/internal/credentials/resolve -H 'Authorization: B
 ```
 
 The roadmap service runs against it with `ROADMAP_PLATFORM_URL=http://127.0.0.1:8081` and the same
-`ROADMAP_PLATFORM_SECRET` (`services/roadmap/RUNBOOK.md`).
+`ROADMAP_PLATFORM_SECRET` (`services/roadmap/RUNBOOK.md`), and the gym and journal services each with its own two
+(`services/gym/RUNBOOK.md`, `services/journal/RUNBOOK.md`).
 
 ### The calls owed to the product services
 
@@ -331,8 +336,9 @@ psql "$DATABASE_URL" -c "select setval('roadmap_name_orders', greatest(<names> +
 psql "$DATABASE_URL" -c "select setval('roadmap_fence_orders', greatest(<fences> + 1, (select last_value from roadmap_fence_orders)))"
 ```
 
-In production the `server` service takes `ROADMAP_INTERNAL_URL: http://roadmap-internal:8087`, the service's alias on
-`internal-doors`, and the `ROADMAP_INTERNAL_SECRET` the service holds.
+In production the `server` service takes `ROADMAP_INTERNAL_URL: http://roadmap-internal:8087`,
+`GYM_INTERNAL_URL: http://gym-internal:8089` and `JOURNAL_INTERNAL_URL: http://journal-internal:8091`, each service's alias
+on `internal-doors`, and the `<SERVICE>_INTERNAL_SECRET` that service holds.
 
 A service's settings, set for the first time, cover what is changed from that start alone: a credential ended before it was
 deleted then and owes nothing; an account made or renamed before it owes no `PUT`, so the copy of the product's data
@@ -588,7 +594,7 @@ and roadmap's from `web/src/products/roadmap/rails.js`. Run the server on `:8088
 
 ```sh
 cmake --build build -j8
-ctest --test-dir build --output-on-failure       # four C++ suites and eleven script checks
+ctest --test-dir build --output-on-failure       # four C++ suites and fourteen script checks
 ctest --test-dir build -V                        # …and their summary lines
 ```
 
@@ -599,9 +605,9 @@ linker would keep one copy of the inline code the two share. `log_sources` check
 `LOG_` line is one `privacySafeLogBody` keeps the lines of, and that it names no other: a line from a file it does not
 name reaches the log and Sentry Logs as `framework diagnostic suppressed`. `deploy` checks that the production
 Caddyfile forwards every credential line as received, `deploy_stop_grace` that the time the compose
-file gives the server to stop covers the server's own deadline and exit flush, `deploy_production` runs
-`deploy/deploy-production.sh` against a modeled Docker host, and
-`log_lifecycle` drives the log shutdown of a process that logs as the server does (`windmill_log_lifecycle_probe`) at
+file gives the server to stop covers the server's own deadline and exit flush, `deploy_backend`, `deploy_ai`,
+`deploy_analytics` and `deploy_products` run `deploy/deploy-production.sh` against a modeled Docker host
+(`test/deploy/modeled_host.py`), and `log_lifecycle` drives the log shutdown of a process that logs as the server does (`windmill_log_lifecycle_probe`) at
 stdin EOF, on a fatal signal and with a stalled stdout.
 `server_stop` runs only under `WM_PG_TEST`: it starts `windmill_server` on a free port over
 `DATABASE_URL` and tells it to stop — with a request still running, with a second one read behind one being served and with

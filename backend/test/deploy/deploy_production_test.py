@@ -14,23 +14,18 @@ import tempfile
 import textwrap
 import unittest
 
+import modeled_host
+from modeled_host import (BACKEND_UP, BESIDE, HEALTH, PRODUCT_IMAGES, PRODUCT_PROVISIONED, PROVISIONED, READER_DARK,
+                          SUBSCRIPTIONS_UP)
+
 
 SCRIPT = Path(__file__).resolve().parents[2] / "deploy/deploy-production.sh"
-PROVISIONED = "PASS windmill_subscriptions database: provisioned, refused to the backend role (rules unchanged)"
 AI_DEPLOYED = ("PASS windmill_ai database: provisioned, refused to the backend role (rules unchanged)\n"
                "PASS AI service: healthy on its pinned image\n")
 ANALYTICS_DARK = ("NOTE analytics service: ANALYTICS_DB_PASSWORD is not set, so its database is not provisioned and the "
                   "service is not started\n")
-# The last line analytics-db prints, which the deploy shows: its reader's, here while neither of the reader's secrets
-# is set.
-READER_DARK = ("NOTE windmill_analytics_reader role: ANALYTICS_READER_DB_PASSWORD and ANALYTICS_TIME_ZONE are not set, so "
-               "windmill_analytics_reader is not provisioned\n")
 READER_PASSED = ("PASS windmill_analytics_reader role: provisioned, admitted to the database windmill alone (rules "
                  "unchanged)\n")
-# Each product service in the order a deploy starts it, and the image it is pinned to here.
-PRODUCT_IMAGES = {"roadmap": "sha256:" + "4" * 64, "gym": "sha256:" + "6" * 64}
-PRODUCT_PROVISIONED = {product: f"PASS windmill_{product} database: provisioned, refused to the backend role (rules unchanged)\n"
-                       for product in PRODUCT_IMAGES}
 PRODUCTS_DEPLOYED = "".join(PRODUCT_PROVISIONED[product] + f"PASS {product} service: healthy on its pinned image\n"
                             for product in PRODUCT_IMAGES)
 PRODUCT_ENV = "".join(f"{product.upper()}_{name}={number:063x}{place}\n" for number, product in enumerate(PRODUCT_IMAGES, start=1)
@@ -46,10 +41,8 @@ ANALYTICS_DEPLOYED = READER_DARK + "PASS analytics service: healthy on its pinne
 DEPLOYED = ("PASS subscription service: healthy on its pinned image\n" + AI_DEPLOYED + ANALYTICS_DARK + PRODUCTS_DEPLOYED +
             "PASS deployed: immutable image, process environment and Caddy verified; DB password preserved\n")
 SUBSCRIPTIONS_RED = "FAIL deploy: the subscription service did not pass; the backend is deployed and serving\n"
-BACKEND_UP = ["compose", "up", "-d", "--pull", "never", "db", "migrate", "subscriptions-db", "server", "embedder", "caddy"]
 # What a deploy pulls for a backend it keeps: every image of the backend's services but the pinned server's.
 BACKEND_UNPINNED = ["db", "subscriptions-db", "embedder", "caddy"]
-SUBSCRIPTIONS_UP = ["compose", "up", "-d", "--no-deps", "--pull", "never", "subscriptions"]
 AI_UP = [["compose", "up", "-d", "--no-deps", "--pull", "never", "ai-db"],
          ["compose", "up", "-d", "--no-deps", "--pull", "never", "ai"]]
 ANALYTICS_UP = [["compose", "up", "-d", "--no-deps", "--pull", "never", "analytics-db"],
@@ -57,204 +50,11 @@ ANALYTICS_UP = [["compose", "up", "-d", "--no-deps", "--pull", "never", "analyti
 PRODUCT_UP = {product: [["compose", "up", "-d", "--no-deps", "--pull", "never", f"{product}-db"],
                         ["compose", "up", "-d", "--no-deps", "--pull", "never", product]] for product in PRODUCT_IMAGES}
 PRODUCTS_UP = [command for commands in PRODUCT_UP.values() for command in commands]
-# The provisioning line and image each service that starts beside the backend has here, analytics and the products alike.
-BESIDE = {"analytics": (READER_DARK, "sha256:" + "9" * 64),
-          **{product: (PRODUCT_PROVISIONED[product], image) for product, image in PRODUCT_IMAGES.items()}}
-HEALTH = "{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}"
 
 
-def server_config(environment=".env"):
-    env = dict(line.split("=", 1) for line in Path(environment).read_text().splitlines() if "=" in line)
-    return {"image": env.get("SERVER_IMAGE", "ghcr.io/neigrok/windmill-monorepo:" + env.get("BACKEND_TAG", "latest")), "environment": {
-        "AI_INSTALLATIONS_ENABLED": env.get("AI_INSTALLATIONS_ENABLED", "false"),
-        "AI_INSTALLATION_PROXY_MODE": env.get("AI_INSTALLATION_PROXY_MODE", "cloudflare"),
-        "AI_INSTALLATION_IP_HMAC_KEY": env.get("AI_INSTALLATION_IP_HMAC_KEY", ""),
-        "POSTGRES_PASSWORD": env["POSTGRES_PASSWORD"]}}
-
-
-def compose(state, arguments):
-    command = arguments[1:]
-    environment = command[1] if command[0] == "--env-file" else ".env"
-    while command[0] in ("--env-file", "-f"):
-        command = command[2:]
-    if command == ["version"]:
-        return 1 if state.get("composeUnavailable") else 0, ""
-    if command == ["config", "-q"]:
-        return 1 if state.get("failAt") == "config" else 0, ""
-    if command == ["pull", "ai"]:
-        return 1 if state.get("aiImageMissing") else 0, ""
-    if command == ["pull", "subscriptions"]:
-        return 1 if state.get("subscriptionsImageMissing") else 0, ""
-    if command[0] == "pull" and command[1] in BESIDE:
-        return 1 if state.get(command[1] + "ImageMissing") else 0, ""
-    if command[0] == "pull":
-        return 1 if state.get("failAt") == "pull" else 0, ""
-    if command == ["config", "--format", "json"]:
-        env = dict(line.split("=", 1) for line in Path(environment).read_text().splitlines() if "=" in line)
-        return 0, json.dumps({"services": {"server": server_config(environment),
-            "subscriptions": {"image": env.get("SUBSCRIPTIONS_IMAGE",
-                                               "ghcr.io/neigrok/windmill-monorepo:subscriptions-" + env["IMAGE_TAG"])},
-            "ai": {"image": env.get("AI_IMAGE", "ghcr.io/neigrok/windmill-monorepo:ai-" + env["IMAGE_TAG"])},
-            **{service: {"image": env.get(service.upper() + "_IMAGE",
-                                          "ghcr.io/neigrok/windmill-monorepo:" + service + "-" + env["IMAGE_TAG"])}
-               for service in BESIDE}}})
-    if command == ["config", "--services"]:
-        beside = [name for service in BESIDE for name in (service + "-db", service)]
-        return 0, "\n".join(["db", "migrate", "subscriptions-db", "ai-db", "server", "embedder", "subscriptions", "ai", *beside, "caddy"]) + "\n"
-    if command == ["ps", "-q", "server"]:
-        return 0, "server-container"
-    if command == ["ps", "-aq", "ai-db"]:
-        return 0, "ai-provisioning-container"
-    if command == ["ps", "-aq", "ai"]:
-        return (1, "") if state.get("aiListFails") else (0, "ai-container")
-    if command == ["ps", "-q", "ai"]:
-        return 0, state.get("aiRunning", "")
-    if command == ["logs", "--no-log-prefix", "--tail", "1", "ai-db"]:
-        return 0, "PASS windmill_ai database: provisioned, refused to the backend role (rules unchanged)\n"
-    if command == ["up", "-d", "--no-deps", "--pull", "never", "ai"]:
-        return 1 if state.get("aiUpFails") else 0, ""
-    if command == ["up", "-d", "--no-deps", "--pull", "never", "ai-db"]:
-        return 1 if state.get("aiProvisionUpFails") else 0, ""
-    for service, (provisioned, _) in BESIDE.items():
-        if command == ["ps", "-aq", service + "-db"]:
-            return 0, service + "-provisioning-container"
-        if command == ["ps", "-aq", service]:
-            return 0, service + "-container"
-        if command == ["ps", "-q", service]:
-            return 0, state.get(service + "Running", "")
-        if command == ["logs", "--no-log-prefix", "--tail", "1", service + "-db"]:
-            return 0, state.get(service + "ProvisioningLine", provisioned)
-        if command == ["up", "-d", "--no-deps", "--pull", "never", service + "-db"]:
-            return 1 if state.get(service + "ProvisionUpFails") else 0, ""
-        if command == ["up", "-d", "--no-deps", "--pull", "never", service]:
-            return 1 if state.get(service + "UpFails") else 0, ""
-    if command == ["ps", "-aq", "subscriptions-db"]:
-        return 0, "provisioning-container"
-    if command == ["ps", "-aq", "subscriptions"]:
-        return 0, "subscriptions-container"
-    if command == ["ps", "-q", "subscriptions"]:
-        return 0, "subscriptions-container" if state.get("subscriptionsRunning", True) else ""
-    if command == ["logs", "--no-log-prefix", "--tail", "1", "subscriptions-db"]:
-        return 0, state.get("provisioningLine", PROVISIONED) + "\n"
-    if command == SUBSCRIPTIONS_UP[1:]:
-        return 1 if state.get("subscriptionsUpFails") else 0, ""
-    if command == BACKEND_UP[1:] and state.get("backendUpFails"):
-        return 1, "Error response from daemon: No such image: caddy:2.8"
-    if command[0] == "up":
-        state["promoted"] = True
-        if "--force-recreate" in command:
-            if not state.get("staleMount"):
-                state["caddyMount"] = Path("Caddyfile").read_text()
-            if not state.get("staleConfig"):
-                state["caddyActive"] = {"file": state["caddyMount"]}
-        return 0, ""
-    caddy = command[3:] if command[:3] == ["exec", "-T", "caddy"] else None
-    if caddy == ["cat", "/etc/caddy/Caddyfile"]:
-        return 0, state["caddyMount"]
-    if caddy == ["caddy", "reload", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]:
-        if not state.get("staleConfig"):
-            state["caddyActive"] = {"file": state["caddyMount"]}
-        return 0, ""
-    if caddy == ["caddy", "adapt", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]:
-        return 0, json.dumps({"file": state["caddyMount"]})
-    if caddy == ["wget", "-qO-", "http://127.0.0.1:2019/config/"]:
-        return 0, json.dumps(state["caddyActive"])
-    server = command[3:] if command[:3] == ["exec", "-T", "server"] else None
-    if server and server[:3] == ["sh", "-eu", "-c"]:
-        if server[-1] == "installation-key-present":
-            key = state.get("serverEnvironment", {}).get("AI_INSTALLATION_IP_HMAC_KEY", server_config()["environment"]["AI_INSTALLATION_IP_HMAC_KEY"])
-            return (0, "") if 32 <= len(key) <= 1024 else (1, "PRIVATE_DEPLOY_SECRET")
-        key, expected = server[-2:]
-        actual = state.get("serverEnvironment", {}).get(key, server_config()["environment"][key])
-        return (0, "") if actual == expected else (1, "PRIVATE_DEPLOY_SECRET")
-    raise AssertionError("unmodeled docker command: " + repr(arguments))
-
-
-# The host's lock (backend/deploy/README.md, "The host's lock"), as `vpsOpsLock` holds it: free, held by another
-# operation past the deploy's wait, or released by it while the deploy waits. The calls on a lock another operation
-# holds are kept, apart from docker's.
-def flock_shim(arguments):
-    path = Path(os.environ["WM_DEPLOY_STATE"])
-    state = json.loads(path.read_text())
-    holder = state.get("vpsOpsLock", "free")
-    if holder == "free":
-        return 0
-    state.setdefault("locks", []).append(arguments)
-    path.write_text(json.dumps(state))
-    if holder == "released":
-        return 1 if arguments[0] == "-n" else 0
-    return 1
-
-
-# What `docker inspect` says of the containers and images of the services beside the backend in BESIDE.
-def inspect_beside(state, arguments):
-    for service, (_, image) in BESIDE.items():
-        if arguments == ["inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", service + "-provisioning-container"]:
-            return state.get(service + "ProvisioningOutcome", "exited 0")
-        if arguments == ["inspect", "--format", HEALTH, service + "-container"]:
-            health = state.get(service + "Health", ["healthy"])
-            return health.pop(0) if len(health) > 1 else health[0]
-        if arguments == ["inspect", "--format", "{{.Image}}", service + "-container"]:
-            return state.get(service + "RunningId", image)
-        if arguments[:3] == ["inspect", "--format", "{{.Image}}"] and arguments[3] == state.get(service + "Running"):
-            return state.get(service + "OldImageId", "sha256:" + "8" * 64)
-        if arguments[:4] == ["image", "inspect", "--format", "{{.Id}}"] and ":" + service + "-" in arguments[4]:
-            return state.get(service + "ImageId", image)
-    return None
-
-
-def docker_shim(arguments):
-    path = Path(os.environ["WM_DEPLOY_STATE"])
-    state = json.loads(path.read_text())
-    state["commands"].append(arguments)
-    if arguments[:3] == ["compose", "up", "-d"] and state.pop("killAt", None) == "up":
-        path.write_text(json.dumps(state))
-        os.kill(os.getppid(), signal.SIGKILL)
-        return 0
-    if arguments[:3] == ["inspect", "--format", '{"image":{{json .Config.Image}},"id":{{json .Image}}}']:
-        status, output = 0, json.dumps({"image": state.get("serverImage", server_config()["image"]),
-                                      "id": state.get("serverImageId", "sha256:" + "a" * 64)})
-    elif arguments == ["inspect", "--format", HEALTH, "server-container"]:
-        health = state.get("serverHealth", ["healthy"])
-        status, output = 0, health.pop(0) if len(health) > 1 else health[0]
-    elif arguments == ["inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", "ai-provisioning-container"]:
-        status, output = 0, state.get("aiProvisioningOutcome", "exited 0")
-    elif arguments == ["inspect", "--format", HEALTH, "ai-container"]:
-        health = state.get("aiHealth", ["healthy"])
-        status, output = 0, health.pop(0) if len(health) > 1 else health[0]
-    elif arguments == ["inspect", "--format", "{{.Image}}", "ai-container"]:
-        status, output = 0, state.get("aiRunningId", "sha256:" + "d" * 64)
-    elif arguments[:3] == ["inspect", "--format", "{{.Image}}"] and arguments[3] == state.get("aiRunning"):
-        status, output = 0, state.get("aiOldImageId", "sha256:" + "f" * 64)
-    elif arguments[:4] == ["image", "inspect", "--format", "{{.Id}}"] and ":ai-" in arguments[4]:
-        status, output = 0, state.get("aiImageId", "sha256:" + "d" * 64)
-    elif (beside := inspect_beside(state, arguments)) is not None:
-        status, output = 0, beside
-    elif arguments == ["inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", "provisioning-container"]:
-        status, output = 0, state.get("provisioningOutcome", "exited 0")
-    elif arguments == ["inspect", "--format", HEALTH, "subscriptions-container"]:
-        health = state.get("subscriptionsHealth", ["healthy"])
-        status, output = 0, health.pop(0) if len(health) > 1 else health[0]
-    elif arguments == ["inspect", "--format", "{{.Image}}", "subscriptions-container"]:
-        status, output = 0, state.get("subscriptionsRunningId", "sha256:" + "b" * 64)
-    elif arguments[:4] == ["image", "inspect", "--format", "{{.Id}}"] and arguments[4] in state.get("absentImages", []):
-        status, output = 1, "Error: No such image: " + arguments[4]
-    elif arguments[:4] == ["image", "inspect", "--format", "{{.Id}}"] and ":subscriptions-" in arguments[4]:
-        status, output = 0, state.get("subscriptionsImageId", "sha256:" + "b" * 64)
-    elif arguments[:4] == ["image", "inspect", "--format", "{{.Id}}"] and arguments[4].startswith("sha256:"):
-        status, output = 0, arguments[4]
-    elif arguments[:4] == ["image", "inspect", "--format", "{{.Id}}"]:
-        status, output = 0, state.get("candidateImageId", "sha256:" + "a" * 64)
-    elif arguments in (["image", "prune", "-af"], ["builder", "prune", "-af"]):
-        status, output = 0, ""
-    else:
-        status, output = compose(state, arguments)
-    path.write_text(json.dumps(state))
-    sys.stdout.write(output)
-    return status
-
-
-class DeployProductionTest(unittest.TestCase):
+# A deploy to the modeled host, and what every case below asks of it. Each class of cases is a ctest test of its own, so
+# they run side by side.
+class ModeledDeployTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory(prefix="deploy-production-test-")
         self.addCleanup(directory.cleanup)
@@ -278,14 +78,10 @@ class DeployProductionTest(unittest.TestCase):
                                                "caddyActive": {"file": "# live Caddyfile\n"}}))
         self.bin = root / "bin"
         self.bin.mkdir()
-        shim = self.bin / "docker"
-        shim.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, str(Path(__file__).resolve()), "--docker-shim"])
-                        + ' "$@"\n')
-        shim.chmod(0o700)
-        lock = self.bin / "flock"
-        lock.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, str(Path(__file__).resolve()), "--flock-shim"])
-                        + ' "$@"\n')
-        lock.chmod(0o700)
+        for command in ("docker", "flock"):
+            shim = self.bin / command
+            shim.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, modeled_host.__file__, command]) + ' "$@"\n')
+            shim.chmod(0o700)
         # Every wait in the script is a loop of `sleep 1`; here a second passes at once.
         (self.bin / "sleep").write_text("#!/bin/sh\nexit 0\n")
         (self.bin / "sleep").chmod(0o700)
@@ -329,27 +125,46 @@ class DeployProductionTest(unittest.TestCase):
         result.stdout = "".join(line for line in lines if line not in result.replaced)
         return result
 
-    def test_promotes_the_candidate_keeps_the_database_password_and_recreates_a_changed_caddy(self):
+    # The analytics service's database password, which the deploy workflow renders only once the secret is set.
+    def light_analytics(self):
+        with (self.work / "rendered.env").open("a") as rendered:
+            rendered.write("ANALYTICS_DB_PASSWORD=" + "e" * 64 + "\n")
+
+    def fingerprinted_deployment(self, changed, tag="new"):
+        units = ("BACKEND", "SUBSCRIPTIONS", "AI", *map(str.upper, PRODUCT_IMAGES))
+        rendered = "".join(unit + "_INPUTS=" + ("9" if unit in changed else "0") * 64 + "\n" for unit in units)
+        (self.work / ".env").write_text("IMAGE_TAG=" + "1" * 40 + "\nPOSTGRES_PASSWORD=live-secret\n" +
+                                        "".join(unit + "_INPUTS=" + "0" * 64 + "\n" for unit in units) +
+                                        "BACKEND_TAG=" + "1" * 40 + "\nSERVER_IMAGE=sha256:" + "e" * 64 +
+                                        "\nSUBSCRIPTIONS_IMAGE=sha256:" + "c" * 64 + "\nAI_IMAGE=sha256:" + "f" * 64 +
+                                        LIVE_PRODUCT_PINS + "\n")
+        (self.work / "rendered.env").write_text("IMAGE_TAG=" + tag + "\n" + rendered +
+                                                "POSTGRES_PASSWORD=rendered-secret\nDOMAIN_APP=example.test\n" + self.services_env)
+        (self.work / "Caddyfile.next").write_text((self.work / "Caddyfile").read_text())
+        self.state(commands=[], serverImageId="sha256:" + ("a" if "BACKEND" in changed else "e") * 64,
+                   subscriptionsRunningId="sha256:" + ("b" if "SUBSCRIPTIONS" in changed else "c") * 64,
+                   aiRunningId="sha256:" + ("d" if "AI" in changed else "f") * 64,
+                   **{product + "RunningId": image if product.upper() in changed else LIVE_PRODUCT_IMAGE
+                      for product, image in PRODUCT_IMAGES.items()})
+        return rendered
+
+    def assert_preflight_refusal(self, reason):
+        uploaded = self.files()
         result = self.deploy()
-        self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, PROVISIONED + "\n" + DEPLOYED, ""))
-        self.assertEqual(self.files(), {".env": "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.services_env + "POSTGRES_PASSWORD=live-secret\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 +
-                                        "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + PRODUCT_PINS + "\n",
-                                        "docker-compose.yml": "# candidate compose\n",
-                                        "subscriptions-db": {"provision.sh": "# candidate provisioning\n"},
-                                        "ai-db": {"provision.sh": "# candidate AI provisioning\n"},
-                                        "analytics-db": {"pg_hba.conf": "# candidate analytics rules\n"},
-                                        **PRODUCT_RULES,
-                                        "Caddyfile": "# candidate Caddyfile\n", "maintenance": {}})
-        state = self.state()
-        self.assertEqual([command for command in state.pop("commands") if command[:2] == ["compose", "up"]], [
-            BACKEND_UP,
-            ["compose", "up", "-d", "--no-deps", "--force-recreate", "--pull", "never", "caddy"],
-            SUBSCRIPTIONS_UP, *AI_UP, *PRODUCTS_UP])
-        self.assertEqual(state, {"caddyMount": "# candidate Caddyfile\n",
-                                 "caddyActive": {"file": "# candidate Caddyfile\n"}, "promoted": True})
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, "", "FAIL " + reason + "\n"))
+        self.assertEqual(self.files(), uploaded)
+        self.assertFalse(any("up" in command for command in self.state()["commands"]))
         self.assertEqual(list(self.temporary.iterdir()), [])
 
+    def assert_refused_before_any_change(self, path, refusal, commands):
+        uploaded = self.files()
+        result = self.deploy(path)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, "", refusal))
+        self.assertEqual(self.files(), uploaded)
+        self.assertEqual(self.state()["commands"], commands)
+
+
+class DeployAiTest(ModeledDeployTest):
     def test_a_reader_secret_of_its_own_passes_the_ai_preflight(self):
         path = self.work / "rendered.env"
         path.write_text(path.read_text().replace("AI_READER_SECRET=\n", "AI_READER_SECRET=" + "r" * 32 + "\n"))
@@ -433,11 +248,8 @@ class DeployProductionTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("AI_IMAGE=sha256:" + "e" * 64 + "\n", (self.work / ".env").read_text())
 
-    # The analytics service's database password, which the deploy workflow renders only once the secret is set.
-    def light_analytics(self):
-        with (self.work / "rendered.env").open("a") as rendered:
-            rendered.write("ANALYTICS_DB_PASSWORD=" + "e" * 64 + "\n")
 
+class DeployAnalyticsTest(ModeledDeployTest):
     def test_without_its_password_analytics_is_neither_provisioned_nor_started_and_one_note_says_why(self):
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, PROVISIONED + "\n" + DEPLOYED, ""))
@@ -703,8 +515,10 @@ class DeployProductionTest(unittest.TestCase):
             "deployed and serving\n"
             "FAIL gym database provisioning waits on the AI database's, which did not succeed; the backend is "
             "deployed and serving\n"
-            "FAIL deploy: the subscription service, the AI service, the analytics service, the roadmap service and the gym "
-            "service did not pass; the backend is deployed and serving\n"))
+            "FAIL journal database provisioning waits on the AI database's, which did not succeed; the backend is "
+            "deployed and serving\n"
+            "FAIL deploy: the subscription service, the AI service, the analytics service, the roadmap service, the gym "
+            "service and the journal service did not pass; the backend is deployed and serving\n"))
         self.assertEqual([command for command in self.state()["commands"] if command[:2] == ["compose", "up"]][-2:],
                          [SUBSCRIPTIONS_UP, AI_UP[0]])
 
@@ -713,6 +527,8 @@ class DeployProductionTest(unittest.TestCase):
         self.assert_refused_before_any_change(None, "FAIL candidate analytics-db folder is missing\n",
                                               [["compose", "version"]])
 
+
+class DeployProductsTest(ModeledDeployTest):
     def test_each_product_s_service_is_pinned_before_promotion_and_starts_after_every_other_unit(self):
         self.light_analytics()
         result = self.deploy()
@@ -739,7 +555,8 @@ class DeployProductionTest(unittest.TestCase):
                 ([password, "ROADMAP_PLATFORM_SECRET=" + "A" * 64, "ROADMAP_INTERNAL_SECRET=" + "3" * 63],
                  ["ROADMAP_PLATFORM_SECRET" + shape, "ROADMAP_INTERNAL_SECRET" + shape]),
                 ([password, platform, internal + "\r"], ["ROADMAP_INTERNAL_SECRET" + shape]),
-                ([password, platform, "ROADMAP_INTERNAL_SECRET=" + platform.split("=")[1]], [own])):
+                ([password, platform, "ROADMAP_INTERNAL_SECRET=" + platform.split("=")[1]], [own]),
+                ([password, platform, "ROADMAP_INTERNAL_SECRET=" + others[0].split("=")[1]], [own])):
             with self.subTest(faults=faults):
                 self.upload_candidate()
                 path = self.work / "rendered.env"
@@ -747,6 +564,21 @@ class DeployProductionTest(unittest.TestCase):
                 self.state(commands=[])
                 self.assert_refused_before_any_change(None, "".join("FAIL product services: " + fault + "\n" for fault in faults),
                                                       [["compose", "version"]])
+
+    def test_journal_s_admin_token_is_a_token_or_unset_and_any_other_refuses_before_any_change(self):
+        fault = ("FAIL product services: JOURNAL_ADMIN_TOKEN must be empty or 64 lowercase hex characters"
+                 " (openssl rand -hex 32)\n")
+        for token, refusal in (("PRIVATE$token", fault), ("A" * 64, fault), ("", ""), ("a" * 64, "")):
+            with self.subTest(token=token):
+                self.upload_candidate()
+                with (self.work / "rendered.env").open("a") as rendered:
+                    rendered.write(f"JOURNAL_ADMIN_TOKEN={token}\n")
+                self.state(commands=[])
+                if refusal:
+                    self.assert_refused_before_any_change(None, refusal, [["compose", "version"]])
+                    continue
+                result = self.deploy()
+                self.assertEqual((result.returncode, result.stderr), (0, ""))
 
     def test_a_roadmap_service_whose_image_cannot_be_pinned_refuses_before_any_change_and_one_running_is_kept(self):
         self.state(roadmapImageMissing=True)
@@ -783,34 +615,16 @@ class DeployProductionTest(unittest.TestCase):
                 ups = [command for command in self.state()["commands"] if command[:2] == ["compose", "up"]]
                 self.assertEqual(ups[ups.index(SUBSCRIPTIONS_UP):], [SUBSCRIPTIONS_UP, *AI_UP, *ANALYTICS_UP, *(
                     PRODUCT_UP["roadmap"][:1] if failure.startswith("roadmap database") else PRODUCT_UP["roadmap"]),
-                    *PRODUCT_UP["gym"]])
+                    *PRODUCT_UP["gym"], *PRODUCT_UP["journal"]])
 
     def test_a_missing_roadmap_provisioning_candidate_refuses_before_any_change(self):
         shutil.rmtree(self.work / "roadmap-db.next")
         self.assert_refused_before_any_change(None, "FAIL candidate roadmap-db folder is missing\n",
                                               [["compose", "version"]])
 
-    def fingerprinted_deployment(self, changed, tag="new"):
-        units = ("BACKEND", "SUBSCRIPTIONS", "AI", *map(str.upper, PRODUCT_IMAGES))
-        rendered = "".join(unit + "_INPUTS=" + ("9" if unit in changed else "0") * 64 + "\n" for unit in units)
-        (self.work / ".env").write_text("IMAGE_TAG=" + "1" * 40 + "\nPOSTGRES_PASSWORD=live-secret\n" +
-                                        "".join(unit + "_INPUTS=" + "0" * 64 + "\n" for unit in units) +
-                                        "BACKEND_TAG=" + "1" * 40 + "\nSERVER_IMAGE=sha256:" + "e" * 64 +
-                                        "\nSUBSCRIPTIONS_IMAGE=sha256:" + "c" * 64 + "\nAI_IMAGE=sha256:" + "f" * 64 +
-                                        LIVE_PRODUCT_PINS + "\n")
-        (self.work / "rendered.env").write_text("IMAGE_TAG=" + tag + "\n" + rendered +
-                                                "POSTGRES_PASSWORD=rendered-secret\nDOMAIN_APP=example.test\n" + self.services_env)
-        (self.work / "Caddyfile.next").write_text((self.work / "Caddyfile").read_text())
-        self.state(commands=[], serverImageId="sha256:" + ("a" if "BACKEND" in changed else "e") * 64,
-                   subscriptionsRunningId="sha256:" + ("b" if "SUBSCRIPTIONS" in changed else "c") * 64,
-                   aiRunningId="sha256:" + ("d" if "AI" in changed else "f") * 64,
-                   **{product + "RunningId": image if product.upper() in changed else LIVE_PRODUCT_IMAGE
-                      for product, image in PRODUCT_IMAGES.items()})
-        return rendered
-
     def test_a_deploy_replaces_only_the_units_whose_inputs_this_commit_changes(self):
-        for changed in ({"AI"}, {"SUBSCRIPTIONS"}, {"BACKEND"}, {"ROADMAP"}, {"GYM"}, {"BACKEND", "AI"},
-                        {"BACKEND", "SUBSCRIPTIONS", "AI", "ROADMAP", "GYM"}):
+        for changed in ({"AI"}, {"SUBSCRIPTIONS"}, {"BACKEND"}, {"ROADMAP"}, {"GYM"}, {"JOURNAL"}, {"BACKEND", "AI"},
+                        {"BACKEND", "SUBSCRIPTIONS", "AI", "ROADMAP", "GYM", "JOURNAL"}):
             with self.subTest(changed=sorted(changed)):
                 self.upload_candidate()
                 inputs = self.fingerprinted_deployment(changed)
@@ -834,9 +648,10 @@ class DeployProductionTest(unittest.TestCase):
                 commands = self.state()["commands"]
                 self.assertEqual(result.replaced, [{"BACKEND": "NOTE backend", "SUBSCRIPTIONS": "NOTE subscription service",
                                                     "AI": "NOTE AI service", "ROADMAP": "NOTE roadmap service",
-                                                    "GYM": "NOTE gym service"}[unit] +
+                                                    "GYM": "NOTE gym service", "JOURNAL": "NOTE journal service"}[unit] +
                                                    ": pulls this commit's image, since this commit changes what it is built from\n"
-                                                   for unit in ("BACKEND", "SUBSCRIPTIONS", "AI", "ROADMAP", "GYM") if unit in changed])
+                                                   for unit in ("BACKEND", "SUBSCRIPTIONS", "AI", "ROADMAP", "GYM", "JOURNAL")
+                                                   if unit in changed])
                 self.assertEqual([command[6:] for command in commands if command[5:6] == ["pull"]],
                                  ([BACKEND_UP[5:]] if "BACKEND" in changed else [BACKEND_UNPINNED]) +
                                  ([["subscriptions"]] if "SUBSCRIPTIONS" in changed else []) +
@@ -928,12 +743,27 @@ class DeployProductionTest(unittest.TestCase):
         self.assertEqual([command[6:] for command in self.state()["commands"] if command[5:6] == ["pull"]],
                          [BACKEND_UNPINNED, ["ai"]])
 
-    def assert_preflight_refusal(self, reason):
-        uploaded = self.files()
+
+class DeployBackendTest(ModeledDeployTest):
+    def test_promotes_the_candidate_keeps_the_database_password_and_recreates_a_changed_caddy(self):
         result = self.deploy()
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, "", "FAIL " + reason + "\n"))
-        self.assertEqual(self.files(), uploaded)
-        self.assertFalse(any("up" in command for command in self.state()["commands"]))
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (0, PROVISIONED + "\n" + DEPLOYED, ""))
+        self.assertEqual(self.files(), {".env": "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.services_env + "POSTGRES_PASSWORD=live-secret\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 +
+                                        "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + PRODUCT_PINS + "\n",
+                                        "docker-compose.yml": "# candidate compose\n",
+                                        "subscriptions-db": {"provision.sh": "# candidate provisioning\n"},
+                                        "ai-db": {"provision.sh": "# candidate AI provisioning\n"},
+                                        "analytics-db": {"pg_hba.conf": "# candidate analytics rules\n"},
+                                        **PRODUCT_RULES,
+                                        "Caddyfile": "# candidate Caddyfile\n", "maintenance": {}})
+        state = self.state()
+        self.assertEqual([command for command in state.pop("commands") if command[:2] == ["compose", "up"]], [
+            BACKEND_UP,
+            ["compose", "up", "-d", "--no-deps", "--force-recreate", "--pull", "never", "caddy"],
+            SUBSCRIPTIONS_UP, *AI_UP, *PRODUCTS_UP])
+        self.assertEqual(state, {"caddyMount": "# candidate Caddyfile\n",
+                                 "caddyActive": {"file": "# candidate Caddyfile\n"}, "promoted": True})
         self.assertEqual(list(self.temporary.iterdir()), [])
 
     def test_a_server_image_without_a_content_id_or_a_lost_environment_changes_nothing_live(self):
@@ -1176,13 +1006,6 @@ class DeployProductionTest(unittest.TestCase):
         self.assert_refused_before_any_change(None, "FAIL candidate subscriptions-db folder is missing\n",
                                               [["compose", "version"]])
 
-    def assert_refused_before_any_change(self, path, refusal, commands):
-        uploaded = self.files()
-        result = self.deploy(path)
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, "", refusal))
-        self.assertEqual(self.files(), uploaded)
-        self.assertEqual(self.state()["commands"], commands)
-
     def test_a_host_without_python3_refuses_before_any_change(self):
         limited = self.bin.parent / "limited"
         limited.mkdir()
@@ -1318,8 +1141,8 @@ class WebDeployTest(unittest.TestCase):
         self.bin.mkdir()
         for name in ("ssh", "rsync"):
             target = self.bin / name
-            target.write_text("#!" + sys.executable + "\nimport runpy,sys\nsys.argv=[" + repr(str(Path(__file__).resolve())) +
-                              ", '--web-shim', " + repr(name) + "]+sys.argv[1:]\nrunpy.run_path(sys.argv[0],run_name='__main__')\n")
+            target.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, str(Path(__file__).resolve()), "--web-shim", name])
+                              + ' "$@"\n')
             target.chmod(0o755)
         self.state = self.root / "state.json"
         self.environment = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
@@ -1530,7 +1353,8 @@ class DeployWorkflowTest(unittest.TestCase):
         rendered = (repository / "rendered.env").read_text().splitlines()
         self.assertEqual(rendered[:len(fingerprints) + 1], ["IMAGE_TAG=" + commit] + fingerprints)
         self.assertEqual([line.partition("=")[0] for line in fingerprints],
-                         ["BACKEND_INPUTS", "SUBSCRIPTIONS_INPUTS", "AI_INPUTS", "ANALYTICS_INPUTS", "ROADMAP_INPUTS", "GYM_INPUTS"])
+                         ["BACKEND_INPUTS", "SUBSCRIPTIONS_INPUTS", "AI_INPUTS", "ANALYTICS_INPUTS", "ROADMAP_INPUTS",
+                          "GYM_INPUTS", "JOURNAL_INPUTS"])
         self.assertEqual([line for line in rendered if line.startswith(("SENTRY_RELEASE=", "BACKEND_TAG="))], [])
         compose = (root / "backend/deploy/docker-compose.yml").read_text()
         server = compose.split("\n  server:\n", 1)[1].split("\n  embedder:\n", 1)[0]
@@ -1564,13 +1388,15 @@ class DeployWorkflowTest(unittest.TestCase):
                    "backend/test/platform/server_test.cpp", "services/embedder/server.js",
                    "services/subscriptions/src/main.rs", "services/subscriptions/ARCHITECTURE.md", "services/ai/src/main.rs",
                    "services/analytics/crates/service/src/main.rs", "services/roadmap/crates/server/src/main.rs",
-                   "services/gym/crates/server/src/main.rs", "services/roadmap/RUNBOOK.md", "services/roadmap/crates/mcp/src/quickstart.md",
+                   "services/gym/crates/server/src/main.rs", "services/journal/crates/server/src/main.rs",
+                   "services/roadmap/RUNBOOK.md", "services/roadmap/crates/mcp/src/quickstart.md",
                    "packages/sync/crates/core/src/lib.rs", "packages/sync/ARCHITECTURE.md",
                    "packages/service/crates/shell/src/lib.rs",
                    "packages/api-contract/roadmap/sync/roadmap.registry.json",
                    "packages/api-contract/gym/sync/gym.registry.json", "packages/api-contract/sync/corpus/case.json",
                    "packages/api-contract/sync/reference/core/merge.js", "packages/api-contract/gym/catalog-3.json",
-                   "packages/api-contract/gym/movements.json", "packages/api-contract/roadmap-addresses.json", "packages/api-contract/subscriptions/feed.json",
+                   "packages/api-contract/gym/movements.json", "packages/api-contract/journal/sync/journal.registry.json",
+                   "packages/api-contract/roadmap-addresses.json", "packages/api-contract/subscriptions/feed.json",
                    "packages/api-contract/ai/wire/call.json", "packages/api-contract/domain-kit/vector.json",
                    "web/src/main.js", ".github/workflows/backend.yml", ".github/workflows/deploy.yml",
                    ".github/workflows/ai.yml", ".github/workflows/analytics.yml", ".github/workflows/roadmap.yml")
@@ -1580,7 +1406,8 @@ class DeployWorkflowTest(unittest.TestCase):
             (root / path).write_text("first\n")
         base = commit(lambda: None, "base")
         before = fingerprints(base)
-        self.assertEqual(list(before), ["BACKEND_INPUTS", "SUBSCRIPTIONS_INPUTS", "AI_INPUTS", "ANALYTICS_INPUTS", "ROADMAP_INPUTS", "GYM_INPUTS"])
+        self.assertEqual(list(before), ["BACKEND_INPUTS", "SUBSCRIPTIONS_INPUTS", "AI_INPUTS", "ANALYTICS_INPUTS",
+                                        "ROADMAP_INPUTS", "GYM_INPUTS", "JOURNAL_INPUTS"])
         def moved(sha):
             after = fingerprints(sha)
             return {unit.removesuffix("_INPUTS") for unit in after if after[unit] != before[unit]}
@@ -1590,8 +1417,9 @@ class DeployWorkflowTest(unittest.TestCase):
             ("services/analytics/crates/service/src/main.rs", {"ANALYTICS"}),
             ("services/roadmap/crates/server/src/main.rs", {"ROADMAP"}),
             ("services/gym/crates/server/src/main.rs", {"GYM"}),
-            ("packages/sync/crates/core/src/lib.rs", {"ROADMAP", "GYM"}),
-            ("packages/service/crates/shell/src/lib.rs", {"ROADMAP", "GYM"}),
+            ("services/journal/crates/server/src/main.rs", {"JOURNAL"}),
+            ("packages/sync/crates/core/src/lib.rs", {"ROADMAP", "GYM", "JOURNAL"}),
+            ("packages/service/crates/shell/src/lib.rs", {"ROADMAP", "GYM", "JOURNAL"}),
             ("packages/api-contract/roadmap/sync/roadmap.registry.json", {"BACKEND", "ROADMAP"}),
             ("services/roadmap/crates/mcp/src/quickstart.md", {"ROADMAP"}),
             ("services/roadmap/RUNBOOK.md", set()), ("packages/sync/ARCHITECTURE.md", set()),
@@ -1602,9 +1430,10 @@ class DeployWorkflowTest(unittest.TestCase):
             ("packages/api-contract/sync/corpus/case.json", {"BACKEND"}),
             ("packages/api-contract/gym/catalog-3.json", {"BACKEND", "GYM"}),
             ("packages/api-contract/gym/movements.json", {"BACKEND", "GYM"}),
+            ("packages/api-contract/journal/sync/journal.registry.json", {"BACKEND", "JOURNAL"}),
             ("packages/api-contract/roadmap-addresses.json", {"BACKEND"}),
             ("packages/api-contract/subscriptions/feed.json", {"BACKEND"}),
-            (".github/workflows/backend.yml", {"BACKEND", "SUBSCRIPTIONS", "AI", "ANALYTICS", "ROADMAP", "GYM"}),
+            (".github/workflows/backend.yml", {"BACKEND", "SUBSCRIPTIONS", "AI", "ANALYTICS", "ROADMAP", "GYM", "JOURNAL"}),
             ("backend/README.md", set()), ("services/subscriptions/ARCHITECTURE.md", set()),
             ("backend/deploy/Caddyfile", set()), ("backend/deploy/product_settings.py", set()), ("backend/deploy/docker-compose.yml", set()),
             ("backend/deploy/ai-db/pg_hba.conf", set()), ("backend/test/deploy/ai_db_test.py", set()),
@@ -1641,11 +1470,11 @@ class DeployWorkflowTest(unittest.TestCase):
         units = {"backend": "BACKEND_INPUTS", "services/embedder": "BACKEND_INPUTS",
                  "services/subscriptions": "SUBSCRIPTIONS_INPUTS", "services/ai": "AI_INPUTS",
                  "services/analytics": "ANALYTICS_INPUTS", "services/roadmap": "ROADMAP_INPUTS",
-                 "services/gym": "GYM_INPUTS"}
+                 "services/gym": "GYM_INPUTS", "services/journal": "JOURNAL_INPUTS"}
         self.assertEqual(re.findall(r"^          context: (\S+)$", build, re.M), list(units))
         self.assertEqual(re.findall(r"^          build-contexts: (?:\|\n)?((?: *\S+=\S+\n)+)", build, re.M), [
             "contract=packages/api-contract\n",
-            *["            sync=packages/sync\n            service=packages/service\n            contract=packages/api-contract\n"] * 2])
+            *["            sync=packages/sync\n            service=packages/service\n            contract=packages/api-contract\n"] * 3])
         for context, unit in units.items():
             with self.subTest(context=context):
                 listed = subprocess.run(["git", "ls-files", "-z", "--", context], cwd=root, check=True,
@@ -1658,7 +1487,7 @@ class DeployWorkflowTest(unittest.TestCase):
         named = {"contract": root / "packages/api-contract", "sync": root / "packages/sync",
                  "service": root / "packages/service"}
         for dockerfile, unit in (("backend/Dockerfile", "BACKEND_INPUTS"), ("services/roadmap/Dockerfile", "ROADMAP_INPUTS"),
-                                 ("services/gym/Dockerfile", "GYM_INPUTS")):
+                                 ("services/gym/Dockerfile", "GYM_INPUTS"), ("services/journal/Dockerfile", "JOURNAL_INPUTS")):
             with self.subTest(dockerfile=dockerfile):
                 instructions = "\n".join(line for line in (root / dockerfile).read_text().splitlines()
                                          if not line.lstrip().startswith("#"))
@@ -1977,7 +1806,8 @@ esac
             host = Path(home) / "windmill"
             host.mkdir()
             (host / ".env").write_text("SUBSCRIPTIONS_DB_PASSWORD=subscriptions-password\nAI_DB_PASSWORD=ai-password\n"
-                                       "ROADMAP_DB_PASSWORD=roadmap-password\nGYM_DB_PASSWORD=gym-password\n")
+                                       "ROADMAP_DB_PASSWORD=roadmap-password\nGYM_DB_PASSWORD=gym-password\n"
+                                       "JOURNAL_DB_PASSWORD=journal-password\n")
             docker = Path(home) / "docker"
             docker.write_text(shim)
             docker.chmod(0o755)
@@ -1987,13 +1817,15 @@ esac
             self.assertEqual([re.sub(r"\d{8}T\d{6}Z-\d+", "STAMP", Path(line).name) for line in result.stdout.splitlines()
                               if line.startswith(("PASS", "SKIP"))],
                              ["products-STAMP.dump", "subscriptions-STAMP.dump",
-                              "SKIP ai backup: windmill_ai does not exist", "roadmap-STAMP.dump", "gym-STAMP.dump"])
+                              "SKIP ai backup: windmill_ai does not exist", "roadmap-STAMP.dump", "gym-STAMP.dump",
+                              "journal-STAMP.dump"])
             self.assertEqual((host / "dumps").read_text().splitlines(), [
                 f"compose exec -T -e PGPASSWORD db pg_dump --username=windmill_{service} --dbname=windmill_{service} "
-                f"--format=custom as {service}-password" for service in ("subscriptions", "roadmap", "gym")])
+                f"--format=custom as {service}-password" for service in ("subscriptions", "roadmap", "gym", "journal")])
             self.assertEqual(sorted(re.sub(r"-\d{8}T\d{6}Z-\d+", "", path.name) for path in (host / "backups").iterdir()),
-                             ["gym.dump", "gym.dump.sha256", "products.dump", "products.dump.sha256", "roadmap.dump", "roadmap.dump.sha256",
-                              "subscriptions.dump", "subscriptions.dump.sha256"])
+                             ["gym.dump", "gym.dump.sha256", "journal.dump", "journal.dump.sha256", "products.dump",
+                              "products.dump.sha256", "roadmap.dump", "roadmap.dump.sha256", "subscriptions.dump",
+                              "subscriptions.dump.sha256"])
 
     def test_each_product_s_service_runs_on_its_own_database_with_each_internal_listener_on_internal_doors_alone(self):
         if not shutil.which("docker") or subprocess.run(["docker", "compose", "version"], capture_output=True).returncode:
@@ -2009,7 +1841,7 @@ esac
         secrets = dict(line.split("=") for line in PRODUCT_ENV.splitlines())
 
         # Which containers hold each secret, and where each side finds the other's internal listener.
-        ports = {"roadmap": 8087, "gym": 8089}
+        ports = {"roadmap": 8087, "gym": 8089, "journal": 8091}
         self.assertEqual(list(ports), list(PRODUCT_IMAGES))
         for product, port in ports.items():
             prefix = product.upper()
@@ -2030,8 +1862,10 @@ esac
 
         self.assertEqual(services["server"]["environment"]["WINDMILL_INTERNAL_ADDRESS"], "server-internal:8081")
         self.assertEqual(services["roadmap"]["environment"]["WINDMILL_WEB_ROOT"], "/srv/windmill-web")
+        self.assertEqual({key: services["journal"]["environment"][key] for key in ("JOURNAL_AI_SERVICE_URL", "JOURNAL_EMBEDDER_URL")},
+                         {"JOURNAL_AI_SERVICE_URL": "http://ai:8084", "JOURNAL_EMBEDDER_URL": "http://embedder:8081"})
         self.assertEqual({product: [(volume["target"], volume["read_only"]) for volume in services[product].get("volumes", [])]
-                          for product in ports}, {"roadmap": [("/srv/windmill-web", True)], "gym": []})
+                          for product in ports}, {"roadmap": [("/srv/windmill-web", True)], "gym": [], "journal": []})
         aliases = {name: (service["networks"]["internal-doors"] or {}).get("aliases") for name, service in services.items()
                    if "internal-doors" in (service.get("networks") or {})}
         self.assertEqual(aliases, {name: [name + "-internal"] for name in ("server", "subscriptions", *ports)})
@@ -2052,18 +1886,23 @@ esac
         opened = int(re.search(r"const OPEN: usize = ([0-9_]+);", connections)[1])
         self.assertEqual((answer, opened), (68, 1024))
 
-        links = (root / "services/gym/crates/server/src/public/shared_reads.rs").read_text()
-        linked = int(re.search(r"pub const HELD: ByteCount = ByteCount::new\((\d+) \* 1024 \* 1024\);", links)[1])
+        # The room each of them keeps beside the doors: gym for its links' answers, journal for its lists of echoes.
+        rooms = {product: int(re.search(r"pub const HELD: ByteCount = ByteCount::new\((\d+) \* 1024 \* 1024\);",
+                                        (root / f"services/{product}/crates/server/src/public" / source).read_text())[1])
+                 for product, source in (("gym", "shared_reads.rs"), ("journal", "echo_lists.rs"))}
+        self.assertEqual(rooms, {"gym": 16, "journal": 12})
 
-        # At rest, and 128 KiB of buffers a connection, as measured (each service's RUNBOOK.md, "Memory").
+        # At rest, and 128 KiB of buffers a connection, as measured (each service's RUNBOOK.md, "Memory"). Journal holds the
+        # page that Echoes compares too, 70, and the list of echoes that is read, 23.
         settings = {}
-        for product, at_rest, strangers in (("roadmap", 7, 0), ("gym", 25, linked)):
+        for product, at_rest, beside in (("roadmap", 7, 0), ("gym", 25, rooms["gym"]),
+                                         ("journal", 7, 70 + 23 + rooms["journal"])):
             container = re.split(r"\n  (?! )", compose.split(f"\n  {product}:\n", 1)[1], maxsplit=1)[0]
             workers = int(re.search(product.upper() + r'_ENGINE_CONNECTIONS: "(\d+)"', container)[1])
             held = int(re.search(product.upper() + r'_DOORS_HELD_MIB: "(\d+)"', container)[1])
             limit = int(re.search(r"mem_limit: (\d+)m", container)[1])
-            settings[product] = (workers, held, at_rest + held + strangers + workers * answer + opened * 128 // 1024, limit)
-        self.assertEqual(settings, {"roadmap": (4, 256, 663, 768), "gym": (2, 96, 401, 512)})
+            settings[product] = (workers, held, at_rest + held + beside + workers * answer + opened * 128 // 1024, limit)
+        self.assertEqual(settings, {"roadmap": (4, 256, 663, 768), "gym": (2, 96, 401, 512), "journal": (2, 128, 504, 512)})
 
     def test_no_workflow_reads_an_address_or_an_account_list_from_a_plain_variable(self):
         workflows = sorted((SCRIPT.parents[2] / ".github/workflows").glob("*.yml"))
@@ -2111,6 +1950,11 @@ esac
                                     if key != "SUBSCRIPTIONS_PURCHASABLE_STORES"})
         self.assertEqual((unset.returncode, unset.stdout + unset.stderr), (0, ""))
 
+    def test_every_class_of_deploys_is_a_ctest_test(self):
+        suites = (SCRIPT.parents[1] / "CMakeLists.txt").read_text()
+        registered = re.findall(r"deploy_production_test\.py (\w+)\)", suites)
+        self.assertEqual(sorted(registered), sorted(case.__name__ for case in ModeledDeployTest.__subclasses__()))
+
     def test_backend_image_context_contains_the_helpers_these_tests_run(self):
         backend = SCRIPT.parents[1]
         rules = (backend / ".dockerignore").read_text().splitlines()
@@ -2125,8 +1969,4 @@ esac
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--web-shim"]:
         sys.exit(web_shim(sys.argv[2], sys.argv[3:]))
-    if sys.argv[1:2] == ["--docker-shim"]:
-        sys.exit(docker_shim(sys.argv[2:]))
-    if sys.argv[1:2] == ["--flock-shim"]:
-        sys.exit(flock_shim(sys.argv[2:]))
     unittest.main()

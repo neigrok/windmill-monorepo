@@ -16,6 +16,11 @@ impl Day {
         month: 1,
         day: 1,
     };
+    pub const LAST: Day = Day {
+        year: 9_999,
+        month: 12,
+        day: 31,
+    };
 
     pub fn new(text: &str) -> Result<Day, DayError> {
         let bytes = text.as_bytes();

@@ -108,24 +108,45 @@ impl McpCredential {
     }
 }
 
+// A person's session in an app, and whether the person is the owner of Windmill, which the library's session does not say.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppSession {
+    session: Session,
+    is_owner: bool,
+}
+
+impl AppSession {
+    pub fn new(session: Session, is_owner: bool) -> Self {
+        Self { session, is_owner }
+    }
+
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    pub fn is_owner(&self) -> bool {
+        self.is_owner
+    }
+}
+
 // What a token resolved to; only a session, which always expires, opens the sync doors.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Credential {
-    Session(Session),
+    Session(AppSession),
     Mcp(McpCredential),
 }
 
 impl Credential {
     pub fn has_id(&self, id: &CredentialId) -> bool {
         match self {
-            Self::Session(session) => session.id().as_str() == id.as_str(),
+            Self::Session(app) => app.session().id().as_str() == id.as_str(),
             Self::Mcp(credential) => credential.id() == id,
         }
     }
 
     pub fn expires_at(&self) -> Option<EpochMs> {
         match self {
-            Self::Session(session) => Some(session.expires_at()),
+            Self::Session(app) => Some(app.session().expires_at()),
             Self::Mcp(credential) => credential.expires_at(),
         }
     }

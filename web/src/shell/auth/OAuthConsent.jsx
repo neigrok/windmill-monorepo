@@ -7,7 +7,8 @@ import { useAuth } from './AuthProvider.jsx';
 import { useSignInDoor } from './SignInDoor.jsx';
 import { fetchConsentClient, postDecision } from './OAuthClient.js';
 import { askingTool } from './askingTool.js';
-import { consentSummary } from './scopes.js';
+import { consentSummary, REACHES_NOTHING } from './scopes.js';
+import { productsServed } from '../connect/mcpServers.js';
 import { t } from '../i18n/index.js';
 
 // The OAuth params out of the hash's query; code_challenge, resource, state and scope are echoed
@@ -107,6 +108,7 @@ export function OAuthConsent() {
       <ConsentCard
         user={user}
         tool={tool}
+        resource={params.resource}
         scope={params.scope}
         onAllow={() => decide(true)}
         onCancel={() => decide(false)}
@@ -118,9 +120,11 @@ export function OAuthConsent() {
 
 export default OAuthConsent;
 
-function ConsentCard({ user, tool, scope, onAllow, onCancel, onNotYou }) {
+// What the tool would reach at the server it signs in to, and only there: each product's levels as lines, or that it reaches
+// nothing.
+function ConsentCard({ user, tool, resource, scope, onAllow, onCancel, onNotYou }) {
   const name = user.name?.trim() || user.email;
-  const { reach, groups, canDelete } = consentSummary(scope);
+  const { groups, canDelete } = consentSummary(scope, productsServed(resource));
   return (
     <Card>
       <BrandWordmark size={24} style={mark} />
@@ -134,15 +138,10 @@ function ConsentCard({ user, tool, scope, onAllow, onCancel, onNotYou }) {
       </div>
 
       <div style={permissions}>
-        {reach === 'everything' ? (
-          <p style={permissionLine}>
-            <span className="wm-oc-dot wm-oc-dot--delete" aria-hidden="true" />
-            {t('shell.oauth.everything')}
-          </p>
-        ) : reach === 'nothing' ? (
+        {groups.length === 0 ? (
           <p style={permissionLine}>
             <span className="wm-oc-dot" aria-hidden="true" />
-            {t('shell.oauth.nothing')}
+            {REACHES_NOTHING}
           </p>
         ) : (
           groups.map((group) => (

@@ -89,8 +89,13 @@ mod tests {
             ],
             [16, 4]
         );
-        let held = settings.held();
-        let held = [held.doors(), held.agents(), held.account_agents()].map(ByteCount::get);
+        let agents = settings.held().agents().unwrap();
+        let held = [
+            settings.held().doors(),
+            agents.held(),
+            agents.account_held(),
+        ];
+        let held = held.map(ByteCount::get);
         assert_eq!(held, [100_663_296, 33_554_432, 16_777_216]);
         assert_eq!(database.connect().get_database(), Some("windmill_roadmap"));
         assert_eq!(
@@ -190,8 +195,8 @@ mod tests {
                  lowercase host and a port at most, such as https://windmill.works",
                 "WINDMILL_ALLOWED_ORIGINS names something other than an origin as a browser sends it: a scheme, a \
                  lowercase host and a port at most, such as https://windmill.works",
-                "ROADMAP_PLATFORM_URL is not the C++ backend's internal listener as http or https, a host and a \
-                 port at most, such as http://server:8081",
+                "ROADMAP_PLATFORM_URL is not a service beside this one as http or https, a host and a port at most, \
+                 such as http://server:8081",
                 "ROADMAP_PLATFORM_SECRET holds bytes that are not UTF-8",
                 "ROADMAP_INTERNAL_SECRET is not set",
                 "WINDMILL_WEB_ROOT is not set",

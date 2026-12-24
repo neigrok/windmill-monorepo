@@ -9,9 +9,11 @@ import { track } from '../../telemetry/beacon.js';
 import { createMcpKey } from '../auth/McpKeyClient.js';
 import { writeFailure } from '../settings/writeFailure.js';
 import { CodeBlock } from './Copy.jsx';
-import { MCP_URL } from './mcpServer.js';
+import { MCP_SERVERS } from './mcpServers.js';
 import { t } from '../i18n/settings/index.js';
 import './connect.css';
+
+const [ROADMAP, GYM] = MCP_SERVERS;
 
 // The form: one name, Create key and, where the page can close it, Cancel, then what a key reaches unless the page says it
 // above (`reach`). With `account` the button names the account the key is for. `autoFocus` puts the focus in the name where
@@ -85,8 +87,8 @@ export function KeyForm({ door, signedIn, account = null, autoFocus = false, rea
   );
 }
 
-// The key, once: the whole header line to copy, where to send it, and Done, which clears the token from the page. It takes
-// the focus from the form it replaces, so the first thing read is that it is shown once.
+// The key, once: the whole header line to copy, the servers it works at, and Done, which clears the token from the page. It
+// takes the focus from the form it replaces, so the first thing read is that it is shown once.
 export function ShownOnce({ minted, onDone }) {
   const ids = useId();
   const block = useRef(null);
@@ -96,7 +98,7 @@ export function ShownOnce({ minted, onDone }) {
       <p id={`${ids}-once`} className="wm-key-once">{t('shell.mcpKey.shownOnce')}</p>
       <CodeBlock label={minted.name ? t('shell.mcpKey.headerNamed', { name: minted.name }) : t('shell.mcpKey.header')}
         code={`Authorization: Bearer ${minted.token}`} />
-      <p className="wm-key-line">{t('shell.mcpKey.usage', { url: MCP_URL })}</p>
+      <p className="wm-key-line">{t('shell.mcpKey.usage', { roadmap: ROADMAP.url, gym: GYM.url })}</p>
       <div><Button variant="secondary" size="sm" onClick={onDone}>{t('shell.common.done')}</Button></div>
     </div>
   );

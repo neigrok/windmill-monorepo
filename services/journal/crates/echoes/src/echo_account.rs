@@ -73,6 +73,7 @@ pub struct EchoAccount {
     answer: Option<EchoesAnswer>,
     held_until: EpochMillis,
     served_at: EpochMillis,
+    paid_at: EpochMillis,
     judged: RecentJudgements<{ EchoAccount::JUDGED_A_DAY }>,
     cuts: BacklogCuts,
     version: Version,
@@ -99,7 +100,7 @@ impl EchoAccount {
         )
     }
 
-    // An account as its row holds it.
+    // An account as its row holds it, beside the time of its last paid answer.
     pub fn held(
         account: AccountId,
         answer: Option<EchoesAnswer>,
@@ -114,6 +115,7 @@ impl EchoAccount {
             answer,
             held_until,
             served_at,
+            paid_at: EpochMillis::new(0),
             judged,
             cuts,
             version,
@@ -142,6 +144,11 @@ impl EchoAccount {
         self.served_at
     }
 
+    // When a call paid for from it was last answered.
+    pub fn paid_at(&self) -> EpochMillis {
+        self.paid_at
+    }
+
     pub fn judged(&self) -> &RecentJudgements<{ EchoAccount::JUDGED_A_DAY }> {
         &self.judged
     }
@@ -167,6 +174,16 @@ impl EchoAccount {
 
     pub fn may_cut_backlog(&self, now: EpochMillis) -> bool {
         self.cuts.count_in(now.month()) < EchoAccount::BACKLOG_CUTS_A_MONTH
+    }
+
+    // Whether neither a refusal nor a limit of its own keeps any page of it waiting.
+    pub fn is_unhindered(&self, now: EpochMillis) -> bool {
+        self.may_be_served(now) && self.may_look_back(now) && self.may_cut_backlog(now)
+    }
+
+    // Whether no paid call for it was answered since then, so that a limit it reached is no reason to wait. A refusal still is.
+    pub fn is_unanswered_since(&self, then: EpochMillis, now: EpochMillis) -> bool {
+        self.paid_at < then && self.held_until <= now
     }
 
     // The account after the person's answer, or none where that is not later than the one held.
@@ -197,6 +214,10 @@ impl EchoAccount {
             },
             Work::PlaceAlone => served,
         }
+    }
+
+    pub fn with_paid_answer(self, paid_at: EpochMillis) -> EchoAccount {
+        EchoAccount { paid_at, ..self }
     }
 
     // The account without what its last claim counted, where no call was made for it.
@@ -241,9 +262,8 @@ impl EchoAccount {
                 answer: asked_under.map(|answer| EchoesAnswer::new(false, answer.answered_at)),
                 ..self
             },
-            Refusal::Declined
-            | Refusal::Unusable
-            | Refusal::ProviderFailed
+            Refusal::Declined | Refusal::Unusable => self.with_paid_answer(now),
+            Refusal::ProviderFailed
             | Refusal::EmbedderFailed
             | Refusal::ResultGone
             | Refusal::ServiceUnavailable
@@ -251,7 +271,8 @@ impl EchoAccount {
             | Refusal::PassExpired
             | Refusal::PassRefused
             | Refusal::Unexpected
-            | Refusal::EchoesOff => self,
+            | Refusal::EchoesOff
+            | Refusal::Stopping => self,
         }
     }
 }

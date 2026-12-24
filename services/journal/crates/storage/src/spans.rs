@@ -141,12 +141,56 @@ impl PgEchoTables {
     }
 }
 
-// A passage in its columns.
-pub struct SpanRow {
+// What a passage says and where, in its columns, under whichever names a statement gives them.
+pub struct SpanColumns {
     id: i64,
     day: String,
     start: i64,
     words: Vec<u8>,
+}
+
+impl SpanColumns {
+    pub fn new(
+        row: &PgRow,
+        id: &str,
+        day: &str,
+        start: &str,
+        words: &str,
+    ) -> Result<SpanColumns, sqlx::Error> {
+        Ok(SpanColumns {
+            id: row.try_get(id)?,
+            day: row.try_get(day)?,
+            start: row.try_get(start)?,
+            words: row.try_get(words)?,
+        })
+    }
+
+    pub fn id(&self) -> PassageId {
+        PassageId::new(self.id)
+    }
+
+    pub fn day(&self) -> Result<Day, UnreadColumn> {
+        Day::new(&self.day).map_err(|_| {
+            UnreadColumn::quoted(JournalBinding::PRODUCT, "journal.spans.day", &self.day)
+        })
+    }
+
+    pub fn passage(self) -> Result<Passage, UnreadColumn> {
+        let unread =
+            |column, bytes: &[u8]| UnreadColumn::new(JournalBinding::PRODUCT, column, bytes);
+
+        let start = usize::try_from(self.start)
+            .map_err(|_| unread("journal.spans.start", &self.start.to_be_bytes()))?;
+        let words = String::from_utf8(self.words)
+            .map_err(|error| unread("journal.spans.words", error.as_bytes()))?;
+
+        Ok(Passage::new(start, words))
+    }
+}
+
+// A passage in its columns.
+pub struct SpanRow {
+    said: SpanColumns,
     vector: Vec<u8>,
     embed: String,
 }
@@ -157,35 +201,24 @@ impl SpanRow {
         embedding.components().iter().flat_map(|component| component.to_le_bytes()).collect()
     }
 
-    pub fn words(column: &'static str, bytes: Vec<u8>) -> Result<String, UnreadColumn> {
-        String::from_utf8(bytes)
-            .map_err(|error| UnreadColumn::new(JournalBinding::PRODUCT, column, error.as_bytes()))
-    }
-
     pub fn day(&self) -> Result<Day, UnreadColumn> {
-        Day::new(&self.day).map_err(|_| {
-            UnreadColumn::quoted(JournalBinding::PRODUCT, "journal.spans.day", &self.day)
-        })
+        self.said.day()
     }
 
     pub fn passage(self) -> Result<StoredPassage, UnreadColumn> {
-        let unread =
-            |column, bytes: &[u8]| UnreadColumn::new(JournalBinding::PRODUCT, column, bytes);
+        let unread = |bytes: &[u8]| {
+            UnreadColumn::new(JournalBinding::PRODUCT, "journal.spans.vector", bytes)
+        };
 
         let (components, []) = self.vector.as_chunks::<4>() else {
-            return Err(unread("journal.spans.vector", &self.vector));
+            return Err(unread(&self.vector));
         };
         let components = components.iter().map(|bytes| f32::from_le_bytes(*bytes));
-        let embedding = Embedding::new(components.collect())
-            .map_err(|_| unread("journal.spans.vector", &self.vector))?;
-
-        let start = usize::try_from(self.start)
-            .map_err(|_| unread("journal.spans.start", &self.start.to_be_bytes()))?;
-        let words = SpanRow::words("journal.spans.words", self.words)?;
+        let embedding = Embedding::new(components.collect()).map_err(|_| unread(&self.vector))?;
 
         Ok(StoredPassage::new(
-            PassageId::new(self.id),
-            Passage::new(start, words),
+            self.said.id(),
+            self.said.passage()?,
             embedding,
             EmbedVersion::new(&self.embed),
         ))
@@ -195,10 +228,7 @@ impl SpanRow {
 impl FromRow<'_, PgRow> for SpanRow {
     fn from_row(row: &PgRow) -> Result<SpanRow, sqlx::Error> {
         Ok(SpanRow {
-            id: row.try_get("id")?,
-            day: row.try_get("day")?,
-            start: row.try_get("start")?,
-            words: row.try_get("words")?,
+            said: SpanColumns::new(row, "id", "day", "start", "words")?,
             vector: row.try_get("vector")?,
             embed: row.try_get("embed")?,
         })

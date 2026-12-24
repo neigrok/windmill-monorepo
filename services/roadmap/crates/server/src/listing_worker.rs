@@ -14,6 +14,7 @@ use storage::forks::PgForks;
 use storage::refreshes::PgRefreshes;
 use sync_postgres::store::PgStore;
 use sync_server::ports::clock::Clock;
+use tokio_util::sync::CancellationToken;
 
 // The listing worker's pass: one stale listing refreshed, answered by its tree; none while no listing is stale.
 pub trait ListingPass: Send + Sync {
@@ -41,7 +42,7 @@ impl<P: ListingPass + 'static> Worker for ListingWorker<P> {
         self.rest
     }
 
-    fn pass(&self) -> BoxFuture<'_, Duration> {
+    fn pass<'a>(&'a mut self, _: &'a CancellationToken) -> BoxFuture<'a, Duration> {
         Box::pin(async {
             match self.pass.refresh_next().await {
                 Ok(Some(_)) => Duration::ZERO,
@@ -126,12 +127,14 @@ mod tests {
             attempts: 3,
         };
         let passes = VecDeque::from([Ok(Some(TreeId::derived(1))), Ok(None), Err(contended)]);
-        let worker = ListingWorker::new(ScriptedPass(Mutex::new(passes)), Duration::from_secs(2));
+        let mut worker =
+            ListingWorker::new(ScriptedPass(Mutex::new(passes)), Duration::from_secs(2));
+        let stop = CancellationToken::new();
 
         let rests = [
-            worker.pass().await,
-            worker.pass().await,
-            worker.pass().await,
+            worker.pass(&stop).await,
+            worker.pass(&stop).await,
+            worker.pass(&stop).await,
         ];
 
         assert_eq!(rests.map(|rest| rest.as_secs()), [0, 2, 2]);

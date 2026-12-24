@@ -64,13 +64,16 @@ struct RefreshRotation {
   UnixMs spentMs = 0;                // when the tombstone was stamped; only meaningful for reused
 };
 
-// A client the user has authorized; granted/last-used/scope are stable across token rotation.
+// A client the user has authorized; granted/last-used/scope are stable across token rotation. `resources` are the
+// audiences its unspent tokens are bound to, each once: several for a client that signed in to several servers under one
+// id, none for one whose sign-in ran out.
 struct GrantView {
   std::string clientId;
   std::string clientName;
   UnixMs grantedMs = 0;
   UnixMs lastUsedMs = 0;
   std::string scope;
+  std::vector<std::string> resources;
 };
 
 // Digests, not secrets, are the keys throughout.

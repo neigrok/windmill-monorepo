@@ -68,7 +68,7 @@ listing() {
 }
 
 # Every block pg_hba.conf may hold: one for each ledger and one for each ledger's reader.
-ledgers=(windmill_ai windmill_analytics windmill_gym windmill_roadmap windmill_subscriptions)
+ledgers=(windmill_ai windmill_analytics windmill_gym windmill_journal windmill_roadmap windmill_subscriptions)
 readers=(windmill_analytics_reader)
 named=$(listing "${ledgers[@]}")
 variable='^[A-Za-z_][A-Za-z0-9_]*$'

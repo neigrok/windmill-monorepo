@@ -29,7 +29,7 @@ fi
 
 # The product services, in the order they are pinned and started (README.md, "What a new product adds"). Each runs on a
 # database of its own that `<product>-db` provisions, from the image <PRODUCT>_IMAGE pins.
-products=(roadmap gym)
+products=(roadmap gym journal)
 # What a product's variables begin with: ROADMAP for roadmap.
 prefix() {
   tr '[:lower:]' '[:upper:]' <<< "$1"

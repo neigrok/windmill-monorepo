@@ -98,7 +98,8 @@ A pull that finds no room is answered `503 unavailable` and asked again by the c
 
 **The host** has 3 814 MiB and no swap. On 2026-12-04 it had 2 394 MiB available with the AI service idle, so 1 114 MiB
 with that service at its limit of 1 280 MiB. Of those 1 114, this service's limit of 768 leaves 346 MiB, and at rest it
-takes about 10. The defaults need more than 1 GiB, so 8 workers do not fit beside the AI service at its limit.
+takes about 10. Gym's and journal's limits are 512 each, so all four at their limits at once are 678 MiB more than the
+host has. The defaults need more than 1 GiB, so 8 workers do not fit beside the AI service at its limit.
 
 **The bodies of `/roadmap/mcp` and the REST fork** are in the sums. A post's caller is known before its body is read; a
 refused one's body is thrown away as it arrives, and an admitted one's is held until it is answered: an agent's in the

@@ -647,7 +647,7 @@ mod tests {
     use crate::public::routes::{AppRoute, ErrorOut};
 
     #[test]
-    fn a_title_in_the_wrong_place_is_told_to_its_sender_and_never_logged() {
+    fn a_title_in_the_wrong_place_is_told_to_the_app_that_sent_it_alone_and_never_logged() {
         let captured = CapturedLines::new();
         let _installed = captured.install();
         let title = br#""Learn to sail""#;
@@ -665,8 +665,8 @@ mod tests {
         let told = [
             as_body.failure().sentence(ROADMAP, Sender::App),
             as_id.failure().sentence(ROADMAP, Sender::App),
-            planted.to_string(),
         ];
+        let told_to_the_platform = planted.to_string();
         let began = Instant::now();
         let plant = InternalDoor::new(ROADMAP, "plant_signup_fork");
         AppRoute::ForkTree.answer(began, Err(as_body));
@@ -680,7 +680,11 @@ mod tests {
             .lines()
             .map(|line| serde_json::from_str::<Value>(line).unwrap()["error"].take())
             .collect();
-        assert_eq!(told.map(|told| told.contains("Learn to sail")), [true; 3]);
+        assert_eq!(told.map(|told| told.contains("Learn to sail")), [true; 2]);
+        assert_eq!(
+            told_to_the_platform,
+            "the body is not what the door takes at line 1 column 15"
+        );
         assert_eq!(
             logged,
             [

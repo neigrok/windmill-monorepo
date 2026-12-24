@@ -105,6 +105,11 @@ jobs:
           GYM_DB_PASSWORD: ${{ secrets.GYM_DB_PASSWORD }}
           GYM_PLATFORM_SECRET: ${{ secrets.GYM_PLATFORM_SECRET }}
           GYM_INTERNAL_SECRET: ${{ secrets.GYM_INTERNAL_SECRET }}
+          JOURNAL_DB_PASSWORD: ${{ secrets.JOURNAL_DB_PASSWORD }}
+          JOURNAL_PLATFORM_SECRET: ${{ secrets.JOURNAL_PLATFORM_SECRET }}
+          JOURNAL_INTERNAL_SECRET: ${{ secrets.JOURNAL_INTERNAL_SECRET }}
+          # Opens the journal service's explanation of a page's echoes to the owner. Empty ⇒ nobody is given one.
+          JOURNAL_ADMIN_TOKEN: ${{ secrets.JOURNAL_ADMIN_TOKEN }}
           DOMAIN_APP: ${{ vars.DOMAIN_APP }}
           DOMAIN_API: ${{ vars.DOMAIN_API }}
           ACME_EMAIL: ${{ secrets.ACME_EMAIL }}
@@ -308,6 +313,7 @@ jobs:
                        ANALYTICS_TELEGRAM_CHAT_ID ANALYTICS_TELEGRAM_OWNER_ID \
                        ROADMAP_DB_PASSWORD ROADMAP_PLATFORM_SECRET ROADMAP_INTERNAL_SECRET \
                        GYM_DB_PASSWORD GYM_PLATFORM_SECRET GYM_INTERNAL_SECRET \
+                       JOURNAL_DB_PASSWORD JOURNAL_PLATFORM_SECRET JOURNAL_INTERNAL_SECRET JOURNAL_ADMIN_TOKEN \
                        AI_PASS_KEYS AI_CARRY_KEY \
                        AI_PASS_PRIVATE_SEED AI_PASS_KID AI_PASS_MIN_VERSIONS AI_PASS_ENVIRONMENT \
                        AI_FUNDING_SECRET AI_OPERATOR_SECRET AI_READER_SECRET AI_ANTHROPIC_KEY AI_OPENAI_KEY \

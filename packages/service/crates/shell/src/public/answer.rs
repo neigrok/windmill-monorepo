@@ -1,34 +1,8 @@
-use std::sync::Arc;
-
 use axum::body::{Body, Bytes};
-use axum::http::HeaderMap;
 use serde::Serialize;
 use service_mcp::wire::WireText;
-use sync_http::allowance::{Allowance, Share};
+use sync_http::allowance::Share;
 use sync_http::errors::ShareRefusal;
-use sync_http::head::{AddressSource, Peer};
-use sync_server::client::Client;
-
-// A room for the answers of routes that ask for nobody, shared out by the address each request comes from.
-pub struct AddressRoom {
-    allowance: Arc<Allowance>,
-    addresses: AddressSource,
-}
-
-impl AddressRoom {
-    pub fn new(allowance: Arc<Allowance>, addresses: AddressSource) -> Self {
-        Self {
-            allowance,
-            addresses,
-        }
-    }
-
-    // One request's share, holding nothing yet. A request with no address of its own is the peer's.
-    pub fn share(&self, peer: Peer, headers: &HeaderMap) -> Result<Share, ShareRefusal> {
-        let address = self.addresses.address(peer, headers).unwrap_or(peer.address());
-        self.allowance.share(Client::Address(address))
-    }
-}
 
 // An answer's text and the share it is counted in, given back together with its last byte or with its connection.
 pub struct HeldAnswer {

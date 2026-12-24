@@ -552,7 +552,7 @@ The web's landing page at `/roadmap/` stays with the static site. Caddy forwards
   superuser. In use at most: the C++ backend 20, subscriptions 9 (its pool of 8 and its health check), AI 8,
   analytics 8 (one for each loop that asks the database, and one that reads the backend's). This service
   holds 9: its two pools, and the session that holds its claim on the store (sync-server.md §9.2), which
-  no pool lends since the claim lives as long as that session. That is 54 of 97.
+  no pool lends since the claim lives as long as that session. That is 54 of 97, and 67 with gym's 7 and journal's 6.
 - **What they may hold:** 256 MiB (`ROADMAP_DOORS_HELD_MIB`), set by the container's memory, in two rooms.
   - **The agents' room** is a quarter: the bodies of `/roadmap/mcp` and its answers until they are read (§7.3), one
     account's at most 4 and half of it. The exchanges of its calls are counted apart, 4 at once too. So agents can shut out other agents, and never a phone,

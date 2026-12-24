@@ -43,7 +43,7 @@ jobs:
             keep products "$(docker compose exec -T db printenv POSTGRES_DB)"
             # Each service's database is dumped wherever it exists, as its own role and with its password: pg_hba.conf turns
             # the backend's role away from it, and asks that role for a password even over the socket.
-            for service in subscriptions ai roadmap gym; do
+            for service in subscriptions ai roadmap gym journal; do
               database=windmill_$service
               found=$(docker compose exec -T db sh -ec 'psql -XAtq --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"' \
                 <<< "select 1 from pg_database where datname = '$database'")

@@ -74,3 +74,7 @@ jobs:
 
       - name: Tests
         run: cargo test --locked
+
+      # The client that carries people's tokens to the platform answers as before beside a proxy where nobody listens.
+      - name: No proxy of the environment is taken
+        run: http_proxy=http://127.0.0.1:9 cargo test --locked -p service_shell --lib
