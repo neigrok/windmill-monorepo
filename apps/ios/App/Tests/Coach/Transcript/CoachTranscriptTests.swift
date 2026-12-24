@@ -122,4 +122,53 @@ import UIKit
 
     #expect(drawn == ["card"])
   }
+
+  // Bengali signs hang under their line, as a selection's lower handle does: a row still growing hides them, and one shown whole does not.
+  @Test func aRowIsCutAtItsEdgeOnlyWhileItGrows() async throws {
+    let setting = TranscriptSetting(typeSize: .large, appearance: .light, locale: Locale(identifier: "bn"), scale: 3)
+    let controller = TranscriptController<Piece>(style: .roadmap, reader: TranscriptReader(), setting: setting,
+                                                 doors: TranscriptDoors(openReceipt: { _ in }, openLink: { _ in .handled })) { _ in AnyView(EmptyView()) }
+    let screen = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: screen)
+    window.rootViewController = controller
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+
+    let question = TranscriptRow<Piece>.question(id: "question", text: "What next?")
+    let answer = TranscriptRow<Piece>.answer(id: "answer", text: "# পৃথিবী", growing: false)
+    controller.show(TranscriptContent(conversation: "chat", asked: nil, rows: [question], links: .none), in: setting)
+    window.layoutIfNeeded()
+    controller.show(TranscriptContent(conversation: "chat", asked: nil, rows: [question, answer], links: .none), in: setting)
+    window.layoutIfNeeded()
+
+    let list = try #require(controller.view.subviews.compactMap { $0 as? UICollectionView }.first)
+    let inkAsItComes = try inkUnderLastRow(of: list)
+    try await Task.sleep(for: .seconds(1))
+    let inkAtRest = try inkUnderLastRow(of: list)
+
+    #expect(inkAsItComes == 0)
+    #expect(inkAtRest > 0)
+  }
+
+  // The pixels drawn under the last row's lower edge, as far down as a whole heading would reach.
+  private func inkUnderLastRow(of list: UICollectionView) throws -> Int {
+    let row = IndexPath(item: list.numberOfItems(inSection: 0) - 1, section: 0)
+    let place = try #require(list.layoutAttributesForItem(at: row)).frame
+    let edge = ((place.maxY - list.contentOffset.y) * 3).rounded(.up) / 3
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 3
+    format.preferredRange = .standard
+
+    let band = CGRect(x: 0, y: edge, width: list.bounds.width, height: 60)
+    let picture = UIGraphicsImageRenderer(bounds: band, format: format).image { _ in
+      #expect(list.drawHierarchy(in: CGRect(origin: .zero, size: list.bounds.size), afterScreenUpdates: true))
+    }
+
+    let image = try #require(picture.cgImage)
+    let bytes = try #require(image.dataProvider?.data) as Data
+    let pixels = (0..<image.height).flatMap { y in
+      (0..<image.width).map { x in bytes[y * image.bytesPerRow + x * 4..<y * image.bytesPerRow + x * 4 + 4] }
+    }
+    return pixels.count { $0 != pixels[0] }
+  }
 }

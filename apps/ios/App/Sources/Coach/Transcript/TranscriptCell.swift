@@ -42,13 +42,6 @@ final class TranscriptCell: UICollectionViewCell {
     setNeedsLayout()
   }
 
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    contentView.clipsToBounds = true
-  }
-
-  @available(*, unavailable) required init?(coder: NSCoder) { fatalError("A transcript's cells are made in code") }
-
   override func prepareForReuse() {
     super.prepareForReuse()
     openedFrom = nil
@@ -70,7 +63,6 @@ final class TranscriptCell: UICollectionViewCell {
     guard isFlying else { return }
     isFlying = false
     layer.zPosition = 0
-    contentView.clipsToBounds = true
     contentView.transform = .identity
     contentView.alpha = 1
     setNeedsLayout()
@@ -86,6 +78,8 @@ final class TranscriptCell: UICollectionViewCell {
     let height = contentView.bounds.height
     let hidden = gap + contentHeight - height
 
+    // A row shown whole is not cut at its edge, which Bengali signs and a selection's lower handle hang over.
+    contentView.clipsToBounds = hidden > 0.5
     guard hidden > 0.5, height > 0 else {
       openedFrom = nil
       contentView.layer.mask = nil
