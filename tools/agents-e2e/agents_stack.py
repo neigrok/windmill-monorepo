@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # An agent that signs in for itself against the whole local stack (tools/local-stack): agents.e2e.mjs, and then the stack's
-# own logs, where no session and no token of the agent's may stand. The suite takes the account server away and brings it
-# back, and runs an access token out, at the control listener.
+# own logs, where no session and no token of the agent's may stand. At the control listener the suite takes the account
+# server away and brings it back, and ages the tokens it was given. `--web` is `vite` unless it names the folder of a built app.
 # Run: npm ci --prefix tools/agents-e2e && python3 tools/agents-e2e/agents_stack.py --scratch <folder>
 import http.server
 import json
@@ -19,7 +19,7 @@ class Control(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         stack = self.server.stack
         act = {"/server/stop": stack.stop_server, "/server/start": stack.restart_server,
-               "/tokens/shorten": stack.shorten_tokens}.get(self.path)
+               "/tokens/shorten": stack.shorten_tokens, "/tokens/bind-to-old-address": stack.bind_tokens_to_old_address}.get(self.path)
         if act:
             act()
         self.send_response(204 if act else 404)
@@ -48,6 +48,10 @@ class AgentsStack(LocalStack):
         self.sql(self.databases["server"], "UPDATE oauth_tokens SET expires_ms = "
                  "(extract(epoch from clock_timestamp()) * 1000)::bigint + " + str(self.SHORTENED_MS) + " WHERE rotated_ms IS NULL")
 
+    # Every token as roadmap's own address had them, from the switch until agents had one.
+    def bind_tokens_to_old_address(self):
+        self.sql(self.databases["server"], "UPDATE oauth_tokens SET resource = '" + self.origin + "/roadmap/mcp'")
+
     # An agent's tokens are credentials no log may hold.
     def heard(self, method, path, headers, body, status, answer):
         super().heard(method, path, headers, body, status, answer)
@@ -57,7 +61,7 @@ class AgentsStack(LocalStack):
 
 
 def main():
-    args = LocalStack.arguments("wm_stack_agents_", 300).parse_args()
+    args = LocalStack.arguments("wm_stack_agents_", 300, web="vite").parse_args()
     LocalStack.stop_on_signals()
     stack = AgentsStack(args)
     account = Account("john@example.com")

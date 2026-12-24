@@ -111,8 +111,7 @@ bearers that gym would take too. The browser's session, which every product's se
   its token after the `404`s of these days is the client's affair.
 - Connections made since the switch, at the two addresses, open nothing any more, renewed or not: their resource names no
   server, and `GET /v1/oauth/grants` lists them with no products. They are made again, and the old rows are revoked in
-  Settings. Personal keys are bound to no address and go on. A client that takes such a sign-in along to `/mcp` does not
-  ask its person: it is renewed and turned away at each try, until the connection is revoked.
+  Settings. Personal keys are bound to no address and go on.
 
 ## §5 The protocol
 

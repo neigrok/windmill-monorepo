@@ -1,16 +1,18 @@
 // An agent at the one address (docs/foundation/agents-gateway.md) as one meets it: the official SDK's client, with the SDK's
-// own OAuth provider, told the address alone. A person's part, to open the page the agent asks for and to answer it, is
-// played with a session of the account's.
+// own OAuth provider, told the address alone. Its person opens what it asks them to in Chromium, signed in to their account,
+// and answers on the consent page.
 //
 // On the local stack: agents_stack.py. At any other Windmill, with a throwaway account's session in a file, {"token": "…"}:
-//   npm ci --prefix tools/agents-e2e
+//   npm ci --prefix web && npm ci --prefix tools/agents-e2e
 //   WM_AGENTS_E2E_ORIGIN=https://… WM_AGENTS_E2E_SESSION=<file> node --test tools/agents-e2e/agents.e2e.mjs
 // It reads the account's products, writes nothing to them and takes away each connection it made; the server forgets the
-// names its agents registered after 30 days. Only a stack has a server to stop, so that case is skipped elsewhere.
+// names its agents registered after 30 days. Only a stack has a server to stop and rows to age, so those cases are skipped
+// elsewhere.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { test } from 'node:test';
+import { createRequire } from 'node:module';
+import { after, test } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
@@ -18,19 +20,29 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { InMemoryOAuthClientProvider } from '@modelcontextprotocol/sdk/examples/client/simpleOAuthClientProvider.js';
 
+const { chromium } = createRequire(new URL('../../web/package.json', import.meta.url))('playwright');
+
 const ORIGIN = process.env.WM_AGENTS_E2E_ORIGIN;
 const CONTROL = process.env.WM_AGENTS_E2E_CONTROL;
 const SESSION = JSON.parse(readFileSync(process.env.WM_AGENTS_E2E_SESSION, 'utf8')).token;
 
-// Where an agent on this computer would hear its answer. Nothing listens there: the answer is read off the redirect.
+// Where an agent on this computer hears its answer. Nothing listens there: the person's browser says what was brought.
 const CALLBACK = 'http://127.0.0.1:18699/callback';
-const GYM = 'gym:read gym:write gym:delete';
-const BOTH = `roadmap:read roadmap:write roadmap:delete ${GYM}`;
+const BOTH = 'roadmap:read roadmap:write roadmap:delete gym:read gym:write gym:delete';
 const RESOURCE_DOCUMENT = '/.well-known/oauth-protected-resource/mcp';
 const SERVER_DOCUMENT = '/.well-known/oauth-authorization-server';
 const TURNED_AWAY = `POST /mcp 401 Bearer resource_metadata="${ORIGIN}${RESOURCE_DOCUMENT}"`;
 // What an agent meets at every sign-in and renewal before it speaks to the server that issues its tokens.
 const FOUND = [TURNED_AWAY, `GET ${RESOURCE_DOCUMENT} 200`, `GET ${SERVER_DOCUMENT} 200`];
+
+const elsewhere = !CONTROL && 'only a stack can be told to do this';
+
+const browser = await chromium.launch();
+const person = await browser.newContext({ locale: 'en-US' });
+person.setDefaultTimeout(20_000);
+await person.addCookies([{ name: 'wm_session', value: SESSION, url: ORIGIN }]);
+await person.route(`${CALLBACK}?*`, (route) => route.fulfill({ body: 'The agent has its answer.' }));
+after(() => browser.close());
 
 async function asPerson(method, path, body) {
   const headers = { Authorization: `Bearer ${SESSION}`, 'Content-Type': 'application/json' };
@@ -50,22 +62,25 @@ async function stack(act) {
   assert.equal(answer.status, 204, act);
 }
 
-// The person's browser at the address an agent opened, and what it brings back to the agent: the server's own refusal, or
-// what the consent page is told as it posts a person's answer.
-async function open(address) {
-  const { headers } = await fetch(address, { redirect: 'manual' });
-  const page = new URL(headers.get('location'));
-  if (page.href.startsWith(CALLBACK)) return { refused: Object.fromEntries(page.searchParams) };
+// The person opens the address an agent asks them to, does `answer` on the page they are led to, and this is what their
+// browser then brings the agent. One that leads them back by itself has asked them nothing.
+async function opened(address, answer = () => {}) {
+  const page = await person.newPage();
+  const brought = page.waitForRequest((request) => request.url().startsWith(CALLBACK), { timeout: 45_000 });
+  await Promise.all([brought, page.goto(address.href).then(() => answer(page))]);
 
-  return { asked: Object.fromEntries(new URLSearchParams(page.hash.split('?')[1])) };
+  const { state, ...told } = Object.fromEntries(new URL((await brought).url()).searchParams);
+  assert.equal(state, address.searchParams.get('state'));
+  await page.close();
+  return told;
 }
 
-// The person allows it `scope`; the code the agent is given for its tokens.
-async function allow(address, scope) {
-  const { asked } = await open(address);
-  const { redirect } = await asPerson('POST', '/v1/oauth/decision', { ...asked, scope, approve: true });
-  const { code, state } = Object.fromEntries(new URL(redirect).searchParams);
-  assert.equal(state, asked.state);
+// The code an agent gets for its tokens when its person turns the products in `off` off and allows the rest.
+async function allow(address, ...off) {
+  const { code } = await opened(address, async (page) => {
+    for (const product of off) await page.getByRole('switch', { name: product }).press('Space');
+    await page.getByRole('button', { name: 'Allow', exact: true }).click();
+  });
   return code;
 }
 
@@ -82,11 +97,11 @@ class Provider extends InMemoryOAuthClientProvider {
 }
 
 class Agent {
-  constructor(t, name) {
+  constructor(t, name, scope) {
     this.name = name;
     this.met = [];         // every exchange of its own, but the stream it offers to hold, which the gateway declines
     this.faults = {};      // by path, what befalls its next request there: called with the one that sends it
-    this.provider = new Provider(CALLBACK, { client_name: name, redirect_uris: [CALLBACK] }, (address) => { this.address = address; });
+    this.provider = new Provider(CALLBACK, { client_name: name, redirect_uris: [CALLBACK], scope }, (address) => { this.address = address; });
     t.after(async () => {
       await this.client?.close();
       if (this.id) await asPerson('DELETE', `/v1/oauth/grants/${this.id}`);
@@ -122,8 +137,8 @@ class Agent {
     return this.address;
   }
 
-  async signIn(scope) {
-    const code = await allow(await this.asksToSignIn(), scope);
+  async signIn(...off) {
+    const code = await allow(await this.asksToSignIn(), ...off);
     await this.transport.finishAuth(code);
   }
 
@@ -153,7 +168,7 @@ test('an agent nobody knows signs in by what its first answer tells it, and call
   const address = await agent.asksToSignIn();
   assert.deepEqual(agent.met, [...FOUND, 'POST /oauth/register 201']);
 
-  await agent.transport.finishAuth(await allow(address, BOTH));
+  await agent.transport.finishAuth(await allow(address));
   await agent.connect();
   assert.deepEqual(await agent.tools(), { roadmap: 19, gym: 24 });
   assert.ok(!(await agent.call('roadmap_list_trees')).isError);
@@ -165,7 +180,7 @@ test('an agent nobody knows signs in by what its first answer tells it, and call
 
 test('one allowed Gym alone is given its tools, and is told in words why it has no other', async (t) => {
   const agent = new Agent(t, 'Gym agent');
-  await agent.signIn(GYM);
+  await agent.signIn('Roadmap');
   await agent.connect();
 
   assert.deepEqual(await agent.tools(), { roadmap: 0, gym: 24 });
@@ -177,9 +192,16 @@ test('one allowed Gym alone is given its tools, and is told in words why it has 
   assert.deepEqual(agent.met, ['POST /mcp 200']);
 });
 
+// The consent page of today writes out what it allows. One from before it, open in a browser still, posts the nothing that
+// the agent named.
 test('one allowed with nothing named is given each product by name', async (t) => {
   const agent = new Agent(t, 'Plain agent');
-  await agent.signIn('');
+  const { headers } = await fetch(await agent.asksToSignIn(), { redirect: 'manual' });
+  const asked = Object.fromEntries(new URLSearchParams(headers.get('location').split('?')[1]));
+  assert.equal(asked.scope, '');
+
+  const { redirect } = await asPerson('POST', '/v1/oauth/decision', { ...asked, approve: true });
+  await agent.transport.finishAuth(new URL(redirect).searchParams.get('code'));
 
   assert.equal(agent.provider.tokens().scope, BOTH);
   const { scope, products } = await connection(agent);
@@ -190,17 +212,35 @@ test('one that asks for an old address is refused before anybody is asked', asyn
   const agent = new Agent(t, 'Old agent');
   agent.provider.validateResourceURL = async () => new URL(`${ORIGIN}/roadmap/mcp`);
 
-  const address = await agent.asksToSignIn();
-  const { refused } = await open(address);
-  const state = address.searchParams.get('state');
-  assert.deepEqual(refused, { error: 'invalid_target', error_description: `access is granted to ${ORIGIN}/mcp alone`, state });
+  assert.deepEqual(await opened(await agent.asksToSignIn()), {
+    error: 'invalid_target', error_description: `access is granted to ${ORIGIN}/mcp alone` });
+});
+
+test('one that asks only for what Windmill does not have is refused before anybody is asked', async (t) => {
+  const agent = new Agent(t, 'Strange agent', 'calendar:read');
+
+  assert.deepEqual(await opened(await agent.asksToSignIn()), {
+    error: 'invalid_scope', error_description: `a scope names any of ${BOTH}` });
+});
+
+// Two computers of a person's may hold tokens of one connection.
+test('one signed in again for Gym alone is narrowed in the tokens it already had', async (t) => {
+  const agent = new Agent(t, 'Narrowed agent');
+  await agent.signIn();
+  const first = agent.provider.tokens();
+  agent.provider.saveTokens(undefined);
+  await agent.signIn('Roadmap');
+
+  agent.provider.saveTokens(first);
+  await agent.connect();
+  assert.deepEqual(await agent.tools(), { roadmap: 0, gym: 24 });
 });
 
 // An agent whose access token has just run out. It lives an hour, so a stack shortens this one's life to a few seconds, in
 // which a product hears of it; elsewhere the agent holds one nobody knows, which it is told of in the same words.
 async function runOut(t, name) {
   const agent = new Agent(t, name);
-  await agent.signIn(BOTH);
+  await agent.signIn();
   if (CONTROL) await stack('/tokens/shorten');
   await agent.connect();
   assert.ok(!(await agent.call('gym_list_routines')).isError);
@@ -226,7 +266,7 @@ test('one whose access token runs out renews it and goes on, and nobody is asked
 
 test('one disconnected in Settings is turned away at its next call and may be allowed again', async (t) => {
   const agent = new Agent(t, 'Quiet agent');
-  await agent.signIn(BOTH);
+  await agent.signIn();
   await agent.connect();
   assert.ok(!(await agent.call('gym_list_routines')).isError);
 
@@ -234,7 +274,7 @@ test('one disconnected in Settings is turned away at its next call and may be al
   const address = await agent.asksToSignIn(() => agent.callsUntilTurnedAway('gym_list_routines', 10_000));
   assert.deepEqual(agent.met, [...FOUND, 'POST /oauth/token 400', ...FOUND.slice(1)]);
 
-  await agent.transport.finishAuth(await allow(address, GYM));
+  await agent.transport.finishAuth(await allow(address, 'Roadmap'));
   await agent.connect();
   assert.deepEqual(await agent.tools(), { roadmap: 0, gym: 24 });
 });
@@ -242,7 +282,7 @@ test('one disconnected in Settings is turned away at its next call and may be al
 // The SDK's client opens the sign-in page whenever it cannot renew. The tokens it has it keeps, so it needs nobody at its next
 // call.
 test('one whose renewal finds the server gone goes on by itself once it is back', {
-  skip: !CONTROL && 'only a stack has a server to stop' }, async (t) => {
+  skip: elsewhere }, async (t) => {
   const agent = await runOut(t, 'Patient agent');
 
   agent.faults['/oauth/token'] = async (send) => {
@@ -274,7 +314,17 @@ test('one that never hears it was renewed is allowed again, as the same connecti
   assert.deepEqual(agent.met, [...FOUND, 'POST /oauth/token 400', ...FOUND.slice(1)]);
 
   const { grantedMs } = await connection(agent);
-  await agent.transport.finishAuth(await allow(address, BOTH));
+  await agent.transport.finishAuth(await allow(address));
   assert.ok(!(await agent.call('gym_list_routines')).isError);
   assert.equal((await connection(agent)).grantedMs, grantedMs);
+});
+
+test('one that signed in at an old address is asked to sign in again', { skip: elsewhere }, async (t) => {
+  const agent = new Agent(t, 'Early agent');
+  await agent.signIn();
+  await stack('/tokens/bind-to-old-address');
+
+  agent.met = [];
+  await agent.asksToSignIn();
+  assert.deepEqual(agent.met, [...FOUND, 'POST /oauth/token 400', ...FOUND.slice(1)]);
 });
