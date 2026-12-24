@@ -128,7 +128,7 @@ import XCTest
     XCTAssertTrue(title.waitForExistence(timeout: 30))
     XCTAssertEqual(title.label, "Turn on echoes?")
     XCTAssertEqual(refuse.label, "Leave off")
-    XCTAssertTrue(app.buttons["ai-consent-turn-on"].exists && app.links["ai-services-privacy"].exists)
+    XCTAssertTrue(app.buttons["ai-consent-turn-on"].exists && app.descendants(matching: .any)["ai-services-privacy"].exists)
 
     title.swipeDown(velocity: .fast)
     XCTAssertTrue(title.waitForExistence(timeout: 5))

@@ -268,7 +268,9 @@ struct CoachHistoryView: View {
     List {
       Section { ForEach((history?.current ?? []).filter(keep)) { line($0, now: now) } }
       let other = (history?.other ?? []).filter(keep)
-      if !other.isEmpty { Section("Other conversations") { ForEach(other) { line($0, now: now) } } }
+      if !other.isEmpty {
+        Section { ForEach(other) { line($0, now: now) } } header: { Text("Other conversations").textCase(nil) }
+      }
     }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background { RoadmapPalette.canvas.ignoresSafeArea() }
       .navigationTitle("History").navigationBarTitleDisplayMode(.inline)
       .toolbarTitleMenu {

@@ -3,8 +3,16 @@ import XCTest
 extension XCUIElement {
   // XCTest returns once it has sent the keys; the app may still be inserting them when the next tap lands.
   func waitForValue(_ expected: String, timeout: TimeInterval = 10) -> Bool {
-    let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: self)
+    let held = expected.isEmpty ? NSPredicate { _, _ in self.holdsNothing } : NSPredicate(format: "value == %@", expected)
+    let shown = XCTNSPredicateExpectation(predicate: held, object: self)
     return XCTWaiter.wait(for: [shown], timeout: timeout) == .completed
+  }
+
+  // Whether a field is empty; on iOS 18 its value is then its placeholder. Both come from one snapshot: each reading of an
+  // element holds the app, which on a slow Mac still has keys to take.
+  var holdsNothing: Bool {
+    guard let shot = try? snapshot(), let held = shot.value as? String else { return false }
+    return held.isEmpty || held == shot.placeholderValue
   }
 
   func waitForLabel(_ expected: String, timeout: TimeInterval = 10) -> Bool {
@@ -16,6 +24,28 @@ extension XCUIElement {
   var words: String {
     guard let held = value as? String, !held.isEmpty else { return label }
     return held
+  }
+
+  // Whether a text is drawn, and not only held in the tree: iOS 18's bar holds a title that is taken away and draws nothing
+  // in its place, which leaves its frame of one shade.
+  var isDrawn: Bool {
+    guard let frame = try? snapshot().frame, !frame.isEmpty, let screen = XCUIScreen.main.screenshot().image.cgImage else { return false }
+    let scale = CGFloat(screen.width) / Self.screen.width
+    guard let drawn = screen.cropping(to: frame.applying(CGAffineTransform(scaleX: scale, y: scale))),
+          let context = CGContext(data: nil, width: drawn.width, height: drawn.height, bitsPerComponent: 8, bytesPerRow: drawn.width,
+                                  space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+    context.draw(drawn, in: CGRect(x: 0, y: 0, width: drawn.width, height: drawn.height))
+    guard let shades = context.data else { return false }
+    let shown = UnsafeRawBufferPointer(start: shades, count: drawn.width * drawn.height)
+    return Int(shown.max() ?? 0) - Int(shown.min() ?? 0) > 64
+  }
+
+  // Whether a menu inside a page can be opened. Before iOS 26 XCTest finds no hit point for one, though a tap opens it and
+  // VoiceOver's own hit test finds it, so there it is asked for its place on the screen.
+  func waitForPageMenu(timeout: TimeInterval = 15) -> Bool {
+    if #available(iOS 26.0, *) { return waitForHittable(timeout: timeout) }
+    let placed = NSPredicate { _, _ in (try? self.snapshot()).map { $0.isEnabled && !$0.frame.isEmpty && Self.screen.contains($0.frame) } ?? false }
+    return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: placed, object: self)], timeout: timeout) == .completed
   }
 
   // A tap past the last word of a text whose last line leaves room there, which puts the caret after it.
@@ -153,6 +183,9 @@ extension XCUIApplication {
 
   // The line the room's foot tells once: what a sync changed, or why nothing was pasted.
   var roadmapBand: XCUIElement { descendants(matching: .any).matching(identifier: "roadmap-band").firstMatch }
+
+  // The Talk line, in the journal's bar or over it. iOS 18's bar gives the line's identifier to the view it stands the line in too.
+  var talkLine: XCUIElement { descendants(matching: .any).matching(identifier: "talk-line").firstMatch }
 
   // The bar's one button, once it offers the view named: the Board or the Graph.
   func roadmapView(_ name: String) -> XCUIElement {
@@ -375,15 +408,14 @@ extension XCUIApplication {
     row.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5)).tap()
   }
 
+  // A question closed unanswered: by the Cancel of an alert, or of the sheet at the screen's foot that asks before iOS 26;
+  // since then it is asked in a popover, which has no Cancel and closes by a tap outside it. Over a sheet each presentation
+  // keeps a dismiss region; the question's is the last, on top.
   func cancelConfirmation() {
-    let cancel = buttons["Cancel"]
-    if cancel.exists { cancel.tap(); return }
-    dismissPopover()
-  }
-
-  // A question raised as a popover closes unanswered by a tap outside it. Over a sheet each presentation keeps a dismiss
-  // region; the question's is the last, on top.
-  func dismissPopover() {
+    for question in [alerts, sheets] {
+      let cancel = question.buttons["Cancel"]
+      if cancel.exists { cancel.tap(); return }
+    }
     let regions = otherElements.matching(identifier: "PopoverDismissRegion")
     XCTAssertTrue(regions.firstMatch.waitForExistence(timeout: 5))
     regions.element(boundBy: regions.count - 1).coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)).tap()
