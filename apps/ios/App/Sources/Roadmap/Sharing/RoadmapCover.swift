@@ -72,6 +72,8 @@ final class RoadmapCover: Identifiable {
   @ObservationIgnored var forksOnceFollowed = false
   @ObservationIgnored var arrival: Task<Void, Never>?
   @ObservationIgnored private(set) var closed = false
+  // The address the system's share sheet stands open with.
+  var sharing: SharedAddress?
 
   init(_ link: ClaimedLink, over owner: RoadmapModel, links: RoadmapLinks) {
     guard let address = link.address else { preconditionFailure("a cover is raised for a link that names a roadmap") }

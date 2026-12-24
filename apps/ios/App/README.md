@@ -625,6 +625,8 @@ accessibility sizes its symbol leads the step's name alone and the lines under t
 `Components/RoadmapChrome.swift` is the foot the room's other screens stand on (`roadmapFoot`: the band over the screen's
 own control), the band's words, the popover a control says a refusal in, a menu's item that takes something away
 (`DestructiveItem`), and a sheet's close (`SheetClose`): the system's close button on iOS 26, and before it *Done*, or *Close* on Coach's sheets.
+A menu's row that opens something is a plain button, and the screen under the menu opens it (`CoachComposer`,
+`RoadmapReaderShare`): a `PhotosPicker` or a `ShareLink` in a menu goes with the menu as it closes, and nothing opens.
 
 `Graph/` is the Graph, the room's one custom part (boards F.2 to F.4 and 04.1 to 04.4; [Roadmap on
 iOS](../../../docs/foundation/roadmap-ios.md)
@@ -738,7 +740,8 @@ before what public means, and private *The link keeps opening until the change r
 no roadmap is open, the sheet claims nothing of Windmill. *Share Link* and *Copy Link* tell whether the link opens now.
 Otherwise the footer is the one sentence true now, naming subtrees where a step owns one. While the roadmap is public,
 with a connection or without, *Share Link* hands its share address (`/t/<id>` on the site,
-`RoadmapCover.Sources.address(of:)`) to the system's share sheet and *Copy Link* puts it on the pasteboard. Export
+`RoadmapCover.Sources.address(of:)`) to the system's share sheet and *Copy Link* puts it on the pasteboard. A reader's
+*Share* (`RoadmapReaderShare.swift`) opens that same sheet over the cover. Export
 (`RoadmapExport.swift`, 09.3), in Roadmap Details, writes the open roadmap by
 the domain's `PlanFile(_:in:)`, the plan grammar's file of the phone's copy as the room shows it, and hands it to the
 system's `.fileExporter` as `RoadmapMarkdown`, named as the roadmap and typed `net.daringfireball.markdown`, the
