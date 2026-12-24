@@ -23,7 +23,7 @@ import Testing
   }
 
   @Test func aWeighInIsSavedForItsDayStampedWithTheSaveAndTheOtherPhoneDrawsIt() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let b = a.device()
     let today = try #require(LocalDay("2027-01-15"))
 
@@ -37,7 +37,7 @@ import Testing
   }
 
   @Test func weighingADayAgainCorrectsItsOneWeighIn() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let b = a.device()
     let today = try #require(LocalDay("2027-01-15"))
     _ = try BodyweightTests.weighed(a, 82.4, on: today)
@@ -52,7 +52,7 @@ import Testing
   }
 
   @Test func theNewestSaveWinsWholeWhenItsWeightIsTheOneItsPhoneAlreadyHeld() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let b = a.device()
     let today = try #require(LocalDay("2027-01-15"))
     _ = try BodyweightTests.weighed(a, 80.0, on: today)
@@ -71,7 +71,7 @@ import Testing
   }
 
   @Test func theLaterOfTwoPhonesSavesWinsWholeOnBoth() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let b = a.device()
     let today = try #require(LocalDay("2027-01-15"))
     _ = try BodyweightTests.weighed(a, 80.0, on: today)
@@ -92,7 +92,7 @@ import Testing
   // A sheet left open across a pull, saved with the weight it still shows: the save is the newest fact, so it wins whole
   // although nothing on the sheet was touched.
   @Test func aSheetOpenAcrossAPullSavesTheWeightItShows() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let b = a.device()
     let today = try #require(LocalDay("2027-01-15"))
     _ = try BodyweightTests.weighed(a, 80.0, on: today)
@@ -114,7 +114,7 @@ import Testing
   }
 
   @Test func aDayAfterTheDevicesTodayIsRefusedAndNothingIsWritten() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let tomorrow = try #require(LocalDay("2027-01-16"))
 
     let (result, sheet) = try BodyweightTests.weigh(a, 82.4, on: tomorrow)
@@ -125,9 +125,9 @@ import Testing
   }
 
   @Test func theDevicesZoneDecidesWhichDayIsToday() throws {
-    let east = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_055_800_000),
+    let east = Harness(registry: Gym.registry, start: Instant(ms: 1_800_055_800_000),
                        zone: FixedZone(offsetSeconds: 3_600))
-    let west = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_799_978_400_000),
+    let west = Harness(registry: Gym.registry, start: Instant(ms: 1_799_978_400_000),
                        zone: FixedZone(offsetSeconds: -18_000))
     let utcToday = try #require(LocalDay("2027-01-15"))
     let utcTomorrow = try #require(LocalDay("2027-01-16"))
@@ -140,7 +140,7 @@ import Testing
   }
 
   @Test func theFieldRefusesAMissingNumberThenTheBounds() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let today = try #require(LocalDay("2027-01-15"))
 
     #expect(refused(try BodyweightTests.weigh(a, nil, on: today).result)
@@ -155,7 +155,7 @@ import Testing
   }
 
   @Test func thePickerReopensThePickedDayAndTheTypedNumberGoesToIt() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let today = try #require(LocalDay("2027-01-15"))
     let threeDaysAgo = try #require(LocalDay("2027-01-12"))
     let twoDaysAgo = try #require(LocalDay("2027-01-13"))
@@ -176,7 +176,7 @@ import Testing
   }
 
   @Test func aDeleteIsHeldForItsWindowKeepingTheSeriesAndUndoBringsTheWeighInBack() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let b = a.device()
     let today = try #require(LocalDay("2027-01-15"))
     let weighIn = try BodyweightTests.weighed(a, 82.4, on: today)
@@ -200,7 +200,7 @@ import Testing
   }
 
   @Test func aDeleteLandsWhenItsWindowClosesAndTheRoomInvitesAgain() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let b = a.device()
     let today = try #require(LocalDay("2027-01-15"))
     _ = try BodyweightTests.weighed(a, 82.4, on: today)
@@ -218,7 +218,7 @@ import Testing
   }
 
   @Test func weighingTheDayAgainInsideItsDeleteWindowRetiresTheDelete() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let b = a.device()
     let today = try #require(LocalDay("2027-01-15"))
     _ = try BodyweightTests.weighed(a, 82.4, on: today)
@@ -240,7 +240,7 @@ import Testing
   }
 
   @Test func aRefusedWeighInsideTheDeleteWindowLeavesTheWindowOpen() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let today = try #require(LocalDay("2027-01-15"))
     let weighIn = try BodyweightTests.weighed(a, 82.4, on: today)
     let delete = try #require(try a.runner.run(DeleteWeighIn(ID(today))).receipt)
@@ -254,7 +254,7 @@ import Testing
   }
 
   @Test func aDayDeletedOnAnotherPhoneCanBeWeighedAgain() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let b = a.device()
     let today = try #require(LocalDay("2027-01-15"))
     _ = try BodyweightTests.weighed(a, 82.4, on: today)
@@ -274,7 +274,7 @@ import Testing
   // The sheet was open on the weigh-in when another phone's delete landed: its save is newer than the delete, so it
   // writes the day again rather than being refused gone.
   @Test func aSheetOpenAcrossAnotherPhonesDeleteSavesTheDayAgain() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let b = a.device()
     let today = try #require(LocalDay("2027-01-15"))
     _ = try BodyweightTests.weighed(a, 82.4, on: today)
@@ -296,7 +296,7 @@ import Testing
   }
 
   @Test func aSaveFromAPhoneThatHadNotPulledAnotherPhonesDeleteKeepsTheDay() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let b = a.device()
     let today = try #require(LocalDay("2027-01-15"))
     _ = try BodyweightTests.weighed(a, 82.4, on: today)
@@ -313,7 +313,7 @@ import Testing
   }
 
   @Test func aHeldDeleteDoesNotLandOverANewerWeighInItsPhoneAlreadyHolds() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let b = a.device()
     let today = try #require(LocalDay("2027-01-15"))
     _ = try BodyweightTests.weighed(a, 82.4, on: today)
@@ -334,7 +334,7 @@ import Testing
   }
 
   @Test func aDayPastTheServersTomorrowReturnsAsAFutureNoticeHoldingItsWeight() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let today = try #require(LocalDay("2027-01-15"))
     a.server.refuse(next: 1, code: Gym.Codes.badInstant, detail: nil)
     _ = try BodyweightTests.weighed(a, 82.4, on: today)
@@ -348,7 +348,7 @@ import Testing
   }
 
   @Test func aDayNoCalendarHoldsIsNeverDrawnAndCanBeDeleted() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let otherClient = a.device()
     let today = try #require(LocalDay("2027-01-15"))
     _ = try BodyweightTests.weighed(a, 82.4, on: today)
@@ -367,7 +367,7 @@ import Testing
   }
 
   @Test func theRoomMakesNoClaimOfAbsenceBeforeTheFirstPull() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     #expect(try a.runner.read(WeighIn.scope, Bodyweight.init).stance == .unknown)
     a.sync()
     #expect(try a.runner.read(WeighIn.scope, Bodyweight.init).stance == .empty)
@@ -376,7 +376,7 @@ import Testing
   // Any action writing a weigh-in, as a Coach `log_bodyweight` would, records the commit's now, whatever its input held:
   // the stamp is `Valid`'s, not the sheet's.
   @Test func aWeighInAnyActionWritesRecordsTheCommitsNow() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let b = a.device()
     let today = try #require(LocalDay("2027-01-15"))
     let yesterday = try #require(LocalDay("2027-01-14"))
@@ -412,7 +412,7 @@ import Testing
 
   // A client that stamps nothing and checks nothing still saves a weigh-in whole: every field, whatever it touched.
   @Test func anotherClientsDraftThatEditsOneFieldSavesEveryField() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let b = a.device()
     var first = Draft(new: AnotherClientsWeighIn(id: "2027-01-15", kg: nil, recordedAt: nil))
     first.current.kg = 80.0
@@ -438,7 +438,7 @@ import Testing
   }
 
   @Test func anotherClientsNewDraftThatTouchesOneFieldSavesEveryField() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     var draft = Draft(new: AnotherClientsWeighIn(id: "2027-01-15", kg: nil, recordedAt: nil))
     draft.current.kg = 81.0
 
@@ -510,7 +510,7 @@ import Testing
 
   @Test func theWeighInAgreesWithTheRegistry() throws {
     let sample = WeighIn(day: try #require(LocalDay("2027-01-15")), kg: 82.4, recordedAt: Instant(ms: 1_800_000_000_000))
-    try RegistryCheck.entity(WeighIn.self, sample: sample, book: GymRules.book, registry: SyncSchema.registry)
+    try RegistryCheck.entity(WeighIn.self, sample: sample, book: GymRules.book, registry: Gym.registry)
   }
 
   // A save is the sheet's: the day's draft opened over the records, the typed weight set, then its one save.

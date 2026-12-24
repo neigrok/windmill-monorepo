@@ -30,6 +30,12 @@ public protocol ScopeReader {
   // The scope's confirmed row of a record, the server's copy as the device pulled it, no queued entry folded in; nil
   // where the scope holds none.
   func confirmed(_ type: String, _ id: RecordID) throws -> Record?
+  // §6.11 the server's copy of a text field, whose `rev` a write typed over that text names as its base; nil where the
+  // scope holds no confirmed row of the record, or the row holds no such text.
+  func confirmedText(_ type: String, _ id: RecordID, _ field: String) throws -> TextState?
+  // The gestures that wrote a record signed out, oldest first, none of which was ever sent: a save that says them all
+  // supersedes them (§7.1 step 4). None once signed in.
+  func unsentWrites(_ type: String, _ id: RecordID) throws -> [String]
   func checkpoint() throws -> ScopeCheckpoint
   func devices(prefix: String) throws -> JSON.Object
 }

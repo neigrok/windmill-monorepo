@@ -8,7 +8,7 @@ const corpus = new URL('../../../../../../packages/api-contract/roadmap/sync/cor
 const { CONSTANTS } = await import(new URL('core/constants.js', reference));
 const { admit } = await import(new URL('server/admit.js', reference));
 const { ServerState } = await import(new URL('server/state.js', reference));
-const { railsRegistry, roadmapProduct } = await import(new URL('vectors/roadmap.js', reference));
+const { roadmapRegistry, roadmapProduct } = await import(new URL('vectors/roadmap.js', reference));
 
 const vectors = JSON.parse(readFileSync(corpus, 'utf8'));
 
@@ -20,7 +20,7 @@ function based(name) {
 
 function expected(input) {
   const outcome = admit({
-    state: new ServerState(input.state), registry: railsRegistry, product: roadmapProduct, origin: input.origin,
+    state: new ServerState(input.state), registry: roadmapRegistry, product: roadmapProduct, origin: input.origin,
     intent: input.intent, serverNow: input.serverNow, limits: CONSTANTS,
   });
   return { result: outcome.result, state: outcome.state.toJSON() };

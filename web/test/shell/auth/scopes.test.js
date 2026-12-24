@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { capabilityGroups, consentSummary, readScope, summarizeScope } from '../../../src/shell/auth/scopes.js';
+import { consentSummary, readScope, summarizeScope } from '../../../src/shell/auth/scopes.js';
 
 test('a scope is read into products and levels, in ladder order', () => {
   const read = readScope('gym:delete roadmap:read gym:read');
@@ -13,11 +13,11 @@ test('a scope is read into products and levels, in ladder order', () => {
 });
 
 // Every token minted before scopes existed carries scope '' — the account-wide grant.
-test('an empty scope is the account-wide grant and says so', () => {
+test('an empty scope is the account-wide grant, every level at the servers it is used at', () => {
   for (const stored of ['', '   ', undefined, null]) {
     assert.equal(readScope(stored).accountWide, true);
-    assert.deepEqual(capabilityGroups(stored), []);
-    assert.equal(summarizeScope(stored), 'Everything in your account');
+    assert.equal(summarizeScope(stored, ['roadmap']), 'roadmaps: read, write, delete');
+    assert.equal(summarizeScope(stored, ['roadmap', 'gym']), 'roadmaps: read, write, delete · training log: read, write, delete');
   }
 });
 
@@ -25,57 +25,42 @@ test('an unreadable scope reads as nothing, never as everything', () => {
   const read = readScope('nonsense roadmap:admin :read gym:');
   assert.equal(read.accountWide, false);
   assert.deepEqual(read.products, []);
-  assert.equal(summarizeScope('nonsense'), 'Nothing — this grant reaches no product');
+  assert.equal(summarizeScope('nonsense', ['gym']), 'Nothing — this grant reaches no product');
 });
 
-test('capability lines name the product the level actually reaches', () => {
-  const groups = capabilityGroups('gym:read gym:write gym:delete');
-  assert.equal(groups.length, 1);
-  assert.equal(groups[0].label, 'training log');
-  assert.deepEqual(groups[0].lines, [
-    { level: 'read', glyph: 'dim', label: 'See your training log' },
-    { level: 'write', glyph: 'bud', label: 'Add to and change your training log' },
-    { level: 'delete', glyph: 'gone', label: 'Delete from your training log' },
+test('the settings summary keeps every level, delete included, of the products the tool is connected to and no other', () => {
+  const scope = 'gym:read gym:delete roadmap:read';
+  assert.deepEqual([['roadmap', 'gym'], ['gym'], ['roadmap'], []].map((products) => summarizeScope(scope, products)), [
+    'training log: read, delete · roadmaps: read', 'training log: read, delete', 'roadmaps: read', 'Nothing — this grant reaches no product',
   ]);
 });
 
-test('a grant without delete renders no delete line', () => {
-  const lines = capabilityGroups('roadmap:read roadmap:write').flatMap((group) => group.lines);
-  assert.deepEqual(lines.map((line) => line.level), ['read', 'write']);
-});
-
-test('a multi-product grant is grouped per product, in the order it was asked for', () => {
-  const groups = capabilityGroups('roadmap:write gym:read journal:read');
-  assert.deepEqual(groups.map((group) => group.label), ['roadmaps', 'training log', 'journal']);
-});
-
-test('the settings summary keeps every level, delete included', () => {
-  assert.equal(summarizeScope('gym:read gym:delete roadmap:read'),
-               'training log: read, delete · roadmaps: read');
-});
-
 test('an unknown product is named rather than dropped', () => {
-  assert.equal(summarizeScope('atlas:write'), 'atlas: write');
+  assert.equal(summarizeScope('atlas:write', ['atlas']), 'atlas: write');
 });
 
-test('an unreadable scope reaches nothing on the consent card, never everything', () => {
-  assert.deepEqual(consentSummary('nonsense roadmap:admin :read gym:'),
-                   { reach: 'nothing', groups: [], canDelete: false });
+const drawn = (scope, products) => {
+  const { groups, canDelete } = consentSummary(scope, products);
+  return { drawn: groups.map(({ product, label, lines }) => [product, label, ...lines.map((line) => `${line.level}: ${line.label}`)]), canDelete };
+};
+
+test('the consent card draws every level of an empty scope, a line each, for each server signed in to and no other', () => {
+  const roadmap = ['roadmap', 'roadmaps', 'read: See your roadmaps', 'write: Add to and change your roadmaps', 'delete: Delete from your roadmaps'];
+  const gym = ['gym', 'training log', 'read: See your training log', 'write: Add to and change your training log', 'delete: Delete from your training log'];
+  for (const stored of ['', '   ', undefined, null]) {
+    assert.deepEqual(drawn(stored, ['gym']), { drawn: [gym], canDelete: true });
+    assert.deepEqual(drawn(stored, ['roadmap', 'gym']), { drawn: [roadmap, gym], canDelete: true });
+  }
 });
 
-test('an empty scope is the legacy account-wide grant, and it can delete', () => {
-  for (const stored of ['', '   ', undefined, null])
-    assert.deepEqual(consentSummary(stored), { reach: 'everything', groups: [], canDelete: true });
+test('the consent card draws a listed scope\'s levels of the server signed in to, and what it can delete is judged there alone', () => {
+  const scope = 'roadmap:write gym:read roadmap:read gym:delete journal:read';
+  assert.deepEqual(drawn(scope, ['roadmap']), { drawn: [['roadmap', 'roadmaps', 'read: See your roadmaps', 'write: Add to and change your roadmaps']], canDelete: false });
+  assert.deepEqual(drawn(scope, ['gym']), { drawn: [['gym', 'training log', 'read: See your training log', 'delete: Delete from your training log']], canDelete: true });
 });
 
-test('canDelete follows the grant, not the lines that happen to be drawn', () => {
-  assert.equal(consentSummary('roadmap:read roadmap:write').canDelete, false);
-  assert.equal(consentSummary('roadmap:read gym:delete').canDelete, true);
-  assert.equal(consentSummary('').canDelete, true);
-});
-
-test('a listed grant carries the same groups the card used to build itself', () => {
-  const summary = consentSummary('gym:read journal:write');
-  assert.equal(summary.reach, 'listed');
-  assert.deepEqual(summary.groups, capabilityGroups('gym:read journal:write'));
+test('the consent card draws nothing for an unreadable scope, a scope of another server or a sign-in no server serves, never everything', () => {
+  const nothing = { drawn: [], canDelete: false };
+  assert.deepEqual([drawn('nonsense roadmap:admin :read gym:', ['roadmap', 'gym']), drawn('gym:read gym:delete', ['roadmap']), drawn('', []), drawn('gym:read', [])],
+    [nothing, nothing, nothing, nothing]);
 });

@@ -1,19 +1,17 @@
-// §6 Kept on this browser (flows 49 and 56, boards 56.01–56.19). From 1024px it is a dialog over the room: the list,
-// and beside it the item it has selected, with Discard, Copy and, for a sub-roadmap, Add back or Add as roadmap; Discard
-// asks in a popover anchored to it. Below, it is a page under the shell head: the list with its count, a page for each
-// item with its acts in a reach band at the thumb, and Discard asking in a bottom sheet. The list closes when its last
-// item goes; opened with nothing in it (a stale toast), it says so. Its toasts (`KeptToast`) stand over the room.
+// §6 Kept on this browser (flow 49). From 1024px it is a dialog over the room: the list, and beside it the change it has
+// selected, with Discard and Copy; Discard asks in a popover anchored to it. Below, it is a page under the shell head:
+// the list with its count, a page for each change with its acts in a reach band at the thumb, and Discard asking in a
+// bottom sheet. The list closes when its last change goes; opened with nothing in it, it says so.
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ChevronRight, GitBranch, Lock, Pencil, Sparkle, Trash2, X } from 'lucide-react';
-import { Button, Toast } from '../../../design-system';
+import { ArrowLeft, ChevronRight, Lock, Pencil, Trash2, X } from 'lucide-react';
+import { Button } from '../../../design-system';
 import { wrapTab } from '../../../design-system/feedback/dialogFocus.js';
 import { useAppearance } from '../../../shell/useAppearance.js';
-import { readNavigation, requestNavigation } from '../../../shell/navigation.js';
+import { readNavigation } from '../../../shell/navigation.js';
 import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 import { track } from '../../../telemetry/beacon.js';
-import { AddAsRoadmap, AddBack, DiscardKept, DiscardKeptPart } from '../domain/carry.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
 import { appTarget } from '../routes.js';
 import { t } from '../i18n/index.js';
@@ -23,7 +21,6 @@ import './kept.css';
 // The list stands on the document's body, over the whole window, so it follows the window's width.
 const WIDE = '(min-width: 1024px)';
 const CLIPBOARD_REFUSALS = new Set(['NotAllowedError', 'SecurityError']);
-const TOAST_MS = 8000;
 
 const REASONS = {
   roadmapDeleted: t('roadmap.kept.reason.roadmapDeleted'),
@@ -32,58 +29,15 @@ const REASONS = {
   noteTooLong: t('roadmap.kept.reason.noteTooLong'),
 };
 
-// Each item's kind icon (🧩 Kept · Row): a sub-roadmap, a Coach chat, edits, access ended, a roadmap deleted.
-const ICONS = { subroadmap: GitBranch, coachChat: Sparkle, coach: Sparkle, edits: Pencil, roadmapDeleted: Trash2, accessEnded: Lock, capFilled: Pencil, noteTooLong: Pencil };
+// Each reason's icon (🧩 Kept · Row).
+const ICONS = { roadmapDeleted: Trash2, accessEnded: Lock, capFilled: Pencil, noteTooLong: Pencil };
 
-// The changes the list shows: those with words of their own, for a reason the boards give words to. A record the
-// carry-over kept whole past its bound (pastBound) waits for its words (proposal 49.21).
+// The changes the list shows: those with words of their own.
 export function listed(kept) {
-  return kept.filter((change) => change.worded && Object.hasOwn(REASONS, change.reason));
+  return kept.filter((change) => change.worded);
 }
 
 const formatted = (count) => new Intl.NumberFormat(FORMAT_LOCALE).format(count);
-const untitled = (title) => title || t('roadmap.common.untitled');
-
-// Why a kept sub-roadmap goes back under its step, or what took the step from it, about the roadmap it was made under.
-function placeLine(part) {
-  const parent = untitled(part.about);
-  if (part.row.why === 'roadmapGone') return part.about ? t('roadmap.kept.roadmapGone', { parent }) : t('roadmap.kept.roadmapGoneUnnamed');
-  if (part.row.why === 'parentKept') return t('roadmap.kept.parentKept', { parent });
-  if (part.row.why === 'stepTaken') return t('roadmap.kept.stepTaken', { parent });
-  if (part.row.why === 'stepGone') return t('roadmap.kept.stepGone', { parent });
-  if (part.row.why === 'depthLimit') return t('roadmap.kept.depthLimit', { parent });
-  return t('roadmap.kept.madeUnder', { parent });
-}
-
-// One item of the list, a flow 49 change or a flow 56 part, as the list draws it: its icon, title, the line under it in
-// the list, the line under it on its page, its words, the act that places it, its Discard's question and the label its
-// events carry.
-function itemOf(entry) {
-  if (!('notice' in entry)) {
-    return { id: entry.id, entry, icon: ICONS[entry.reason], title: entry.title, summary: REASONS[entry.reason], detail: REASONS[entry.reason],
-      words: [{ name: '', text: entry.text }], text: entry.text, act: null, reason: entry.reason,
-      ask: { title: t('roadmap.kept.discardTitle'), body: t('roadmap.kept.discardBody') } };
-  }
-  const shown = formatted(entry.count);
-  const part = { id: entry.id, entry, icon: ICONS[entry.kind], words: entry.words, text: entry.text, act: null,
-    ask: { title: t('roadmap.kept.discardPartTitle', { title: untitled(entry.title) }), body: t('roadmap.kept.discardPartBody') } };
-  if (entry.kind === 'subroadmap') {
-    return { ...part, title: untitled(entry.title), summary: t('roadmap.kept.row.subroadmap', { count: entry.count, shown }), detail: placeLine(entry),
-      act: entry.row.act, reason: 'subtree', ask: { ...part.ask, body: entry.chat
-        ? t('roadmap.kept.discardSubroadmapChatBody', { count: entry.count, shown }) : t('roadmap.kept.discardSubroadmapBody', { count: entry.count, shown }) } };
-  }
-  if (entry.kind === 'coachChat') {
-    return { ...part, title: entry.title || t('roadmap.kept.chatUntitled'), summary: t('roadmap.kept.row.coachChat', { count: entry.count, shown }),
-      detail: entry.about ? t('roadmap.kept.chatAbout', { roadmap: entry.about }) : t('roadmap.kept.chatAboutUnnamed'), reason: 'coachOther',
-      ask: { ...part.ask, title: t('roadmap.kept.discardChatTitle') } };
-  }
-  if (entry.kind === 'coach') {
-    return { ...part, title: entry.title || t('roadmap.kept.chatUntitled'), summary: t('roadmap.kept.row.coachChat', { count: entry.count, shown }),
-      detail: t('roadmap.kept.coachNotAdded', { roadmap: untitled(entry.about) }), reason: 'notApplied', ask: { ...part.ask, title: t('roadmap.kept.discardChatTitle') } };
-  }
-  return { ...part, title: untitled(entry.title), summary: t('roadmap.kept.row.edits', { count: entry.count, shown }), detail: t('roadmap.kept.notApplied'),
-    reason: 'notApplied', ask: { ...part.ask, title: t('roadmap.kept.discardEditsTitle') } };
-}
 
 function useWide() {
   const subscribe = useCallback((changed) => {
@@ -112,21 +66,13 @@ function useRoadmapNames(engine, notices, room) {
   return names;
 }
 
-// An act of the list's: its outcome, a refusal thrown as a failure.
-async function runKept(runner, act) {
-  const outcome = await runner.runAct(act);
-  if (outcome.kind === 'refused') throw new Error('A kept act was refused');
-  return outcome;
-}
-
-export function KeptList({ engine, runner, notices, carried = [], parts = [], at = null, onClose, onToast = () => {} }) {
+export function KeptList({ engine, notices, onClose }) {
   const { resolved: theme } = useAppearance();
   const wide = useWide();
   const room = appTarget(readNavigation().hash ?? '').treeId;
   const names = useRoadmapNames(engine, notices, room);
-  const items = useMemo(() => [...parts, ...listed(keptChanges(notices, engine.registry, names, carried).kept)].map(itemOf),
-    [notices, engine, names, carried, parts]);
-  const [chosen, setChosen] = useState(at);
+  const items = useMemo(() => listed(keptChanges(notices, engine.registry, names).kept), [notices, engine, names]);
+  const [chosen, setChosen] = useState(null);
   const [askedAbout, setAskedAbout] = useState(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(null);
@@ -196,26 +142,12 @@ export function KeptList({ engine, runner, notices, carried = [], parts = [], at
     words.current.focus({ preventScroll: true });
     track('roadmap_kept', { step: 'select', reason: item.reason });
   };
-  // What follows an act that committed, the work already landed: the act let go, the engine keeping no Undo of it, and
-  // a part's notice dismissed once its ledger says nothing of it is left. A failure here is its own report.
-  const settle = async (outcome, entry) => {
-    try {
-      await runner.release(outcome.receipt.gestureId);
-      if ('notice' in entry && outcome.result.left === 0) await engine.dismissNotice(entry.notice.id);
-    } catch (error) {
-      reportRoadmapFailure('roadmap-kept-settle', error);
-    }
-  };
-  // A change's notice the engine no longer holds, a record the ledger no longer keeps, or a part its notice no longer
-  // holds, each discarded in another tab, closes quietly.
+  // A change whose notice the engine no longer holds, discarded in another tab, closes quietly.
   const discard = async () => {
     const shown = item;
     setBusy(true);
-    let committed = null;
     try {
-      if ('notice' in shown.entry) committed = await runKept(runner, new DiscardKeptPart(shown.entry.notice, shown.entry.row.id));
-      else if (shown.entry.carriedFrom !== null) committed = await runKept(runner, new DiscardKept(shown.entry.carriedFrom, shown.entry.ledgerId));
-      const gone = committed === null ? (await engine.dismissNotice(shown.id)) !== false : committed.kind === 'committed';
+      const gone = await engine.dismissNotice(shown.id) !== false;
       if (gone) track('roadmap_kept', { step: 'discard', reason: shown.reason });
     } catch (error) {
       reportRoadmapFailure('roadmap-kept-discard', error);
@@ -225,34 +157,6 @@ export function KeptList({ engine, runner, notices, carried = [], parts = [], at
     }
     setBusy(false);
     choose(null);
-    if (committed?.kind === 'committed') await settle(committed, shown.entry);
-  };
-  // Add back, or Add as roadmap where its step is no longer its own: the sub-roadmap placed in one act, said by a toast
-  // whose Open opens it. One the act cannot place any more (another tab placed it, or took its step) places nothing, and the
-// list reads it as it now stands.
-  const place = async () => {
-    const shown = item;
-    const act = shown.act;
-    setBusy(true);
-    let outcome;
-    try {
-      outcome = await runKept(runner, act === 'addBack' ? new AddBack(shown.entry.notice, shown.entry.row.id) : new AddAsRoadmap(shown.entry.notice, shown.entry.row.id));
-    } catch (error) {
-      reportRoadmapFailure('roadmap-kept-place', error, { act });
-      setBusy(false);
-      return;
-    }
-    setBusy(false);
-    if (outcome.kind !== 'committed') {
-      track('roadmap_kept', { step: act, reason: shown.reason, outcome: outcome.result.why });
-      return;
-    }
-    track('roadmap_kept', { step: act, reason: shown.reason, outcome: 'placed' });
-    choose(null);
-    const title = untitled(shown.entry.title);
-    onToast({ key: `placed:${outcome.result.tree}`, tone: 'success', action: 'open', tree: outcome.result.tree,
-      message: act === 'addBack' ? t('roadmap.kept.addedBack', { title, roadmap: untitled(shown.entry.about) }) : t('roadmap.kept.addedAsRoadmap', { title }) });
-    await settle(outcome, shown.entry);
   };
   const onKeyDown = (event) => {
     if (event.key === 'Escape') {
@@ -269,7 +173,7 @@ export function KeptList({ engine, runner, notices, carried = [], parts = [], at
   const rows = (
     <ul className="st-kept-rows">
       {items.map((each) => {
-        const Icon = each.icon;
+        const Icon = ICONS[each.reason];
         return (
           <li key={each.id}>
             <button type="button" className="st-kept-row" aria-current={wide && each.id === item?.id ? 'true' : undefined}
@@ -277,7 +181,7 @@ export function KeptList({ engine, runner, notices, carried = [], parts = [], at
               <Icon className="st-kept-row-icon" size={16} aria-hidden="true" />
               <span className="st-kept-row-words">
                 <span className="st-kept-row-title">{each.title}</span>
-                <span className="st-kept-row-summary">{each.summary}</span>
+                <span className="st-kept-row-summary">{REASONS[each.reason]}</span>
               </span>
               <ChevronRight className="st-kept-row-mark" size={16} aria-hidden="true" />
             </button>
@@ -286,28 +190,21 @@ export function KeptList({ engine, runner, notices, carried = [], parts = [], at
       })}
     </ul>
   );
-  const Icon = item?.icon;
+  const Icon = item && ICONS[item.reason];
   const detail = item && (
     <p className="st-kept-detail" role="status">
       {!wide && <Icon className="st-kept-detail-icon" size={16} aria-hidden="true" />}
-      <span>{copy === 'failed' ? t('roadmap.kept.copyFailed') : item.detail}</span>
+      <span>{copy === 'failed' ? t('roadmap.kept.copyFailed') : REASONS[item.reason]}</span>
     </p>
   );
   const wordsBlock = item && (
-    <div ref={words} className="st-kept-words" tabIndex={-1}>
-      {item.words.map((each, index) => (
-        <div key={index} className="st-kept-word">
-          {each.name && <span className="st-kept-word-name">{each.name}</span>}
-          {each.text && <span className="st-kept-word-text">{each.text}</span>}
-        </div>
-      ))}
-    </div>
+    <p ref={words} className="st-kept-words" tabIndex={-1}>{item.text}</p>
   );
   const question = item && (
     <div className={wide ? 'st-kept-ask' : 'st-kept-ask st-kept-ask--sheet'} role="alertdialog" aria-modal={wide ? undefined : 'true'}
       aria-labelledby={`${titleId}-ask`} aria-describedby={`${titleId}-ask-body`}>
-      <p id={`${titleId}-ask`} className="st-kept-ask-title">{item.ask.title}</p>
-      <p id={`${titleId}-ask-body`} className="st-kept-ask-body">{item.ask.body}</p>
+      <p id={`${titleId}-ask`} className="st-kept-ask-title">{t('roadmap.kept.discardTitle')}</p>
+      <p id={`${titleId}-ask-body`} className="st-kept-ask-body">{t('roadmap.kept.discardBody')}</p>
       <div className="st-kept-ask-verbs">
         <span className="st-kept-ask-keep"><Button variant="secondary" size={wide ? 'sm' : 'lg'} full={!wide} onClick={keep}>{t('roadmap.kept.keep')}</Button></span>
         <Button variant="danger" size={wide ? 'sm' : 'lg'} disabled={busy} onClick={discard}>{t('roadmap.kept.discard')}</Button>
@@ -320,14 +217,9 @@ export function KeptList({ engine, runner, notices, carried = [], parts = [], at
     : <Button variant="secondary" size={size} full={!wide} onClick={copyText}>{copy === 'copied' ? t('roadmap.kept.copied') : t('roadmap.kept.copy')}</Button>;
   const discardButton = (
     <span className="st-kept-discard">
-      <Button variant="ghost" size={size} onClick={() => { onToast(null); setAskedAbout(item.id); }}>{t('roadmap.kept.discard')}</Button>
+      <Button variant="ghost" size={size} onClick={() => setAskedAbout(item.id)}>{t('roadmap.kept.discard')}</Button>
       {wide && asking && question}
     </span>
-  );
-  const placeButton = item?.act && (
-    <button type="button" className="st-kept-place" disabled={busy} onClick={place}>
-      {item.act === 'addBack' ? t('roadmap.kept.addBack') : t('roadmap.kept.addAsRoadmap')}
-    </button>
   );
 
   const surface = wide ? (
@@ -347,7 +239,7 @@ export function KeptList({ engine, runner, notices, carried = [], parts = [], at
                 <h3 className="st-kept-item-title">{item.title}</h3>
                 {detail}
                 {wordsBlock}
-                <div className="st-kept-actions">{discardButton}{copyButton}{placeButton}</div>
+                <div className="st-kept-actions">{discardButton}{copyButton}</div>
               </article>
             )}
           </div>
@@ -383,8 +275,8 @@ export function KeptList({ engine, runner, notices, carried = [], parts = [], at
       </div>
       {page === 'item' && (
         <div className="st-kept-band">
-          <div className="st-kept-band-row">{discardButton}<span className="st-kept-band-copy">{copyButton}</span></div>
-          {placeButton}
+          {discardButton}
+          <span className="st-kept-band-copy">{copyButton}</span>
         </div>
       )}
       {page === 'item' && asking && (
@@ -400,30 +292,6 @@ export function KeptList({ engine, runner, notices, carried = [], parts = [], at
     <div ref={layer} className={`st-kept ${wide ? 'st-kept--wide' : 'st-kept--narrow'}`} data-brand="roadmap" data-theme={theme} onKeyDown={onKeyDown}>
       {wide && <div className="st-kept-scrim" onClick={onClose} />}
       {surface}
-    </div>,
-    document.body,
-  );
-}
-
-// A toast of the list's over the room (56.05, 56.12, 56.14, 56.15, 56.19): what a sign-in left on this browser, with
-// View, or what an act placed, with Open, which closes the list and opens what it placed (`onOpen`). It goes by itself
-// after a while, or by its ×.
-export function KeptToast({ toast, listOpen, onView, onOpen, onClose }) {
-  const { resolved: theme } = useAppearance();
-  const wide = useWide();
-  useEffect(() => {
-    const timer = setTimeout(onClose, TOAST_MS);
-    return () => clearTimeout(timer);
-  }, [toast.key]);
-  const open = () => {
-    track('roadmap_kept', { step: 'open-placed' });
-    onOpen();
-    requestNavigation({ key: `kept:open:${toast.tree}`, run: (tx) => tx.navigate(`#/app/${toast.tree}`) });
-  };
-  const action = toast.action === 'view' ? { label: t('roadmap.kept.view'), onClick: () => onView(toast.at) } : { label: t('roadmap.kept.open'), onClick: open };
-  return createPortal(
-    <div className={`st-kept-toast${wide ? '' : ' st-kept-toast--narrow'}${listOpen ? ' is-over-list' : ''}`} data-brand="roadmap" data-theme={theme} role="status">
-      <Toast tone={toast.tone} action={action} onClose={onClose}>{toast.message}</Toast>
     </div>,
     document.body,
   );

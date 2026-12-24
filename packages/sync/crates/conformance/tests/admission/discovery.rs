@@ -15,14 +15,13 @@ use sync_core::json::Json;
 use sync_core::row::Row;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
-use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
 use sync_server::errors::{AdmitError, FaultCause, FaultCount, Panic, RuleError, StoreFault};
 use sync_server::ports::inverse::Inverses;
 use sync_server::ports::product::{
     Binding, Change, CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects,
-    Elsewhere, IntentView, Locked, Origin, OwnScope, Projection, ResolvedPart, RevisionsKept,
-    Rules, ServerDelta,
+    Elsewhere, IntentView, Locked, NothingElsewhere, Origin, OwnScope, Projection, ResolvedPart,
+    RevisionsKept, Rules, ServerDelta,
 };
 use sync_server::ports::runtime::Runtime;
 use sync_server::ports::store::Store;
@@ -440,7 +439,7 @@ fn discovering(
     types: &[&str],
     tree_type: &str,
     tree_ids: BTreeMap<TreeId, BTreeSet<RecordId>>,
-) -> Binding<Discovering, Discovering, ProbeInverses, ProbeElsewhere, ProbeProjection> {
+) -> Binding<Discovering, Discovering, ProbeInverses, NothingElsewhere, ProbeProjection> {
     let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
     let discovering = Discovering::new(&registry, types, tree_type, tree_ids);
     bound(&registry, discovering)
@@ -515,13 +514,13 @@ impl<T: Send> Rules<T> for ReadingBy {
 fn bound(
     registry: &Arc<Registry>,
     discovering: Discovering,
-) -> Binding<Discovering, Discovering, ProbeInverses, ProbeElsewhere, ProbeProjection> {
+) -> Binding<Discovering, Discovering, ProbeInverses, NothingElsewhere, ProbeProjection> {
     Binding::new(
         Arc::clone(registry),
         discovering.clone(),
         discovering,
         ProbeInverses::new(registry).unwrap(),
-        ProbeElsewhere::new(),
+        NothingElsewhere,
         ProbeProjection::new(registry).unwrap(),
         RevisionsKept::Latest(1),
     )
@@ -683,7 +682,7 @@ fn a_read_by_a_declaration_of_another_registry_shifting_its_ids_is_a_fault_at_ev
             reading,
             ProbeCommands::new(&registry).unwrap(),
             ProbeInverses::new(&registry).unwrap(),
-            ProbeElsewhere::new(),
+            NothingElsewhere,
             ProbeProjection::new(&registry).unwrap(),
             RevisionsKept::Latest(1),
         )
@@ -922,7 +921,8 @@ async fn discovery_and_a_runs_rows_of_a_type_read_in_postgres_what_they_read_in_
 }
 
 // The probe's commands beside rules that reach the trees of the caller's boards.
-fn reaching() -> Binding<Reaching, ProbeCommands, ProbeInverses, ProbeElsewhere, ProbeProjection> {
+fn reaching() -> Binding<Reaching, ProbeCommands, ProbeInverses, NothingElsewhere, ProbeProjection>
+{
     let binding = ProbeBinding::new().unwrap();
     let registry = Arc::clone(binding.registry());
     let reaching = Reaching {
@@ -935,7 +935,7 @@ fn reaching() -> Binding<Reaching, ProbeCommands, ProbeInverses, ProbeElsewhere,
         reaching,
         ProbeCommands::new(&registry).unwrap(),
         ProbeInverses::new(&registry).unwrap(),
-        ProbeElsewhere::new(),
+        NothingElsewhere,
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
     )
@@ -1294,7 +1294,7 @@ fn a_part_answering_its_registry_falsely_that_reads_a_field_of_another_stops_its
         reading,
         ProbeCommands::new(&registry).unwrap(),
         ProbeInverses::new(&registry).unwrap(),
-        ProbeElsewhere::new(),
+        NothingElsewhere,
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
     )
@@ -1314,14 +1314,8 @@ fn a_part_answering_its_registry_falsely_that_reads_a_field_of_another_stops_its
     let card = Json::parse(card.as_bytes()).unwrap();
     let carded = crate::finished(engine.admit(&john, &johns_phone(1), &card));
 
-    let stopped = format!(
-        "the field parent is of the registry {}, and the type board of {}: a product part answered \
-         its registry falsely, or its caller holds two registries",
-        other_registry.fingerprint(),
-        registry.fingerprint()
-    );
     let faulted = Err(Unanswered::Replica(AdmitError::Faulted {
-        fault: StoreFault::from(Panic::new(&stopped)),
+        fault: StoreFault::from(Panic),
         count: FaultCount::Counted(1),
     }));
     assert_eq!(carded, faulted);

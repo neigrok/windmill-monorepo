@@ -76,7 +76,7 @@ struct KindsTests {
   }
 
   @Test func theRecolourCommandMatchesTheRegistry() throws {
-    try RegistryCheck.command(RecolourKindCommand.self, book: RoadmapRules.book, registry: SyncSchema.registry)
+    try RegistryCheck.command(RecolourKindCommand.self, book: RoadmapRules.book, registry: Roadmap.registry)
   }
 
   @Test func aRecolourIsDrawnOnTheKindAndItsStepsAsTheServerThenWritesIt() throws {

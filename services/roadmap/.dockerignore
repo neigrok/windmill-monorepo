@@ -5,6 +5,3 @@ tests
 **/tests
 **/*.md
 !crates/*/src/**/*.md
-# Ops · roadmap copy ships these to the host itself; the image builds without them.
-tools/copy/cpp_answers
-tools/copy/host

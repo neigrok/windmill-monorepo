@@ -17,8 +17,8 @@ const PRODUCTS = path.join(WEB, 'src', 'products');
 const FIXTURES = path.join(WEB, 'test', 'fixtures', 'domain-layering');
 
 const NAME = '[\\w-]+';
-// A domain file `depth` folders below its product's `domain/` reaches the kit, the shared core, the schema and its own
-// product's data (`packages/api-contract/<product>/`: its caps, `limits.json`, and its seed movements, `movements.json`)
+// A domain file `depth` folders below its product's `domain/` reaches the kit, the shared core, its product's
+// `registry.js` and its product's data (`packages/api-contract/<product>/`: its caps, `limits.json`, and its seed movements, `movements.json`)
 // through as many more `../`, and its own domain through at most that many, never above it.
 const IMPORTS = {
   kit: () => [
@@ -33,7 +33,7 @@ const IMPORTS = {
       new RegExp(`^${up}\\.\\./\\.\\./\\.\\./platform/domain-kit/${NAME}\\.js$`),
       new RegExp(`^${up}(?:\\.\\./){5}packages/api-contract/sync/reference/core/${NAME}\\.js$`),
       new RegExp(`^${up}\\.\\./\\.\\./\\.\\./platform/sync/core/(?:encoding|content)\\.js$`),
-      new RegExp(`^${up}\\.\\./\\.\\./\\.\\./platform/sync/schema\\.js$`),
+      new RegExp(`^${up}\\.\\./registry\\.js$`),
       new RegExp(`^${up}(?:\\.\\./){5}packages/api-contract/${product}/(?:limits|movements)\\.json$`),
       new RegExp(`^${own}(?:${NAME}/)*${NAME}\\.js$`),
     ];

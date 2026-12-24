@@ -26,7 +26,7 @@ test('no page names a payment company or promises a refund, and none says the AI
 // it from its footer row, and the 404 lists it.
 test('every family page links Support from its footer row, and the 404 lists it', () => {
   const family = pages.filter((name) => name !== 'pricing-preview.html' && !/<html\b[^>]*\sdata-look=/.test(read(name)));
-  assert.deepEqual(family, ['404.html', 'changelog.html', 'connect.html', 'gallery.html', 'pause.html', 'privacy.html', 'refunds.html', 'support.html', 'terms.html']);
+  assert.deepEqual(family, ['404.html', 'changelog.html', 'connect.html', 'gallery.html', 'privacy.html', 'refunds.html', 'support.html', 'terms.html']);
   for (const name of family) {
     const unlabelled = read(name).replace(/ data-(?:to|product)="[^"]*"/g, '');
     assert.ok(unlabelled.includes('<a href="/refunds.html">Refunds</a><a href="/changelog.html">Changelog</a><a href="/support.html">Support</a></span>'), name);
@@ -55,6 +55,30 @@ test('every instrument page\'s footer has the shared footer\'s columns, links an
     }));
     assert.deepEqual(columns, shared, name);
   }
+});
+
+// The guide holds no script, so its commands, configurations and install links are written by hand: they are the ones the
+// connect page gives out, for both servers.
+test('the connect guide gives each server\'s address, install links, commands and configuration as the connect page does, side by side in every file', async () => {
+  const { MCP_SERVERS } = await loadScreen('shell/connect/mcpServers.js');
+  const { clientsFor } = await loadScreen('shell/connect/clients.js');
+  const guide = read('connect.html');
+  const blocks = [...guide.matchAll(/<pre class="pre">([\s\S]*?)<\/pre>/g)].map(([, block]) => block.replace(/<[^>]+>/g, ''));
+  const of = (server, id) => clientsFor(server).find((client) => client.id === id);
+  const codeOf = (server, id) => of(server, id).blocks.filter((block) => block.kind === 'code').map((block) => block.text);
+  const configs = blocks.filter((block) => /^\{/.test(block)).map((block) => JSON.parse(block));
+  const both = (id) => ({ mcpServers: Object.assign({}, ...MCP_SERVERS.map((server) => JSON.parse(codeOf(server, id).at(-1)).mcpServers)) });
+  assert.deepEqual(configs, [both('other'), both('cursor'), both('vscode')]);
+  assert.deepEqual(blocks.filter((block) => !/^\{|^#/.test(block)), [
+    ...MCP_SERVERS.map((server) => server.url),
+    MCP_SERVERS.map((server) => of(server, 'claude-code').action.text).join('\n'),
+    MCP_SERVERS.map((server) => of(server, 'codex').action.text).join('\n'),
+    MCP_SERVERS.map((server) => codeOf(server, 'codex').at(-1)).join('\n\n'),
+  ]);
+  const readme = blocks.find((block) => block.startsWith('#'));
+  assert.deepEqual(JSON.parse(readme.slice(readme.indexOf('{'), readme.lastIndexOf('}') + 1)), both('other'));
+  assert.deepEqual([...guide.matchAll(/href="((?:cursor|vscode):[^"]+)"/g)].map(([, href]) => href.replaceAll('&amp;', '&')),
+    ['cursor', 'vscode'].flatMap((id) => MCP_SERVERS.map((server) => of(server, id).action.href)));
 });
 
 // /events.js tells a link by the labels it carries and the area around it, read in document order; the skip link alone

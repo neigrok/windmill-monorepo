@@ -3,12 +3,12 @@
 
 import { readLegend } from './domainReads.js';
 import { t } from '../i18n/index.js';
-import { GENESIS_STAMP, DEFAULT_KINDS } from '../../../../../packages/api-contract/genesis.js';
+import { DEFAULT_KINDS } from '../../../../../packages/api-contract/genesis.js';
 
 const LABEL_MAX = 24;
 const DESCRIPTION_MAX = 80;
 
-export { GENESIS_STAMP, DEFAULT_KINDS };
+export { DEFAULT_KINDS };
 
 // The room's legend: the kinds it was given, in their order, then each hue a step wears that none claims, as the domain
 // shows its legend; with none given, the genesis kinds of an empty roadmap, or the hues its steps wear.

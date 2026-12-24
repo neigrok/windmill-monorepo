@@ -47,25 +47,26 @@ TEST(mint_defaults_a_blank_name_and_caps_a_long_one) {
   CHECK(found);
 }
 
-TEST(resolve_key_returns_the_owner_and_refuses_garbage_and_revoked_keys) {
+TEST(use_key_returns_the_owners_key_and_refuses_garbage_and_revoked_keys) {
   FakeMcpKeyRepository repo;
   FakeTokens tokens;
   FakeClock clock;
   McpKeyService svc(repo, tokens, clock);
 
   MintedKey key = *svc.mint(UserId{"u1"}, "d-session", "Laptop");  // token s1 / digest d1
-  std::optional<ToolCaller> owner = svc.resolveKey(key.token);
-  REQUIRE(owner.has_value());
-  CHECK_EQ(owner->user, UserId{"u1"});
-  // The mint endpoint asks for no scope, so a key resolves as the legacy account-wide grant.
-  CHECK(owner->scope == ToolScope::everything());
-  CHECK((owner->connection == ToolConnection{key.id, "Laptop"}));
+  const std::optional<ActiveKey> used = svc.useKey(key.token);
+  REQUIRE(used.has_value());
+  CHECK_EQ(used->user, UserId{"u1"});
+  CHECK_EQ(used->id, key.id);
+  CHECK_EQ(used->name, std::string("Laptop"));
+  // The mint endpoint asks for no scope, so a key carries the account-wide grant.
+  CHECK_EQ(used->scope, std::string(""));
 
-  CHECK_FALSE(svc.resolveKey("garbage").has_value());
-  CHECK_FALSE(svc.resolveKey("").has_value());
+  CHECK_FALSE(svc.useKey("garbage").has_value());
+  CHECK_FALSE(svc.useKey("").has_value());
 
   CHECK(svc.revoke(UserId{"u1"}, key.id));
-  CHECK_FALSE(svc.resolveKey(key.token).has_value());
+  CHECK_FALSE(svc.useKey(key.token).has_value());
 }
 
 TEST(list_returns_keys_newest_first_without_the_token_and_reflects_a_touch) {
@@ -88,7 +89,7 @@ TEST(list_returns_keys_newest_first_without_the_token_and_reflects_a_touch) {
 
   clock.now += 1000;
   const long long usedAt = static_cast<long long>(clock.now);
-  CHECK(svc.resolveKey(newer.token).has_value());
+  CHECK(svc.useKey(newer.token).has_value());
 
   std::vector<McpKeyView> after = svc.list(UserId{"u1"});
   REQUIRE_EQ(after.size(), 2u);
@@ -108,9 +109,9 @@ TEST(revoke_is_scoped_to_the_owner_and_stops_resolution) {
 
   CHECK_FALSE(svc.revoke(UserId{"u2"}, key.id));
   CHECK_FALSE(svc.revoke(UserId{"u1"}, "key-nope"));
-  CHECK(svc.resolveKey(key.token).has_value());
+  CHECK(svc.useKey(key.token).has_value());
 
   CHECK(svc.revoke(UserId{"u1"}, key.id));
-  CHECK_FALSE(svc.resolveKey(key.token).has_value());
+  CHECK_FALSE(svc.useKey(key.token).has_value());
   CHECK_EQ(svc.list(UserId{"u1"}).size(), 0u);
 }

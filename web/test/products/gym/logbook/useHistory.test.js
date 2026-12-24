@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { useHistory, useHistoryDates } from '../../../../src/products/gym/logbook/useHistory.js';
-import { registry } from '../../../../src/platform/sync/schema.js';
+import { registry } from '../../../../src/products/gym/registry.js';
 import { heldReplicas } from '../../../platform/sync/fakes.js';
 import { provideReplicas, renderHook, settle } from '../harness.mjs';
 

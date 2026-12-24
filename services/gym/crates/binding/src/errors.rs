@@ -91,6 +91,26 @@ impl fmt::Display for SeedError {
 
 impl Error for SeedError {}
 
+// A door's write the engine failed inside, which it answers by a code alone and tells the rest of to its own log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AdmissionFault {
+    write: &'static str,
+}
+
+impl AdmissionFault {
+    pub fn new(write: &'static str) -> Self {
+        Self { write }
+    }
+}
+
+impl fmt::Display for AdmissionFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "the engine failed inside, at {}", self.write)
+    }
+}
+
+impl Error for AdmissionFault {}
+
 // A record the domain does not take: a register it needs is unset, or holds what no gym record can hold.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CodecError {

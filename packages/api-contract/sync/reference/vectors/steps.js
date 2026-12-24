@@ -1,6 +1,6 @@
 // The client-step language of corpus/README.md ("Client steps"). Each step answers one snapshot in
 // `returns`; a throwing step answers {throws: true} and changes nothing, being one local transaction.
-// While a hello holds the store stopped (§2.4 Product rails), `push` and `pull` send nothing and answer null.
+// While a hello holds the store stopped (§2.4 One registry a product), `push` and `pull` send nothing and answer null.
 // `Session` pairs the steps with the reference server, so every response a vector carries is one it answered.
 
 import assert from 'node:assert/strict';
@@ -24,7 +24,7 @@ import { readInverseResult, requestInverse } from '../client/inverse.js';
 import { releaseReversibleAct } from '../client/journal.js';
 import { pull } from '../server/pull.js';
 import { push } from '../server/push.js';
-import { ACTOR, product, registry, registryAt } from './fixtures.js';
+import { ACTOR, product, registry as probe } from './fixtures.js';
 
 // A device as a client holds it after pulling its confirmed rows: each confirmed scope has a live
 // cursor at its highest seq and the digest of its rows, and a replica with cursors knows the epoch.
@@ -99,8 +99,7 @@ export function keyRenames(table) {
   };
 }
 
-export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, actor = ACTOR, steps, limits, renameDeviceKeys, version }, registryOverride = registry) {
-  const registry = version === undefined ? registryOverride : registryAt(version);
+export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, actor = ACTOR, steps, limits, renameDeviceKeys }, registry = probe) {
   assertReachable(deviceJson);
   let device = new Device(structuredClone(deviceJson));
   const ended = [];
@@ -117,7 +116,7 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
   let reconciled = null;
   const opened = new Set();
   for (const step of structuredClone(steps)) {
-    const before = { device: device.toJSON(), compositionStop: device.compositionStop, awaitsHello: device.awaitsHello, ended: ended.length, telemetry: telemetry.length,
+    const before = { device: device.toJSON(), registryStop: device.registryStop, awaitsHello: device.awaitsHello, ended: ended.length, telemetry: telemetry.length,
       events: events.length, queues: queues.snapshot(), gestures, current };
     const stepActor = step.actor ?? current;
     const ctx = {
@@ -299,7 +298,7 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
     } catch (error) {
       if (!(error instanceof CommitError) && !(error instanceof TransitionError) && !(error instanceof ResponseError)) throw error;
       device = new Device(before.device);
-      device.compositionStop = before.compositionStop;
+      device.registryStop = before.registryStop;
       device.awaitsHello = before.awaitsHello;
       if (pulledFor) pulledFor = device.replica(pulledFor.id);
       ended.length = before.ended;
@@ -319,11 +318,16 @@ function dieAfter(step) {
   return step.dieAfter === undefined ? {} : { dieAfter: step.dieAfter };
 }
 
-export function stepsVector(name, input, registryOverride = registry) {
-  for (const key of ['limits', 'ids', 'actors', 'forkGuards', 'draws', 'actor', 'renameDeviceKeys', 'version']) {
+// A hello of the probe's server to A, at the device's own time, so the offset stays: what a replica awaits once its
+// engine starts.
+export const helloStep = (deviceNow) => ({ op: 'hello', deviceNow, response: { status: 200,
+  body: { serverTime: deviceNow, epoch: 'ep-1', as: 'A', schema: probe.version, minSchema: probe.minVersion, registry: probe.name } } });
+
+export function stepsVector(name, input, registry = probe) {
+  for (const key of ['limits', 'ids', 'actors', 'forkGuards', 'draws', 'actor', 'renameDeviceKeys']) {
     if (input[key] === undefined || (Array.isArray(input[key]) && input[key].length === 0)) delete input[key];
   }
-  const out = runSteps(input, registryOverride);
+  const out = runSteps(input, registry);
   assertDistinctLocalIds(out.device, `${name} expects a device`);
   const expect = { returns: out.returns, device: out.device, ended: out.ended };
   if (out.telemetry.length) expect.telemetry = out.telemetry;
@@ -334,11 +338,11 @@ export function stepsVector(name, input, registryOverride = registry) {
 // Client steps paired with the reference server's answers, both under one registry: `push` and `pull` ask the device
 // for its request as the steps so far leave it, let the server answer, and append the answer.
 export class Session {
-  constructor({ device, state }, input = {}, registryOverride = registry, productOverride = product) {
+  constructor({ device, state }, input = {}, registry = probe, productOverride = product) {
     this.device = device;
     this.state = state;
     this.input = input;
-    this.registry = registryOverride;
+    this.registry = registry;
     this.product = productOverride;
     this.steps = [];
     this.serverNow = 6000;

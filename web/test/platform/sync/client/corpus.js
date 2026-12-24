@@ -9,14 +9,14 @@ import { fileURLToPath } from 'node:url';
 import { compareRecords, isVisible } from '../../../../../packages/api-contract/sync/reference/core/rows.js';
 import { Replica } from '../../../../../packages/api-contract/sync/reference/client/replica.js';
 import { capCount, view } from '../../../../../packages/api-contract/sync/reference/client/views.js';
-import { registry } from '../oracle-adapters/fixtures.js';
-import { runSteps } from '../oracle-adapters/steps.js';
+import { registry } from '../../../../../packages/api-contract/sync/reference/vectors/fixtures.js';
+import { runSteps } from '../../../../../packages/api-contract/sync/reference/vectors/steps.js';
 
 const CORPUS = fileURLToPath(new URL('../../../../../packages/api-contract/sync/corpus/', import.meta.url));
 const STEP_FILES = ['commit', 'hold', 'refusal', 'write', 'lineage', 'undo']
   .flatMap((dir) => readdirSync(`${CORPUS}${dir}`).map((file) => `${dir}/${file}`))
   .filter((path) => path !== 'refusal/pull-faults.json')
-  .concat(['pull/pages.json', 'push/conform.json']);
+  .concat(['pull/pages.json', 'view/declared.json']);
 
 function load(path) {
   return JSON.parse(readFileSync(`${CORPUS}${path}`, 'utf8'));

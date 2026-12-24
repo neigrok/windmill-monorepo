@@ -7,11 +7,12 @@ use domain::plans::planned::HueChoice;
 use domain::records::Hue;
 use domain::values::{Links, StepDescription, StepIcon, StepLabel};
 use serde_json::json;
+use service_mcp::arguments::Arguments;
+use service_mcp::wire::WireText;
 
-use crate::arguments::{Arguments, Refusal, SentText};
+use crate::arguments::{Refusal, RoadmapArguments, SentText};
 use crate::catalogue::Tool;
 use crate::shapes::{IntroducedView, OpensRefused};
-use crate::wire::WireText;
 
 // `create_node`: one node, its id sent or made from its label, with the edges from its prerequisites.
 pub struct CreateNode {

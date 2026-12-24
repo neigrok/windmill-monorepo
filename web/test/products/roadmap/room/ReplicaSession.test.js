@@ -77,7 +77,7 @@ test('the owner’s marks, a roadmap’s name, its guide and its visibility land
   }
 });
 
-test('a step’s workspace is written through its door: subtasks and links by the domain’s actions, the note through its one draft', async () => {
+test('a step’s workspace is written through its door: subtasks and links by the domain’s actions, the note through a draft of it', async () => {
   const { a, tree, steps } = await sailing();
   try {
     const { reading, session } = await openRoom(a, tree);
@@ -88,12 +88,12 @@ test('a step’s workspace is written through its door: subtasks and links by th
     door.addSubtask(steps.wind, '   ');
     door.addLink(steps.wind, 'www.example.com/wind');
     door.addLink(steps.wind, { url: 'https://example.org/tides', title: ' Tide tables ' });
-    await door.setNote(steps.wind, 'Calm day');
+    await door.setNote(steps.wind, { opened: '', text: 'Calm day' });
     await until(() => workspace().subtasks.length === 1 && workspace().links.length === 2, 1000);
     const [forecast] = workspace().subtasks;
     door.toggleSubtask(steps.wind, forecast.id);
     door.editSubtask(steps.wind, forecast.id, 'Check the marine forecast');
-    await door.setNote(steps.wind, 'Rough day');
+    await door.setNote(steps.wind, { opened: 'Calm day', text: 'Rough day' });
     await until(() => workspace().subtasks[0].done && workspace().subtasks[0].label === 'Check the marine forecast', 1000);
     assert.deepEqual(workspace(), {
       subtasks: [{ id: forecast.id, label: 'Check the marine forecast', done: true }],
@@ -109,6 +109,43 @@ test('a step’s workspace is written through its door: subtasks and links by th
     assert.equal(journaled(a) - before, 0);
     reading.close();
   } finally {
+    a.close();
+  }
+});
+
+test('a note saved from its field keeps what another device wrote while the field was open, and one saved again before the first is written is typed over it', async () => {
+  const { a, tree, steps } = await sailing();
+  const phone = await a.device();
+  try {
+    const web = await openRoom(a, tree);
+    await web.session.workspace.setNote(steps.wind, { opened: '', text: 'Buy a rope.' });
+    await a.sync();
+    const phoneRoom = await openRoom(phone, tree);
+    await a.sync();
+    const note = (reading) => reading.roadmap().workspace[steps.wind].note;
+
+    const opened = note(web.reading);
+    await phoneRoom.session.workspace.setNote(steps.wind, { opened: note(phoneRoom.reading), text: 'Buy a rope. Check the weather.' });
+    await a.sync();
+    const shownBeneath = note(web.reading);
+    const taken = await web.session.workspace.setNote(steps.wind, { opened, text: 'Buy a rope. Call Ann.' });
+    await a.sync();
+    const merged = note(web.reading);
+
+    await Promise.all([
+      web.session.workspace.setNote(steps.wind, { opened: merged, text: 'Pack the bag.' }),
+      web.session.workspace.setNote(steps.wind, { opened: 'Pack the bag.', text: 'Pack the bag and a lamp.' }),
+    ]);
+    await a.sync();
+
+    assert.deepEqual({ opened, shownBeneath, taken, merged, twice: [note(web.reading), note(phoneRoom.reading)] }, {
+      opened: 'Buy a rope.', shownBeneath: 'Buy a rope. Check the weather.', taken: true,
+      merged: 'Buy a rope. Check the weather.\n\nCall Ann.', twice: ['Pack the bag and a lamp.', 'Pack the bag and a lamp.'],
+    });
+    web.reading.close();
+    phoneRoom.reading.close();
+  } finally {
+    phone.close();
     a.close();
   }
 });

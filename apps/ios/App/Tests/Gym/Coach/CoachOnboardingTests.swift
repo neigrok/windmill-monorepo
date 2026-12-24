@@ -38,7 +38,7 @@ extension CoachTests {
     CoachTestProtocol.state.withLock { $0 = .init(reply: .stalled) }
     let service = installation(store: InstallationMemoryStore(String(repeating: "a", count: 43)))
     let runtime = try GymModelTests().runtime(installation: service)
-    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime)
     let cache = store()
     let coach = CoachConversation(gym: gym, store: cache)
     coach.activate()
@@ -57,7 +57,7 @@ extension CoachTests {
     CoachTestProtocol.state.withLock { $0 = .init(reply: .http(426, #"{"code":"client-update-required","error":"Update Windmill to keep using Gym."}"#)) }
     do { _ = try await service.request("/v1/ai/installations/current"); Issue.record("Expected update refusal") }
     catch let failure as AiRequestFailure { #expect(failure.status == 426) }
-    for path in ["/v1/gym/coach/onboarding", "/v1/gym/coach/turns"] {
+    for path in ["/gym/v1/coach/onboarding", "/gym/v1/coach/turns"] {
       await #expect(throws: URLError.self) { _ = try await service.request(path) }
     }
     #expect(CoachTestProtocol.state.withLock { $0.requests.map(\.path) } == ["/v1/ai/installations/current"])

@@ -93,7 +93,6 @@ public struct ServerLimits: Sendable, Hashable {
   public var pullMaxScopes = Constants.pullMaxScopes
   public var pullMaxBytes = Constants.pullMaxBytes
   public var liveInlineBytes = Constants.liveInlineBytes
-  public var mergeWorkCells = Constants.mergeWorkCells
 
   public init() {}
 
@@ -177,7 +176,8 @@ struct Touched {
   var createdBy: [ChangeSource] = []
   var written: Set<String> = []
   var superseded: [String: TextState] = [:]
-  var archives: [String: JSON.Object] = [:]
+  // The fields whose older versions this intent forgets (§6.11 step 5).
+  var forgotten: Set<String> = []
 
   var changed: Bool { joined.map { $0.content != locked.row?.content } ?? false }
   var diesHere: Bool { locked.isAlive && joined?.isAlive == false }
@@ -185,6 +185,10 @@ struct Touched {
   func head(of field: String, in row: Row) -> TextHead {
     guard let text = row.texts[field] else { return TextHead(text: "", rev: 0, merged: false) }
     return written.contains(field) ? TextHead(text: text.text, rev: nil, merged: text.merged) : TextHead(text)
+  }
+
+  mutating func forget(_ field: FieldDef, blankedBy texts: [String]) {
+    if field.blankForgets && texts.contains(where: TextWhitespace.isBlank) { forgotten.insert(field.name) }
   }
 }
 
@@ -497,7 +501,7 @@ struct AdmissionRun {
             delta.texts.merge(revived.texts) { $1 }
           }
         case .field(let name): delta.fields[name] = PlannedRegister(before, .server)
-        case .text(let name): delta.replacements[name] = TextReplacement(text(before))
+        case .text(let name): delta.replacements[name] = text(before)
         case .born: preconditionFailure("born is never restored")
         }
         deltas[key] = delta
@@ -564,18 +568,18 @@ struct AdmissionRun {
     for (name, value) in placed.delta.serials { row.serials[name] = value }
     record.joinedFields = row.lattice.fields
     for (name, write) in delta.texts.sorted(by: { $0.key < $1.key }) {
-      try merge(write, into: &row, in: place.scope, field: type.field(name)!, of: &record)
+      let head = record.head(of: name, in: row)
+      let merge = try head.merging(write) { rev in
+        record.forgotten.contains(name) ? nil : state.revisionText(of: row.key, field: name, rev: rev, in: place.scope)
+      }
+      record.forget(type.field(name)!, blankedBy: [write.text, merge.text])
+      if merge.text.utf8.elementsEqual(head.text.utf8) && merge.merged == head.merged { continue }
+      try writeText(merge.text, merged: merge.merged, to: type.field(name)!, of: &row, in: place.scope, touching: &record)
     }
     for (name, replacement) in placed.delta.replacements {
       guard let field = type.field(name), case .text = field.kind else { throw Refusal(.invalid) }
-      if let bounds = field.bounds, bounds.unit.length(of: replacement.text) > bounds.max ?? .max { throw Refusal(.tooLarge) }
-      let head = record.head(of: name, in: row)
-      if head.isCommitted && (!replacement.archiveNonempty || !head.text.isEmpty) {
-        record.superseded[name] = row.texts[name]
-        record.archives[name] = replacement.archive
-      }
-      record.written.insert(name)
-      row.texts[name] = TextState(text: replacement.text, rev: nextSeq(of: place.scope), merged: false)
+      record.forget(field, blankedBy: [replacement])
+      try writeText(replacement, merged: false, to: field, of: &row, in: place.scope, touching: &record)
     }
     if row.lattice.life?.isAlive == false && type.revivable != true {
       row.lattice.fields = [:]
@@ -589,19 +593,14 @@ struct AdmissionRun {
     touched[place] = record
   }
 
-  // §6.11 onto the head this intent has so far; a new head takes its scope's next seq as its rev.
-  func merge(_ write: TextWrite, into row: inout Row, in scope: ScopeKey, field: FieldDef,
-             of record: inout Touched) throws(Refusal) {
-    let head = record.head(of: field.name, in: row)
-    let key = row.key
-    let merged = try TextMerge.merge(head: head, base: write.base, mine: write.text, workCells: admission.limits.mergeWorkCells) { rev in
-      state.revisionText(of: key, field: field.name, rev: rev, in: scope)
-    }
-    if let bounds = field.bounds, bounds.unit.length(of: merged.text) > bounds.max ?? .max { throw Refusal(.tooLarge) }
-    if merged.text.utf8.elementsEqual(head.text.utf8) && merged.merged == head.merged { return }
-    if head.isCommitted { record.superseded[field.name] = row.texts[field.name] }
+  // §6.11 step 4: the new head takes its scope's next seq as its rev, and the head it replaces is kept.
+  func writeText(_ text: String, merged: Bool, to field: FieldDef, of row: inout Row, in scope: ScopeKey,
+                 touching record: inout Touched) throws(Refusal) {
+    if let bounds = field.bounds, bounds.unit.length(of: text) > bounds.max ?? .max { throw Refusal(.tooLarge) }
+
+    if record.head(of: field.name, in: row).isCommitted { record.superseded[field.name] = row.texts[field.name] }
     record.written.insert(field.name)
-    row.texts[field.name] = TextState(text: merged.text, rev: nextSeq(of: scope), merged: merged.merged)
+    row.texts[field.name] = TextState(text: text, rev: nextSeq(of: scope), merged: merged)
   }
 
   // Each changed row as step 13 would store it, text bases and the serial step 11 has yet to give aside, stays within
@@ -641,7 +640,7 @@ struct AdmissionRun {
       joined: Dictionary(uniqueKeysWithValues: joined), declared: declared.union([scope]),
       scopedJoins: Dictionary(grouping: order, by: \.scope).mapValues { places in
         Dictionary(uniqueKeysWithValues: places.compactMap { place in touched[place]?.joined.map { (place.key, $0) } })
-      }, ruleProducts: Set(registry.products.map(\.name)))
+      })
   }
 
   // Every create or update, a command's or an appended one's included, whose parent reference is absent or not alive
@@ -706,6 +705,11 @@ struct AdmissionRun {
   // MARK: - Step 13: apply at the next seq, with counters, spent rows, receipt times, digest and revisions
 
   mutating func apply(_ written: ScopeKey) {
+    for place in order where place.scope == written {
+      let forgotten = touched[place]!.forgotten
+      state.revisions[written]?.removeAll { $0.key == place.key && forgotten.contains($0.field) }
+    }
+
     let changed = order.filter { $0.scope == written && touched[$0]!.changed }
     guard !changed.isEmpty else { return }
     var record = state.scopes[written]!
@@ -715,13 +719,14 @@ struct AdmissionRun {
       let net = netAliveChange(of: type.name, in: written)
       if net != 0 || record.counters[type.name] != nil { record.counters[type.name] = (record.counters[type.name] ?? 0) + net }
     }
-    let superseded = changed.flatMap { place in
-      touched[place]!.superseded.map { field, head in
-        let metadata = touched[place]!.archives[field] ?? [:]
-        return Revision(key: place.key, field: field, rev: head.rev, text: head.text, metadata: metadata)
+    let replaced = changed.flatMap { place in
+      let record = touched[place]!
+      return record.superseded.filter { !record.forgotten.contains($0.key) }.map { field, head in
+        Revision(key: place.key, field: field, rev: head.rev, text: head.text, archivedAt: serverNow)
       }
     }
-    state.revisions[written] = admission.rules.pruneRevisions((state.revisions[written] ?? []) + superseded, archived: superseded, written: rows, serverNow: serverNow, scope: written, product: &state.product).sorted()
+    let held = (state.revisions[written] ?? []) + replaced
+    state.revisions[written] = admission.rules.revisionsKept.kept(of: held, replaced: replaced, serverNow: serverNow).sorted()
     commit(rows, into: written, as: record)
   }
 

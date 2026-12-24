@@ -1,9 +1,7 @@
 use std::collections::BTreeMap;
 
 use sync_core::clock::EpochMs;
-use sync_core::digest::PayloadDigest;
 use sync_core::id::{AccountId, ReplicaId, ScopeKey};
-use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::limits::ADMISSION_READS;
 use sync_core::seq::IntentNumber;
@@ -136,19 +134,24 @@ where
         intent: &Json,
         server_now: EpochMs,
     ) -> Result<Admitted, AdmitError> {
-        let sender = Sender::Replica {
-            replica: *replica,
-            n,
-            digest: PayloadDigest::new(&Canonical::new(intent)),
-        };
-        let admission = Admission::new(caller, sender, server_now);
+        let admission = Admission::numbered(caller, replica, n, intent, server_now);
+        let outcome = self.admit_built(&admission, &FixedIntent::new(intent)).await?;
+        Ok(outcome.into_numbered())
+    }
 
-        match self.admit_built(&admission, &FixedIntent::new(intent)).await? {
-            Outcome::Intent(admitted) => Ok(admitted),
-            Outcome::Request(_) | Outcome::Fault(_) => {
-                unreachable!("a replica's intent is part of no call")
-            }
-        }
+    // A replica's numbered intent refused unread, or the answer it was given before.
+    pub async fn refuse_numbered(
+        &self,
+        caller: &AccountId,
+        replica: &ReplicaId,
+        n: IntentNumber,
+        intent: &Json,
+        refusal: Refusal,
+        server_now: EpochMs,
+    ) -> Result<Admitted, AdmitError> {
+        let admission = Admission::numbered(caller, replica, n, intent, server_now);
+        let outcome = self.refuse(&admission, refusal).await?;
+        Ok(outcome.into_numbered())
     }
 
     // The intent through steps 1 and 2, then its attempts; a panic is a fault, counted under the attempt's gates.

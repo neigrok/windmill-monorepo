@@ -2,10 +2,13 @@ use std::collections::BTreeSet;
 
 use crate::changes::{Change, Changes, NewWorkout};
 use crate::commands::close_stale_workouts::close_stale_workouts;
-use crate::errors::Refusal;
-use crate::ids::{SetId, WorkoutId};
+use crate::commands::log_sets::{LoggedBatch, SetClaim, SetOutcome};
+use crate::errors::{RecordRef, Refusal};
+use crate::ids::{RoutineId, SetId, WorkoutId};
 use crate::intent::Named;
+use crate::movement::Movements;
 use crate::routine::Routine;
+use crate::rules::sets::{SetNumbers, refuse_entered_set};
 use crate::time::EpochMillis;
 use crate::workout::{ClosedBy, Finish, LoggedSet, LoggedWorkout, Span, Workout};
 
@@ -31,6 +34,36 @@ impl ImportWorkout {
             routine,
             sets,
         }
+    }
+
+    // What a door refuses of an import besides: a routine that is not there, and a set no one could log.
+    pub fn refuse_entered(
+        &self,
+        routine: Option<&RoutineId>,
+        claims: &[SetClaim],
+        movements: &Movements,
+    ) -> Result<(), Refusal> {
+        if let (Some(id), Some(routine)) = (routine, &self.routine) {
+            routine.standing(RecordRef::Routine(id.clone()))?;
+        }
+
+        for (set, claim) in self.sets.iter().zip(claims) {
+            claim.refuse_spent(set.id())?;
+            refuse_entered_set(set, movements).map_err(|because| Refusal::SetRefused {
+                set: set.id().clone(),
+                because: Box::new(because),
+            })?;
+        }
+        Ok(())
+    }
+
+    // The sets as they land, each numbered among its movement's in the order they were sent.
+    pub fn logged(&self) -> Result<LoggedBatch, Refusal> {
+        let mut numbers = SetNumbers::default();
+        let sets = self.sets.iter().map(|set| numbers.numbered(set).map(SetOutcome::Created));
+
+        let sets = sets.collect::<Result<Vec<_>, _>>()?;
+        Ok(LoggedBatch::new(self.id.clone(), sets, false))
     }
 
     // `finished` are the finished workouts whose time may cross this one's. One this import closes is not yet among them.

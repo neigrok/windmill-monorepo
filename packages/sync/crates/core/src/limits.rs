@@ -31,7 +31,7 @@ pub const LIVE_INLINE_BYTES: ByteCount = ByteCount::new(65_536);
 pub const KEEPALIVE_BYTES: ByteCount = ByteCount::new(65_536);
 pub const ACCOUNT_ID_BYTES: ByteCount = ByteCount::new(64);
 pub const REQUEST_ID_MAX_BYTES: ByteCount = ByteCount::new(1_024);
-pub const MERGE_WORK_CELLS: usize = 4_194_304;
+pub const MERGE_CHANGES: usize = 2_048;
 
 // The engine's timings, counts and retention.
 pub const HOLD: Duration = Duration::from_millis(9_000);

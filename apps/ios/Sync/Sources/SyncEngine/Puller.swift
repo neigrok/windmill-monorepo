@@ -22,8 +22,8 @@ package enum PullerStep: Sendable, Hashable {
   // Look again now: the replica changed while the request was being built or answered, or an answer handled as a 401
   // answered a token the account has replaced since.
   case again
-  // Nothing to pull (nothing wanted, no replica that pulls, offline, the store held for its composition: §2.4 Product
-  // rails) and no fallback pull ahead, or the caller was cancelled before its turn: wait for a trigger.
+  // Nothing to pull (nothing wanted, no replica that pulls, offline, the store held for its registry: §2.4 One registry
+  // a product) and no fallback pull ahead, or the caller was cancelled before its turn: wait for a trigger.
   case idle
   // Nothing to pull now, in the foreground: wait for a trigger, or `ms` until the fallback pull.
   case fallback(ms: Int64)

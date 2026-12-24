@@ -12,7 +12,7 @@ use crate::seq::Serial;
 
 pub fn check_epoch_ms(value: &Json) -> Result<(), ValueError> {
     if EpochMs::parse(value).is_none() {
-        return Err(ValueError::new(ValueFault::NotEpochMs(value.clone())));
+        return Err(ValueError::new(ValueFault::NotEpochMs(value.kind())));
     }
 
     Ok(())
@@ -20,7 +20,7 @@ pub fn check_epoch_ms(value: &Json) -> Result<(), ValueError> {
 
 pub fn check_serial(value: &Json) -> Result<(), ValueError> {
     if Serial::parse(value).is_none() {
-        return Err(ValueError::new(ValueFault::NotASerial(value.clone())));
+        return Err(ValueError::new(ValueFault::NotASerial(value.kind())));
     }
 
     Ok(())
@@ -131,7 +131,7 @@ impl Registry {
             FieldKind::Ranked(ranks) => {
                 let ranked = value.as_str().is_some_and(|text| ranks.contains_key(text));
                 if !ranked {
-                    return Err(ValueError::new(ValueFault::NotRanked(value.clone())));
+                    return Err(ValueError::new(ValueFault::NotRanked(value.kind())));
                 }
                 Ok(())
             }
@@ -179,12 +179,8 @@ impl Registry {
             return Err(ValueError::new(ValueFault::NotAnObject(arguments.kind())));
         };
 
-        if let Some((unknown, _)) =
-            given.members().iter().find(|(name, _)| command.argument(name).is_none())
-        {
-            return Err(ValueError::new(ValueFault::UnknownArgument(
-                unknown.clone(),
-            )));
+        if given.members().iter().any(|(name, _)| command.argument(name).is_none()) {
+            return Err(ValueError::new(ValueFault::UnknownArgument));
         }
         let absent = command
             .arguments()
@@ -356,12 +352,8 @@ mod tests {
             checks,
             [
                 Ok(()),
-                Err(ValueError::new(ValueFault::NotASerial(
-                    Json::parse(b"0").unwrap()
-                ))),
-                Err(ValueError::new(ValueFault::NotASerial(Json::String(
-                    "seven".into()
-                )))),
+                Err(ValueError::new(ValueFault::NotASerial("a number"))),
+                Err(ValueError::new(ValueFault::NotASerial("a string"))),
             ]
         );
     }

@@ -54,13 +54,13 @@ import GymDomain
 
   // The page is made before the workout and written again after it, so the journal is the room last written to.
   @Test func aSignInFromWhereToStartBringsTheRoomsBackAndOpensTheRoomLastWrittenTo() async throws {
-    let server = JournalModelTransport(), remote = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), remote = try LineageFlowTests().fixture(server)
     try await remote.signIn(server.identity(email: "returning@example.com"))
     remote.journal.type("A page in the account."); remote.journal.done()
     await remote.runtime?.replicas.start(); try await AppScenario.backedUp(remote)
     try await Task.sleep(for: .milliseconds(20))
-    let workout = remote.runner.mint(Session.self)
-    _ = try remote.runner.run(StartSession(id: workout, startedAt: Instant(Date())))
+    let workout = remote.gym.runner.mint(Session.self)
+    _ = try remote.gym.runner.run(StartSession(id: workout, startedAt: Instant(Date())))
     try await AppModelTests().workoutSettled(remote, workout)
     try await Task.sleep(for: .milliseconds(20))
     remote.journal.type("A page in the account, written again after the workout."); remote.journal.done()
@@ -82,7 +82,7 @@ import GymDomain
       try await Task.sleep(for: .milliseconds(25))
     }
     #expect(model.restore == nil && model.selectedRoom == .journal)
-    let account = try #require(model.account), holdings = try #require(model.runtime).replicas.primary.holdings(of: account)
+    let account = try #require(model.account), holdings = try #require(model.runtime).replicas.holdings(of: account)
     #expect(model.restoreLanded(.journal) == holdings["journal"]?.count && model.restoreLanded(.gym) == holdings["gym"]?.count)
     #expect(recorder.entries.withLock { $0.filter { $0.name == "sign_in_restore" }.map(\.properties) } ==
             [["stage": "started"], ["stage": "room_opened"], ["stage": "complete"]])

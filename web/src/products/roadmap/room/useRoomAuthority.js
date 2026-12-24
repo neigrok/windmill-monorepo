@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { confirmDeviceOwner } from '../persistence/LocalTreeRegistry.js';
+import { confirmDeviceOwner } from '../persistence/deviceOwner.js';
 import { useSyncSession } from '../../../platform/sync/react.js';
 
 // Who holds this room, as the shell's account says: the device owner it confirms, and a sign-in on a roadmap that loaded as

@@ -1,6 +1,0 @@
-{
-  "composition": "gym",
-  "registries": [
-    "gym.registry.json"
-  ]
-}

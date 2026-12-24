@@ -14,11 +14,8 @@ import XCTest
   // The phone signed in to the stack's account, on a new chat, since the account keeps the conversation the test before
   // left on screen, reporting to the stack's Sentry; `again` opens the same phone after it was ended.
   func launch(_ arguments: [String] = [], again: Bool = false) throws -> XCUIApplication {
-    let environment = ProcessInfo.processInfo.environment
-    guard let server = environment["WM_COACH_E2E_SERVER"], let session = environment["WM_COACH_E2E_SESSION"],
-          let sentry = environment["WM_COACH_E2E_SENTRY"] else {
-      throw XCTSkip("requires tools/coach-e2e/gym_stack.py")
-    }
+    let told = try stackVariables("WM_COACH_E2E_SERVER", "WM_COACH_E2E_SESSION", "WM_COACH_E2E_SENTRY", from: "tools/coach-e2e/gym_stack.py")
+    let server = told[0], session = told[1], sentry = told[2]
     let app = XCUIApplication()
     app.launchArguments = ["-scenario", "gym-e2e-coach", "-server", server, "-telemetry", "-sentry-dsn", sentry, "-code-file", session,
                            "-AppleLocale", "en_US", "-AppleLanguages", "(en)"] + arguments + (again ? ["-restore-board"] : [])

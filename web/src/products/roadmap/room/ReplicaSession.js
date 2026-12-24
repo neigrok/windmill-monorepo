@@ -9,6 +9,7 @@
 
 import { ActDecision } from '../../../platform/domain-kit/acts.js';
 import { firstGone } from '../../../platform/domain-kit/actions.js';
+import { Draft } from '../../../platform/domain-kit/drafts.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { track as trackEvent } from '../../../telemetry/beacon.js';
 import { REFUSED_CAPACITY } from '../copy.js';
@@ -491,12 +492,11 @@ export class ReplicaSession {
 }
 
 // The owner's workspace of a step on the device's copy (R-3): subtasks and links by the domain's actions, and the note
-// through the kit's one draft of it, saved in place. Nothing here enters the Undo stack, as nothing of the workspace
+// through a draft of it, saved in place. Nothing here enters the Undo stack, as nothing of the workspace
 // does today.
 export class ReplicaWorkspace {
   constructor(session) {
     this.session = session;
-    this.notes = new Map();
   }
 
   get treeId() { return this.session.treeId; }
@@ -531,18 +531,15 @@ export class ReplicaWorkspace {
     this.session.settle([DeleteStepLink(this.treeId, link)], 'workspace');
   }
 
-  // The step's one note draft, opened again while it holds nothing unsaved so it starts from what the replica holds.
-  async setNote(step, text) {
+  // The step's note becomes `text`, typed over the note its field `opened` on, which the save's draft takes as its base: what
+  // another device wrote meanwhile is merged with it. It answers whether the replica took it.
+  async setNote(step, { opened, text }) {
     const scope = RoadmapScopes.overlay(this.treeId);
-    const id = new Id(step, StepNote);
-    const held = this.notes.get(step);
-    const open = held?.isDirty ? held : this.session.runner.openOrNew(StepNote, id, new StepNoteValue(id), scope);
-    const draft = open.edit((note) => new StepNoteValue(note.id, text));
-    this.notes.set(step, draft);
-    const { result, draft: after } = await this.session.runner.save(draft, RoadmapRefusals, scope);
-    if (this.notes.get(step) === draft) this.notes.set(step, after);
+    const draft = Draft.opening(new StepNoteValue(new Id(step, StepNote), opened), scope).edit((note) => new StepNoteValue(note.id, text));
+    const { result } = await this.session.runner.save(draft, RoadmapRefusals, scope);
     if (result.kind === 'failed') this.session.report('roadmap-replica-write', result.error, { write: 'note' });
     if (result.kind === 'refused') this.session.refused(result.refusal, 'note');
     if (result.kind === 'saved' && result.receipt) await this.session.release(result.receipt.gestureId);
+    return result.kind === 'saved';
   }
 }

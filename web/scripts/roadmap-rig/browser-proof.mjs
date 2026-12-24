@@ -59,7 +59,7 @@ export async function evalJson(cdp, expression) {
 }
 
 // A roadmap's session as the server answers it, through the sync engine, which pulls the roadmap's `tree/<id>` scope and
-// follows it on `/v1/sync/live`.
+// follows it on `/roadmap/v1/sync/live`.
 export function installRoadmapObserver({ origins = [location.origin] } = {}) {
   if (!/^https?:$/.test(location.protocol) || self !== top) return;
   if (window.__roadmapProof) return;
@@ -77,7 +77,7 @@ export function installRoadmapObserver({ origins = [location.origin] } = {}) {
   window.fetch = async (resource, options) => {
     const response = await NativeFetch(resource, options);
     const request = resource instanceof Request ? resource : null;
-    if ((options?.method ?? request?.method) === 'POST' && observed(request?.url ?? String(resource), '/v1/sync/pull') && response.ok) {
+    if ((options?.method ?? request?.method) === 'POST' && observed(request?.url ?? String(resource), '/roadmap/v1/sync/pull') && response.ok) {
       response.clone().json().then(({ as, pages }) => {
         for (const page of Array.isArray(pages) ? pages : []) {
           const treeId = treeOf(page?.scope);
@@ -93,7 +93,7 @@ export function installRoadmapObserver({ origins = [location.origin] } = {}) {
   window.WebSocket = class extends NativeWebSocket {
     constructor(...args) {
       super(...args);
-      this.proofLive = observed(this.url, '/v1/sync/live');
+      this.proofLive = observed(this.url, '/roadmap/v1/sync/live');
       if (!this.proofLive) return;
       this.addEventListener('message', (event) => {
         let frame;
@@ -173,8 +173,8 @@ export async function installReadOnlyGuard(context, { origins, sentryHosts = [] 
       await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
       return;
     }
-    // The sync engine's pull is a read that posts the scopes it asks for, so it passes like a GET.
-    const pull = firstParty && request.method() === 'POST' && url.pathname === '/v1/sync/pull';
+    // A product's pull is a read that posts the scopes it asks for, so it passes like a GET.
+    const pull = firstParty && request.method() === 'POST' && /^\/(roadmap|gym|journal)\/v1\/sync\/pull$/.test(url.pathname);
     // Routing sees the initial request, so an external mutation must not escape through a 307/308 redirect.
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method()) && !pull) {
       evidence.writes.push({ kind: firstParty ? 'http-mutation' : 'external-http-mutation' });

@@ -1,5 +1,5 @@
 // refusal/*.json (§7.7): refusals of sent entries, with the responses the reference server gives. A
-// refusal folds its dependents into one notice; clock-skew and base-unknown recover automatically.
+// refusal folds its dependents into one notice; clock-skew, base-unknown and out-of-turn recover automatically.
 
 import assert from 'node:assert/strict';
 import { PullFaults } from '../client/puller.js';
@@ -9,8 +9,8 @@ import { bodyBytes, intentDigest } from '../core/wire.js';
 import { pull } from '../server/pull.js';
 import { push } from '../server/push.js';
 import { ServerState } from '../server/state.js';
-import { OTHER, overlayScope, product, productScope, registry, registryAt, row, serverState, st, treeScope, withOrigin } from './fixtures.js';
-import { runSteps, settle, stepsVector } from './steps.js';
+import { OTHER, overlayScope, product, productScope, registry, row, serverState, st, treeScope, withOrigin } from './fixtures.js';
+import { helloStep, runSteps, settle, stepsVector } from './steps.js';
 
 const REPLICA = 'rp_00000000000000000000000000000001';
 const BOARD = 'b_00000001';
@@ -30,19 +30,30 @@ class ServerScript {
     return this;
   }
 
-  push(deviceNow) {
-    return this.add({ op: 'push', deviceNow });
+  push(deviceNow, extra = {}) {
+    return this.add({ op: 'push', deviceNow, ...extra });
   }
 
   // Answers the request of the last push step with the server's response, received at tRecv. With
   // `dieAfter`, the process dies once that many of its results are recorded.
-  respond({ serverNow, budget, tRecv = serverNow, dieAfter }) {
+  respond({ serverNow, tRecv = serverNow, dieAfter, ...given }) {
+    const { response, index } = this.serve({ serverNow, ...given });
+    return this.add({ op: 'pushResponse', response, deviceNow: tRecv, tSend: this.input.steps[index].deviceNow, tRecv, ...(dieAfter === undefined ? {} : { dieAfter }) });
+  }
+
+  // Serves the request of the last push step, whose answer never arrives.
+  loseAnswer({ serverNow }) {
+    this.serve({ serverNow });
+    return this;
+  }
+
+  serve({ serverNow, budget }) {
     const out = runSteps(this.input);
     const index = this.input.steps.map((step) => step.op).lastIndexOf('push');
     const request = out.returns[index];
     const pushed = push({ state: this.server, registry, product, account: 'A', request, serverNow, budget });
     this.server = pushed.state;
-    return this.add({ op: 'pushResponse', response: pushed.response, deviceNow: tRecv, tSend: this.input.steps[index].deviceNow, tRecv, ...(dieAfter === undefined ? {} : { dieAfter }) });
+    return { response: pushed.response, index };
   }
 
   pushRound({ deviceNow, serverNow = deviceNow, budget, tRecv = deviceNow }) {
@@ -438,7 +449,7 @@ function restamps() {
   ];
 }
 
-// §7.7 step 1.5: a born no unacked entry wrote and no server checked. A start whose receipt names a run
+// §7.7 step 1.4: a born no unacked entry wrote and no server checked. A start whose receipt names a run
 // that is gone is replayed: its `ok` writes nothing, so its map leaves the prediction's born, from a clock
 // SKEW fast, in a queued write of the run. Its clock-skew recovery lowers that born to the recovered
 // clock's reading, and the write lands on the server's merits. A born whose source is a sent command's
@@ -555,7 +566,7 @@ function baseUnknowns() {
       [`tree:${BOARD}`]: TAGS,
       [`acct:A/overlay/${BOARD}`]: [mark('draft three', 5)],
     },
-    revisions: { [`acct:A/overlay/${BOARD}`]: [{ t: 'mark', id: 'oak', field: 'memo', rev: 4, text: 'draft two' }] },
+    revisions: { [`acct:A/overlay/${BOARD}`]: [{ t: 'mark', id: 'oak', field: 'memo', rev: 4, text: 'draft two', archivedAt: 4000 }] },
   });
   const stale = new ServerScript({ device: device({ [OVERLAY]: [mark('draft one', 3)] }), server: overlayServer })
     .add(commitStep(OVERLAY, [{ op: 'write', t: 'mark', id: 'oak', x: { memo: 'draft one, edited' } }], undefined, 5000))
@@ -564,13 +575,32 @@ function baseUnknowns() {
     .add(commitStep(OVERLAY, [{ op: 'write', t: 'mark', id: 'oak', x: { memo: 'draft one, edited' } }], undefined, 5000))
     .pushRound({ deviceNow: 5001 })
     .pushRound({ deviceNow: 5002 });
+  const cut = new ServerScript({ device: device({ [OVERLAY]: [mark('draft one', 3)] }), server: overlayServer })
+    .add(commitStep(OVERLAY, [{ op: 'write', t: 'mark', id: 'oak', x: { memo: 'draft one, edited' } }], undefined, 5000))
+    .add(commitStep(OVERLAY, [{ op: 'write', t: 'mark', id: 'oak', x: { memo: 'draft one' } }], undefined, 5001))
+    .pushRound({ deviceNow: 5002, budget: 1 })
+    .pushRound({ deviceNow: 5003 });
+  const outgrown = new ServerScript({ device: device({ [OVERLAY]: [mark('draft one', 3)] }), server: overlayServer })
+    .add(commitStep(OVERLAY, [{ op: 'write', t: 'mark', id: 'oak', x: { memo: 'quite a long line put before a draft one' } }], undefined, 5000))
+    .add(commitStep(OVERLAY, [{ op: 'write', t: 'mark', id: 'oak', x: { memo: 'short draft one' } }], undefined, 5001))
+    .pushRound({ deviceNow: 5002 })
+    .pushRound({ deviceNow: 5003 });
   const kept = new ServerScript({ device: device({ [OVERLAY]: [mark('draft two', 4)] }), server: overlayServer })
     .add(commitStep(OVERLAY, [{ op: 'write', t: 'mark', id: 'oak', x: { memo: 'draft two, edited' } }], undefined, 5000))
     .pushRound({ deviceNow: 5001 });
+  const behind = new ServerScript({ device: device({ [OVERLAY]: [mark('draft three', 5)] }), server: overlayServer })
+    .add(commitStep(OVERLAY, [{ op: 'write', t: 'mark', id: 'oak', f: { done: true }, x: { memo: { text: 'my draft three', from: 'draft three' } } }], undefined, skewed(5000)))
+    .add(commitStep(OVERLAY, [{ op: 'write', t: 'mark', id: 'oak', x: { memo: { text: 'draft three again', from: 'draft three' } } }], undefined, skewed(5001)))
+    .push(skewed(5002))
+    .respond({ serverNow: 5002, tRecv: skewed(5003) })
+    .pushRound({ deviceNow: skewed(5004), serverNow: 5010, tRecv: skewed(5005) });
   return [
     stale.vector('base-unknown switches every text base to the text it was edited from and returns the entry to ready'),
     again.vector('the recovered entry is numbered again and merges on its text base'),
+    cut.vector('a later write the cut response left unanswered goes again after the recovered one, so the word it took out stays out'),
+    outgrown.vector('a later write waits for the recovered one no longer than one push: that one is refused for good, and this one lands'),
     kept.vector('a base rev the server still keeps merges without recovery'),
+    behind.vector('a write answered out-of-turn goes again as it was written, after the one before it'),
   ];
 }
 
@@ -594,7 +624,7 @@ function restoredDeletes() {
     const recovered = runSteps(script.input).device.replicas[0];
     assert.equal(recovered.meta.serverEpoch, 'ep-2', `${first}: learn the restore before retrying`);
     assert.deepEqual(recovered.outbox.map(({ state }) => state), Array(5).fill('ready'), `${first}: retain every owed intent`);
-    script.add({ op: 'engineStart', deviceNow: 5011 }).pushRound({ deviceNow: 5020 })
+    script.add({ op: 'engineStart', deviceNow: 5011 }, helloStep(5011)).pushRound({ deviceNow: 5020 })
       .pullRound({ deviceNow: 5030, scopes: ['self/probe'] });
     const vector = script.vector(`restore learned from ${first} replays acknowledged creates before offline edits and deletes, across restart`);
     const final = vector.expect.device.replicas[0];
@@ -743,7 +773,7 @@ function restoredJoinedDeletes() {
     script.server = new ServerState(mode === 'retained-target' ? { ...backup, epoch: 'ep-2' } : empty('ep-2'));
     if (first === 'pull') script.pullRound({ deviceNow: 5010, scopes: [scope] });
     else script.pushRound({ deviceNow: 5010 });
-    script.add({ op: 'engineStart', deviceNow: 5011 }).pushRound({ deviceNow: 5020 }).pushRound({ deviceNow: 5030 });
+    script.add({ op: 'engineStart', deviceNow: 5011 }, helloStep(5011)).pushRound({ deviceNow: 5020 }).pushRound({ deviceNow: 5030 });
     const replay = runSteps(script.input).returns.filter((result) => result?.intents).at(-1);
     assert.equal(replay.intents[0].cmd.args.id, mode === 'retained-target' ? 'run00001' : 'run00002',
       'later joined commands must reuse the first recovered target rather than recreate their own aliases');
@@ -765,7 +795,7 @@ function acceptedRestoreResult() {
       predict: [{ op: 'delete', t: 'run', id: 'run00001' }] }, 5000),
     { op: 'push', deviceNow: 5001 },
     { op: 'pushResponse', deviceNow: 5002, response: { status: 200, body: { as: 'A', epoch: 'ep-2', serverTime: 5002, lastN: 1, results: [{ n: 1, s: 'ok', seq: 2, write: [] }] } } },
-    { op: 'engineStart', deviceNow: 5003 }, { op: 'push', deviceNow: 5004 }],
+    { op: 'engineStart', deviceNow: 5003 }, helloStep(5003), { op: 'push', deviceNow: 5004 }],
   });
   const final = vector.expect.device.replicas[0];
   assert.equal(final.outbox[0].state, 'acked', 'a known successful removal must not become a fresh command');
@@ -781,7 +811,7 @@ function transports() {
   const answer = (status, body, deviceNow) => ({ op: 'pushResponse', deviceNow, tSend: deviceNow - 10, tRecv: deviceNow, response: { status, body } });
   const base = () => device(CLIENT_PROBE);
   const reading = (wall, mono, boot = 'boot-1') => ({ wall, mono, boot });
-  const hello = (deviceNow, send, recv, serverTime) => ({ op: 'hello', deviceNow, send, recv, response: { status: 200, body: { ...at(serverTime), schema: 2, minSchema: 2 } } });
+  const hello = (deviceNow, send, recv, serverTime) => ({ op: 'hello', deviceNow, send, recv, response: { status: 200, body: { ...at(serverTime), schema: 2, minSchema: 2, registry: 'probe' } } });
   // A replica that has never heard the server's epoch pushes three creates, and dies after the first
   // result; the server is then restored from a backup taken before the push, under a new epoch.
   const empty = (epoch) => serverState({ epoch, scopes: { 'acct:A/probe': productScope('A') } });
@@ -791,7 +821,7 @@ function transports() {
     .add(...['card0001', 'card0002', 'card0003'].map((id, k) => commitStep('self/probe', [newCard(id)], undefined, 5000 + k)))
     .push(5003)
     .respond({ serverNow: 5010, dieAfter: 1 })
-    .add({ op: 'engineStart', deviceNow: 5020 });
+    .add({ op: 'engineStart', deviceNow: 5020 }, helloStep(5020));
   unknownEpoch.server = new ServerState(empty('ep-2'));
   return [
     stepsVector('a one-intent 400 refuses the entry invalid with a notice, rewinds nextN to its n and emits sync-push-malformed', {
@@ -836,58 +866,37 @@ function transports() {
     }),
     stepsVector('a hello served as anonymous pauses a bound replica and still takes an offset sample', {
       device: base(),
-      steps: [{ op: 'hello', deviceNow: 5030, tSend: 5010, tRecv: 5030, response: { status: 200, body: { ...at(9020), as: null, schema: 2, minSchema: 2 } } }],
+      steps: [{ op: 'hello', deviceNow: 5030, tSend: 5010, tRecv: 5030, response: { status: 200, body: { ...at(9020), as: null, schema: 2, minSchema: 2, registry: 'probe' } } }],
     }),
     ...(() => {
-      const recorded = stepsVector('a hello served as the account records the schema it advertises', {
-        device: base(),
-        steps: [{ op: 'hello', deviceNow: 5030, response: { status: 200, body: { ...at(5030), schema: 14, minSchema: 2 } } }],
-      });
-      const forgotten = stepsVector('a hello handled as a 401 forgets the schema an earlier hello recorded', {
-        device: recorded.expect.device,
-        steps: [{ op: 'hello', deviceNow: 5040, response: { status: 401, body: { ...at(5040), as: null, error: 'unauthenticated' } } }],
-      });
-      assert.equal(recorded.expect.device.replicas[0].meta.serverSchema, 14);
-      assert.deepEqual([forgotten.expect.device.replicas[0].meta.serverSchema, forgotten.expect.device.replicas[0].meta.authPaused], [undefined, true]);
-      return [recorded, forgotten];
-    })(),
-    ...(() => {
-      const naming = (composition, schema, as = 'A') => ({ op: 'hello', deviceNow: 5030, tSend: 5010, tRecv: 5030, response: { status: 200,
-        body: { ...at(9020), as, schema, minSchema: registryAt(schema).minVersion, ...(composition === undefined ? {} : { composition }) } } });
-      const unauthenticated = { op: 'hello', deviceNow: 5030, tSend: 5010, tRecv: 5030,
-        response: { status: 401, body: { ...at(9020), as: null, error: 'unauthenticated' } } };
+      const naming = (served, as = 'A') => ({ op: 'hello', deviceNow: 5030, tSend: 5010, tRecv: 5030, response: { status: 200,
+        body: { ...at(9020), as, schema: 2, minSchema: 2, ...(served === undefined ? {} : { registry: served }) } } });
+      const answering = (status, error, extra = {}) => ({ op: 'hello', deviceNow: 5030, tSend: 5010, tRecv: 5030,
+        response: { status, body: { serverTime: 9020, epoch: 'ep-1', ...extra, error } } });
+      const push = { op: 'push', deviceNow: 5040 };
       const pull = { op: 'pull', deviceNow: 5040 };
-      const missing = stepsVector('from composition version 17 a replica stops on a hello that names no composition, and applies nothing of it', {
-        device: base(), version: 17, steps: [naming(undefined, 17)],
+      const missing = stepsVector('a replica stops on a hello that names no registry, and applies nothing of it', {
+        device: base(), steps: [naming(undefined)],
       });
-      const mismatched = stepsVector('from composition version 17 a replica stops on a hello that names another composition, applies nothing of it, and pulls nothing', {
-        device: base(), version: 17, steps: [naming('windmill', 17), pull],
+      const mismatched = stepsVector('a replica stops on a hello that names another registry, applies nothing of it, and pulls nothing', {
+        device: base(), steps: [naming('gym'), pull],
       });
-      const cleared = stepsVector('a stopped replica pushes and pulls nothing until a hello names its composition, which clears the stop', {
-        device: base(), version: 17,
-        steps: [rename('card0001', 'One', 5000), naming('windmill', 17), { op: 'push', deviceNow: 5040 }, pull, naming('probe', 17), { op: 'push', deviceNow: 5040 }, pull],
+      const cleared = stepsVector('a stopped replica pushes and pulls nothing until a hello names its registry, which clears the stop', {
+        device: base(), steps: [rename('card0001', 'One', 5000), naming('gym'), push, pull, naming('probe'), push, pull],
       });
-      const servedAsAnother = stepsVector('from composition version 17 a hello served as another principal that names another composition stops the replica, and pauses nothing', {
-        device: base(), version: 17, steps: [naming('windmill', 17, 'B')],
+      const servedAsAnother = stepsVector('a hello served as another principal that names another registry stops the replica, and pauses nothing', {
+        device: base(), steps: [naming('gym', 'B')],
       });
-      const refused = stepsVector('from composition version 17 a 401 hello stops nothing: it names no composition, and pauses the replica', {
-        device: base(), version: 17, steps: [unauthenticated],
+      const refused = stepsVector('a 401 hello stops nothing: it names no registry, and pauses the replica', {
+        device: base(), steps: [answering(401, 'unauthenticated', { as: null })],
       });
-      const named = stepsVector('from composition version 17 a replica takes a hello that names its own composition', {
-        device: base(), version: 17, steps: [naming('probe', 17)],
+      const awaited = stepsVector('an engine start pushes and pulls nothing until a hello names its registry, and a hello of another status keeps it waiting', {
+        device: base(), actors: ['r_cccccccccccc'],
+        steps: [rename('card0001', 'One', 5000), { op: 'engineStart', deviceNow: 5001 }, push, pull, answering(503, 'unavailable'), push, pull, naming('probe'), push, pull],
       });
-      const below = stepsVector('below composition version 17 a replica reads no composition: a hello naming another is taken', {
-        device: base(), version: 16, steps: [naming('windmill', 16)],
-      });
-      const unavailable = { op: 'hello', deviceNow: 5030, tSend: 5010, tRecv: 5030,
-        response: { status: 503, body: { serverTime: 9020, epoch: 'ep-1', error: 'unavailable' } } };
-      const awaited = stepsVector('from composition version 17 an engine start pushes and pulls nothing until a hello names its composition, and a hello of another status keeps it waiting', {
-        device: base(), version: 17, actors: ['r_cccccccccccc'],
-        steps: [rename('card0001', 'One', 5000), { op: 'engineStart', deviceNow: 5001 }, { op: 'push', deviceNow: 5040 }, pull,
-          unavailable, { op: 'push', deviceNow: 5040 }, pull, naming('probe', 17), { op: 'push', deviceNow: 5040 }, pull],
-      });
-      const mismatch = { stopped: 'composition-mismatch', expected: 'probe', served: 'windmill' };
-      assert.deepEqual(missing.expect.returns, [{ stopped: 'composition-missing', expected: 'probe' }]);
+
+      const mismatch = { stopped: 'registry-mismatch', expected: 'probe', served: 'gym' };
+      assert.deepEqual(missing.expect.returns, [{ stopped: 'registry-missing', expected: 'probe' }]);
       assert.deepEqual(mismatched.expect.returns, [mismatch, null]);
       assert.deepEqual(cleared.expect.returns.slice(1, 5), [mismatch, null, null, null]);
       assert.ok(cleared.expect.returns[5] !== null && cleared.expect.returns[6] !== null, 'a cleared stop pushes and pulls');
@@ -895,10 +904,9 @@ function transports() {
       assert.deepEqual(refused.expect.returns, [null]);
       assert.equal(refused.expect.device.replicas[0].meta.authPaused, true);
       for (const stopped of [missing, mismatched, servedAsAnother]) assert.deepEqual(stopped.expect.device.replicas[0].meta, base().replicas[0].meta);
-      for (const taken of [named, below]) assert.equal(taken.expect.device.replicas[0].meta.serverOffsetMs, 4000);
       assert.deepEqual(awaited.expect.returns.slice(2, 8), [null, null, null, null, null, null]);
-      assert.ok(awaited.expect.returns[8] !== null && awaited.expect.returns[9] !== null, 'a hello naming the composition ends the wait');
-      return [missing, mismatched, cleared, servedAsAnother, refused, named, below, awaited];
+      assert.ok(awaited.expect.returns[8] !== null && awaited.expect.returns[9] !== null, 'a hello naming the registry ends the wait');
+      return [missing, mismatched, cleared, servedAsAnother, refused, awaited];
     })(),
     stepsVector('a 409 re-identifies after taking an offset sample, and the instance takes a new actor', {
       device: base(),
@@ -947,7 +955,7 @@ function transports() {
     }),
     stepsVector('hello takes an offset sample', {
       device: base(),
-      steps: [{ op: 'hello', deviceNow: 5030, tSend: 5010, tRecv: 5030, response: { status: 200, body: { ...at(9020), schema: 2, minSchema: 2 } } }],
+      steps: [{ op: 'hello', deviceNow: 5030, tSend: 5010, tRecv: 5030, response: { status: 200, body: { ...at(9020), schema: 2, minSchema: 2, registry: 'probe' } } }],
     }),
     stepsVector('re-identify mints a replica id, restarts n at 1 and returns sent entries to ready, and the instance takes a new actor', {
       device: base(),
@@ -960,9 +968,20 @@ function transports() {
       .add(rename('card0001', 'One', 5000), rename('card0002', 'Two', 5001), rename('card0003', 'Three', 5002))
       .push(5003)
       .respond({ serverNow: 5010, dieAfter: 1 })
-      .add({ op: 'engineStart', deviceNow: 5020 })
+      .add({ op: 'engineStart', deviceNow: 5020 }, helloStep(5020))
       .pushRound({ deviceNow: 5030 })
       .vector('a process death between result batches keeps the results recorded; the rest stay sent and ackThrough holds, and the resend is answered from the stored results'),
+    new ServerScript({ device: base(), server: server() })
+      .add(rename('card0001', 'One', 5000), rename('card0002', 'Two', 5001), rename('card0003', 'Three', 5002))
+      .push(5003)
+      .loseAnswer({ serverNow: 5010 })
+      .push(5020, { limit: 1 })
+      .respond({ serverNow: 5030 })
+      .push(5040)
+      .loseAnswer({ serverNow: 5050 })
+      .push(5060)
+      .respond({ serverNow: 5070 })
+      .vector('a push of fewer entries than the server holds results for moves ackThrough to the last result its answer carries, not to lastN, so the rest are answered from the stored results however many answers are lost'),
     unknownEpoch.pullRound({ deviceNow: 5030, scopes: ['self/probe'] })
       .pushRound({ deviceNow: 5040 })
       .vector('a replica with no epoch takes the answer\'s in its first result batch: after a death between batches, a pull from a restored server of another epoch changes epoch, and the entry acked before the restore returns to ready and is sent again'),

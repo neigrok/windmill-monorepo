@@ -65,6 +65,8 @@ public struct RoadmapServerRules: ServerRules {
     }
     guard context.scope == account else { return [] }
     switch command?.name {
+    case "roadmap.createRoadmap"?:
+      return [ScopeKey(.tree(command?.string("tree") ?? ""))]
     case "roadmap.createSubtree"?:
       let (tree, step, subtree) = (command?.string("tree") ?? "", command?.string("step") ?? "", command?.string("subtree") ?? "")
       keys.formUnion([ScopeKey(.tree(tree)), ScopeKey(.tree(subtree)), context.overlay(of: tree)])
@@ -107,14 +109,12 @@ public struct RoadmapServerRules: ServerRules {
     return !Roadmaps(context.storedRows("tree", in: context.scope)).owned(by: place).isEmpty
   }
 
-  public func keptRevisions(_ revisions: [Revision]) -> [Revision] {
-    Revision.latestOfEachField(revisions)
-  }
-
   // MARK: Commands
 
   public func run(_ command: CheckedCommand, in context: RuleContext) throws -> CommandOutcome {
     switch command.name {
+    case "roadmap.createRoadmap":
+      return try createRoadmap(command, in: context)
     case "roadmap.createSubtree":
       return try createSubtree(RoadmapPlace(tree: command.string("tree"), step: command.string("step")), root: command.string("root"),
                                subtree: command.string("subtree"), in: context)
@@ -132,6 +132,39 @@ public struct RoadmapServerRules: ServerRules {
     default:
       throw Refusal(.invalid)
     }
+  }
+
+  // A root whole, as a server door makes one in one intent: its `tree` record, in `folder` where one is named, and into its
+  // scope its meta's `title` and the `kinds` it is born with. A folder deleted elsewhere is taken as any filing takes it,
+  // reading as no folder.
+  func createRoadmap(_ command: CheckedCommand, in context: RuleContext) throws -> CommandOutcome {
+    let id = command.string("tree")
+    let key = RecordKey("tree", RecordID(id))
+    guard case .none = context.idState(of: key) else { throw Refusal(.idTaken) }
+
+    let folder = command.args["folder"]
+    var record: JSON.Object = ["t": "tree", "id": .string(id), "born": .null, "life": ["alive", .null]]
+    record["f"] = folder.map { ["folder": [$0, .null]] }
+    let meta: JSON = ["t": "meta", "id": "meta", "f": ["title": [.string(command.string("title")), .null]]]
+    let kinds = try (command.args["kinds"] ?? []).asArray().map { (kind: JSON) throws -> JSON in
+      let values = try kind.asObject()
+      return Self.bornKind(try values.member("id").asString(), values.members.filter { $0.key != "id" })
+    }
+
+    let planted = ScopeKey(.tree(id))
+    let seeded = try ([meta] + kinds).map { (delta: JSON) throws -> PlannedDelta in
+      try Self.delta(delta, in: planted, from: .command, context: context)
+    }
+    return CommandOutcome(
+      deltas: [try Self.delta(.object(record), in: context.scope, from: .command, context: context)],
+      write: [WriteClaim(key: key, born: .minted, fields: folder == nil ? [] : ["folder"])], product: context.product,
+      into: [planted: seeded])
+  }
+
+  // A kind a roadmap or a subtree is born with, each of its values unstamped.
+  static func bornKind(_ id: String, _ values: [(key: String, value: JSON)]) -> JSON {
+    let fields = JSON.Object(uniqueKeysWithValues: values.map { ($0.key, [$0.value, .null]) })
+    return ["t": "kind", "id": .string(id), "born": .null, "life": ["alive", .null], "f": .object(fields)]
   }
 
   // §4 a subtree under a step: its `tree` record with its place, its meta and genesis kinds, and the step's `branch`. A step
@@ -176,12 +209,7 @@ public struct RoadmapServerRules: ServerRules {
       "root": [.string(root), .null], "parent": [place.json, .null], "depth": [JSON(depth(under: place.tree, in: context)), .null],
       "reach": [Self.value(holderMeta, "reach") ?? "private", .null],
     ]]
-    let kinds: [JSON] = Self.genesisKinds.map { (kind: (id: String, values: JSON.Object)) -> JSON in
-      let fields = JSON.Object(uniqueKeysWithValues: kind.values.members.map { (member: (key: String, value: JSON)) -> (String, JSON) in
-        (member.key, [member.value, .null])
-      })
-      return ["t": "kind", "id": .string(kind.id), "born": .null, "life": ["alive", .null], "f": .object(fields)]
-    }
+    let kinds = Self.genesisKinds.map { Self.bornKind($0.id, $0.values.members.map { ($0.key, $0.value) }) }
     var branch: JSON.Object = ["t": "node", "id": .string(place.step), "f": ["branch": [.string(subtree), .null]]]
     branch["born"] = node?["born"]
     if !Self.isPresent(node) { branch["life"] = ["alive", .null] }
@@ -291,9 +319,13 @@ public struct RoadmapServerRules: ServerRules {
     let after = change.after.json
     switch change.key.type {
     case "tree":
-      // Only a root is deleted by a person: a subtree goes with the step that owns it.
-      guard context.origin.isReplica, Self.died(original, after), Self.value(original, "parent") != nil else { return }
-      if context.deltas.contains(where: { $0.key == change.key && $0.life?.state == .dead }) { throw Refusal("not-a-root") }
+      // Only a root is deleted by a person: a subtree goes with the step that owns it. Only a root takes a folder: a subtree
+      // is where its step is.
+      guard Self.value(original ?? after, "parent") != nil else { return }
+      let written = context.deltas.filter { $0.key == change.key }
+      let deleted = context.origin.isReplica && Self.died(original, after) && written.contains { $0.life?.state == .dead }
+      let filed = written.contains { delta in delta.fields["folder"].map { $0.value != .null } ?? false }
+      if deleted || filed { throw Refusal("not-a-root") }
     case "meta":
       // Only a root has a visibility; the owner's guide replaces one a fork inherited, unless the same intent says it is
       // inherited.

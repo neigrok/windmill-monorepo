@@ -81,6 +81,7 @@ extension RoadmapEntry {
     return key == LandingNote.key(of: minted) ? LandingNote.key(of: joined) : key
   }
 
+  // Two rows under one key become one: of two drafts neither loses a word, those of the row that stood there first.
   public static let mergeDeviceRow: DeviceRowMerge = { product, key, kept, moved in
     guard product == "roadmap" else { return kept }
     if key.hasPrefix(StepDrafts.keyPrefix) { return StepDrafts(row: kept).joining(StepDrafts(row: moved)).json ?? kept }
@@ -88,6 +89,22 @@ extension RoadmapEntry {
     guard key.hasPrefix(LandingNote.keyPrefix) else { return kept }
     let note = LandingNote(row: moved)
     return LandingNote(row: kept).adding(nodes: note.nodes, edges: note.edges, revived: note.revived, names: note.names).json
+  }
+
+  // Engine §7.10 Add: the rows written signed out join the account's, each of the two under one key as `mergeDeviceRow` joins
+  // them. It always answers, so no draft stops a sign-in.
+  public static let adoptDeviceRows: DeviceRowAdoption = { product, incoming, kept in
+    guard product == "roadmap" else { return nil }
+    return incoming.members.reduce(into: kept) { rows, row in
+      rows[row.key] = kept[row.key].map { mergeDeviceRow(product, row.key, $0, row.value) } ?? row.value
+    }
+  }
+
+  // The words of two drafts of one text: those that stood first, and the other's after a blank line; one of them where they
+  // are equal.
+  static func joinedWords(_ first: String, _ after: String) -> String {
+    if TextSpec.isBlank(first) || first == after { return after }
+    return TextSpec.isBlank(after) ? first : "\(first)\n\n\(after)"
   }
 
   // The device's rows that hold words a person has not confirmed, of a step or to Coach: a sign-out counts each and asks

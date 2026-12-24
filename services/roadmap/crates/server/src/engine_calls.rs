@@ -1,141 +1,64 @@
 use std::sync::Arc;
 
-use actions::calls::{CallPlace, PlannedCalls, ServerCalls};
+use actions::calls::{PlannedCalls, ServerCalls};
 use actions::errors::CallFailure;
-use binding::binding::{RoadmapElsewhere, RoadmapProjection};
+use binding::binding::RoadmapProjection;
 use binding::calls::built::{BuiltAdmits, BuiltCall, CallAnswer};
 use binding::calls::planned::{CallProgress, PlannedAdmits, PlannedCall, PlannedRefusal};
 use binding::codec::RecordCodec;
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
 use binding::rules::RoadmapRules;
 use domain::ids::{AccountId, RequestId};
+use service_shell::engine::calls::ToolCalls;
+use service_shell::engine::turns::AccountTurns;
+use service_shell::errors::Unturned;
+use service_shell::host::HostEngine;
 use storage::activity::PgActivity;
 use storage::batch::PgBatchWriter;
 use storage::forks::PgForks;
 use sync_core::id::AccountId as EngineAccount;
-use sync_core::json::Json;
-use sync_http::allowance::Allowance;
-use sync_http::errors::ShareRefusal;
-use sync_postgres::store::PgStore;
-use sync_server::admission::result::Admitted;
-use sync_server::client::Client;
-use sync_server::engine::Engine;
-use sync_server::errors::{CallError, EngineRefusal};
-use sync_server::ports::call::CallAdmits;
-use sync_server::ports::inverse::Inverses;
-use sync_server::ports::product::{Commands, Elsewhere, Projection, Rules};
-use sync_server::ports::runtime::Runtime;
-use sync_server::ports::store::Store;
-use sync_server::runtimes::TokioRuntime;
-use sync_server::threads::EngineThreads;
-
-// The engine's admitting of one call's admits, under its request where it has one: the work `EngineCalls` runs.
-pub trait ToolCalls: Send + Sync + 'static {
-    type Storage;
-
-    fn call<A: CallAdmits<Self::Storage>>(
-        &self,
-        caller: &EngineAccount,
-        request: Option<&str>,
-        tool: &str,
-        args: &Json,
-        admits: &A,
-    ) -> impl Future<Output = Result<Admitted, CallError>> + Send;
-}
-
-impl<S, R, C, I, E, P, Rt> ToolCalls for Engine<S, R, C, I, E, P, Rt>
-where
-    S: Store + 'static,
-    R: Rules<S::ProductStorage> + 'static,
-    C: Commands<S::ProductStorage> + 'static,
-    I: Inverses<S::ProductStorage> + 'static,
-    E: Elsewhere<S::ProductStorage> + 'static,
-    P: Projection<S::ProductStorage> + 'static,
-    Rt: Runtime + 'static,
-{
-    type Storage = S::ProductStorage;
-
-    async fn call<A: CallAdmits<S::ProductStorage>>(
-        &self,
-        caller: &EngineAccount,
-        request: Option<&str>,
-        tool: &str,
-        args: &Json,
-        admits: &A,
-    ) -> Result<Admitted, CallError> {
-        Engine::call(self, caller, request, tool, args, admits).await
-    }
-}
+use sync_server::ports::product::NothingElsewhere;
+use sync_server::threads::CallPlace;
 
 // The engine's calls over the service's store and the roadmap's binding, as the service composes them.
 pub type ServedCalls = EngineCalls<
-    Engine<
-        PgStore,
+    HostEngine<
         RoadmapRules,
         RoadmapCommands,
         RoadmapInverses,
-        RoadmapElsewhere,
+        NothingElsewhere,
         RoadmapProjection<PgActivity, PgForks, PgBatchWriter>,
-        TokioRuntime,
     >,
 >;
 
-// The engine's server-origin calls, each on a turn of the share the sync doors give its caller: half the threads at most.
+// The engine's server-origin calls, each on a turn of its caller's share.
 pub struct EngineCalls<T> {
-    threads: Arc<EngineThreads>,
+    turns: AccountTurns,
     engine: Arc<T>,
     codec: Arc<RecordCodec>,
-    allowance: Arc<Allowance>,
 }
 
 impl<T> EngineCalls<T> {
-    pub fn new(
-        threads: Arc<EngineThreads>,
-        engine: Arc<T>,
-        codec: Arc<RecordCodec>,
-        allowance: Arc<Allowance>,
-    ) -> Self {
+    pub fn new(turns: AccountTurns, engine: Arc<T>, codec: Arc<RecordCodec>) -> Self {
         Self {
-            threads,
+            turns,
             engine,
             codec,
-            allowance,
         }
     }
 }
 
 impl<T: ToolCalls> EngineCalls<T> {
-    // One call's work on a turn of its caller's share, run on the threads to its end, its caller gone or not.
+    // One call's work, run to its end on the engine's threads, its caller gone or not.
     pub async fn run_on_turn<A: Send + 'static>(
         &self,
         caller: &EngineAccount,
         work: impl Future<Output = Result<A, CallFailure>> + Send + 'static,
     ) -> Result<A, CallFailure> {
-        let share = match self.allowance.share(Client::Account(caller.clone())) {
-            Ok(share) => share,
-            Err(ShareRefusal::ClientExchanges) => {
-                return Err(CallFailure::Exchanges {
-                    most: Allowance::CLIENT_EXCHANGES,
-                });
-            }
-            Err(ShareRefusal::ClientHeld { .. } | ShareRefusal::DoorsHeld { .. }) => {
-                unreachable!("a share holds no bytes until it is told to")
-            }
-        };
-        let turn = tokio::select! {
-            turn = share.turn() => turn,
-            () = self.threads.closed() => return Err(CallFailure::Unserved(EngineRefusal::Closed)),
-        };
-
-        // The work keeps its turn to its end, as the threads run it on after its caller is gone.
-        let called = self.threads.run(async move {
-            let _share = share;
-            let _turn = turn;
-            work.await
-        });
-        match called.await {
-            Ok(answer) => answer,
-            Err(refusal) => Err(CallFailure::Unserved(refusal)),
+        match self.turns.run(caller, work).await {
+            Ok(answered) => answered,
+            Err(Unturned::Exchanges { most }) => Err(CallFailure::Exchanges { most }),
+            Err(Unturned::Threads(refusal)) => Err(CallFailure::Unserved(refusal)),
         }
     }
 }
@@ -206,7 +129,6 @@ mod tests {
     use std::num::NonZeroUsize;
     use std::pin::pin;
 
-    use actions::calls::CallCeiling;
     use binding::binding::RoadmapBinding;
     use binding::calls::edit::EditCall;
     use binding::calls::fork::ForkCall;
@@ -215,8 +137,13 @@ mod tests {
     use domain::ids::{Entropy, IdSeed, TreeId};
     use domain::plans::fork::{ForkRead, ForkRequest, SourceHeads};
     use domain::plans::planned::Caller;
-    use sync_server::admission::result::IntentResult;
+    use sync_core::json::Json;
+    use sync_http::allowance::Allowance;
+    use sync_server::admission::result::{Admitted, IntentResult};
+    use sync_server::errors::CallError;
+    use sync_server::ports::call::CallAdmits;
     use sync_server::refusal::{Refusal, RefusalCode};
+    use sync_server::threads::{CallCeiling, EngineThreads};
     use tokio::sync::Semaphore;
 
     use super::*;
@@ -258,10 +185,9 @@ mod tests {
         let codec = Arc::clone(RoadmapBinding::new().unwrap().codec());
         let allowance = Arc::new(Allowance::new(Allowance::CLIENT_HELD, 2));
         let calls = EngineCalls::new(
-            Arc::clone(&threads),
+            AccountTurns::new(Arc::clone(&threads), allowance),
             Arc::clone(&engine),
             Arc::clone(&codec),
-            allowance,
         );
 
         let john = AccountId::new("u-john-doe");
@@ -309,10 +235,9 @@ mod tests {
         let codec = Arc::clone(RoadmapBinding::new().unwrap().codec());
         let allowance = Arc::new(Allowance::new(Allowance::CLIENT_HELD, 2));
         let calls = EngineCalls::new(
-            Arc::clone(&threads),
+            AccountTurns::new(Arc::clone(&threads), allowance),
             Arc::clone(&engine),
             Arc::clone(&codec),
-            allowance,
         );
 
         let john = AccountId::new("u-john-doe");

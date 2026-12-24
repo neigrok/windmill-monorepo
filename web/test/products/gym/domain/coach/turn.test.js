@@ -6,7 +6,7 @@ import { GymProduct } from '../../../../../../packages/api-contract/sync/referen
 import { Fields, Id } from '../../../../../src/platform/domain-kit/entities.js';
 import { Fault } from '../../../../../src/platform/domain-kit/values.js';
 import { Instant } from '../../../../../src/platform/domain-kit/time.js';
-import { registry } from '../../../../../src/platform/sync/schema.js';
+import { registry } from '../../../../../src/products/gym/registry.js';
 import { AbilityCall, CoachBook, CoachMessage, CoachMessageValue, CoachRules, CoachThread, CoachThreadValue, Conversation, Picture } from '../../../../../src/products/gym/domain/coach/conversation.js';
 import { BeginRound, CoachPictureRow, coachRowsAtSignOut, DeleteConversation, EndTurn, EndTurnAtSignOut, FailTurn, ForgetUnclaimedPictures, InterruptStaleTurn, KeepPicture,
   Mark, OpenTurn, PictureCopy, RecoverMark, StreamTurnText, WithdrawTurn } from '../../../../../src/products/gym/domain/coach/turn.js';

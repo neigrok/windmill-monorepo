@@ -2,10 +2,11 @@ use std::env;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use server::clock::WallClock;
-use server::config::{Config, Variables};
+use server::config::Config;
 use server::service::Service;
-use server::telemetry::Telemetry;
+use service_shell::clock::WallClock;
+use service_shell::settings::Variables;
+use service_shell::telemetry::Telemetry;
 use tokio_util::sync::CancellationToken;
 
 // A failure is printed once, worded, to stderr, and the process exits 1; one of the start or the serving is logged too.
@@ -19,7 +20,7 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let telemetry = match Telemetry::start(config.telemetry()) {
+    let telemetry = match Telemetry::start(config.settings().telemetry()) {
         Ok(telemetry) => telemetry,
         Err(error) => {
             eprintln!("windmill-roadmap: {error}");

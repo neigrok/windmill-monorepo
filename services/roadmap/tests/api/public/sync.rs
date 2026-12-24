@@ -4,7 +4,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::routing::post;
 use serde_json::{Value, json};
-use server::clock::WallClock;
+use service_shell::clock::WallClock;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 

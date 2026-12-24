@@ -23,8 +23,8 @@ package enum LiveStep: Sendable, Hashable {
   // Look again now: the socket was closed or replaced while this step waited, the seat changed during the handshake, or a
   // 401 answered a token the account has replaced since.
   case again
-  // No socket is wanted: signed out, offline, in the background, or the store held for its composition (§2.4 Product
-  // rails). Wait for a kick.
+  // No socket is wanted: signed out, offline, in the background, or the store held for its registry (§2.4 One registry
+  // a product). Wait for a kick.
   case idle
   // A socket is open: look again in `ms` for the heartbeat, or at a kick.
   case open(ms: Int64)

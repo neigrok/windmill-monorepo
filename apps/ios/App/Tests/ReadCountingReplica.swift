@@ -15,6 +15,8 @@ nonisolated final class ReadCountingReplica: Replica {
   let base: any Replica
   let counts = Mutex(Counts())
   let lists = Mutex<[String: Int]>([:])
+  // Answers as before the store was bound to an account, for a bind that falls between two reads of a room.
+  let beforeBind = Mutex(false)
   init(_ base: any Replica) { self.base = base }
 
   // What the store was asked since the last `forget`.
@@ -64,7 +66,7 @@ nonisolated class CountingReader: ScopeReader {
     return try counted(load)
   }
 
-  var isAnonymous: Bool { source.isAnonymous }
+  var isAnonymous: Bool { counter.beforeBind.withLock { $0 } || source.isAnonymous }
   func drawn(_ type: String, _ id: RecordID) throws -> Record? { try counted { try source.drawn(type, id) } }
   func stored(_ type: String, _ id: RecordID) throws -> Record? { try counted { try source.stored(type, id) } }
   func drawn(_ type: String) throws -> [Record] { try listing("\(type) drawn") { try source.drawn(type) } }
@@ -78,6 +80,8 @@ nonisolated class CountingReader: ScopeReader {
   func firstPullComplete() throws -> Bool { try source.firstPullComplete() }
   func freshness() throws -> SyncFreshness { try source.freshness() }
   func confirmed(_ type: String, _ id: RecordID) throws -> Record? { try counted { try source.confirmed(type, id) } }
+  func confirmedText(_ type: String, _ id: RecordID, _ field: String) throws -> TextState? { try counted { try source.confirmedText(type, id, field) } }
+  func unsentWrites(_ type: String, _ id: RecordID) throws -> [String] { try counted { try source.unsentWrites(type, id) } }
   func checkpoint() throws -> ScopeCheckpoint { try source.checkpoint() }
   func devices(prefix: String) throws -> JSON.Object { try counted { try source.devices(prefix: prefix) } }
 }

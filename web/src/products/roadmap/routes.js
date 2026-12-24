@@ -4,22 +4,21 @@ import { invalidateStepDraftSession } from './step/StepDraftSession.js';
 import { readNavigation, replaceLocation } from '../../shell/navigation.js';
 import { PlaceStore } from './persistence/PlaceStore.js';
 import { noteForked } from './persistence/ViewPrefs.js';
-import { confirmDeviceOwner } from './persistence/LocalTreeRegistry.js';
+import { confirmDeviceOwner } from './persistence/deviceOwner.js';
 import { DEMO_TREE_ID } from './demo/demoStage.js';
 import { roadmapLandingHead } from './marketing/landingHead.js';
 import { frontPicture } from './marketing/frontPicture.js';
 import { t } from './i18n/entry/index.js';
 import { YOUR_ROADMAPS } from './identity/HeldDeletion.js';
 import { roomHashOf } from './coach/coachAddress.js';
-import { rewriteDeviceValue } from './domain/carryLedger.js';
 import { mergeDeviceRow, renameDeviceKey } from './domain/records.js';
-import { roadmapRails } from './rails.js';
+import { ROADMAP_RAILS } from './rails.js';
 
 const StepDraftNotice = lazy(() => import('./step/StepDraftProvider.jsx').then((m) => ({ default: m.StepDraftNotice })));
 const RoadmapSession = lazy(() => import('./RoadmapSession.jsx').then((m) => ({ default: m.RoadmapSession })));
 
 // Roadmap's part in a sign-in, a sign-out and an account change, loaded when one comes.
-const accountChange = () => import('./carry/accountChange.js');
+const accountAnswers = () => import('./accountAnswers.js');
 
 // Whether the account's replica keeps a row of Coach's, of one of these kinds, that the seat change must act on; with
 // none, nothing of Coach is loaded. A browser that never asked Coach keeps none.
@@ -90,12 +89,10 @@ function render({ hash, pathname, search }) {
 }
 
 // Explicit sign-out, account replacement and account closure take what the browser kept of every roadmap but the
-// anonymous ones, Keep or Discard: the engine's Keep or Discard decides what is unsent, a Discard takes the old stores its
-// question named, and the rest of the old stores are the carry-over's to empty once carried (INV-4). A session lapse never
-// calls this hook.
-async function forgetDevice({ previous = null, next, navigation }, engine) {
-  // Sweep BEFORE confirming the arriving owner, or unstamped rows of the old device index are attributed to them.
-  await (await accountChange()).forgetReplicaRoom({ engine, previous });
+// anonymous ones, Keep or Discard: the engine's Keep or Discard decides what is unsent. A session lapse never calls this
+// hook.
+async function forgetDevice({ next, navigation }, engine) {
+  await (await accountAnswers()).forgetReplicaRoom(engine);
   confirmDeviceOwner(next ?? null);
   if (typeof window === 'undefined' || !readNavigation().hash.startsWith('#/app/')) return;
   if (navigation) navigation.navigate('#/app', { replace: true });
@@ -111,14 +108,14 @@ export const roadmapRoutes = {
     Provider: RoadmapSession, Notice: StepDraftNotice, invalidateAccount: invalidateStepDraftSession,
     modules: ['src/products/roadmap/RoadmapSession.jsx', 'src/products/roadmap/step/StepDraftProvider.jsx'],
   },
-  rails: roadmapRails(),
+  rails: ROADMAP_RAILS,
   sync: {
-    rewriteDeviceValue,
     renameDeviceKey,
     mergeDeviceRow,
-    adoptionAnswer: async (engine, due) => (await accountChange()).adoptionAnswer(engine, due),
-    signInWords: async (engine, due) => (await accountChange()).signInWords(engine, due),
-    signOutWords: async (engine, question) => (await accountChange()).signOutWords(engine, question),
+    adoptionAnswer: async (engine, due) => (await accountAnswers()).adoptionAnswer(engine, due),
+    signInWords: async (engine, due) => (await accountAnswers()).signInWords(engine, due),
+    signInWork: async (engine, due) => (await accountAnswers()).signInWork(engine, due),
+    signOutWords: async (engine, question) => (await accountAnswers()).signOutWords(engine, question),
     // Coach as the seat changes (Coach engine §5, Roadmap Coach §11): a turn the device marks ends as a sign-out begins,
     // the turn this page runs ends before any seat changes, and a finished sign-out takes the turns' marks and the pictures
     // Coach kept on the account's replica.

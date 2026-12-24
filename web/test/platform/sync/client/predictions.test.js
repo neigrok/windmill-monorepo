@@ -3,7 +3,7 @@ import test from 'node:test';
 import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
 import { nextPush } from '../../../../../packages/api-contract/sync/reference/client/sender.js';
 import { isVisible } from '../../../../../packages/api-contract/sync/reference/core/rows.js';
-import { registry } from '../../../../src/platform/sync/schema.js';
+import { registry } from '../../../../src/products/gym/registry.js';
 import { environment } from '../fakes.js';
 
 const scope = 'self/gym';

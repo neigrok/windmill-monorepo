@@ -8,7 +8,7 @@ import Testing
 
 struct TrainingReadsTests {
   @Test func historyUsesCurrentEquipmentAndQuantityWithoutChangingRecordedSets() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
     let session = phone.runner.mint(Session.self)
     let exercise = ID<Exercise>("dumbbell-bench-press")
     #expect(try phone.runner.run(StartSession(id: session)).receipt != nil)

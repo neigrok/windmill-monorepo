@@ -517,7 +517,7 @@ import WindmillPlatform
       committed.append(save)
     }
     // A recovery's own write of the page, made while it read, whatever part acts.
-    let rewrote = reading && committed.contains { $0.body != nil }
+    let rewrote = reading && committed.contains { $0.edit != nil }
     if rewrote { counted.written += 1 }
     for sending in step.send {
       guard let connection = current.flatMap({ doors[$0]?.connection }) else { continue }
@@ -998,7 +998,7 @@ extension TalkDriver {
     let access = try TalkAccess.make(runtime: runtime, telemetry: telemetry, standings: standings, services: services, microphone: microphone,
                                      transport: transport ?? TalkFixture.transport(for: runtime), clock: clock)
     let driver = try TalkDriver(
-      runner: runtime.runner, access: access,
+      runner: runtime.journalRunner, access: access,
       capture: MicrophoneCapture(microphone: microphone, foreground: ApplicationForeground(), telemetry: access.telemetry),
       room: room, backgroundTime: runtime.background, keepAwake: { ScreenAwake.app.keep($0, for: .talk) },
       clock: clock,

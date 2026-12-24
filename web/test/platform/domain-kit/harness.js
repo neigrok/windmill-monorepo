@@ -9,11 +9,12 @@ import { steadyTiming } from '../../../../packages/api-contract/sync/reference/c
 import { releaseAll, releaseDue, undoOffers } from '../../../../packages/api-contract/sync/reference/client/hold.js';
 import { engineStart } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
 import { onPullResponse, pullRequest } from '../../../../packages/api-contract/sync/reference/client/puller.js';
-import { hasWorkToSend, nextPush, onPushResponse } from '../../../../packages/api-contract/sync/reference/client/sender.js';
+import { hasWorkToSend, nextPush, onHello, onPushResponse } from '../../../../packages/api-contract/sync/reference/client/sender.js';
 import { ActionRunner, EngineReplica } from '../../../src/platform/domain-kit/runner.js';
 import { DomainNotice } from '../../../src/platform/domain-kit/refusals.js';
 import { FixedZone } from '../../../src/platform/domain-kit/time.js';
 import { environment } from '../sync/fakes.js';
+import { signIn } from '../sync/signIn.js';
 import { DEFAULT_NOW } from './vectors.js';
 
 /** @typedef {{ registry: import('../../../../packages/api-contract/sync/reference/core/registry.js').Registry, product: any, scope: string, scopes: Set<string>, now: number, serial: number, random: (bound: number) => number, server: any, phones: Harness[], zone: import('../../../src/platform/domain-kit/time.js').Zone, anonymous: boolean, deviceHooks: Record<string, (...args: any[]) => any> }} World */
@@ -54,7 +55,10 @@ export class Harness {
       ...world.deviceHooks };
     const engine = await BrowserSyncEngine.open(options);
     const phone = new Harness(world, env, engine, options);
-    if (!world.anonymous) assert.equal((await engine.signIn('A')).complete, true);
+    if (!world.anonymous) {
+      assert.equal((await signIn(engine, 'A')).complete, true);
+      await phone.heardHello();
+    }
     for (const scope of world.scopes) engine.observe(scope);
     return phone;
   }
@@ -77,6 +81,13 @@ export class Harness {
     await this.engine.write(null, (/** @type {any} */ device, /** @type {any} */ context) => engineStart(device, context));
     this.runner = new ActionRunner(new EngineReplica(this.engine), this.world.registry, this.world.zone);
     for (const scope of this.world.scopes) this.engine.observe(scope);
+  }
+
+  // The hello a sender says before it pushes, which tells the replica the server's clock and schema.
+  async heardHello() {
+    const { world, engine } = this;
+    const response = hello(/** @type {any} */ ({ state: world.server, registry: world.registry, account: 'A', serverTime: world.now }));
+    await engine.write(null, (/** @type {any} */ device, /** @type {any} */ context) => { onHello(device.activeReplica, context, response, steadyTiming(world.now, world.now)); });
   }
 
   async senderStep() {

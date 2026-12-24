@@ -199,6 +199,20 @@ import WindmillPlatform
     try await waitUntil { fixture.service.signals.count == 1 }
   }
 
+  @Test func aBusyServiceLeavesTheEchoesAndTheOpenSheetWhereAFailedReadTakesThemAway() async {
+    let fixture = Fixture(); defer { fixture.close() }
+    await fixture.model.reload()
+    fixture.model.open(Self.today)
+
+    fixture.service.listError = JournalEchoFailure.busy
+    await fixture.model.reload()
+    #expect(fixture.model.pages == [Self.today: Self.response.pages[0]] && fixture.model.sheetDay == Self.today)
+
+    fixture.service.listError = JournalEchoFailure.http(500)
+    await fixture.model.reload()
+    #expect(fixture.model.pages.isEmpty && fixture.model.sheetDay == nil)
+  }
+
   @Test func missingOrBlankTriggerRetractsItsEchoWithoutSubstituteContent() async {
     let fixture = Fixture(); defer { fixture.close() }
     await fixture.model.reload()
@@ -286,7 +300,7 @@ import WindmillPlatform
     try await waitUntil { fixture.service.pendingSignals[0] != nil }
     #expect(fixture.model.pages.isEmpty && fixture.model.pendingDays == [Self.today])
     fixture.model.activate(JournalEchoAccess(account: nil, today: Self.today, available: false))
-    fixture.service.finishSignal(0, .failure(JournalEchoFailure.http(503))); await answering.value
+    fixture.service.finishSignal(0, .failure(JournalEchoFailure.busy)); await answering.value
     #expect(fixture.model.pages.isEmpty && fixture.model.pendingDays.isEmpty && fixture.model.sheetDay == nil)
     #expect(fixture.service.cancelledSignals == [0])
   }
@@ -320,7 +334,7 @@ import WindmillPlatform
     #expect(fixture.model.pages[Self.today]?.matches.map(\.useful) == [true, true])
     await fixture.model.answer(.useful, day: Self.today)
     #expect(fixture.service.signals == [.init(kind: .useful, trigger: Self.today, match: Self.recent.day)])
-    fixture.service.finishSignal(0, .failure(JournalEchoFailure.http(503))); await answering.value
+    fixture.service.finishSignal(0, .failure(JournalEchoFailure.busy)); await answering.value
     #expect(fixture.model.pages == [Self.today: Self.response.pages[0]] && fixture.model.pendingDays.isEmpty)
     await fixture.model.reload()
     #expect(fixture.service.signals.count == 1)
@@ -363,7 +377,7 @@ import WindmillPlatform
     let destination = fixture.model.destination
     try await waitUntil { fixture.service.pendingSignals[0] != nil }
     #expect(fixture.service.signals == [.init(kind: .opened, trigger: Self.today, match: Self.recent.day)])
-    fixture.service.finishSignal(0, .failure(JournalEchoFailure.http(503)))
+    fixture.service.finishSignal(0, .failure(JournalEchoFailure.busy))
     try await waitUntil { fixture.service.finishedSignals == [0] }
     #expect(fixture.model.destination == destination && fixture.model.hops == [Self.today, Self.recent.day])
   }
@@ -649,9 +663,8 @@ import WindmillPlatform
   // Echoes left off (ai-consent.md): the server finds no new echoes, and those it found before still list, show and open.
   @Test func echoesFoundBeforeStayAndOpenWhileEchoesIsLeftOff() async throws {
     let fixture = Fixture(); defer { fixture.close() }
-    let harness = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                          deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+    let harness = Harness(registry: Journal.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                          rules: JournalServerRules())
 
     let services = AiServicesModel.answered(on: [])
     let ask = try #require(services.ask(at: .openJournal))
@@ -670,9 +683,8 @@ import WindmillPlatform
 
   @Test func anEmptyJournalDoesNotFetchAndAStalledEchoReadNeverBlocksTypingOrSaving() async throws {
     let fixture = Fixture(); defer { fixture.close() }
-    let harness = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                          deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+    let harness = Harness(registry: Journal.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                          rules: JournalServerRules())
     let journal = try JournalModel(runner: harness.runner, preferences: fixture.preferences, aiServices: .answered(on: []), echoService: fixture.service)
     defer { journal.saveTask?.cancel(); journal.echoes.suspend() }
     journal.echoes.activate(JournalEchoAccess(account: "account-a", today: journal.today.text, available: true))
@@ -687,8 +699,7 @@ import WindmillPlatform
     journal.type("First private line. Writing continues while echoes wait.")
     #expect(journal.save() && !journal.dirty && journal.error == nil)
     #expect(fixture.service.pendingLists[0] != nil)
-    let room = try harness.runner.read(Journal.scope, JournalRoom.init)
-    #expect(room.days.first(where: { $0.day == journal.today })?.document.body == "First private line. Writing continues while echoes wait.")
+    #expect(try harness.runner.pages().map(\.document.body) == ["First private line. Writing continues while echoes wait."])
     fixture.service.finishList(0, .failure(URLError(.notConnectedToInternet))); await reading.value
     #expect(journal.document.body == "First private line. Writing continues while echoes wait.")
     #expect(journal.error == nil && journal.room?.days.first?.backup == .savedHere && journal.echoes.pages.isEmpty)

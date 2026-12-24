@@ -104,9 +104,9 @@ struct WorkoutProposalsTests {
   @Test func everyWorkoutProposalFieldAgreesWithTheCurrentRegistry() throws {
     let value = WorkoutProposal(id: Self.proposalId, sessionId: WorkoutPlanTests.sessionId, summary: "Lighter pull-ups",
                                 changes: [RoutineChange(kind: "added", exerciseId: ID("facepull"), after: EntryTargets(sets: [SetTarget(reps: 15, weightKg: 15)]))])
-    try RegistryCheck.entity(WorkoutProposal.self, sample: value, book: GymRules.book, registry: SyncSchema.registry)
-    try RegistryCheck.command(ApplyWorkoutProposal.Command.self, book: GymRules.book, registry: SyncSchema.registry)
-    try RegistryCheck.command(DismissWorkoutProposal.Command.self, book: GymRules.book, registry: SyncSchema.registry)
+    try RegistryCheck.entity(WorkoutProposal.self, sample: value, book: GymRules.book, registry: Gym.registry)
+    try RegistryCheck.command(ApplyWorkoutProposal.Command.self, book: GymRules.book, registry: Gym.registry)
+    try RegistryCheck.command(DismissWorkoutProposal.Command.self, book: GymRules.book, registry: Gym.registry)
   }
 
   @Test func clientFieldsLeaveOutServerFieldsAndKeepProvenance() throws {

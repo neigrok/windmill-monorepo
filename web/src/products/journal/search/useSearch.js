@@ -90,7 +90,6 @@ export function useSearch(active, account = null, openMeaning = (session) => new
   const [mode, setMode] = useState('lexical');    // which embedder the active index uses
   const [needsConnection, setNeedsConnection] = useState(false); // the model could not come up without one
   const [version, setVersion] = useState(0);       // bumps when the active index changes, to re-rank
-  const [source, setSource] = useState('account'); // where the indexed pages came from
 
   // One opening of search, one meaning model: declared before the index so it is open when the first index is built.
   useEffect(() => {
@@ -118,11 +117,10 @@ export function useSearch(active, account = null, openMeaning = (session) => new
     const meaning = meaningRef.current;
     (async () => {
       setIndexing(true);
-      const read = corpus(session, { account });
-      setSource(read.source);
+      const pages = corpus(session, { account });
 
       const lexical = new SearchIndex(new LexicalEmbedder());
-      await lexical.ingest(read.pages);
+      await lexical.ingest(pages);
       if (stale()) return;
       activeIndexRef.current = lexical;
       setReady(true);
@@ -133,7 +131,7 @@ export function useSearch(active, account = null, openMeaning = (session) => new
       if (stale()) return;
       if (outcome !== 'ready') { setNeedsConnection(outcome === 'needs_connection'); return; }
       setSharpening(true);
-      const index = await meaning.index(read.pages);
+      const index = await meaning.index(pages);
       if (stale()) return;
       setSharpening(false);
       if (!index) return;
@@ -150,5 +148,5 @@ export function useSearch(active, account = null, openMeaning = (session) => new
   }, [account, records.replica]);
 
   return { ready: ready && builtForRef.current?.account === account && builtForRef.current?.replica === records.replica,
-    indexing, sharpening, mode, needsConnection, version, source, search };
+    indexing, sharpening, mode, needsConnection, version, search };
 }

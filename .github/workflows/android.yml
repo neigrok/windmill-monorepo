@@ -1,22 +1,9 @@
 name: Android CI
 
-# GitHub does not evaluate the paths filter for tag pushes: the paths list gates branch pushes only.
+# Off: the app speaks the sync protocol the server no longer serves, and is rebuilt after the iPhone's release. Until
+# then no push, pull request or tag runs these jobs.
 
 on:
-  push:
-    branches: [main]
-    tags: ['android-v*']
-    paths:
-      - 'apps/android/**'
-      - 'packages/api-contract/**'
-      - '.github/workflows/android.yml'
-      - '!apps/android/**/*.md'
-  pull_request:
-    paths:
-      - 'apps/android/**'
-      - 'packages/api-contract/**'
-      - '.github/workflows/android.yml'
-      - '!apps/android/**/*.md'
   workflow_dispatch:
     inputs:
       version:

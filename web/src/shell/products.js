@@ -12,6 +12,11 @@ export const PRODUCTS = [roadmapRoutes, journalRoutes, gymRoutes];
 // answers the account's allowance whatever use names the pass (AI service §6.3). With none, Settings draws no meter.
 export const ALLOWANCE_USE = PRODUCTS.find((product) => product.aiUse)?.aiUse ?? null;
 
+// A product by its own name, Roadmap; what its scopes reach is named in auth/scopes.js, roadmaps.
+export function productName(id) {
+  return PRODUCTS.find((product) => product.id === id).label;
+}
+
 export function joinLabels(labels) {
   if (labels.length <= 1) return labels[0] ?? '';
   if (labels.length === 2) return t('shell.list.pair', { first: labels[0], last: labels[1] });

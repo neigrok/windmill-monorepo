@@ -30,7 +30,8 @@ export function SyncDecisions({ question, notices = [], busy, error, onDecision,
 }
 
 // An account decision in its words: a title, a sentence, what the work holds and a note, where its words carry them (Roadmap
-// Coach 10.4 says all of it in the sentence), over its answers. From 744px a dialog over the page; below, a page of its own
+// Coach 10.4 says all of it in the sentence), over its answers. What joins the account whatever the answer (`words.joins`)
+// is said under both the question and its Discard. From 744px a dialog over the page; below, a page of its own
 // with the answers pinned under the thumb. Focus enters on the title.
 // A sign-in (consistency 7d, WD9) answers Add or Discard, of equal weight, or cancels the sign-in, as Escape does; its
 // Discard asks again, in its words' `discard` (Discard all of it? where a product's words carry none), and Cancel or
@@ -83,6 +84,7 @@ export function AccountDecision({ question, busy, error, onDecision, onCancel })
               : <li key={index}>{item}</li>))}
           </ul>}
           {!confirm && words.note && <p className="wm-decision-note">{words.note}</p>}
+          {words.joins && <p className="wm-decision-note">{words.joins}</p>}
           {error && <p className="wm-decision-note" role="alert">{t('shell.syncDecisions.failed')}</p>}
         </div>
         <div className="wm-decision-answers">{wide ? answers : [...answers].reverse()}</div>

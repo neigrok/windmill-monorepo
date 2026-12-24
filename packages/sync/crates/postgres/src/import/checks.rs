@@ -331,11 +331,11 @@ mod tests {
             r#"{"account":{"id":"John Doe","name":"John"}}"#,
             r#"{"scope":{"clock":0,"counters":{},"digest":"SUM","key":"acct:Jane Doe/overlay/b_00000001","open":false,"revisions":1,"rows":1,"seq":2,"spent":0,"state":"alive"}}"#,
             r#"{"row":{"f":{"done":[true,"2000:0:r_aaaaaaaaaaaa"]},"id":"big-task","rc":1000,"ru":2000,"seq":2,"t":"mark","x":{"memo":{"merged":false,"rev":2,"text":"Second draft"}}}}"#,
-            r#"{"revision":{"archive":{"savedAt":1000},"archivedAt":2000,"field":"memo","rev":1,"text":"First draft"}}"#,
+            r#"{"revision":{"archivedAt":2000,"field":"memo","rev":1,"text":"First draft"}}"#,
             r#"{"scope":{"clock":1000,"counters":{"card":1},"digest":"SUM","key":"acct:John Doe/probe","open":false,"revisions":0,"rows":6,"seq":9,"spent":1,"state":"alive"}}"#,
             r#"{"row":{"born":"1000:0:r_aaaaaaaaaaaa","f":{"parent":[null,"1000:0:srv"]},"id":"b_00000001","life":["alive","1000:0:r_aaaaaaaaaaaa"],"rc":1000,"ru":1000,"seq":1,"t":"board"}}"#,
             r#"{"row":{"born":"2000:0:r_aaaaaaaaaaaa","id":"b_00000002","life":["dead","3000:0:r_aaaaaaaaaaaa"],"rc":2000,"ru":3000,"seq":3,"t":"board"}}"#,
-            r#"{"row":{"born":"4000:0:r_aaaaaaaaaaaa","f":{"mood":["calm","4000:0:r_aaaaaaaaaaaa"],"size":[20,"4000:0:r_aaaaaaaaaaaa"],"title":["Big task","4000:0:r_aaaaaaaaaaaa"]},"id":"card0001","life":["alive","4000:0:r_aaaaaaaaaaaa"],"rc":4000,"ru":4000,"seq":4,"t":"card"}}"#,
+            r#"{"row":{"born":"4000:0:r_aaaaaaaaaaaa","f":{"size":[20,"4000:0:r_aaaaaaaaaaaa"],"title":["Big task","4000:0:r_aaaaaaaaaaaa"]},"id":"card0001","life":["alive","4000:0:r_aaaaaaaaaaaa"],"rc":4000,"ru":4000,"seq":4,"t":"card"}}"#,
             r#"{"spent":{"born":"4000:0:r_aaaaaaaaaaaa","id":"card0002","life":["dead","5000:0:r_aaaaaaaaaaaa"],"seq":5,"t":"card"}}"#,
             r#"{"row":{"f":{"at":[6000,"6000:0:r_aaaaaaaaaaaa"],"value":[100,"6000:0:r_aaaaaaaaaaaa"]},"id":"2001-01-01","life":["alive","6000:0:r_aaaaaaaaaaaa"],"rc":6000,"ru":6000,"seq":6,"t":"fact"}}"#,
             r#"{"row":{"born":"8000:0:r_aaaaaaaaaaaa","f":{"at":[8000,"8000:0:r_aaaaaaaaaaaa"],"runId":["run00001","8000:0:r_aaaaaaaaaaaa"]},"id":"lap00001","life":["alive","8000:0:r_aaaaaaaaaaaa"],"rc":8000,"ru":8000,"seq":8,"t":"lap","v":{"no":1}}}"#,
@@ -463,7 +463,7 @@ mod tests {
     fn an_entry_is_one_its_writer_writes() {
         assert_eq!(
             faults_after(r#""name":"John""#, &[(r#""account""#, r#""person""#)]),
-            [r#"line 2: "person" is no member it may hold"#]
+            ["line 2: holds an unknown member"]
         );
 
         assert_eq!(
@@ -473,12 +473,12 @@ mod tests {
 
         assert_eq!(
             faults_after(r#""name":"John""#, &[(r#""id""#, r#""key""#)]),
-            [r#"line 2: "key" is no member it may hold"#]
+            ["line 2: holds an unknown member"]
         );
 
         assert_eq!(
             faults_after(r#""name":"John""#, &[(r#""John"}"#, "7}")]),
-            ["line 2: name: 7 is not a string"]
+            ["line 2: name: a number is not a string"]
         );
 
         assert_eq!(
@@ -502,12 +502,12 @@ mod tests {
 
         assert_eq!(
             faults_after("acct:John Doe/probe", &[(r#""rows":6"#, r#""rows":-1"#)]),
-            ["line 6: rows: -1 is not a count from 0 to 2^53 - 1"]
+            ["line 6: rows: a number is not a count from 0 to 2^53 - 1"]
         );
 
         assert_eq!(
             faults_after("acct:John Doe/probe", &[(r#""card":1"#, r#""card":-1"#)]),
-            ["line 6: counters: -1 is not a count from 0 to 2^53 - 1"]
+            ["line 6: counters: a number is not a count from 0 to 2^53 - 1"]
         );
 
         assert_eq!(
@@ -522,12 +522,12 @@ mod tests {
 
         assert_eq!(
             faults_after("acct:John Doe/probe", &[(r#""seq":9"#, r#""seq":0.5"#)]),
-            ["line 6: seq: 0.5 is not a seq from 0 to 2^53 - 1"]
+            ["line 6: seq: a number is not a seq from 0 to 2^53 - 1"]
         );
 
         assert_eq!(
             faults_after("acct:John Doe/probe", &[(r#""open":false"#, r#""open":0"#)]),
-            ["line 6: open: 0 is neither true nor false"]
+            ["line 6: open: a number is neither true nor false"]
         );
 
         assert_eq!(
@@ -566,30 +566,25 @@ mod tests {
         assert_eq!(
             faults_after(r#""b_00000001","life""#, &[(r#""alive""#, r#""asleep""#)]),
             [
-                r#"line 7, acct:John Doe/probe, board "b_00000001": life: the state "asleep" is neither alive nor dead"#
+                r#"line 7, acct:John Doe/probe, board "b_00000001": life: the state is a string, neither alive nor dead"#
             ]
         );
 
         assert_eq!(
             faults_after(r#""lap00001","life""#, &[(r#""no":1"#, r#""no":0"#)]),
             [
-                r#"line 12, acct:John Doe/probe, lap "lap00001": v.no: 0 is not a serial from 1 to 2^53 - 1"#
+                r#"line 12, acct:John Doe/probe, lap "lap00001": v.no: a number is not a serial from 1 to 2^53 - 1"#
             ]
         );
 
         assert_eq!(
             faults_after(r#""card0002""#, &[(r#""seq":5"#, r#""rc":1000,"seq":5"#)]),
-            [r#"line 10, acct:John Doe/probe, card "card0002": "rc" is no member it may hold"#]
+            [r#"line 10, acct:John Doe/probe, card "card0002": holds an unknown member"#]
         );
 
         assert_eq!(
             faults_after(r#""card0002""#, &[(r#""dead""#, r#""alive""#)]),
             [r#"line 10, acct:John Doe/probe, card "card0002": a spent id that is alive"#]
-        );
-
-        assert_eq!(
-            faults_after(r#""First draft""#, &[(r#"{"savedAt":1000}"#, "null")]),
-            ["line 5, acct:Jane Doe/overlay/b_00000001: archive: null, not an object"]
         );
 
         assert_eq!(
@@ -659,7 +654,7 @@ mod tests {
                 )]
             ),
             [
-                "line 6, acct:John Doe/probe: its digest is 0000000000000000000000000000000000000000000000000000000000000000, its alive rows sum to 89739dcee447b58bcdb96a95f5b2ed1b505f84b79376fa3386e0abc7998dde16"
+                "line 6, acct:John Doe/probe: its digest is 0000000000000000000000000000000000000000000000000000000000000000, its alive rows sum to 24f2a32a3bde70d5116c3efac5941d875c42967e3678a5ab3a61e221d3d2b994"
             ]
         );
 
@@ -927,16 +922,16 @@ mod tests {
     #[test]
     fn a_records_fields_are_ones_its_type_takes() {
         assert_eq!(
-            faults_after(r#""card0001""#, &[(r#""mood""#, r#""mode""#)]),
+            faults_after(r#""card0001""#, &[(r#""size""#, r#""mode""#)]),
             [
-                r#"line 9, acct:John Doe/probe, card "card0001": f.mode: the registry neither declares nor has retired the field"#
+                r#"line 9, acct:John Doe/probe, card "card0001": f: holds a field the registry does not declare"#
             ]
         );
 
         assert_eq!(
             faults_after(r#""Second draft""#, &[(r#""memo""#, r#""nemo""#)]),
             [
-                r#"line 4, acct:Jane Doe/overlay/b_00000001, mark "big-task": x.nemo: the registry neither declares nor has retired the field"#
+                r#"line 4, acct:Jane Doe/overlay/b_00000001, mark "big-task": x: holds a field the registry does not declare"#
             ]
         );
 
@@ -1038,6 +1033,25 @@ mod tests {
             ),
             [
                 r#"line 5, acct:Jane Doe/overlay/b_00000001, mark "big-task": x.memo: longer than 40 bytes"#
+            ]
+        );
+    }
+
+    #[test]
+    fn a_revision_under_a_blank_text_that_forgets_is_refused() {
+        let faults_under = |page: &str| {
+            let mut entries = changed(r#""First draft""#, &[(r#""memo""#, r#""diary""#)]);
+            let diary = format!(r#""x":{{"diary":{{"merged":false,"rev":2,"text":"{page}"}},"#);
+            entries[3] = entries[3].replace(r#""x":{"#, &diary);
+
+            faults(&hashed(&summed(&entries)))
+        };
+
+        assert_eq!(faults_under("Second draft"), Vec::<String>::new());
+        assert_eq!(
+            faults_under(" "),
+            [
+                r#"line 5, acct:Jane Doe/overlay/b_00000001, mark "big-task": a revision of diary at rev 1, whose text is blank and forgot its older versions"#
             ]
         );
     }
@@ -1304,7 +1318,7 @@ mod tests {
         assert_eq!(
             faults,
             [
-                r#"line 9, acct:John Doe/probe, card "card0001": 1048866 bytes, past the record's 1048576"#
+                r#"line 9, acct:John Doe/probe, card "card0001": 1048826 bytes, past the record's 1048576"#
             ]
         );
 
@@ -1316,7 +1330,7 @@ mod tests {
             );
             faults_after(r#""lap00001","life""#, &[(r#""runId""#, &note)])
         };
-        let undeclared = r#"line 12, acct:John Doe/probe, lap "lap00001": f.note: the registry neither declares nor has retired the field"#;
+        let undeclared = r#"line 12, acct:John Doe/probe, lap "lap00001": f: holds a field the registry does not declare"#;
         assert_eq!(noted(1_048_326), [undeclared]);
         assert_eq!(
             noted(1_048_327),
@@ -1341,7 +1355,7 @@ mod tests {
         assert_eq!(
             faults(&input.replacen(r#""counters":{"card":1}"#, r#""counters":{"card":2}"#, 1)),
             [
-                "line 6: its text hashes to 8c61f381dee10442791f66d39408780cf0831afbe6ef6c60e46fc8b7f4abf5d0, not to the hash before it"
+                "line 6: its text hashes to 03614d373d94cfef13b97b6b51450071660d9ce795048ad058656f38500ba867, not to the hash before it"
             ]
         );
         assert_eq!(
@@ -1353,7 +1367,7 @@ mod tests {
         assert_eq!(
             faults(&input.replacen("First draft", "Final draft", 1)),
             [
-                "line 5, acct:Jane Doe/overlay/b_00000001: its text hashes to 5fb50a1fce6d657c20724a26720ff581a3ea7753779000790fee211162d08005, not to the hash before it"
+                "line 5, acct:Jane Doe/overlay/b_00000001: its text hashes to 798409ff8bde0d50a45416abbdd014a946468dd642193a306ce3243f8b500cbe, not to the hash before it"
             ]
         );
         assert_eq!(

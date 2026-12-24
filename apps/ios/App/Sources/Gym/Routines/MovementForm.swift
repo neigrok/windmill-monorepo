@@ -144,7 +144,7 @@ struct MovementForm: View {
                      disabled: gym.accountTransition || draft.problem != nil, style: .word, dismiss: cancel, commit: commit)
         .reachBand { GymTransient(gym: gym, message: refusal, errorIdentifier: "gym-movement-editor-refusal") }
     }.modifier(GymPage()).presentationDetents([.large])
-      .interactiveDismissDisabled(draft.isDirty)
+      .interactiveDismissDisabled(draft.isDirty).holdsWords(draft.isDirty, discard: discard)
       .confirmationDialog("Discard movement changes?", isPresented: $discardChanges, titleVisibility: .visible) {
         Button("Discard", role: .destructive) { discard() }
         Button("Keep editing", role: .cancel) {}

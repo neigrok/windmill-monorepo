@@ -12,8 +12,8 @@ import SyncStore
 
 @Suite(.serialized) @MainActor struct BodyweightLogTests {
   func fixture() -> (Harness, GymModel) {
-    let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let harness = Harness(holdRemovals: false, registry: Gym.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                          rules: GymServerRules())
     return (harness, GymModel(runner: harness.runner, aiServices: .answered(on: [])))
   }
 
@@ -148,7 +148,7 @@ import SyncStore
 
   @Test func failedReweighPreservesDeletionAndRetrySavesNewWeight() throws {
     let fault = GymStoreFault(), runtime = try GymModelTests().runtime(failing: fault)
-    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime), day = try gym.runner.moment().today
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime), day = try gym.runner.moment().today
     var first = try gym.logWeighInDraft(day: day)
     first.current.kg = 80
     #expect(gym.logSaveWeighIn(&first) == nil && gym.logDeleteWeighIn(day: day))
@@ -197,7 +197,7 @@ import SyncStore
 
   @Test func readFailureRetainsWeighInsAndRetryRestoresRead() throws {
     let fault = GymStoreFault(), runtime = try GymModelTests().runtime(failing: fault)
-    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime), day = try gym.runner.moment().today
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime), day = try gym.runner.moment().today
     var draft = try gym.logWeighInDraft(day: day)
     draft.current.kg = 80
     #expect(gym.logSaveWeighIn(&draft) == nil)

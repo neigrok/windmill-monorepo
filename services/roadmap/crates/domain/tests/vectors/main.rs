@@ -40,7 +40,6 @@ fn the_server_answers_every_case_of_its_files_and_names_every_other_file_a_devic
         "activity",
         "apply-actions",
         "board",
-        "carry-actions",
         "conversation-actions",
         "effects",
         "kinds-actions",

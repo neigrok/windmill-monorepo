@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { offlineShell, PRECACHE_BUDGET } from '../scripts/offlineShell.js';
 import { resolveLocale } from '../src/platform/i18n/index.js';
+import { PRODUCTS } from '../src/shell/products.js';
 
 const SW = fs.readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
 const ORIGIN = 'https://windmill.works';
@@ -81,21 +82,22 @@ function oldGeneration() {
 
 test('the worker declines API, foreign-origin and non-GET requests', () => {
   const worker = boot();
-  for (const url of ['/v1/gym/sessions', '/v1/socket', '/roadmap/v1/sync/hello']) assert.equal(worker.handle(`${ORIGIN}${url}`), null);
+  for (const url of ['/v1/me', '/v1/socket', '/roadmap/v1/sync/hello', '/gym/v1/sessions', '/journal/v1/echoes']) assert.equal(worker.handle(`${ORIGIN}${url}`), null);
   assert.equal(worker.handle(`${ORIGIN}/`, { mode: 'navigate', method: 'POST' }), null);
   assert.equal(worker.handle('https://windmill.works.evil.example/assets/app.js'), null);
   assert.equal(worker.handle('https://fonts.example/font.woff2'), null);
   assert.deepEqual(worker.network, []);
 });
 
-test('installation routes the APIs, /v1/ and roadmap\'s rails at /roadmap/v1/, past the worker where the browser takes routes, and a refused route still installs it', async () => {
+test('installation routes the APIs, /v1/ and each product\'s service, past the worker where the browser takes routes, and a refused route still installs it', async () => {
   const routed = boot(), refused = boot(), unrouted = boot();
   const rules = [];
   await routed.install(async (rule) => { rules.push(rule); });
   await refused.install(async () => { throw new TypeError('refused'); });
   assert.equal(unrouted.install(undefined), undefined);
-  assert.deepEqual(JSON.parse(JSON.stringify(rules)), [[{ condition: { urlPattern: { init: { pathname: '/v1/*' } } }, source: 'network' },
-    { condition: { urlPattern: { init: { pathname: '/roadmap/v1/*' } } }, source: 'network' }]]);
+  const services = PRODUCTS.map(({ rails }) => new URL(rails.base, ORIGIN).pathname);
+  assert.deepEqual(JSON.parse(JSON.stringify(rules)), [['/v1/*', ...services.map((service) => `${service}/v1/*`)]
+    .map((pathname) => ({ condition: { urlPattern: { init: { pathname } } }, source: 'network' }))]);
   assert.deepEqual([routed.skipped.count, refused.skipped.count, unrouted.skipped.count], [1, 1, 1]);
 });
 

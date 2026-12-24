@@ -64,7 +64,6 @@ void ServerEventResender::stop() {
 }
 
 void ServerEventResender::run() {
-  BlockingThread::Mark blocking;
   {
     std::unique_lock lock{mutex_};
     wake_.wait_for(lock, timing_.firstWait, [this] { return stopping_; });

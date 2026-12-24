@@ -239,18 +239,10 @@ import WindmillPlatform
 
   // A phone signed in as Sam, its subscription answered by the played service.
   private func signedIn(_ service: PlayedService) async throws -> AppModel {
-    let server = JournalModelTransport(), tokens = InMemoryTokenStore(), binding = GymBinding()
-    let store = try Store.inMemory(registry: SyncSchema.registry, crashPoints: .none,
-                                   deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios), bindings: [binding], store: store, transport: server,
-                                tokens: tokens, forkGuard: InMemoryForkGuardStore(), clock: .system, random: SeededRandomSource(seed: 17),
-                                connectivity: SwitchedConnectivity(), telemetry: NoopTelemetry())
-    let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-model-server", "-server", "http://127.0.0.1:1"], bundle: .tests), engine: engine,
-                             auth: NativeAuth(baseURL: nil, fake: server), runner: runner, revocations: InMemoryTokenStore(),
-                             telemetry: NoopTelemetry(), gymBinding: binding)
-    let model = try AppModel(runner: runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, runtime: runtime,
-                             subscriptionStore: PlayedStore(), subscriptionTransport: service)
+    let server = ModelBackend()
+    let runtime = try AppRuntime.inMemory(server, modelServer: true, auth: NativeAuth(baseURL: nil, fake: server), drivesLoops: true)
+    let model = try AppModel(runtime: runtime, preferences: UserDefaults(suiteName: UUID().uuidString)!, subscriptionStore: PlayedStore(),
+                             subscriptionTransport: service)
 
     // The account's id is a UUID, as the server's are: the App Store sells Windmill One to no other.
     let account = UUID().uuidString.lowercased(), token = UUID().uuidString

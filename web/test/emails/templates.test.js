@@ -6,7 +6,7 @@ const folder = new URL('../../emails/', import.meta.url);
 const read = (name) => readFileSync(new URL(name, folder), 'utf8');
 const readme = read('README.md');
 
-const templates = ['magic-link', 'magic-code', 'magic-link-fork', 'reminder'].map((id) => ({
+const templates = ['magic-link', 'magic-code', 'magic-link-fork'].map((id) => ({
   id,
   html: read(`${id}.html`),
   text: read(`${id}.txt`),
@@ -24,13 +24,12 @@ const documentedVariables = (id) => {
 const FONT_STACK = "Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif";
 const MONO_STACK = "ui-monospace,'SF Mono',Menlo,Consolas,monospace";
 
-test('the folder holds exactly the four live templates and the README', () => {
+test('the folder holds exactly the three live templates and the README', () => {
   assert.deepEqual(readdirSync(folder).sort(), [
     'README.md',
     'magic-code.html', 'magic-code.txt',
     'magic-link-fork.html', 'magic-link-fork.txt',
     'magic-link.html', 'magic-link.txt',
-    'reminder.html', 'reminder.txt',
   ]);
 });
 
@@ -39,11 +38,6 @@ test('the README documents exactly the variables each template substitutes', () 
     'magic-link': ['magic_link'],
     'magic-code': ['sign_in_code'],
     'magic-link-fork': ['magic_link', 'tree_meta', 'tree_title'],
-    reminder: [
-      'done', 'more_on_tree', 'more_ready', 'pause_url', 'ready_phrase', 'settings_url',
-      'step_1_color', 'step_1_label', 'step_2_color', 'step_2_label', 'step_3_color', 'step_3_label',
-      'total', 'tree_name', 'tree_url',
-    ],
   };
   for (const { id, html, text } of templates) {
     assert.deepEqual(variablesIn(html + text), expected[id], id);

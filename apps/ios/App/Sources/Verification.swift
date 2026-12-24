@@ -11,7 +11,8 @@ import SyncCore
 import struct SyncModelServer.ScopeKey
 import struct SyncModelServer.ModelServer
 import struct SyncModelServer.ServerLimits
-import struct SyncModelServer.ComposedServerRules
+import struct SyncModelServer.GymServerRules
+import struct SyncModelServer.JournalServerRules
 #endif
 
 // Launch fixtures use the same actions, persistence and sign-in door as the app.
@@ -38,6 +39,7 @@ enum BoardFixture {
     if await WorkoutFixture.prepare(board, model: model) { return }
     if await RecoveryFixture.prepare(board, model: model) { return }
     if await RoadmapFixture.prepare(board, model: model) { return }
+    if await ThreeRoomsFixture.prepare(board, model: model) { return }
     model.keepDismissed = false
     if board.hasPrefix("shell-") {
       if board == "shell-anonymous" { model.welcome = true; return }
@@ -81,13 +83,11 @@ enum BoardFixture {
     }
     if board.hasPrefix("05") { return }
     if board.hasPrefix("journal-empty-later") || board.hasPrefix("journal-history") {
-      guard let engine = model.runtime?.replicas.primary else { return }
+      guard let runtime = model.runtime else { return }
       let count = board.hasPrefix("journal-history") ? 12 : 1
       for offset in 1...count {
-        // Each saved page is today to its fixture runner; the app's past-day guard stays intact.
-        let zone = FixedZone(offsetSeconds: DeviceZone().offsetSeconds(at: Instant(ms: BoardClock().nowMs())) - offset * 86_400)
-        let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: zone, holdRemovals: false)
-        guard let saved = try? runner.run(SavePage(day: model.journal.today.adding(days: -offset), document: PageDocument(body: shortProse), retiring: ["placeholder", "scales"])), saved.refusal == nil else {
+        let save = SavePage(day: model.journal.today.adding(days: -offset), document: PageDocument(body: shortProse), typedOver: PageDocument())
+        guard let saved = try? runtime.journalRunner(daysAgo: offset).run(save), saved.refusal == nil else {
           model.error = "Couldn't prepare the journal board."; return
         }
       }
@@ -130,6 +130,27 @@ enum BoardFixture {
 }
 
 #if DEBUG && targetEnvironment(simulator)
+extension AppRuntime {
+  // Every change on this phone sent to its service, as leaving the app sends it, and again until each is answered.
+  func sendAll() async throws {
+    replicas.leave()
+    for _ in 0..<40 {
+      let waits = try replicas.engines.contains { engine in
+        try engine.store.read { try $0.device().activeReplica.outbox.contains { $0.state != .acked } }
+      }
+      guard waits else { return }
+      await replicas.flushOnLeave()
+    }
+  }
+
+  // The journal as it was written on an earlier day of a board: a page saved over it is its writer's today, so the
+  // journal's past-day guard stays intact.
+  func journalRunner(daysAgo days: Int) -> ActionRunner {
+    let today = DeviceZone().offsetSeconds(at: Instant(ms: BoardClock().nowMs()))
+    return ActionRunner(replica: journalEngine, registry: Journal.registry, zone: FixedZone(offsetSeconds: today - days * 86_400), holdRemovals: false)
+  }
+}
+
 // The sign-in question's boards (23d–23j) and sign-out's (16e): `-adoption-workouts N` finished workouts and
 // `-adoption-pages N` written days left on the phone before sign-in, the account holding training when workouts are due.
 enum AdoptionFixture {
@@ -142,7 +163,7 @@ enum AdoptionFixture {
   static var pages: Int { count("pages") ?? 1 }
 
   static func accountTraining(_ model: AppModel) {
-    var routine = Draft(new: Routine(id: model.runner.mint(Routine.self), name: "Push A", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
+    var routine = Draft(new: Routine(id: model.gym.runner.mint(Routine.self), name: "Push A", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
     _ = model.gym.save(&routine)
   }
 
@@ -150,24 +171,22 @@ enum AdoptionFixture {
   static func phone(_ model: AppModel) {
     let now = BoardClock().nowMs(), day: Int64 = 86_400_000
     for offset in 0..<Int64(workouts) {
-      let id = model.runner.mint(Session.self), start = now - (offset + 1) * day
-      let set = TrainingSet(id: model.runner.mint(TrainingSet.self), sessionId: id, exerciseId: ID("bench-press"),
+      let id = model.gym.runner.mint(Session.self), start = now - (offset + 1) * day
+      let set = TrainingSet(id: model.gym.runner.mint(TrainingSet.self), sessionId: id, exerciseId: ID("bench-press"),
                             weightKg: 60, reps: 8, completedAt: Instant(ms: start + 60_000))
-      _ = try? model.runner.run(StartSession(id: id, startedAt: Instant(ms: start)))
-      _ = try? model.runner.run(AppendSet(set))
-      _ = try? model.runner.run(FinishSession(id: id, finishedAt: Instant(ms: start + 120_000)))
+      _ = try? model.gym.runner.run(StartSession(id: id, startedAt: Instant(ms: start)))
+      _ = try? model.gym.runner.run(AppendSet(set))
+      _ = try? model.gym.runner.run(FinishSession(id: id, finishedAt: Instant(ms: start + 120_000)))
     }
-    guard let engine = model.runtime?.replicas.primary, pages > 1 else { return }
+    guard let runtime = model.runtime, pages > 1 else { return }
     for offset in 1..<pages {
-      let zone = FixedZone(offsetSeconds: DeviceZone().offsetSeconds(at: Instant(ms: now)) - offset * 86_400)
-      let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: zone, holdRemovals: false)
       let document = PageDocument(body: BoardFixture.shortProse)
-      _ = try? runner.run(SavePage(day: model.journal.today.adding(days: -offset), document: document, retiring: ["placeholder", "scales"]))
+      _ = try? runtime.journalRunner(daysAgo: offset).run(SavePage(day: model.journal.today.adding(days: -offset), document: document, typedOver: PageDocument()))
     }
   }
 
   // 16e: an account with Apple beside its email whose next three changes the server never confirms, on You.
-  static func unconfirmed(_ model: AppModel, runtime: AppRuntime, server: JournalModelTransport) async {
+  static func unconfirmed(_ model: AppModel, runtime: AppRuntime, server: ModelBackend) async {
     await model.authenticateApple { token in try runtime.auth.authorizeFakeApple(token: token) }
     server.state.withLock { $0.pushesUnansweredAfter = 3_600 }
     for line in ["A first line.", "A second line.", "A third line."] {
@@ -177,7 +196,39 @@ enum AdoptionFixture {
   }
 }
 
-// 02b–02c: 142 journal pages and 38 workouts, the gym last written to; `held` lands four small pulls a second apart, then holds.
+// `three-rooms`, the account's journey: another phone of sam@example.com wrote a routine, yesterday's page and a roadmap, and
+// this phone, signed out, holds a routine and a roadmap of its own and opens the journal on a blank page.
+enum ThreeRoomsFixture {
+  static func prepare(_ board: String, model: AppModel) async -> Bool {
+    guard board == "three-rooms" else { return false }
+    guard let runtime = model.runtime, let server = runtime.auth.fake else { return true }
+
+    let yesterday = model.journal.today.adding(days: -1)
+    let elsewhere: [(AppRuntime) throws -> Void] = [
+      { _ = try $0.journalRunner(daysAgo: 1).run(SavePage(day: yesterday, document: PageDocument(body: BoardFixture.shortProse), typedOver: PageDocument())) },
+      { save("Push A", by: $0.gymRunner) },
+      { _ = try RoadmapFixture.plantLearnToSail($0.roadmapRunner) },
+    ]
+    do {
+      try await ReturningFixture.send(elsewhere[...], as: server.identity(email: "sam@example.com"), to: server, board: board)
+      _ = try RoadmapFixture.plantLearnToSail(runtime.roadmapRunner, titled: "Learn to cook", done: [])
+    } catch {
+      NSLog("Three rooms fixture failed: %@", String(describing: error))
+      model.error = "Couldn't prepare the three rooms."
+    }
+    save("Legs", by: runtime.gymRunner)
+
+    model.openJournal()
+    return true
+  }
+
+  static func save(_ name: String, by runner: ActionRunner) {
+    var routine = Draft(new: Routine(id: runner.mint(Routine.self), name: name, entries: [RoutineEntry(exerciseId: ID("back-squat"))]))
+    _ = runner.save(&routine, SaveRoutine.self)
+  }
+}
+
+// 02b–02c: 142 journal pages and 38 workouts, the gym last written to; `held` lands two small pulls of each a second apart, then holds.
 enum ReturningFixture {
   // Every write reads a phone's whole outbox, which keeps each sent entry until the phone pulls, so the account is written
   // by one short-lived phone per `perPhone` actions rather than by one phone for all 218.
@@ -187,17 +238,14 @@ enum ReturningFixture {
     guard let server = model.runtime?.auth.fake, let board = model.runtime?.settings.board else { return }
     let identity = server.identity(email: "apple@example.com")
     let now = BoardClock().nowMs()
-    // Each page is today to the runner that saves it, so the journal's past-day guard stays intact.
     let pages: [(AppRuntime) throws -> Void] = (0..<142).map { offset in { remote in
-      let zone = FixedZone(offsetSeconds: DeviceZone().offsetSeconds(at: Instant(ms: now)) - offset * 86_400)
-      let runner = ActionRunner(replica: remote.gymEngine, registry: remote.gymEngine.registry, zone: zone, holdRemovals: false)
-      let day = try runner.read(Journal.scope) { $0.moment.today }
-      _ = try runner.run(SavePage(day: day, document: PageDocument(body: BoardFixture.shortProse), retiring: ["placeholder", "scales"]))
+      let runner = remote.journalRunner(daysAgo: offset)
+      _ = try runner.run(SavePage(day: runner.moment().today, document: PageDocument(body: BoardFixture.shortProse), typedOver: PageDocument()))
     } }
     let workouts: [(AppRuntime) throws -> Void] = (1...38).map { offset in { remote in
-      let id = remote.runner.mint(Session.self), start = now - Int64(offset) * 86_400_000
-      _ = try remote.runner.run(StartSession(id: id, startedAt: Instant(ms: start)))
-      _ = try remote.runner.run(FinishSession(id: id, finishedAt: Instant(ms: start + 3_600_000)))
+      let id = remote.gymRunner.mint(Session.self), start = now - Int64(offset) * 86_400_000
+      _ = try remote.gymRunner.run(StartSession(id: id, startedAt: Instant(ms: start)))
+      _ = try remote.gymRunner.run(FinishSession(id: id, finishedAt: Instant(ms: start + 3_600_000)))
     } }
     let writes = pages + workouts
     do {
@@ -205,31 +253,28 @@ enum ReturningFixture {
         try await send(writes[first..<min(first + perPhone, writes.count)], as: identity, to: server, board: board)
       }
       server.state.withLock { state in
-        var landed = state.server.state
+        var landed = state.gym.state
         let gym = ScopeKey(.product(account: identity.account, name: "gym"))
         for (key, row) in landed.rows[gym] ?? [:] { landed.rows[gym]?[key]?.ru = (row.ru ?? now) + 60_000 }
         var limits = ServerLimits()
-        if held { limits.pullPageBytes = 2_000; state.pullsAnsweredBeforeHold = 4; state.pullDelaySeconds = 1 }
-        state.server = ModelServer(registry: SyncSchema.registry, rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                                   state: landed, limits: limits)
+        if held { limits.pullPageBytes = 2_000; state.pullsAnsweredBeforeHold = 2; state.pullDelaySeconds = 1 }
+        state.gym = ModelServer(registry: Gym.registry, rules: GymServerRules(), state: landed, limits: limits)
+        state.journal = ModelServer(registry: Journal.registry, rules: JournalServerRules(), state: state.journal.state, limits: limits)
       }
     } catch { model.error = "Couldn't prepare the returning account." }
   }
 
   // A phone on the board's clock, as the model server is, signs in, writes, and sends until the server holds every write.
-  static func send(_ writes: ArraySlice<(AppRuntime) throws -> Void>, as identity: AuthIdentity, to server: JournalModelTransport,
+  static func send(_ writes: ArraySlice<(AppRuntime) throws -> Void>, as identity: AuthIdentity, to server: ModelBackend,
                    board: String) async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server", "-board", board], bundle: .main),
-      directory: directory, service: UUID().uuidString, transports: GivenTransports(shared: server))
-    defer { for engine in remote.replicas.engines { try? engine.tokens.delete(for: identity.account) } }
+      directory: directory, service: UUID().uuidString, transports: server)
+    defer { try? remote.replicas.tokens.delete(for: identity.account) }
     _ = try await remote.replicas.signIn(account: identity.account, token: identity.token)
     for write in writes { try write(remote) }
-    remote.replicas.leave()
-    for _ in 0..<40 where try remote.replicas.primary.store.read({ try $0.device().activeReplica.outbox.contains { $0.state != .acked } }) {
-      await remote.replicas.flushOnLeave()
-    }
+    try await remote.sendAll()
   }
 }
 #endif
@@ -295,7 +340,7 @@ enum AppScenario {
       let replica = try runtime.replicas.primary.store.read { try $0.device().activeReplica.meta.replica }
       if runtime.settings.codeFile != nil {
         try await checkpoint(report, pending: "revoke-session", values: ["account": account], steps: steps)
-      } else if let token = runtime.replicas.primary.tokens.token(for: account) {
+      } else if let token = runtime.replicas.tokens.token(for: account) {
         try await runtime.auth.logout(token: token)
       }
       await runtime.replicas.start()
@@ -314,7 +359,7 @@ enum AppScenario {
         throw AppFailure(message: "reauthentication changed replica lineage")
       }
       steps.append("same-account-reauthenticated-backed-up")
-      let signingOutToken = runtime.replicas.primary.tokens.token(for: account)?.value ?? ""
+      let signingOutToken = runtime.replicas.tokens.token(for: account)?.value ?? ""
       await model.beginSignOut(); await model.finishSignOut(.keep)
       guard model.account == nil else { throw AppFailure(message: "sign-out failed") }; steps.append("sign-out-keep")
       model.email = "journal-e2e@example.com"
@@ -372,18 +417,18 @@ enum GymConflictFixture {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server"], bundle: .main),
-      directory: directory, service: UUID().uuidString, transports: GivenTransports(shared: server))
+      directory: directory, service: UUID().uuidString, transports: server)
     let identity = server.identity(email: email)
-    defer { for engine in remote.replicas.engines { try? engine.tokens.delete(for: identity.account) } }
+    defer { try? remote.replicas.tokens.delete(for: identity.account) }
     _ = try await remote.replicas.signIn(account: identity.account, token: identity.token)
-    guard try remote.runner.run(StartSession(id: workout, startedAt: startedAt)).refusal == nil,
-          try remote.runner.run(AppendSet(TrainingSet(id: set, sessionId: workout, exerciseId: ID("barbell-row"),
+    guard try remote.gymRunner.run(StartSession(id: workout, startedAt: startedAt)).refusal == nil,
+          try remote.gymRunner.run(AppendSet(TrainingSet(id: set, sessionId: workout, exerciseId: ID("barbell-row"),
             weightKg: 35, reps: 11, completedAt: completedAt))).refusal == nil else {
       throw AppFailure(message: "The account workout could not be prepared.")
     }
-    remote.replicas.leave(); await remote.replicas.flushOnLeave()
+    try await remote.sendAll()
     let confirmed = server.state.withLock { state in
-      let rows = state.server.state.rows[ScopeKey(.product(account: identity.account, name: "gym"))] ?? [:]
+      let rows = state.gym.state.rows[ScopeKey(.product(account: identity.account, name: "gym"))] ?? [:]
       return !state.persistenceFailed && rows[RecordKey(Session.type, workout.record)]?.lattice.fields["startedAt"]?.value == .of(startedAt)
         && rows[RecordKey(TrainingSet.type, set.record)]?.lattice.fields["completedAt"]?.value == .of(completedAt)
     }
@@ -396,7 +441,7 @@ enum GymConflictFixture {
     return server.state.withLock { state in
       if state.persistenceFailed { return ["error": "The conflict model server could not save its snapshot."] }
       if let error = model.error { return ["error": .string(error)] }
-      let accountRows = state.server.state.rows[ScopeKey(.product(account: "model-" + email, name: "gym"))] ?? [:]
+      let accountRows = state.gym.state.rows[ScopeKey(.product(account: "model-" + email, name: "gym"))] ?? [:]
       guard prepared || model.runtime?.settings.restoreBoard == true,
             let startedAt = try? accountRows[RecordKey(Session.type, workout.record)]?.lattice.fields["startedAt"]?.value.asInteger(),
             let completedAt = try? accountRows[RecordKey(TrainingSet.type, set.record)]?.lattice.fields["completedAt"]?.value.asInteger() else {

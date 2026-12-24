@@ -85,7 +85,7 @@ enum CoachFixture {
       if gym.account == nil {
         guard signIn else { return false }
         let identity = server.identity(email: "coach-fixture@example.com")
-        _ = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
+        _ = try await runtime.replicas.signIn(account: identity.account, token: identity.token)
         gym.refresh()
       }
       guard let owner = gym.account, gym.coachAccountAvailable else { throw AppFailure(message: "Coach fixture account is unavailable.") }
@@ -123,7 +123,7 @@ enum CoachFixture {
       await runtime.gymEngine.flushOnLeave(); gym.refresh()
       // An Apply then waits on the log past the card's 15-second wait.
       if ProcessInfo.processInfo.arguments.contains("-coach-decision-stall") {
-        server.state.withLock { $0.server.refuse(next: 1_000, code: .clockSkew) }
+        server.state.withLock { $0.gym.refuse(next: 1_000, code: .clockSkew) }
       }
       // Every push then spends four seconds in flight and gets no answer.
       if ProcessInfo.processInfo.arguments.contains("-coach-decision-unreachable") {
@@ -228,13 +228,14 @@ enum CoachFixture {
       case .unauthenticated: return "unauthenticated"
       case .unreachable: return "unreachable"
       case .upgradeRequired: return "upgrade_required"
-      case .compositionStopped: return "composition_stopped"
+      case .registryStopped: return "registry_stopped"
       case .decisionMissing: return "decision_missing"
       case .signInChanged: return "sign_in_changed"
       case .signInEnded: return "sign_in_ended"
       case .signOutChanged: return "sign_out_changed"
       case .signOutEnded: return "sign_out_ended"
       case .signOutMissed: return "sign_out_missed"
+      case .productNotReady: return "product_not_ready"
       }
     }
     if let keychain = error as? KeychainError { return "keychain_\(keychain.status)" }

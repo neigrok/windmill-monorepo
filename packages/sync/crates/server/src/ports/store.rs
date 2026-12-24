@@ -15,7 +15,7 @@ use sync_core::id::{
     ScopeKey, ScopePlace, TreeId, TypeId,
 };
 use sync_core::jcs::Canonical;
-use sync_core::json::{Json, Object};
+use sync_core::json::Json;
 use sync_core::limits::{ByteCount, LAST_SEEN_STEP, REQUEST_LEASE};
 use sync_core::number::Number;
 use sync_core::record::{PeerSerial, Record};
@@ -1410,21 +1410,19 @@ impl RevisionKey {
     }
 }
 
-// A superseded text head under its rev, with its binding's archive metadata and the server time it was replaced at.
+// A superseded text head under its rev, with the server time it was replaced at.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Revision {
     key: RevisionKey,
     text: Box<str>,
-    archive: Object,
     archived_at: EpochMs,
 }
 
 impl Revision {
-    pub fn new(key: RevisionKey, text: &str, archive: Object, archived_at: EpochMs) -> Self {
+    pub fn new(key: RevisionKey, text: &str, archived_at: EpochMs) -> Self {
         Self {
             key,
             text: text.into(),
-            archive,
             archived_at,
         }
     }
@@ -1435,10 +1433,6 @@ impl Revision {
 
     pub fn text(&self) -> &str {
         &self.text
-    }
-
-    pub fn archive(&self) -> &Object {
-        &self.archive
     }
 
     pub fn archived_at(&self) -> EpochMs {

@@ -6,6 +6,7 @@ use binding::log_tables::{SetTable, WorkoutTable};
 use binding::projection::GymProjection;
 use binding::receipts::ReceiptTable;
 use binding::rules::GymRules;
+use binding::share_tables::LogShareTable;
 use domain::ids::MovementId;
 use domain::movement::{Equipment, LoadCount, Pattern, SeedMovement, Seeds, Step};
 use domain::values::Name;
@@ -77,13 +78,13 @@ impl<F> GymAdmission<F> {
     }
 }
 
-impl<W, S, C, F: Fn() -> GymTables<W, S, C>>
-    AdmitProduct<GymRules, GymCommands<W, C>, NoInverses, GymElsewhere, GymProjection<W, S, C>>
+impl<W, S, C, G, F: Fn() -> GymTables<W, S, C, G>>
+    AdmitProduct<GymRules, GymCommands<W, C>, NoInverses, GymElsewhere, GymProjection<W, S, C, G>>
     for GymAdmission<F>
 {
     type Section = GymSection;
 
-    fn binding(&self) -> Result<BoundGym<W, S, C>, StateError> {
+    fn binding(&self) -> Result<BoundGym<W, S, C, G>, StateError> {
         let binding = GymBinding::with_seeds(self.seeds()).map_err(Self::unbound)?;
         binding.into_binding((self.tables)()).map_err(Self::unbound)
     }
@@ -107,7 +108,7 @@ impl<W, S, C, F: Fn() -> GymTables<W, S, C>>
 }
 
 // The vectors whose whole answer is not the one they expect, each with both answers.
-pub async fn claim<C, W, S, R, F>(
+pub async fn claim<C, W, S, R, G, F>(
     file: &CorpusFile,
     vectors: &[&Vector],
     stores: &C,
@@ -115,10 +116,11 @@ pub async fn claim<C, W, S, R, F>(
 ) -> Vec<String>
 where
     C: CorpusStore<GymSection>,
-    F: Fn() -> GymTables<W, S, R>,
+    F: Fn() -> GymTables<W, S, R, G>,
     W: WorkoutTable<<C::Store as Store>::ProductStorage>,
     S: SetTable<<C::Store as Store>::ProductStorage>,
     R: ReceiptTable<<C::Store as Store>::ProductStorage>,
+    G: LogShareTable<<C::Store as Store>::ProductStorage>,
 {
     let Some(first) = vectors.first() else {
         return Vec::new();

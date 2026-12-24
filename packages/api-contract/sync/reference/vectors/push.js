@@ -78,6 +78,13 @@ function serve() {
   const pruned = push({ state: new ServerState(two), registry, product, account: 'A', request: request([], 2), serverNow: NOW }).state.toJSON();
   const first = cardCreate(1, 'card0002', 2000);
   const poisonedTwice = withReplica(base(), { account: 'A', lastN: 0 }, [{ n: 1, digest: intentDigest(first), result: null, faults: 2 }]);
+  const noted = (n, name, text, base, { f, id = 'oak' } = {}) => ({
+    n, scope: `self/overlay/${BOARD}`, gestureId: `g${n}`, d: [{ t: 'mark', id, ...(f ? { f } : {}), x: { [name]: { text, base } } }],
+  });
+  const overtaken = [noted(1, 'memo', 'red blue', { rev: 9 }), noted(2, 'memo', 'red', { text: 'red blue' }), noted(3, 'memo', 'red green', { text: 'red' }), noted(4, 'diary', 'Had tea.', { text: '' }), noted(5, 'memo', 'gold', { text: '' }, { id: 'elm' })];
+  const heldBack = pushed('a write of a text comes again with the one before it that is base-unknown, and every other text\'s lands', {
+    state: boardState(), request: request(overtaken),
+  });
   const boardDelete = { n: 1, scope: 'self/probe', d: [{ t: 'board', id: BOARD, born: st(2000), life: ['dead', st(9000)] }], gestureId: 'g1' };
   return [
     pushed('a fresh replica is bound and its intents are admitted in order, each with a change frame', {
@@ -157,6 +164,16 @@ function serve() {
     }),
     pushed('an intent n beyond the safe integers is 400 malformed', { state: base(), request: request([{ ...first, n: 2 ** 53 }]) }),
     pushed('an ackThrough beyond the safe integers is 400 malformed', { state: base(), request: request([first], 2 ** 53) }),
+    heldBack,
+    pushed('a write of a text comes again with the one before it that is clock-skew', {
+      state: boardState(), request: request([noted(1, 'memo', 'red blue', { text: '' }, { f: { done: [true, st(NOW + 600_000)] } }), noted(2, 'memo', 'red', { text: 'red blue' })]),
+    }),
+    pushed('a write of a text comes again with the one before it whose stored answer is base-unknown', {
+      state: heldBack.expect.state, request: request([...overtaken, noted(6, 'memo', 'red green blue', { text: 'red green' })]),
+    }),
+    pushed('a write of a text whose earlier write is refused for good is judged on its own', {
+      state: boardState(), request: request([noted(1, 'memo', 'red'.repeat(20), { text: '' }), noted(2, 'memo', 'red', { text: 'red'.repeat(20) })]),
+    }),
     pushed('ackThrough above lastN prunes nothing above lastN: the next n keeps its fault count', {
       state: withReplica(base(), { account: 'A', lastN: 0 }, [{ n: 1, digest: intentDigest(first), result: null, faults: 1 }]), request: request([], 5),
     }),

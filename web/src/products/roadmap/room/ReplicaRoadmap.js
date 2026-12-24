@@ -138,6 +138,10 @@ export class ReplicaRoadmap {
   // The open roadmap is the person's own: it is in their account's list.
   get mine() { return this.open?.record != null; }
 
+  // The server holds the open roadmap: someone else's, or one of the person's whose row in their list it has received
+  // (`ru`). One made on this device is the device's alone until its first push lands.
+  get served() { return !this.mine || typeof this.open.record.ru === 'number'; }
+
   // Whether the device has read every roadmap the open one's counts read through: each roadmap its steps open, and each of
   // theirs in turn.
   get countsRead() {

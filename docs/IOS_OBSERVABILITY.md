@@ -27,8 +27,7 @@ Every event carries `platform=ios`, `version`, `build`, release `ios-<version>-<
 (`Locale.app`: `en`, `de`, `es`, `fr`, `pt`, `ru`, `bn` or `id`), so a report says which language's screens it came from. Sentry uses the same release, environment and build as its distribution. Revision
 comes from `WM_SOURCE_REVISION`, `GITHUB_SHA`, or the local Git HEAD. Release defaults to `production`,
 Debug to `development`. The default API base is `https://windmill.works`; local verification overrides
-`WM_SERVER_BASE_URL` or uses `-server http://127.0.0.1:8089`, and a build at `WM_ROADMAP_RAILS=own` names a local
-roadmap service with `WM_ROADMAP_SERVER_BASE_URL` or `-roadmap-server`.
+`WM_SERVER_BASE_URL` or uses `-server http://127.0.0.1:8089`, one server for the account and every product's service.
 
 `Tools/prepare_build.py` validates and embeds configuration before compilation. CI and the manual
 release workflow use `Tools/generate_project.py` to configure the app target before XcodeGen;
@@ -42,7 +41,7 @@ first-party intake proves storage, not asynchronous Amplitude receipt.
 Sentry starts before session or SQLite storage reads. The SDK captures native crashes and App Hangs: a main thread
 unresponsive for 2 seconds or more (`appHangTimeoutInterval`), fully or partly blocked, as an error event with its stack
 traces and no other content. Handled
-reports cover HTTP/transport and successful-body decoding, journal and gym storage and drafts, Journal Echoes REST, Journal Talk's microphone capture, its check and its driver's saves, reads and sends, the Windmill One subscription read, Gym deletes, Gym REST, SQLite
+reports cover HTTP/transport and successful-body decoding, journal and gym storage, Journal Echoes REST, Journal Talk's microphone capture, its check and its driver's saves, reads and sends, the Windmill One subscription read, Gym deletes, Gym REST, SQLite
 reads/writes, protected-storage preparation, fork-guard I/O, Keychain reads/writes/deletions and
 enumeration, session restoration, code authentication, Apple ticket creation/linking, sign-in-method
 reads, Apple removal, adoption and sign-out. The sync engine
@@ -53,12 +52,14 @@ reports `sync_refusal` as orphan_origin_gone, with no content, once per orphan r
 notice in no form: no notice an orphan names is ever deleted, so a bug or lost storage; the orphan's work goes to a notice of
 its own, and an origin held but undecodable is the reads' count instead (engine §7.7 step 3). A product's push-result hooks cannot throw in Swift. An open whose reindex leaves stored records it cannot decode (an outbox entry or a journaled act,
 in any replica) opens anyway and reports `storage_read` as decode with `reads_failed`, the count alone, once per open. A hello that stops a store, a
-`200` naming another composition or none (engine §2.4 Product rails), reports `sync_composition` with failure_kind
-composition-missing or composition-mismatch and, for a mismatch, `served`, the composition the server named (a
-composition's name alone, at most 64 characters, as the web bounds it), once as the stop begins, however many hellos keep
-it, until one that names the composition clears it; the status shows the stop meanwhile. Every event and failure of a
-replica on rails of its own (roadmap's, in a build at `WM_ROADMAP_RAILS=own`), from its engine, transport, storage and
-Keychain alike, carries `rails`, its composition's name (`roadmap`); the shared replica's carry none, as before. A
+`200` naming another registry or none (engine §2.4 One registry a product), reports `sync_registry` with failure_kind
+registry-missing or registry-mismatch and, for a mismatch, `served`, the registry the server named (a registry's name
+alone, at most 64 characters, as the web bounds it), once as the stop begins, however many hellos keep it, until one that
+names the registry clears it; the status shows the stop meanwhile. A product that has not ended within 5 seconds what cannot
+outlive its seat fails the account change, and reports `sync_seat_change` with failure_kind overrun. The phone keeps one store a product, and every event and
+failure of a store, from its engine, transport and storage alike, carries `product`: roadmap, gym or journal. The one
+session's Keychain reads and writes belong to no product and carry none. An updated phone deletes the store an earlier build
+kept for every product, unread; a deletion that fails reports `storage_delete` as storage, and the next launch tries again. A
 notices view that finds stored notices it cannot decode lists the rest and reports `storage_read` as decode with `reads_failed`,
 their count alone (at most 1,000), once that count changes to a new non-zero value (engine §7.6). Only a notices view's read
 reports it: notices no view reads report nothing. The report stands as sent once queued; one the bounded queue drops at
@@ -106,7 +107,7 @@ sink cannot delay commits/subscriptions or enter adaptive writer timing.
 HTTP owns transport reports; the engine's deadline uses the same invocation
 diagnostics to avoid a second report and retains the failure kind in pull/push outcome metrics.
 
-HTTP failures carry method, coarse route family (`/v1/ai`, `/v1/allowance`, `/v1/auth`, `/v1/calls`, `/v1/events`, `/v1/gym`, `/v1/journal`, `/v1/me`, `/v1/subscription`, `/v1/sync` or `/v1/trees`), a static
+HTTP failures carry method, coarse route family (`/v1/ai`, `/v1/allowance`, `/v1/auth`, `/v1/calls`, `/v1/events`, `/gym/v1`, `/journal/v1`, `/v1/mcp-keys`, `/v1/me`, `/v1/oauth`, `/v1/subscription`, `/v1/sync`, whichever product's, or `/v1/trees`), a static
 operation, `failure_kind`, optional numeric status label and `duration_ms`. Duration uses a monotonic
 clock through response consumption and decoding. Sync outcomes also cover application of the reply
 to the local store. Expected statuses 400, 401, 403, 404, 409, 410, 422, 426 and 429 are product/API metrics,
@@ -117,7 +118,8 @@ has no pass door, so a gym Coach send meets a 404 at `POST /v1/ai/passes`: the t
 `gym_ask_outcome` carries `absent`, and the room states the unavailable stance with no composer and no retry. Gym
 Coach's rounds report through the Coach engine's ports (Coach engine libraries, below).
 Gym's REST doors and the AI installation door also take a 503 carrying an allowance refusal code
-(`AiAllowance.refusalCodes`) as an expected refusal; any other 503 there remains reportable. Requests through the AI
+(`AiAllowance.refusalCodes`) as an expected refusal, and Gym's take one carrying `busy`, the gym service's own for a moment
+it cannot serve; any other 503 there remains reportable. Requests through the AI
 client keep its rules instead (`AiDiagnostics`, below): a timeout is a lost connection, a metric, and an answer the
 client cannot read is filed; the Plan screen's allowance read also files an outage of either door (its row below says
 exactly what it tells). The typed allowance state retains partial creation receipts and the editable draft without
@@ -250,12 +252,12 @@ rules refuse, records `journal_save_refused` with its reason alone.
 | Log moments | `gym_moment_opened` | no properties; a new-best moment on the log opened its Record |
 | Weigh-in entry and history | `gym_action` | screen: log; action: open with item weigh_in for new entry, fix with item weigh_in for correction, inspect with item bodyweight for the chart. Deletion uses screen weigh_in, action discard, outcome saved, refused or failed at the shared write boundary; no date, weight or identifier is sent. |
 | Weigh-in form | `gym_action` | screen: weigh_in; action: open, apply or cancel with item date for the staged native calendar; cancel with outcome cancelled for the form; create/update with outcome saved, refused or failed for persistence; fix with outcome refused for validation. No selected day or measurement is sent. |
-| Workout receipt | `gym_screen_viewed`, `gym_action` | screen: receipt; action: retry for review recovery. Coach, Done and Keep retain their existing events. |
+| Workout receipt | `gym_screen_viewed` | screen: receipt. Coach, Done and Keep retain their existing events. |
 | Open workout discarded | `gym_action` | screen: workout; action: discard with state shown for the question, then cancel with outcome cancelled when it closes unanswered. A discard is one act, reported as screen gym with outcome ok or refused, and sends no `gym_session_finished`; a storage failure reports under gym_action. |
 | Routine editing | `gym_action` | screen: routine_movement_editor; stage with outcome ok or refused (the account changed, the routine is full), cancel with outcome ok. The routine_movement picker records cancel with outcome ok. Outer routine_editor create/update records saved, refused or failed; cancel records ok. The atomic save reports unexpected failures through gym_action. No name, equipment, target value or identifier is sent. |
 | Import recovery | `gym_import_recovery` | Android's vocabulary: action: inspect, fix, keep, retry, discard; state (a screen opening only): opened; outcome (a commit or a close only): completed, cancelled, and the iOS-only refused, failed; reason, iOS-only: session-open, session-overlap, id-taken, bad-instant, too-many-sets, invalid-set, unknown-exercise, session-finished, unsent, other |
 | Writing | `journal_line_saved` | day_kind: today; emitted after a changed body with non-whitespace text saves |
-| Refused save | `journal_save_refused` | reason: too_large (over the page's byte limit, refused on the phone), invalid, claim_conflict, other (the log's refusal), page_changed (a save of Journal Talk's guarded by the page as last saved, a recovery's, which found it changed between its read and its save); never the page |
+| Refused save | `journal_save_refused` | reason: too_large (over the page's byte limit, refused on the phone), invalid, other (the log's refusal), page_changed (a save of Journal Talk's guarded by the page as last saved, a recovery's, which found it changed between its read and its save); never the page |
 | Page menu | `journal_page_menu` | an earlier page's menu, held open from its date, or VoiceOver's actions on that date: step: copy, ask (Delete Page raised its question), cancel (the question left unanswered) or confirm; outcome, beside confirm alone: ok (the page is gone, or already was), refused (the log's rules refused it) or failed (the store did not take it, also reported under the operation `journal_delete`). Never the page, its day or its length |
 | Echo sheet | `journal_echo_ink` | action: open, close, back |
 | Echoes | `journal_echo_shown`, `journal_echo_reader_opened`, `journal_echo_opened`, `journal_echo_useful`, `journal_echo_dismissed` | no properties |
@@ -278,12 +280,16 @@ rules refuse, records `journal_save_refused` with its reason alone.
 | Subscriptions, restore | `subscription_restore_started`, `subscription_restore_completed` | store: app_store; `subscription_restore_completed` carries outcome: ok, pending (its claim is waiting on the service or being tried again), empty (the App Store holds no Windmill One for this Apple Account), not_entitled (the service took the App Store's purchase, and it turns on no Windmill One for the account), refused, cancelled or failed (the App Store could not be reached, also a Sentry Issue under `subscription.storekit`) |
 
 Echoes reads and feedback stay REST and report failures under the static operation `journal_echoes`
-and coarse route `/v1/journal`. Expected HTTP refusals and offline/DNS/connect failures emit only
+and coarse route `/journal/v1`. Expected HTTP refusals, a busy service (`503`) and offline/DNS/connect failures emit only
 `api_request_failed`; cancellation is quiet. Timeouts, TLS, unexpected HTTP responses and decoding
 failures also reach Sentry. Offline, Echoes adds no cached echo, placeholder, spinner or error to the
 journal and never blocks writing. Product events contain no journal text, excerpts, connection
 reasons, dates, similarity scores, echo/page identifiers or counts. Echoes REST bodies and dynamic
 routes never enter telemetry. Echo events carry only common app metadata, and `journal_echo_ink` its action.
+
+The account's connections, which You and gym's Coach list (`GET /v1/oauth/grants`, `GET /v1/mcp-keys`), report failures
+under the static operation `account_connections` and the coarse route `/v1/oauth` or `/v1/mcp-keys`; an answer the phone
+cannot read reports as decode. No client, key name or scope is sent.
 
 The account's answers about AI services (`GET /v1/me/ai-services`, `PUT /v1/me/ai-services/{feature}`) report failures
 under the static operations `ai_services_read` and `ai_services_write` and the coarse route `/v1/me`. Offline, a session the
@@ -371,7 +377,7 @@ door and the capture, and tells what broke through `TalkTelemetry`:
 - A refused upgrade of any other status: `api_request_failed` with operation `ai-live`, route `/v1/calls`, method GET,
   the status and failure_kind http, and no Sentry Issue. The take reads 429 and 5xx as busy, any other status as a defect.
 - `journal-talk-save` for a save of a take or a recovery that did not commit: kind refusal with the journal's reason (invalid,
-  too_large, claim_conflict, other), or unexpected for one that threw outside the store's own reports. A write its digest
+  too_large, other), or unexpected for one that threw outside the store's own reports. A write its digest
   guards that found the page changed between its read and its save is the race the take expects: `journal_save_refused`
   with reason page_changed, and no Sentry Issue. After either, the saves after it in that step are not run, and the take
   is given the page and the mark as the store holds them.
@@ -510,7 +516,8 @@ render files one report; every failed write reports. Finish ends the workout on 
 no server, so the network never reports through it: its outcome ok follows the receipt, and a Finish the
 phone refuses emits `gym_session_finished` with outcome refused. A finish the server refuses later gives
 the workout back and emits `gym_session_finished` once more, outcome refused with trigger: sync. The
-receipt reads its review only once the log has answered the finish. The room reports `gym_flush` when it
+receipt reads its review from the log on the phone, once the whole of it is here; a review that cannot be read is a
+`gym_read` failure and shows nothing. The room reports `gym_flush` when it
 cannot keep pending changes as it flushes or goes to the background.
 Expected REST refusals emit metrics. Missing network, refused connections, dropped connections
 and timeouts become one `api_request_failed` with `failure_kind=offline` and one informational
@@ -519,7 +526,7 @@ request, content or identity; the normal scrubber retains only bounded operation
 offline requests and failed sync outcomes are suppressed until a successful sync or sign-in event.
 The first-party event stays queued for later delivery. Unexpected responses, TLS and other
 transport failures still report as failures. Known missing paths report even when hello is skipped. REST requests retain their captured account and bearer and cancel
-on real backgrounding or an account transition; an inactive scene persists drafts while live sync,
+on real backgrounding or an account transition; an inactive scene saves what is typed while live sync and
 REST work continue. Late conversation reads and Stop results are accepted only for
 the work they captured. A late Stop reply preserves newer composer text and photos, including their
 durable draft. Send reuses the retained request ID after a lost response when question and
@@ -578,7 +585,7 @@ conversations included, are written only through the engine. A Coach turn runs o
 round is a call to the AI service (`PUT /v1/calls/{callId}/text?label=`, its result read again with `GET …/result` where the
 stream broke, a picture's model copy put once to `/v1/pictures/{id}`) under a pass the backend signs
 (`POST /v1/ai/passes`, with the session and the installation credential signed in, the installation alone signed
-out), and a share calls `POST` or `DELETE /v1/gym/sessions/{id}/share` as the Share sheet does. The installation
+out), and a share calls `POST` or `DELETE /gym/v1/sessions/{id}/share` as the Share sheet does. The installation
 credential is issued with a POST and bound after verified sign-in with another. Installation calls use
 `ai_installation` and the `/v1/ai` route family, and a 200 whose credential is malformed or already bound reports
 `ai_installation` (kind decode); the AI client reports under `ai-pass` and `ai-call`. The separate installation Keychain service

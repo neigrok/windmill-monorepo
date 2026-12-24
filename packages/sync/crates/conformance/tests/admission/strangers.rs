@@ -13,13 +13,12 @@ use sync_core::json::Json;
 use sync_core::seq::IntentNumber;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
-use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
 use sync_server::admission::result::Admitted;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
-    self, Binding, Declared, Discovery, Effects, IntentView, Locked, Origin, ResolvedPart, Rules,
-    ServerDelta,
+    self, Binding, Declared, Discovery, Effects, IntentView, Locked, NothingElsewhere, Origin,
+    ResolvedPart, Rules, ServerDelta,
 };
 use sync_server::runtimes::TokioRuntime;
 use tokio::sync::Mutex;
@@ -956,7 +955,7 @@ async fn a_target_that_closes_or_dies_before_it_is_locked_is_refused_as_one_that
             ReachingTags,
             ProbeCommands::new(&registry).unwrap(),
             ProbeInverses::new(&registry).unwrap(),
-            ProbeElsewhere::new(),
+            NothingElsewhere,
             ProbeProjection::new(&registry).unwrap(),
             ProbeBinding::REVISIONS_KEPT,
         ).unwrap();

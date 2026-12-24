@@ -151,7 +151,7 @@ extension RoadmapModel {
   func readSetAside() {
     let notices = sync.notices()
     let lost = lostDrafts()
-    let read = CannotLand(notices.map { DomainNotice<RoadmapRefusal>($0, registry: SyncSchema.registry) })
+    let read = CannotLand(notices.map { DomainNotice<RoadmapRefusal>($0, registry: Roadmap.registry) })
     // Each change that cannot land is told once on this phone, and a notice no rule lists reports once a launch, by its
     // code, `other` where the code is not one a refusal is spelled as. The phone keeps the ids of the notices the engine
     // still holds that it has told.

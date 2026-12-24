@@ -582,6 +582,7 @@ struct PlannedBindingTests {
                                 store: try Store.inMemory(registry: registry), transport: transport, tokens: InMemoryTokenStore(),
                                 forkGuard: InMemoryForkGuardStore(), clock: SimClock(wallMs: Probe.start.ms).engineClock,
                                 random: SeededRandomSource(seed: 3), connectivity: connectivity)
+    let replicas = try SyncReplicas([engine])
     let runner = ActionRunner(replica: engine, registry: registry, zone: FixedZone(offsetSeconds: 0))
     let boards = { () throws -> [ID<Board>] in try runner.read(Probe.scope) { try $0.repository(Board.self).all(in: .drawn).map(\.id) } }
     let refused = { (binding: ActiveBinding, board: ID<Board>) in
@@ -597,8 +598,8 @@ struct PlannedBindingTests {
 
     let anon = engine.activeBinding()
     transport.willAnswerHello(200, ["serverTime": JSON(Probe.start.ms), "epoch": "ep-1", "as": "A", "schema": JSON(registry.version),
-                                    "minSchema": JSON(registry.minVersion), "holdsRecords": ["probe": false]])
-    #expect(try await engine.signIn(account: "A", token: SessionToken("token-A")).isComplete)
+                                    "minSchema": JSON(registry.minVersion), "registry": "probe", "holdsRecords": ["probe": false]])
+    #expect(try await replicas.signIn(account: "A", token: SessionToken("token-A")).isComplete)
     refused(anon, ID("b_00000002"))
     #expect(try boards() == [ID("b_00000001")])
     guard case .committed = try runner.runAct(HarnessCommandTests.GrowBoard(board: ID("b_00000002"), title: "Child"), binding: engine.activeBinding()) else {
@@ -609,7 +610,7 @@ struct PlannedBindingTests {
 
     let bound = engine.activeBinding()
     connectivity.set(online: false)
-    _ = try await engine.signOut().finish(.keep)
+    try await replicas.signOut().finish(.keep)
     refused(bound, ID("b_00000003"))
     #expect(try boards() == [])
     #expect(try runner.run(HarnessCommandTests.CreateBoard(board: ID("b_00000003")), binding: engine.activeBinding()).receipt != nil)

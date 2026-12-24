@@ -187,11 +187,11 @@ import WindmillPlatform
              seat read: (@MainActor () throws -> Agent.Seat)? = nil, installation: @escaping @MainActor () async throws -> Void = {},
              textEvery: Duration = .zero, services: AiServicesModel = .answered(on: [.coach]),
              reach: @escaping @MainActor () -> WindmillOneReach = { .without }) async throws -> Phone {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, seed: 1, account: account,
-                               rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let engine = SteppedEngine(registry: Roadmap.registry, startMs: 1_790_424_000_000, seed: 1, account: account,
+                               rules: RoadmapServerRules())
     let replica = FaultyReplica(engine.replica)
     let counted = ReadCountingReplica(replica)
-    let runner = ActionRunner(replica: counted, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    let runner = ActionRunner(replica: counted, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
     let telemetry = TelemetryRecorder()
     let room = RoadmapModel(records: { scope, type in try engine.records(scope, type, .drawn, visibleOnly: false) }, runner: runner,
                             phone: UserDefaults(suiteName: "coach-\(UUID().uuidString)")!, telemetry: telemetry,
@@ -385,7 +385,7 @@ import WindmillPlatform
     _ = try phone.runner.runAct(AddSubtask(tree: tree, step: ID(RecordID(step("read", of: phone).id)), item: .init(label: "Watch the forecast")))
     await settle(phone) { phone.room.roadmaps.count == 2 }
 
-    let holding = ActionRunner(replica: phone.engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: true)
+    let holding = ActionRunner(replica: phone.engine.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: true)
     _ = try holding.runAct(DeleteStep(tree: tree, step: ID(RecordID(rig))))
     await land(phone)
 
@@ -1934,28 +1934,34 @@ import WindmillPlatform
     #expect(chat.thread == nil && chat.notice == nil && phone.coach.unseen == nil)
   }
 
-  // A sign-in into an account that keeps words and a photo of its own in the same chat: its words stand before those typed
-  // signed out, and its photo stays, where the chat signed out holds none.
-  @Test func aSignInPutsWhatTheAccountKeptBeforeWhatWasTypedAndKeepsItsPhoto() async throws {
+  // A sign-in leaves each chat its row as the engine left it: words of both seats in one the account had words in too, with
+  // the account's photo, and none in one whose words a Discard deleted. The chats write nothing there of their own.
+  @Test func aSignInLeavesEachChatWithWhatTheAccountHoldsOfIt() async throws {
     let seat = Mutex(Agent.Seat(kind: .anon, key: "installation"))
     let phone = try await phone(seat: { seat.withLock { $0 } })
-    let chat = phone.chat
-    await phone.coach.attach(Self.photo(), from: .library, to: chat)
-    let photo = try #require(chat.picture)
-    chat.picture = nil
-    chat.field = "And typed signed out."
+    let tree = phone.planted.tree, step = self.step("rig", of: phone).id
+    let joined = phone.chat, discarded = phone.coach.chat(about: RoadmapCoach.About(treeId: tree.description, step: step))
+    let typed = { try phone.runner.read(RoadmapEntry.scope) { try ChatDrafts(of: tree, in: $0).drafts.map { [$0.step ?? "", $0.text] } } }
+    await phone.coach.attach(Self.photo(), from: .library, to: joined)
+    let photo = try #require(joined.picture)
+    joined.picture = nil
+    joined.field = "Typed signed out."
+    discarded.field = "Typed and discarded."
 
     await phone.coach.seatWillChange()
-    _ = try phone.runner.runAct(KeepChatDraft(ChatDraft(step: nil, text: "Kept by the account.", picture: photo.id), in: phone.planted.tree, photo: photo.json))
+    #expect(try typed().map { $0[1] }.sorted() == ["Typed and discarded.", "Typed signed out."])
+    _ = try phone.runner.runAct(KeepChatDraft(ChatDraft(step: nil, text: "Kept by the account.\n\nTyped signed out.", picture: photo.id), in: tree, photo: photo.json))
+    _ = try phone.runner.runAct(KeepChatDraft(ChatDraft(step: step, text: "", picture: nil), in: tree, photo: nil))
     seat.withLock { $0 = Agent.Seat(kind: .bound, key: "acct-1") }
     phone.coach.seatChangeFinished()
 
-    #expect(chat.field == "Kept by the account. And typed signed out." && chat.picture == photo)
-    phone.coach.chats = [:]
-    #expect(phone.chat.field == "Kept by the account. And typed signed out." && phone.chat.picture == photo, "the account's row holds both")
+    #expect(joined.field == "Kept by the account.\n\nTyped signed out." && joined.picture == photo && discarded.isBlank)
+    phone.coach.keepChats()
+    #expect(try typed() == [["", "Kept by the account.\n\nTyped signed out."]])
   }
 
-  // The account's words and photo stay where they cannot be read as the sign-in finishes, and are joined once a read answers.
+  // The row holds the account's words joined to what was typed signed out. Where it cannot be read as the sign-in finishes, the
+  // chat writes nothing over it, and takes it once a read answers, before what was typed meanwhile.
   @Test func aReadThatFailedAtASignInLosesNothingTheAccountKept() async throws {
     let seat = Mutex(Agent.Seat(kind: .anon, key: "installation"))
     let phone = try await phone(seat: { seat.withLock { $0 } })
@@ -1966,16 +1972,19 @@ import WindmillPlatform
     chat.field = "And typed signed out."
 
     await phone.coach.seatWillChange()
-    _ = try phone.runner.runAct(KeepChatDraft(ChatDraft(step: nil, text: "Kept by the account.", picture: photo.id), in: phone.planted.tree, photo: photo.json))
+    _ = try phone.runner.runAct(KeepChatDraft(ChatDraft(step: nil, text: "Kept by the account.\n\nAnd typed signed out.", picture: photo.id), in: phone.planted.tree, photo: photo.json))
     seat.withLock { $0 = Agent.Seat(kind: .bound, key: "acct-1") }
     phone.replica.failsAfter.withLock { $0 = 0 }
     phone.coach.seatChangeFinished()
-    #expect(chat.field == "And typed signed out." && chat.picture == nil)
+    #expect(chat.isBlank)
+    chat.field = "And typed since."
 
     phone.coach.followScreen()
-    #expect(chat.field == "Kept by the account. And typed signed out." && chat.picture == photo)
+    let whole = "Kept by the account.\n\nAnd typed signed out. And typed since."
+    #expect(chat.field == whole && chat.picture == photo)
+    phone.room.flush()
     phone.coach.chats = [:]
-    #expect(phone.chat.field == "Kept by the account. And typed signed out." && phone.chat.picture == photo, "the account's row holds both")
+    #expect(phone.chat.field == whole && phone.chat.picture == photo, "the account's row holds it all")
   }
 
   // Sign-out takes the chats with the seat: their words, their photos, the conversations and the review open, and the page.

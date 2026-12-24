@@ -23,7 +23,7 @@ struct LayerRow: Sendable {
 enum Layers {
   static let table = [
     LayerRow(
-      layer: .engineAPI, modules: ["SyncCore", "SyncAPI", "SyncSchema", "RoadmapSchema"], mayDependOn: [.engineAPI], mayAlsoDependOn: []),
+      layer: .engineAPI, modules: ["SyncCore", "SyncAPI", "SyncSchema"], mayDependOn: [.engineAPI], mayAlsoDependOn: []),
     LayerRow(
       layer: .engineRuntime,
       modules: ["SyncReplica", "SyncStore", "SyncModelServer", "SyncEngine", "SyncIOS", "SyncSchemaGen", "CatalogGen", "GRDB"],

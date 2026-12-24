@@ -125,7 +125,7 @@ import XCTest
 
   // The receipt of a direct write in the conversation, by what it says.
   func receipt(_ words: String, in app: XCUIApplication) -> XCUIElement {
-    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-receipt", words)).firstMatch
+    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-receipt", words)).first
   }
 
   func testADirectWriteAskedFromABoardRowShowsItsReceipt() {

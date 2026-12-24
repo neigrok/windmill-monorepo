@@ -6,7 +6,7 @@ import { GymProduct } from '../../../../../packages/api-contract/sync/reference/
 import { Draft } from '../../../../src/platform/domain-kit/drafts.js';
 import { DecodeError, Id } from '../../../../src/platform/domain-kit/entities.js';
 import { Reader, Views } from '../../../../src/platform/domain-kit/reading.js';
-import { registry } from '../../../../src/platform/sync/schema.js';
+import { registry } from '../../../../src/products/gym/registry.js';
 import { EditExercise, Exercise } from '../../../../src/products/gym/domain/catalogue.js';
 import { GymRefusals, RoutineRules } from '../../../../src/products/gym/domain/gymRules.js';
 import { AcknowledgeRoutineRemoval, ApplyProposal, ApplyProposalKeepingReceipt, Proposal, ProposalApplication, ProposeRoutine,

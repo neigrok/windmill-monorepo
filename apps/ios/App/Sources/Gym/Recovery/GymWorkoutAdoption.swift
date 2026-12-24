@@ -48,10 +48,7 @@ import SyncSchema
   // reported and stays owed, and Coach opens on what the account has here.
   func settleConversations() {
     guard let gym = changingGym ?? gym, let engine = gym.runtime?.gymEngine else { return }
-    do {
-      guard let account = try engine.signedInAccount() else { return }
-      try adoption?.settle(for: account)
-    } catch { gym.report("auth_adopt", error) }
+    do { try adoption?.settle(for: engine.signedInAccount()) } catch { gym.report("auth_adopt", error) }
   }
 }
 
@@ -59,6 +56,10 @@ extension GymModel {
   func prepareWorkoutAdoption() throws {
     guard try runner.read(Gym.scope, { $0.isAnonymous }) else { return }
     let workouts = try runner.read(Gym.scope) { try $0.repository(Session.self).all(in: .drawn) }
+    // A copy an earlier sign-in saved of a workout deleted since goes with it, so a workout deleted signed out never comes back.
+    for copy in try runner.read(Gym.scope, { try SignedOutWorkout.read($0) }) where !workouts.contains(where: { $0.id == copy.session.id }) {
+      _ = try runner.run(DiscardSignedOutWorkout(copy.session.id))
+    }
     for workout in workouts {
       if let refusal = try runner.run(AdoptWorkout(workout.id, mode: .prepare)).refusal {
         throw AppFailure(message: String(localized: "Your signed-out workout is kept on this phone. \(message(refusal))"))

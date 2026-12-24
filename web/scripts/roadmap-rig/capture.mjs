@@ -1,8 +1,8 @@
 // Raw-CDP headless Chrome driver for the roadmap readability rig. No dependencies; Node 20 needs
 // `--experimental-websocket`.
 //
-//   node --experimental-websocket capture.mjs --origin http://localhost:5173 --tree <id> --cookie <wm_session> --out <dir>
-//        [--api http://localhost:8088]  API origin used by this build; omitted means the same origin as the page
+//   node --experimental-websocket capture.mjs --origin http://127.0.0.1:18600 --tree <id> --cookie <wm_session> --out <dir>
+//        [--api http://127.0.0.1:18600]  API origin used by this build; omitted means the same origin as the page
 //        [--width 1440 --height 900] [--phone] [--select <nodeId>] [--reduced-motion] [--chrome <path>] [--port 9222]
 //        [--keep]   (leave Chrome running for inspection)
 //        [--layout <name>]  open the app with ?layout=<name> before the hash, so that engine lays the tree out
@@ -404,7 +404,7 @@ try {
   if (phone) await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   if (reducedMotion) await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  await cdp.send('Network.setCookie', { name: 'wm_session', value: cookie, domain: 'localhost', path: '/' });
+  await cdp.send('Network.setCookie', { name: 'wm_session', value: cookie, url: origin });
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
     source: `(${installRoadmapObserver.toString()})(${JSON.stringify({ origins: [origin, apiOrigin] })});
       if (/^https?:$/.test(location.protocol) && self === top) {

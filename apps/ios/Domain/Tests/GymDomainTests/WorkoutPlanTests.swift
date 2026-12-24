@@ -19,7 +19,7 @@ struct WorkoutPlanTests {
 
   // A phone with three movements of its own, the routine of two of them on the log, and its workout started from it.
   static func phone(account: String? = "acct-1") throws -> Harness {
-    let h = Harness(registry: SyncSchema.registry, start: Instant(ms: now), account: account, rules: GymServerRules())
+    let h = Harness(registry: Gym.registry, start: Instant(ms: now), account: account, rules: GymServerRules())
     for (id, equipment) in [("squat001", "barbell"), ("pullup01", "bodyweight"), ("facepull", "cable")] {
       _ = try h.runner.run(CreateExercise(Exercise(id: ID(RecordID(id)), name: id, pattern: "pull", equipment: equipment, stepKg: 2.5)))
     }

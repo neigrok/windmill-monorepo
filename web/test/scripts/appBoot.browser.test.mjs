@@ -33,7 +33,7 @@ const ready = (async () => {
   server = createServer((request, response) => {
     const path = decodeURIComponent(request.url.split('?')[0]);
     if (path === '/v1/me') { response.writeHead(401, { 'Content-Type': 'application/json' }); response.end('{"error":"sign in"}'); return; }
-    if (path.startsWith('/v1/')) { response.writeHead(204); response.end(); return; }
+    if (/^\/((roadmap|gym|journal)\/)?v1\//.test(path)) { response.writeHead(204); response.end(); return; }
     const served = (candidate) => !path.includes('..') && existsSync(candidate) && statSync(candidate).isFile();
     const file = [join(dist, path), join(dist, path, 'index.html'), join(web, 'public', path)].find(served) ?? (extname(path) ? null : join(dist, 'index.html'));
     if (!file) { response.writeHead(404); response.end(); return; }

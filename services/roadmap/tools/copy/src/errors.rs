@@ -4,17 +4,15 @@ use std::io;
 
 use sync_core::digest::Digest;
 use sync_core::id::{AccountId, ScopeKey};
+use sync_postgres::errors::MigrateError;
 use sync_postgres::import::errors::ImportError;
 use sync_server::errors::StoreFault;
 
 // Why a copy stopped, worded from ids, counts and codes, never a record's value.
 #[derive(Debug)]
 pub enum CopyError {
-    TargetHoldsScopes,
-    TargetHoldsRows {
-        table: &'static str,
-        rows: u64,
-    },
+    TargetUnmigrated(MigrateError),
+    TargetUsed,
     Source {
         table: &'static str,
         cause: String,
@@ -95,30 +93,6 @@ pub enum CopyError {
         key: Box<str>,
         field: Box<str>,
     },
-    UnreadAnswers {
-        cause: String,
-    },
-    NoAnswer {
-        read: CppRead,
-        key: Box<str>,
-    },
-    UnaskedAnswer {
-        read: CppRead,
-        key: Box<str>,
-    },
-    ServiceRefused {
-        read: CppRead,
-        key: Box<str>,
-        cause: String,
-    },
-    AnswersDiffer {
-        read: CppRead,
-        keys: usize,
-        differences: usize,
-    },
-    NothingCompared {
-        read: CppRead,
-    },
     Report {
         outcome: &'static str,
         cause: io::Error,
@@ -136,8 +110,8 @@ impl CopyError {
     // The code the report names it by.
     pub fn code(&self) -> &'static str {
         match self {
-            Self::TargetHoldsScopes => "target-holds-scopes",
-            Self::TargetHoldsRows { .. } => "target-holds-rows",
+            Self::TargetUnmigrated(_) => "target-unmigrated",
+            Self::TargetUsed => "target-used",
             Self::Source { .. } => "source-fault",
             Self::UnreadColumn { .. } => "unread-column",
             Self::UntabledType { .. } => "untabled-type",
@@ -158,12 +132,6 @@ impl CopyError {
             Self::HeadOtherwise { .. } => "head-otherwise",
             Self::OwnerOtherwise { .. } => "owner-otherwise",
             Self::ProjectedOtherwise { .. } => "projected-otherwise",
-            Self::UnreadAnswers { .. } => "unread-answers",
-            Self::NoAnswer { .. } => "no-answer",
-            Self::UnaskedAnswer { .. } => "unasked-answer",
-            Self::ServiceRefused { .. } => "service-refused",
-            Self::AnswersDiffer { read, .. } => read.differ_code(),
-            Self::NothingCompared { .. } => "nothing-compared",
             Self::Report { .. } => "report-unwritten",
         }
     }
@@ -172,13 +140,15 @@ impl CopyError {
 impl fmt::Display for CopyError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::TargetHoldsScopes => write!(
+            Self::TargetUnmigrated(error) => {
+                write!(
+                    formatter,
+                    "the target could not be made the service's: {error}"
+                )
+            }
+            Self::TargetUsed => write!(
                 formatter,
-                "the target's sync schema holds a scope; a copy fills a store that holds none"
-            ),
-            Self::TargetHoldsRows { table, rows } => write!(
-                formatter,
-                "the target's {table} holds {rows} rows; a copy fills roadmap's tables while they hold none"
+                "the target was opened as the service's before; a copy fills a new database"
             ),
             Self::Source { table, cause } => {
                 write!(formatter, "the source's {table} could not be read: {cause}")
@@ -220,7 +190,7 @@ impl fmt::Display for CopyError {
                 place,
             } => write!(
                 formatter,
-                "{} {type_name} {id}: the rails registry neither declares nor retires its {place}",
+                "{} {type_name} {id}: the rails registry does not declare its {place}",
                 scope.as_str()
             ),
             Self::HeadUnplaced { scope, cause } => {
@@ -296,40 +266,6 @@ impl fmt::Display for CopyError {
                 formatter,
                 "{table} {key} was written with another {field} than the source's rows make"
             ),
-            Self::UnreadAnswers { cause } => {
-                write!(formatter, "the C++ answers cannot be read: {cause}")
-            }
-            Self::NoAnswer { read, key } => write!(
-                formatter,
-                "the C++ {} answers hold none for {key}, which the copy holds",
-                read.name()
-            ),
-            Self::UnaskedAnswer { read, key } => write!(
-                formatter,
-                "the C++ {} answers hold one for {key}, which the copy does not hold",
-                read.name()
-            ),
-            Self::ServiceRefused { read, key, cause } => {
-                write!(
-                    formatter,
-                    "the service's {} of {key} was refused: {cause}",
-                    read.name()
-                )
-            }
-            Self::AnswersDiffer {
-                read,
-                keys,
-                differences,
-            } => write!(
-                formatter,
-                "the service's {} differs from the C++ server's for {keys} keys, at {differences} field paths",
-                read.name()
-            ),
-            Self::NothingCompared { read } => write!(
-                formatter,
-                "the service's {} was compared with no C++ answer, so it proves nothing",
-                read.name()
-            ),
             Self::Report { outcome, cause } => write!(
                 formatter,
                 "the copy {outcome}, but its report could not be written: {cause}"
@@ -346,51 +282,22 @@ impl From<StoreFault> for CopyError {
     }
 }
 
+impl From<MigrateError> for CopyError {
+    fn from(error: MigrateError) -> Self {
+        Self::TargetUnmigrated(error)
+    }
+}
+
 impl From<ImportError> for CopyError {
     fn from(error: ImportError) -> Self {
         Self::Import(error)
     }
 }
 
-// Which of the C++ server's reads an answer is held to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum CppRead {
-    GetTree,
-    ListTrees,
-    Activity,
-    Gallery,
-}
-
-impl CppRead {
-    pub fn name(self) -> &'static str {
-        match self {
-            CppRead::GetTree => "get_tree",
-            CppRead::ListTrees => "list_trees",
-            CppRead::Activity => "activity",
-            CppRead::Gallery => "gallery",
-        }
-    }
-
-    pub fn differ_code(self) -> &'static str {
-        match self {
-            CppRead::GetTree => "trees-differ",
-            CppRead::ListTrees => "lists-differ",
-            CppRead::Activity => "activity-differs",
-            CppRead::Gallery => "gallery-differs",
-        }
-    }
-}
-
-// Why a copy could not start: an argument or variable it is run with, the clock, or a registry it embeds.
+// Why a copy could not start: how it was called, the clock, or a registry it embeds.
 #[derive(Debug)]
 pub enum StartError {
     Usage,
-    NoValue {
-        argument: Box<str>,
-    },
-    UnknownArgument {
-        argument: Box<str>,
-    },
     NoVariable {
         variable: &'static str,
     },
@@ -409,13 +316,8 @@ impl fmt::Display for StartError {
         match self {
             Self::Usage => write!(
                 formatter,
-                "usage: roadmap-copy --answers <dir> --report <path> --app-origin <origin> [--rehearse], \
-                 with SOURCE_DATABASE_URL and DATABASE_URL set"
+                "usage: roadmap-copy, with SOURCE_DATABASE_URL and DATABASE_URL set"
             ),
-            Self::NoValue { argument } => write!(formatter, "{argument} takes a value"),
-            Self::UnknownArgument { argument } => {
-                write!(formatter, "{argument} is no argument of roadmap-copy")
-            }
             Self::NoVariable { variable } => write!(formatter, "{variable} is not set"),
             Self::UnreadUrl { variable } => write!(formatter, "{variable} is no PostgreSQL URL"),
             Self::Clock => write!(formatter, "the system clock stands before 1970"),

@@ -1,77 +1,12 @@
-// One account's marks on a roadmap: one last-writer-wins register per node over `complete | none`, as the old bundle's
-// stores hold them for the carry-over (`carry/`) and as the server's `/progress` answers them (`HttpTreeRepository`).
-// `none` is a value, not a deletion, so a step cleared elsewhere stays cleared instead of being resurrected by an older
-// `complete`.
+// One account's marks on a roadmap, as the server's `/progress` answers them (`HttpTreeRepository`): one last-writer-wins
+// register per node over `complete | none`. `none` is a value, not a deletion, so a step cleared elsewhere stays cleared
+// instead of being resurrected by an older `complete`.
 // Two clocks: `at` is the stamp and decides what wins; `markedAt` is when the mark was recorded,
 // the server's instant, and the only one that may be shown to a person.
 
 import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
 
-// The stamps the old sync wrote and the owner's marks still arrive in: `<ms>:<counter>:<actor>`, a hybrid logical clock.
-export const UNSET = { ms: 0, counter: 0, actor: '' };
-
-export function parseHlc(text) {
-  if (!text) return { ...UNSET };
-  const first = text.indexOf(':');
-  const second = text.indexOf(':', first + 1);
-  if (first < 0 || second < 0) return { ...UNSET };
-  return {
-    ms: Number(text.slice(0, first)),
-    counter: Number(text.slice(first + 1, second)),
-    actor: text.slice(second + 1),
-  };
-}
-
-export function hlcText(h) {
-  return `${h.ms}:${h.counter}:${h.actor}`;
-}
-
-export function hlcIsSet(h) {
-  return h.ms !== 0 || h.counter !== 0 || h.actor !== '';
-}
-
-// -1 / 0 / 1 for a vs b, ordered by (ms, counter, actor).
-export function compareHlc(a, b) {
-  if (a.ms !== b.ms) return a.ms < b.ms ? -1 : 1;
-  if (a.counter !== b.counter) return a.counter < b.counter ? -1 : 1;
-  if (a.actor !== b.actor) return a.actor < b.actor ? -1 : 1;
-  return 0;
-}
-
-// A causal frontier — the greatest stamp seen per actor; join is pointwise max. It may advance
-// only through content the replica has durably joined.
-export class VersionVector {
-  constructor(marks = new Map()) { this.marks = marks; }
-
-  observe(hlc) {
-    if (!hlcIsSet(hlc)) return;
-    const seen = this.marks.get(hlc.actor);
-    if (seen === undefined || compareHlc(hlc, { ms: seen.ms, counter: seen.counter, actor: hlc.actor }) > 0) {
-      this.marks.set(hlc.actor, { ms: hlc.ms, counter: hlc.counter });
-    }
-  }
-
-  covers(hlc) {
-    if (!hlcIsSet(hlc)) return true;  // the unset sentinel carries nothing to cover
-    const mark = this.marks.get(hlc.actor);
-    return mark !== undefined && compareHlc(hlc, { ms: mark.ms, counter: mark.counter, actor: hlc.actor }) <= 0;
-  }
-
-  join(other) { for (const [actor, m] of other.marks) this.observe({ ms: m.ms, counter: m.counter, actor }); }
-  clone() { return new VersionVector(new Map(this.marks)); }
-  toJSON() { return Object.fromEntries([...this.marks].map(([a, m]) => [a, `${m.ms}:${m.counter}:${a}`])); }  // full stamp: the server parses it with parseHlc
-
-  static fromJSON(obj) {
-    const marks = new Map();
-    for (const [actor, text] of Object.entries(obj ?? {})) {
-      const [ms, counter] = text.split(':');
-      marks.set(actor, { ms: Number(ms), counter: Number(counter) });
-    }
-    return new VersionVector(marks);
-  }
-}
-
-const STATUSES = new Set(['complete', 'none']);
+const STATUSES = ['complete', 'none'];
 
 export class ProgressLattice {
   constructor() {
@@ -83,62 +18,36 @@ export class ProgressLattice {
     const rows = frame?.marks ?? [];
     if (!Array.isArray(rows)) {
       onInvalidMark();
-      return new VersionVector();
+      return;
     }
-    const valid = [];
+
     for (const row of rows) {
       const identity = typeof row?.node === 'string' && row.node.length > 0;
-      const status = row?.status === 'active' || row?.status === 'inProgress' || STATUSES.has(row?.status);
-      const stamped = Stamp.isValid(row?.at);  // the shared stamp rule: `0:0:`, the stamp a mark the server derives carries, reads as unset
-      if (!identity || !status || !stamped) {
+      // The shared stamp rule: `0:0:`, the stamp a mark the server derives carries, reads as unset.
+      if (!identity || !STATUSES.includes(row.status) || !Stamp.isValid(row.at)) {
         onInvalidMark();
         continue;
       }
-      valid.push({ row, at: Stamp.parse(row.at) });
-    }
 
-    const frontier = new VersionVector();
-    for (const { row, at } of valid) {
-      frontier.observe(at);
-      const record = this.marks.get(row.node);
-      const order = record ? compareHlc(at, record.at) : 1; // a step not marked yet takes any mark, one at the unset stamp too
+      const held = this.marks.get(row.node);
+      const order = held ? Stamp.compare(row.at, held.at) : 1; // a step not marked yet takes any mark, one at the unset stamp too
       if (order < 0) continue; // an older stamp changes nothing, its date included
-      if (order === 0) {
-        // Only the server puts a markedAt on the wire, so any that arrives is the receipt.
-        if (Number.isFinite(row.markedAt)) record.markedAt = row.markedAt;
-        continue;
-      }
-      this.marks.set(row.node, {
-        status: STATUSES.has(row.status) ? row.status : 'none',
-        at,
-        // A frame with no instant leaves the register undated rather than guessing one.
-        markedAt: Number.isFinite(row.markedAt) ? row.markedAt : null,
-      });
-    }
-    return frontier;
-  }
 
-  // The stored replica carries `markedAt`; the transport projects marks to node, status and at.
-  toFrame() {
-    const marks = [];
-    for (const node of [...this.marks.keys()].sort()) {
-      const record = this.marks.get(node);
-      const row = { node, status: record.status, at: hlcText(record.at) };
-      if (record.markedAt != null) row.markedAt = record.markedAt;
-      marks.push(row);
+      // Only the server puts a markedAt on the wire, so any that arrives is the receipt; a row with none leaves the mark
+      // undated rather than guessing.
+      const markedAt = Number.isFinite(row.markedAt) ? row.markedAt : null;
+      if (order === 0) held.markedAt = markedAt ?? held.markedAt;
+      else this.marks.set(row.node, { status: row.status, at: row.at, markedAt });
     }
-    return { marks };
   }
 
   overlay() {
     const completed = new Set();
     const completedAt = {};
-    for (const [node, record] of this.marks) {
-      if (record.status === 'complete') {
-        completed.add(node);
-        if (record.markedAt != null) completedAt[node] = record.markedAt;
-
-      }
+    for (const [node, { status, markedAt }] of this.marks) {
+      if (status !== 'complete') continue;
+      completed.add(node);
+      if (markedAt !== null) completedAt[node] = markedAt;
     }
     return { completed, completedAt };
   }

@@ -13,8 +13,8 @@ import SyncSchema
   // line names the kind and what finishing the step unlocks, what it waits for, or what it opened; a Locked one shows the
   // steps it waits for, the ones to do now first; and a row of a step it requires or opens ends with that step's state.
   @Test func aStepsPageSaysItsStateItsKindAndTheStateOfEachStepAroundIt() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                        rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let phone = Harness(registry: Roadmap.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                        rules: RoadmapServerRules())
     let planted = try RoadmapFixture.plantLearnToSail(phone.runner)
     let said = { (label: String) throws -> [String] in
       let id = planted.tree

@@ -130,12 +130,18 @@ nonisolated enum SessionShareState: Equatable, Sendable {
     error is CancellationError || (error as? URLError)?.code == .cancelled
   }
 
+  // What a refusal says of itself. A service that failed or is busy (500 and above) refused nothing, and its words are not
+  // for the person.
+  static func refusal(_ error: any Error) -> String? {
+    if let error = error as? GymRESTFailure, error.status < 500 { return error.message }
+    return (error as? AppFailure)?.message
+  }
+
   static func message(_ error: any Error, revoking: Bool) -> String {
     if GymRESTClient.needsConnection(error) {
       return revoking ? String(localized: "Sharing needs a connection. The link is still live.") : String(localized: "Sharing needs a connection. The link wasn’t made.")
     }
-    if let error = error as? GymRESTFailure { return error.message }
-    if let error = error as? AppFailure { return error.message }
+    if let refusal = refusal(error) { return refusal }
     return revoking ? String(localized: "the log didn’t answer — the link is still live") : String(localized: "the log didn’t answer — the link wasn’t made")
   }
 }
@@ -159,13 +165,13 @@ extension GymModel {
     do {
       guard !accountTransition else { throw AppFailure(message: String(localized: "Wait for the account change to finish.")) }
       guard !sharingNeedsSignIn, let owner = account else { throw AppFailure(message: String(localized: "Sharing needs your account. Sign in first.")) }
-      let data = try await rest.request("/v1/gym/sessions/\(id)/share", method: "POST")
+      let data = try await rest.request("/gym/v1/sessions/\(id)/share", method: "POST")
       try Task.checkCancellation()
       guard account == owner, !accountTransition, !authPaused else { throw CancellationError() }
       let share: SessionPublicLink
       do { share = try JSONDecoder().decode(SessionPublicLink.self, from: data) }
       catch {
-        telemetry.event("api_request_failed", properties: ["method": "POST", "route": "/v1/gym", "operation": "gym_rest", "failure_kind": "decode"])
+        telemetry.event("api_request_failed", properties: ["method": "POST", "route": "/gym/v1", "operation": "gym_rest", "failure_kind": "decode"])
         telemetry.failure("gym_rest", kind: "decode")
         throw error
       }
@@ -173,7 +179,7 @@ extension GymModel {
       return share
     } catch {
       if !SessionShareModel.isCancellation(error) {
-        telemetry.event("gym_action", properties: ["screen": "session_share", "outcome": error is AppFailure || error is GymRESTFailure ? "refused" : "failed"])
+        telemetry.event("gym_action", properties: ["screen": "session_share", "outcome": SessionShareModel.refusal(error) == nil ? "failed" : "refused"])
       }
       throw error
     }
@@ -183,13 +189,13 @@ extension GymModel {
     do {
       guard !accountTransition else { throw AppFailure(message: String(localized: "Wait for the account change to finish.")) }
       guard !sharingNeedsSignIn, let owner = account else { throw AppFailure(message: String(localized: "Sharing needs your account. Sign in first.")) }
-      _ = try await rest.request("/v1/gym/sessions/\(id)/share", method: "DELETE")
+      _ = try await rest.request("/gym/v1/sessions/\(id)/share", method: "DELETE")
       try Task.checkCancellation()
       guard account == owner, !accountTransition, !authPaused else { throw CancellationError() }
       telemetry.event("gym_action", properties: ["screen": "session_share", "outcome": "ok"])
     } catch {
       if !SessionShareModel.isCancellation(error) {
-        telemetry.event("gym_action", properties: ["screen": "session_share", "outcome": error is AppFailure || error is GymRESTFailure ? "refused" : "failed"])
+        telemetry.event("gym_action", properties: ["screen": "session_share", "outcome": SessionShareModel.refusal(error) == nil ? "failed" : "refused"])
       }
       throw error
     }

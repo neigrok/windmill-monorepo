@@ -8,7 +8,7 @@ import { ServerState } from '../../server/state.js';
 import { runSteps } from '../../vectors/steps.js';
 import { roadmapProduct, roadmapRegistry } from '../../vectors/roadmap.js';
 
-const load = (file) => JSON.parse(readFileSync(new URL(`../../../corpus/roadmap/${file}`, import.meta.url), 'utf8'));
+const load = (file) => JSON.parse(readFileSync(new URL(`../../../../roadmap/sync/corpus/${file}`, import.meta.url), 'utf8'));
 const admissions = load('admit.json');
 const named = (name) => {
   const found = admissions.find((sample) => sample.name === name);
@@ -28,7 +28,7 @@ const valueAt = (state, key, t, id, field) => rowOf(state, key, t, id)?.f?.[fiel
 const lifeOf = (state, key, t, id) => rowOf(state, key, t, id)?.life?.[0] ?? (state.spent?.[key]?.some((entry) => entry.t === t && entry.id === id) ? 'spent' : undefined);
 const reachOf = (state, tree) => valueAt(state, `tree:${tree}`, 'meta', 'meta', 'reach');
 
-test('roadmap/admit.json replays through admit under roadmap.registry.json and roadmap\'s binding', () => {
+test('roadmap\'s admit.json replays through admit under roadmap\'s registry and binding', () => {
   for (const { name, input, expect } of admissions) {
     const outcome = admit({ state: new ServerState(input.state), registry: roadmapRegistry, product: roadmapProduct, origin: input.origin, intent: input.intent, serverNow: input.serverNow, limits: CONSTANTS });
     assert.equal(jcs(outcome.result), jcs(expect.result), name);
@@ -36,7 +36,7 @@ test('roadmap/admit.json replays through admit under roadmap.registry.json and r
   }
 });
 
-test('roadmap/client.json replays through the client steps under roadmap.registry.json', () => {
+test('roadmap\'s client.json replays through the client steps under roadmap\'s registry', () => {
   for (const { name, input, expect } of load('client.json')) {
     const { returns, device, ended, telemetry, events } = runSteps(input, roadmapRegistry);
     assert.equal(jcs({ returns, device, ended, ...(telemetry.length ? { telemetry } : {}), ...(events.length ? { events } : {}) }), jcs(expect), name);

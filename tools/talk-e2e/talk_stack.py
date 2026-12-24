@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-# Journal Talk through the real door (journal-talk.md §9): the backend signing passes for `journal.talk`, the AI service
-# transcribing through a realtime provider the stack plays, and one origin in front, then the suite the command file names.
+# Journal Talk through the real door (journal-talk.md §9): the local stack (tools/local-stack), its AI service transcribing
+# through a realtime provider this stack plays, then the suite the command file names.
 # Each case begins at the control listener with an account of its own holding Windmill One and names the events and
 # reports it must cause; once the suite has run, the stack reads every case's ledger again for one settled charge a
 # session, checks the events and the Sentry reports the phone sent, and that no log holds a word the provider said, a
 # session, a pass or a callId, and writes `evidence.json`.
-import argparse
 import base64
 from decimal import Decimal
 import hashlib
@@ -25,11 +24,13 @@ import time
 import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "local-stack"))
-from local_stack import ROOT, Account, LocalStack, Origin  # noqa: E402
+from local_stack import PROGRAMS, ROOT, Account, LocalStack  # noqa: E402
 
 USE = "journal.talk"
 BYTES_PER_SECOND = 48_000
 SLICE_SECONDS = 60
+# The logs a run is judged by: each program's, the origin's and the stack's own, and what the client posted.
+LOGS = (*(program + ".log" for program in PROGRAMS), "origin.log", "provider.log", "stack.log", "events.log", "sentry.log")
 SETTLE_BOUND = 60
 EVENTS_BOUND = 90
 MAX_FRAME = 1 << 20
@@ -263,42 +264,36 @@ class Control(http.server.BaseHTTPRequestHandler):
 
 class TalkStack(LocalStack):
     def __init__(self, args):
-        super().__init__(args.scratch, args.database_prefix, args.backend_binary, args.ai_binary, args.ports)
-        self.args = args
-        self.backend_port, self.ai_port, self.internal_port, self.provider_port, self.origin_port, self.control_port = args.ports
-        self.origin = "http://127.0.0.1:" + str(self.origin_port)
+        if args.scratch.exists() and any(args.scratch.iterdir()):
+            raise SystemExit("the scratch folder must be empty")
+        super().__init__(args)
         self.owners = ["talk-" + secrets.token_hex(4) + "@example.com" for _ in range(args.accounts)]
         self.words = Words()
         self.cases = {}
-        self.passes = []
         price = next(model for model in tomllib.loads((ROOT / "services/ai/config/prices.toml").read_text())["models"]
                      if model["model"] == "gpt-live-transcribe")
         self.slice_nanos = int(Decimal(price["audio_per_minute"]) * 10**9 * SLICE_SECONDS / 60)
 
     def start(self):
-        provider = ProviderServer(("127.0.0.1", self.provider_port), Provider)
+        provider = ProviderServer(("127.0.0.1", self.ports["provider"]), Provider)
         provider.stack = self
         threading.Thread(target=provider.serve_forever, daemon=True).start()
         self.servers.append(provider)
-        self.serve(Origin, self.origin_port)
-        self.serve(Control, self.control_port)
-        self.start_backend(self.backend_port, self.origin, self.owners, [USE])
-        self.start_ai(self.ai_port, self.internal_port, {"AI_OPENAI_KEY": "local-fixture",
-                      "AI_OPENAI_URL": "ws://127.0.0.1:" + str(self.provider_port) + "/v1/realtime?intent=transcription"})
+        self.serve(Control, "control")
+        super().start(self.owners, {"AI_OPENAI_KEY": "local-fixture",
+                                    "AI_OPENAI_URL": "ws://" + self.address("provider") + "/v1/realtime?intent=transcription"})
 
-    # The passes the phone fetched, for the log scan, and the results of the case's sessions it read.
+    # The results of the case's sessions the phone read.
     def heard(self, method, path, headers, body, status, answer):
         super().heard(method, path, headers, body, status, answer)
-        if path == "/v1/ai/passes" and status == 200 and answer:
-            self.passes.append(json.loads(answer)["pass"])
         if path.startswith("/v1/calls/") and path.endswith("/result") and status == 200 and self.words.case:
             self.words.case.results += 1
 
     def ledger(self, query):
-        return [line.split("|") for line in self.sql(self.ai_database, query).splitlines() if line]
+        return [line.split("|") for line in self.sql(self.databases["ai"], query).splitlines() if line]
 
     # A case's account, signed in and written to the session file the suite reads, holds Windmill One as an owner: a pass
-    # the backend signs for it and a read of its allowance open its owner grant, which `short` leaves one LIVE_SLICE of. A
+    # the server signs for it and a read of its allowance open its owner grant, which `short` leaves one LIVE_SLICE of. A
     # case begun again keeps its earlier attempt, marked retried.
     def begin(self, name, body):
         allowance, events, reports = body.get("allowance", "funded"), body["events"], body.get("reports", [])
@@ -312,13 +307,13 @@ class TalkStack(LocalStack):
         account = Account(self.owners.pop(0))
         self.sign_in(account)
         account.write(self.session_file)
-        signed = self.fetch(self.backend_port, "POST", "/v1/ai/passes", account.token, {"client": "ios", "use": USE, "version": 1})
-        self.passes.append(signed["pass"])
-        self.fetch(self.ai_port, "GET", "/v1/allowance", signed["pass"])
+        signed = self.fetch("server", "POST", "/v1/ai/passes", account.token, {"client": "ios", "use": USE, "version": 1})
+        self.passes.add(signed["pass"])
+        self.fetch("ai", "GET", "/v1/allowance", signed["pass"])
         budget, limit = self.ledger("SELECT b.id,b.limit_nanos FROM ai_grants g JOIN ai_budgets b ON b.id=g.budget_id WHERE g.account_id='"
                                     + account.id + "' AND g.source='owner'")[0]
         if allowance == "short":
-            self.sql(self.ai_database, "UPDATE ai_budgets SET spent=" + str(int(limit) - self.slice_nanos) + " WHERE id=" + budget)
+            self.sql(self.databases["ai"], "UPDATE ai_budgets SET spent=" + str(int(limit) - self.slice_nanos) + " WHERE id=" + budget)
         case = Case(name, account, allowance, events, reports)
         case.budget = budget
         case.spent, case.limit = (int(value) for value in self.ledger("SELECT spent,limit_nanos FROM ai_budgets WHERE id=" + budget)[0])
@@ -327,8 +322,8 @@ class TalkStack(LocalStack):
         self.log("stack", "begin", name, allowance)
         return {"allowance": allowance, "remainingNanos": case.limit - case.spent}
 
-    def fetch(self, port, method, path, bearer, value=None):
-        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+    def fetch(self, program, method, path, bearer, value=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.ports[program], timeout=30)
         try:
             body = None if value is None else json.dumps(value)
             connection.request(method, path, body, {"Authorization": "Bearer " + bearer, "Content-Type": "application/json"})
@@ -414,11 +409,11 @@ class TalkStack(LocalStack):
         while time.monotonic() < deadline and not all(self.events_hold(case) for case in self.cases.values() if not case.retried):
             time.sleep(1)
 
-    # What no log may hold: every word the provider said, every session, every pass the backend issued (to the phone and to
+    # What no log may hold: every word the provider said, every session, every pass the server issued (to the phone and to
     # the stack) whole and its payload and signature apart, and every callId the service admitted.
     def unlogged(self):
         call_ids = [row[0] for row in self.ledger("SELECT DISTINCT caller_id FROM ai_calls")]
-        passes = set(self.passes) | {part for signed in self.passes for part in signed.split(".")[3:]}
+        passes = self.passes | {part for signed in self.passes for part in signed.split(".")[3:]}
         return {"word": set(self.words.played), "session": {case.account.token for case in self.cases.values()},
                 "pass": passes, "callId": set(call_ids)}
 
@@ -475,32 +470,20 @@ def scan_frameworks(path, secrets_by_kind):
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--backend-binary", type=Path, required=True)
-    parser.add_argument("--ai-binary", type=Path, required=True)
-    parser.add_argument("--scratch", type=Path, required=True)
-    parser.add_argument("--command-file", type=Path, required=True, help="the suite's command, a JSON argv array")
-    parser.add_argument("--client-cwd", type=Path, default=ROOT)
+    parser = LocalStack.arguments("wm_stack_talk_", 2100)
     parser.add_argument("--simulator", required=True, help="the suite's simulator, whose unified log the scan reads")
     parser.add_argument("--cases", nargs="+", required=True, help="the cases the run must hold")
-    parser.add_argument("--database-prefix", default="wm_talk_e2e_")
-    parser.add_argument("--ports", type=int, nargs=6, default=[8412, 8413, 8414, 8415, 8416, 8417],
-                        help="backend, AI service public, AI service internal, provider, the phone's origin, control")
     parser.add_argument("--accounts", type=int, default=12, help="accounts holding Windmill One, one a case or attempt")
-    parser.add_argument("--suite-seconds", type=int, default=2100)
     args = parser.parse_args()
-    if args.scratch.exists() and any(args.scratch.iterdir()):
-        raise SystemExit("the scratch folder must be empty")
     LocalStack.stop_on_signals()
     stack = TalkStack(args)
     code, secrets_by_kind, unified, money = 1, {}, None, {}
     try:
         stack.start()
         stack.suite_began = time.time()
-        code = stack.run_suite(json.loads(args.command_file.read_text()), args.client_cwd, {
-            "WM_TALK_E2E_SERVER": stack.origin, "WM_TALK_E2E_SESSION": str(stack.session_file),
-            "WM_TALK_E2E_CONTROL": "http://127.0.0.1:" + str(stack.control_port),
-            "WM_TALK_E2E_SENTRY": "http://public@127.0.0.1:" + str(stack.origin_port) + "/1"}, args.suite_seconds)
+        code = stack.run({"WM_TALK_E2E_SERVER": stack.origin, "WM_TALK_E2E_SESSION": str(stack.session_file),
+                          "WM_TALK_E2E_CONTROL": "http://" + stack.address("control"),
+                          "WM_TALK_E2E_SENTRY": "http://public@" + stack.address("origin") + "/1"})
         stack.suite_ended = time.time()
         stack.await_events()
         money = {name: stack.money(case) for name, case in stack.cases.items()}
@@ -510,17 +493,14 @@ def main():
         stack.close()
     app_log, frameworks, lines = unified or (None, None, {"appLines": 0, "frameworkLines": 0})
     device = Path.home() / "Library/Logs/CoreSimulator" / args.simulator / "system.log"
-    names = ("backend.log", "ai.log", "origin.log", "provider.log", "stack.log", "events.log", "sentry.log")
-    products = [stack.scratch / name for name in names] + [app_log, device]
+    products = [stack.scratch / name for name in LOGS] + [app_log, device]
     hits = scan(products, secrets_by_kind)
     framework_hits = scan_frameworks(frameworks, secrets_by_kind) if frameworks else []
     suite_hits = scan([stack.scratch / "suite.log"], secrets_by_kind)
     for path in (app_log, frameworks, stack.scratch / "events.log", stack.scratch / "sentry.log"):
         if path and path.exists() and any(hit["file"] == path.name for hit in hits + framework_hits):
             path.unlink()
-    expected_reports = [report for case in stack.cases.values() for report in case.reports]
-    unexpected_reports = [report for report in stack.reports if report not in expected_reports]
-    missing_reports = [report for report in expected_reports if report not in stack.reports]
+    misreported = stack.misreported([report for case in stack.cases.values() for report in case.reports])
     cases = {}
     for name, case in stack.cases.items():
         counts, record = money.get(name, ({}, {"moneyHolds": False}))
@@ -530,8 +510,7 @@ def main():
                        "events": stack.events_of(case), "eventsHold": stack.events_hold(case), "retried": case.retried}
     events_leaked = any(hit["file"] == "events.log" for hit in hits)
     evidence = {"suiteExit": code, "casesNamed": args.cases, "cases": cases, "leaks": stack.leaks, "removed": stack.removed,
-                "reports": stack.reports, "unexpectedReports": unexpected_reports, "missingReports": missing_reports,
-                "unreadableEnvelopes": stack.unreadable,
+                "reports": stack.reports, "misreported": misreported,
                 "passesIssued": len(stack.passes), "callIds": len(secrets_by_kind.get("callId", ())),
                 "wordsPlayed": len(secrets_by_kind.get("word", ())), "appLog": lines,
                 "scan": {"files": [path.name for path in products if path and path.exists()], "hits": hits},
@@ -559,12 +538,9 @@ def main():
         failures.append("the app's unified log held no line in the suite's window")
     failures += [hit["file"] + " holds a " + hit["kind"] for hit in hits + evidence_hits]
     failures += [hit["subsystem"] + " holds a " + hit["kind"] for hit in framework_hits if not hit["platform"]]
-    failures += ["a " + (report["operation"] or "nameless") + " report no case names" for report in unexpected_reports]
-    if stack.unreadable:
-        failures.append(str(stack.unreadable) + " Sentry envelope(s) the stack could not read")
-    failures += ["a " + report["operation"] + " report named and not sent" for report in missing_reports]
+    failures += misreported
     if stack.leaks or stack.removed:
-        failures.append("the phone sent a backend credential toward the AI service")
+        failures.append("the phone sent a credential of the server's toward the AI service")
     if failures:
         raise SystemExit("the stack's evidence fails: " + "; ".join(failures) + "; see " + str(evidence_path))
     print("the suite and the stack's checks passed; see " + str(evidence_path))

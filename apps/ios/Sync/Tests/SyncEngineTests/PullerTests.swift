@@ -253,7 +253,7 @@ struct PullerTests {
     let stepping = Task { await puller.step() }
     await gate.arrival()
 
-    try await rig.engine.signOut().finish(.keep)
+    try await rig.replicas.signOut().finish(.keep)
     _ = try await rig.signIn("A", holds: ["probe": true])
     gate.open()
     let landed = await stepping.value
@@ -285,7 +285,7 @@ struct PullerTests {
     #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
     pulled.append(rig.engine.pulledSinceStart(Rig.scope))
     let kept = try rig.meta().replica
-    try await rig.engine.signOut().finish(.keep)
+    try await rig.replicas.signOut().finish(.keep)
     pulled.append(rig.engine.pulledSinceStart(Rig.scope))
     _ = try await rig.signIn("A", holds: ["probe": true])
     pulled.append(rig.engine.pulledSinceStart(Rig.scope))
@@ -711,7 +711,7 @@ struct PullerTests {
     #expect(try rig.meta().authPaused)
     #expect(await rig.engine.puller.step() == .paused)
     rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 1, digestOf: [card])]))
-    try rig.engine.reauthenticate(token: SessionToken("token-2"))
+    try rig.reauthenticate(SessionToken("token-2"))
     #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
     #expect(rig.transport.pulls.last == PullRequest(scopes: [Self.pulled(Rig.scope, Self.live(1))]))
   }
@@ -730,7 +730,7 @@ struct PullerTests {
     #expect(try Self.rows(rig, Self.tree) == [try Rig.metaRow(seq: 1).json])
     #expect(try rig.meta().authPaused)
     rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 0), Rig.rows(in: Self.tree, seq: 1, digestOf: [try Rig.metaRow(seq: 1)])]))
-    try rig.engine.reauthenticate(token: SessionToken("token-2"))
+    try rig.reauthenticate(SessionToken("token-2"))
     #expect(await rig.engine.puller.step() == Self.applied(Rig.scope, Self.tree))
     #expect(rig.transport.pulls.last == PullRequest(scopes: [Self.pulled(Rig.scope, Self.live(0)), Self.pulled(Self.tree, Self.live(1)), Self.pulled(Self.overlay, nil)]))
   }
@@ -773,7 +773,7 @@ struct PullerTests {
     rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([try Rig.cardRow("card0001", "One", seq: 1)], seq: 1)]), after: gate)
     async let asked = rig.engine.puller.step()
     await gate.arrival()
-    try await rig.engine.signOut().finish(.keep)
+    try await rig.replicas.signOut().finish(.keep)
     #expect(try rig.store.read { try $0.device().replica(replica)?.meta.state } == .dormant)
     let held = try rig.store.read { try $0.device(rows: true).json }
     gate.open()
@@ -789,7 +789,7 @@ struct PullerTests {
     rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 0), Rig.rows([try Rig.metaRow(seq: 1)], in: Self.tree, seq: 1)]))
     #expect(await rig.engine.puller.step() == Self.applied(Rig.scope, Self.tree))
     await rig.engine.puller.enqueue(.gone(Self.tree, servedAs: "A"), for: try rig.meta().replica)
-    try await rig.engine.signOut().finish(.keep)
+    try await rig.replicas.signOut().finish(.keep)
     let held = try rig.store.read { try $0.device(rows: true).json }
     #expect(await rig.engine.puller.step() == .frame(Self.tree, nil))
     #expect(try rig.store.read { try $0.device(rows: true).json } == held)
@@ -1207,7 +1207,7 @@ struct PullerTests {
     }
     #expect(rig.engine.doubts.k(Rig.scope) == 3)
     let replica = try rig.meta().replica
-    try await rig.engine.signOut().finish(.keep)
+    try await rig.replicas.signOut().finish(.keep)
     #expect(try await rig.signIn("A", holds: ["probe": false]).isComplete)
     #expect(try rig.meta().replica == replica && rig.meta().account == "A")
     rig.transport.willAnswerPull(200, Rig.pulled([Rig.page(Rig.scope, "not-found")]))
@@ -1221,7 +1221,7 @@ struct PullerTests {
     rig.transport.willAnswerPull(200, Rig.pulled([Rig.page(Rig.scope, "not-found")]))
     #expect(await rig.engine.puller.step() == .pulled([PageReport(scope: Rig.scope, outcome: .ignored)]))
     #expect(rig.engine.doubts.inDoubt(Rig.scope))
-    try await rig.engine.signOut().finish(.discard)
+    try await rig.replicas.signOut().finish(.discard)
     #expect((rig.engine.doubts.inDoubt(Rig.scope), rig.engine.doubts.k(Rig.scope), rig.engine.doubts.nextDue) == (false, 0, nil))
   }
 
@@ -1417,19 +1417,10 @@ struct PullerTests {
     rig.transport.willAnswerPull(401, Rig.failure("unauthenticated"))
     #expect(await rig.engine.puller.step() == .paused)
     #expect(rig.transport.pulls.last == PullRequest(scopes: [Self.pulled(Self.tree, nil), Self.pulled(Self.overlay, nil)]))
-    try rig.engine.reauthenticate(token: SessionToken("token-2"))
+    try rig.reauthenticate(SessionToken("token-2"))
     rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 1, digestOf: [card]), Rig.rows(in: Self.tree, seq: 0)]))
     #expect(await rig.engine.puller.step() == Self.applied(Rig.scope, Self.tree))
     #expect(rig.transport.pulls.last == PullRequest(scopes: [Self.pulled(Rig.scope, Self.live(1)), Self.pulled(Self.tree, nil), Self.pulled(Self.overlay, nil)]))
-  }
-
-  // §7.9: a bound replica pulls the products its build carries for its surface: a build that carries gym and journal of a
-  // registry that also composes roadmap pulls those two.
-  @Test func aBoundReplicaPullsOnlyTheProductsItsBuildCarries() async throws {
-    let rig = try Rig(account: "A", registry: SyncSchema.registry, carried: ["gym", "journal"])
-    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(in: Gym.scope, seq: 0), Rig.rows(in: Journal.scope, seq: 0)]))
-    #expect(await rig.engine.puller.step() == Self.applied(Gym.scope, Journal.scope))
-    #expect(rig.transport.pulls == [PullRequest(scopes: [Self.pulled(Gym.scope, nil), Self.pulled(Journal.scope, nil)])])
   }
 
   @Test func a401PausesTheReplicaUntilReauthentication() async throws {
@@ -1439,7 +1430,7 @@ struct PullerTests {
     #expect(try rig.meta().authPaused)
     #expect(try rig.meta().serverOffsetMs == 3_000)
     #expect(await rig.engine.puller.step() == .paused)
-    try rig.engine.reauthenticate(token: SessionToken("token-2"))
+    try rig.reauthenticate(SessionToken("token-2"))
     rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 0)]))
     #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
     #expect(rig.transport.calls.last == .pull(PullRequest(scopes: [Self.pulled(Rig.scope, nil)]), token: SessionToken("token-2")))
@@ -1454,7 +1445,7 @@ struct PullerTests {
     let puller = rig.engine.puller
     let stepping = Task { await puller.step() }
     await gate.arrival()
-    try rig.engine.reauthenticate(token: SessionToken("token-2"))
+    try rig.reauthenticate(SessionToken("token-2"))
     gate.open()
     #expect(await stepping.value == .again)
     #expect(try rig.meta().authPaused == false)

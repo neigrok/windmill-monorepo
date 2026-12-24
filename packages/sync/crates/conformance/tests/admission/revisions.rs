@@ -13,11 +13,10 @@ use sync_memory::store::MemoryStore;
 use sync_memory::tables::Tables;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
-use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
-use sync_server::ports::product::{Binding, Origin, RevisionsKept};
+use sync_server::ports::product::{Binding, NothingElsewhere, Origin, RevisionsKept};
 use sync_server::ports::store::Revision;
 use sync_server::revisions::RevisionBudget;
 use sync_server::runtimes::InlineRuntime;
@@ -28,14 +27,14 @@ use crate::{ProbeEngine, finished};
 // The probe as a product that keeps its replaced texts within a budget.
 pub(crate) fn budgeted(
     budget: RevisionBudget,
-) -> Binding<ProbeRules, ProbeCommands, ProbeInverses, ProbeElsewhere, ProbeProjection> {
+) -> Binding<ProbeRules, ProbeCommands, ProbeInverses, NothingElsewhere, ProbeProjection> {
     let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
     Binding::new(
         Arc::clone(&registry),
         ProbeRules::new(&registry).unwrap(),
         ProbeCommands::new(&registry).unwrap(),
         ProbeInverses::new(&registry).unwrap(),
-        ProbeElsewhere::new(),
+        NothingElsewhere,
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Within(budget),
     )
@@ -74,7 +73,7 @@ pub(crate) struct Memos {
         ProbeRules,
         ProbeCommands,
         ProbeInverses,
-        ProbeElsewhere,
+        NothingElsewhere,
         ProbeProjection,
         InlineRuntime,
     >,

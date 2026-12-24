@@ -35,7 +35,7 @@ Talk draws four things and no dialog of its own.
 - **The button.** Talk is the journal rail's last button, nearest the hand and, on a phone browser,
   the right thumb, signed in or out (03TW.01, 03TW.51). It takes a click and a hold, and both begin
   when the pointer goes down; while it is held it wears the lamp's border. From the press the rail
-  holds this one button: Zoom, Nudges and Search leave it, since a dialog over the room ends the
+  holds this one button: Zoom and Search leave it, since a dialog over the room ends the
   take. Once the pointer has let go of a take that goes on, the button is Stop, the square alone, in
   the same place.
 - **The Talk line.** The take's state, in the band's place and on the band's surface: under the

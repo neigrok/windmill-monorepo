@@ -21,9 +21,10 @@ import { precondition } from './values.js';
 /** @typedef {{ epoch: string | null, cleanSeq: number | null }} ScopeCheckpoint */
 /** @typedef {{ t: string, id: RecordID, born: string, seq?: number }} SpentId */
 /** @typedef {{ get(key: string): ViewRecord | undefined }} ConfirmedRows the scope's confirmed records by record key */
+/** @typedef {{ get(key: string): string[] | undefined }} UnsentWrites the gestures a copy signed out holds that write a record, by its key */
 /**
  * @typedef {{ spent?: SpentId[], devices?: Record<string, Json>, firstPullComplete?: boolean, replica?: string, binding?: string, actor?: string, isAnonymous?: boolean,
- *   commands?: QueuedCommand[], checkpoint?: ScopeCheckpoint, mintId?: (type: string) => RecordID,
+ *   commands?: QueuedCommand[], unsentWrites?: UnsentWrites, checkpoint?: ScopeCheckpoint, mintId?: (type: string) => RecordID,
  *   opaqueID?: () => string, assertOpen?: () => void }} ViewMetadata
  */
 
@@ -47,7 +48,7 @@ export class Views {
    * @param {{ drawn: Map<string, ViewRecord>, stored: Map<string, ViewRecord>, confirmed?: ConfirmedRows } & ViewMetadata} source
    */
   constructor(registry, { drawn, stored, confirmed = new Map(), spent = [], devices = {}, firstPullComplete = true,
-    replica = '', actor = '', isAnonymous = false, commands = [], checkpoint = { epoch: null, cleanSeq: null }, mintId, opaqueID, assertOpen = () => {} }) {
+    replica = '', actor = '', isAnonymous = false, commands = [], unsentWrites = new Map(), checkpoint = { epoch: null, cleanSeq: null }, mintId, opaqueID, assertOpen = () => {} }) {
     this.assertOpen = assertOpen;
     this.registry = registry;
     this.drawn = drawn;
@@ -61,6 +62,7 @@ export class Views {
     this.actor = actor;
     this.isAnonymous = isAnonymous;
     this.commands = commands;
+    this.unsentWrites = unsentWrites;
     this.checkpoint = checkpoint;
     this.mintId = mintId ?? null;
     this.mintOpaqueId = opaqueID ?? null;
@@ -235,6 +237,15 @@ export class Reader {
   }
 
   commands() { this.views.assertOpen(); return this.views.commands; }
+
+  // The gestures that wrote a record signed out, oldest first: none was ever sent, so a write that takes their place
+  // supersedes them (`Plan.supersede`). None once an account holds the copy.
+  /** @param {import('./entities.js').Id<any>} id */
+  unsentWrites(id) {
+    this.views.assertOpen();
+    return this.views.unsentWrites.get(recordKey(id.entity.type, id.record)) ?? [];
+  }
+
   checkpoint() { this.views.assertOpen(); return this.views.checkpoint; }
 
   firstPullComplete() {

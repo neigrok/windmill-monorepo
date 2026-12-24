@@ -53,7 +53,7 @@ import XCTest
     let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "routine-", "Full body B")).firstMatch
     XCTAssertTrue(routine.waitForHittable(timeout: 20)); routine.tap()
     XCTAssertTrue(app.buttons["routine-start"].waitForExistence(timeout: 10))
-    let movement = { (name: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch }
+    let movement = { (name: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).first }
     XCTAssertTrue(movement("Lat Pulldown").waitForExistence(timeout: 20))
     XCTAssertFalse(movement("Chin Up").exists)
     try capture(app, name)

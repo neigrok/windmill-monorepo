@@ -17,7 +17,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { ProductLanding } from '/src/shell/marketing/ProductLanding.jsx';
 import { ProductSessions } from '/src/shell/ProductSessions.jsx';
-import { DocumentDataScope } from '/src/shell/auth/accountChange.js';
+import { DocumentDataScope } from '/src/shell/auth/documentDataScope.js';
 import { PRODUCTS } from '/src/shell/products.js';
 import '/src/styles/global.css';
 const scope = new DocumentDataScope();

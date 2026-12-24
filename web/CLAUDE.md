@@ -248,23 +248,6 @@ When Roadmap events or failure boundaries change, run the existing cheap observa
 browser tests and include it in the final verification gates:
 `node --test --test-concurrency=1 --test-timeout=120000 test/products/roadmap/observability.test.mjs`.
 
-`npm run test:roadmap:server -- /absolute/backend/build` drives the roadmap room's writes end to end on a local stack
-(`scripts/e2e-roadmap-replica.mjs`), the server's roadmap engine on: Undo and Redo, edits made offline syncing on
-reconnect, a change against another device's delete, a roadmap's deletion, a change to a roadmap another device deleted,
-kept in the account menu's Kept on this browser, to copy and discard, flow 50's sign-in and sign-out questions, the carry-over of a
-browser holding the old bundle's stores, Settings' export from the device's copy with no connection, readers and births: a
-stranger, signed out and signed in, reading a public roadmap and the subtree its step owns, each followed as it opens and
-dropped on leaving; a private roadmap the room cannot load, of which the browser keeps nothing; a browser that keeps
-nothing shown the load error, its bare roadmap door staying where it is; and a roadmap born at the birth door signed out,
-held in the anon replica and joining at sign-in an account that holds none. The public demo, signed out and signed in,
-opens, plays its coach and reads its Board and step alike, from the engine's copy, which `windmill_roadmap_seed_demo`
-seeds before the server starts. The server answers what the move retires `410 client-update-required` (§8.3), and the
-run counts the server's own refusal lines and holds that no page asked for one. Build `windmill_server` and
-`windmill_roadmap_seed_demo` first (`backend/RUNNING.md`). It builds the app into a temporary folder, serves it on 5183 against the server on 8095
-(`WM_E2E_WEB_PORT`, `WM_E2E_PORT`), uses its own databases (`WM_E2E_DB_PREFIX`), prints no id or roadmap text, and stops
-and drops what it started. `WM_E2E_SHOTS` names a folder for screenshots of the kept list and flow 50's questions at 1440
-and 390. The journal's twin, `test:journal:server`, is described in `src/products/journal/README.md`.
-
 The test runner caps ordinary file concurrency at four, using one fewer than the available CPUs
 with a minimum of one. This bounds concurrent browser and Vite hosts. Runtime fuzz and performance
 files run separately, one at a time.
@@ -288,13 +271,14 @@ The runner makes one directory for the run, names it to the test files in `WM_TE
 The roadmap test host (`test/products/roadmap/skillTreeViewHost.js`) leaves each of its two bundles there for the files
 that start after it; a file run directly with `node --test` builds its own.
 
-Verify an existing build against a running local backend from the repository root:
+Verify an existing build on the local stack (`tools/local-stack`) from the repository root; it serves the build with
+`web/scripts/serve-built.mjs`:
 
 ```sh
-node web/scripts/serve-built.mjs --root web/dist --port 5300 --backend http://127.0.0.1:8088 --duration 1800
+python3 tools/web-e2e/web_stack.py --scratch <empty folder> --web web/dist
 ```
 
-The server binds `127.0.0.1`, serves the existing files without rebuilding and proxies `/v1`, `/mcp`,
+`serve-built.mjs` binds `127.0.0.1`, serves the existing files without rebuilding and proxies `/v1`,
 `/oauth` and `/og/` on the same origin. The backend argument is an HTTP(S) origin without credentials,
 path, query or fragment. WebSocket upgrades use fresh upstream connections because Drogon can
 reject an upgrade on a connection reused after an HTTP request. Missing assets return 404; `/app`
@@ -357,12 +341,10 @@ most 2.5 seconds, until the page draws in that language (Localization). `test/bo
 
 ## Production
 
-Production uses one origin: Caddy routes `/v1`, `/mcp` and `/oauth` to the backend. API requests are
-relative and collaboration sockets use the page's `ws(s)` origin. `VITE_API_BASE_URL` overrides
-this only for preview builds. From the cut-over (roadmap-service.md §11) Caddy routes the roadmap service's own paths to it
-(`/roadmap/v1`, `/v1/trees`, `/v1/gallery`, `/og`), and a build whose `VITE_ROADMAP_RAILS` is `own` syncs roadmap there,
-under `/roadmap`; unset, it is `shared`, and vite refuses any other value. `VITE_ROADMAP_API_BASE_URL` points roadmap's sync
-and REST at a service elsewhere, as one on this machine (`http://localhost:18086`).
+Production uses one origin: Caddy routes each product's paths to its service (`/roadmap`, `/gym` and `/journal`, and
+roadmap's public `/v1/trees`, `/v1/gallery`, `/t`, `/gallery` and `/og`), and the other `/v1` paths and `/oauth` to the backend, which owns
+accounts and sessions. Requests are relative and live sockets use the page's `ws(s)` origin. `VITE_API_BASE_URL` overrides
+that one origin, for a preview build or a stack on this machine, whose origin must route to the services too.
 
 `.github/workflows/web.yml` builds and rsyncs `dist/` on trusted runs. On a fresh host, web must
 land before backend deployment because the embedder mounts weights from the web directory. Its paths
@@ -384,8 +366,7 @@ error, a console error, a failed same-origin request other than the anonymous `/
 session the server never answered, any Sentry attempt, a `client_error` beacon, a landing the app never mounted over, or a
 service worker that never took the page and primed its shell or answers a returning visit badly. On a site that serves its
 own API, as production does, it also fails unless `/.well-known/apple-app-site-association` answers `200` as
-`application/json` with no redirect and holds what the build writes for the team it names. It calls no route roadmap's
-move onto the engine retires, and walks a server with roadmap's switch on, as production's is: the step link takes its
+`application/json` with no redirect and holds what the build writes for the team it names. The step link takes its
 step from the reader's Board and the roadmap's visibility from its share page, and a session is answered once the engine
 has pulled the roadmap and follows it live. Against a local stack (`serve-built.mjs` renders no
 share page), pass the backend as `--api`. `scripts/benchmark-board.mjs` measures the Board under CPU throttling, on roadmaps
@@ -414,26 +395,37 @@ Product preparations run before networking; occupied rooms pin Add/Discard, and 
 Keep/Discard after the bounded flush. A product's `signOutNotice()` adds a line to the sign-out question, with a download
 of what signing out discards from the tab, and its `forgetDevice` drops it; no product offers one. A product's
 `sync.signOutBegins(engine)` runs before the engine sends what the device holds, while the account's replica still takes
-a write: gym's Coach and roadmap's end their running turns there. Its `sync.signOutForgets(engine)` names, as the sign-out is decided, the
+a write: gym's Coach and roadmap's end their running turns there, and the journal saves what its editor holds unsaved. Its `sync.signOutForgets(engine)` names, as the sign-out is decided, the
 device rows the finished sign-out takes from the account's replica (`finishSignOut`'s `forgetDeviceRows`), in the write
 that finishes it, so a sign-out cancelled or failed keeps them: gym's Coach names its mark and its pictures, and roadmap's its own. A product's
-`sync.seatWillChange(engine)` runs before the seat changes: before a sign-in binds the device to an account (one the
-engine resumes as it starts included) and before a sign-out finishes, in rail order, each awaited for at most five seconds
+`sync.seatWillChange(engine)` runs before its product's store changes seat: before a sign-in asks what the store holds, and before a sign-out
+takes the first store, for every product at once, since another tab finishes the others as soon as one has left. It is awaited for at most five seconds
 (`DeviceSeat.willChange`); one that throws or outlasts that is reported and the seat changes without it. Gym saves each
-signed-out workout for adoption there, roadmap's Coach ends the turn its page runs, and the journal ends a running Talk take,
-saving what it heard. A sign-in question is asked in its product's words (`sync.signInWords`, as
-roadmap's), or else in the shell's, consistency 7d's with *this browser*, around what the product counts: kind by kind,
+signed-out workout for adoption there, roadmap's Coach ends the turn its page runs, and the journal saves what its editor
+holds unsaved and ends a running Talk take, saving what it heard. That editor is the tab's, not the room's
+(`products/journal/editor.js`), so words the browser could not keep outlive a move to another room. A sign-in asks one question for the work of every product, in that product's words where it is one product's alone
+(`sync.signInWords`, as roadmap's), or else in the shell's, consistency 7d's with *this browser*, around what each product counts: kind by kind,
 each with what names it (`sync.signInWork`, gym's workouts, routines, weigh-ins, movements and settings), or by its one noun
 (`sync.signedOutWork`, counted by `adoptionCount`, the journal's pages) beside its unsaved device work. It is a dialog from
 744px and a page below, as flow 50 draws roadmap's: Add and Discard of equal weight and Cancel sign-in, which Escape is
 too; Discard asks again before it deletes anything, in the words' `discard` (*Discard all of it?* where a product's words
-carry none), and Cancel or Escape there returns to the question. A cancelled sign-in signs the account out and leaves the
-work from before on the device. A product may word its sign-out too (`sync.signOutWords`, for a sign-out whose work is
-all its own and that no notice joins), with flow 50's Keep and quiet Discard. Each due product is asked in turn. Account closure records a durable intent and discards that
+carry none), and Cancel or Escape there returns to the question. Where other signed-out work joins the account whatever the
+person answers, because the account holds nothing of that product or the product adds it unasked (`sync.adoptionAnswer`),
+the question and its second one say so in one sentence that counts it. A cancelled sign-in signs the account out and leaves
+every store as it was before that sign-in began, from any document: no store is bound before the question is answered, and
+one bound before it stays bound, its session ended (engine.md §7.10). `ReplicaTransitions` keeps the order. Another tab is
+asked to read the account again; what it had read before, or an answer given there meanwhile, the stores refuse, whether it
+hears or not, and nothing it asked of is added or discarded. A question left unanswered is asked again by the page's next read of
+the account, at open, on focus, on reconnection or within 20 seconds. Where the account cannot be read the page goes by the
+seat's store: signed out where it is bound to no one, a sign-out cut short finished first (engine.md §9.1); the account it is bound to where
+the last one this browser remembers is that account; and neither where it is not, since that is a sign-in its page did not
+live to settle, whose account takes what is typed. The sign-in door ends every session a sign-out still owes its end before
+it leaves for Google. A product may word its sign-out too (`sync.signOutWords`, for a sign-out whose work is
+all its own and that no notice joins), with flow 50's Keep and quiet Discard. Account closure records a durable intent and discards that
 account's device data without a second question, recovering interrupted cleanup before ordinary auth refresh: each
 product's `forgetDevice` hears `closed` for it.
-The device runs one sync replica per composition (`SyncReplicas`, built once in `src/shell/replicas.js` from the `rails`
-each product declares: one shared replica, and roadmap's own beside it where the build's `VITE_ROADMAP_RAILS` is `own`);
+The device runs one sync replica for each product, each with its own store and service (`SyncReplicas`, built once in
+`src/shell/replicas.js` from the `rails` each product declares, roadmap's first, which holds the seat);
 the auth provider opens each and drives it through every sign-in, sign-out and account switch, and each
 product reaches its own replica, never a module singleton. `platform/sync/react.js` exports `useSyncSession(product)`,
 `useSyncReplica(product)`, `useSeatReplica()`, `useSyncEngine(product)`, `useSyncRecords(product, scope)` and
@@ -461,7 +453,8 @@ Server features name their connection requirement in the offline state.
 Product session contributions are static `routes.session = { Provider, Notice, invalidateAccount, modules }` entries;
 `modules` names the source files the session may load on every page, whose copy the boot preloads: the boot reads the
 registry in Node.
-`ProductSessions` mounts them above keyed routes, with Auth's read-only `DocumentDataScope`. A scope is pending
+`ProductSessions` mounts them above keyed routes, with Auth's read-only `DocumentDataScope`. The stores of the products
+that contribute a session say whose its data is, and no other product's store holds it back. A scope is pending
 until a usable engine holder resolves, ready for that owner, or changing while committed cleanup is fenced.
 Replacement and committed cleanup advance the epoch before invalidating product memory and publishing account
 changes; each invalidator is isolated. Lapse and same-owner recovery retain the epoch. Completion requires the

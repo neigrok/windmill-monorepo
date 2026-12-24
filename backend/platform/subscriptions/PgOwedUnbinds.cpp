@@ -41,10 +41,4 @@ void PgOwedUnbinds::settle(const UserId& account) {
   txn.commit();
 }
 
-AccountErasure unbindOnErasure(std::function<void()> owed) {
-  return AccountErasure{{}, [owed = std::move(owed)](const std::vector<std::string>&) {
-                          if (owed) owed();
-                        }};
-}
-
 }

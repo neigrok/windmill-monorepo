@@ -6,6 +6,8 @@ use binding::log_tables::{SetRow, SetTable, WorkoutRow, WorkoutTable};
 use binding::receipts::{Receipt, ReceiptKind, ReceiptTable};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{AssertSqlSafe, Executor, Row};
+use storage::frozen_workouts::PgFrozenWorkouts;
+use storage::log_shares::PgLogShares;
 use storage::receipts::PgReceipts;
 use storage::schema::MIGRATOR;
 use storage::sets::PgSets;
@@ -91,13 +93,18 @@ impl PgSection for GymSection {
     }
 }
 
-pub fn tables() -> GymTables<PgWorkouts, PgSets, PgReceipts> {
-    GymTables::new(PgWorkouts::new(), PgSets::new(), PgReceipts::new())
+pub fn tables() -> GymTables<PgWorkouts, PgSets, PgReceipts, PgLogShares> {
+    GymTables::new(
+        PgWorkouts::new(),
+        PgSets::new(),
+        PgReceipts::new(),
+        PgLogShares::new(PgFrozenWorkouts::new()),
+    )
 }
 
 // A database of the test's own with both schemas migrated, dropped after the test whether it passes or not.
 pub async fn with_postgres<T>(test_name: &str, test: impl AsyncFnOnce(&InPostgres) -> T) -> T {
-    let name = format!("gym_rails_{test_name}");
+    let name = format!("gyms_rails_{test_name}");
     let database = ScratchDatabase::new("GYM_TEST_DATABASE_URL", &name).await.unwrap();
 
     database

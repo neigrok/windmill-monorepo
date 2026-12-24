@@ -30,7 +30,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     const { context, tab } = await browserWith(t, { width, height, colorScheme: 'dark' });
     const body = JSON.stringify(sharedPage());
     assert.equal(/left shoulder|easy|knees|weighin|81\.6/.test(body), false, 'the door’s page itself carries no note and no weigh-in');
-    await context.route('**/v1/gym/shared-logs/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));
+    await context.route('**/gym/v1/shared-logs/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));
     const page = await tab('#/gym/shared-log/token_shared_0001');
     await withBrowserErrors(page, async () => {
       await page.locator('[data-session="ses_a"]').waitFor();
@@ -55,7 +55,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
 test('Chromium: a shared log that answers 500 or does not answer is reported under one name, and an expired link is not', async (t) => {
   const { context, tab } = await browserWith(t, { width: 1440, height: 900, colorScheme: 'dark' });
   let answer = 'error';
-  await context.route('**/v1/gym/shared-logs/**', (route) => (answer === 'error' ? route.fulfill({ status: 500, contentType: 'application/json', body: '{}' })
+  await context.route('**/gym/v1/shared-logs/**', (route) => (answer === 'error' ? route.fulfill({ status: 500, contentType: 'application/json', body: '{}' })
     : answer === 'gone' ? route.fulfill({ status: 404, contentType: 'application/json', body: '{}' }) : route.abort()));
   const page = await tab('#/gym/shared-log/token_shared_0002');
   // The browser logs the failed loads to the console itself, so this page is read for its reports, not its console.
@@ -91,13 +91,13 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     const { context, tab } = await browserWith(t, { width, height, rows: threeWorkouts(), colorScheme: 'dark' });
     const now = Date.now();
     const share = { id: 'lsh_0001', token: 'tok_0001', url: 'https://example.test/gym#/gym/shared-log/tok_0001', scope: 'all', mode: 'snapshot', createdAt: now, expiresAt: now + 30 * 86400000 };
-    await context.route('**/v1/gym/**', (route) => {
+    await context.route('**/gym/v1/**', (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
-      if (path === '/v1/gym/log-shares' && request.method() === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ shares: [] }) });
-      if (path === '/v1/gym/log-shares' && request.method() === 'POST') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(share) });
-      if (path.startsWith('/v1/gym/log-shares/') && request.method() === 'DELETE') return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
-      if (path.startsWith('/v1/gym/shared-logs/')) {
+      if (path === '/gym/v1/log-shares' && request.method() === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ shares: [] }) });
+      if (path === '/gym/v1/log-shares' && request.method() === 'POST') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(share) });
+      if (path.startsWith('/gym/v1/log-shares/') && request.method() === 'DELETE') return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+      if (path.startsWith('/gym/v1/shared-logs/')) {
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [], summary: { sessions: 3, sets: 3, reps: 15, tonnageKg: 1200 }, months: [], exercises: [], routines: [], next: null }) });
       }
       return route.fallback();

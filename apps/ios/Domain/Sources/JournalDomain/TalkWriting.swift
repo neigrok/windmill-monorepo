@@ -66,19 +66,19 @@ public struct TalkMark: Sendable, Equatable, LengthsOnly {
 public struct HeldPage: Sendable, LengthsOnly {
   public let page: PageDocument?
   public let mark: TalkMark?
-  // Whether the page is not the account's own: a pending claim's, or one the account has yet to join.
-  public let claimed: Bool
+  public let isAnonymous: Bool
 
-  public init(page: PageDocument?, mark: TalkMark?, claimed: Bool = false) {
-    self.page = page?.hasText == true ? page : nil
+  public init(page: PageDocument?, mark: TalkMark?, isAnonymous: Bool = false) {
+    self.page = page?.isWritten == true ? page : nil
     self.mark = mark
-    self.claimed = claimed
+    self.isAnonymous = isAnonymous
   }
 
-  // The day's page as the journal holds it, a pending claim's or else the drawn record, and the device row `talkTake`.
+  // Today's page as the device draws it, and the device row `talkTake`.
   public init(_ read: Reader) throws {
-    let day = try JournalWriteState(read, day: read.moment.today)
-    self.init(page: day.held, mark: try read.device(TalkMark.key).flatMap { $0.isNull ? nil : try TalkMark(json: $0) }, claimed: day.claimed != nil)
+    let page = try PageDocument.drawn(read, on: read.moment.today)
+    let mark = try read.device(TalkMark.key).flatMap { $0.isNull ? nil : try TalkMark(json: $0) }
+    self.init(page: page, mark: mark, isAnonymous: read.isAnonymous)
   }
 
   public var text: String { page?.body ?? "" }
@@ -86,12 +86,13 @@ public struct HeldPage: Sendable, LengthsOnly {
   // Whether two holdings are one: the page's text byte for byte, and the same mark.
   func same(as other: HeldPage) -> Bool { text.utf8.elementsEqual(other.text.utf8) && mark == other.mark }
 
-  // What a save leaves standing, as SaveSpoken writes it: nothing where its guard fails, else its page and its mark.
+  // What a save leaves on the device, as SaveSpoken writes it: nothing where its guard fails, else its mark and its page. Signed
+  // out its words join the page the device drew; signed in the device draws the save's own until the account has joined them.
   func applying(_ save: SaveSpoken) -> HeldPage {
     guard save.admits(self) else { return self }
-    guard let spoken = save.document(over: page) else { return HeldPage(page: page, mark: save.mark, claimed: claimed) }
-    guard let page, let typedOver = save.typedOver else { return HeldPage(page: spoken, mark: save.mark, claimed: claimed) }
-    return HeldPage(page: PendingClaim.reconcile(page, base: typedOver, latest: spoken), mark: save.mark, claimed: claimed)
+    guard let edit = save.edit else { return HeldPage(page: page, mark: save.mark, isAnonymous: isAnonymous) }
+    let written = isAnonymous ? edit.joinedTo(page ?? PageDocument()) : edit.document
+    return HeldPage(page: written, mark: save.mark, isAnonymous: isAnonymous)
   }
 
   public var description: String { "HeldPage(\(text.utf8.count) bytes, \(mark == nil ? "no mark" : "a mark"))" }
@@ -121,7 +122,9 @@ public struct Passage: Sendable, LengthsOnly {
   }
 
   public init(after before: String, parts: [[Words]] = []) {
-    self.init(before: before, head: JournalWriting.trim(before, leading: false), parts: parts)
+    let scalars = before.unicodeScalars
+    let end = scalars.lastIndex { !TextWhitespace.contains($0) }.map(scalars.index(after:)) ?? scalars.startIndex
+    self.init(before: before, head: String(scalars[..<end]), parts: parts)
   }
 
   // D-5: a page read by the mark's lengths, its head, a blank line and each part one space after another; nil where the mark does not fit the page.
@@ -194,50 +197,43 @@ public struct Passage: Sendable, LengthsOnly {
   public var description: String { "Passage(\(head.utf8.count) bytes before, \(parts.count) parts)" }
 }
 
-// §5.3 the one write of a take and of a recovery: the page as SavePage saves it, with the day's ratings as the phone holds them, and the mark in the same local write.
+// §5.3 the one write of a take and of a recovery: the page the words were spoken over with their text and source in it, and the
+// mark, in one local write. Words that leave the page without writing take out the passage and leave its answers.
 public struct SaveSpoken: Action, LengthsOnly {
   public typealias Refusal = JournalRefusal
   public let scope = Journal.scope
   public let day: LocalDay
   // nil leaves the page as it is, and the mark alone is written.
-  public let body: String?
-  public let source: String
+  public let edit: PageEdit?
   // nil clears the mark.
   public let mark: TalkMark?
   // The digest the page's text must have for anything to be written; nil writes whatever the page holds.
   public let whilePage: String?
-  // The page the words were spoken over where it was not the account's own, as SavePage takes it.
-  public let typedOver: PageDocument?
 
-  public init(day: LocalDay, body: String?, source: String = "spoken", mark: TalkMark?, whilePage: String? = nil, typedOver: PageDocument? = nil) {
-    self.day = day; self.body = body; self.source = source; self.mark = mark; self.whilePage = whilePage; self.typedOver = typedOver
+  // `typedOver` is the page the words were spoken over, as the take or the recovery last saved it or, before that, as it found it,
+  // an empty page where it found none. A write of the mark alone, with no `body`, is spoken over none.
+  public init(day: LocalDay, body: String?, source: String = "spoken", mark: TalkMark?, whilePage: String? = nil, typedOver: PageDocument = PageDocument()) {
+    self.day = day
+    edit = body.map { PageEdit(PageDocument(body: $0, mood: typedOver.mood, energy: typedOver.energy, source: source), typedOver: typedOver) }
+    self.mark = mark
+    self.whilePage = whilePage
   }
 
-  public func load(_ read: Reader) throws -> JournalWriteState { try JournalWriteState(read, day: day) }
+  public func load(_ read: Reader) throws -> HeldDay { try HeldDay(read, day: day) }
 
-  public func decide(_ loaded: JournalWriteState, ids: IDSource) throws(Violation) -> Decision<String?, JournalRefusal> {
-    guard admits(HeldPage(page: loaded.held, mark: nil)) else { return .unchanged(nil) }
-    var markAlone = Plan()
-    markAlone.device(TalkMark.key, mark?.json)
-    guard let document = document(over: loaded.held) else { return .write(markAlone, nil) }
-    switch try SavePage(day: day, document: document, typedOver: typedOver).decide(loaded, ids: ids) {
-    case .write(var plan, let saved):
-      plan.device(TalkMark.key, mark?.json)
-      return .write(plan, saved.claimId)
-    case .unchanged(let saved): return .write(markAlone, saved.claimId)
-    case .refuse(let refusal): return .refuse(refusal)
-    }
-  }
+  public func decide(_ held: HeldDay, ids: IDSource) throws(Violation) -> Decision<Void, JournalRefusal> {
+    guard admits(HeldPage(page: held.page, mark: nil)) else { return .unchanged(()) }
 
-  // The page as spoken, with the ratings of the page the device holds; nil where the mark is written alone.
-  func document(over held: PageDocument?) -> PageDocument? {
-    body.map { PageDocument(body: $0, mood: held?.mood, energy: held?.energy, source: source) }
+    var plan = Plan()
+    if let edit, let written = try held.plan(edit) { plan = written }
+    plan.device(TalkMark.key, mark?.json)
+    return .write(plan)
   }
 
   // The guard, read against the page's text as the device holds it.
   func admits(_ held: HeldPage) -> Bool { whilePage.map { $0 == TalkMark.digest(of: held.text) } ?? true }
 
   public var description: String {
-    "SaveSpoken(\(day), \(body.map { "\($0.utf8.count) bytes" } ?? "the mark alone"), \(mark.map { "\($0.sessions.count) sessions" } ?? "clears the mark")\(whilePage == nil ? "" : ", guarded"))"
+    "SaveSpoken(\(day), \(edit.map { "\($0.document.body.utf8.count) bytes" } ?? "the mark alone"), \(mark.map { "\($0.sessions.count) sessions" } ?? "clears the mark")\(whilePage == nil ? "" : ", guarded"))"
   }
 }

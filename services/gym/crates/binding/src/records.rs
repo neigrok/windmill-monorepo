@@ -9,7 +9,7 @@ use domain::movement::{Aliases, MovementOverride, OwnMovement};
 use domain::note::Note;
 use domain::proposal::{Proposal, ProposalSource, ProposalState, RoutineProposal, WorkoutProposal};
 use domain::routine::{Routine, RoutineCreation};
-use domain::time::Day;
+use domain::time::{Day, EpochMillis};
 use domain::values::{Name, SetNumber};
 use domain::workout::{Finish, LoggedSet, Workout};
 use sync_core::id::ScopeKey;
@@ -80,7 +80,21 @@ impl<'r> StoredRecord<'r> {
         );
 
         let changes = self.required("changes", WireValue::diff)?;
-        let proposal = Proposal::new(self.id(read_id)?, changes, source);
+        let summary = self.optional("summary", WireValue::text)?.unwrap_or_default();
+        let proposal =
+            Proposal::new(self.id(read_id)?, changes, source).with_summary(summary.to_owned());
+        let proposal = match self.row.record().lattices().born() {
+            Some(born) => proposal.with_created_at(EpochMillis::new(born.stamp().ms())),
+            None => proposal,
+        };
+        let proposal = match self.optional("changeCount", WireValue::count)? {
+            Some(change_count) => proposal.with_change_count(change_count),
+            None => proposal,
+        };
+        let proposal = match self.optional("settledAt", WireValue::instant)? {
+            Some(settled_at) => proposal.with_settled_at(settled_at),
+            None => proposal,
+        };
         let proposal = match self.optional("state", WireValue::text)? {
             Some(state) => {
                 let by = self.optional("supersededBy", WireValue::text)?.map(read_id).transpose();
@@ -331,12 +345,16 @@ impl GymRecord for RoutineProposal {
 
     fn decode(record: &StoredRecord<'_>) -> Result<Self, CodecError> {
         let name = record.optional("proposedName", WireValue::name)?;
-        Ok(RoutineProposal::new(
+        let proposal = RoutineProposal::new(
             record.required("routineId", WireValue::routine_id)?,
             record.required("intent", WireValue::routine_intent)?,
             name.unwrap_or_else(|| Name::new("")),
             record.proposal(RoutineProposalId::new)?,
-        ))
+        );
+        match record.optional("baseName", WireValue::name)? {
+            Some(base_name) => Ok(proposal.with_base_name(base_name)),
+            None => Ok(proposal),
+        }
     }
 }
 

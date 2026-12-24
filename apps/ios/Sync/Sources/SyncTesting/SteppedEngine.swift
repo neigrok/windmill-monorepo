@@ -27,7 +27,7 @@ public final class SteppedEngine: Sendable {
   struct Process {
     var store: Store
     var forkGuard: InMemoryForkGuardStore
-    var engine: SyncEngine
+    var replicas: SyncReplicas
   }
 
   let fleet: Fleet
@@ -70,14 +70,14 @@ public final class SteppedEngine: Sendable {
         ?? Store.inMemory(registry: fleet.registry, crashPoints: ports.crashPoints, deviceHooks: fleet.deviceHooks)
     }
     let forkGuard = InMemoryForkGuardStore()
-    let engine = Self.surely("launch its engine") { try ports.launch(over: store, forkGuard: forkGuard) }
+    let replicas = Self.surely("launch its engine") { try ports.launch(over: store, forkGuard: forkGuard) }
     self.fleet = fleet
     self.name = name
     self.account = account
     self.ports = ports
     self.faults = faults
     self.killer = killer
-    process = Mutex(Process(store: store, forkGuard: forkGuard, engine: engine))
+    process = Mutex(Process(store: store, forkGuard: forkGuard, replicas: replicas))
     fleet.join(self)
   }
 
@@ -183,23 +183,26 @@ public final class SteppedEngine: Sendable {
 
   // MARK: A simulation's device
 
-  package var engine: SyncEngine { process.withLock(\.engine) }
+  package var replicas: SyncReplicas { process.withLock(\.replicas) }
+  package var engine: SyncEngine { replicas.primary }
   package var store: Store { process.withLock(\.store) }
   package var events: EventLog { ports.events }
   package var tokens: InMemoryTokenStore { ports.tokens }
   package var connectivity: SwitchedConnectivity { ports.connectivity }
 
-  // Engine start's network half: the hello, and a pending sign-in resumed.
+  // Engine start's network half: the hello; then a pending sign-in goes on, as the app takes it up.
   package func start() async {
-    await engine.start()
+    let replicas = replicas
+    await replicas.start()
+    _ = try? await replicas.resumeSignIn()
   }
 
   // Engine start, then the sign-in as `account`, which a device with nothing written signed out completes at once.
   func startSignedIn() async {
     await start()
     guard let account else { return }
-    let engine = engine
-    let session = await Self.surely("sign in") { try await engine.signIn(account: account, token: server.token(for: account)) }
+    let replicas = replicas
+    let session = await Self.surely("sign in") { try await replicas.signIn(account: account, token: server.token(for: account)) }
     precondition(session.isComplete, "a device with nothing written signs in with no decision due")
   }
 
@@ -207,9 +210,9 @@ public final class SteppedEngine: Sendable {
   // checked against the copy, its holds released, a new actor. Throws when the store's hook kills the launch itself.
   package func relaunch() async throws {
     let (store, forkGuard) = process.withLock { ($0.store, $0.forkGuard) }
-    let engine = try ports.launch(over: store, forkGuard: forkGuard)
-    process.withLock { $0.engine = engine }
-    await engine.start()
+    let replicas = try ports.launch(over: store, forkGuard: forkGuard)
+    process.withLock { $0.replicas = replicas }
+    await start()
   }
 
   // The device restored from `backup`: the store as it held it, launched anew. iOS keeps the fork guard's copy and the
@@ -221,9 +224,9 @@ public final class SteppedEngine: Sendable {
     if !kept {
       for account in tokens.accounts() { tokens.delete(for: account) }
     }
-    let engine = try ports.launch(over: store, forkGuard: forkGuard)
-    process.withLock { $0 = Process(store: store, forkGuard: forkGuard, engine: engine) }
-    await engine.start()
+    let replicas = try ports.launch(over: store, forkGuard: forkGuard)
+    process.withLock { $0 = Process(store: store, forkGuard: forkGuard, replicas: replicas) }
+    await start()
   }
 
   // The fork guard's copy is gone, as after a restore onto the same phone: the next launch re-identifies (§7.11).
@@ -238,6 +241,12 @@ public final class SteppedEngine: Sendable {
     let clone = SteppedEngine(joining: fleet, name: name, clock: clock, account: account, killer: nil, holding: copy)
     await clone.start()
     return clone
+  }
+
+  // The prober's rounds, which say the hello a store held or a server out of reach waits for, once one is due.
+  package func probe() async {
+    let prober = engine.prober
+    while await prober.step() == .again {}
   }
 
   // The sender's rounds until one does not push again: true when any pushed; nil when none stopped within `bound`.
@@ -321,11 +330,12 @@ struct DevicePorts: Sendable {
   let network: SimNetwork
   let crashPoints: CrashPoints
 
-  func launch(over store: Store, forkGuard: InMemoryForkGuardStore) throws -> SyncEngine {
-    try SyncEngine(
+  func launch(over store: Store, forkGuard: InMemoryForkGuardStore) throws -> SyncReplicas {
+    let engine = try SyncEngine(
       config: EngineConfig(appVersion: "1", surface: .ios, drivesLoops: false), bindings: [], store: store, transport: network,
       tokens: tokens, forkGuard: forkGuard, clock: clock.engineClock, random: random, identities: Identities(random: random),
       connectivity: connectivity, tap: { [events] in events.append($0) })
+    return try SyncReplicas([engine])
   }
 }
 
@@ -376,15 +386,16 @@ final class Fleet: Sendable {
     return (seed &* 0x9E37_79B9_7F4A_7C15) ^ (index &* 0xBF58_476D_1CE4_E5B9)
   }
 
-  // Every device's sender, then every device's puller and sweep, round after round, until a round in which no device
-  // pushed and the server's rows stood still: each device then holds what the server holds, and nothing it can send
-  // before the clock moves or the person acts. False when `rounds` rounds were not enough, or a sender or puller never
-  // stopped.
+  // Every device's prober and sender, then every device's puller and sweep, round after round, until a round in which no
+  // device pushed and the server's rows stood still: each device then holds what the server holds, and nothing it can
+  // send before the clock moves or the person acts. False when `rounds` rounds were not enough, or a sender or puller
+  // never stopped.
   func settle(rounds: Int = 32) async -> Bool {
     for _ in 0..<rounds {
       let before = network.server.rowsVersion
       var pushed = false
       for device in devices {
+        await device.probe()
         guard let sent = await device.send() else { return false }
         pushed = pushed || sent
       }

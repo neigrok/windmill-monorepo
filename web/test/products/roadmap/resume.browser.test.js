@@ -10,7 +10,7 @@ import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { build } from 'vite';
-import { Registry } from '../../../../packages/api-contract/sync/reference/core/registry.js';
+import { registry } from '../../../src/products/roadmap/registry.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
@@ -19,35 +19,33 @@ import { beacon } from './browserFixture.js';
 import { catalogImports } from '../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const registryJson = readFileSync(new URL('../../../../packages/api-contract/sync/roadmap.registry.json', import.meta.url), 'utf8');
-const registry = new Registry(JSON.parse(registryJson));
 const SAIL = 't_5a11000000000001';
 const ROW = 't_5a11000000000002';
 
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { Registry } from '${root}../packages/api-contract/sync/reference/core/registry.js';
+import { registry } from '/src/products/roadmap/registry.js';
 import { HttpTransport } from '/src/platform/sync/transport.js';
 import { SyncReplicasContext } from '/src/platform/sync/react.js';
 import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
 import { StoreName } from '/src/platform/sync/store.js';
+import { signIn } from '/test/platform/sync/signIn.js';
 import { HomeCard } from '/src/products/roadmap/HomeCard.jsx';
 import '/src/styles/global.css';
 const params = new URLSearchParams(location.search);
 const account = params.get('account');
 const boot = crypto.randomUUID();
-const transport = new HttpTransport({ schema: 13, base: '', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
+const transport = new HttpTransport({ schema: registry.version, base: '/roadmap', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
   socket: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
   fetch: (url, options) => fetch(url, { ...options, headers: { ...options.headers, 'x-fixture-account': account ?? '' } }) });
-const registry = new Registry(${registryJson});
-const replicas = new SyncReplicas([new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) })]);
+const replicas = new SyncReplicas([new SyncSession({ product: 'roadmap', registry, storeName: new StoreName('roadmap'), base: '/roadmap' })]);
 // The device's copy opened, with the person's roadmaps on it as the room makes them: the account's sent and taken by the
 // server, the browser's own signed out kept unsent.
 async function openCopy() {
   const engine = await replicas.seat.open({ transport, appVersion: '1',
-    credentials: { clear: async () => {} }, telemetry: { event() {}, failure() {} } });
-  if (account && engine.device.activeReplica.meta.state !== 'bound') await engine.signIn(account);
+    telemetry: { event() {}, failure() {} } });
+  if (account && engine.device.activeReplica.meta.state !== 'bound') await signIn(engine, account);
   replicas.seat.publish({ signedIn: Boolean(account) });
   for (const [tree, title, steps, done] of JSON.parse(params.get('plant') ?? '[]')) {
     await engine.commit('self/roadmap', [{ op: 'create', t: 'tree', id: tree }]);
@@ -103,9 +101,9 @@ const product = new RoadmapProduct();
 const http = createServer(async (request, response) => {
   const url = new URL(request.url, 'http://localhost');
   const json = (status, body) => { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(body)); };
-  if (url.pathname.startsWith('/v1/sync/')) {
+  if (url.pathname.startsWith('/roadmap/v1/sync/')) {
     const account = request.headers['x-fixture-account'] || null;
-    const endpoint = url.pathname.slice('/v1/sync/'.length);
+    const endpoint = url.pathname.slice('/roadmap/v1/sync/'.length);
     let text = '';
     for await (const chunk of request) text += chunk;
     const serverNow = Date.now();

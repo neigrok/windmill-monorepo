@@ -101,6 +101,6 @@ struct CrossScopeContractTests {
       guard changes.count == 3 else { throw ServerVectorError("effects did not receive all scopes") }
       return try delegate.effects(changes, in: &context)
     }
-    func keptRevisions(_ revisions: [Revision]) -> [Revision] { delegate.keptRevisions(revisions) }
+    var revisionsKept: RevisionsKept { delegate.revisionsKept }
   }
 }

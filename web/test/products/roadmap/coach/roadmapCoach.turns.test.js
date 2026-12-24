@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { browserLocks, called, coachOver, done, labelOf, marks, messageOf, openRoom, sailing, settle, until, wait } from './coachRig.js';
+import { signIn } from '../../../platform/sync/signIn.js';
 
 const { CoachMessage, CoachProposal, CoachThread, CoachWriteFate } = await import('../../../../src/products/roadmap/domain/conversation.js');
 const { coachSignOutBegins } = await import('../../../../src/products/roadmap/coach/roadmapCoach.js');
@@ -212,7 +213,7 @@ test('the sign-in state goes once the person has signed in again to the account 
   await settle(coach);
   const lapsed = coach.getSnapshot().refusal;
   // The session is restored for the same account: the shell signs the engine in again, which changes no seat.
-  assert.equal((await a.engine.signIn('A')).complete, true);
+  assert.equal((await signIn(a.engine, 'A')).complete, true);
   await wait(20);
   const turn = await coach.send({ question: 'Where do I start?', about: { treeId: tree } });
   await settle(coach);

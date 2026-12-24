@@ -4,7 +4,7 @@ import { OFFLINE_GRACE_MS, SAVED_HOLD_MS, SAVING_DELAY_MS, deriveSyncStatus, use
 import { provideReplicas, renderHook } from '../../gym/harness.mjs';
 import { closuresIn } from '../sourceClosures.js';
 
-import { registry } from '../../../../src/platform/sync/schema.js';
+import { registry } from '../../../../src/products/roadmap/registry.js';
 import { SyncReplicas, SyncSession } from '../../../../src/platform/sync/session.js';
 import { StoreName } from '../../../../src/platform/sync/store.js';
 import { getRoomStatus, registerRoomStatus } from '../../../../src/shell/roomStatus.js';
@@ -94,7 +94,7 @@ test('host sync refuses stale session readings, fast acks never flash Saving, an
 });
 
 test('an eligible room publishes Offline inside the platform publish that goes offline, and yields when it lapses', (t) => {
-  const platformSync = new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) });
+  const platformSync = new SyncSession({ product: 'roadmap', registry, storeName: new StoreName('roadmap'), base: '' });
   provideReplicas(t, new SyncReplicas([platformSync]));
 
   const session = { ...statusSession(), treeId: 't_owned' };
@@ -128,7 +128,7 @@ test('an eligible room publishes Offline inside the platform publish that goes o
 });
 
 test('a superseded room cannot publish Offline over the current room', (t) => {
-  const platformSync = new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) });
+  const platformSync = new SyncSession({ product: 'roadmap', registry, storeName: new StoreName('roadmap'), base: '' });
   provideReplicas(t, new SyncReplicas([platformSync]));
 
   const session = { ...statusSession(), treeId: 't_previous' };

@@ -6,8 +6,8 @@ import { build } from 'vite';
 import { dirname, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { confirmDeviceOwner } from '../../../../src/products/roadmap/persistence/LocalTreeRegistry.js';
-import { registry } from '../../../../src/platform/sync/schema.js';
+import { confirmDeviceOwner } from '../../../../src/products/roadmap/persistence/deviceOwner.js';
+import { registry } from '../../../../src/products/roadmap/registry.js';
 import { SyncReplicas, SyncSession } from '../../../../src/platform/sync/session.js';
 import { StoreName } from '../../../../src/platform/sync/store.js';
 import { BUILD_TARGET, catalogImports } from '../../../../scripts/catalogs.js';
@@ -21,7 +21,7 @@ function roomProps(treeId) {
     room: { sceneRef: handle(scene), sessionRef: handle(), replicaRef: handle(), projectionRef: handle(), treeRef: handle(), seedRef: handle() },
     scene: null, framing: { firstFrameRef: handle(), insetsRef: handle() }, structure: { layoutRef: handle(), layoutPositions: () => new Map(), install: nothing, holdPicture: nothing, pictureHeld: () => false, drawPicture: nothing },
     progressActs: { adoptLoaded: nothing }, activity: { seedActivity: nothing, addServerActivity: nothing }, legend: { hydrateLegend: nothing },
-    workspace: { hydrateWorkspaces: nothing, adoptWorkspaces: nothing, pushArcs: nothing }, selection: { selectedId: null, selectedIdRef: handle(), setSelectedId: nothing },
+    workspace: { adoptWorkspaces: nothing, pushArcs: nothing }, selection: { selectedId: null, selectedIdRef: handle(), setSelectedId: nothing },
     dismissToast: nothing, desktopEditorRef: handle(false), onRemoteProgress: nothing,
   };
 }
@@ -61,7 +61,7 @@ test('a room on the device’s copy tells once a visit why it cannot show its ro
   globalThis.window = { location: { search: '', hash: '#/app/t_kept' }, localStorage: { getItem: () => null, setItem() {} } };
   t.after(() => { globalThis.window = previous; });
 
-  const platformSession = new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) });
+  const platformSession = new SyncSession({ product: 'roadmap', registry, storeName: new StoreName('roadmap'), base: '' });
   platformSession.publish({ error: true });
   provideReplicas(t, new SyncReplicas([platformSession]));
   const readings = t.mock.method(platformSession, 'subscribe', () => () => {});

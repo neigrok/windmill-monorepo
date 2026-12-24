@@ -191,7 +191,6 @@ impl Resume {
         let cursor = Cursor::decode(cursor).map_err(ResetCause::Undecodable)?;
         if cursor.epoch() != epoch.as_str() {
             return Err(ResetCause::OtherEpoch {
-                cursor: cursor.epoch().into(),
                 epoch: epoch.as_str().into(),
             });
         }
@@ -205,7 +204,7 @@ impl Resume {
         let key = match cursor.key() {
             Some(key) => {
                 let Some(type_id) = registry.type_id(key.type_name()) else {
-                    return Err(ResetCause::UndeclaredType(key.type_name().into()));
+                    return Err(ResetCause::UndeclaredType);
                 };
                 Some(RecordKey::new(type_id, key.id().clone()))
             }
@@ -399,10 +398,7 @@ mod tests {
                 Err(PullRequestError::NotAScope { at: 0 }),
                 Err(PullRequestError::NotScopes),
                 Err(PullRequestError::TooManyScopes { count: 3, max: 2 }),
-                Err(PullRequestError::NotJson(JsonError::RepeatedKey {
-                    at: 38,
-                    key: "scope".into()
-                })),
+                Err(PullRequestError::NotJson(JsonError::RepeatedKey { at: 38 })),
             ]
         );
     }
@@ -446,14 +442,13 @@ mod tests {
                 )),
                 Ok(Resume::Live(FeedMark::new(head, None))),
                 Err(ResetCause::OtherEpoch {
-                    cursor: "Epoch two".into(),
                     epoch: "Epoch one".into()
                 }),
                 Err(ResetCause::Ahead {
                     cursor: Seq::new(41).unwrap(),
                     head
                 }),
-                Err(ResetCause::UndeclaredType("chart".into())),
+                Err(ResetCause::UndeclaredType),
                 Err(ResetCause::Undecodable(CursorError::MissingMember("e"))),
             ]
         );

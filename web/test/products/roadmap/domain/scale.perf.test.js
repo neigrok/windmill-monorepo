@@ -10,6 +10,7 @@ import { ActionRunner, EngineReplica } from '../../../../src/platform/domain-kit
 import { FixedZone } from '../../../../src/platform/domain-kit/time.js';
 import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
 import { environment } from '../../../platform/sync/fakes.js';
+import { signIn } from '../../../platform/sync/signIn.js';
 import { roadmapRegistry } from './vectors.js';
 
 const id = (index) => `n${String(index).padStart(5, '0')}`;
@@ -100,7 +101,7 @@ test('Disconnected retained tombstones do not allocate reachability rows', () =>
 test('A 10,000-step roadmap on the device\'s engine: its read metadata copies no confirmed row a reader does not ask for', async (t) => {
   const engine = await BrowserSyncEngine.open({ ...environment().options, registry: roadmapRegistry });
   try {
-    await engine.signIn('A');
+    await signIn(engine, 'A');
     const tree = 't_00000000000000aa';
     const scope = `tree/${tree}`;
     const stamp = '1000:0:r_aaaaaaaaaaaa';

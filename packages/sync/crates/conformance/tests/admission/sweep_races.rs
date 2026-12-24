@@ -14,7 +14,6 @@ use sync_memory::credentials::MemoryCredentials;
 use sync_postgres::store::PgStore;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
-use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
 use sync_server::access::Reader;
@@ -23,7 +22,7 @@ use sync_server::actions::sweep::Sweep;
 use sync_server::envelope::Received;
 use sync_server::ports::call::{FixedIntent, InOrder};
 use sync_server::ports::principal::{Session, SessionId};
-use sync_server::ports::product::Origin;
+use sync_server::ports::product::{NothingElsewhere, Origin};
 use sync_server::ports::store::{
     Batch, RowWrite, ScopeHead, ScopeLocks, ScopeRepository, Store, WriteTransaction,
 };
@@ -47,7 +46,7 @@ struct Process {
             ProbeRules,
             ProbeCommands,
             ProbeInverses,
-            ProbeElsewhere,
+            NothingElsewhere,
             ProbeProjection,
             TokioRuntime,
         >,

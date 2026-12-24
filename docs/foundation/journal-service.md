@@ -1,15 +1,14 @@
 # The journal service
 
 The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Sections, principles (`P-n`),
-invariants (`INV-n`), changes asked of others (`L-n`, `E-n`, `C-n`) and rulings (`R-n`) are numbered so
+invariants (`INV-n`), changes asked of others (`E-n`, `C-n`) and rulings (`R-n`) are numbered so
 reviews, code and roadmap nodes can cite them.
 
 ## §0 Status and scope
 
-**Status:** Proposed and reviewed on 2026-12-22, and mended after that review. The owner ruled that day on what §14 marks
-*ruled*; the rest stands as proposed unless they say otherwise. The library's change (§6.3) is being built. Journal runs inside the C++ backend
-(`backend/products/journal`), on the shared sync engine. Its node is `move-journal` of the Rust engine tree
-(`t_b367a955fc55bdce`). Building starts after roadmap's cut-over, but for the parts §16 names.
+**Status:** Designed on 2026-12-22; the switch was made simpler on 2026-12-23 (§9 to §11). The service, its deployment and
+the copy (§9) are built. Until the switch journal runs inside the C++ backend on `main`.
+The work is the node `journal-server` of the Rust engine tree (`t_b367a955fc55bdce`) and those around it.
 
 **Scope:** `services/journal` is a Rust service that owns everything journal keeps on a server:
 - the scope `self/journal` and its sync, on rails of its own, through the sync-server library
@@ -20,52 +19,43 @@ reviews, code and roadmap nodes can cite them.
 **Not here:**
 - What a page means and how a device edits it: [engine.md A.3](engine.md#a3-journal). This document cites it and
   changes it only where §2 burns or adds something.
-- What an echo is and how one is chosen: [ECHOES.md](../../backend/products/journal/ECHOES.md). The algorithms,
+- What an echo is and how one is chosen: [ECHOES.md](https://github.com/neigrok/windmill-monorepo/blob/1780c92501de2a3894fee2aed021d0cc191c5d23/backend/products/journal/ECHOES.md). The algorithms,
   prompts and thresholds move as they are. Their planned rework comes after the move (R-4).
 - Talk, which runs between the device and the AI service, and touches no journal server
   ([journal-talk.md](journal-talk.md)).
 - Search, threads and the week and year views, which are the device's own.
 
 **The precedent** is [roadmap-service.md](roadmap-service.md). Where journal does the same thing, this document
-names roadmap's section and says only what differs. **Gym moves with it, in the same window and the same app release:**
-[gym-service.md](gym-service.md) §3 and §11 describe that one switch, and this document says what journal adds to it. The
-two share the service shell, the owed calls for each service (C-1) and the tool that writes rows out of the C++ store
-(gym-service.md §9).
+names roadmap's section and says only what differs. The three products leave the C++ server in one switch
+(roadmap-service.md §11), and share the service shell (`packages/service`) and the owed calls for each service (C-1).
 
 ## §1 Why, and what is not like roadmap
 
-Each product gets a service of its own, and the C++ engine ends. Journal is small (two synced types, two commands),
+Each product gets a service of its own, and the C++ engine ends. Journal is small (two synced types),
 and no server door writes a page.
 
-Three things make its move harder than roadmap's:
-1. **The writing cannot be made again.** Roadmap accepted losing the edits made around its cut-over. Journal
-   accepts losing none (P-1).
-2. **There may be other people's pages.** Roadmap's move could rely on the owner opening every device first. Journal's
-   cannot, so the move has to work for a device nobody prepared: one that is offline, signed out or running an old app.
-3. **Work runs beside the sync.** Echoes reads pages in the background, calls two other services, and spends money.
+Two things set it apart from roadmap:
+1. **The writing cannot be made again,** so a page is never dropped in silence (P-1).
+2. **Work runs beside the sync.** Echoes reads pages in the background, calls two other services, and spends money.
 
 ## §2 Principles
 
-- **P-1 No writing is lost, and none disappears from a screen.** This binds the copy, the switch, old apps and
-  signed-out devices alike. Where it costs time or code, it wins.
-- **P-2 Parity is the wire the current apps speak** (roadmap-service.md P-1). The REST paths, their shapes and the two
-  commands stay. What no shipped app calls goes.
+- **P-1 No writing is lost in silence.** Two devices' words both stay on a page, and what a person deleted stays deleted.
+- **P-2 What no app calls goes.**
 - **P-3 Owed work is a row.** Whatever the service still has to do for a page is stored in the transaction that made
   it due. No queue, counter or debounce that matters lives in memory.
 - **P-4 Nothing of a page leaves without the person's answer.** The platform keeps the answer about Echoes and is
   asked before every call. Without it no pass exists, so no call can be made.
 - **P-5 A page's words stay in the page.** No text, mood, energy or passage reaches a log, a metric, an error report,
   a job's output or the copy's report.
-- **P-6 The move derives nothing again.** No page is cut or judged a second time because the code moved
-  (echoes-on-ai-service.md P-6).
-- **P-7 The domain is pure.** Rules, joins, selection and the state of owed work are functions over records, tested
+- **P-6 The domain is pure.** Rules, joins, selection and the state of owed work are functions over records, tested
   without a database.
 
 ### §2.1 What burns
 
 | C++ today | In the service |
 |---|---|
-| `GET /v1/journal/page/{date}`, `/pages`, `/export`, and the HLC `since` cursor | burned: no app calls them. Settings' *Export pages* builds its file on the device from its own copy (`journalExport.js`), so no promise on the support page depends on the server. Only test scripts read them (`web/scripts/e2e-journal.mjs`, `tools/talk-e2e` and three of `backend/test/e2e`); those that outlive the C++ journal move to a sync pull |
+| `GET /v1/journal/page/{date}`, `/pages`, `/export`, and the HLC `since` cursor | burned: no app calls them. Settings' *Export pages* builds its file on the device from its own copy (`journalExport.js`), so no promise on the support page depends on the server. Only test scripts read them (`tools/talk-e2e` and three of `backend/test/e2e`); those that outlive the C++ journal move to a sync pull |
 | `POST /v1/journal/transcribe`, answering 410 | burned, the 410 with it |
 | `POST /v1/journal/echoes/{day}/offer/dismiss`, `journal_echo_offer_dismissal`, and the fields `entitled`, `offerRetired` and `withheldWords` | burned: neither app reads or calls them |
 | Nudges: domain, sweep, API, repository, mail, webhook stream, `journal_nudge`, `journal_nudge_day`, the web's nudge panel | burned (R-3): off in production, where the repository sets no `JOURNAL_NUDGE_*` value, so the panel never shows |
@@ -73,14 +63,13 @@ Three things make its move harder than roadmap's:
 | `corpusStamp`, an md5 over the account's passages and body stamps | gone: a page is reopened by what changed (§7.2) |
 | `POST /v1/admin/journal/echo/sweep` | gone: with owed rows there is nothing to sweep. A rejudge is a version change |
 | `journal_page`'s stamp columns and `updated_at`, `journal_sync_state`, `journal_page_revision` | the library's own rows and revisions |
-| `PgJournalState::load`, which reads every claim receipt of the account at each command | one read by key |
+| `journal.savePage`, `journal.claimPage`, claim receipts, content stamps and the content clock | gone: a page is written as any record is (engine.md A.3) |
 
 ### §2.2 What is new
 
-- **Rails of its own:** composition `journal`, version 17, which hello names (engine.md §2.4 Product rails).
+- **A registry of its own,** `journal`, which hello names (engine.md §2.4).
 - **Owed derivations** that outlive a restart (§7).
-- **Carrying a product from one store of a device to another** (§10), by the build that brings version 17.
-- **Whole words only:** where two texts of a day meet, one is already part of the other only in whole words (R-15, E-2).
+- **A page's text is an ordinary text of the engine,** merged as every other (engine.md §6.11).
 
 ### §2.3 Dirty shapes, and the cleaner ones chosen
 
@@ -89,32 +78,28 @@ Each row is a place where the quick way was open. The owner may take it back (§
 | Dirty shape | What it costs | Chosen |
 |---|---|---|
 | Port the in-memory queue and the repair pass | A restart loses the queue; a second pass has to find what was lost; the daily limits reset | a row a page, written by the admission (§7) |
-| Withhold or freeze journal at the switch, while old apps go on syncing | A withheld scope boots empty, so an old app's pages leave its screen. A frozen one refuses each save `forbidden`, and an iPhone then draws the older page and calls it backed up (`JournalRoom` reads no refused save) | old apps hear `426`: they keep every page and every unsent word until they are updated (§10.3) |
-| Send an old phone's unsent page again under its first content stamp | Written on another device since, the page wins by its stamp and the phone's words are dropped without a word | the two texts are joined, unless the page already holds the phone's (§10.2) |
 | Give journal the platform's pass-signing key, or one of its own | A second service could sign for any account, whatever the person answered | the platform signs one pass a call (§7.4) |
-| Keep revisions in a journal table, pruned by its projection | Two stores of one fact, and the library's own table filling beside it | the library's retention learns a budget (L-1) |
-| Rebuild rows from the typed tables in Rust | A second mapping of one store, and digests and seqs made up by hand | the C++ store writes its own rows, in the library's import form (§9) |
+| Keep revisions in a journal table, pruned by its projection | Two stores of one fact, and the library's own table filling beside it | the library's retention has a budget (§6.3) |
 | One `domain` crate for pages and Echoes | Nothing stops the page rules from reaching into Echoes | two crates, and one direction between them (§4) |
 
 ## §3 Vocabulary
 
-A.3's words stand: page, day, document, content stamp, claim, receipt, content clock, revision. This document adds:
+A.3's words stand: page, day, rating, delete, older version. This document adds:
 - **Rails, projection, copy, credential resolution:** as roadmap-service.md §3.
 - **Echo page:** a page as Echoes knows it: whether it holds writing, its source, the hash of its body, and what is owed
   for it.
 - **Derivation:** making one page's echoes: cut, embed, retrieve, select, judge, store.
 - **Owed:** stored as due, so a restart does not forget it.
 - **Seat:** the account or the signed-out person a device's replica belongs to.
-- **Carry:** taking a product from one store of a device to another (§10.2).
 
 ## §4 Structure
 
 ```text
 services/journal/
   crates/
-    pages/      the page's rules: day, document, content stamp, clock, claim and its join, receipts
+    pages/      what a page is to the service: its day, its words, and whether they are writing
     echoes/     passages, reconcile, retrieval, selection, verdicts, the echo page and what it owes
-    binding/    the engine binding: registry, record codec, rules, commands, projection
+    binding/    the engine binding: registry, record codec, rules, projection
     storage/    the `journal` schema, implementing the ports of `pages` and `echoes`
     models/     the edges Echoes calls: the embedder, the AI service, the platform's pass door
     actions/    one file per operation the doors and the worker call
@@ -133,60 +118,32 @@ services/journal/
 | `storage` | `pages`, `echoes`, `binding`, `sync_server`, `sync_postgres` |
 | `models` | `echoes` |
 | `actions` | `pages`, `echoes`, `binding`, `sync_server` |
-| `server` | every crate above, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
-| `tools/copy` | `pages`, `echoes`, `binding`, `storage`, `actions`, `sync_core`, `sync_server`, `sync_postgres` |
+| `server` | every crate above, `service_shell`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
+| `tools/copy` | `pages`, `echoes`, `binding`, `storage`, `sync_core`, `sync_server`, `sync_postgres` |
 
 `check-dependencies.sh` enforces the table. Beside it, `pages` and `echoes` may use `sha2` alone, as roadmap's domain
 does. `pages` does not know Echoes exists; only the binding's projection joins the two.
 
-The credential, revocation, rate-limit and CORS code is not written here a second time. It comes from the shared
-service shell taken out of `services/roadmap` (§16, `service-shell`), as telemetry comes from
-`shared-telemetry-crate`.
+The credential, revocation, internal-door, rate-limit, CORS, settings and telemetry code is not written here a second time.
+It comes from `service_shell` in `packages/service`
+([ARCHITECTURE.md](../../packages/service/ARCHITECTURE.md) says what a product writes to be served), which serves a product
+with no MCP as journal is.
 
 ## §5 Domain
 
 ### §5.1 Pages (`pages`)
 
-Every type is built by `::new` from values that meet A.3, and a refused one names the bound that refused it. What a
-page already holds is read as it is and not judged, since an adopted page may stand past a bound (engine.md D.2):
-`HeldDocument` is such a document, and `Page::held` such a page.
+The library writes a page: its text, its ratings and its older versions (§6). This crate holds what the service itself has
+to know of one.
 
 | Type | Holds |
 |---|---|
 | `Day` | a day that exists in the Gregorian calendar, years 0001–9999 |
-| `Body` | text of at most 131,072 UTF-8 bytes, kept byte for byte |
-| `Rating` | an integer 0–10. No rating means unanswered, and zero is an answer |
-| `Document` | body, mood, energy and source. A body with no writing makes the empty document: `""`, no ratings, typed |
-| `HeldDocument` | a document as a page holds it, not judged: an adopted one may be longer than a `Body`, or blank with ratings. Only a `Document` can be saved |
-| `ClockPair` | `{ms, counter}`: what a content clock keeps and a content stamp begins with |
-| `DocumentStamp` | a `ClockPair` and its actor, `{ms, counter, actor}`, ordered as D-1. Never an envelope stamp |
-| `ContentClock` | the server's own clock for stamps it mints: a `ClockPair`, actor `srv` |
-| `Page` | a day, its `HeldDocument` and its stamp |
-| `Claim` | what a signed-out device wrote on a day, and the claim's id. It names no day: the day is the page's it is laid on |
-| `ClaimReceipt` | the proof that a claim reached the account: its id, the day and the minted stamp. The binding stores the arguments' digest beside it |
+| `Month` | the month a day is in |
+| `Document` | a page's words and how they arrived, typed or spoken |
 
-The operations are the two commands' steps, each a pure function:
-
-```rust
-impl Page {
-    pub fn first(day: Day, document: Document, stamp: DocumentStamp) -> Page;
-    pub fn save(self, document: Document, stamp: DocumentStamp) -> SaveOutcome;
-    pub fn claim(self, claim: &Claim, clock: ContentClock, now: EpochMillis) -> Result<ClaimOutcome, ClaimRefusal>;
-}
-
-pub enum SaveOutcome {
-    Stands(Page),
-    Replaced(Page),
-}
-```
-
-- `save` answers `Stands` where the held stamp is equal or later, and nothing is written.
-- `claim` joins the two bodies by A.3's four cases in one function, `Document::joined`, and mints a stamp strictly
-  above the page's. The page's text is already part of the claim's only in whole words (E-2).
-- A day without a page takes any valid stamp, the unset one `{0, 0, ""}` among them, so the binding tells "no page" from an
-  empty page of that stamp: a day's first save is `Page::first`, and never `save`. A claim there meets `Page::empty`.
-- "No writing" is one function over engine.md §6.11's whitespace set, and every reader uses it.
-- `Debug` prints a body's length, and never a word or a rating (P-5).
+- "No writing" is one function, `Document::has_writing`, over engine.md §6.11's whitespace set, and every reader uses it.
+- `Debug` prints a body's length, and never a word (P-5).
 
 ### §5.2 Echoes (`echoes`)
 
@@ -201,81 +158,41 @@ The pipeline's parts move one to one, each a file under one name:
 | `rules.rs`, `prompts/` | every number of the selection, and the two prompts, since the versions digest them |
 | `echo_page.rs`, `echo_account.rs` | new: what is owed (§7.1) |
 | `answers.rs` | new: what each answer of a call does (§7.4) |
-| `derivation.rs`, `work.rs`, `batch.rs` | new: the choice of a claim, what it is for, and what each step writes |
+| `page_saves.rs` | new: what a save or a delete does to the pages of its days (§6.4) |
+| `derivation.rs`, `work.rs`, `batch.rs` | new: the choice of a claim, what it is for, and what each step or admission writes |
+| `signals.rs` | what the reader did with an echo, and which of it is a dismissal |
 | `ids.rs`, `errors.rs` | as named |
 | `ports.rs` | `Segmenter`, `Embedder`, `Curator`, `PassSigner` and the repositories |
 
 - **INV-1 The versions stand.** For the same models, prompts and knobs, the service writes byte for byte the
-  `segment_version`, `embed_version` and `judge_version` the C++ server wrote. A test pins the strings. This is what
-  P-6 rests on.
+  `segment_version`, `embed_version` and `judge_version` the C++ server wrote. A test pins the strings.
 - The numbers are ECHOES.md's (`SelectionRules`), and the service adds none.
 - Case folding and word splitting MUST agree with C++ on the shared fixtures, Cyrillic and Bengali among them, since an
   anchor decides whether an echo exists.
 
 ## §6 The engine binding (`binding`)
 
-### §6.1 Registry and composition
+### §6.1 Registry
 
-- `packages/api-contract/journal/sync/journal.registry.json` and `composition.json` (name `journal`), at version 17,
-  minimum 17, beside roadmap's of the same shape. The types, fields, commands, device rows and the code `claim-conflict`
-  are the shared registry's at version 16, unchanged, but for one new device row, `unsentPage:<day>` (§10.2), which is
-  never sent.
-- The shared composition drops journal in the same release (gym-service.md §3).
-- `corpus/` holds journal's vectors: `admit.json` (76 cases) and `revisions.json` (7), claimed by the service through
-  `sync_conformance`. The three client files (`claim-edit`, `client`, `content-clock`) are the apps'.
+`packages/api-contract/journal/sync` holds journal's registry and the corpus of its rules, which the binding's tests run
+whole.
 
-### §6.2 Rules and commands
+### §6.2 Rules
 
-- **Rules.** A page is written by its two commands alone; any other delta of type `page` is `invalid`, from either
-  origin. `journalState` is client-written and ranked, so the library's own checks cover it.
-- **`journal.savePage`** and **`journal.claimPage`** run A.3's steps over `pages`. Body is written as the library's
-  `TextReplacement`: `HistoryWrite::ArchiveNonempty`, with the outgoing content stamp and the admission's time
-  (`documentStamp`, `archivedAt`) as its archive metadata, as the reference has it. The budget reads the revision's own
-  time (L-1), which is the same instant. A page left with no writing takes `HistoryWrite::Forget` instead (L-4).
-- **A claim's replay** is `Commands::find_replay`: the receipt is read by `(account, claim_id)`. The same arguments
-  answer `ok` and write nothing; others are `claim-conflict`.
-- **INV-2 A receipt from C++ is honoured.** The arguments' digest is computed as the C++ server computed it, so a claim
-  it admitted, sent again to the service, writes nothing.
-- The binding has no inverses and reads no other scope: `NoInverses`, and nothing `elsewhere`.
+A.3 is the law, and the registry states most of it: what a page holds, its bounds, that two edits of its text merge, and
+that a blank text forgets the older ones. The binding adds two things: a page's day exists in the Gregorian calendar, or
+the write is refused `invalid`; and the budget of older versions (§6.3). It has no commands and no inverses, and reads no
+other scope.
 
-### §6.3 Revisions: the one change the library needs
+### §6.3 Older versions
 
-A.3 keeps every replaced body within a budget: the newest 10 of a day, then across the account the newest 500, 8 MiB and
-90 days. `RevisionsKept` (`packages/sync/crates/server/src/ports/product.rs`) says only `All` or `Latest(n)` a field, and
-`sync.text_revisions` holds no date. So journal cannot state its rule, and `journal/revisions.json` cannot pass.
+The library keeps every text a write replaces, with the time of the admission that replaced it, and prunes in the statement
+that keeps one; nothing else prunes ([sync-server.md](sync-server.md) §6.4). Journal's policy is
+`RevisionsKept::Within`: the newest 10 of a day, then across the account the newest 500, 8 MiB and 90 days. A page left
+blank forgets its own at once, by `blankForgets`, and no other day's.
 
-- **L-1.** `RevisionsKept` gains a third policy. It names no product:
-
-  ```rust
-  pub enum RevisionsKept {
-      All,
-      Latest(usize),
-      Within(RevisionBudget),
-  }
-
-  pub struct RevisionBudget {
-      latest_per_field: usize,
-      latest_per_scope: usize,
-      bytes_per_scope: u64,
-      age: Duration,
-  }
-  ```
-
-  A migration adds `archived_at` to `sync.text_revisions`, the admission's server time. An insertion prunes in the
-  same statement that writes, in A.3's order; nothing else prunes.
-- **L-2.** The import's `revision` entry carries `archived_at`, so a copied revision keeps its age.
-
-Both are one pull request in `packages/sync`, where changes go one at a time (§16). L-3 (§9) is not needed: the census found no text past its length.
-
-- **L-4.** A write can drop a record's revisions. A save or claim that leaves a page with no writing erases every revision
-  of its day in the same batch and archives nothing (the owner, 2026-12-23). A budget cannot say this, and no binding can
-  do it: `sync.*` is closed to a product's SQL. So the product says it in the write it returns, a replacement's
-  `HistoryWrite::Forget`, which leaves every other day's revisions ([sync-server.md](sync-server.md) §6.4, Forgotten texts).
-
-Without L-4 a deleted page's text would outlive the switch, so `revisions.json` and `admit.json` gate the binding.
-
-No door reads a revision: it is the operator's way to give someone back a page that was overwritten.
-R-9 offers a simpler rule.
+No door reads an older version: it is the operator's way to give someone back a page that was overwritten. R-9 offers a
+simpler rule.
 
 ### §6.4 Projection
 
@@ -283,16 +200,34 @@ R-9 offers a simpler rule.
 whether it holds writing, its source, the hash of its body, and, where the body changed, that a derivation is owed
 (§7.2). A save that changed the mood alone moves no body, so it owes nothing.
 
-A save that leaves a page with no writing owes nothing either: the same transaction deletes the day's spans and every
-echo from it or into it, whether Echoes is on or off, and settles the page. The pages that quoted it are looked at again
-with the account's other later days (§7.2). No echo is served with either side on a page that holds no writing.
+A save that leaves a page with no writing owes nothing either, and is a delete: the same transaction takes the day's spans,
+every echo from it or into it, and every dismissal with a text of that day, whether Echoes is on or off, and settles the
+page. The pages that quoted it are looked at again with the account's other later days (§7.2). No echo is served with
+either side on a page that holds no writing.
 
-`scopes_purged` and `account_erased` delete the account's rows from every table below.
+**A delete that met another device's words is one too,** though the page keeps those words (R-16). The library names each
+text whose older versions an admission forgot, of a page it left as it was as well. On such a day the spans that were not
+cut from the page's own body go in the same way, for they may say what was deleted.
+
+A save that is no delete leaves the older spans until the page's next call, so that its echoes do not vanish while a person
+types. **That call ends them, whatever it answers:** its cut takes their place, and a refusal takes them away, so a page that
+is declined or comes to rest keeps no copy of what was edited out. A page that waits for its call keeps them as long, which
+is until next month where the month's cuts are spent (§7.5).
+
+With Echoes off nothing comes to cut a page, so there the save itself takes them, and turning Echoes off takes those of every
+page that was edited since its cut. Both hold the pages before the answer is read or swept by, so neither misses the other.
+A page that is at work when its person says no gets nothing either: what its call brings is refused (§7.3).
+
+`PageSaves::follow` decides all of this, and gives the `EchoBatch` that a step of the worker gives. One writer stores either:
+it names the version each row was decided on, and is refused where a row has moved. It holds the pages it saves, and where
+later days are looked at again those as well, in one pass in the order of their days, so that no two writers wait for each
+other.
+
+`scopes_purged` and `account_erased` delete the account's rows from every table below, the pages held in that order first. A
+span goes with its echo page, and an echo with either of its spans, by foreign keys.
 
 | Table of schema `journal` | One row for each | Replaces |
 |---|---|---|
-| `claim_receipts` | account and claim | `journal_claim_receipts` |
-| `content_clocks` | account | `journal_content_clock` |
 | `echo_accounts` | account | the live queue's counters, `turnedOnSince` |
 | `echo_pages` | account and day | `journal_page_curation`, the live queue |
 | `spans` | passage | `journal_span` |
@@ -300,7 +235,7 @@ with the account's other later days (§7.2). No echo is served with either side 
 | `echo_dismissals` | pair of text hashes | `journal_echo_dismissal` |
 | `echo_signals` | answer to an echo | `journal_echo_signal` |
 
-Eight tables stand where thirteen did. Product SQL names only this schema (sync-server.md §5.3).
+Six tables stand where thirteen did. Product SQL names only this schema (sync-server.md §5.3).
 
 ## §7 Echoes at work
 
@@ -316,7 +251,7 @@ pub struct EchoPage {
     derived: Option<PipelineVersions>,
     judged: RecentJudgements<4>,
     attempts: u32,
-    unanswered: u32,
+    unanswered: UnansweredCalls,
     version: Version,
 }
 
@@ -351,11 +286,11 @@ nothing. The page's row keeps it, so a claim means the same after a restart.
 
 `cut` names the body and the versions the page's stored passages were cut from. A page whose `cut` is not its content's is cut
 before it is judged. `opened_bytes` is the body's size at the save that opened the wait. `judged` holds the times of the page's
-last four judgements. `attempts` counts the tries that failed by the page's own fault, `unanswered` the calls in a row that
-got no answer (§7.4).
+last four judgements. `attempts` counts the tries that failed by the page's own fault. `unanswered` holds how many calls in a
+row got no answer (§7.4), and since when the page waits for one.
 
 `EchoAccount` holds the person's answer about Echoes with the time it was given, until when the account is held back,
-what it spent in the last day, and how many pages of a backlog it cut this month. Both are versioned entities: a write names the version it loaded, and a lost race is an
+when a paid call for it was last answered, what it spent in the last day, and how many pages of a backlog it cut this month. Both are versioned entities: a write names the version it loaded, and a lost race is an
 `OptimisticLockingError` (as `roadmap`'s `ListingRefresh`).
 
 ### §7.2 What makes a page due
@@ -385,7 +320,8 @@ what it spent in the last day, and how many pages of a backlog it cut this month
 
 ### §7.3 The worker
 
-Each step is an action, and none holds a database connection while a model is asked:
+The worker takes one page a pass. Each step is an action, none holds a database connection while a model is asked, and a
+pass may be cut anywhere:
 
 1. **`ClaimDerivation`** picks the account served longest ago among those whose Echoes is on, that are not held back
    and have a page ready. Of its ready pages it takes (R-10):
@@ -406,25 +342,38 @@ Each step is an action, and none holds a database connection while a model is as
    page's body was saved meanwhile, takes no answer, and a save that left no writing is such a save. A save of the source
    alone leaves the answer under way good.
 2. **`CutPage`** loads the claimed page's body through the engine, cuts it, embeds what is new, and stores the passages and
-   `cut` in one transaction. The cut is paid for, so a judgement that fails later does not buy it again, as today. Where
-   only the embedder's version moved, the stored passages are embedded again and no cut is bought.
+   `cut` in one transaction. A body of one passage at most is its own cut, and asks no segmenter. Any other cut is paid
+   for, so a judgement that fails later does not buy it again, as today. Where the
+   embedder fails after the segmenter has answered, that cut is bought again: a passage is stored with its vector or not at
+   all. Where only the embedder's version moved, the stored passages are embedded again and no cut is bought. Where a delete
+   took stored passages meanwhile (§6.4), the page's row has moved, and the cut is reconciled with those that are left.
 3. **`JudgePage`** loads the page's passages and the account's newest 20,000, retrieves, selects and asks the curator, and
    stores the echoes and the page's new state in one transaction. An echo that names a passage cleared meanwhile is left
-   out: the echo page of each day it points at is locked first, in day order, its own included, and the span must still
-   stand. The page is not looked at again for that alone.
+   out. The page is not looked at again for that alone. The choice among the passages is work for a processor, so it leaves
+   the threads that serve the doors, and one page is compared at a time.
+
+Each of these writes holds its account whole, as a push does, so no save comes between what it checks and what it stores.
 
 If the page was saved meanwhile, its row has moved on, either write is refused, and the page is due already. So **INV-3: no
-passage and no echo is stored from a body the page no longer has.**
+passage and no echo is stored from a body the page no longer has.** Either is refused too where the account's Echoes is off
+by then, and the write names the account's row, so that a no told between the load and the write refuses it as well. So
+**INV-5: no passage and no echo is stored after a no,** whichever service the answer came from.
 
 - **Newest first, and each once.** A page draws on earlier pages alone, and needs them cut, not judged. So once a backlog is
   cut, its pages are judged from the newest back, each once. A page saved while the backlog is being cut is judged at once,
   and again when the cuts are done (§7.2). A backlog larger than a month's cuts is judged twice a page at most: once in the
   month the page is cut, and once when the whole of it is.
-- At most 2 derivations run at once, one for each account. The passages of one take about 31 MB of vectors at worst
-  (20,000 of 384 floats), and are dropped with it.
+- One derivation runs at a time. Its passages take about 31 MB of vectors at worst (20,000 of 384 floats), and are dropped
+  with it.
 - A claim lasts 60 minutes, longer than two calls at their 660 s deadline each asked twice. One process owns the store
-  (sync-server.md §9.2), so a start releases every claim an earlier one left.
-- A call in flight when the process ends is lost, and its page asked again under a new `callId`, as today.
+  (sync-server.md §9.2) and one worker claims, so a claim that stands when a pass begins was lost with the pass that made
+  it. It is given back there **as a call that got no answer,** since it may have been paid for: the page is asked about again
+  at once the first time, under a new `callId`, and after the waits of §7.4 from then on. So a page that ends the process
+  each time does not take a call at each start.
+- **A service told to stop begins no other step.** Between a cut and its judgement it gives the claim back itself, as a call
+  that was never made, and nothing is counted. A call under way has the 5 s that a stop gives, and is lost after them.
+- While the embedder is away, or still loads its weights, nothing is claimed, and it is asked again after a minute. One that
+  names another version than the pass before, twice in a row, is waited for as long: under each version all is placed anew.
 
 ### §7.4 The calls and the person's answer
 
@@ -451,17 +400,27 @@ since there are no passes:
 | `result_gone`, `call_unknown` | due after the wait below, no attempt; asked again under a new `callId`, and paid for again | |
 | the account's own refusal | due, no attempt, and the judgement is given back | the account is held back: 6 h for `subject_exhausted`, 1 min for the others |
 | the service's own refusal, or the service was not reached | due, no attempt, and the judgement is given back | the worker pauses 10 min, doubling to 6 h |
-| the call was made and no answer came | due after the wait below, no attempt; the judgement counts, since it may be paid for | the same pause |
+| the call was made and no answer came, or its process ended | due after the wait below, no attempt; the judgement counts, since it may be paid for | the same pause, unless the process ended |
 | `pass_expired` | the platform signs once more, and the call goes again under the same `callId` | a second one is a refused pass |
 | a refused pass, or an answer no background call should get | due, no attempt, and the judgement is given back | the same pause, and told to Sentry |
 | `feature_unasked` or `feature_off` | due, no attempt, and the judgement is given back | the account's Echoes is off until the platform says otherwise. Where the person has answered since the claim, their answer stands |
 | `404`: no account stands by that id now, which a closed one in its grace gets too | due, no attempt, and the judgement is given back | the stored answer is left alone, and the account is held back 6 h: it may be revived, and the platform owes no answer for that. If it really ends, its `DELETE` settles it |
 
+**After a call that broke off, the repeat says whether it was paid for.** `rate_limited`, `busy`, `accounting_unavailable` and
+`pass_expired` are said before the call is looked up, so after such a break they tell nothing, and count as no answer.
+`paused`, `concurrency_exhausted`, `subject_exhausted` and the rest are the call's own refusal.
+
+**Who is asked.** Each of the three services has a client of its own, which alone holds its address and its secret. None
+follows a redirect or takes a proxy from the environment, since a request holds a person's words, and none holds an answer
+larger than its service gives. A pass that no header can hold is a refused pass, and no call is made with it. A code that the
+wire does not know is logged as `unknown`, for it may be anything.
+
 **A page that gets no answer waits longer each time:** 6 hours, then a day, then a week, and a week each time after, for a
-cut as for a judgement. Otherwise one such page would take most of a month's cuts. It never rests, since the fault may not
-be its own. Any answer starts the waits over, one that cannot be read included, and so does a save of its body. A refusal
-before the call was made does not count, and a change on another page does not shorten the wait. The page's row keeps how
-many calls in a row got no answer.
+cut as for a judgement. One lost with its process is asked about at once the first time, and waits the same after that.
+Otherwise one such page would take most of a month's cuts. It never rests, since the fault may not be its own. Any answer
+starts the waits over, one that cannot be read included, and so does a save of its body. A refusal before the call was made
+does not count, and a change on another page does not shorten the wait. The page's row keeps how many calls in a row got no
+answer.
 
 A resting page reopens on a new body or version. Today one that never settled is paid for on every pass; here it rests too.
 
@@ -471,15 +430,18 @@ A resting page reopens on a new body or version. Today one that never settled is
 |---|---|---|
 | Judgements of one page in a day | 4 | the same, forgotten at a restart |
 | Judgements of one account in a day | 160, of which 40 are kept for pages saved in the last day | 40 live, and up to 40 in each of four passes |
-| Cuts of an account's backlog in a month | 100, a first guess: §15's measure MUST show that they cost no more than half of its $2, or the number falls | none: a cut is part of its derivation |
+| Cuts of an account's backlog in a month | 100, a first guess: they must cost no more than half of its $2, or the number falls | none: a cut is part of its derivation |
 | Passages read for one page | the newest 20,000 | the same |
 | Echoes on a page | 10, one for each past day | the same |
 
 - A page or an account at its daily limit stays `Due`, ready when the oldest of those judgements is a day old. An account at
   its limit is not served at all, cuts included. Once 120 are spent, only pages saved in the last day are, so an edit of an
   old day cannot keep today's page waiting.
-- **A judgement counts when it is claimed**, so a restart forgets none. It is given back only where no call was made (§7.4)
-  and the page was not saved meanwhile.
+- **A judgement counts when it is claimed**, so a restart forgets none. It is given back only where no call was made, by a
+  refusal (§7.4) or because there was nobody to ask, as for a page of one sentence that comes near no other, and the page
+  was not saved meanwhile. A cut of the backlog counts the same way, and one that asked no segmenter is given back as well.
+- **The worker's pause** begins before the refusal that caused it is stored, so a store that takes nothing does not have the
+  next call made at once. Only the answer to a paid call ends it early.
 - **Ten a page, one for each past day,** holds for one judgement, as today: echoes stored before it stand beside its own.
 - **Why cuts have a limit of their own.** A cut and a judgement are one paid call each, from the same $2. Without it, a
   journal large enough would spend the month on cuts and show no echo at all. The pages past the limit are cut the next
@@ -492,26 +454,24 @@ The AI service's background budgets stay the true limit on money: $2 an account 
 ### §8.1 Sync
 
 `/journal/v1/sync/hello`, `push`, `pull` and `live`, served by `sync_http`, so a client's base is `/journal`. Caddy sends
-the service these paths, on both hosts, ahead of the backend:
-- `/journal/v1/*`;
-- `/v1/journal/*`;
-- `/v1/admin/journal/*`.
+the service `/journal/v1/*` on both hosts, ahead of the backend.
 
 `/journal` itself stays the static landing page. The service's layer in front (address, rate limit, CORS, `request_buffers`)
 is roadmap-service.md §8.1's.
 
 **Size.** Journal's rows are few and its pushes small, so it starts with half of roadmap's workers:
-- connections: 4 for the engine, 3 for the doors and the worker, 1 for the claim. That makes 8, and 66 of PostgreSQL's 97
-  in use with roadmap's 13;
-- memory: 128 MiB for what the doors hold, 64 MiB for passages. The container's limit is measured on the deployed image
-  before the window, on the real host beside roadmap's service, and not guessed here.
+- connections: 2 for the engine, 3 for the doors and the worker, 1 for the claim. That makes 6, and with roadmap's 9,
+  gym's 7 and the other services' 45, 67 of the 97 PostgreSQL gives;
+- memory: 128 MiB for what the doors hold, all of it theirs, 70 MiB for the page that Echoes compares, 23 MiB for the list
+  of echoes that is read and 12 MiB for the lists that are sent (§8.3). The container's limit, 512 MiB, holds the sum of the
+  most it can take, 504 ([the runbook](../../services/journal/RUNBOOK.md#memory)), and is measured again on the deployed
+  image on the real host beside the other two.
 
 **Database.** A database `windmill_journal` and a role of its name in the one PostgreSQL container, made by the
 provisioning script the subscription, AI and analytics services use.
 
-**Backup.** The backup workflow (`gym-backup.yml`) names each database it dumps. `windmill_journal` joins it before the
-window, and one of its dumps is restored and audited. From the switch, the platform's dump no longer holds new writing.
-There is no way back (R-11), so this backup and the C++ tables, kept until §11.2, are what stands behind a fault.
+**Backup.** `windmill_journal` joins the backup workflow (`gym-backup.yml`) with the switch, and one of its dumps is restored and
+audited.
 
 ### §8.2 Credentials
 
@@ -522,17 +482,24 @@ service has acknowledged (C-1).
 ### §8.3 REST
 
 The routes, their status codes and their error sentences are
-[the journal's ARCHITECTURE.md](../../backend/products/journal/ARCHITECTURE.md)'s.
+[the journal's ARCHITECTURE.md](https://github.com/neigrok/windmill-monorepo/blob/1780c92501de2a3894fee2aed021d0cc191c5d23/backend/products/journal/ARCHITECTURE.md)'s.
 
 | Route | Answers |
 |---|---|
-| `GET /v1/journal/echoes?from&to` | `{pages: [{day, matches: [{day, text, isSelf, source, useful, occurrenceHint?}]}], pagesWritten, floorWaived}`, newest first |
-| `POST /v1/journal/echoes/{day}/dismiss` | `204`; retires each pairing on the page |
-| `POST /v1/journal/echoes/{day}/{match}/dismiss`, `/useful`, `/opened` | `204`, also when repeated |
-| `GET /v1/admin/journal/echo/explain/{day}` | why a page has the echoes it has; the admin token and the owner's session |
+| `GET /journal/v1/echoes?from&to` | `{pages: [{day, matches: [{day, text, isSelf, source, useful, occurrenceHint?}]}], pagesWritten, floorWaived}`, newest first |
+| `POST /journal/v1/echoes/{day}/dismiss` | `204`; retires each pairing on the page |
+| `POST /journal/v1/echoes/{day}/{match}/dismiss`, `/useful`, `/opened` | `204`, also when repeated |
+| `GET /journal/v1/admin/echoes/explain/{day}` | why a page has the echoes it has, by what is stored now; the admin token in `x-admin-token`, and the owner's session. It asks no model and writes nothing, and `404` is a day Echoes knows no page of |
 
 - The list reads the service's own tables, and the match pages' live bodies through the engine. `occurrenceHint` says which
-  occurrence of the passage in that body is meant, and both apps mark the passage by it.
+  occurrence of the passage in that body is meant, and both apps mark the passage by it. A quote that an edit moved has no
+  hint until its page is cut again, and one that the older page no longer says is not listed.
+- **One list is read at a time,** whoever asks, since each holds one of the three connections that hello, the person's
+  answer, `/health` and the workers need too, and may be of a whole journal. The next waits its turn 10 s at most, without a
+  connection. What is sent is held in a room of its own until its last byte has left: 12 MiB, of which an account has 3 MiB
+  and 4 lists at once. Without a place or room the answer is `503`.
+- A list holds at most 5 000 echoes, those of the newest pages, so what it takes has a bound. The older ones are asked for by
+  `to`.
 - `floorWaived` is true for the owner's accounts today, by email. The service never learns an email: resolution answers a new
   field, `owner` (C-3).
 - `firstEchoEver`, which both apps can read, is sent by no server today and stays unsent.
@@ -559,10 +526,6 @@ The journal service calls, on the platform:
 | `PUT /internal/sessions/{sid}/replicas/journal` | as roadmap's |
 | `POST /internal/ai-passes` with `{"account": "u-42", "feature": "echoes"}` | `200` `{"pass": "…", "expiresAt": …}`; `409` with `feature_unasked` or `feature_off`; `404` for an account that is gone, or closed and in its grace |
 
-**When the calls begin.** The platform starts to owe journal its calls at the stop, before the dump, and the service opens its
-internal doors only after the import. So an answer about Echoes or an erasure given during the window reaches it, and none
-lands in tables that must be empty for the copy.
-
 **What the C++ platform gains.** The C++ server gets no fixes, only what the services need:
 - **C-1** One owed-calls table and one client for each service, in place of `owed_roadmap_calls`. An account's or session's
   deletion completes only when every service has acknowledged.
@@ -571,291 +534,103 @@ lands in tables that must be empty for the copy.
 - **C-3** `owner` on a resolved session.
 - **C-4** `POST /internal/ai-passes`, over `AiPasses::serverPass` and the consent it already reads.
 - **C-5** `AnswerAiFeature` owes the answer about Echoes to the journal service, in its own transaction.
-- **C-6** Stopping the engine: one setting, for both products (gym-service.md §11.2).
 
 ## §9 The copy
 
-The data moves in the library's import form, a text with a checksum on every line (sync-server.md §9.6). A small C++
-program, `windmill_sync_rows` (gym-service.md §9), writes it from the C++ store through each type's own `feed`, so no typed
-table is mapped a second time. For journal it also carries a page's revisions, each with the time it was replaced.
+`tools/copy` fills a new database once, on the day of the switch, as gym's does (gym-service.md §9): `pull.py` asks a
+scratch C++ server over the restore, and the Rust program `journal-copy` does the rest in one transaction of the target.
 
-`tools/copy` takes that file, and beside it the tables that are not the engine's. It uses roadmap's harness: prove, import,
-verify, commit or roll back, run as a CI workflow with its report encrypted to the ops key (roadmap-service.md §9).
+1. **Read** each account's journal scope through that server's own sync address. By SQL the program reads what a pull does
+   not say: the accounts' names, and each person's answer about Echoes, one who has written nothing included.
+2. **Prove** the pull: the rows sum to the digest the server told and still keeps, at the same `seq`. A pull hides a page
+   the engine never took and a value without a stamp, so every page and invitation is also held to its C++ row: the words
+   by their hash, the ratings and the source as they are. No type of journal's has a life, so a spent id in that server's
+   tables stops the copy.
+3. **Map** to this service's registry. Version 17 lacks one field of version 16, a page's `documentStamp`. It is taken out
+   by that name, and the digest is worked out again. Any other field it does not declare, or a value off its field's rule,
+   stops the copy, named by day and field and never by the value. The text needs no mapping: both keep it as the engine's.
+4. **Write** the records through the library's import, then the answers and the pages as Echoes knows them.
+5. **Verify** what was written, read back: each head and row against the pull without that field, which the library's
+   digest audit alone would not show; each account and answer against the source; what Echoes knows of each page against
+   the pull. Then commit.
 
-| Source | Becomes |
-|---|---|
-| `journal_page` | `page` rows, with `seq`, `rc`, `ru`, stamps and body revision kept; and echo pages |
-| `journal_sync_state` | the `journalState` row |
-| `journal_page_revision` | revisions, each with the time it was replaced |
-| `journal_claim_receipts`, `journal_content_clock` | the same, whole |
-| `journal_span` | the same, passage ids kept; and each page's `cut`, from the body digest and embedding version its passages carry and the curation's segment version |
-| `journal_echo`, `journal_echo_dismissal`, `journal_echo_signal` | the same, without the echoes of a passage that is gone, which C++ hides by a join |
-| `journal_page_curation` | the echo page's settlement, versions and attempts |
-| `ai_consent`, the answer about Echoes | `echo_accounts` |
-| accounts' names | accounts |
-| `journal_nudge*`, `journal_echo_offer_dismissal`, replicas, results, requests | not copied |
+**A page comes to Echoes as saved when it was last saved,** not at the copy. So it is owed, and waits with the backlog: the
+newest day first, 100 cuts a month and 120 judgements a day at the most (§7.5). Were it saved at the copy, every page would
+count as one saved today: 160 a day, each with a cut outside the month's 100. Without writing it is owed nothing, and with
+Echoes off it waits for a yes.
 
-**It proves itself,** and stops without writing where a proof fails:
-1. Each scope's digest, recomputed from the exported rows, equals the one the C++ server stored.
-2. After the import, `sync-digest audit` is clean, and every row, head, revision and count equals the source's, but for the
-   blank pages added below, which the report names by day.
-3. Every page's body hash, compared page by page, equals the source's. This repeats the digest on purpose: it is computed
-   apart, from the source's own column.
-4. Each account's echo list, read through the service's own action, equals the C++ server's answer to the same account. The
-   answers are captured from a scratch server over the same dump, since the live one is stopped.
-5. **Nothing is owed that was not.** The pages due after the copy are those due by body or version before it.
+**Not copied** (the owner, 2026-12-23): older versions of a page, passages, echoes, and what a person said to an echo.
 
-**What the import would refuse.** The census of 2026-12-22 found neither in production. The rehearsal counts both again, and
-the copy stops at the first:
-- **A body over 131,072 bytes,** which Appendix D lets stand. It is **never cut**. If one appears, the import first learns to
-  take an adopted text past its length, named in the input (L-3), and the page stays readable and refuses a save that
-  is still too long. L-3 covers revisions as well as pages: the import holds both to the length, and the save that
-  shortened such a page left the long text as a revision.
-- **A revision whose day has no page row,** which Appendix D.3 lets stand. The import places a revision after its row, so
-  the copy gives such a day the blank page A.3 already keeps as an invisible marker, after proof 1, at the scope's next
-  seq: body `""`, no ratings, `typed`, the stamp `{0, 0, ""}`, and `rc` and `ru` at the time its last revision was replaced. Its body's rev is that seq.
-  The revisions stand under it.
-
-**The report** holds counts, sizes, durations, and for a failed proof the scope, the day and the rule. Never a word, a
-rating or a passage (P-5). A test plants synthetic text and searches the whole output for it.
+The report holds counts, sizes and digests, and for a failed check the scope, the day and the rule. Never a word or a rating
+(P-5).
 
 ## §10 Clients
 
-There is one release for both products, version 17 (gym-service.md §10). It gives journal a store of its own on the web
-and the iPhone. Android carries no journal.
+The web and the iPhone keep journal in a store of its own, which starts empty and pulls everything (roadmap-service.md §10).
+- **The editor writes a page's text over the text it was typed on** (`typedOver`), so two devices' words both stay.
+- **Mood and energy** are values of their own. **A delete is a blank page.**
+- **Signed-out pages** join the account at sign-in as every other record does, once the person says Add.
+- **On the web** the nudge panel, its hook, its API calls and its strings in eight languages are gone.
 
-### §10.1 What changes in the engine's law
+## §11 The switch
 
-- **E-1 Carrying a product between stores** (§7), as §10.2 says. It names no product. The law gains:
-  - **a hook by which a product turns entries into device rows.** Journal's takes the `savePage` out of an entry. What else the
-    entry holds, such as retiring an invitation, stays in it and is sent;
-  - **what a replica takes across:** `hlc`, `hlcHigh`, `admittedHigh`, `serverEpoch` and its clock offsets. It takes a new
-    replica id at the copy, since the shared store goes on using the old one;
-  - **when a first pull is complete:** under the service's own epoch. The copied cursor calls itself complete for the C++
-    server's;
-  - **a store passes over an entry of a product its registry does not declare:** one whose scope, or a scope it predicts,
-    belongs to none (a tree or an overlay, where no type governs trees). It is not held back, so nothing waits on it, though
-    it be a command. It takes no number, and a `sent` one gives its own back, with every later one, as conformance does. It
-    ends with no notice;
-  - **a store leaves alone what belongs to such a product:** a sign-in, a sign-out or a Discard neither moves, counts nor
-    deletes it. It stays in the replica it was written in, until a carry takes it. Otherwise a sign-in between a failed carry
-    and the next would give signed-out pages to the account without asking.
-- **The web's shared store goes to version 5** (R-13), as engine.md §7.8 asks of a bundle whose products change. An older tab
-  then lets go of the store, and cannot hold up the carry by keeping the lead.
-- **E-2 Whole words only** (R-15). In A.3's `claimPage` step 2, `here` contains the account's trimmed text only where that
-  text starts and ends at whitespace (engine.md §6.11's set) or at an edge of `here`; any occurrence may be the one. The
-  server's join and both apps' own (`claimBody`) take it at version 17. The C++ server and version 16 keep today's rule, any
-  run of letters. The vectors gain the cases that tell the two apart, since today's hold none.
-
-Nothing else changes: hello, refusals and the rest of admission stay as they are.
-
-### §10.2 The carry on a device
-
-It runs at the first start of a version 17 build, before anything is sent. It needs no network and no word from the
-server: from version 17 journal lives in its own store. It reads the shared store by the registry that declared journal.
-
-1. **Copy.** One transaction of the new store takes everything the shared store holds of journal, for every replica on the
-   device, signed-out and dormant ones included:
-   - the confirmed rows, with their cursor and the epoch they were read under;
-   - every entry no page has confirmed, in commit order, with its ids; but the page saves of a bound or dormant replica,
-     which become unsent pages (below);
-   - the notices, and every device row the registry declares: `pendingClaim:*` (the editor's draft among them), `carry:*`,
-     `contentClock` and `talkTake`. A take that an earlier process left is recovered from `talkTake` as journal-talk.md
-     §5.6 says.
-2. **Let go.** One transaction of the shared store records that journal was carried and drops it. Only now does the room
-   read the new store, and only now does that store speak to the service.
-
-**A second run.** Until the shared store holds that record, a run replaces what an earlier, broken one left in the new store.
-Once it does, a run only adds. An older iPhone build put back over the store can still write into the shared one. Each late
-save joins its day's unsent page, which first takes in what the new store still has unsent for that day. Each late device
-row and claim is added under its own key, and a key both hold, such as the editor's draft, is merged as at a sign-in
-(engine.md §7.10). Nothing in the new store is removed.
-
-**A run that fails,** on a full disk or a record that does not decode, leaves journal where it was. The room reads and writes
-the shared store through the registry that declared journal. Journal's store says no hello and takes no sign-in. The fault
-is reported, and the next start tries again. Gym syncs either way, and a person can sign in: journal joins the account
-once its carry is done. Until then the room goes on drawing the replica the pages were written in.
-
-What follows is what a client already does when a server's epoch changes (engine.md §7.5): the service answers a new
-epoch, so the store takes a new replica id, sends its entries anew, and boots into staging while the rows it holds stay
-drawn.
-
-**Unsent pages.** A save sent again under its first content stamp loses to any later one, and its words go without a
-trace. So from the copy until the service's first full pull is complete, and after it for as long as a day's row stands, a
-bound replica keeps every unsent save of a day in one device row, `unsentPage:<day>` (`localOnly`), and commits no
-`savePage`. The copy makes the row for the saves it finds, a
-dormant replica's too. After it, every writer of a save makes or updates the row: the editor, Talk, and a claim settled
-on the device. The row holds the latest document, the stamps of those saves, and the content stamp of the page as last
-confirmed, where the device still knows it: signing out with Keep deletes the confirmed rows.
-
-Once that pull is complete, one local transaction settles the row against the page the service holds. The first line that
-fits decides:
-
-| The service's page carries | Then |
-|---|---|
-| the stamp last confirmed here (or the service has no page), or the stamp of one of these saves | nobody else wrote: the document is saved, unless the page already equals it |
-| any other stamp, or the stamp last confirmed is not known; and its text already holds the whole of the row's, trimmed and in whole words, as `claimPage` step 2 asks (E-2) | the page's text stands (R-14), and the scales are settled by `claimPage` step 3 |
-| the same, and its text does not | **the texts are joined** by `claimPage` step 2, the account's first, and the scales by its step 3; the result is saved |
-
-The save takes a content stamp above both, as A.3's reconciliation of a claim does, and the row goes in that transaction.
-A joined page may repeat lines both texts hold, and a text cut mid-word shows twice. That is the price of losing none
-(R-12, R-15).
-
-- **Too long to join.** A result over 131,072 bytes is not saved. The row stays, both texts are kept, and the page shows as not
-  backed up until it is shortened.
-- **Every reader of a day reads the row first:** the room, its write state, Talk, search and the export. It counts as pending
-  work at sign-out, so Discard counts it. It outranks an older refused save of its day.
-- **A day never holds both an unsent page and a `pendingClaim`,** since an edit of a day with a claim goes to the claim (A.3).
-  Where they meet, at the copy or at a sign-in, the same transaction joins the unsent page into the claim's latest document
-  by `claimPage` steps 2 and 3, the unsent page's text first, marks what changed as touched, and deletes the row. The claim's
-  frozen document stays as it is. The day is then drawn, edited and settled as A.3 says.
-- **INV-5 A page is on the screen throughout,** online or off, and it takes writing throughout.
-- **INV-6 A carry cut short is harmless.** Until the shared store lets go, the new store sends nothing, and the next start
-  begins the copy afresh.
-- **INV-7 Sending twice changes nothing.** A claim is decided by its receipt, an invitation only retires, and an unsent page
-  knows its own saves. This is why the receipts and the content clock are copied whole.
-- **A claim waiting for its proof** meets the new epoch as A.3 says: the same arguments go again under the same `claimId`.
-- **Add or Discard waits for the carry.** Which to ask is read from journal's own hello, so the signed-out writing must be in
-  journal's store by then.
-
-### §10.3 What each app sees
-
-| App | Before the switch | After it |
-|---|---|---|
-| Version 17 | does not sync yet; keeps everything | syncs |
-| iPhone, older | syncs as today | hears `426`: shows its update notice, keeps every page and unsent word, and carries them once updated |
-| Web tab on the old bundle | syncs as today | hears `426` and keeps its words. Once a version 17 tab opens the store, it keeps what it had saved, asks to be loaded again, and saves nothing typed after that (R-13) |
-
-### §10.4 In each app
-
-- **The iPhone's shell names roadmap's rails today.** Products come to declare their rails (name, base, registry), and the
-  shells build their stores from that list (§16, `rails-declared`), as the web's does. Roadmap's build flag may stay as it is.
-- **Web:** journal declares its rails (`products/journal/rails.js`). The nudge panel, its
-  hook, its API calls and its strings in eight languages go. The first version 17 tab to open the store runs the carry
-  under the store's start lock, before any engine starts, and tells the others over the store's channel.
-- **iPhone:** a schema target for `journal`, its store and Keychain service. `AppRuntime` gives gym and journal one engine
-  today; they part. It runs the carry before it builds its list of replicas, so journal's new store gets the account's
-  token as every replica of the seat does.
-- **iPhone, a fault found beside this:** a refused save leaves the page drawing the older text as backed up, where the web
-  draws the refused words (`pages.js`). It is mended apart from the move, since any refusal can meet it.
-- **Telemetry:** one event a carry, with its outcome, and how many entries, device rows and unsent pages it held; and one
-  an unsent page settled: saved, already there, held whole by the page, joined, or too long.
-
-## §11 Cut-over
-
-### §11.1 The window
-
-It is gym's, one for both products: gym-service.md §11. Journal adds to it:
-- the C++ Echoes stand still from the stop, since they write tables the copy reads;
-- the check, before the window closes: an echo list through Caddy, a claim made on one device read back on another, and the
-  owner's own journal on web and iPhone;
-- the watch: carries that failed, pages joined, echo work owed.
-
-While the engine is stopped, a person writes on, saved on the device and not yet backed up.
-
-### §11.2 The end of the C++ journal
-
-After a week without a fault that would call for its tables, the C++ journal goes with the C++ gym and the engine
-(gym-service.md §11.3).
+roadmap-service.md §11. Journal adds two checks: a page written on one device reads back on another, and Echoes lists an echo
+once the first pages have been judged.
 
 ## §12 Observability
 
 - **Library telemetry:** `sync.*`, as sync-server.md §10.
 - **Journal's operations:** `journal.rest.<route>` and `journal.internal.<door>`, each with its outcome and duration;
-  `journal.echo.derive`, one line a derivation, with its cause, outcome, counts and the code that stopped it.
-- **Owed work is watched:** how many pages are due and ready, and the age of the oldest. An account with a page ready,
-  neither held back nor off nor at a limit, for which nothing was derived in a day, is reported. Nothing did this before.
+  `journal.echo.derive`, one line a derivation, with its cause, its work, its outcome, counts and the code that stopped it,
+  and one a pass that claims nothing for want of an embedder (`no_embedder`, `embedder_moving`);
+  `journal.echo.call`, one line a paid call, with its step, the code it ended with, how often it was asked and its duration.
+- **Owed work is watched,** by `journal.echo.owed` every hour: how many pages are due and ready, the age of the oldest, and
+  for how long a page has waited for an answer that no paid call got. An account that is neither held back nor off nor at a
+  limit, and for which nothing was derived in a day, is reported within an hour of that day:
+  - a page that was ready all that time while none of the account's was taken up;
+  - a page whose call got no answer (`service_unavailable`, `no_answer`, `result_gone`), while nobody's paid call got one
+    since. The page and the account keep these times in their rows, so neither a restart nor a save begins the day anew,
+    and a page that is deleted or turned off waits for nothing. A limit that such calls reached excuses nothing.
+
+  Nothing did this before.
 - **Sentry's names** stay `journal.echo.derive`, `.pass_refused` and `.unexpected_answer`, so its history goes on.
 - **Privacy (P-5).** No body, passage, prompt, model answer, rating, pass or `callId` is a field of any span, log or Sentry
   event, and an error from a vendor or the database is reported by its class and never by its message. A test puts synthetic
-  text and ratings through every door and every failure of §7.4, and searches every captured line.
+  text and ratings through every door and every failure of §7.4, searches every captured line, and holds the list of the
+  fields a line may have.
 
 ## §13 Testing
 
-- **`pages`:** unit tests of the join, the stamp order and the empty document, and the shared vectors
-  (`packages/api-contract/journal/domain`).
+- **`pages`:** unit tests of the calendar and of what counts as writing.
 - **`binding`:** journal's corpus over both stores, and the differential fuzz against the JS reference's journal.
-- **`echoes`:** a differential against C++. The same synthetic pages and the same recorded model answers MUST give the same
-  passages, identities, selection trace, echoes and versions. It is what allows P-6 to be claimed.
+- **`echoes`:** the recorded answers its crate already replays against C++'s.
 - **Owed work:** each row of §7.2 and §7.4, a save during a derivation, a restart with work claimed, and turning Echoes on
   and off between two calls.
 - **`tests/api`:** one functional crate laid out as the routes are, on a real PostgreSQL, happy paths only.
-- **The copy:** against a C++ server seeded through its own doors, with a signed-out claim, a blank page, revisions and
-  echoes. A tampered row stops it with the target empty.
-- **The carry,** in one shared vector file for web and iPhone: signed out, signed in, dormant, offline, cut short after each
-  step, failed and tried again, run a second time over late saves, and a claim in doubt. For an unsent page: untouched since,
-  already admitted, written on another device since, held whole by the service's page, held there only inside a longer word,
-  shortened, too long to join and then edited, first written after the copy, met by a claim of the same day, and one whose
-  last confirmed stamp is not known.
-- **A sign-in, a sign-out with Keep and one with Discard,** each between a failed carry and the next.
-- **Old tabs,** in real browsers: an old tab open and visible while a version 17 tab opens the store.
-- **`journal`** (the tree's node): a claim made on one device reads back on another, through Caddy.
+- **The copy:** against a C++ server seeded through its own doors. A tampered row stops it with the target empty.
+- **On the switch day:** a page written on one device reads back on another, through Caddy.
 
 ## §14 Rulings
 
-**Ruled** by the owner on 2026-12-22:
+By the owner, on 2026-12-22 and 2026-12-23:
 
 | | Question | Ruling |
 |---|---|---|
-| R-1 | When does journal move? | With gym, in one window and one app release, after roadmap |
-| R-2 | What of an app that has not updated? | It keeps working on the device and does not sync, from the switch until it is updated |
+| R-1 | When does journal move? | With roadmap and gym, in one switch with a downtime, and no old app served |
+| R-2 | What of work a device has not synced? | It may be lost at the switch: new stores start empty |
 | R-3 | Nudges | Burned, as roadmap's reminders were |
-| R-11 | A way back? | None. A fault after the switch is mended on the new service |
-| R-12 | An unsent page meets a later one of the same day | The texts are joined |
 | R-10 | Which page is derived first in a backlog? | The newest: every page is cut first, then judged from the newest back |
-| R-13 | What of a web tab on the old bundle, once version 17 opens the store? | It is shut out: it keeps what it saved, and saves nothing typed after |
-| R-14 | The service's page already holds the whole of an unsent text, as R-15 counts it | The page stands, and nothing is added |
-| R-15 | When is a text already part of the other? | From version 17, in whole words only: where it starts and ends at whitespace or at an edge of the other. So "no" is part of "oh no", and not of "I know" or "no, thanks". The C++ server and version 16 keep today's rule, any run of letters. The cost: a text cut mid-word shows twice |
+| R-11 | A way back? | None. A fault after the switch is mended on the new service |
+| R-12 | Two devices edit one page | Both edits stay, by the engine's text merge |
+| R-16 | A delete meets words it never saw | Those words stay, alone. The deleted text does not come back, whichever arrived first |
+| R-17 | What does a delete erase? | The page and its older versions, at once |
 
-**Proposed.** Each stands as written unless the owner says otherwise:
+By design:
 
-| | Question | Proposed | Otherwise |
-|---|---|---|---|
-| R-4 | Echoes' planned rework | After the move. Here only the queue changes | Rework first, and port the result: the move waits for it |
-| R-5 | The REST reads and the server's export | Burn them: no app calls them | Keep `/pages` and `/export` as an operator's door |
-| R-6 | One PostgreSQL, or one for each service? | One container, a database and role for journal, as three services have | One each: stronger separation, more memory on a 3.8 GB host |
-| R-7 | Who signs Echoes' passes? | The platform, one for each call (§7.4) | Journal, with a key of its own: one hop less, and a second place that can sign |
-| R-9 | How long are overwritten pages kept? | A.3's rule, which needs L-1 | The newest 10 of each day, forever: no library change, but erased writing would stay past 90 days |
-
-## §15 Facts to establish first
-
-A read-only ops workflow (`ops-gym-journal-census.yml`) answered the counts on 2026-12-22. They stay with the owner, since
-this repository is public; what they decide is below. The two costs are still to be measured.
-
-| Question | Decides |
-|---|---|
-| How many accounts hold written pages, and how many wrote in the last 7, 30 and 90 days? | whom the switch meets, and whether R-11 still reads right: for the owner, before the window |
-| Which iPhone builds still sync, by version? | how many people hear `426` at the switch: every phone that syncs, until it takes the version 17 app |
-| How many bodies, and how many revisions, pass 131,072 bytes? | L-3: none, so it is not built |
-| What do a cut and a judgement cost, on synthetic pages of ordinary length? Not a question for the census | §7.5, the cuts of a backlog |
-| How many revisions stand on a day without a page? | how many blank pages §9 adds: none |
-| How many accounts have Echoes on, and how many passages does the largest hold? | §7.5, the passages' memory: far under 20,000 |
-| How much memory do PostgreSQL and roadmap's service take after its cut-over? | §8.1, R-6 |
-
-## §16 Build order
-
-One node a pull request, under `move-journal`. A node starts when all it needs is merged.
-
-| Node | Needs | May start before roadmap's cut-over |
+| | Question | Chosen |
 |---|---|---|
-| `census`: §15's, one workflow with gym's | done on 2026-12-22 | yes |
-| `journal-law`: E-1 and E-2 in engine.md, the rails registry and corpus | nothing | yes |
-| `revision-budget`: L-1 and L-2 | `library-ready` | yes |
-| `forget-replaced-texts`: L-4 | `revision-budget` | yes |
-| `sync-rows`: `windmill_sync_rows`, one with gym's | L-2's form | yes |
-| `pages` | nothing | yes |
-| `binding` | `pages`, `journal-law`, `revision-budget`, `forget-replaced-texts` | yes |
-| `echoes`: the pure pipeline and its differential | `pages`, for its values | yes, beside the two above |
-| `service-shell`, `shared-telemetry-crate`, both shared with gym | roadmap's service deployed dark | yes |
-| `platform-doors`: C-1 to C-6, shared with gym | nothing | yes |
-| `rails-declared`: products declare their rails, in both shells | nothing for the web; the iPhone's redesign for the iPhone | yes |
-| `storage`, `actions`, the worker, `server` | `binding`, `echoes`, `service-shell`, `platform-doors` | yes |
-| `journal-replica-web`, `journal-replica-ios`: §10, in version 17 | `journal-law`, `rails-declared` | yes |
-| `journal-copy`: §9, rehearsed | `server`, `sync-rows` | yes |
-| `journal-deploy`: dark, measured beside gym's, and in the backup | `server`, and the host's memory measured with roadmap's service | yes |
-| the switch, with gym and the owner | all of the above and all of gym-service.md §12 | no |
-
-**The servers no longer wait for roadmap's switch** (the owner, 2026-12-23). A fault that roadmap's first days in production show
-in the shared code is mended for all three. The switches keep their order: roadmap, then gym and journal.
-
-Two things stay in one line across all products: changes to `packages/sync`, and changes to the C++ platform.
+| R-4 | Echoes' planned rework | After the switch. Here only the queue changes |
+| R-5 | The REST reads and the server's export | Burned: no app calls them |
+| R-6 | One PostgreSQL, or one for each service? | One container, a database and role for journal |
+| R-7 | Who signs Echoes' passes? | The platform, one for each call (§7.4) |
+| R-9 | How long are overwritten pages kept? | A.3's budget, which the library keeps (§6.3) |

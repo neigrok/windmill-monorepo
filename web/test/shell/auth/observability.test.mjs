@@ -9,7 +9,7 @@ test('every auth failure the shell reports is named in OBSERVABILITY.md, and aut
   const doc = readFileSync(new URL('../../../OBSERVABILITY.md', import.meta.url), 'utf8');
   const code = readdirSync(folder).filter((name) => /\.jsx?$/.test(name)).map(read).join('\n');
   const reported = [...new Set([...code.matchAll(/captureError\('auth', '([a-z-]+)'/g)].map((match) => match[1]))].sort();
-  const asked = [...new Set([...read('accountChange.js').matchAll(/this\.ask(?:Now)?\('([a-z]+)'/g)].map((match) => match[1]))].sort();
+  const asked = [...new Set([...read('productQuestions.js').matchAll(/this\.ask(?:Now)?\('([a-z]+)'/g)].map((match) => match[1]))].sort();
   const meaning = doc.split('\n').find((line) => line.startsWith('| `auth-product-words` |'))?.split(' | ')[1] ?? '';
   assert.deepEqual({
     named: reported.filter((operation) => doc.includes(`\`${operation}\``)),

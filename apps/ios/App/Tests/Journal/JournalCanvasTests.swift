@@ -54,19 +54,17 @@ import WindmillPlatform
 
   // A journal that holds one earlier page a day for each of `bodies`, its reads counted.
   func journal(_ bodies: [String]) throws -> (app: AppModel, replica: ReadCountingReplica) {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: nil,
-                               rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                               deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+    let engine = SteppedEngine(registry: Journal.registry, startMs: 1_790_424_000_000, account: nil, rules: JournalServerRules())
     let replica = ReadCountingReplica(engine.replica)
-    let runner = ActionRunner(replica: replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    let runner = ActionRunner(replica: replica, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0))
     for body in bodies {
-      let page = SavePage(day: try runner.moment().today, document: PageDocument(body: body), retiring: ["placeholder", "scales"])
+      let page = SavePage(day: try runner.moment().today, document: PageDocument(body: body), typedOver: PageDocument())
       #expect(try runner.run(page).refusal == nil)
       engine.advance(ms: 86_400_000)
     }
     let preferences = try #require(UserDefaults(suiteName: UUID().uuidString))
     AiServicesModel.keep(answeredOn: AiFeature.allCases, in: preferences)
-    let app = try AppModel(runner: runner, preferences: preferences)
+    let app = try AppModel.overRooms(journal: runner, preferences: preferences)
     app.openJournal()
     return (app, replica)
   }

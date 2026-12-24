@@ -6,17 +6,17 @@ use sync_server::errors::RuleError;
 use sync_server::ports::product::{CommandCall, CommandOutcome, Locked};
 
 use crate::commands::call_args::CallArgs;
-use crate::commands::desk::CommandDesk;
 use crate::declarations::{GymLink, GymType};
+use crate::desk::GymDesk;
 use crate::wire::WireValue;
 
 // `gym.finish`: the lifter ends a workout, or says when one the server closed was really over.
 pub struct FinishSession<W, C> {
-    desk: Arc<CommandDesk<W, C>>,
+    desk: Arc<GymDesk<W, C>>,
 }
 
 impl<W, C> FinishSession<W, C> {
-    pub fn new(desk: Arc<CommandDesk<W, C>>) -> Self {
+    pub fn new(desk: Arc<GymDesk<W, C>>) -> Self {
         Self { desk }
     }
 
@@ -29,7 +29,7 @@ impl<W, C> FinishSession<W, C> {
         let id = args.required("sessionId", WireValue::workout_id)?;
         let finished_at = args.required("finishedAt", WireValue::instant)?;
 
-        let mut rows = self.desk.rows(call);
+        let mut rows = self.desk.rows(call.intent().scope());
         let ids = BTreeSet::from([id.as_str()]);
         rows.find(GymType::Workout, &ids, locked).await?;
         rows.find_linked(GymLink::SetWorkout, &ids, locked).await?;
