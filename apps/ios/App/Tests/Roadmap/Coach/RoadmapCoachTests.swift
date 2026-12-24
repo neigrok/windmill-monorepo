@@ -1916,6 +1916,7 @@ import WindmillPlatform
     await phone.coach.attach(Self.photo(), from: .library, to: phone.chat)
     phone.chat.field = "Turn this into steps"
     await phone.coach.send(in: phone.chat)
+    phone.engine.advance(ms: 60_000)
     await phone.coach.send("Plan a supervised sail", in: phone.chat)
     await land(phone)
 
