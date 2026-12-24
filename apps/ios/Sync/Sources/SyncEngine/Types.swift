@@ -44,6 +44,8 @@ public enum EngineError: Error, Equatable, CustomStringConvertible {
   case signInChanged
   // The sign-in was cancelled, completed, or replaced by another.
   case signInEnded
+  // The sign-in's question holds no answer of the store of `registry`: nothing is bound, ask again from `resumeSignIn()`.
+  case signInMissed(registry: String)
   // The unsent entries, pending device values or refused saves differ from those a Discard counted: ask again from
   // `signOut()`.
   case signOutChanged(ready: Int, sent: Int, pending: Int = 0, refused: Int = 0)
@@ -66,6 +68,7 @@ public enum EngineError: Error, Equatable, CustomStringConvertible {
     case .decisionMissing(let product): "the signed-out decision for \(product) has no answer"
     case .signInChanged: "the work made signed out changed since the question was asked"
     case .signInEnded: "the sign-in was cancelled, completed or replaced"
+    case .signInMissed(let registry): "\(registry) was left out of the sign-in's question; ask again"
     case .signOutChanged(let ready, let sent, let pending, let refused):
       "\(ready + sent + pending + refused) changes are unsent now, not the ones the confirmation counted"
     case .signOutEnded: "the sign-out finished, was cancelled or was replaced"
@@ -83,7 +86,7 @@ public enum EngineError: Error, Equatable, CustomStringConvertible {
     switch self {
     case .unreachable, .registryStopped: true
     case .notSignedIn, .signedIn, .unauthenticated, .upgradeRequired, .decisionMissing, .signInChanged, .signInEnded,
-         .signOutChanged, .signOutEnded, .signOutMissed, .productNotReady: false
+         .signInMissed, .signOutChanged, .signOutEnded, .signOutMissed, .productNotReady: false
     }
   }
 
@@ -91,7 +94,8 @@ public enum EngineError: Error, Equatable, CustomStringConvertible {
   public static func == (lhs: EngineError, rhs: EngineError) -> Bool {
     switch (lhs, rhs) {
     case (.signedIn(let a), .signedIn(let b)), (.decisionMissing(let a), .decisionMissing(let b)),
-         (.signOutMissed(let a), .signOutMissed(let b)), (.productNotReady(let a), .productNotReady(let b)):
+         (.signInMissed(let a), .signInMissed(let b)), (.signOutMissed(let a), .signOutMissed(let b)),
+         (.productNotReady(let a), .productNotReady(let b)):
       a.utf8.elementsEqual(b.utf8)
     case (.signOutChanged(let a, let b, let c, let d), .signOutChanged(let e, let f, let g, let h)): (a, b, c, d) == (e, f, g, h)
     case (.registryStopped(let a), .registryStopped(let b)): a == b
