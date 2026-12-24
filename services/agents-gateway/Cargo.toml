@@ -10,9 +10,6 @@ publish = false
 name = "windmill-agents-gateway"
 path = "src/main.rs"
 
-[[test]]
-name = "api"
-
 [dependencies]
 service_mcp = { path = "../../packages/service/crates/mcp" }
 service_process = { path = "../../packages/service/crates/process" }
