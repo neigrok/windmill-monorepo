@@ -234,23 +234,14 @@ import XCTest
     XCTAssertFalse(introduction.exists)
     app.terminate()
 
-    let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
-    shortcuts.launch()
-    let whatsNew = shortcuts.buttons["Continue"], back = shortcuts.navigationBars.buttons["BackButton"]
-    let windmill = shortcuts.buttons["Windmill"]
-    let opened = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in whatsNew.exists || back.exists || windmill.exists }, object: nil)
-    XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 15), .completed, "Shortcuts opens")
-    if whatsNew.exists { whatsNew.tap() }
-    if !windmill.exists, back.waitForExistence(timeout: 10) { back.tap() }
-    XCTAssertTrue(windmill.waitForExistence(timeout: 10)); windmill.tap()
-    let tiles = shortcuts.cells.containing(.staticText, identifier: "Log set").firstMatch
-    XCTAssertTrue(tiles.waitForExistence(timeout: 10))
+    let shortcuts = AppleShortcuts()
+    XCTAssertEqual(shortcuts.openWindmill(), ["Log set", "Start workout"])
     XCTAssertEqual(app.state, .notRunning)
-    tiles.buttons["dumbbell.fill"].tap()
+    shortcuts.startWorkout()
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
     XCTAssertTrue(gym.waitForExistence(timeout: 15), "Start workout opens the Gym room")
     XCTAssertFalse(introduction.exists)
-    app.terminate(); shortcuts.terminate()
+    app.terminate(); shortcuts.app.terminate()
 
     XCUIDevice.shared.press(.home)
     let control = controlCenterControl()

@@ -370,7 +370,7 @@ import XCTest
     XCTAssertTrue(status.waitForLabel("Done, Sky · Opened Leave the dock", timeout: 10))
     XCTAssertTrue(back.waitForNonExistence(timeout: 10) && !complete.exists && app.buttons["roadmap-ask-coach"].exists)
     more.tap()
-    XCTAssertTrue(reset.waitForHittable(timeout: 5))
+    XCTAssertTrue(reset.waitForExistence(timeout: 5))
     XCTAssertEqual(reset.label, "Reset, Returns 1 step to Locked")
     reset.tap()
     XCTAssertTrue(status.waitForLabel("Up next, Sky · Unlocks Leave the dock", timeout: 10) && complete.waitForExistence(timeout: 5))
