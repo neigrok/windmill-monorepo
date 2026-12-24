@@ -29,6 +29,7 @@ import * as liveVectors from './vectors/live.js';
 import * as machineVectors from './vectors/machine.js';
 import * as pagesVectors from './vectors/pages.js';
 import * as protocolVectors from './vectors/protocol.js';
+import * as pushAnswerVectors from './vectors/push-answers.js';
 import * as pushVectors from './vectors/push.js';
 import * as pullVectors from './vectors/pull.js';
 import * as refusalVectors from './vectors/refusal.js';
@@ -38,7 +39,10 @@ import * as restoreVectors from './vectors/restore.js';
 import * as roadmapVectors from './vectors/roadmap.js';
 import * as stampVectors from './vectors/stamp.js';
 import * as scopedPredictionVectors from './vectors/scoped-predictions.js';
+import * as sessionVectors from './vectors/sessions.js';
+import * as sharedStoreVectors from './vectors/shared-store.js';
 import * as textVectors from './vectors/text.js';
+import * as undecodableVectors from './vectors/undecodable.js';
 import * as undoVectors from './vectors/undo.js';
 import * as viewVectors from './vectors/view.js';
 import * as writeVectors from './vectors/write.js';
@@ -46,6 +50,7 @@ import * as writeVectors from './vectors/write.js';
 const BUILDERS = [
   scopedPredictionVectors,
   stampVectors, hlcVectors, jcsVectors, joinVectors, deriveVectors, identityVectors, fracindexVectors, digestVectors, machineVectors, textVectors, admitVectors, bodiesVectors, versionsVectors, credentialsVectors, pushVectors, pullVectors, liveVectors, pagesVectors, viewVectors, commitVectors, declaredVectors, actVectors, holdVectors, refusalVectors, referenceVectors, registryVectors, writeVectors, lineageVectors, protocolVectors, undoVectors, restoreVectors,
+  sharedStoreVectors, sessionVectors, pushAnswerVectors, undecodableVectors,
 ];
 
 // Each corpus: its directory, and the builders of its files, each naming them relative to that directory.

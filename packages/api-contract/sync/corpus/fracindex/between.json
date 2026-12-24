@@ -200,6 +200,26 @@
     }
   },
   {
+    "name": "before the smallest integer key: a fraction of the floor",
+    "input": {
+      "a": null,
+      "b": "A00000000000000000000000001"
+    },
+    "expect": {
+      "key": "A00000000000000000000000000V"
+    }
+  },
+  {
+    "name": "before a fraction of the floor",
+    "input": {
+      "a": null,
+      "b": "A00000000000000000000000000V"
+    },
+    "expect": {
+      "key": "A00000000000000000000000000G"
+    }
+  },
+  {
     "name": "chain 7, insert 1",
     "input": {
       "a": null,

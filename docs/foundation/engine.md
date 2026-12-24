@@ -7,8 +7,10 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Sections, 
 
 **Status:** Each product has a service, which serves its registry (§2.4) on a `/v1/sync` of its own through the Rust
 library `packages/sync` ([sync-server.md](sync-server.md)). The clients are JS (`packages/api-contract/sync/reference/core`
-and `client`, shared with the JS reference, with browser I/O in `web/src/platform/sync`), Swift (`apps/ios/Sync`) and
-Kotlin (`apps/android/sync-*`). The engine is the only writer of gym's, journal's and roadmap's records: the devices
+and `client`, shared with the JS reference, with browser I/O in `web/src/platform/sync`), Swift (`apps/ios/Sync`),
+Kotlin (`apps/android/sync-*`) and the client library in Rust (`packages/sync/crates/replica`,
+[sync-client.md](sync-client.md)), which holds §7's decisions once for every host that runs it: such a host is a client
+through it. The engine is the only writer of gym's, journal's and roadmap's records: the devices
 write through replicas, every surface's Coach among them, and MCP and the products' other doors admit as the server
 (Appendix A).
 
@@ -486,13 +488,19 @@ The store MUST provide atomic, durable transactions spanning every table below.
 
 ```ts
 type DeviceMeta  = { forkGuard?: string, pendingSignIn?: { account: string },
+                     signOut?: { holder: string, phase: 'flush', deadline: number }
+                             | { holder: string, phase: 'decision' },
+                     upgradeStop?: { appVersion: string, schema: number },
+                     cleanupOwed?: { account: string, token: string },
                      session?: { id: string, account: string, pushedReplica: string | null,
-                                 state: 'held'|'owed'|'ended' } }  // one per local database
+                                 state: 'held'|'owed'|'ended' },
+                     formerReplicas?: string[], storeCleared?: { account: string } }  // one per local database
 type ReplicaMeta = { replica: string, state: 'anon'|'bound'|'dormant', account?: string,
                      nextN: number, hlc: {ms: number, counter: number}, hlcHigh: Stamp, admittedHigh: Stamp,
                      serverOffsetMs: number, offsetSamples: {offset: number, rtt: number}[],
                      clockReading?: {wall: number, mono: number, boot: string},
-                     serverEpoch: string | null, ackThrough: number, authPaused: boolean }
+                     serverEpoch: string | null, ackThrough: number, authPaused: boolean,
+                     pushRetryAt?: number }
 type ConfirmedRow = Row                                  // keyed (replica, scope, type, id); replaced, never joined
 type SpentId = { replica, scope, type, id, born, seq? }  // derived types only
 type CursorRec = { replica, scope, cursor: string | null, digest: string, booted: boolean,
@@ -574,16 +582,22 @@ type VersionReference = { kind: 'accepted', epoch: string | null, version: E7Ver
 - `DeviceMeta.forkGuard`: a random token for the whole local database, kept both in it and in
   storage excluded from device backups (iOS `isExcludedFromBackup`, Android `noBackupFilesDir`). Web
   runs no fork guard.
-- The browser engine's `DeviceMeta` also keeps `formerReplicas`, the latest 32 replica ids its store let go (one a
-  re-identify replaced, a removed replica's), which with its replicas' ids are every id a session can still name, and
-  `storeCleared`, its mark of a clear the backend reported, naming the account it was told for ([the web as a
-  device](web-device-parity.md) §7 Cleared).
-- `DeviceMeta.session`, the browser engine's alone: the last session this store heard the browser holds (§9.1), by its
-  `id`, whose it is, and the replica it last pushed for to this store's service. It is `held` until the person ends it
-  here, by a sign-out or by the Cancel of a sign-in; then `owed`, until the server has answered its end; then `ended`. A
-  session's id proves nothing to the server, so the store holds no credential.
-- `DeviceMeta.pendingSignIn`: an incomplete sign-in, resumed at the next engine start (§7.10). The browser engine keeps
-  none: each read of the account asks again.
+- **A host's variants.** How a sign-in is remembered follows the credential its host holds, and a store keeps one of
+  the two forms, never both. A host that holds the account's credential itself keeps `pendingSignIn`. A host whose
+  credential is a cookie the engine never sees, the browser, keeps `session`, and with it `formerReplicas` and
+  `storeCleared`.
+- `DeviceMeta.pendingSignIn`: an incomplete sign-in, resumed at the next engine start (§7.10). A store that keeps a
+  session keeps none: each read of the account asks again.
+- `DeviceMeta.session`: the last session this store heard its host holds (§9.1), by its `id`, whose it is, and the
+  replica it last pushed for to this store's service. It is `held` until the person ends it here, by a sign-out or by
+  the Cancel of a sign-in; then `owed`, until the server has answered its end; then `ended`. A session's id proves
+  nothing to the server, so the store holds no credential.
+- `DeviceMeta.formerReplicas`: the latest 32 replica ids the store let go (one a re-identify replaced, a removed
+  replica's), which with its replicas' ids are every id a session can still name. `DeviceMeta.storeCleared`: the
+  store's mark of a clear the backend reported, naming the account it was told for ([the web as a
+  device](web-device-parity.md) §7 Cleared), told once as the telemetry event `sync-store-cleared`.
+- `DeviceMeta.cleanupOwed`: what a finished sign-out leaves its host to clear from the device (§7.10), the account
+  that left and the token its finish was given.
 - `DeviceRow`: a product's own device work, which only its product reads and writes. The browser
   engine answers the active replica's rows of a product (`readDeviceRows(product)`, frozen, the same
   object while they stand), and drops one kind of them, the registry's device row `row` matched by
@@ -608,6 +622,45 @@ type VersionReference = { kind: 'accepted', epoch: string | null, version: E7Ver
   recipes hold the same private values until the slot settles, when its recipe becomes `withdrawn`.
   `skipped` lists the codes of the operations a slot skipped before sending. A `CancellationReceipt`'s
   `sourceEntries` are the cancelled entries, `command` marking one that ran a product command.
+
+**A shared store.** A store that several engine instances open at once, as every tab opens the browser's (§7.8),
+keeps as rows what one instance decides and the others must obey. Each is written in the transaction of the decision
+and read in the transaction that acts on it, so an instance that missed a message, or started after it, obeys the
+same decision:
+- `DeviceMeta.signOut`, the open sign-out (§7.10 **Sign-out of A**). `holder` names the instance that began it, by a
+  name every instance of the store can tell alive from gone (the browser's is a Web Lock the instance holds while it
+  lives). `phase` is `flush` until the active replica holds no `ready` or `sent` entry or the question is asked,
+  and `decision` from then until the finish or a Cancel deletes the row; a sign-out begun offline opens at
+  `decision`. A row still at `flush` once the device clock has reached its `deadline` holds as one at `decision`
+  does.
+- `ReplicaMeta.pushRetryAt`, the device-clock instant at which the server's wait ends (§7.4 **The server's wait**).
+- `DeviceMeta.upgradeStop`, the build the server refused: the app version and the registry `version` of the engine
+  that heard a `426 upgrade-required` (§7.5) or a hello's `minSchema` above that version (§9.2). The answer that
+  writes it applies nothing else. It holds the push and the pull of every engine of exactly that build, through every
+  start; an engine of another build is not held, and one refused in its turn replaces the record with its own. A
+  registry stop (§2.4) comes first: a hello that names another registry writes none.
+
+An engine instance alone on its store MAY keep these three in memory instead. The web engine's rows for them, and for
+`cleanupOwed`, are of its own shape until it runs the client library ([sync-client.md](sync-client.md) §12).
+
+**A stored row that does not decode.** Every stored record is read by its type above: a body that type does not
+read, or a `version` this build does not know, does not decode. An unknown key beside the ones a type names is
+ignored where a record never leaves the device (§7.8 Downgrades). A row that does not decode is never guessed at,
+repaired or deleted alone, and what follows depends on who else holds it:
+- **The server holds it too:** a `ConfirmedRow`, a staged row, a `SpentId`, a `CursorRec` or a `KnownScope`. The
+  engine that reads it forgets its scope in that replica, in one transaction: the scope's confirmed rows, spent ids,
+  cursor, staging and known record go, as if the scope had never been pulled, and the next pull boots it (§7.5). The
+  scope's entries stay in the outbox, are drawn over nothing until the boot, and are sent. The engine emits the
+  telemetry event `sync-undecodable` once for each table a row failed in, with the table's name and nothing of the
+  row.
+- **Nothing else holds it:** the `DeviceMeta`, a `ReplicaMeta`, an `OutboxEntry`, a `ReversibleAct`, an
+  `InverseRequest` or a `CancellationReceipt`, of any replica of the store, a dormant one's included. The store's
+  engine stops: it commits nothing, sends nothing, applies nothing and deletes nothing, every call on it fails as a
+  store failure (§7.1) that names the table, and it files the table's name once as a telemetry issue. The row is a
+  person's work or the only record of it, so no build drops it for being unreadable, and a build that reads it finds
+  the store as it was left.
+
+A `Notice` hides only itself (§7.6), and a `DeviceRow`'s value is its product's to read.
 
 **The writer.** The store runs one writing transaction at a time. A commit (§7.1) waits for the
 writer, and the person waits for the commit, so the engine's other transactions are short. This is a
@@ -1781,7 +1834,18 @@ ids (`SpentId`, each `{t, id, born, seq?}`, `seq` where the spent id keeps one),
 so a read and the writes it decides are one transaction. The function
 returns the gesture (its changes and `opts`) or none, and MAY return a value of its own, which
 `commit` returns beside its result. With none, `commit` writes nothing, ticks no clock and returns
-none. A gesture whose diff is empty still runs steps 2–11. One local transaction:
+none. A gesture whose diff is empty still runs steps 2–11.
+
+**A product's function is a function of what it is lent.** The read-and-commit function, an act's prepare and
+segment callbacks (**Ordered local acts**, below) and every hook the engine asks a product (§7.4, §7.7 step 1, §7.10)
+answer from their arguments and the readers lent to them, and from nothing else: no clock but the reading given, no
+randomness but the ids given, nothing a call before left behind. So an engine MAY run one again from its start,
+inside the same transaction and over the same snapshot, once it has read what the run lacked: it lends the same
+moment and gives the same ids in the same order, and it commits what the last run answered and nothing of a run it
+gave up, no entry, no device row, no clock and no spent id. An engine whose store reads inside the reader runs each
+function once.
+
+One local transaction:
 
 1. **Writable replica.** The replica is `anon` or `bound`; otherwise throw (not writable).
 2. **Scope check.** For `tree/<T>` and `self/overlay/<T>`: if the governing record `T` is dead in
@@ -1927,11 +1991,9 @@ failure, including a failure the callback caught. It is idempotent; both identit
 before drawing randomness. Raw prepare callbacks call it before their pure decision, and the kit
 runner does so automatically. All reader loans expire when their bodies return.
 
-Browser storage may replay pure deterministic load after a missing-scope demand, under the same
-writer transaction and snapshot. After successful load, a prepared raw commit body and each prepared
-act segment are retained until commit: discovering a prediction target hydrates its scope without
-replaying decisions, identity draws or the segment callback. No decision, identity draw or device write precedes successful
-`finishLoad`. Native prepare loads once. Existing scopes used for minting must be borrowed during
+An act's callbacks are run again as any product function is (**A product's function is a function of what it is
+lent**, above): prepare from the initial snapshot, staging included, and a segment over the same tentative
+projection. Existing scopes used for minting must be borrowed during
 load; an unborrowed new tree or overlay requires no initial cache, cursor, known state, pending
 entry or governing record, and an earlier segment must create its governor before those IDs are used.
 
@@ -1942,8 +2004,7 @@ act segment, and answers its local refusal `{refused, detail?}`, or nothing. `be
 current part and opens the next part's load: its `inScope` reads, and its identities are drawn,
 through the staged segments, so a part sees an earlier part's writes.
 Staging writes nothing durable: the tentative copy is thrown away, and the request's segments commit
-afresh in the segment phase, under the act's one hold. A storage replay re-runs prepare from the
-initial snapshot, staging included.
+afresh in the segment phase, under the act's one hold.
 
 All actual entries share one gesture ID and globally flat local IDs `<gestureId>/<ordinal>`, with
 consecutive commit order. Every segment uses the captured physical time; real segment stamps increase
@@ -2279,6 +2340,12 @@ A round with nothing to push, no sent entry and no ready entry the sender would 
 command entry or an inverse slot that cannot bind yet, asks the server nothing, not even a hello, and waits
 for a kick: a held entry's release, a commit, an undo, a pull's new epoch and a sign-in each are one.
 
+**The server's wait** in a shared store (§2.5) is `ReplicaMeta.pushRetryAt`: the instant of the answer's receipt on
+the device clock plus its `retryAfterMs`, or the instant already stored where that is later. It is written with the
+answer, for a `503` and for an authenticated `200` that carries `retry`, and only for a wait above zero; an answer
+served as another principal applies nothing (§9.1) and so writes none. No instance numbers an entry of the replica
+before that instant, an engine start included. Nothing clears it: an instant that has passed holds nothing.
+
 **What holds work back.** The Swift and Kotlin engines publish it as `SyncStatus`: `online`,
 `authPaused`, `upgradeRequired`, `registryStop` (§2.4 One registry a product) and `failedPushes`, the
 records of the unsent entries of each scope whose last push failed with anything but a `400`, `409`
@@ -2334,13 +2401,18 @@ between batches sees every result up to some `n` recorded and none after it. A p
 batches keeps the batches recorded and loses the rest: their entries stay `sent`, `ackThrough` has
 not moved, and the next push resends them. The server answers them from its stored results (§6.2
 step 4), or `replica-forked` for an entry an earlier batch's `clock-skew` recovery rewrote, which
-re-identifies with nothing lost (§7.7). A product's push-result hook that throws (`onPushResult`, or
-`rewriteDeviceValue`, `renameDeviceKey` or `mergeDeviceRow` in the write map, §7.7 step 1), or whose answer the engine
-cannot apply (a key the product declares no row for), rolls back its batch the same way: the batches before
-it stay recorded, its entries stay `sent`, and the push goes again after a backoff, which the server
-answers from its stored results. The engine reports the failure under its own static operation, never as
-a transport failure, so a broken hook shows as itself. The Swift engine's hooks cannot throw; an answer it cannot apply
-fails the batch as malformed, reported as an unexpected admission.
+re-identifies with nothing lost (§7.7).
+
+**A product's hook** is asked inside the transaction that applies its result: `onPushResult` of every result that
+answers a sent entry, before the result is applied, and `rewriteDeviceValue`, `renameDeviceKey` and `mergeDeviceRow`
+in the write map (§7.7 step 1). What it answers lands with the result or not at all. A hook that throws, or whose
+answer the engine cannot apply (a key the product declares no row for), fails its batch alone: the answer's check and
+its offset sample, a transaction of their own before the first batch, and the batches before it stay recorded, its
+entries stay `sent`, `ackThrough` has not moved, and the push goes again after a backoff, which the server answers
+from its stored results. Under a changed epoch the recovery is one transaction (above), so the hook is asked of every
+successful result in it, each with the answer's epoch, and one failure leaves none of them recorded and the epoch as
+it stood. The engine reports the failure under its own static operation, never as a transport failure or a malformed
+answer, so a broken hook shows as itself.
 
 An opted result applies global-ID remaps first, then stores scope-qualified `acceptedEffects` and
 projection watermarks in one receipt-application step within its ACK transaction, before settlement
@@ -2718,15 +2790,16 @@ write was edited from. A creation leaf moves only with its own command's retaine
    which means the record existed before the command (a join). It is replaced by `w.id` in every
    held and ready entry (delta ids and every reference to the record), in `predict`, and
    in device rows of the command's product and in the rows its acts and cancellations journal, through the product's
-   device hooks, which each client takes once (`DeviceHooks` on Swift and Kotlin; the reference and web engine's in the
-   write's context). First `rewriteDeviceValue(product, key, value, type, from, to)` answers each row's value with the
+   device hooks. Each is a question: it is given plain values and answers one, reads and writes nothing else, and is a
+   function of what it is lent (§7.1), however a client carries it to the product.
+   First `rewriteDeviceValue(product, key, value, type, from, to)` answers each row's value with the
    id renamed. Then `renameDeviceKey(product, key, type, from, to)` answers the key each row is kept under: its own key
    keeps it, another moves it there, none (null) drops it. Rows move in the order of their old keys. A row that moves
    onto a key a row holds, whether that row stood there or moved there first, is merged into it by
    `mergeDeviceRow(product, key, kept, moved)`, which answers the row the two become and by default keeps the one there.
    A row dropped or merged takes its journaled rows with it, and every other journaled row follows its key. A key that
-   matches none of the product's device rows is the hook's own bug: the result's batch rolls back as for a hook that
-   throws. Gym moves the rows a device keeps for its open workout to the session a start joined; roadmap moves its
+   matches none of the product's device rows is an answer the engine cannot apply, which fails the result's batch
+   (§7.4 **A product's hook**). Gym moves the rows a device keeps for its open workout to the session a start joined; roadmap moves its
    landing note to the subtree a `roadmap.createSubtree` joined, joining it to a note already there, and drops its row
    saying it made the minted one. The exception is an entry whose delta
    deletes `(w.t, w.from)`:
@@ -2886,7 +2959,8 @@ A native build can run over a store a newer build wrote, as a build rolled back 
   rows; an inverse request and its slots; a cancellation receipt and its entries), an opted entry's projections, and the
   replica's clock reading and offset samples. The Swift engine's corpus runner and test harness read the same records strictly.
 - A newer build adds to such a record only a key an older build may ignore. A key that changes what the record means is
-  never added beside the keys it has: the record's `version` rises instead, and an older build refuses that version. A
+  never added beside the keys it has: the record's `version` rises instead, and an older build refuses that version
+  (§2.5 **A stored row that does not decode**). A
   projection, a clock reading and an offset sample carry no version, so they only ever gain keys an older build can
   ignore.
 - A shape such a record carries that the engine API or the wire also carries (a target, a record address, an Undo
@@ -3134,7 +3208,8 @@ Then, in one local transaction:
 - **Sign-out of A** is a session that ends only by the person's finish or Cancel, even with nothing
   left to send:
   1. Every held entry is released into the durable queue (Undo does not survive sign-out), and the
-     sender flushes the outbox for at most `SIGNOUT_FLUSH_MS`, then stops for this replica. A
+     sender flushes the outbox for at most `SIGNOUT_FLUSH_MS`, until nothing is ready or sent, and offline not at
+     all; then it stops for this replica. A
      request still in flight is abandoned: results that arrive are recorded in the dormant replica,
      or dropped with a deleted one.
   2. The product's sign-out confirmation MUST state the count of ready and sent entries, durable
@@ -3158,8 +3233,16 @@ Then, in one local transaction:
      credential is deleted.
 
   Cancel ends the session with A signed in: the sender resumes, and the released holds stay
-  released. A sign-out is not durable: a process death before the finish leaves A signed in, as
-  Cancel does, and nothing resumes it.
+  released. One sign-out is open at a time, and no sign-in binds while one is. A sign-out is not durable: a process
+  death before the finish leaves A signed in, as Cancel does, and nothing resumes it.
+
+  In a shared store the open sign-out is a row (`DeviceMeta.signOut`, §2.5), so every instance holds its sender back
+  from the decision on, and only the instance that began it asks its question, finishes it or cancels it. An instance
+  that finds the row's holder gone ends the sign-out as a Cancel does, whatever its phase and through an engine start:
+  a page that dies in a sign-out leaves A signed in for every tab. A finish MAY be given a token for what its host
+  must still clear from the device once A has left (a product's sweep, below). It records the token with the account
+  as `DeviceMeta.cleanupOwed` in its own transaction, so a host that dies before the sweep finds it owed at its next
+  start, and the host clears it by that token, so a sweep that ends late clears no later finish's.
 
   Over the browser's several stores a sign-out begins in every store bound to A at once, puts one question for the work of
   all of them, and finishes them in their one order, the seat's first. A page that dies between two finishes leaves the later stores
@@ -3239,14 +3322,16 @@ so whoever holds an id reads `activeReplica()` again at engine start, or keeps a
 its own, such as the gym Coach's `runningTurn` device row (gym Coach §4.5). On web every tab delivers
 it (§7.8).
 
-Every engine exposes `activeBinding()`: an opaque value that changes whenever the active replica or the
-account it is bound to changes, so a switch to another replica, a sign-in (the one that binds the anon
-replica in place, whose id stands, included) and a sign-out each change it, and a re-identify does not. The
-browser's is a string, null before the engine's first publication, read from the store, so it holds across
-tabs. A native binding is good only to the engine instance that answered it, which it names: Swift's counts
-each change of the store's active replica row or its account in that instance, since the store gives a
-deleted replica's row to the next one; Kotlin's names an in-memory seat key per replica, which the instance
-moves with a re-identified id, and the account. A commit made or an act planned under it lands
+Every engine exposes `activeBinding()`: the active replica's handle (§2.5) and the account it is bound to, none
+signed out, read from the store. It changes whenever the active replica or the account it is bound to changes, so a
+switch to another replica, a sign-in (the one that binds the anon replica in place, whose id stands, included) and a
+sign-out each change it, and a re-identify, which leaves the handle alone (§7.11), does not. A handle names one
+replica for the life of its store: a deleted replica's is never given to another. So two equal bindings, read by any
+instance of the store at any time, are one replica under one account, and a binding holds across tabs and across a
+start. The browser's is a string, null before the engine's first publication. An engine alone on its store MAY
+answer a value good only to the instance that answered it, which it names: the Swift engine's counts each change of
+the store's active replica row or its account in that instance, and the Kotlin engine's names an in-memory seat key
+for each replica, which the instance moves with a re-identified id, and the account. A commit made or an act planned under it lands
 only while it stands (§7.1 Ordered local acts). In the browser, a pull's answer and its pages land only under the binding the pull was sent
 under, and the answer only under the replica id it was sent under as well; a frame lands only under the
 binding its live socket opened under, and a change of binding, another tab's included, closes that
@@ -3749,7 +3834,8 @@ serialized (§6.1 step 3), each observing the stored registers it writes.
 ## §11 Conformance
 
 An implementation **implements the engine** iff it passes, in CI, every item below for its role:
-server (Rust), or client (JS, Swift, Kotlin).
+server (Rust), or client (JS, Swift, Kotlin, and the client library in Rust). A host that runs the client library
+passes the client's items through it.
 
 ### §11.1 Golden corpus: `packages/api-contract/sync/corpus/`
 
@@ -3760,11 +3846,17 @@ service and its clients pass it for their role.
 
 | Role | Files |
 |---|---|
-| all | `constants.json`, `stamp/{order,codec}`, `hlc/{tick,observe}`, `jcs/values`, `join/{lww,ranked,fww,life,born,record}`, `derive/slug`, `identity/seeded`, `digest/{row,scope}`, `text/{tokens,script,diff3}`, `protocol/*.jsonl` (hello, push, pull, live, join, skew and whole transcripts) |
-| server | `identity/table` (every §4.3 cell), `admit/*`, `text/merge`, `envelope/{credentials,bodies,versions}`, `push/serve`, `pull/{serve,hello}`, `live/death`, `machine/scope` |
-| client | `hlc/{offset,jump}`, `fracindex/{between,drop}`, `view/{drawn,stored,declared}`, `commit/*`, `hold/{release,undo}`, `refusal/{fold,restamp,base-unknown,transport}`, `write/map`, `lineage/{signin,signout,start}`, `pull/pages`, `machine/{intent,replica}`, `undo/*` |
+| all | `constants.json`, `stamp/{order,codec}`, `hlc/{tick,observe}`, `jcs/values`, `join/{lww,ranked,fww,life,born,record}`, `derive/{slug,bounded}`, `registry/{refusals,ids,references}`, `identity/seeded`, `digest/{row,scope}`, `text/{tokens,script,diff3}`, `protocol/*.jsonl` (hello, push, pull, live, join, skew and whole transcripts) |
+| server | `identity/table` (every §4.3 cell), `admit/*`, `text/merge`, `envelope/{credentials,bodies,versions}`, `push/{serve,response-bound}`, `pull/{serve,hello}`, `live/death`, `machine/scope` |
+| client | `hlc/{offset,jump}`, `fracindex/{between,drop}`, `view/{drawn,stored,declared}`, `commit/*`, `hold/{release,undo}`, `refusal/{fold,restamp,base-unknown,transport,pull-faults,server-wait,upgrade,undecodable}`, `write/{map,references,scoped-predictions,push-answers}`, `refs/traversal`, `lineage/{signin,signout,start,signout-session,session,binding}`, `pull/pages`, `machine/{intent,replica}`, `undo/*` |
 
-Runners assert exact equality, comparing values by `jcs`.
+Runners assert exact equality, comparing values by `jcs`. A runner claims every file of its role and names each one it
+does not run, with the reason, as pending: a file it neither runs nor names fails it, and a pending file is not
+passed. The Swift and Kotlin engines hold seven pending, which run what an engine alone on its
+store keeps in memory or what a host's variant alone stores (§2.5), a product's hooks as an answer table (§7.4), the
+binding read from the store (§7.12) and rows that do not decode (§2.5): `lineage/{signout-session,session,binding}`,
+`refusal/{server-wait,upgrade,undecodable}` and `write/push-answers`. The web's runner passes them through the JS
+reference, whose pure steps they run.
 
 ### §11.2 Property tests
 
@@ -3785,6 +3877,10 @@ Each property keeps its number wherever it is cited.
   retire, keyed carriers, orphans and later gestures on the same records: with the server clock
   held still, every entry is acked or ends, and none requires a second `clock-skew` recovery.
   Results discarded at an epoch change (§7.4) have not run recovery.
+- **9.** Client: an engine that runs a product's function again (§7.1) commits what one run over the whole snapshot
+  commits: for commits and acts whose function reads several scopes, loaded in any order and any number of rounds,
+  the entries, their ids, their stamps and the device rows are equal. Its first runner is the client library's
+  replay fuzz ([sync-client.md](sync-client.md) §9.5).
 
 ### §11.3 Replay fuzz
 

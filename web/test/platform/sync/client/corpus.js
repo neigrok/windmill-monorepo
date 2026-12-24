@@ -13,6 +13,7 @@ import { registry } from '../../../../../packages/api-contract/sync/reference/ve
 import { runSteps } from '../../../../../packages/api-contract/sync/reference/vectors/steps.js';
 
 const CORPUS = fileURLToPath(new URL('../../../../../packages/api-contract/sync/corpus/', import.meta.url));
+// Seven of these run pure steps of the reference that the engine itself still holds in forms of its own (corpus/README.md).
 const STEP_FILES = ['commit', 'hold', 'refusal', 'write', 'lineage', 'undo']
   .flatMap((dir) => readdirSync(`${CORPUS}${dir}`).map((file) => `${dir}/${file}`))
   .filter((path) => path !== 'refusal/pull-faults.json')

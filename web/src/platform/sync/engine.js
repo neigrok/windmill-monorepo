@@ -104,6 +104,9 @@ export class PushAnswer {
   }
 }
 
+// The sign-out's session, the server's wait, the upgrade stop, the owed cleanup, the browser's session and the push-result
+// hook are this engine's own, in rows of its own shape, until it runs the client library (docs/foundation/sync-client.md
+// §12); the corpus pins them as pure steps of the reference (engine.md §2.5 A shared store).
 export class BrowserSyncEngine {
   constructor({ store, registry, transport, telemetry, leadership, navigator = globalThis.navigator,
     document = globalThis.document, window = globalThis.window, timers = globalThis, now = Date.now,

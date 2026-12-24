@@ -12,6 +12,21 @@ enum Handlers {
   static let table: [String: Handler] = core.merging(clientSteps) { $1 }.merging(ServerHandlers.table) { $1 }
     .mapValues { handler -> Handler in handler }.merging(transcripts) { $1 }
 
+  // Every file claimed and not run, with its reason: the engine's own and the model server's.
+  static let pending: [String: String] = clientPending.merging(ServerHandlers.pending) { $1 }
+
+  // Client files that run what the JS reference alone holds as pure steps (corpus/README.md, engine.md §11.1). This engine
+  // is alone on its store; it claims them with the client library (docs/foundation/sync-client.md §12).
+  static let clientPending: [String: String] = [
+    "lineage/signout-session.json": "§2.5 A shared store: this engine keeps an open sign-out in memory, and the steps beginSignOut, flushSignOut and cancelSignOut are not in its runner",
+    "lineage/session.json": "§2.5 A host's variants: DeviceMeta.session is the browser's form, and this store keeps pendingSignIn",
+    "lineage/binding.json": "§7.12: this engine's binding counts changes in one instance and is not read from the store, which gives a deleted replica's row to the next one",
+    "refusal/server-wait.json": "§7.4 The server's wait: this engine keeps the wait in memory and stores no pushRetryAt",
+    "refusal/upgrade.json": "§2.5 A shared store: this engine keeps the upgrade stop in memory and stores no DeviceMeta.upgradeStop",
+    "refusal/undecodable.json": "§2.5 A stored row that does not decode: this engine holds neither rule yet, and its runner reads a device strictly, so such a row never reaches the store",
+    "write/push-answers.json": "§7.4 A product's hook: this engine takes hooks as callbacks (DeviceHooks) and its runner reads no pushAnswers table; an answer it cannot apply is reported as a malformed admission",
+  ]
+
   static let core: [String: @Sendable (JSON) throws -> JSON] = [
     "refusal/pull-faults.json": { input in
       var faults = PullFaults()

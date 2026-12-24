@@ -22,7 +22,9 @@ registry and their rules are in `../../<product>/sync`.
 - **Rows** (§9.1) carry `t`, `id`, `seq`, `rc`, `ru` always; `life` and `born` when the record has them;
   `f`, `x` and `v` only when non-empty. A thin dead row is `{t, id, life, born?, seq}`.
 - **Errors**: a vector whose function must fail expects `{error: true}`; a client step that must throw
-  answers `{throws: true}` in `returns` and leaves the device as it was before the step.
+  answers `{throws: true}` in `returns` and leaves the device as it was before the step. A step that a product
+  hook's answer fails answers `{failed: 'hook'}` and leaves the device as its last committed transaction left it,
+  and a step of a store the engine cannot read answers `{corrupt: table}` (Client steps, below).
 - **Digests** are 64 lowercase hex characters; the empty digest is 64 zeros.
 - **Integers** on the wire are safe integers, at most 2^53 − 1 in magnitude (engine.md §9.1); vectors
   show the bound with 2^53, `9007199254740992`.
@@ -48,6 +50,14 @@ A runner claims every file of its role, and runs each one it claims but those it
 server-internal admission rule added after 2026-12-17 is claimed by the Rust library and the JS reference; the apps'
 model servers, the server's test doubles for client tests, keep its file pending with a reason, as they keep
 `admit/replays.json`.
+
+Seven client files run what the JS reference alone holds as pure steps: `lineage/signout-session.json`,
+`lineage/session.json`, `lineage/binding.json`, `refusal/server-wait.json`, `refusal/upgrade.json`,
+`refusal/undecodable.json` and `write/push-answers.json`. The JS reference claims them, and the web's runner with it.
+The Swift and Kotlin runners keep each pending with a reason: their engines are alone on their stores and keep in
+memory what these files store as rows, hold no browser session, take a product's hooks as callbacks, and are the
+subject of no row that does not decode. The Rust library's ledger lists each as a client file. They are claimed with
+the client library ([sync-client.md](../../../../docs/foundation/sync-client.md) §12).
 
 ## The probe product
 
@@ -324,8 +334,9 @@ The load vectors break one §2.4 reference rule each beside an admitted document
 
 `input: {a, b}` (keys or null for an open end) · `expect: {key}` or `{error: true}`: D-25 `between`. A
 key's digits are base 62 (`0-9A-Za-z`), its head fixes the integer part's length, and its fraction has
-no trailing `0`; equal or descending ends, and malformed keys, are errors. The `chain` vectors are one
-list growing by inserts at seeded places, in order.
+no trailing `0`; equal or descending ends, and malformed keys, are errors. The smallest integer part,
+`A` and 26 zeros, is no key: before a key of it, and before the integer key after it, the answer is a
+fraction of it. The `chain` vectors are one list growing by inserts at seeded places, in order.
 
 ### `fracindex/drop.json` — client
 
@@ -778,12 +789,16 @@ Client vectors drive one device through **client steps**. `reference/vectors/ste
 
 ### Client steps
 
-Input: `{device, ids?, actors?, forkGuards?, draws?, actor?, limits?, renameDeviceKeys?, steps}`.
+Input: `{device, ids?, actors?, forkGuards?, draws?, actor?, limits?, renameDeviceKeys?, pushAnswers?, shared?, steps}`.
 
 - `device`: `{meta?, active, replicas: [Replica]}`, where `active` is the id of the replica the steps act
-  on and `meta` is §2.5 `DeviceMeta` `{forkGuard?, pendingSignIn?: {account}}`, present when not empty.
+  on and `meta` is §2.5 `DeviceMeta`, present when not empty: `{forkGuard?, pendingSignIn?: {account}}`, with
+  `signOut?` and `upgradeStop?` in a shared store, `cleanupOwed?` after a finish that was given a token, and
+  `session?`, `formerReplicas?` and `storeCleared?` where the store keeps the browser's session (Steps of a shared
+  store, below).
 - A Replica is `{meta, confirmed?, spentIds?, cursors?, staging?, known?, outbox?, notices?, device?}`:
-  - `meta`: §2.5 `ReplicaMeta`; `clockReading` `{wall, mono, boot}` is present once a sample was taken.
+  - `meta`: §2.5 `ReplicaMeta`; `clockReading` `{wall, mono, boot}` is present once a sample was taken, and
+    `pushRetryAt` once a shared store kept a server's wait.
   - `confirmed`: `{scopeRef: [Row]}`.
   - `spentIds`: `{scopeRef: [{t, id, born, seq?}]}`, `seq` being the seq of the thin dead row the spent id came
     from (§7.5). A spent id with no `seq` gives a preimage read over it no `rowSeq` (§7.3).
@@ -821,10 +836,32 @@ Input: `{device, ids?, actors?, forkGuards?, draws?, actor?, limits?, renameDevi
   `product` whose key is `key` moves to `to`, or is dropped where `to` is null; `{from}` and `{to}` in `key` and `to`
   stand for the two ids. The first entry that matches answers; a row no entry matches keeps its key. Without a table
   the runner installs no key hook, and no vector installs a merge hook, so a row already under a key stays.
+- `pushAnswers` (optional): the table the runner answers a product's push-result hook from (engine.md §7.4 Result
+  batches, `onPushResult`), a list of `{command, s, rows?, dismiss?}`. The hook is asked of every result that answers a
+  sent entry, in the transaction that applies it, and the first entry answers whose `command` names the command that
+  entry carries, null for an entry with none, and whose `s` is the result's. Each of its `rows`,
+  `{product, key, value}`, puts the sending replica's device row `key` of `product`, or drops it where `value` is
+  null; `{n}` in `key` stands for the result's `n`, and `{epoch}` in a text `value` for the answer's epoch. `dismiss`
+  names a command, and dismisses each notice of the replica whose content carries it. A result no entry matches
+  changes nothing. Without a table the runner installs no hook.
+- `shared` (optional, `true`): the store is one several engine instances open (engine.md §2.5 A shared store), so
+  whatever holds the replica's sender back is a row, and the steps of an instance obey what another stored. Without
+  it the runner's engine is alone on its store: it keeps those in memory, where no step reads them, and the vector's
+  `push`, `pull` and response steps are as the table below gives them.
 - Every input device is **reachable**: no dead confirmed row (a dead row deletes it, §7.5); every scope
   with confirmed rows has a cursor record; every cursor record's `digest` is the §6.12 sum of its
   scope's confirmed rows, and every staging digest the sum of its staged rows. The JS runner checks
   this before the first step.
+- **A stored row that does not decode** (engine.md §2.5) is one no client wrote, so its device is not a reachable
+  one, and `refusal/undecodable.json` alone holds such devices. A row of a table the server gives again
+  (`confirmed`, `staging`, `spentIds`, `cursors`, `known`) takes its scope with it: before the first step, in a
+  transaction of its own, the replica forgets the scope's confirmed rows, spent ids, cursor, staging and known
+  record, and `telemetry` gains `{event: 'sync-undecodable', table}` once for each table. The JS runner reads every
+  scope as the first step begins, so each vector's first step is one that reads the scope in any engine. A row
+  nothing else holds (the device's `meta`, a replica's `meta`, `outbox`, `journal`, `inverses`, `cancellations`)
+  stops the store's engine: every step answers `{corrupt: table}`, the name of the first such table by its §2.5
+  type (`DeviceMeta`, `ReplicaMeta`, `OutboxEntry`, `ReversibleAct`, `InverseRequest`, `CancellationReceipt`), and
+  the device stays as it was. A notice that does not decode hides only itself (§7.6) and is neither.
 - `steps`: applied in order to the active replica.
   - Every step may carry `deviceNow` (default 0), `actor` (default `r_aaaaaaaaaaaa`) and `appVersion`
     (default `"1"`).
@@ -860,9 +897,11 @@ Expect: `{returns, device, ended, telemetry?, events?}`.
   - `orphanOf` names the refused entry whose notice holds this entry's content (a folded or orphaned
     dependent).
 - `telemetry` lists `{event: 'sync-digest-mismatch', kind, seq}` events, `kind` being `product`,
-  `tree` or `overlay`, `{event: 'sync-push-malformed'}` events, one per push answered 400, and
+  `tree` or `overlay`, `{event: 'sync-push-malformed'}` events, one per push answered 400,
   `{event: 'sync-orphan-origin-gone'}` events, one per orphan refused whose origin notice the replica
-  holds in no form (§7.7 step 3). It is present only when any were emitted.
+  holds in no form (§7.7 step 3), `{event: 'sync-undecodable', table}` events, one per table of a forgotten scope
+  (above), and `{event: 'sync-store-cleared'}`, once for a store the browser cleared (`lineage/session.json`). It is
+  present only when any were emitted.
 - `events` lists the engine's `{event: 'activeReplicaChanged', previous, replica}` events (§7.12), one
   per change of `activeReplica()`, in order. It is present only when any were emitted: a sign-in that
   rebinds the `anon` replica, and a re-identify of a replica that is not active, emit none.
@@ -892,9 +931,9 @@ Expect: `{returns, device, ended, telemetry?, events?}`.
 | `releaseJoined` | `scope` | §7.7 the puller's bound on a joined scope whose pulls keep failing: each projection into `scope` holding joined predictions is covered unchanged, and a command whose projections are then all covered resolves | `true` when one was released |
 | `frame` | `frame` | §7.5 step 3 | `applied`, `pull`, `gone`, `not-found`, `outside` (a frame for a scope outside the subscription set, as `pullResponse` defines it, which applies nothing), `ignored` (an unknown op, any end of a product scope, or a `not-found` for a tree or overlay scope waiting for its governing record's create or whose governing record is alive in `drawn` or in `stored`, a held delete's window included), or `paused` (a frame whose `as` is not the replica's account sets `authPaused` and applies nothing, §9.1) |
 | `reconcile` | `scopes?` | §7.9: first forget the `not-found` record of every tree no `subscribe` step holds open and no entry writes, either of them in the tree or its overlay, given `scopes` or not; then unsubscribe scopes outside `scopes`, which is the subscription set from then on, with the scopes later `subscribe` steps add. Without `scopes`, the set is the replica's own: bound `self/probe` and, per `board` alive in `drawn` or in `stored`, its tree and overlay, plus explicit opens and each bound open tree's own overlay, less known scopes. Anonymous replicas resolve only explicitly open trees. Before any `reconcile`, every scope a vector pulls or a frame names is in the set unless the replica knows it | `null` |
-| `signIn` | `account, holdsRecords, decisions?, counted?` | §7.10 | `{complete, due: [{kind, product, count, counted}]}` |
-| `cancelSignIn` | `account` | §7.10: clears `pendingSignIn` when it names `account` and leaves another account's as it was; the anon replica stays active with its work. Throws while the active replica is not `anon`: a completed sign-in leaves nothing to cancel | `{credential: account}`, the credential the caller deletes, whichever sign-in is pending |
-| `signOut` | `choice?` (`keep` or `discard`), `counted?` | §7.10 | `{complete, unsent, ready, sent, counted, pending?, refused?}`, the last two where there are any |
+| `signIn` | `account, holdsRecords, decisions?, counted?` | §7.10. Throws while a sign-out is open (`beginSignOut`, below). With `session` in place of `account` it is the browser's (Steps of a shared store, below) | `{complete, due: [{kind, product, count, counted}]}` |
+| `cancelSignIn` | `account` (or `session`, the browser's, below) | §7.10: clears `pendingSignIn` when it names `account` and leaves another account's as it was; the anon replica stays active with its work. Throws while the active replica is not `anon`: a completed sign-in leaves nothing to cancel | `{credential: account}`, the credential the caller deletes, whichever sign-in is pending |
+| `signOut` | `choice?` (`keep` or `discard`), `counted?`, and of an open sign-out `holder`, `cleanup?`, `knownSession?` (below) | §7.10 | `{complete, unsent, ready, sent, counted, pending?, refused?}`, the last two where there are any |
 | `discardUnsent` | `replica` | §7.10 | `null` |
 | `reidentify` | — | §7.11 | `null`; the instance takes the next actor |
 | `epochChange` | `epoch` | §7.5 step 1 | `null` |
@@ -902,6 +941,42 @@ Expect: `{returns, device, ended, telemetry?, events?}`.
 | `view` | `scope, withHeld` | §7.6 | `{records, capCount}` |
 
 A response is `{status, body}`, as the reference server answers it (§9.3, §9.4).
+
+#### Steps of a shared store
+
+In a vector that carries `shared: true` the steps above also do what engine.md §2.5 A shared store asks. Seven more
+steps, of any vector, run a sign-out's session, the browser's session and the active binding. These are pure steps of
+the JS reference (`reference/client/shared-store.js`, `signout-session.js`, `session.js`); the web's engine keeps its own
+forms of them, and rows of its own shape, until it runs the client library.
+
+- `push` numbers nothing and answers `null` while the store holds the sender back: the build's upgrade stop
+  (`DeviceMeta.upgradeStop` naming the step's `appVersion` and the registry's `version`), an open sign-out past its
+  flush (`DeviceMeta.signOut` at `decision`, or at `flush` with `deviceNow ≥ deadline`), or the server's wait
+  (`deviceNow < ReplicaMeta.pushRetryAt`). `pull` answers `null` under the upgrade stop alone.
+- A `pushResponse`, a `pullResponse` and a `hello` whose answer is the server's `426` with `error:
+  'upgrade-required'` apply nothing, store the stop and answer `{stopped: 'upgrade'}`; so does a `200` `hello` of
+  this registry whose `minSchema` is above the registry's `version`. A `426` with any other body is a failure like
+  any other and stores nothing, and a `minSchema` under another status is no verdict.
+- A `pushResponse` stores the server's wait: for a `503` with `retryAfterMs`, and for a `200` served as the
+  replica's account with `retry.retryAfterMs`, `pushRetryAt` becomes the greater of itself and `deviceNow` plus that
+  wait. A wait of zero stores nothing.
+
+| op | args | spec | returns |
+|---|---|---|---|
+| `beginSignOut` | `holder`, `online?` (default true) | §7.10 Sign-out step 1: releases every held entry of the active replica and opens the sign-out as `DeviceMeta.signOut`: `{holder, phase: 'flush', deadline: deviceNow + SIGNOUT_FLUSH_MS}`, or `{holder, phase: 'decision'}` offline. Throws while the active replica is not `bound`, or a sign-out is open | `null` |
+| `flushSignOut` | — | the flush ends, `phase := 'decision'` with no `deadline`, at `deviceNow ≥ deadline` or once the active replica holds no `ready` or `sent` entry | the phase the open sign-out is in then, or `null` with none open |
+| `signOut` | `holder?`, `choice?`, `counted?`, `cleanup?`, `knownSession?` | §7.10: the question or the finish of the sign-out `holder` began, or, with no `holder`, of one no row holds. Throws when the open sign-out is not that one: another holder's, one a Cancel ended, or one open where the step names none. The question ends the flush. A finish closes the sign-out, deleting its row, owes the session of the account its end where the store keeps one (`session.state := 'owed'`), and with `cleanup`, a token, writes `DeviceMeta.cleanupOwed = {account, token}` in the same transaction. With `knownSession`, a store whose session is another by now changes nothing | as `signOut` above; `{complete: false}` alone for a `knownSession` that no longer stands |
+| `cancelSignOut` | `holder?` | §7.10 Cancel: the open sign-out's row goes, and the replica stays bound with its released holds released. With `holder`, only that holder's sign-out ends: what an instance does that finds the holder gone | `true` iff a sign-out ended |
+| `clearCleanup` | `token` | the cleanup a finish recorded is done: `cleanupOwed` goes when it carries `token`, and one a later finish recorded stays | `true` iff it went |
+| `hearSession` | `read` (`{id, account, pushedReplica}` or null), `since?` | the browser's (§2.5 `DeviceMeta.session`, §9.1): what a read of the account found, `since` being the session the store knew as the read was asked (default: the one it knows now). The store keeps the session read as `held`, unless the person ended that one here. A bound replica is `authPaused` unless the session read is of its account; an `anon` one stays as it is under a session and unpauses with none. A store bound to the session's account that neither holds nor let go of `pushedReplica` writes `storeCleared: {account}` and emits `sync-store-cleared`, once | `false`, changing nothing, for a read another instance overtook: the store knows another session than `read` and either knew another than `since` or still owes one its end; else `true` |
+| `signIn` | `session, holdsRecords, decisions?, counted?, asks?` (default true) | the browser's sign-in, as the account of the session `session`. A store that does not hold that session as `held` binds nothing. Throws while a sign-out is open or another account is bound. With `asks: false`, a sign-in its answers leave incomplete binds with every product taken as holding no records, so the work joins whole. It never leaves `pendingSignIn` | `{complete: false, superseded: true}`; `{complete: true, due: []}` for a store bound to that account already; else as `signIn` above |
+| `cancelSignIn` | `session` | the browser's Cancel: the session `session` is `owed` its end | `false`, changing nothing, where the active replica is bound or the store does not hold that session as `held`; else `true` |
+| `endSession` | `session` | §7.10 Credentials: the server answered the end of `session`; where the store owed it, `session.state := 'ended'`, and an active `anon` replica unpauses | `null` |
+| `binding` | — | §7.12 `activeBinding()` | `{handle, account}`: the active replica's handle, the id it was created with (in a vector, the id it has in the input device, or the one a step made it with), which a re-identify leaves alone, and the account it is bound to, or null |
+
+A store that keeps a session also keeps `DeviceMeta.formerReplicas`: after every step, the ids its replicas held
+before the step and hold no longer (one a re-identify replaced, a removed replica's) are appended, and the latest 32
+are kept.
 
 `engineStart` releases the held entries of every replica and takes the next actor; it waits, in memory, for a 200
 hello that names the registry before `push` or `pull` sends (§2.4). `backupGuard` is the
@@ -1234,6 +1309,22 @@ authentication without changing the epoch or ending owed work.
   sent entries: a sent entry answered in the same response recovers through its own result and must
   carry the new stamps by then.
 
+### refusal/server-wait.json, refusal/upgrade.json
+
+Both run a shared store (`shared: true`), with answers written by hand in the server's shapes. `server-wait.json`: a
+`503`'s and a `retry`'s wait stored as `pushRetryAt` and obeyed by `push`, through an engine start too; the longer of
+two waits standing; a wait of zero, a `503` with none, a pull's `503` and a `retry` served as another account storing
+nothing. `upgrade.json`: the stop a `426 upgrade-required` stores from a push, a pull or a hello's `minSchema`, which
+then holds `push` and `pull`; a bare `426`, a `minSchema` under another status and a hello of another registry storing
+none; and the stop holding the build it names and no other, replaced by the stop another build hears.
+
+### refusal/undecodable.json
+
+Devices with one stored row replaced by a body its type does not read (Client steps, above): a confirmed row, a
+staged row, a spent id and a cursor record each forget their scope and leave the others; unsent work of a forgotten
+scope stays, is drawn over nothing and is sent; an outbox entry, a replica's meta, a reversible act of an unknown
+version and a dormant replica's entry each stop the whole store.
+
 ### write/map.json
 
 Command results with the server's write map:
@@ -1252,12 +1343,25 @@ without predictions and partially restored receipts in both reconnect orders.
 One case carries a `renameDeviceKeys` table over device rows an act wrote and journaled, keyed by the called run: rows
 move, two rows moving to one key leave it to the first by key, a dropped row goes, a row already under a key one moves
 to stays, and the journal follows each moved row and loses the rows that went. A key the product declares no row for is
-each engine's own test, not a case here: the result rolls back, but the Swift store records the response's clock sample in
-a transaction of its own before the results and keeps it, while the JS runner takes back the whole step, so no one
-device state holds for every runner.
+a case of `write/push-answers.json`.
 
 `probe.adopt` resolves a tag, a type that `mark`'s key and `link`'s key parts name, so
 `write/references.json` rewrites key parts through a write map.
+
+### write/push-answers.json
+
+A product's push-result hook, answered from the vector's `pushAnswers` table. The hook reads each result in the
+transaction that applies it: the rows it answers land with an `ok` or a refusal, a result that answers no sent entry
+asks none, and a notice it dismisses takes `dismissed`. Under a changed epoch with no older acknowledgement kept, the
+one recovery transaction asks it of every successful result, with the answer's epoch, before the epoch changes; with
+an older acknowledgement kept the results are discarded and nothing is asked (§7.4).
+
+An answer the engine cannot apply, a row under a key the product declares none for, fails the transaction that asked
+it and no other. The answer's check and its clock sample are a transaction of their own, committed before any result,
+and each result after it is one more: the step answers `{failed: 'hook'}`, the results before the failed one stay
+recorded, its entry stays `sent` and `ackThrough` has not moved, so the next `push` sends it again. Under a changed
+epoch the recovery is one transaction, so nothing of the results is recorded and the epoch stands. The last case is
+the write map's key hook (`renameDeviceKeys`) moving a row to such a key, which fails the same way.
 
 ### write/references.json
 
@@ -1341,6 +1445,29 @@ the governor mappings. A `creation` leaf is never renamed.
 - `events` (§7.12): a completed sign-in into a dormant or a new replica, a finished sign-out, and a
   fork-guard re-identify at start each announce `activeReplicaChanged` once; a re-identify at start
   announces only the active replica's.
+
+### lineage/signout-session.json
+
+A sign-out as the session §7.10 makes it, in a shared store: `beginSignOut` opens it, the sender flushes until the
+deadline or until nothing is ready or sent, the question ends the flush, and the finish or a Cancel closes it. While it
+is open no second one opens and no sign-in passes; from its decision on `push` numbers nothing. Nothing resumes an open
+sign-out: it stands through an `engineStart`, deadline and all, until an instance that finds its holder gone ends it
+as a Cancel does (`cancelSignOut` with `holder`), which leaves the account signed in. A finish may record the cleanup
+its caller owes the device (`cleanup`), cleared by its token.
+
+### lineage/session.json
+
+The browser's own: a store that keeps the session a read of the account found, by its id. The cases are a read heard
+and one overtaken; the pause of a bound replica under no session or another account's and its resume; a sign-in by
+session that binds, is superseded, asks again or joins changed work whole; a Cancel that owes the session its end, and
+the answered end; a finish that owes it; a finish for a session the store no longer knows; and a cleared store told
+once, with the ids the store let go.
+
+### lineage/binding.json
+
+`binding` before and after each change §7.12 names: a re-identify keeps it; the sign-in that binds the `anon` replica
+in place changes its account and keeps its handle; a sign-out changes it, and the dormant replica bound again has its
+own back; a replica made after a Discard has a handle of its own.
 
 ### pull/pages.json
 

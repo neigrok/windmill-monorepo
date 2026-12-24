@@ -176,5 +176,11 @@ fun main(args: Array<String>) {
     val paths = corpus.clientPaths
     val supported = paths.filter { it in handlers }
     println("client corpus: ${supported.size}/${paths.size} files, ${supported.sumOf { corpus.vectors(it).size }}/${paths.sumOf { corpus.vectors(it).size }} vectors")
-    corpus.run(handlers, if (args.getOrNull(1) == "--subset") supported else paths)
+    if (args.getOrNull(1) == "--subset") {
+        corpus.run(handlers, supported)
+        return
+    }
+
+    corpus.run(handlers, paths, ClientCorpus.pending)
+    for ((path, reason) in ClientCorpus.pending) println("pending $path: $reason")
 }
