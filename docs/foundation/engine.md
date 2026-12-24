@@ -2472,6 +2472,14 @@ portal's, is a failure like any other, and a `426` at the socket's upgrade prove
 opens again after the backoff while the pull the failed open runs hears the server's verdict. The web
 engine stops on any `426`.
 
+**A start with nobody present.** A process the system starts with no person before it, a job that sends what
+is left or a set logged from a notification, is in the background from its birth (§7.3 defines leaving). Its
+engine start is any other: it releases every held entry, says hello, the sender sends what the replica owes
+and the puller makes its start's run, once. It opens no live socket, and none of the puller's timers run
+(§7.9). So once nothing is in flight it is at rest, and its host MAY end the process: what the replica still
+owes is in the durable queue, and a later start sends it (§7.4). A person who then comes makes it a return to
+the foreground.
+
 1. Update the offset (§10.4) before observing any stamp. A null `serverEpoch` takes the response
    epoch, with no epoch change: a replica holds no acked entry while its `serverEpoch` is null (§7.4),
    so none is passed over. A response epoch ≠ a non-null `serverEpoch` triggers an **epoch change**
@@ -2672,7 +2680,9 @@ capCount(t) = |{ id : visible(stored(t, id)) }|
 - Unknown fields, and rows of unknown types, are preserved and ignored: a row of an unknown type is
   never visible, and a record of a type with life is visible only while alive.
 - A pending delta draws only the fields and texts its type declares: one it does not declare, which a write
-  queued under another registry may hold, is never drawn, so it never meets the one a confirmed row keeps.
+  queued under another registry may hold, is never drawn, so it never meets the one a confirmed row keeps. A
+  value of a ranked field at a rank its registry does not declare is kept the same way, pushed as it was
+  committed and never drawn.
 - Appendix A may add a product view rule (A.2).
 
 **A product's notices.** A client reads one product's notices (D-17), observable and published again whenever a
@@ -3175,6 +3185,14 @@ own order (**One sign-in over several stores**, below).
   4. **Cancel.** The seat lets the sign-in go first: `pendingSignIn` and the credential go, then a store a run cut short had
      bound signs out with Keep. A Cancel cut short is so a sign-out cut short, and no start goes on with it. Every other
      store keeps its work as it was.
+- **One account change over Android's stores** (§2.4 One registry a product). Android keeps one session credential and
+  three stores in their one order (§2.4): roadmap's, the **seat**, then journal's and gym's. A change over them is the
+  iPhone's, step for step, in that order: the seat binds last at a sign-in, leaves first at a sign-out and alone holds
+  `pendingSignIn`.
+- **The order is an argument.** Which store takes which request next follows from where each store stands (the state and
+  account of its active replica, its `pendingSignIn` or its `session`, a sign-out's phase) and from the order its host
+  keeps: the browser's, the iPhone's or Android's. An engine that serves more than one host takes that order as an
+  argument and holds none of its own, so a change cut short after any store goes on from where the stores stand.
 
 Then, in one local transaction:
 1. **Discard.** For each decision answered discard, the entries it covers end `discarded`, deletes
@@ -3256,6 +3274,7 @@ Then, in one local transaction:
   them. Every store is read again before the first leaves, so a Discard that must ask again leaves them all as they were.
   Then the seat leaves, the credential goes, and the others follow; one whose work changed since that read keeps it. One a
   death or a failure left bound leaves with Keep before the next launch or account change reads it.
+  Android's sign-out is the iPhone's, over its own order (**One account change over Android's stores**, above).
 - **Credentials.** The engine keeps an account's credential only while the account is bound or its
   sign-in is pending (`pendingSignIn`). Engine start deletes every other stored credential, so a
   deletion a finished sign-out did not reach (a process death after its transaction) is retried

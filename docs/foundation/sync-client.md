@@ -14,8 +14,9 @@ that move.
 crosses between it and a host, who holds the state, what a host keeps, how it is proven, and the day the web
 moves onto it.
 
-The web is the first host. The iPhone and Android hosts are described only as far as the boundary must
-hold for them (§5.4, §6); they are not designed here.
+The web is the first host. Android is the second, and its host is written in Rust: `android.md`, on the
+branch `android/plan`, designs it, and Appendix R answers what it asked of this document. A phone's host is
+described here only as far as the boundary must hold for it (§5.4, §6).
 
 **Not here:** What a replica does lives in [engine.md](engine.md): the local store (§2.5), what clients
 join (§3.4), the client algorithms (§7), the machines (§8), the wire (§9) and the clocks (§10). This
@@ -110,8 +111,14 @@ A host makes five calls. They are named for where they run, because that is what
 | `decide(call, slice)` | in the instance's queue, inside the writer's transaction | one request with its arguments, and the rows loaded for it | `Decided`, `Lacks`, `Refused` or `Corrupt` | One decision is one transaction: it reads and writes the same snapshot (engine.md §2.5). |
 | `read(query, slice)` | inside a read transaction, or the writer's | one query, the instance if it asks after it (`freshness`, `pulledSinceStart`, `status`), and the rows loaded for it | the records, or `Lacks` | A read has no batch and answers no instance, so it needs neither the writer nor the queue, and cannot write. |
 
-Every call is synchronous, takes bytes and answers bytes, and holds no lock: a `Replica` has no method
-that takes `&mut self`.
+Every call is synchronous and holds no lock: a `Replica` has no method that takes `&mut self`.
+
+**The calls are the library's own types.** Each is a public method over them,
+`Replica::decide(&self, call: &Call, slice: &Slice) -> Decision`, and likewise `prepare`, `read` and `mint`. A
+host written in Rust (§5.4) makes them as they are: it packs no frame, and a `Lacks` never leaves the language.
+`door.rs` is the byte form of exactly these five and of nothing more (§7.2): it reads a frame into the same
+`Call`, makes the same call and writes the same `Decision`. A host in another language, the web, has the door
+and nothing else. C-4 holds for both: the replica calls nobody.
 
 ### §3.3 A call's arguments
 
@@ -122,7 +129,7 @@ written specification:
 | Argument | What it is | Where the host gets it |
 |---|---|---|
 | `request` | One of the closed list of §3.7. | The product's gesture, or a step an outcome's `next` named. |
-| `moment` | The clock readings `{wall, mono, boot}` (engine.md §10.4). Read once for a decision. | The platform's clocks. |
+| `moment` | The clock readings `{wall, mono, boot}` (engine.md §10.4). Read once for a decision. | The platform's clocks. `mono` is the one that counts sleep where the platform has it, since a clock that stands still makes every sleep a jump (engine.md §10.4). `boot` is any value that changes with each start of the machine: on Android the system's boot count. |
 | `ids`, `actors`, `forkGuards` | The replica ids, actors and fork guards the decision may take, in order. | `mint`, from the platform's CSPRNG. |
 | `draws` | Random bytes. A draw below an alphabet's length takes a byte by rejection, so a corpus draw, an index below that length, is the same byte. | The platform's CSPRNG: 64 bytes cover every ordinary call. |
 | `instance` | The engine instance's value (§4). | The host's own variable, in its queue's turn. |
@@ -178,8 +185,11 @@ pub struct Next {
   - `wake` gives each timer of a closed list the monotonic instant it fires at, or disarms it: the sender,
     the puller, the hello, the holds, the reconcile, the live fallback (which also pulls a doubted scope
     again), the cleanup, a sign-out's flush, and the leaving of a hidden tab, which leaves after
-    `LEAVE_DEBOUNCE_MS` if no other tab is visible. A deadline on the wall clock (`releaseAt`, `pushRetryAt`)
-    is compared again when its timer fires, and armed again if it has not come.
+    `LEAVE_DEBOUNCE_MS` if no other tab is visible. A timer MAY be reported late by any time: a process the
+    system froze fires every timer late and several at once. So whatever hears one compares its deadline with
+    `moment` again and arms it anew if it has not come, a deadline on the monotonic clock as one on the wall
+    clock (`releaseAt`, `pushRetryAt`). After a host says it is in front again, `next` names every timer of the
+    list anew (§3.7), so a host needs no word for "look at them all".
 - **`Lacks`** names what the evaluation could not go on without.
 - **`Refused`** is an expected refusal with its code (a commit engine.md §7.1 turns away, a request made
   under a binding that no longer stands). Nothing is written.
@@ -277,12 +287,24 @@ left.
 
 | The law's hook | The question |
 |---|---|
-| `onPushResult` and its `PushAnswer` (engine.md §2.5) | The results of one batch, in order, with the product's device rows. The answer is the rows' edits and the notices each result dismisses. A result whose write map moves device rows ends the list. |
+| `onPushResult` and its `PushAnswer` (engine.md §2.5) | The results of one batch, in order, with the product's device rows of the kinds its hook reads. The answer is the rows' edits and the notices each result dismisses. A result whose write map moves device rows ends the list. |
 | `rewriteDeviceValue`, `renameDeviceKey`, `mergeDeviceRow` (engine.md §7.7 step 1) | For one joined record, in the law's order: every value to rewrite; then every key to rename; then, for each key that rows meet on, the kept row and the moved ones in order. Three rounds for a joined record, whatever its rows. |
 | `adoptDeviceRows`, the pending device-row keys and the rows that end with a sign-out (engine.md §7.10) | One question each, answered as data. |
 | `liveHint` (engine.md §7.4, Appendix A) | No question: the host reads the product's view and passes the boolean with the failure it reports to `prepare`. |
 
 Asked one call at a time, an answer of 64 results takes 65 rounds (Appendix T). As a list it takes one.
+
+**A question carries the device rows of named kinds.** A device row can hold a photo of several megabytes
+(engine.md Appendix A: `picture:<id>`, `chatDrafts:<T>`), and a question that carried every row of a product
+would carry it through each batch of results. So a hook names, where its product registers it, the kinds of
+device row it reads, which are the device rows its registry declares (engine.md §2.4), and its question carries
+those and no others. A reader asks for one kind too. A row is found by its kind through a search key (§6.1),
+since a `keyPattern` is no range of keys. No decision but a photo's own loads such a body, and a sign-in or a
+sign-out that counts pending work (engine.md §7.10).
+
+**A host written in Rust asks itself.** Its product's hooks are its own functions: between two evaluations it
+calls them in the same transaction, and they read through `read` (§5.4). The question and its answer are the
+same values, so the corpus's answers serve both hosts.
 
 **Functions read.** The read-and-commit function, an act's prepare and its segments (engine.md §7.1) read
 the store and return a gesture. The condition under which a product dismisses notices reads it and answers
@@ -292,11 +314,11 @@ yes or no. They run in the host, inside the writer's transaction, before the one
   transaction's slice. They are what the web's kit reads today through its `Views` and the engine's
   `readMetadata`: a record by type and id, as drawn, stored or confirmed (with its `seq`, `rc` and `ru`); the
   visible records of a type; the records that refer to one; whether a type has room under its cap (INV-8);
-  where an anchor puts a record (D-25); a spent id's `born` and `seq`; the product's device rows; the scope's
-  queued commands and the unsent gestures that write a record; whether its first pull is complete, its
-  checkpoint and its freshness. Every answer's head carries the replica's id, the binding, the actor, whether
-  the replica is anonymous and the commit's `now`. All but the visible records of a type are keys and short
-  ranges (§6.1).
+  where an anchor puts a record (D-25); a spent id's `born` and `seq`; the product's device rows of a kind;
+  the scope's queued commands and the unsent gestures that write a record; whether its first pull is complete,
+  its checkpoint and its freshness. Every answer's head carries the replica's id, the binding, the actor,
+  whether the replica is anonymous and the commit's `now`. All but the visible records of a type are keys and
+  short ranges (§6.1).
 - **The act so far is an argument.** A segment reads through every segment before it (engine.md §7.1). The
   host passes the gestures returned so far with each query, and `read` evaluates them over the slice before it
   answers. Nothing tentative is written, so a refused act has nothing to roll back. A read through a segment
@@ -331,7 +353,7 @@ The lists are closed enums. A request that is one corpus client step has that st
 | `decide`, steps a `next` names | a batch of push results, a hello heard, one chunk of a page with the rows it takes, one settling slice, a frame, `releaseJoined` |
 | `decide`, for the proof | `seedDevice`: a canonical device written through the batch, into an empty store only (§9) |
 | `read` | the queries of §3.6; `view` (drawn, stored), `notices`, `subscriptions`, `undoOffers`, `readInverseResult`, `anonCount`, `anonymousRecords`, `hasReplicaOf`, the sign-in questions and the sign-out counts, `freshness`, `pulledSinceStart`, `status`, `due`, `device` (the canonical device) |
-| `prepare` | a push, pull or hello answered (status and body), a live frame, the socket opened or closed, a transport failure with `liveHint`, a timer that fired, a step that did not commit, what another tab said (engine.md §7.8), what `due` answered, and what the page saw: visible, online, leaving, restored, leader or not |
+| `prepare` | a push, pull or hello answered (status and body), a live frame, the socket opened or closed, a transport failure with `liveHint`, a timer that fired, a step that did not commit, what another tab said (engine.md §7.8), what `due` answered, and what the page or the app saw: visible, online, leaving, restored, leader or not |
 
 A decision names its own wakes: a commit its hold's deadline; a release, a numbering and a batch of results
 the next hold and whether a push is due. What another tab wrote, a tab learns from `due`: a `read` of the first
@@ -340,6 +362,23 @@ hold, the sender's next entry and `pushRetryAt`, made when a `changed` arrives. 
 because another one wrote. A chunk takes the rows its request names, and the host sizes it from how long its
 last chunk held the writer: engine.md §2.5 leaves the count to the implementation.
 `dismiss` takes one notice or several.
+
+**What a store owes.** `due` also answers two things for a host that must know them without the writer: whether
+anything stands held, ready, or sent without an answer in the replica that may send now, by three limited ranges
+over the standing keys (§6.1); and whether the engine is at rest, which is nothing in flight and no timer armed
+but the sender's. For the second it takes the instance, as `status` does. A `next` carries no such flag: it says
+what to do now, and what is owed is a fact of the store.
+
+**Where there is one instance.** A phone has no tabs, so its host says two of the page's words and no others.
+*Behind* is `leaving`, said at the process's stop, which engine.md §7.3 names as leaving for a phone; `hidden` and
+`LEAVE_DEBOUNCE_MS` are a tab's. The `next` it answers runs `releaseAll`, then the one push of what is ready,
+and closes the live socket, in that order (engine.md §7.3, §7.5). *In front* is `visible`: the puller pulls every
+subscribed scope, the socket opens and every timer is named anew (engine.md §7.5, §7.9).
+
+**Nobody present.** A process the system starts with no person before it, a job that sends what is left or a
+set logged from a notification, says so to `engineStart`, as an argument (§5.4). What such a start does is
+engine.md §7.5's: it says hello, sends what it owes, pulls once and opens no socket. The host ends the process
+when `due` says the engine is at rest, and asks the system for another start if the store still owes.
 
 **Six the browser's engine made alone.** engine.md §2.5 names each with its stored form and the corpus
 runs each: the law's own pull request, first in the build order (L-5). An account's closure is the shell's (§4).
@@ -373,7 +412,7 @@ in-memory state; none of it is a copy of the store.
 |---|---|---|---|
 | `actor` | this engine instance's actor | `actor` | D-2 |
 | `binding` | the binding the value was made under | what `activeBinding()` answered | §7.12 |
-| `presence` | visible, online, reachable, leader, leaving, and whether another tab is visible: what the host last reported | `visible`, `online`, `unreachable`, the leadership and its `anyVisible()` | §7.4, §7.8 |
+| `presence` | visible, online, reachable, leader, leaving, whether another tab is visible, and whether anybody is present: what the host last reported | `visible`, `online`, `unreachable`, the leadership and its `anyVisible()` | §7.4, §7.8 |
 | `open` | the trees this tab holds open, each with its holders, and those the other tabs hold | `openings`, `openScopes`, `peerScopes` | §7.8, §7.9 |
 | `sender` | the local ids of the entries in the push that is out, its backoff, the limit a too-large push set, the hello's retry | `sending`, `wait`, `pushLimit`, `helloRetryAt` | §7.4 |
 | `puller` | its backoff, the scopes to pull, those to pull alone, those in flight and the frames that wait for them, those pulled to their head since the start, whether the last pull was a batch | `pullWait`, `pullDirty`, `repullSolo`, `pullInFlight`, `deferredFrames`, `pulledWhole`, `batchPulledLast` | §7.5, §7.7, §7.9 |
@@ -422,12 +461,13 @@ grew its memory past `MODULE_MEMORY_MAX`, since a module's memory never shrinks.
 | `sync_core` | As today, plus what §5.2 moves in. | `base64`, `ryu-js`, `sha2` |
 | `sync_replica` | The replica: its model, its decisions, its views, its calls and the door that carries them as bytes. | `sync_core` |
 | `sync_replica_wasm` | The web's binding: `#[wasm_bindgen]` delegations to the door. No logic. | `sync_replica`, `wasm-bindgen` |
-| `sync_replica_ffi` (later) | The phones' binding: UniFFI delegations to the door (§5.4). | `sync_replica`, `uniffi` |
-| `sync_conformance` | Gains `replica/`: the in-memory host, the client-step runner, the differential and the simulator (§9). | every crate, as today |
+| `sync_replica_sqlite` (android.md, its step 7) | A phone's host, in Rust (§5.4): one SQLite file, the loop of §3.5 inside one transaction, the readers it lends a product's functions, and what changed. It names no product, no screen and no binding. | `sync_core`, `sync_replica`, `rusqlite`, and `getrandom` for its random bytes |
+| `sync_conformance` | Gains `replica/`: the in-memory host, the client-step runner, which takes its host as a parameter, the differential and the simulator (§9). | every crate, as today |
 
 `check-dependencies.sh` gains these crates and edges. `sync_replica` MUST NOT depend on `sync_server`,
-`sync_memory`, `sync_postgres` or `sync_http`, and takes no crate from outside the workspace. Only a
-binding crate may name `wasm-bindgen` or `uniffi`.
+`sync_memory`, `sync_postgres` or `sync_http`, and takes no crate from outside the workspace. Only
+`sync_replica_wasm` may name `wasm-bindgen`, and only `sync_replica_sqlite` may name `rusqlite` and `getrandom`.
+No crate here names `uniffi`: a phone's binding stands above its products, in `packages/device` (android.md §3).
 
 ```
 packages/sync/crates/replica/src/
@@ -488,23 +528,31 @@ lint whole.
    its generator.
 
 What is generated is pinned: each generator at an exact version, and the same version of its CLI. The
-generated `unsafe` is the generator's, reviewed when the pin moves.
+generated `unsafe` is the generator's, reviewed when the pin moves. `sync_replica_sqlite` is no binding: it is
+ordinary safe Rust, and the `unsafe` of `rusqlite` is that crate's own, reviewed when its pin moves.
 
-### §5.4 Swift and Kotlin, later
+### §5.4 A phone's host
 
-The boundary holds for a phone without change, which is why it has this shape:
+Android is built on the replica from its first line (android.md), and its host is Rust: `sync_replica_sqlite`.
+So nothing of a decision crosses a language there. What crosses to Kotlin is an act and what a screen shows,
+above the products, and is not this document's.
 
-- **No callbacks,** so none of UniFFI's callback interfaces and the threads they come back on (C-4).
-- **No `&mut self`.** A UniFFI object must be `Send + Sync`. `Replica` is, with no lock, because it is
-  immutable (C-5).
-- **Bytes.** The door's frames are `[Data]` and `List<ByteArray>`. Whether a phone gets generated records
-  instead is decided when that host is built, by a measurement; the door stays.
-- **The loop is the same,** inside one SQLite transaction, where a load is synchronous and nothing is run
-  twice. The iPhone's store already runs load, plan, batch (`apps/ios/Sync/Sources/SyncStore`) over planners
-  that are pure and take the instance as a value.
+- **The calls, not the door.** A host in Rust makes `decide`, `prepare`, `read` and `mint` over the library's
+  types (§3.2). The door stays the web's, and the corpus passes through both (§9).
+- **The loop is the same,** inside one `BEGIN IMMEDIATE`, where a load is synchronous: the host loads what a
+  `Lacks` names and evaluates again. A product's function is a function of the host, reads through `read`, and
+  is never run twice (§3.6).
+- **No callbacks and no `&mut self`,** as on the web (C-4, C-5). `Replica` is `Send + Sync` with no lock,
+  because it is immutable, so a store's writer and its readers share one.
+- **A phone's variant is an argument,** chosen by the host and never a `cfg`, wherever engine.md gives engines
+  different behaviour (L-3): how a sign-in is remembered, the order of an account change over its stores
+  (§12, step 5b), whether anybody is present at a start (§3.7).
+- **The store is the same port** (§6.1): one keyed table of bodies and a side table from each search key to its
+  record, both keyed by the bytes Rust composed.
 
-Where engine.md gives engines different behaviour (L-3), a phone's variant is a request or an argument,
-chosen by the host, never a `cfg`.
+The iPhone keeps its Swift engine. Its store already runs load, plan, batch over planners that are pure and
+take the instance as a value (`apps/ios/Sync/Sources/SyncStore`), so this host would serve it too. Whether it
+moves is the owner's (Q-2). A binding of the door for a host written in Swift or Kotlin is rejected (X-13).
 
 ## §6 What the host keeps
 
@@ -520,6 +568,13 @@ chosen by the host, never a `cfg`.
 | **Product code** | Answer §3.6's questions, and lend a product's function its readers. | The hooks a product registers with its session (`session.js`), as today. |
 | **Wake-ups** | Arm each timer a `next` names and report when it fires; report visibility, connectivity and leaving. | The timers and page-lifecycle handlers of `engine.js`, without their conditions. A phone adds its background tasks here. |
 | **Credentials** | Nothing: a request's credentials are the transport's. | The browser's session (engine.md §9.1). A phone's keychain. |
+| **The fork guard's copy** | Read at the start and given to `engineStart`; written when the transaction that made a new guard has committed, and not before. | None: the web runs no fork guard (engine.md §2.5). A phone keeps a file outside every backup. |
+
+**The fork guard is written in the store first.** Its copy is a file outside the store and cannot commit with
+it (engine.md §7.11). The transaction that mints a guard, at a first launch or with a re-identify, commits, and
+the host writes the copy after it: nothing outside the store is written for a decision that did not commit
+(§3.5). A process killed between the two finds them different at its next start, re-identifies once more and
+loses nothing, since every `sent` entry is `ready` again and is numbered anew.
 
 ### §6.1 The store and its keys
 
@@ -537,9 +592,18 @@ port over one keyed table and a side table from each search key to its record's 
 which a re-identify leaves alone (engine.md §2.5, §7.11). A handle is the id its replica was created with, and
 it is never given to another replica (L-3). A key's parts are strings and whole numbers: IndexedDB stores a
 record whose search key it cannot hold and drops that key without a word. A number orders before a text, and a
-text part orders by its UTF-8 bytes in every store, as the law orders ids: IndexedDB orders a string by its
-UTF-16 code units, which is another order past the basic plane, so the web's store port must keep a text part in
-a form that orders by its bytes (step 9). A limited range must end at the same record in every host.
+text part orders by its UTF-8 bytes in every store, as the law orders ids. A limited range must end at the same
+record in every host.
+
+**A key is its bytes.** `sync_replica` gives every key and search key one encoding whose bytewise order is that
+order: the table's number; then for each part its kind, a number's below a text's; a number as eight bytes, the
+greatest first; a text as its UTF-8 bytes, with a zero byte written `00 FF` and the part ended by `00`. So a key
+orders before every longer key it begins, and a range is two byte strings. A host stores the bytes and compares
+nothing else. IndexedDB orders a binary key by its bytes, which ends its other order for a string past the basic
+plane, where it compares UTF-16 code units; SQLite orders a `BLOB` the same way. No host encodes or reads a key,
+so there is one implementation and nothing for a second to agree with: unit tests pin the bytes, and over every
+device of the corpora the order of the bytes is the order of the keys (§9.3). The encoding lives in
+`sync_replica`, since no code of the server names a store's key (§5.2).
 
 **Search keys.** A decision that looked for a record by anything but its key would read its scope, and the
 roadmap's registry lets a tree hold 10,000 nodes and 20,000 edges: in Chromium, loading a scope of that size
@@ -637,11 +701,22 @@ rows and, like a notice's position, outside the canonical device.
   this registry keys it. It writes the mark last, so a start cut short begins again. No list or cap is answered
   before it is done.
 - **Bodies do not change,** so nothing is pulled again and nothing queued offline is lost. This is what a phone
-  does on the store of a newer build (engine.md §7.8 Downgrades), and it refuses nobody.
+  does on a store of the layout it knows whose keys a build with another registry made (engine.md §7.8
+  Downgrades), and it refuses nobody.
 - **On the web two builds may hold one store open at once,** and the mark alone would have them undo each other.
   There the IndexedDB version rises with the registry as with the layout, and `versionchange` closes the older tab,
   as engine.md §7.8 does it today for a new store version (step 9). The law's sentence that the registry version
   keys none changes with step 12, where §7.8's line on the store changes.
+
+**A store of a newer layout is refused.** `Replica::layout` is the store's version in every host. A build that
+finds a greater one than its own opens nothing, changes nothing and says that the saved work needs the newer
+app: a body half understood is worse than a store that asks for the newer app. So a newer build that adds a
+member an older one would not read raises the layout. The exception is engine.md §7.8's Downgrades: a record
+that never leaves the device and carries no version, which is a projection, a clock reading and an offset
+sample, gains only keys an older build passes over, and that build drops them when it next writes the record.
+On the web the upgrade already shuts an older bundle out (engine.md §7.8). On Android the case is a developer's
+own, since Google Play gives a phone no older version than it has (android.md §7.2). The mark of the registry
+is another thing: it refuses nobody.
 
 The canonical device (the corpus's `DeviceJson`) is the bodies, without search keys and counts, and with each
 entry's halves joined, so the corpus sees one entry.
@@ -694,7 +769,8 @@ for each request, query and answer, checked against the corpus, which uses every
 A call's argument and its answer are each a list of byte strings, *frames*. Frame 0 is the call (or the
 outcome) as canonical JSON: the request and its arguments, and a directory of the slice (each answered
 selection and the keys found). Every further frame is one body, in the directory's order. A host packs
-and unpacks frames with two small functions and looks inside frame 0 only.
+and unpacks frames with two small functions and looks inside frame 0 only. A key crosses as its bytes (§6.1),
+and a range as two of them, so a host hands each to its store unread; how the frames carry them is step 3c's.
 
 - A body is the canonical JSON (RFC 8785) of its entity, as bytes. A confirmed row's body carries its
   hash, so a digest subtracts without hashing again, as sync-server.md R-3 has it for the server.
@@ -725,16 +801,21 @@ No panic takes a page down, and nothing a person wrote leaves through a failure.
 | A confirmed row, a staged row or a spent id does not decode | The server holds them: the decision resets that scope (engine.md §7.5), and `next` pulls it again. | Applies the batch like any other. | `sync-storage`, once, with the table's name and nothing of the row. |
 | An outbox entry, a meta row or a journal row does not decode, or half an entry is missing | Nothing else holds them: answers `Corrupt` with the table's name. Writes nothing. | Aborts the transaction, stops that store's engine and shows the status. It never drops the store by itself. | The same. |
 | The module traps (a panic compiles to an abort, which a host sees as `RuntimeError: unreachable`) | Nothing: it is gone. | The one wrapper that calls the module catches it, discards the module and builds a fresh one (about 1 ms). The turn fails as a transaction that did not commit: a gesture answers an error, the sender and the puller back off as for a hook that failed (engine.md §7.4). | `sync-replica`, a new operation, with the request's kind and the trap's stack, which holds function indices and no value. |
+| A call panics in a host of the same process (a phone's, §5.4) | Nothing: the stack unwound. `Replica` is immutable, so it is as good as before. | Its one entry catches the panic. The transaction ends with its connection and nothing was adopted, so the instance stays the host's as it was, as after a trap. The turn fails as a transaction that did not commit. Whether the host opens its store again, and what a second panic stops, are its own (android.md D-13). | `sync-replica`, with the request's kind and the panic's file and line. Never its message: C-8 cannot promise what a standard library's message quotes. |
 | A `Lacks` names nothing new | — | As for a trap, but keeps the module. | `sync-replica`, with the request's kind. |
 | A decision passes `ROUNDS_ALARM` | — | Goes on. | `sync-replica`, once, with the kind and the count. |
 | A product's hook or function throws | — | Aborts the transaction, as engine.md §7.4 says for a hook that throws. | `sync-hook`, as today. |
 | The transaction does not commit (quota, a closed database) | — | Nothing was adopted. The host's handling of storage failures is unchanged. | `sync-storage`, as today. |
 
-Three structural points:
+Four structural points:
 
 - **A trapped module is never called again.** In the trial the same instance answered the next call after a
   trap, with whatever its memory then held. So the instance lives in a private field of the wrapper, which
   replaces it before it rethrows, and no other code can reach a module.
+- **The library unwinds as well as it aborts.** The module is built with `panic = "abort"`, the native tests
+  run with `"unwind"`, and a phone's host links the build that unwinds. Nothing in the library depends on which:
+  it holds no lock and no state that a panic could leave half written (C-5), and a call takes the instance by
+  reference, so the one a host holds is never a panicked call's.
 - **A trap loses nothing.** By C-5 there is nothing in the module to lose. The host's instance value is
   the host's, and the transaction did not commit.
 - **Content cannot reach a report.** Rust has no logger: the module's imports are three functions of the
@@ -748,6 +829,11 @@ Three structural points:
 The replica implements the engine for the client role (engine.md §11) when everything below passes in
 CI. §9.1 to §9.5 run through the door, on bytes, natively, so the codec is proven by the same runs. They
 prove the decisions and say nothing of a host's own code, which §9.6 to §9.9 prove.
+
+The client-step runner takes its host as a parameter. The host in memory goes through the door, as the web
+does, and `sync_replica_sqlite` through the calls themselves, as a phone does (§5.4): every vector passes in
+both, so the two forms of a call are held to each other by the corpus. The parameter is the runner's own port, a
+named trait in `sync_conformance` that each host implements there.
 
 ### §9.1 The corpus
 
@@ -785,6 +871,8 @@ engine.md §11.2's properties that are a client's, and the boundary's own:
 - a decision is deterministic: the same call and slice answer the same bytes;
 - a decision evaluated over a larger slice than it needs answers the same batch;
 - every body round-trips through its entity to the same bytes;
+- the order of two keys is the order of their bytes, and a key's bytes begin every longer key that it begins
+  (§6.1);
 - the device is read back from the stored bodies after every step, never from an entity in memory, so a part
   of an entry that changed and was not put is a wrong device;
 - after every vector and every step of the fuzz, each question of §6.1 has one answer, found through the keys
@@ -995,13 +1083,14 @@ claimed and nothing is skipped in silence.
 | 3a | **The replica at rest.** The entities of engine.md §2.5 but the Undo tables, and their stored forms; the slice, the batch and the search keys; the machines; the clock's offset and jump; `Device`, which seeds a store and is read back from it; the memory store; the ledger's `pending`. | `machine/{intent,replica}`, `hlc/{offset,jump}`; §9.3's properties of bodies, slices and search keys over every device of the corpora that decodes and holds no Undo table, the rest counted; 700 vectors pending, and each product's `client.json`. | 1, 2 |
 | 2b | **A core move: one receipt.** `EffectReceipt` and its row receipt into `sync_core`, beside `Slot` and `SlotVersion`: the server's admission writes it and the replica reads it, one type for one wire shape. | The server's suite, unchanged. | 3a |
 | 3b | **The rest of the tables.** The Undo tables of engine.md §2.5 with their search keys, `EffectReceipt` as the core has it, and a body its type does not read, kept as stored under its table's name. | 3a's properties over every device of the corpora, nothing left out. | 2b |
-| 3c | **The replica's door.** The instance, the views, a notice's reading and `dismiss`, the subscription set, the door's codec, `seedDevice` and `device`, the in-memory host, and the frame of the client-step runner: it seeds each vector's device and reads it back, and runs no step. | `view/{drawn,stored}`; every device of the 663 step vectors seeded and read back through the door. | 3b |
-| 4 | **Commit, holds and Undo.** With the client-step runner's table of steps. | 202 of the 663 step vectors; `refs/traversal`, which replaces 3a's bound from both sides on the records a delta refers to; over the corpus, a change of an entry's state alone puts one of its two records and a change of its writing alone the other. | 3c |
-| 5 | **The lifecycle.** Engine start, with the store's mark of the registry its keys were made for and the putting again of §6.1; sign-in, sign-out and its phases, the session, re-identify, epoch change, the fork guard. | 283. A store keyed for another registry, older or newer, answers today's lists and caps once the start is done, and a start cut short begins again. | 4 |
+| 3c | **The replica's calls and their door.** The five calls over the library's own types (§3.2), and the door as their byte form, with a key as its bytes (§6.1); the instance, the views, a notice's reading, its scope's product with it, and `dismiss`, the subscription set, the door's codec, `seedDevice` and `device`, the in-memory host, and the frame of the client-step runner, which takes its host (§9): it seeds each vector's device and reads it back, and runs no step. | `view/{drawn,stored}`; every device of the 663 step vectors seeded and read back through the door; over every device of the corpora the order of a key's bytes is the order of the keys. | 3b |
+| 4 | **Commit, holds and Undo.** With the client-step runner's table of steps, and the law's vector for a rank that a registry does not declare in a queued delta (L-8). | 202 of the 663 step vectors; `refs/traversal`, which replaces 3a's bound from both sides on the records a delta refers to; over the corpus, a change of an entry's state alone puts one of its two records and a change of its writing alone the other. | 3c |
+| 5 | **The lifecycle.** Engine start, told whether anybody is present (§3.7), with the store's mark of the registry its keys were made for and the putting again of §6.1; sign-in, sign-out and its phases, the session, re-identify, epoch change, the fork guard. The device row's search key by its kind, for this step's questions, the first to carry device rows, and for the reader of §3.6. | 283. A store keyed for another registry, older or newer, answers today's lists and caps once the start is done, and a start cut short begins again. No question carries a device row of a kind its hook did not name. | 4 |
+| 5b | **One account change over several stores.** The order of engine.md §7.10 as one pure function in `sync_replica`: from where each store stands, and the order its host names, which is the browser's, the iPhone's or Android's, which store takes which request next. The law's vectors for it, which the reference generates (L-7). | A change cut short after each store goes on from where the stores stand, in each of the three orders. | 5 |
 | 6 | **The sender and recovery.** Numbering, results, the settling of what the cursor already covers, refusal, fold, the write map, restamp, the sender's part of the instance. | 473. | 5 |
 | 7 | **The puller and the live channel.** Pages, chunks, settling in slices, reset, frames, reconciling, doubts, the puller's part of the instance. | All 663; `refusal/pull-faults`. | 6 |
 | 8 | **The whole replica.** The transcripts' client runner, the products' client files, the differential (§9.4), the replay fuzz (§9.5), the canary (§9.8), the latencies. | All seven transcripts, `roadmap` and `journal` `client.json`, a ledger with nothing pending. The replica implements the engine for its role. | 7 |
-| 9 | **The web's module.** `sync_replica_wasm`, its build, §9.9's checks and the store port with §9.6's proof. The port's IndexedDB version rises with the layout and with the registry (§6.1). | The real size, load, memory and gesture against §10. Q-1 is asked here, with the figure. A tab of an older registry is closed by `versionchange` and never writes keys beside a newer one's. | 3c; its gates need 8 |
+| 9 | **The web's module.** `sync_replica_wasm`, its build, §9.9's checks and the store port with §9.6's proof. The port keeps every record under the bytes Rust composed, as binary keys, and its IndexedDB version rises with the layout and with the registry (§6.1). | The real size, load, memory and gesture against §10, the first pull with binary keys among them. Q-1 is asked here, with the figure. A tab of an older registry is closed by `versionchange` and never writes keys beside a newer one's. | 3c; its gates need 8 |
 | 10 | **The web's suite off the engine's memory** (§9.7, step 1). In `web/` only, against today's engine. | The suite is green, reads and writes no engine memory and replaces no method. | — |
 | 11 | **The kit off the reference** (§6.3). In `web/` only, against today's engine. | No file outside `platform/sync` imports the reference; the kit's values claim their corpus files. No product's function reports from inside (§3.6). | — |
 | 11a | **The raw engine out of the web's other tests.** 46 test files outside `test/platform/sync` and 5 hosts beside them reach today's engine: 33 of the 51 open one, and the rest take the suite's fakes or its sign-in. They hold it by its face, and `leading` and the write in `signIn.js`, which stand for them alone, go. The three tools that import the fakes move with them: `tools/local-stack/roadmapBrowser.mjs`, `services/roadmap/tools/web-sync.mjs` and `web/scripts/benchmark-pull-chunks.mjs`. | No file under `web/test` but `face.js` and `mechanisms.test.js` opens an engine itself. | 10, 11 |
@@ -1013,6 +1102,12 @@ reference's functions through the 585 before the law's 78, which are placed by t
 runs one that a later step builds. Step 9 runs beside them once
 step 3c has the door. Steps 2, 10, 11 and 11a are free of the rest, but each touches code another branch owns (the
 server's crate, `web/`), so each lands when that branch is quiet.
+
+**A phone's host is not a step here.** `sync_replica_sqlite` is android.md's step 7, begun once step 3c has the
+calls. With it come the panic's row of §8, a phone's `leaving`, and the law's vectors for a start with nobody
+present (L-6). No step of the web waits for any of it, and none of it changes a type a web step builds:
+`engineStart` is told who is present from step 5, and `due` answers what a store owes and whether its engine
+rests from the step that builds it. Step 5b serves the web as well, which takes it with step 12 or after.
 
 ## §13 Rejected shapes
 
@@ -1056,6 +1151,17 @@ server's crate, `web/`), so each lands when that branch is quiet.
 - **X-12 An act written one segment at a time,** each segment a decision whose writes the next one
   reads. The one hold and the Undo plan are known only after the last segment, so the earlier writes
   would be written again, and a refused segment would need a savepoint, which IndexedDB does not have.
+- **X-13 A host in Swift or Kotlin over the door,** which a crate `sync_replica_ffi` was to serve. The loop of
+  §3.5 would cross a language in both directions several times for one tap, each time with a decision's rows as
+  frames, and a product's rules would be written once more on the far side (android.md §2, its X-1 and X-2). A
+  host in Rust makes the calls as they are, and what its binding carries is an act and what a screen shows.
+- **X-14 A bound in bytes on a selection, or keys with their lengths and no bodies.** A walk that stops before
+  a large body lacks what it must then ask for again, so the bound keeps nothing out. An answer of lengths is a
+  second kind of answer, which a slice would have to tell from a key nobody loaded (§3.5). What keeps a photo out
+  of a decision is that no question and no reader asks for its kind (§3.6).
+- **X-15 A word `awake`, or a flag in `next` that says the engine rests.** Each would say a second time what a
+  host already hears or reads: coming to the front names every timer anew (§3.4), and what a store owes and
+  whether its engine rests is `due`'s (§3.7).
 
 ## §14 Dirty shapes seen
 
@@ -1068,12 +1174,13 @@ Each beside its cleaner alternative. All exist today; this design removes them.
 | What the engine does next lives in a dozen fields and timers of `engine.js`, each with its own condition. | One `Instance` of named parts, and a `next` in every outcome. | §3.4, §4 |
 | The browser's engine stores state that the law's types do not name and the corpus does not run. | The law names it, with vectors, before it is built again. | §3.7, L-5 |
 
-## §15 Open: the law, the owner and a phone's host
+## §15 Open: the law and the owner
 
 ### What the law settles
 
 This design works around none of these. Each is a rule of engine.md with its corpus vectors, written by the
-first pull request of §12.
+first pull request of §12. L-6 to L-8 came after it: their sentences stand in engine.md, and each names the step
+that brings its vectors.
 
 - **L-1 The Rust client** has its place in engine.md §0 and §11: a host that runs the replica is a client
   through it.
@@ -1085,25 +1192,38 @@ first pull request of §12.
 - **L-4 A stored row that does not decode** (§2.5). One the server holds too has its scope forgotten and
   pulled again; one of the device's own stops that store's engine (§8).
 - **L-5 The six of §3.7** have their names, their stored forms and their vectors.
+- **L-6 A start with nobody present** (§7.5) says hello, sends what it owes, pulls once and rests, and opens no
+  socket. Its vectors come with steps 5 and 7 of §12, which build the start and the puller.
+- **L-7 The order of an account change over several stores is an argument** (§7.10): the browser's, the
+  iPhone's, and Android's, which the law names as its third. Its vectors come with step 5b.
+- **L-8 A rank that a registry does not declare,** in a queued delta, is kept and not drawn, like a field it
+  does not declare (§7.6). Its vector comes with step 4, beside `view/declared`.
 
 ### What only the owner can answer
 
 - **Q-1 The module's size.** Asked at step 9 of §12, with the measured figure in place of §10's
   estimate. Nothing before that step depends on the answer. The alternative to accepting it is X-3: the
   web keeps the JS engine and Rust serves the phones only.
-- **Q-2 Which phone follows the web.** Open, and nothing here depends on it. The iPhone's store already
-  runs load, plan and batch, so its host would change least.
+- **Q-2 Which phone follows the web.** Answered on 2026-12-24: Android, built from nothing on the replica, with
+  its host in Rust (android.md). Whether the iPhone moves onto it is open, and nothing here depends on it.
 
-### What a phone's host settles
+## Appendix R: what android.md asked
 
-- **P-1 A member at the top of a body that a newer build wrote.** engine.md §7.8's Downgrades let a newer build
-  add a key to a record that never leaves the device. The replica passes such a key over where the record carries
-  no version, which is a projection, a clock reading and an offset sample, and drops it when it next writes the
-  record. At the top of any other body a member it does not know makes a body its type does not read (engine.md
-  §2.5), and where nothing else holds that record the store stops. Whether an older build should open such a
-  store at all is settled when a phone's host is built. The leaning: the store's layout version refuses the older
-  build, since a body half understood is worse than a store that asks for the newer app. The mark of §6.1 is
-  another thing: it says which registry the keys were made for, and refuses nobody.
+android.md §14 makes ten requests of this document, each complete in itself. Each is answered here, and the
+answer is written in its place above.
+
+| | Asked | Answer | Why, and where |
+|---|---|---|---|
+| RC-1 | A host written in Rust: the five calls public over the library's types, the door as their byte form, `sync_replica_sqlite` in the place of `sync_replica_ffi`, and a client-step runner that takes its host. | Taken, first. | A decision's rows then cross no language on a phone. §3.2, §5.1, §5.4, §9; step 3c. |
+| RC-2 | One encoding of a key to bytes, in `sync_core`, with corpus vectors. | Taken otherwise. | The encoding is `sync_replica`'s, since no code of the server names a store's key, and no host encodes one, so there is nothing for a vector to hold a second implementation to. It ends IndexedDB's other order for strings, so the web's port needs it too. §6.1; steps 3c and 9. |
+| RC-3 | A panic that unwinds: caught at the host's one entry, reported by kind, file and line, the instance dropped. | Taken, one point otherwise. | The instance is kept, as after a trap: a call takes it by reference and only a committed turn adopts another. §8. |
+| RC-4 | Nobody present, as the host's word at a start; and a `next` that says when nothing is left. | Taken, the law first; the second half otherwise. | What such a start does is the law's (L-6, engine.md §7.5). What is left is `due`'s to say, not `next`'s (X-15). §3.7. |
+| RC-5 | `due` answers whether a store owes anything, without the writer. | Taken. | Three limited ranges over keys the store already has. §3.7. |
+| RC-6 | Timers on a machine that sleeps; `mono` counts sleep; `boot` any value that changes with a start; one `awake` for every timer due. | Taken, `awake` otherwise. | Coming to the front names every timer anew, so no new word is needed (X-15). §3.3, §3.4. |
+| RC-7 | Leaving where there is one instance. | Taken. | A phone says `leaving` and `visible`, and never `hidden`; engine.md §7.3 already names its stop as leaving. §3.7. |
+| RC-8 | Three stores and one account: the replica's part and the host's, the host's as one pure function. | Taken, as a step of its own. | The replica's part is each store's own requests and reads; the order across stores is one function, with the order as an argument (L-7). §12, step 5b. |
+| RC-9 | A bound in bytes on a selection, and keys with lengths. | Taken otherwise. | Neither keeps a photo out of a decision (X-14). A question and a reader that name the kinds of device row they read do. §3.6; step 5. |
+| RC-10 | P-1 settled: the store's layout version refuses the older build. The fork guard's order. | Taken, both. | §6.1; §6, the fork guard is written in the store first. |
 
 ## Appendix T: the trial
 
