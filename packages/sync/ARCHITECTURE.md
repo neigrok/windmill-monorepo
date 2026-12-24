@@ -635,8 +635,10 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     text, and `Members`, which reads one strictly: a member its type does not name makes it a body that does not
     decode (engine.md §2.5). `Members::open` passes such a member over, for what engine.md §7.8's Downgrades let a
     newer build add to: a projection here, as `clock` reads a clock reading and an offset sample; the member is
-    not kept, so it goes when its record is next put. `selection` holds `Selection`: keys, a range of keys or a range
-    of search keys, walked in a `Direction` up to a limit. `slice` holds what one transaction loaded (`Slice` of
+    not kept, so it goes when its record is next put. `selection` holds `KeySet`, the records a decision names: keys,
+    a range of keys or a range of search keys. A delete takes a key set, whole. `Selection` is what a read asks: a
+    key set walked in a `Direction` up to a limit, which a delete has no way to write: one that stopped at a limit
+    would take another record once a batch dropped an earlier put. `slice` holds what one transaction loaded (`Slice` of
     `Answered`, with each body it found by its key) and `SliceReader`, which tells a body from a key known absent
     from one not loaded, and keeps every selection a run lacked so that one load brings them all. An answer that
     stopped at its limit says nothing past its last body, and one with a limit of nothing says nothing. `batch`
@@ -644,8 +646,9 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     order they were made, each key put once where its last put stands: a put after a delete of its range stands
     after it. A batch has one way out, `into_writes`, which takes the slice the decision read and leaves out a put
     of a body the slice holds under the same key, unless a delete before it may take the record
-    (`Selection::may_find`). So no entity says that it need not be put, and a batch over no slice writes everything,
-    which is how a store keyed for another registry is put again (sync-client.md §6.1).
+    (`KeySet::may_find`). It takes the slice by value: a slice tells of the store before these writes, so it serves
+    one batch. So no entity says that it need not be put, and a batch over no slice writes everything, which is how
+    a store keyed for another registry is put again (sync-client.md §6.1).
   - `model`: one file per record of engine.md §2.5, each with one codec, its getters and `impl Stored`:
     `device_meta`, `replica_meta` (with the replica machine of §8.2, matched over every event and state), `confirmed_row` (a row of
     a type the registry does not declare is kept and hashed as it came, shown by no view and found by no place),
@@ -704,6 +707,9 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   compared with the corpus's form, every body is put again as the same bytes under the same search keys, a device
   read and put again writes nothing, and each question of sync-client.md §6.1 is asked through the keys and by a
   walk of the raw device, which for the queue is the law's walk of an entry's deltas, predictions and bound targets.
+  Where the corpora are thin a case stands by itself: every pulled scope staged whole, for the counts a staging set
+  keeps; every table walked to each limit from both ends, where a stored key the walk did not reach is not loaded
+  and never absent; a command bound to another id than it was called with, found by both.
   `refs/traversal.json` holds the types and ids an entry is keyed under; it stays pending until step 4 claims it with
   its scopes.
 
