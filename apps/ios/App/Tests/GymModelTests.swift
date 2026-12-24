@@ -24,17 +24,17 @@ import WindmillPlatform
   }
 
   func runtime(failing: GymStoreFault = GymStoreFault(), telemetry: any Telemetry = NoopTelemetry(), transport: any SyncTransport = JournalModelTransport(), drivesLoops: Bool = false,
-               connectivity: SwitchedConnectivity = SwitchedConnectivity(), installation: AiInstallation? = nil) throws -> AppRuntime {
+               connectivity: SwitchedConnectivity = SwitchedConnectivity(), installation: AiInstallation? = nil, gymBinding: GymBinding? = nil) throws -> AppRuntime {
     let store = try Store.inMemory(registry: SyncSchema.registry, crashPoints: CrashPoints { point in
       if failing.point.withLock({ $0 == point }) { throw AppFailure(message: "private injected storage detail") }
     }, deviceHooks: DeviceHooks(commandResultWrites: AppRuntime.commandResultWrites))
     let tokens = InMemoryTokenStore()
-    let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios, drivesLoops: drivesLoops), store: store,
+    let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios, drivesLoops: drivesLoops), bindings: gymBinding.map { [$0] } ?? [], store: store,
                                 transport: transport, tokens: tokens, forkGuard: InMemoryForkGuardStore(),
                                 clock: .system, random: SeededRandomSource(seed: 17), connectivity: connectivity, telemetry: telemetry)
     let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
     return AppRuntime(settings: AppSettings(arguments: ["app", "-server", "http://127.0.0.1:1"], bundle: .tests), engine: engine,
-                      auth: NativeAuth(baseURL: URL(string: "http://127.0.0.1:1")), runner: runner, revocations: InMemoryTokenStore(), telemetry: telemetry, installation: installation ?? AiInstallation(baseURL: URL(string: "http://127.0.0.1:1"), credentials: InstallationMemoryStore(), telemetry: telemetry))
+                      auth: NativeAuth(baseURL: URL(string: "http://127.0.0.1:1")), runner: runner, revocations: InMemoryTokenStore(), telemetry: telemetry, gymBinding: gymBinding ?? GymBinding(), installation: installation ?? AiInstallation(baseURL: URL(string: "http://127.0.0.1:1"), credentials: InstallationMemoryStore(), telemetry: telemetry))
   }
 
   @Test func anonymousGymUsesEngineAndNeverPushes() throws {
@@ -287,6 +287,21 @@ import WindmillPlatform
     #expect(entries.first?.properties == ["method": "GET", "route": "/v1/gym", "operation": "gym_rest", "failure_kind": "http", "status": "408"])
   }
 
+  // A seat change the gym cannot read after leaves Coach no seat, never the one before it, until a read succeeds.
+  @Test func aSeatChangeThatCannotBeReadLeavesNoSeatUntilARead() async throws {
+    let fault = GymStoreFault(), runtime = try runtime(failing: fault)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime), coach = CoachConversation(gym: gym)
+    let seat = gym.seat
+
+    try await runtime.gymBinding.seatWillChange()
+    fault.point.withLock { $0 = .read }
+    await runtime.gymBinding.seatChangeFinished()
+    #expect(gym.readFailed && !gym.accountTransition && gym.seat == GymSeat() && coach.seat == nil)
+
+    fault.point.withLock { $0 = nil }; gym.refresh()
+    #expect(!gym.readFailed && gym.seat == seat && coach.seat == seat.owner && seat.owner != nil)
+  }
+
   @Test func cancelStopsStalledRestWorkAndEmitsNoFailure() async throws {
     let telemetry = TelemetryRecorder(), (rest, _) = try await rest(.stalled, telemetry: telemetry)
     let request = Task { try await rest.request("/v1/gym/threads") }
@@ -297,13 +312,13 @@ import WindmillPlatform
     #expect(rest.tasks.isEmpty && telemetry.entries.withLock { $0.filter { $0.properties["operation"] == "gym_rest" }.isEmpty })
   }
 
-  @Test func aRecordViewsReadOnEveryRenderReportsItsFailureOncePerLaunch() throws {
+  @Test func aReadThatKeepsFailingReportsOncePerLaunch() throws {
     let fault = GymStoreFault(), telemetry = TelemetryRecorder()
     let gym = GymModel(runner: try runtime(failing: fault, telemetry: telemetry).runner, aiServices: .answered(on: []), telemetry: telemetry)
     let reports = { telemetry.entries.withLock { $0.filter { $0.name == "client_error" }.map(\.properties) } }
     #expect(reports().isEmpty)
     fault.point.withLock { $0 = .read }
-    for _ in 0..<3 { #expect(gym.routineProposals.isEmpty) }
+    for _ in 0..<3 { gym.refresh(); #expect(gym.readFailed) }
     #expect(reports() == [["operation": "gym_read", "failure_kind": "unexpected"]])
     for _ in 0..<2 { gym.report("gym_action", AppFailure(message: "private injected storage detail")) }
     #expect(reports() == [["operation": "gym_read", "failure_kind": "unexpected"], ["operation": "gym_action", "failure_kind": "unexpected"],

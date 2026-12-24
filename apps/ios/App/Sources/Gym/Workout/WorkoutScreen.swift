@@ -169,6 +169,7 @@ struct WorkoutScreen: View {
   }
 
   func appear() {
+    coach.follow()
     if workout.sessionId != gym.openSession?.id && gym.openSession != nil { workout.restore() }
     workout.reconcile()
     updateAwake()
@@ -183,7 +184,7 @@ struct WorkoutScreen: View {
   func openCoach() {
     let account = gym.account, session = workout.sessionId
     Task {
-      await coach.activate()
+      coach.activate()
       guard activeSheet == nil, !coaching, !workout.paging, workout.receipt == nil, gym.account == account, workout.sessionId == session,
             workout.session?.isOpen == true else { return }
       _ = coach.fresh(door: "workout")

@@ -10,6 +10,8 @@ import SyncSchema
   weak var gym: GymModel?
   // Coach, whose running turn ends before the seat it runs under is replaced (Coach engine §5).
   weak var coach: GymCoach?
+  // Coach's signed-out conversations, which go to the account with the replica that holds their messages.
+  var adoption: CoachAdoption?
   var changingGym: GymModel?
   var seatChanges = 0
   func seatWillChange() async throws {
@@ -27,13 +29,29 @@ import SyncSchema
     do { try gym.prepareWorkoutAdoption() }
     catch { gym.report("gym_action", error); throw error }
   }
+  // The gym reads its new seat, and the log with it, before the change ends. The seat before is given up first, so a read that
+  // fails leaves the room nobody's, and Coach shut, until one succeeds.
   func seatChangeFinished() async {
     coach?.seatChangeFinished()
     seatChanges -= 1
     guard seatChanges == 0 else { return }
     changingGym?.existingWorkoutActivity?.seatChanging = false
+    settleConversations()
+    changingGym?.seat = GymSeat()
+    changingGym?.refresh()
     changingGym?.replicaChanging = false
     changingGym = nil
+  }
+
+  // Moves the conversations owed to the account this phone is bound to: while its seat is still changing, so Coach reads the
+  // account's only once they are there, and at launch, for a move the last one failed or never reached. A failure is
+  // reported and stays owed, and Coach opens on what the account has here.
+  func settleConversations() {
+    guard let gym = changingGym ?? gym, let engine = gym.runtime?.gymEngine else { return }
+    do {
+      guard let account = try engine.signedInAccount() else { return }
+      try adoption?.settle(for: account)
+    } catch { gym.report("auth_adopt", error) }
   }
 }
 

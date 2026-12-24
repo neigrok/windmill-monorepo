@@ -3,8 +3,17 @@ import XCTest
 extension XCUIElement {
   // XCTest returns once it has sent the keys; the app may still be inserting them when the next tap lands.
   func waitForValue(_ expected: String, timeout: TimeInterval = 10) -> Bool {
-    let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: self)
+    let held = expected.isEmpty ? NSPredicate { _, _ in self.holdsNothing } : NSPredicate(format: "value == %@", expected)
+    let shown = XCTNSPredicateExpectation(predicate: held, object: self)
     return XCTWaiter.wait(for: [shown], timeout: timeout) == .completed
+  }
+
+  // Whether a field is empty: its snapshot then has no value, and on iOS 18 its placeholder for one. Both come from one
+  // snapshot: each reading of an element holds the app, which on a slow Mac still has keys to take.
+  var holdsNothing: Bool {
+    guard let shot = try? snapshot() else { return false }
+    let held = shot.value as? String ?? ""
+    return held.isEmpty || held == shot.placeholderValue
   }
 
   func waitForLabel(_ expected: String, timeout: TimeInterval = 10) -> Bool {
@@ -16,6 +25,28 @@ extension XCUIElement {
   var words: String {
     guard let held = value as? String, !held.isEmpty else { return label }
     return held
+  }
+
+  // Whether a text is drawn, and not only held in the tree: iOS 18's bar holds a title that is taken away and draws nothing
+  // in its place, which leaves its frame of one shade.
+  var isDrawn: Bool {
+    guard let frame = try? snapshot().frame, !frame.isEmpty, let screen = XCUIScreen.main.screenshot().image.cgImage else { return false }
+    let scale = CGFloat(screen.width) / Self.screen.width
+    guard let drawn = screen.cropping(to: frame.applying(CGAffineTransform(scaleX: scale, y: scale))),
+          let context = CGContext(data: nil, width: drawn.width, height: drawn.height, bitsPerComponent: 8, bytesPerRow: drawn.width,
+                                  space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+    context.draw(drawn, in: CGRect(x: 0, y: 0, width: drawn.width, height: drawn.height))
+    guard let shades = context.data else { return false }
+    let shown = UnsafeRawBufferPointer(start: shades, count: drawn.width * drawn.height)
+    return Int(shown.max() ?? 0) - Int(shown.min() ?? 0) > 64
+  }
+
+  // Whether a menu inside a page can be opened. Before iOS 26 XCTest finds no hit point for one, though a tap opens it and
+  // VoiceOver's own hit test finds it, so there it is asked for its place on the screen.
+  func waitForPageMenu(timeout: TimeInterval = 15) -> Bool {
+    if #available(iOS 26.0, *) { return waitForHittable(timeout: timeout) }
+    let placed = NSPredicate { _, _ in (try? self.snapshot()).map { $0.isEnabled && !$0.frame.isEmpty && Self.screen.contains($0.frame) } ?? false }
+    return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: placed, object: self)], timeout: timeout) == .completed
   }
 
   // A tap past the last word of a text whose last line leaves room there, which puts the caret after it.
@@ -53,7 +84,7 @@ extension XCUIApplication {
   // Back from the chat to the screen it was opened from.
   func closeRoadmapCoach(file: StaticString = #filePath, line: UInt = #line) {
     let chat = navigationBars["Coach"]
-    XCTAssertTrue(chat.buttons.firstMatch.waitForHittable(timeout: 10), file: file, line: line)
+    XCTAssertTrue(chat.buttons.firstMatch.waitForHittable(), file: file, line: line)
     chat.buttons.firstMatch.tap()
     XCTAssertTrue(chat.waitForNonExistence(timeout: 10), "the chat closed", file: file, line: line)
   }
@@ -115,7 +146,7 @@ extension XCUIApplication {
     let menu = buttons["room-menu"]
     XCTAssertTrue(menu.waitForHittable(), "the room menu is out of reach", file: file, line: line)
     menu.tap()
-    XCTAssertTrue(youItem.waitForHittable(timeout: 10), "You is out of reach in the room menu", file: file, line: line)
+    XCTAssertTrue(youItem.waitForHittable(), "You is out of reach in the room menu", file: file, line: line)
     youItem.tap()
     XCTAssertTrue(youItem.waitForNonExistence(timeout: 10), "the room menu stays open", file: file, line: line)
   }
@@ -131,7 +162,7 @@ extension XCUIApplication {
   // You closed from its bar, by the system's close button or, before iOS 26, the word.
   func closeYou(file: StaticString = #filePath, line: UInt = #line) {
     let you = navigationBars["You"]
-    XCTAssertTrue(you.buttons["Close"].waitForHittable(timeout: 10), "You has no way to close", file: file, line: line)
+    XCTAssertTrue(you.buttons["Close"].waitForHittable(), "You has no way to close", file: file, line: line)
     you.buttons["Close"].tap()
     XCTAssertTrue(you.waitForNonExistence(timeout: 10), "You stays open", file: file, line: line)
   }
@@ -154,6 +185,9 @@ extension XCUIApplication {
   // The line the room's foot tells once: what a sync changed, or why nothing was pasted.
   var roadmapBand: XCUIElement { descendants(matching: .any).matching(identifier: "roadmap-band").firstMatch }
 
+  // The Talk line, in the journal's bar or over it. iOS 18's bar gives the line's identifier to the view it stands the line in too.
+  var talkLine: XCUIElement { descendants(matching: .any).matching(identifier: "talk-line").firstMatch }
+
   // The bar's one button, once it offers the view named: the Board or the Graph.
   func roadmapView(_ name: String) -> XCUIElement {
     buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-view", "Show " + name)).firstMatch
@@ -162,7 +196,7 @@ extension XCUIApplication {
   // That button takes a tap over the whole of the 44 pt circle the bar draws, while the frame it reports is its symbol's:
   // from the Board, a tap at each of the circle's four edges turns the view, and the last one turns it back.
   func assertTheViewButtonTakesATapAcrossItsCircle(file: StaticString = #filePath, line: UInt = #line) {
-    XCTAssertTrue(roadmapView("Graph").waitForHittable(timeout: 10), file: file, line: line)
+    XCTAssertTrue(roadmapView("Graph").waitForHittable(), file: file, line: line)
     let symbol = roadmapView("Graph").frame
     for (edge, next) in [(CGVector(dx: -21, dy: 0), "Board"), (CGVector(dx: 21, dy: 0), "Graph"), (CGVector(dx: 0, dy: -21), "Board"), (CGVector(dx: 0, dy: 21), "Graph")] {
       coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: symbol.midX + edge.dx, dy: symbol.midY + edge.dy)).tap()
@@ -171,11 +205,14 @@ extension XCUIApplication {
   }
 
   // The title's menu, opened from the bar's title, whose label the open roadmap's name leads: the system reports the title
-  // as a button or as a text, and adds words of its own to the label.
+  // as a button or as a text, and adds words of its own to the label. Before iOS 26 it is a text, and the back button, which
+  // has no identifier there, is named after the page behind: a step's page is often called what its roadmap is.
   func openRoadmapMenu(_ roadmap: String, file: StaticString = #filePath, line: UInt = #line) {
-    let title = navigationBars.descendants(matching: .any)
+    var kind = XCUIElement.ElementType.any
+    if #unavailable(iOS 26.0) { kind = .staticText }
+    let title = navigationBars.descendants(matching: kind)
       .matching(NSPredicate(format: "label BEGINSWITH %@ AND identifier != %@", roadmap, "BackButton")).firstMatch
-    XCTAssertTrue(title.waitForHittable(timeout: 10), file: file, line: line)
+    XCTAssertTrue(title.waitForHittable(), file: file, line: line)
     title.tap()
     XCTAssertTrue(buttons["Find a Step"].waitForExistence(timeout: 5), file: file, line: line)
   }
@@ -186,13 +223,13 @@ extension XCUIApplication {
     buttons["Roadmap Details"].tap()
     XCTAssertTrue(navigationBars["Roadmap Details"].waitForExistence(timeout: 10), file: file, line: line)
     guard let page else { return }
-    XCTAssertTrue(buttons["roadmap-details-" + page].waitForHittable(timeout: 5), file: file, line: line)
+    XCTAssertTrue(buttons["roadmap-details-" + page].waitForHittable(), file: file, line: line)
     buttons["roadmap-details-" + page].tap()
   }
 
   // Roadmap Details, closed from its first page.
   func closeRoadmapDetails(file: StaticString = #filePath, line: UInt = #line) {
-    XCTAssertTrue(buttons["roadmap-details-close"].waitForHittable(timeout: 5), file: file, line: line)
+    XCTAssertTrue(buttons["roadmap-details-close"].waitForHittable(), file: file, line: line)
     buttons["roadmap-details-close"].tap()
     XCTAssertTrue(navigationBars["Roadmap Details"].waitForNonExistence(timeout: 5), file: file, line: line)
   }
@@ -216,7 +253,7 @@ extension XCUIApplication {
 
   // New Step, raised from the Board or from a Find that matched nothing: its name field.
   func openNewStep(from button: String = "roadmap-new-step", file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-    XCTAssertTrue(buttons[button].waitForHittable(timeout: 10), file: file, line: line)
+    XCTAssertTrue(buttons[button].waitForHittable(), file: file, line: line)
     buttons[button].tap()
     let name = stepField("roadmap-new-step-name")
     XCTAssertTrue(name.waitForExistence(timeout: 10), file: file, line: line)
@@ -224,8 +261,12 @@ extension XCUIApplication {
   }
 
   // One of a step's fields, on its page, in New Step or in Details: a field that grows with its text is a text view on some
-  // systems and a text field on others.
-  func stepField(_ identifier: String) -> XCUIElement { descendants(matching: .any).matching(identifier: identifier).firstMatch }
+  // systems and a text field on others. iOS 18 gives its identifier to the hidden copy that measures it too, which comes
+  // first and says nothing.
+  func stepField(_ identifier: String) -> XCUIElement {
+    descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND NOT (elementType == %d AND label == '')",
+                                                     identifier, XCUIElement.ElementType.other.rawValue)).firstMatch
+  }
 
   // Words typed as the description of a step that has none, on its page: the page has a place for one only while the
   // keyboard is up, so the tap on the name raises it first.
@@ -233,22 +274,22 @@ extension XCUIApplication {
     let description = stepField("roadmap-step-description")
     XCTAssertFalse(description.exists, file: file, line: line)
     stepField("roadmap-step-name").tap()
-    XCTAssertTrue(description.waitForHittable(timeout: 10), file: file, line: line)
+    XCTAssertTrue(description.waitForHittable(), file: file, line: line)
     description.tap()
     description.typeText(words)
   }
 
   // A step's Details, raised from its page's … menu.
   func openStepDetails(file: StaticString = #filePath, line: UInt = #line) {
-    XCTAssertTrue(buttons["roadmap-step-more"].waitForHittable(timeout: 10), file: file, line: line)
+    XCTAssertTrue(buttons["roadmap-step-more"].waitForHittable(), file: file, line: line)
     buttons["roadmap-step-more"].tap()
-    XCTAssertTrue(buttons["roadmap-step-details"].waitForHittable(timeout: 5), file: file, line: line)
+    XCTAssertTrue(buttons["roadmap-step-details"].waitForHittable(), file: file, line: line)
     buttons["roadmap-step-details"].tap()
     XCTAssertTrue(navigationBars["Details"].waitForExistence(timeout: 10), file: file, line: line)
   }
 
   func closeStepDetails(file: StaticString = #filePath, line: UInt = #line) {
-    XCTAssertTrue(buttons["roadmap-step-details-done"].waitForHittable(timeout: 5), file: file, line: line)
+    XCTAssertTrue(buttons["roadmap-step-details-done"].waitForHittable(), file: file, line: line)
     buttons["roadmap-step-details-done"].tap()
     XCTAssertTrue(navigationBars["Details"].waitForNonExistence(timeout: 5), file: file, line: line)
   }
@@ -258,9 +299,9 @@ extension XCUIApplication {
 
   // A kind picked in the Kind row's own menu.
   func chooseStepKind(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
-    XCTAssertTrue(stepPlace("kind").waitForHittable(timeout: 5), file: file, line: line)
+    XCTAssertTrue(stepPlace("kind").waitForHittable(), file: file, line: line)
     stepPlace("kind").tap()
-    XCTAssertTrue(buttons[name].waitForHittable(timeout: 5), file: file, line: line)
+    XCTAssertTrue(buttons[name].waitForHittable(), file: file, line: line)
     buttons[name].tap()
     XCTAssertTrue(stepPlace("kind").waitForValue(name), file: file, line: line)
   }
@@ -280,7 +321,7 @@ extension XCUIApplication {
   // The list on screen goes back to the rows that pushed it.
   func leaveStepList(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
     let back = navigationBars[title].buttons.element(boundBy: 0)
-    XCTAssertTrue(back.waitForHittable(timeout: 5), file: file, line: line)
+    XCTAssertTrue(back.waitForHittable(), file: file, line: line)
     back.tap()
     XCTAssertTrue(navigationBars[title].waitForNonExistence(timeout: 5), file: file, line: line)
   }
@@ -347,7 +388,7 @@ extension XCUIApplication {
   // simulator's pasteboard daemon may not raise the alert), so the band says Paste not allowed.
   func pasteSteps(refusing: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
     let plus = buttons["roadmap-new-step"]
-    XCTAssertTrue(plus.waitForHittable(timeout: 10), file: file, line: line)
+    XCTAssertTrue(plus.waitForHittable(), file: file, line: line)
     plus.press(forDuration: 1.0)
     let item = buttons["Paste Steps"]
     XCTAssertTrue(item.waitForExistence(timeout: 5), file: file, line: line)
@@ -364,19 +405,18 @@ extension XCUIApplication {
   // stands at the row's trailing end, where a tap reaches it.
   func pastePlan() {
     let row = buttons["roadmap-new-paste"]
-    XCTAssertTrue(row.waitForHittable(timeout: 5))
+    XCTAssertTrue(row.waitForHittable())
     row.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5)).tap()
   }
 
+  // A question closed unanswered: by the Cancel of an alert, or of the sheet at the screen's foot that asks before iOS 26;
+  // since then it is asked in a popover, which has no Cancel and closes by a tap outside it. Over a sheet each presentation
+  // keeps a dismiss region; the question's is the last, on top.
   func cancelConfirmation() {
-    let cancel = buttons["Cancel"]
-    if cancel.exists { cancel.tap(); return }
-    dismissPopover()
-  }
-
-  // A question raised as a popover closes unanswered by a tap outside it. Over a sheet each presentation keeps a dismiss
-  // region; the question's is the last, on top.
-  func dismissPopover() {
+    for question in [alerts, sheets] {
+      let cancel = question.buttons["Cancel"]
+      if cancel.exists { cancel.tap(); return }
+    }
     let regions = otherElements.matching(identifier: "PopoverDismissRegion")
     XCTAssertTrue(regions.firstMatch.waitForExistence(timeout: 5))
     regions.element(boundBy: regions.count - 1).coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)).tap()

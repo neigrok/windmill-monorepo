@@ -106,17 +106,26 @@ struct CoachComposer: View {
     .padding(.leading, 16).padding(.top, 14).accessibilityIdentifier("roadmap-coach-photo")
   }
 
-  // The field, which sends on return. A field that grows takes return as a new line, so return is caught here and sends what
-  // was typed before it.
+  // The field, which sends on return. A field that grows takes return as a new line, so return is caught here.
   var words: some View {
     TextField(placeholder, text: $chat.field, prompt: Text(placeholder).foregroundStyle(RoadmapPalette.inkDim), axis: .vertical)
       .lineLimit(1...5).focused(typing).submitLabel(.send)
-      .onChange(of: chat.field) { _, typed in
-        guard typed.contains("\n") else { return }
-        chat.field = typed.replacingOccurrences(of: "\n", with: "")
+      .onChange(of: chat.field) { was, typed in
+        guard let words = Self.wordsReturned(typed, after: was) else { return }
+        chat.field = words
         send()
       }
       .padding(.top, typing.wrappedValue ? 14 : 0).accessibilityIdentifier("roadmap-coach-field")
+  }
+
+  // The words a return sends, without its line break: it adds one, with nothing new after it. Words pasted with line breaks of
+  // their own keep them, and wait in the field for Send.
+  static func wordsReturned(_ typed: String, after was: String) -> String? {
+    guard typed.count(where: \.isNewline) == was.count(where: \.isNewline) + 1 else { return nil }
+    let rest = zip(typed.reversed(), was.reversed()).prefix { $0 == $1 }.count
+    let head = typed.dropLast(rest)
+    guard head.last?.isNewline == true else { return nil }
+    return String(head.dropLast() + typed.suffix(rest))
   }
 
   // Send, dimmed with nothing to send, and Stop in its exact place while Coach works.
@@ -197,9 +206,9 @@ struct CoachNoticeBand: View {
   // signed in.
   var way: (title: String, action: () -> Void)? {
     switch notice {
-    case .allowanceUsed(signedIn: false, _), .allowanceHeld(signedIn: false), .allowanceShort(signedIn: false), .signIn:
+    case .allowanceUsed(signedIn: false, _, _), .allowanceHeld(signedIn: false, _), .allowanceShort(signedIn: false, _), .signIn:
       (String(localized: "Sign In"), { app.openYou() })
-    case .allowanceUsed(signedIn: true, _), .allowanceHeld(signedIn: true), .allowanceShort(signedIn: true), .capacityUsed:
+    case .allowanceUsed(signedIn: true, _, _), .allowanceHeld(signedIn: true, _), .allowanceShort(signedIn: true, _), .capacityUsed:
       (String(localized: "Use Your Agent"), { app.openYou() })
     case .update: (String(localized: "Update"), { UIApplication.shared.open(AppSettings.updateDestination) })
     default: nil

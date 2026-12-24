@@ -175,11 +175,28 @@ public struct StepDraft: Equatable, Sendable {
   // The draft once `now` of it is written: the step holds that, and the words the person has yet to confirm stand over it.
   func standing(over now: Held) -> StepDraft {
     var rest = StepDraft(of: step, holding: now)
-    if held.fields.label != base.fields.label { rest.held.fields.label = held.fields.label }
-    if held.fields.description != base.fields.description { rest.held.fields.description = held.fields.description }
-    if held.note != base.note { rest.held.note = held.note }
+    rest.hold(typedIn: self)
     rest.line = line
     return rest
+  }
+
+  // The words typed in `draft` stand in place of the ones here, and what it leaves as its step has it stays.
+  mutating func hold(typedIn draft: StepDraft) {
+    if draft.held.fields.label != draft.base.fields.label { held.fields.label = draft.held.fields.label }
+    if draft.held.fields.description != draft.base.fields.description { held.fields.description = draft.held.fields.description }
+    if draft.held.note != draft.base.note { held.note = draft.held.note }
+  }
+
+  // A standing step's draft begun while the one the device kept of it could not be read, once it is: the kept words follow
+  // the step as this draft last read it, and what was typed here stands in their place, a note with the text it was typed
+  // over. `items` are the ids of the person's own subtasks and links of the step.
+  public func joining(_ kept: StepDraft, items: Set<String>) -> StepDraft {
+    var joined = kept
+    joined.follow(base, items: items)
+    joined.hold(typedIn: self)
+    if held.note != base.note { joined.base.note = base.note }
+    if let line, !line.isUntouched || joined.line == nil { joined.line = line }
+    return joined
   }
 
   // The step went on another device. The draft names it again as it is written, which brings the step back with the words.
@@ -464,7 +481,7 @@ public struct StepDrafts: Sendable {
 
   public func draft(of step: ID<RoadmapStep>) -> StepDraft? { drafts.first { $0.step == step } }
 
-  // The one draft New Step holds.
+  // The draft New Step opens on, the first where one begun before the row could be read is kept beside another.
   public var new: StepDraft? { drafts.first(where: \.isNew) }
 
   // The drafts with `draft` in the place of its step's, or with none of that step.

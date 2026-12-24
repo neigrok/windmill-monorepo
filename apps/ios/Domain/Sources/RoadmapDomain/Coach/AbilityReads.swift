@@ -4,7 +4,8 @@ import SyncCore
 // Roadmap Coach §4, §5.1: the read abilities, each answering one page of what it read (§5.2) or refusing the call. The
 // roadmap a call names is checked first, then the rules of its input, then its cursor.
 
-// `get_tree`: the roadmap's header, then its steps in get_tree's order, each with the fields asked for.
+// `get_tree`: the roadmap's header, its guides, then its steps in get_tree's order, each with the fields asked for. The
+// header and the guides open the answer: a roadmap that does not fit one page gives them first, and its steps after.
 struct GetTree: RoadmapAbility {
   static let name = "get_tree"
 
@@ -18,12 +19,43 @@ struct GetTree: RoadmapAbility {
     cursor = try input.text(ifAny: "cursor")
   }
 
-  func answer(over standing: StandingRoadmaps, about: String?, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
+  func answer(over standing: StandingRoadmaps, about: String?, reads: TurnReads, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
     let roadmap = try standing.open(treeId, about: about)
+    let guides = standing.guides(of: roadmap)
     let order = roadmap.order()
+    let opening = [ReadPages.Entry(under: "tree") { roadmap.header }] + guides.map { guide in ReadPages.Entry(under: "guides") { guide.json } }
     let steps = order.map { id in ReadPages.Entry(under: "steps") { roadmap.step(id, fields: fields) } }
-    let pages = ReadPages(lists: ["steps"], entries: [ReadPages.Entry(under: "tree") { roadmap.header }] + steps, read: .array(order.map(JSON.string)))
+    let pages = ReadPages(lists: ["guides", "steps"], entries: opening + steps, read: .array((guides.map(\.treeId) + order).map(JSON.string)),
+                          opening: opening.count)
     return try pages.answer(at: cursor, naming: treeId)
+  }
+}
+
+// §5.1 A guide Coach reads before it works a roadmap: the roadmap it is written on, and whether its words are the person's
+// own, written, not inherited, on a roadmap that is theirs.
+struct GuideRead {
+  let treeId: String
+  let title: String
+  let text: String
+  let yours: Bool
+
+  var json: JSON.Object {
+    ["treeId": .string(treeId), "title": .string(title), "text": .string(text), "yours": .bool(yours)]
+  }
+}
+
+extension StandingRoadmaps {
+  // §5.1 The guides of a roadmap, as the server's get_tree gives them to an outside assistant: on one of the person's own,
+  // those of their roadmaps above it and its own, farthest first, the domain's `guides` read; on one they only read, its own
+  // alone.
+  func guides(of roadmap: StandingRoadmap) -> [GuideRead] {
+    guard roadmap.tree.own else {
+      guard let text = roadmap.tree.meta?.guide, !text.isEmpty else { return [] }
+      return [GuideRead(treeId: roadmap.tree.id, title: roadmap.title ?? "", text: text, yours: false)]
+    }
+    return account.guides(roadmap.tree.id).map { guide in
+      GuideRead(treeId: guide.tree, title: guide.title, text: guide.text, yours: guide.own && account.byId[guide.tree]?.own == true)
+    }
   }
 }
 
@@ -44,7 +76,7 @@ struct GetNodes: RoadmapAbility {
     cursor = try input.text(ifAny: "cursor")
   }
 
-  func answer(over standing: StandingRoadmaps, about: String?, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
+  func answer(over standing: StandingRoadmaps, about: String?, reads: TurnReads, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
     let roadmap = try standing.open(treeId, about: about)
     var asked = Set<[UInt8]>()
     if let twice = nodeIds.first(where: { !asked.insert(Array($0.utf8)).inserted }) { throw CoachRefusal(.invalidInput, twice) }
@@ -56,8 +88,9 @@ struct GetNodes: RoadmapAbility {
   }
 }
 
-// `find_nodes`: the steps that match every filter sent, in the order of the domain's search: a kind the roadmap does not
-// have matches none, and a step whose state is unknown matches no state.
+// `find_nodes`: the steps that match every filter sent, in the order of the domain's search, a text in either case of every
+// letter: a kind the roadmap does not have matches none, nor does a prerequisite no step waits on, and a step whose state is
+// unknown matches no state.
 struct FindNodes: RoadmapAbility {
   static let name = "find_nodes"
 
@@ -65,6 +98,7 @@ struct FindNodes: RoadmapAbility {
   let kind: String?
   let state: String?
   let query: String?
+  let prerequisiteId: String?
   let fields: [StepField]
   let cursor: String?
 
@@ -73,14 +107,17 @@ struct FindNodes: RoadmapAbility {
     kind = try input.text(ifAny: "kind")
     state = try input.text(ifAny: "state")
     query = try input.text(ifAny: "query")
+    prerequisiteId = try input.text(ifAny: "prerequisiteId")
     fields = StepField.asked(try input.texts(ifAny: "fields"))
     cursor = try input.text(ifAny: "cursor")
   }
 
-  func answer(over standing: StandingRoadmaps, about: String?, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
+  func answer(over standing: StandingRoadmaps, about: String?, reads: TurnReads, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
     let roadmap = try standing.open(treeId, about: about)
-    let found = roadmap.tree.selectNodes(NodeFilter(query: query ?? "", kind: kind)).filter { (id: String) -> Bool in
+    let found = roadmap.tree.selectNodes(NodeFilter(query: query ?? "", kind: kind), reading: .folded).filter { (id: String) -> Bool in
       state.map { roadmap.state(id)?.rawValue.utf8.elementsEqual($0.utf8) == true } ?? true
+    }.filter { (id: String) -> Bool in
+      prerequisiteId.map { prerequisite in roadmap.graph.followed(id).contains { $0.id.utf8.elementsEqual(prerequisite.utf8) } } ?? true
     }
     let pages = ReadPages(lists: ["steps"], entries: found.map { id in ReadPages.Entry(under: "steps") { roadmap.step(id, fields: fields) } },
                           read: .array(found.map(JSON.string)))
@@ -88,8 +125,8 @@ struct FindNodes: RoadmapAbility {
   }
 }
 
-// `get_progress`: each step the person has completed as the room shows it, in id byte order, with the date the domain's
-// `progress` read gives it, none where it gives none.
+// `get_progress`: each step the person has completed as the room shows it, with the date the domain's `progress` read gives
+// it, none where it gives none; the newest first, then those of no date, in id byte order at one date.
 struct GetProgress: RoadmapAbility {
   static let name = "get_progress"
 
@@ -101,10 +138,13 @@ struct GetProgress: RoadmapAbility {
     cursor = try input.text(ifAny: "cursor")
   }
 
-  func answer(over standing: StandingRoadmaps, about: String?, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
+  func answer(over standing: StandingRoadmaps, about: String?, reads: TurnReads, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
     _ = try standing.open(treeId, about: about)
     let dates = ByText((standing.progress[treeId]?.dates ?? []).map { (Array($0.node.utf8), $0) }) { _, last in last }
-    let completed = dates.values.sorted { $0.node.utf8.lexicographicallyPrecedes($1.node.utf8) }
+    let completed = dates.values.sorted { (one, other) -> Bool in
+      let (at, otherAt) = (one.at?.ms ?? 0, other.at?.ms ?? 0)
+      return at != otherAt ? at > otherAt : one.node.utf8.lexicographicallyPrecedes(other.node.utf8)
+    }
     let pages = ReadPages(lists: ["completed"],
                           entries: completed.map { date in ReadPages.Entry(under: "completed") { ["id": .string(date.node), "at": .of(date.at)] } },
                           read: .array(completed.map { .string($0.node) }))
@@ -126,7 +166,7 @@ struct GetDiagnostics: RoadmapAbility {
     cursor = try input.text(ifAny: "cursor")
   }
 
-  func answer(over standing: StandingRoadmaps, about: String?, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
+  func answer(over standing: StandingRoadmaps, about: String?, reads: TurnReads, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
     let roadmap = try standing.open(treeId, about: about)
     let found = Diagnostics(roadmap.graph)
     let named = { (nodes: Counted) -> JSON in .array(nodes.named.map(JSON.string)) }
@@ -160,7 +200,7 @@ struct GetDiagnostics: RoadmapAbility {
 }
 
 // `list_trees`: one row for each roadmap the person owns that stands, in the order of the domain's `list` read, newest
-// first: its title, its steps by state, the titles of its available steps in get_tree's order and its newest completion's
+// first: its title, its steps by state, the first titles of its available steps in get_tree's order and its newest completion's
 // date. A roadmap the device has not finished bringing has its counts, frontier and date null, and the title the device
 // holds of it, null where it holds none. While the device does not hold the person's whole list the call is refused, so
 // no roadmap of theirs goes unlisted.
@@ -173,11 +213,29 @@ struct ListTrees: RoadmapAbility {
     cursor = try input.text(ifAny: "cursor")
   }
 
-  func answer(over standing: StandingRoadmaps, about: String?, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
+  func answer(over standing: StandingRoadmaps, about: String?, reads: TurnReads, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
     guard standing.listRead else { throw CoachRefusal(.roadmapUnavailable) }
     let rows = standing.account.list()
     let pages = ReadPages(lists: ["trees"], entries: rows.map { row in ReadPages.Entry(under: "trees") { standing.row(row) } },
                           read: .array(rows.map { .string($0.id) }))
     return try pages.answer(at: cursor, naming: nil)
+  }
+}
+
+extension StandingRoadmaps {
+  // The titles of its frontier a row gives: the rest `counts` counts, and find_nodes answers.
+  static let frontierTitles = 10
+
+  // §5.1 list_trees' row of a roadmap the person owns: its title, its steps by state, the first titles of its frontier and its
+  // newest completion's date. A roadmap the device has not finished bringing has its counts, frontier and date null, and the title
+  // the device holds of it, null where it holds none.
+  func row(_ listed: ListedRoadmap) -> JSON.Object {
+    guard let roadmap = try? open(listed.id, about: nil) else {
+      return ["id": .string(listed.id), "title": .of(listed.title ?? account.byId[listed.id]?.meta?.title), "counts": .null, "frontier": .null,
+              "lastCompletedAt": .null]
+    }
+    let frontier = roadmap.order().filter { roadmap.state($0) == .available }.prefix(Self.frontierTitles).map { JSON.string(roadmap.shown($0)?.label ?? "") }
+    return ["id": .string(listed.id), "title": .of(listed.title), "counts": .object(roadmap.counts()), "frontier": .array(frontier),
+            "lastCompletedAt": .of(roadmap.lastCompletedAt)]
   }
 }

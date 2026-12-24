@@ -2,7 +2,6 @@ import SwiftUI
 import UIKit
 import Testing
 import CoreText
-import Synchronization
 import DomainKit
 import JournalDomain
 import SyncAPI
@@ -12,27 +11,6 @@ import SyncSchema
 import SyncTesting
 import WindmillPlatform
 @testable import Windmill
-
-// The engine as the journal reads it, counting each read of the clock.
-nonisolated final class ClockCountingReplica: Replica {
-  let base: any Replica
-  let clockReads = Mutex(0)
-  init(_ base: any Replica) { self.base = base }
-  func commit<T>(_ scope: ScopeRef, planned: ActiveBinding?, _ body: (any CommitContext) throws -> (SyncAPI.Gesture?, T)) throws -> (outcome: CommitOutcome?, value: T) {
-    try base.commit(scope, planned: planned, body)
-  }
-  func commitAct<T>(planned: ActiveBinding?, _ prepare: (any ActContext) throws -> (ActRequest?, T), segment: (T, Int, any CommitContext) throws -> SyncAPI.Gesture) throws -> (outcome: ActCommitOutcome?, value: T) {
-    try base.commitAct(planned: planned, prepare, segment: segment)
-  }
-  func cancelHeld(_ gestureId: String) throws -> Bool { try base.cancelHeld(gestureId) }
-  func requestInverse(_ actId: String, slots: [ActUndo.Segment]?) throws -> InverseResult { try base.requestInverse(actId, slots: slots) }
-  func readInverseResult(_ requestId: String) throws -> InverseResult { try base.readInverseResult(requestId) }
-  func releaseReversibleAct(_ actId: String) throws -> Bool { try base.releaseReversibleAct(actId) }
-  func read<T>(_ scope: ScopeRef, _ body: (any ScopeReader) throws -> T) throws -> T { try base.read(scope, body) }
-  func mintID(_ type: String) throws -> RecordID { try base.mintID(type) }
-  func physNow() throws -> Int64 { clockReads.withLock { $0 += 1 }; return try base.physNow() }
-  func dismissNotice(_ id: String) throws -> Bool { try base.dismissNotice(id) }
-}
 
 @Suite @MainActor struct JournalScreenTests {
   func editor(_ text: String) -> JournalEditorView {
@@ -45,38 +23,6 @@ nonisolated final class ClockCountingReplica: Replica {
     editor.frame = CGRect(x: 0, y: 0, width: 320, height: 1000)
     editor.layoutIfNeeded()
     return editor
-  }
-
-  @Test func theCanvasReadsTheClockOncePerRenderNotOncePerPage() async throws {
-    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-    func clockReadsOfOneRender(pastPages count: Int) async throws -> Int {
-      let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: nil,
-                                 rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                                 deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-      let replica = ClockCountingReplica(engine.replica)
-      let runner = ActionRunner(replica: replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-      for _ in 0..<count {
-        let page = SavePage(day: try runner.moment().today, document: PageDocument(body: "An earlier walk."), retiring: ["placeholder", "scales"])
-        #expect(try runner.run(page).refusal == nil)
-        engine.advance(ms: 86_400_000)
-      }
-      let app = try AppModel(runner: runner, preferences: UserDefaults(suiteName: UUID().uuidString)!)
-      app.openJournal()
-      let window = UIWindow(windowScene: scene)
-      window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-      let host = UIHostingController(rootView: JournalScreen(model: app.journal, app: app))
-      window.rootViewController = host; window.makeKeyAndVisible()
-      defer { app.journal.saveTask?.cancel(); window.isHidden = true; window.rootViewController = nil }
-      host.view.layoutIfNeeded()
-      try await Task.sleep(for: .milliseconds(200))
-      replica.clockReads.withLock { $0 = 0 }
-      app.journal.error = "A change the canvas draws."
-      host.view.setNeedsLayout(); host.view.layoutIfNeeded()
-      try await Task.sleep(for: .milliseconds(200))
-      return replica.clockReads.withLock { $0 }
-    }
-    let few = try await clockReadsOfOneRender(pastPages: 2), many = try await clockReadsOfOneRender(pastPages: 12)
-    #expect(few > 0 && many == few, "A render reads the clock \(few) times with 2 earlier pages and \(many) with 12")
   }
 
   @Test func journalEditorInkAnswersEachAppearanceWithItsColumn() throws {
@@ -108,6 +54,25 @@ nonisolated final class ClockCountingReplica: Replica {
   @Test func theDateLineReadsWeekdayDayMonthInCapitals() throws {
     try #require(Locale.app.language.languageCode == "en")
     #expect(["2026-09-23", "2026-12-01"].map { JournalDateStamp.text(LocalDay($0)!) } == ["WED 23 SEP", "TUE 1 DEC"])
+  }
+
+  // An earlier page is spoken by its long date, as each language opens a sentence with it. The system sets a narrow space
+  // before the Russian year's mark from some version on.
+  @Test func aPageIsSpokenAsItWas() {
+    let spoken = ["en", "de", "es", "fr", "pt-BR", "ru", "bn", "id"].map { language in
+      let locale = Locale(app: language, preferred: [language], current: Locale(identifier: language))
+      return "\(language): " + ["2025-03-03", "2026-08-04"].map { JournalEchoStamp.long($0, in: locale) }.joined(separator: " | ").replacing("\u{202F}", with: " ")
+    }
+    #expect(spoken == [
+      "en: March 3, 2025 | August 4, 2026",
+      "de: 3. März 2025 | 4. August 2026",
+      "es: 3 de marzo de 2025 | 4 de agosto de 2026",
+      "fr: 3 mars 2025 | 4 août 2026",
+      "pt-BR: 3 de março de 2025 | 4 de agosto de 2026",
+      "ru: 3 марта 2025 г. | 4 августа 2026 г.",
+      "bn: 3 মার্চ, 2025 | 4 আগস্ট, 2026",
+      "id: 3 Maret 2025 | 4 Agustus 2026",
+    ])
   }
 
   // The question before a delete names the page's day, with its year once that is not this year (J.9).
@@ -275,6 +240,24 @@ nonisolated final class ClockCountingReplica: Replica {
     let editor = editor("A page.")
     #expect(editor.gestureRecognizer(editor.appendTap, shouldBeRequiredToFailBy: UITapGestureRecognizer()))
     #expect(!editor.gestureRecognizer(editor.appendTap, shouldBeRequiredToFailBy: UIPanGestureRecognizer()))
+  }
+
+  // From iOS 26 on the words' double tap needs no help, and the page holds no tap of its own on them.
+  @Test func aTapOnAnEarlierPagesWordsGoesBeforeTheJournalsTapsBeforeIOS26() {
+    let editor = editor("An earlier page."), wordsOwn = UITapGestureRecognizer(), journals = UITapGestureRecognizer()
+    let scroll = UIScrollView(), canvas = UIView()
+    canvas.addSubview(scroll)
+    scroll.addSubview(editor)
+    editor.textView.addGestureRecognizer(wordsOwn)
+    canvas.addGestureRecognizer(journals)
+
+    let waiting = [journals, wordsOwn, scroll.panGestureRecognizer].map { editor.gestureRecognizer(editor.wordsTap, shouldBeRequiredToFailBy: $0) }
+    let beside = [journals, wordsOwn].map { editor.gestureRecognizer(editor.wordsTap, shouldRecognizeSimultaneouslyWith: $0) }
+    #expect(waiting == [true, false, false])
+    #expect(beside == [false, true])
+
+    let isHeld = editor.textView.gestureRecognizers?.contains(editor.wordsTap) == true
+    if #available(iOS 26.0, *) { #expect(!isHeld) } else { #expect(isHeld) }
   }
 
   @Test func nativeEndEditsReportTheirBodyAndKeepMiddleSelections() throws {

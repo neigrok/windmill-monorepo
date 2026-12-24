@@ -16,34 +16,65 @@ nonisolated struct AnswerBlock: Equatable, Identifiable, Sendable {
   let kind: Kind
 }
 
-// The names an answer may say that open something in the room, each with where it leads.
+// The names an answer may say that open something in the room, each with where it leads. A place in a text is looked up by its
+// first characters, so linking costs the text's length and not the number of names.
 nonisolated struct AnswerLinks: Equatable, Sendable {
   struct Target: Equatable, Sendable {
     let name: String
-    let url: URL
+    let address: String
   }
 
+  // A name a text says: where it stands there, and where it leads.
+  struct Mention: Equatable {
+    let range: Range<AttributedString.Index>
+    let address: String
+  }
+
+  // A shorter name is no link.
+  static let shortest = 3
   static let none = AnswerLinks([])
 
-  // The longest names first, so a name inside another links once.
-  let targets: [Target]
+  // By a name's first characters.
+  private let targets: [Substring: [Target]]
 
   init(_ targets: [Target]) {
-    self.targets = targets.filter { $0.name.count > 2 }.sorted { $0.name.count > $1.name.count }
+    self.targets = Dictionary(grouping: targets) { $0.name.prefix(Self.shortest) }.filter { $0.key.count == Self.shortest }
   }
 
   func linked(_ text: AttributedString) -> AttributedString {
     var linked = text
+    for mention in mentions(in: text) { linked[mention.range].link = URL(string: mention.address) }
+    return linked
+  }
 
-    for target in targets {
-      var from = linked.startIndex
-      while let range = linked[from...].range(of: target.name) {
-        if linked[range].runs.allSatisfy({ $0.link == nil }) { linked[range].link = target.url }
-        from = range.upperBound
+  // One walk over the text: at each place the longest name that stands there, clear of the text's own links.
+  func mentions(in text: AttributedString) -> [Mention] {
+    guard !targets.isEmpty else { return [] }
+
+    let words = String(text.characters[...])
+    var mentions: [Mention] = []
+    var place = words.startIndex
+    var offset = 0
+
+    while let head = words.index(place, offsetBy: Self.shortest, limitedBy: words.endIndex) {
+      let named = (targets[words[place..<head]] ?? []).filter { words[place...].hasPrefix($0.name) }
+      var walked = 1
+
+      for target in named.sorted(by: { $0.name.count > $1.name.count }) {
+        let start = text.index(text.startIndex, offsetByCharacters: offset)
+        let range = start..<text.index(start, offsetByCharacters: target.name.count)
+        guard text[range].runs.allSatisfy({ $0.link == nil }) else { continue }
+
+        mentions.append(Mention(range: range, address: target.address))
+        walked = target.name.count
+        break
       }
+
+      place = words.index(place, offsetBy: walked)
+      offset += walked
     }
 
-    return linked
+    return mentions
   }
 }
 
@@ -102,8 +133,9 @@ nonisolated struct AnswerMarkdown: Equatable, Sendable {
           continue
         }
 
-        // A growing answer's header row waits for the separator that makes it a table.
-        if growing, rows.count <= 2, rows.endIndex == lines.count { break }
+        // A growing answer's header row waits for the separator that makes it a table, over the line's end too.
+        let isLast = rows.endIndex == lines.count || rows.count == 1 && lines[rows.endIndex...] == [""]
+        if growing, rows.count <= 2, isLast { break }
       }
 
       if line.hasPrefix(">") {
@@ -167,7 +199,9 @@ nonisolated struct AnswerMarkdown: Equatable, Sendable {
   static func isPendingMarker(_ line: String) -> Bool {
     guard let first = line.first else { return false }
     if first == "#" { return line.count <= 6 && line.allSatisfy { $0 == "#" } }
-    if "`-*_".contains(first) { return line.count <= 2 && line.allSatisfy { $0 == first } }
+    // Three stars or underscores may still open a word; three hyphens divide.
+    if "*_".contains(first) { return line.count <= 3 && line.allSatisfy { $0 == first } }
+    if "`-~".contains(first) { return line.count <= 2 && line.allSatisfy { $0 == first } }
     if line == "•" || line == ">" { return true }
 
     let digits = line.prefix(while: \.isNumber)

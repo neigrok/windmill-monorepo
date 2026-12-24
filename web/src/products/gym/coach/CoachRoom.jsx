@@ -14,7 +14,7 @@ import { t } from '../i18n/index.js';
 import { COACH_HREF, NEW_ROUTINE_ID, NOTES_HREF, routineHref, shortDayLabel, THREADS_HREF, threadHref, timeLabel } from '../log.js';
 import { useDomainRead } from '../useDomainRead.js';
 import { COACH_TITLE, CoachForm } from './coach.js';
-import { coachTurnsOf } from './coachTurns.js';
+import { closesField, coachTurnsOf } from './coachTurns.js';
 import { conversationView, holdsUndecidedChange } from './conversations.js';
 import { CoachProposalCard, WorkoutProposalCard } from './CoachProposal.jsx';
 import { dayWords, deleteConversation, HistoryList, useHistoryRows } from './History.jsx';
@@ -31,9 +31,14 @@ export function useCoachTurns() {
   const snapshot = useSyncExternalStore(listen, () => turns?.getSnapshot() ?? null, () => null);
   // Coach starts for the seat in hand, and again for each seat that replaces it while the room is open.
   useEffect(() => { turns?.start(); }, [turns, snapshot?.seat]);
+  useEffect(() => {
+    if (!turns) return undefined;
+    turns.returned();
+    window.addEventListener('focus', turns.returned);
+    return () => window.removeEventListener('focus', turns.returned);
+  }, [turns]);
   return { turns, snapshot };
 }
-
 
 // Coach's tab while no account is settled (WD8.3): what Coach does and the shell's sign-in, a door rather than a room. On
 // a narrow screen it stands in the reach band above the tab bar, its Sign in as wide as the column; wider, at the head of
@@ -239,6 +244,11 @@ const END_LINES = {
   interrupted: () => t('gym.coach.end.interrupted'),
 };
 
+// Three dots that move while an answer is on its way, read aloud as `label` where no words beside them say it.
+function Working({ label }) {
+  return <span className="gym-coach-dots" {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}><i /><i /><i /></span>;
+}
+
 function CoachAnswer({ message, live, stopping, catalog, movements }) {
   const [reading, setReading] = useState(false);
   const text = live ?? message.text;
@@ -246,10 +256,11 @@ function CoachAnswer({ message, live, stopping, catalog, movements }) {
   if (message.answering === 'elsewhere') {
     return <li className="gym-coach-turn is-coach">
       {text && <p className="gym-coach-text">{text}</p>}
-      <p className="gym-coach-elsewhere"><Smartphone size={16} aria-hidden="true" />{t('gym.coach.answeringElsewhere')}<span className="gym-coach-dots" aria-hidden="true"><i /><i /><i /></span></p>
+      <p className="gym-coach-elsewhere"><Smartphone size={16} aria-hidden="true" />{t('gym.coach.answeringElsewhere')}<Working /></p>
     </li>;
   }
-  const steps = message.steps.filter((step) => step.ok).map((step) => catalog?.ability(step.name)?.phrase).filter(Boolean);
+  const receipt = receiptWords(message, catalog);
+  const steps = [...new Set(message.steps.filter((step) => step.ok).map((step) => catalog?.ability(step.name)?.phrase).filter(Boolean))].join(' · ');
   return <li className="gym-coach-turn is-coach">
     {text && <p className="gym-coach-text">{text}</p>}
     {message.routines.length > 0 && <ul className="gym-coach-made" aria-label={t('gym.coach.routine.madeLabel')}>
@@ -261,9 +272,9 @@ function CoachAnswer({ message, live, stopping, catalog, movements }) {
     </ul>}
     {end && <p className="gym-coach-end">{end}</p>}
     {message.answering === 'here'
-      ? <p className="gym-coach-steps">{stopping ? t('gym.coach.stopping') : [...new Set(steps)].join(' · ')}</p>
-      : message.read && <button type="button" className="gym-coach-receipt-door" onClick={() => setReading(true)}>
-        <BookOpen size={16} aria-hidden="true" />{receiptWords(message.read)}<ChevronRight size={16} aria-hidden="true" />
+      ? <p className="gym-coach-steps">{stopping ? t('gym.coach.stopping') : steps || <Working label={t('gym.coach.thinking')} />}</p>
+      : receipt && <button type="button" className="gym-coach-receipt-door" onClick={() => setReading(true)}>
+        <BookOpen size={16} aria-hidden="true" />{receipt}<ChevronRight size={16} aria-hidden="true" />
       </button>}
     {message.workoutProposals.map((id) => <WorkoutProposalCard key={id} id={id} movements={movements} />)}
     {message.proposals.map((id) => <CoachProposalCard key={id} id={id} movements={movements} />)}
@@ -271,11 +282,17 @@ function CoachAnswer({ message, live, stopping, catalog, movements }) {
   </li>;
 }
 
-export function receiptWords(read) {
-  if (read.totalsOnly) return t('gym.coach.receipt.history');
-  if (!read.sessions && !read.sets && !read.weeks) return t('gym.coach.receipt.nothing');
-  if (read.thisWorkout) return t('gym.coach.receipt.thisWorkout', { weeks: read.weeks });
-  return t('gym.coach.receipt.read', { sessions: read.sessions, weeks: read.weeks });
+// The line under an answer, by the first that holds: the workouts it read; its movement history; that it read nothing, where
+// it made or proposed something and no read ran. None for a read these words do not name, and none for words alone.
+export function receiptWords({ read, steps }, catalog) {
+  if (read?.thisWorkout) return t('gym.coach.receipt.thisWorkout', { weeks: read.weeks });
+  if (read?.sessions > 0) return t('gym.coach.receipt.read', { sessions: read.sessions, weeks: read.weeks });
+
+  const ran = steps.filter((step) => step.ok);
+  if (ran.some((step) => step.name === 'get_stats')) return t('gym.coach.receipt.history');
+
+  const noneRead = ran.every((step) => (catalog?.ability(step.name)?.kind ?? 'read') !== 'read');
+  return noneRead && ran.some((step) => step.made) ? t('gym.coach.receipt.nothing') : null;
 }
 
 // What Coach read (08W.5): one row for each call of the answer, in order, as the catalog names it.
@@ -344,7 +361,7 @@ function Composer({ turns, snapshot, threadId, resend, picture, onPicture: setPi
   const withdrawn = snapshot?.withdrawn;
   useEffect(() => { if (withdrawn?.picture) setPicture(withdrawn.picture); }, [withdrawn]);
   const answeringHere = threadId !== null && snapshot?.turn?.thread.record === threadId;
-  const closed = ['allowance', 'capacity', 'update', 'sign-in'].includes(snapshot?.refusal?.state);
+  const closed = closesField(snapshot?.refusal, Date.now());
   const asking = Boolean(snapshot?.askingFirst);
   const send = async () => {
     if (!turns || closed || asking || (!draft.trim() && !picture)) return;

@@ -288,14 +288,15 @@ fails.
 3. With no `ended` in that time, or at its day's end when that comes first, or when
    the connection is lost after `end` was sent, it saves the unsettled words as they arrived, and
    the mark stays for §5.6. The wait's end comes before an `ended` of the same instant.
-4. An ended take offers Undo once while the page differs from the page it found, which removes its
+4. On the web an ended take offers Undo once while the page differs from the page it found, which removes its
    passage in one save: the page's text and `source` are again what they were before the take, and a
    mark still standing is cleared. It is offered only while the phone's day is the take's. Undo
    writes only while the page's text is as the take or its recovery last saved it, a recovery being
    the take's only while every session it reads is one of the take's, and it ends a recovery under
    way. An Undo the store did not take is offered again while the page is still that one. A press
-   that begins another take ends the offer, and so does a tap on the page while the iPhone's bottom bar holds it
-   ([Talk on the iPhone](../design/ios/journal-talk.md#five-parts)).
+   that begins another take ends the offer. The iPhone offers none (R-25): it lights the words an offer
+   would remove, for as long as [Talk on the iPhone](../design/ios/journal-talk.md#the-take) says, and
+   they stay on the page.
 
 A session the service ends is read the same way: its `text` is placed and saved.
 
@@ -309,7 +310,8 @@ failed, the read as the take let go and the two after it, within a second: a fai
 gone by then, and one that stays, as a record that will not decode, stays until a read succeeds or the
 app is started again. Then the room says, in place of its usual line, which tells a person to try
 again where nothing can be tried: *Your words are saved. To write, close Windmill and open it again.*
-The band and Undo are not shown while the page is held. A room opened over a store it still cannot
+The band and the light on the take's words are not shown while the page is held. A room opened over a
+store it still cannot
 read takes no typing until a read succeeds, since it shows no page it has read. (R-23)
 
 **Its day.** A take's own saves end at its day's end, `DAY_MARGIN` before the phone's midnight: a
@@ -324,7 +326,7 @@ step came later than the margin covers, writes no page: a take running or ending
 door closes, nothing is waited for, it shows the page the step is given, and its mark is cleared as
 a recovery clears a mark whose day has passed. Words not yet saved at that step are lost. An Undo at
 such a step writes nothing and ends the offer. On the iPhone the system's word that its zone or its
-clock changed, which it also gives at midnight, is such a step at once, so the offer ends then.
+clock changed, which it also gives at midnight, is such a step at once, so the words' light ends then.
 
 | The service says | The take |
 |---|---|
@@ -429,7 +431,7 @@ page shows a take's page as saved (§5.3).
 The design MUST draw, for the iPhone and the web: a tap, a hold, its lock and its release; a quick
 open listening from the press, and one refused after the microphone opened; a slow open's
 connecting; listening with words arriving;
-unsettled words told apart from settled ones; ending; the last minute; Undo of a take; a take that
+unsettled words told apart from settled ones; ending; the last minute; on the web, Undo of a take; a take that
 ended by itself, for each cause §5.4 names; a bridge, which SHOULD be quiet; every state of §4; and
 each at the largest text.
 
@@ -503,8 +505,8 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
     taps), `open`, how it ended (or that a change of account forgot it), its code, its length in
     seconds as a bucket where the microphone ever opened, its turns, the commits it sent, its bridges
     and its failed reads of the page as counts, and what began each bridge;
-  - `journal_talk_undone`, with what the Undo did: took the take's words off the page, or not, and why; on the web, `busy`
-    where another tab's take held today's page;
+  - `journal_talk_undone`, on the web alone, with what the Undo did: took the take's words off the page, or not, and why,
+    `busy` where another tab's take held today's page;
   - `journal_talk_cancelled`, for a press the person lets go before its take opens, with the step it was at: on the
     web, with Stop, Escape or the lift of a hold, waiting for the journal's copy, the check of the account, or the
     browser's question on the microphone; on the iPhone, with Stop or the lift of a hold, the check of the account. A
@@ -581,7 +583,7 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 | R-11 | The screen during a take | Kept awake while a take runs. (2026-11-28) |
 | R-12 | Where Talk says why it cannot start | In the room's band, in one sentence. No sheet, no alert. (2026-11-28) |
 | R-13 | A person without Windmill One, where the phone cannot sell it to them | The band says "Talk is part of Windmill One." with the dismiss: no offer, no price. Where the account may buy Windmill One on the App Store (subscriptions INV-12), the press opens the store door, the Windmill One screen, and no band, as 03.26P draws it. (2026-11-29; the store door, 03.26P of 2026-11-28, once the iPhone had one) |
-| R-14 | An Undo that could not write because the page changed elsewhere | The band says "Couldn’t undo. The page changed." and the words stay, no longer lit. (2026-11-29) |
+| R-14 | An Undo that could not write because the page changed elsewhere | The band says "Couldn’t undo. The page changed." and the words stay, no longer lit. The web's alone since R-25. (2026-11-29; the web alone 2026-12-24) |
 | R-15 | The journal room is left, or a sheet covers it, during a take | The take ends as Stop ends it and its words stay; Talk listens only while its Stop is on screen or the finger holds Talk. (2026-11-30; the hold added 2026-12-12, R-21) |
 | R-16 | A recovery's answer arrives while the page is being edited | Unsaved typing is saved first and wins; a recovery's write is read into the editor at once, the caret keeping its place in the text. (2026-11-30) |
 | R-17 | A first press of Talk on a first run | A press that begins a take lifts the first-run notes, as the first keystroke does; one refused, or ended at once, retires nothing, and a sheet it opens lifts the ink notes as any sheet does. (2026-12-01) |
@@ -592,3 +594,4 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 | R-22 | When the microphone opens | At the press, when the person has turned Talk on, the microphone is allowed already, this device's last check found Windmill One with Talk funded, and the device has a connection: what it captures is kept in memory until `started` and sent ahead of the live audio, and the first words reach the page a little late. Otherwise after every check, at `started`; while Talk is not on, never: the press asks to turn it on, and the next press opens. R-10 still decides when the microphone is asked for. (2026-12-12; Talk turned on, 2026-12-16) |
 | R-23 | The store stays unreadable after a take | The room stays read-only, with a true sentence of its own: "Your words are saved. To write, close Windmill and open it again." (2026-12-01; the sentence 2026-12-13) |
 | R-24 | The pause floor for the release | §5.2's floor stands as written. No recordings were made: the owner closed their node after checking Talk on the iPhone (2026-12-12). A pause the rule misses delays when words settle and loses none of them. The floor is revised after the release from real takes. (2026-12-19) |
+| R-25 | Undo of a take on the iPhone | None: no Undo in the bar or the band. The words a take added stay lit until the person goes on, and stay on the page. The web keeps its Undo. (2026-12-24) |

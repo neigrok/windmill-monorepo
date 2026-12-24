@@ -366,7 +366,8 @@ final class ViewHub {
     let reader = try TransactionReader(tx, core: core, scope: key.scope, deviceNow: core.clock.wall.nowMs())
     switch read {
     case .whole(let shown):
-      let loaded = RecordsView.Snapshot(records: try reader.records(key.listing), firstPullComplete: try reader.firstPullComplete())
+      let seat = RecordsView.Seat(replica: reader.replica, isAnonymous: reader.isAnonymous)
+      let loaded = RecordsView.Snapshot(seat: seat, records: try reader.records(key.listing), firstPullComplete: try reader.firstPullComplete())
       return loaded == shown ? nil : loaded
     case .records(let touched, let shown):
       return shown.updating(touched, to: try reader.records(touched, in: key.listing))
@@ -458,13 +459,27 @@ public final class RecordsView {
     case failed
   }
 
+  // The seat a list was read in: the replica, and whether it is signed out, which a sign-in changes in place.
+  public struct Seat: Sendable, Equatable {
+    let replica: String
+    let isAnonymous: Bool
+
+    public init(replica: String, isAnonymous: Bool) {
+      self.replica = replica
+      self.isAnonymous = isAnonymous
+    }
+  }
+
   // What a loaded view lists: its records in id-byte order, as the one-shot read of the same list returns them, and
-  // whether the scope's first pull is complete (§7.9).
+  // whether the scope's first pull is complete (§7.9). It names the seat it was read in, so a list that reads the same for
+  // the next account is another one, and the view tells of it: what else the UI reads of that account may have moved.
   public struct Snapshot: Sendable, Equatable {
+    let seat: Seat
     public let records: [Record]
     public let firstPullComplete: Bool
 
-    public init(records: [Record], firstPullComplete: Bool) {
+    public init(seat: Seat, records: [Record], firstPullComplete: Bool) {
+      self.seat = seat
       self.records = records
       self.firstPullComplete = firstPullComplete
     }
@@ -499,7 +514,7 @@ public final class RecordsView {
         kept = index < records.count && records[index].id == key.id ? index + 1 : index
       }
       next += records[kept...]
-      return Snapshot(records: next, firstPullComplete: firstPullComplete)
+      return Snapshot(seat: seat, records: next, firstPullComplete: firstPullComplete)
     }
   }
 

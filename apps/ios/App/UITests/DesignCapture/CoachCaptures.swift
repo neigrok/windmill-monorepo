@@ -332,19 +332,6 @@ final class CoachCaptures: DesignCapture {
       XCTAssertEqual(app.descendants(matching: .any)["coach-question"].value as? String, "What should Thursday look like?", "The refused question stays in the field")
       return app
     }
-    captureBoard("08.31-coach-change-needs-account") { look in
-      let app = XCUIApplication()
-      app.launchArguments = ["-scenario", "gym-e2e-anonymous-" + UUID().uuidString, "-server", "https://gym.invalid", "-model-server",
-                             "-coach-fixture", "-coach-board", "needs-account", "-AppleLocale", "en_US", "-AppleLanguages", "(en)"] + look.launchArguments
-      app.launch()
-      let field = app.descendants(matching: .any)["coach-question"]
-      XCTAssertTrue(field.waitForExistence(timeout: 30))
-      field.tap(); field.typeText("Make Push A harder")
-      app.buttons["coach-send"].tap()
-      XCTAssertTrue(app.buttons["coach-sign-in"].waitForExistence(timeout: 15))
-      XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
-      return app
-    }
   }
 
   func testAllowanceUsed() {
@@ -502,10 +489,10 @@ final class CoachCaptures: DesignCapture {
     XCTAssertTrue(app.descendants(matching: .any)["coach-question"].waitForExistence(timeout: 10))
     return app
   }
-  // The question's answer settles: the receipt row stands and Stop is gone.
+  // The question's answer settles: its words stand and Stop is gone.
   func askSettled(_ question: String, _ app: XCUIApplication) {
     ask(question, app)
-    XCTAssertTrue(app.descendants(matching: .any)["coach-read"].waitForExistence(timeout: 15))
+    XCTAssertTrue(app.descendants(matching: .any)["coach-answer"].waitForExistence(timeout: 15))
     XCTAssertTrue(app.buttons["coach-stop"].waitForNonExistence(timeout: 10))
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
   }

@@ -23,7 +23,7 @@ class Rows(unittest.TestCase):
 class ContractTest(unittest.TestCase):
     def test_the_contract_as_it_stands_holds(self):
         contract = check.Contract.read()
-        self.assertEqual(contract.check(), sum(len(cases) for cases in contract.files.values()) + len(contract.context) + len(contract.seen))
+        self.assertEqual(contract.check(), sum(len(cases) for cases in contract.files.values()) + len(contract.seen) + len(contract.setting))
 
 
 class CatalogTest(Rows):
@@ -103,7 +103,7 @@ class CatalogTest(Rows):
 
     def test_a_read_other_than_section_5_states_is_refused(self):
         self.refused([
-            (lambda c: c.ability('find_nodes')['input']['properties']['cursor'].update(pattern='^[0-9]{1,9}$'), f'find_nodes: a `cursor` whose pattern is not §5.2\'s, `{check.CURSOR.pattern}`'),
+            (lambda c: c.ability('find_nodes')['input']['properties']['cursor'].update(pattern='^[0-9]{1,9}$'), 'find_nodes: a `cursor` other than a string alone, whose form the read checks and whose use the prompt states once (§5.2)'),
             (lambda c: c.ability('get_nodes')['input']['properties']['fields']['items']['enum'].remove('opens'), "get_nodes: `fields` other than §5.1's, ['id', 'label', 'kind', 'state', 'prerequisites', 'unlockCount', 'summary', 'description', 'links', 'subtasks', 'opens']"),
             (lambda c: c.ability('find_nodes')['result']['properties']['steps']['items']['properties'].pop('opens'), 'find_nodes: an answered step whose fields are not §5.1\'s'),
             (lambda c: c.ability('get_tree')['result']['properties']['steps']['items']['properties']['state']['enum'].remove('unknown'), "get_tree: states other than §5.1's, ['locked', 'available', 'complete', 'unknown']"),
@@ -117,9 +117,9 @@ class CatalogTest(Rows):
             (lambda c: change(c)['properties'].pop('removeId'), "propose_roadmap_change: change fields ['description', 'hue', 'kind', 'label', 'links', 'nodeId', 'op', 'parts', 'prerequisiteId', 'prerequisites', 'ref', 'status'], where §7 names ['description', 'hue', 'kind', 'label', 'links', 'nodeId', 'op', 'parts', 'prerequisiteId', 'prerequisites', 'ref', 'removeId', 'status']"),
             (lambda c: c.ability('propose_roadmap_change')['input']['properties']['changes'].pop('minItems'), 'propose_roadmap_change: `changes` without `minItems: 1`, where §7 takes one to 100'),
             (lambda c: change(c)['properties']['ref'].update(pattern='^new:[a-z]{1,8}$'), f'propose_roadmap_change: a `ref` whose pattern is not §7\'s, `{check.REF.pattern}`'),
-            (lambda c: description(c, 'add_kind: required ref, label, hue; optional description. A hue another kind wears is refused.\n', ''), 'propose_roadmap_change: no line `add_kind: required …; optional …` in the description'),
-            (lambda c: description(c, 'connect: required nodeId, prerequisiteId; optional none.', 'connect: required nodeId; optional prerequisiteId.'), "propose_roadmap_change: the line of `connect` says required ['nodeId'], optional ['prerequisiteId'], where §7 has ['nodeId', 'prerequisiteId'] and []"),
-            (lambda c: description(c, 'rename: required', 'rename_step: required nodeId, label; optional none.\nrename: required'), 'propose_roadmap_change: a line for `rename_step`, which is no op of §7'),
+            (lambda c: description(c, 'add_kind: ref, label, hue, description?.\n', ''), 'propose_roadmap_change: no line `add_kind: …` of its fields in the description'),
+            (lambda c: description(c, '\nconnect: nodeId, prerequisiteId.', '\nconnect: nodeId, prerequisiteId?.'), "propose_roadmap_change: the line of `connect` says required ['nodeId'], optional ['prerequisiteId'], where §7 has ['nodeId', 'prerequisiteId'] and []"),
+            (lambda c: description(c, 'rename: nodeId', 'rename_step: nodeId, label.\nrename: nodeId'), 'propose_roadmap_change: a line for `rename_step`, which is no op of §7'),
             (lambda c: change(c)['properties']['hue']['enum'].remove('plum'), "propose_roadmap_change.changes[].hue: hues ['terracotta', 'olive', 'gold', 'brick', 'sky'], where the registry has ['terracotta', 'olive', 'gold', 'brick', 'sky', 'plum']"),
             (lambda c: next(entry for entry in c.registry['types'] if entry['type'] == 'node')['fields']['color']['domain']['enum'].remove('plum'), "packages/api-contract/sync/roadmap.registry.json: step colours ['terracotta', 'olive', 'gold', 'brick', 'sky'], where its kinds' hues are ['terracotta', 'olive', 'gold', 'brick', 'sky', 'plum']"),
             (lambda c: c.spec.actions.pop('connect'), "the catalog: direct writes ['connect', 'create_node', 'set_progress', 'update_node'], where §6 names the actions of ['create_node', 'set_progress', 'update_node']"),
@@ -184,12 +184,28 @@ class VectorsTest(Rows):
 
     def test_a_page_against_the_rules_of_pages_is_refused(self):
         self.refused([
-            self.vector('get_tree', 1, lambda case, c: case['expect']['result'].update(nextCursor='page-2'), ': a `nextCursor`, `page-2`, that is not index.part.digest'),
-            self.vector('get_tree', 1, lambda case, c: case['expect']['result'].update(nextCursor='7.1.' + case['expect']['result']['nextCursor'][4:]), ': a `nextCursor` past the 4 objects of the read\'s sequence'),
-            self.vector('get_tree', 3, lambda case, c: case['expect']['result']['steps'].reverse(), ': an object in parts that does not start its page'),
-            self.vector('get_tree', 2, lambda case, c: case['expect']['result'].update(steps=[{**case['expect']['result']['steps'][0], 'description': 'Round the post'}, {'id': 'c'}]), ': a part before the last that does not take its page alone'),
-            self.vector('get_tree', 3, lambda case, c: case['expect']['result']['steps'][0].update(label='Clove hitch'), ': a later part that carries `label`'),
-            self.vector('get_tree', 2, lambda case, c: case['expect']['result']['steps'][0].update(part=3), ': a part that is not `part` n of `parts` N, N at least 2'),
+            self.vector('get_tree', 2, lambda case, c: case['expect']['result'].update(nextCursor='page-2'), ': a `nextCursor`, `page-2`, that is not index.part.digest'),
+            self.vector('get_tree', 2, lambda case, c: case['expect']['result'].update(nextCursor='7.1.' + case['expect']['result']['nextCursor'][4:]), ': a `nextCursor` past the 5 objects of the read\'s sequence'),
+            self.vector('get_tree', 4, lambda case, c: case['expect']['result']['steps'].reverse(), ': an object in parts that does not start its page'),
+            self.vector('get_tree', 3, lambda case, c: case['expect']['result'].update(steps=[{**case['expect']['result']['steps'][0], 'description': 'Round the post'}, {'id': 'c'}]), ': a part before the last that does not take its page alone'),
+            self.vector('get_tree', 4, lambda case, c: case['expect']['result']['steps'][0].update(label='Clove hitch'), ': a later part that carries `label`'),
+            self.vector('get_tree', 11, lambda case, c: case['expect']['result']['guides'][0].update(yours=True), ': a later part that carries `yours`'),
+            self.vector('get_tree', 3, lambda case, c: case['expect']['result']['steps'][0].update(part=3), ': a part that is not `part` n of `parts` N, N at least 2'),
+        ], 'check_vectors')
+
+    # §5.1: what opens a roadmap's answer, its header with its counts and its guides, and the rest only where a cursor asks.
+    def test_an_opening_other_than_section_5_1_gives_is_refused(self):
+        self.refused([
+            self.vector('get_tree', 2, lambda case, c: case['expect']['result'].update(tree=c.files['get_tree'][1]['expect']['result']['tree']), ': a header on a page other than the first, or none on it'),
+            self.vector('get_tree', 1, lambda case, c: case['expect']['result']['steps'].append({'id': 'a'}), ': a first page that holds some of the roadmap\'s steps, where it holds them all or none'),
+            self.vector('get_tree', 0, lambda case, c: case['expect']['result']['tree']['counts'].update(total=99), ': counts that do not come to the 6 steps the roadmap holds'),
+            self.vector('get_tree', 0, lambda case, c: case['expect']['result']['tree']['kinds'][0]['counts'].update(locked=0), ': counts that do not come to the 1 steps its kind `build` holds'),
+            self.vector('get_tree', 0, lambda case, c: case['expect']['result']['tree']['counts'].update(done=2, locked=2), ': a count of 2 steps done, where the page shows 1'),
+            self.vector('get_tree', 0, lambda case, c: case['expect']['result']['guides'].pop(), ': guides whose last is not the roadmap\'s own'),
+            self.vector('get_tree', 0, lambda case, c: case['expect']['result']['guides'][0].update(text='Sail daily.'), ': a guide of the roadmap that is not its own words'),
+            self.vector('get_tree', 13, lambda case, c: case['expect']['result']['guides'][0].update(yours=True), ': guides of a roadmap the person only reads other than its own alone, not theirs'),
+            self.vector('list_trees', 2, lambda case, c: case['expect']['result']['trees'][0]['frontier'].append('Steam a dumpling'), ': `t_0000000000000003`\'s frontier, which is not the first 10 titles of its 12 available steps'),
+            self.vector('get_progress', 5, lambda case, c: case['expect']['result']['completed'].reverse(), ': completions that are not newest first, in id byte order at one date, and those of no date last'),
         ], 'check_vectors')
 
     def test_a_step_other_than_the_case_gives_is_refused(self):
@@ -197,11 +213,18 @@ class VectorsTest(Rows):
             self.vector('get_tree', 0, lambda case, c: case['expect']['result']['steps'][1].update(summary='Practise'), ': `b`\'s summary, which is not its description cut after 160 characters'),
             self.vector('get_tree', 0, lambda case, c: case['expect']['result']['steps'][1].update(label='Tie a knot'), ': `b`\'s label, which is not the step\'s'),
             self.vector('get_tree', 0, lambda case, c: case['expect']['result']['steps'].append({'id': 'zz'}), ': a step `zz` the roadmap does not hold'),
-            self.vector('get_tree', 1, lambda case, c: case['expect']['result']['steps'][0].update(description='A loop'), ': `a`\'s description, which is not the step\'s'),
-            self.vector('get_tree', 3, lambda case, c: case['expect']['result']['steps'][0].update(description='x'), ': `b`\'s description in part 2, which is not that part of the step\'s'),
-            self.vector('get_tree', 0, lambda case, c: case['expect']['result']['tree'].update(stepCount=99), ': a `stepCount` of 99, where the roadmap holds 6 steps'),
+            self.vector('get_tree', 2, lambda case, c: case['expect']['result']['steps'][0].update(description='A loop'), ': `a`\'s description, which is not the step\'s'),
+            self.vector('get_tree', 4, lambda case, c: case['expect']['result']['steps'][0].update(description='x'), ': `b`\'s description in part 2, which is not that part of the step\'s'),
             self.vector('get_tree', 0, lambda case, c: case['expect']['result']['tree'].update(title='Learn to swim'), ': a header whose title is not the roadmap\'s'),
             self.vector('get_nodes', 6, lambda case, c: case['expect']['result']['steps'][0]['subtasks'].reverse(), ': `b`\'s subtasks, which is not the step\'s'),
+        ], 'check_vectors')
+
+    # §5.1: a text finds every step that holds it, in either case of every letter, and no other.
+    def test_a_text_finding_other_steps_than_hold_it_is_refused(self):
+        self.refused([
+            self.vector('find_nodes', 2, lambda case, c: case['expect']['result']['steps'].clear(), ': no step `a`, which holds the text'),
+            self.vector('find_nodes', 5, lambda case, c: case['expect']['result']['steps'].clear(), ': no step `d`, which holds the text'),
+            self.vector('find_nodes', 3, lambda case, c: case['call']['input'].update(query='ecole'), ': a step `b` that does not hold the text'),
         ], 'check_vectors')
 
     def test_a_write_other_than_section_6_gives_is_refused(self):
@@ -325,174 +348,25 @@ class VectorsTest(Rows):
         ], 'check_vectors')
 
 
-class ContextTest(Rows):
-    CASES = check.Contract.read().context
-
-    def vector(self, case, change, tail):
-        index = next(index for index, each in enumerate(self.CASES) if each['case'].startswith(case))
-        return (lambda c: change(c.context[index]['expect'].get('result'), c.context[index], c), f'abilities/context.json · {self.CASES[index]["case"]}{tail}')
-
-    def test_a_case_out_of_shape_is_refused(self):
+class SettingTest(Rows):
+    def test_a_setting_other_than_the_conversation_gives_is_refused(self):
+        cases = check.Contract.read().setting
+        def row(case, change, tail):
+            index = next(index for index, each in enumerate(cases) if case(each))
+            return (lambda c: change(c.setting[index]), f'abilities/setting.json · {cases[index]["case"]}{tail}')
+        def from_step(case): return case['expect']['setting'] is not None and 'step' in case['expect']['setting']
+        def of_all(case): return case['about'] is None
+        first = next(case for case in cases if from_step(case))['expect']['setting']
         self.refused([
-            (lambda c: setattr(c, 'context', []), 'abilities/context.json: not a list of cases'),
-            (lambda c: c.context[0].update(case=''), 'abilities/context.json · : a case that is not named'),
-            self.vector('a small roadmap', lambda result, case, c: case.pop('step'), ': no `step`'),
-            self.vector('a conversation about all roadmaps', lambda result, case, c: case.update(step='a'), ': a conversation about all roadmaps started from a step'),
-            self.vector('a small roadmap', lambda result, case, c: case.update(step='zz'), ': a conversation started from `zz`, a step its roadmap does not hold'),
-            self.vector('a small roadmap', lambda result, case, c: case['expect'].update(refused={'code': 'roadmap-unavailable'}), ': an expectation that is neither a result nor a refusal'),
-            self.vector('a small roadmap', lambda result, case, c: case['given']['trees'][0].pop('kinds'), ' · a given tree: no `kinds`'),
-        ], 'check_context')
-
-    def test_a_refusal_other_than_the_context_gives_is_refused(self):
-        self.refused([
-            self.vector('a conversation about a roadmap the device', lambda result, case, c: case['expect']['refused'].update(code='unknown-step'), ': `unknown-step`, which the context does not refuse with'),
-            self.vector('a conversation about a roadmap the device', lambda result, case, c: (case.update(about='t_0000000000000001'), case['expect']['refused'].update(id='t_0000000000000001')),
-                        ': `roadmap-unavailable` for a roadmap the device holds whole'),
-            self.vector('a conversation about a roadmap the device', lambda result, case, c: case['expect']['refused'].update(id='t_0000000000000001'), ': a refusal that names a roadmap other than the conversation\'s'),
-            self.vector('a conversation about a roadmap the device', lambda result, case, c: case['expect']['refused'].update(at=0), ' · refused: `at` is not one of its keys'),
-        ], 'check_context')
-
-    def test_all_roadmaps_other_than_list_trees_answers_is_refused(self):
-        self.refused([
-            self.vector('a conversation about all roadmaps', lambda result, case, c: result['trees'][0].update(counts={}), ': result.trees[0].counts.total: required'),
-            self.vector('a conversation about all roadmaps', lambda result, case, c: result['trees'][0].pop('frontier'), ' · trees: no `frontier`'),
-            self.vector('a conversation about all roadmaps', lambda result, case, c: result['trees'][0].update(part=1, parts=2), ' · trees: `part` is not one of its keys'),
-            self.vector('a conversation about all roadmaps', lambda result, case, c: result.update(nextCursor='1.1.0000000000000000'), ': `nextCursor` is not one of its keys'),
-        ], 'check_context')
-
-    def test_all_roadmaps_past_the_bound_is_refused(self):
-        def one_more(result):
-            result['trees'].append({**result['trees'][0], 'id': 't_0000000000000100', 'title': 'Shelf 1'})
-            result['omitted'] -= 1
-        self.refused([
-            self.vector('a conversation about all roadmaps', lambda result, case, c: result.pop('omitted'), ': no `omitted`'),
-            self.vector('a conversation about 40 roadmaps', lambda result, case, c: result.update(omitted=4), ': 37 rows and 4 left off, of 40 roadmaps the person owns'),
-            self.vector('a conversation about 40 roadmaps', lambda result, case, c: result.update(omitted=-1), ': 37 rows and -1 left off, of 40 roadmaps the person owns'),
-            self.vector('a conversation about 40 roadmaps', lambda result, case, c: one_more(result), ': a context of 65658 bytes about all roadmaps, past CONTEXT_BYTES, 65536'),
-        ], 'check_context')
-
-    def test_a_row_frontier_past_ten_titles_is_refused(self):
-        def titles(result, more): result['trees'][0]['frontier'].extend(more)
-        self.refused([
-            self.vector('a roadmap whose frontier alone', lambda result, case, c: result['trees'][0].pop('frontierOmitted'), ': `t_0000000000000300`\'s frontier and the titles left off, which are not its 400 available steps'),
-            self.vector('a roadmap whose frontier alone', lambda result, case, c: titles(result, ['Read the Odyssey again']), ': `t_0000000000000300`\'s frontier, which is not its first 10 titles and a count of the rest from one'),
-            self.vector('a roadmap whose frontier alone', lambda result, case, c: result['trees'][0].update(frontierOmitted=0), ': `t_0000000000000300`\'s frontier, which is not its first 10 titles and a count of the rest from one'),
-            self.vector('a conversation about all roadmaps', lambda result, case, c: result['trees'][1].update(frontierOmitted=1), ': `t_0000000000000001`\'s frontier, which is not its first 10 titles and a count of the rest from one'),
-        ], 'check_context')
-
-    def test_a_roadmap_other_than_the_case_gives_is_refused(self):
-        def line(id): return {'id': id, 'label': 'Swim', 'kind': None, 'state': 'locked', 'prerequisites': [], 'unlockCount': 0, 'summary': ''}
-        self.refused([
-            self.vector('a small roadmap', lambda result, case, c: result.pop('recent'), ': no `recent`'),
-            self.vector('a small roadmap', lambda result, case, c: result.update(counts={}, omitted=0), ': `completed` is not one of its keys'),
-            self.vector('a small roadmap', lambda result, case, c: result['tree'].update(title='Learn to swim'), ': a header that is not the roadmap\'s'),
-            self.vector('a small roadmap', lambda result, case, c: result['tree'].update(guide=''), ' · tree: `guide` is not one of its keys'),
-            self.vector('a small roadmap', lambda result, case, c: result['tree']['kinds'][0].pop('hue'), ': result.tree.kinds[0].hue: required'),
-            self.vector('a small roadmap', lambda result, case, c: result['steps'][0].update(state='done'), ': result.steps[].state: not one of the enum'),
-            self.vector('a small roadmap', lambda result, case, c: result['steps'][0].update(description=''), ': `a`\'s line, whose fields are not §5.1\'s default'),
-            self.vector('a small roadmap', lambda result, case, c: result['steps'].append(line('zz')), ': a step `zz` the roadmap does not hold'),
-            self.vector('a small roadmap', lambda result, case, c: result['steps'][1].update(summary='Practise'), ': `b`\'s summary, which is not its description cut after 160 characters'),
-            self.vector('a small roadmap', lambda result, case, c: result['completed'][0].update(at='today'), ': result.completed[0].at: not [\'integer\', \'null\']'),
-            self.vector('a small roadmap', lambda result, case, c: result['diagnostics'].pop('treeLoops'), ' · diagnostics: no `treeLoops`'),
-        ], 'check_context')
-
-    def test_a_roadmap_given_whole_past_the_bounds_is_refused(self):
-        def grown(result, case):
-            check.spelled(case['given'], 'a case')
-            tree = case['given']['trees'][0]
-            tree['nodes'].append({**tree['nodes'][-1], 'id': 'zz', 'ord': '~'})
-            result['steps'].append({**next(item for item in result['steps'] if item['id'] == tree['nodes'][-2]['id']), 'id': 'zz', 'prerequisites': [], 'state': 'available'})
-        def lengthened(result, case):
-            check.spelled(case['given'], 'a case')
-            item = next(item for item in result['steps'] if item['state'] == 'locked')
-            node = next(node for node in case['given']['trees'][0]['nodes'] if node['id'] == item['id'])
-            node['label'] += '!'
-            item['label'] += '!'
-        self.refused([
-            self.vector('a small roadmap', lambda result, case, c: result['steps'].pop(), ': 14 lines of a roadmap given whole, where it holds 15 steps'),
-            self.vector('a roadmap of 300 steps whose context, given whole, comes to', lambda result, case, c: grown(result, case), ': a roadmap of 301 steps given whole, past 300'),
-            self.vector('a roadmap of 300 steps whose context, given whole, comes to', lambda result, case, c: lengthened(result, case), ': a context of 65537 bytes given whole, past CONTEXT_BYTES, 65536'),
-        ], 'check_context')
-
-    def test_a_table_of_records_out_of_shape_is_refused(self):
-        self.refused([
-            self.vector('a pasted checklist', lambda result, case, c: case['given']['trees'][0]['nodes']['rows'][0].pop(), ': a row of t_00000000000010aa.nodes that does not hold a value for each column'),
-            self.vector('a pasted checklist', lambda result, case, c: case['given']['trees'][0]['nodes'].pop('columns'), ' · t_00000000000010aa.nodes: no `columns`'),
-            self.vector('a pasted checklist', lambda result, case, c: case['given']['trees'][0]['nodes']['columns'].remove('icon'), ': a row of t_00000000000010aa.nodes that does not hold a value for each column'),
-        ], 'check_context')
-
-    def test_guides_other_than_the_roadmaps_are_refused(self):
-        self.refused([
-            self.vector('a small roadmap', lambda result, case, c: result['tree'].pop('guides'), ' · tree: no `guides`'),
-            self.vector('a small roadmap', lambda result, case, c: result['tree']['guides'][0].update(text='Two steps a weekend.'), ': guides whose last is not the roadmap\'s own'),
-            self.vector('a small roadmap', lambda result, case, c: result['tree']['guides'][0].update(text=''), ': a guide of `t_0000000000000001` that is not its words'),
-            self.vector('a small roadmap', lambda result, case, c: result['tree']['guides'][0].pop('yours'), ' · tree.guides: no `yours`'),
-            self.vector('a small roadmap', lambda result, case, c: result['tree']['guides'].extend(result['tree']['guides'] * 8), ': guides that are not a list of at most eight, those left off counted in'),
-            self.vector('a small roadmap', lambda result, case, c: result['tree'].update(guidesOmitted=1), ' · tree: `guidesOmitted` is not one of its keys'),
-            self.vector('a roadmap under seven', lambda result, case, c: result['tree'].update(guidesOmitted=0), ': `guidesOmitted` that is not a count from one'),
-            self.vector('a roadmap under seven', lambda result, case, c: result['tree'].update(guidesOmitted=2), ': guides that are not a list of at most eight, those left off counted in'),
-            self.vector('a roadmap under seven', lambda result, case, c: result['tree']['guides'].pop(), ': guides whose last is not the roadmap\'s own'),
-            self.vector('a roadmap the person only reads', lambda result, case, c: result['tree']['guides'][0].update(yours=True), ': guides of a roadmap the person only reads other than its own alone, not theirs'),
-        ], 'check_context')
-
-    def test_a_roadmap_given_around_its_frontier_past_the_bound_is_refused(self):
-        def one_more(result):
-            result['steps'].append({'id': 'c00527', 'label': 'Pack item 528', 'kind': 'learn', 'state': 'available', 'prerequisites': [], 'unlockCount': 0, 'summary': ''})
-            result['omitted'] -= 1
-        self.refused([
-            self.vector('a pasted checklist', lambda result, case, c: result.pop('omitted'), ': no `omitted`'),
-            self.vector('a pasted checklist', lambda result, case, c: result.update(omitted=10000), ': 527 lines and 10000 left off, of a roadmap of 10000 steps'),
-            self.vector('a pasted checklist', lambda result, case, c: result.update(omitted=-1), ': 527 lines and -1 left off, of a roadmap of 10000 steps'),
-            self.vector('a pasted checklist', lambda result, case, c: one_more(result), ': a context of 65659 bytes given around where the person stands, past CONTEXT_BYTES, 65536'),
-        ], 'check_context')
-
-    def test_counts_other_than_the_roadmaps_are_refused(self):
-        self.refused([
-            self.vector('a roadmap of 500 steps', lambda result, case, c: result['counts'].update(total=499), ': counts of 499 steps, where the roadmap holds 500'),
-            self.vector('a roadmap of 500 steps', lambda result, case, c: result['counts'].pop('byKind'), ' · counts: no `byKind`'),
-            self.vector('a roadmap of 500 steps', lambda result, case, c: result['counts']['byKind'].reverse(), ': counts by kind other than one row for each kind in the room\'s order, then the steps no kind owns'),
-            self.vector('a roadmap of 500 steps', lambda result, case, c: result['counts']['byKind'][0].update(done=0), ': counts by kind that do not add up to the roadmap\'s'),
-        ], 'check_context')
-
-    def test_newest_completions_other_than_the_roadmaps_are_refused(self):
-        self.refused([
-            self.vector('a small roadmap', lambda result, case, c: result['recent'].append(result['recent'][0]), ': 11 newest completions, past 10'),
-            self.vector('a small roadmap', lambda result, case, c: result['recent'][0].update(label='Read a map'), ': a newest completion `l` that is not a dated step of the roadmap'),
-            self.vector('a step done before', lambda result, case, c: result['recent'].append({'id': 'a', 'label': 'Find a pool', 'at': None}), ': a newest completion `a` that is not a dated step of the roadmap'),
-            self.vector('a small roadmap', lambda result, case, c: result['recent'].reverse(), ': newest completions that are not newest first, and in id byte order at one date'),
-        ], 'check_context')
-
-    def test_a_step_in_full_other_than_the_conversation_started_from_is_refused(self):
-        self.refused([
-            self.vector('a conversation started from a step adds', lambda result, case, c: result.pop('step'), ': no step in full, where the conversation started from a step the roadmap shows'),
-            self.vector('a conversation started from a step the roadmap', lambda result, case, c: result.update(step={'id': 'o'}), ': a step in full where the conversation started from no step the roadmap shows'),
-            self.vector('a conversation started from a step adds', lambda result, case, c: result['step'].update(summary=''), ': a step in full that is not the step started from with every field of §5.1 but its summary and its subtasks'),
-            self.vector('a conversation started from a step adds', lambda result, case, c: result['step'].update(subtasks=[]), ': a step in full that is not the step started from with every field of §5.1 but its summary and its subtasks'),
-            self.vector('a conversation started from a step adds', lambda result, case, c: result['step'].update(description='Plan it.'), ': `m`\'s description, which is not the step\'s'),
-        ], 'check_context')
-
-
-    def test_a_started_step_past_its_bounds_is_refused(self):
-        def one_more(result):
-            result['steps'].append({'id': 'c00426', 'label': 'Pack item 427', 'kind': 'learn', 'state': 'available', 'prerequisites': [], 'unlockCount': 0, 'summary': ''})
-            result['omitted'] -= 1
-        self.refused([
-            self.vector('a step started from that follows sixty', lambda result, case, c: result['step']['prerequisites'].append('r59'), ': a step in full whose prerequisites are not their first 50 ids and a count of the rest from one'),
-            self.vector('a step started from that follows sixty', lambda result, case, c: result['step'].update(prerequisitesOmitted=0), ': a step in full whose prerequisites are not their first 50 ids and a count of the rest from one'),
-            self.vector('a conversation started from a step adds', lambda result, case, c: result['step'].update(prerequisitesOmitted=1), ': a step in full whose prerequisites are not their first 50 ids and a count of the rest from one'),
-            self.vector('a step-started checklist', lambda result, case, c: one_more(result), ': a context of 65555 bytes given around where the person stands, past CONTEXT_BYTES, 65536'),
-        ], 'check_context')
+            (lambda c: setattr(c, 'setting', []), 'abilities/setting.json: not a list of cases'),
+            row(from_step, lambda case: case.pop('step'), ': no `step`'),
+            row(of_all, lambda case: case.update(step='a'), ': a conversation about all roadmaps started from a step'),
+            row(from_step, lambda case: case['expect']['setting']['roadmap'].update(yours=not first['roadmap']['yours']), f': a setting other than {first}'),
+            row(from_step, lambda case: case['expect']['setting'].pop('step'), f': a setting other than {first}'),
+        ], 'check_setting')
 
 
 class LimitsTest(Rows):
-    def test_the_context_bounds_other_than_section_5_states_are_refused(self):
-        stated = check.Contract.read().spec.bounds
-        changed = {**stated, 'recent': {'max': 11, 'unit': 'items'}}
-        self.refused([
-            (lambda c: c.limits.pop('context'), 'limits.json: no `context`'),
-            (lambda c: c.limits['context']['recent'].update(max=11), f'limits.json: context bounds {changed}, where §5 has {stated}'),
-        ], 'check_limits')
-
     def test_a_cap_other_than_section_6_states_is_refused(self):
         self.refused([
             (lambda c: c.limits['limits'].pop('kinds'), "limits.json: caps ['kinds'] in one of limits.json and §6 alone"),
@@ -564,6 +438,30 @@ class SeenTest(Rows):
             (lambda c: c.seen[0].update(expect={'result': {}}), f'{first}: an expectation that is not what a read saw'),
             (lambda c: c.seen[0]['expect']['seen'].append({'scope': 'tree/t_9', 't': 'node', 'id': 'z', 'life': None, 'f': {}}),
              f'{first}: stamps of `node` `z` the copy does not hold'),
+        ], 'check_seen')
+
+
+class NotReadTest(Rows):
+    def test_words_a_call_replaces_are_refused_unless_the_turn_has_read_them_as_they_stand(self):
+        files = check.Contract.read().files
+        def at(name, code):
+            return next(index for index, case in enumerate(files[name]) if (case['expect'].get('refused', {}).get('code') == 'not-read' if code else 'refused' not in case['expect'] and 'words' in case['given']))
+        def where(name, index): return f'abilities/{name}.json · {files[name][index]["case"]}'
+        write, unread = at('update_node', False), at('update_node', True)
+        proposal, change = at('propose_roadmap_change', False), at('propose_roadmap_change', True)
+        self.refused([
+            (lambda c: c.files['update_node'][write]['given'].pop('words'), f'{where("update_node", write)}: words replaced that the turn has not read, which §6 refuses `not-read`'),
+            (lambda c: c.files['update_node'][unread]['call']['input'].pop('links'), f'{where("update_node", unread)}: `not-read` for a call that replaces no unread words of the step it names'),
+            (lambda c: c.files['propose_roadmap_change'][proposal]['given'].pop('words'), f'{where("propose_roadmap_change", proposal)}: words replaced by change 1 that the turn has not read, which §6 refuses `not-read`'),
+            (lambda c: c.files['propose_roadmap_change'][change]['expect']['refused'].update(at=0), f'{where("propose_roadmap_change", change)}: `not-read` for a call that replaces no unread words of the step it names'),
+            (lambda c: c.files['update_node'][write]['given']['words'][0].update(step='zz'), f'{where("update_node", write)} · words: words of `zz`, a step no given roadmap holds'),
+        ], 'check_vectors')
+
+    def test_a_read_that_notes_words_no_step_holds_is_refused(self):
+        cases = check.Contract.read().seen
+        self.refused([
+            (lambda c: c.seen[0]['expect']['words'][0].update(description='Cast off.'),
+             f'abilities/seen.json · {cases[0]["case"]}: a `description` of `{cases[0]["expect"]["words"][0]["step"]}` that is neither what the step holds nor what the turn had read'),
         ], 'check_seen')
 
 

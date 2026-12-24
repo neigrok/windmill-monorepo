@@ -114,6 +114,59 @@ import Synchronization
     #expect(pending == (add ? 1 : 0))
   }
 
+  // Coach's signed-out conversation is this phone's until the person answers what becomes of the gym's work: a cancelled
+  // sign-in leaves it where it was, and Discard takes it with that work.
+  @Test func coachsConversationWaitsForTheAnswerAndGoesWithADiscard() async throws {
+    let transport = JournalModelTransport(), existing = try fixture(transport)
+    try await existing.signIn(transport.identity(email: "coach@example.com"))
+    let kept = Note(id: existing.gym.runner.mint(Note.self), title: "Account note", body: "Synthetic")
+    #expect(existing.gym.run(SaveNoteCall(kept))?.receipt != nil)
+    await existing.beginSignOut(); await existing.finishSignOut(.keep)
+
+    let model = try fixture(transport), runtime = try #require(model.runtime)
+    let drafts = CoachDraftStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: drafts.directory) }
+    runtime.gymBinding.adoption = CoachAdoption(phone: model.preferences, drafts: drafts)
+    let local = Note(id: model.gym.runner.mint(Note.self), title: "Phone note", body: "Synthetic")
+    #expect(model.gym.run(SaveNoteCall(local))?.receipt != nil)
+    let coach = CoachConversation(gym: model.gym, store: drafts), phoneSeat = model.gym.seat
+    coach.activate()
+    coach.edit("Make it three days")
+
+    try await model.signIn(transport.identity(email: "coach@example.com"))
+    #expect(model.sheet == .adoption && model.gym.seat == phoneSeat && coach.seat == phoneSeat.owner)
+    await model.cancelSignIn()
+    coach.activate()
+    #expect(model.account == nil && coach.allowed && coach.saved.text == "Make it three days")
+
+    try await model.signIn(transport.identity(email: "coach@example.com"))
+    await model.adopt(.discard, asked: model.pendingAdoptions)
+    coach.activate()
+    #expect(model.account == "model-coach@example.com" && coach.allowed && !coach.saved.hasContent)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: drafts.directory.path).isEmpty)
+    #expect(model.gym.seat == GymSeat(replica: try runtime.gymEngine.activeReplica(), isAnonymous: false, account: "model-coach@example.com"))
+
+    await model.beginSignOut(); await model.finishSignOut(.discard)
+    #expect(model.gym.seat == GymSeat(replica: try runtime.gymEngine.activeReplica()))
+    #expect(model.gym.seat == phoneSeat, "The phone's own replica, which the Discard emptied, is signed out again")
+  }
+
+  // A sign-in that ends before the phone is the account's leaves the gym the seat it had. Coach has none while the seat may
+  // change, and this phone's own again once it did not.
+  @Test func aSignInThatFailsLeavesTheGymItsSeat() async throws {
+    let transport = JournalModelTransport(), gate = WorkoutSeatGate(), model = try fixture(transport, bindings: [gate])
+    let coach = CoachConversation(gym: model.gym), phoneSeat = model.gym.seat
+    #expect(phoneSeat == GymSeat(replica: try model.runtime?.gymEngine.activeReplica()) && coach.seat == phoneSeat.owner)
+
+    let signingIn = Task { try await model.signIn(transport.identity(email: "failed@example.com")) }
+    await gate.gate.untilWaiting()
+    #expect(model.gym.seat == phoneSeat && coach.seat == nil)
+
+    signingIn.cancel(); await gate.gate.release()
+    await #expect(throws: CancellationError.self) { try await signingIn.value }
+    #expect(model.gym.seat == phoneSeat && coach.seat == phoneSeat.owner && phoneSeat.owner != nil)
+  }
+
   @Test(arguments: [false, true], [false, true]) func unwrittenAnonymousWorkAdoptsSilentlyWithoutChangingAccountWriting(legacyClaim: Bool, restoring: Bool) async throws {
     let transport = JournalModelTransport(), existing = try fixture(transport)
     let identity = transport.identity(email: "unwritten@example.com")

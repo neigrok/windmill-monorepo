@@ -5,7 +5,9 @@ import SyncCore
 
 // A read's answer as pages. `lists` are the lists every page carries, each with the entries that fall on it; an entry
 // under any other key is get_tree's header, under `tree`. `read` is what the pages stand on, which each cursor's digest
-// holds (rule 4), and `first` what the first page alone carries. Each object is made the first time a page reads it.
+// holds (rule 4), and `first` what the first page alone carries. `opening` is how many entries open the answer: where the
+// rest does not fit on the first page with them, they take it alone (rule 6), so a reader learns what the answer is about
+// before it pays for the rest. Each object is made the first time a page reads it.
 final class ReadPages {
   // An object of the sequence, from 0, and the part of it, from 1.
   struct Position {
@@ -55,7 +57,9 @@ final class ReadPages {
   // The catalog's `result.maxBytes` of every read.
   static let maxBytes = 16384
   // The fields whose text or list can pass a page, filled in key order (rule 3).
-  static let long = ["description", "frontier", "guide", "links", "prerequisites", "subtasks"]
+  static let long = ["description", "frontier", "links", "prerequisites", "subtasks", "text"]
+  // What names an object in each of its parts: a step's or a row's id, a guide's roadmap.
+  static let names = ["id", "treeId"]
   // The cuts an object's parts may take for the number they name to hold: past them the pager is at fault, not the object.
   static let recuts = 8
 
@@ -63,28 +67,36 @@ final class ReadPages {
   let entries: [Entry]
   let read: JSON
   let first: JSON.Object
+  let opening: Int
   // What each object came to once a page read it: whole, in parts, and the digest of each position inside it.
   var placedAt: [Int: Placed] = [:]
   var partsAt: [Int: [JSON.Object]] = [:]
   var digestAt: [Int: String] = [:]
 
-  init(lists: [String], entries: [Entry], read: JSON, first: JSON.Object = [:]) {
+  init(lists: [String], entries: [Entry], read: JSON, first: JSON.Object = [:], opening: Int = 0) {
     self.lists = lists
     self.entries = entries
     self.read = read
     self.first = first
+    self.opening = opening
   }
 
   // The page a call reads: the first, or the one `cursor` names, checked in rule 5's order; else the refusal of the call,
   // naming the roadmap it reads.
   func answer(at cursor: String?, naming id: String?) throws(CoachRefusal) -> AbilityResponse {
-    guard let cursor else { return .result(.object(page(from: Position(index: 0, part: 1)))) }
+    guard let cursor else { return .result(.object(start())) }
     guard let form = cursor.wholeMatch(of: /(0|[1-9][0-9]{0,8})\.([1-9][0-9]{0,8})\.([0-9a-f]{16})/), let index = Int(form.1),
           let part = Int(form.2) else { throw CoachRefusal(.invalidInput, id) }
     let position = Position(index: index, part: part)
     guard form.3.utf8.elementsEqual(digest(position).utf8) else { throw CoachRefusal(.roadmapChanged, id) }
     guard index < entries.count, part <= parts(index).count else { throw CoachRefusal(.invalidInput, id) }
-    return .result(.object(page(from: position)))
+    return .result(.object(page(from: position, before: entries.count)))
+  }
+
+  // Rule 6: the first page, all of the answer where it fits; else its opening alone, or as much of it as a page takes.
+  func start() -> JSON.Object {
+    let whole = page(from: Position(index: 0, part: 1), before: entries.count)
+    return whole["nextCursor"] == nil || opening == 0 ? whole : page(from: Position(index: 0, part: 1), before: opening)
   }
 
   // Rule 4: the first 16 hexadecimal digits of the SHA-256 of what the pages stand on, with the object the position is
@@ -98,10 +110,10 @@ final class ReadPages {
     return digest
   }
 
-  // The page that starts at `start`. A part before its object's last takes the page alone (rule 2); otherwise whole objects
-  // follow while the page stays within the cap (rule 1), and one that would not fit a page alone ends the page before it
-  // or, first on its page, is sent in parts.
-  func page(from start: Position) -> JSON.Object {
+  // The page that starts at `start` and takes no object from `end` on. A part before its object's last takes the page alone
+  // (rule 2); otherwise whole objects follow while the page stays within the cap (rule 1), and one that would not fit a page
+  // alone ends the page before it or, first on its page, is sent in parts.
+  func page(from start: Position, before end: Int) -> JSON.Object {
     var taken: [Placed] = []
     var tally = Tally([], lists: lists)
     var index = start.index
@@ -113,7 +125,7 @@ final class ReadPages {
       tally.take(piece)
       index += 1
     }
-    while index < entries.count {
+    while index < end {
       let entry = placed(index)
       if bytes(Tally([entry], lists: lists), from: Position(index: index, part: 1), next: after(index)) > Self.maxBytes {
         if !taken.isEmpty { return page(taking: taken, from: start, next: Position(index: index, part: 1)) }
@@ -128,7 +140,7 @@ final class ReadPages {
       tally = grown
       index += 1
     }
-    return page(taking: taken, from: start, next: nil)
+    return page(taking: taken, from: start, next: after(end - 1))
   }
 
   // Rules 2 and 3: the parts of the object at `index`, or the object alone where it fits a page. Every part names their
@@ -152,8 +164,8 @@ final class ReadPages {
 
   // The object at `index` cut into parts that each name `count`. Each part but the last fills its page as far as whole
   // Unicode scalars of text and whole elements of a list allow, its long fields in key order; part 1 carries every field of
-  // the object, a long one empty where none of it fits, and a later part its `id` and the rest of each long field that goes
-  // on there. A part is measured as its frame, each long field empty, and the bytes of the pieces it carries, so cutting it
+  // the object, a long one empty where none of it fits, and a later part what names it and the rest of each long field that
+  // goes on there. A part is measured as its frame, each long field empty, and the bytes of the pieces it carries, so cutting it
   // costs what it holds.
   func cut(_ index: Int, into count: Int) -> [JSON.Object] {
     let value = placed(index).value
@@ -164,8 +176,9 @@ final class ReadPages {
     var parts: [JSON.Object] = []
     for part in 1... {
       let start = Position(index: index, part: part)
-      var base: JSON.Object = part == 1 ? value : value["id"].map { (id: JSON) -> JSON.Object in ["id": id] } ?? [:]
-      if part == 1 { for field in fields { base[field.key] = nil } }
+      let left = part == 1 ? fields.map(\.key) : value.keys.filter { !Self.names.contains($0) }
+      var base = value
+      for key in left { base[key] = nil }
       base["part"] = JSON(part)
       base["parts"] = JSON(count)
       let frame = { (carrying: [Int], next: Position?) -> Int in

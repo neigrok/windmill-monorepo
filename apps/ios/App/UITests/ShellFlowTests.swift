@@ -330,7 +330,7 @@ import XCTest
     XCTAssertEqual(app.stepField("roadmap-step-link").label, "Beaufort wind scale")
     XCTAssertEqual(stepRows(app), [])
     XCTAssertTrue(app.buttons["roadmap-complete"].isEnabled && app.buttons["roadmap-ask-coach"].exists && app.buttons["roadmap-step-more"].exists)
-    XCTAssertFalse(app.navigationBars.staticTexts["Read the wind"].exists, "The bar carries no title while the name is on the page")
+    XCTAssertFalse(app.navigationBars.staticTexts["Read the wind"].firstMatch.isDrawn, "The bar carries no title while the name is on the page")
     XCTAssertTrue(app.stepField("roadmap-new-subtask").exists && !app.stepField("roadmap-note").exists)
     for absent in [app.buttons["roadmap-new-step"], app.buttons["History"], app.buttons["Open Roadmap"], app.buttons["roadmap-edit-save"]] {
       XCTAssertFalse(absent.exists)
@@ -371,7 +371,7 @@ import XCTest
     XCTAssertTrue(back.waitForNonExistence(timeout: 10) && !complete.exists && app.buttons["roadmap-ask-coach"].exists)
     more.tap()
     XCTAssertTrue(reset.waitForHittable(timeout: 5))
-    XCTAssertTrue(reset.label.contains("Returns 1 step to Locked"))
+    XCTAssertEqual(reset.label, "Reset, Returns 1 step to Locked")
     reset.tap()
     XCTAssertTrue(status.waitForLabel("Up next, Sky · Unlocks Leave the dock", timeout: 10) && complete.waitForExistence(timeout: 5))
 
@@ -404,7 +404,7 @@ import XCTest
     XCTAssertTrue(app.staticTexts["Delete Read the wind?"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.staticTexts["You can’t undo this."].exists)
     // The question closed unanswered deletes nothing and leaves the page.
-    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).tap()
+    app.cancelConfirmation()
     XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
     XCTAssertTrue(app.roadmapStepPage("Read the wind"))
 
@@ -437,12 +437,12 @@ import XCTest
     XCTAssertTrue(app.roadmapGroup("upNext").waitForExistence(timeout: 30))
     app.roadmapStep("Read the wind").tap()
     XCTAssertTrue(app.roadmapStepPage("Read the wind"))
-    let inBar = app.navigationBars.staticTexts["Read the wind"]
-    XCTAssertFalse(inBar.exists)
+    let inBar = app.navigationBars.staticTexts["Read the wind"].firstMatch
+    XCTAssertFalse(inBar.isDrawn)
     app.swipeUp()
-    XCTAssertTrue(inBar.waitForExistence(timeout: 5))
+    XCTAssertTrue(inBar.wait(for: \.isDrawn, toEqual: true, timeout: 5))
     // A swipe's reach depends on its speed, so one swipe down can leave the name still under the bar.
-    XCTAssertTrue(app.tap({ app.swipeDown() }, until: { inBar.waitForNonExistence(timeout: 5) }), "The page must come back to its top")
+    XCTAssertTrue(app.tap({ app.swipeDown() }, until: { inBar.wait(for: \.isDrawn, toEqual: false, timeout: 5) }), "The page must come back to its top")
   }
 
   // Roadmap · iOS S.13, S.14, S.10 and 02.2, on a phone never signed in and on its copy alone: a roadmap is made; New Step
@@ -569,7 +569,7 @@ import XCTest
 
     close.tap()
     XCTAssertTrue(discard.waitForExistence(timeout: 5) && app.staticTexts["Discard Step?"].exists)
-    app.dismissPopover()
+    app.cancelConfirmation()
     XCTAssertTrue(discard.waitForNonExistence(timeout: 5) && name.exists)
     XCUIDevice.shared.press(.home)
     XCTAssertTrue(app.wait(for: .runningBackgroundSuspended, timeout: 15) || app.wait(for: .runningBackground, timeout: 5))

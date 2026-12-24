@@ -31,6 +31,8 @@ struct JournalBodyText: UIViewRepresentable {
   var didType: (_ text: String, _ shown: String) -> Void = { _, _ in }
   var didEditAtEnd: (String?) -> Void = { _ in }
   var didCompose: (Bool) -> Void = { _ in }
+  // A tap on the words of a page that is only read, where the journal's own taps do not take it (`JournalEditorView.wordsTap`).
+  var didTapWords: () -> Void = {}
   var highlightedRange: NSRange? = nil
   var day: String? = nil
   // Today's page keeps room for this many lines, measured as if a next line had begun; an earlier page keeps none.
@@ -38,8 +40,8 @@ struct JournalBodyText: UIViewRepresentable {
   // Today's page rides the keyboard with its own bar, Done alone at its trailing end.
   var writingBar = false
   // Talk's words on today's page (journal-talk.md §5.3): each run not yet settled in ink-dim, dotted underneath where colour
-  // alone must not tell them, settling to ink in a 200 ms fade unless motion is reduced; and the take's passage lit while
-  // its Undo stands. While Talk holds the page it is still today's page, read-only, and VoiceOver reads the page as saved.
+  // alone must not tell them, settling to ink in a 200 ms fade unless motion is reduced; and the passage a take added, lit
+  // until it is let go. While Talk holds the page it is still today's page, read-only, and VoiceOver reads the page as saved.
   var unsettled: [NSRange] = []
   var savedText: String? = nil
   var underlinesUnsettled = false
@@ -107,7 +109,9 @@ struct JournalBodyText: UIViewRepresentable {
       bar.sizeToFit()
       view.inputAccessoryView = bar
     }
-    return JournalEditorView(textView: view)
+    let editor = JournalEditorView(textView: view)
+    editor.wordsTap.addTarget(context.coordinator, action: #selector(Coordinator.tappedWords))
+    return editor
   }
 
   func updateUIView(_ editor: JournalEditorView, context: Context) {
@@ -259,6 +263,7 @@ struct JournalBodyText: UIViewRepresentable {
       composing = false
       if parent.focused { parent.focused = false }
     }
+    @objc func tappedWords() { parent.didTapWords() }
   }
 }
 
@@ -266,8 +271,12 @@ final class JournalEditorView: UIView, UIGestureRecognizerDelegate {
   let textView: JournalTextView
   let appendArea = UIView()
   let appendTap = UITapGestureRecognizer()
-  // A take's passage lit while its Undo stands (J.4): one block of journal/lamp-soft behind its lines, the page's width and
-  // a little more, which fades with Undo.
+  // A tap on an earlier page's words. Before iOS 26 their double tap selects a word only while the journal's taps around the
+  // page stay out of it, so there this tap goes before the journal's and tells the page in their place, and the words' own
+  // gestures go on beside it.
+  let wordsTap = UITapGestureRecognizer()
+  // The passage a take added, lit once it has ended (J.4): one block of journal/lamp-soft behind its lines, the page's width
+  // and a little more, which fades in and out.
   let passageBlock = UIView()
   var litPassage: NSRange? { didSet { setNeedsLayout() } }
 
@@ -285,6 +294,12 @@ final class JournalEditorView: UIView, UIGestureRecognizerDelegate {
     appendTap.addTarget(self, action: #selector(appendAtEnd))
     appendTap.delegate = self
     appendArea.addGestureRecognizer(appendTap)
+
+    guard #unavailable(iOS 26.0) else { return }
+    wordsTap.cancelsTouchesInView = false
+    wordsTap.delaysTouchesEnded = false
+    wordsTap.delegate = self
+    textView.addGestureRecognizer(wordsTap)
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -321,7 +336,23 @@ final class JournalEditorView: UIView, UIGestureRecognizerDelegate {
 
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                          shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-    gestureRecognizer === appendTap && otherGestureRecognizer is UITapGestureRecognizer
+    gestureRecognizer === wordsTap ? isJournals(otherGestureRecognizer)
+      : gestureRecognizer === appendTap && otherGestureRecognizer is UITapGestureRecognizer
+  }
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                         shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+    gestureRecognizer === wordsTap && otherGestureRecognizer.view?.isDescendant(of: textView) == true
+  }
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    gestureRecognizer !== wordsTap || !textView.isEditable
+  }
+
+  // Whether a recognizer is the journal's, on a view around the page: not the words' own, the scroll's or the window's.
+  func isJournals(_ recognizer: UIGestureRecognizer) -> Bool {
+    guard let place = recognizer.view, isDescendant(of: place) else { return false }
+    return !(place is UIScrollView || place is UIWindow)
   }
 
   @objc func appendAtEnd() {

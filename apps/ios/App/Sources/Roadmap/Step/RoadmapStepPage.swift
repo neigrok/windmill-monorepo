@@ -84,7 +84,7 @@ struct RoadmapStepPage: View {
       .onScrollGeometryChange(for: Bool.self) { nameHeight > 0 && $0.contentOffset.y + $0.contentInsets.top >= nameHeight } action: {
         nameScrolledAway = $1
       }
-      .navigationTitle(row.name).navigationBarTitleDisplayMode(.inline).toolbar(removing: nameScrolledAway ? nil : .title)
+      .modifier(ScrolledTitle(title: row.name, isShown: nameScrolledAway)).navigationBarTitleDisplayMode(.inline)
       // Back asks before a description or a note goes unsaved, which holds the system's swipe while one is.
       .navigationBarBackButtonHidden(asks)
       .toolbar {
@@ -344,15 +344,16 @@ struct StepMenu: View {
 
   var body: some View {
     let row = page.row
+    let cost = page.relocks > 0
+      ? String(localized: "Returns \(page.relocks) steps to Locked", locale: .app, comment: "Under Reset in a Done step's menu: how many steps it locks again")
+      : nil
     Menu("More", systemImage: "ellipsis") {
       if row.resets {
         Button { roadmap.reset(row, by: .page) } label: {
           Text("Reset")
-          if page.relocks > 0 {
-            Text(String(localized: "Returns \(page.relocks) steps to Locked", locale: .app, comment: "Under Reset in a Done step's menu: how many steps it locks again"))
-          }
+          if let cost { Text(cost) }
           Image(systemName: "arrow.counterclockwise")
-        }.accessibilityIdentifier("roadmap-reset")
+        }.heard(as: String(localized: "Reset"), over: cost).accessibilityIdentifier("roadmap-reset")
       }
       Button("Add Next Step", systemImage: "plus") { roadmap.newStep(from: .page, after: row.id) }.accessibilityIdentifier("roadmap-add-next")
       Button("Edit Details", systemImage: "pencil") { roadmap.edit(page, from: .page) }.accessibilityIdentifier("roadmap-step-details")

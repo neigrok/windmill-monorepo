@@ -11,10 +11,11 @@ import SyncSchema
 // Engine §11: a running Coach message no write has reached for this long, by the server's clock, is ended by any device.
 public let turnStaleMs: Int64 = 1_800_000
 
-// One call a turn made, as its Coach message records it (§9, INV-5): the ability, or `context` for what the turn was told
-// before it asked anything, and `draft` beside it for the draft a turn asked from the New step form was told (§8); the
-// roadmap it read or wrote; `ok` or the refusal code; and of a read, how many steps it answered and how many of them were
-// done, the steps it named by id (at most 50) and the fields it asked for. Nothing of what it answered.
+// One call a turn made, as its Coach message records it (§9, INV-5): the ability, or `draft` for the draft a turn asked from
+// the New step form was told (§8), or `context` in a conversation from before Coach read for itself, for what its turn was
+// told before it asked anything; the roadmap it read or wrote; `ok` or the refusal code; and of a read, how many steps it
+// answered, how many of them the turn had not read before (`fresh`) and how many were done, the steps it named by id (at
+// most 50) and the fields it asked for. Nothing of what it answered.
 public struct CoachCall: Sendable, Equatable {
   public static let context = "context"
   public static let draft = "draft"
@@ -24,17 +25,19 @@ public struct CoachCall: Sendable, Equatable {
   public let treeId: String?
   public let outcome: String
   public let steps: Int?
+  public let fresh: Int?
   public let done: Int?
   public let nodeIds: [String]?
   public let fields: [String]?
 
-  public init(ability: String, treeId: String?, outcome: String = "ok", steps: Int? = nil, done: Int? = nil, nodeIds: [String]? = nil,
-              fields: [String]? = nil) {
+  public init(ability: String, treeId: String?, outcome: String = "ok", steps: Int? = nil, fresh: Int? = nil, done: Int? = nil,
+              nodeIds: [String]? = nil, fields: [String]? = nil) {
     precondition((nodeIds?.count ?? 0) <= Self.nodeIdCap, "a call records at most 50 steps by id")
     self.ability = ability
     self.treeId = treeId
     self.outcome = outcome
     self.steps = steps
+    self.fresh = fresh
     self.done = done
     self.nodeIds = nodeIds
     self.fields = fields
@@ -43,7 +46,8 @@ public struct CoachCall: Sendable, Equatable {
   public init(json: JSON) throws {
     let given = { (key: String) -> JSON? in json[key].flatMap { $0.isNull ? nil : $0 } }
     self.init(ability: try json.member("ability").asString(), treeId: try given("treeId")?.asString(), outcome: try given("outcome")?.asString() ?? "ok",
-              steps: try given("steps").map { Int(try $0.asInteger()) }, done: try given("done").map { Int(try $0.asInteger()) },
+              steps: try given("steps").map { Int(try $0.asInteger()) }, fresh: try given("fresh").map { Int(try $0.asInteger()) },
+              done: try given("done").map { Int(try $0.asInteger()) },
               nodeIds: try given("nodeIds").map { try $0.asArray().map { try $0.asString() } },
               fields: try given("fields").map { try $0.asArray().map { try $0.asString() } })
   }
@@ -51,6 +55,7 @@ public struct CoachCall: Sendable, Equatable {
   public var json: JSON {
     var object: [String: JSON?] = ["ability": .string(ability), "treeId": .some(treeId.map(JSON.string) ?? .null), "outcome": .string(outcome)]
     object["steps"] = steps.map { JSON($0) }
+    object["fresh"] = fresh.map { JSON($0) }
     object["done"] = done.map { JSON($0) }
     object["nodeIds"] = nodeIds.map { .array($0.map(JSON.string)) }
     object["fields"] = fields.map { .array($0.map(JSON.string)) }
@@ -455,22 +460,28 @@ public struct CoachHistory: Sendable, Equatable {
   public let current: [Row]
   public let other: [Row]
 
+  public init(current: [Row], other: [Row]) {
+    self.current = current
+    self.other = other
+  }
+
   public static func read(_ read: Reader, current: String?) throws -> CoachHistory {
-    let messages = try read.repository(CoachMessage.self).all(in: .drawn)
-    let proposals = read.repository(CoachProposal.self)
+    try CoachHistory(ConversationRecords(read), current: current)
+  }
+
+  public init(_ records: ConversationRecords, current: String?) throws {
+    let messages = try Repository<CoachMessage>.decode(records.messages)
     var latest: [ID<CoachThread>: Instant] = [:]
     for message in messages { latest[message.threadId] = max(latest[message.threadId] ?? message.at, message.at) }
     let asked = Dictionary(grouping: messages, by: \.threadId).compactMapValues { CoachForm(asked: $0) }
-    var minted: [ID<CoachThread>: (proposal: CoachProposal, born: Stamp)] = [:]
-    for proposal in try proposals.all(in: .drawn) {
-      let born = try proposals.record(proposal.id, in: .drawn)?.born ?? .unset
-      guard let held = minted[proposal.threadId] else { minted[proposal.threadId] = (proposal, born); continue }
-      if born > held.born || (born == held.born && held.proposal.id < proposal.id) { minted[proposal.threadId] = (proposal, born) }
+    var minted: [ID<CoachThread>: CoachProposal] = [:]
+    for record in records.proposals.filter(\.isVisible).sorted(by: CoachProposal.isBornBefore) {
+      let proposal = try CoachProposal(Fields(record))
+      minted[proposal.threadId] = proposal
     }
-    let rows = try read.repository(CoachThread.self).all(in: .drawn).map { thread in
+    let rows = try Repository<CoachThread>.decode(records.threads).map { thread in
       Row(thread: thread, at: latest[thread.id], form: asked[thread.id], proposal: try minted[thread.id].map {
-        Row.Proposal(id: $0.proposal.id, changes: ProposalReview.count($0.proposal.changes), state: try Conversation.Shown($0.proposal, in: read).state,
-                     undone: $0.proposal.undone)
+        Row.Proposal(id: $0.id, changes: ProposalReview.count($0.changes), state: try Conversation.Shown($0, in: records).state, undone: $0.undone)
       })
     }.sorted { a, b in
       switch (a.at, b.at) {
@@ -481,6 +492,6 @@ public struct CoachHistory: Sendable, Equatable {
       }
     }
     let about = { (row: Row) in current.map { row.thread.treeId == $0 } ?? false }
-    return CoachHistory(current: rows.filter(about), other: rows.filter { !about($0) })
+    self.init(current: rows.filter(about), other: rows.filter { !about($0) })
   }
 }

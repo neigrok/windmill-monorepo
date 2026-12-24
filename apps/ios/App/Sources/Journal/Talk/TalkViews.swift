@@ -43,16 +43,6 @@ struct TalkKey: View {
   }
 }
 
-// Undo of the words the last take added, beside Talk in the bar (J.4).
-struct TakeUndo: View {
-  let undo: () -> Void
-
-  var body: some View {
-    Button("Undo", action: undo).fontWeight(.semibold)
-      .accessibilityShowsLargeContentViewer().accessibilityIdentifier("talk-undo")
-  }
-}
-
 // Stop, the bar's stock circle, for a take that goes on once the finger has lifted or locked (03T.12, 03T.25).
 struct TakeStop: View {
   let stop: () -> Void

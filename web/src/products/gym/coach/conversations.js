@@ -1,10 +1,10 @@
 import { Id } from '../../../platform/domain-kit/entities.js';
-import { AbilityCall, CoachMessage, CoachThread, Conversation, ReadTally } from '../domain/coach/conversation.js';
+import { AbilityCall, CoachMessage, CoachThread, Conversation, ReadServed, ReadTally } from '../domain/coach/conversation.js';
 import { CoachPictureRow, Mark } from '../domain/coach/turn.js';
 import { Proposal } from '../domain/proposals.js';
 import { ProposalDiff } from '../domain/proposalDiff.js';
 import { Routine } from '../domain/routines.js';
-import { Session } from '../domain/training.js';
+import { Session, SessionRules, TrainingSet } from '../domain/training.js';
 import { WorkoutProposal, WorkoutProposalState } from '../domain/workoutProposals.js';
 
 // What a Coach message made, from the records its calls created: the routines, still standing, with their movements;
@@ -21,20 +21,28 @@ function made(read, message) {
   };
 }
 
-// The receipt a Coach message's calls derive, its own once its writer ended it.
-function readOf(message) {
+// The receipt a Coach message's calls derive, its own once its writer ended it. When the one workout they read was going on
+// as the question was asked, the receipt names it as this workout.
+function readOf(read, message) {
   const receipt = message.receipt ?? AbilityCall.receipt(message.calls);
-  const read = receipt?.read;
-  if (!read || typeof read !== 'object') return null;
-  // A turn opened with a workout open reads it at its opening; when that workout is the one workout it read, the receipt
-  // names it as this workout.
-  const thisWorkout = read.sessions === 1 && message.calls.some((call) => call.isOk && call.isContext && call.name === 'get_session');
-  return { sets: read.sets, sessions: read.sessions, weeks: read.weeks, totalsOnly: receipt.truncated === true, thisWorkout };
+  const tally = receipt?.read;
+  if (!tally || typeof tally !== 'object') return null;
+  const [workout] = message.calls.filter((call) => call.isOk && call.read instanceof ReadServed).flatMap((call) => call.read.sessions);
+  const thisWorkout = tally.sessions === 1 && workout !== undefined && wasOpen(read, workout, message.at);
+  return { sets: tally.sets, sessions: tally.sessions, weeks: tally.weeks, thisWorkout };
 }
 
-// Each call the model asked for, in order, as What Coach read draws it: its ability, its outcome and what it served.
+function wasOpen(read, workout, at) {
+  const session = read.repository(Session).find(workout, 'drawn');
+  if (session === null) return false;
+  const { startedAt, finishedAt } = SessionRules.drawn(session, read.repository(TrainingSet).children(workout, 'sessionId', 'drawn'), read.moment.now);
+  return startedAt.ms <= at.ms && (finishedAt === null || at.ms <= finishedAt.ms);
+}
+
+// Each call the model asked for, in order, as What Coach read draws it: its ability, its outcome, whether it made a record,
+// and what it served.
 function stepsOf(message) {
-  return message.calls.map((call) => ({ name: call.name, ok: call.isOk, context: call.isContext,
+  return message.calls.map((call) => ({ name: call.name, ok: call.isOk, made: call.created.length > 0,
     read: call.read instanceof ReadTally ? call.read : call.read.tally, weeks: call.read instanceof ReadTally ? [] : [...call.read.weeks] }));
 }
 
@@ -57,7 +65,7 @@ export function conversationView(read, threadId, runningHere) {
       const here = runningHere !== null && runningHere.equals(message.id);
       return { id: message.id.record, role: 'coach', text: message.text, at: message.at.ms, state: message.state, truncated: message.truncated,
         answering: message.state !== 'running' ? null : here ? 'here' : 'elsewhere',
-        ownMark: mark.names(message.id), read: readOf(message), steps: stepsOf(message), ...made(read, message) };
+        ownMark: mark.names(message.id), read: readOf(read, message), steps: stepsOf(message), ...made(read, message) };
     }),
   };
 }

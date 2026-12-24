@@ -133,12 +133,20 @@ struct ToolHostTests {
     #expect(try replica.stillHeld(since: start) == [standing.act])
   }
 
+  // The standing roadmaps as they stood before the person's writes, which a turn's calls still read.
+  struct Earlier: StandingSource {
+    let before: StandingRoadmaps
+
+    func standing() -> StandingRoadmaps { before }
+    func wrote(in treeId: String) {}
+  }
+
   @Test func aDoorThatWroteNothingIsNoChangeOrNotReadyNeverASuccessAndLeavesNoReceipt() throws {
     let (phone, tree, steps, _) = try Self.sailing()
     let id = ID<RoadmapEntry>(RecordID(tree))
     let (dock, knot, sail) = (ID<RoadmapStep>(RecordID(steps["dock"]!)), ID<RoadmapStep>(RecordID(steps["knot"]!)), ID<RoadmapStep>(RecordID(steps["sail"]!)))
     let before = try StandingRoadmaps(reading: phone.runner)
-    let host = RoadmapToolHost(runner: phone.runner, about: tree, standing: { before })
+    let host = RoadmapToolHost(runner: phone.runner, about: tree, standing: Earlier(before: before))
     for act in [AnyActAction<RoadmapRefusal>(ChangeStep(tree: id, step: knot, changes: .init(label: "Tie a cleat hitch"))),
                 AnyActAction(MarkStep.complete(tree: id, step: dock)), AnyActAction(ChangePrerequisites(tree: id, step: knot, add: [dock]))] {
       guard case .committed = try phone.runner.runComposed([act]) else { throw ContractError("the person's write was not taken") }
@@ -180,7 +188,7 @@ struct ToolHostTests {
 
   // §6.2, §8: a call of `draft_step` is checked over the copy as it stands and the form's draft, and writes nothing: it fills
   // the draft through what it answers, takes the form's own order of fields, refuses an input outside the schema before the
-  // check, and once the form has closed refuses it as `no-draft`. The draft it is told beside the context is the form's.
+  // check, and once the form has closed refuses it as `no-draft`. The draft it is told beside the setting is the form's.
   @Test func aDraftIsCheckedOverTheCopyAndTheFormsDraftAndWritesNothing() throws {
     let (phone, tree, steps, host) = try Self.sailing()
     let (before, offers) = (try Self.drawn(tree, on: phone), phone.undoOffers().count)
@@ -213,7 +221,7 @@ struct ToolHostTests {
     let sail = try #require(steps["sail"])
     let rename = { (label: String) -> JSON in ["treeId": .string(tree), "changes": .array([["op": "rename", "nodeId": .string(sail), "label": .string(label)]])] }
     _ = try host.run("get_nodes", ["treeId": .string(tree), "nodeIds": .array([.string(sail)])])
-    #expect(host.seen.map { (stamps: RecordStamps) in stamps.t }.sorted() == ["edge", "edge", "node"])
+    #expect(host.reads.seen.map { (stamps: RecordStamps) in stamps.t }.sorted() == ["edge", "edge", "node"])
     _ = try phone.runner.runAct(ChangeStep(tree: ID(RecordID(tree)), step: ID(RecordID(sail)), changes: .init(label: "Sail with a teacher")))
     #expect(try host.propose(rename("Sail with a coach"), thread: turn.thread, message: turn.coach).failure == CoachRefusal(.roadmapChanged, sail, at: 0))
 
@@ -238,6 +246,42 @@ struct ToolHostTests {
     #expect(wrote.receipt != nil)
     let rename: JSON = ["treeId": .string(tree), "changes": .array([["op": "rename", "nodeId": .string(sail), "label": "Sail with a coach"]])]
     #expect(try host.propose(rename, thread: turn.thread, message: turn.coach).success != nil)
+  }
+
+  // §6 rule 9: a step's web links and its description are replaced only once the turn has read them in full, a value sent in
+  // parts to its last one, or wrote them itself.
+  @Test func aWriteReplacesWebLinksOrADescriptionOnlyOnceTheTurnHasReadThemInFullOrWroteThemItself() throws {
+    let (phone, tree, steps, host) = try Self.sailing()
+    guard case .committed(let turn, _) = try phone.runner.runAct(OpenTurn(about: .init(treeId: tree), question: "Add the tides")) else {
+      throw ContractError("the turn did not open")
+    }
+    let (sail, knot) = (try #require(steps["sail"]), try #require(steps["knot"]))
+    let crew: JSON = ["url": "https://example.org/crew", "label": "Find crew"]
+    let tides: JSON = ["url": "https://example.org/tides", "label": "Tides"]
+    let long = String(repeating: "я", count: 16_000)
+    let change = { (step: String, changes: RoadmapStep.Changes) in
+      _ = try phone.runner.runAct(ChangeStep(tree: ID(RecordID(tree)), step: ID(RecordID(step)), changes: changes))
+    }
+    try change(sail, .init(links: [Step.Link(url: "https://example.org/crew", label: "Find crew")]))
+    try change(knot, .init(description: long))
+    let write = { (step: String, field: String, value: JSON) in
+      try host.run("update_node", ["treeId": .string(tree), "nodeId": .string(step), field: value]).answer
+    }
+    let read = { (input: JSON) in try host.run("get_nodes", input).answer.get() }
+
+    #expect(try write(sail, "links", [tides]) == .failure(CoachRefusal(.notRead, sail)))
+    let describe: JSON = ["treeId": .string(tree), "changes": [["op": "describe", "nodeId": .string(sail), "links": [tides]]]]
+    #expect(try host.propose(describe, thread: turn.thread, message: turn.coach) == .failure(CoachRefusal(.notRead, sail, at: 0)))
+    _ = try read(["treeId": .string(tree), "nodeIds": [.string(sail)], "fields": ["links"]])
+    #expect(try write(sail, "links", [crew, tides]) == .success([:]))
+    #expect(try write(sail, "links", [tides]) == .success([:]), "what the turn wrote it may write again")
+    #expect(try Self.drawn(tree, on: phone)["Sail with an instructor"]?["links"] == [tides])
+
+    let first = try read(["treeId": .string(tree), "nodeIds": [.string(knot)], "fields": ["description"]])
+    #expect(try write(knot, "description", "Round the post.") == .failure(CoachRefusal(.notRead, knot)), "the first of two parts is not the whole")
+    let rest = try read(["treeId": .string(tree), "nodeIds": [.string(knot)], "fields": ["description"], "cursor": try first.member("nextCursor")])
+    #expect(rest["nextCursor"] == nil)
+    #expect(try write(knot, "description", "Round the post.") == .success([:]))
   }
 }
 

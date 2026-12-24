@@ -27,7 +27,8 @@ test('the profile ships the contract\'s words and offers what the conversation i
   assert.deepEqual(values, { name: 'roadmap.coach', version: 1, system: [contract('prompt.md')],
     firstContent: { historyPrefix: '', contextPrefix: '', questionPrefix: '', emptyQuestion: 'Please help me with this photo.' },
     refusals: JSON.parse(contract('refusals.json')), groups: [], model: 'large', effort: 'medium', output: { maxTokens: 2_000, minTokens: 1_024 },
-    label: 'roadmap.coach.turn', limits: { modelCalls: 8, abilityCalls: 12, writes: 6 } });
+    label: 'roadmap.coach.turn', limits: { modelCalls: 12, abilityCalls: 20, writes: 6 } });
+  assert.match(contract('prompt.md'), new RegExp(`A question takes at most ${values.limits.modelCalls} replies from you, .* and ${values.limits.abilityCalls} tool calls\\.`), 'the prompt tells the model its limits');
   assert.deepEqual({ owner: tools.map((tool) => tool.name), counted: tools.filter((tool) => tool.countsAsWrite).map((tool) => tool.name),
     strict: [...new Set(tools.map((tool) => tool.strict))], reader: reader.tools.map((tool) => tool.name), every: every.tools.map((tool) => tool.name),
     effort: every.effort, everyOwned: profile.of({ seat: 'bound', about: null, writes: true }).tools.map((tool) => tool.name) },
@@ -70,9 +71,10 @@ test('the earlier conversation keeps its newest messages whole within 24,000 byt
   assert.ok(kept.length < 48);
 });
 
-test('the context is read under its lead, in canonical form: the roadmap\'s, or the line for each roadmap', () => {
+test('the setting is one line: the roadmap and the step under its lead, in canonical form, or that the conversation is about them all', () => {
   const profile = new RoadmapProfile();
-  const words = JSON.parse(contract('first-content.json')).contextLeads;
-  assert.equal(profile.context({ title: 'Learn to sail', id: 't_0000000000000001' }, 't_0000000000000001'), `${words.roadmap}\n{"id":"t_0000000000000001","title":"Learn to sail"}`);
-  assert.equal(profile.context({ trees: [] }, null), `${words.allRoadmaps}\n{"trees":[]}`);
+  assert.deepEqual([profile.setting({ roadmap: { yours: true, title: 'Learn to sail', id: 't_0000000000000001' }, step: { label: 'Read\nthe wind', id: 'wind' } }), profile.setting(null)], [
+    'This conversation is about: {"roadmap":{"id":"t_0000000000000001","title":"Learn to sail","yours":true},"step":{"id":"wind","label":"Read\\nthe wind"}}',
+    'This conversation is about all of the person\'s roadmaps.',
+  ]);
 });

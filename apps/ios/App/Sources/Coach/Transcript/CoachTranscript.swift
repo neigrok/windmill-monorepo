@@ -1,71 +1,6 @@
 import SwiftUI
 import UIKit
 
-// A row of a conversation: its words are drawn here, one way in both rooms, and a piece, such as a card, by the room.
-nonisolated enum TranscriptRow<Piece: Equatable & Identifiable & Sendable>: Equatable, Identifiable where Piece.ID == String {
-  case question(id: String, text: String)
-  case answer(id: String, text: String, growing: Bool, links: AnswerLinks)
-  case footer(id: String, AnswerFooter.State)
-  // What came with the question under it: its time, its photo.
-  case lead(Piece)
-  case piece(Piece)
-
-  var id: String {
-    switch self {
-    case .question(let id, _), .answer(let id, _, _, _), .footer(let id, _): id
-    case .lead(let piece), .piece(let piece): piece.id
-    }
-  }
-
-  // The words of an answer still coming, whose next ones may wait for the batch.
-  var isGrowingAnswer: Bool {
-    switch self {
-    case .answer(_, _, let growing, _): growing
-    case .question, .footer, .lead, .piece: false
-    }
-  }
-
-  // The row as drawn: a growing answer takes the words that came ahead of its record, and one with no words is no row.
-  func drawn(_ live: LiveAnswer?) -> TranscriptRow? {
-    guard case .answer(let id, let recorded, let growing, let links) = self else { return self }
-    let text = growing && live?.row == id ? live?.text ?? recorded : recorded
-    return text.isEmpty ? nil : .answer(id: id, text: text, growing: growing, links: links)
-  }
-
-  func gap(below previous: TranscriptRow?) -> CGFloat {
-    switch (previous, self) {
-    case (nil, _), (.answer, .footer): 0
-    case (.lead, .question), (.lead, .lead), (.question, .question): RoomSpace.small
-    case (.question, _), (.lead, _), (_, .question), (_, .lead): TranscriptSpace.band
-    case (.answer, _), (.footer, _), (.piece, _): TranscriptSpace.paragraph
-    }
-  }
-}
-
-// What a room has on screen. It says which conversation this is and which question just left, so the list guesses neither.
-nonisolated struct TranscriptContent<Piece: Equatable & Identifiable & Sendable>: Equatable where Piece.ID == String {
-  let conversation: String
-  // The row of the question on its way or being answered: new, it flies from the composer to its place.
-  let asked: String?
-  let rows: [TranscriptRow<Piece>]
-
-  func drawn(_ live: LiveAnswer?) -> TranscriptContent {
-    TranscriptContent(conversation: conversation, asked: asked, rows: rows.compactMap { $0.drawn(live) })
-  }
-
-  // Whether only the words of answers still coming differ.
-  func differsInWords(from other: TranscriptContent) -> Bool {
-    conversation == other.conversation && asked == other.asked && rows.map(\.id) == other.rows.map(\.id)
-      && zip(rows, other.rows).allSatisfy { $0 == $1 || $0.isGrowingAnswer && $1.isGrowingAnswer }
-  }
-}
-
-// The words of the running answer as they come, and the row they belong to.
-nonisolated struct LiveAnswer: Equatable, Sendable {
-  let row: String
-  let text: String
-}
-
 // What the room asks of its transcript, whether the reader left the end, and what they opened in its rows.
 @Observable final class TranscriptReader {
   fileprivate(set) var showsJump = false
@@ -92,7 +27,6 @@ protocol TranscriptJumping: AnyObject {
 struct TranscriptSetting: Equatable {
   let typeSize: DynamicTypeSize
   let appearance: ColorScheme
-  let phase: ScenePhase
   let locale: Locale
   let scale: CGFloat
 
@@ -114,13 +48,12 @@ struct CoachTranscript<Piece: Equatable & Identifiable & Sendable, PieceView: Vi
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.colorScheme) private var appearance
-  @Environment(\.scenePhase) private var phase
   @Environment(\.locale) private var locale
   @Environment(\.displayScale) private var scale
 
   var body: some View {
     let content = content.drawn(live())
-    let setting = TranscriptSetting(typeSize: typeSize, appearance: appearance, phase: phase, locale: locale, scale: scale)
+    let setting = TranscriptSetting(typeSize: typeSize, appearance: appearance, locale: locale, scale: scale)
     let doors = TranscriptDoors(openReceipt: openReceipt, openLink: openLink)
     GeometryReader { room in
       TranscriptList(content: content, style: style, reader: reader, setting: setting, reducesMotion: reduceMotion, foot: room.safeAreaInsets.bottom, doors: doors) {
@@ -212,10 +145,10 @@ where Piece.ID == String {
   private let sizer = TranscriptCell()
   private let footMask = FootMask()
 
-  private var content = TranscriptContent<Piece>(conversation: "", asked: nil, rows: [])
-  private var rows: [TranscriptRow<Piece>] { content.rows }
-  private var answers: [String: StreamedAnswer] = [:]
+  private var shown = TranscriptLines<Piece>()
   private var setting: TranscriptSetting
+  // Made once and not for each drawing, since every text under a new one is resolved again.
+  private lazy var openLink = OpenURLAction { [weak self] in self?.doors.openLink($0) ?? .discarded }
   private var waiting: TranscriptContent<Piece>?
   private var shownAt: TimeInterval = 0
 
@@ -299,10 +232,10 @@ where Piece.ID == String {
   // Words alone wait for the batch; anything else is shown at once, with the words that waited.
   func show(_ content: TranscriptContent<Piece>, in setting: TranscriptSetting) {
     let before = self.setting
-    self.setting = setting
+    if setting != before { self.setting = setting }
 
     let wait = shownAt + Self.batch - CACurrentMediaTime()
-    guard content.differsInWords(from: self.content), setting == before, wait > 0 else {
+    guard content.differsInWords(from: shown.content), setting == before, wait > 0 else {
       commit(content)
       if !setting.keepsHeights(from: before) { remeasure() } else if setting != before { redraw() }
       return
@@ -321,23 +254,17 @@ where Piece.ID == String {
 
   private func commit(_ content: TranscriptContent<Piece>) {
     waiting = nil
-    guard content != self.content else { return }
-
-    let known = Dictionary(uniqueKeysWithValues: self.rows.enumerated().map { ($0.element.id, $0.element.gap(below: $0.offset == 0 ? nil : self.rows[$0.offset - 1])) })
-    let before = Dictionary(uniqueKeysWithValues: self.rows.map { ($0.id, $0) })
+    guard content != shown.content else { return }
 
     // A conversation opened is shown at its end at once; what comes to the one on screen, or a first question to an empty one, is eased.
-    let sent = content.asked == self.content.asked ? nil : content.asked
-    let isOpened = rows.isEmpty ? sent == nil : content.conversation != self.content.conversation
+    let sent = content.asked == shown.content.asked ? nil : content.asked
+    let isOpened = shown.content.rows.isEmpty ? sent == nil : content.conversation != shown.content.conversation
     let eased = eases && !isOpened
     if isOpened { place.returned() }
 
-    self.content = content
     shownAt = CACurrentMediaTime()
-    readAnswers(unlessIn: before)
-
-    let changed = rows.indices.filter { before[rows[$0].id] != rows[$0] || known[rows[$0].id] != gap(at: $0) }.map { rows[$0].id }
-    let ids = rows.map(\.id)
+    let change = shown.show(content, at: isOpened ? nil : shownAt)
+    let ids = shown.ids
     let isNew = ids != layout.stack.rows.map(\.id)
 
     move { stack in
@@ -351,33 +278,16 @@ where Piece.ID == String {
       source.apply(snapshot, animatingDifferences: false)
     }
 
-    measure(changed, eased: eased)
+    measure(change.drawn, eased: eased)
+    for id in change.faded {
+      if let cell = preparedCell(id) { draw(id, in: cell) }
+    }
     if let sent, !isOpened { ask(sent) }
     showJump()
     settleOnEnd()
     revealAsked()
     run()
   }
-
-  // Only an answer whose words changed is read again, however long the conversation.
-  private func readAnswers(unlessIn before: [String: TranscriptRow<Piece>]) {
-    var read: [String: StreamedAnswer] = [:]
-    for row in rows {
-      guard case .answer(let id, let text, let growing, let links) = row else { continue }
-
-      var answer = answers[id] ?? StreamedAnswer()
-      guard before[id] != row || answers[id] == nil else {
-        read[id] = answer
-        continue
-      }
-
-      answer.update(text, growing: growing, links: links, at: shownAt)
-      read[id] = answer
-    }
-    answers = read
-  }
-
-  private func gap(at index: Int) -> CGFloat { rows[index].gap(below: index == 0 ? nil : rows[index - 1]) }
 
   // Draws a row into the cell it is about to be seen in, at the height it is known to take.
   private func seat(_ id: String, in cell: TranscriptCell) {
@@ -393,24 +303,22 @@ where Piece.ID == String {
   }
 
   private func draw(_ id: String, in cell: TranscriptCell) {
-    guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
-    let gap = gap(at: index)
+    guard let line = shown.line(id) else { return }
 
     // A cell takes another row's place with none of its state, and content keeps its whole height while its row grows.
-    let content = rowView(rows[index]).id(id).fixedSize(horizontal: false, vertical: true)
-      .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak self] height in self?.resized(id, to: height + gap) }
-      .tint(style.room.accent).environment(\.openURL, OpenURLAction { [weak self] in self?.doors.openLink($0) ?? .discarded })
-      .environment(\.dynamicTypeSize, setting.typeSize).environment(\.colorScheme, setting.appearance).environment(\.scenePhase, setting.phase)
-      .environment(\.locale, setting.locale).environment(\.calendar, setting.locale.calendar)
-    cell.show(content, gap: gap)
+    let content = lineView(line).id(id).fixedSize(horizontal: false, vertical: true)
+      .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak self] height in self?.resized(id, to: height + line.gap) }
+      .tint(style.room.accent).environment(\.openURL, openLink).environment(\.dynamicTypeSize, setting.typeSize)
+      .environment(\.colorScheme, setting.appearance).environment(\.locale, setting.locale).environment(\.calendar, setting.locale.calendar)
+    cell.show(content, gap: line.gap)
   }
 
-  @ViewBuilder private func rowView(_ row: TranscriptRow<Piece>) -> some View {
-    switch row {
-    case .question(_, let text): QuestionBubble(text: text, style: style)
-    case .answer(let id, _, _, _): AnswerProse(answer: answers[id] ?? StreamedAnswer(), style: style)
-    case .footer(let id, let state): AnswerFooter(state: state, style: style) { [weak self] in self?.doors.openReceipt(id) }
-    case .lead(let piece), .piece(let piece): self.piece(piece)
+  @ViewBuilder private func lineView(_ line: TranscriptLine<Piece>) -> some View {
+    switch line.content {
+    case .question(let text): QuestionBubble(text: text, style: style)
+    case .block(let block, let arrivals, let wasStreamed): AnswerProse(block: block, arrivals: arrivals, wasStreamed: wasStreamed, style: style)
+    case .footer(let state): AnswerFooter(state: state, style: style) { [weak self] in self?.doors.openReceipt(line.id) }
+    case .piece(let piece): self.piece(piece)
     }
   }
 
@@ -420,8 +328,9 @@ where Piece.ID == String {
 
   private func measure(_ ids: [String], eased: Bool) {
     guard list.bounds.width > 0 else { return }
+    let reached = Set(layout.stack.rows[inReach].map(\.id))
     let heights = ids.compactMap { id -> (id: String, height: CGFloat)? in
-      guard let cell = preparedCell(id) else { return isNear(id) ? (id, fill(sizer, with: id)) : nil }
+      guard let cell = preparedCell(id) else { return reached.contains(id) ? (id, fill(sizer, with: id)) : nil }
       return (id, fill(cell, with: id))
     }
 
@@ -434,30 +343,25 @@ where Piece.ID == String {
     measureNearby()
   }
 
-  // Rows a screen either side of the reader take their real height before they are seen.
+  // Rows take their real height before the reader could notice it change, one that is drawn already where it stands.
   private func measureNearby() {
     guard list.bounds.width > 0 else { return }
 
-    while let row = layout.stack.rows.last(where: { !$0.isMeasured && isNear($0.id) }) {
-      let height = fill(sizer, with: row.id)
+    while let row = layout.stack.rows[inReach].last(where: { !$0.isMeasured }) {
+      let height = fill(preparedCell(row.id) ?? sizer, with: row.id)
       move { $0.measured(row.id, height: height, eased: false) }
     }
   }
 
-  private func isNear(_ id: String) -> Bool {
-    guard let index = layout.stack.rowIndex(id) else { return false }
-    let place = layout.stack.places[index]
-    let screen = list.bounds.height
-    return place.y < list.contentOffset.y + 2 * screen && place.y + place.height > list.contentOffset.y - screen
-  }
+  private var inReach: Range<Int> { layout.stack.rowsInReach(from: list.contentOffset.y, to: list.contentOffset.y + list.bounds.height) }
 
   // Every row takes its height again, at a new width or text size; a browsing reader stays as far into the row they read.
   private func remeasure() {
     guard list.bounds.width > 0 else { return }
 
     let edge = list.contentOffset.y + list.adjustedContentInset.top
-    let read = layout.stack.places.firstIndex { $0.y + $0.height > edge }
-    let share = read.map { (edge - layout.stack.places[$0].y) / max(1, layout.stack.places[$0].height) }
+    let read = layout.stack.rows(from: edge, to: .infinity).first
+    let share = read.map { (edge - layout.stack.rows[$0].y) / max(1, layout.stack.rows[$0].height) }
 
     move { stack in
       for row in stack.rows { stack.outdate(row.id) }
@@ -466,16 +370,16 @@ where Piece.ID == String {
     redraw()
 
     if place.mode == .browsing, let read, let share {
-      let place = layout.stack.places[read]
-      list.contentOffset.y = min(end, max(top, place.y + share * place.height - list.adjustedContentInset.top))
+      let row = layout.stack.rows[read]
+      list.contentOffset.y = min(end, max(top, row.y + share * row.height - list.adjustedContentInset.top))
       measureNearby()
     }
     settleOnEnd()
   }
 
   private func redraw() {
-    for row in rows {
-      if let cell = preparedCell(row.id) { _ = fill(cell, with: row.id) }
+    for id in shown.ids {
+      if let cell = preparedCell(id) { _ = fill(cell, with: id) }
     }
   }
 
@@ -503,13 +407,13 @@ where Piece.ID == String {
   private func move(_ change: (inout RowStack) -> Void) {
     let before = layout.stack
     let holds = place.mode == .browsing || isHeld
-    let read = holds ? before.places.firstIndex { $0.y + $0.height > list.contentOffset.y + list.adjustedContentInset.top } : nil
+    let read = holds ? before.rows(from: list.contentOffset.y + list.adjustedContentInset.top, to: .infinity).first : nil
 
     var stack = before
     change(&stack)
 
     let after = read.flatMap { stack.rowIndex(before.rows[$0].id) }
-    let shift = if let read, let after { stack.places[after].y - before.places[read].y } else { CGFloat(0) }
+    let shift = if let read, let after { stack.rows[after].y - before.rows[read].y } else { CGFloat(0) }
     place.carried(by: shift)
     layout.show(stack, shift: shift)
   }
@@ -575,8 +479,8 @@ where Piece.ID == String {
     landed.land()
 
     let landedEnd = max(top, landed.height + covered - list.bounds.height)
-    let place = landed.places[index].y - (isHeld ? list.contentOffset.y : landedEnd)
-    let drawn = layout.stack.places[index].y - list.contentOffset.y
+    let place = landed.rows[index].y - (isHeld ? list.contentOffset.y : landedEnd)
+    let drawn = layout.stack.rows[index].y - list.contentOffset.y
     cell.fly(by: flight.position(toward: place) - drawn, opacity: flight.opacity)
   }
 
@@ -607,7 +511,7 @@ where Piece.ID == String {
     glide = nil
 
     place.left()
-    list.contentOffset.y = min(end, layout.stack.places[index].y - list.adjustedContentInset.top)
+    list.contentOffset.y = min(end, layout.stack.rows[index].y - list.adjustedContentInset.top)
     measureNearby()
     place.settled(at: list.contentOffset.y, end: end)
     showJump()
@@ -680,11 +584,15 @@ where Piece.ID == String {
     place.beganDrag(at: scroll.contentOffset.y)
   }
 
+  // The list also moves with no finger on it: VoiceOver turns a page, a tap on the status bar goes to the top.
   func scrollViewDidScroll(_ scroll: UIScrollView) {
-    guard isHeld, glide == nil else { return }
-    place.dragged(to: scroll.contentOffset.y, end: end)
-    showJump()
-    measureNearby()
+    guard glide == nil else { return }
+
+    if isHeld {
+      place.dragged(to: scroll.contentOffset.y, end: end)
+      showJump()
+    }
+    if isHeld || place.mode == .browsing { measureNearby() }
   }
 
   // A coast that ends by the end lands right on it, in the one motion the hand began.
@@ -701,11 +609,11 @@ where Piece.ID == String {
   // VoiceOver reading a row above the last holds the list there while more comes; the last one follows again.
   @objc private func focused(_ notice: Notification) {
     guard let element = notice.userInfo?[UIAccessibility.focusedElementUserInfoKey] as? NSObject, let screen = view.window?.screen,
-          let last = layout.stack.places.last else { return }
+          let last = shown.lastRow.flatMap(layout.stack.rowIndex) else { return }
     let read = list.convert(element.accessibilityFrame, from: screen.coordinateSpace)
-    let shown = list.bounds.inset(by: list.adjustedContentInset)
-    guard shown.contains(CGPoint(x: read.midX, y: read.midY)) else { return }
-    if read.midY < last.y { leaveEnd() } else { settle() }
+    let visible = list.bounds.inset(by: list.adjustedContentInset)
+    guard visible.contains(CGPoint(x: read.midX, y: read.midY)) else { return }
+    if read.midY < layout.stack.rows[last].y { leaveEnd() } else { settle() }
   }
 
   // The reader is somewhere of their own, with no finger on the list.

@@ -163,7 +163,7 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
       let receipt = try XCTUnwrap(free.workout.receipt)
       receipt.reviewFailed = true
       try await capture(WorkoutReceipt(gym: free, receipt: receipt), name: "receipt-" + name, appearance: appearance)
-      free.isAnonymous = false; free.workout.coachAvailable = true; receipt.reviewFailed = false
+      free.seat.isAnonymous = false; receipt.reviewFailed = false
       receipt.review = try JSONDecoder().decode(WorkoutReview.self, from: Data(#"{"record":{"kind":"e1rm","exerciseId":"back-squat","value":116.7,"weightKg":100,"reps":5,"previous":110.8,"previousAt":1790000000000},"against":{"routine":"Lower A","movements":[{"exerciseId":"back-squat","now":{"sets":4,"reps":5,"weightKg":100},"before":{"sets":4,"reps":5,"weightKg":95}}]}}"#.utf8))
       try await capture(WorkoutReceipt(gym: free, receipt: receipt), name: "receipt-review-" + name, appearance: appearance)
       try await capture(WorkoutReceipt(gym: free, receipt: receipt), name: "receipt-coach-" + name, appearance: appearance, bottom: true)
@@ -174,9 +174,9 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
       empty.workout.remove(ID("back-squat"))
       try await capture(WorkoutScreen(gym: empty), name: "empty-" + name, appearance: appearance)
       gym.workout.select(ID("back-squat"))
-      gym.isAnonymous = false; gym.authPaused = true
+      gym.seat.isAnonymous = false; gym.seat.authPaused = true
       try await capture(WorkoutScreen(gym: gym), name: "lapsed-" + name, appearance: appearance)
-      gym.authPaused = false
+      gym.seat.authPaused = false
       let readFault = GymStoreFault(), readRuntime = try GymModelTests().runtime(failing: readFault)
       let unreadable = GymModel(runner: readRuntime.runner, aiServices: .answered(on: []), runtime: readRuntime); models.append(unreadable)
       let originalRoutine = try XCTUnwrap(gym.routines.first)

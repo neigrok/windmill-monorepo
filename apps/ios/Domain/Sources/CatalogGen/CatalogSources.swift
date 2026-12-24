@@ -2,9 +2,10 @@ import SyncCore
 
 // The kit's `Catalog.<product>`: every ability of the product's Coach catalog as Swift data, from the contract's catalog file.
 struct CatalogSource: GeneratedSource {
-  // Gym's turns speak `catalog/3`, the catalog written to the provider's strict mode (gym Coach on the AI service §3).
-  static let all = [CatalogSource(product: "gym", domain: "GymDomain", file: "catalog-3.json"),
-                    CatalogSource(product: "roadmap", domain: "RoadmapDomain", file: "catalog.json")]
+  // Gym's turns speak `catalog/3`, the catalog written to the provider's strict mode (gym Coach on the AI service §3). The
+  // iPhone's Notes opens signed out, so its Coach saves a note there too (gym Coach Appendix C).
+  static let all = [CatalogSource(product: "gym", domain: "GymDomain", file: "catalog-3.json", opensSignedOut: ["save_note"]),
+                    CatalogSource(product: "roadmap", domain: "RoadmapDomain", file: "catalog.json", opensSignedOut: [])]
   static let fields = ["name", "description", "input", "result", "class", "agent", "seats", "phrase", "ui"]
   static let classes = ["read", "add", "change", "remove"]
   static let agents = ["runs", "proposes", "drafts", "withheld"]
@@ -13,6 +14,9 @@ struct CatalogSource: GeneratedSource {
   let product: String
   let domain: String
   let file: String
+  // Abilities the contract keeps for an account and the iPhone offers to everyone: each is written `any`. A name leaves this
+  // list once its contract seat is `any`, which generating refuses until it does.
+  let opensSignedOut: [String]
 
   var contractFile: String { "packages/api-contract/\(product)/\(file)" }
   var generatedFile: String { "apps/ios/Domain/Sources/\(domain)/Coach/Catalog.generated.swift" }
@@ -35,19 +39,25 @@ struct CatalogSource: GeneratedSource {
 
       """
     var names: [String] = []
+    var opened: [String] = []
     for entry in abilities {
       let ability = try Self.ability(entry)
       guard !names.contains(ability.name) else { throw GenerationError(description: "two abilities are named \(ability.name)") }
       names.append(ability.name)
+      let opens = ability.seats == "bound" && opensSignedOut.contains(ability.name)
+      if opens { opened.append(ability.name) }
       text += "    Ability(\n"
       text += "      name: \(SwiftLiteral.string(ability.name)),\n"
       text += "      description: \(SwiftLiteral.string(ability.description)),\n"
-      text += "      kind: .\(ability.kind), agent: .\(ability.agent), seats: .\(ability.seats), declared: \(ability.declared), strict: \(ability.strict),\n"
+      text += "      kind: .\(ability.kind), agent: .\(ability.agent), seats: .\(opens ? "any" : ability.seats), declared: \(ability.declared), strict: \(ability.strict),\n"
       text += "      phrase: \(SwiftLiteral.string(ability.phrase)),\n"
       for (label, schema) in [("input", ability.input), ("result", ability.result)] {
         let lead = "      \(label): "
         text += lead + SwiftLiteral.render(schema, indent: 6, column: lead.count) + (label == "input" ? ",\n" : "),\n")
       }
+    }
+    if let name = opensSignedOut.first(where: { !opened.contains($0) }) {
+      throw GenerationError(description: "\(name) opens signed out on the iPhone, and \(contractFile) keeps no such ability for an account")
     }
     return text + "  ]\n}\n"
   }

@@ -37,8 +37,8 @@ struct ApplyTests {
   // A proposal minted on `phone` as a turn mints one: the ability over the copy, then MintProposal.
   static func proposed(on phone: Harness, _ tree: ID<RoadmapEntry>, thread: ID<CoachThread>, coach: ID<CoachMessage>, _ changes: [JSON]) throws
     -> (proposal: ID<CoachProposal>, changes: [JSON]) {
-    let answer = RoadmapProposals.answer(["treeId": tree.json, "changes": .array(changes)], over: try StandingRoadmaps(reading: phone.runner), about: tree.description) {
-      (mint: ProposalMint) -> String in
+    let answer = RoadmapProposals.answer(["treeId": tree.json, "changes": .array(changes)], over: try StandingRoadmaps(reading: phone.runner), about: tree.description,
+                                          reads: nil) { (mint: ProposalMint) -> String in
       switch mint {
       case .coachProposal: phone.runner.mint(CoachProposal.self).description
       case .node: phone.runner.mint(RoadmapStep.self, in: tree.tree).description
