@@ -208,7 +208,8 @@ views (§7.6).
 
 **D-25 Fractional key.** The jitterless base-62 order key of the reference model
 (`packages/api-contract/sync/reference/core/fracindex.js`).
-- Keys compare bytewise, and a list sorts by `(key, id)`.
+- Keys compare bytewise, and a list sorts by `(key, id)`: members with equal keys order as rows do
+  (§6.4), by the UTF-8 bytes of the ID's JCS.
 - `between(a, b)` returns a key strictly between `a` and `b`.
 - When two neighbours hold equal keys, a key inserted after the first of them is
   `between(a, the next greater key)`.

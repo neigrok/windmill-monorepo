@@ -341,12 +341,14 @@ fraction of it. The `chain` vectors are one list growing by inserts at seeded pl
 ### `fracindex/drop.json` — client
 
 `input: {stored: [{id, key}], drawn: [{id, key}], moved, above}` (the list's visible members in each
-view; `above` is the member just above the drop point, or null for the top) ·
-`expect: {key, drawn: [id], stored: [id]}`: the D-25 drop key, and each view's order by `(key, id)`
-after the move. `above` is looked up in `drawn`, then in `stored`, so it may be a member inside its
-delete window that only `stored` holds. The key lies between `above`'s key and the next greater key
-among the stored members other than `moved`; at the top, before the first stored member; with no
-greater key, after `above`. So a held-deleted member (stored, not drawn) keeps its place.
+view; `above` is the member just above the drop point, or null for the top) · `expect: {key, drawn:
+[id], stored: [id]}`: the D-25 drop key, and each view's order by `(key, id)` after the move. Members
+with equal keys order by the UTF-8 bytes of the id's JCS: not by UTF-16 code units, and not by the
+id's own text, whose closing quote sorts above a space. `above` is looked up in `drawn`, then in
+`stored`, so it may be a member inside its delete window that only `stored` holds. The key lies
+between `above`'s key and the next greater key among the stored members other than `moved`; at the
+top, before the first stored member; with no greater key, after `above`. So a held-deleted member
+(stored, not drawn) keeps its place.
 
 ### `digest/row.json` — all
 
