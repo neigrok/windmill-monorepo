@@ -2,10 +2,11 @@ use actions::add_kind::AddKind as Adding;
 use actions::edits::{Landed, Replies, Sending};
 use domain::plans::add_kind::KindAdded;
 use serde_json::json;
+use service_mcp::arguments::Arguments;
+use service_mcp::wire::WireText;
 
-use crate::arguments::{Arguments, Refusal};
+use crate::arguments::{Refusal, RoadmapArguments};
 use crate::shapes::IntroducedView;
-use crate::wire::WireText;
 
 // `add_kind`: one kind added to a roadmap's legend, its id and hue required.
 pub struct AddKind {

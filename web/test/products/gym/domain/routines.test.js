@@ -5,7 +5,7 @@ import test from 'node:test';
 import { GymProduct } from '../../../../../packages/api-contract/sync/reference/gym/product.js';
 import { Draft } from '../../../../src/platform/domain-kit/drafts.js';
 import { Fields, Id } from '../../../../src/platform/domain-kit/entities.js';
-import { registry } from '../../../../src/platform/sync/schema.js';
+import { registry } from '../../../../src/products/gym/registry.js';
 import { Catalogue, Exercise, ExerciseName, ExerciseValue } from '../../../../src/products/gym/domain/catalogue.js';
 import { GymRefusals, refusalForm } from '../../../../src/products/gym/domain/gymRules.js';
 import { DeleteRoutine, PlanSnapshot, ReorderRoutines, Routine, RoutineEntry, RoutineValue, SaveRoutinePlan, SetTarget } from '../../../../src/products/gym/domain/routines.js';

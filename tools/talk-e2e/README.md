@@ -1,39 +1,27 @@
 # Talk through the real door
 
-`talk_stack.py` runs the iPhone's `JournalTalkIntegrationFlowTests` against Journal Talk's whole path on a local stack
-([Journal Talk](../../docs/foundation/journal-talk.md) §9): the C++ backend signing passes for `journal.talk`, the Rust
-AI service's live door, a realtime transcription provider the stack plays on loopback (`AI_OPENAI_URL`), and one origin
-in front of the backend and the AI service through which every byte of the app passes. The app runs its own driver, sync
-engine and AI client over the origin, with the played microphone `-talk-microphone played` gives it. The databases, the
-listeners, the processes and the session file come from [`tools/local-stack`](../local-stack/local_stack.py), which the
-Coach room's stack shares. The stack never reads a provider credential and never calls a provider. The web's Talk runs
-on the same stack through `web_talk_stack.py` ([The web](#the-web)).
+`talk_stack.py` runs the iPhone's `JournalTalkIntegrationFlowTests` against Journal Talk's whole path
+([Journal Talk](../../docs/foundation/journal-talk.md) §9) on the [local stack](../local-stack/local_stack.py): the server signing
+passes for `journal.talk`, the AI service's live door, a realtime transcription provider the stack plays on loopback
+(`AI_OPENAI_URL`), journal's service keeping the pages, and the one origin through which every byte of the app passes. The app runs
+its own driver, sync engine and AI client over the origin, with the played microphone `-talk-microphone played` gives it. The stack
+never reads a provider credential and never calls a provider. The web's Talk runs on the same stack through `web_talk_stack.py`
+([The web](#the-web)).
 
-Build the backend and the AI service first, and the app for testing. The command file holds the suite's command as a
-JSON argv array, run from `--client-cwd`; `--simulator` names its simulator, whose unified log the scan reads; `--cases`
-names every case the run must hold. The scratch folder must be empty.
+The programs, the ports, what stops a run and what it removes are the local stack's
+([verify skill](../../.claude/skills/verify/SKILL.md#launch)). Build the app for testing first. The command file holds the suite's
+command as a JSON argv array, run from `--client-cwd`; `--simulator` names its simulator, whose unified log the scan reads;
+`--cases` names every case the run must hold. The scratch folder must be empty.
 
 ```sh
-python3 tools/talk-e2e/talk_stack.py --backend-binary <build>/windmill_server --ai-binary <target>/debug/windmill-ai \
-  --scratch <empty folder> --command-file <argv.json> --client-cwd apps/ios/App --simulator <udid> \
+python3 tools/talk-e2e/talk_stack.py --scratch <empty folder> --command-file <argv.json> --client-cwd apps/ios/App --simulator <udid> \
   --cases testATakeEndsWithItsWordsOnThePage testATakeTheAllowanceCutsKeepsItsWords \
     testACutConnectionsTakeGoesOnInANewSession testAConnectionThatDiesSilentlyIsBridged \
-    testATakeTheAppWasEndedDuringIsRecoveredFromTheService \
-  --ports 8412 8413 8414 8415 8416 8417
+    testATakeTheAppWasEndedDuringIsRecoveredFromTheService
 ```
 
-The ports are, in this order, the backend's, the AI service's public and internal, the provider's, the origin's and the
-control listener's. A port already taken stops the run before it starts anything, naming the port. Its databases are
-named by `--database-prefix` (`wm_talk_e2e_`) on the Postgres socket in `/tmp`, on the port `PGPORT` names or 5432.
-
-## Stopping
-
-The run removes the session file first, then releases the origin's holds and connections, tells every process group it
-started (the backend's, the AI service's and the suite's) to stop at once and kills those still running 6 s later, then
-stops its listeners and drops its databases; once it has begun, a further TERM, INT, HUP or ALRM is ignored. It does so
-at its own end and on TERM, INT, HUP or ALRM (what `perl -e 'alarm shift; exec @ARGV'` sends), and so finishes inside the
-10 s the house `timeout.sh` gives between its TERM and its KILL. A run killed with SIGKILL leaves them: stop the backend and the AI service still listening on its ports and the
-suite's `xcodebuild`, drop the databases named by its prefix and delete `session.json` from its scratch folder.
+A run killed with SIGKILL leaves, beside the programs and databases of any stack, the suite's `xcodebuild` and `session.json` in its
+scratch folder: stop the one and delete the other.
 
 ## The provider
 
@@ -53,7 +41,7 @@ email, as the journal suite's `-code-file` reads it), `WM_TALK_E2E_CONTROL` (the
 the suite alone:
 
 - `POST /case/<name>/begin` with `{"allowance", "events", "reports"}` signs a new account in, writes it to the session
-  file and gives it Windmill One as an owner: a pass the backend signs for it and a read of its allowance open its owner
+  file and gives it Windmill One as an owner: a pass the server signs for it and a read of its allowance open its owner
   grant. `allowance` `funded` leaves the grant whole; `short` leaves it one `LIVE_SLICE`, a minute of audio, the least a
   session is admitted under. `events` names every `journal_talk_` event the case's account must post, in the order the
   phone stamps them, each with the properties that must equal the event's; what else an event may carry is said below.
@@ -94,11 +82,11 @@ and fails the run. A clean run sends no envelope: the app sends one only for a f
 failure was reported, not that a report is delivered. It fails when the cases begun are not the cases `--cases` names,
 or the suite failed, and its message names each failure.
 
-The scan searches the backend's log, the AI service's, the origin's (`origin.log`), the provider's (`provider.log`), its
+The scan searches each program's log, the origin's (`origin.log`), the provider's (`provider.log`), its
 own (`stack.log`), the bodies the app posted to `/v1/events` (`events.log`) and to Sentry (`sentry.log`), the app's own
 lines of its unified log over the suite's window (`app-unified.log`, read from the simulator booted again), the
 simulator's `system.log` and `evidence.json` for the exact values: every token the provider said, every case's session,
-every pass the backend issued, whole and its payload and signature apart, and every `callId` the service admitted. A hit
+every pass the server issued, whole and its payload and signature apart, and every `callId` the service admitted. A hit
 names the file and the kind of secret and fails the run. A window in which the app process wrote no line, its own and
 its frameworks' counted together, fails it too. A line whose own subsystem field is a `com.apple.` one is the system's,
 in `app-frameworks.log`: a hit there keeps its subsystem and category in the evidence and is the platform's only under
@@ -126,23 +114,25 @@ files and hits. No word, pass, session, `callId` or account id is written into i
 
 ## The web
 
-`web_talk_stack.py` runs `web_talk.e2e.mjs`, a Playwright suite in Chromium, on the same backend, AI service, played
-provider, origin and control listener, with a built web app served by `web/scripts/serve-built.mjs`, which sends every
-API route to the origin. The backend takes the web origin as the app's and allows it beside the origin's: the pass door
-believes a cookie only under an allowed `Origin`. Chromium's fake microphone plays `speech.wav`, which the stack writes
+`web_talk_stack.py` runs `web_talk.e2e.mjs`, a Playwright suite in Chromium, on the same stack with a built web app behind its
+origin. Chromium's fake microphone plays `speech.wav`, which the stack writes
 into its scratch folder: two seconds of silence and two and a half of loud noise, four times over, on a loop, so the
-provider hears a turn of speech between pauses.
+provider hears a turn of speech between pauses. The suite reads a page on the server by a pull of journal's own sync, and answers
+Echoes and Talk's questions on the account (`PUT /v1/me/ai-services/…`) as a case begins, so the room asks neither.
 
-Build the app from `web/` with no `VITE_API_BASE_URL`, so every request is the page's own origin's, and with a Sentry DSN
+Build the app from `web/` with an empty `VITE_API_BASE_URL`, so every request is the page's own origin's, and with a Sentry DSN
 on any host whose key is hexadecimal, as the web reads one (`web/src/telemetry/sentry.js`); the stack refuses a bundle
 that holds no such DSN, which would send no report. The suite takes each envelope the page sends there and posts it to the
 origin, which reads it as it reads the phone's.
 
 ```sh
-VITE_SENTRY_DSN=https://0123456789abcdef@sentry.invalid/1 node node_modules/vite/bin/vite.js build --outDir <folder> --emptyOutDir
-python3 tools/talk-e2e/web_talk_stack.py --backend-binary <build>/windmill_server --ai-binary <target>/debug/windmill-ai \
-  --web-root <folder> --scratch <empty folder> --ports 8422 8423 8424 8425 8426 8427 --web-port 5303
+VITE_API_BASE_URL= VITE_SENTRY_DSN=https://0123456789abcdef@sentry.invalid/1 \
+  node node_modules/vite/bin/vite.js build --outDir <folder> --emptyOutDir
+python3 tools/talk-e2e/web_talk_stack.py --web <folder> --scratch <empty folder>
 ```
+
+A Mac whose audio input does not open leaves every case but `blocked` waiting for the microphone: `getUserMedia` in a bare
+Chromium with the suite's flags then never answers either.
 
 `--cases` runs some of the cases, every one by default; the run fails when the cases begun are not those it names. The
 origin removes the session cookie and `X-Windmill-Installation` from every request to the AI service's routes, as
@@ -192,8 +182,8 @@ take of `take` and `tabs` opens quick. Granting the microphone with `grantPermis
 not name, the screen's wake lock among them.
 
 The run checks what the phone's does but the unified log: each case's money, its events exactly as it names them, the
-Sentry reports, and the scan of the backend's, the AI service's, the origin's, the provider's, the stack's, the web
-server's (`web.log`) and the suite's (`suite.log`) logs, the bodies posted to `/v1/events` and to Sentry, the suite's
+Sentry reports, and the scan of each program's log, the origin's, the provider's, the stack's, the web
+server's (`web.log`) and the suite's (`suite.log`), the bodies posted to `/v1/events` and to Sentry, the suite's
 `shots/report.json` and `evidence.json`. A case need not open a session. A clean run sends no envelope: the page
 sends one only for a failure, so the cases show that no failure was reported, not that a report is delivered. The suite never writes the page's words: an
 assertion on them names what failed. Its screenshots are in `shots`; `press` and `allowance` take theirs at 1440 and at

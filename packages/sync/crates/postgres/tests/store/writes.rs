@@ -7,7 +7,7 @@ use sync_core::declarations::registry::Registry;
 use sync_core::digest::PayloadDigest;
 use sync_core::id::{AccountId, AccountName, RecordId, RecordKey, ReplicaId, RequestId, TreeId};
 use sync_core::jcs::Canonical;
-use sync_core::json::{Json, Object};
+use sync_core::json::Json;
 use sync_core::row::Row;
 use sync_core::seq::{IntentNumber, NameOrder, Seq};
 use sync_core::stamp::{Actor, ServerStamp, Stamp};
@@ -80,7 +80,7 @@ async fn a_revision_reads_by_its_key_and_a_prune_keeps_the_latest_of_its_field_a
             |field: &TextField, rev: u64| RevisionKey::new(field.clone(), Seq::new(rev).unwrap());
         let revision = |field: &TextField, rev: u64, text: &str| {
             let archived_at = EpochMs::new(1000 * rev).unwrap();
-            Revision::new(key(field, rev), text, Object::default(), archived_at)
+            Revision::new(key(field, rev), text, archived_at)
         };
 
         let mut batch = Batch::new();
@@ -250,11 +250,9 @@ async fn a_bookkeeping_record_written_again_stands_whole_and_a_prune_counts_its_
         let id = RecordId::new(&Json::String("card0001".into())).unwrap();
         let row = RowAddress::new(head.key().clone(), RecordKey::new(card.id(), id));
         let title = TextField::new(row, card.field("title").unwrap().id());
-        let revision = |rev: u64, text: &str, archive: &str| {
+        let revision = |rev: u64, text: &str, archived_at: EpochMs| {
             let key = RevisionKey::new(title.clone(), Seq::new(rev).unwrap());
-            let archive = Json::parse(archive.as_bytes()).unwrap();
-            let archived_at = EpochMs::new(1000 * rev).unwrap();
-            Revision::new(key, text, archive.as_object().unwrap().clone(), archived_at)
+            Revision::new(key, text, archived_at)
         };
         let result_key = ResultKey::new(replica, IntentNumber::new(1).unwrap());
         let request_key = RequestKey::new(john.clone(), RequestId::new("Big request").unwrap());
@@ -264,8 +262,8 @@ async fn a_bookkeeping_record_written_again_stands_whole_and_a_prune_counts_its_
         first.put_replica(Replica::new(replica, john.clone(), ms(1_000)));
         first.put_result(StoredResult::new(result_key, first_digest, None, 1));
         first.put_request(Request::new(request_key.clone(), first_digest, ms(1_000)));
-        first.keep_revision(revision(1, "Original text", "{}"));
-        first.keep_revision(revision(2, "Original text", "{}"));
+        first.keep_revision(revision(1, "Original text", ms(1_000)));
+        first.keep_revision(revision(2, "Original text", ms(1_000)));
         let mut write = store.maintain().await.unwrap();
         write
             .accounts()
@@ -288,7 +286,7 @@ async fn a_bookkeeping_record_written_again_stands_whole_and_a_prune_counts_its_
             second.put_replica(janes.with_last_n(IntentNumber::new(2).unwrap()));
             second.put_result(StoredResult::new(result_key, second_digest, Some(done), 2));
             second.put_request(request);
-            second.keep_revision(revision(2, "Big text", r#"{"title": "Big task"}"#));
+            second.keep_revision(revision(2, "Big text", ms(2_000)));
             second.prune_revisions(RevisionPrune::Latest(BTreeMap::from([(title.clone(), 2)])));
             second
         };
@@ -320,8 +318,8 @@ async fn a_bookkeeping_record_written_again_stands_whole_and_a_prune_counts_its_
         assert_eq!(stored.results(), second().results());
         assert_eq!(stored.requests(), second().requests());
         let mut revisions = Batch::new();
-        revisions.keep_revision(revision(1, "Original text", "{}"));
-        revisions.keep_revision(revision(2, "Big text", r#"{"title": "Big task"}"#));
+        revisions.keep_revision(revision(1, "Original text", ms(1_000)));
+        revisions.keep_revision(revision(2, "Big text", ms(2_000)));
         assert_eq!(stored.revisions(), revisions.revisions());
     })
     .await;

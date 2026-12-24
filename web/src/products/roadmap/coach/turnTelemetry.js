@@ -18,7 +18,7 @@ const FAILURE_KINDS = new Set(['issue', 'bind', 'storage']);
 // engine's codes (engine §9.6) for a refusal roadmap has no kind for.
 const RECORD_REFUSALS = new Set(['invalid', 'taken', 'tooLarge', 'full', 'roadmapGone', 'unreachable', 'notARoot', 'stepOpensARoadmap', 'depthLimit',
   'not-found', 'scope-dead', 'forbidden', 'too-large', 'clock-skew', 'id-taken', 'id-spent', 'unknown-record', 'record-dead', 'parent-dead', 'stale',
-  'cap', 'base-unknown', 'request-conflict', 'request-running', 'internal', 'target-merged']);
+  'cap', 'base-unknown', 'out-of-turn', 'request-conflict', 'request-running', 'internal', 'target-merged']);
 
 // What a roadmap turn tells (Roadmap Coach §13), from the engine's telemetry port, the AI client's diagnostics and the
 // page's Coach: every value is a catalog name, a known code, a closed label or a number, so no question, answer, step,

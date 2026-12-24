@@ -135,7 +135,7 @@ impl WrittenStore {
         Ok(())
     }
 
-    // Holds one scope to the C++ server's: counts, rows less retired fields, revisions and the head's columns.
+    // Holds one scope to the C++ server's: counts, rows, revisions and the head's columns.
     pub fn check_scope(&self, scope: &SourceScope) -> Result<(), CopyError> {
         let key = scope.key();
 
@@ -185,7 +185,7 @@ impl WrittenStore {
         self.check_head(scope)
     }
 
-    // Holds one row to its rebuilt C++ row less retired fields, naming the first member that differs.
+    // Holds one row to its rebuilt C++ row, naming the first member that differs.
     pub fn check_row(&self, scope: &ScopeKey, row: &RebuiltRow) -> Result<(), CopyError> {
         let otherwise = |field: &str| CopyError::WrittenOtherwise {
             scope: scope.clone(),
@@ -198,9 +198,8 @@ impl WrittenStore {
         let Some((_, written)) = self.records.get(&place) else {
             return Err(otherwise("id"));
         };
-        let retired = self.registry.type_decl(row.type_name()).map(|type_decl| type_decl.retired());
-        let expected = row.without_fields(retired.unwrap_or_default());
-        if Canonical::new(&expected) == *written {
+        let expected = row.json();
+        if Canonical::new(expected) == *written {
             return Ok(());
         }
 
@@ -272,7 +271,6 @@ mod tests {
     use sync_core::clock::EpochMs;
     use sync_core::digest::Digest;
     use sync_core::id::{AccountId, RecordId, RecordKey, TreeId};
-    use sync_core::json::Object;
     use sync_core::row::Row;
     use sync_core::seq::Seq;
     use sync_postgres::scope_sums::ScopeSums;
@@ -347,12 +345,7 @@ mod tests {
             let field = TextField::new(row, type_decl.field(revision.field()).unwrap().id());
             let key = RevisionKey::new(field, revision.rev());
             let archived_at = EpochMs::new(5000).unwrap();
-            batch.keep_revision(Revision::new(
-                key,
-                revision.text(),
-                Object::default(),
-                archived_at,
-            ));
+            batch.keep_revision(Revision::new(key, revision.text(), archived_at));
         }
 
         let tree = TreeId::new("t_00000000000000a1").unwrap();

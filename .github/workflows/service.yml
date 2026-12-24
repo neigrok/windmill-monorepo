@@ -1,0 +1,80 @@
+name: Service CI
+
+# What every product's Rust service shares (packages/service): the crates' dependency rule, formatting, Clippy with
+# warnings denied and the tests. Two made-up products are served whole over the sync-server library's probe product
+# in them, each on a PostgreSQL database of its own beside the one SERVICE_TEST_DATABASE_URL names. The package builds
+# against the library in packages/sync, so a change there runs them too.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/service/**'
+      - 'packages/sync/**'
+      - 'packages/api-contract/sync/probe.registry.json'
+      - '.github/workflows/service.yml'
+      - '!packages/service/**/*.md'
+      - '!packages/sync/**/*.md'
+  pull_request:
+    paths:
+      - 'packages/service/**'
+      - 'packages/sync/**'
+      - 'packages/api-contract/sync/probe.registry.json'
+      - '.github/workflows/service.yml'
+      - '!packages/service/**/*.md'
+      - '!packages/sync/**/*.md'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: packages/service
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The served products create and drop databases beside this one; without it their tests are ignored.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: [5432:5432]
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      SERVICE_TEST_DATABASE_URL: postgresql://postgres:ci@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v5
+
+      # With no argument, rustup installs the toolchain rust-toolchain.toml pins.
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/service
+
+      # Reads cargo metadata only, so a broken rule fails here before anything compiles.
+      - name: The dependency rule
+        run: ./check-dependencies.sh
+
+      - name: Formatting
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Tests
+        run: cargo test --locked
+
+      # The client that carries people's tokens to the platform answers as before beside a proxy where nobody listens.
+      - name: No proxy of the environment is taken
+        run: http_proxy=http://127.0.0.1:9 cargo test --locked -p service_shell --lib

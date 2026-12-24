@@ -11,6 +11,57 @@ pub enum Work {
     PlaceAlone,
 }
 
+impl Work {
+    pub fn name(self) -> &'static str {
+        match self {
+            Work::Derive => "derive",
+            Work::CutAlone => "cut_alone",
+            Work::PlaceAlone => "place_alone",
+        }
+    }
+}
+
+// The calls for an owed page that got no answer in a row: how many since its last save, and since when it waits for one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UnansweredCalls {
+    count: u32,
+    since: Option<EpochMillis>,
+}
+
+impl UnansweredCalls {
+    pub fn new(count: u32, since: Option<EpochMillis>) -> UnansweredCalls {
+        UnansweredCalls { count, since }
+    }
+
+    pub fn count(self) -> u32 {
+        self.count
+    }
+
+    pub fn since(self) -> Option<EpochMillis> {
+        self.since
+    }
+
+    pub fn with_one_more(self, now: EpochMillis) -> UnansweredCalls {
+        UnansweredCalls {
+            count: self.count + 1,
+            ..self.with_none_taken(now)
+        }
+    }
+
+    // One that the AI service did not take is none of the page's, but the page waits for its answer all the same.
+    pub fn with_none_taken(self, now: EpochMillis) -> UnansweredCalls {
+        UnansweredCalls {
+            since: self.since.or(Some(now)),
+            ..self
+        }
+    }
+
+    // The page is asked about anew, and still waits.
+    pub fn uncounted(self) -> UnansweredCalls {
+        UnansweredCalls { count: 0, ..self }
+    }
+}
+
 // When the last judgements were begun, the oldest first, as many as a day allows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RecentJudgements<const A_DAY: usize>(Vec<EpochMillis>);

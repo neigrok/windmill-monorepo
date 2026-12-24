@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use domain::changes::{Change, Changes, NewWorkout, RoutineTaken, SetCorrection};
 use domain::proposal::{ProposalState, Settlement};
+use domain::values::Words;
 use domain::workout::{Finish, LoggedSet};
 use sync_core::id::{RecordId, ScopeKey};
 use sync_core::json::Json;
@@ -139,7 +140,10 @@ impl ChangeDeltas {
             } => {
                 let mut registers = vec![("startedAt", WireJson::instant(*started_at))];
                 registers.extend(Self::finish_registers(finish));
-                registers.push(("displayName", WireJson::optional_text(name.as_deref())));
+                registers.push((
+                    "displayName",
+                    WireJson::optional_text(name.as_ref().map(Words::as_str)),
+                ));
                 self.written(
                     self.stored(GymType::Workout, workout.as_str(), rows),
                     registers,

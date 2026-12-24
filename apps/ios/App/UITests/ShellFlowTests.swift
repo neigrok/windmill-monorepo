@@ -376,7 +376,7 @@ import XCTest
     XCTAssertTrue(status.waitForLabel("Up next, Sky · Unlocks Leave the dock", timeout: 10) && complete.waitForExistence(timeout: 5))
 
     status.tap()
-    XCTAssertTrue(app.roadmapStep("Name the boat parts").waitForHittable(timeout: 5))
+    XCTAssertTrue(app.roadmapStep("Name the boat parts").waitForHittable())
     app.roadmapStep("Name the boat parts").tap()
     XCTAssertTrue(app.roadmapStepPage("Name the boat parts"))
     XCTAssertEqual(status.label, "Done, Sky · Opened 3 steps")
@@ -540,7 +540,7 @@ import XCTest
   func testNewStepUnfoldsFromItsLineKeepsItsWordsAndAsksBeforeTheyGo() {
     let app = launch("roadmap-learn-to-sail")
     XCTAssertTrue(app.roadmapGroup("locked").waitForExistence(timeout: 30))
-    let create = app.buttons["roadmap-new-step-create"], close = app.buttons["roadmap-new-step-close"], discard = app.buttons["roadmap-discard"].firstMatch
+    let create = app.buttons["roadmap-new-step-create"], close = app.buttons["roadmap-new-step-close"], discard = app.buttons.matching(identifier: "roadmap-discard").first
     let line = app.stepField("roadmap-new-step-line"), description = app.stepField("roadmap-new-step-description")
     var name = app.openNewStep()
     XCTAssertFalse(create.isEnabled || app.stepPlace("kind").exists || app.buttons["Delete Step"].exists)

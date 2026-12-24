@@ -13,8 +13,9 @@ const MODEL_CACHE = `${MODEL_CACHE_PREFIX}v1`;
 const LIBRARY_MODEL_CACHE = 'transformers-cache';
 const GENERATION_PREFIX = 'windmill-generation-';
 const POINTER = '/offline-generation';
-// The servers' API paths, the C++ backend's and the roadmap service's rails, which the worker never handles.
-const API_PATHS = ['/v1/', '/roadmap/v1/'];
+// The servers' API paths, the C++ backend's and each product's service (test/sw.test.mjs holds them to the registry's), which
+// the worker never handles.
+const API_PATHS = ['/v1/', '/roadmap/v1/', '/journal/v1/', '/gym/v1/'];
 const ICON_PATHS = [
   '/brand-logo.svg', '/brand-mark.svg', '/brand-mark-night.svg', '/site.webmanifest', '/icon-192.png', '/icon-512.png',
   '/apple-touch-icon.png', '/favicon.ico', '/favicon.svg', '/favicon-32.png',

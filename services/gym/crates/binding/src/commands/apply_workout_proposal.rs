@@ -8,18 +8,18 @@ use sync_server::errors::RuleError;
 use sync_server::ports::product::{CommandCall, CommandOutcome, Locked, OwnScope};
 
 use crate::commands::call_args::CallArgs;
-use crate::commands::desk::CommandDesk;
 use crate::declarations::{GymLink, GymType};
+use crate::desk::GymDesk;
 use crate::receipts::{Receipt, ReceiptKind, ReceiptTable};
 use crate::wire::WireValue;
 
 // `gym.applyWorkoutProposal`: the lifter takes a change to the plan of the workout they are in.
 pub struct ApplyWorkoutProposal<W, C> {
-    desk: Arc<CommandDesk<W, C>>,
+    desk: Arc<GymDesk<W, C>>,
 }
 
 impl<W, C> ApplyWorkoutProposal<W, C> {
-    pub fn new(desk: Arc<CommandDesk<W, C>>) -> Self {
+    pub fn new(desk: Arc<GymDesk<W, C>>) -> Self {
         Self { desk }
     }
 
@@ -33,7 +33,14 @@ impl<W, C> ApplyWorkoutProposal<W, C> {
         C: ReceiptTable<T>,
     {
         let id = CallArgs::new(call.args()).required("proposalId", WireValue::text)?;
-        self.desk.find_receipt(call, ReceiptKind::WorkoutProposal, id, own).await
+        self.desk
+            .find_receipt(
+                call.intent().caller(),
+                ReceiptKind::AppliedWorkoutProposal,
+                id,
+                own,
+            )
+            .await
     }
 
     pub async fn run<T, L>(
@@ -49,7 +56,7 @@ impl<W, C> ApplyWorkoutProposal<W, C> {
         let id = args.required("proposalId", WireValue::workout_proposal_id)?;
         let seeds = self.desk.seeds();
 
-        let mut rows = self.desk.rows(call);
+        let mut rows = self.desk.rows(call.intent().scope());
         rows.find(
             GymType::WorkoutProposal,
             &BTreeSet::from([id.as_str()]),
@@ -75,7 +82,13 @@ impl<W, C> ApplyWorkoutProposal<W, C> {
         let changes = ApplyToWorkout::new(id.clone())
             .run(&held, workout.alive(), &movements, self.desk.now(call))
             .map_err(|refusal| self.desk.refused(refusal))?;
-        self.desk.add_receipt(call, Receipt::workout_proposal(&id), locked).await?;
+        self.desk
+            .add_receipt(
+                call.intent().caller(),
+                Receipt::applied_workout_proposal(&id),
+                locked,
+            )
+            .await?;
 
         Ok(self.desk.answer(call, &changes, &rows))
     }

@@ -75,7 +75,7 @@ public enum RoadmapRules {
   }
 
   public static let book = RuleBook(
-    registry: SyncSchema.registry,
+    registry: Roadmap.registry,
     entities: [RoadmapEntry.self, RoadmapMeta.self, RoadmapStep.self, RoadmapLink.self, RoadmapKind.self, StepMark.self, StepPointer.self,
                Subtask.self, WorkspaceLink.self, StepNote.self, CoachThread.self, CoachMessage.self, CoachProposal.self, CoachWriteFate.self],
     rules: RoadmapSpecs.all.map { .local($0) } + [
@@ -222,7 +222,7 @@ extension UndoTarget {
   // K-3 a field an Undo writes back to its value before the act. A field unset then takes the value the registry reads an
   // unset register as; `ord` has none, as every create writes it.
   static func restored<E: Entity>(_ id: ID<E>, _ name: String) -> (target: UndoTarget, default: JSON?) {
-    (.field(id, name), SyncSchema.registry.type(E.type)?.field(name)?.defaultValue)
+    (.field(id, name), Roadmap.registry.type(E.type)?.field(name)?.defaultValue)
   }
 }
 

@@ -214,6 +214,7 @@ struct NoteEditor: View {
         }
         .sensoryFeedback(.success, trigger: saved)
     }.presentationDetents([.large])
+      .holdsWords(current && typed != identity.note.text, discard: { dismiss() })
       .onAppear { writing = current; gym.telemetry.event("gym_screen_viewed", properties: ["screen": "note"]) }
   }
 }

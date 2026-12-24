@@ -16,7 +16,7 @@ import { reconcile } from '../../../../packages/api-contract/sync/reference/clie
 import { deathFrameFor, frameFor, hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { ACTOR, product, productScope, registry, serverState } from './oracle-adapters/fixtures.js';
+import { ACTOR, product, productScope, registry, serverState } from '../../../../packages/api-contract/sync/reference/vectors/fixtures.js';
 
 const PROTOCOL = new URL('../../../../packages/api-contract/sync/corpus/protocol/', import.meta.url);
 const transcripts = readdirSync(PROTOCOL).filter((name) => name.endsWith('.jsonl')).sort();

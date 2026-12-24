@@ -9,7 +9,7 @@ import { Cursor } from '../core/wire.js';
 import { TICK_AFTER_MS } from '../probe/product.js';
 import { hello, pull } from '../server/pull.js';
 import { ServerState } from '../server/state.js';
-import { overlayScope, product, productScope, registry, registryAt, row, serverState, st, treeScope, vector, windmill } from './fixtures.js';
+import { overlayScope, product, productScope, registry, row, serverState, st, treeScope, vector } from './fixtures.js';
 
 const NOW = 1_000_000;
 const PROBE_A = 'acct:A/probe';
@@ -31,15 +31,10 @@ function pulled(name, { state, account, credential, request, serverNow = NOW, li
   return vector(name, input, expect);
 }
 
-// `version`, when given, composes the probe registry at that version; `composition`, when given, serves the
-// composition that manifest names in the probe's place.
-function helloed(name, { state, account, credential, serverTime = NOW, version, composition }) {
+function helloed(name, { state, account, credential, serverTime = NOW }) {
   const input = { state, account, serverTime };
   if (credential) input.credential = credential;
-  if (version !== undefined) input.version = version;
-  if (composition !== undefined) input.composition = composition;
-  const composed = composition !== undefined ? windmill : version === undefined ? registry : registryAt(version);
-  return vector(name, input, { response: hello({ state: new ServerState(state), registry: composed, account, credential, serverTime }) });
+  return vector(name, input, { response: hello({ state: new ServerState(state), registry, account, credential, serverTime }) });
 }
 
 // A's product scope: three alive cards, a run, a spent card, and the board of A's tree. The tree holds
@@ -295,24 +290,8 @@ function hellos() {
       ],
     },
   });
-  const JOURNAL_A = 'acct:A/journal';
-  const page = (id, body, seq) => row({ t: 'page', id, x: { body: { text: body, rev: 1, merged: false } }, seq });
-  const blankPage = serverState({
-    scopes: { [JOURNAL_A]: productScope('A') },
-    rows: { [JOURNAL_A]: [page('2026-01-02', ' \u00a0\n', 1)] },
-  });
-  const writtenPage = serverState({
-    scopes: { [JOURNAL_A]: productScope('A') },
-    rows: { [JOURNAL_A]: [page('2026-01-01', 'Big day', 1), page('2026-01-02', ' \u00a0\n', 2)] },
-  });
   return [
     helloed('an account holding an alive primary record holds records', { state: state(), account: 'A' }),
-    helloed('a journal page without life whose visibleWhen body is blank is not visible: the account holds none', {
-      state: blankPage, account: 'A', composition: 'windmill',
-    }),
-    helloed('a written page is counted and a blank one is not, though the blank one was written last; a product without a headline has no holdings', {
-      state: writtenPage, account: 'A', composition: 'windmill',
-    }),
     helloed('a sent credential that resolves to no account answers 401', { state: state(), account: null, credential: 'unresolved' }),
     helloed('a credential that resolves to an account id over ACCOUNT_ID_BYTES answers 401', { state: state(), account: 'a'.repeat(65) }),
     helloed('a credential that resolves to an account id holding / answers 401, since a scope key\'s / ends its account', { state: state(), account: 'A/overlay' }),
@@ -323,10 +302,6 @@ function hellos() {
     helloed('an account without a product scope holds none', { state: state(), account: 'B' }),
     helloed('holdings name the last write: a card made first and edited since outranks a card made later', { state: editedCard, account: 'B' }),
     helloed('a hello with no credential is served as anonymous, as null, with no holdsRecords', { state: state(), account: null }),
-    helloed('from composition version 17 a hello names the composition it serves', { state: state(), account: 'A', version: 17 }),
-    helloed('a hello served as anonymous names the composition too', { state: state(), account: null, version: 17 }),
-    helloed('below composition version 17 a hello names no composition', { state: state(), account: 'A', version: 16 }),
-    helloed('a 401 names no composition: it is the error envelope', { state: state(), account: null, credential: 'unresolved', version: 17 }),
   ];
 }
 

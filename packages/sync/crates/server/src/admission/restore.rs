@@ -5,7 +5,6 @@ use sync_core::declarations::identity::IdentityKind;
 use sync_core::delta::{TextBase, TextWrite};
 use sync_core::errors::RecordError;
 use sync_core::id::RecordKey;
-use sync_core::json::Object;
 use sync_core::record::LifeState;
 use sync_core::seq::Seq;
 
@@ -16,8 +15,7 @@ use crate::admission::working::{HeldRow, Working};
 use crate::errors::RuleError;
 use crate::ports::inverse::SkipCode;
 use crate::ports::product::{
-    CommandDelta, CommandOutcome, Effects, HistoryWrite, IdState, ServerDelta, TextReplacement,
-    WriteStamp,
+    CommandDelta, CommandOutcome, Effects, IdState, ServerDelta, TextReplacement, WriteStamp,
 };
 use crate::ports::store::{Epoch, RowAddress, Stored};
 
@@ -130,9 +128,8 @@ impl<'w> RestoredRecord<'w> {
                     delta.with_register(field, value.clone(), WriteStamp::Minted)?
                 }
                 Preimage::Text { field, text } => {
-                    let history = HistoryWrite::Archive(Object::default());
-                    let replacement = TextReplacement::new(text, history);
-                    delta.with_replacement(operation.field(*field), replacement)?
+                    let field = operation.field(*field);
+                    delta.with_replacement(field, TextReplacement::new(text))?
                 }
             },
             OperationKind::CreatedRecord(_) => delta.with_life(LifeState::Dead, WriteStamp::Minted),
@@ -316,7 +313,7 @@ mod tests {
             [
                 r#"{"born":"1000:0:srv","f":{"label":["Ash",null]},"id":"oak","life":["dead","3000:0:srv"],"t":"tag"}"#,
                 r#"{"f":{"strength":[5,null]},"id":["ash","oak"],"life":["alive",null],"t":"link"}"#,
-                r#"{"id":"oak","t":"mark","x":{"memo":{"archive":{},"archiveNonempty":false,"replace":true,"text":"Earlier memo"}}}"#,
+                r#"{"id":"oak","t":"mark","x":{"memo":{"replace":true,"text":"Earlier memo"}}}"#,
             ]
         );
     }

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-# The local stack a phone's or a browser's suite runs against (tools/coach-e2e/room_stack.py,
-# tools/coach-e2e/gym_stack.py, tools/talk-e2e/talk_stack.py, tools/talk-e2e/web_talk_stack.py): throwaway databases on
-# the local Postgres socket in /tmp, on the port PGPORT names or 5432, the C++ backend signing passes with the published
-# development key, the Rust AI service with its provider on loopback, and one origin in front of both through which
-# every byte of the phone passes. A stack starts only on ports no one holds, stops only the processes it started, drops
-# and creates the databases of its prefix, and removes them, its session file and its holds when it closes, on its own
-# end or on TERM, INT, HUP or ALRM; it never reads a provider credential and never calls a provider.
+# The whole of Windmill on this machine, which a phone's or a browser's suite runs against (tools/web-e2e, tools/gym-e2e,
+# tools/roadmap-e2e, tools/coach-e2e, tools/talk-e2e): the C++ server signing passes with the published development key, the
+# roadmap, gym and journal services, the AI service with its provider on loopback, each on a throwaway database of its own on
+# the Postgres socket in /tmp, on the port PGPORT names or 5432; the web app where one is asked for; and in front of all of them
+# the one origin (origin.py). A stack starts only on ports no one holds, stops only the processes it started, drops and creates
+# the databases of its prefix, and removes them, its session file and its holds when it closes, on its own end or on TERM, INT,
+# HUP or ALRM; it never reads a provider credential and never calls a provider.
+import argparse
 import base64
 import getpass
 import hashlib
@@ -17,23 +18,38 @@ import os
 from pathlib import Path
 import re
 import secrets
-import select
 import signal
 import socket
 import subprocess
+import sys
 import threading
 import time
 import urllib.parse
 import uuid
-import zlib
 
-ROOT = Path(__file__).resolve().parents[2]
-CALL = re.compile(r"^/v1/calls/[^/]+")
-ENVELOPE = re.compile(r"^/api/\d+/envelope/?$")
-ENVELOPE_MAX = 8 << 20
+from doors import CADDYFILE, ROOT, Doors
+from origin import Network, Origin, route
+from suite_log import SuiteLog
+
 STOP_WAIT = 6
 STOPPING = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGALRM)
 PG_PORT = os.environ.get("PGPORT", "5432")
+PRODUCTS = ("roadmap", "gym", "journal")
+# What a stack listens on, in the order it takes the ports from its first: the origin, each program by its name in
+# production's compose and its internal listener, the web app, and what the stack plays, the mail provider, a suite's own
+# provider and its control, and an origin of the phone's alone where a suite breaks it. Nothing listens for `subscriptions`,
+# whose doors the origin answers 502.
+LISTENERS = ("origin", "server", "server-internal", "roadmap", "roadmap-internal", "gym", "gym-internal", "journal", "journal-internal",
+             "ai", "ai-internal", "web", "mail", "provider", "control", "phone", "subscriptions")
+# Each program where this checkout builds it.
+PROGRAMS = {"server": "backend/build/windmill_server", "ai": "services/ai/target/debug/windmill-ai",
+            **{product: "services/" + product + "/target/debug/windmill-" + product for product in PRODUCTS}}
+# The shells roadmap's pages are served from where the stack serves no web app.
+SHELLS = ROOT / "services/roadmap/tests/api/web"
+# A line a program logged at ERROR. Drogon says one of its own for each of its type names macOS cannot spell out, at start.
+ERROR_LINE = re.compile(r"\b(ERROR|FATAL|panicked)\b(?!.*DrClassMap\.h)")
+# The code every suite types to sign in, in place of the one the server mailed.
+SIGN_IN_CODE = "482913"
 
 
 def status(port, path):
@@ -45,11 +61,6 @@ def status(port, path):
         connection.close()
 
 
-# A route as a log may name it: a call's id stands as `{callId}`.
-def route(path):
-    return CALL.sub("/v1/calls/{callId}", urllib.parse.urlsplit(path).path)
-
-
 # A JSON file only its owner may read from the moment it exists, a session's or a suite's variables: one there already
 # is narrowed before a byte is written.
 def private_json(path, value):
@@ -58,7 +69,7 @@ def private_json(path, value):
         json.dump(value, file)
 
 
-# An account signed in by rows in the backend's own throwaway database: its id, its session and its email, written for a
+# An account signed in by rows in the server's own throwaway database: its id, its session and its email, written for a
 # suite as the journal suite's `-code-file` reads them.
 class Account:
     def __init__(self, email):
@@ -70,261 +81,95 @@ class Account:
         private_json(path, {"account": self.id, "token": self.token, "email": self.email})
 
 
-# The network between the phone and the AI service's live door (`/v1/calls/…` WebSockets), as a suite breaks it: a cut
-# closes the door's connections open now, both ways; silence stops carrying their bytes either way without closing them,
-# and holds a door's connection opened meanwhile unconnected; a hold keeps every read of a call's result unanswered; clear
-# lets held connections and reads go on and new ones pass. A silenced connection stays dead. Every other WebSocket, the
-# sync engine's among them, is carried untouched.
-class Network:
-    def __init__(self):
-        self.changed = threading.Condition()
-        self.lines = []
-        self.silent = False
-        self.holding = False
-
-    def door(self):
-        return [line for line in self.lines if line.door]
-
-    def cut(self):
-        with self.changed:
-            for line in self.door():
-                if line.state in ("passing", "dead"):
-                    line.close()
-            self.changed.notify_all()
-
-    def silence(self):
-        with self.changed:
-            self.silent = True
-            for line in self.door():
-                if line.state == "passing":
-                    line.state = "dead"
-            self.changed.notify_all()
-
-    def hold(self):
-        with self.changed:
-            self.holding = True
-
-    def clear(self):
-        with self.changed:
-            self.silent = self.holding = False
-            for line in self.lines:
-                if line.state == "held":
-                    line.state = "passing"
-            self.changed.notify_all()
-
-    # Before a case: no fault stands, and what an earlier case left dead is closed.
-    def reset(self):
-        self.clear()
-        with self.changed:
-            for line in self.lines:
-                if line.state == "dead":
-                    line.close()
-            self.lines = [line for line in self.lines if line.state != "closed"]
-
-    def count(self, state):
-        with self.changed:
-            return sum(1 for line in self.door() if line.state == state)
-
-    def wait_while_holding(self, seconds):
-        with self.changed:
-            self.changed.wait_for(lambda: not self.holding, seconds)
-
-    def close(self):
-        self.clear()
-        with self.changed:
-            for line in self.lines:
-                line.close()
-
-
-# One WebSocket through the origin: the phone's socket, the upstream's once connected, whether it is the AI service's live
-# door, and whether bytes pass.
-class Line:
-    def __init__(self, phone, door):
-        self.phone = phone
-        self.service = None
-        self.door = door
-        self.state = "passing"
-
-    def close(self):
-        self.state = "closed"
-        for end in (self.phone, self.service):
-            if end is None:
-                continue
-            try:
-                end.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
-            end.close()
-
-
-# The one origin the phone or the page talks to: the AI service's public routes to it, the app's Sentry envelopes to the
-# stack, every other route to the backend; a WebSocket upgrade is carried byte for byte, the live door's under the stack's
-# network. The stack hears each answered exchange.
-class Origin(http.server.BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
-
+# The mail provider, which a suite's browser asks for the link its person was mailed.
+class Mail(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def do_GET(self):
-        if self.headers.get("Upgrade", "").lower() == "websocket":
-            return self.carry()
-        self.forward()
-
     def do_POST(self):
-        if ENVELOPE.match(urllib.parse.urlsplit(self.path).path):
-            return self.report()
-        self.forward()
+        message = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        if message["to"] in self.server.stack.UNDELIVERABLE:
+            self.server.stack.turned_away += 1
+            return self.answer(422, {"name": "validation_error"})
+        self.server.stack.mailed(message)
+        self.answer(200, {"id": "local-" + secrets.token_hex(4)})
 
-    def do_PUT(self):
-        self.forward()
+    def do_GET(self):
+        address = urllib.parse.unquote(self.path.removeprefix("/links/"))
+        link = self.server.stack.links.pop(address, None)
+        self.answer(200 if link else 404, {"link": link})
 
-    def do_DELETE(self):
-        self.forward()
-
-    # The port a path goes to. On the way to the AI service the backend's credentials stay behind, as production's proxy
-    # removes them (backend/deploy/Caddyfile, `ai_doors`): a browser adds its session cookie to every WebSocket of its own
-    # origin, so one on an upgrade is removed and counted apart; on any other request the client sent it, and it is a leak.
-    def upstream(self, path):
-        stack = self.server.stack
-        if not (path.startswith(("/v1/calls/", "/v1/pictures/")) or path == "/v1/allowance"):
-            return stack.backend_port
-        if any(key.lower() in ("cookie", "x-windmill-installation") for key in self.headers.keys()):
-            upgrade = self.headers.get("Upgrade", "").lower() == "websocket"
-            (stack.removed if upgrade else stack.leaks).append(route(path))
-            del self.headers["Cookie"]
-            del self.headers["X-Windmill-Installation"]
-        return stack.ai_port
-
-    # A Sentry envelope the app sent, as its SDK compresses it, taken by the stack and answered as Sentry answers; one the
-    # stack cannot read (an encoding it does not know, a body that does not decompress or passes ENVELOPE_MAX, an item
-    # that does not parse) is counted unreadable, kept nowhere, and answered 400.
-    def report(self):
-        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-        encoding = self.headers.get("Content-Encoding", "")
-        try:
-            if encoding in ("gzip", "deflate"):
-                inflate = zlib.decompressobj(31 if encoding == "gzip" else 15)
-                body = inflate.decompress(body, ENVELOPE_MAX + 1)
-                if inflate.unconsumed_tail or not inflate.eof:
-                    raise ValueError
-            elif encoding not in ("", "identity"):
-                raise ValueError
-            if len(body) > ENVELOPE_MAX:
-                raise ValueError
-            self.server.stack.reported(body)
-            status = 200
-        except (ValueError, TypeError, zlib.error):
-            self.server.stack.unreadable += 1
-            status = 400
+    def answer(self, status, value):
+        data = json.dumps(value).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", "2")
-        self.send_header("Connection", "close")
+        self.send_header("Content-Length", str(len(data)))
         self.end_headers()
-        self.wfile.write(b"{}")
-        self.close_connection = True
+        self.wfile.write(data)
 
-    def forward(self):
-        stack = self.server.stack
-        path = urllib.parse.urlsplit(self.path).path
-        port = self.upstream(path)
-        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-        if path.startswith("/v1/calls/") and path.endswith("/result"):
-            stack.network.wait_while_holding(120)
-        headers = {key: value for key, value in self.headers.items() if key.lower() not in ("host", "connection", "content-length")}
-        upstream = http.client.HTTPConnection("127.0.0.1", port, timeout=120)
-        answered = None
-        try:
-            upstream.request(self.command, self.path, body or None, headers)
-            response = upstream.getresponse()
-            self.send_response(response.status)
-            for key, value in response.getheaders():
-                if key.lower() not in ("connection", "transfer-encoding", "content-length"):
-                    self.send_header(key, value)
-            self.send_header("Connection", "close")
-            if "text/event-stream" not in (response.getheader("Content-Type") or ""):
-                answered = response.read()
-                self.send_header("Content-Length", str(len(answered)))
-                self.end_headers()
-                self.wfile.write(answered)
-            else:
-                self.end_headers()
-                while line := response.readline():
-                    self.wfile.write(line)
-                    self.wfile.flush()
-            stack.heard(self.command, path, self.headers, body, response.status, answered)
-        except OSError:
-            stack.log("origin", self.command, route(path), "broken")
-        finally:
-            upstream.close()
-            self.close_connection = True
 
-    # A WebSocket: the upgrade and every frame after it carried as bytes, both ways, while the network lets them pass.
-    def carry(self):
-        stack = self.server.stack
-        path = urllib.parse.urlsplit(self.path).path
-        port = self.upstream(path)
-        network = stack.network
-        line = Line(self.connection, path.startswith("/v1/calls/"))
-        with network.changed:
-            if network.silent and line.door:
-                line.state = "held"
-            network.lines.append(line)
-            network.changed.wait_for(lambda: line.state != "held", 120)
-            if line.state != "passing":
-                line.close()
-                self.close_connection = True
-                return
-        stack.heard("GET", path, self.headers, b"", 101, None)
-        head = self.requestline + "\r\n" + "".join(key + ": " + value + "\r\n" for key, value in self.headers.items()) + "\r\n"
-        service = socket.create_connection(("127.0.0.1", port), timeout=10)
-        with network.changed:
-            if line.state != "passing":
-                service.close()
-                self.close_connection = True
-                return
-            line.service = service
-        service.sendall(head.encode("latin-1"))
-        stack.log("origin", "GET", route(path), "live")
-        ends = {self.connection: service, service: self.connection}
-        while line.state != "closed":
-            if line.state == "dead":
-                time.sleep(0.1)
-                continue
-            try:
-                readable, _, _ = select.select(list(ends), [], [], 0.1)
-                for end in readable:
-                    if line.state != "passing":
-                        break
-                    data = end.recv(65536)
-                    if not data:
-                        line.close()
-                        break
-                    ends[end].sendall(data)
-            except (OSError, ValueError):
-                line.close()
-        stack.log("origin", "GET", route(path), "closed")
-        self.close_connection = True
+# A listener of the stack's own. A page opens many connections at once, and past the queue macOS resets them.
+class Listener(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 128
+
+    # A client that goes away in the middle is its own affair.
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
 
 
 class LocalStack:
-    def __init__(self, scratch, database_prefix, backend_binary, ai_binary, ports):
-        self.scratch = scratch.resolve()
+    ORIGIN = Origin
+    # The uses the server signs passes for, as production lists them; with none it is a Windmill without AI.
+    USES = ("gym.coach", "journal.talk", "roadmap.coach")
+    # The addresses the mail provider turns away.
+    UNDELIVERABLE = ()
+
+    # What every stack's script is run with.
+    @staticmethod
+    def arguments(database_prefix, suite_seconds, web=None):
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--programs", type=Path, help="a folder holding windmill_server, windmill-ai, windmill-roadmap, "
+                            "windmill-gym and windmill-journal; without it each is taken where this checkout builds it")
+        parser.add_argument("--scratch", type=Path, required=True, help="where the stack keeps its logs and what a suite leaves")
+        parser.add_argument("--web", default=web, help="the web app behind the origin: `vite`, or the folder of a built one")
+        parser.add_argument("--command-file", type=Path, help="a suite's command, a JSON argv array; with none the stack serves until it is stopped")
+        parser.add_argument("--client-cwd", type=Path, default=ROOT, help="the folder the suite runs in")
+        parser.add_argument("--database-prefix", default=database_prefix)
+        parser.add_argument("--first-port", type=int, default=18600, help="the first of " + str(len(LISTENERS)) + " ports in a row")
+        parser.add_argument("--suite-seconds", type=int, default=suite_seconds, help="the longest the suite may run, or the stack serve")
+        return parser
+
+    def __init__(self, args):
+        self.args = args
+        self.scratch = args.scratch.resolve()
         self.scratch.mkdir(parents=True, exist_ok=True)
-        self.database_prefix = database_prefix
-        self.backend_binary, self.ai_binary = backend_binary.resolve(), ai_binary.resolve()
-        self.processes, self.servers, self.databases = [], [], []
+        self.programs = {name: args.programs.resolve() / Path(built).name if args.programs else ROOT / built
+                         for name, built in PROGRAMS.items()}
+        self.ports = {name: args.first_port + place for place, name in enumerate(LISTENERS)}
+        self.origin = "http://127.0.0.1:" + str(self.ports["origin"])
+        self.doors = Doors(CADDYFILE.read_text())
+        self.web = args.web
+        self.processes, self.servers, self.databases = [], [], {}
         self.requests, self.leaks, self.removed, self.events, self.reports = [], [], [], [], []
-        # Every account signed in by the stack's rows, whose sessions no log may hold.
-        self.signed_in = []
+        # Every account signed in by the stack's rows, every pass signed, and every credential: an installation's issued through
+        # the origin, and an agent's key where a suite is given one. No log may hold any of them.
+        self.signed_in, self.passes, self.credentials = [], set(), set()
+        # The link each address was last mailed, until a suite asks for it.
+        self.links = {}
+        # The mails the provider turned away, and the Sentry envelopes that could not be read.
+        self.turned_away = 0
         self.unreadable = 0
         self.network = Network()
         self.vectors = json.loads((ROOT / "packages/api-contract/ai/passes/vectors.json").read_text())
         self.session_file = self.scratch / "session.json"
         self.writing = threading.Lock()
         self.closed = False
-        for port in ports:
+        missing = [str(program) for program in self.programs.values() if not program.is_file()]
+        if missing:
+            raise SystemExit("not built: " + ", ".join(missing))
+        for port in self.ports.values():
             with socket.socket() as probe:
                 if probe.connect_ex(("127.0.0.1", port)) == 0:
                     raise SystemExit("port " + str(port) + " is already taken; this run starts nothing on it")
@@ -350,17 +195,21 @@ class LocalStack:
             raise SystemExit("SQL failed on " + database + ": " + result.stderr[-400:])
         return result.stdout.strip()
 
-    def database(self, suffix):
-        name = self.database_prefix + suffix
+    # A program's own database, empty: its URL as the program takes it.
+    def database(self, program):
+        name = self.args.database_prefix + program
         self.sql("postgres", "DROP DATABASE IF EXISTS " + name)
         self.sql("postgres", "CREATE DATABASE " + name + " ENCODING 'UTF8' TEMPLATE template0")
-        self.databases.append(name)
-        return name
+        self.databases[program] = name
+        return "postgresql://" + getpass.getuser() + "@localhost:" + PG_PORT + "/" + name + "?host=/tmp"
+
+    def address(self, listener):
+        return "127.0.0.1:" + str(self.ports[listener])
 
     # A child in a process group of its own, which `close` stops by its handle; a log of its own in the scratch folder.
     def start_process(self, command, env, name, cwd):
-        log = (self.scratch / (name + ".log")).open("ab")
-        process = subprocess.Popen(command, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        with (self.scratch / (name + ".log")).open("ab") as log:
+            process = subprocess.Popen(command, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         self.processes.append(process)
         return process
 
@@ -378,61 +227,171 @@ class LocalStack:
             time.sleep(0.2)
         raise SystemExit(what + " did not answer within " + str(seconds) + " s")
 
-    def serve(self, handler, port):
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
+    def serve(self, handler, listener):
+        server = Listener(("127.0.0.1", self.ports[listener]), handler)
         server.stack = self
-        server.daemon_threads = True
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.servers.append(server)
         return server
 
-    # The backend over its two throwaway databases, signing passes for `uses` and holding Windmill One for `owners`.
-    def start_backend(self, port, origin, owners, uses, environment=None):
-        rest, sync = self.database("rest"), self.database("sync")
-        for name in (rest, sync):
-            self.sql(name, (ROOT / "backend/db/schema.sql").read_text())
-        self.rest = rest
-        socket_url = lambda name: "postgresql:///" + name + "?host=/tmp&port=" + PG_PORT
-        backend = self.start_process([str(self.backend_binary)], {
-            "PATH": os.environ["PATH"], "TZ": "UTC", "DATABASE_URL": socket_url(rest), "WM_SYNC_DATABASE_URL": socket_url(sync),
-            "PORT": str(port), "WINDMILL_HOST": "127.0.0.1", "WINDMILL_APP_URL": origin, "WINDMILL_ALLOWED_ORIGINS": origin,
-            "WINDMILL_OWNER_EMAILS": ",".join(owners), "AI_INSTALLATIONS_ENABLED": "true",
-            "AI_INSTALLATION_PROXY_MODE": "direct", "AI_INSTALLATION_IP_HMAC_KEY": "k" * 40,
-            "AI_PASS_PRIVATE_SEED": self.vectors["privateSeed"], "AI_PASS_KID": self.vectors["kid"], "AI_PASS_ENVIRONMENT": "development",
-            "AI_PASS_MIN_VERSIONS": json.dumps({use: 1 for use in uses}), "REMINDERS_ENABLED": "false",
-            **(environment or {})}, "backend", ROOT / "backend")
-        self.wait_for(backend, lambda: status(port, "/v1/me") == 401, 90, "the backend")
+    # Every program, each asked for its health before the next that needs it starts: the server holds Windmill One for
+    # `owners`, and the AI service calls its providers where `providers` names them.
+    def start(self, owners=(), providers=None):
+        self.serve(self.ORIGIN, "origin")
+        self.serve(Mail, "mail")
+        shells = self.start_web() if self.web else SHELLS
+        platform = {product: secrets.token_hex(32) for product in PRODUCTS}
+        internal = {product: secrets.token_hex(32) for product in PRODUCTS}
+        self.start_server(owners, platform, internal)
+        self.start_ai(providers or {})
+        # No embedder stands here: journal's worker says so each time it looks, and no page gets an echo.
+        own = {"roadmap": {"WINDMILL_WEB_ROOT": str(shells)}, "gym": {},
+               "journal": {"JOURNAL_AI_SERVICE_URL": "http://" + self.address("ai"), "JOURNAL_EMBEDDER_URL": "http://127.0.0.1:9"}}
+        for product in PRODUCTS:
+            self.start_product(product, platform[product], internal[product], own[product])
 
-    # The AI service over its own throwaway database, pinning the development key, its providers as `providers` names them.
-    def start_ai(self, public, internal, providers):
-        self.ai_database = self.database("ai")
-        ai = self.start_process([str(self.ai_binary)], {
-            "PATH": os.environ["PATH"], "TZ": "UTC", "AI_ENVIRONMENT": "development",
-            "AI_DATABASE_URL": "postgres://" + getpass.getuser() + "@localhost:" + PG_PORT + "/" + self.ai_database + "?host=/tmp",
-            "AI_PUBLIC_ADDRESS": "127.0.0.1:" + str(public), "AI_INTERNAL_ADDRESS": "127.0.0.1:" + str(internal),
+    # The server over its own database, which each product's service asks who a caller is and which reaches each service's
+    # internal doors for an account's footprint and its erasure (docs/foundation/roadmap-service.md §8.5).
+    def start_server(self, owners, platform, internal):
+        database = self.database("server")
+        self.sql(self.databases["server"], (ROOT / "backend/db/schema.sql").read_text())
+        products = {}
+        for product in PRODUCTS:
+            products[product.upper() + "_INTERNAL_URL"] = "http://" + self.address(product + "-internal")
+            products[product.upper() + "_INTERNAL_SECRET"] = internal[product]
+            products[product.upper() + "_PLATFORM_SECRET"] = platform[product]
+        passes = {
+            "AI_INSTALLATIONS_ENABLED": "true", "AI_INSTALLATION_PROXY_MODE": "cloudflare", "AI_INSTALLATION_IP_HMAC_KEY": "k" * 40,
+            "AI_PASS_PRIVATE_SEED": self.vectors["privateSeed"], "AI_PASS_KID": self.vectors["kid"],
+            "AI_PASS_ENVIRONMENT": "development", "AI_PASS_MIN_VERSIONS": json.dumps({use: 1 for use in self.USES})} if self.USES else {}
+        server = self.start_process([str(self.programs["server"])], {
+            "PATH": os.environ["PATH"], "TZ": "UTC", "DATABASE_URL": database, "WINDMILL_HOST": "127.0.0.1",
+            "PORT": str(self.ports["server"]), "WINDMILL_INTERNAL_ADDRESS": self.address("server-internal"),
+            "WINDMILL_APP_URL": self.origin, "WINDMILL_API_URL": self.origin, "WINDMILL_OWNER_EMAILS": ",".join(owners),
+            "RESEND_BASE_URL": "http://" + self.address("mail"), "RESEND_API_KEY": "local-fixture",
+            "RESEND_FROM": "Windmill <local@example.test>", **passes, **products},
+            "server", ROOT / "backend")
+        self.wait_for(server, lambda: status(self.ports["server-internal"], "/health") == 200, 90, "the server")
+
+    # A product's service over its own database, with the secret it asks the server's internal doors with and the one its
+    # own take; `own` is what this product alone is set with.
+    def start_product(self, product, platform, internal, own):
+        named = {"DATABASE_URL": self.database(product), "PUBLIC_ADDRESS": self.address(product),
+                 "INTERNAL_ADDRESS": self.address(product + "-internal"), "ENGINE_CONNECTIONS": "2", "DOOR_CONNECTIONS": "2",
+                 "PLATFORM_URL": "http://" + self.address("server-internal"), "PLATFORM_SECRET": platform, "INTERNAL_SECRET": internal}
+        service = self.start_process([str(self.programs[product])], {
+            "PATH": os.environ["PATH"], "TZ": "UTC", "WINDMILL_APP_URL": self.origin, "WINDMILL_API_URL": self.origin,
+            **{product.upper() + "_" + name: value for name, value in named.items()}, **own}, product, self.scratch)
+        self.wait_for(service, lambda: status(self.ports[product + "-internal"], "/health") == 200, 90, product + "'s service")
+
+    # The AI service over its own database, pinning the development key.
+    def start_ai(self, providers):
+        ai = self.start_process([str(self.programs["ai"])], {
+            "PATH": os.environ["PATH"], "TZ": "UTC", "AI_ENVIRONMENT": "development", "AI_DATABASE_URL": self.database("ai"),
+            "AI_PUBLIC_ADDRESS": self.address("ai"), "AI_INTERNAL_ADDRESS": self.address("ai-internal"),
             "AI_PASS_KEYS": json.dumps({self.vectors["kid"]: self.vectors["publicKey"]}),
             "AI_CARRY_KEY": base64.urlsafe_b64encode(bytes(32)).decode().rstrip("="),
             "AI_FUNDING_SECRET": "f" * 32, "AI_OPERATOR_SECRET": "o" * 32, **providers}, "ai", ROOT / "services/ai")
-        self.wait_for(ai, lambda: status(public, "/health") == 200, 90, "the AI service")
+        self.wait_for(ai, lambda: status(self.ports["ai"], "/health") == 200, 90, "the AI service")
+
+    # The web app, built or on vite, asking the origin that serves it for everything; the folder of the shells roadmap's
+    # service puts its pages in, which vite makes as it answers them.
+    def start_web(self):
+        port, env = self.ports["web"], {"PATH": os.environ["PATH"], "TZ": "UTC", "VITE_API_BASE_URL": ""}
+        if self.web != "vite":
+            built = Path(self.web).resolve()
+            web = self.start_process(["node", "scripts/serve-built.mjs", "--root", str(built), "--port", str(port), "--backend", self.origin,
+                                      "--duration", str(self.args.suite_seconds + 600)], env, "web", ROOT / "web")
+            self.wait_for(web, lambda: status(port, "/") == 200, 60, "the web app")
+            return built
+
+        web = self.start_process(["node", "node_modules/vite/bin/vite.js", "--port", str(port), "--strictPort", "--host", "127.0.0.1"],
+                                 env, "web", ROOT / "web")
+        self.wait_for(web, lambda: status(port, "/") == 200, 90, "the web app")
+        shells = self.scratch / "shells"
+        shells.mkdir(exist_ok=True)
+        for shell in ("index.html", "gallery.html"):
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+            connection.request("GET", "/" + shell)
+            (shells / shell).write_bytes(connection.getresponse().read())
+            connection.close()
+        return shells
 
     def sign_in(self, account):
         expires = int(time.time() * 1000) + 6 * 3_600_000
-        self.sql(self.rest, "INSERT INTO users(id,email) VALUES ('" + account.id + "','" + account.email + "'); "
+        self.sql(self.databases["server"], "INSERT INTO users(id,email) VALUES ('" + account.id + "','" + account.email + "'); "
                  "INSERT INTO sessions(token_hash,user_id,expires_ms) VALUES ('" + hashlib.sha256(account.token.encode()).hexdigest()
                  + "','" + account.id + "'," + str(expires) + ")")
         self.signed_in.append(account)
 
+    # A mail the server sends: the link in it is kept until a suite asks for it. A code is never written down: its row takes
+    # the code every suite types before the client hears that it was sent.
+    def mailed(self, message):
+        variables = (message.get("template") or {}).get("variables") or {}
+        if "magic_link" in variables:
+            self.links[message["to"]] = variables["magic_link"]
+        if "sign_in_code" in variables:
+            minted, typed = (hashlib.sha256(code.encode()).hexdigest() for code in (variables["sign_in_code"], SIGN_IN_CODE))
+            self.sql(self.databases["server"], "UPDATE magic_links SET code_hash = '" + typed + "' WHERE code_hash = '" + minted + "'")
+        self.log("stack", "mail", "code" if "sign_in_code" in variables else "link")
+
+    # The suite the command file names; with none the stack prints what one would have been told and stays up until it is
+    # stopped or its time passes, and the run goes on to judge what it served.
+    def run(self, values):
+        if self.args.command_file:
+            return self.run_suite(json.loads(self.args.command_file.read_text()), self.args.client_cwd, values)
+        print("serving", json.dumps(values), flush=True)
+        try:
+            time.sleep(self.args.suite_seconds)
+        except SystemExit:
+            pass
+        return 0
+
     # The suite's command, an argv list, in a process group of its own that `close` stops too, with `values` in its
-    # environment and in the `TEST_RUNNER_` copies Xcode forwards; its exit code, or 124 where it ran past `seconds`.
-    def run_suite(self, command, cwd, values, seconds):
+    # environment and in the `TEST_RUNNER_` copies Xcode forwards; its exit code, or 124 where it ran past its time. The line
+    # it prints counts the cases. A suite that ended well and ran nothing it was asked for proves nothing, so it answers 1.
+    def run_suite(self, command, cwd, values):
         env = {**os.environ, **values, **{"TEST_RUNNER_" + name: value for name, value in values.items()}}
+        log = self.scratch / "suite.log"
+        log.unlink(missing_ok=True)
         suite = self.start_process(command, env, "suite", cwd)
         try:
-            return suite.wait(timeout=seconds)
+            code = suite.wait(timeout=self.args.suite_seconds)
         except subprocess.TimeoutExpired:
             self.halt([suite])
             self.log("stack", "the suite ran past its time")
-            return 124
+            code = 124
+
+        told = SuiteLog(command, log.read_text(errors="replace"))
+        print("suite exit", str(code) + ":", told.summary(), flush=True)
+        if code != 0:
+            return code
+
+        unrun = told.unrun()
+        for sentence in unrun:
+            print(sentence, flush=True)
+        return 1 if unrun else 0
+
+    # What is wrong with the Sentry reports a run sent, a sentence each: one that is not among the `named`, which its cases
+    # cause on purpose, one named that did not come, and an envelope the stack could not read.
+    def misreported(self, named):
+        unnamed = ["a report no case names: " + report["operation"] for report in self.reports if report not in named]
+        unreadable = [str(self.unreadable) + " Sentry envelope(s) the stack could not read"] if self.unreadable else []
+        unsent = ["a report named and not sent: " + report["operation"] for report in named if report not in self.reports]
+        return unnamed + unreadable + unsent
+
+    # What no run may show: a credential of the server's sent toward the AI service, and a session, a pass or a
+    # credential in any log or record under the scratch folder, a suite's own among them, each named by its kind alone.
+    def exposed(self):
+        logs = "".join(path.read_text(errors="replace") for path in sorted(self.scratch.rglob("*")) if path.suffix in (".log", ".json"))
+        secrets_by_kind = {"session": {account.token for account in self.signed_in}, "pass": self.passes, "credential": self.credentials}
+        return {"leaks": self.leaks, "logged": sorted(kind for kind, values in secrets_by_kind.items() if any(value in logs for value in values))}
+
+    # The lines a program logged at ERROR, by program.
+    def errors(self):
+        logs = {program: (self.scratch / (program + ".log")).read_text(errors="replace").splitlines() for program in PROGRAMS}
+        lines = {program: [line for line in log if ERROR_LINE.search(line)] for program, log in logs.items()}
+        return {program: found for program, found in lines.items() if found}
 
     # An exchange the origin answered: the request and, unless it streamed, the answer's body. Events the client posted are
     # kept by the session that sent them, a phone's as its bearer and a page's as its cookie, with their names, bounded
@@ -440,6 +399,10 @@ class LocalStack:
     def heard(self, method, path, headers, body, status, answer):
         self.requests.append(method + " " + route(path))
         self.log("origin", method, route(path), status)
+        if path in ("/v1/ai/passes", "/v1/ai/installations") and status < 300 and answer:
+            answered = json.loads(answer)
+            self.passes.update(filter(None, [answered.get("pass")]))
+            self.credentials.update(filter(None, [answered.get("credential")]))
         if path != "/v1/events" or status != 202:
             return
         with self.writing, (self.scratch / "events.log").open("ab") as log:
@@ -480,7 +443,8 @@ class LocalStack:
             tags = dict(tags) if isinstance(tags, list) else tags
             if not isinstance(tags, dict):
                 raise ValueError
-            message = ((event.get("exception") or {}).get("values") or [{}])[0].get("value", "")
+            exception = ((event.get("exception") or {}).get("values") or [{}])[0]
+            message = exception.get("value") or exception.get("type") or ""
             reports.append({"operation": str(tags.get("operation", message)), "kind": str(tags.get("failure_kind", ""))})
         with self.writing, (self.scratch / "sentry.log").open("ab") as log:
             log.write(body + b"\n")
@@ -498,7 +462,7 @@ class LocalStack:
         failures = []
         steps = [lambda: self.session_file.unlink(missing_ok=True), self.network.close, lambda: self.halt(self.processes)]
         steps += [lambda server=server: (server.shutdown(), server.server_close()) for server in self.servers]
-        steps += [lambda name=name: self.drop(name) for name in reversed(self.databases)]
+        steps += [lambda name=name: self.drop(name) for name in reversed(self.databases.values())]
         for step in steps:
             try:
                 step()
@@ -531,3 +495,30 @@ class LocalStack:
     def drop(self, name):
         self.sql("postgres", "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='" + name + "'")
         self.sql("postgres", "DROP DATABASE IF EXISTS " + name)
+
+
+# The stack alone, for a person or an agent to drive by hand or for a suite that needs no more: john@example.com signed in,
+# with Windmill One.
+def main():
+    args = LocalStack.arguments("wm_stack_", 6 * 3600).parse_args()
+    LocalStack.stop_on_signals()
+    stack = LocalStack(args)
+    account = Account("john@example.com")
+    try:
+        stack.start(owners=[account.email])
+        stack.sign_in(account)
+        account.write(stack.session_file)
+        code = stack.run({"WM_STACK_ORIGIN": stack.origin, "WM_STACK_MAIL": "http://" + stack.address("mail"),
+                          "WM_STACK_SESSION": str(stack.session_file)})
+    finally:
+        stack.close()
+
+    evidence = {**stack.exposed(), "errors": stack.errors()}
+    print(json.dumps(evidence))
+    if evidence["leaks"] or evidence["logged"]:
+        raise SystemExit("the stack's evidence fails: " + json.dumps(evidence))
+    raise SystemExit(code)
+
+
+if __name__ == "__main__":
+    main()

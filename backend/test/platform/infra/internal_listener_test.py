@@ -110,20 +110,6 @@ class InternalListenerTest(unittest.TestCase):
         return self.ask(port, method, path, {"Authorization": f"Bearer {secret or self.platform_secret}",
                                              "Content-Type": "application/json"}, json.dumps(body))
 
-    # An upgrade on a connection of its own: its status line.
-    def upgrade(self, port, path):
-        key = base64.b64encode(os.urandom(16)).decode()
-        with socket.create_connection(("127.0.0.1", port), timeout=10) as connection:
-            connection.sendall((f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n"
-                                f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
-                                f"Origin: {ORIGIN}\r\nCookie: wm_session={self.session}\r\n\r\n").encode())
-            received = b""
-            while b"\r\n" not in received:
-                chunk = connection.recv(4096)
-                self.assertTrue(chunk, "the server closed the upgrade before its answer")
-                received += chunk
-            return received.split(b"\r\n", 1)[0].decode()
-
     # The listener answers a door's request without the secret before CORS, the rate limiter or a write's observation
     # reads it, serves its doors and /health alone, and the public listener serves none of them in any spelling.
     def test_the_internal_listener_refuses_before_every_other_advice_and_serves_its_doors_alone(self):
@@ -150,7 +136,6 @@ class InternalListenerTest(unittest.TestCase):
 
         me = self.ask(internal, "GET", "/v1/me", {"Cookie": f"wm_session={self.session}"})
         self.assertEqual((me[0], me[2]), (404, b""))
-        self.assertEqual(self.upgrade(internal, "/v1/sync/live"), "HTTP/1.1 404 Not Found")
 
         health = self.ask(internal, "GET", "/health", {})
         self.assertEqual((health[0], json.loads(health[2])), (200, {"status": "serving"}))
@@ -203,7 +188,7 @@ class InternalListenerTest(unittest.TestCase):
 
         self.assertEqual(owners, {"roadmap": None, "gym": None, "journal": True})
         self.assertEqual(recorded, {(asker, name): 204 if asker == name else 401 for asker in secrets for name in secrets})
-        self.assertEqual(self.sql("select roadmap_replica || ' ' || sync_replica || ' ' || journal_replica from sessions "
+        self.assertEqual(self.sql("select roadmap_replica || ' ' || gym_replica || ' ' || journal_replica from sessions "
                                   f"where id = '{self.session_id}'"),
                          f"{replicas['roadmap']} {replicas['gym']} {replicas['journal']}")
         self.assertEqual(unasked, {"roadmap": 401, "gym": 401, "journal": 409})

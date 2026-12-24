@@ -126,7 +126,7 @@ Activity and the web demo. The public gallery of other people's roadmaps, which 
 
 - **INV-1.** The room reads no roadmap from the backend and sends no change to it except through
   the sync engine. The exceptions are exactly the two requests below, both of them sharing, named as the backend's
-  [HTTP surface](../../backend/SPEC.md#http-surface) names them. Each carries the account's token
+  [REST](roadmap-service.md#83-rest) names them. Each carries the account's token
   where the phone is signed in. A plan, pasted steps and Export read and write the
   phone's copy alone, Activity and History read it alone, and Share's switch is a change through
   the engine (§7.1 to §7.4). Whether the two move into synchronization is decided when links and

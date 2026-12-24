@@ -224,7 +224,7 @@ admission. Workout forms preflight known conflicts in their commit transaction a
 submitted draft in `rack:workoutDrafts` until admission succeeds. Pending saves stay on the form;
 refusals keep it editable, survive reload, and offer a route back from the log. Only acceptance shows
 Saved or leaves the editor. HTTP refusals also recover through the engine's durable notices.
-The composition is schema v8 with minimum v8. Other is an explicit one-load category; received signed weights remain unchanged. Existing creation selectors keep their approved choices. Routine `revision` and `createdEntries`, proposal
+Other is an explicit one-load category; received signed weights remain unchanged. Existing creation selectors keep their approved choices. Routine `revision` and `createdEntries`, proposal
 `baseRevision`, `baseName` and `changeCount`, and note `updatedAt` come from server-authored registers.
 Editors never write them. Note positions are zero-based; a move writes the moved note's `ord` alone,
 right after the row drawn above it. The independent `routineCreation.snapshot` record is read-only
@@ -346,21 +346,4 @@ asked meanwhile kept under the busy notice; a change out of date once the phone 
 the phone deletes it (WD7.3); an Apply the log refuses as `invalid` or `plan-logged`, its sentence standing in two tabs and
 told once; and a phone's workout proposal in History, applied in two tabs at once and told once. `WM_COACH_SHOTS` names a
 folder for Coach's states at 1440 and 390, and the rail's foot at 1440 × 1000 and 1440 × 900. Shared training
-reads run on web, Swift and Kotlin. The local stack checks domain reads over an actual disposable
-backend account and persisted browser-engine observations. Chromium acceptance has twelve checks: a phone replica's open workout draws the bar, its page
-continues it, the phone's set lands in its ledger and the phone's `gym.finish` closes it; web routine edits, backfills, additive recovery, weigh-ins and unit changes converge; a held weigh-in delete can be
-undone; proposal dismissal and routine removal settle with receipts; the cached log survives an offline reload.
-Seven product operations reach event intake and sync writes emit their log.
-Run domain-read and local-stack Playwright checks with:
-
-```
-node web/test/products/gym/stack.mjs /absolute/backend/build
-```
-
-The runner uses ports 8094/5181 and a unique database, applies `schema.sql`, and starts the server.
-`WM_E2E_PORT`, `WM_E2E_WEB_PORT` and `WM_E2E_DB_PREFIX` select isolated backend/web ports and a database prefix.
-It seeds the fixture through the doors production uses: MCP under a personal key for the custom
-movement, the agent's routine and both proposals, and a phone replica for everything else. It
-stops owned listeners by port and drops the database even on failure. A full-stack workflow
-invocation requires CI configuration outside web; fixture and stalled-request/exit/crash/timeout/
-shutdown tests already run in ordinary CI.
+reads run on web, Swift and Kotlin.

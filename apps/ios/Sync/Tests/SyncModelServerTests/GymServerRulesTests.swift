@@ -173,7 +173,7 @@ struct GymServerRulesTests {
   // The model server's copy of a Coach message's shapes is the contract's file, which the backend embeds and the reference
   // reads.
   @Test func theCoachMessageShapesAreTheContractsFile() throws {
-    let file = try Corpus.root().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("gym/domain/coach-message.schema.json")
+    let file = try Corpus.contract().appendingPathComponent("gym/domain/coach-message.schema.json")
     #expect(GymServerRules.coachMessageShapes.json == (try JSON(parsing: [UInt8](Data(contentsOf: file)))))
   }
 

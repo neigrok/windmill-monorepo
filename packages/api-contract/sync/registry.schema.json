@@ -335,15 +335,6 @@
             "$ref": "#/$defs/field"
           }
         },
-        "retired": {
-          "description": "The field and text names the type once declared and declares no longer, none of them a field it declares. A write queued under a registry that declared one is sent without it (§2.4, §7.4); admission ignores the list.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/fieldName"
-          },
-          "minItems": 1,
-          "uniqueItems": true
-        },
         "cap": {
           "description": "The ceiling on alive records of the type in one scope, enforced by the growth rule (D-24, §6.1 step 12).",
           "type": "integer",
@@ -709,6 +700,10 @@
           "type": "integer",
           "minimum": 1
         },
+        "blankForgets": {
+          "description": "On a text field: a blank text forgets every older version of the field (§6.11 step 5).",
+          "const": true
+        },
         "domain": {
           "$ref": "#/$defs/domain"
         },
@@ -821,6 +816,20 @@
               "unit",
               "max"
             ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "blankForgets"
+            ]
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "const": "text"
+              }
+            }
           }
         },
         {
@@ -1031,15 +1040,6 @@
               "items": {
                 "$ref": "#/$defs/fieldName"
               },
-              "uniqueItems": true
-            },
-            "retired": {
-              "description": "The property names the domain once declared and declares no longer, none of them a property it declares. A write queued under a registry that declared one is sent without it (§2.4, §7.4); admission ignores the list.",
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/fieldName"
-              },
-              "minItems": 1,
               "uniqueItems": true
             }
           }

@@ -77,21 +77,6 @@ struct TelemetryTests {
     }
   }
 
-  // A record the store's open could not decode is left as it stands; the engine reports how many, and nothing of it.
-  @Test func aRecordTheStoreCouldNotReadAtOpenIsReportedByCountAlone() throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let path = directory.appendingPathComponent("sync.sqlite").path
-    do {
-      let rig = try Rig(account: "A", path: path)
-      try rig.store.writer.write { try $0.execute(sql: "INSERT INTO journal_act (act_id, replica, act) VALUES ('broken', 1, X'7B')") }
-    }
-    let recorder = Recorder()
-    _ = try Rig(path: path, telemetry: recorder)
-    #expect(recorder.undated.filter { $0.name == "storage_read" } == [Recorded(name: "storage_read", kind: "decode", properties: ["reads_failed": "1"], durationMs: nil)])
-  }
-
   @Test func aBlockedSinkDoesNotDelayWritersOrSubscriptionsOrInflateWriterMeasurements() async throws {
     let clock = Mutex<SimClock?>(nil)
     let sink = BlockedSink { clock.withLock { $0 }?.advance(ms: 10_000) }
@@ -600,6 +585,7 @@ struct TelemetryTests {
     let relaunched = try Rig.engine(over: rig.store, clock: rig.clock, random: rig.random, transport: rig.transport, tokens: rig.tokens,
                                     forkGuard: rig.forkGuard, connectivity: rig.connectivity, slicing: rig.slicing, drivesLoops: false,
                                     bindings: [], events: rig.events, telemetry: recorder)
+    relaunched.releaseStore()
     rig.transport.willAnswerPush(200, Rig.ok(lastN: 1, [Rig.refused(1, "invalid")]))
     #expect(await relaunched.sender.step() == .again)
     #expect(await relaunched.sender.step() == .idle)
@@ -649,7 +635,7 @@ struct TelemetryTests {
     let rig = try Rig(account: "A", telemetry: recorder)
     rig.connectivity.set(online: false)
     try rig.commit(Gesture(changes: [Rig.card("card0001", "Kept")]))
-    try await rig.engine.signOut().finish(.keep)
+    try await rig.replicas.signOut().finish(.keep)
     let titles = ["card0001", "card0002"].map { (id: String) -> RestoreTarget in
       RestoreTarget(target: Target(RecordAddress(scope: Rig.scope, key: RecordKey("card", RecordID(id))), .field("title")), defaultValue: "Untitled")
     }
@@ -673,23 +659,26 @@ struct TelemetryTests {
   // opted into Undo throws before it writes, and sign-in's Add of their signed-out work over the dormant replica's writes
   // of the same records gives nothing up and reports nothing.
   @Test func anAddOfGymAndJournalWorkGivesNothingUp() async throws {
-    let recorder = Recorder()
-    let rig = try Rig(account: "A", registry: SyncSchema.registry, telemetry: recorder)
-    let gym = ScopeRef.product("gym")
     let note = { (title: String) -> Gesture in Gesture(changes: [.create("note", id: .given(RecordID("noteAAAA00000001")), ["title": .string(title)])]) }
-    let opted = [(RecordAddress(scope: gym, key: RecordKey("note", RecordID("noteAAAA00000001"))), EffectSlot.Slot.field("title"), "gym.restore"),
-                 (RecordAddress(scope: .product("journal"), key: RecordKey("page", RecordID("2026-11-24"))), EffectSlot.Slot.text("body"), "journal.restore")]
-    for (record, slot, restore) in opted {
+    let opted = [
+      (Gym.registry, RecordAddress(scope: Gym.scope, key: RecordKey("note", RecordID("noteAAAA00000001"))), EffectSlot.Slot.field("title"), "gym.restore"),
+      (Journal.registry, RecordAddress(scope: Journal.scope, key: RecordKey("page", RecordID("2026-11-24"))), EffectSlot.Slot.text("body"), "journal.restore"),
+    ]
+    for (registry, record, slot, restore) in opted {
+      let rig = try Rig(account: "A", registry: registry)
       let undo = ActUndo(segments: [ActUndo.Segment(index: 0, recipes: [.fields(restoreCommand: restore, targets: [RestoreTarget(target: Target(record, slot))])])])
       let failure = #expect(throws: CommitFailure.self) {
         try rig.engine.commitAct({ _ in (ActRequest(scopes: [record.scope], undo: undo), ()) }, segment: { _, _, _ in note("Opted") })
       }
       #expect(failure?.kind == .malformed && failure?.description.contains("undo recipe") == true, Comment(rawValue: restore))
     }
+
+    let recorder = Recorder()
+    let rig = try Rig(account: "A", registry: Gym.registry, telemetry: recorder)
     rig.connectivity.set(online: false)
-    try rig.commit(note("Kept"), in: gym)
-    try await rig.engine.signOut().finish(.keep)
-    try rig.commit(note("Signed out"), in: gym)
+    try rig.commit(note("Kept"), in: Gym.scope)
+    try await rig.replicas.signOut().finish(.keep)
+    try rig.commit(note("Signed out"), in: Gym.scope)
     rig.connectivity.set(online: true)
     try await rig.signIn("A", holds: ["gym": true]).complete(["gym": .add])
     await drain(rig.engine.core.telemetry)
@@ -993,7 +982,7 @@ struct TelemetryTests {
     rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([], seq: 1)]))
     _ = await rig.engine.puller.step()
     rig.connectivity.set(online: false)
-    try await rig.engine.signOut().finish(.keep)
+    try await rig.replicas.signOut().finish(.keep)
     _ = await rig.engine.puller.step()
     rig.connectivity.set(online: true)
     _ = try await rig.signIn("B", holds: ["probe": false])

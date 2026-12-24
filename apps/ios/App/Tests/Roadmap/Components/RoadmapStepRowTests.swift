@@ -12,8 +12,8 @@ import SyncSchema
   // Roadmap · iOS F.1, S.3: the room's words over the domain's read of *Learn to sail*: each group's name and symbol, and
   // each step's name, colour, where it stands, a Locked one by the steps before it, and what finishing an Up next one unlocks.
   @Test func theRoomNamesItsGroupsAndSaysWhereEachStepStandsAndWhatItUnlocks() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                        rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let phone = Harness(registry: Roadmap.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                        rules: RoadmapServerRules())
     let id = try RoadmapFixture.plantLearnToSail(phone.runner).tree
     let tree = try RoadmapTree(id: id, listed: phone.runner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).record(id, in: .drawn) },
                                tree: phone.runner.read(id.tree) { try $0.records(in: .drawn) },

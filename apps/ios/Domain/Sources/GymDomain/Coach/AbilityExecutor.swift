@@ -164,7 +164,7 @@ public struct RunAbility: Action {
   func gate(on turn: CoachMessage) throws -> Gate {
     var seeded = request
     if let type = AbilityRequest.creates[request.name], case .object(var input) = request.input,
-       let registered = SyncSchema.registry.type(type), let seed = turn.id.record.string {
+       let registered = Gym.registry.type(type), let seed = turn.id.record.string {
       input["id"] = .string(try SeededID(seed: seed, ordinal: Self.ordinal(on: turn, of: request.identity), for: registered).id)
       seeded = request.input(.object(input))
     }
@@ -314,7 +314,7 @@ public struct RunAbility: Action {
   // Coach G-7, kit §4 "given": the id the turn minted for the call's new record, in the shape the registry admits.
   static func given<E: Entity>(_ field: String, _ f: Fields, _ type: E.Type) throws -> ID<E> {
     let id = try f.string(field)
-    guard let pattern = SyncSchema.registry.type(E.type)?.idPattern, pattern.matches(id) else {
+    guard let pattern = Gym.registry.type(E.type)?.idPattern, pattern.matches(id) else {
       throw DecodeError(type: E.type, field: field, reason: "not an id the registry admits")
     }
     return ID(RecordID(id))

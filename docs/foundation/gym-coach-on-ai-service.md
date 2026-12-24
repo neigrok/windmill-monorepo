@@ -135,11 +135,11 @@ own executors and MCP. (R-11)
   `limit`, `review`. One whose absence means something no value says (every routine, the first
   page, keep the name, no summary, the equipment's step) is required and takes `null`. A field of a
   routine's or a workout's line stays optional.
-- The fields `list_routines` returns that a write ignores (a line's `position`; a new routine's
-  `revision`, `lastTrainedAt` and `pendingProposal`) are not declared on `create_routine` and
+- The fields `list_routines` returns that no write takes (a line's `position`; a routine's `revision`,
+  `lastTrainedAt` and `pendingProposal`) are not declared on `create_routine` and
   `propose_routine_change`, where they would spend strict mode's room on nothing. MCP, the one door
-  the server hosts, drops exactly those from the two tools' arguments before it checks them, so a day a model reads back is a day sent wherever
-  the model is not held to the schema. A device turn declares both tools strict, so its model never
+  the server hosts, refuses them as it refuses any key a schema does not declare, so a model that reads
+  a day sends it back without them. A device turn declares both tools strict, so its model never
   sends them.
 - The corpora for `catalog/3` are `abilities-3/`, and every executor claims them: the server's, Swift's, Kotlin's
   and the web's. The withheld abilities whose bounds moved have a file of refusals there, for the server executor,
@@ -202,10 +202,10 @@ form, in place of the setting.
 
 `share_session` and `revoke_share` make and remove a record only the server can make: a link a
 stranger can open. In a `bound` turn the host runs them by calling
-`POST` and `DELETE /v1/gym/sessions/{id}/share`, the door the Share sheet calls. The first answers
-what the ability's result states, and the second answers nothing, so its result is built from the
-call. The door answers one refusal for an unknown workout and for a workout with no share, and the
-host gives the model the one code. An `anon` turn is offered neither.
+`POST` and `DELETE /gym/v1/sessions/{id}/share`, the door the Share sheet calls. The first answers
+what the ability's result states, and refuses an unknown workout. The second answers nothing, so its
+result is built from the call, and it answers so whether the workout had a link or not. An `anon`
+turn is offered neither.
 
 ### §4.4 Text, the mark and the end
 
@@ -362,10 +362,10 @@ on the server, never some of each.
    shows as a Windmill without Coach. (R-5)
 4. The server's Coach, its tables and its tests are deleted (§9). The tombstones stay.
 
-The server's Coach has passed steps 3 and 4 in all three forms. The web's: `POST /v1/gym/ask` and its threads routes.
+The server's Coach has passed steps 3 and 4 in all three forms, and the tombstones went with gym from the server, so each
+route below answers `404`. The web's: `POST /v1/gym/ask` and its threads routes.
 The phones' turn wire: `POST /v1/gym/coach/turns` with its resume, results and stop routes. Anonymous onboarding:
-`POST /v1/gym/coach/onboarding` and its read. Each route answers 410
-`client-update-required`, and the code, the tables and the tests behind them are deleted.
+`POST /v1/gym/coach/onboarding` and its read. The code, the tables and the tests behind them are deleted.
 
 The AI service's ledger alone meters Coach: no backend route runs a Coach round, and the backend keeps no ledger.
 (R-5)
@@ -379,12 +379,12 @@ service; the backend holds no ledger and no provider client.
 
 Each of these is retired:
 
-- **The turn wire:** `POST /v1/gym/coach/turns`, its resume, results and stop routes are tombstones (§8). The
-  server's loop and gate that were in `backend/products/gym/coach/`, the tombstones of stopped turns, the sweep and
+- **The turn wire:** `POST /v1/gym/coach/turns`, its resume, results and stop routes are gone (§8). The
+  server's loop and gate, the tombstones of stopped turns, the sweep and
   the server-origin door `interrupt` are deleted, and so is `AbilityCatalog`. MCP lists catalog/3 through
   `GymToolCatalog`, and `CatalogContractTest` holds what it lists to `catalog-3.json`.
 - **The web's server Coach:** `POST /v1/gym/ask` and the threads, attachments, stop and routine-confirm
-  routes are tombstones (§8), and its code, its question ration, its tests and its tables with the conversations in
+  routes are gone (§8), and its code, its question ration, its tests and its tables with the conversations in
   them (R-6) are deleted. Nothing sets a proposal's `threadId`. The receipts of a saved note and of an edited movement
   stay: MCP writes them too.
 - **Anonymous onboarding:** `POST /v1/gym/coach/onboarding` and its read are tombstones, and what it stored, the

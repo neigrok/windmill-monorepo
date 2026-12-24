@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use actions::add_kind::AddKind;
-use actions::calls::{CallCeiling, CallPlace, PlannedCalls, ServerCalls};
+use actions::calls::{PlannedCalls, ServerCalls};
 use actions::create_subtree::{CreateSubtree, SubtreeAnswer};
 use actions::create_tree::CreateTree;
 use actions::delete_tree::DeleteTree;
@@ -50,6 +50,7 @@ use sync_server::ports::call::{Built, CallAdmits, Initial, IntentBuilder};
 use sync_server::ports::clock::Entropy as EntropySource;
 use sync_server::ports::product::Locked;
 use sync_server::ports::store::{ReadTransaction, Store};
+use sync_server::threads::{CallCeiling, CallPlace};
 
 use crate::edit_tree::Racing;
 use crate::support::{
@@ -1094,11 +1095,10 @@ async fn a_founding_cut_at_its_commit_leaves_an_empty_account_empty_and_its_rese
     .await;
 }
 
-// Ann's rename and Bob's founding land with their answers lost; each resend, with nothing left to write, is cut too.
+// Ann's rename and Bob's founding land with their answers lost; each first resend is cut, and the next is answered.
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn a_landed_call_s_resend_cut_with_nothing_left_to_write_answers_that_it_may_have_been_written()
- {
+async fn a_landed_call_s_resend_cut_in_turn_is_answered_what_landed_by_the_next() {
     with_postgres("tree_writes_landed_resend_cut", async |stores, _tables, _options| {
         let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
         let store = engine.engine().store();
@@ -1148,7 +1148,7 @@ async fn a_landed_call_s_resend_cut_with_nothing_left_to_write_answers_that_it_m
         assert_eq!(
             [answered(cut_rename), founded(cut_founding)],
             [
-                "failed: the engine failed as it wrote the edit, which may have been written whole",
+                "failed: the engine was busy, and this send wrote nothing",
                 "failed: the engine failed as it wrote the edit, which may have been written whole",
             ]
         );

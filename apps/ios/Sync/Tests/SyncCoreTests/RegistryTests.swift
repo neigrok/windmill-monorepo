@@ -2,8 +2,7 @@ import SyncCore
 import SyncTesting
 import Testing
 
-// The registry against the probe (a JCS round trip), each rule by its exact error, composition, patterns, quanta and
-// measures.
+// The registry against the probe (a JCS round trip), each rule by its exact error, patterns, quanta and measures.
 
 struct RegistryTests {
   @Test func theProbeRegistryRoundTripsByJCS() throws {
@@ -62,12 +61,8 @@ struct RegistryTests {
       "domain": ["type": "object", "properties": ["id": ["type": "string", "pattern": #"^\S{8,64}$"#]]],
     ])),
      #"type "note": field attachment: the pattern ^\S{8,64}$ is outside §2.4's patterns"#),
-    (registry(note { $0["retired"] = ["title"]; $0["fields"] = ["title": ["kind": "lww", "writer": "client"]] }),
-     #"type "note": title is both retired and declared"#),
-    (registry(note(field: "attachment", [
-      "kind": "lww", "writer": "client", "domain": ["type": "object", "properties": ["id": ["type": "id"]], "retired": ["id"]],
-    ])),
-     #"type "note": field attachment: id is both retired and declared"#),
+    (registry(note { $0["retired"] = ["title"] }),
+     #"type "note": JSON shape: unexpected key "retired""#),
     (registry(note(field: "title", ["kind": "lww", "writer": "client", "domain": ["type": "string", "retired": ["mood"]]])),
      #"type "note": field title: JSON shape: unexpected key "retired""#),
     (registry(note { $0["seeded"] = ["seedMax": 0, "ordinalMax": 9] }),
@@ -253,44 +248,6 @@ struct RegistryTests {
     #expect(text.count == 2)
   }
 
-  // The registries that ship together compose into one: their products, types and commands in part order, under their
-  // one version.
-  @Test func registriesComposeIntoOne() throws {
-    let first = Self.part("first", product: "p", type: "note", command: "p.go")
-    let second = Self.part("second", product: "q", type: "page", command: "q.go")
-    let composed = try Registry(name: "both", composing: [Registry(json: first), Registry(json: second)])
-    let expected: JSON = [
-      "registry": "both", "version": 1, "minVersion": 1, "products": ["p": [:], "q": [:]],
-      "types": .array(try first.member("types").asArray() + second.member("types").asArray()),
-      "commands": .array(try first.member("commands").asArray() + second.member("commands").asArray()),
-    ]
-    #expect(composed.json == expected)
-  }
-
-  @Test(arguments: [
-    ("both", [JSON](), "a composed registry has at least one part"),
-    ("Both", [part("first", product: "p", type: "note", command: "p.go")], "Both is not a registry name"),
-    ("both", [part("first", product: "p", type: "note", command: "p.go"), part("second", product: "q", type: "page", command: "q.go", version: 2)],
-     "second declares version 2 and minVersion 1, first 1 and 1: the registries composed declare one"),
-    ("both", [part("first", product: "p", type: "note", command: "p.go", version: 2),
-              part("second", product: "q", type: "page", command: "q.go", version: 2, minVersion: 2)],
-     "second declares version 2 and minVersion 2, first 2 and 1: the registries composed declare one"),
-    ("both", [part("first", product: "p", type: "note", command: "p.go"), part("second", product: "p", type: "page", command: "p.run")],
-     "product p is declared twice"),
-    ("both", [part("first", product: "p", type: "note", command: "p.go"), part("second", product: "q", type: "note", command: "q.go")],
-     "type note is declared twice"),
-    ("both", [part("first", product: "p", type: "note", command: "p.go"), part("second", product: "q", type: "page", command: "p.go")],
-     "command p.go is declared twice"),
-    ("both", [part("first", product: "p", type: "note", command: "p.go", codes: ["late"]),
-              part("second", product: "q", type: "page", command: "q.go", codes: ["early", "late"])],
-     "refusal code late is declared twice"),
-  ])
-  func aCompositionIsRefusedNamingWhy(_ name: String, _ parts: [JSON], _ message: String) throws {
-    let registries = try parts.map { try Registry(json: $0) }
-    let error = #expect(throws: RegistryError.self) { try Registry(name: name, composing: registries) }
-    #expect(error?.description == message)
-  }
-
   static func note(_ edit: (inout JSON.Object) -> Void) -> JSON {
     var type: JSON.Object = [
       "type": "note", "scope": "product:p", "identity": "minted", "idSpace": "global", "idPattern": "^[a-z]{8}$",
@@ -337,17 +294,6 @@ struct RegistryTests {
     [
       "registry": "test", "version": 1, "minVersion": 1, "products": products, "types": .array(types),
       "commands": .array(commands),
-    ]
-  }
-
-  // A whole registry of one product, with one type and one command.
-  static func part(_ name: String, product: String, type: String, command: String, version: Int = 1, minVersion: Int = 1,
-                   codes: [String] = []) -> JSON {
-    [
-      "registry": .string(name), "version": JSON(version), "minVersion": JSON(minVersion),
-      "products": .object([product: codes.isEmpty ? [:] : ["codes": .array(codes.map(JSON.string))]]),
-      "types": [note { $0["type"] = .string(type); $0["scope"] = .string("product:\(product)") }],
-      "commands": [Self.command { $0["name"] = .string(command); $0["scope"] = .string("product:\(product)") }],
     ]
   }
 

@@ -516,7 +516,7 @@ test('the head offers no ✦ before the room has read its roadmap, and ⌘K pres
   const page = await context.newPage();
   page.failures = [];
   page.on('pageerror', (error) => page.failures.push(error.message));
-  await page.route('**/v1/sync/pull', async (route) => {
+  await page.route('**/roadmap/v1/sync/pull', async (route) => {
     await new Promise((later) => setTimeout(later, 2500));
     await route.continue();
   });

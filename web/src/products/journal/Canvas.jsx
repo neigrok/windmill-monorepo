@@ -1,7 +1,7 @@
 // The canvas — one continuous scroll, oldest at the top, today at the bottom.
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { usePages } from './usePages.js';
+import { usePages, useReadState } from './usePages.js';
 import { DayMarker } from './DayMarker.jsx';
 import { ScaleStrip } from './ScaleStrip.jsx';
 import { PageEchoes } from './echoes/PageEchoes.jsx';
@@ -40,10 +40,11 @@ const WHY_READ_MS = 2500;
 
 export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = null }) {
   const {
-    today, history, recoveries, loading, firstRun, readState,
-    body: typedBody, mood, energy, saveState, saveTick,
+    today, history, loading, firstRun,
+    body: typedBody, mood, energy, saveState, landed,
     setBody, setMood, setEnergy, scalesInvitation, retire, settle,
   } = usePages();
+  const readState = useReadState();
   // While a take runs the page is the one Talk shows, its arriving words in the paint alone; once it ends, its words are lit for as
   // long as Undo is offered and the page is as the take left it. While Talk holds the page it takes no typing and no scale.
   const talkPage = talk?.snapshot?.page ?? null;
@@ -240,33 +241,13 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
           <p className="journal-unread">{t('journal.canvas.unread')}</p>
         )}
 
-        {!loading && recoveries.length > 0 && (
-          <details className="journal-recoveries">
-            <summary>{t('journal.canvas.recovered', { count: recoveries.length })}</summary>
-            <p>{t('journal.canvas.recoveredNote')}</p>
-            {recoveries.map((draft, index) => (
-              <details key={draft.key}>
-                <summary>{t('journal.canvas.recoveredDraft', { day: draft.day, number: index + 1 })}</summary>
-                <textarea aria-label={t('journal.canvas.recoveredDraftLabel', { number: index + 1, day: draft.day })} readOnly value={draft.body} rows={6} />
-                <p>
-                  {t('journal.canvas.recoveredScales', {
-                    mood: draft.mood ?? t('journal.canvas.notAnswered'),
-                    energy: draft.energy ?? t('journal.canvas.notAnswered'),
-                    source: draft.source,
-                  })}
-                </p>
-              </details>
-            ))}
-          </details>
-        )}
-
         <article className="journal-day journal-today" data-date={today}>
           <DayMarker
             date={today}
             wordCount={wordCount(body)}
             isToday
             addressed={today === addressedDay}
-            trailing={<SavedNote state={saveState} tick={saveTick} />}
+            trailing={<SavedNote state={saveState} landed={landed} />}
           />
           <div className="journal-page">
             <div className="journal-composer">
@@ -345,25 +326,38 @@ function Prose({ text, highlight = null, inert = false, unsettled = [], lit = nu
   });
 }
 
-// One line per write, naming where the words actually are.
+// Where the words are, or why they are not saved.
 const SAVE_NOTES = {
   saved: t('journal.canvas.saved'),
   device: t('journal.canvas.savedOnDevice'),
   offline: t('journal.canvas.offline'),
-  unsaved: t('journal.canvas.unsaved'),
   // Settled on any refusal the server will repeat, not only on a page that is too long.
   refused: t('journal.canvas.refused'),
+  unsaved: t('journal.canvas.unsaved'),
+  noRoom: t('journal.canvas.noRoom'),
+  tooLong: t('journal.canvas.tooLong'),
+  accountChanged: t('journal.canvas.accountChanged'),
+  updated: t('journal.canvas.updated'),
 };
 
-function SavedNote({ state, tick }) {
-  const [visible, setVisible] = useState(false);
+const LANDED_MS = 2200;
+
+// The line beside the day. A save that landed since the room opened is told for a moment; what keeps the words from the device
+// or from the account stands for as long as it does. Nothing (`null`) is said of words on their way. Unlit, the line keeps its
+// last words, so the page below never moves for it.
+function SavedNote({ state, landed }) {
+  const opened = useRef(landed);
+  const told = useRef(SAVE_NOTES.saved);
+  if (state !== null) told.current = SAVE_NOTES[state];
+  const isKept = ['saved', 'device', 'offline'].includes(state);
+  const [isLanding, setLanding] = useState(false);
   useEffect(() => {
-    if (tick === 0) return undefined;
-    setVisible(true);
-    // `refused` is the one state nothing retries, so it stays until the next save changes the answer.
-    if (state === 'refused') return undefined;
-    const timer = setTimeout(() => setVisible(false), 2200);
+    if (!isKept || landed === opened.current) return undefined;
+    setLanding(true);
+    const timer = setTimeout(() => setLanding(false), LANDED_MS);
     return () => clearTimeout(timer);
-  }, [tick, state]);
-  return <span className={'journal-saved' + (visible ? ' is-on' : '')}> · {SAVE_NOTES[state] ?? SAVE_NOTES.saved}</span>;
+  }, [landed, state, isKept]);
+
+  const isLit = state !== null && (isLanding || !isKept);
+  return <span className={'journal-saved' + (isLit ? ' is-on' : '')} aria-hidden={!isLit}> · {told.current}</span>;
 }

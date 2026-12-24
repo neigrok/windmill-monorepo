@@ -13,7 +13,7 @@ struct CoachConversationTests {
   static let page: JSON = ["before": .null, "beforeId": .null, "limit": 20]
 
   static func phone() -> Harness {
-    Harness(registry: SyncSchema.registry, start: now)
+    Harness(registry: Gym.registry, start: now)
   }
 
   static func open(_ h: Harness, _ question: String = "How heavy today?") throws -> OpenTurn.Turn {
@@ -34,7 +34,7 @@ struct CoachConversationTests {
 
   @Test func theEntitiesAgreeWithTheRegistry() throws {
     try RegistryCheck.entity(CoachThread.self, sample: CoachThread(id: ID("thrdAAAAAAAAAAA1"), title: "How heavy today?"), book: CoachRules.book,
-                             registry: SyncSchema.registry)
+                             registry: Gym.registry)
     var served = ReadServed()
     served.saw(week: 1_799_452_800_000)
     let call = AbilityCall(callId: "call-1", name: "list_sessions", input: [:], outcome: .ok, created: [RecordRef(type: "proposal", id: "propA")],
@@ -43,7 +43,7 @@ struct CoachConversationTests {
     let sample = CoachMessage(id: ID("turnAAAAAAAAAAA1"), threadId: ID("thrdAAAAAAAAAAA1"), role: .coach, replica: "rp_00000000000000000000000000000001",
                               text: "Add 5 kg.", state: .completed, truncated: true, receipt: CoachMessage.Receipt(of: [call, counted]), calls: [call, counted],
                               pictures: [Picture(id: "picAAAAAAAAAAAA1", mediaType: "image/jpeg", localOnly: true)], at: Self.now)
-    try RegistryCheck.entity(CoachMessage.self, sample: sample, book: CoachRules.book, registry: SyncSchema.registry)
+    try RegistryCheck.entity(CoachMessage.self, sample: sample, book: CoachRules.book, registry: Gym.registry)
     #expect(CoachMessage(id: sample.id, threadId: sample.threadId, role: .lifter, text: "How heavy today?", at: Self.now).fields.keys.sorted()
       == ["at", "role", "text", "threadId"])
     #expect(MessageState.allCases.map(\.rank) == [0, 1, 2, 2, 2, 2])

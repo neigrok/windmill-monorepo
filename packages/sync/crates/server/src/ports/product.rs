@@ -370,6 +370,62 @@ pub trait Commands<T>: Send + Sync {
     ) -> impl Future<Output = Result<CommandOutcome, RuleError>> + Send;
 }
 
+// For a product declaring no command; a registry that declares one is refused, so no call reaches it unbound.
+pub struct NoCommands(RegistryFingerprint);
+
+impl NoCommands {
+    pub fn new(registry: &Registry) -> Result<Self, BindingError> {
+        let mut products = registry.commands().iter().filter(|command| command.engine().is_none());
+        match products.find(|command| !command.inverse()) {
+            Some(unbound) => Err(BindingError::UnboundCommand(unbound.name().into())),
+            None => Ok(Self(registry.fingerprint())),
+        }
+    }
+}
+
+impl ResolvedPart for NoCommands {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.0)
+    }
+}
+
+impl<T> Commands<T> for NoCommands {
+    type Replay = ();
+
+    async fn find_replay<O: OwnScope<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        _own: &mut O,
+    ) -> Result<Option<()>, RuleError> {
+        unreachable!("the registry declares no command")
+    }
+
+    async fn declare<D: Discovery<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        _discovery: &mut D,
+    ) -> Result<Declared, RuleError> {
+        unreachable!("the registry declares no command")
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        _replay: (),
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        unreachable!("the registry declares no command")
+    }
+
+    async fn run<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        unreachable!("the registry declares no command")
+    }
+}
+
 // Global ids a product holds outside every scope, read under the locks of those ids.
 pub trait Elsewhere<T>: Send + Sync {
     fn held<L: Locked<T>>(
@@ -377,6 +433,25 @@ pub trait Elsewhere<T>: Send + Sync {
         keys: &[RecordKey],
         locked: &mut L,
     ) -> impl Future<Output = Result<Vec<RecordKey>, StoreFault>> + Send;
+}
+
+// For a product that holds no global id outside its scopes.
+pub struct NothingElsewhere;
+
+impl ResolvedPart for NothingElsewhere {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        None
+    }
+}
+
+impl<T> Elsewhere<T> for NothingElsewhere {
+    async fn held<L: Locked<T>>(
+        &self,
+        _keys: &[RecordKey],
+        _locked: &mut L,
+    ) -> Result<Vec<RecordKey>, StoreFault> {
+        Ok(Vec::new())
+    }
 }
 
 // A pure projection of the committed admission, written in its commit through the product storage it is handed.
@@ -895,7 +970,7 @@ impl Stamped<Json> {
     // `[value, stamp]`, as a register's wire writes it.
     pub fn decode(register: &Json) -> Result<Self, RecordError> {
         let Some([value, stamp]) = register.as_array() else {
-            let fault = RecordFault::NotARegister(register.clone());
+            let fault = RecordFault::NotARegister(register.kind());
             return Err(RecordError::new("", fault));
         };
         Ok(Self::new(value.clone(), WriteStamp::decode(stamp)?))
@@ -910,7 +985,7 @@ impl Stamped<LifeState> {
     // `['alive'|'dead', stamp]`, as a life's wire writes it.
     pub fn decode(life: &Json) -> Result<Self, RecordError> {
         let Some([state, stamp]) = life.as_array() else {
-            return Err(RecordError::new("", RecordFault::NotALife(life.clone())));
+            return Err(RecordError::new("", RecordFault::NotALife(life.kind())));
         };
         Ok(Self::new(
             LifeState::decode(state)?,
@@ -924,58 +999,25 @@ impl Stamped<LifeState> {
     }
 }
 
-// What a replacement makes of its text's history: the head it replaces joins it, under the binding's metadata, or all goes.
-#[derive(Clone, Debug, PartialEq)]
-pub enum HistoryWrite {
-    Archive(Object),
-    ArchiveNonempty(Object),
-    Forget,
-}
-
 // A command's internal replacement of a text head, which no intent's text write can be.
 #[derive(Clone, Debug, PartialEq)]
-pub struct TextReplacement {
-    text: Box<str>,
-    history: HistoryWrite,
-}
+pub struct TextReplacement(Box<str>);
 
 impl TextReplacement {
-    pub fn new(text: &str, history: HistoryWrite) -> Self {
-        Self {
-            text: text.into(),
-            history,
-        }
+    pub fn new(text: &str) -> Self {
+        Self(text.into())
     }
 
     pub fn text(&self) -> &str {
-        &self.text
+        &self.0
     }
 
-    pub fn history(&self) -> &HistoryWrite {
-        &self.history
-    }
-
-    // The normalized replacement, every member its history write has named.
     pub fn to_json(&self) -> Json {
-        let history = match &self.history {
-            HistoryWrite::Archive(archive) => vec![
-                ("archiveNonempty", Json::Bool(false)),
-                ("archive", Json::Object(archive.clone())),
-            ],
-            HistoryWrite::ArchiveNonempty(archive) => vec![
-                ("archiveNonempty", Json::Bool(true)),
-                ("archive", Json::Object(archive.clone())),
-            ],
-            HistoryWrite::Forget => vec![("forget", Json::Bool(true))],
-        };
-
-        let replaced = [
-            ("text", Json::String(self.text.clone())),
-            ("replace", Json::Bool(true)),
+        let members = [
+            ("replace".into(), Json::Bool(true)),
+            ("text".into(), Json::String(self.0.clone())),
         ];
-        let members = replaced.into_iter().chain(history);
-        let members = members.map(|(name, member)| (Box::from(name), member));
-        Json::Object(Object::new(members.collect()))
+        Json::Object(Object::new(members.into()))
     }
 }
 
@@ -1012,7 +1054,7 @@ impl ServerDelta {
 
         let type_name = members.required("t")?;
         let Some(type_name) = type_name.as_str() else {
-            let fault = RecordFault::NotATypeName(type_name.clone());
+            let fault = RecordFault::NotATypeName(type_name.kind());
             return Err(RecordError::new("t", fault));
         };
         let Some(type_decl) = registry.type_decl(type_name) else {
@@ -1039,7 +1081,6 @@ impl ServerDelta {
                 let Some(field) = type_decl.field(name) else {
                     let fault = RecordFault::UndeclaredField {
                         type_name: type_name.into(),
-                        field: name.clone(),
                     };
                     return Err(RecordError::new(part.name(), fault));
                 };
@@ -1054,7 +1095,7 @@ impl ServerDelta {
                     }
                     Part::Serials => Serial::parse(written)
                         .ok_or_else(|| {
-                            RecordError::new("", RecordFault::NotASerial(written.clone()))
+                            RecordError::new("", RecordFault::NotASerial(written.kind()))
                         })
                         .and_then(|serial| decoded.with_serial(field, serial)),
                 };
@@ -1292,7 +1333,7 @@ impl CommandDelta {
         &self.replacements
     }
 
-    // The delta as the receipt counts it: its wire form, each replacement normalized.
+    // The delta as the receipt counts it.
     pub fn to_json(&self) -> Json {
         self.delta.to_json_with(&self.replacements)
     }
@@ -1506,6 +1547,7 @@ pub struct Committed {
     gesture: Option<GestureId>,
     server_now: EpochMs,
     changes: Vec<Change>,
+    forgotten_texts: BTreeSet<TextField>,
     created: BTreeSet<ScopeKey>,
 }
 
@@ -1516,6 +1558,7 @@ impl Committed {
         gesture: Option<GestureId>,
         server_now: EpochMs,
         changes: Vec<Change>,
+        forgotten_texts: BTreeSet<TextField>,
         created: BTreeSet<ScopeKey>,
     ) -> Self {
         Self {
@@ -1524,6 +1567,7 @@ impl Committed {
             gesture,
             server_now,
             changes,
+            forgotten_texts,
             created,
         }
     }
@@ -1550,6 +1594,11 @@ impl Committed {
         &self.changes
     }
 
+    // The texts whose every older version went, of a record that no change names too.
+    pub fn forgotten_texts(&self) -> &BTreeSet<TextField> {
+        &self.forgotten_texts
+    }
+
     pub fn created(&self) -> &BTreeSet<ScopeKey> {
         &self.created
     }
@@ -1558,7 +1607,6 @@ impl Committed {
 #[cfg(test)]
 mod tests {
     use sync_core::delta::TextBase;
-    use sync_core::jcs::Canonical;
     use sync_core::record::Record;
 
     use super::*;
@@ -1607,6 +1655,31 @@ mod tests {
             types.join(", ")
         );
         Arc::new(Registry::load(&Json::parse(document.as_bytes()).unwrap()).unwrap())
+    }
+
+    #[test]
+    fn a_product_binds_no_command_only_where_its_registry_declares_none_and_answers_that_registry()
+    {
+        let documents = [
+            include_bytes!("../../../../../api-contract/gym/sync/gym.registry.json").as_slice(),
+            include_bytes!("../../../../../api-contract/journal/sync/journal.registry.json")
+                .as_slice(),
+        ];
+        let registries =
+            documents.map(|document| Registry::load(&Json::parse(document).unwrap()).unwrap());
+
+        let bound = registries.each_ref().map(|registry| {
+            NoCommands::new(registry).map(|commands| commands.registry_fingerprint())
+        });
+
+        let [_, journal] = registries;
+        assert_eq!(
+            bound,
+            [
+                Err(BindingError::UnboundCommand("gym.applyProposal".into())),
+                Ok(Some(journal.fingerprint())),
+            ]
+        );
     }
 
     #[test]
@@ -1682,8 +1755,7 @@ mod tests {
         let id = RecordId::new(&Json::String("big-tag".into())).unwrap();
         let carried = WriteStamp::Carried(Stamp::parse("1000:0:r_aaaaaaaaaaaa").unwrap());
         let write = TextWrite::new("Big memo", TextBase::Text("".into()));
-        let history = HistoryWrite::ArchiveNonempty(Object::default());
-        let replacement = TextReplacement::new("Big memo", history);
+        let replacement = TextReplacement::new("Big memo");
 
         let delta = ServerDelta::new(Arc::clone(mark), id)
             .with_register(done, Json::Bool(true), carried)
@@ -1724,28 +1796,6 @@ mod tests {
                 Some(foreign.into()),
                 Some(foreign.into()),
                 Some("a lww field is not carried in x".into()),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_replacement_is_measured_as_its_text_and_what_it_makes_of_the_history() {
-        let archive = Json::parse(br#"{"reason": "Synthetic"}"#).unwrap();
-        let archive = archive.as_object().unwrap();
-
-        let measured = [
-            HistoryWrite::Archive(archive.clone()),
-            HistoryWrite::ArchiveNonempty(archive.clone()),
-            HistoryWrite::Forget,
-        ]
-        .map(|history| Canonical::new(&TextReplacement::new("Big memo", history).to_json()));
-
-        assert_eq!(
-            measured.each_ref().map(Canonical::as_str),
-            [
-                r#"{"archive":{"reason":"Synthetic"},"archiveNonempty":false,"replace":true,"text":"Big memo"}"#,
-                r#"{"archive":{"reason":"Synthetic"},"archiveNonempty":true,"replace":true,"text":"Big memo"}"#,
-                r#"{"forget":true,"replace":true,"text":"Big memo"}"#,
             ]
         );
     }

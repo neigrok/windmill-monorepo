@@ -10,11 +10,12 @@ use domain::plans::planned::HueChoice;
 use domain::records::{Hue, MarkStatus};
 use domain::values::{Links, StepDescription, StepIcon, StepLabel};
 use serde_json::{Value, json};
+use service_mcp::arguments::{ArgumentRefusal, Arguments};
+use service_mcp::wire::WireText;
 
-use crate::arguments::{Arguments, Refusal, SentText};
+use crate::arguments::{Refusal, RoadmapArguments, SentText};
 use crate::catalogue::Tool;
 use crate::shapes::{IntroducedView, OpensRefused, ProgressView};
-use crate::wire::WireText;
 
 // `import_subgraph`: steps, their edges and kinds upserted by id, steps tombstoned, the caller's marks carried beside.
 pub struct ImportSubgraph {
@@ -24,8 +25,8 @@ pub struct ImportSubgraph {
 
 impl ImportSubgraph {
     pub const MOST_KEPT_EDGES: usize = 50;
-    // C++'s cap, under the endpoint's 8 MiB body limit, so an import past it is answered by name, not by a bare 413.
-    pub const DESCRIPTION_BYTES: usize = 6 * 1024 * 1024;
+    // Under the endpoint's 1 MiB of a message, so an import past it is answered by the field that is too long.
+    pub const DESCRIPTION_BYTES: usize = 768 * 1024;
 
     pub fn new(arguments: &Arguments<'_>) -> Result<ImportSubgraph, Refusal> {
         let tree = arguments.tree_id()?;
@@ -63,7 +64,9 @@ impl ImportSubgraph {
 
         let tombstones =
             arguments.step_ids("tombstone", Graft::MAX_TOMBSTONES)?.unwrap_or_default();
-        let branches = arguments.ids("branches", Graft::MAX_BRANCHES)?.unwrap_or_default();
+        let branches = arguments
+            .ids("branches", Graft::MAX_BRANCHES, Arguments::ID_CHARS)?
+            .unwrap_or_default();
         // An id no tree could hold confirms no subtree, so the subtree it was meant for is named as unconfirmed.
         let branches: BTreeSet<TreeId> =
             branches.into_iter().filter_map(|branch| TreeId::new(branch).ok()).collect();
@@ -178,7 +181,7 @@ impl ImportSubgraph {
     pub fn mark_request(row: &Arguments<'_>) -> Result<MarkRequest, Refusal> {
         let step = match row.optional_step("nodeId")? {
             Some(step) => step,
-            None => row.optional_step("id")?.ok_or_else(|| Refusal::MissingArgument {
+            None => row.optional_step("id")?.ok_or_else(|| ArgumentRefusal::MissingArgument {
                 path: row.path("nodeId"),
             })?,
         };
@@ -187,9 +190,10 @@ impl ImportSubgraph {
             ("none", MarkStatus::Unmarked),
         ];
         let Some(status) = row.optional_one_of("status", &statuses)? else {
-            return Err(Refusal::MissingArgument {
+            return Err(ArgumentRefusal::MissingArgument {
                 path: row.path("status"),
-            });
+            }
+            .into());
         };
         let out_of_order = row.optional_bool("outOfOrder")?.unwrap_or(false);
 

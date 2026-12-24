@@ -13,17 +13,13 @@
         ],
         [
           "keep",
-          " "
-        ],
-        [
-          "keep",
           "b"
         ]
       ]
     }
   },
   {
-    "name": "from empty: insert every token",
+    "name": "from empty: insert every word",
     "input": {
       "a": "",
       "b": "x y"
@@ -36,17 +32,13 @@
         ],
         [
           "insert",
-          " "
-        ],
-        [
-          "insert",
           "y"
         ]
       ]
     }
   },
   {
-    "name": "to empty: delete every token",
+    "name": "to empty: delete every word",
     "input": {
       "a": "x y",
       "b": ""
@@ -56,10 +48,6 @@
         [
           "delete",
           "x"
-        ],
-        [
-          "delete",
-          " "
         ],
         [
           "delete",
@@ -100,10 +88,6 @@
           "a"
         ],
         [
-          "keep",
-          " "
-        ],
-        [
           "delete",
           "b"
         ],
@@ -113,17 +97,13 @@
         ],
         [
           "keep",
-          " "
-        ],
-        [
-          "keep",
           "c"
         ]
       ]
     }
   },
   {
-    "name": "a duplicate token: equal tokens are kept first, so the insertion follows them",
+    "name": "a doubled word: the common beginning is kept, so the insertion follows it",
     "input": {
       "a": "a b",
       "b": "a a b"
@@ -135,16 +115,8 @@
           "a"
         ],
         [
-          "keep",
-          " "
-        ],
-        [
           "insert",
           "a"
-        ],
-        [
-          "insert",
-          " "
         ],
         [
           "keep",
@@ -154,7 +126,7 @@
     }
   },
   {
-    "name": "a duplicate token: equal tokens are kept first, so the deletion follows them",
+    "name": "a doubled word: the common beginning is kept, so the deletion follows it",
     "input": {
       "a": "a a b",
       "b": "a b"
@@ -166,16 +138,8 @@
           "a"
         ],
         [
-          "keep",
-          " "
-        ],
-        [
           "delete",
           "a"
-        ],
-        [
-          "delete",
-          " "
         ],
         [
           "keep",
@@ -198,15 +162,7 @@
         ],
         [
           "keep",
-          " "
-        ],
-        [
-          "keep",
           "y"
-        ],
-        [
-          "insert",
-          " "
         ],
         [
           "insert",
@@ -214,11 +170,69 @@
         ],
         [
           "insert",
-          " "
+          "y"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "the common end is kept, not an equal word before it",
+    "input": {
+      "a": "b a",
+      "b": "a c a"
+    },
+    "expect": {
+      "script": [
+        [
+          "delete",
+          "b"
         ],
         [
           "insert",
-          "y"
+          "a"
+        ],
+        [
+          "insert",
+          "c"
+        ],
+        [
+          "keep",
+          "a"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "between the common ends an equal word is kept as early as it can be",
+    "input": {
+      "a": "p a q",
+      "b": "r a a s"
+    },
+    "expect": {
+      "script": [
+        [
+          "delete",
+          "p"
+        ],
+        [
+          "insert",
+          "r"
+        ],
+        [
+          "keep",
+          "a"
+        ],
+        [
+          "delete",
+          "q"
+        ],
+        [
+          "insert",
+          "a"
+        ],
+        [
+          "insert",
+          "s"
         ]
       ]
     }
@@ -236,24 +250,16 @@
           "a"
         ],
         [
-          "insert",
-          "c"
-        ],
-        [
-          "keep",
-          " "
-        ],
-        [
-          "keep",
+          "delete",
           "b"
         ],
         [
           "keep",
-          " "
+          "c"
         ],
         [
-          "delete",
-          "c"
+          "insert",
+          "b"
         ],
         [
           "insert",
@@ -263,7 +269,7 @@
     }
   },
   {
-    "name": "a whitespace run changes width",
+    "name": "whitespace is no word: a run that changes width keeps every word",
     "input": {
       "a": "a  b",
       "b": "a b"
@@ -275,14 +281,6 @@
           "a"
         ],
         [
-          "delete",
-          "  "
-        ],
-        [
-          "insert",
-          " "
-        ],
-        [
           "keep",
           "b"
         ]
@@ -290,7 +288,7 @@
     }
   },
   {
-    "name": "leading and trailing whitespace go",
+    "name": "leading and trailing whitespace are no words",
     "input": {
       "a": " a ",
       "b": "a"
@@ -298,16 +296,8 @@
     "expect": {
       "script": [
         [
-          "delete",
-          " "
-        ],
-        [
           "keep",
           "a"
-        ],
-        [
-          "delete",
-          " "
         ]
       ]
     }
@@ -326,15 +316,7 @@
         ],
         [
           "keep",
-          " "
-        ],
-        [
-          "keep",
           "world"
-        ],
-        [
-          "insert",
-          " "
         ],
         [
           "insert",
@@ -356,16 +338,8 @@
           "hello"
         ],
         [
-          "keep",
-          " "
-        ],
-        [
           "insert",
           "big"
-        ],
-        [
-          "insert",
-          " "
         ],
         [
           "keep",
@@ -375,7 +349,7 @@
     }
   },
   {
-    "name": "one token becomes two",
+    "name": "one word becomes two",
     "input": {
       "a": "x",
       "b": "y z"
@@ -389,10 +363,6 @@
         [
           "insert",
           "y"
-        ],
-        [
-          "insert",
-          " "
         ],
         [
           "insert",

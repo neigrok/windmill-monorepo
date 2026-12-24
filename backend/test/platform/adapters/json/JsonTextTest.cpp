@@ -36,3 +36,14 @@ TEST(json_dump_and_http_replies_preserve_full_width_integers) {
     CHECK_EQ(decoded["unsigned"].asUInt64(), std::numeric_limits<std::uint64_t>::max());
   }
 }
+
+TEST(json_read_whole_is_one_value_with_no_comment_no_repeated_key_and_nothing_after_it) {
+  for (const std::string broken : {"", "{", R"({"a":1}})", R"({"a":1} {"a":2})", R"({"a":1,"a":2})",
+                                   R"({"a":1} // said twice)", R"({'a':1})"})
+    CHECK_FALSE(parseWhole(broken).has_value());
+
+  const auto read = parseWhole(R"( {"a":[1,"two",null]} )");
+  REQUIRE(read.has_value());
+  CHECK_EQ(dump(*read), std::string(R"({"a":[1,"two",null]})"));
+  CHECK_EQ(parseWhole("7")->asInt(), 7);
+}

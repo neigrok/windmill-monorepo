@@ -105,7 +105,12 @@ test('Chromium: the note edits in place as its source; Done, Escape, ⌘↵ and 
       assert.equal(await page.locator('.st-step-note-text').innerText(), `Ease the sail (${how}).`);
       if (how !== 'away') await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'Edit note');
     }
-    assert.deepEqual((await writes(page)).map((write) => write.value), ['done', 'escape', 'key', 'away'].map((how) => `Ease the sail (${how}).`));
+    assert.deepEqual((await writes(page)).map((write) => write.value), [
+      { opened: filled.note, text: 'Ease the sail (done).' },
+      { opened: 'Ease the sail (done).', text: 'Ease the sail (escape).' },
+      { opened: 'Ease the sail (escape).', text: 'Ease the sail (key).' },
+      { opened: 'Ease the sail (key).', text: 'Ease the sail (away).' },
+    ]);
     assert.equal(await page.getByRole('article', { name: 'Read the wind' }).count(), 1);
     assert.deepEqual(await workspaceEvents(page), [
       'roadmap_board_step_action {"surface":"document","action":"editNote"}',
@@ -115,7 +120,7 @@ test('Chromium: the note edits in place as its source; Done, Escape, ⌘↵ and 
   } finally { await page.context().close(); }
 });
 
-test('Chromium: an untouched source closing never writes over a note changed elsewhere meanwhile', async () => {
+test('Chromium: a note changed elsewhere while its source is open is never written over by an untouched source, and a changed one is saved over the note it opened on', async () => {
   await host.start();
   const errors = [];
   const page = await open(1440, filled, { errors });
@@ -125,6 +130,13 @@ test('Chromium: an untouched source closing never writes over a note changed els
     await page.getByRole('button', { name: 'Done', exact: true }).click();
     await page.getByRole('textbox', { name: 'Note', exact: true }).waitFor({ state: 'detached' });
     assert.deepEqual([await writes(page), await page.locator('.st-step-note-text').innerText()], [[], 'Changed on another device.']);
+
+    await page.locator('.st-step-note-text').click();
+    await page.evaluate((space) => window.setWorkspace('wind', { ...space, note: 'Changed again elsewhere.' }), filled);
+    await page.getByRole('textbox', { name: 'Note', exact: true }).fill('Changed on another device. And here.');
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Note', exact: true }).waitFor({ state: 'detached' });
+    assert.deepEqual((await writes(page)).map((write) => write.value), [{ opened: 'Changed on another device.', text: 'Changed on another device. And here.' }]);
     assert.deepEqual(errors, []);
   } finally { await page.context().close(); }
 });
@@ -141,7 +153,7 @@ test('Chromium 390: Add note opens an empty source; leaving the page with it ope
     assert.equal(await page.locator('.st-step-reach-band').evaluate((band) => getComputedStyle(band).display), 'none');
     await page.goBack();
     await page.getByRole('article').waitFor({ state: 'detached' });
-    assert.deepEqual(await writes(page), [{ action: 'onSetNote', nodeId: 'wind', value: 'Kept as the page leaves' }]);
+    assert.deepEqual(await writes(page), [{ action: 'onSetNote', nodeId: 'wind', value: { opened: '', text: 'Kept as the page leaves' } }]);
     assert.deepEqual(errors, []);
   } finally { await page.context().close(); }
 });

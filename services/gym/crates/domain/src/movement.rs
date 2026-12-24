@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::errors::ValueError;
 use crate::ids::MovementId;
-use crate::values::Name;
+use crate::values::{Kg, Name};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pattern {
@@ -76,6 +76,17 @@ impl Equipment {
             Equipment::Other => "other",
         }
     }
+
+    // The step of a new movement whose maker names none.
+    pub fn step(self) -> Step {
+        let kg = match self {
+            Equipment::Machine => 5.0,
+            Equipment::Kettlebell => 4.0,
+            Equipment::Dumbbell => 2.0,
+            Equipment::Barbell | Equipment::Cable | Equipment::Bodyweight | Equipment::Other => 2.5,
+        };
+        Step(Kg::new(kg))
+    }
 }
 
 // How many dumbbells a load is lifted by: a pair unless the movement says one.
@@ -92,7 +103,6 @@ impl LoadCount {
             2 => Ok(LoadCount::Pair),
             _ => Err(ValueError::Range {
                 quantity: "a dumbbell movement's loads",
-                value: count,
                 range: 1..=2,
             }),
         }
@@ -108,7 +118,7 @@ impl LoadCount {
 
 // The smallest change of load a movement takes, in kilograms.
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
-pub struct Step(f64);
+pub struct Step(Kg);
 
 impl Step {
     pub const MIN_KG: f64 = 0.01;
@@ -116,14 +126,14 @@ impl Step {
 
     pub fn new(kg: f64) -> Result<Step, ValueError> {
         if !(Step::MIN_KG..=Step::MAX_KG).contains(&kg) {
-            return Err(ValueError::Step { kg });
+            return Err(ValueError::Step);
         }
 
-        Ok(Step(kg))
+        Ok(Step(Kg::new(kg)))
     }
 
     pub fn kg(self) -> f64 {
-        self.0
+        self.0.get()
     }
 }
 
@@ -223,6 +233,18 @@ impl OwnMovement {
 
     pub fn aliases(&self) -> &Aliases {
         &self.aliases
+    }
+
+    pub fn pattern(&self) -> Pattern {
+        self.pattern
+    }
+
+    pub fn equipment(&self) -> Equipment {
+        self.equipment
+    }
+
+    pub fn step(&self) -> Step {
+        self.step
     }
 
     pub fn with_name(self, name: Name) -> OwnMovement {
@@ -342,6 +364,27 @@ impl Movement {
         }
     }
 
+    // As an edit leaves it: what it does not name stands, and a new name keeps the one before it among the aliases.
+    pub fn edited(
+        self,
+        name: Option<&Name>,
+        equipment: Option<Equipment>,
+        load_count: Option<LoadCount>,
+    ) -> Movement {
+        let aliases = match name.filter(|name| **name != self.name) {
+            Some(name) => self.aliases.renamed(&self.name, name),
+            None => self.aliases,
+        };
+
+        Movement {
+            name: name.cloned().unwrap_or(self.name),
+            equipment: equipment.unwrap_or(self.equipment),
+            load_count: load_count.unwrap_or(self.load_count),
+            aliases,
+            ..self
+        }
+    }
+
     pub fn id(&self) -> &MovementId {
         &self.id
     }
@@ -425,6 +468,19 @@ impl<'a> Movements<'a> {
         }
 
         self.own.get(id).map(|own| Movement::own(own, said))
+    }
+
+    // Every movement there is to log, by what it trains, then by its name.
+    pub fn all(&self) -> Vec<Movement> {
+        let seeds = self.seeds.all().map(|seed| Movement::seed(seed, self.overrides.get(&seed.id)));
+        let own = self.own.values().map(|own| Movement::own(own, self.overrides.get(&own.id)));
+
+        let mut movements: Vec<Movement> = seeds.chain(own).collect();
+        movements.sort_by(|left, right| {
+            let left_key = (left.pattern.name(), left.name.as_str(), &left.id);
+            left_key.cmp(&(right.pattern.name(), right.name.as_str(), &right.id))
+        });
+        movements
     }
 
     pub fn seed(&self, id: &MovementId) -> Option<&SeedMovement> {

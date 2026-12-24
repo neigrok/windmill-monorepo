@@ -32,12 +32,15 @@ export async function formReturned(page, title = 'New step') {
 
 const pageFailures = new WeakMap();
 
+// The browser writes every 4xx to its console, and the account's read answers 401 wherever no one is signed in.
+export const nobodySignedIn = (message) => /status of 401/.test(message.text()) && new URL(message.location().url).pathname === '/v1/me';
+
 export async function withBrowserErrors(page, run) {
   if (!pageFailures.has(page)) {
     const failure = new Promise((resolve, reject) => {
       page.on('pageerror', reject);
       const consoleError = (message) => {
-        if (message.type() === 'error') reject(new Error(message.text()));
+        if (message.type() === 'error' && !nobodySignedIn(message)) reject(new Error(message.text()));
       };
       page.on('console', consoleError);
       page.once('close', () => {

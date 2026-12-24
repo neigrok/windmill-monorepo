@@ -1,5 +1,4 @@
 pub mod clock;
-pub mod composition;
 pub mod cursor;
 pub mod declarations;
 pub mod delta;
@@ -11,6 +10,7 @@ pub mod join;
 pub mod json;
 pub mod limits;
 pub mod number;
+pub mod order_key;
 pub mod record;
 pub mod row;
 pub mod seq;

@@ -13,11 +13,6 @@ enum Handlers {
     .mapValues { handler -> Handler in handler }.merging(transcripts) { $1 }
 
   static let core: [String: @Sendable (JSON) throws -> JSON] = [
-    "journal/client.json": { try JournalHandlers.client($0) },
-    "roadmap/client.json": { input in
-      try ClientSteps.run(input, registry: ServerHandlers.roadmap) { PlannedDevice($0, registry: $1, limits: $2, deviceHooks: $3) }
-    },
-    "journal/claim-edit.json": { try JournalHandlers.claimEdit($0) },
     "refusal/pull-faults.json": { input in
       var faults = PullFaults()
       return ["returns": .array(try input.member("events").asArray().map { event -> JSON in
@@ -33,9 +28,6 @@ enum Handlers {
           return .null
         }
       })]
-    },
-    "journal/content-clock.json": { input in
-      ["stamp": try ContentClock.next(pair: input["pair"], observed: input["observed"], now: input.member("now").asInteger(), actor: input.member("actor").asString())]
     },
     "constants.json": { _ in
       [
@@ -58,9 +50,23 @@ enum Handlers {
         "PUSH_WORK_MS": JSON(Constants.pushWorkMs), "WRITER_SLICE_MS": JSON(Constants.writerSliceMs),
         "PULL_PAGE_BYTES": JSON(Constants.pullPageBytes), "LIVE_FRAME_BYTES": JSON(Constants.liveFrameBytes),
         "LIVE_INLINE_BYTES": JSON(Constants.liveInlineBytes), "KEEPALIVE_BYTES": JSON(Constants.keepaliveBytes),
-        "MERGE_WORK_CELLS": JSON(Constants.mergeWorkCells), "ACCOUNT_ID_BYTES": JSON(Constants.accountIdBytes),
+        "MERGE_CHANGES": JSON(Constants.mergeChanges), "ACCOUNT_ID_BYTES": JSON(Constants.accountIdBytes),
         "REQUEST_ID_MAX_BYTES": JSON(Constants.requestIdMaxBytes),
       ]
+    },
+
+    "text/tokens.json": { input in
+      ["tokens": .array(TextMerge.tokens(try input.member("text").asString()).map(JSON.string))]
+    },
+    "text/script.json": { input in
+      let from = TextMerge.tokens(try input.member("a").asString()).filter { !TextWhitespace.isBlank($0) }
+      let to = TextMerge.tokens(try input.member("b").asString()).filter { !TextWhitespace.isBlank($0) }
+      return ["script": .array(EditScript(from: from, to: to).steps.map { [.string($0.change.rawValue), .string($0.word)] })]
+    },
+    "text/diff3.json": { input in
+      let merged = TextMerge.diff3(
+        base: try input.member("base").asString(), head: try input.member("head").asString(), mine: try input.member("mine").asString())
+      return ["text": .string(merged.text), "conflict": .bool(merged.conflict)]
     },
 
     "stamp/order.json": { input in
@@ -267,13 +273,17 @@ enum Handlers {
 
   static let probe = try! Corpus.probeRegistry()
 
-  // corpus/README.md "Client steps": every client step file runs through the planners over an in-memory device.
-  static let clientSteps: [String: @Sendable (JSON) throws -> JSON] = Dictionary(uniqueKeysWithValues: Corpus.clientStepFiles.map { file in
-    let run: @Sendable (JSON) throws -> JSON = { input in
-      try ClientSteps.run(input, registry: probe) { PlannedDevice($0, registry: $1, limits: $2, deviceHooks: $3) }
-    }
-    return (file, run)
-  })
+  // corpus/README.md "Client steps": every client step file runs through the planners over an in-memory device, the
+  // engine's against the probe and a product's against its own registry.
+  static let clientSteps: [String: @Sendable (JSON) throws -> JSON] = Dictionary(
+    uniqueKeysWithValues: Corpus.clientStepFiles.map { ($0, clientSteps(against: probe)) } + [
+      ("journal/client.json", clientSteps(against: ServerHandlers.journal)),
+      ("roadmap/client.json", clientSteps(against: ServerHandlers.roadmap)),
+    ])
+
+  static func clientSteps(against registry: Registry) -> @Sendable (JSON) throws -> JSON {
+    { input in try ClientSteps.run(input, registry: registry) { PlannedDevice($0, registry: $1, limits: $2, deviceHooks: $3) } }
+  }
 
   // protocol/*.jsonl: the client half runs through the engine, the server half through ModelServer.
   static let transcripts: [String: Handler] = Dictionary(uniqueKeysWithValues: try! Corpus.paths()

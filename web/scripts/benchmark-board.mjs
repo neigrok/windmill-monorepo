@@ -85,7 +85,7 @@ function installProbes() {
   window.__probe = { longTasks: [], inputs: [], marks: {}, pulls: [] };
   new PerformanceObserver((list) => {
     for (const entry of list.getEntries()) {
-      if (new URL(entry.name).pathname === '/v1/sync/pull') window.__probe.pulls.push({ start: entry.startTime, end: entry.responseEnd || entry.startTime + entry.duration });
+      if (new URL(entry.name).pathname === '/roadmap/v1/sync/pull') window.__probe.pulls.push({ start: entry.startTime, end: entry.responseEnd || entry.startTime + entry.duration });
     }
   }).observe({ type: 'resource', buffered: true });
   new PerformanceObserver((list) => {
@@ -196,7 +196,7 @@ function pullBytes(cdp) {
   const pulls = new Map();
   let bytes = 0;
   cdp.on('Network.requestWillBeSent', (event) => {
-    if (event.request.method === 'POST' && new URL(event.request.url).pathname === '/v1/sync/pull') pulls.set(event.requestId, true);
+    if (event.request.method === 'POST' && new URL(event.request.url).pathname === '/roadmap/v1/sync/pull') pulls.set(event.requestId, true);
   });
   cdp.on('Network.loadingFinished', (event) => { if (pulls.has(event.requestId)) bytes += event.encodedDataLength; });
   return () => bytes;

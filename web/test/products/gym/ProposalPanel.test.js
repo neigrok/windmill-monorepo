@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Id } from '../../../src/platform/domain-kit/entities.js';
 import { ActionRunner, EngineReplica } from '../../../src/platform/domain-kit/runner.js';
 import { FixedZone } from '../../../src/platform/domain-kit/time.js';
-import { registry } from '../../../src/platform/sync/schema.js';
+import { registry } from '../../../src/products/gym/registry.js';
 import { GymRefusals } from '../../../src/products/gym/domain/gymRules.js';
 import { REMOVAL_RECEIPTS } from '../../../src/products/gym/domain/proposals.js';
 import { Routine, RoutineValue } from '../../../src/products/gym/domain/routines.js';

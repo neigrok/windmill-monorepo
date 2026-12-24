@@ -23,8 +23,6 @@ def configured_spec(spec, settings, release):
         "WM_TELEMETRY_ENVIRONMENT": metadata["WMTelemetryEnvironment"],
         "WM_DEBUG_TELEMETRY": metadata["WMDebugTelemetry"],
         "WM_APPLE_SIGN_IN_ENABLED": metadata["WMAppleSignInEnabled"],
-        "WM_ROADMAP_RAILS": metadata["WMRoadmapRails"],
-        "WM_ROADMAP_SERVER_BASE_URL": metadata["WMRoadmapServerBaseURL"],
     })
     if release:
         team = settings.get("APPLE_TEAM_ID", "")

@@ -16,7 +16,7 @@ const CORPUS = fileURLToPath(new URL('../../../corpus/', import.meta.url));
 const STEP_FILES = ['commit', 'hold', 'refusal', 'write', 'lineage', 'undo']
   .flatMap((dir) => readdirSync(`${CORPUS}${dir}`).map((file) => `${dir}/${file}`))
   .filter((path) => path !== 'refusal/pull-faults.json')
-  .concat(['pull/pages.json', 'push/conform.json']);
+  .concat(['pull/pages.json', 'view/declared.json']);
 
 function load(path) {
   return JSON.parse(readFileSync(`${CORPUS}${path}`, 'utf8'));

@@ -452,7 +452,8 @@ public struct Talk: Sendable, LengthsOnly {
     let digest = TalkMark.digest(of: offer.saved)
     guard TalkMark.digest(of: effects.held.text) == digest else { return }
     let ended = recovery?.phase == .recovering ? recovery : nil
-    effects.save(SaveSpoken(day: offer.day, body: offer.restores?.body ?? "", source: offer.restores?.source ?? "typed", mark: nil, whilePage: digest),
+    effects.save(SaveSpoken(day: offer.day, body: offer.restores?.body ?? "", source: offer.restores?.source ?? "typed", mark: nil, whilePage: digest,
+                            typedOver: effects.held.page ?? PageDocument()),
                  changing: .undo(offer, ended: ended))
     take?.undone(showing: effects.held.text)
     if ended != nil { recovery?.end(.undo) }

@@ -41,35 +41,25 @@ jobs:
               'pg_dump --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --format=custom' \
               > "backups/products-$stamp.dump.partial"
             keep products "$(docker compose exec -T db printenv POSTGRES_DB)"
-            # The subscription ledger is dumped wherever it exists, as its own role and with its password:
-            # pg_hba.conf turns the backend's role away from it, and asks that role for a password even over
-            # the socket.
-            ledger=$(docker compose exec -T db sh -ec 'psql -XAtq --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"' \
-              <<< "select 1 from pg_database where datname = 'windmill_subscriptions'")
-            if [ "$ledger" = 1 ]; then
-              PGPASSWORD=$(sed -n 's/^SUBSCRIPTIONS_DB_PASSWORD=//p' .env) \
-                docker compose exec -T -e PGPASSWORD db pg_dump --username=windmill_subscriptions \
-                --dbname=windmill_subscriptions --format=custom > "backups/subscriptions-$stamp.dump.partial" || {
-                printf 'FAIL backup: windmill_subscriptions could not be dumped with the password in .env\n' >&2
+            # Each service's database is dumped wherever it exists, as its own role and with its password: pg_hba.conf turns
+            # the backend's role away from it, and asks that role for a password even over the socket.
+            for service in subscriptions ai roadmap gym journal; do
+              database=windmill_$service
+              found=$(docker compose exec -T db sh -ec 'psql -XAtq --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"' \
+                <<< "select 1 from pg_database where datname = '$database'")
+              if [ "$found" != 1 ]; then
+                printf 'SKIP %s backup: %s does not exist\n' "$service" "$database"
+                continue
+              fi
+              prefix=$(tr '[:lower:]' '[:upper:]' <<< "$service")
+              PGPASSWORD=$(sed -n "s/^${prefix}_DB_PASSWORD=//p" .env) \
+                docker compose exec -T -e PGPASSWORD db pg_dump --username="$database" --dbname="$database" --format=custom \
+                > "backups/$service-$stamp.dump.partial" || {
+                printf 'FAIL backup: %s could not be dumped with the password in .env\n' "$database" >&2
                 return 1
               }
-              keep subscriptions windmill_subscriptions
-            else
-              printf 'SKIP subscriptions backup: windmill_subscriptions does not exist\n'
-            fi
-            ledger=$(docker compose exec -T db sh -ec 'psql -XAtq --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"' \
-              <<< "select 1 from pg_database where datname = 'windmill_ai'")
-            if [ "$ledger" = 1 ]; then
-              PGPASSWORD=$(sed -n 's/^AI_DB_PASSWORD=//p' .env) \
-                docker compose exec -T -e PGPASSWORD db pg_dump --username=windmill_ai \
-                --dbname=windmill_ai --format=custom > "backups/ai-$stamp.dump.partial" || {
-                printf 'FAIL backup: windmill_ai could not be dumped with its own role\n' >&2
-                return 1
-              }
-              keep ai windmill_ai
-            else
-              printf 'SKIP AI backup: windmill_ai does not exist\n'
-            fi
+              keep "$service" "$database"
+            done
           }
           # Keeps backups/<name>-<stamp>.dump.partial once pg_restore reads it back as a dump of <database>,
           # beside its sha256.

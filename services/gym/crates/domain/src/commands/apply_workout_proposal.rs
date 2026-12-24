@@ -189,8 +189,8 @@ mod tests {
                 "the proposal is out of date: workout-finished",
                 "the proposal is out of date: workout-finished",
                 "the proposal is out of date: workout-changed",
-                "a load lies within 2000 kg either way, and 2000.01 does not",
-                "movement squat is loaded with 0 kg or more, and -5 is not",
+                "a load lies within 2000 kg either way, and this one does not",
+                "movement squat is loaded with 0 kg or more, and this load is below it",
             ]
         );
     }

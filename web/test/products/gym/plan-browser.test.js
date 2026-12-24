@@ -6,7 +6,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { hello } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { registry } from '../../../src/platform/sync/schema.js';
+import { registry } from '../../../src/products/gym/registry.js';
 import { catalogImports } from '../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -19,18 +19,19 @@ const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
-import { registry } from '/src/platform/sync/schema.js';
+import { registry } from '/src/products/gym/registry.js';
 import { SyncReplicasContext } from '/src/platform/sync/react.js';
 import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
 import { StoreName } from '/src/platform/sync/store.js';
+import { signIn } from '/test/platform/sync/signIn.js';
 import { ErrorBoundary } from '/src/design-system/feedback/ErrorBoundary.jsx';
 import { useTrainingLog } from '/src/products/gym/useTrainingLog.js';
 import { Notes } from '/src/products/gym/notes/Notes.jsx';
 import { RoutinesList } from '/src/products/gym/Routines.jsx';
 import { LogList } from '/src/products/gym/Log.jsx';
 
-// The page's replicas, one session of the shared composition whose engine the room opens itself.
-const seat = new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) });
+// The page's replicas, gym's alone, whose engine the room opens itself.
+const seat = new SyncSession({ product: 'gym', registry, storeName: new StoreName('gym'), base: '' });
 const replicas = new SyncReplicas([seat]);
 
 window.openRoom = async ({ response, now, plan, seed }) => {
@@ -40,7 +41,7 @@ window.openRoom = async ({ response, now, plan, seed }) => {
     navigator: { onLine: false, locks: navigator.locks, storage: navigator.storage },
     transport: { request: async () => ({ response, timing }) }, telemetry: { failure() {}, event() {} } });
   if (seed) {
-    await engine.signIn('A');
+    await signIn(engine, 'A');
     await engine.write(null, (device) => {
       const stamp = '1:0:srv';
       const records = [

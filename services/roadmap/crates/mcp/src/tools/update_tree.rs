@@ -3,10 +3,11 @@ use actions::update_tree::UpdateTree as Updating;
 use domain::plans::update_tree::{TreeEdit, TreeUpdated};
 use domain::values::{GuideText, TreeTitle};
 use serde_json::json;
+use service_mcp::arguments::Arguments;
+use service_mcp::wire::WireText;
 
-use crate::arguments::{Arguments, Refusal, SentText};
+use crate::arguments::{Refusal, RoadmapArguments, SentText};
 use crate::catalogue::Tool;
-use crate::wire::WireText;
 
 // `update_tree`: a roadmap's title, guide or folder; a subtree's title is the label of the step that holds it.
 pub struct UpdateTree {

@@ -1,4 +1,5 @@
 use std::cmp::Ordering;
+use std::fmt;
 
 use crate::values::{HeldLoad, Reps};
 
@@ -64,10 +65,16 @@ impl EstimateScore {
 }
 
 // A number at or above zero as its shortest decimal writes it: its digits, and the power of ten of the last one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Decimal {
     digits: u128,
     exponent: i32,
+}
+
+impl fmt::Debug for Decimal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Decimal(..)")
+    }
 }
 
 impl Decimal {
@@ -79,10 +86,10 @@ impl Decimal {
     fn new(value: f64) -> Decimal {
         let text = format!("{value:e}");
         let Some((mantissa, power)) = text.split_once('e') else {
-            unreachable!("{text} is written with an exponent");
+            unreachable!("a number written in powers of ten names its power");
         };
         let Ok(power) = power.parse::<i32>() else {
-            unreachable!("{text} ends in a whole exponent");
+            unreachable!("a power of ten is whole");
         };
 
         let digits = mantissa

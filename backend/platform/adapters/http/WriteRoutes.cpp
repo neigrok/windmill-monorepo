@@ -1,8 +1,5 @@
 #include "platform/adapters/http/WriteRoutes.h"
 
-#include <drogon/HttpFilter.h>
-#include <drogon/WebSocketController.h>
-
 #include <algorithm>
 #include <cctype>
 #include <mutex>
@@ -51,19 +48,13 @@ struct HttpWriteFailure : std::runtime_error {
 };
 
 const std::set<std::string> refusalCodes{
-    "anonymous_ai_unavailable", "installation_already_present", "installation_bound", "installation_rate_limited",
-    "not_found", "invalid_installation", "invalid_client_address",
-    "access_denied", "account-erasing", "account-mismatch", "account-not-empty", "bad-id", "bad_request",
-    "client-update-required",
-    "clock-ahead", "no-such-tree",
-    "device_bound", "expired", "gym-engine-busy", "gym-engine-unavailable", "id-taken",
-    "identity-taken", "invalid_client", "invalid_client_metadata", "invalid_email", "invalid_grant",
-    "invalid_redirect_uri", "invalid_request", "login_required", "malformed", "not-a-root",
-    "rate_limited", "untrusted-origin", "unsupported-media-type",
-    "replica-foreign", "request-too-large", "session-deleted", "session-id-taken",
-    "session-overlap", "set-id-taken", "share-id-taken", "subscriptions_unavailable", "temporarily_unavailable",
-    "unauthenticated", "unavailable", "unconfigured", "unknown-exercise", "unknown-feature", "unreachable",
-    "unsupported_grant_type", "unsupported_response_type", "upgrade-required"
+    "access_denied", "account-erasing", "account-mismatch", "account-not-empty", "anonymous_ai_unavailable", "bad_request",
+    "client-update-required", "clock-ahead", "device_bound", "expired", "identity-taken", "installation_already_present",
+    "installation_bound", "installation_rate_limited", "invalid_client", "invalid_client_address",
+    "invalid_client_metadata", "invalid_email", "invalid_grant", "invalid_installation", "invalid_redirect_uri",
+    "invalid_request", "login_required", "malformed", "not_found", "rate_limited", "subscriptions_unavailable",
+    "temporarily_unavailable", "unauthenticated", "unavailable", "unconfigured", "unknown-feature", "unreachable",
+    "unsupported-media-type", "unsupported_grant_type", "unsupported_response_type", "untrusted-origin"
 };
 
 std::string redirectCode(const std::string& location) {
@@ -127,41 +118,6 @@ std::vector<WriteRoute> registeredReadRoutes() {
   return readRoutes;
 }
 
-bool retiredRoute(const drogon::HttpRequestPtr& request) {
-  return request->attributes()->get<bool>("wm.retired_route");
-}
-
-drogon::HttpResponsePtr retiredRouteResponse() {
-  return error(drogon::k410Gone, "This version of the app can no longer save; update it.", "client-update-required");
-}
-
-// What takes a retired socket path's upgrade. Its gate refuses every one before it opens, so no connection reaches it.
-class RetiredSocket : public drogon::WebSocketController<RetiredSocket> {
-public:
-  void handleNewConnection(const drogon::HttpRequestPtr&, const drogon::WebSocketConnectionPtr& conn) override { conn->forceClose(); }
-  void handleNewMessage(const drogon::WebSocketConnectionPtr&, std::string&&, const drogon::WebSocketMessageType&) override {}
-  void handleConnectionClosed(const drogon::WebSocketConnectionPtr&) override {}
-
-  WS_PATH_LIST_BEGIN
-  WS_PATH_LIST_END
-};
-
-// Answers a retired socket path's upgrade as its plain GET is answered, and completes the observation the early advice
-// began from that GET's declaration: Drogon sends a refused upgrade straight back, past every post-handling advice.
-class RetiredUpgradeGate : public drogon::HttpFilter<RetiredUpgradeGate> {
-public:
-  void doFilter(const drogon::HttpRequestPtr& req, drogon::FilterCallback&& refuse, drogon::FilterChainCallback&&) override {
-    const drogon::HttpResponsePtr answer = retiredRouteResponse();
-    finishWriteRequest(req, answer);
-    refuse(answer);
-  }
-};
-
-void WriteRoutes::retireSocket(const std::string& path) {
-  retire(drogon::Get, path);
-  app_.registerWebSocketController(path, RetiredSocket::classTypeName(), {RetiredUpgradeGate::classTypeName()});
-}
-
 std::shared_ptr<WriteObservation> beginWriteRequest(const drogon::HttpRequestPtr& request,
                                                   const WriteRoute& route) {
   if (request->attributes()->find(kWriteObservationAttribute))
@@ -171,7 +127,6 @@ std::shared_ptr<WriteObservation> beginWriteRequest(const drogon::HttpRequestPtr
   request->attributes()->insert("wm.write_policy", route.policy);
   request->attributes()->insert(kWriteObservationAttribute, observation);
   request->attributes()->insert("wm.write_operation", route.operation);
-  request->attributes()->insert("wm.retired_route", route.retired);
   return observation;
 }
 
@@ -212,8 +167,7 @@ std::string writeHttpOutcome(const drogon::HttpResponsePtr& response, const std:
   if (status != 503) return "failed";
   if (std::find(policy.unavailableRefusals.begin(), policy.unavailableRefusals.end(), code) != policy.unavailableRefusals.end()) return code;
   if (operation == "ai.installation.issue" && code == "anonymous_ai_unavailable") return code;
-  if (code == "unavailable" || code == "temporarily_unavailable" || code == "account-erasing" || code.rfind("gym-", 0) == 0 ||
-      code.rfind("journal-", 0) == 0) return code;
+  if (code == "unavailable" || code == "temporarily_unavailable" || code == "account-erasing") return code;
   if (operation == "subscription.claim" && code == "subscriptions_unavailable") return code;
   return "failed";
 }

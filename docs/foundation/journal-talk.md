@@ -17,8 +17,7 @@ is pulled whole and when a take ends with its mark standing. The web runs Talk t
 runs every story of §9, the browser captures through an audio worklet, a driver runs a take in one tab, opening a press
 quick where D-7 lets it, and the journal room draws the rail's Talk with its hold and lock, Stop, the Talk line and the
 band from the web's design. The backend's
-`POST /v1/journal/transcribe` is retired, and the backend holds no transcriber
-([journal architecture](../../backend/products/journal/ARCHITECTURE.md)).
+`POST /v1/journal/transcribe` is gone, and the backend holds no transcriber.
 The owner revised the press on 2026-12-12: a tap, a hold and a lock (R-21), and the microphone
 opening at the press (R-22). Both platforms' journal domains run their stories, and the iPhone and the web run both.
 The build order lives in the Journal Talk
@@ -251,15 +250,15 @@ The room keeps the screen awake while a take runs, so Auto-Lock does not end it.
   once it is active: the snapshot the system keeps of the app as it leaves holds no unsettled word.
   Settled words are in it, as typed words are, until the next snapshot replaces it.
 - **Saving.** At each `turn`, and at each session's end, `SaveSpoken` saves the page with every
-  settled turn in place, and writes the mark's lengths and digest in the same local write. It
-  replaces the page's text whole, as typing does, and never carries a page into another day.
+  settled turn in place, over the page as the take last saved it (INV-2), and writes the mark's
+  lengths and digest in the same local write. It never carries a page into another day.
   When the store says a save did not commit, the saves of that step that left the store as it now
   holds stand, and what the others changed is taken back: the take shows the words the store lacks
   as unsettled, or not at all once it has ended, and its next save writes the whole passage again
-  from the head it found, also when another hand changed the page meanwhile. A take that has saved
+  from the head it found; what another hand wrote meanwhile stays beside it. A take that has saved
   no page yet takes its head again from the page the store holds, as at its press.
-- A page Talk has written into has `source` `spoken`. Typing keeps it, and so does joining a page written
-  signed out into it at sign-in (engine A.3 `claimPage`); only emptying the page, or Undo removing a take's
+- A page Talk has written into has `source` `spoken`. Typing keeps it, and so does a page written
+  signed out that joins it at sign-in (engine A.3); only emptying the page, or Undo removing a take's
   passage (§5.4), makes it `typed` again.
 - While a take runs, the page takes no typing on that device, and in a browser no other tab types
   on it.
@@ -289,12 +288,12 @@ fails.
    the connection is lost after `end` was sent, it saves the unsettled words as they arrived, and
    the mark stays for §5.6. The wait's end comes before an `ended` of the same instant.
 4. On the web an ended take offers Undo once while the page differs from the page it found, which removes its
-   passage in one save: the page's text and `source` are again what they were before the take, and a
-   mark still standing is cleared. It is offered only while the phone's day is the take's. Undo
-   writes only while the page's text is as the take or its recovery last saved it, a recovery being
-   the take's only while every session it reads is one of the take's, and it ends a recovery under
-   way. An Undo the store did not take is offered again while the page is still that one. A press
-   that begins another take ends the offer. The iPhone offers none (R-25): it lights the words an offer
+   passage in one save: the page's text and `source` are again what they were before the take, its
+   ratings stand, and a mark still standing is cleared. It is offered only while the phone's day is
+   the take's. Undo writes only while the page's text is as the take or its recovery last saved it, a
+   recovery being the take's only while every session it reads is one of the take's, and it ends a
+   recovery under way. An Undo the store did not take is offered again while the page is still that one.
+   A press that begins another take ends the offer. The iPhone offers none (R-25): it lights the words an offer
    would remove, for as long as [Talk on the iPhone](../design/ios/journal-talk.md#the-take) says, and
    they stay on the page.
 
@@ -414,8 +413,8 @@ the phone's account is changing or the room is held for it, a discard of a close
 - **INV-2.** On the device that runs a take, nothing but the take changes the page's text while it
   runs, and only settled words are saved, but for the words §5.4 steps 2 and 3 and §5.5 step 5 save
   as they arrived. A change another device makes to the same page meanwhile meets the take's saves
-  as it would meet typing: the later save stands. A page this device has yet to read, or whose claim the
-  account has yet to answer, is no such change: the take's words join it (engine A.3).
+  as it would meet typing: each save goes with the page it was spoken over, and both edits
+  stay (engine §6.11).
 - **INV-3.** A device sends audio only while a take is running and the app is in the foreground.
 - **INV-4.** Nothing of a take is logged or reported: no audio, no level, no word, no `callId` and
   no pass.

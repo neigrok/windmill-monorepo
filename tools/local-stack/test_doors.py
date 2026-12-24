@@ -1,0 +1,42 @@
+import unittest
+
+from doors import CADDYFILE, Doors
+from local_stack import LISTENERS
+
+
+class DoorsTest(unittest.TestCase):
+    def test_a_path_goes_to_the_program_productions_edge_sends_it_to(self):
+        doors = Doors(CADDYFILE.read_text())
+        paths = ["/roadmap/v1/sync/push", "/roadmap/mcp", "/.well-known/oauth-protected-resource/roadmap/mcp", "/v1/trees/t_1", "/t/t_1",
+                 "/gallery", "/gym/v1/sync/live", "/gym/mcp", "/journal/v1/sync/pull", "/v1/calls/c1/text", "/v1/allowance",
+                 "/v1/stores/app-store/claims", "/v1/me", "/V1/ME", "/oauth/token"]
+
+        programs = [door.program for door in map(doors.find, paths)]
+
+        self.assertEqual(programs, ["roadmap", "roadmap", "roadmap", "roadmap", "roadmap",
+                                    "roadmap", "gym", "gym", "journal", "ai", "ai",
+                                    "subscriptions", "server", "server", "server"])
+
+    def test_a_path_no_door_takes_is_the_webs(self):
+        doors = Doors(CADDYFILE.read_text())
+
+        taken = [path for path in ("/", "/app/journal", "/roadmap", "/gym", "/journal", "/roadmap/mcp/x", "/assets/index.js", "/internal/health")
+                 if doors.find(path)]
+
+        self.assertEqual(taken, [])
+
+    def test_the_edge_keeps_the_servers_credentials_from_the_ai_service_alone(self):
+        doors = Doors(CADDYFILE.read_text())
+
+        removed = {door.program: door.removed for door in doors.doors if door.removed}
+
+        self.assertEqual(removed, {"ai": {"cookie", "x-windmill-installation"}})
+
+    def test_every_program_of_the_edge_has_a_port_in_the_stack(self):
+        doors = Doors(CADDYFILE.read_text())
+
+        self.assertLessEqual({door.program for door in doors.doors}, set(LISTENERS))
+
+
+if __name__ == "__main__":
+    unittest.main()

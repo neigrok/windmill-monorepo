@@ -458,60 +458,6 @@ public struct SpentRow: Sendable, Hashable {
   }
 }
 
-// A superseded text head, kept under its rev (§2.2, §6.11 step 4).
-extension Revision {
-  // One kept revision a text field: revisions sort by record, field and rev, so each field's latest is the last of its run.
-  static func latestOfEachField(_ revisions: [Revision]) -> [Revision] {
-    var latest: [Revision] = []
-    for revision in revisions.sorted() {
-      if let last = latest.last, last.key == revision.key, last.field.isSameID(as: revision.field) { latest.removeLast() }
-      latest.append(revision)
-    }
-    return latest
-  }
-}
-
-public struct Revision: Sendable, Hashable, Comparable {
-  public let key: RecordKey
-  public let field: String
-  public let rev: Int64
-  public let text: String
-  public let metadata: JSON.Object
-
-  public init(key: RecordKey, field: String, rev: Int64, text: String, metadata: JSON.Object = [:]) {
-    self.key = key
-    self.field = field
-    self.rev = rev
-    self.text = text
-    self.metadata = metadata
-  }
-
-  init(json: JSON) throws {
-    let object = try json.asObject()
-    try object.expectKeys(required: ["t", "id", "field", "rev", "text"], optional: ["archivedAt", "documentStamp"])
-    self.init(
-      key: RecordKey(try object.member("t").asString(), try RecordID(json: object.member("id"))),
-      field: try object.member("field").asString(), rev: try object.member("rev").asInteger(),
-      text: try object.member("text").asString(),
-      metadata: JSON.Object(uniqueKeysWithValues: object.members.filter { ["archivedAt", "documentStamp"].contains($0.key) }))
-  }
-
-  var json: JSON {
-    var fields = metadata
-    for (name, value) in ["t": JSON.string(key.type), "id": key.id.json, "field": .string(field), "rev": JSON(rev), "text": .string(text)] { fields[name] = value }
-    return .object(fields)
-  }
-
-  public static func == (lhs: Revision, rhs: Revision) -> Bool { lhs.json == rhs.json }
-  public func hash(into hasher: inout Hasher) { hasher.combine(json) }
-
-  public static func < (lhs: Revision, rhs: Revision) -> Bool {
-    if lhs.key != rhs.key { return lhs.key < rhs.key }
-    if !lhs.field.utf8.elementsEqual(rhs.field.utf8) { return lhs.field.utf8.lexicographicallyPrecedes(rhs.field.utf8) }
-    return lhs.rev < rhs.rev
-  }
-}
-
 // MARK: - Push and request bookkeeping
 
 // A `sync_replicas` row.

@@ -1,5 +1,7 @@
+use std::ops::RangeInclusive;
+
 use crate::ids::MovementId;
-use crate::values::{HeldLoad, RestSeconds, TargetReps};
+use crate::values::{HeldLoad, RestSeconds, TargetReps, Words};
 
 // What a plan asks of one set; either half may be left to the lifter.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -30,6 +32,9 @@ pub struct Targets {
 }
 
 impl Targets {
+    // How many sets a scheme lists: a line of none is open, and has no list.
+    pub const SCHEME: RangeInclusive<usize> = 1..=20;
+
     pub fn new(sets: Option<Vec<SetTarget>>, rest: Option<RestSeconds>) -> Targets {
         Targets { sets, rest }
     }
@@ -71,20 +76,20 @@ impl PlanEntry {
 // A workout's plan: the lines it froze at its start, or was revised to since, under its routine's name that day.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
-    routine_name: String,
+    routine_name: Words,
     entries: Vec<PlanEntry>,
 }
 
 impl Plan {
     pub fn new(routine_name: String, entries: Vec<PlanEntry>) -> Plan {
         Plan {
-            routine_name,
+            routine_name: Words::new(routine_name),
             entries,
         }
     }
 
     pub fn routine_name(&self) -> &str {
-        &self.routine_name
+        self.routine_name.as_str()
     }
 
     pub fn entries(&self) -> &[PlanEntry] {

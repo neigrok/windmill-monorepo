@@ -16,8 +16,9 @@ use sync_server::errors::{CallError, StoreFault, TransientCause};
 use sync_server::ports::clock::Entropy as EntropySource;
 use sync_server::ports::store::Store;
 use sync_server::refusal::RefusalCode;
+use sync_server::threads::CallCeiling;
 
-use crate::calls::{CallCeiling, ServerCalls};
+use crate::calls::ServerCalls;
 use crate::edits::Sending;
 use crate::errors::{CallFailure, EditFailure, EditPart, Resend, SubtreeRefused};
 
@@ -89,7 +90,7 @@ impl<S: Store, C: ServerCalls> CreateSubtree<S, C> {
         let call = Arc::new(SubtreeCall::new(opening, legend, sending.args()));
 
         let Some(place) = self.ceiling.take() else {
-            return Err(EditFailure::Busy(Resend::unwritten(sending.request())));
+            return Err(EditFailure::Busy(Resend::Same));
         };
         let called = self.calls.call(caller.account(), sending.request(), call, place);
         let failure = match called.await {
@@ -156,7 +157,7 @@ impl<S: Store, C: ServerCalls> CreateSubtree<S, C> {
 
         match failure {
             CallFailure::Unserved(_) | CallFailure::Exchanges { .. } => {
-                Err(EditFailure::Busy(Resend::unwritten(sending.request())))
+                Err(EditFailure::Busy(Resend::Same))
             }
             CallFailure::Caller(_) => Err(EditFailure::Call(failure)),
             CallFailure::Call(_) => {

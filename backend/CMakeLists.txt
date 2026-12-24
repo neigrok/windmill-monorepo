@@ -16,44 +16,32 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   message(STATUS "No CMAKE_BUILD_TYPE set — defaulting to RelWithDebInfo, optimized like production")
 endif()
 
-# The sync contract (packages/api-contract/sync): the registries the sync engine embeds and the golden
-# corpus its tests replay. The Docker build receives it as the named context `contract` and points
-# this at it (Dockerfile).
-set(WM_API_CONTRACT_DIR "${CMAKE_SOURCE_DIR}/../packages/api-contract" CACHE PATH "The api-contract package that holds sync/")
-if(NOT EXISTS "${WM_API_CONTRACT_DIR}/sync/probe.registry.json")
-  message(FATAL_ERROR "No sync contract at ${WM_API_CONTRACT_DIR}/sync: set WM_API_CONTRACT_DIR to the api-contract package")
+# The contract package (packages/api-contract): the vectors and fixtures the tests read at run time. The Docker build
+# receives it as the named context `contract` and points this at it (Dockerfile).
+set(WM_API_CONTRACT_DIR "${CMAKE_SOURCE_DIR}/../packages/api-contract" CACHE PATH "The api-contract package")
+if(NOT EXISTS "${WM_API_CONTRACT_DIR}/subscriptions")
+  message(FATAL_ERROR "No contract at ${WM_API_CONTRACT_DIR}: set WM_API_CONTRACT_DIR to the api-contract package")
 endif()
 
-# Embeds a sync registry file as `std::string_view <namespace>::<function>()`, from the template
-# platform/domain/sync/RegistryText.cpp.in. The file is a configure dependency, so an edit re-embeds
-# it and a binary carries exactly the registry it was built and tested with.
-function(wm_embed_registry target namespace function file)
-  file(READ "${file}" WM_REGISTRY_TEXT)
-  string(FIND "${WM_REGISTRY_TEXT}" ")wmregistry\"" delimiter)
-  if(NOT delimiter EQUAL -1)
-    message(FATAL_ERROR "${file} holds the raw-string delimiter )wmregistry\"")
-  endif()
-  set(WM_REGISTRY_SOURCE "${file}")
-  set(WM_REGISTRY_NAMESPACE "${namespace}")
-  set(WM_REGISTRY_FUNCTION "${function}")
-  set(generated "${CMAKE_BINARY_DIR}/generated/${target}_${function}.cpp")
-  configure_file("${CMAKE_SOURCE_DIR}/platform/domain/sync/RegistryText.cpp.in" "${generated}" @ONLY)
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${file}")
-  target_sources(${target} PRIVATE "${generated}")
-endfunction()
+# The vendor edges, every one required. Drogon is its pinned release with the patches in third_party/drogon (README.md
+# there), and it brings Trantor and jsoncpp, which the application layer uses too: the heartbeats of the sweeps run on a
+# trantor event loop (platform/application/Heartbeat.h).
+include(third_party/drogon/drogon.cmake)
+# The patched build's own package files, whatever an earlier configure cached: a changed patch builds a new prefix.
+set(Drogon_DIR "${WM_DROGON_PREFIX}/lib/cmake/Drogon" CACHE PATH "The patched Drogon's package" FORCE)
+set(Trantor_DIR "${WM_DROGON_PREFIX}/lib/cmake/Trantor" CACHE PATH "The patched Drogon's Trantor" FORCE)
+find_package(Drogon ${WM_DROGON_VERSION} EXACT CONFIG REQUIRED)
+# Ahead of every other include directory, so an unpatched Drogon installed beside the other vendor headers (Homebrew's,
+# in /opt/homebrew/include) can never shadow the patched one: its HttpRequest has one virtual fewer.
+include_directories(BEFORE SYSTEM "${WM_DROGON_PREFIX}/include")
+find_package(libpqxx CONFIG REQUIRED)
+find_package(OpenSSL REQUIRED)  # magic-link token entropy + digests (platform/adapters/crypto)
+find_package(CURL REQUIRED)
+if(NOT TARGET JsonCpp::JsonCpp)
+  find_package(jsoncpp CONFIG REQUIRED)
+endif()
 
-# Windmill is one modular-monolith backend behind a brand of products. `windmill_platform` is
-# the product-neutral core (auth, oauth, subscriptions, the MCP transport engine, the vendor edges);
-# `windmill_roadmap` is the skill-tree product (trees, its sync engine binding, the roadmap tools)
-# and depends on the platform, never the other way round. `windmill_journal` and `windmill_gym`
-# mirror that seam — one products/<name> library each, beside roadmap and linked into the server.
-
-# utf8proc, the Unicode normalizer (third_party/utf8proc/README.md): the one C source, which includes its data table.
-add_library(utf8proc STATIC third_party/utf8proc/utf8proc.c)
-target_compile_definitions(utf8proc PUBLIC UTF8PROC_STATIC)
-
-# --- platform + roadmap domain and application. The adapters (the messy vendor edges) are
-# folded into these same libraries below.
+# The whole server but its composition root: domain, application, ports and the vendor edges.
 add_library(windmill_platform
   platform/ai_consent/AiConsent.cpp
   platform/ai_consent/AnswerAiFeature.cpp
@@ -63,7 +51,6 @@ add_library(windmill_platform
   platform/ai_passes/SignServerPass.cpp
   platform/ai_passes/AiPassApi.cpp
   platform/ai_service/AiGrantsClient.cpp
-  platform/ai_service/AiServiceClient.cpp
   platform/ai_installations/AiInstallations.cpp
   platform/ai_installations/PgAiInstallations.cpp
   platform/ai_installations/AiInstallationApi.cpp
@@ -90,31 +77,12 @@ add_library(windmill_platform
   platform/subscriptions/WindmillOne.cpp
   platform/domain/Auth.cpp
   platform/domain/ProductService.cpp
-  platform/domain/Mail.cpp
-  platform/domain/MailArming.cpp
   platform/domain/OAuth.cpp
-  platform/domain/Nfc.cpp
-  platform/domain/sync/Jcs.cpp
-  platform/domain/sync/Digest.cpp
-  platform/domain/sync/Pattern.cpp
-  platform/domain/sync/Registry.cpp
-  platform/domain/sync/RegistryComposition.cpp
-  platform/domain/sync/Record.cpp
-  platform/domain/sync/Lattice.cpp
-  platform/domain/sync/FractionalIndex.cpp
-  platform/domain/sync/Identity.cpp
-  platform/domain/sync/TextMerge.cpp
-  platform/domain/sync/Scope.cpp
-  platform/domain/sync/Wire.cpp
-  platform/domain/sync/Credentials.cpp
-  platform/domain/sync/Shape.cpp
-  platform/domain/sync/Admit.cpp
-  platform/domain/sync/Restore.cpp
+  platform/domain/Credentials.cpp
   platform/application/AppleRevokeSweep.cpp
   platform/application/AuthService.cpp
   platform/application/CredentialResolution.cpp
   platform/application/Entitlements.cpp
-  platform/application/LiveSessions.cpp
   platform/application/OAuthService.cpp
   platform/application/McpKeyService.cpp
   platform/application/WriteObservation.cpp
@@ -122,269 +90,7 @@ add_library(windmill_platform
   platform/application/WorkerPool.cpp
   platform/application/ProcessStop.cpp
   platform/application/ServerEventResender.cpp
-  platform/application/sync/SyncCatalog.cpp
-  platform/application/sync/KnownRows.cpp
-  platform/application/sync/KnownScopes.cpp
-  platform/application/sync/Admission.cpp
-  platform/application/sync/ServerCall.cpp
-  platform/application/sync/DigestResum.cpp
-  platform/application/sync/SyncService.cpp
-  platform/application/sync/SyncLive.cpp
-  platform/ports/ToolHost.cpp)
-target_include_directories(windmill_platform PUBLIC ${CMAKE_SOURCE_DIR})
-target_link_libraries(windmill_platform PRIVATE utf8proc)
-
-add_library(windmill_roadmap
-  products/roadmap/domain/LooseGraph.cpp
-  products/roadmap/domain/Legend.cpp
-  products/roadmap/domain/Subgraph.cpp
-  products/roadmap/domain/Command.cpp
-  products/roadmap/domain/Graft.cpp
-  products/roadmap/domain/NodeQuery.cpp
-  products/roadmap/domain/TreeDiagnostics.cpp
-  products/roadmap/domain/SkillTree.cpp
-  products/roadmap/domain/TrunkTree.cpp
-  products/roadmap/domain/WebAddress.cpp
-  products/roadmap/domain/TreeSummary.cpp
-  products/roadmap/domain/Gallery.cpp
-  products/roadmap/domain/Reminders.cpp
-  products/roadmap/domain/read/RoadmapTree.cpp
-  products/roadmap/domain/read/FollowGraph.cpp
-  products/roadmap/domain/read/RoadmapAccount.cpp
-  products/roadmap/domain/read/Reads.cpp
-  products/roadmap/adoption/Adoption.cpp
-  products/roadmap/application/TreeRoom.cpp
-  products/roadmap/application/OwnerFollows.cpp
-  products/roadmap/application/ActivityFeed.cpp
-  products/roadmap/application/EngineReadModels.cpp
-  products/roadmap/application/RoadmapRows.cpp
-  products/roadmap/application/RoadmapDoor.cpp
-  products/roadmap/application/DoorForks.cpp
-  products/roadmap/application/ReminderSweep.cpp
-  products/roadmap/sync/RoadmapRules.cpp
-  products/roadmap/sync/RoadmapProduct.cpp
-  products/roadmap/sync/RoadmapDeeds.cpp
-  products/roadmap/sync/PgRoadmap.cpp)
-target_include_directories(windmill_roadmap PUBLIC ${CMAKE_SOURCE_DIR})
-target_link_libraries(windmill_roadmap PUBLIC windmill_platform)
-
-# --- journal domain, application and sync binding. Other adapters join this library below.
-# Depends on windmill_platform only, never another product (STRUCTURE.md).
-add_library(windmill_journal
-  products/journal/domain/Page.cpp
-  products/journal/domain/NudgePlan.cpp
-  products/journal/domain/Passage.cpp
-  products/journal/domain/SpanReconcile.cpp
-  products/journal/domain/EchoSelection.cpp
-  products/journal/application/NudgeSweep.cpp
-  products/journal/application/EchoSweep.cpp
-  products/journal/application/EchoExplain.cpp
-  products/journal/application/EchoDerivations.cpp
-  products/journal/sync/JournalRules.cpp
-  products/journal/sync/JournalProduct.cpp
-  products/journal/sync/PgJournal.cpp)
-target_include_directories(windmill_journal PUBLIC ${CMAKE_SOURCE_DIR})
-target_link_libraries(windmill_journal PUBLIC windmill_platform)
-
-# --- gym domain, application and sync binding. Other adapters join this library below.
-# Depends on windmill_platform only, never another product.
-add_library(windmill_gym
-  products/gym/domain/Training.cpp
-  products/gym/domain/Preferences.cpp
-  products/gym/domain/Routine.cpp
-  products/gym/domain/Proposal.cpp
-  products/gym/domain/Progress.cpp
-  products/gym/domain/Review.cpp
-  products/gym/domain/History.cpp
-  products/gym/domain/Statistics.cpp
-  products/gym/domain/Record.cpp
-  products/gym/domain/ReadReceipt.cpp
-  products/gym/domain/Note.cpp
-  products/gym/domain/Bodyweight.cpp
-  products/gym/application/TrainingService.cpp
-  products/gym/sync/GymRules.cpp
-  products/gym/sync/GymProduct.cpp
-  products/gym/sync/PgGym.cpp
-  products/gym/sync/GymDoor.cpp
-  products/gym/sync/GymTrainingDoor.cpp
-  products/gym/sync/GymRecordDoor.cpp)
-target_include_directories(windmill_gym PUBLIC ${CMAKE_SOURCE_DIR})
-target_link_libraries(windmill_gym PUBLIC windmill_platform)
-
-include(cmake/SyncComposition.cmake)
-function(wm_register_sync_product target namespace filename)
-  wm_embed_registry(${target} ${namespace} registryText "${WM_API_CONTRACT_DIR}/sync/${filename}")
-  set(WM_BOUND_REGISTRIES ${WM_BOUND_REGISTRIES} "${filename}" PARENT_SCOPE)
-endfunction()
-set(WM_BOUND_REGISTRIES)
-wm_register_sync_product(windmill_gym wm::gym::engine gym.registry.json)
-wm_register_sync_product(windmill_journal wm::journal::engine journal.registry.json)
-wm_register_sync_product(windmill_roadmap wm::roadmap::engine roadmap.registry.json)
-file(READ "${WM_API_CONTRACT_DIR}/sync/composition.json" WM_COMPOSITION)
-wm_validate_sync_composition("${WM_COMPOSITION}" "${WM_BOUND_REGISTRIES}")
-# The gym ability catalog the tool declarations are read from: catalog/3, every door's (gym-coach-on-ai-service.md §3).
-wm_embed_registry(windmill_gym wm::gym catalog3Text "${WM_API_CONTRACT_DIR}/gym/catalog-3.json")
-# The shapes a Coach message's calls and receipt take, which gym's binding admits them by (gym/domain/README.md).
-wm_embed_registry(windmill_gym wm::gym::engine coachMessageSchemaText "${WM_API_CONTRACT_DIR}/gym/domain/coach-message.schema.json")
-
-add_library(windmill_product_sync platform/infra/SyncProducts.cpp)
-target_link_libraries(windmill_product_sync PUBLIC windmill_gym windmill_journal windmill_roadmap)
-wm_embed_registry(windmill_product_sync wm::sync compositionText "${WM_API_CONTRACT_DIR}/sync/composition.json")
-
-# --- probe: the sync engine's test and dev product (packages/api-contract/sync/probe.registry.json), the
-# worked example of a product on the engine. Only the test binaries and windmill_server_probe link it;
-# windmill_server never does, and the Dockerfile proves it. Its Postgres adapter and the dev stack's endpoints
-# fold in below.
-add_library(windmill_probe
-  products/probe/domain/ProbeRules.cpp
-  products/probe/application/ProbeProduct.cpp)
-target_include_directories(windmill_probe PUBLIC ${CMAKE_SOURCE_DIR})
-target_link_libraries(windmill_probe PUBLIC windmill_platform)
-wm_embed_registry(windmill_probe wm::probe registryText "${WM_API_CONTRACT_DIR}/sync/probe.registry.json")
-
-# The vendor edges, every one required. Drogon is its pinned release with the patches in third_party/drogon (README.md
-# there), and it brings Trantor and jsoncpp, which the cores use too: the heartbeats of the sweeps run on a trantor
-# event loop (platform/application/Heartbeat.h), and the ToolHost port (platform/ports/ToolHost.h) speaks Json::Value.
-include(third_party/drogon/drogon.cmake)
-# The patched build's own package files, whatever an earlier configure cached: a changed patch builds a new prefix.
-set(Drogon_DIR "${WM_DROGON_PREFIX}/lib/cmake/Drogon" CACHE PATH "The patched Drogon's package" FORCE)
-set(Trantor_DIR "${WM_DROGON_PREFIX}/lib/cmake/Trantor" CACHE PATH "The patched Drogon's Trantor" FORCE)
-find_package(Drogon ${WM_DROGON_VERSION} EXACT CONFIG REQUIRED)
-# Ahead of every other include directory, so an unpatched Drogon installed beside the other vendor headers (Homebrew's,
-# in /opt/homebrew/include) can never shadow the patched one: its HttpRequest has one virtual fewer.
-include_directories(BEFORE SYSTEM "${WM_DROGON_PREFIX}/include")
-find_package(libpqxx CONFIG REQUIRED)
-find_package(OpenSSL REQUIRED)  # magic-link token entropy + digests (platform/adapters/crypto)
-find_package(CURL REQUIRED)
-if(NOT TARGET JsonCpp::JsonCpp)
-  find_package(jsoncpp CONFIG REQUIRED)
-endif()
-target_link_libraries(windmill_platform PUBLIC Trantor::Trantor JsonCpp::JsonCpp)
-
-add_executable(windmill_domain_tests
-  test/main.cpp
-  test/platform/domain/IdsTest.cpp
-  test/platform/ai_consent/AiConsentTest.cpp
-  test/platform/ai_consent/AnswerAiFeatureTest.cpp
-  test/platform/domain/NfcTest.cpp
-  test/platform/domain/sync/JcsTest.cpp
-  test/platform/domain/sync/DigestTest.cpp
-  test/platform/domain/sync/PatternTest.cpp
-  test/platform/domain/sync/RegistryTest.cpp
-  test/platform/domain/sync/ShapeTest.cpp
-  test/platform/domain/sync/WireTest.cpp
-  test/platform/domain/sync/ScopeTest.cpp
-  test/platform/domain/sync/CredentialsTest.cpp
-  test/platform/domain/sync/LatticeTest.cpp
-  test/platform/domain/sync/FractionalIndexTest.cpp
-  test/platform/domain/sync/TextMergeTest.cpp
-  test/platform/domain/sync/AdmitTest.cpp
-  test/platform/domain/sync/CorpusTest.cpp
-  test/platform/domain/ToolScopeTest.cpp
-  test/platform/domain/AuthTest.cpp
-  test/platform/domain/AppleTicketTest.cpp
-  test/platform/domain/MailTest.cpp
-  test/platform/domain/MailArmingTest.cpp
-  test/platform/domain/OAuthTest.cpp
-  test/platform/subscriptions/FeedTest.cpp
-  test/platform/subscriptions/PeriodGrantsTest.cpp
-  test/platform/subscriptions/WindmillOneTest.cpp
-  test/platform/application/AuthServiceTest.cpp
-  test/platform/application/AppleLinkingTest.cpp
-  test/platform/application/EntitlementsTest.cpp
-  test/platform/application/LiveSessionsTest.cpp
-  test/platform/application/OAuthServiceTest.cpp
-  test/platform/application/McpKeyServiceTest.cpp
-  test/platform/application/MailSweepTest.cpp
-  test/platform/application/WorkerPoolTest.cpp
-  test/platform/application/ProcessStopTest.cpp
-  test/platform/application/sync/SyncCatalogTest.cpp
-  test/platform/application/sync/KnownScopesTest.cpp
-  test/platform/application/sync/AdmissionTest.cpp
-  test/platform/application/sync/ServerCallTest.cpp
-  test/platform/application/sync/ServerBuilderTest.cpp
-  test/platform/application/sync/SyncServiceTest.cpp
-  test/platform/application/sync/SyncLiveTest.cpp
-  test/products/roadmap/domain/AccessTest.cpp
-  test/products/roadmap/domain/IdsTest.cpp
-  test/products/roadmap/domain/LooseGraphTest.cpp
-  test/products/roadmap/domain/LegendTest.cpp
-  test/products/roadmap/domain/SubgraphTest.cpp
-  test/products/roadmap/domain/CommandTest.cpp
-  test/products/roadmap/domain/GraftTest.cpp
-  test/products/roadmap/domain/NodeQueryTest.cpp
-  test/products/roadmap/domain/WebAddressTest.cpp
-  test/products/roadmap/domain/TreeDiagnosticsTest.cpp
-  test/products/roadmap/domain/SkillTreeTest.cpp
-  test/products/roadmap/domain/TrunkTreeTest.cpp
-  test/products/roadmap/domain/SubtreeTest.cpp
-  test/products/roadmap/domain/TreeSummaryTest.cpp
-  test/products/roadmap/adoption/AdoptionTest.cpp
-  test/products/roadmap/domain/GalleryTest.cpp
-  test/products/roadmap/domain/TreeTest.cpp
-  test/products/roadmap/domain/RemindersTest.cpp
-  test/products/roadmap/domain/read/ReadVectorsTest.cpp
-  test/products/roadmap/application/TreeRoomTest.cpp
-  test/products/roadmap/application/ActivityFeedTest.cpp
-  test/products/roadmap/application/EngineReadModelsTest.cpp
-  test/products/roadmap/application/DoorForksTest.cpp
-  test/products/roadmap/application/ReminderSweepTest.cpp
-  test/products/roadmap/sync/RoadmapDeedsTest.cpp
-  test/products/journal/domain/PageTest.cpp
-  test/products/journal/domain/NudgePlanTest.cpp
-  test/products/journal/domain/PassageTest.cpp
-  test/products/journal/domain/SpanReconcileTest.cpp
-  test/products/journal/domain/EchoSelectionTest.cpp
-  test/products/journal/application/NudgeSweepTest.cpp
-  test/products/journal/application/EchoSweepTest.cpp
-  test/products/journal/application/EchoDerivationsTest.cpp
-  test/products/journal/application/EchoConsentTest.cpp
-  test/products/gym/sync/GymRulesTest.cpp
-  test/products/journal/sync/JournalRulesTest.cpp
-  test/products/journal/sync/JournalFeedTest.cpp
-  test/products/gym/domain/TrainingTest.cpp
-  test/products/gym/domain/PreferencesTest.cpp
-  test/products/gym/domain/RoutineTest.cpp
-  test/products/gym/domain/ProposalTest.cpp
-  test/products/gym/domain/ProgressTest.cpp
-  test/products/gym/domain/ReviewTest.cpp
-  test/products/gym/domain/HistoryTest.cpp
-  test/products/gym/domain/StatisticsTest.cpp
-  test/products/gym/domain/RecordTest.cpp
-  test/products/gym/domain/ReadReceiptTest.cpp
-  test/products/gym/domain/NoteTest.cpp
-  test/products/gym/domain/BodyweightTest.cpp)
-target_link_libraries(windmill_domain_tests PRIVATE windmill_roadmap windmill_probe windmill_product_sync)
-# The corpus and the product registries are read from the contract at run time, so the tests see every file the
-# contract holds; the gym domain vectors (gym/domain), roadmap's read vectors
-# (roadmap/domain), the roadmap's web addresses (roadmap-addresses.json) and the link urls a person is shown
-# (roadmap-link-urls.json) the same way.
-target_compile_definitions(windmill_domain_tests PRIVATE WM_SYNC_CONTRACT_DIR="${WM_API_CONTRACT_DIR}/sync"
-  WM_GYM_DOMAIN_DIR="${WM_API_CONTRACT_DIR}/gym/domain"
-  WM_ROADMAP_ADDRESSES="${WM_API_CONTRACT_DIR}/roadmap-addresses.json"
-  WM_ROADMAP_DOMAIN_DIR="${WM_API_CONTRACT_DIR}/roadmap/domain"
-  WM_ROADMAP_LINK_URLS="${WM_API_CONTRACT_DIR}/roadmap-link-urls.json"
-  WM_GENESIS_JS="${WM_API_CONTRACT_DIR}/genesis.js"
-  WM_SUBSCRIPTIONS_CONTRACT_DIR="${WM_API_CONTRACT_DIR}/subscriptions")
-
-enable_testing()
-add_test(NAME domain COMMAND windmill_domain_tests)
-# The production edge forwards every credential line as received (engine.md §9.1): its Caddyfile rewrites none of them.
-add_test(NAME deploy COMMAND ${CMAKE_COMMAND} -DCADDYFILE=${CMAKE_SOURCE_DIR}/deploy/Caddyfile
-                             -P ${CMAKE_SOURCE_DIR}/test/deploy/caddyfile_forwards_credentials.cmake)
-# The time a deploy gives the server to stop is longer than the server may take (deploy/README.md).
-add_test(NAME deploy_stop_grace COMMAND ${CMAKE_COMMAND} -DCOMPOSE=${CMAKE_SOURCE_DIR}/deploy/docker-compose.yml
-                                        -DSTOP=${CMAKE_SOURCE_DIR}/platform/application/ProcessStop.h
-                                        -P ${CMAKE_SOURCE_DIR}/test/deploy/server_stop_grace_covers_the_stop_budget.cmake)
-
-# The adapters, folded straight into windmill_platform / windmill_roadmap / windmill_journal / windmill_gym, so a
-# product is one library with its vendor edges in it.
-# Platform adapters: the vendor edges + the MCP transport engine (McpServer/McpHttpEndpoint) —
-# transport-agnostic, product-neutral. Resources rides here because the engine reads its catalog.
-target_sources(windmill_platform PRIVATE
   platform/adapters/json/JsonText.cpp
-  platform/adapters/json/JsonSchema.cpp
-  platform/adapters/http/PageShell.cpp
   platform/adapters/http/Caller.cpp
   platform/adapters/http/AuthApi.cpp
   platform/adapters/http/CarriedHttpAnswer.cpp
@@ -393,7 +99,6 @@ target_sources(windmill_platform PRIVATE
   platform/adapters/http/EventsApi.cpp
   platform/adapters/http/FeedbackApi.cpp
   platform/adapters/http/InternalDoors.cpp
-  platform/adapters/http/SyncStop.cpp
   platform/adapters/http/VendorCall.cpp
   platform/adapters/postgres/PgPool.cpp
   platform/adapters/postgres/PgAuthRepository.cpp
@@ -407,10 +112,9 @@ target_sources(windmill_platform PRIVATE
   platform/adapters/postgres/PgServerErrorRepository.cpp
   platform/adapters/crypto/OpenSslTokenGenerator.cpp
   platform/adapters/crypto/SecretSeal.cpp
+  platform/adapters/crypto/Sha256.cpp
   platform/adapters/email/ResendClient.cpp
   platform/adapters/email/ResendEmailSender.cpp
-  platform/adapters/email/ResendSignature.cpp
-  platform/adapters/email/ResendWebhookApi.cpp
   platform/adapters/oidc/IdToken.cpp
   platform/adapters/oidc/GoogleOAuthClient.cpp
   platform/adapters/oidc/AppleOAuthClient.cpp
@@ -418,248 +122,40 @@ target_sources(windmill_platform PRIVATE
   platform/adapters/sentry/LogTee.cpp
   platform/adapters/http/MutationPolicy.cpp
   platform/adapters/http/WriteRoutes.cpp
-  platform/adapters/sentry/ObservedTool.cpp
   platform/adapters/http/AccessLog.cpp
   platform/adapters/http/LogFormat.cpp
-  platform/adapters/amplitude/AmplitudeClient.cpp
-  platform/adapters/mcp/McpServer.cpp
-  platform/adapters/mcp/McpHttpEndpoint.cpp
-  platform/adapters/mcp/CompositeToolHost.cpp
-  platform/adapters/postgres/PgSyncStore.cpp
-  platform/adapters/postgres/PgTableType.cpp
-  platform/adapters/http/SyncApi.cpp
-  platform/adapters/ws/SyncSocket.cpp)
-target_link_libraries(windmill_platform PUBLIC Drogon::Drogon libpqxx::pqxx OpenSSL::Crypto CURL::libcurl)
+  platform/adapters/amplitude/AmplitudeClient.cpp)
+target_include_directories(windmill_platform PUBLIC ${CMAKE_SOURCE_DIR})
+target_link_libraries(windmill_platform PUBLIC
+  Trantor::Trantor JsonCpp::JsonCpp Drogon::Drogon libpqxx::pqxx OpenSSL::Crypto CURL::libcurl)
 
-# Roadmap adapters: the roadmap tools an AI agent drives (RoadmapDoorTools), the LLM edges, the JSON boundary,
-# and the roadmap postgres/http surfaces. They reach the vendor deps through windmill_platform (linked PUBLIC above).
-target_sources(windmill_roadmap PRIVATE
-  products/roadmap/adapters/auth/ForkSignup.cpp
-  products/roadmap/adapters/email/ResendReminderSender.cpp
-  products/roadmap/adapters/json/TreeJson.cpp
-  products/roadmap/adapters/json/CommandJson.cpp
-  products/roadmap/adapters/postgres/PgRoadmapErasure.cpp
-  products/roadmap/adapters/postgres/PgOpLog.cpp
-  products/roadmap/adapters/postgres/PgRoadmapRecords.cpp
-  products/roadmap/adapters/postgres/PgOgImageRepository.cpp
-  products/roadmap/adapters/postgres/PgOgVideoRepository.cpp
-  products/roadmap/adapters/postgres/PgReminderRepository.cpp
-  products/roadmap/adoption/PgAdoption.cpp
-  products/roadmap/adapters/http/TreeApi.cpp
-  products/roadmap/adapters/http/SharePageApi.cpp
-  products/roadmap/adapters/http/GalleryApi.cpp
-  products/roadmap/adapters/http/OgImageApi.cpp
-  products/roadmap/adapters/http/OgVideoApi.cpp
-  products/roadmap/adapters/http/RemindersApi.cpp
-  products/roadmap/adapters/mcp/RoadmapToolCatalog.cpp
-  products/roadmap/adapters/mcp/RoadmapResources.cpp
-  products/roadmap/adapters/mcp/ReadShape.cpp
-  products/roadmap/adapters/mcp/EditReceipt.cpp
-  products/roadmap/adapters/mcp/ToolArgs.cpp
-  products/roadmap/adapters/mcp/RoadmapToolParts.cpp
-  products/roadmap/adapters/mcp/RoadmapDoorTools.cpp
-  products/roadmap/routes.cpp)
-
-# Journal adapters: the Pg storage, the JSON wire boundary, the REST surface, and the route seam.
-# They reach Drogon + libpqxx through windmill_platform (linked PUBLIC by the core lib above).
-target_sources(windmill_journal PRIVATE
-  products/journal/adapters/email/ResendNudgeSender.cpp
-  products/journal/adapters/json/PageJson.cpp
-  products/journal/adapters/postgres/PgJournalRepository.cpp
-  products/journal/adapters/postgres/PgNudgeRepository.cpp
-  products/journal/adapters/postgres/PgEchoRepository.cpp
-  products/journal/adapters/http/JournalApi.cpp
-  products/journal/adapters/http/NudgeApi.cpp
-  products/journal/adapters/http/EchoApi.cpp
-  products/journal/adapters/llm/AiServiceCurator.cpp
-  products/journal/adapters/llm/AiServiceSegmenter.cpp
-  products/journal/adapters/llm/HttpEmbedder.cpp
-  products/journal/routes.cpp)
-
-# Gym adapters: the Pg storage, the one wire boundary (JSON, for every client), the REST surface,
-# the tools an agent drives, the panel that drives those same tools from inside the app, and the
-# route seam.
-# They reach Drogon + libpqxx through windmill_platform (linked PUBLIC by the core lib above).
-target_sources(windmill_gym PRIVATE
-  products/gym/adapters/json/HistoryJson.cpp
-  products/gym/adapters/json/GymJson.cpp
-  products/gym/adapters/postgres/PgLogHistory.cpp
-  products/gym/adapters/postgres/PgLogRepository.cpp
-  products/gym/adapters/postgres/PgCatalogRepository.cpp
-  products/gym/adapters/postgres/PgProgramRepository.cpp
-  products/gym/adapters/postgres/PgPreferencesRepository.cpp
-  products/gym/adapters/postgres/PgNotesRepository.cpp
-  products/gym/adapters/postgres/PgBodyweightRepository.cpp
-  products/gym/adapters/http/GymSchema.cpp
-  products/gym/adapters/http/TrainingHistoryApi.cpp
-  products/gym/adapters/http/TrainingApi.cpp
-  products/gym/adapters/http/CatalogApi.cpp
-  products/gym/adapters/http/ProgramApi.cpp
-  products/gym/adapters/http/PreferencesApi.cpp
-  products/gym/adapters/http/NotesApi.cpp
-  products/gym/adapters/http/BodyweightApi.cpp
-  products/gym/adapters/mcp/GymTools.cpp
-  products/gym/adapters/mcp/GymToolCatalog.cpp
-  products/gym/routes.cpp)
-
-# One process serves REST, the sync engine and MCP. main.cpp is the
-# composition root: it builds platform + roadmap singletons, mounts the shared MCP endpoint, and
-# calls roadmap::registerRoutes for the product half (products/roadmap/routes.h).
 add_executable(windmill_server platform/infra/main.cpp)
-target_link_libraries(windmill_server PRIVATE windmill_roadmap windmill_product_sync)
+target_link_libraries(windmill_server PRIVATE windmill_platform)
 
-add_executable(windmill_rotate_sync_epoch platform/infra/rotate_sync_epoch.cpp)
-target_link_libraries(windmill_rotate_sync_epoch PRIVATE windmill_platform)
-
-# Rewrites every alive scope's digest from its feed after a registry change that dropped or renamed a lattice field.
-add_executable(windmill_resum_sync_digests platform/infra/resum_sync_digests.cpp)
-target_link_libraries(windmill_resum_sync_digests PRIVATE windmill_product_sync)
-
-# Counts how the pointers between existing roadmap trees meet one owned subtree per step, and the engine's roadmaps by
-# owner and visibility and its pointers alive with no `opens`; it reads and never writes.
-add_executable(windmill_subtree_inventory platform/infra/subtree_inventory.cpp)
-target_link_libraries(windmill_subtree_inventory PRIVATE windmill_roadmap)
-
-# Seeds the public demo into the engine on a database that does not hold it (products/roadmap/adoption/README.md).
-add_executable(windmill_roadmap_seed_demo platform/infra/roadmap_seed_demo.cpp)
-target_link_libraries(windmill_roadmap_seed_demo PRIVATE windmill_product_sync)
-
-# The real composition with a harness-controlled clock; never copied to the runtime image.
-add_executable(windmill_server_test_clock platform/infra/main.cpp)
-target_compile_definitions(windmill_server_test_clock PRIVATE WM_TEST_CLOCK=1)
-target_link_libraries(windmill_server_test_clock PRIVATE windmill_roadmap windmill_product_sync)
-
-find_package(Python3 COMPONENTS Interpreter REQUIRED)
-# One binary links the platform and every product, so no two files define a class under one qualified name.
-add_test(NAME one_definition COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/test/one_definition_test.py)
-# Every file that writes a LOG_ line is one privacySafeLogBody keeps the lines of, and no other is.
-add_test(NAME log_sources COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/test/platform/adapters/http/log_sources_test.py)
-add_test(NAME sync_epoch COMMAND ${Python3_EXECUTABLE}
-  ${CMAKE_SOURCE_DIR}/test/platform/infra/sync_epoch_test.py $<TARGET_FILE:windmill_rotate_sync_epoch>)
-set_tests_properties(sync_epoch PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
-add_test(NAME subtree_inventory COMMAND ${Python3_EXECUTABLE}
-  ${CMAKE_SOURCE_DIR}/test/platform/infra/subtree_inventory_test.py $<TARGET_FILE:windmill_subtree_inventory>
-  ${CMAKE_SOURCE_DIR}/db/schema.sql)
-set_tests_properties(subtree_inventory PROPERTIES TIMEOUT 120)
-# The demo seeder (products/roadmap/adoption/README.md); its Postgres cases build databases of their own beside
-# DATABASE_URL's, under WM_PG_TEST.
-add_test(NAME roadmap_seed_demo COMMAND ${Python3_EXECUTABLE}
-  ${CMAKE_SOURCE_DIR}/test/platform/infra/roadmap_seed_demo_test.py $<TARGET_FILE:windmill_roadmap_seed_demo>
-  ${CMAKE_SOURCE_DIR}/db/schema.sql)
-set_tests_properties(roadmap_seed_demo PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
-# The real server told to stop, under WM_PG_TEST: its exit code, the deadline it exits by, and what it took after the
-# signal (deploy/README.md, "What a deploy does to the running server").
-add_test(NAME server_stop COMMAND ${Python3_EXECUTABLE}
-  ${CMAKE_SOURCE_DIR}/test/platform/infra/server_stop_test.py $<TARGET_FILE:windmill_server>)
-set_tests_properties(server_stop PROPERTIES TIMEOUT 900 RUN_SERIAL TRUE)
-# The real server, under WM_PG_TEST: the routes and the socket roadmap's own sync served answer 410
-# `client-update-required` (roadmap-on-the-engine.md §8.3), and the routes the move keeps do not.
-add_test(NAME retired_routes COMMAND ${Python3_EXECUTABLE}
-  ${CMAKE_SOURCE_DIR}/test/platform/infra/retired_routes_test.py $<TARGET_FILE:windmill_server>)
-set_tests_properties(retired_routes PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
-# The real server with its internal listener on, under WM_PG_TEST: a door's request without the secret is answered
-# before CORS, the rate limiter or a write's observation reads it, and each listener serves its own paths alone
-# (roadmap-service.md §8.5).
-add_test(NAME internal_listener COMMAND ${Python3_EXECUTABLE}
-  ${CMAKE_SOURCE_DIR}/test/platform/infra/internal_listener_test.py $<TARGET_FILE:windmill_server>)
-set_tests_properties(internal_listener PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
-# The real server with a product service configured, under WM_PG_TEST: a sign-out owes the service its session's
-# revocation, called with the service's secret until a 204 acknowledges it, across a restart (roadmap-service.md §8.5).
-add_test(NAME service_calls COMMAND ${Python3_EXECUTABLE}
-  ${CMAKE_SOURCE_DIR}/test/platform/infra/service_calls_test.py $<TARGET_FILE:windmill_server>)
-set_tests_properties(service_calls PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
-# The real server started with the product services' settings unset, in part, whole or equal, and, under WM_PG_TEST, with
-# its sync engine stopped for gym and journal (RUNNING.md §4).
-add_test(NAME service_settings COMMAND ${Python3_EXECUTABLE}
-  ${CMAKE_SOURCE_DIR}/test/platform/infra/service_settings_test.py $<TARGET_FILE:windmill_server>)
-set_tests_properties(service_settings PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
-# The real server with Sign in with Apple's settings malformed, which refuses to start naming the variable, and under
-# WM_PG_TEST unset or in part, which starts and says in one line which is unset (AUTH.md, Apple's tokens).
-add_test(NAME apple_settings COMMAND ${Python3_EXECUTABLE}
-  ${CMAKE_SOURCE_DIR}/test/platform/infra/apple_settings_test.py $<TARGET_FILE:windmill_server>)
-set_tests_properties(apple_settings PROPERTIES TIMEOUT 600)
-add_test(NAME auth_differential COMMAND ${Python3_EXECUTABLE}
-  ${CMAKE_SOURCE_DIR}/test/e2e/auth_differential_test.py)
-add_test(NAME gym_http COMMAND ${Python3_EXECUTABLE}
-  -m unittest -v gym_http_test)
-set_tests_properties(gym_http PROPERTIES
-  WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/test/e2e"
-  ENVIRONMENT "WM_API_CONTRACT_DIR=${WM_API_CONTRACT_DIR}")
-# deploy-production.sh against a modeled Docker host: promotion, the kept database password, Caddy's proof and refusals.
-add_test(NAME deploy_production COMMAND ${Python3_EXECUTABLE}
-  ${CMAKE_SOURCE_DIR}/test/deploy/deploy_production_test.py DeployProductionTest)
-
-# The same server with the sync engine over the probe product (db/probe.sql): the test and dev stack's
-# server, never the image's. main.cpp refuses to start it where WINDMILL_APP_URL is https.
-add_executable(windmill_server_probe platform/infra/main.cpp)
-target_compile_definitions(windmill_server_probe PRIVATE WM_SYNC_PROBE=1)
-target_link_libraries(windmill_server_probe PRIVATE windmill_roadmap windmill_probe windmill_product_sync)
-
-# A process that logs as a tool process does, for the log's lifecycle at stdin's end, a fatal signal and a stalled stderr.
-add_executable(windmill_log_lifecycle_probe test/platform/adapters/sentry/log_lifecycle_probe.cpp)
-target_link_libraries(windmill_log_lifecycle_probe PRIVATE windmill_platform)
-add_test(NAME log_lifecycle COMMAND ${Python3_EXECUTABLE}
-  ${CMAKE_SOURCE_DIR}/test/platform/adapters/sentry/log_lifecycle_test.py $<TARGET_FILE:windmill_log_lifecycle_probe>)
-
-add_executable(windmill_mcp_tests
-  test/http_main.cpp
-  test/platform/adapters/mcp/McpServerTest.cpp
-  test/platform/adapters/mcp/McpHttpEndpointTest.cpp
-  test/platform/adapters/mcp/CompositeToolHostTest.cpp
-  test/platform/adapters/mcp/ToolAnnotationsTest.cpp
-  test/products/roadmap/adapters/mcp/ToolErrorContractTest.cpp
-  test/products/roadmap/adapters/mcp/WireCorpusTest.cpp
-  test/products/roadmap/adapters/mcp/DoorToolsTest.cpp
-  test/products/gym/adapters/mcp/GymToolsTest.cpp
-  test/products/gym/adapters/mcp/CatalogContractTest.cpp
-  test/products/gym/adapters/mcp/AbilitiesCorpusTest.cpp)
-# Both products' tool surfaces link here: the gym suite pins its own catalog AND that no gym name
-# collides with a roadmap one, which is the difference between a boot failure and a green suite. Its
-# write cases run on the real gym door, which takes the product catalog the server seals.
-target_link_libraries(windmill_mcp_tests PRIVATE windmill_roadmap windmill_product_sync windmill_probe)
-# Roadmap's MCP transcript (WireCorpusTest) is contract data the server replays byte for byte; its path is handed in so
-# the replay finds it, and a regeneration writes it, from any build tree.
-target_compile_definitions(windmill_mcp_tests PRIVATE
-  WM_ROADMAP_MCP_TRANSCRIPT="${WM_API_CONTRACT_DIR}/roadmap/mcp/transcript.jsonl"
-  WM_SCHEMA_SQL="${CMAKE_SOURCE_DIR}/db/schema.sql"
-  WM_GYM_ABILITIES_3_DIR="${WM_API_CONTRACT_DIR}/gym/abilities-3")
-add_test(NAME mcp COMMAND windmill_mcp_tests)
-
-# The probe's Postgres adapter and the dev stack's endpoints, on the probe library (never linked into windmill_server).
-target_sources(windmill_probe PRIVATE
-  products/probe/adapters/postgres/PgProbe.cpp
-  products/probe/adapters/http/DevApi.cpp)
-
-# The sync engine over Postgres alone, so `ctest -R sync` runs it without every product's Pg suite. Its
-# cases use WM_SYNC_DATABASE_URL, isolated from the REST adapters' DATABASE_URL, with schema.sql and
-# probe.sql applied. They skip unless WM_PG_TEST is set.
-add_executable(windmill_sync_tests
-  test/http_main.cpp
-  test/platform/adapters/http/SyncApiTest.cpp
-  test/platform/adapters/postgres/PgSyncCorpusTest.cpp
-  test/platform/adapters/postgres/PgSyncStoreTest.cpp
-  test/platform/adapters/postgres/PgAdmissionConcurrencyTest.cpp
-  test/platform/adapters/postgres/PgIdClaimsTest.cpp
-  test/platform/adapters/postgres/PgStrangersTest.cpp
-  test/platform/adapters/postgres/PgAccountErasureTest.cpp
-  test/platform/adapters/postgres/PgPullSnapshotTest.cpp
-  test/platform/adapters/postgres/PgDigestResumTest.cpp
-  test/products/probe/adapters/postgres/PgProbeTest.cpp
-  test/products/gym/sync/PgGymTest.cpp
-  test/products/journal/sync/PgJournalTest.cpp
-  test/products/roadmap/sync/PgRoadmapTest.cpp
-  test/products/roadmap/application/RoadmapDoorPgTest.cpp)
-target_link_libraries(windmill_sync_tests PRIVATE windmill_probe windmill_product_sync)
-target_compile_definitions(windmill_sync_tests PRIVATE
-  WM_SYNC_CONTRACT_DIR="${WM_API_CONTRACT_DIR}/sync"
-  WM_PG_TEST_URL_ENV="WM_SYNC_DATABASE_URL")
-add_test(NAME sync COMMAND windmill_sync_tests)
-add_test(NAME sync_composition COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/test/platform/domain/sync/composition_test.cmake)
-
-# Opt-in request timings over the isolated scale database; never linked into a server or run by ctest.
-add_executable(windmill_sync_scale EXCLUDE_FROM_ALL test/platform/adapters/postgres/SyncScaleBenchmarks.cpp)
-target_link_libraries(windmill_sync_scale PRIVATE windmill_probe windmill_product_sync)
-target_compile_definitions(windmill_sync_scale PRIVATE WM_PG_TEST_URL_ENV="WM_SCALE_DATABASE_URL" WM_SCALE_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
+add_executable(windmill_domain_tests
+  test/main.cpp
+  test/platform/ai_consent/AiConsentTest.cpp
+  test/platform/ai_consent/AnswerAiFeatureTest.cpp
+  test/platform/domain/CredentialsTest.cpp
+  test/platform/domain/ToolScopeTest.cpp
+  test/platform/domain/AuthTest.cpp
+  test/platform/domain/AppleTicketTest.cpp
+  test/platform/domain/OAuthTest.cpp
+  test/platform/subscriptions/FeedTest.cpp
+  test/platform/subscriptions/PeriodGrantsTest.cpp
+  test/platform/subscriptions/WindmillOneTest.cpp
+  test/platform/application/AuthServiceTest.cpp
+  test/platform/application/AppleLinkingTest.cpp
+  test/platform/application/EntitlementsTest.cpp
+  test/platform/application/OAuthServiceTest.cpp
+  test/platform/application/McpKeyServiceTest.cpp
+  test/platform/application/WorkerPoolTest.cpp
+  test/platform/application/ObservabilityLifetimeTest.cpp
+  test/platform/application/ProcessStopTest.cpp)
+target_link_libraries(windmill_domain_tests PRIVATE windmill_platform)
+target_compile_definitions(windmill_domain_tests PRIVATE
+  WM_CREDENTIALS_CORPUS="${WM_API_CONTRACT_DIR}/sync/corpus/envelope/credentials.json"
+  WM_SUBSCRIPTIONS_CONTRACT_DIR="${WM_API_CONTRACT_DIR}/subscriptions")
 
 add_executable(windmill_adapters_tests
   test/http_main.cpp
@@ -670,11 +166,9 @@ add_executable(windmill_adapters_tests
   test/platform/adapters/http/OAuthApiTest.cpp
   test/platform/adapters/http/McpKeyApiTest.cpp
   test/platform/adapters/http/InternalDoorsTest.cpp
-  test/platform/adapters/http/SyncStopTest.cpp
   test/platform/ai_passes/AiPassesTest.cpp
   test/platform/ai_passes/AiPassApiTest.cpp
   test/platform/ai_service/AiGrantsClientTest.cpp
-  test/platform/ai_service/AiServiceClientTest.cpp
   test/platform/product_services/PgOwedCallsTest.cpp
   test/platform/product_services/PgSeveralServicesTest.cpp
   test/platform/product_services/OwedCallsTest.cpp
@@ -690,8 +184,8 @@ add_executable(windmill_adapters_tests
   test/platform/subscriptions/SubscriptionServiceClientTest.cpp
   test/platform/subscriptions/UnbindSweepTest.cpp
   test/platform/application/AppleRevokeSweepTest.cpp
+  test/platform/application/RetentionSweepTest.cpp
   test/platform/adapters/json/JsonTextTest.cpp
-  test/platform/adapters/json/JsonSchemaTest.cpp
   test/platform/adapters/http/EventsApiTest.cpp
   test/platform/adapters/http/FeedbackApiTest.cpp
   test/platform/adapters/http/RateLimiterTest.cpp
@@ -700,72 +194,26 @@ add_executable(windmill_adapters_tests
   test/platform/application/ServerEventResenderTest.cpp
   test/platform/adapters/http/WriteRoutesTest.cpp
   test/platform/adapters/http/AccessLogTest.cpp
-  test/platform/adapters/ws/SyncSocketTest.cpp
   test/platform/adapters/http/LogFormatTest.cpp
   test/third_party/drogon/PatchesTest.cpp
   test/platform/adapters/crypto/OpenSslTokenGeneratorTest.cpp
   test/platform/adapters/crypto/SecretSealTest.cpp
   test/platform/adapters/email/ResendEmailSenderTest.cpp
-  test/platform/adapters/email/ResendSignatureTest.cpp
-  test/platform/adapters/email/ResendWebhookApiTest.cpp
   test/platform/adapters/oidc/AppleOAuthClientTest.cpp
   test/platform/adapters/oidc/IdTokenTest.cpp
   test/platform/adapters/sentry/LogTeeTest.cpp
-  test/platform/adapters/sentry/ObservedToolTest.cpp
   test/platform/adapters/amplitude/AmplitudeClientTest.cpp
   test/platform/adapters/postgres/PgAuthRepositoryTest.cpp
   test/platform/adapters/postgres/PgAccountClosureTest.cpp
   test/platform/adapters/postgres/PgMcpKeyRepositoryTest.cpp
   test/platform/adapters/postgres/PgOAuthRepositoryTest.cpp
   test/platform/adapters/postgres/PgAppleLinkingTest.cpp
-  test/platform/adapters/postgres/PgPoolTest.cpp
-  test/products/roadmap/adapters/json/TreeJsonTest.cpp
-  test/products/roadmap/adapters/json/CommandJsonTest.cpp
-  test/products/roadmap/adapters/postgres/PgOpLogTest.cpp
-  test/products/roadmap/adapters/postgres/PgReminderRepositoryTest.cpp
-  test/products/roadmap/adapters/http/TreeApiTest.cpp
-  test/products/roadmap/adapters/http/SharePageApiTest.cpp
-  test/products/roadmap/adapters/http/GalleryApiTest.cpp
-  test/products/roadmap/adapters/http/EngineReadsApiTest.cpp
-  test/products/roadmap/adapters/http/OgImageApiTest.cpp
-  test/products/roadmap/adapters/http/OgVideoApiTest.cpp
-  test/products/roadmap/adapters/http/RemindersApiTest.cpp
-  test/products/roadmap/RoutesTest.cpp
-  test/products/journal/adapters/http/JournalApiTest.cpp
-  test/products/journal/adapters/http/NudgeApiTest.cpp
-  test/products/journal/adapters/http/EchoApiTest.cpp
-  test/products/journal/adapters/llm/AiServiceCuratorTest.cpp
-  test/products/journal/adapters/llm/AiServiceSegmenterTest.cpp
-  test/products/journal/adapters/postgres/PgJournalRepositoryTest.cpp
-  test/products/journal/adapters/postgres/PgEchoRepositoryTest.cpp
-  test/products/gym/sync/GymTrainingDoorTest.cpp
-  test/products/gym/sync/GymRecordDoorTest.cpp
-  test/products/gym/adapters/http/GymSchemaTest.cpp
-  test/products/gym/adapters/http/GymDoorApiTest.cpp
-  test/products/gym/adapters/http/TrainingApiTest.cpp
-  test/products/gym/adapters/http/CatalogApiTest.cpp
-  test/products/gym/adapters/http/ProgramApiTest.cpp
-  test/products/gym/adapters/http/PreferencesApiTest.cpp
-  test/products/gym/adapters/http/NotesApiTest.cpp
-  test/products/gym/adapters/http/BodyweightApiTest.cpp
-  test/products/gym/application/TrainingServiceTest.cpp
-  test/products/gym/application/TrainingReadsCorpusTest.cpp
-  test/products/gym/sync/GymProgramDoorTest.cpp
-  test/products/gym/sync/GymCatalogDoorTest.cpp
-  test/products/gym/sync/GymNotesDoorTest.cpp
-  test/products/gym/adapters/postgres/PgLogHistoryTest.cpp
-  test/products/gym/adapters/postgres/PgLogRepositoryTest.cpp
-  test/products/gym/adapters/postgres/PgCatalogRepositoryTest.cpp
-  test/products/gym/adapters/postgres/PgProgramRepositoryTest.cpp
-  test/products/gym/adapters/postgres/PgPreferencesRepositoryTest.cpp
-  test/products/gym/adapters/postgres/PgNotesRepositoryTest.cpp
-  test/products/gym/adapters/postgres/PgBodyweightRepositoryTest.cpp)
-target_link_libraries(windmill_adapters_tests PRIVATE windmill_roadmap windmill_product_sync windmill_probe)
-# The gym door harness re-plants the catalog seed exactly as the schema writes it.
-target_compile_definitions(windmill_adapters_tests PRIVATE WM_API_CONTRACT_DIR="${WM_API_CONTRACT_DIR}" WM_SCHEMA_SQL="${CMAKE_SOURCE_DIR}/db/schema.sql"
-  WM_GYM_DOMAIN_DIR="${WM_API_CONTRACT_DIR}/gym/domain"
+  test/platform/adapters/postgres/PgPoolTest.cpp)
+target_link_libraries(windmill_adapters_tests PRIVATE windmill_platform)
+target_compile_definitions(windmill_adapters_tests PRIVATE
+  WM_API_CONTRACT_DIR="${WM_API_CONTRACT_DIR}"
+  WM_SCHEMA_SQL="${CMAKE_SOURCE_DIR}/db/schema.sql"
   WM_SUBSCRIPTIONS_CONTRACT_DIR="${WM_API_CONTRACT_DIR}/subscriptions")
-add_test(NAME adapters COMMAND windmill_adapters_tests)
 
 # The grants paid periods owe the AI service, over Postgres under WM_PG_TEST: followed into period_grants and brought by
 # the grant sweep to a model of the service's ledger, or to the ledger of the windmill-ai WM_AI_GRANTS_URL names
@@ -778,11 +226,72 @@ target_link_libraries(windmill_period_grants_tests PRIVATE windmill_platform)
 target_compile_definitions(windmill_period_grants_tests PRIVATE
   WM_SUBSCRIPTIONS_CONTRACT_DIR="${WM_API_CONTRACT_DIR}/subscriptions"
   WM_AI_GRANTS_ALLOCATION="${WM_API_CONTRACT_DIR}/ai/grants/allocation.json")
-add_test(NAME period_grants COMMAND windmill_period_grants_tests)
 
 # CarriedHttpAnswer's contract, in a process of its own: its last case stops the framework, as a server's stop does.
 add_executable(windmill_carried_answer_tests
   test/http_main.cpp
   test/platform/adapters/http/CarriedHttpAnswerTest.cpp)
 target_link_libraries(windmill_carried_answer_tests PRIVATE windmill_platform)
+
+# A process that logs as the server does, for the log's lifecycle at stdin's end, a fatal signal and a stalled stdout.
+add_executable(windmill_log_lifecycle_probe test/platform/adapters/sentry/log_lifecycle_probe.cpp)
+target_link_libraries(windmill_log_lifecycle_probe PRIVATE windmill_platform)
+
+enable_testing()
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+
+add_test(NAME domain COMMAND windmill_domain_tests)
+add_test(NAME adapters COMMAND windmill_adapters_tests)
+add_test(NAME period_grants COMMAND windmill_period_grants_tests)
 add_test(NAME carried_answer COMMAND windmill_carried_answer_tests)
+add_test(NAME log_lifecycle COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/platform/adapters/sentry/log_lifecycle_test.py $<TARGET_FILE:windmill_log_lifecycle_probe>)
+
+# One binary links every file, so no two of them define a class under one qualified name.
+add_test(NAME one_definition COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/test/one_definition_test.py)
+# Every file that writes a LOG_ line is one privacySafeLogBody keeps the lines of, and no other is.
+add_test(NAME log_sources COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/test/platform/adapters/http/log_sources_test.py)
+
+# The production edge forwards every credential line as received: its Caddyfile rewrites none of them.
+add_test(NAME deploy COMMAND ${CMAKE_COMMAND} -DCADDYFILE=${CMAKE_SOURCE_DIR}/deploy/Caddyfile
+                             -P ${CMAKE_SOURCE_DIR}/test/deploy/caddyfile_forwards_credentials.cmake)
+# The time a deploy gives the server to stop is longer than the server may take (deploy/README.md).
+add_test(NAME deploy_stop_grace COMMAND ${CMAKE_COMMAND} -DCOMPOSE=${CMAKE_SOURCE_DIR}/deploy/docker-compose.yml
+                                        -DSTOP=${CMAKE_SOURCE_DIR}/platform/application/ProcessStop.h
+                                        -P ${CMAKE_SOURCE_DIR}/test/deploy/server_stop_grace_covers_the_stop_budget.cmake)
+# deploy-production.sh against a modeled Docker host, a class of cases at a time so they run side by side: promotion, the
+# kept database password, Caddy's proof and refusals, then each service beside the backend.
+add_test(NAME deploy_backend COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/deploy/deploy_production_test.py DeployBackendTest)
+add_test(NAME deploy_ai COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/deploy/deploy_production_test.py DeployAiTest)
+add_test(NAME deploy_analytics COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/deploy/deploy_production_test.py DeployAnalyticsTest)
+add_test(NAME deploy_products COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/deploy/deploy_production_test.py DeployProductsTest)
+
+# The real server told to stop, under WM_PG_TEST: its exit code, the deadline it exits by, and what it took after the
+# signal (deploy/README.md, "What a deploy does to the running server").
+add_test(NAME server_stop COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/platform/infra/server_stop_test.py $<TARGET_FILE:windmill_server>)
+set_tests_properties(server_stop PROPERTIES TIMEOUT 900 RUN_SERIAL TRUE)
+# The real server with its internal listener on, under WM_PG_TEST: a door's request without the secret is answered
+# before CORS, the rate limiter or a write's observation reads it, and each listener serves its own paths alone
+# (roadmap-service.md §8.5).
+add_test(NAME internal_listener COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/platform/infra/internal_listener_test.py $<TARGET_FILE:windmill_server>)
+set_tests_properties(internal_listener PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
+# The real server with a product service configured, under WM_PG_TEST: a sign-out owes the service its session's
+# revocation, called with the service's secret until a 204 acknowledges it, across a restart (roadmap-service.md §8.5).
+add_test(NAME service_calls COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/platform/infra/service_calls_test.py $<TARGET_FILE:windmill_server>)
+set_tests_properties(service_calls PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
+# The real server started with the product services' settings unset, in part, whole or equal.
+add_test(NAME service_settings COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/platform/infra/service_settings_test.py $<TARGET_FILE:windmill_server>)
+set_tests_properties(service_settings PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
+# The real server with Sign in with Apple's settings malformed, which refuses to start naming the variable, and under
+# WM_PG_TEST unset or in part, which starts and says in one line which is unset (AUTH.md, Apple's tokens).
+add_test(NAME apple_settings COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/platform/infra/apple_settings_test.py $<TARGET_FILE:windmill_server>)
+set_tests_properties(apple_settings PROPERTIES TIMEOUT 600)

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { GymProduct } from '../../../../../../packages/api-contract/sync/reference/gym/product.js';
 import { Catalog } from '../../../../../src/platform/domain-kit/abilities.js';
-import { registry } from '../../../../../src/platform/sync/schema.js';
+import { registry } from '../../../../../src/products/gym/registry.js';
 import { Note } from '../../../../../src/products/gym/domain/notes.js';
 import { CoachMessage } from '../../../../../src/products/gym/domain/coach/conversation.js';
 import { AbilityRequest, RecordShareCall, RunAbility } from '../../../../../src/products/gym/domain/coach/runAbility.js';

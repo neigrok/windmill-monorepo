@@ -2,9 +2,8 @@
 // held entries, `stored` does not. Texts are plain strings; command predictions may overlay serials.
 // `except` leaves out the deltas a commit retires or folds with a retire (§7.1 step 4).
 
-import { declaredDelta } from '../core/conform.js';
 import { joinRecord } from '../core/merge.js';
-import { isVisible, latticeOf, recordKey } from '../core/rows.js';
+import { declaredDelta, isVisible, latticeOf, recordKey } from '../core/rows.js';
 import { effectsOf } from './projections.js';
 
 const PENDING = new Set(['ready', 'sent', 'acked']);

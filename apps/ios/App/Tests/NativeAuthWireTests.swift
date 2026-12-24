@@ -39,7 +39,7 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
     AuthWireProtocol.state.withLock { $0 = AuthWireProtocol.State(stalled: true) }
     let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [AuthWireProtocol.self]
     let auth = NativeAuth(baseURL: URL(string: "https://auth.invalid")!, session: URLSession(configuration: config))
-    let model = try LineageFlowTests().fixture(JournalModelTransport(), auth: auth)
+    let model = try LineageFlowTests().fixture(ModelBackend(), auth: auth)
     model.sheet = .address; model.email = "offline@example.com"
     model.performAuthentication { await model.sendCode() }
     let first = try #require(model.authTask)
@@ -62,7 +62,7 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
     config.protocolClasses = [AuthWireProtocol.self]
     config.timeoutIntervalForResource = cancel ? 10 : 0.05
     let auth = NativeAuth(baseURL: URL(string: "https://auth.invalid")!, session: URLSession(configuration: config))
-    let model = try LineageFlowTests().fixture(JournalModelTransport(), auth: auth)
+    let model = try LineageFlowTests().fixture(ModelBackend(), auth: auth)
     model.sheet = .address; model.email = "private-marker@example.com"
     let started = ContinuousClock.now
     let request = Task { await model.sendCode() }
@@ -90,6 +90,7 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
 
   @Test func pastedLinkAndTokenUseNativeBearerDoorAndPreserveExpiryRefusal() async throws {
     let wire = auth(replies: [(200, #"{"user":{"id":"account","email":"sam@example.com"},"session":"native-secret"}"#), (410, #"{"code":"expired","error":"That link has expired","detail":"Links work once and last 15 minutes."}"#)])
+    #expect(try NativeAuth.linkToken(" https://windmill.works/#/auth?token=abc_123 ") == "abc_123")
     #expect(try NativeAuth.linkToken(" https://windmill.works/auth/verify?token=abc_123 ") == "abc_123")
     #expect(try NativeAuth.linkToken("abc-123") == "abc-123")
     #expect(throws: AppFailure.self) { try NativeAuth.linkToken("https://windmill.works/?email=private") }
@@ -149,7 +150,7 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
   }
 
   @Test func a426AtSignInIsTheUpdateRefusalAndNeverASentryIssue() async throws {
-    let server = JournalModelTransport(), recorder = TelemetryRecorder()
+    let server = ModelBackend(), recorder = TelemetryRecorder()
     let wire = auth(replies: [(426, #"{"error":"Upgrade Required"}"#)], telemetry: recorder)
     await #expect(throws: AuthRefusal.updateRequired) { _ = try await wire.verifyCode(email: "sam@example.com", code: "482913") }
     #expect(recorder.entries.withLock { $0.map(\.name) } == ["api_request_failed"])
@@ -161,16 +162,16 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
   }
 
   @Test(arguments: ["true", "\"true\"", "null"]) func legacyCreatedAppleSessionIsRefusedBeforeEngineOrAdoption(created: String) async throws {
-    let server = JournalModelTransport(), recorder = TelemetryRecorder()
+    let server = ModelBackend(), recorder = TelemetryRecorder()
     let wire = auth(replies: [(200, "{\"user\":{\"id\":\"legacy-account\",\"email\":\"relay@privaterelay.appleid.com\",\"name\":\"Sam\"},\"session\":\"legacy-secret\",\"created\":\(created)}")], telemetry: recorder)
     let model = try LineageFlowTests().fixture(server)
     model.journal.type("Keep this local page"); model.journal.done(); model.sheet = .keep
-    let before = server.state.withLock { $0.server.state }
+    let before = server.state.withLock(\.tables)
     await model.authenticateApple { token in try await wire.apple(identityToken: "identity-secret", nonce: "nonce", authorizationCode: nil, name: "Sam", token: token) }
     #expect(model.account == nil && model.pendingSignIn == nil && model.signInSession == nil && model.sheet == .keep)
     #expect(model.appleTicket == nil && model.journal.document.body == "Keep this local page" && model.error != nil)
     #expect(try model.runtime!.replicas.primary.store.read { try $0.device().meta.pendingSignIn } == nil)
-    #expect(server.state.withLock { $0.server.state == before && $0.sessions.isEmpty && $0.appleDoors.isEmpty })
+    #expect(server.state.withLock { $0.tables == before && $0.sessions.isEmpty && $0.appleDoors.isEmpty })
     #expect(recorder.entries.withLock { !$0.isEmpty && !$0.contains { $0.properties.values.contains { $0.contains("secret") } } })
   }
 
@@ -195,7 +196,7 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
   }
 
   @Test func restoredPausedAccountWithoutEmailVerifiesIDBeforeBearerAttach() async throws {
-    let server = JournalModelTransport(), owner = server.identity(email: "sam@example.com")
+    let server = ModelBackend(), owner = server.identity(email: "sam@example.com")
     let wire = auth(replies: [
       (200, #"{"appleTicket":"memory-ticket","expiresAt":1990000000000}"#),
       (200, "{}"),
@@ -209,7 +210,7 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
     let runtime = try #require(original.runtime)
     try server.revoke(owner.token); await runtime.replicas.start()
     original.preferences.removeObject(forKey: "accountEmail:\(owner.account)")
-    let model = try AppModel(runner: runtime.runner, preferences: original.preferences, runtime: runtime)
+    let model = try AppModel(runtime: runtime, preferences: original.preferences)
     let replica = try runtime.replicas.primary.store.read { try $0.device().activeReplica.meta.replica }
     #expect(model.authPaused && model.accountEmail.isEmpty)
     model.sheet = .you

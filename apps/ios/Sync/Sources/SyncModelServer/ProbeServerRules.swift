@@ -66,10 +66,6 @@ public struct ProbeServerRules: ServerRules {
       .map { PlannedDelta.serverDelete($0.key, born: $0.lattice.born) }
   }
 
-  public func keptRevisions(_ revisions: [Revision]) -> [Revision] {
-    Revision.latestOfEachField(revisions)
-  }
-
   // MARK: - Commands
 
   func start(_ command: CheckedCommand, in context: RuleContext) throws(Refusal) -> CommandOutcome {

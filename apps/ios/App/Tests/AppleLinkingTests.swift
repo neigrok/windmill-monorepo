@@ -7,7 +7,7 @@ import Synchronization
 @testable import Windmill
 
 @Suite @MainActor struct AppleLinkingTests {
-  func fixture(_ server: JournalModelTransport, authRetryNow: @escaping () -> Date = Date.init) throws -> AppModel {
+  func fixture(_ server: ModelBackend, authRetryNow: @escaping () -> Date = Date.init) throws -> AppModel {
     try LineageFlowTests().fixture(server, authRetryNow: authRetryNow)
   }
 
@@ -63,13 +63,13 @@ import Synchronization
   }
 
   @Test func ticketCreatesNothingAndDismissalPreservesLocalWriting() async throws {
-    let server = JournalModelTransport(), model = try fixture(server)
+    let server = ModelBackend(), model = try fixture(server)
     model.journal.type("Local page"); model.journal.done(); model.sheet = .keep
-    let before = server.state.withLock { $0.server.state }
+    let before = server.state.withLock(\.tables)
     await model.authenticateApple { [auth = model.runtime!.auth] token in try auth.authorizeFakeApple(token: token) }
     #expect(model.sheet == .appleQuestion && model.account == nil && model.signInSession == nil)
     #expect(model.appleTicket != nil && model.journal.document.body == "Local page")
-    #expect(server.state.withLock { $0.emails.isEmpty && $0.sessions.isEmpty && $0.appleDoors.isEmpty && $0.server.state == before })
+    #expect(server.state.withLock { $0.emails.isEmpty && $0.sessions.isEmpty && $0.appleDoors.isEmpty && $0.tables == before })
     let ticket = try #require(model.appleTicket)
     #expect(!server.state.withLock { $0.tickets.keys.contains(ticket.secret) })
     model.closeAppleStep()
@@ -81,7 +81,7 @@ import Synchronization
   }
 
   @Test func createConsumesTicketAndAdoptsIntoEmptyAccount() async throws {
-    let server = JournalModelTransport(), model = try fixture(server)
+    let server = ModelBackend(), model = try fixture(server)
     model.journal.type("Local page"); model.journal.done(); model.sheet = .keep
     await model.authenticateApple { [auth = model.runtime!.auth] token in try auth.authorizeFakeApple(token: token) }
     let ticket = try #require(model.appleTicket)
@@ -92,7 +92,7 @@ import Synchronization
   }
 
   @Test(arguments: [true, false]) func linkingUsesReceiptThenExistingAdoption(add: Bool) async throws {
-    let server = JournalModelTransport(), existing = try fixture(server)
+    let server = ModelBackend(), existing = try fixture(server)
     try await existing.signIn(server.identity(email: "sam@example.com"))
     existing.journal.type("Account page"); existing.journal.done(); await existing.beginSignOut(); await existing.finishSignOut(.keep)
     let model = try fixture(server)
@@ -104,7 +104,7 @@ import Synchronization
     #expect(model.sheet == .appleAdded && model.account == nil && model.signInSession == nil)
     #expect(model.appleReceiptEmail == "sam@example.com" && model.appleTicket == nil && model.editorReadOnly)
     await verification.value
-    #expect(model.sheet == .adoption && model.adoptionCounts[.journal]?[Page.type] == 1)
+    #expect(model.sheet == .adoption && model.signedOutWork[.journal]?.counts[Page.type] == 1)
     #expect(model.adoptionAlertMessage == "This phone has 1 journal page from before you signed in. Your account already has journal pages. Add it, or discard it from this phone.")
     if !add {
       await model.press(.discard, asked: model.pendingAdoptions)
@@ -119,7 +119,7 @@ import Synchronization
   }
 
   @Test func refusalOrderNoAccountDoesNotCreateAndKeepsTicket() async throws {
-    let server = JournalModelTransport()
+    let server = ModelBackend()
     guard case .ticket(let ticket) = try server.apple(token: nil) else { Issue.record("Expected ticket"); return }
     try server.requestCode(email: "sam@icloud.com")
     #expect(throws: AuthRefusal.wrongCode) { try server.verifyCode(email: "sam@icloud.com", code: "123456", ticket: ticket) }
@@ -133,7 +133,7 @@ import Synchronization
 
   // 23e·A: wrong digits in Apple's linking code say so in their own words and keep the digits; no account is claimed missing.
   @Test func aWrongLinkingCodeKeepsItsDigitsAndSaysSo() async throws {
-    let server = JournalModelTransport(), model = try fixture(server)
+    let server = ModelBackend(), model = try fixture(server)
     model.journal.type("Local page"); model.journal.done(); model.sheet = .keep
     await model.authenticateApple { [auth = model.runtime!.auth] token in try auth.authorizeFakeApple(token: token) }
     model.useAppleAccount(); model.email = "sam@example.com"; await model.sendCode()
@@ -144,7 +144,7 @@ import Synchronization
 
   // 23b: only the email door says it also creates an account; the address Apple asks for opens one that exists.
   @Test func onlyTheEmailDoorSaysItAlsoCreatesAnAccount() throws {
-    let model = try fixture(JournalModelTransport())
+    let model = try fixture(ModelBackend())
     model.sheet = .address
     #expect(SignInSheet(model: model).addressNote == "New here? This also creates your account.")
     model.sheet = .appleAddress
@@ -152,13 +152,13 @@ import Synchronization
   }
 
   @Test func expiredTicketIsCheckedBeforeCodeAndIsNotReportable() async throws {
-    let server = JournalModelTransport(), recorder = TelemetryRecorder()
+    let server = ModelBackend(), recorder = TelemetryRecorder()
     let auth = NativeAuth(baseURL: nil, fake: server, telemetry: recorder)
     guard case .ticket(let ticket) = try auth.authorizeFakeApple() else { Issue.record("Expected ticket"); return }
     try server.requestCode(email: "sam@example.com")
     server.state.withLock { state in
       let digest = server.digest(ticket.secret), value = state.tickets[digest]!
-      state.tickets[digest] = JournalModelTransport.Ticket(subject: value.subject, email: value.email, expires: Date().addingTimeInterval(-1))
+      state.tickets[digest] = ModelBackend.Ticket(subject: value.subject, email: value.email, expires: Date().addingTimeInterval(-1))
     }
     do { _ = try await auth.verifyCode(email: "sam@example.com", code: "482913", appleTicket: ticket); Issue.record("Expired ticket accepted") }
     catch let failure as AuthRefusal { #expect(failure.code == "apple-ticket-expired") }
@@ -168,7 +168,7 @@ import Synchronization
   }
 
   @Test func offlineAndLocalExpiryRetainPagesAndNeverSignIn() async throws {
-    let server = JournalModelTransport(), model = try fixture(server)
+    let server = ModelBackend(), model = try fixture(server)
     model.journal.type("Local"); model.journal.done(); model.sheet = .keep
     await model.authenticateApple { _ in throw URLError(.notConnectedToInternet) }
     #expect(model.error == AuthRefusal.offline.message && model.sheet == .keep && model.appleTicket == nil && model.account == nil)
@@ -183,7 +183,7 @@ import Synchronization
   }
 
   @Test(arguments: [false, true]) func signedInAttachMovesOnlyEmptyOwner(withData: Bool) async throws {
-    let server = JournalModelTransport(), caller = server.identity(email: "sam@example.com"), owner = server.identity(email: "other@example.com")
+    let server = ModelBackend(), caller = server.identity(email: "sam@example.com"), owner = server.identity(email: "other@example.com")
     server.state.withLock {
       $0.appleDoors["fake-apple"] = owner.account
       if withData { $0.dataAccounts.insert(owner.account) }
@@ -202,7 +202,7 @@ import Synchronization
   }
 
   @Test func raceCannotMoveAnAlreadyBoundSubjectDuringCodeVerification() throws {
-    let server = JournalModelTransport()
+    let server = ModelBackend()
     guard case .ticket(let ticket) = try server.apple(token: nil) else { Issue.record("Expected ticket"); return }
     _ = server.identity(email: "sam@example.com"); let other = server.identity(email: "other@example.com")
     server.state.withLock { $0.appleDoors["fake-apple"] = other.account }
@@ -212,7 +212,7 @@ import Synchronization
   }
 
   @Test func subjectAndVerifiedEmailMatchesBypassQuestion() throws {
-    let server = JournalModelTransport(), existing = server.identity(email: "apple@example.com")
+    let server = ModelBackend(), existing = server.identity(email: "apple@example.com")
     guard case .signedIn(let emailMatch) = try server.apple(token: nil) else { Issue.record("Expected sign-in"); return }
     #expect(emailMatch.account == existing.account)
     server.state.withLock { $0.appleEmail = "different@privaterelay.appleid.com" }
@@ -223,7 +223,7 @@ import Synchronization
   // Sign in again closed while a verified sign-in still attaches Apple: You says the sign-in waits, and its Try again
   // attaches Apple and leaves You standing.
   @Test func signInAgainClosedBeforeAppleIsAttachedLeavesItToTryAgain() async throws {
-    let server = JournalModelTransport(), model = try fixture(server)
+    let server = ModelBackend(), model = try fixture(server)
     let identity = server.identity(email: "sam@example.com")
     try await model.signIn(identity)
     let runtime = try #require(model.runtime)
@@ -251,7 +251,7 @@ import Synchronization
   }
 
   @Test func pausedAccountSkipsQuestionWithItsAddressAndKeepsReplica() async throws {
-    let server = JournalModelTransport(), model = try fixture(server)
+    let server = ModelBackend(), model = try fixture(server)
     let identity = server.identity(email: "sam@example.com")
     try await model.signIn(identity); model.journal.type("Account writing"); model.journal.done()
     let runtime = try #require(model.runtime), replica = try runtime.replicas.primary.store.read { try $0.device().activeReplica.meta.replica }
@@ -269,7 +269,7 @@ import Synchronization
 
   // Account is one screen: reading its sign-in methods, linking Apple and removing it record no screen of their own.
   @Test func signInMethodsRecordNoScreenOfTheirOwn() async throws {
-    let server = JournalModelTransport(), recorder = TelemetryRecorder()
+    let server = ModelBackend(), recorder = TelemetryRecorder()
     let model = try LineageFlowTests().fixture(server, telemetry: recorder)
     try await model.signIn(server.identity(email: "sam@example.com"))
     model.sheet = .you; await model.loadSignInMethods()
@@ -297,7 +297,7 @@ import Synchronization
   }
 
   @Test(arguments: [false, true]) func authenticatedHelloFailureRetriesWithoutConsumedTicket(link: Bool) async throws {
-    let server = JournalModelTransport()
+    let server = ModelBackend()
     if link {
       let existing = try fixture(server)
       try await existing.signIn(server.identity(email: "sam@example.com"))
@@ -323,7 +323,7 @@ import Synchronization
     await model.retryAuthenticatedSignIn()
     #expect(model.pendingSignIn == nil && server.state.withLock { $0.sessions == sessions })
     if link {
-      #expect(model.sheet == .adoption && model.adoptionCounts[.journal]?[Page.type] == 1)
+      #expect(model.sheet == .adoption && model.signedOutWork[.journal]?.counts[Page.type] == 1)
       await model.adopt(.add, asked: model.pendingAdoptions)
     }
     #expect(model.account == (link ? "model-sam@example.com" : "model-apple@example.com") && model.sheet == nil)
@@ -332,14 +332,14 @@ import Synchronization
   }
 
   @Test func pendingEngineSignInRestoresAndTimerRecoversWithoutAuth() async throws {
-    let server = JournalModelTransport(), model = try fixture(server)
+    let server = ModelBackend(), model = try fixture(server)
     model.journal.type("Survives the failed hello"); model.journal.done(); model.sheet = .keep
     await model.authenticateApple { [auth = model.runtime!.auth] token in try auth.authorizeFakeApple(token: token) }
     server.state.withLock { $0.helloOnline = false }
     await model.createAppleAccount()
     let runtime = try #require(model.runtime), sessions = server.state.withLock { $0.sessions }
     let recorder = TelemetryRecorder()
-    let restored = try AppModel(runner: runtime.runner, preferences: model.preferences, runtime: runtime, telemetry: recorder)
+    let restored = try AppModel(runtime: runtime, preferences: model.preferences, telemetry: recorder)
     #expect(restored.pendingSignIn != nil && restored.sheet == .you && restored.appleTicket == nil)
     server.state.withLock { $0.helloOnline = true; $0.authOnline = false }
     await restored.start()
@@ -352,7 +352,7 @@ import Synchronization
   }
 
   @Test func lostRemovalResponseThen404ClearsStaleAppleRow() async throws {
-    let server = JournalModelTransport(), model = try fixture(server)
+    let server = ModelBackend(), model = try fixture(server)
     try await model.signIn(server.identity(email: "sam@example.com"))
     model.journal.type("Account page"); model.journal.done(); model.sheet = .you
     await model.authenticateApple { [auth = model.runtime!.auth] token in try auth.authorizeFakeApple(token: token) }

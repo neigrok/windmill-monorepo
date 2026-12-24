@@ -91,6 +91,11 @@ impl Admitted {
         }
     }
 
+    // Whether its replica sends the intent again.
+    pub fn is_recovered(&self) -> bool {
+        RefusalCode::RECOVERED.iter().any(|code| code.name() == self.code())
+    }
+
     // The answer as a log names it, with none of its content: `ok`, or the refusal's code.
     pub fn code(&self) -> &str {
         match self {
@@ -110,6 +115,17 @@ pub enum Outcome {
     Intent(Admitted),
     Request(Admitted),
     Fault(IntentResult),
+}
+
+impl Outcome {
+    pub fn into_numbered(self) -> Admitted {
+        match self {
+            Self::Intent(admitted) => admitted,
+            Self::Request(_) | Self::Fault(_) => {
+                unreachable!("a replica's intent is part of no call")
+            }
+        }
+    }
 }
 
 // What became of one operation of a restore, or of an inverse's one effect.

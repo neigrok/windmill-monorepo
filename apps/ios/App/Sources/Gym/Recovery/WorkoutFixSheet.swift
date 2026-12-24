@@ -58,6 +58,7 @@ struct WorkoutFixSheet: View {
                      dismiss: { dismiss() }, commit: save)
         .reachBand { GymTransient(gym: gym, message: held, errorIdentifier: "recovery-fix-held") }
     }.modifier(GymPage()).presentationDetents([.large]).interactiveDismissDisabled(fix.isChanged)
+      .holdsWords(fix.isChanged, discard: { dismiss() })
       .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
         if let index = fix.sets.firstIndex(where: { $0.id == editing }) {
           SetEditor(gym: gym, set: fix.sets[index].set(in: fix.original.session.id), identifier: "recovery-set") { edited in

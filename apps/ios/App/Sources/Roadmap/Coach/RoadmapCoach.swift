@@ -887,9 +887,9 @@ import WindmillPlatform
     keepChats()
   }
 
-  // The change has finished. One called off, refused or failed leaves the seat as it was, and the chats with it. A sign-in
-  // takes what is typed into the account, after the words the account already keeps there, whose photo stays where the chat
-  // holds none, and each chat begins anew. An account that left takes the chats and their pages with it.
+  // The change has finished. One called off, refused or failed leaves the seat as it was, and the chats with it. At a sign-in
+  // each chat begins anew with its row as the account now holds it: the engine joined what was typed signed out to the
+  // account's own words there, or deleted it with a Discard. An account that left takes the chats and their pages with it.
   func seatChangeFinished() {
     seatChanges = max(0, seatChanges - 1)
     guard seatChanges == 0 else { return }
@@ -903,6 +903,9 @@ import WindmillPlatform
 
     if before?.kind == .anon, now?.kind == .bound {
       for chat in chats.values {
+        // The row holds what it was given signed out, joined by the store to the account's own, so the chat takes it whole and
+        // brings only what the row was never given.
+        if !chat.owesKeeping { (chat.field, chat.picture) = ("", nil) }
         (chat.seat, chat.awaitsKept) = (room?.sync.binding(), true)
         (chat.thread, chat.ended, chat.notice) = (nil, nil, nil)
         keep(chat)

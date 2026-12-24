@@ -95,12 +95,10 @@ import XCTest
 
   // The case begun with `count` accounts, named by the test's method.
   init(_ test: XCTestCase, accounts count: Int = 1) throws {
-    let environment = ProcessInfo.processInfo.environment
-    guard let server = environment["WM_ROADMAP_E2E_SERVER"], let sentry = environment["WM_ROADMAP_E2E_SENTRY"],
-          let web = environment["WM_ROADMAP_E2E_WEB"], let control = environment["WM_ROADMAP_E2E_CONTROL"].flatMap(URL.init(string:)) else {
-      throw XCTSkip("requires tools/roadmap-e2e/drive_stack.py")
-    }
-    (self.server, self.sentry, self.web, self.control) = (server, sentry, web, control)
+    let told = try stackVariables("WM_ROADMAP_E2E_SERVER", "WM_ROADMAP_E2E_SENTRY", "WM_ROADMAP_E2E_WEB", "WM_ROADMAP_E2E_CONTROL",
+                                  from: "tools/roadmap-e2e/drive_stack.py")
+    (server, sentry, web) = (told[0], told[1], told[2])
+    control = try XCTUnwrap(URL(string: told[3]))
     name = String(test.name.split(separator: " ")[1].dropLast())
     struct Begun: Decodable { let accounts: [Account] }
     accounts = try JSONDecoder().decode(Begun.self, from: Self.call(control, "POST", "case/\(name)/begin", ["accounts": count])).accounts
@@ -211,6 +209,25 @@ import XCTest
 
   // The next `times` requests to the route answered 500.
   func fail(_ route: String, times: Int = 1) throws { _ = try Self.call(control, "POST", "fault/fail", ["route": route, "times": times]) }
+
+  // One product's service taken away from the phone alone (`stopped`), made to find the phone too old (`outdated`), or given
+  // back (`running`): every socket ends, and the phone comes back to each service as it then stands.
+  func service(_ product: String, _ state: String) throws {
+    _ = try Self.call(control, "POST", "fault/service", ["product": product, "state": state])
+  }
+
+  // A finished workout an agent of the account's writes, over the time named.
+  func train(from started: Date, to finished: Date, account: Int = 0) throws {
+    let times = ["startedAt": Int(started.timeIntervalSince1970 * 1000), "finishedAt": Int(finished.timeIntervalSince1970 * 1000)]
+    _ = try Self.call(control, "POST", "case/\(name)/train", ["account": account].merging(times) { $1 })
+  }
+
+  // What a product's service holds for the account, a record a line, as a pull carries it.
+  func held(by product: String, account: Int = 0) throws -> String {
+    struct Held: Decodable { let records: [String] }
+    let answer = try Self.call(control, "POST", "case/\(name)/held", ["account": account, "product": product])
+    return try JSONDecoder().decode(Held.self, from: answer).records.joined(separator: "\n")
+  }
 
   // The fixture code, made the account's sign-in code once the backend has mailed it one of its own, which no test reads.
   func code(account: Int = 0) throws -> String {

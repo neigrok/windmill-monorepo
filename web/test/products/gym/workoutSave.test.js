@@ -8,12 +8,13 @@ import { BrowserSyncEngine, PushAnswer } from '../../../src/platform/sync/engine
 import { steadyTiming } from '../../../../packages/api-contract/sync/reference/core/clock.js';
 import { nextPush, onPushResponse } from '../../../../packages/api-contract/sync/reference/client/sender.js';
 import { onPullResponse, pullRequest } from '../../../../packages/api-contract/sync/reference/client/puller.js';
-import { registry } from '../../../src/platform/sync/schema.js';
+import { registry } from '../../../src/products/gym/registry.js';
 import { GymRefusal, isStoreFailure } from '../../../src/products/gym/errors.js';
 import * as gymRuntime from '../../../src/products/gym/gymRuntime.js';
 import { gymRoutes } from '../../../src/products/gym/routes.js';
 import { SeedExercises } from '../../../src/products/gym/domain/seedExercises.js';
 import { environment } from '../../platform/sync/fakes.js';
+import { signIn } from '../../platform/sync/signIn.js';
 import { confirmed } from './harness.mjs';
 
 const SCOPE = 'self/gym';
@@ -46,7 +47,7 @@ async function open(t, product = new GymProduct()) {
     return engine;
   };
   let engine = await device();
-  assert.equal((await engine.signIn(account)).complete, true);
+  assert.equal((await signIn(engine, account)).complete, true);
   let api = apiFor(engine);
   t.after(() => { for (const each of engines) each.close(); });
   const pullOnce = async () => {
@@ -82,7 +83,7 @@ async function open(t, product = new GymProduct()) {
       await engine.beginSignOut();
       await engine.finishSignOut({ choice: 'keep' });
       account = next;
-      assert.equal((await engine.signIn(account)).complete, true);
+      assert.equal((await signIn(engine, account)).complete, true);
       api = apiFor(engine);
       return api;
     },
@@ -243,13 +244,13 @@ test('a refused correction retries its original request identity and opaque draf
   assert.equal((await h.api.session(input.id)).sets[0].reps, 6);
 });
 
-test('transient clock and base refusals leave the sent workout receipt pending', async (t) => {
+test('refusals the engine recovers from leave the sent workout receipt pending', async (t) => {
   const h = await open(t);
   await h.api.importSession(input, { draftKey, draft: rawDraft });
   const before = savedReceipt(h.api);
   const request = await h.next();
   assert.equal(typeof gymRuntime.gymWorkoutResult, 'function');
-  for (const code of ['clock-skew', 'base-unknown']) {
+  for (const code of ['clock-skew', 'base-unknown', 'out-of-turn']) {
     await h.engine.write(null, (device, context) => gymRuntime.gymWorkoutResult(new PushAnswer(device.activeReplica,
       { n: request.intents[0].n, s: 'refused', code }, 'ep-1')), [SCOPE]);
     assert.deepEqual(savedReceipt(h.api), before);

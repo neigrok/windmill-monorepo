@@ -10,7 +10,7 @@ const { isAlive } = await import(new URL('sync/reference/core/rows.js', contract
 const { admit } = await import(new URL('sync/reference/server/admit.js', contract));
 const { ServerState } = await import(new URL('sync/reference/server/state.js', contract));
 const { Rng } = await import(new URL('sync/reference/vectors/fixtures.js', contract));
-const { gymRailsProduct, gymRailsRegistry } = await import(new URL('sync/reference/vectors/gym.js', contract));
+const { gymProduct, gymRegistry } = await import(new URL('sync/reference/vectors/gym.js', contract));
 
 const corpus = JSON.parse(readFileSync(new URL('gym/sync/corpus/admit.json', contract), 'utf8')).map(({ input }) => input);
 const KEY = 'acct:A/gym';
@@ -153,11 +153,6 @@ class History {
     return { id, exerciseId: this.rng.pick(MOVEMENTS.slice(0, this.rng.chance(0.95) ? 7 : 8)), weightKg: this.load(), reps: 1 + this.rng.int(12) };
   }
 
-  // What a phone from before sets lost their RPE still sends with one, now and then.
-  rated() {
-    return this.rng.chance(0.04) ? { rpe: 8 } : {};
-  }
-
   setDelta(origin) {
     const id = this.id('set');
     const kind = this.rng.int(10);
@@ -244,7 +239,7 @@ class History {
       case 3: case 4: {
         const [startedAt, finishedAt] = this.span();
         const ids = Array.from({ length: this.rng.int(4) }, () => this.fresh('set'));
-        const sets = ids.map((id) => ({ ...this.aSet(id), completedAt: this.within(startedAt, finishedAt), ...(this.rng.chance(0.3) ? { note: 'Slow' } : {}), ...this.rated() }));
+        const sets = ids.map((id) => ({ ...this.aSet(id), completedAt: this.within(startedAt, finishedAt), ...(this.rng.chance(0.3) ? { note: 'Slow' } : {}) }));
         const routine = this.rng.chance(0.4) ? { routineId: this.id('routine') } : {};
         return cmd('importSession', { id: this.fresh('session'), startedAt, finishedAt, sets, ...routine });
       }
@@ -254,7 +249,7 @@ class History {
         const standing = this.rows('set').filter((set) => held(set, 'sessionId') === sessionId);
         const sets = standing.filter(() => this.rng.chance(0.7)).map((set) => ({ ...this.aSet(set.id), exerciseId: held(set, 'exerciseId') }));
         if (this.rng.chance(0.5)) sets.push(this.aSet(this.fresh('set')));
-        const numbered = sets.map((set, at) => ({ ...set, setNumber: this.rng.chance(0.95) ? at + 1 : 1, completedAt: this.within(startedAt, finishedAt), ...this.rated() }));
+        const numbered = sets.map((set, at) => ({ ...set, setNumber: this.rng.chance(0.95) ? at + 1 : 1, completedAt: this.within(startedAt, finishedAt) }));
         const keep = this.rng.chance(0.3) ? { preserveOtherSets: this.rng.chance(0.8) } : {};
         return cmd('correctSession', { sessionId, requestId: this.rng.pick(['fix-000001', 'fix-000002', 'fix-000003', 'fix-000004']), startedAt, finishedAt, routineName: this.rng.pick([null, 'Legs', '']), sets: numbered, ...keep });
       }
@@ -325,7 +320,7 @@ class History {
     const { origin, intent } = this.next();
     if (this.sent.length < 40) this.sent.push({ origin, intent });
     const from = this.numbered(origin);
-    const admitted = admit({ state: this.state, registry: gymRailsRegistry, product: gymRailsProduct, origin: from, intent, serverNow: this.now, limits: CONSTANTS });
+    const admitted = admit({ state: this.state, registry: gymRegistry, product: gymProduct, origin: from, intent, serverNow: this.now, limits: CONSTANTS });
     this.state = admitted.state;
     return { origin: from, intent, serverNow: this.now, result: admitted.result };
   }

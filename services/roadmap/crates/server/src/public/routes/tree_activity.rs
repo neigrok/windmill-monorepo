@@ -54,7 +54,7 @@ pub async fn tree_activity<C: ServerCalls>(
 
     let answered: Result<Response, ApiError> = async {
         let asked = ActivityIn::new(query.as_deref()).asked()?;
-        let reader = routes.admission().admit(&headers).await?;
+        let reader = routes.reader(&headers).await?;
         let tree = TreeId::new(&id).map_err(|_| SentError::Tree(id.clone()))?;
 
         let events = routes.activity().run(&reader, tree, asked).await?;

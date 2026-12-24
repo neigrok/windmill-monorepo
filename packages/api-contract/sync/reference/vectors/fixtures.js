@@ -2,35 +2,19 @@
 // and server states whose digests and counters are computed from their rows.
 
 import { readFileSync } from 'node:fs';
-import { HELLO_COMPOSITION_SCHEMA, composeRegistry } from '../core/composition.js';
 import { ZERO_DIGEST, replaceRow } from '../core/digest.js';
 import { Registry } from '../core/registry.js';
 import { compactRow, isAlive } from '../core/rows.js';
 import { ProbeProduct } from '../probe/product.js';
 import { ServerState } from '../server/state.js';
 
-const PROBE_REGISTRY = readFileSync(new URL('../../probe.registry.json', import.meta.url), 'utf8');
+const readRegistry = (path) => new Registry(JSON.parse(readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8')));
 
-export const registry = new Registry(JSON.parse(PROBE_REGISTRY));
-
-// The probe registry composed at `version` (a vector's `version`, corpus/README.md): its rules are the probe's. From
-// HELLO_COMPOSITION_SCHEMA its `minVersion` is `version`, since hello's `composition` is an envelope change (§2.4).
-export function registryAt(version) {
-  const probe = JSON.parse(PROBE_REGISTRY);
-  const minVersion = version >= HELLO_COMPOSITION_SCHEMA ? version : probe.minVersion;
-  return new Registry({ ...probe, version, minVersion });
-}
+export const registry = readRegistry('sync/probe.registry.json');
 export const product = new ProbeProduct();
 
-// The registry the contract folder at the URL `folder` composes: its composition.json and the registries it names beside it.
-export function composedRegistry(folder) {
-  const contractDocument = (name) => JSON.parse(readFileSync(new URL(name, folder), 'utf8'));
-  const composition = contractDocument('composition.json');
-  return new Registry(composeRegistry(composition, Object.fromEntries(composition.registries.map((name) => [name, contractDocument(name)]))));
-}
-
-// The deployment's composition, `windmill` (a hello vector's `composition`, corpus/README.md).
-export const windmill = composedRegistry(new URL('../../', import.meta.url));
+// The registry of a product's own contract folder: ../<name>/sync/<name>.registry.json.
+export const productRegistry = (name) => readRegistry(`${name}/sync/${name}.registry.json`);
 
 export const ACTOR = 'r_aaaaaaaaaaaa';
 export const OTHER = 'r_bbbbbbbbbbbb';

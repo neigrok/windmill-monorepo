@@ -24,7 +24,7 @@ class UIResultChecks(unittest.TestCase):
 
     def skipped(self, reason=None):
         reason = results.EXPECTED_SKIPS[self.fixture] if reason is None else reason
-        return (f"fixture.swift:51: -[WindmillUITests.{self.fixture[0]} {self.fixture[1]}] : Test skipped - {reason}\n"
+        return (f"fixture.swift:51: -[WindmillUITests.{self.fixture[0]} {self.fixture[1]}] : Test skipped - {reason} for WM_STACK_ORIGIN, WM_STACK_SESSION\n"
                 + self.entry(self.fixture, "skipped"))
 
     def complete(self, fixture=None):
@@ -94,21 +94,23 @@ class UIResultChecks(unittest.TestCase):
                 results.check_results(log, results.expected_tests(selection, root))
 
     def test_every_case_that_reaches_a_skip_is_listed_with_its_reason(self):
-        # A skip is thrown in a case itself, in a helper its file calls, or in a fixture type's init any case constructs.
+        # A skip is thrown in a case itself, in a helper its file calls, or in a fixture type's init any case constructs, there
+        # by `stackVariables`, which names the stack it wants them from.
         sources = {path: path.read_text() for path in sorted((Path(__file__).parents[2] / "UITests").rglob("*.swift"))}
         starts = r"(?<![.\w])(?:func\s+(\w+)|init)\s*\("
         direct, gates = {}, {}
         for path, text in sources.items():
             owners = list(re.finditer(starts, text))
-            for skip in re.finditer(r'XCTSkip\("([^"]+)"\)', text):
+            for skip in re.finditer(r'XCTSkip\("([^"]+)"\)|stackVariables\([^)]*from: "([^"]+)"\)', text):
                 owner = [start for start in owners if start.start() < skip.start()][-1]
+                reason = skip.group(1) or "requires " + skip.group(2)
                 if owner.group(1) and owner.group(1).startswith("test"):
-                    direct[(path, owner.group(1))] = skip.group(1)
+                    direct[(path, owner.group(1))] = reason
                 elif owner.group(1):
-                    gates[(path, rf"(?<![.\w]){owner.group(1)}\(")] = skip.group(1)
+                    gates[(path, rf"(?<![.\w]){owner.group(1)}\(")] = reason
                 else:
                     kind = re.findall(r"^(?:@\w+\s+)*(?:final\s+)?(?:struct|class)\s+(\w+)", text[:owner.start()], re.M)[-1]
-                    gates[(None, rf"(?<![.\w]){kind}\(")] = skip.group(1)
+                    gates[(None, rf"(?<![.\w]){kind}\(")] = reason
         reached = {}
         for path, text in sources.items():
             declared = re.findall(r"\bclass\s+(\w+)\s*:\s*XCTestCase", text)

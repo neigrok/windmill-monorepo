@@ -21,9 +21,8 @@ struct Harness {
   FakeTokens tokens;
   std::shared_ptr<FakeClock> clock = std::make_shared<FakeClock>();
   FakeAccountFootprint footprint;
-  FakeSessionRevocations revocations;
   std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(
-      authRepo, email, tokens, *clock, footprint, revocations, "https://windmill.works");
+      authRepo, email, tokens, *clock, footprint, "https://windmill.works");
   FakeMcpKeyRepository keyRepo;
   std::shared_ptr<McpKeyService> keys = std::make_shared<McpKeyService>(keyRepo, tokens, *clock);
   McpKeyApi api{auth, keys};
@@ -130,7 +129,7 @@ TEST(mcp_key_the_secret_is_handed_over_once_and_never_appears_in_the_list) {
   CHECK_FALSE(rows["keys"][0].isMember("token"));
 
   h.clock->now += 5000;
-  CHECK(h.keys->resolveKey(minted["token"].asString()).has_value());
+  CHECK(h.keys->useKey(minted["token"].asString()).has_value());
   const Json::Value used = *list(h, "s-live")->getJsonObject();
   REQUIRE(used["keys"].size() == 1u);
   CHECK_EQ(used["keys"][0]["lastUsedMs"].asInt64(), static_cast<Json::Int64>(h.clock->now));

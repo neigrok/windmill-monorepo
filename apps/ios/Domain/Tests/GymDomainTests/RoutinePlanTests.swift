@@ -8,7 +8,7 @@ import Testing
 
 struct RoutinePlanTests {
   @Test func creationAndIdentityTargetsCommitTogetherAndServerRefusalRollsEverythingBack() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let seed = try #require(SeedExercises.all.first { $0.id == ID("bench-press") })
     var renamed = seed; renamed.name = "My press"
     let custom = Exercise(id: phone.runner.mint(Exercise.self), name: "Single press", pattern: "press", equipment: "dumbbell", stepKg: 2, loadCount: 1)
@@ -32,7 +32,7 @@ struct RoutinePlanTests {
   }
 
   @Test func failedCommitPreservesTheEntirePlanForRetry() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
     let custom = Exercise(id: phone.runner.mint(Exercise.self), name: "Press", pattern: "press", equipment: "barbell", stepKg: 2.5)
     let base = Routine(id: phone.runner.mint(Routine.self))
     var current = base; current.name = "Push"; current.entries = [RoutineEntry(exerciseId: custom.id)]
@@ -46,7 +46,7 @@ struct RoutinePlanTests {
   }
 
   @Test func staleRoutineRefusesMetadataWithoutAPartialWrite() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
     let seed = try #require(SeedExercises.all.first { $0.id == ID("bench-press") })
     var draft = Draft(new: Routine(id: phone.runner.mint(Routine.self), name: "Push", entries: [RoutineEntry(exerciseId: seed.id)]))
     #expect(saved(phone.runner.save(&draft, SaveRoutine.self)))
@@ -64,7 +64,7 @@ struct RoutinePlanTests {
   }
 
   @Test func staleMovementRefusesRoutineTargetsAndOtherMovementEdits() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
     let seed = try #require(SeedExercises.all.first { $0.id == ID("bench-press") })
     let base = Routine(id: phone.runner.mint(Routine.self))
     var current = base; current.name = "Push"; current.entries = [RoutineEntry(exerciseId: seed.id, sets: [SetTarget(reps: 8, weightKg: 60)])]
@@ -78,7 +78,7 @@ struct RoutinePlanTests {
   }
 
   @Test func targetsCannotSaveAgainstEquipmentChangedSinceTheEditorOpened() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
     let seed = try #require(SeedExercises.all.first { $0.id == ID("bench-press") })
     let base = Routine(id: phone.runner.mint(Routine.self))
     var current = base; current.name = "Push"; current.entries = [RoutineEntry(exerciseId: seed.id, sets: [SetTarget(reps: 8, weightKg: 60)])]
@@ -91,7 +91,7 @@ struct RoutinePlanTests {
   }
 
   @Test func untouchedRoutineFieldsMergeAndRemovedCustomDraftsNeverPersist() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
     var draft = Draft(new: Routine(id: phone.runner.mint(Routine.self), name: "Push", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
     #expect(saved(phone.runner.save(&draft, SaveRoutine.self)))
     let base = draft.current
@@ -107,7 +107,7 @@ struct RoutinePlanTests {
   }
 
   @Test func returningToDumbbellsReplacesTheRetainedCountOverride() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
     let custom = Exercise(id: phone.runner.mint(Exercise.self), name: "Press", pattern: "press", equipment: "dumbbell", stepKg: 2, loadCount: 1)
     #expect(try phone.runner.run(CreateExercise(custom)).receipt != nil)
     var routine = Draft(new: Routine(id: phone.runner.mint(Routine.self), name: "Push", entries: [RoutineEntry(exerciseId: custom.id, sets: [SetTarget(reps: 10, weightKg: 16)])]))
@@ -125,7 +125,7 @@ struct RoutinePlanTests {
   }
 
   @Test func aConcurrentEquipmentChangeRefusesTheWholePlanAsOneNotice() throws {
-    let first = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let first = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     var routine = Draft(new: Routine(id: first.runner.mint(Routine.self), name: "Push", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
     #expect(saved(first.runner.save(&routine, SaveRoutine.self)))
     first.sync()
@@ -146,7 +146,7 @@ struct RoutinePlanTests {
   }
 
   @Test func multipleRenamesKeepAllAliasesAndDumbbellCountAndDoNotRewriteLoggedWeights() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
     let custom = Exercise(id: phone.runner.mint(Exercise.self), name: "Custom", pattern: "press", equipment: "barbell", stepKg: 2.5)
     #expect(try phone.runner.run(CreateExercise(custom)).receipt != nil)
     let seed = try #require(SeedExercises.all.first { $0.id == ID("bench-press") })

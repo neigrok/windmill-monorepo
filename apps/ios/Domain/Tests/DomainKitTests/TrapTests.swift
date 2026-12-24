@@ -219,6 +219,8 @@ enum Kit {
     func device(_ key: String) throws -> JSON? { nil }
     func firstPullComplete() throws -> Bool { true }
     func confirmed(_ type: String, _ id: RecordID) throws -> Record? { try stored(type, id) }
+    func confirmedText(_ type: String, _ id: RecordID, _ field: String) throws -> TextState? { nil }
+    func unsentWrites(_ type: String, _ id: RecordID) throws -> [String] { [] }
     func checkpoint() throws -> ScopeCheckpoint { ScopeCheckpoint() }
     func devices(prefix: String) throws -> JSON.Object { [:] }
     func commands() throws -> [QueuedCommand] { [] }

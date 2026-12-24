@@ -204,7 +204,7 @@ mod tests {
             refusals.map(|refusal| refusal.to_string()),
             [
                 "routine routine-1 has no revision to count from",
-                "a revision must be a whole number from 1 to 2147483647, and 2147483648 is not",
+                "a revision must be a whole number from 1 to 2147483647, and this one is not",
             ]
         );
     }
@@ -254,14 +254,14 @@ mod tests {
             founded("Leg day", vec![line("squat", 2_000.01)]),
             (
                 "invalid",
-                "a load lies within 2000 kg either way, and 2000.01 does not".to_owned()
+                "a load lies within 2000 kg either way, and this one does not".to_owned()
             )
         );
         assert_eq!(
             founded("Leg day", vec![line("squat", -5.0)]),
             (
                 "invalid",
-                "movement squat is loaded with 0 kg or more, and -5 is not".to_owned()
+                "movement squat is loaded with 0 kg or more, and this load is below it".to_owned()
             )
         );
     }
@@ -350,7 +350,7 @@ mod tests {
         );
         assert_eq!(
             rewritten(&reloaded, false).unwrap_err().to_string(),
-            "a load lies within 2000 kg either way, and 2600 does not"
+            "a load lies within 2000 kg either way, and this one does not"
         );
     }
 

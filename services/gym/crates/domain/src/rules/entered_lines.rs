@@ -94,10 +94,7 @@ impl<'a> EnteredLines<'a> {
             for load in entry.targets().loads() {
                 let load = load.entered().map_err(Refusal::LoadBound)?;
                 if load.is_assisted() {
-                    return Err(Refusal::LoadFloor {
-                        movement: entry.movement().clone(),
-                        load,
-                    });
+                    return Err(Refusal::LoadFloor(entry.movement().clone()));
                 }
             }
         }
@@ -164,7 +161,7 @@ mod tests {
         assert_eq!(refusal.code(), "invalid");
         assert_eq!(
             refusal.to_string(),
-            "a load lies within 2000 kg either way, and 2500 does not"
+            "a load lies within 2000 kg either way, and this one does not"
         );
     }
 
@@ -198,8 +195,8 @@ mod tests {
         assert_eq!(
             refused,
             [
-                "movement barbell is loaded with 0 kg or more, and -20 is not",
-                "movement pair is loaded with 0 kg or more, and -20 is not",
+                "movement barbell is loaded with 0 kg or more, and this load is below it",
+                "movement pair is loaded with 0 kg or more, and this load is below it",
             ]
         );
     }

@@ -105,7 +105,7 @@ function entryLoaded(starts) {
   return loaded;
 }
 
-// A product's own contract, its rails' composition among it, lies under its name in packages/api-contract/.
+// A product's own contract, its rails' registry among it, lies under its name in packages/api-contract/.
 const CONTRACTS_DIR = path.resolve(SRC, '../../packages/api-contract') + path.sep;
 function contractOwnerOf(target) {
   if (!target.startsWith(CONTRACTS_DIR)) return null;
@@ -345,7 +345,7 @@ test('a product that declares the device hand-off declares it as a function', ()
 // The rails seam. The shell builds its stores from the rails each product declares (src/shell/replicas.js), and an option a
 // declaration misspells reaches the session as nothing: a store synced under `undefined`, or never told it was cleared.
 const railsGaps = ({ id, rails }) => [
-  ...(rails?.registry?.products?.[id] ? [] : ['rails.registry (a composition that carries it)']),
+  ...(rails?.registry?.products?.[id] ? [] : ['rails.registry (a registry that declares it)']),
   ...(rails?.storeName instanceof StoreName ? [] : ['rails.storeName']),
   ...(typeof rails?.base === 'string' ? [] : ['rails.base']),
   ...(isText(rails?.pushedReplicaKey) ? [] : ['rails.pushedReplicaKey']),

@@ -21,10 +21,10 @@ import SyncTesting
 
   // A phone never signed in: its engine in step mode, the runner roadmap's actions take, and what the phone remembers.
   func phone() -> (engine: SteppedEngine, runner: ActionRunner, memory: UserDefaults, suite: String) {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: nil,
-                               rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let engine = SteppedEngine(registry: Roadmap.registry, startMs: 1_790_424_000_000, account: nil,
+                               rules: RoadmapServerRules())
     let suite = "roadmap-board-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
+    return (engine, ActionRunner(replica: engine.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -96,7 +96,7 @@ import SyncTesting
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let sail = try RoadmapFixture.plantLearnToSail(runner).tree
-    let cap = try #require(SyncSchema.registry.type(RoadmapStep.type)?.cap)
+    let cap = try #require(Roadmap.registry.type(RoadmapStep.type)?.cap)
     let steps = (0..<cap).map { (place: Int) -> ImportedStep in ImportedStep(key: String(place), RoadmapStep.Changes(label: "Harbour \(place)")) }
     guard case .committed(let harbours, _) = try runner.runAct(CreateRoadmap(title: "Every harbour", steps: ImportedSteps(steps: steps))) else {
       Issue.record("Every harbour was not planted")
@@ -157,8 +157,8 @@ import SyncTesting
   // F.22: a step found by its description alone shows the words found there, from a word shortly before them, in bold; one
   // whose name holds them shows none.
   @Test func aStepFoundByItsDescriptionShowsTheWordsFound() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                        rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let phone = Harness(registry: Roadmap.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                        rules: RoadmapServerRules())
     let steps = ImportedSteps(steps: [
       ImportedStep(key: "knot", RoadmapStep.Changes(label: "Tie a knot", description: "Practise the bowline with your eyes closed, then teach the knot to someone else.")),
     ])

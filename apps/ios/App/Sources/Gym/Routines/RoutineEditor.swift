@@ -164,7 +164,7 @@ struct RoutineEditor: View {
         .sensoryFeedback(.selection, trigger: editing.draft.current.entries.map(\.exerciseId))
         .sensoryFeedback(.success, trigger: editing.saved)
     }.modifier(GymPage()).presentationDetents([.large])
-      .interactiveDismissDisabled(editing.isDirty)
+      .interactiveDismissDisabled(editing.isDirty).holdsWords(editing.isDirty, discard: discard)
       .sheet(item: $editing.form) { form in
         MovementForm(gym: gym, draft: Binding(get: { editing.form ?? form }, set: { editing.form = $0 }), refusal: editing.refusal,
                      onCancel: { editing.cancelMovement() }, onCommit: { editing.stageMovement(gym) })

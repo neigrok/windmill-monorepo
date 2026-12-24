@@ -28,7 +28,7 @@ import SyncTesting
   }
 
   func phones() async throws -> Phones {
-    let server = JournalModelTransport(), connectivity = SwitchedConnectivity()
+    let server = ModelBackend(), connectivity = SwitchedConnectivity()
     let identity = server.identity(email: "two-phones@example.com")
     let here = try LineageFlowTests().fixture(server, connectivity: connectivity)
     try await here.signIn(identity)
@@ -76,7 +76,7 @@ import SyncTesting
     let phones = try await phones()
     phones.here.gym.workout.finish()
     phones.here.gym.stop()
-    let relaunched = GymModel(runner: phones.here.runner, aiServices: .answered(on: []), runtime: phones.here.runtime)
+    let relaunched = GymModel(runner: phones.here.gym.runner, aiServices: .answered(on: []), runtime: phones.here.runtime)
     #expect(relaunched.workout.receipt == nil && relaunched.queuedFinishes == [phones.workout])
 
     try await phones.discardElsewhereAndReconnect(relaunched)

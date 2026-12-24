@@ -217,3 +217,36 @@ TEST(pg_oauth_a_refresh_by_another_client_spends_the_token_so_the_rightful_clien
   CHECK(!oauth->findAccessToken("pg-oauth-consent-access-3").has_value());
   fresh();
 }
+
+// A refresh keeps the audience, so a grant's rotated tokens name their server once; a token spent with no pair in its place
+// names none, and neither does another account's.
+TEST(pg_oauth_a_listed_grant_holds_each_resource_its_unspent_tokens_are_bound_to) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
+  fresh();
+  auto oauth = std::make_shared<PgOAuthRepository>(pgTestPool());
+  PgAuthRepository repo{pgTestPool(), nullptr, {}, oauth};
+  const UnixMs now = wallMs();
+  const User ada = repo.createUser(Email{"pg-oauth-consent-ada@example.com"}, "Ada");
+  const User bo = repo.createUser(Email{"pg-oauth-consent-bo@example.com"}, "Bo");
+  const auto connect = [&](const std::string& token, const std::string& client, const UserId& user,
+                           const std::string& resource, UnixMs at) {
+    return oauth->insertToken("pg-oauth-consent-" + token, "pg-oauth-consent-" + token + "-refresh",
+                              StoredToken{client, user, resource, "", now + 60'000, 0}, now + 3'600'000, at);
+  };
+  REQUIRE(connect("gym", "both", ada.id, "https://mcp.example.com/gym/mcp", now));
+  REQUIRE(connect("roadmap", "both", ada.id, "https://mcp.example.com/roadmap/mcp", now));
+  REQUIRE(connect("spent", "signed-out", ada.id, "https://mcp.example.com/gym/mcp", now - 1));
+  REQUIRE(connect("other", "signed-out", bo.id, "https://mcp.example.com/roadmap/mcp", now));
+  const RefreshedPair pair{"pg-oauth-consent-roadmap-2", "pg-oauth-consent-roadmap-2-refresh", now + 60'000, now + 3'600'000};
+  REQUIRE(oauth->refresh("pg-oauth-consent-roadmap-refresh", "both", pair, now).outcome == RefreshOutcome::rotated);
+  REQUIRE(oauth->refresh("pg-oauth-consent-spent-refresh", "both", pair, now).outcome == RefreshOutcome::foreignClient);
+
+  std::string listed;
+  for (const GrantView& grant : oauth->listGrants(ada.id)) {
+    listed += grant.clientId + ":";
+    for (const std::string& resource : grant.resources) listed += " " + resource;
+    listed += "\n";
+  }
+  CHECK_EQ(listed, std::string("both: https://mcp.example.com/gym/mcp https://mcp.example.com/roadmap/mcp\nsigned-out:\n"));
+  fresh();
+}

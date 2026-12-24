@@ -4,8 +4,6 @@
 #include "test/platform/ai_consent/FakeAiConsent.h"
 #include "test/testing.h"
 
-#include <functional>
-#include <map>
 #include <string>
 #include <vector>
 
@@ -13,11 +11,6 @@ using namespace wm;
 using namespace wm::fake;
 
 namespace {
-
-struct TurnedOn : AiConsentWatcher {
-  std::vector<std::string> accounts;
-  void turnedOn(const UserId& account) override { accounts.push_back(account.str()); }
-};
 
 // The store as another device's answer reaches it between this answer's load and its save.
 struct RacedAiConsent : AiConsentRepository {
@@ -32,10 +25,6 @@ struct RacedAiConsent : AiConsentRepository {
     stored.save(account, feature, racing, storedAtMs);
     return stored.save(account, feature, answer, storedAtMs);
   }
-
-  std::vector<UserId> turnedOnSince(AiFeature feature, UnixMs sinceMs) override {
-    return stored.turnedOnSince(feature, sinceMs);
-  }
 };
 
 std::string shown(const AnsweredConsent& answered, AiFeature feature) {
@@ -47,24 +36,21 @@ std::string shown(const AnsweredConsent& answered, AiFeature feature) {
 
 }
 
-TEST(an_answer_a_racing_device_beat_to_the_store_changes_nothing_and_wakes_nobody) {
+TEST(an_answer_a_racing_device_beat_to_the_store_changes_nothing) {
   FakeClock clock;
   FakeAiConsent stored;
   RacedAiConsent raced{stored, FeatureAnswer{AiAnswer::off, 2'000}};
-  TurnedOn echoes;
-  AnswerAiFeature answering{raced, {{AiFeature::echoes, echoes}}, clock};
+  AnswerAiFeature answering{raced, clock};
 
   const AnsweredConsent answered = answering.run(UserId{"u1"}, AiFeature::echoes, {AiAnswer::on, 1'000});
 
   CHECK_EQ(shown(answered, AiFeature::echoes), std::string("off@2000 unchanged"));
-  CHECK(echoes.accounts.empty());
 }
 
-TEST(only_an_answer_that_turns_a_feature_on_wakes_that_features_watcher) {
+TEST(every_later_answer_stands_and_is_stored_at_the_servers_time) {
   FakeClock clock;
   FakeAiConsent stored;
-  TurnedOn echoes;
-  AnswerAiFeature answering{stored, {{AiFeature::echoes, echoes}}, clock};
+  AnswerAiFeature answering{stored, clock};
 
   const std::vector<std::string> answered{
       shown(answering.run(UserId{"u1"}, AiFeature::echoes, {AiAnswer::on, 1'000}), AiFeature::echoes),
@@ -76,6 +62,5 @@ TEST(only_an_answer_that_turns_a_feature_on_wakes_that_features_watcher) {
 
   CHECK_EQ(answered, (std::vector<std::string>{"on@1000 changed", "on@2000 changed", "on@3000 changed",
                                                "off@4000 changed", "on@5000 changed"}));
-  CHECK_EQ(echoes.accounts, (std::vector<std::string>{"u1", "u1"}));
   CHECK_EQ(stored.rows["u1"].at(AiFeature::echoes).storedAtMs, clock.now);
 }

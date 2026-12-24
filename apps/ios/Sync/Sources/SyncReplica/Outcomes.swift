@@ -107,7 +107,7 @@ public enum PushStep: Sendable, Hashable {
 }
 
 // §7.4 the next results of an answer in ascending n, pinned to the request's replica; an epoch reset drops the remaining batches.
-// The last batch, which may hold none, moves ackThrough.
+// The last batch, which may hold none, moves ackThrough to its last result.
 public struct ResultBatch: Sendable, Hashable {
   public let replica: String
   public let results: [PushResult]
@@ -116,24 +116,15 @@ public struct ResultBatch: Sendable, Hashable {
   public let isLast: Bool
   // Every remaining result of the answer, for an atomic epoch recovery before ordinary result slicing.
   public let epochResults: [PushResult]
-  // The n a `retry` continues at: the server may hold results past the answer, an opted one among them, whose stored
-  // receipt only a resend fetches.
-  public let continuesAt: Int64?
 
-  public init(replica: String, results: [PushResult], lastN: Int64, epoch: String, isLast: Bool, epochResults: [PushResult]? = nil,
-              continuesAt: Int64? = nil) {
+  public init(replica: String, results: [PushResult], lastN: Int64, epoch: String, isLast: Bool, epochResults: [PushResult]? = nil) {
     self.replica = replica
     self.results = results
     self.lastN = lastN
     self.epoch = epoch
     self.isLast = isLast
     self.epochResults = epochResults ?? results
-    self.continuesAt = continuesAt
   }
-
-  // What the last batch acknowledges: lastN, but never past the intent a `retry` continues at, so the server keeps every
-  // result it has yet to return.
-  public var ackThrough: Int64 { continuesAt.map { min(lastN, $0 - 1) } ?? lastN }
 }
 
 // §7.4 a push answer's transactions in order: the sample, then a 401's pause, a 200's epoch recovery or result batches, or a failure's own move.
@@ -141,7 +132,7 @@ public struct PushSteps: Sendable {
   enum Part: Sendable {
     case step(PushStep)
     // A 200's results not yet taken, ascending by n.
-    case results(ArraySlice<PushResult>, replica: String, lastN: Int64, epoch: String, continuesAt: Int64?)
+    case results(ArraySlice<PushResult>, replica: String, lastN: Int64, epoch: String)
   }
 
   var parts: [Part]
@@ -153,16 +144,16 @@ public struct PushSteps: Sendable {
     case .step(let step):
       parts.removeFirst()
       return step
-    case .results(let results, let replica, let lastN, let epoch, let continuesAt):
+    case .results(let results, let replica, let lastN, let epoch):
       let batch = results.prefix(sizes.size(.results))
       let rest = results.dropFirst(batch.count)
       if rest.isEmpty {
         parts.removeFirst()
       } else {
-        parts[0] = .results(rest, replica: replica, lastN: lastN, epoch: epoch, continuesAt: continuesAt)
+        parts[0] = .results(rest, replica: replica, lastN: lastN, epoch: epoch)
       }
       return .results(ResultBatch(replica: replica, results: Array(batch), lastN: lastN, epoch: epoch, isLast: rest.isEmpty,
-                                  epochResults: Array(results), continuesAt: continuesAt))
+                                  epochResults: Array(results)))
     }
   }
 }
@@ -190,34 +181,16 @@ public struct PushPlanner: Sendable {
   // alone grew after commit (a restamp adds digits, a write map lengthens an id): it is refused too-large at
   // `deviceNow` instead, and each later entry is read again, as its fold may have ended or changed it, and what is held
   // back is found again, as an orphan's refusal frees what waited on it. `limit`, after a several-intent 400 or 413,
-  // sends at most that many sent entries and numbers none beyond them. Every entry it sends again or numbers is first
-  // conformed to the registry (§7.4) and stored so: a sent one changed takes its new digest, and one left with nothing
-  // ends as a silent fold ends it, a sent one first giving its n back, with every later sent entry, as a one-intent 400
-  // does. The request, or nil when there is nothing to send. It reads what numbering selects (`EntrySelection.numbering`),
-  // and throws `LoadShort` where it needs the rest: a walk past the ready entries loaded, an inverse slot's barrier, or an
-  // outgrown entry's refusal, which folds its dependents.
+  // sends at most that many sent entries and numbers none beyond them. The request, or nil when there is nothing to
+  // send. It reads what numbering selects (`EntrySelection.numbering`), and throws `LoadShort` where it needs the rest: a
+  // walk past the ready entries loaded, an inverse slot's barrier, or an outgrown entry's refusal, which folds its
+  // dependents.
   public func number(_ replica: inout LoadedReplica, limit: Int? = nil, at deviceNow: Int64) throws -> PushRequest? {
     guard replica.meta.state == .bound, !replica.meta.authPaused, let account = replica.meta.account else { return nil }
     let maxIntents = min(limits.pushMaxIntents, limit ?? .max)
     let sent = { (replica: LoadedReplica) in replica.numberingEntries.filter { $0.state == .sent }.sorted { $0.n! < $1.n! } }
     let request = { (replica: LoadedReplica, intents: [Intent]) in
       PushRequest(replica: replica.meta.replica, account: account, ackThrough: replica.meta.ackThrough, intents: intents)
-    }
-    for candidate in sent(replica) {
-      guard let entry = replica.entry(candidate.localId), entry.state == .sent, let n = entry.n else { continue }
-      var declared = entry
-      declared.intent = registry.conformed(entry.intent)
-      guard declared.intent != entry.intent else { continue }
-      if declared.isEmpty(in: registry) {
-        replica.update { $0.nextN = n }
-        for later in sent(replica) where later.n! >= n { try replica.move(later.localId, .rewind) }
-        try replica.move(entry.localId, .silentFold)
-        continue
-      }
-      replica.update(entry: entry.localId) { stored in
-        stored.intent = declared.intent
-        stored.digest = declared.intent.digest
-      }
     }
     if !sent(replica).contains(where: { $0.intent.command != nil }) {
       var intents = sent(replica).map(\.intent)
@@ -241,15 +214,6 @@ public struct PushPlanner: Sendable {
             break
           }
           continue
-        }
-        let declared = registry.conformed(entry.intent)
-        if declared != entry.intent {
-          entry.intent = declared
-          if entry.isEmpty(in: registry) {
-            try replica.move(entry.localId, .silentFold)
-            continue
-          }
-          replica.update(entry: entry.localId) { $0.intent = declared }
         }
         var intent = entry.intent
         intent.n = replica.meta.nextN
@@ -328,8 +292,7 @@ public struct PushPlanner: Sendable {
     guard !answer.isUnauthenticated(for: request.account) else { return PushSteps(parts: sample + [.step(.pauseAuth)]) }
     switch answer {
     case .ok(let response):
-      let results = PushSteps.Part.results(response.results[...], replica: request.replica, lastN: response.lastN, epoch: response.epoch,
-                                           continuesAt: response.retry?.n)
+      let results = PushSteps.Part.results(response.results[...], replica: request.replica, lastN: response.lastN, epoch: response.epoch)
       return PushSteps(parts: [.step(.sample(serverTime: response.serverTime, checking: response)), results])
     case .failed(let failure):
       switch failure.status {
@@ -385,7 +348,7 @@ public struct PushPlanner: Sendable {
       let records = batch.results.contains { replica.sentEntry(numbered: $0.n) != nil }
       if replica.meta.serverEpoch == nil && (records || batch.isLast) { replica.update { $0.serverEpoch = batch.epoch } }
       for result in batch.results { try apply(result, lastN: batch.lastN, epoch: batch.epoch, to: &replica, instance: instance) }
-      if batch.isLast { replica.update { $0.ackThrough = batch.ackThrough } }
+      if batch.isLast, let lastResult = batch.results.last { replica.update { $0.ackThrough = lastResult.n } }
     case .epoch(let epoch):
       try lifecycle.checkEpoch(epoch, in: &replica, instance: &instance, identities: identities)
     }
@@ -478,8 +441,8 @@ public struct PushPlanner: Sendable {
     try writeCommandResult(entry, result: result, epoch: replica.meta.serverEpoch ?? "", in: &replica)
   }
 
-  // §7.7: an orphan's refusal ends it into its origin's notice; clock-skew and base-unknown recover automatically; any
-  // other refusal removes the entry, folds its dependents and writes its notice.
+  // §7.7: an orphan's refusal ends it into its origin's notice; a write the server could not take as it stood is sent
+  // again; any other refusal removes the entry, folds its dependents and writes its notice.
   func refuse(_ localId: String, code: RefusalCode, detail: JSON?, lastN: Int64, in replica: inout LoadedReplica,
               instance: Instance) throws {
     guard let entry = replica.entry(localId) else { return }
@@ -487,7 +450,8 @@ public struct PushPlanner: Sendable {
       return try refuseOrphan(entry, of: origin, by: .refuse, code: code, detail: detail, in: &replica, at: instance.deviceNow)
     }
     if code == .clockSkew { return try recoverSkew(localId, lastN: lastN, in: &replica, instance: instance) }
-    if code == .baseUnknown { return try recoverBase(localId, in: &replica) }
+    if code == .baseUnknown { return try recoverBase(localId, lastN: lastN, in: &replica) }
+    if code == .outOfTurn { return try sendAgain(localId, lastN: lastN, in: &replica) }
     try remove(entry, by: .refuse, code: code, detail: detail, in: &replica, at: instance.deviceNow)
   }
 
@@ -578,19 +542,24 @@ public struct PushPlanner: Sendable {
     return folded
   }
 
-  // §7.7 step 1 for clock-skew, after the answer's sample: the clock restarts from the pair maximum of (physNow, 0) and
-  // admittedHigh; unprocessed sent entries return to ready; the refused entry and every held and ready entry take one
-  // fresh tick each of this instance's clock, in its actor whichever instance wrote the entry, in commit order, which
-  // becomes their stamp; and every unsourced stamp, judged before the restamp, takes the lesser of itself and the
-  // clock's reading as it restarted (step 1.5).
-  func recoverSkew(_ localId: String, lastN: Int64, in replica: inout LoadedReplica, instance: Instance) throws {
-    let physNow = replica.meta.physNow(deviceNow: instance.deviceNow)
-    replica.update { meta in meta.hlc = HLC.pairMaximum(HLC(ms: physNow), HLC(pairOf: meta.admittedHigh)) }
+  // §7.7 step 1: the refused entry returns to ready at its place, and every later sent one the server has not answered
+  // returns with it, so nothing overtakes it.
+  func sendAgain(_ localId: String, lastN: Int64, in replica: inout LoadedReplica) throws {
     for entry in replica.outbox where !entry.localId.utf8.elementsEqual(localId.utf8) && entry.state == .sent && entry.n! > lastN {
-      try replica.move(entry.localId, .skewReturn)
+      try replica.move(entry.localId, .return)
     }
     replica.update { $0.nextN = lastN + 1 }
     try replica.move(localId, .recover)
+  }
+
+  // §7.7 step 1 for clock-skew, after the answer's sample: the clock restarts from the pair maximum of (physNow, 0) and
+  // admittedHigh; the refused entry and every held and ready entry take one fresh tick each of this instance's clock, in
+  // its actor whichever instance wrote the entry, in commit order, which becomes their stamp; and every unsourced stamp,
+  // judged before the restamp, takes the lesser of itself and the clock's reading as it restarted (step 1.4).
+  func recoverSkew(_ localId: String, lastN: Int64, in replica: inout LoadedReplica, instance: Instance) throws {
+    let physNow = replica.meta.physNow(deviceNow: instance.deviceNow)
+    replica.update { meta in meta.hlc = HLC.pairMaximum(HLC(ms: physNow), HLC(pairOf: meta.admittedHigh)) }
+    try sendAgain(localId, lastN: lastN, in: &replica)
     var clock = replica.meta.hlc
     var high = replica.meta.admittedHigh
     let plan = replica.outbox.filter(\.isQueued).map { (localId: $0.localId, own: Restamp.ownRegisters(of: $0)) }
@@ -611,7 +580,7 @@ public struct PushPlanner: Sendable {
 
   // §7.7 step 1 for base-unknown: every text delta falls back to the text it was edited from, which the entry keeps
   // under the delta's key from its commit through every rewrite.
-  func recoverBase(_ localId: String, in replica: inout LoadedReplica) throws {
+  func recoverBase(_ localId: String, lastN: Int64, in replica: inout LoadedReplica) throws {
     replica.update(entry: localId) { entry in
       for index in entry.intent.deltas.indices {
         let key = entry.intent.deltas[index].key
@@ -621,7 +590,7 @@ public struct PushPlanner: Sendable {
         }
       }
     }
-    try replica.move(localId, .recover)
+    try sendAgain(localId, lastN: lastN, in: &replica)
   }
 
   // MARK: Receipts (E-7)

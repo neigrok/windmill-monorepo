@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { elementsOf, renderHook } from '../../../gym/harness.mjs';
 
 register('../../../../jsxLoader.mjs', import.meta.url);
 const { NodeWorkspace } = await import('../../../../../src/products/roadmap/graph/tree/NodeWorkspace.jsx');
@@ -23,6 +24,36 @@ test('the Graph workspace draws its note at rest in the roadmap\'s Markdown insi
   }));
   assert.equal(markup, '<div><div class="st-step-heading">Note</div><div class="st-note-body"><div class="md"><h3>Before launch</h3>'
     + noteMarkup + '<blockquote><p>Check the <code>forecast</code></p></blockquote></div></div></div>' + addMarkup);
+});
+
+test('a note written in the Graph\'s dock is saved over the note its field opened on, as the field is left and as the dock turns to another step', async (t) => {
+  const saves = [];
+  let note = 'Buy a rope.';
+  const dock = renderHook(t, () => NodeWorkspace({ nodeId: 'wind', workspace: { note, subtasks: [], links: [] }, hue: 'sky',
+    onSetNote: async (step, written) => {
+      saves.push([step, written]);
+      note = written.text;
+      return true;
+    } }));
+  const control = (className) => elementsOf(dock.tree).find((element) => element.props.className === className).props;
+  const opens = () => control('st-note-body').onClick({ target: { closest: () => null } });
+
+  opens();
+  note = 'Buy a rope. Check the weather.';
+  dock.redraw();
+  control('st-note-edit').onChange({ target: { value: 'Buy a rope. Call Ann. ' } });
+  control('st-note-edit').onBlur();
+  dock.redraw();
+  opens();
+  control('st-note-edit').onBlur();
+  opens();
+  control('st-note-edit').onChange({ target: { value: 'Buy a rope. Call Ann. Pack.' } });
+  dock.unmount();
+
+  assert.deepEqual(saves, [
+    ['wind', { opened: 'Buy a rope.', text: 'Buy a rope. Call Ann.' }],
+    ['wind', { opened: 'Buy a rope. Call Ann.', text: 'Buy a rope. Call Ann. Pack.' }],
+  ]);
 });
 
 test('an empty Graph workspace offers its bootstrap', () => {

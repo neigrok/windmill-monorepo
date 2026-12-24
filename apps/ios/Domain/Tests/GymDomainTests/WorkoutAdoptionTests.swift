@@ -8,7 +8,7 @@ import Testing
 
 struct WorkoutAdoptionTests {
   @Test func finishedAnonymousWorkoutSupersedesTheWholeChainExactlyOnce() throws {
-    let h = Harness(registry: SyncSchema.registry, start: Instant(ms: TrainingTests.now), account: nil)
+    let h = Harness(registry: Gym.registry, start: Instant(ms: TrainingTests.now), account: nil)
     let session = h.runner.mint(Session.self), start = Instant(ms: TrainingTests.now - 10_000)
     _ = try h.runner.run(StartSession(id: session, startedAt: start))
     let exercise = SeedExercises.all.first!
@@ -53,7 +53,7 @@ struct WorkoutAdoptionTests {
   }
 
   @Test func openAnonymousWorkoutKeepsItsStartAndDurableRecoverySnapshot() throws {
-    let h = Harness(registry: SyncSchema.registry, start: Instant(ms: TrainingTests.now), account: nil)
+    let h = Harness(registry: Gym.registry, start: Instant(ms: TrainingTests.now), account: nil)
     let id = h.runner.mint(Session.self)
     _ = try h.runner.run(StartSession(id: id))
     let set = TrainingSet(id: h.runner.mint(TrainingSet.self), sessionId: id, exerciseId: SeedExercises.all.first!.id,
@@ -77,7 +77,7 @@ struct WorkoutAdoptionTests {
   // queued behind the copy's start, which does not join, so a refused start folds them into its notice.
   @Test func anOpenCopyHoldsTheProposalsWaitingOnItAndAFinishedOneNone() throws {
     func signedOutWorkout() throws -> Harness {
-      let h = Harness(registry: SyncSchema.registry, start: Instant(ms: WorkoutPlanTests.now), account: nil)
+      let h = Harness(registry: Gym.registry, start: Instant(ms: WorkoutPlanTests.now), account: nil)
       for (id, equipment) in [("squat001", "barbell"), ("pullup01", "bodyweight"), ("facepull", "cable")] {
         _ = try h.runner.run(CreateExercise(Exercise(id: ID(RecordID(id)), name: id, pattern: "pull", equipment: equipment, stepKg: 2.5)))
       }
@@ -106,7 +106,7 @@ struct WorkoutAdoptionTests {
   }
 
   @Test func aStaleAnonymousWorkoutImportsAtItsLastSet() throws {
-    let h = Harness(registry: SyncSchema.registry, start: Instant(ms: TrainingTests.now), account: nil)
+    let h = Harness(registry: Gym.registry, start: Instant(ms: TrainingTests.now), account: nil)
     let id = h.runner.mint(Session.self), start = Instant(ms: TrainingTests.now - SessionRules.staleAfterMs - 20_000)
     _ = try h.runner.run(StartSession(id: id, startedAt: start))
     let set = TrainingSet(id: h.runner.mint(TrainingSet.self), sessionId: id, exerciseId: SeedExercises.all.first!.id,

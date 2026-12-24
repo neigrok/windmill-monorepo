@@ -9,7 +9,6 @@ use sync_core::json::Json;
 use sync_postgres::store::PgStore;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
-use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
 use sync_probe::tables::ProbeTables;
@@ -17,8 +16,8 @@ use sync_server::admission::result::Admitted;
 use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
-    Binding, Commands, Declared, Discovery, Elsewhere, Locked, Origin, Projection, ResolvedPart,
-    RevisionsKept, Rules,
+    Binding, Commands, Declared, Discovery, Elsewhere, Locked, NothingElsewhere, Origin,
+    Projection, ResolvedPart, RevisionsKept, Rules,
 };
 use sync_server::ports::runtime::Runtime;
 use sync_server::ports::store::Store;
@@ -67,7 +66,7 @@ impl<T: ProbeTables> Inverses<T> for Standing {
 }
 
 // The probe, its unbranch declaring the trees it names where they stand.
-fn standing() -> Binding<ProbeRules, ProbeCommands, Standing, ProbeElsewhere, ProbeProjection> {
+fn standing() -> Binding<ProbeRules, ProbeCommands, Standing, NothingElsewhere, ProbeProjection> {
     let binding = ProbeBinding::new().unwrap();
     let registry = Arc::clone(binding.registry());
 
@@ -78,7 +77,7 @@ fn standing() -> Binding<ProbeRules, ProbeCommands, Standing, ProbeElsewhere, Pr
         Standing {
             inverses: ProbeInverses::new(&registry).unwrap(),
         },
-        ProbeElsewhere::new(),
+        NothingElsewhere,
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
     )
@@ -296,7 +295,7 @@ struct Server {
         ProbeRules,
         ProbeCommands,
         Standing,
-        ProbeElsewhere,
+        NothingElsewhere,
         ProbeProjection,
         InlineRuntime,
     >,

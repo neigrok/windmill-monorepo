@@ -32,6 +32,8 @@ nonisolated enum JournalEchoSignal: String, Sendable { case opened, useful, dism
 
 nonisolated enum JournalEchoFailure: Error, Equatable {
   case unavailable, invalidDate, invalidSignal, invalidResponse
+  // `503`: a moment's, as while another list is read.
+  case busy
   case http(Int)
 }
 
@@ -39,10 +41,11 @@ nonisolated enum JournalEchoFailure: Error, Equatable {
   let runtime: AppRuntime?
   let telemetry: any Telemetry
   let session: URLSession
-  // Every echo read and verdict ends by its deadline, an answer that trickles in included.
+  // Every echo read and verdict ends by its deadline, an answer that trickles in included. A list may wait 10 s for its turn
+  // at the service before it is read.
   let deadline: TimeInterval
 
-  init(runtime: AppRuntime?, telemetry: any Telemetry = NoopTelemetry(), session: URLSession? = nil, deadline: TimeInterval = 15) {
+  init(runtime: AppRuntime?, telemetry: any Telemetry = NoopTelemetry(), session: URLSession? = nil, deadline: TimeInterval = 30) {
     self.runtime = runtime; self.telemetry = telemetry; self.deadline = deadline
     let configuration = session?.configuration ?? URLSessionConfiguration.ephemeral
     configuration.httpShouldSetCookies = false; configuration.httpCookieStorage = nil
@@ -56,7 +59,7 @@ nonisolated enum JournalEchoFailure: Error, Equatable {
 
   func list(through day: String) async throws -> JournalEchoResponse {
     guard LocalDay(day) != nil else { throw JournalEchoFailure.invalidDate }
-    return try await request("/v1/journal/echoes?from=0001-01-01&to=\(day)", method: "GET") { data in
+    return try await request("/journal/v1/echoes?from=0001-01-01&to=\(day)", method: "GET") { data in
       let response = try JSONDecoder().decode(JournalEchoResponse.self, from: data)
       guard response.pages.allSatisfy({ page in
         LocalDay(page.day) != nil && page.matches.allSatisfy { LocalDay($0.day) != nil }
@@ -71,7 +74,7 @@ nonisolated enum JournalEchoFailure: Error, Equatable {
     }
     guard matchDay != nil || signal == .dismiss else { throw JournalEchoFailure.invalidSignal }
     let match = matchDay.map { "/\($0)" } ?? ""
-    try await request("/v1/journal/echoes/\(triggerDay)\(match)/\(signal.rawValue)", method: "POST") { _ in () }
+    try await request("/journal/v1/echoes/\(triggerDay)\(match)/\(signal.rawValue)", method: "POST") { _ in () }
   }
 
   private func request<Value>(_ path: String, method: String, decode: (Data) throws -> Value) async throws -> Value {
@@ -110,7 +113,7 @@ nonisolated enum JournalEchoFailure: Error, Equatable {
       status = response.statusCode
       guard (200..<300).contains(response.statusCode) else {
         kind = "http"
-        throw JournalEchoFailure.http(response.statusCode)
+        throw status == 503 ? JournalEchoFailure.busy : .http(response.statusCode)
       }
       kind = "decode"
       return try decode(data)
@@ -126,10 +129,10 @@ nonisolated enum JournalEchoFailure: Error, Equatable {
       }
       let elapsed = started.duration(to: .now).components
       let ms = elapsed.seconds * 1_000 + elapsed.attoseconds / 1_000_000_000_000_000
-      var properties = ["method": method, "route": "/v1/journal", "operation": "journal_echoes", "failure_kind": kind]
+      var properties = ["method": method, "route": "/journal/v1", "operation": "journal_echoes", "failure_kind": kind]
       if let status { properties["status"] = String(status) }
       telemetry.event("api_request_failed", properties: properties, durationMs: ms)
-      if kind != "offline", !ExpectedStatuses.contains(status) {
+      if kind != "offline", status != 503, !ExpectedStatuses.contains(status) {
         telemetry.failure("journal_echoes", kind: kind, properties: properties, durationMs: ms)
       }
       throw error
