@@ -1,9 +1,50 @@
+import SwiftUI
 import Testing
+import UIKit
 import DomainKit
+import DomainKitTesting
 import GymDomain
 @testable import Windmill
 
 @Suite @MainActor struct GymRoomTests {
+  // An empty gym opens on Coach's first word: the routines it would leave at once are never seen, and the setup and the tab
+  // are each told once an opening. A gym that holds a routine opens on its routines and offers nothing.
+  @Test func anEmptyGymOpensOnCoachAndCountsNoOtherTab() async throws {
+    let recorder = TelemetryRecorder(), app = try LineageFlowTests().fixture(JournalModelTransport(), seed: 4_001, telemetry: recorder)
+
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.frame = scene.screen.bounds
+    window.isHidden = false
+    defer { window.isHidden = true; window.rootViewController = nil; app.gym.stop() }
+
+    // What one opening of the room tells: its tab, and then nothing more.
+    func opening() async throws -> [String] {
+      window.rootViewController = UIViewController()
+      recorder.entries.withLock { $0.removeAll() }
+      window.rootViewController = UIHostingController(rootView: GymRoom(gym: app.gym, app: app))
+      #expect(await WorkoutStateTests.until { recorder.entries.withLock { $0.contains { $0.name == "gym_screen_viewed" } } })
+      try await Task.sleep(for: .milliseconds(500))
+      return recorder.entries.withLock { entries in
+        entries.filter { ["gym_screen_viewed", "gym_setup_step"].contains($0.name) }
+          .map { "\($0.name) \($0.properties["screen"] ?? "") \($0.properties["action"] ?? "")" }
+      }
+    }
+
+    #expect(app.gym.historyKnown && !app.gym.hasData)
+    let first = try await opening()
+    let second = try await opening()
+    #expect(first == ["gym_setup_step coach shown", "gym_screen_viewed coach "])
+    #expect(second == ["gym_setup_step coach shown", "gym_screen_viewed coach "])
+
+    var routine = Draft(new: Routine(id: ID("big-routine"), name: "Big routine", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
+    #expect(saved(app.gym.save(&routine)))
+    #expect(app.gym.hasData)
+
+    let holding = try await opening()
+    #expect(holding == ["gym_screen_viewed routines "])
+  }
+
   // The hidden workout's accessory goes where the tab bar goes (Figma Gym · iOS 03.5), by the one rule both iOS 26 branches
   // draw from: never on a tab whose front screen hides the bar, never without a hidden workout.
   @Test func theAccessoryStandsOnlyWhereTheTabBarDoes() {

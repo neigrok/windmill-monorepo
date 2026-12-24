@@ -15,6 +15,9 @@ struct GymRoom: View {
   @State var setupChecked: String?
   @State var setupBuilder: RoutineEditingSession?
   @State var tab = Tab.routines
+  // A gym that holds anything opens on its routines. An empty one asks first whether it opens on Coach's first word, as it
+  // appears and so before its first frame: a tab it would leave at once is never drawn, nor counted as seen.
+  @State var tabChosen: Bool
   @State var routinesPath = NavigationPath()
   @State var logPath = NavigationPath()
   @State var coachPath = NavigationPath()
@@ -35,6 +38,7 @@ struct GymRoom: View {
   init(gym: GymModel, app: AppModel) {
     self.gym = gym; self.app = app
     _coach = State(initialValue: CoachConversation(gym: gym))
+    _tabChosen = State(initialValue: gym.hasData)
   }
 
   var tabs: some View {
@@ -70,6 +74,16 @@ struct GymRoom: View {
   }
 
   var body: some View {
+    if tabChosen { room } else { GymPalette.canvas.ignoresSafeArea().onAppear(perform: chooseTab) }
+  }
+
+  func chooseTab() {
+    coach.follow()
+    if offersSetup() { tab = .coach }
+    tabChosen = true
+  }
+
+  var room: some View {
     Group {
       if #available(iOS 26.1, *) {
         tabs.tabBarMinimizeBehavior(tab == .coach ? .never : .onScrollDown).tabViewBottomAccessory(isEnabled: accessoryStands) { accessory }
@@ -123,19 +137,9 @@ struct GymRoom: View {
     .onChange(of: gym.account) { _, account in setupBuilder = nil; if coachHandoff?.account != account { coachHandoff = nil } }
     .onChange(of: gym.accountTransition) { _, active in if active { setupBuilder = nil } }
     .onChange(of: tab) { _, _ in if !setupReady { setupNavigationChosen = true } }
-    .onChange(of: setupReady, initial: true) { _, ready in
-      guard ready, let account = coach.seat, setupChecked != account else { return }
-      setupChecked = account
-      let occupied = setupNavigationChosen || tab != .routines || !routinesPath.isEmpty || !logPath.isEmpty || !coachPath.isEmpty ||
-        gym.openSession != nil || gym.workout.isPresented || routine != nil || proposal != nil || coachHandoff != nil || app.routinesRequested
-      if CoachSetupEligibility.shouldOffer(signedIn: coach.allowed, hydrated: gym.historyKnown, empty: !gym.hasData,
-          resolved: !app.signInPending, occupied: occupied, hasConversation: coach.hasConversation, choice: coach.saved.setupChoice), !coach.asking {
-        tab = .coach
-        gym.telemetry.event("gym_setup_step", properties: ["screen": "coach", "action": "shown"])
-      }
-    }
+    .onChange(of: setupReady, initial: true) { _, _ in if offersSetup() { tab = .coach } }
     .onChange(of: app.routinesRequested, initial: true) { _, requested in
-      if requested { setupChecked = gym.account; app.routinesRequested = false; routinesPath = NavigationPath(); tab = .routines }
+      if requested { setupChecked = coach.seat; app.routinesRequested = false; routinesPath = NavigationPath(); tab = .routines }
     }
     // Every number in the room, its sheets and the workout's cover takes the system face's monospaced digits.
     .monospacedDigit()
@@ -175,6 +179,19 @@ struct GymRoom: View {
   }
   var setupReady: Bool {
     coach.allowed && coach.draftReadable && !gym.coachUnavailable && gym.historyKnown && !app.signInPending && !gym.accountTransition && app.sheet == nil
+  }
+  // Whether an empty gym goes to Coach's setup now. Each seat is asked once, when all that decides it is known.
+  func offersSetup() -> Bool {
+    guard setupReady, let account = coach.seat, setupChecked != account else { return false }
+    setupChecked = account
+
+    let occupied = setupNavigationChosen || tab != .routines || !routinesPath.isEmpty || !logPath.isEmpty || !coachPath.isEmpty ||
+      gym.openSession != nil || gym.workout.isPresented || routine != nil || proposal != nil || coachHandoff != nil || app.routinesRequested
+    guard !coach.asking, CoachSetupEligibility.shouldOffer(signedIn: coach.allowed, hydrated: gym.historyKnown, empty: !gym.hasData,
+      resolved: !app.signInPending, occupied: occupied, hasConversation: coach.hasConversation, choice: coach.saved.setupChoice) else { return false }
+
+    gym.telemetry.event("gym_setup_step", properties: ["screen": "coach", "action": "shown"])
+    return true
   }
   func escapeSetup(_ choice: CoachSetupChoice) {
     if choice == .buildManually { follow([.buildRoutine]) }

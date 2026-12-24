@@ -190,8 +190,9 @@ its receipt after showing the outcome, while the current model keeps the success
 
 The Gym UI contract is `Sources/Gym/GymModel.swift` plus `GymRoom.swift`. `GymRoom(gym:app:)` owns a
 native TabView (Routines · The log · Coach), independent NavigationStacks and full-screen
-`WorkoutScreen` while logging, finishing or showing its receipt. A hidden workout comes back from the tab bar's accessory
-on iOS 26 and from the Hidden row at the head of The log on iOS 18, both through `GymModel.openHiddenWorkout(from:)`. Each UI track owns its folder and root view:
+`WorkoutScreen` while logging, finishing or showing its receipt. A gym that holds anything opens on Routines; an empty one
+chooses its first tab before it draws one, so it opens on Coach's setup with no Routines on the way. A hidden workout
+comes back from the tab bar's accessory on iOS 26 and from the Hidden row at the head of The log on iOS 18, both through `GymModel.openHiddenWorkout(from:)`. Each UI track owns its folder and root view:
 `Routines/RoutinesTab.swift`, `Log/LogTab.swift`, `Coach/CoachTab.swift`, and
 `Workout/WorkoutScreen.swift`; `Recovery/` holds the signed-out workouts the account has not taken — the log's
 **On this phone** row and the list it opens, Inspect and Fix workout — with their model. Each root takes `gym: GymModel`; the room
