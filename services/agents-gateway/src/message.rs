@@ -2,10 +2,24 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::value::RawValue;
-use service_mcp::protocol::{RpcError, TransportRefusal};
+use service_mcp::protocol::{Named, RpcError, TransportRefusal};
 use service_mcp::protocol_version::ProtocolVersion;
 
 use crate::waits::Waits;
+
+// A name that was sent, kept as far as an answer says it back: a call keeps it for as long as it waits, beside its body, which holds the whole of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShownName(String);
+
+impl ShownName {
+    pub fn new(sent: &str) -> Self {
+        Self(Named::new(sent).to_string())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
 
 // What a request asks for, by which the gateway joins, passes on or answers it. Its arguments stay unparsed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -13,8 +27,8 @@ pub enum Asked {
     Introduction { version: ProtocolVersion },
     Tools,
     Documents,
-    Call { tool: String },
-    Document { uri: String },
+    Call { tool: ShownName },
+    Document { uri: ShownName },
     Templates,
     Ping,
     Nothing(RpcError),
@@ -42,14 +56,16 @@ impl Asked {
             "tools/call" => match params.name.map(ParamsIn::text) {
                 Some(None) => Self::Nothing(RpcError::not_a_string("name")),
                 name => match name.flatten().filter(|name| !name.is_empty()) {
-                    Some(tool) => Self::Call { tool },
+                    Some(tool) => Self::Call {
+                        tool: ShownName::new(&tool),
+                    },
                     None => Self::Nothing(RpcError::no_tool_named()),
                 },
             },
             "resources/read" => match params.uri.map(ParamsIn::text) {
                 Some(None) => Self::Nothing(RpcError::not_a_string("uri")),
                 uri => Self::Document {
-                    uri: uri.flatten().unwrap_or_default(),
+                    uri: ShownName::new(&uri.flatten().unwrap_or_default()),
                 },
             },
             "resources/templates/list" => Self::Templates,
@@ -103,6 +119,9 @@ impl ParamsIn<'_> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+    use serde_json::value::to_raw_value;
+
     use super::*;
 
     #[test]
@@ -137,16 +156,45 @@ mod tests {
                 },
                 Asked::Tools,
                 Asked::Call {
-                    tool: "garden_dig".to_owned(),
+                    tool: ShownName::new("garden_dig"),
                 },
                 Asked::Document {
-                    uri: "windmill://garden/almanac".to_owned(),
+                    uri: ShownName::new("windmill://garden/almanac"),
                 },
                 Asked::Nothing(RpcError::not_a_string("name")),
                 Asked::Nothing(RpcError::no_tool_named()),
                 Asked::Nothing(RpcError::params_no_object()),
                 Asked::Nothing(RpcError::unknown_method("garden/dig")),
             ]
+        );
+    }
+
+    #[test]
+    fn a_name_of_a_megabyte_is_kept_as_an_answer_says_it_back() {
+        let tool = format!("garden_{}", "x".repeat(1_000_000));
+        let uri = format!("windmill://garden/{}", "x".repeat(1_000_000));
+        let call = to_raw_value(&json!({"name": tool})).unwrap();
+        let reading = to_raw_value(&json!({"uri": uri})).unwrap();
+
+        let Ok(Asked::Call { tool: kept_tool }) = Asked::new("tools/call", Some(&call)) else {
+            unreachable!("a tool is called");
+        };
+        let Ok(Asked::Document { uri: kept_uri }) = Asked::new("resources/read", Some(&reading))
+        else {
+            unreachable!("a document is read");
+        };
+
+        assert_eq!(
+            kept_tool.as_str(),
+            format!("garden_{}\u{2026}", "x".repeat(57))
+        );
+        assert_eq!(
+            kept_uri.as_str(),
+            format!("windmill://garden/{}\u{2026}", "x".repeat(46))
+        );
+        assert_eq!(
+            RpcError::no_such_resource(kept_uri.as_str()),
+            RpcError::no_such_resource(&uri)
         );
     }
 }

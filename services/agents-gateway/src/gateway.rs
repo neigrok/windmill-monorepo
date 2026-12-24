@@ -46,26 +46,26 @@ impl Gateway {
             }
             Asked::Tools => Ok(self.ask_all(&asked, exchange).await?.tools()),
             Asked::Documents => Ok(self.ask_all(&asked, exchange).await?.documents()),
-            Asked::Call { tool } => match self.products.owner_of_tool(tool) {
+            Asked::Call { tool } => match self.products.owner_of_tool(tool.as_str()) {
                 Some(product) => {
                     let sent = self.relay.send(product, &asked, exchange, body).await;
                     return Ok(sent.unwrap_or_else(|unanswered| {
-                        let refused = Reply::Said(unanswered.refuse(tool).into_result());
+                        let refused = Reply::Said(unanswered.refuse(tool.as_str()).into_result());
                         AnswerOut::new(id, &Ok(refused)).into_response()
                     }));
                 }
                 None => Ok(Reply::Said(
-                    CallRefusal::NoSuchTool.named(tool).into_result(),
+                    CallRefusal::NoSuchTool.named(tool.as_str()).into_result(),
                 )),
             },
-            Asked::Document { uri } => match self.products.owner_of_document(uri) {
+            Asked::Document { uri } => match self.products.owner_of_document(uri.as_str()) {
                 Some(product) => {
                     let sent = self.relay.send(product, &asked, exchange, body).await;
                     return Ok(sent.unwrap_or_else(|unanswered| {
                         AnswerOut::new(id, &Err(unanswered.error())).into_response()
                     }));
                 }
-                None => Err(RpcError::no_such_resource(uri)),
+                None => Err(RpcError::no_such_resource(uri.as_str())),
             },
             Asked::Templates => Ok(Reply::Said(json!({"resourceTemplates": []}))),
             Asked::Ping => Ok(Reply::Said(json!({}))),

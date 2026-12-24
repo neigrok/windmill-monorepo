@@ -68,11 +68,14 @@ no call that ran is refused for want of room.
 **The 160 KiB do whatever an answer's length,** by the way the relay is built. It reads a service through a buffer of 16
 KiB, and reads no further while the agent does not. So a few such pieces of an answer wait here, beside what the kernel
 holds of the connection to its service, and the rest waits there, counted in its account's share. One address has some 200
-small calls under way at once, or 28 with bodies of 1 MB.
+small calls under way at once, or 28 with bodies of 1 MB. Five addresses at their share fill the room for everyone, and the
+edge keeps a slow body from getting this far: it sends a request on once it has all of it.
 
 **The kernel's buffers count in the container's memory too.** Left to itself Linux lets a connection's grow to megabytes,
 and an answer that nobody reads fills two of them, the one it comes in by and the one it leaves by. So `sockets.rs` makes
-every connection of the gateway's with 16 KiB each way. Both ends of each are on one host, so a larger one is no faster.
+every connection of the gateway's with 16 KiB each way. That has a price: side by side, an answer of 16 MB takes 0.17 s with
+them and 0.05 s with what Linux gives. And it stays that small only while the edge, the gateway and the services share a
+host, since a connection carries no more than its buffer at each round trip.
 
 **The services' lists are read whole,** and it is they that take the 160 KiB:
 
