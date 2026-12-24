@@ -93,6 +93,23 @@ test('pass cache refreshes at less than sixty seconds and fences a late seat res
   assert.equal(await client.credential('vector.coach', 1, 1), 'pass-4');
 });
 
+test('a pass the allowance refused, on a call or on a read, is not asked under again; an open one is', async () => {
+  const fixtures = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/ai/wire/fixtures.json', import.meta.url)));
+  const { free, subject_exhausted: spent } = fixtures.allowances;
+  const answers = [{ status: 429, body: { code: 'subject_exhausted', allowance: spent } }, { status: 200, body: spent }, { status: 200, body: free }, { status: 200, body: free }];
+  const passes = ['none', 'still-none', 'one'];
+  const asked = [];
+  const client = new AiClient({ now: () => 0, telemetry: { failure() { assert.fail('a refusal the service explains is no defect'); } }, transport: {
+    pass: async () => ({ status: 200, body: { pass: passes.shift(), expiresIn: 600000 } }),
+    request: async ({ path, pass }) => { asked.push(`${path} ${pass}`); return answers.shift(); },
+  } });
+  const refused = await client.text({ callId: 'AAAAAAAAAAAAAAAAAAAAAA', request: fixtures.textRequest, label: 'other', use: 'vector.coach', version: 1, onText() {} });
+  assert.deepEqual(refused, { failure: { source: 'text', code: 'subject_exhausted', admission: 'none', allowance: spent } });
+  const read = () => client.allowance({ use: 'vector.coach', version: 1 });
+  assert.deepEqual([await read(), await read(), await read()], [spent, free, free]);
+  assert.deepEqual(asked, ['/v1/calls/AAAAAAAAAAAAAAAAAAAAAA/text?label=other none', '/v1/allowance still-none', '/v1/allowance one', '/v1/allowance one']);
+});
+
 test('SSE parses UTF-8 split at each byte, CRLF, comments, and repeated cursor safely', async () => {
   const value = { id: 4, event: 'text', data: { delta: 'é😀' } };
   const bytes = new TextEncoder().encode(': ping\r\nid: 4\r\nevent: text\r\ndata: {"delta":"é😀"}\r\n\r\n');

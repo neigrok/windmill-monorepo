@@ -157,6 +157,9 @@ the bounds strict mode cannot state, runs the ability of `abilityReads.js` or `a
 records the call on the Coach message in the same write; `RunAbility.ordinal` names a new record from the turn's id
 and the admitted minting calls before it, as the server's gate does; `RecordShareCall` records a share the Share door made.
 
+A cap closes the field until the day its allowance names (`closesField`), and while one is said the service's allowance is
+read again as the room opens or the page takes the focus (`CoachTurns.returned`), so a purchase made elsewhere opens it.
+
 The Coach room runs each turn in the browser (`coach/`). `CoachTurns` admits a send, asks the person to turn Coach on where it
 is not (the page's store of the AI services' answers, [`platform/ai-services`](../../platform/ai-services/README.md), once no
 refusal of the send's own stands; *Not now* keeps the question in the field and sends nothing), opens its records, and runs the turn on

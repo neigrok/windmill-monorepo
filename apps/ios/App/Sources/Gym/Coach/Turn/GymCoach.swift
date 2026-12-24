@@ -20,9 +20,9 @@ import WindmillPlatform
 nonisolated enum CoachTurnRefusal: Equatable, Sendable {
   case offline
   case logArriving
-  // `subject_exhausted`, by what holds the request where the refusal carried the allowance, and the moment a spent
-  // allowance comes back where the allowance named it.
-  case shortfall(AiAllowance.Shortfall?, endsAtMs: Int64? = nil)
+  // `subject_exhausted`, by what holds the request where the refusal carried the allowance, the moment a spent allowance
+  // comes back where the allowance named it, and whether it is Windmill One's own.
+  case shortfall(AiAllowance.Shortfall?, endsAtMs: Int64? = nil, ofWindmillOne: Bool = false)
   // `free_day_exhausted`, with the moment the shared pool comes back where the allowance named it, or `concurrency_exhausted`.
   case allowance(String, endsAtMs: Int64? = nil)
   case freeMonthExhausted(resetsAtMs: Int64?)
@@ -40,7 +40,8 @@ nonisolated enum CoachTurnRefusal: Equatable, Sendable {
   init(code: String?, allowance: AiAllowance?, anonymous: Bool) {
     switch code {
     case nil, "offline": self = .offline
-    case "subject_exhausted": self = .shortfall(allowance?.shortfall, endsAtMs: allowance?.liftsAtMs(refused: "subject_exhausted"))
+    case "subject_exhausted": self = .shortfall(allowance?.shortfall, endsAtMs: allowance?.liftsAtMs(refused: "subject_exhausted"),
+                                                ofWindmillOne: allowance?.tier == "one")
     case "free_month_exhausted": self = .freeMonthExhausted(resetsAtMs: allowance?.liftsAtMs(refused: "free_month_exhausted"))
     case "free_day_exhausted": self = .allowance("free_day_exhausted", endsAtMs: allowance?.liftsAtMs(refused: "free_day_exhausted"))
     case "concurrency_exhausted": self = .allowance("concurrency_exhausted")
@@ -58,7 +59,7 @@ nonisolated enum CoachTurnRefusal: Equatable, Sendable {
     switch self {
     case .offline: String(localized: "No connection. Your question is kept here.")
     case .logArriving: String(localized: "Your log is still arriving on this phone. Ask again in a moment.")
-    case .shortfall(let shortfall, _): AiAllowance.sentence(shortfall)
+    case .shortfall(let shortfall, _, _): AiAllowance.sentence(shortfall)
     case .allowance(let code, _): AiAllowance.sentence(code)
     case .freeMonthExhausted: String(localized: "Coach is paused for everyone this month.")
     case .rateLimited: CoachCopy.later
@@ -91,8 +92,17 @@ nonisolated enum CoachTurnRefusal: Equatable, Sendable {
   func closes(at nowMs: Int64) -> Bool {
     switch self {
     case .absent: true
-    case .shortfall(.spent, let lifts?), .allowance("free_day_exhausted", let lifts?), .freeMonthExhausted(let lifts?): nowMs < lifts
+    case .shortfall(.spent, let lifts?, _), .allowance("free_day_exhausted", let lifts?), .freeMonthExhausted(let lifts?): nowMs < lifts
     default: false
+    }
+  }
+
+  // Whether an account that comes to Windmill One leaves this refusal behind: a cap of any allowance but Windmill One's own.
+  var endsWithWindmillOne: Bool {
+    switch self {
+    case .shortfall(_, _, let ofWindmillOne): !ofWindmillOne
+    case .allowance, .freeMonthExhausted: true
+    case .offline, .logArriving, .rateLimited, .updateRequired, .absent, .installation, .sessionLapsed, .anonymousUnavailable, .said: false
     }
   }
 
@@ -153,14 +163,21 @@ nonisolated enum CoachRecovery: Equatable, Sendable {
   let services: AiServicesModel
   // The server's clock as the live sync connection measures it, which a turn nobody ends is judged by.
   let freshness: @MainActor () -> SyncFreshness
+  // How far the account has come to Windmill One, which a cap is judged by.
+  let reach: @MainActor () -> WindmillOneReach
   var running: Running?
   // The last answer's words as the engine handed them over, ahead of its record until the record ends.
   var live: (message: ID<CoachMessage>, text: String)?
   var stopping = false
   // A round whose stream broke before its end, until the service answers again (08.52).
   var reconnecting = false
-  // How the last send was refused, said once at the conversation's end; and a fault of this phone's own, said in the band.
-  var refusal: CoachTurnRefusal?
+  // How the last send was refused, said once at the conversation's end, with how far the account had come to Windmill One
+  // by then; and a fault of this phone's own, said in the band.
+  var refused: (refusal: CoachTurnRefusal, reach: WindmillOneReach)?
+  var refusal: CoachTurnRefusal? {
+    get { refused?.refusal }
+    set { refused = newValue.map { ($0, reach()) } }
+  }
   var error: String?
   @ObservationIgnored var sweep: Task<Void, Never>?
   @ObservationIgnored var recovering = false
@@ -174,7 +191,7 @@ nonisolated enum CoachRecovery: Equatable, Sendable {
 
   init(runner: ActionRunner, engine: Engine, profile: GymProfile, telemetry: any EventTelemetry, seat: @escaping @MainActor () throws -> Agent.Seat,
        prepare: @escaping @MainActor (Agent.Seat) async throws -> Void, online: @escaping @MainActor () -> Bool, services: AiServicesModel,
-       freshness: @escaping @MainActor () -> SyncFreshness) {
+       freshness: @escaping @MainActor () -> SyncFreshness, reach: @escaping @MainActor () -> WindmillOneReach) {
     self.runner = runner
     self.engine = engine
     self.profile = profile
@@ -184,7 +201,28 @@ nonisolated enum CoachRecovery: Equatable, Sendable {
     self.online = online
     self.services = services
     self.freshness = freshness
+    self.reach = reach
     engine.host.listener = self
+    followReach()
+  }
+
+  // A cap stands as long as the allowance that named it: once the account has come further to Windmill One than it had as the
+  // cap was said, the notice goes, the composer opens and the next send asks the service.
+  func followReach() {
+    let come = withObservationTracking { reach() } onChange: { [weak self] in
+      Task { @MainActor [weak self] in self?.followReach() }
+    }
+    guard let refused, refused.refusal.endsWithWindmillOne, come > refused.reach else { return }
+
+    refusal = nil
+  }
+
+  // Whether the last refusal keeps the composer closed at `nowMs`. A cap of an allowance the account had already left for
+  // Windmill One keeps nothing closed: the service gives the new one a moment later, and each send asks it again.
+  func closed(at nowMs: Int64) -> Bool {
+    guard let refused, refused.refusal.closes(at: nowMs) else { return false }
+
+    return !refused.refusal.endsWithWindmillOne || refused.reach == .without
   }
 
   func answering(_ message: ID<CoachMessage>, text: String) { live = (message, text) }
@@ -549,8 +587,9 @@ nonisolated enum CoachRecovery: Equatable, Sendable {
 extension GymCoach {
   // Coach as the app composes it on the room's runner: the engine's turn over gym's host, the AI client on the transport a
   // test gives, the service a Debug launch plays, or the server's origin, under the account signed in or this phone's
-  // installation.
-  static func make(gym: GymModel, runtime: AppRuntime, transport given: (any AiTransport)? = nil) throws -> GymCoach {
+  // installation, its caps judged by how far that account has come to Windmill One.
+  static func make(gym: GymModel, runtime: AppRuntime, transport given: (any AiTransport)? = nil,
+                   reach: @escaping @MainActor () -> WindmillOneReach = { .without }) throws -> GymCoach {
     let profile = try GymProfile()
     let seat = { @MainActor () throws -> Agent.Seat in
       guard let account = try runtime.account() else { return Agent.Seat(kind: .anon, key: "installation") }
@@ -588,7 +627,7 @@ extension GymCoach {
                          seat: seat, prepare: { seat in
                            if seat.kind == .bound { _ = try credentials(seat) } else if mints { _ = try await runtime.installation.credential() }
                          }, online: online, services: gym.aiServices,
-                         freshness: { (try? engine.read(Gym.scope) { try $0.freshness() }) ?? SyncFreshness() })
+                         freshness: { (try? engine.read(Gym.scope) { try $0.freshness() }) ?? SyncFreshness() }, reach: reach)
     coach.played = played
     owner = coach
     runtime.gymBinding.coach = coach

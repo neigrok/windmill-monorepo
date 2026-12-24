@@ -7,6 +7,12 @@ nonisolated struct SubscriptionSession: Equatable, Sendable {
   let token: SessionToken?
 }
 
+// How far the account has come to Windmill One, as the app has read it: without it, holding it, or holding it with the AI
+// service giving its allowance, which a purchase reaches a moment later.
+nonisolated enum WindmillOneReach: Comparable, Sendable {
+  case without, held, funded
+}
+
 @Observable @MainActor
 final class SubscriptionModel {
   static let productID = SubscriptionWire.productID
@@ -206,6 +212,12 @@ final class SubscriptionModel {
 
   var windmillOne: Bool? {
     subscription?.windmillOne
+  }
+
+  var windmillOneReach: WindmillOneReach {
+    if allowance?.tier == "one" { return .funded }
+
+    return windmillOne == true ? .held : .without
   }
 
   var product: StoreProduct? {
