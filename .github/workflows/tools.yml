@@ -1,18 +1,20 @@
 name: Tools CI
 
 # The filter is all of tools/, so a new tool fires this workflow, but a new tool with tests needs its
-# own job below. mac-build-slots ships one.
+# own job below.
 
 on:
   push:
     branches: [main]
     paths:
       - 'tools/**'
+      - 'backend/deploy/Caddyfile'
       - '.github/workflows/tools.yml'
       - '!tools/**/*.md'
   pull_request:
     paths:
       - 'tools/**'
+      - 'backend/deploy/Caddyfile'
       - '.github/workflows/tools.yml'
       - '!tools/**/*.md'
   workflow_dispatch:
@@ -43,3 +45,21 @@ jobs:
       - uses: actions/checkout@v5
 
       - run: shellcheck copy-products.sh
+
+  # The rest of the stack needs every program built; this is its routing, as production's Caddyfile says it, and how it judges
+  # a run.
+  local-stack:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/local-stack
+    steps:
+      - uses: actions/checkout@v5
+
+      - run: python3 -m unittest test_doors test_suite_log
+
+      - run: python3 -m unittest test_gym_stack
+        working-directory: tools/coach-e2e
+
+      - run: python3 -m unittest test_drive_stack
+        working-directory: tools/gym-e2e

@@ -271,13 +271,14 @@ The runner makes one directory for the run, names it to the test files in `WM_TE
 The roadmap test host (`test/products/roadmap/skillTreeViewHost.js`) leaves each of its two bundles there for the files
 that start after it; a file run directly with `node --test` builds its own.
 
-Verify an existing build against a running local backend from the repository root:
+Verify an existing build on the local stack (`tools/local-stack`) from the repository root; it serves the build with
+`web/scripts/serve-built.mjs`:
 
 ```sh
-node web/scripts/serve-built.mjs --root web/dist --port 5300 --backend http://127.0.0.1:8088 --duration 1800
+python3 tools/web-e2e/web_stack.py --scratch <empty folder> --web web/dist
 ```
 
-The server binds `127.0.0.1`, serves the existing files without rebuilding and proxies `/v1`,
+`serve-built.mjs` binds `127.0.0.1`, serves the existing files without rebuilding and proxies `/v1`,
 `/oauth` and `/og/` on the same origin. The backend argument is an HTTP(S) origin without credentials,
 path, query or fragment. WebSocket upgrades use fresh upstream connections because Drogon can
 reject an upgrade on a connection reused after an HTTP request. Missing assets return 404; `/app`

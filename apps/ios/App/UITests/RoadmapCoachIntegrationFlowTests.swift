@@ -13,10 +13,8 @@ import XCTest
 
   // The phone signed in to the stack's account, in the Roadmap room once the browser's roadmap has arrived by sync.
   func launch() throws -> XCUIApplication {
-    let environment = ProcessInfo.processInfo.environment
-    guard let server = environment["WM_COACH_E2E_SERVER"], let session = environment["WM_COACH_E2E_SESSION"] else {
-      throw XCTSkip("requires tools/coach-e2e/room_stack.py")
-    }
+    let told = try stackVariables("WM_COACH_E2E_SERVER", "WM_COACH_E2E_SESSION", from: "tools/coach-e2e/room_stack.py")
+    let server = told[0], session = told[1]
     let app = XCUIApplication()
     app.launchArguments = ["-scenario", "gym-e2e-roadmap-coach", "-server", server, "-telemetry", "-code-file", session,
                            "-band-stands", "600"]
