@@ -823,6 +823,9 @@ from an empty outbox; they are outside this invariant.
 - Signed-out product copy on web MUST NOT promise durability.
 
 *Proof.*
+- A commit returns only once the device's disk has it, so it survives the end of its process and a crash of the
+  system. In SQLite the connection that writes MUST have `synchronous = FULL`, read back after the write-ahead
+  log is on, since a library may lower it there; in IndexedDB every write asks for `strict` durability.
 - Entries leave the outbox only by §8.1.
 - The sender retries each numbered intent until it has a result. Transport errors, 401, 503 and
   `retry` never end an intent (§7.4).
