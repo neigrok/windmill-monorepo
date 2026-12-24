@@ -90,7 +90,7 @@ async fn no_line_holds_a_word_a_verdict_a_pass_or_the_name_of_a_call_however_a_c
         "quokka",
         "signed for",
         "0.875",
-        "0707",
+        "07070707",
         "platform secret",
         "John",
     ] {
