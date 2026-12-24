@@ -78,6 +78,20 @@ extension SyncReplicas {
     try await finishSignOut()
   }
 
+  // A store asked for a sign-in as an account, and what its service's hello answered: the products in which the account
+  // holds records, or why there is no saying.
+  struct Asked: Sendable {
+    let engine: SyncEngine
+    let holdsRecords: Result<[String: Bool], any Error>
+
+    // Made whole after the `do` and its `catch`. Where a child task returned a pair from inside each, `(index, result)`,
+    // Swift 6.4 (Xcode 27.1) under -O lost the index of every answer that came, and each Release sign-in trapped.
+    init(_ engine: SyncEngine, as account: String) async {
+      self.engine = engine
+      do { holdsRecords = .success(try await engine.holdsRecords(of: account)) } catch { holdsRecords = .failure(error) }
+    }
+  }
+
   // A store the sign-in joins to the account, with the products its hello said the account holds records of.
   struct Joining: Sendable {
     let engine: SyncEngine
@@ -89,26 +103,22 @@ extension SyncReplicas {
   // holding none joins whatever its service's reach, as if the account held records, so work that comes meanwhile is asked
   // about. With nothing due the stores bind at once.
   func ask(_ account: String) async throws -> JoinedSignIn {
-    let asked = try unbound()
-    let working = try asked.filter { try !$0.signedOutWork().isEmpty }
-    let hellos = await withTaskGroup(of: (Int, Result<[String: Bool], any Error>).self) { group in
-      for (index, engine) in asked.enumerated() {
-        group.addTask {
-          do { return (index, .success(try await engine.holdsRecords(of: account))) } catch { return (index, .failure(error)) }
-        }
-      }
-      return await group.reduce(into: [:]) { hellos, hello in hellos[hello.0] = hello.1 }
+    let stores = try unbound()
+    let working = try stores.filter { try !$0.signedOutWork().isEmpty }
+    let asked = await withTaskGroup(of: Asked.self) { group in
+      for store in stores { group.addTask { await Asked(store, as: account) } }
+      return await group.reduce(into: []) { $0.append($1) }
     }
     try Task.checkCancellation()
     try checkHeld(account)
 
     var answered: [Joining] = []
-    for (index, engine) in asked.enumerated() {
+    for store in stores {
+      guard let hello = asked.first(where: { $0.engine === store }) else { throw EngineError.signInMissed(registry: store.registry.name) }
       do {
-        let holdsRecords = try hellos[index]!.get()
-        answered.append(Joining(engine: engine, holdsRecords: holdsRecords))
-      } catch let error as EngineError where error.isServiceOutOfReach && !working.contains(where: { $0 === engine }) {
-        answered.append(Joining(engine: engine, holdsRecords: engine.everyProduct))
+        answered.append(Joining(engine: store, holdsRecords: try hello.holdsRecords.get()))
+      } catch let error as EngineError where error.isServiceOutOfReach && !working.contains(where: { $0 === store }) {
+        answered.append(Joining(engine: store, holdsRecords: store.everyProduct))
       }
     }
 

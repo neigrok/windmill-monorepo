@@ -12,7 +12,7 @@ import { fixFailure } from '../fix.js';
 import { useGymApi, workoutStep } from '../gymRuntime.js';
 import { t } from '../i18n/index.js';
 import {
-  clockOf, entryLabel, loadBasisLabel, movementOf, nameOfMovement, receiptHref, receiptIdOf, recordHref, ROUTINES_HREF, timeLabel,
+  clockOf, entryLabel, loadBasisLabel, movementOf, nameOfMovement, receiptHref, receiptIdOf, recordHref, ROUTINES_HREF,
 } from '../log.js';
 import { MovementPicker } from '../logger/MovementPicker.jsx';
 import { useDomainRead } from '../useDomainRead.js';
@@ -360,10 +360,7 @@ function OpenWorkout({ log, signedIn }) {
           {signedIn && <button type="button" className="gym-live-tool" aria-label={t('gym.coach.title')} aria-expanded={sheet}
             onClick={() => { coach.enter('sheet'); setSheet(true); }}><MessagesSquare size={18} aria-hidden="true" /></button>}
         </span>
-        <span className="gym-live-titles">
-          <h1 id="gym-live-title" className="gym-title">{name}</h1>
-          <span className="gym-live-started">{t('gym.workout.started', { time: timeLabel(view.startedAt) })}</span>
-        </span>
+        <h1 id="gym-live-title" className="gym-title">{name}</h1>
         <span className="gym-live-actions">
           <PopOut view={view} name={name} movementName={movementName} catalog={log.catalog} onLog={logOffered}>
             <Clocks view={view} clocks={clocks} />

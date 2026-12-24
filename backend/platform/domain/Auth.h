@@ -56,6 +56,16 @@ struct AuthPolicy {
   static constexpr UnixMs closeReceiptLifetimeMs = 35ull * 24 * 60 * 60 * 1000;
 };
 
+// The one account a store's reviewer signs in to (AUTH.md, The reviewer's account): every code asked for at `email` is
+// `code`, and no mail is sent there. All else about a code stands: its lifetime, its single use, its attempts, its budget.
+struct ReviewerSignIn {
+  Email email;
+  std::string code;
+
+  // nullopt for an unfinished address, or a code that is not codeLength digits.
+  static std::optional<ReviewerSignIn> parse(const std::string& email, const std::string& code);
+};
+
 struct AccountClosure {
   std::string operationId;
   std::string proofDigest;

@@ -80,7 +80,7 @@ import XCTest
     openTab("Coach", app)
     XCTAssertFalse(review.exists, "A deliberate Coach tab entry starts fresh")
     app.buttons["coach-history"].tap()
-    let previous = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Is Push A still doing anything?")).firstMatch
+    let previous = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Is Push A still doing anything?")).first
     XCTAssertTrue(previous.waitForExistence(timeout: 5)); previous.tap()
     for _ in 0..<4 { app.coachTranscript.swipeUp(velocity: .fast) }
     XCTAssertTrue(review.waitForExistence(timeout: 5))
@@ -101,7 +101,7 @@ import XCTest
     return app
   }
   func sessionRow(_ app: XCUIApplication) -> XCUIElement {
-    app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gym-log-session-")).firstMatch
+    app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gym-log-session-")).first
   }
   func back(_ app: XCUIApplication) { app.navigationBars.buttons.element(boundBy: 0).tap() }
   // A routine workout leaves its return control above The log while hidden.
