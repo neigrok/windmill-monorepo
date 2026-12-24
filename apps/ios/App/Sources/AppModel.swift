@@ -189,6 +189,13 @@ final class AppModel {
     }
     // The sign-in question, which an alert asks over what stands: the phone's work added or discarded, then the discard once more.
     var asks: Bool { self == .adoption || self == .discardAdoption }
+    // A step with a field, which takes the keyboard as its page stands.
+    var takesKeyboard: Bool {
+      switch self {
+      case .address, .appleAddress, .code: true
+      case .keep, .roomSignIn, .you, .adoption, .discardAdoption, .appleQuestion, .appleAdded, .appleNoAccount, .appleExpired: false
+      }
+    }
   }
 
   struct PendingSignIn {

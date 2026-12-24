@@ -10,7 +10,7 @@ struct SignInSheet: View {
   @Environment(\.accessibilityReduceMotion) var reduceMotion
   @Environment(\.dynamicTypeSize) var typeSize
   var receipt: Bool { model.sheet == .appleAdded || (model.sheet?.asks == true && model.appleLinkedReceipt) }
-  var inputStep: Bool { [.code, .address, .appleAddress].contains(model.sheet) }
+  var inputStep: Bool { model.sheet?.takesKeyboard == true }
   var inputSurface: Color { ShellPalette.raised }
   var ink: Color { ShellPalette.ink }
   var dim: Color { ShellPalette.inkDim }
@@ -40,7 +40,7 @@ struct SignInSheet: View {
     .presentationBackground(ShellPalette.canvas)
     .onChange(of: model.sheet, initial: true) { _, step in
       if step != .address { usingLink = false }
-      focusedInput = step == .code || step == .address || step == .appleAddress ? step : nil
+      focusedInput = inputStep ? step : nil
     }
   }
 
@@ -102,6 +102,8 @@ struct SignInSheet: View {
         }
         if model.sheet != .code, let error = model.error { errorText(error) }
       }.padding(.horizontal, 24).padding(.top, receipt ? 218 : inputStep ? 130 : model.compactSignInStep ? 18 : 14).padding(.bottom, inputStep ? 0 : 26)
+        // The pages with a field are a stack of their own: a page still fading from the step before goes with the stack it stood in.
+        .id(inputStep)
     }.defaultScrollAnchor(inputStep ? .bottom : .top).foregroundStyle(ink).font(ShellType.body)
   }
 

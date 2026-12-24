@@ -1,24 +1,25 @@
 import XCTest
 
 extension XCUIElement {
-  // XCTest returns once it has sent the keys; the app may still be inserting them when the next tap lands.
-  func waitForValue(_ expected: String, timeout: TimeInterval = 10) -> Bool {
-    let held = expected.isEmpty ? NSPredicate { _, _ in self.holdsNothing } : NSPredicate(format: "value == %@", expected)
-    let shown = XCTNSPredicateExpectation(predicate: held, object: self)
-    return XCTWaiter.wait(for: [shown], timeout: timeout) == .completed
+  // The wait holds no element: after a look that fails XCTest describes the one it holds, which has cost 28.5 of 30 seconds.
+  func wait(timeout: TimeInterval, until holds: @escaping () -> Bool) -> Bool {
+    let held = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in holds() }, object: nil)
+    return XCTWaiter.wait(for: [held], timeout: timeout) == .completed
   }
 
-  // Whether a field is empty: its snapshot then has no value, and on iOS 18 its placeholder for one. Both come from one
-  // snapshot: each reading of an element holds the app, which on a slow Mac still has keys to take.
-  var holdsNothing: Bool {
-    guard let shot = try? snapshot() else { return false }
-    let held = shot.value as? String ?? ""
-    return held.isEmpty || held == shot.placeholderValue
+  // XCTest returns once it has sent the keys; the app may still be inserting them when the next tap lands. An empty field's
+  // snapshot has no value or its placeholder for one, and a flow may ask for either. Both come from one snapshot: each reading
+  // of an element holds the app, which on a slow Mac still has keys to take.
+  func waitForValue(_ expected: String, timeout: TimeInterval = 10) -> Bool {
+    wait(timeout: timeout) {
+      guard let shot = try? self.snapshot() else { return false }
+      let held = shot.value as? String ?? "", empty = ["", shot.placeholderValue ?? ""]
+      return held == expected || empty.contains(held) && empty.contains(expected)
+    }
   }
 
   func waitForLabel(_ expected: String, timeout: TimeInterval = 10) -> Bool {
-    let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", expected), object: self)
-    return XCTWaiter.wait(for: [shown], timeout: timeout) == .completed
+    wait(timeout: timeout) { (try? self.snapshot())?.label == expected }
   }
 
   // The words an element shows: what a field holds, or what a text says.
@@ -45,18 +46,16 @@ extension XCUIElement {
   // VoiceOver's own hit test finds it, so there it is asked for its place on the screen.
   func waitForPageMenu(timeout: TimeInterval = 15) -> Bool {
     if #available(iOS 26.0, *) { return waitForHittable(timeout: timeout) }
-    let placed = NSPredicate { _, _ in (try? self.snapshot()).map { $0.isEnabled && !$0.frame.isEmpty && Self.screen.contains($0.frame) } ?? false }
-    return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: placed, object: self)], timeout: timeout) == .completed
+    return wait(timeout: timeout) {
+      (try? self.snapshot()).map { $0.isEnabled && !$0.frame.isEmpty && Self.screen.contains($0.frame) } ?? false
+    }
   }
 
   // A tap past the last word of a text whose last line leaves room there, which puts the caret after it.
   func tapPastItsWords() { coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.8)).tap() }
 
   // Exists, enabled and hittable: a screen whose first launch in a session is slow settles before a tap lands on it.
-  func waitForHittable(timeout: TimeInterval = 15) -> Bool {
-    let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in self.isReadyForTap }, object: self)
-    return XCTWaiter.wait(for: [ready], timeout: timeout) == .completed
-  }
+  func waitForHittable(timeout: TimeInterval = 15) -> Bool { wait(timeout: timeout) { self.isReadyForTap } }
 
   // XCTest fails the test, rather than answering, when it is asked the hittability of an element whose activation point
   // lies off the screen: one the app is rebuilding, which stands in the tree for a moment without a frame, or one a sheet

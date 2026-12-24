@@ -45,7 +45,7 @@ import XCTest
     XCTAssertTrue(anchor.waitForNonExistence(timeout: 10) && rota.exists)
 
     app.buttons["roadmap-set-aside-discard-all"].tap()
-    let answer = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Discard All", "roadmap-set-aside-discard-all")).firstMatch
+    let answer = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Discard All", "roadmap-set-aside-discard-all")).first
     XCTAssertTrue(answer.waitForHittable())
     answer.tap()
     XCTAssertTrue(app.navigationBars["Set Aside"].waitForNonExistence(timeout: 10))
