@@ -183,8 +183,8 @@ struct CoachTab: View {
       if preparing && !coach.asking {
         ProgressView().frame(width: 60, height: 80).background(GymPalette.line, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
           .accessibilityLabel("Preparing photo").padding([.top, .leading], 14)
-      } else if let photo = coach.saved.photo, let data = coach.saved.photoData, !coach.asking {
-        CoachPhotoView(gym: gym, id: photo.id, side: 80, local: (photo, data))
+      } else if let photo = coach.saved.photo, !coach.asking {
+        CoachPhotoView(gym: gym, id: photo.id, side: 80, local: (photo, coach.photo))
           .overlay(alignment: .topTrailing) {
             Button { coach.removePhoto() } label: {
               Image(systemName: "xmark.circle.fill").font(.title3).symbolRenderingMode(.palette).foregroundStyle(GymPalette.card, GymPalette.ink)

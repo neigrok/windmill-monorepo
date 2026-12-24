@@ -35,17 +35,22 @@ import SyncTesting
   func fixture() -> (Harness, GymModel) {
     let h = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: "coach-owner",
                     rules: ComposedServerRules.windmill(registry: SyncSchema.registry), deviceHooks: DeviceHooks(commandResultWrites: AppRuntime.commandResultWrites))
-    let gym = GymModel(runner: h.runner, aiServices: .answered(on: [])); gym.seat.account = "coach-owner"
+    let gym = GymModel(runner: h.runner, aiServices: .answered(on: []), coachArchives: store()); gym.seat.account = "coach-owner"
     return (h, gym)
   }
-  func store() -> CoachDraftStore { CoachDraftStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)) }
+  func store() -> CoachArchives { CoachArchives(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)) }
+  // The gym of the next launch: it holds nothing in memory of what this one did.
+  func relaunched(_ gym: GymModel) -> GymModel {
+    GymModel(runner: gym.runner, aiServices: gym.aiServices, runtime: gym.runtime, telemetry: gym.telemetry,
+             coachArchives: CoachArchives(directory: gym.coachArchives.directory))
+  }
   func authed(_ reply: CoachTestProtocol.Reply, timeout: TimeInterval = 60,
               connectivity: SwitchedConnectivity = SwitchedConnectivity()) async throws -> (GymModel, GymRESTClient, TelemetryRecorder) {
     let telemetry = TelemetryRecorder(), transport = JournalModelTransport()
     let runtime = try GymModelTests().runtime(telemetry: telemetry, transport: transport, connectivity: connectivity)
     let identity = transport.identity(email: "coach-test@example.com")
     _ = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
-    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime, telemetry: telemetry)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime, telemetry: telemetry, coachArchives: store())
     let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [CoachTestProtocol.self]
     config.timeoutIntervalForRequest = timeout
     CoachTestProtocol.state.withLock { $0 = .init(reply: reply) }
@@ -298,13 +303,13 @@ import SyncTesting
     #expect(!CoachCopy.sendable(String(repeating: "é", count: 4001), photo: true))
   }
   @Test func corruptDraftBlocksSendAndWriteFailurePreservesDraft() async throws {
-    let (_, gym) = fixture(), cache = store()
+    let (_, gym) = fixture(), cache = gym.coachArchives
     defer { try? FileManager.default.removeItem(at: cache.directory) }
     try FileManager.default.createDirectory(at: cache.directory, withIntermediateDirectories: true)
-    try Data("corrupt".utf8).write(to: cache.file("coach-owner"))
-    let coach = CoachConversation(gym: gym, store: cache); coach.activate()
+    try Data("corrupt".utf8).write(to: cache.words("coach-owner"))
+    let coach = CoachConversation(gym: gym); coach.activate()
     #expect(!coach.draftReadable && !coach.canCompose && coach.error == "Your draft couldn’t be read.")
-    try FileManager.default.removeItem(at: cache.file("coach-owner")); coach.reloadDraft()
+    try FileManager.default.removeItem(at: cache.words("coach-owner")); coach.reloadDraft()
     #expect(coach.draftReadable && coach.canCompose)
     try FileManager.default.removeItem(at: cache.directory)
     try Data("blocked directory".utf8).write(to: cache.directory)
@@ -1306,7 +1311,7 @@ actor RemovalDeliveryGate {
 extension CoachTests {
   func connected() async throws -> (CoachConversation, SwitchedConnectivity) {
     let connectivity = SwitchedConnectivity(), runtime = try GymModelTests().runtime(connectivity: connectivity)
-    let coach = CoachConversation(gym: GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime), store: store())
+    let coach = CoachConversation(gym: GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime, coachArchives: store()))
     coach.activate()
     return (coach, connectivity)
   }
@@ -1365,7 +1370,7 @@ extension CoachTests {
 // then the account's.
 extension CoachTests {
   @Test func theRoomTakesTheSeatTheGymHolds() async throws {
-    let (_, gym) = fixture(), coach = CoachConversation(gym: gym, store: store())
+    let (_, gym) = fixture(), coach = CoachConversation(gym: gym)
     gym.seat = GymSeat(replica: "phone")
     coach.owner = "earlier-account"
 

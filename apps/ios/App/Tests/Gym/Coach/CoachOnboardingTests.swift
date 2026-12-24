@@ -34,15 +34,14 @@ extension CoachTests {
     let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [CoachTestProtocol.self]
     return AiInstallation(baseURL: URL(string: "https://gym.invalid"), credentials: store, session: URLSession(configuration: config), telemetry: NoopTelemetry())
   }
-  func anonymousCoach() async throws -> (CoachConversation, CoachDraftStore) {
+  func anonymousCoach() async throws -> (CoachConversation, CoachArchives) {
     CoachTestProtocol.state.withLock { $0 = .init(reply: .stalled) }
     let service = installation(store: InstallationMemoryStore(String(repeating: "a", count: 43)))
     let runtime = try GymModelTests().runtime(installation: service)
-    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
-    let cache = store()
-    let coach = CoachConversation(gym: gym, store: cache)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime, coachArchives: store())
+    let coach = CoachConversation(gym: gym)
     coach.activate()
-    return (coach, cache)
+    return (coach, gym.coachArchives)
   }
   func onboardingRecord(_ id: String, response: String) throws -> CoachOnboardingRecord {
     var record = CoachOnboardingRecord(request: CoachOnboardingIn(requestId: id, mode: "conversation", text: "Make Push A harder"))
@@ -119,9 +118,9 @@ extension CoachTests {
     #expect([anonymous.offersSignIn(earlier), anonymous.offersSignIn(needs)] == [false, true])
     let spentAllowance = try JSONDecoder().decode(AiAllowance.self, from: Data(spent.utf8))
     #expect(anonymous.spentAllowance(needs) == nil && anonymous.spentAllowance(refused) == spentAllowance)
-    let (gym, _, _) = try await authed(.stalled), cache = store()
+    let (gym, _, _) = try await authed(.stalled), cache = gym.coachArchives
     defer { try? FileManager.default.removeItem(at: cache.directory) }
-    let account = CoachConversation(gym: gym, store: cache); account.activate()
+    let account = CoachConversation(gym: gym); account.activate()
     var adopted = account.saved; adopted.onboarding = [earlier, needs, refused]; #expect(account.keep(adopted, failure: "x"))
     #expect([account.offersSignIn(earlier), account.offersSignIn(needs)] == [false, false] && account.spentAllowance(refused) == nil)
   }

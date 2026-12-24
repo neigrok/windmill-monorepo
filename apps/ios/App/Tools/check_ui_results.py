@@ -41,6 +41,7 @@ EXPECTED_SKIPS = {
         "testAPictureIsSeenAndStopEndsTheTurn",
         "testAConnectionLostMidRoundIsFoundAgain",
         "testAnAppEndedInItsLastRoundReadsItsAnswerBack",
+        "testAnAppEndedAsAQuestionIsTypedKeepsItAndItsPhoto",
         "testTheAllowanceUsedUpGivesTheQuestionBack",
     )},
     **{("JournalTalkIntegrationFlowTests", case): "requires tools/talk-e2e/talk_stack.py" for case in (

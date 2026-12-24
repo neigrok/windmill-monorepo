@@ -953,8 +953,12 @@ Coach runs, a running Coach message no write has reached for thirty minutes by t
 connection measures it, is ended interrupted (`InterruptStaleTurn`).
 Draft text and photos, the drafts a signed-out start left, the signed-out onboarding answers earlier
 versions kept and the acceptance marks live in an account- or replica-scoped Coach archive, out of
-backups. The archive is two files (`CoachDraftStore`): the conversations with their photos, and which of them is on
-screen, so going from one to another writes no photo; every act reads the archive once and writes once what it changed.
+backups. One object holds the archives of every seat (`GymModel.coachArchives`, `CoachArchives`): each is read once and
+held, and the room, History, sign-in's move and account deletion all go through it. On the phone an archive is a file of
+words, a file that names the conversation on screen, and a file for each photo a draft names, so a letter writes the words
+alone and going from one conversation to another writes neither. The words are written as they are typed, before the
+field's next letter. A draft whose photo has no file, as one an earlier version kept among the words, draws it as
+unavailable, and Send asks to remove it.
 Deliberately entering the Coach tab opens a fresh canvas; History lists every conversation
 and draft. A fresh draft shows Answer in progress and View chat while a turn runs on another
 conversation. The archive applies adoption or deletion to all conversations for the captured owner.
@@ -1113,8 +1117,8 @@ the routine changed, and `TEST_RUNNER_WM_ANONYMOUS_COACH_SHOTS` for PNG captures
 the engine against an AI service the test scripts in the shapes of `packages/api-contract/ai/wire/fixtures.json`.
 `GymCoachIntegrationFlowTests` runs gym Coach against `tools/coach-e2e/gym_stack.py`, the AI service and a provider the
 stack plays: a question answered, calls that write on the phone, a proposal applied, a share, a picture, Stop, a cut
-round read again, an app ended in its last round and a month's allowance used up, its reports going to the stack's
-Sentry. Without the stack's variables it skips, as it does in CI's UI lanes (`check_ui_results.py`'s expected skips).
+round read again, an app ended in its last round, an app ended as a question is typed and a month's allowance used up,
+its reports going to the stack's Sentry. Without the stack's variables it skips, as it does in CI's UI lanes (`check_ui_results.py`'s expected skips).
 
 Debug simulator Coach launches add `-coach-fixture`: a signed-in account with a routine, a workout and notes, and an AI
 service played inside the app (`Coach/PlayedCoachService.swift`) whose first round of a turn asks the calls the phone's

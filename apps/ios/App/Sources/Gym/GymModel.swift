@@ -45,6 +45,8 @@ final class GymModel {
   let phone: UserDefaults?
   // Whether Coach may use its AI service: a send asks to turn it on while it is not.
   let aiServices: AiServicesModel
+  // What this phone keeps of Coach's conversations, for every seat: the room, sign-in's move and a deletion all go through it.
+  let coachArchives: CoachArchives
   var log: TrainingLog? { didSet { logRecordsRead = nil } }
   // The log's records, worked out on the first read after the log changes (Log/LogPresentation.swift).
   @ObservationIgnored var logRecordsRead: ProgressRecords?
@@ -110,9 +112,11 @@ final class GymModel {
   @ObservationIgnored var awaitedRecoveries: [ID<Session>: RecoveryAction] = [:]
 
   init(runner: ActionRunner, aiServices: AiServicesModel, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), locale: Locale? = nil,
-       rest: GymRESTClient? = nil, phone: UserDefaults? = nil, coach: ((GymModel, AppRuntime) throws -> GymCoach)? = nil) {
+       rest: GymRESTClient? = nil, phone: UserDefaults? = nil, coachArchives: CoachArchives = CoachArchives(),
+       coach: ((GymModel, AppRuntime) throws -> GymCoach)? = nil) {
     self.runner = runner
     self.aiServices = aiServices
+    self.coachArchives = coachArchives
     self.runtime = runtime
     self.telemetry = telemetry
     self.fixedLocale = locale

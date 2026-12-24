@@ -201,9 +201,8 @@ struct GymCoachThread: View {
     case .greeting: CoachGreeting()
     case .phoneDraft(let index, let words): CoachPhoneDraftRow(coach: coach, index: index, words: words)
     case .onboardingPhoto(let id):
-      if let record = coach.saved.onboarding?.first(where: { $0.id == id }), let photo = record.photo, let image = record.request.image,
-         let data = Data(base64Encoded: image.data) {
-        CoachPhotoView(gym: gym, id: photo.id, side: 200, local: (photo, data)).frame(maxWidth: .infinity, alignment: .trailing)
+      if let record = coach.saved.onboarding?.first(where: { $0.id == id }), let photo = record.photo {
+        CoachPhotoView(gym: gym, id: photo.id, side: 200, local: (photo, nil)).frame(maxWidth: .infinity, alignment: .trailing)
       }
     case .onboarding(let id, let sellsWindmillOne):
       CoachOnboardingOutcome(coach: coach, id: id, sellsWindmillOne: sellsWindmillOne, openRoutine: openRoutine, keepRoutines: keepRoutines,

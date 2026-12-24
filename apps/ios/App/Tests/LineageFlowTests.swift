@@ -124,12 +124,9 @@ import Synchronization
     await existing.beginSignOut(); await existing.finishSignOut(.keep)
 
     let model = try fixture(transport), runtime = try #require(model.runtime)
-    let drafts = CoachDraftStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
-    defer { try? FileManager.default.removeItem(at: drafts.directory) }
-    runtime.gymBinding.adoption = CoachAdoption(phone: model.preferences, drafts: drafts)
     let local = Note(id: model.gym.runner.mint(Note.self), title: "Phone note", body: "Synthetic")
     #expect(model.gym.run(SaveNoteCall(local))?.receipt != nil)
-    let coach = CoachConversation(gym: model.gym, store: drafts), phoneSeat = model.gym.seat
+    let coach = CoachConversation(gym: model.gym), phoneSeat = model.gym.seat
     coach.activate()
     coach.edit("Make it three days")
 
@@ -143,7 +140,8 @@ import Synchronization
     await model.adopt(.discard, asked: model.pendingAdoptions)
     coach.activate()
     #expect(model.account == "model-coach@example.com" && coach.allowed && !coach.saved.hasContent)
-    #expect(try FileManager.default.contentsOfDirectory(atPath: drafts.directory.path).isEmpty)
+    let archives = model.gym.coachArchives, phoneOwner = try #require(phoneSeat.owner)
+    #expect(!FileManager.default.fileExists(atPath: archives.words(phoneOwner).path) && !FileManager.default.fileExists(atPath: archives.photos(phoneOwner).path))
     #expect(model.gym.seat == GymSeat(replica: try runtime.gymEngine.activeReplica(), isAnonymous: false, account: "model-coach@example.com"))
 
     await model.beginSignOut(); await model.finishSignOut(.discard)

@@ -14,10 +14,10 @@ import Testing
   }
 
   // A phone signed out, whose gym changes seats by what it reads of them.
-  func phone() -> (gym: GymModel, drafts: CoachDraftStore) {
+  func phone() -> GymModel {
     let h = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil)
-    return (GymModel(runner: h.runner, aiServices: .answered(on: [])),
-            CoachDraftStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)))
+    return GymModel(runner: h.runner, aiServices: .answered(on: []),
+                    coachArchives: CoachArchives(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)))
   }
 
   // What the conversation shows once it has had the turns to reach its seat.
@@ -27,7 +27,7 @@ import Testing
   }
 
   @Test func theConversationStandsOnItsSeatThroughEveryChangeOfIt() async throws {
-    let (gym, drafts) = phone(), coach = CoachConversation(gym: gym, store: drafts)
+    let gym = phone(), coach = CoachConversation(gym: gym)
     let signedOut = try #require(coach.seat)
     coach.follow()
     #expect(coach.owner == signedOut && coach.allowed)
@@ -52,7 +52,7 @@ import Testing
 
   // A sign-in moves the seat several times before anything draws: the conversation turns once, to where the seat ended.
   @Test func changesThatComeTogetherTurnTheConversationOnce() async throws {
-    let (gym, drafts) = phone(), coach = CoachConversation(gym: gym, store: drafts)
+    let gym = phone(), coach = CoachConversation(gym: gym)
     coach.follow()
     let canvas = coach.canvas
 
@@ -68,7 +68,7 @@ import Testing
 
   // A screen that appears again asks again, and a conversation that follows already is left as it is.
   @Test func askedAgainToFollowItTurnsNothing() {
-    let (gym, drafts) = phone(), coach = CoachConversation(gym: gym, store: drafts)
+    let gym = phone(), coach = CoachConversation(gym: gym)
     coach.follow()
     coach.owner = "earlier-account"
 
@@ -78,8 +78,8 @@ import Testing
 
   // The conversations SwiftUI makes and never shows follow nothing, and one a screen threw away is let go.
   @Test func aConversationNeverShownFollowsNothingAndOneThrownAwayIsLetGo() async throws {
-    let (gym, drafts) = phone(), unshown = CoachConversation(gym: gym, store: drafts)
-    var coach: CoachConversation? = CoachConversation(gym: gym, store: drafts)
+    let gym = phone(), unshown = CoachConversation(gym: gym)
+    var coach: CoachConversation? = CoachConversation(gym: gym)
     weak let gone = coach
     coach?.follow()
 

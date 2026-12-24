@@ -102,7 +102,7 @@ import WindmillPlatform
     let conversation: CoachConversation
     let service: ScriptedService
     let telemetry: TelemetryRecorder
-    let cache: CoachDraftStore
+    let cache: CoachArchives
     let connectivity: SwitchedConnectivity
     let transport: JournalModelTransport
     let installation: InstallationMemoryStore
@@ -117,8 +117,8 @@ import WindmillPlatform
     let telemetry = TelemetryRecorder(), transport = JournalModelTransport(), connectivity = SwitchedConnectivity()
     let credentials = InstallationMemoryStore(String(repeating: "a", count: 43))
     let installation = AiInstallation(baseURL: URL(string: "https://gym.invalid"), credentials: credentials, telemetry: telemetry)
-    let cache = CoachDraftStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)), binding = GymBinding()
-    binding.adoption = CoachAdoption(phone: UserDefaults(suiteName: UUID().uuidString)!, drafts: cache)
+    let cache = CoachTests().store(), binding = GymBinding()
+    binding.adoption = CoachAdoption(phone: UserDefaults(suiteName: UUID().uuidString)!, archives: cache)
     let runtime = try GymModelTests().runtime(telemetry: telemetry, transport: transport, drivesLoops: true, connectivity: connectivity,
                                               installation: installation, gymBinding: binding)
     if seat == "bound" {
@@ -131,13 +131,13 @@ import WindmillPlatform
     CoachTestProtocol.state.withLock { $0 = .init(reply: .http(404, #"{"error":"not found","code":"not-found"}"#)) }
     let rest = GymRESTClient(runtime: runtime, telemetry: telemetry, session: URLSession(configuration: config))
     let service = ScriptedService()
-    let gym = GymModel(runner: runtime.runner, aiServices: services, runtime: runtime, telemetry: telemetry, rest: rest,
+    let gym = GymModel(runner: runtime.runner, aiServices: services, runtime: runtime, telemetry: telemetry, rest: rest, coachArchives: cache,
                        coach: { try GymCoach.make(gym: $0, runtime: $1, transport: service, reach: reach) })
     for (id, name) in [("rt_00000001", "Push A"), ("rt_00000002", "Pull A")] {
       var routine = Draft(new: Routine(id: ID(RecordID(id)), name: name, entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
       _ = gym.save(&routine)
     }
-    let conversation = CoachConversation(gym: gym, store: cache)
+    let conversation = CoachConversation(gym: gym)
     conversation.activate()
     return Phone(runtime: runtime, gym: gym, conversation: conversation, service: service, telemetry: telemetry, cache: cache, connectivity: connectivity,
                  transport: transport, installation: credentials)
@@ -228,7 +228,7 @@ import WindmillPlatform
     }.jpegData(compressionQuality: 1)!
     try phone.conversation.addPhoto(jpeg)
     let attachment = try #require(phone.conversation.saved.photo)
-    return try CoachPhotoPreparation.modelCopy(of: try #require(phone.conversation.saved.photoData), attachment: attachment)
+    return try CoachPhotoPreparation.modelCopy(of: try #require(phone.conversation.photo), attachment: attachment)
   }
 
   func mark(_ phone: Phone) throws -> JSON? {
@@ -411,18 +411,21 @@ import WindmillPlatform
     let phone = try await phone(seat: "anon")
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
     phone.conversation.edit("Make it three days")
-    let file = phone.cache.file(try #require(phone.conversation.owner)), kept = try Data(contentsOf: file)
-    try Data("{".utf8).write(to: file)
+    let phoneSeat = try #require(phone.conversation.owner), account = "model-signed-out-start@example.com"
+    _ = try phone.cache.archive(account)
+    try FileManager.default.createDirectory(at: phone.cache.words(account), withIntermediateDirectories: true)
 
     try await signIn(phone)
     #expect(phone.conversation.allowed && phone.conversation.draftReadable && phone.conversation.saved.text.isEmpty)
     #expect(phone.telemetry.failures.withLock { $0.map { "\($0.name) \($0.properties["failure_kind"] ?? "")" } } == ["auth_adopt unexpected"])
 
-    try kept.write(to: file)
+    try FileManager.default.removeItem(at: phone.cache.words(account))
+    let next = CoachTests().relaunched(phone.gym), owed = try #require(phone.runtime.gymBinding.adoption)
+    phone.runtime.gymBinding.adoption = CoachAdoption(phone: owed.phone, archives: next.coachArchives)
     phone.runtime.gymBinding.settleConversations()
-    let relaunched = CoachConversation(gym: phone.gym, store: phone.cache)
-    relaunched.activate()
-    #expect(relaunched.saved.text == "Make it three days" && !FileManager.default.fileExists(atPath: file.path))
+    let conversation = CoachConversation(gym: next)
+    conversation.activate()
+    #expect(conversation.saved.text == "Make it three days" && !FileManager.default.fileExists(atPath: phone.cache.words(phoneSeat).path))
   }
 
   // Signed out this phone is the log: a change Coach proposes applies as the lifter decides it, its card settles at once with
@@ -1015,9 +1018,9 @@ import WindmillPlatform
     }.jpegData(compressionQuality: 1)!
     try phone.conversation.addPhoto(large)
     let attachment = try #require(phone.conversation.saved.photo)
-    let copy = try CoachPhotoPreparation.modelCopy(of: try #require(phone.conversation.saved.photoData), attachment: attachment)
+    let copy = try CoachPhotoPreparation.modelCopy(of: try #require(phone.conversation.photo), attachment: attachment)
     let model = try #require(UIImage(data: copy.model))
-    #expect(max(model.size.width, model.size.height) <= 1568 && copy.model.count <= 1024 * 1024 && copy.original == phone.conversation.saved.photoData)
+    #expect(max(model.size.width, model.size.height) <= 1568 && copy.model.count <= 1024 * 1024 && copy.original == phone.conversation.photo)
     phone.service.rounds = [.events(try asks([("list_notes", [:])])), .events(try said("A fine program."))]
     try await send(phone, "")
     let uploads = phone.service.requests.filter { $0.path.hasPrefix("/v1/pictures/") }
@@ -1031,7 +1034,7 @@ import WindmillPlatform
     #expect(lifter.pictures == [GymDomain.Picture(id: attachment.id, mediaType: "image/jpeg", localOnly: true)] && lifter.text == "")
     let row = CoachPictureRow(id: attachment.id, json: try phone.gym.runner.read(Gym.scope) { try $0.device(GymDomain.Picture.rowKey(attachment.id)) })
     #expect(row?.original == copy.original && row?.model == copy.model)
-    #expect(phone.conversation.saved.photo == nil && phone.conversation.saved.photoData == nil)
+    #expect(phone.conversation.saved.photo == nil && phone.conversation.photo == nil)
   }
 
   // Deleting a conversation removes its thread, its messages and the pictures it kept on this phone.
