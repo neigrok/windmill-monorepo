@@ -314,12 +314,39 @@ TEST(oauth_an_honest_clients_immediate_retry_of_a_spent_refresh_token_keeps_the_
   OAuthService::TokenResult next = svc.refresh(won.tokens->refreshToken, client->clientId);
   CHECK(next.error == OAuthService::GrantError::ok);
   CHECK(next.tokens.has_value());
+}
 
-  OAuthService::Registration thief = svc.registerClient({kRedirect}, "Someone else");
-  REQUIRE(thief.client.has_value());
-  CHECK(svc.refresh(first.tokens->refreshToken, thief.client->clientId).error ==
-        OAuthService::GrantError::invalidGrant);
-  CHECK_EQ(svc.listGrants(UserId{"u1"}).size(), static_cast<std::size_t>(0));
+// A client that forgets its id, or names another's, harms no sign-in, however often it asks and long past the grace of a
+// spent token.
+TEST(oauth_a_refresh_token_sent_under_any_client_but_its_own_is_refused_and_leaves_the_sign_in_as_it_was) {
+  FakeOAuthRepository repo;
+  fake::FakeTokens tokens;
+  fake::FakeClock clock;
+  OAuthService svc(repo, tokens, clock, fake::mcpResource());
+
+  const std::string verifier = "the-code-verifier";
+  std::optional<OAuthClient> client = svc.registerClient({kRedirect}, "Claude").client;
+  std::optional<OAuthClient> another = svc.registerClient({kRedirect}, "Someone else").client;
+  REQUIRE(client.has_value());
+  REQUIRE(another.has_value());
+  std::string code = svc.issueCode(client->clientId, kRedirect, tokens.s256Challenge(verifier),
+                                   *fake::mcpResource().grantedScope("roadmap:write"), UserId{"u1"}, "session");
+  OAuthService::TokenResult first = svc.exchangeCode(code, client->clientId, kRedirect, verifier);
+  REQUIRE(first.tokens.has_value());
+  OAuthService::TokenResult live = svc.refresh(first.tokens->refreshToken, client->clientId);
+  REQUIRE(live.tokens.has_value());
+
+  clock.now += OAuthPolicy::refreshReplayGraceMs + 1;
+  for (const std::string& foreign : {another->clientId, std::string("nobody"), std::string()})
+    for (const std::string& presented : {live.tokens->refreshToken, first.tokens->refreshToken}) {
+      const OAuthService::TokenResult refused = svc.refresh(presented, foreign);
+      CHECK(refused.error == OAuthService::GrantError::invalidClient);
+      CHECK_FALSE(refused.tokens.has_value());
+    }
+
+  CHECK(svc.useAccessToken(live.tokens->accessToken).has_value());
+  CHECK_EQ(svc.listGrants(UserId{"u1"}).size(), static_cast<std::size_t>(1));
+  CHECK(svc.refresh(live.tokens->refreshToken, client->clientId).error == OAuthService::GrantError::ok);
 }
 
 TEST(oauth_refuses_token_and_grant_when_account_generation_is_no_longer_live) {

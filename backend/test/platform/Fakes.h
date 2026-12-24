@@ -638,15 +638,15 @@ struct FakeOAuthRepository : OAuthRepository {
     if (rejectToken) return RefreshRotation{RefreshOutcome::unknown, std::nullopt};
     auto it = refreshes.find(digest);
     if (it == refreshes.end()) return RefreshRotation{RefreshOutcome::unknown, std::nullopt};
+    if (it->second.grant.clientId != clientId) return RefreshRotation{RefreshOutcome::foreignClient, std::nullopt};
     if (it->second.spent)
       return RefreshRotation{RefreshOutcome::reused, it->second.grant, it->second.spentMs};
     if (it->second.expiresAt <= now) return RefreshRotation{RefreshOutcome::unknown, std::nullopt};
     it->second.spent = true;
     it->second.spentMs = now;
     access.erase(it->second.accessDigest);  // the pair dies together, as the row does
-    const StoredToken spent = it->second.grant;
-    if (spent.clientId != clientId) return RefreshRotation{RefreshOutcome::foreignClient, spent, now};
 
+    const StoredToken spent = it->second.grant;
     StoredToken minted = spent;
     minted.scope = pair.scope;
     minted.expiresAt = pair.accessExpiresAt;

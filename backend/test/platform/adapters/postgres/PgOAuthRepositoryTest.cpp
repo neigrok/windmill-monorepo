@@ -192,9 +192,9 @@ TEST(pg_oauth_a_refresh_and_an_account_close_on_one_account_never_deadlock) {
   fresh();
 }
 
-// A refresh token presented by another client is spent all the same, so the rightful client's next presentation reads
-// as reuse, the theft signal that revokes the consent (OAuthService).
-TEST(pg_oauth_a_refresh_by_another_client_spends_the_token_so_the_rightful_clients_next_reads_as_reuse) {
+// Compared before anything is spent or read as reuse, a client the token was not issued to changes no row of the sign-in,
+// whether the token is live or spent, and the token's own client renews right after.
+TEST(pg_oauth_a_refresh_by_any_client_but_the_tokens_own_changes_no_row) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   fresh();
   auto oauth = std::make_shared<PgOAuthRepository>(pgTestPool());
@@ -203,18 +203,26 @@ TEST(pg_oauth_a_refresh_by_another_client_spends_the_token_so_the_rightful_clien
   const User ada = repo.createUser(Email{"pg-oauth-consent-ada@example.com"}, "Ada");
   REQUIRE(oauth->insertToken("pg-oauth-consent-access-1", "pg-oauth-consent-refresh-1", consent(ada.id, now),
                              now + 3'600'000, now));
+  const RefreshedPair second{"pg-oauth-consent-access-2", "pg-oauth-consent-refresh-2", "gym:read", now + 60'000, now + 3'600'000};
+  REQUIRE(oauth->refresh("pg-oauth-consent-refresh-1", "pg-oauth-consent-client", second, now).outcome ==
+          RefreshOutcome::rotated);
 
-  const RefreshedPair stolen{"pg-oauth-consent-access-2", "pg-oauth-consent-refresh-2", "gym:read", now + 60'000, now + 3'600'000};
-  const RefreshRotation byAnother = oauth->refresh("pg-oauth-consent-refresh-1", "pg-oauth-consent-thief", stolen, now);
-  const RefreshedPair rightful{"pg-oauth-consent-access-3", "pg-oauth-consent-refresh-3", "gym:read", now + 60'000, now + 3'600'000};
-  const RefreshRotation byItsClient =
-      oauth->refresh("pg-oauth-consent-refresh-1", "pg-oauth-consent-client", rightful, now + 1'000);
+  const std::string signIn =
+      "SELECT string_agg(line, chr(10) ORDER BY line) FROM ("
+      "SELECT to_jsonb(t)::text AS line FROM oauth_tokens t WHERE user_id = '" + ada.id.str() + "' UNION ALL "
+      "SELECT to_jsonb(g)::text FROM oauth_grants g WHERE user_id = '" + ada.id.str() + "') rows";
+  const std::string before = scalar(signIn);
+  const RefreshedPair third{"pg-oauth-consent-access-3", "pg-oauth-consent-refresh-3", "gym:read", now + 60'000, now + 3'600'000};
+  for (const std::string client : {"pg-oauth-consent-another", "nobody", ""})
+    for (const std::string presented : {"pg-oauth-consent-refresh-2", "pg-oauth-consent-refresh-1"}) {
+      const RefreshRotation refused = oauth->refresh(presented, client, third, now + 60'000);
+      CHECK(refused.outcome == RefreshOutcome::foreignClient);
+      CHECK_FALSE(refused.grant.has_value());
+    }
 
-  CHECK(byAnother.outcome == RefreshOutcome::foreignClient);
-  CHECK(byItsClient.outcome == RefreshOutcome::reused);
-  CHECK_EQ(byItsClient.spentMs, now);
-  CHECK(!oauth->findAccessToken("pg-oauth-consent-access-2").has_value());
-  CHECK(!oauth->findAccessToken("pg-oauth-consent-access-3").has_value());
+  CHECK_EQ(scalar(signIn), before);
+  CHECK(oauth->refresh("pg-oauth-consent-refresh-2", "pg-oauth-consent-client", third, now + 60'000).outcome ==
+        RefreshOutcome::rotated);
   fresh();
 }
 
@@ -239,7 +247,12 @@ TEST(pg_oauth_a_listed_grant_holds_each_resource_its_unspent_tokens_are_bound_to
   REQUIRE(connect("other", "signed-out", bo.id, "https://mcp.example.com/roadmap/mcp", now));
   const RefreshedPair pair{"pg-oauth-consent-roadmap-2", "pg-oauth-consent-roadmap-2-refresh", "gym:read", now + 60'000, now + 3'600'000};
   REQUIRE(oauth->refresh("pg-oauth-consent-roadmap-refresh", "both", pair, now).outcome == RefreshOutcome::rotated);
-  REQUIRE(oauth->refresh("pg-oauth-consent-spent-refresh", "both", pair, now).outcome == RefreshOutcome::foreignClient);
+  {
+    PgLease lease{*pgTestPool()};
+    pqxx::work txn{*lease};
+    txn.exec("UPDATE oauth_tokens SET rotated_ms = 1 WHERE token_hash = 'pg-oauth-consent-spent'");
+    txn.commit();
+  }
 
   std::string listed;
   for (const GrantView& grant : oauth->listGrants(ada.id)) {
