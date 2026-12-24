@@ -4,6 +4,7 @@ use axum::Router;
 use axum::http::HeaderName;
 use service_mcp::endpoint::Endpoint;
 use service_mcp::tools::Tools;
+use service_process::rate_limit::RateLimit;
 use sync_core::limits::ByteCount;
 use sync_http::actions::EngineActions;
 use sync_http::allowance::Allowance;
@@ -45,7 +46,6 @@ use crate::public::layer::PublicLayer;
 use crate::public::mcp::admission::McpAdmission;
 use crate::public::mcp::protected_resource::ProtectedResource;
 use crate::public::mcp::route::McpRoute;
-use crate::public::rate_limit::RateLimit;
 use crate::running::{Listener, Running, Worker};
 use crate::settings::{AgentsRoom, McpConfig, Settings};
 

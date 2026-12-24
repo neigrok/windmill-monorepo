@@ -1,93 +1,18 @@
-use std::collections::BTreeMap;
-use std::ffi::{OsStr, OsString};
 use std::num::{NonZeroU16, NonZeroUsize};
 use std::time::Duration;
 
 use axum::http::HeaderValue;
-use sentry::types::Dsn;
+use service_process::environment::{ListenAddress, VariableError, Variables, WebOrigin};
+use service_process::telemetry::TelemetryConfig;
 use sha2::{Digest, Sha256};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use subtle::ConstantTimeEq;
 use sync_core::limits::{ByteCount, LOCK_TIMEOUT};
 use sync_http::allowance::Allowance;
-use url::{Host, Url};
+use url::Url;
 
 use crate::errors::ConfigError;
 use crate::product::Product;
-
-// The environment as the process was given it: one set empty is unset, one not UTF-8 refused, never altered.
-pub struct Variables(BTreeMap<OsString, OsString>);
-
-impl Variables {
-    pub fn new(variables: BTreeMap<OsString, OsString>) -> Self {
-        Self(variables)
-    }
-
-    pub fn optional(&self, name: &str) -> Result<Option<&str>, ConfigError> {
-        let Some(value) = self.0.get(OsStr::new(name)) else {
-            return Ok(None);
-        };
-
-        let value = value.to_str().ok_or_else(|| ConfigError::NotUnicode(name.to_owned()))?;
-        Ok(Some(value).filter(|value| !value.is_empty()))
-    }
-
-    pub fn required(&self, name: &str) -> Result<&str, ConfigError> {
-        self.optional(name)?.ok_or_else(|| ConfigError::Missing(name.to_owned()))
-    }
-
-    // A count above 0, or `default` where the variable is unset.
-    pub fn count(&self, name: &str, default: NonZeroU16) -> Result<NonZeroU16, ConfigError> {
-        let Some(value) = self.optional(name)? else {
-            return Ok(default);
-        };
-
-        value.parse().map_err(|_| ConfigError::NotACount(name.to_owned()))
-    }
-
-    pub fn mebibytes(&self, name: &str, default: NonZeroU16) -> Result<ByteCount, ConfigError> {
-        let mebibytes = self.count(name, default)?;
-        Ok(ByteCount::new(usize::from(mebibytes.get()) * 1_048_576))
-    }
-
-    // Where a service beside this one listens, under which this one names the doors it asks.
-    pub fn service_url(&self, name: &str) -> Result<Url, ConfigError> {
-        let refused = || ConfigError::NotAServiceUrl(name.to_owned());
-
-        let url = Url::parse(self.required(name)?).map_err(|_| refused())?;
-        let is_listener = matches!(url.scheme(), "http" | "https")
-            && url.has_host()
-            && url.path() == "/"
-            && url.query().is_none()
-            && url.fragment().is_none()
-            && url.username().is_empty()
-            && url.password().is_none();
-        if !is_listener {
-            return Err(refused());
-        }
-
-        Ok(url)
-    }
-}
-
-// Where a listener binds, a host and a port: its host is an IP, or a name on the container's network, resolved as it binds.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ListenAddress(String);
-
-impl ListenAddress {
-    // None where the value is no host and port.
-    pub fn new(value: &str) -> Option<Self> {
-        let (host, port) = value.rsplit_once(':')?;
-        Host::parse(host).ok()?;
-        port.parse::<u16>().ok()?;
-
-        Some(Self(value.to_owned()))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
 
 // What requests hold in memory, one setting: the doors' room, and one apart for the agents of a product that serves them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,7 +106,7 @@ impl Settings {
     pub fn new(product: Product, variables: &Variables) -> Result<Self, ConfigError> {
         let listen_address = |variable: String, default: String| {
             let value = variables.optional(&variable)?.unwrap_or(&default);
-            ListenAddress::new(value).ok_or(ConfigError::NotAListenAddress {
+            ListenAddress::new(value).ok_or(VariableError::NotAListenAddress {
                 variable,
                 such_as: product.public_address(),
             })
@@ -341,40 +266,6 @@ impl DatabaseConfig {
     }
 }
 
-// An origin spelled as a browser spells its own, held as its text and as the header value that names it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WebOrigin {
-    text: String,
-    header: HeaderValue,
-}
-
-impl WebOrigin {
-    // Refused unless the value, its trailing slash aside, is the origin's own serialization.
-    pub fn new(variable: &str, value: &str) -> Result<Self, ConfigError> {
-        let refused = || ConfigError::NotAnOrigin(variable.to_owned());
-
-        let named = value.trim_end_matches('/');
-        let url = Url::parse(named).map_err(|_| refused())?;
-        if url.origin().ascii_serialization() != named {
-            return Err(refused());
-        }
-        let header = HeaderValue::from_str(named).map_err(|_| refused())?;
-
-        Ok(Self {
-            text: named.to_owned(),
-            header,
-        })
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.text
-    }
-
-    pub fn header(&self) -> &HeaderValue {
-        &self.header
-    }
-}
-
 // The app's origin and those WINDMILL_ALLOWED_ORIGINS adds, each as a browser sends it, read as the C++ backend does.
 #[derive(Clone)]
 pub struct AllowedOrigins {
@@ -507,41 +398,10 @@ impl PlatformConfig {
     }
 }
 
-// Where the service reports: Sentry, where a DSN is set, with the image's release and the deployment's name.
-pub struct TelemetryConfig {
-    dsn: Option<Dsn>,
-    release: Option<String>,
-    environment: Option<String>,
-}
-
-impl TelemetryConfig {
-    pub fn new(variables: &Variables) -> Result<Self, ConfigError> {
-        let dsn = variables.optional("SENTRY_DSN")?.map(str::parse::<Dsn>).transpose();
-        let release = variables.optional("SENTRY_RELEASE")?;
-        let environment = variables.optional("SENTRY_ENVIRONMENT")?;
-
-        Ok(Self {
-            dsn: dsn.map_err(|_| ConfigError::NotADsn("SENTRY_DSN".to_owned()))?,
-            release: release.map(str::to_owned),
-            environment: environment.map(str::to_owned),
-        })
-    }
-
-    pub fn dsn(&self) -> Option<&Dsn> {
-        self.dsn.as_ref()
-    }
-
-    pub fn release(&self) -> Option<&str> {
-        self.release.as_deref()
-    }
-
-    pub fn environment(&self) -> Option<&str> {
-        self.environment.as_deref()
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+    use std::ffi::{OsStr, OsString};
     use std::os::unix::ffi::OsStringExt;
 
     use super::*;

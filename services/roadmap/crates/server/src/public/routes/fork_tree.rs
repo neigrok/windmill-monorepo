@@ -130,7 +130,7 @@ mod tests {
     use actions::errors::{ForkFailure, StoredFailure};
     use axum::http::HeaderValue;
     use serde_json::{Value, json};
-    use service_shell::telemetry::CapturedLines;
+    use service_process::telemetry::CapturedLines;
 
     use super::*;
 

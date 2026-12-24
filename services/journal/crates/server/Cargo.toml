@@ -19,6 +19,7 @@ binding = { path = "../binding" }
 echoes = { path = "../echoes" }
 models = { path = "../models" }
 pages = { path = "../pages" }
+service_process = { path = "../../../../packages/service/crates/process" }
 service_shell = { path = "../../../../packages/service/crates/shell" }
 storage = { path = "../storage" }
 sync_core = { path = "../../../../packages/sync/crates/core" }
@@ -36,7 +37,7 @@ tracing = "0.1.44"
 url = "2.5"
 
 [dev-dependencies]
-service_shell = { path = "../../../../packages/service/crates/shell", features = ["testing"] }
+service_process = { path = "../../../../packages/service/crates/process", features = ["testing"] }
 sync_conformance = { path = "../../../../packages/sync/crates/conformance" }
 sync_memory = { path = "../../../../packages/sync/crates/memory" }
 

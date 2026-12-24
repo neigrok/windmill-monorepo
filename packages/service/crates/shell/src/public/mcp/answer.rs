@@ -55,13 +55,13 @@ impl AnswerRoom for AnswerShare {
 mod tests {
     use std::sync::Arc;
 
+    use service_process::telemetry::CapturedLines;
     use sync_core::id::AccountId;
     use sync_core::limits::ByteCount;
     use sync_http::allowance::Allowance;
     use sync_server::client::Client;
 
     use super::*;
-    use crate::telemetry::CapturedLines;
 
     #[test]
     fn an_answer_with_no_room_is_told_by_what_takes_it() {

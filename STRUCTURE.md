@@ -38,8 +38,9 @@ packages/
     agent/                  shared device Coach turn stories and their checker
   sync/                     Rust workspace of the sync engine's server half (docs/foundation/sync-server.md)
   service/                  Rust workspace of what every product's service shares around its product: the crates
-                            mcp, the MCP protocol, and shell, the credentials, internal doors, public layer,
-                            settings, telemetry, start and stop
+                            mcp, the MCP protocol, process, any process's variables, telemetry and limit on an
+                            address, and shell, the credentials, internal doors, public layer, settings, start and
+                            stop
 services/
   embedder/                 HTTP sidecar for journal passage vectors
   ai/                       Rust workspace for AI admission, provider calls and allowance accounting:

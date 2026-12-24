@@ -14,6 +14,7 @@ use service_mcp::tools::{
     Caller, Catalogue, CatalogueError, DeclaredTool, Effect, ServerCard, ToolAnswer, ToolRefusal,
     Tools,
 };
+use service_process::environment::Variables;
 use service_shell::clock::WallClock;
 use service_shell::failure::Failure;
 use service_shell::host::{Host, HostCredentials};
@@ -22,7 +23,7 @@ use service_shell::product::Product;
 use service_shell::public::app_admission::AppAdmission;
 use service_shell::public::rest::RestRoute;
 use service_shell::running::{Running, Worker};
-use service_shell::settings::{McpConfig, Settings, Variables};
+use service_shell::settings::{McpConfig, Settings};
 use sync_probe::binding::ProbeBinding;
 use sync_probe::postgres::MIGRATOR;
 use tokio::sync::watch;
