@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 
@@ -149,18 +150,22 @@ class AgentsGatewayComposeTest(ComposeTest):
         self.write_project({}, {})
         self.compose("up", "-d", "--no-deps", "--wait", GATEWAY)
 
+        began = time.time()
         flood = subprocess.run(["docker", "run", "--rm", "--network", f"{self.name}_internal-doors", "--network-alias",
                                 "roadmap-internal", "-v", f"{UNREAD_ANSWERS}:/unread_answers.py:ro", "python:3.12-slim",
                                 "python3", "/unread_answers.py", f"{GATEWAY}:8092", "8087"],
                                capture_output=True, text=True, timeout=180)
-        self.assertEqual(flood.returncode, 0, flood.stderr)
+        # Killed for its memory, it says `oom` and `die` here, and starts again.
+        ends = subprocess.run(["docker", "events", "--since", f"{began:.3f}", "--until", f"{time.time():.3f}", "--filter",
+                               f"container={self.described()['Id']}", "--filter", "event=oom", "--filter", "event=die",
+                               "--format", "{{.Action}}"], capture_output=True, text=True, timeout=60, check=True)
+        self.assertEqual((ends.stdout.split(), flood.returncode), ([], 0), flood.stderr[-2000:])
         peak = int(self.compose("exec", "-T", GATEWAY, "cat", "/sys/fs/cgroup/memory.peak").stdout) / 1024 ** 2
         print(f"the most the gateway's container held: {peak:.0f} MiB")
 
         self.assertEqual(json.loads(flood.stdout), {"short": {"answered": {"200": 960}, "another agent": "200"},
                                                     "long": {"answered": {"200": 118, "503": 42}, "another agent": "200"}})
         self.assertLess(peak, 204)
-        self.assertEqual(self.described()["RestartCount"], 0)
 
 
 if __name__ == "__main__":
