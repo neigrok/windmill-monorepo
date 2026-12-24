@@ -1,12 +1,12 @@
 # Deploying windmill-backend
 
-Backend CI publishes the server, embedder, subscription, AI, analytics, roadmap, gym and journal service images. The deploy
-workflow runs the stack on one VPS under `docker compose`. That second workflow runs itself, and refuses to run on
+Backend CI publishes the server, embedder, subscription, AI, analytics, roadmap, gym and journal service images, and the agents'
+gateway's. The deploy workflow runs the stack on one VPS under `docker compose`. That second workflow runs itself, and refuses to run on
 anything but a SUCCESSFUL `push`-triggered Backend CI/CD on `main` — a red `ctest`, a branch, or a
 pull request all stop at the image. It deploys the sha that passed, never `:latest`, so two pushes in
 a row cannot ship each other's binary. A manual dispatch runs from `main` and requires a full image
-commit SHA. The server, migration, subscription, AI, analytics, roadmap, gym and journal services are pinned to the inspected
-Docker content IDs before promotion, the analytics service only while it is deployed ([below](#the-analytics-service)). The
+commit SHA. The server, migration, subscription, AI, analytics, roadmap, gym and journal services and the agents' gateway are
+pinned to the inspected Docker content IDs before promotion, the analytics service only while it is deployed ([below](#the-analytics-service)). The
 backend and each service get a new image only from a commit that changes what it is built from; a commit that changes
 only a service replaces that service's container alone ([What a deploy replaces](#what-a-deploy-replaces)).
 
@@ -41,6 +41,8 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
  │  caddy :80/:443  ─▶  server :8080   (accounts and the rest of /v1)        │
  │       │          ─▶  roadmap :8086, gym :8088, journal :8090              │
  │       │              (each product's paths)                               │
+ │       │          ─▶  agents-gateway :8092 (/mcp, agents' one address) ─▶  │
+ │       │              roadmap :8087, gym :8089                             │
  │       │          ─▶  subscriptions :8082 (/v1/stores/* only)              │
  │       │          ─▶  ai :8084 (/v1/calls/* and /v1/allowance)             │
  │       │          ─▶  /srv/windmill-web (the rsynced SPA, file_server)     │
@@ -70,6 +72,7 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 | The roadmap service's image and its own checks | `/services/roadmap/Dockerfile`, `/.github/workflows/roadmap.yml` |
 | The gym service's image and its own checks | `/services/gym/Dockerfile`, `/.github/workflows/gym.yml` |
 | The journal service's image and its own checks | `/services/journal/Dockerfile`, `/.github/workflows/journal.yml` |
+| The agents' gateway's image and its own checks | `/services/agents-gateway/Dockerfile`, `/.github/workflows/agents-gateway.yml` |
 | Deploy to the VPS (automatic on a green Backend CI/CD; renders `~/windmill/.env`) | `/.github/workflows/deploy.yml` |
 | VPS runtime topology | `deploy/docker-compose.yml` |
 | Promote the candidate files, prove Caddy loaded them, verify the ledger databases and start their services (runs on the VPS) | `deploy/deploy-production.sh` |
@@ -156,7 +159,7 @@ there before dispatching again.
 | `RESEND_FROM` | verified sender address |
 | `AI_PASS_KID`, `AI_PASS_MIN_VERSIONS` | Optional backend issuer key ID and JSON profile minimum versions; required when its seed is set. Compose fixes its environment to production. The pass door signs for the uses the object lists and answers any other `invalid_request`: production lists `gym.coach`, `journal.talk` and `roadmap.coach`, each at 1. The render does not check the object, and a server given one it cannot read does not start: read the variable before changing it and keep every key |
 | `AI_PASS_KEYS` | JSON object mapping key IDs to 32-byte public keys encoded as unpadded base64url; `{}` keeps public AI admission dark |
-| `WINDMILL_MCP_ALLOWED_ORIGINS` | the comma-separated Origins the product services' MCP endpoints accept, or empty for all |
+| `WINDMILL_MCP_ALLOWED_ORIGINS` | the origins of the web pages that may speak MCP at `/mcp`, comma-separated, or `*` for any; empty for none. An agent that is no page sends none and is never held to it |
 
 Those two tables are the minimum that makes the deploy run, not the whole set. Every other key —
 vendor credentials, the optional features' switches — is read by `deploy.yml`'s
@@ -209,13 +212,14 @@ must be public.
   pass ([below](#the-subscription-database)) and the subscription service must turn healthy on its pinned
   image ([below](#the-subscription-service)). Then, whether or not that service turned healthy, AI provisioning
   and its service must pass ([below](#the-ai-service)), and then, while `ANALYTICS_DB_PASSWORD` is set, analytics
-  provisioning and its service ([below](#the-analytics-service)), and last each product's
-  provisioning and its service, in the order roadmap, gym, journal ([below](#the-product-services)); a failure of any
+  provisioning and its service ([below](#the-analytics-service)), then each product's
+  provisioning and its service, in the order roadmap, gym, journal ([below](#the-product-services)), and last the agents'
+  gateway ([below](#the-agents-gateway)); a failure of any
   turns the run red once each has had its turn, ending on `FAIL deploy: … did not pass`. Credentials and failed command
   output are never dumped. This proves configuration reached PID 1 and the selected
   image serves HTTP; output-cap enforcement requires a binary that supports that setting.
 - **Logs**: `cd ~/windmill && docker compose logs -f server` (or `caddy`, `db`, `embedder`, `subscriptions`, `ai`,
-  `analytics`, `roadmap`, `gym`, `journal`).
+  `analytics`, `roadmap`, `gym`, `journal`, `agents-gateway`).
 - **Status**: `docker compose ps`.
 - **Rollback**: dispatch the deploy workflow with `image_tag` set to the chosen commit SHA. Each unit
   whose inputs at that commit differ from the live deployment's goes back to that commit's image, and
@@ -540,8 +544,8 @@ accounts, sessions and credentials, and a product service asks it whose each cre
 
 | | Its paths, in the Caddyfile's `product_doors` on both hosts | Public listener | Internal listener | Limit |
 | --- | --- | --- | --- | --- |
-| `roadmap` | `/roadmap/v1/*`, `/roadmap/mcp`, `/.well-known/oauth-protected-resource/roadmap/mcp`, `/v1/trees/*`, `/v1/gallery`, `/t/*`, `/gallery`, `/og/*` | 8086 | `roadmap-internal:8087` | 768 MiB |
-| `gym` | `/gym/v1/*`, `/gym/mcp`, `/.well-known/oauth-protected-resource/gym/mcp` | 8088 | `gym-internal:8089` | 512 MiB |
+| `roadmap` | `/roadmap/v1/*`, `/v1/trees/*`, `/v1/gallery`, `/t/*`, `/gallery`, `/og/*` | 8086 | `roadmap-internal:8087` | 768 MiB |
+| `gym` | `/gym/v1/*` | 8088 | `gym-internal:8089` | 512 MiB |
 | `journal` | `/journal/v1/*` | 8090 | `journal-internal:8091` | 512 MiB |
 
 All that follows holds for each of them, `<product>` standing for its name and `<PRODUCT>` for the name in upper case.
@@ -576,7 +580,8 @@ until then Caddy answers the product's paths `502`.
 `internal-doors`. The two internal listeners answer on `internal-doors` alone, each bound to an alias that resolves on
 that network and nowhere else: the server's at `server-internal:8081` and the service's at `<product>-internal`. From
 a container on `default`, Caddy's among them, the aliases do not resolve and both ports refuse.
-`test/deploy/product_compose_test.py`, which each product's CI runs on its image, shows it for the service. For
+`test/deploy/product_compose_test.py`, which each product's CI runs on its image, shows it for the service. Roadmap's and
+gym's internal listener also answers their tools at `/mcp`, which [the agents' gateway](#the-agents-gateway) alone asks. For
 Echoes, `journal` also asks the AI service at `ai:8084` and the embedder at `embedder:8081`, both on `default`.
 
 The container has a read-only root, a 1 MiB memory-backed `/tmp`, no Linux capabilities, no privilege escalation, core
@@ -605,6 +610,8 @@ there; `deploy_production_test.py` refuses one that a list lacks:
    `backup-retention.sh` and `left-dump-delete.sh`.
 5. Its deploy: `products` in `deploy-production.sh`, which pins, provisions and starts each on that list.
 
+One with tools for agents also takes an entry in the gateway's `AGENTS_GATEWAY_SERVICES`, in `docker-compose.yml`.
+
 **When something goes wrong.** Each command runs in `~/windmill`:
 
 - **The server does not start and its log names `WINDMILL_INTERNAL_ADDRESS`:** its alias does not resolve, and the site
@@ -625,6 +632,30 @@ there; `deploy_production_test.py` refuses one that a list lacks:
   docker rm -f windmill-gym-1 windmill-gym-db-1
   ```
 
+## The agents' gateway
+
+Agents have one address, `/mcp`, on both hosts, with the document that says who issues its tokens at
+`/.well-known/oauth-protected-resource/mcp`. `agents-gateway` answers both
+([services/agents-gateway/RUNBOOK.md](../../services/agents-gateway/RUNBOOK.md)): it sends each call to the product its tool is
+named for, and joins the products' lists. Caddy sends it nothing else, and no other public path reaches a tool:
+`test/deploy/caddyfile_routes_test.py` reads every address Caddy sends to, and none is an internal listener's.
+
+It has no database, no secret and nothing of its own to keep. It names its services in `AGENTS_GATEWAY_SERVICES`, listens on
+8092, and is held to 64 MiB, worked out in [its architecture](../../services/agents-gateway/ARCHITECTURE.md) under "Bounds". Its
+container is on `default`, where Caddy reaches it, and on `internal-doors`, where it reaches the products; it has a read-only
+root and no `/tmp`, and is otherwise bounded as theirs are.
+
+**A deploy** pins `agents-gateway-<sha>` as it pins a product's service, refuses before anything changes when there is no image
+to pin, and starts it last, once each product has had its turn, so a list asked of it meets the products as they are now. It
+turns healthy whatever they do. One that does not start ends the run red with `FAIL deploy: the agents gateway service did not
+pass; the backend is deployed and serving`, and `/mcp` answers `502` until it starts.
+
+**While a container is replaced** an agent waits, and is not refused. Caddy goes on for 10 s trying to reach the gateway, and the
+gateway for 10 s trying to reach a product; neither sends a call twice that the other side has taken. A product's service stops
+at once where every device answers the close of its live socket, and after 5 s where one is silent, as a phone that lost its
+network is, so its replacement answers within those 10 s. While the account server is replaced a product
+knows the bearers it saw in the last 30 s; with another, a list waits those 10 s and a call is answered `503`, to be sent again.
+
 ## The host's lock
 
 `~/windmill/.vps-ops.lock` keeps two operations apart. Each takes it with `flock` and holds it to its end:
@@ -643,7 +674,7 @@ apart on the host once a copy's connection is lost, its job cancelled or out of 
 ## What a deploy replaces
 
 Backend CI builds every image again for each commit it runs on, and no two builds share a content ID,
-so the deploy decides what to replace from what each image is built from. Seven units deploy apart:
+so the deploy decides what to replace from what each image is built from. Eight units deploy apart:
 
 | Unit | Its images | Built from |
 | --- | --- | --- |
@@ -654,16 +685,17 @@ so the deploy decides what to replace from what each image is built from. Seven 
 | roadmap service | `roadmap-<sha>` | `services/roadmap/`; the sync-server library, `packages/sync/`; what every product's service shares, `packages/service/`; the two registries of `packages/api-contract/` it compiles in |
 | gym service | `gym-<sha>` | `services/gym/`, `packages/sync/`, `packages/service/`; gym's registry, catalog and movements of `packages/api-contract/`, which it compiles in |
 | journal service | `journal-<sha>` | `services/journal/`, `packages/sync/`, `packages/service/`; the journal's registry of `packages/api-contract/`, which it compiles in |
+| agents' gateway | `agents-gateway-<sha>` | `services/agents-gateway/`, `packages/sync/`, `packages/service/` |
 
 `.github/workflows/backend.yml`, which builds them all, counts for every unit, and Markdown for none;
 `deploy/image_inputs.py` holds the rules. The deploy workflow renders each unit's fingerprint at the commit it deploys,
-`BACKEND_INPUTS`, `SUBSCRIPTIONS_INPUTS`, `AI_INPUTS`, `ANALYTICS_INPUTS` and each product's `<PRODUCT>_INPUTS`: the
-sha256 of the git tree entries the unit counts there. A unit is unchanged when its fingerprint is the live `.env`'s and
-the image it is pinned to (`SERVER_IMAGE`, `SUBSCRIPTIONS_IMAGE`, `AI_IMAGE`, `ANALYTICS_IMAGE`, `<PRODUCT>_IMAGE`) is
-still on the host, which the prune leaves any image a container uses; the backend also needs the live `.env` to name its
+`BACKEND_INPUTS`, `SUBSCRIPTIONS_INPUTS`, `AI_INPUTS`, `ANALYTICS_INPUTS`, each product's `<PRODUCT>_INPUTS` and
+`AGENTS_GATEWAY_INPUTS`: the sha256 of the git tree entries the unit counts there. A unit is unchanged when its fingerprint is the live `.env`'s and
+the image it is pinned to (`SERVER_IMAGE`, `SUBSCRIPTIONS_IMAGE`, `AI_IMAGE`, `ANALYTICS_IMAGE`, `<PRODUCT>_IMAGE`,
+`AGENTS_GATEWAY_IMAGE`) is still on the host, which the prune leaves any image a container uses; the backend also needs the live `.env` to name its
 commit, `BACKEND_TAG`. An unchanged unit keeps its pin, and the backend its `BACKEND_TAG`; nothing pinned is pulled for
 it, and the run prints `NOTE backend: nothing it is built from changed, so it keeps its image, built at <sha>`, or `NOTE
-subscription service: …`, `NOTE AI service: …`, `NOTE analytics service: …` and `NOTE <product> service: …, sha256:…`. A
+subscription service: …`, `NOTE AI service: …`, `NOTE analytics service: …`, `NOTE <product> service: …` and `NOTE agents gateway service: …, sha256:…`. A
 kept backend still pulls every image of its services that no content ID pins (its embedder's at `BACKEND_TAG`, Caddy's,
 and PostgreSQL's at its digest), so a compose file that names another one finds it. Every other unit is pulled at the
 commit and pinned to the content ID it was pulled as, and the run says why: `NOTE <unit>: pulls this commit's image,

@@ -44,7 +44,7 @@ struct Accounts {
   FakeTokens tokens;
   std::shared_ptr<FakeClock> clock = std::make_shared<FakeClock>();
   FakeOAuthRepository oauthRepo;
-  std::shared_ptr<OAuthService> oauth = std::make_shared<OAuthService>(oauthRepo, tokens, *clock);
+  std::shared_ptr<OAuthService> oauth = std::make_shared<OAuthService>(oauthRepo, tokens, *clock, mcpResource());
   FakeAccountFootprint footprint;
   std::shared_ptr<AuthService> auth =
       std::make_shared<AuthService>(*repo, email, tokens, *clock, footprint, "https://windmill.works");
@@ -188,14 +188,14 @@ std::vector<Door> doors() {
       {"POST /v1/auth/link", authDoor("POST", "/v1/auth/link", "{}", &AuthApi::link), accountDoor("400 rolled s-ann")},
       {"GET /v1/oauth/grants",
        [](Accounts& accounts, const HeaderOccurrences& lines) {
-         OAuthApi api{accounts.oauth, accounts.auth, "https://api.windmill.works", "https://windmill.works", "/connect", {}};
+         OAuthApi api{accounts.oauth, accounts.auth, "https://api.windmill.works", "https://windmill.works", "/connect", mcpResource()};
          const drogon::HttpRequestPtr req = received("GET", "/v1/oauth/grants", lines);
          return statusOf(answerOf([&](HttpCallback&& reply) { api.listGrants(req, std::move(reply)); }));
        },
        accountDoor("200 rolled s-ann")},
       {"POST /v1/oauth/decision",
        [](Accounts& accounts, const HeaderOccurrences& lines) {
-         OAuthApi api{accounts.oauth, accounts.auth, "https://api.windmill.works", "https://windmill.works", "/connect", {}};
+         OAuthApi api{accounts.oauth, accounts.auth, "https://api.windmill.works", "https://windmill.works", "/connect", mcpResource()};
          const drogon::HttpRequestPtr req = received("POST", "/v1/oauth/decision", lines, "{}");
          return statusOf(answerOf([&](HttpCallback&& reply) { api.decision(req, std::move(reply)); }));
        },
@@ -203,7 +203,7 @@ std::vector<Door> doors() {
       {"GET /v1/mcp-keys",
        [](Accounts& accounts, const HeaderOccurrences& lines) {
          FakeMcpKeyRepository keyRepo;
-         McpKeyApi api{accounts.auth, std::make_shared<McpKeyService>(keyRepo, accounts.tokens, *accounts.clock)};
+         McpKeyApi api{accounts.auth, std::make_shared<McpKeyService>(keyRepo, accounts.tokens, *accounts.clock, mcpResource())};
          const drogon::HttpRequestPtr req = received("GET", "/v1/mcp-keys", lines);
          return statusOf(answerOf([&](HttpCallback&& reply) { api.listKeys(req, std::move(reply)); }));
        },

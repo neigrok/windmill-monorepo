@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-# A product's service as the production compose runs it, on the database its one-shot provisions:
-# `python3 product_compose_test.py <product> <image>`. The image under test starts on an empty store, starts again on the
-# same one, and answers its internal listener on internal-doors alone. The stack is a compose project of its own, removed
-# at the end. Needs Docker with compose.
+# A product's service as the production compose runs it, on the database its one-shot provisions, or the agents' gateway
+# with no product behind it: `python3 product_compose_test.py <product> <image>`, or `agents-gateway` for the product. A
+# product's image starts on an empty store, starts again on the same one, and answers its internal listener, with its tools
+# at /mcp, on internal-doors alone. The stack is a compose project of its own, removed at the end. Needs Docker with compose.
 import json
 from pathlib import Path
 import secrets
@@ -14,36 +14,31 @@ import unittest
 
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
-# Each product's public and internal ports, its container's limit in MiB, and the deployed web where it serves pages from it.
-PRODUCTS = {"roadmap": {"public": 8086, "internal": 8087, "memory": 768, "web": [("/srv/windmill-web", False)]},
-            "gym": {"public": 8088, "internal": 8089, "memory": 512, "web": []},
-            "journal": {"public": 8090, "internal": 8091, "memory": 512, "web": []}}
+# Each product's public and internal ports, what /mcp answers a caller with no bearer, its container's limit in MiB, and the
+# deployed web where it serves pages from it. Journal has no tools.
+PRODUCTS = {"roadmap": {"public": 8086, "internal": 8087, "mcp": 401, "memory": 768, "web": [("/srv/windmill-web", False)]},
+            "gym": {"public": 8088, "internal": 8089, "mcp": 401, "memory": 512, "web": []},
+            "journal": {"public": 8090, "internal": 8091, "mcp": 404, "memory": 512, "web": []}}
+GATEWAY = "agents-gateway"
 
 
-class ProductComposeTest(unittest.TestCase):
+# The production compose with one service of it under test, by its name there, and what the cases ask of it.
+class ComposeTest(unittest.TestCase):
     maxDiff = None
-    product = image = None
+    service = image = None
 
-    def setUp(self):
-        self.expected = PRODUCTS[self.product]
-        directory = tempfile.TemporaryDirectory(prefix=f"{self.product}-compose-test-")
+    def write_project(self, variables, folders):
+        directory = tempfile.TemporaryDirectory(prefix=f"{self.service}-compose-test-")
         self.addCleanup(directory.cleanup)
         self.project = Path(directory.name)
         shutil.copy(DEPLOY / "docker-compose.yml", self.project)
-        # A service that serves pages starts only beside a deployed web.
-        shutil.copytree(DEPLOY.parents[1] / "services/roadmap/tests/api/web", self.project / "web")
-        for folder in ("subscriptions-db", "ai-db", f"{self.product}-db"):
-            shutil.copytree(DEPLOY / folder, self.project / folder)
-        self.internal_secret = secrets.token_hex(32)
-        prefix = self.product.upper()
-        variables = {"POSTGRES_PASSWORD": secrets.token_hex(16), "SUBSCRIPTIONS_DB_PASSWORD": secrets.token_hex(32),
-                     "AI_DB_PASSWORD": secrets.token_hex(32), prefix + "_DB_PASSWORD": secrets.token_hex(32),
-                     prefix + "_PLATFORM_SECRET": secrets.token_hex(32), prefix + "_INTERNAL_SECRET": self.internal_secret,
-                     prefix + "_IMAGE": self.image, "DOMAIN_APP": "app.localhost", "DOMAIN_API": "api.localhost",
-                     "ACME_EMAIL": "ops@example.invalid"}
+        for name, folder in folders.items():
+            shutil.copytree(folder, self.project / name)
+        variables = {"POSTGRES_PASSWORD": secrets.token_hex(16), "DOMAIN_APP": "app.localhost", "DOMAIN_API": "api.localhost",
+                     "ACME_EMAIL": "ops@example.invalid", self.service.upper().replace("-", "_") + "_IMAGE": self.image, **variables}
         (self.project / ".env").write_text("".join(f"{key}={value}\n" for key, value in variables.items()))
 
-        self.name = f"{self.product}-compose-test-" + secrets.token_hex(4)
+        self.name = f"{self.service}-compose-test-" + secrets.token_hex(4)
         self.addCleanup(self.compose, "down", "-v", "--remove-orphans", check=False)
 
     def compose(self, *arguments, check=True):
@@ -52,10 +47,6 @@ class ProductComposeTest(unittest.TestCase):
         if check:
             self.assertEqual(result.returncode, 0, result.stderr)
         return result
-
-    def messages(self):
-        lines = self.compose("logs", "--no-log-prefix", self.product).stdout.splitlines()
-        return [json.loads(line).get("message") for line in lines if line.startswith("{")]
 
     # The status and body `url` answers another container on the network, or None where nothing there answers it.
     def ask(self, network, url, *options):
@@ -67,37 +58,12 @@ class ProductComposeTest(unittest.TestCase):
         body, status = answered.stdout.rsplit("\n", 1)
         return int(status), body
 
-    def test_it_starts_on_an_empty_database_and_again_on_the_store_it_made(self):
-        created = "the store is created under a fresh epoch"
-        hello = f"http://{self.product}:{self.expected['public']}/{self.product}/v1/sync/hello"
+    def described(self):
+        container = self.compose("ps", "-q", self.service).stdout.strip()
+        inspected = subprocess.run(["docker", "inspect", container], capture_output=True, text=True, timeout=60, check=True)
+        return json.loads(inspected.stdout)[0]
 
-        self.compose("up", "-d", "--wait", self.product)
-        first = self.messages()
-        status, body = self.ask("default", hello, "-H", "Sync-Schema: 1")
-        self.compose("up", "-d", "--no-deps", "--force-recreate", "--wait", self.product)
-        second = self.messages()
-        status_again, body_again = self.ask("default", hello, "-H", "Sync-Schema: 1")
-
-        self.assertEqual((first.count(created), second.count(created), second.count("the service serves")), (1, 0, 1))
-        self.assertEqual((status, json.loads(body)["epoch"]), (status_again, json.loads(body_again)["epoch"]))
-
-    def test_its_internal_listener_answers_on_internal_doors_alone_and_its_container_holds_nothing_it_does_not_need(self):
-        self.compose("up", "-d", "--wait", self.product)
-        container = self.compose("ps", "-q", self.product).stdout.strip()
-        described = json.loads(subprocess.run(["docker", "inspect", container], capture_output=True, text=True, timeout=60,
-                                              check=True).stdout)[0]
-        address = {name.removeprefix(self.name + "_"): network["IPAddress"]
-                   for name, network in described["NetworkSettings"]["Networks"].items()}
-
-        footprint = "/internal/accounts/u-john-doe/footprint"
-        bearer = ("-H", "Authorization: Bearer " + self.internal_secret)
-        alias = self.product + "-internal"
-        names = (self.product, alias, address["default"], address["internal-doors"])
-        self.assertEqual({where: self.ask("default", f"http://{where}:{self.expected['internal']}{footprint}", *bearer) for where in names},
-                         {where: None for where in names})
-        self.assertEqual((self.ask("internal-doors", f"http://{alias}:{self.expected['internal']}{footprint}")[0],
-                          self.ask("internal-doors", f"http://{alias}:{self.expected['internal']}{footprint}", *bearer)[0]), (401, 200))
-
+    def assert_holds_nothing_it_does_not_need(self, described, memory, web):
         host = described["HostConfig"]
         self.assertEqual({"ports": host["PortBindings"], "root": host["ReadonlyRootfs"], "dropped": host["CapDrop"],
                           "options": host["SecurityOpt"], "memory": host["Memory"] >> 20,
@@ -105,10 +71,78 @@ class ProductComposeTest(unittest.TestCase):
                           "web": [(mount["Destination"], mount["RW"]) for mount in described["Mounts"]],
                           "user": described["Config"]["User"] in ("", "0", "root")},
                          {"ports": {}, "root": True, "dropped": ["ALL"], "options": ["no-new-privileges:true"],
-                          "memory": self.expected["memory"], "core": [("core", 0, 0)], "web": self.expected["web"],
-                          "user": False})
+                          "memory": memory, "core": [("core", 0, 0)], "web": web, "user": False})
+
+
+class ProductComposeTest(ComposeTest):
+    def setUp(self):
+        self.expected = PRODUCTS[self.service]
+        self.internal_secret = secrets.token_hex(32)
+        prefix = self.service.upper()
+        self.write_project(
+            {"SUBSCRIPTIONS_DB_PASSWORD": secrets.token_hex(32), "AI_DB_PASSWORD": secrets.token_hex(32),
+             prefix + "_DB_PASSWORD": secrets.token_hex(32), prefix + "_PLATFORM_SECRET": secrets.token_hex(32),
+             prefix + "_INTERNAL_SECRET": self.internal_secret},
+            # A service that serves pages starts only beside a deployed web.
+            {"web": DEPLOY.parents[1] / "services/roadmap/tests/api/web",
+             **{folder: DEPLOY / folder for folder in ("subscriptions-db", "ai-db", f"{self.service}-db")}})
+
+    def messages(self):
+        lines = self.compose("logs", "--no-log-prefix", self.service).stdout.splitlines()
+        return [json.loads(line).get("message") for line in lines if line.startswith("{")]
+
+    def test_it_starts_on_an_empty_database_and_again_on_the_store_it_made(self):
+        created = "the store is created under a fresh epoch"
+        hello = f"http://{self.service}:{self.expected['public']}/{self.service}/v1/sync/hello"
+
+        self.compose("up", "-d", "--wait", self.service)
+        first = self.messages()
+        status, body = self.ask("default", hello, "-H", "Sync-Schema: 1")
+        self.compose("up", "-d", "--no-deps", "--force-recreate", "--wait", self.service)
+        second = self.messages()
+        status_again, body_again = self.ask("default", hello, "-H", "Sync-Schema: 1")
+
+        self.assertEqual((first.count(created), second.count(created), second.count("the service serves")), (1, 0, 1))
+        self.assertEqual((status, json.loads(body)["epoch"]), (status_again, json.loads(body_again)["epoch"]))
+
+    def test_its_internal_listener_answers_on_internal_doors_alone_and_its_container_holds_nothing_it_does_not_need(self):
+        self.compose("up", "-d", "--wait", self.service)
+        described = self.described()
+        address = {name.removeprefix(self.name + "_"): network["IPAddress"]
+                   for name, network in described["NetworkSettings"]["Networks"].items()}
+
+        port, footprint = self.expected["internal"], "/internal/accounts/u-john-doe/footprint"
+        bearer = ("-H", "Authorization: Bearer " + self.internal_secret)
+        call = ("-X", "POST", "-d", '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
+        alias = self.service + "-internal"
+        names = (self.service, alias, address["default"], address["internal-doors"])
+        self.assertEqual({(where, path): self.ask("default", f"http://{where}:{port}{path}", *options)
+                          for where in names for path, options in ((footprint, bearer), ("/mcp", call))},
+                         {(where, path): None for where in names for path in (footprint, "/mcp")})
+        self.assertEqual([self.ask("internal-doors", f"http://{alias}:{port}{path}", *options)[0]
+                          for path, options in ((footprint, ()), (footprint, bearer), ("/mcp", call))],
+                         [401, 200, self.expected["mcp"]])
+
+        self.assert_holds_nothing_it_does_not_need(described, self.expected["memory"], self.expected["web"])
+
+
+class AgentsGatewayComposeTest(ComposeTest):
+    def test_it_starts_with_no_product_behind_it_and_its_container_holds_nothing_it_does_not_need(self):
+        self.write_project({}, {})
+        self.compose("up", "-d", "--no-deps", "--wait", GATEWAY)
+
+        gateway = f"http://{GATEWAY}:8092"
+        self.assertEqual(self.ask("default", gateway + "/health"), (200, '{"status":"ready"}'))
+        status, metadata = self.ask("default", gateway + "/.well-known/oauth-protected-resource/mcp")
+        self.assertEqual((status, json.loads(metadata)["resource"]), (200, "https://app.localhost/mcp"))
+        self.assertEqual(self.ask("default", gateway + "/mcp", "-X", "POST")[0], 401)
+
+        described = self.described()
+        self.assertEqual({name.removeprefix(self.name + "_") for name in described["NetworkSettings"]["Networks"]},
+                         {"default", "internal-doors"})
+        self.assert_holds_nothing_it_does_not_need(described, 64, [])
 
 
 if __name__ == "__main__":
-    ProductComposeTest.product, ProductComposeTest.image = sys.argv.pop(1), sys.argv.pop(1)
-    unittest.main()
+    ComposeTest.service, ComposeTest.image = sys.argv.pop(1), sys.argv.pop(1)
+    unittest.main(defaultTest="AgentsGatewayComposeTest" if ComposeTest.service == GATEWAY else "ProductComposeTest")

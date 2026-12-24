@@ -1,6 +1,7 @@
 #include "platform/application/McpKeyService.h"
 
 #include <cstddef>
+#include <utility>
 
 namespace wm {
 
@@ -18,14 +19,15 @@ std::string storedName(const std::string& raw) {
 }
 }
 
-McpKeyService::McpKeyService(McpKeyRepository& repo, TokenGenerator& tokens, Clock& clock)
-    : repo_(repo), tokens_(tokens), clock_(clock) {}
+McpKeyService::McpKeyService(McpKeyRepository& repo, TokenGenerator& tokens, Clock& clock, McpResource mcp)
+    : repo_(repo), tokens_(tokens), clock_(clock), mcp_(std::move(mcp)) {}
 
 std::optional<MintedKey> McpKeyService::mint(const UserId& user, const std::string& sessionDigest, const std::string& name) {
   const long long now = static_cast<long long>(clock_.nowMs());
   const std::string keyName = storedName(name);
+  const std::string scope = mcp_.grantedScope("");
   const MintedToken minted = tokens_.mint();
-  const std::optional<std::string> id = repo_.insert(minted.digest, user, keyName, now, sessionDigest);
+  const std::optional<std::string> id = repo_.insert(minted.digest, user, keyName, scope, now, sessionDigest);
   if (!id) return std::nullopt;
   return MintedKey{*id, keyName, minted.secret, now};
 }

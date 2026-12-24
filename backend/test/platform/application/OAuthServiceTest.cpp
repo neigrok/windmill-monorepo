@@ -7,7 +7,6 @@ using namespace wm;
 using wm::fake::FakeOAuthRepository;
 
 namespace {
-const std::string kResource = "https://mcp.example.com/mcp";
 const std::string kRedirect = "https://app.example/cb";
 }
 
@@ -15,7 +14,7 @@ TEST(oauth_full_authorization_code_flow_with_pkce) {
   FakeOAuthRepository repo;
   fake::FakeTokens tokens;
   fake::FakeClock clock;
-  OAuthService svc(repo, tokens, clock);
+  OAuthService svc(repo, tokens, clock, fake::mcpResource());
 
   const std::string verifier = "the-code-verifier";
   const std::string challenge = tokens.s256Challenge(verifier);
@@ -24,23 +23,23 @@ TEST(oauth_full_authorization_code_flow_with_pkce) {
   REQUIRE(client.has_value());
   CHECK(svc.checkAuthorize(client->clientId, kRedirect, challenge, "S256").error == OAuthService::AuthorizeError::ok);
 
-  std::string code = svc.issueCode(client->clientId, kRedirect, challenge, kResource, "", UserId{"u1"}, "session");
-  OAuthService::TokenResult granted = svc.exchangeCode(code, client->clientId, kRedirect, verifier, kResource);
+  std::string code = svc.issueCode(client->clientId, kRedirect, challenge, "gym:read", UserId{"u1"}, "session");
+  OAuthService::TokenResult granted = svc.exchangeCode(code, client->clientId, kRedirect, verifier);
   CHECK(granted.error == OAuthService::GrantError::ok);
   REQUIRE(granted.tokens.has_value());
 
-  const std::optional<AccessToken> used = svc.useAccessToken(granted.tokens->accessToken, "https://mcp.example.com");
+  const std::optional<AccessToken> used = svc.useAccessToken(granted.tokens->accessToken);
   REQUIRE(used.has_value());
   CHECK_EQ(used->token.user, UserId{"u1"});
   CHECK_EQ(used->token.clientId, client->clientId);
   CHECK_EQ(used->clientName, std::string("Claude"));
 
-  CHECK(svc.exchangeCode(code, client->clientId, kRedirect, verifier, kResource).error ==
+  CHECK(svc.exchangeCode(code, client->clientId, kRedirect, verifier).error ==
         OAuthService::GrantError::invalidGrant);
 
   OAuthService::TokenResult rotated = svc.refresh(granted.tokens->refreshToken, client->clientId);
   CHECK(rotated.error == OAuthService::GrantError::ok);
-  CHECK(svc.useAccessToken(rotated.tokens->accessToken, kResource).has_value());
+  CHECK(svc.useAccessToken(rotated.tokens->accessToken).has_value());
   CHECK(svc.refresh(granted.tokens->refreshToken, client->clientId).error == OAuthService::GrantError::invalidGrant);
 }
 
@@ -48,17 +47,17 @@ TEST(oauth_a_token_whose_client_row_is_gone_still_serves_under_an_empty_name) {
   FakeOAuthRepository repo;
   fake::FakeTokens tokens;
   fake::FakeClock clock;
-  OAuthService svc(repo, tokens, clock);
+  OAuthService svc(repo, tokens, clock, fake::mcpResource());
   const std::string verifier = "the-code-verifier";
   std::optional<OAuthClient> client = svc.registerClient({kRedirect}, "Claude").client;
   REQUIRE(client.has_value());
-  std::string code = svc.issueCode(client->clientId, kRedirect, tokens.s256Challenge(verifier), kResource,
-                                   "", UserId{"u1"}, "session");
-  OAuthService::TokenResult granted = svc.exchangeCode(code, client->clientId, kRedirect, verifier, kResource);
+  std::string code = svc.issueCode(client->clientId, kRedirect, tokens.s256Challenge(verifier),
+                                   "gym:read", UserId{"u1"}, "session");
+  OAuthService::TokenResult granted = svc.exchangeCode(code, client->clientId, kRedirect, verifier);
   REQUIRE(granted.tokens.has_value());
 
   repo.clients.erase(client->clientId);
-  const std::optional<AccessToken> used = svc.useAccessToken(granted.tokens->accessToken, kResource);
+  const std::optional<AccessToken> used = svc.useAccessToken(granted.tokens->accessToken);
 
   REQUIRE(used.has_value());
   CHECK_EQ(used->token.user, UserId{"u1"});
@@ -70,30 +69,26 @@ TEST(oauth_token_exchange_rejects_wrong_pkce_verifier) {
   FakeOAuthRepository repo;
   fake::FakeTokens tokens;
   fake::FakeClock clock;
-  OAuthService svc(repo, tokens, clock);
+  OAuthService svc(repo, tokens, clock, fake::mcpResource());
 
   std::optional<OAuthClient> client = svc.registerClient({kRedirect}, "Claude").client;
-  std::string code = svc.issueCode(client->clientId, kRedirect, tokens.s256Challenge("right"), kResource, "", UserId{"u1"}, "session");
-  CHECK(svc.exchangeCode(code, client->clientId, kRedirect, "wrong", kResource).error ==
+  std::string code = svc.issueCode(client->clientId, kRedirect, tokens.s256Challenge("right"), "gym:read", UserId{"u1"}, "session");
+  CHECK(svc.exchangeCode(code, client->clientId, kRedirect, "wrong").error ==
         OAuthService::GrantError::pkceMismatch);
 }
 
-TEST(oauth_rejects_audience_and_redirect_mismatch) {
+TEST(oauth_rejects_a_redirect_the_code_was_not_issued_for) {
   FakeOAuthRepository repo;
   fake::FakeTokens tokens;
   fake::FakeClock clock;
-  OAuthService svc(repo, tokens, clock);
+  OAuthService svc(repo, tokens, clock, fake::mcpResource());
 
   std::optional<OAuthClient> client = svc.registerClient({kRedirect}, "Claude").client;
   const std::string verifier = "v";
   const std::string challenge = tokens.s256Challenge(verifier);
 
-  std::string code1 = svc.issueCode(client->clientId, kRedirect, challenge, kResource, "", UserId{"u1"}, "session");
-  CHECK(svc.exchangeCode(code1, client->clientId, kRedirect, verifier, "https://evil.example").error ==
-        OAuthService::GrantError::badResource);
-
-  std::string code2 = svc.issueCode(client->clientId, kRedirect, challenge, kResource, "", UserId{"u1"}, "session");
-  CHECK(svc.exchangeCode(code2, client->clientId, "https://app.example/other", verifier, kResource).error ==
+  std::string code = svc.issueCode(client->clientId, kRedirect, challenge, "gym:read", UserId{"u1"}, "session");
+  CHECK(svc.exchangeCode(code, client->clientId, "https://app.example/other", verifier).error ==
         OAuthService::GrantError::badRedirect);
 }
 
@@ -101,7 +96,7 @@ TEST(oauth_registration_and_authorize_guards) {
   FakeOAuthRepository repo;
   fake::FakeTokens tokens;
   fake::FakeClock clock;
-  OAuthService svc(repo, tokens, clock);
+  OAuthService svc(repo, tokens, clock, fake::mcpResource());
 
   CHECK_FALSE(svc.registerClient({"http://evil.example/cb"}, "x").client.has_value());  // non-loopback http
   CHECK_FALSE(svc.registerClient({}, "x").client.has_value());                          // no redirect uris
@@ -117,15 +112,15 @@ TEST(oauth_grant_is_recorded_on_exchange_and_listed_with_the_client_name) {
   FakeOAuthRepository repo;
   fake::FakeTokens tokens;
   fake::FakeClock clock;
-  OAuthService svc(repo, tokens, clock);
+  OAuthService svc(repo, tokens, clock, fake::mcpResource());
 
   const std::string verifier = "v";
   const std::string challenge = tokens.s256Challenge(verifier);
   std::optional<OAuthClient> client = svc.registerClient({kRedirect}, "Claude").client;
 
   const UnixMs grantedAt = clock.now;
-  std::string code = svc.issueCode(client->clientId, kRedirect, challenge, kResource, "", UserId{"u1"}, "session");
-  CHECK(svc.exchangeCode(code, client->clientId, kRedirect, verifier, kResource).error == OAuthService::GrantError::ok);
+  std::string code = svc.issueCode(client->clientId, kRedirect, challenge, "gym:read", UserId{"u1"}, "session");
+  CHECK(svc.exchangeCode(code, client->clientId, kRedirect, verifier).error == OAuthService::GrantError::ok);
 
   std::vector<GrantView> grants = svc.listGrants(UserId{"u1"});
   REQUIRE_EQ(grants.size(), 1u);
@@ -141,17 +136,17 @@ TEST(oauth_grant_date_is_stable_across_refresh_rotation_and_last_used_advances) 
   FakeOAuthRepository repo;
   fake::FakeTokens tokens;
   fake::FakeClock clock;
-  OAuthService svc(repo, tokens, clock);
+  OAuthService svc(repo, tokens, clock, fake::mcpResource());
 
   const std::string verifier = "v";
   const std::string challenge = tokens.s256Challenge(verifier);
   std::optional<OAuthClient> client = svc.registerClient({kRedirect}, "Claude").client;
 
   const UnixMs grantedAt = clock.now;
-  std::string code = svc.issueCode(client->clientId, kRedirect, challenge, kResource, "", UserId{"u1"}, "session");
-  OAuthService::TokenResult granted = svc.exchangeCode(code, client->clientId, kRedirect, verifier, kResource);
+  std::string code = svc.issueCode(client->clientId, kRedirect, challenge, "gym:read", UserId{"u1"}, "session");
+  OAuthService::TokenResult granted = svc.exchangeCode(code, client->clientId, kRedirect, verifier);
 
-  CHECK(svc.useAccessToken(granted.tokens->accessToken, kResource).has_value());
+  CHECK(svc.useAccessToken(granted.tokens->accessToken).has_value());
   CHECK_EQ(svc.listGrants(UserId{"u1"})[0].lastUsedMs, grantedAt);
 
   clock.now += OAuthPolicy::grantTouchThrottleMs + 1;
@@ -159,7 +154,7 @@ TEST(oauth_grant_date_is_stable_across_refresh_rotation_and_last_used_advances) 
   OAuthService::TokenResult rotated = svc.refresh(granted.tokens->refreshToken, client->clientId);
   CHECK(rotated.error == OAuthService::GrantError::ok);
 
-  CHECK(svc.useAccessToken(rotated.tokens->accessToken, kResource).has_value());
+  CHECK(svc.useAccessToken(rotated.tokens->accessToken).has_value());
   std::vector<GrantView> grants = svc.listGrants(UserId{"u1"});
   REQUIRE_EQ(grants.size(), 1u);
   CHECK_EQ(grants[0].grantedMs, grantedAt);
@@ -170,20 +165,20 @@ TEST(oauth_disconnect_drops_the_grant_and_kills_the_token) {
   FakeOAuthRepository repo;
   fake::FakeTokens tokens;
   fake::FakeClock clock;
-  OAuthService svc(repo, tokens, clock);
+  OAuthService svc(repo, tokens, clock, fake::mcpResource());
 
   const std::string verifier = "v";
   const std::string challenge = tokens.s256Challenge(verifier);
   std::optional<OAuthClient> client = svc.registerClient({kRedirect}, "Claude").client;
-  std::string code = svc.issueCode(client->clientId, kRedirect, challenge, kResource, "", UserId{"u1"}, "session");
-  OAuthService::TokenResult granted = svc.exchangeCode(code, client->clientId, kRedirect, verifier, kResource);
-  CHECK(svc.useAccessToken(granted.tokens->accessToken, kResource).has_value());
+  std::string code = svc.issueCode(client->clientId, kRedirect, challenge, "gym:read", UserId{"u1"}, "session");
+  OAuthService::TokenResult granted = svc.exchangeCode(code, client->clientId, kRedirect, verifier);
+  CHECK(svc.useAccessToken(granted.tokens->accessToken).has_value());
   CHECK_EQ(svc.listGrants(UserId{"u1"}).size(), 1u);
 
   svc.disconnect(UserId{"u1"}, client->clientId);
 
   CHECK_EQ(svc.listGrants(UserId{"u1"}).size(), 0u);
-  CHECK_FALSE(svc.useAccessToken(granted.tokens->accessToken, kResource).has_value());
+  CHECK_FALSE(svc.useAccessToken(granted.tokens->accessToken).has_value());
   CHECK(svc.refresh(granted.tokens->refreshToken, client->clientId).error == OAuthService::GrantError::invalidGrant);
 }
 
@@ -192,25 +187,25 @@ TEST(oauth_replaying_a_rotated_refresh_token_revokes_the_whole_grant) {
   FakeOAuthRepository repo;
   fake::FakeTokens tokens;
   fake::FakeClock clock;
-  OAuthService svc(repo, tokens, clock);
+  OAuthService svc(repo, tokens, clock, fake::mcpResource());
 
   const std::string verifier = "the-code-verifier";
   std::optional<OAuthClient> client = svc.registerClient({kRedirect}, "Claude").client;
   REQUIRE(client.has_value());
-  std::string code = svc.issueCode(client->clientId, kRedirect, tokens.s256Challenge(verifier), kResource,
+  std::string code = svc.issueCode(client->clientId, kRedirect, tokens.s256Challenge(verifier),
                                    "roadmap:write", UserId{"u1"}, "session");
-  OAuthService::TokenResult first = svc.exchangeCode(code, client->clientId, kRedirect, verifier, kResource);
+  OAuthService::TokenResult first = svc.exchangeCode(code, client->clientId, kRedirect, verifier);
   REQUIRE(first.tokens.has_value());
   OAuthService::TokenResult second = svc.refresh(first.tokens->refreshToken, client->clientId);
   REQUIRE(second.tokens.has_value());
-  CHECK(svc.useAccessToken(second.tokens->accessToken, kResource).has_value());
+  CHECK(svc.useAccessToken(second.tokens->accessToken).has_value());
 
   clock.now += OAuthPolicy::refreshReplayGraceMs + 1;
   OAuthService::TokenResult replayed = svc.refresh(first.tokens->refreshToken, client->clientId);
   CHECK(replayed.error == OAuthService::GrantError::invalidGrant);
   CHECK_FALSE(replayed.tokens.has_value());
 
-  CHECK_FALSE(svc.useAccessToken(second.tokens->accessToken, kResource).has_value());
+  CHECK_FALSE(svc.useAccessToken(second.tokens->accessToken).has_value());
   CHECK(svc.refresh(second.tokens->refreshToken, client->clientId).error ==
         OAuthService::GrantError::invalidGrant);
   CHECK_EQ(svc.listGrants(UserId{"u1"}).size(), static_cast<std::size_t>(0));
@@ -220,19 +215,19 @@ TEST(oauth_a_refresh_token_nobody_ever_issued_leaves_the_live_grant_alone) {
   FakeOAuthRepository repo;
   fake::FakeTokens tokens;
   fake::FakeClock clock;
-  OAuthService svc(repo, tokens, clock);
+  OAuthService svc(repo, tokens, clock, fake::mcpResource());
 
   const std::string verifier = "the-code-verifier";
   std::optional<OAuthClient> client = svc.registerClient({kRedirect}, "Claude").client;
   REQUIRE(client.has_value());
-  std::string code = svc.issueCode(client->clientId, kRedirect, tokens.s256Challenge(verifier), kResource,
-                                   "", UserId{"u1"}, "session");
-  OAuthService::TokenResult granted = svc.exchangeCode(code, client->clientId, kRedirect, verifier, kResource);
+  std::string code = svc.issueCode(client->clientId, kRedirect, tokens.s256Challenge(verifier),
+                                   "gym:read", UserId{"u1"}, "session");
+  OAuthService::TokenResult granted = svc.exchangeCode(code, client->clientId, kRedirect, verifier);
   REQUIRE(granted.tokens.has_value());
 
   CHECK(svc.refresh("s999999", client->clientId).error == OAuthService::GrantError::invalidGrant);
 
-  CHECK(svc.useAccessToken(granted.tokens->accessToken, kResource).has_value());
+  CHECK(svc.useAccessToken(granted.tokens->accessToken).has_value());
   CHECK_EQ(svc.listGrants(UserId{"u1"}).size(), static_cast<std::size_t>(1));
   CHECK(svc.refresh(granted.tokens->refreshToken, client->clientId).error == OAuthService::GrantError::ok);
 }
@@ -242,7 +237,7 @@ TEST(oauth_registration_is_bounded_in_size_and_in_count) {
   FakeOAuthRepository repo;
   fake::FakeTokens tokens;
   fake::FakeClock clock;
-  OAuthService svc(repo, tokens, clock);
+  OAuthService svc(repo, tokens, clock, fake::mcpResource());
 
   std::vector<std::string> tooMany;
   for (std::size_t i = 0; i <= OAuthPolicy::maxRedirectUris; ++i)
@@ -274,7 +269,7 @@ TEST(oauth_the_registration_ceiling_ages_out_so_a_burst_is_not_a_thirty_day_outa
   FakeOAuthRepository repo;
   fake::FakeTokens tokens;
   fake::FakeClock clock;
-  OAuthService svc(repo, tokens, clock);
+  OAuthService svc(repo, tokens, clock, fake::mcpResource());
 
   repo.registeredAt = clock.now;
   for (int i = 0; i < OAuthPolicy::maxUnattachedClients; ++i) {
@@ -297,14 +292,14 @@ TEST(oauth_an_honest_clients_immediate_retry_of_a_spent_refresh_token_keeps_the_
   FakeOAuthRepository repo;
   fake::FakeTokens tokens;
   fake::FakeClock clock;
-  OAuthService svc(repo, tokens, clock);
+  OAuthService svc(repo, tokens, clock, fake::mcpResource());
 
   const std::string verifier = "the-code-verifier";
   std::optional<OAuthClient> client = svc.registerClient({kRedirect}, "Claude").client;
   REQUIRE(client.has_value());
-  std::string code = svc.issueCode(client->clientId, kRedirect, tokens.s256Challenge(verifier), kResource,
+  std::string code = svc.issueCode(client->clientId, kRedirect, tokens.s256Challenge(verifier),
                                    "roadmap:write", UserId{"u1"}, "session");
-  OAuthService::TokenResult first = svc.exchangeCode(code, client->clientId, kRedirect, verifier, kResource);
+  OAuthService::TokenResult first = svc.exchangeCode(code, client->clientId, kRedirect, verifier);
   REQUIRE(first.tokens.has_value());
   OAuthService::TokenResult won = svc.refresh(first.tokens->refreshToken, client->clientId);
   REQUIRE(won.tokens.has_value());
@@ -314,7 +309,7 @@ TEST(oauth_an_honest_clients_immediate_retry_of_a_spent_refresh_token_keeps_the_
   CHECK(retried.error == OAuthService::GrantError::invalidGrant);
   CHECK_FALSE(retried.tokens.has_value());
 
-  CHECK(svc.useAccessToken(won.tokens->accessToken, kResource).has_value());
+  CHECK(svc.useAccessToken(won.tokens->accessToken).has_value());
   CHECK_EQ(svc.listGrants(UserId{"u1"}).size(), static_cast<std::size_t>(1));
   OAuthService::TokenResult next = svc.refresh(won.tokens->refreshToken, client->clientId);
   CHECK(next.error == OAuthService::GrantError::ok);
@@ -331,17 +326,17 @@ TEST(oauth_refuses_token_and_grant_when_account_generation_is_no_longer_live) {
   FakeOAuthRepository repo;
   fake::FakeTokens tokens;
   fake::FakeClock clock;
-  OAuthService service{repo, tokens, clock};
+  OAuthService service{repo, tokens, clock, fake::mcpResource()};
   const auto client = service.registerClient({"https://client.example/callback"}, "test").client;
   REQUIRE(client.has_value());
   const auto code = service.issueCode(client->clientId, "https://client.example/callback",
-      tokens.s256Challenge("verifier"), "https://mcp.example", "gym:read", UserId{"account"}, "session");
+      tokens.s256Challenge("verifier"), "gym:read", UserId{"account"}, "session");
   repo.rejectCode = true;
   CHECK(service.issueCode(client->clientId, "https://client.example/callback",
-      tokens.s256Challenge("verifier"), "https://mcp.example", "gym:read", UserId{"account"}, "session").empty());
+      tokens.s256Challenge("verifier"), "gym:read", UserId{"account"}, "session").empty());
   CHECK_EQ(repo.codes.size(), std::size_t{1});
   repo.rejectToken = true;
-  const auto denied = service.exchangeCode(code, client->clientId, "https://client.example/callback", "verifier", "https://mcp.example");
+  const auto denied = service.exchangeCode(code, client->clientId, "https://client.example/callback", "verifier");
   CHECK_EQ(denied.error, OAuthService::GrantError::invalidGrant);
   CHECK_FALSE(denied.tokens.has_value());
   CHECK(repo.access.empty());
@@ -350,8 +345,8 @@ TEST(oauth_refuses_token_and_grant_when_account_generation_is_no_longer_live) {
   repo.rejectToken = false;
   repo.rejectCode = false;
   const auto newCode = service.issueCode(client->clientId, "https://client.example/callback",
-      tokens.s256Challenge("verifier"), "https://mcp.example", "gym:read", UserId{"account"}, "session");
-  const auto fresh = service.exchangeCode(newCode, client->clientId, "https://client.example/callback", "verifier", "https://mcp.example");
+      tokens.s256Challenge("verifier"), "gym:read", UserId{"account"}, "session");
+  const auto fresh = service.exchangeCode(newCode, client->clientId, "https://client.example/callback", "verifier");
   REQUIRE(fresh.tokens.has_value());
   repo.rejectToken = true;
   const auto refusedRefresh = service.refresh(fresh.tokens->refreshToken, client->clientId);

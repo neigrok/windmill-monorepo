@@ -47,35 +47,18 @@ TEST(tool_scope_fails_closed_on_anything_it_cannot_read) {
   CHECK_FALSE(scope.allows("ROADMAP", Access::read));  // case-sensitive, like every other vocabulary
 }
 
-TEST(tool_scope_grants_nothing_when_every_token_is_unreadable) {
-  const ToolScope scope = parseToolScope("nonsense also-nonsense");
-  CHECK_FALSE(scope.allows("roadmap", Access::read));
-  CHECK_FALSE(scope == ToolScope::everything());
-}
+// An agent on the tree carries `roadmap:agent`, which is no level: its key opens nothing at the MCP resource.
+TEST(tool_scope_grants_nothing_where_no_word_names_a_level) {
+  for (const char* stored : {"", "   ", "\t", "nonsense also-nonsense", "roadmap:agent"})
+    CHECK(parseToolScope(stored) == ToolScope{});
 
-// Every code and token at rest carries scope ''. Narrowing this disconnects every tool anyone has connected, on deploy.
-TEST(tool_scope_reads_an_empty_string_as_the_legacy_account_wide_grant) {
-  for (const char* stored : {"", "   ", "\t"}) {
-    const ToolScope scope = parseToolScope(stored);
-    CHECK(scope == ToolScope::everything());
-    CHECK(scope.allows("roadmap", Access::del));
-    CHECK(scope.allows("gym", Access::write));
-    CHECK(scope.allows("a-product-invented-next-year", Access::read));
-  }
-}
-
-TEST(tool_scope_default_constructs_to_nothing_not_to_everything) {
-  const ToolScope scope;
-  CHECK_FALSE(scope.allows("roadmap", Access::read));
-  CHECK_FALSE(scope == ToolScope::everything());
+  CHECK_EQ(ToolScope{}.grantsFor("roadmap"), std::vector<std::string>{});
 }
 
 TEST(tool_scope_names_a_products_grants_in_the_order_read_write_delete) {
   const ToolScope scope = parseToolScope("gym:delete roadmap:read gym:read");
   CHECK_EQ(scope.grantsFor("gym"), (std::vector<std::string>{"gym:read", "gym:delete"}));
   CHECK_EQ(scope.grantsFor("journal"), std::vector<std::string>{});
-  CHECK_EQ(ToolScope::everything().grantsFor("gym"),
-           (std::vector<std::string>{"gym:read", "gym:write", "gym:delete"}));
 }
 
 TEST(tool_scope_levels_spell_delete_in_full_on_the_wire) {
@@ -84,13 +67,6 @@ TEST(tool_scope_levels_spell_delete_in_full_on_the_wire) {
   CHECK_EQ(toString(Access::del), std::string("delete"));
   CHECK(parseAccess("delete") == std::optional<Access>(Access::del));
   CHECK_FALSE(parseAccess("del").has_value());
-}
-
-TEST(supported_scopes_publishes_three_levels_per_connected_product) {
-  CHECK_EQ(supportedScopes({"roadmap", "gym"}),
-           (std::vector<std::string>{"roadmap:read", "roadmap:write", "roadmap:delete", "gym:read",
-                                     "gym:write", "gym:delete"}));
-  CHECK_EQ(supportedScopes({}), std::vector<std::string>{});
 }
 
 TEST(tool_scope_of_an_explicit_set_matches_the_parsed_one) {

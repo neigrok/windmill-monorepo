@@ -19,7 +19,8 @@ public:
                               std::shared_ptr<ServiceOwing> owing = nullptr);
 
   std::optional<std::string> insert(const std::string& tokenDigest, const UserId& user, const std::string& name,
-                                    long long createdMs, const std::string& sessionDigest) override;
+                                    const std::string& scope, long long createdMs,
+                                    const std::string& sessionDigest) override;
   std::vector<McpKeyRow> list(const UserId& user) override;
   bool revoke(const UserId& user, const std::string& id) override;
   // Every key of the account, ended as revoke ends one, in the caller's transaction: an account close's. Answers how

@@ -796,8 +796,11 @@ unchanged `client_id`, `redirect_uri`, `code_challenge`, `resource` and `state`,
 some. A lapsed session returns to sign-in; an invalid request requires restarting from the MCP client.
 
 The server revalidates the redirect and owns codes, PKCE and tokens. The screen handles no token or
-code exchange. A token is bound to one product's MCP resource, `<WINDMILL_API_URL>/roadmap/mcp` or `/gym/mcp`, which the
-product's service serves; what a credential grants there is in [AUTHZ.md](AUTHZ.md).
+code exchange. A token is bound to the one MCP resource there is, `<WINDMILL_API_URL>/mcp`
+([agents-gateway.md](../docs/foundation/agents-gateway.md) D-8). A request may name that URI, its bare origin or nothing:
+`/oauth/authorize`, `/v1/oauth/decision` and `/oauth/token` refuse any other `resource` with `invalid_target` (RFC 8707 §2).
+A scope is stored by name: a request that names none is granted every product and level of that day, written out. What a
+credential grants is in [AUTHZ.md](AUTHZ.md).
 
 ## The Resend templates
 

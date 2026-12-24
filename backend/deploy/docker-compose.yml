@@ -1,6 +1,6 @@
 # Windmill backend, one VPS. Postgres holds the data, a one-shot applies the schema, another
 # provisions each service ledger, and the server, embedder, subscriptions, AI, analytics, roadmap, gym and
-# journal services run from images Backend CI publishes for each commit; the backend's commit is BACKEND_TAG. A
+# journal services and the agents' gateway run from images Backend CI publishes for each commit; the backend's commit is BACKEND_TAG. A
 # deploy keeps an image whose inputs it does not change (README.md, "What a deploy replaces") and runs the
 # analytics service only while ANALYTICS_DB_PASSWORD is set. Caddy terminates TLS and routes public doors.
 # Only Caddy is exposed to the internet; other services use the private compose network, except the
@@ -284,7 +284,7 @@ services:
       # Every Domain the session cookie was set in before DOMAIN_APP, comma-separated: each sign-in and
       # sign-out expires the cookie there too (AUTH.md). None so far.
       WINDMILL_COOKIE_RETIRED_DOMAINS: ${WINDMILL_COOKIE_RETIRED_DOMAINS:-}
-      # Single origin: the app IS the API host. This is the OAuth issuer, and the origin of each product's MCP resource.
+      # Single origin: the app IS the API host. This is the OAuth issuer, and the origin of the one MCP resource.
       WINDMILL_API_URL: https://${DOMAIN_APP}
       # Windmill One's entitlement copy: the server follows the subscription service's feed on internal-doors
       # once SUBSCRIPTIONS_INTERNAL_TOKEN is set (README.md, "Windmill One: the entitlement copy"). The URL is
@@ -325,6 +325,9 @@ services:
   embedder:
     image: ghcr.io/neigrok/windmill-monorepo:embedder-${BACKEND_TAG:-latest}
     restart: unless-stopped
+    # Node as a container's first process ignores SIGTERM, and the server's replacement waits for the embedder's: without
+    # an init in front of it each deploy of the backend waits out the 10 s Docker gives it.
+    init: true
     volumes:
       - ./web/models:/models:ro
     healthcheck:
@@ -480,10 +483,8 @@ services:
       ROADMAP_INTERNAL_SECRET: ${ROADMAP_INTERNAL_SECRET:-}
       ROADMAP_PLATFORM_URL: http://server-internal:8081
       ROADMAP_PLATFORM_SECRET: ${ROADMAP_PLATFORM_SECRET:-}
-      # The server's own origins, as the server reads them, so both answer the same browsers.
+      # The app's origin, as the server reads it, so both answer the same browsers.
       WINDMILL_APP_URL: https://${DOMAIN_APP}
-      WINDMILL_API_URL: https://${DOMAIN_APP}
-      WINDMILL_MCP_ALLOWED_ORIGINS: ${WINDMILL_MCP_ALLOWED_ORIGINS:-}
       WINDMILL_WEB_ROOT: /srv/windmill-web
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
@@ -527,10 +528,8 @@ services:
       GYM_INTERNAL_SECRET: ${GYM_INTERNAL_SECRET:-}
       GYM_PLATFORM_URL: http://server-internal:8081
       GYM_PLATFORM_SECRET: ${GYM_PLATFORM_SECRET:-}
-      # The server's own origins, as the server reads them, so both answer the same browsers.
+      # The app's origin, as the server reads it, so both answer the same browsers.
       WINDMILL_APP_URL: https://${DOMAIN_APP}
-      WINDMILL_API_URL: https://${DOMAIN_APP}
-      WINDMILL_MCP_ALLOWED_ORIGINS: ${WINDMILL_MCP_ALLOWED_ORIGINS:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
     networks:
@@ -584,6 +583,37 @@ services:
       internal-doors:
         aliases: [journal-internal]
 
+  # The agents' gateway (services/agents-gateway/RUNBOOK.md), from the image Backend CI publishes as
+  # `agents-gateway-<sha>`: the one address, /mcp, in front of the products' tools. Caddy reaches it on default, and it
+  # reaches each product's internal listener on internal-doors. It has no database and no secret, and starts and stays
+  # healthy whatever the products do.
+  agents-gateway:
+    image: ${AGENTS_GATEWAY_IMAGE:-ghcr.io/neigrok/windmill-monorepo:agents-gateway-${IMAGE_TAG:-latest}}
+    restart: unless-stopped
+    # As the products': 5 s for what is under way, and its reports after that.
+    stop_grace_period: 15s
+    # In MiB: 32 for the bodies under way, and the rest for its connections (services/agents-gateway/ARCHITECTURE.md,
+    # "Bounds").
+    mem_limit: 64m
+    read_only: true
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      # The products with tools, in the order an agent sees them.
+      AGENTS_GATEWAY_SERVICES: roadmap=http://roadmap-internal:8087,gym=http://gym-internal:8089
+      WINDMILL_API_URL: https://${DOMAIN_APP}
+      # The web pages that may speak MCP, comma-separated, or `*` for any. Empty → none: agents are not pages.
+      WINDMILL_MCP_ALLOWED_ORIGINS: ${WINDMILL_MCP_ALLOWED_ORIGINS:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+    networks:
+      default: {}
+      internal-doors: {}
+
   caddy:
     image: caddy:2
     restart: unless-stopped
@@ -618,7 +648,8 @@ services:
       - caddy_config:/config
 
 # Every service is on default. internal-doors, which has no route off the host, holds beside it those with an internal
-# listener: subscriptions and the server, and the server and each product's service, the two asking each other's.
+# listener: subscriptions and the server, and the server and each product's service, the two asking each other's; and the
+# agents' gateway, which has none and asks the products'.
 networks:
   default: {}
   internal-doors:

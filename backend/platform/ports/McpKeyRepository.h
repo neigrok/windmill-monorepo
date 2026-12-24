@@ -8,8 +8,7 @@
 
 namespace wm {
 
-// `scope` is in the same wire spelling OAuth uses; every key is minted account-wide (scope ''). `expiresMs` is null for
-// a key that never expires.
+// `scope` is in the same wire spelling OAuth uses. `expiresMs` is null for a key that never expires.
 struct ActiveKey {
   UserId user;
   std::string scope;
@@ -35,7 +34,8 @@ struct McpKeyRepository {
   // at `createdMs`, both read under locks the close's lock on the account excludes: a mint that meets a close stores
   // nothing, so a close never leaves a key behind. Returns the generated public id (uuid text), or nullopt.
   virtual std::optional<std::string> insert(const std::string& tokenDigest, const UserId& user, const std::string& name,
-                                            long long createdMs, const std::string& sessionDigest) = 0;
+                                            const std::string& scope, long long createdMs,
+                                            const std::string& sessionDigest) = 0;
 
   // Newest first, without the token.
   virtual std::vector<McpKeyRow> list(const UserId& user) = 0;

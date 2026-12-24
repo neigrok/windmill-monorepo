@@ -5,10 +5,9 @@
 namespace wm {
 
 CredentialResolution::CredentialResolution(AuthService& sessions, McpKeyService& keys, OAuthService& oauth,
-                                           std::shared_ptr<Entitlements> entitlements,
-                                           std::map<ProductService, std::string> mcpResources)
+                                           std::shared_ptr<Entitlements> entitlements, McpResource mcp)
     : sessions_(sessions), keys_(keys), oauth_(oauth), entitlements_(std::move(entitlements)),
-      mcpResources_(std::move(mcpResources)) {}
+      mcp_(std::move(mcp)) {}
 
 std::optional<ResolvedCredential> CredentialResolution::resolve(ProductService asker, const std::string& token,
                                                                 Audience audience) {
@@ -39,8 +38,7 @@ std::optional<ResolvedCredential> CredentialResolution::resolve(ProductService a
       break;
   }
 
-  const auto mcpResource = mcpResources_.find(asker);
-  if (mcpResource == mcpResources_.end()) return std::nullopt;
+  if (!mcp_.products().contains(asker)) return std::nullopt;
 
   if (const std::optional<ActiveKey> key = keys_.useKey(token)) {
     const std::optional<UnixMs> expiresAt =
@@ -49,7 +47,7 @@ std::optional<ResolvedCredential> CredentialResolution::resolve(ProductService a
                               key->name, expiresAt, std::nullopt};
   }
 
-  const std::optional<AccessToken> access = oauth_.useAccessToken(token, mcpResource->second);
+  const std::optional<AccessToken> access = oauth_.useAccessToken(token);
   if (!access || !access->grantId) return std::nullopt;
   const StoredToken& issued = access->token;
   return ResolvedCredential{ResolvedCredential::Kind::oauthToken, *access->grantId, issued.user,
