@@ -50,7 +50,8 @@ move for either.
   moving level is the proof that Talk listens; it takes all the width between the symbol and the
   time. The line writes no state word: *Connecting*, *Listening* or *Finishing* is given to VoiceOver
   as its label and never drawn (R-19). Nothing of Talk's stands on the page, which holds only the
-  person's words.
+  person's words. iOS 18's bar draws no capsule: there the same line takes the bar's row up to the
+  buttons, which keep its trailing end.
 - **The lock.** A glass pill above Talk, on screen only while a hold is down past half a second
   (03T.21–03T.24): `lock.open` over a chevron, a ring in the lamp that fills as the finger rises, and
   `lock.fill` in the lamp when it locks. It takes no touch of its own.
@@ -148,7 +149,8 @@ A press begins when the finger touches Talk (R-21).
 - **Largest text** (03T.42–03T.44). The bar's items keep their size, so at accessibility sizes the
   Talk line stands in the band's place above the bar, at the text's size, and the bar keeps Stop. The
   band stacks its sentence over its control, and the bar's buttons keep their size with the Large
-  Content Viewer.
+  Content Viewer. A band is held to a height and scrolls past it. What passes it shows under iOS 26's
+  bar and is covered by iOS 18's, so on iOS 18 the band may be taller by the bar's height.
 
 ## Words
 
