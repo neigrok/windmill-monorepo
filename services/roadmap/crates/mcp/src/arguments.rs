@@ -1708,7 +1708,7 @@ mod tests {
             [
                 "roadmap_get_tree: no such tool on this server — call tools/list for the whole surface.",
                 "roadmap_get_tree: this connection was not granted roadmap:read, so it cannot run this tool. \
-                 Reconnect and approve that level.",
+                 Reconnect and allow it.",
                 "roadmap_get_tree: unknown argument \"nodeId\". This tool takes: treeId, fields.",
                 "roadmap_get_nodes: unknown argument \"fields[0].name\". fields[0] takes: no arguments.",
                 "roadmap_get_tree: arguments must be a JSON object of this tool's named arguments, got string",
