@@ -139,12 +139,15 @@ struct ProposalCard: View {
   }
 
   @ViewBuilder func conversation(_ reader: TranscriptReader) -> some View {
-    if let proposal {
+    switch gym.proposal(named: id, in: \.proposals) {
+    case .read(let proposal):
       if stance == .rejected {
         RejectedLine(subject: routineName, symbol: "xmark.circle").accessibilityIdentifier("coach-proposal-header")
           .accessibilityValue(CoachCopy.settled("dismissed", removal: removal) ?? "")
       } else { card(proposal, reader: reader) }
-    } else { Text("That proposal is gone.").font(.subheadline).foregroundStyle(GymPalette.inkDim).modifier(ChangeCard()) }
+    case .unread: EmptyView()
+    case .gone: Text("That proposal is gone.").font(.subheadline).foregroundStyle(GymPalette.inkDim).modifier(ChangeCard())
+    }
   }
 
   func card(_ proposal: Proposal, reader: TranscriptReader) -> some View {
@@ -276,16 +279,17 @@ struct WorkoutProposalCard: View {
   let reader: TranscriptReader
   @State var applied = 0
 
-  var proposal: WorkoutProposal? { gym.workoutProposals.first { $0.id.record.string == id } }
-
   var body: some View {
     Group {
-      if let proposal {
+      switch gym.proposal(named: id, in: \.workoutProposals) {
+      case .read(let proposal):
         let stance = gym.coachWorkoutProposalStance(proposal)
         if stance == .rejected {
           RejectedLine(subject: String(localized: "this workout"), symbol: "xmark.circle").accessibilityIdentifier("coach-workout-proposal-header").accessibilityValue("Rejected")
         } else { card(proposal, stance: stance) }
-      } else { Text("That proposal is gone.").font(.subheadline).foregroundStyle(GymPalette.inkDim).modifier(ChangeCard()) }
+      case .unread: EmptyView()
+      case .gone: Text("That proposal is gone.").font(.subheadline).foregroundStyle(GymPalette.inkDim).modifier(ChangeCard())
+      }
     }.sensoryFeedback(.success, trigger: applied)
   }
 

@@ -1,4 +1,6 @@
 import Foundation
+import Observation
+import Synchronization
 import Testing
 import DomainKit
 import DomainKitTesting
@@ -261,6 +263,83 @@ import struct RoadmapDomain.OpenTurn
     let today = ProposeWorkout(id: ID("big-workout"), sessionId: workout, entries: [RoutineEntry(exerciseId: ID("back-squat"))], summary: "Squat today.")
     #expect(try runner.run(today).receipt != nil)
     await comes(to: Room(routines: ["Big routine"], notes: ["Big note"], proposals: [.open], workoutProposals: [.open])) { room(gym) }
+  }
+
+  // MARK: - What an answer names
+
+  // One write holds the answer and the change it proposes. An answer drawn before the room has read that write finds its
+  // proposal on the phone, and the room's own turn brings it.
+  @Test func anAnswerDrawnBeforeItsProposalIsReadNeverSaysItIsGone() async throws {
+    let phone = try await signedInPhone(), gym = phone.gym, runner = phone.runtime.runner
+    defer { phone.leave() }
+    let workout = try #require(gym.startWorkout(following: ID("bench-press")))
+    try await settle(phone)
+
+    let turn = try #require(try runner.run(GymDomain.OpenTurn(question: "Big question")).value)
+    let call = AbilityRequest(callId: "big-call", name: "propose_workout_change", input: [
+      "id": "model-named", "sessionId": workout.json, "summary": "Squat today.", "entries": [["exerciseId": "back-squat"]],
+    ])
+    let outcome = try AbilityExecutor(runner: runner, appBaseUrl: "https://gym.invalid").run(call, on: turn.coach, seat: .bound)
+    guard case .result? = outcome.value else { Issue.record("The proposal was refused: \(outcome)"); return }
+    let answer = try #require(try runner.read(Gym.scope) { try $0.repository(CoachMessage.self).find(turn.coach, in: .drawn) })
+    let id = try #require(CoachWrites(calls: answer.calls, gym: gym).workoutProposals.first)
+    #expect(gym.workoutProposals.isEmpty && standing(gym.proposal(named: id, in: \.workoutProposals)) == "unread")
+
+    await comes(to: "read") { standing(gym.proposal(named: id, in: \.workoutProposals)) }
+  }
+
+  // Held as the answer was drawn and gone before the room read it: the room's list never changes, and its read still has the
+  // answer ask again.
+  @Test func aProposalGoneBeforeTheRoomReadsItIsSaidGone() async throws {
+    let phone = try await signedInPhone(), gym = phone.gym, runner = phone.runtime.runner, routine = try bigRoutine(gym)
+    defer { phone.leave() }
+    try await settle(phone)
+    gym.stop()
+
+    let change = ProposeRoutine(id: ID("big-change"), routineId: routine.id, name: "Bigger routine", entries: routine.current.entries, summary: "Rename it.")
+    #expect(try runner.run(change).receipt != nil)
+    let asksAgain = Mutex(false)
+    withObservationTracking { _ = gym.proposal(named: "big-change", in: \.proposals) } onChange: { asksAgain.withLock { $0 = true } }
+    #expect(standing(gym.proposal(named: "big-change", in: \.proposals)) == "unread")
+
+    #expect(try runner.run(DeleteRoutine(routine.id)).refusal == nil)
+    try await settle(phone)
+    await comes(to: 0) { try? runner.read(Gym.scope) { try $0.heldProposals(Proposal.self).count } }
+    #expect(!asksAgain.withLock { $0 })
+
+    gym.refresh()
+    #expect(asksAgain.withLock { $0 } && standing(gym.proposal(named: "big-change", in: \.proposals)) == "gone")
+  }
+
+  // What the room's read leaves out is gone, whatever the phone still keeps of it: no card waits for a read that will never
+  // bring its proposal.
+  @Test func whatTheRoomsReadLeavesOutIsGone() async throws {
+    let phone = try await signedInPhone(), gym = phone.gym, routine = try bigRoutine(gym)
+    defer { phone.leave() }
+    let workout = try #require(gym.startWorkout(following: ID("bench-press")))
+    try await settle(phone)
+    #expect(gym.run(ProposeRoutine(id: ID("big-change"), routineId: routine.id, name: "Bigger routine", entries: routine.current.entries, summary: "Rename it."))?.receipt != nil)
+    #expect(gym.run(ProposeWorkout(id: ID("big-workout"), sessionId: workout, entries: [RoutineEntry(exerciseId: ID("back-squat"))], summary: "Squat today."))?.receipt != nil)
+    try await settle(phone)
+
+    let standings = {
+      ["big-change", "never-held"].map { "\($0) \(standing(gym.proposal(named: $0, in: \.proposals)))" }
+        + ["big-workout", "never-held"].map { "\($0) \(standing(gym.proposal(named: $0, in: \.workoutProposals)))" }
+    }
+    #expect(standings() == ["big-change read", "never-held gone", "big-workout read", "never-held gone"])
+
+    #expect(gym.run(DeleteRoutine(routine.id))?.refusal == nil && gym.run(DiscardOpenSession(workout))?.refusal == nil)
+    try await settle(phone)
+    await comes(to: Room(account: gym.account, routines: ["Private training name"])) { room(gym) }
+    #expect(standings() == ["big-change gone", "never-held gone", "big-workout gone", "never-held gone"])
+  }
+
+  func standing<Value>(_ proposal: NamedProposal<Value>) -> String {
+    switch proposal {
+    case .read: "read"
+    case .unread: "unread"
+    case .gone: "gone"
+    }
   }
 
   // MARK: - What a read costs

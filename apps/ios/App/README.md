@@ -873,7 +873,10 @@ refusal/error/readFailed, and the one unsent rule: signed out nothing is unsent;
 or a refused push holds it back. Use `run(_:)` for GymDomain actions, `save(_:)` for drafts,
 `dismissNotice(_:)`, and `refresh()`. `refresh()` reads the room as one `GymRead` (`Sources/Gym/GymRead.swift`), which lists
 each type once as the phone holds it and once as the room draws it; only a proposal not yet decided loads more, what the
-domain judges it by. What a view shows of a proposal comes from the model and not from the store. Between `start()` and `stop()` the room is read when a record or a refusal of the log
+domain judges it by. What a view shows of a proposal comes from the model and not from the store. An answer can be drawn
+a moment before the room has read the change it names (`proposal(named:in:)`): its card stays blank while the phone holds
+the proposal and the room has yet to read it, and says it is gone only once the phone holds none, by the one rule both
+list proposals by (`heldProposals`). Between `start()` and `stop()` the room is read when a record or a refusal of the log
 changes, when the account or its pause does, and, while a finish, a decision, a removal's receipt or a saved workout waits
 on the log (`awaitsLog`), when the log settles any entry. The connection, the pushes and another room's writes read
 nothing. The clock turns each minute, as the app returns and as the room comes to the front (`turnClock()`): it moves the

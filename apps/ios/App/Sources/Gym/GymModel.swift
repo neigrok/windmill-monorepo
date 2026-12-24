@@ -83,7 +83,8 @@ final class GymModel {
   @ObservationIgnored var scopeViews: [RecordsView] = []
   @ObservationIgnored var noticesView: NoticesView?
   @ObservationIgnored var observationGeneration = 0
-  @ObservationIgnored var readThrough: UInt64?
+  // The phone's last change the room has read through; none after a read that failed.
+  var readThrough: UInt64?
   @ObservationIgnored var adoptionReadThrough: UInt64?
   @ObservationIgnored var proposalReadReplica: String?
   var coachRemovalReceipts: [RoutineRemovalReceipt] = []
@@ -290,7 +291,7 @@ final class GymModel {
   }
 
   func refresh() {
-    readThrough = runtime?.gymEngine.lastChange
+    publish(\.readThrough, runtime?.gymEngine.lastChange)
     defer { existingWorkoutActivity?.schedule() }
     let wasReadFailed = readFailed
     let previousSeat = seat
