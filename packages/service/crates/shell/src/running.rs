@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
+use axum::serve::ListenerExt;
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use service_process::environment::ListenAddress;
@@ -171,6 +172,11 @@ impl Running {
 
     // The internal doors until `stop`, which gives what is under way its bound and then cuts it, as the public doors' does.
     pub async fn serve_internal(listener: TcpListener, doors: Router, stop: CancellationToken) {
+        let listener = listener.tap_io(|connection| {
+            if let Err(error) = connection.set_nodelay(true) {
+                tracing::debug!(%error, "a connection sends its last packet late");
+            }
+        });
         let serving =
             axum::serve(listener, doors).with_graceful_shutdown(stop.clone().cancelled_owned());
 

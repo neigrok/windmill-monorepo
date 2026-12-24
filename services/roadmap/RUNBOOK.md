@@ -42,13 +42,11 @@ docker build --build-context sync=packages/sync --build-context service=packages
 | `ROADMAP_PUBLIC_ADDRESS` | `0.0.0.0:8086` | the public listener, which only Caddy reaches |
 | `ROADMAP_INTERNAL_ADDRESS` | `0.0.0.0:8087` | the internal listener. Production names the service's alias on the `internal-doors` network, `roadmap-internal:8087`, so it answers there only |
 | `ROADMAP_ENGINE_CONNECTIONS` | `8` | the engine's pool, one worker for each connection. Production sets `4` ([Memory](#memory)) |
-| `ROADMAP_DOORS_HELD_MIB` | `256` | the MiB requests may hold: a quarter for the bodies of `/roadmap/mcp`, the rest for the sync doors' bodies and answers and the REST fork's bodies. `91` or more, so the doors' part holds the longest answer, 68. Production sets the default, by name ([Memory](#memory)) |
+| `ROADMAP_DOORS_HELD_MIB` | `256` | the MiB requests may hold: a quarter for the bodies of `/mcp`, the rest for the sync doors' bodies and answers and the REST fork's bodies. `91` or more, so the doors' part holds the longest answer, 68. Production sets the default, by name ([Memory](#memory)) |
 | `ROADMAP_DOOR_CONNECTIONS` | `4` | the pool of hello and the doors' own reads |
 | `WINDMILL_APP_URL` | required | the app's origin, the first the CORS layer lists, and the one the pages and MCP's answers link to: a share page's address and the site's card, `<origin>/og-image.png` |
 | `WINDMILL_WEB_ROOT` | required | the deployed web, mounted read-only (`/srv/windmill-web`, the deployment's `./web`, as the C++ server mounts it): the pages serve its `index.html` and `gallery.html`, read as each page is asked. The service does not start unless both are there, each holding its markers; one that loses a marker later, or a store that fails a share page's read, is served the shell as read, `200 no-store`; a store that fails the gallery's read answers `503 no-store` with `Retry-After: 60` and a notice that the wall didn't load; each with a `fault` line at error level |
 | `WINDMILL_ALLOWED_ORIGINS` | none | more origins, comma-separated, each as a browser sends it |
-| `WINDMILL_API_URL` | required | the C++ backend's public origin, which issues MCP's OAuth tokens: `/roadmap/mcp`'s protected-resource metadata names it as the authorization server and its resource as `<this>/roadmap/mcp` |
-| `WINDMILL_MCP_ALLOWED_ORIGINS` | none | the browser origins that may read `/roadmap/mcp`'s answers and its `Mcp-Session-Id`, comma-separated, or `*` for any; never with cookies, as MCP's credentials are bearers |
 | `ROADMAP_PLATFORM_URL` | required | the C++ backend's internal listener, such as `http://server:8081`, where credentials resolve |
 | `ROADMAP_PLATFORM_SECRET` | required | the shared secret the C++ internal doors take, sent as `Authorization: Bearer` |
 | `ROADMAP_INTERNAL_SECRET` | required | the shared secret this service's internal doors take from the C++ backend, as `Authorization: Bearer`; `/health` takes none |
@@ -101,7 +99,7 @@ with that service at its limit of 1 280 MiB. Of those 1 114, this service's limi
 takes about 10. Gym's and journal's limits are 512 each, so all four at their limits at once are 678 MiB more than the
 host has. The defaults need more than 1 GiB, so 8 workers do not fit beside the AI service at its limit.
 
-**The bodies of `/roadmap/mcp` and the REST fork** are in the sums. A post's caller is known before its body is read; a
+**The bodies of `/mcp` and the REST fork** are in the sums. A post's caller is known before its body is read; a
 refused one's body is thrown away as it arrives, and an admitted one's is held until it is answered: an agent's in the
 agents' room, a fork's in the doors' (roadmap-service.md §7.3, §8.3). An agent's answer takes its message's place there
 until its client has read it all, so an agent that reads nothing is refused past its account's 32 MiB: nine accounts that
@@ -241,8 +239,7 @@ secrets.
 ## The public layer
 
 Every public answer carries `Vary: Origin`, and a listed origin's also `Access-Control-Allow-Origin` and
-`Access-Control-Allow-Credentials: true`. A preflight answers `204`. `/roadmap/mcp` keeps a CORS policy of its
-own, so the layer dresses none of its answers and counts none of its preflights.
+`Access-Control-Allow-Credentials: true`. A preflight answers `204` and is not counted.
 Each address in `CF-Connecting-IP` may send 25 requests a second in bursts of 50; past it the answer is `429
 {"code":"rate_limited","error":"rate limited"}` and a `roadmap.public.rate_limit` line. A request without the
 header is served uncounted and leaves a line with `addressed=false`: in production that means Caddy or

@@ -77,8 +77,7 @@ mod tests {
     use std::time::Duration;
 
     use serde_json::json;
-    use service_mcp::sessions::{CredentialKey, Holder};
-    use service_mcp::tools::{AgentName, DeclaredTool, Effect, ServerCard};
+    use service_mcp::tools::{AgentName, CredentialKey, DeclaredTool, Effect, ServerCard};
     use sync_core::id::AccountId;
     use sync_http::allowance::Allowance;
     use sync_server::threads::EngineThreads;
@@ -153,11 +152,12 @@ mod tests {
     ) -> JoinHandle<(Option<ToolRefusal>, Duration)> {
         let line = Arc::clone(line);
         tokio::spawn(async move {
-            let holder = Holder::new(
+            let caller = Caller::new(
                 AccountId::new("john-doe").unwrap(),
                 CredentialKey::new("john-doe-key"),
+                AgentName::new("Big laptop"),
+                vec![],
             );
-            let caller = Caller::new(holder, AgentName::new("Big laptop"), vec![]);
             let nothing = json!({});
             let arguments = Arguments::new(&nothing).unwrap();
 

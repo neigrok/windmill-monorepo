@@ -1,29 +1,15 @@
 use axum::http::header::{
     ACCESS_CONTROL_ALLOW_CREDENTIALS, ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS,
-    ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_EXPOSE_HEADERS, ACCESS_CONTROL_MAX_AGE, ORIGIN,
-    VARY,
+    ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_MAX_AGE, ORIGIN, VARY,
 };
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 
-use crate::settings::{AllowedOrigins, McpOrigins};
+use crate::settings::AllowedOrigins;
 
-// The one route with a policy of its own, preflights included: `*` or the MCP origins, without cookies.
-pub struct McpPolicy {
-    path: String,
-    origins: McpOrigins,
-}
-
-impl McpPolicy {
-    pub fn new(path: String, origins: McpOrigins) -> Self {
-        Self { path, origins }
-    }
-}
-
-// Only listed origins read the app's answers with cookies, none reflected; an MCP route keeps its own policy.
+// Only listed origins read the app's answers with cookies, none reflected.
 pub struct Cors {
     origins: AllowedOrigins,
-    mcp: Option<McpPolicy>,
 }
 
 impl Cors {
@@ -31,17 +17,12 @@ impl Cors {
     pub const HEADERS: &str = "content-type, authorization, sync-schema, x-windmill-installation";
     pub const MAX_AGE_SECONDS: &str = "600";
 
-    // `mcp` is none where the product serves no MCP.
-    pub fn new(origins: AllowedOrigins, mcp: Option<McpPolicy>) -> Self {
-        Self { origins, mcp }
+    pub fn new(origins: AllowedOrigins) -> Self {
+        Self { origins }
     }
 
     // Listed where the request names exactly one origin and it is one of the list, byte for byte.
-    pub fn exposure(&self, path: &str, headers: &HeaderMap) -> Exposure {
-        if let Some(mcp) = self.mcp.as_ref().filter(|mcp| mcp.path == path) {
-            return Exposure::Own(McpExposure::new(&mcp.origins, headers));
-        }
-
+    pub fn exposure(&self, headers: &HeaderMap) -> Exposure {
         let mut named = headers.get_all(ORIGIN).iter();
         let (Some(origin), None) = (named.next(), named.next()) else {
             return Exposure::Unlisted;
@@ -68,106 +49,28 @@ impl Cors {
     }
 }
 
-// What an answer tells the page that asked for it, or that its route tells it by a policy of its own.
+// What an answer tells the page that asked for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Exposure {
     Listed(HeaderValue),
     Unlisted,
-    Own(McpExposure),
 }
 
 impl Exposure {
     // An answer the layer dresses varies by origin, and a listed origin may read it with its cookies.
     pub fn dress(self, headers: &mut HeaderMap) {
-        let listed = match self {
-            Self::Listed(origin) => Some(origin),
-            Self::Unlisted => None,
-            Self::Own(_) => return,
-        };
-
         headers.append(VARY, HeaderValue::from_static("Origin"));
 
-        let Some(origin) = listed else {
-            return;
-        };
-        headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin);
-        headers.insert(
-            ACCESS_CONTROL_ALLOW_CREDENTIALS,
-            HeaderValue::from_static("true"),
-        );
-    }
-}
-
-impl Exposure {
-    // The layer's own refusals wear the policy their path selects, a route's own included, so a browser can read them.
-    pub fn dress_refusal(self, headers: &mut HeaderMap) {
         match self {
-            Self::Own(own) => own.dress(headers),
-            Self::Listed(_) | Self::Unlisted => self.dress(headers),
-        }
-    }
-}
-
-// MCP's own policy: `*` or a listed origin reads answers and the session header, never with cookies.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct McpExposure(Option<HeaderValue>);
-
-impl McpExposure {
-    pub const METHODS: &str = "GET, POST, DELETE, OPTIONS";
-    pub const HEADERS: &str =
-        "content-type, authorization, mcp-session-id, mcp-protocol-version, last-event-id";
-    pub const EXPOSED: &str = "Mcp-Session-Id";
-
-    // Granted to a request that names one origin the list holds, or any where it holds `*`.
-    pub fn new(origins: &McpOrigins, headers: &HeaderMap) -> Self {
-        let mut named = headers.get_all(ORIGIN).iter();
-        let (Some(origin), None) = (named.next(), named.next()) else {
-            return Self(None);
-        };
-
-        match origins {
-            McpOrigins::Any => Self(Some(HeaderValue::from_static("*"))),
-            McpOrigins::Listed(listed) => {
-                Self(listed.iter().find(|listed| *listed == origin).cloned())
+            Self::Listed(origin) => {
+                headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+                headers.insert(
+                    ACCESS_CONTROL_ALLOW_CREDENTIALS,
+                    HeaderValue::from_static("true"),
+                );
             }
+            Self::Unlisted => {}
         }
-    }
-
-    // A request a browser sent from an origin the policy does not grant; one with no origin is no browser's.
-    pub fn refuses(&self, headers: &HeaderMap) -> bool {
-        self.0.is_none() && headers.contains_key(ORIGIN)
-    }
-
-    pub fn dress(self, headers: &mut HeaderMap) {
-        headers.append(VARY, HeaderValue::from_static("Origin"));
-
-        let Some(origin) = self.0 else {
-            return;
-        };
-        headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin);
-        headers.insert(
-            ACCESS_CONTROL_EXPOSE_HEADERS,
-            HeaderValue::from_static(Self::EXPOSED),
-        );
-    }
-
-    pub fn dressed(self, mut response: Response) -> Response {
-        self.dress(response.headers_mut());
-        response
-    }
-
-    pub fn preflight(self) -> Response {
-        let mut response = (
-            StatusCode::NO_CONTENT,
-            [
-                (ACCESS_CONTROL_ALLOW_METHODS, Self::METHODS),
-                (ACCESS_CONTROL_ALLOW_HEADERS, Self::HEADERS),
-                (ACCESS_CONTROL_MAX_AGE, Cors::MAX_AGE_SECONDS),
-            ],
-        )
-            .into_response();
-        self.dress(response.headers_mut());
-        response
     }
 }
 
@@ -183,7 +86,7 @@ mod tests {
     }
 
     #[test]
-    fn only_one_listed_origin_is_granted_and_mcps_route_keeps_a_policy_of_its_own() {
+    fn only_one_listed_origin_is_granted() {
         let variables = BTreeMap::from([
             ("WINDMILL_APP_URL".into(), "https://windmill.works".into()),
             (
@@ -191,29 +94,22 @@ mod tests {
                 "http://localhost:5173".into(),
             ),
         ]);
-        let cors = Cors::new(
-            AllowedOrigins::new(&Variables::new(variables)).unwrap(),
-            Some(McpPolicy::new("/garden/mcp".to_owned(), McpOrigins::Any)),
-        );
-        let requests: [(&str, &[&str]); 7] = [
-            ("/garden/v1/sync/push", &["https://windmill.works"]),
-            ("/garden/v1/sync/push", &["http://localhost:5173"]),
-            ("/garden/v1/sync/push", &[]),
-            ("/garden/v1/sync/push", &["https://evil.example"]),
-            ("/garden/v1/sync/push", &["https://windmill.works/"]),
-            (
-                "/garden/v1/sync/push",
-                &["https://windmill.works", "https://windmill.works"],
-            ),
-            ("/garden/mcp", &["https://windmill.works"]),
+        let cors = Cors::new(AllowedOrigins::new(&Variables::new(variables)).unwrap());
+        let requests: [&[&str]; 6] = [
+            &["https://windmill.works"],
+            &["http://localhost:5173"],
+            &[],
+            &["https://evil.example"],
+            &["https://windmill.works/"],
+            &["https://windmill.works", "https://windmill.works"],
         ];
 
-        let exposures = requests.map(|(path, origins)| {
+        let exposures = requests.map(|origins| {
             let mut headers = HeaderMap::new();
             for &origin in origins {
                 headers.append(ORIGIN, HeaderValue::from_static(origin));
             }
-            cors.exposure(path, &headers)
+            cors.exposure(&headers)
         });
 
         assert_eq!(
@@ -225,7 +121,6 @@ mod tests {
                 Exposure::Unlisted,
                 Exposure::Unlisted,
                 Exposure::Unlisted,
-                Exposure::Own(McpExposure(Some(HeaderValue::from_static("*")))),
             ]
         );
     }

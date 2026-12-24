@@ -2,8 +2,8 @@ use serde_json::{Value, json};
 use service_mcp::endpoint::Posted;
 use service_mcp::protocol::TransportRefusal;
 
-use crate::public::mcp_transcript::records::{StepCaller, Transcript};
-use crate::public::mcp_transcript::world::{NoAnswer, World};
+use crate::internal::mcp_transcript::records::{StepCaller, Transcript};
+use crate::internal::mcp_transcript::world::{NoAnswer, World};
 
 #[tokio::test]
 async fn a_write_whose_answer_finds_no_room_is_made_and_its_resend_reads_the_answer_it_left() {

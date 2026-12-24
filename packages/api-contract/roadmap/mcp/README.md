@@ -2,7 +2,7 @@
 
 `transcript.jsonl` is roadmap's MCP contract as data ([roadmap-service.md](../../../../docs/foundation/roadmap-service.md)
 §7.4): one session of calls, and the exact bytes the C++ backend answered each while it served roadmap. The Rust roadmap
-service replays it through its own endpoint in `services/roadmap/tests/api/public/mcp_transcript/`.
+service replays it through its own endpoint in `services/roadmap/tests/api/internal/mcp_transcript/`.
 `service-answers.jsonl` holds the steps the Rust service answers differently on purpose.
 
 ## Lines
@@ -188,8 +188,8 @@ meets no step of the session, so it has no line, and the service's own tests pin
     send wrote.`
   - a call of one step whose answer was lost, a connection dropped after its commit among them: `<tool>: the roadmap
     failed while writing this call, so it may have been written. <reread>`
-- `message-bytes`: **A message is at most 1 MiB, and a batch at most 4 messages** (not played), where the C++ door takes
-  8 MiB and 16. A longer message answers `413` with a null-id error that names the bound and what to do: `a message is at
+- `message-bytes`: **A message is at most 1 MiB, and is sent alone** (not played), where the C++ door takes 8 MiB and
+  batches of 16. A longer message answers `413` with a null-id error that names the bound and what to do: `a message is at
   most 1048576 bytes, and this one is longer: send the work in several calls, a long import a part at a time`. So does
   one that holds more than 200000 of the marks `{ [ , :` outside its strings, which names that bound. One
   `roadmap_import_subgraph` carries at most 786432 bytes of description text, where the C++ door takes 6291456. An
@@ -208,8 +208,7 @@ meets no step of the session, so it has no line, and the service's own tests pin
   call again.` The C++ door runs as many at once as are sent.
 - `unread-answers`: **An answer is held until its client has read it** (not played), at most 32 MiB of one account's
   beside each other. One that finds no room answers `503` with `Retry-After: 1` and says that what was called has run:
-  sent again with the same `requestId` and body, a write answers what it left. A batch whose answers can never fit
-  together answers `400` and says to send fewer.
+  sent again with the same `requestId` and body, a write answers what it left.
 - `parts-in-turn`: **A write lands its parts one after another, not together** (not played; the C++ door wrote them
   together, or not at all). Between two, a reader may see the first without the rest: a graph edit's tree without the
   caller's marks or pointers, or a subtree on its step without its legend. Each path that stops between them says so:

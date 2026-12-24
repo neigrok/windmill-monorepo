@@ -1,5 +1,5 @@
 use axum::body::Body;
-use service_mcp::answers::AnswerRoom;
+use service_mcp::endpoint::AnswerRoom;
 use service_mcp::protocol::TransportRefusal;
 use service_mcp::wire::WireText;
 use sync_http::allowance::Share;
@@ -8,7 +8,7 @@ use sync_http::errors::ShareRefusal;
 use crate::product::Product;
 use crate::public::answer::HeldAnswer;
 
-// One request's share of the agents' room, which its answers take over from its body until the last byte has left.
+// One request's share of the agents' room, which its answer takes over from its body until the last byte has left.
 pub struct AnswerShare {
     product: Product,
     share: Share,
@@ -19,9 +19,9 @@ impl AnswerShare {
         Self { product, share }
     }
 
-    // The answers on their way, given up with their last byte or with their connection.
-    pub fn body(self, answers: WireText) -> Body {
-        HeldAnswer::new(answers, self.share).into_body()
+    // The answer on its way, given up with its last byte or with its connection.
+    pub fn body(self, answer: WireText) -> Body {
+        HeldAnswer::new(answer, self.share).into_body()
     }
 }
 
@@ -40,9 +40,6 @@ impl AnswerRoom for AnswerShare {
                 asked: asked.get(),
                 most: bound.get(),
             },
-            ShareRefusal::DoorsHeld { bound, .. } if bytes > bound.get() => {
-                TransportRefusal::BatchAnswers { most: bound.get() }
-            }
             ShareRefusal::DoorsHeld { .. } => TransportRefusal::NoAnswerRoom,
             ShareRefusal::ClientExchanges { .. } => {
                 unreachable!("a request that holds a share has its exchange")
@@ -80,10 +77,6 @@ mod tests {
         let mut second = share("john-doe");
         let mut another = share("jane-doe");
 
-        assert_eq!(
-            first.hold(1_001),
-            Err(TransportRefusal::BatchAnswers { most: 1_000 })
-        );
         assert_eq!(first.hold(400), Ok(()));
         assert_eq!(
             second.hold(101),

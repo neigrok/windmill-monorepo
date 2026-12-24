@@ -10,10 +10,11 @@ use axum::routing::{post, put};
 use futures_util::StreamExt;
 use reqwest::{Method, RequestBuilder};
 use serde_json::{Value, json};
-use server::config::Config;
+use server::product::GYM;
 use server::service::Service;
 use service_process::environment::Variables;
 use service_process::telemetry::CapturedLines;
+use service_shell::settings::Settings;
 use sync_conformance::scratch_database::ScratchDatabase;
 use sync_core::clock::EpochMs;
 use sync_memory::clock::MemoryClock;
@@ -39,8 +40,8 @@ pub async fn with_gym(test_name: &str, test: impl AsyncFnOnce(&Served)) {
             let captured = CapturedLines::new();
             let _installed = captured.install();
             let clock = Arc::new(MemoryClock::new(EpochMs::new(Served::NOON).unwrap()));
-            let config = Served::config(database_url.as_str(), &Served::platform().await);
-            let service = Service::start(&config, Arc::clone(&clock) as Arc<dyn Clock>);
+            let settings = Served::settings(database_url.as_str(), &Served::platform().await);
+            let service = Service::start(&settings, Arc::clone(&clock) as Arc<dyn Clock>);
             let service = service.await.unwrap();
 
             let stop = CancellationToken::new();
@@ -79,21 +80,20 @@ impl Served {
         Self::NOON + minutes * 60_000
     }
 
-    pub fn config(database_url: &str, platform_url: &str) -> Config {
+    pub fn settings(database_url: &str, platform_url: &str) -> Settings {
         let variables = [
             ("GYM_DATABASE_URL", database_url),
             ("GYM_PUBLIC_ADDRESS", "127.0.0.1:0"),
             ("GYM_INTERNAL_ADDRESS", "127.0.0.1:0"),
             ("GYM_ENGINE_CONNECTIONS", "4"),
             ("WINDMILL_APP_URL", "https://windmill.works"),
-            ("WINDMILL_API_URL", "https://api.windmill.works"),
             ("GYM_PLATFORM_URL", platform_url),
             ("GYM_PLATFORM_SECRET", "Big secret"),
             ("GYM_INTERNAL_SECRET", "Big internal secret"),
         ];
         let variables = variables.map(|(name, value)| (name.into(), value.into()));
 
-        Config::new(&Variables::new(BTreeMap::from(variables))).unwrap()
+        Settings::new(GYM, &Variables::new(BTreeMap::from(variables))).unwrap()
     }
 
     // The backend's doors as a test plays them: `john-session` is John's phone, `john-key` his agent's, no other is anyone's.
@@ -171,22 +171,13 @@ impl Served {
         (status, answered.json().await.unwrap_or_default())
     }
 
-    // What John's agent is answered to a call of a tool, in a session it opens for it.
+    // What John's agent is answered to a call of a tool, sent on as the agents' gateway sends it.
     pub async fn call_tool(&self, name: &str, arguments: Value) -> Value {
-        let url = format!("http://{}/gym/mcp", self.public);
-        let send = |body: Value| {
-            let sent = reqwest::Client::new().post(&url).bearer_auth("john-key");
-            sent.json(&body)
-        };
-
-        let opened = send(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}));
-        let opened = opened.send().await.unwrap();
-        let session = opened.headers()["mcp-session-id"].clone();
-
-        let call = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        let url = format!("http://{}/mcp", self.internal);
+        let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
             "params": {"name": name, "arguments": arguments}});
-        let answered = send(call).header("mcp-session-id", session).send().await.unwrap();
-        let answered: Value = answered.json().await.unwrap();
+        let sent = reqwest::Client::new().post(url).bearer_auth("john-key").json(&call);
+        let answered: Value = sent.send().await.unwrap().json().await.unwrap();
 
         match answered["result"].get("structuredContent") {
             Some(answer) => answer.clone(),

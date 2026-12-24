@@ -43,12 +43,10 @@ docker build --build-context sync=packages/sync --build-context service=packages
 | `GYM_PUBLIC_ADDRESS` | `0.0.0.0:8088` | the public listener, which only Caddy reaches |
 | `GYM_INTERNAL_ADDRESS` | `0.0.0.0:8089` | the internal listener. Production names the service's alias on the `internal-doors` network, `gym-internal:8089`, so it answers there only |
 | `GYM_ENGINE_CONNECTIONS` | `8` | the engine's pool, one worker for each connection. Production sets `2` ([Memory](#memory)) |
-| `GYM_DOORS_HELD_MIB` | `256` | the MiB requests may hold: a quarter for the bodies of `/gym/mcp`, the rest for the sync doors' and the share routes'. `91` or more, so the doors' part holds the longest answer, 68. Production sets `96` ([Memory](#memory)) |
+| `GYM_DOORS_HELD_MIB` | `256` | the MiB requests may hold: a quarter for the bodies of `/mcp`, the rest for the sync doors' and the share routes'. `91` or more, so the doors' part holds the longest answer, 68. Production sets `96` ([Memory](#memory)) |
 | `GYM_DOOR_CONNECTIONS` | `4` | the pool of hello and the doors' own reads |
 | `WINDMILL_APP_URL` | required | the app's origin, the first the CORS layer lists, and the one every link to a workout or to the log opens on |
 | `WINDMILL_ALLOWED_ORIGINS` | none | more origins, comma-separated, each as a browser sends it |
-| `WINDMILL_API_URL` | required | the server's public origin, which issues MCP's OAuth tokens: `/gym/mcp`'s protected-resource metadata names it as the authorization server and its resource as `<this>/gym/mcp` |
-| `WINDMILL_MCP_ALLOWED_ORIGINS` | none | the browser origins that may read `/gym/mcp`'s answers, comma-separated, or `*` for any |
 | `GYM_PLATFORM_URL` | required | the server's internal listener, such as `http://server-internal:8081`, where credentials resolve |
 | `GYM_PLATFORM_SECRET` | required | the bearer of the server's internal doors |
 | `GYM_INTERNAL_SECRET` | required | the bearer of this service's own; `/health` takes none |

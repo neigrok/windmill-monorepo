@@ -160,7 +160,7 @@ impl<R: Reads, W: Edits> Tools for RoadmapTools<R, W> {
             .collect();
         let quickstart = Resource::new(
             json!({
-                "uri": "windmill://quickstart",
+                "uri": "windmill://roadmap/quickstart",
                 "name": "quickstart",
                 "title": "Windmill quickstart",
                 "description": "A tree's guide, how guides add, roadmap edge direction, progress, subtrees, \
@@ -420,8 +420,7 @@ mod tests {
     use actions::create_subtree::SubtreeAnswer;
 
     use service_mcp::endpoint::{Answered, Called, Endpoint, Reply};
-    use service_mcp::sessions::{CredentialKey, Holder};
-    use service_mcp::tools::AgentName;
+    use service_mcp::tools::{AgentName, CredentialKey};
 
     use super::*;
 
@@ -541,10 +540,10 @@ mod tests {
 
     fn caller(account: &str, grants: &[&str]) -> McpCaller {
         let account = sync_core::id::AccountId::new(account).unwrap();
-        let holder = Holder::new(account, CredentialKey::new("k-ann"));
 
         McpCaller::new(
-            holder,
+            account,
+            CredentialKey::new("k-ann"),
             AgentName::new("Big laptop"),
             grants.iter().map(|grant| (*grant).to_owned()).collect(),
         )

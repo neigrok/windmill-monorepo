@@ -3,6 +3,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::http::HeaderName;
 use service_mcp::endpoint::Endpoint;
+use service_mcp::protocol::PostedBody;
 use service_mcp::tools::Tools;
 use service_process::rate_limit::RateLimit;
 use sync_core::limits::ByteCount;
@@ -36,18 +37,17 @@ use crate::engine::tool_line::ToolLine;
 use crate::engine::turns::AccountTurns;
 use crate::errors::StartError;
 use crate::internal;
+use crate::internal::mcp::admission::McpAdmission;
+use crate::internal::mcp::route::McpRoute;
 use crate::internal::routes::AccountDoors;
 use crate::product::Product;
 use crate::public::app_admission::AppAdmission;
 use crate::public::body::BodyReader;
-use crate::public::cors::{Cors, McpPolicy};
+use crate::public::cors::Cors;
 use crate::public::heavy_reads::HeavyReads;
 use crate::public::layer::PublicLayer;
-use crate::public::mcp::admission::McpAdmission;
-use crate::public::mcp::protected_resource::ProtectedResource;
-use crate::public::mcp::route::McpRoute;
 use crate::running::{Listener, Running, Worker};
-use crate::settings::{AgentsRoom, McpConfig, Settings};
+use crate::settings::{AgentsRoom, Settings};
 
 // The engine as every service runs it: a product's binding over the service's own database.
 pub type HostEngine<R, C, I, E, P> = Engine<PgStore, R, C, I, E, P, TokioRuntime>;
@@ -93,7 +93,6 @@ pub struct Host<'s, R, C, I, E, P> {
     apps: Arc<Allowance>,
     agents: Option<AgentAllowances>,
     mcp: Router,
-    mcp_policy: Option<McpPolicy>,
     workers: Vec<Box<dyn Worker>>,
 }
 
@@ -123,7 +122,7 @@ where
 
         let platform = PlatformClient::new(settings.platform()).map_err(StartError::Platform)?;
         let platform = Arc::new(platform);
-        let credentials = PlatformCredentials::new(product, Arc::clone(&platform));
+        let credentials = PlatformCredentials::new(Arc::clone(&platform));
         let credentials = Arc::new(CredentialCache::new(credentials, Arc::clone(&clock)));
         let platform_replicas = PlatformSessionReplicas::new(product, platform);
 
@@ -218,7 +217,6 @@ where
             apps,
             agents,
             mcp: Router::new(),
-            mcp_policy: None,
             workers: Vec::new(),
         })
     }
@@ -291,10 +289,9 @@ where
         HeavyReads::new(Arc::new(room), at_once)
     }
 
-    // The product's tools at its MCP path in one line, with the document that says who issues its tokens and its origin policy.
+    // The product's tools in one line, at `/mcp` of its internal listener, where the agents' gateway asks for them.
     pub fn with_mcp<T: Tools<Tool: PartialEq> + 'static>(
         self,
-        config: &McpConfig,
         tools: T,
         at_once: usize,
     ) -> Result<Self, StartError> {
@@ -303,25 +300,17 @@ where
 
         let tools = ToolLine::new(tools, at_once)?;
         let endpoint = Endpoint::new(product.operation("mcp"), tools)?;
-        let grants = endpoint.catalogue().grants();
-        let protected_resource = ProtectedResource::new(product, config.api_url(), grants);
-        let admission = McpAdmission::new(
-            product,
-            Arc::clone(&self.credentials),
-            &protected_resource.metadata_url(),
-        );
+        let admission = McpAdmission::new(product, Arc::clone(&self.credentials));
         let bodies = BodyReader::new(
             Arc::clone(&agents.exchanges),
             Arc::clone(&self.threads),
             self.addresses.clone(),
-            McpRoute::<ToolLine<T>, HostCredentials>::BODY_BYTES,
+            ByteCount::new(PostedBody::MOST_BYTES),
         );
-        let origins = config.origins().clone();
-        let route = McpRoute::new(product, endpoint, admission, origins.clone(), bodies);
+        let route = McpRoute::new(product, endpoint, admission, bodies);
 
         Ok(Self {
-            mcp: route.router().merge(protected_resource.router()),
-            mcp_policy: Some(McpPolicy::new(product.mcp_path(), origins)),
+            mcp: route.router(),
             ..self
         })
     }
@@ -331,7 +320,7 @@ where
         self
     }
 
-    // Both listeners bound: `public` served beside the sync doors, `internal` behind the internal secret.
+    // Both listeners bound: `public` served beside the sync doors, `internal` behind the internal secret, beside MCP.
     pub async fn listen(self, public: Router, internal: Router) -> Result<Running, StartError> {
         let product = self.product();
 
@@ -347,11 +336,12 @@ where
             self.settings.internal_secret().clone(),
             AccountDoors::new(product, accounts, revocation),
             internal,
-        );
+        )
+        .merge(self.mcp);
 
-        let cors = Cors::new(self.settings.origins().clone(), self.mcp_policy);
+        let cors = Cors::new(self.settings.origins().clone());
         let layer = PublicLayer::new(product, cors, RateLimit::new(), self.addresses);
-        let public_routes = layer.wrap(self.sync.merge(self.mcp).merge(public));
+        let public_routes = layer.wrap(self.sync.merge(public));
 
         let public = Listener::Public.bind(self.settings.public_address()).await?;
         let internal = Listener::Internal.bind(self.settings.internal_address()).await?;

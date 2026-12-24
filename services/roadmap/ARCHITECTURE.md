@@ -7,7 +7,7 @@ Roadmap's backend. Specification:
 ## What exists
 
 The workspace and its crates: `domain`, `binding`, `storage`, `actions`, `mcp`, and `server`, the composition
-root, which serves the sync doors and MCP. `domain` holds no I/O and runs no future: its repository ports return the standard
+root, which serves the sync doors and, to the agents' gateway, MCP. `domain` holds no I/O and runs no future: its repository ports return the standard
 library's futures, which `storage` implements. Outside its tests it depends only on `sha2`, a pure hash with no
 I/O, the one crate `check-dependencies.sh` allows it.
 
@@ -432,11 +432,11 @@ start and the stop, is [`service_shell`](../../packages/service/ARCHITECTURE.md)
 operation and sentence from `ROADMAP` (`product.rs`: the name and the ports 8086 and 8087). The variables and the telemetry
 under it are `service_process`'s. This crate is what roadmap adds.
 
-- **Config** (`config.rs`): the environment read once: the shell's `Settings` and `McpConfig`, and `WINDMILL_WEB_ROOT`.
+- **Config** (`config.rs`): the environment read once: the shell's `Settings`, and `WINDMILL_WEB_ROOT`.
   The variables are in [RUNBOOK.md](RUNBOOK.md), and what production sets them to in its "Memory".
 - **Service** (`service.rs`): `Service::start` reads as a list of what roadmap is: its web root, its binding and its
   schema's `MIGRATOR` given to `Host::start`, then the sign-up fork doors, the apps' routes, the pages, the tools
-  (`public/mcp.rs`), `TOOLS_AT_ONCE` (2) of their calls together, and the listing worker, each composed from what the host
+  (`internal/mcp.rs`), `TOOLS_AT_ONCE` (2) of their calls together, and the listing worker, each composed from what the host
   lends and handed to it. `Service::run` starts and serves it; `main` prints the failure it ends by once to stderr and exits
   `1`.
 - **The engine's calls** (`engine_calls.rs`): `EngineCalls` admits the forks', the plantings' and the edits' built calls,
@@ -512,7 +512,7 @@ back through the doors. The functional tests in
 `tests/api/public` drives each REST route's happy path whole against what the apps parse, on a clock the test sets
 (`Service::start` takes the `Clock` every part reads): a fork from the web, its resend from the iPhone and one asking
 another copy under the same request, progress as owner and as reader, the feed paged with `since`, the gallery
-paged anonymous and signed in, and through `/roadmap/mcp` a roadmap made, its legend changed, filed in a new
+paged anonymous and signed in; `tests/api/internal/mcp.rs` through `/mcp` a roadmap made, its legend changed, filed in a new
 folder, branched, read back and deleted; `tests/api/public/pages` serves each page from a fixture web root
 (`tests/api/web/`) and pins it byte for byte: a public roadmap's share page and its published fork's, naming its
 source, escaped; a private, an absent and a malformed id answered the shell as it is; the gallery's wall, empty and

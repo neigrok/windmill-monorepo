@@ -72,10 +72,8 @@ mod tests {
     use actions::edits::{AccountEdit, AccountReplies, Edits, Replies, Sending, TreeEdit};
     use actions::errors::{EditFailure, ReadFailure, Resend};
     use actions::reads::Reads;
-    use axum::Extension;
     use axum::body::{Body, to_bytes};
-    use axum::extract::{Request, State};
-    use axum::http::{HeaderMap, HeaderName, HeaderValue};
+    use axum::extract::Request;
     use binding::binding::RoadmapBinding;
     use binding::codec::RoadmapType;
     use binding::errors::{CodecError, StoredAccountError};
@@ -93,24 +91,25 @@ mod tests {
     use domain::time::RecordStamp;
     use serde_json::Value;
     use service_mcp::endpoint::Endpoint;
+    use service_mcp::protocol::PostedBody;
     use service_mcp::tools::AgentName;
     use service_process::telemetry::CapturedLines;
     use service_shell::credentials::credential::{
         Audience, Credential, CredentialId, CredentialSource, McpCredential, McpKind,
     };
+    use service_shell::internal::mcp::admission::McpAdmission;
+    use service_shell::internal::mcp::route::McpRoute;
     use service_shell::public::body::BodyReader;
-    use service_shell::public::mcp::admission::McpAdmission;
-    use service_shell::public::mcp::route::McpRoute;
-    use service_shell::settings::McpOrigins;
     use sync_core::id::{AccountId as EngineAccount, RecordId, RecordKey};
     use sync_core::json::Json;
     use sync_core::limits::ByteCount;
     use sync_http::allowance::Allowance;
-    use sync_http::head::{AddressSource, Peer};
+    use sync_http::head::AddressSource;
     use sync_server::errors::{AdapterReport, CredentialsFault, StoreFault, TransientCause};
     use sync_server::ports::principal::SessionToken;
     use sync_server::ports::store::RowAddress;
     use sync_server::threads::EngineThreads;
+    use tower::ServiceExt;
 
     use super::*;
     use crate::product::ROADMAP;
@@ -244,63 +243,30 @@ mod tests {
         }
     }
 
-    // The route over the reads given, its bodies held in `room` until `engine` closes.
-    fn mcp_route<R: Reads + 'static>(
-        reads: R,
-        origins: McpOrigins,
-        room: &Arc<Allowance>,
-        engine: &Arc<EngineThreads>,
-    ) -> Arc<McpRoute<RoadmapTools<R, NoTrees>, ReadKeys>> {
-        let origin = AppOrigin::new("https://windmill.works");
-        let tools = RoadmapTools::new(reads, NoTrees, origin);
-        let endpoint = Endpoint::new(ROADMAP.operation("mcp"), tools).unwrap();
-        let admission = McpAdmission::new(
-            ROADMAP,
-            Arc::new(ReadKeys),
-            "https://api.windmill.works/metadata",
-        );
-        let addresses = AddressSource::Edge(HeaderName::from_static("cf-connecting-ip"));
-        let bodies = BodyReader::new(
-            Arc::clone(room),
-            Arc::clone(engine),
-            addresses,
-            McpRoute::<RoadmapTools<R, NoTrees>, ReadKeys>::BODY_BYTES,
-        );
-
-        Arc::new(McpRoute::new(ROADMAP, endpoint, admission, origins, bodies))
-    }
-
-    fn request(headers: &HeaderMap, body: &'static str) -> Request {
-        let mut request = Request::new(Body::from(body));
-        *request.headers_mut() = headers.clone();
-        request
-    }
-
     #[tokio::test]
     async fn a_tool_s_line_names_its_tool_outcome_and_duration_but_no_text_of_the_roadmap() {
         let room = Arc::new(Allowance::new(ByteCount::new(1_000_000), 2));
         let engine = Arc::new(EngineThreads::new(NonZeroUsize::MIN).unwrap());
-        let route = mcp_route(SecretReads, McpOrigins::Listed(vec![]), &room, &engine);
+        let tools = RoadmapTools::new(
+            SecretReads,
+            NoTrees,
+            AppOrigin::new("https://windmill.works"),
+        );
+        let route = McpRoute::new(
+            ROADMAP,
+            Endpoint::new(ROADMAP.operation("mcp"), tools).unwrap(),
+            McpAdmission::new(ROADMAP, Arc::new(ReadKeys)),
+            BodyReader::new(
+                room,
+                engine,
+                AddressSource::Peer,
+                ByteCount::new(PostedBody::MOST_BYTES),
+            ),
+        );
+        let route = route.router();
 
         let captured = CapturedLines::new();
         let _installed = captured.install();
-
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            "authorization",
-            HeaderValue::from_static("Bearer john-doe-key"),
-        );
-        let initialize = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#;
-        let opened = McpRoute::post(
-            State(Arc::clone(&route)),
-            Extension(Peer::new("192.0.2.10".parse().unwrap())),
-            request(&headers, initialize),
-        )
-        .await;
-        headers.insert(
-            McpRoute::<RoadmapTools<SecretReads, NoTrees>, ReadKeys>::SESSION,
-            opened.headers()["mcp-session-id"].clone(),
-        );
 
         let calls = [
             r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"roadmap_get_tree","arguments":{"treeId":"t_0000000000000001","fields":["id","label","description"]}}}"#,
@@ -310,12 +276,9 @@ mod tests {
         ];
         let mut answers = Vec::new();
         for call in calls {
-            let answered = McpRoute::post(
-                State(Arc::clone(&route)),
-                Extension(Peer::new("192.0.2.10".parse().unwrap())),
-                request(&headers, call),
-            )
-            .await;
+            let sent = Request::post("/mcp").header("authorization", "Bearer john-doe-key");
+            let answered =
+                route.clone().oneshot(sent.body(Body::from(call)).unwrap()).await.unwrap();
             let body = to_bytes(answered.into_body(), 1 << 20).await.unwrap();
             answers.push(String::from_utf8(body.to_vec()).unwrap());
         }

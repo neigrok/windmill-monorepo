@@ -1,6 +1,5 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
 
 use actions::create_subtree::CreateSubtree;
 use actions::create_tree::CreateTree;
@@ -21,11 +20,9 @@ use domain::repositories::{ActivityRepository, BatchWriter, ForkRepository};
 use mcp::roadmap_tools::RoadmapTools;
 use serde_json::{Value, json};
 use server::engine_calls::EngineCalls;
-use service_mcp::answers::AnswerRoom;
-use service_mcp::endpoint::{Endpoint, Posted};
-use service_mcp::protocol::{Messages, TransportHeaders, TransportRefusal};
-use service_mcp::sessions::{CredentialKey, Holder};
-use service_mcp::tools::{AgentName, Caller};
+use service_mcp::endpoint::{AnswerRoom, Endpoint, Posted};
+use service_mcp::protocol::{PostedBody, TransportRefusal};
+use service_mcp::tools::{AgentName, Caller, CredentialKey};
 use service_shell::engine::turns::AccountTurns;
 use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::declarations::registry::Registry;
@@ -46,7 +43,7 @@ use sync_server::ports::store::{Account, Epoch, Store};
 use sync_server::runtimes::TokioRuntime;
 use sync_server::threads::{CallCeiling, EngineThreads};
 
-use crate::public::mcp_transcript::records::{Fixture, FixtureRoadmap, StepCaller, Transcript};
+use crate::internal::mcp_transcript::records::{Fixture, FixtureRoadmap, StepCaller, Transcript};
 
 type Calls = EngineCalls<
     Engine<
@@ -222,7 +219,7 @@ impl World {
     // The bytes of the JSON-RPC result a client reads.
     pub async fn answer(&self, caller: &StepCaller, method: &str, params: &Value) -> String {
         let posted = self.post(caller, method, params, &mut EveryAnswer).await;
-        let Posted::Answered { body, .. } = posted else {
+        let Posted::Answered(body) = posted else {
             panic!("{method} was not answered");
         };
 
@@ -236,7 +233,7 @@ impl World {
         result.to_owned()
     }
 
-    // One message sent in a session of its caller's own, its answer held in the room given.
+    // One message as its caller sends it, its answer held in the room given.
     pub async fn post(
         &self,
         caller: &StepCaller,
@@ -246,27 +243,12 @@ impl World {
     ) -> Posted {
         let account = EngineAccount::new(caller.account()).unwrap();
         let grants = caller.scope().split(' ').map(str::to_owned).collect();
-        let holder = Holder::new(account, CredentialKey::new(caller.scope()));
-        let caller = Caller::new(holder, AgentName::new("Big laptop"), grants);
-        let now = Instant::now();
-
-        let initialize = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}});
-        let no_headers = TransportHeaders::new(None, None).unwrap();
-        let sent = Messages::new(initialize.to_string().as_bytes()).unwrap();
-        let mut opened_in = EveryAnswer;
-        let opening = self.endpoint.post(&caller, &no_headers, &sent, &mut opened_in, now);
-        let Posted::Answered {
-            opened: Some(session),
-            ..
-        } = opening.await.unwrap()
-        else {
-            panic!("initialize opened no session");
-        };
+        let credential = CredentialKey::new(caller.scope());
+        let caller = Caller::new(account, credential, AgentName::new("Big laptop"), grants);
 
         let request = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
-        let headers = TransportHeaders::new(Some(session.as_str().as_bytes()), None).unwrap();
-        let sent = Messages::new(request.to_string().as_bytes()).unwrap();
-        self.endpoint.post(&caller, &headers, &sent, room, now).await.unwrap()
+        let sent = PostedBody::new(request.to_string().as_bytes()).unwrap();
+        self.endpoint.post(&caller, &sent, room).await
     }
 }
 
