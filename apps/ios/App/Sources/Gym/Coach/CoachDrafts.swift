@@ -20,7 +20,7 @@ struct CoachDraftsCard: View {
   var gym: GymModel { coach.gym }
   var count: String { GymCount.of(routines.count, .routine) }
   var body: some View {
-    if coach.saved.rejectedDrafts?.contains(id) == true {
+    if coach.rejectedDrafts.contains(id) {
       RejectedLine(subject: count).accessibilityIdentifier("coach-drafts-rejected")
     } else { card }
   }

@@ -1,6 +1,8 @@
 import DomainKitTesting
 import Foundation
 import GymDomain
+import Observation
+import Synchronization
 import Testing
 import UIKit
 @testable import Windmill
@@ -165,6 +167,31 @@ extension CoachTests {
     coach.removePhoto()
     #expect(coach.photo == nil && photoFiles(cache, owner).isEmpty)
     #expect(try stored(cache, owner).conversation().text == "Wh")
+  }
+
+  // A letter redraws the field and Send alone: nothing the conversation above them, its notice or its photo is drawn from
+  // changes with it, until the question runs past its bound and the notice says so.
+  @Test func aLetterChangesNothingTheConversationIsDrawnFrom() async throws {
+    let (gym, _, _) = try await authed(.stalled)
+    defer { try? FileManager.default.removeItem(at: gym.coachArchives.directory) }
+    let turn = try #require(committed(try gym.runner.run(OpenTurn(question: "How heavy should I squat?"))))
+    let coach = CoachConversation(gym: gym), tab = CoachTab(gym: gym, coach: coach)
+    coach.activate()
+    #expect(coach.open(turn.thread.description))
+    try await settle { coach.messages.count == 2 }
+
+    var redrawn: [String] = []
+    for typed in ["A", "And", "And deadlifts?", String(repeating: "a", count: coach.textLimit + 1), String(repeating: "a", count: coach.textLimit + 2), "And deadlifts?"] {
+      let changed = Mutex(false)
+      withObservationTracking {
+        _ = GymCoachThread(coach: coach, reader: TranscriptReader(), greets: tab.greets, notice: tab.notice, read: { _ in }, notes: {}, signIn: {}, recover: { _ in }).body
+        _ = (coach.attachment, coach.photo, coach.threadId)
+      } onChange: { changed.withLock { $0 = true } }
+      coach.edit(typed)
+      if changed.withLock({ $0 }) { redrawn.append("\(typed.count) letters") }
+    }
+    #expect(redrawn == ["\(coach.textLimit + 1) letters", "\(coach.textLimit + 2) letters", "14 letters"])
+    #expect(coach.words == "And deadlifts?" && coach.saved.text == "And deadlifts?")
   }
 
   // A write this phone refuses loses nothing it holds: the words stay in the field and it says so, the photo it kept stays

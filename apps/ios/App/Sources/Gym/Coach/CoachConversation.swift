@@ -18,7 +18,27 @@ import WindmillPlatform
 
   let gym: GymModel
   var owner: String?
-  private(set) var saved = CoachSaved()
+  // The words in the field, observed apart from the rest of the conversation: a letter redraws the field and Send, and the
+  // conversation above them stands.
+  private(set) var words = "" {
+    didSet {
+      let over = max(0, words.utf8.count - textLimit)
+      if over != tooLongBy { tooLongBy = over }
+    }
+  }
+  private var rest = CoachSaved()
+  // The conversation on screen whole, as the archive keeps it.
+  var saved: CoachSaved {
+    var whole = rest
+    whole.text = words
+    return whole
+  }
+  // What the room draws of it beside its words.
+  var threadId: String { rest.threadId }
+  var attachment: CoachAttachment? { rest.photo }
+  var phoneDrafts: [CoachPhoneDraft] { rest.phoneDrafts ?? [] }
+  var onboarding: [CoachOnboardingRecord] { rest.onboarding ?? [] }
+  var rejectedDrafts: [String] { rest.rejectedDrafts ?? [] }
   // The draft's photo as its file holds it; none beside a photo the draft names is one this phone no longer has.
   private(set) var photo: Data?
   // The conversation on screen as the archive holds it.
@@ -57,13 +77,13 @@ import WindmillPlatform
   var allowed: Bool { available && owner == seat }
   // The replica this phone writes: a running Coach message of another's is answering on another device (Coach §4.5).
   var replica: String? { gym.seat.replica }
-  var thread: ID<CoachThread>? { saved.conversation.map { ID(RecordID($0)) } }
+  var thread: ID<CoachThread>? { rest.conversation.map { ID(RecordID($0)) } }
   var refusal: CoachTurnRefusal? { coach?.refusal }
   // A refusal the composer stays closed on, at the log's moment.
   var closed: Bool { coach?.closed(at: gym.dates.moment.now.ms) ?? false }
   var canCompose: Bool { allowed && draftReadable && !closed }
   // How far the draft runs past the question bound (Coach §4.1), in bytes; the composer refuses it as it is typed.
-  var tooLongBy: Int { max(0, saved.text.utf8.count - textLimit) }
+  private(set) var tooLongBy = 0
   // The turn in flight is this conversation's, or another's, which the band names.
   var asking: Bool { sending || (thread != nil && coach?.running?.turn.thread == thread) }
   var answeringElsewhere: Bool { coach?.running != nil && !asking }
@@ -94,7 +114,7 @@ import WindmillPlatform
   }
   // The first-run greeting stands until Coach accepts a first message; it steps aside while one is on its way.
   var showsGreeting: Bool {
-    !asking && saved.acceptedFirstMessage != true && messages.isEmpty && !(saved.onboarding ?? []).contains { $0.response?.status == "completed" }
+    !asking && rest.acceptedFirstMessage != true && messages.isEmpty && !onboarding.contains { $0.response?.status == "completed" }
   }
   var hasConversation: Bool { saved.hasContent }
   // What the archive has yet to hold: words whose write failed, or the first ones a handoff gave the field.
@@ -161,11 +181,18 @@ import WindmillPlatform
 
   // The conversation on screen is `next`, as the archive gave it or took it.
   private func hold(_ next: CoachSaved) {
-    if next.photo != saved.photo {
+    if next.photo != rest.photo {
       do { photo = if let owner, let attachment = next.photo { try archives.photo(attachment.id, account: owner) } else { nil } }
       catch { photo = nil; gym.report("gym_read", error) }
     }
-    saved = next; kept = next
+    show(next); kept = next
+  }
+
+  private func show(_ next: CoachSaved) {
+    var beside = next
+    beside.text = ""
+    if beside != rest { rest = beside }
+    if next.text != words { words = next.text }
   }
 
   // `photo` is the one the draft names since this change.
@@ -185,7 +212,7 @@ import WindmillPlatform
   func edit(_ text: String) {
     guard text != saved.text else { return }
     var next = saved; next.text = text
-    if !keep(next, failure: String(localized: "Your draft couldn’t be saved. Try again.")) { saved.text = text }
+    if !keep(next, failure: String(localized: "Your draft couldn’t be saved. Try again.")) { words = text }
   }
   func addPhoto(_ data: Data) throws {
     let (attachment, bytes) = try CoachPhotoPreparation.prepare(data)
@@ -345,7 +372,7 @@ import WindmillPlatform
     }
 
     hold(saved.carried)
-    saved.text = seed
+    words = seed
     turnedTo()
     if !closed { error = nil }
     observe()
