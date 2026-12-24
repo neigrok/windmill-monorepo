@@ -21,11 +21,12 @@ const NAME = '[\\w-]+';
 // `registry.js` and its product's data (`packages/api-contract/<product>/`: its caps, `limits.json`, and its seed movements, `movements.json`)
 // through as many more `../`, and its own domain through at most that many, never above it.
 const IMPORTS = {
-  kit: () => [
+  // A file of the kit's `core/` imports only its neighbours there.
+  kit: (depth) => (depth > 0 ? [new RegExp(`^\\./${NAME}\\.js$`)] : [
     new RegExp(`^(?:\\.\\./){4}packages/api-contract/sync/reference/core/${NAME}\\.js$`),
     /^\.\.\/sync\/core\/(?:encoding|content)\.js$/,
-    new RegExp(`^\\./${NAME}\\.js$`),
-  ],
+    new RegExp(`^\\./(?:core/)?${NAME}\\.js$`),
+  ]),
   domain: (depth, product) => {
     const up = `(?:\\.\\./){${depth}}`;
     const own = depth === 0 ? '\\./' : `(?:\\./|(?:\\.\\./){1,${depth}})`;
@@ -42,7 +43,7 @@ const IMPORTS = {
 const TOKENS = new Set(['Date', 'crypto', 'performance', 'setTimeout', 'setInterval', 'queueMicrotask',
   'requestAnimationFrame', 'Promise', 'fetch', 'indexedDB', 'window', 'document', 'globalThis', 'navigator',
   'self', 'localStorage', 'sessionStorage', 'console', 'Intl', 'eval', 'Function', 'localeCompare']);
-// Rounding is the quantum's, which values.js takes from the engine's core; nothing else rounds.
+// Rounding is the quantum's, and values.js has it; nothing else rounds.
 const ROUNDING = new Set(['toFixed', 'toPrecision', 'Math.round']);
 const CHAINS = new Set(['Math.random', 'Math.round']);
 // runner.js is the kit's one impure file: it awaits the engine's commit, and nothing else is let through.
@@ -149,12 +150,12 @@ function sourceFiles(directory) {
   });
 }
 
-// A domain file is named by its path below its product's `domain/`, so its depth sets what its imports may reach, and its
-// product whose data it may read.
-const scan = (layer, file, root = path.dirname(file)) => findings({ layer, name: path.relative(root, file).split(path.sep).join('/'),
+// A file is named by its path below its layer's root, so its depth sets what its imports may reach; a domain file's
+// product is whose data it may read.
+const scan = (layer, file, root) => findings({ layer, name: path.relative(root, file).split(path.sep).join('/'),
   text: fs.readFileSync(file, 'utf8'), directory: path.dirname(file), product: layer === 'domain' ? path.basename(path.dirname(root)) : null });
 
-// A fixture's header: `// layer: kit|domain`, `// file: <the basename it poses as>`, `// product: <the product a domain
+// A fixture's header: `// layer: kit|domain`, `// file: <the path it poses as>`, `// product: <the product a domain
 // fixture poses in>`, `// expect: <finding>`…
 function fixture(file) {
   const text = fs.readFileSync(file, 'utf8');
@@ -191,7 +192,7 @@ test('every kit and domain file has no finding', (t) => {
   const domainFiles = (fs.existsSync(PRODUCTS) ? fs.readdirSync(PRODUCTS) : [])
     .flatMap((product) => sourceFiles(path.join(PRODUCTS, product, 'domain')).map((file) => [file, path.join(PRODUCTS, product, 'domain')]));
   assert.ok(kitFiles.length > 0, 'no kit file was scanned');
-  const faulted = [...kitFiles.map((file) => [file, scan('kit', file)]), ...domainFiles.map(([file, root]) => [file, scan('domain', file, root)])]
+  const faulted = [...kitFiles.map((file) => [file, scan('kit', file, KIT)]), ...domainFiles.map(([file, root]) => [file, scan('domain', file, root)])]
     .filter(([, found]) => found.length > 0)
     .map(([file, found]) => `${path.relative(WEB, file)}: ${found.join('; ')}`);
   assert.deepEqual(faulted, []);
