@@ -2433,8 +2433,8 @@ in it is unsaved, the editor takes the page the store holds.
 A save the server refuses has left the page and stands only in its notice. `PageEdit.refused(change, confirmed, page)` reads it
 back as what was typed and what it was typed over, and `joinedTo(page)` joins that to the page as it now stands, by the
 engine's `diff3`. The room draws the joined page, typed over the store's, so the next save sends the words again; once one
-is kept, the notice goes. In Swift the room itself does it, over the notices its caller must give
-(`JournalRoom(read, refused:)`).
+is kept, the notice goes, unless the device drew its words already (`isDrawnIn(page)`) and it sent none of them. In Swift
+the room itself does it, over the notices its caller must give (`JournalRoom(read, refused:)`).
 
 `journalState` is a non-primary, client-written singleton. Its fields `placeholder`, `privacyLine`,
 `firstPage` and `scales` are ranked strings: `pending: 0`, `retired: 1`, default `pending`. Each

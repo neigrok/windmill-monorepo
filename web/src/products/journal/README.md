@@ -36,7 +36,8 @@ words first. A journal without a written page joins an account unasked (`adoptio
 
 A page the rules refuse, past its bound, writes nothing. One the server refuses is drawn no more, so `pagesOf` joins the
 refused save's words and answers back into the day's page from its notice; the next save carries them and dismisses the
-notices the editor was showing. It is never typed over the refused words, though a save made over them may draw them still.
+notices the editor was showing. It is never typed over the refused words, though a save made over them may draw them still:
+a save of the words the device draws already writes none of them, so it dismisses no notice (`PageEdit.isDrawnIn`).
 
 ## Today's editor
 
