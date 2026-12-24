@@ -357,7 +357,7 @@ import struct RoadmapDomain.OpenTurn
     #expect(phone.replica.listed == [
       "exercise drawn": 1, "exercise stored": 1, "exerciseName drawn": 1, "exerciseName stored": 1, "note drawn": 1, "note stored": 1,
       "prefs stored": 1, "proposal drawn": 1, "proposal stored": 1, "queue": 1, "routine drawn": 1, "routine stored": 1,
-      "session drawn": 1, "session stored": 1, "set drawn": 1, "set stored": 1, "weighin drawn": 1, "weighin stored": 1, "workoutProposal drawn": 1,
+      "session drawn": 1, "session stored": 1, "set drawn": 1, "weighin drawn": 1, "weighin stored": 1, "workoutProposal drawn": 1,
     ])
   }
 
@@ -375,7 +375,57 @@ import struct RoadmapDomain.OpenTurn
     gym.refresh()
 
     #expect(gym.workoutProposals.map(gym.coachWorkoutProposalStance) == [.open])
-    #expect(phone.replica.listed.filter { $0.value > 1 } == ["exercise drawn": 2, "exerciseName drawn": 2])
+    #expect(phone.replica.listed.filter { $0.value > 1 } == ["exercise stored": 2, "exerciseName stored": 2])
+  }
+
+  // An act on one workout is judged by that workout and the sets it names, so what it costs does not follow the log.
+  @Test func anActOnOneWorkoutListsNoSetOfTheLog() async throws {
+    let phone = try await phone(), gym = phone.gym
+    defer { phone.leave() }
+    let workout = try #require(gym.startWorkout(following: ID("bench-press"))), session = try #require(gym.openSession)
+    let logged = TrainingSet(id: ID("big-set-1"), sessionId: workout, exerciseId: ID("bench-press"), weightKg: 60, reps: 5, completedAt: session.startedAt)
+    let next = TrainingSet(id: ID("big-set-2"), sessionId: workout, exerciseId: ID("bench-press"), weightKg: 60, reps: 5, completedAt: session.startedAt)
+    #expect(gym.run(AppendSet(logged))?.receipt != nil)
+
+    func listed<Loaded>(_ load: (Reader) throws -> Loaded) throws -> [String: Int] {
+      phone.replica.forget()
+      _ = try gym.runner.read(Gym.scope, load)
+      return phone.replica.listed
+    }
+    let corrected = CorrectedSet(id: logged.id, exerciseId: logged.exerciseId, setNumber: 1, weightKg: 62.5, reps: 5, completedAt: logged.completedAt)
+    let correction = CorrectSession(id: workout, requestId: "big-correction", startedAt: session.startedAt, finishedAt: session.startedAt, routineName: nil, sets: [corrected])
+
+    let movements = ["exercise stored": 1, "exerciseName stored": 1]
+    #expect(try listed(LogWorkoutSet(value: next, session: session, previousSets: [logged]).load) == movements.merging(["queue": 1]) { $1 })
+    #expect(try listed(AppendSet(next).load) == movements)
+    #expect(try listed(CorrectSet(logged).load) == movements)
+    #expect(try listed(FinishSession(id: workout).load) == movements)
+    #expect(try listed(DiscardSession(workout).load) == movements)
+    #expect(try listed(correction.load) == movements)
+    #expect(try listed(StartSession(id: ID("next-workout")).load) == ["session drawn": 1])
+  }
+
+  // A set is its workout's: one the phone still holds once its workout is gone is no training of its own.
+  @Test func setsWhoseWorkoutIsGoneAreNoTraining() async throws {
+    let phone = try await signedInPhone(), gym = phone.gym
+    defer { phone.leave() }
+    let workout = ID<Session>("big-workout"), now = try gym.runner.moment().now
+    #expect(!gym.hasData)
+    #expect(gym.run(ImportSession(id: workout, startedAt: now, finishedAt: now, sets: [
+      ImportedSet(id: ID("big-set-1"), exerciseId: ID("bench-press"), weightKg: 60, reps: 5, completedAt: now),
+    ]))?.receipt != nil)
+    try await settle(phone)
+    #expect(gym.hasData)
+
+    phone.connectivity.set(online: false)
+    #expect(gym.run(DiscardSession(workout))?.receipt != nil)
+    await phone.runtime.gymEngine.flushOnLeave()
+    await comes(to: false) { gym.hasData }
+
+    let held = try gym.runner.read(Gym.scope) { read in
+      (try read.repository(Session.self).all(in: .stored).count, try read.repository(TrainingSet.self).all(in: .stored).map(\.id.description))
+    }
+    #expect(held == (0, ["big-set-1"]))
   }
 
   @Test func routinesDrawWithoutTheStore() async throws {

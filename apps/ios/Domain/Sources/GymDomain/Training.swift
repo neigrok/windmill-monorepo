@@ -139,20 +139,20 @@ public enum SetRules {
                               .local("set.identity", subject: TrainingSet.type), .local("set.setNumber", subject: TrainingSet.type)]
 
   // The load a write enters for a set, rounded to the cent, or nil where it leaves the set at the movement and load it was
-  // recorded with: a recorded fact the load rules never refuse.
-  public static func enteredLoad(_ entered: TrainingSet, recorded: [TrainingSet], at path: Path) throws(Violation) -> Double? {
+  // recorded with, `recorded` being the set the log holds under its id: a recorded fact the load rules never refuse.
+  public static func enteredLoad(_ entered: TrainingSet, recorded: TrainingSet?, at path: Path) throws(Violation) -> Double? {
     let load: Double = try weightKg.apply(entered.weightKg, at: path)
-    return recorded.contains(where: { $0.id == entered.id && $0.exerciseId == entered.exerciseId && $0.weightKg == load }) ? nil : load
+    return recorded?.exerciseId == entered.exerciseId && recorded?.weightKg == load ? nil : load
   }
 
   // A load a write enters lies within the bound, whoever enters it: a replay of recorded facts included.
-  public static func bounded(_ entered: TrainingSet, recorded: [TrainingSet], at path: Path) throws(Violation) {
+  public static func bounded(_ entered: TrainingSet, recorded: TrainingSet?, at path: Path) throws(Violation) {
     guard let load = try enteredLoad(entered, recorded: recorded, at: path) else { return }
     try LoadBound.held(load, rule: loadBound, at: path)
   }
 
   // A load a person enters now meets its movement's floor; a movement the catalogue lacks is the log's to refuse.
-  public static func floored(_ entered: TrainingSet, recorded: [TrainingSet], catalogue: Catalogue, at path: Path) throws(Violation) {
+  public static func floored(_ entered: TrainingSet, recorded: TrainingSet?, catalogue: Catalogue, at path: Path) throws(Violation) {
     guard let load = try enteredLoad(entered, recorded: recorded, at: path) else { return }
     try catalogue.find(entered.exerciseId)?.floored(load, rule: loadFloor, at: path)
   }
