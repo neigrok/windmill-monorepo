@@ -10,7 +10,7 @@ use echoes::errors::{BatchError, OptimisticLockingError};
 use echoes::ids::{AccountId, Version};
 use echoes::ports::{BatchWriter, EchoPageRepository};
 use echoes::versions::{EmbedVersion, JudgeVersion, PipelineVersions, SegmentVersion};
-use echoes::work::{RecentJudgements, Work};
+use echoes::work::{RecentJudgements, UnansweredCalls, Work};
 use pages::clock::EpochMillis;
 use pages::day::Day;
 use pages::document::{Document, Source};
@@ -94,6 +94,8 @@ fn every_page(account: &str) -> Vec<EchoPage> {
                     derivation,
                     Version::UNSTORED,
                 );
+                // A page that nothing is owed for waits for no answer.
+                let since = page.ready_at().filter(|_| unanswered > 0).map(|_| hours(30));
                 pages.push(page.with_record(
                     has_writing.then(|| {
                         let cut = ended_under.clone();
@@ -102,7 +104,7 @@ fn every_page(account: &str) -> Vec<EchoPage> {
                     has_writing.then_some(ended_under),
                     RecentJudgements::new(judged.clone()),
                     number as u32,
-                    unanswered,
+                    UnansweredCalls::new(unanswered, since),
                 ));
             }
         }

@@ -72,7 +72,7 @@ impl<S: CredentialSource> Credentials for CredentialCache<S> {
         let credential = CredentialSource::resolve(self, token, Audience::App).await?;
 
         match credential {
-            Some(Credential::Session(session)) => Ok(Some(session)),
+            Some(Credential::Session(app)) => Ok(Some(app.session().clone())),
             Some(Credential::Mcp(_)) | None => Ok(None),
         }
     }
@@ -235,7 +235,7 @@ mod tests {
     use tokio::sync::Notify;
 
     use super::*;
-    use crate::credentials::credential::{McpCredential, McpKind};
+    use crate::credentials::credential::{AppSession, McpCredential, McpKind};
 
     // An MCP credential only to the MCP endpoint, but `stray` to any audience; `outage` fails, `slow` waits to be let go.
     struct FakePlatform {
@@ -294,7 +294,8 @@ mod tests {
         let account = AccountId::new(account).unwrap();
         let expires_at = EpochMs::new(expires_at).unwrap();
 
-        Credential::Session(Session::new(SessionId::new(id), account, expires_at))
+        let session = Session::new(SessionId::new(id), account, expires_at);
+        Credential::Session(AppSession::new(session, false))
     }
 
     fn mcp_key(id: &str, account: &str) -> Credential {
@@ -315,7 +316,7 @@ mod tests {
         resolved
             .iter()
             .map(|credential| match credential {
-                Some(Credential::Session(session)) => Some(session.id().as_str()),
+                Some(Credential::Session(app)) => Some(app.session().id().as_str()),
                 Some(Credential::Mcp(credential)) => Some(credential.id().as_str()),
                 None => None,
             })

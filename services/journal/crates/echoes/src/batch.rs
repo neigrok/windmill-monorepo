@@ -205,7 +205,7 @@ mod tests {
     use crate::echo_page::{BodyHash, CutFrom, Derivation, DueCause, Settlement};
     use crate::rules::SelectionRules;
     use crate::versions::{EmbedVersion, SegmentVersion};
-    use crate::work::RecentJudgements;
+    use crate::work::{RecentJudgements, UnansweredCalls};
 
     use super::*;
 
@@ -232,7 +232,13 @@ mod tests {
             Derivation::Settled(Settlement::Derived),
             first.version(),
         )
-        .with_record(Some(cut), Some(old), RecentJudgements::default(), 0, 0)
+        .with_record(
+            Some(cut),
+            Some(old),
+            RecentJudgements::default(),
+            0,
+            UnansweredCalls::default(),
+        )
     }
 
     #[test]

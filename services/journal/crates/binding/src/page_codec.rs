@@ -23,6 +23,10 @@ impl PageCodec {
         Self { declarations }
     }
 
+    pub fn declarations(&self) -> &TypeTable<JournalType> {
+        &self.declarations
+    }
+
     pub fn registry_fingerprint(&self) -> RegistryFingerprint {
         self.declarations.registry().fingerprint()
     }

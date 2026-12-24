@@ -8,26 +8,23 @@ use axum::response::{IntoResponse, Response};
 use domain::reads::history::{HistoryFilter, HistoryWorkout};
 use domain::share::ShareToken;
 use serde::Serialize;
-use service_shell::line::{Line, Place};
-use service_shell::public::answer::{AddressRoom, HeldAnswer};
+use service_shell::public::heavy_reads::{HeavyReads, ReadTurn};
 use storage::log_shares::PgLogShares;
 use storage::sets::PgSets;
 use storage::workout_shares::PgWorkoutShares;
 use storage::workouts::PgWorkouts;
 use sync_core::limits::ByteCount;
-use sync_http::allowance::Share;
-use sync_http::head::Peer;
+use sync_http::head::{AddressSource, Peer};
 use sync_postgres::store::PgStore;
+use sync_server::client::Client;
 use sync_server::errors::StoreFault;
-use tokio::runtime::Handle;
-use tokio::task::spawn_blocking;
 
 use crate::errors::ApiError;
 
 // What links open. Whoever has one may ask, so all of it passes one line and is answered from one room, both its own.
 pub struct SharedReads {
-    room: AddressRoom,
-    line: Line,
+    reads: HeavyReads,
+    addresses: AddressSource,
     read_workout: Arc<ReadSharedWorkoutAction<PgStore, PgWorkouts, PgSets, PgWorkoutShares>>,
     read_log: Arc<ReadSharedLogAction<PgStore, PgWorkouts, PgSets, PgLogShares>>,
 }
@@ -44,13 +41,14 @@ impl SharedReads {
     pub const ADDRESS_REQUESTS: usize = 8;
 
     pub fn new(
-        room: AddressRoom,
+        reads: HeavyReads,
+        addresses: AddressSource,
         read_workout: ReadSharedWorkoutAction<PgStore, PgWorkouts, PgSets, PgWorkoutShares>,
         read_log: ReadSharedLogAction<PgStore, PgWorkouts, PgSets, PgLogShares>,
     ) -> Self {
         Self {
-            room,
-            line: Line::new(Self::AT_ONCE),
+            reads,
+            addresses,
             read_workout: Arc::new(read_workout),
             read_log: Arc::new(read_log),
         }
@@ -81,7 +79,7 @@ impl SharedReads {
         self.read_in_turn(peer, headers, read).await
     }
 
-    // A share of the room at once or never, then a place in the line, and nothing is read before both.
+    // By the address the request comes from. One with no address of its own is the peer's.
     async fn read_in_turn<T, R>(
         &self,
         peer: Peer,
@@ -92,28 +90,16 @@ impl SharedReads {
         T: Send + 'static,
         R: Future<Output = Result<Option<T>, StoreFault>> + Send + 'static,
     {
-        let share = self.room.share(peer, headers)?;
-        let place = self.line.take_place().await?;
-
-        // To its end though its reader hangs up, as its connection is busy till then, and off the threads that serve the rest.
-        let runtime = Handle::current();
-        let reading = spawn_blocking(move || (runtime.block_on(read), place));
-        let (read, place) = reading.await?;
+        let address = self.addresses.address(peer, headers).unwrap_or(peer.address());
+        let (turn, read) = self.reads.read(Client::Address(address), read).await?;
         let read = read?.ok_or_else(ApiError::no_such_link)?;
 
-        let turn = ReaderTurn {
-            share,
-            _place: place,
-        };
-        Ok((turn, read))
+        Ok((ReaderTurn(turn), read))
     }
 }
 
-// One reader's turn, which ends once the answer is made, however slowly it is read.
-pub struct ReaderTurn {
-    share: Share,
-    _place: Place,
-}
+// One reader's turn, by which alone what a link opens is answered.
+pub struct ReaderTurn(ReadTurn);
 
 impl ReaderTurn {
     // Kept by no cache, and its address, which holds the token, is told to no other site.
@@ -123,7 +109,7 @@ impl ReaderTurn {
             (CACHE_CONTROL, "no-store"),
             (REFERRER_POLICY, "no-referrer"),
         ];
-        let answer = HeldAnswer::written(out, self.share)?;
+        let answer = self.0.answer(out)?;
 
         Ok((headers, answer.into_body()).into_response())
     }

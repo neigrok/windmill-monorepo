@@ -81,11 +81,12 @@ impl<C: ServerCalls> AppRoutes<C> {
 
     // Whom a read answers: the account the request's credential names, or anyone.
     pub async fn reader(&self, headers: &HeaderMap) -> Result<Reader, AppInadmissible> {
-        let Some(account) = self.admission.admit(headers).await? else {
+        let Some(admitted) = self.admission.admit(headers).await? else {
             return Ok(Reader::Anonymous);
         };
 
-        Ok(Reader::Account(AccountId::new(account.as_str())))
+        let account = AccountId::new(admitted.account().as_str());
+        Ok(Reader::Account(account))
     }
 
     pub fn fork_bodies(&self) -> &BodyReader {

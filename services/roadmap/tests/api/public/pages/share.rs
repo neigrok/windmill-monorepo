@@ -2,11 +2,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
+use service_shell::telemetry::CapturedLines;
 use sqlx::{Connection, PgConnection};
 use sync_core::clock::EpochMs;
 use sync_memory::clock::MemoryClock;
 
-use crate::support::{CapturedLines, Platform, Push, Served, wait_for_listings, with_database};
+use crate::support::{Platform, Push, Served, wait_for_listings, with_database};
 
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
@@ -210,6 +211,8 @@ async fn a_share_page_tells_a_public_roadmap_and_its_lineage_shows_a_closed_one_
         assert_eq!(fallen, [(unkept, shell), (unavailable, unloaded.to_owned())]);
 
         let lines = captured.lines();
+        let lines: Vec<Value> =
+            lines.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
         let told: Vec<Value> = lines
             .iter()
             .filter(|line| line["operation"].as_str().is_some_and(|operation| operation.starts_with("roadmap.page.")))

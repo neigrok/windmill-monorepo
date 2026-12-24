@@ -15,14 +15,16 @@ use crate::errors::BindError;
 use crate::page_codec::PageCodec;
 use crate::projection::JournalProjection;
 use crate::rules::JournalRules;
+use crate::stored_pages::StoredPages;
 
 // What the engine serves journal by, over the tables it was given.
 pub type BoundJournal<T> =
     Binding<JournalRules, NoCommands, NoInverses, NothingElsewhere, JournalProjection<T>>;
 
-// Journal bound to its registry.
+// Journal bound to its registry: the rules, the projection and the pages read back over one set of declarations.
 pub struct JournalBinding {
     registry: Arc<Registry>,
+    declarations: Arc<TypeTable<JournalType>>,
 }
 
 impl JournalBinding {
@@ -34,10 +36,12 @@ impl JournalBinding {
 
     pub fn new() -> Result<Self, BindError> {
         let document = Json::parse(Self::REGISTRY).map_err(BindError::NotJson)?;
-        let registry = Registry::load(&document).map_err(BindError::Registry)?;
+        let registry = Arc::new(Registry::load(&document).map_err(BindError::Registry)?);
+        let declarations = Arc::new(TypeTable::new(Self::PRODUCT, Arc::clone(&registry))?);
 
         Ok(Self {
-            registry: Arc::new(registry),
+            registry,
+            declarations,
         })
     }
 
@@ -53,14 +57,15 @@ impl JournalBinding {
         RevisionsKept::Within(RevisionBudget::new(10, 500, eight_mebibytes, ninety_days))
     }
 
-    pub fn into_binding<T>(self, tables: T) -> Result<BoundJournal<T>, BindError> {
-        let declarations: Arc<TypeTable<JournalType>> =
-            Arc::new(TypeTable::new(Self::PRODUCT, Arc::clone(&self.registry))?);
+    pub fn stored_pages(&self) -> StoredPages {
+        StoredPages::new(PageCodec::new(Arc::clone(&self.declarations)))
+    }
 
-        let rules = JournalRules::new(Arc::clone(&declarations));
+    pub fn into_binding<T>(self, tables: T) -> Result<BoundJournal<T>, BindError> {
+        let rules = JournalRules::new(Arc::clone(&self.declarations));
         let commands = NoCommands::new(&self.registry)?;
         let inverses = NoInverses::new(&self.registry)?;
-        let projection = JournalProjection::new(PageCodec::new(declarations), tables);
+        let projection = JournalProjection::new(PageCodec::new(self.declarations), tables);
 
         let binding = Binding::new(
             self.registry,

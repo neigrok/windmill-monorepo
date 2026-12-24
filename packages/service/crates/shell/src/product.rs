@@ -1,9 +1,10 @@
-// Which product a service serves: its name, which every path, variable, line and sentence is built from, and its ports.
+// Which product a service serves: its name, which every path, variable, line and sentence is built from, its ports, and whether agents call it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Product {
     name: &'static str,
     public_port: u16,
     internal_port: u16,
+    serves_agents: bool,
 }
 
 impl Product {
@@ -12,11 +13,24 @@ impl Product {
             name,
             public_port,
             internal_port,
+            serves_agents: false,
+        }
+    }
+
+    // With tools at its MCP path, for whose callers it keeps a part of what requests may hold.
+    pub const fn with_agents(self) -> Product {
+        Product {
+            serves_agents: true,
+            ..self
         }
     }
 
     pub fn name(self) -> &'static str {
         self.name
+    }
+
+    pub fn serves_agents(self) -> bool {
+        self.serves_agents
     }
 
     // As its database sessions are named: `windmill-garden`.

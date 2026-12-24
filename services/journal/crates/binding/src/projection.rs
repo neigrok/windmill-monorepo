@@ -62,8 +62,9 @@ where
     async fn write(&self, writes: Self::Writes, storage: &mut H) -> Result<(), StoreFault> {
         let saves = writes?;
 
-        let account = self.tables.find_account(storage, saves.account()).await?;
+        // The pages first: an answer that turns Echoes off holds them too, so the account read after them says off, or its sweep finds what is saved here.
         let held = self.tables.lock_pages(storage, saves.account(), &saves.locks()).await?;
+        let account = self.tables.find_account(storage, saves.account()).await?;
         let batch = saves.follow(account.as_ref(), held);
 
         // The pages are held since they were read, so none of them moves.

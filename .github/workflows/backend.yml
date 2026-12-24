@@ -1,6 +1,6 @@
 name: Backend CI/CD
 
-# The backend, embedder, subscriptions, AI, analytics, roadmap and gym images share one package and commit identity.
+# The backend, embedder, subscriptions, AI, analytics, roadmap, gym and journal images share one package and commit identity.
 # Each Rust service runs its own reusable CI workflow; every check gates all published images.
 
 on:
@@ -14,6 +14,7 @@ on:
       - 'services/analytics/**'
       - 'services/roadmap/**'
       - 'services/gym/**'
+      - 'services/journal/**'
       - 'packages/sync/**'
       - 'packages/service/**'
       - 'packages/api-contract/ai/**'
@@ -23,6 +24,7 @@ on:
       - 'packages/api-contract/gym/sync/gym.registry.json'
       - 'packages/api-contract/gym/catalog-3.json'
       - 'packages/api-contract/gym/movements.json'
+      - 'packages/api-contract/journal/sync/journal.registry.json'
       - '.github/workflows/backend.yml'
       - '.github/workflows/deploy.yml'
       - '.github/workflows/subscriptions.yml'
@@ -30,6 +32,7 @@ on:
       - '.github/workflows/analytics.yml'
       - '.github/workflows/roadmap.yml'
       - '.github/workflows/gym.yml'
+      - '.github/workflows/journal.yml'
       - '!backend/**/*.md'
       - '!services/embedder/**/*.md'
       - '!services/subscriptions/**/*.md'
@@ -38,6 +41,7 @@ on:
       - '!services/roadmap/**/*.md'
       - 'services/roadmap/crates/mcp/src/quickstart.md'
       - '!services/gym/**/*.md'
+      - '!services/journal/**/*.md'
       - '!packages/sync/**/*.md'
       - '!packages/service/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
@@ -50,6 +54,7 @@ on:
       - 'services/analytics/**'
       - 'services/roadmap/**'
       - 'services/gym/**'
+      - 'services/journal/**'
       - 'packages/sync/**'
       - 'packages/service/**'
       - 'packages/api-contract/ai/**'
@@ -59,6 +64,7 @@ on:
       - 'packages/api-contract/gym/sync/gym.registry.json'
       - 'packages/api-contract/gym/catalog-3.json'
       - 'packages/api-contract/gym/movements.json'
+      - 'packages/api-contract/journal/sync/journal.registry.json'
       - '.github/workflows/backend.yml'
       - '.github/workflows/ops-maintenance.yml'
       - '.github/workflows/deploy.yml'
@@ -67,6 +73,7 @@ on:
       - '.github/workflows/analytics.yml'
       - '.github/workflows/roadmap.yml'
       - '.github/workflows/gym.yml'
+      - '.github/workflows/journal.yml'
       - '!backend/**/*.md'
       - '!services/embedder/**/*.md'
       - '!services/subscriptions/**/*.md'
@@ -75,6 +82,7 @@ on:
       - '!services/roadmap/**/*.md'
       - 'services/roadmap/crates/mcp/src/quickstart.md'
       - '!services/gym/**/*.md'
+      - '!services/journal/**/*.md'
       - '!packages/sync/**/*.md'
       - '!packages/service/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
@@ -336,8 +344,11 @@ jobs:
   gym:
     uses: ./.github/workflows/gym.yml
 
+  journal:
+    uses: ./.github/workflows/journal.yml
+
   build-and-push:
-    needs: [check, test, postgres, period-grants-on-windmill-ai, schema, subscriptions-db, subscriptions, ai, analytics, roadmap, gym]
+    needs: [check, test, postgres, period-grants-on-windmill-ai, schema, subscriptions-db, subscriptions, ai, analytics, roadmap, gym, journal]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -436,3 +447,17 @@ jobs:
             ${{ env.IMAGE }}:gym-latest
           cache-from: type=gha,scope=gym
           cache-to: type=gha,mode=max,scope=gym
+      - uses: docker/build-push-action@v7
+        with:
+          context: services/journal
+          build-contexts: |
+            sync=packages/sync
+            service=packages/service
+            contract=packages/api-contract
+          build-args: SENTRY_RELEASE=${{ github.sha }}
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:journal-${{ github.sha }}
+            ${{ env.IMAGE }}:journal-latest
+          cache-from: type=gha,scope=journal
+          cache-to: type=gha,mode=max,scope=journal

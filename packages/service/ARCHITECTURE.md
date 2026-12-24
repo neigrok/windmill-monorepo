@@ -15,20 +15,23 @@ layer, the settings, the telemetry, the start and the stop, and the MCP protocol
 `crates/shell/tests/service` serves two made-up products this way: a garden with a route, an internal door, tools and a
 worker of its own, and an orchard with no MCP at all.
 
-1. **Who it is:** `Product::new(name, public_port, internal_port)`. Every path (`/garden/v1/sync`, `/garden/mcp`),
+1. **Who it is:** `Product::new(name, public_port, internal_port)`, and `.with_agents()` where agents call it. Every path (`/garden/v1/sync`, `/garden/mcp`),
    variable (`GARDEN_DATABASE_URL`), operation in a line (`garden.internal.health`) and sentence comes from the name.
 2. **Its engine:** a `Binding` of the sync library and a `Migrator` of its own schema.
 3. **Its start:** `Settings::new(product, &variables)`, then `Host::start(&settings, clock, binding, &migrator)`. The
    host lends what the product's own parts are composed from: `store()`, `engine()`, `clock()`, `app_turns()` and
    `agent_turns()` (a caller's share of the engine's threads), `ceiling()` for a kind of long call, `app_admission()` and
-   `app_bodies(most)` for its REST routes, and `address_room(…)` for the answers of routes that ask for nobody.
+   `app_bodies(most)` for its REST routes, `heavy_reads(…)` for the routes whose answers have a line and a room of their
+   own, and `addresses()` for those that ask for nobody. A product without agents has no `agent_turns()` and no
+   `with_mcp`: either fails its start with `StartError::NoAgents`.
 4. **What it adds:**
    - `with_mcp(&mcp_config, tools, at_once)?`, where `tools` implements `Tools` and `at_once` is how many of their calls
      run together, which follows from what the product's fullest answer takes. The route, the line in front of the tools, the
      document that says who issues its tokens and the origin policy come together; without the call there is none of them.
      A catalogue that cannot be served fails the start.
    - `with_worker(worker)`, a `Worker`: its name, one `pass`, which answers how long to rest before the next, and the
-     `rest` after a pass that panicked. `Running::work` owns the loop, so no worker writes one or hears the stop.
+     `rest` after a pass that panicked. `Running::work` owns the loop, so no worker writes one. A pass is given the stop, so
+     that one of several steps begins none after it; it is cut all the same once `Connections::STOP` is over.
    - `listen(public, internal)`, its own two routers. Every route of `public` stands behind the public layer and every
      one of `internal` behind the internal secret, whatever the product does.
 5. **Its binary:** `Telemetry::start(config)`, then `Running::run(start, stop)`.
@@ -72,8 +75,9 @@ error enum of its own with a `From` into it.
   `Secret`, which `admits` a presented one in constant time and prints nowhere, the `DatabaseConfig` with its two pools, the
   `AllowedOrigins`, the `PlatformConfig` and the `TelemetryConfig`. `McpConfig` is read apart, by a product that serves
   MCP. A refused variable, one that is not UTF-8 among them, is named with what it must hold, never with its value.
-  `HeldRooms` is the one place that splits what exchanges may hold: a quarter for agents, half of that for one account's,
-  and the rest for the doors; a part for the doors under the longest answer is refused.
+  `HeldRooms` is the one place that splits what exchanges may hold: a quarter for the agents of a product that has them
+  (`AgentsRoom`), half of that for one account's, and the rest for the doors; a part for the doors under the longest answer
+  is refused.
 - **The host** (`host.rs`): `Host::start` composes the `CredentialCache` over `PlatformCredentials`, opens the engine's
   threads, the engine's store on them and the doors' store, migrates the `sync` schema and then the product's, creates the
   store where it holds none, takes its `ServiceClaim`, reads its epoch and clock floor, composes the engine, and mounts the
@@ -86,10 +90,13 @@ error enum of its own with a `From` into it.
   claim up. What is under way at the stop, a public answer, an internal door or a worker's pass, has `Connections::STOP`
   to end and is then cut, with a line. A worker that panics is told by its name and its place in the code as it happens,
   and starts its next pass after its rest.
-- **Credentials** (`credentials/`): `credential.rs` holds what a token resolves to, a library `Session` or an
+- **Credentials** (`credentials/`): `credential.rs` holds what a token resolves to, an `AppSession`, which is a library
+  `Session` and whether it is the owner of Windmill's, or an
   `McpCredential` with its agent's name and its grants by name, the `Audience` that asks (`App` or `Mcp`) and the
-  `CredentialSource` port. `PlatformCredentials` (`platform.rs`) speaks the resolve door's wire (roadmap-service.md
-  §8.5) within `DEADLINE`: an unreachable, late, broken-off or `502`-`504` platform is transient, any other answer it
+  `CredentialSource` port. `PlatformClient` (`platform_client.rs`) is the one way to the platform's internal doors: it
+  holds the platform's secret and the `DEADLINE` of a request, follows no redirect and takes no proxy from the
+  environment. `PlatformCredentials` (`platform.rs`) speaks the resolve door's wire (roadmap-service.md
+  §8.5) through it: an unreachable, late, broken-off or `502`-`504` platform is transient, any other answer it
   cannot read a fault, each worded from what the door said. `CredentialCache` (`cache.rs`) stands in front of it: each
   answer kept `KEEP` (30 s) by the audience and the token's SHA-256, never past its expiry; a fault is never kept;
   credentials and unknown tokens are bounded apart, the oldest going first, so a flood of unknown tokens pushes out no
@@ -119,9 +126,12 @@ error enum of its own with a `From` into it.
     it discards on an exchange of the address, for `DISCARD` (5 s) at most, so a client still sending reads the refusal; an
     address with every exchange taken is answered at once.
   - `answer.rs`: `HeldAnswer` is an answer's text and the `Share` it is counted in, given back together with its last byte or
-    with its connection. `AddressRoom` shares out a room of its own by the address a request comes from, for routes anyone may
-    ask: what strangers leave unread takes nothing from the sync doors.
-  - `app_admission.rs` admits the web's cookie or the iPhone's bearer: a lone credential naming no one reads as anonymous,
+    with its connection.
+  - `heavy_reads.rs`: `HeavyReads` are a product's reads that each take much of the memory and a connection. One takes a
+    share of a room of their own, by the account or by the address that asks, at once or never; then a place in their `Line`;
+    then it runs on a thread of its own to its end, though its reader hangs up. Its `ReadTurn` makes the answer, which holds
+    the share until it is read. So neither the reads nor what is left unread takes anything from the sync doors.
+  - `app_admission.rs` admits the web's cookie or the iPhone's bearer as an account, and says whether it is the owner's: a lone credential naming no one reads as anonymous,
     two that disagree are refused, and malformed ones refused as malformed. `rest.rs`: `RestRoute` answers and logs a
     route's answer once, a refusal as `{error, code}`.
   - `mcp/`: `McpRoute` refuses from the head alone, the origin, then the credential, then the transport's headers. The body's
@@ -137,7 +147,8 @@ error enum of its own with a `From` into it.
 - **Failures** (`failure.rs`, `errors.rs`): `Failure` is why a request was not served: refused, failed, busy, a fault, or a
   fault reported already. It gives the status, the code, the sentence and the level its line is logged at, once for REST and
   the internal doors. One fault is one ERROR line: where the engine told it with its cause, the route's own line is a WARN.
-  What a body said is told to its sender alone: a line has a `BodyFault`, the kind of the fault and where the body stopped.
+  What an app's body said is told to its sender alone: a line has a `BodyFault`, the kind of the fault and where the body
+  stopped, and an internal door answers no more than that.
 - **Telemetry** (`telemetry.rs`): a JSON line on stdout for each event of our own crates from INFO up, errors to Sentry
   where a DSN is set, and a panic one `ERROR` line by its worker's name and its location, never its message. Whose a line is
   its file says: cargo keeps every crate it fetches under `Telemetry::FETCHED`, and no line of one is kept, nor one that

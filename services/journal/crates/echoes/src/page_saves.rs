@@ -107,7 +107,7 @@ mod tests {
     use crate::echo_account::EchoesAnswer;
     use crate::echo_page::{BodyHash, CutFrom};
     use crate::versions::{EmbedVersion, SegmentVersion};
-    use crate::work::RecentJudgements;
+    use crate::work::{RecentJudgements, UnansweredCalls};
 
     use super::*;
 
@@ -135,7 +135,13 @@ mod tests {
             )
         });
 
-        first.with_record(cut, None, RecentJudgements::default(), 0, 0)
+        first.with_record(
+            cut,
+            None,
+            RecentJudgements::default(),
+            0,
+            UnansweredCalls::default(),
+        )
     }
 
     fn account(is_on: bool) -> EchoAccount {

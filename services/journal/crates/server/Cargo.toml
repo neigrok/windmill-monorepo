@@ -1,0 +1,48 @@
+[package]
+name = "server"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "windmill-journal"
+path = "src/main.rs"
+
+# The functional tests sit at the service's root, laid out as the routes are (journal-service.md §4).
+[[test]]
+name = "api"
+path = "../../tests/api/main.rs"
+
+[dependencies]
+actions = { path = "../actions" }
+binding = { path = "../binding" }
+echoes = { path = "../echoes" }
+models = { path = "../models" }
+pages = { path = "../pages" }
+service_shell = { path = "../../../../packages/service/crates/shell" }
+storage = { path = "../storage" }
+sync_core = { path = "../../../../packages/sync/crates/core" }
+sync_postgres = { path = "../../../../packages/sync/crates/postgres" }
+sync_server = { path = "../../../../packages/sync/crates/server" }
+
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio"] }
+futures-util = "0.3.31"
+reqwest = { version = "0.13.5", default-features = false }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0.154"
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
+tokio-util = { version = "0.7.15", default-features = false }
+tracing = "0.1.44"
+url = "2.5"
+
+[dev-dependencies]
+service_shell = { path = "../../../../packages/service/crates/shell", features = ["testing"] }
+sync_conformance = { path = "../../../../packages/sync/crates/conformance" }
+sync_memory = { path = "../../../../packages/sync/crates/memory" }
+
+reqwest = { version = "0.13.5", default-features = false, features = ["json"] }
+sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "runtime-tokio"] }
+tokio = { version = "1.54.1", features = ["net", "sync", "time"] }
+
+[lints]
+workspace = true

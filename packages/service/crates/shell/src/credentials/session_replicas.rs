@@ -1,7 +1,8 @@
 use std::collections::{HashMap, VecDeque};
-use std::time::Duration;
+use std::sync::Arc;
 
 use axum::http::StatusCode;
+use reqwest::Method;
 use serde::Serialize;
 use sync_core::id::ReplicaId;
 use sync_server::errors::{AdapterReport, SessionReplicaFault};
@@ -9,11 +10,9 @@ use sync_server::ports::principal::{SessionId, SessionReplicas};
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::mpsc::{self, Receiver, Sender};
 use tokio::task::JoinHandle;
-use url::Url;
 
-use crate::errors::StartError;
+use crate::credentials::platform_client::PlatformClient;
 use crate::product::Product;
-use crate::settings::{PlatformConfig, Secret};
 
 // What the platform's door answered a replica it was told: recorded, or the session is gone and holds none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,47 +24,12 @@ pub enum Recorded {
 // The platform's record of the replica each session last pushed the product as.
 pub struct PlatformSessionReplicas {
     product: Product,
-    client: reqwest::Client,
-    base: Url,
-    secret: Secret,
+    platform: Arc<PlatformClient>,
 }
 
 impl PlatformSessionReplicas {
-    pub const ADAPTER: &str = "platform";
-
-    pub const DEADLINE: Duration = Duration::from_secs(2);
-
-    pub fn new(product: Product, config: &PlatformConfig) -> Result<Self, StartError> {
-        let client = reqwest::Client::builder().timeout(Self::DEADLINE).build();
-        let client = client.map_err(StartError::Platform)?;
-        let base = config.url().clone();
-        if base.cannot_be_a_base() {
-            return Err(StartError::PlatformUrl(base));
-        }
-
-        Ok(Self {
-            product,
-            client,
-            base,
-            secret: config.secret().clone(),
-        })
-    }
-
-    pub fn session_url(&self, session: &SessionId) -> Url {
-        let mut url = self.base.clone();
-        url.set_path("/");
-        let Ok(mut segments) = url.path_segments_mut() else {
-            unreachable!("the platform's url was checked to be a base when the service started");
-        };
-        segments.extend([
-            "internal",
-            "sessions",
-            session.as_str(),
-            "replicas",
-            self.product.name(),
-        ]);
-        drop(segments);
-        url
+    pub fn new(product: Product, platform: Arc<PlatformClient>) -> Self {
+        Self { product, platform }
     }
 
     pub async fn record(
@@ -78,23 +42,24 @@ impl PlatformSessionReplicas {
             self.product.name()
         );
         let report = |detail: String| {
-            SessionReplicaFault::Adapter(AdapterReport::new(Self::ADAPTER, &detail))
+            SessionReplicaFault::Adapter(AdapterReport::new(PlatformClient::ADAPTER, &detail))
         };
 
         let request = ReplicaOut {
             replica: replica.as_str(),
         };
-        let response = self
-            .client
-            .put(self.session_url(session))
-            .bearer_auth(self.secret.expose())
-            .json(&request)
-            .send()
-            .await;
+        let path = [
+            "internal",
+            "sessions",
+            session.as_str(),
+            "replicas",
+            self.product.name(),
+        ];
+        let response = self.platform.request(Method::PUT, &path).json(&request).send().await;
         let response = match response {
             Ok(response) => response,
             Err(error) if error.is_timeout() => {
-                let deadline = Self::DEADLINE.as_millis();
+                let deadline = PlatformClient::DEADLINE.as_millis();
                 return Err(report(format!(
                     "{door} did not answer within {deadline} ms"
                 )));

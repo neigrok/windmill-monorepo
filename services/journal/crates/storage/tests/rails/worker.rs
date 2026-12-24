@@ -3,8 +3,8 @@ use std::collections::HashSet;
 use echoes::batch::EchoBatch;
 use echoes::derivation::Claim;
 use echoes::echo_account::{EchoAccount, EchoesAnswer};
-use echoes::echo_page::BodyHash;
 use echoes::ids::AccountId;
+use echoes::page_cut::PageCut;
 use echoes::passages::Atoms;
 use echoes::ports::{
     BatchWriter, EchoAccountRepository, EchoPageRepository, EchoRepository, PassageRepository,
@@ -79,23 +79,21 @@ impl<'p> Worker<'p> {
         let pointing = self.tables.find_days_pointing_at(&mut *connection, &account, day, 20).await;
         let pointing =
             self.tables.find_pages(&mut *connection, &account, &pointing.unwrap()).await.unwrap();
-        let sentences = Atoms::new(words).passages();
-        let reconciled = ReconciledPassages::new(&stored, sentences, self.versions.embed());
+        let sentences = Atoms::new(words);
+        let starts: Vec<i64> = (1..).take(sentences.numbered().lines().count()).collect();
+        let cut = PageCut::paid(&sentences, &starts).unwrap();
+        let fresh = cut.passages().to_vec();
+        let reconciled = ReconciledPassages::new(&stored, fresh, self.versions.embed());
         let vectors = reconciled.unplaced().into_iter().map(Self::vector).collect();
         let passages = reconciled.place(vectors).unwrap();
-        let claim = claim.reloaded(held.clone(), page);
-        let cut = claim.clone().cut(
-            BodyHash::new(words),
-            passages,
-            pointing,
-            &self.versions,
-            now,
-        );
-        self.write(&cut.unwrap()).await;
+        let claim = claim.reloaded(held, page);
+        let cut_page = claim.clone().cut(&cut, passages, pointing, &self.versions, now);
+        self.write(&cut_page.unwrap()).await;
 
         let curation = self.curation(&account, day, &[0.75; 10]).await;
+        let held = self.tables.find_account(&mut *connection, &account).await.unwrap().unwrap();
         let page = self.tables.find_page(&mut *connection, &account, day).await.unwrap().unwrap();
-        let judged = claim.reloaded(held, page).judge(curation, &self.versions, now);
+        let judged = claim.reloaded(held, page).judge(curation, true, &self.versions, now);
         self.write(&judged.unwrap()).await;
     }
 
@@ -122,7 +120,8 @@ impl<'p> Worker<'p> {
         let account = AccountId::new(account);
         let day = Day::new(day).unwrap();
         let mut connection = self.pool.acquire().await.unwrap();
-        let echoes = self.tables.find_echoes(&mut *connection, &account, day).await.unwrap();
+        let echoes =
+            self.tables.find_echoes(&mut *connection, &account, day..=day, 10).await.unwrap();
 
         let mut batch = EchoBatch::new();
         for echo in echoes {
