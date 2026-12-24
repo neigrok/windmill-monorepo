@@ -84,7 +84,7 @@ struct RoadmapStepPage: View {
       .onScrollGeometryChange(for: Bool.self) { nameHeight > 0 && $0.contentOffset.y + $0.contentInsets.top >= nameHeight } action: {
         nameScrolledAway = $1
       }
-      .navigationTitle(row.name).navigationBarTitleDisplayMode(.inline).toolbar(removing: nameScrolledAway ? nil : .title)
+      .modifier(ScrolledTitle(title: row.name, isShown: nameScrolledAway)).navigationBarTitleDisplayMode(.inline)
       // Back asks before a description or a note goes unsaved, which holds the system's swipe while one is.
       .navigationBarBackButtonHidden(asks)
       .toolbar {
