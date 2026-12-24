@@ -104,7 +104,7 @@ import XCTest
     let app = launch(asking: ["-coach-photo"])
     let field = element("roadmap-coach-field", in: app)
     app.openRoadmapCoach()
-    XCTAssertTrue(element("roadmap-coach-attach", in: app).waitForHittable())
+    XCTAssertTrue(element("roadmap-coach-attach", in: app).waitForPageMenu())
     element("roadmap-coach-attach", in: app).tap()
     XCTAssertTrue(app.buttons["Choose File"].waitForHittable())
     XCTAssertTrue(app.buttons["Photo Library"].exists)

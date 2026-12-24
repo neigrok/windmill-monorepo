@@ -149,7 +149,7 @@ import XCTest
     XCTAssertTrue(field.waitForValue("", timeout: 30))
     app.buttons["roadmap-edit-save"].tap()
     XCTAssertTrue(app.buttons["Delete Note"].waitForHittable())
-    app.dismissPopover()
+    app.cancelConfirmation()
     XCTAssertTrue(app.buttons["Delete Note"].waitForNonExistence(timeout: 5) && note.waitForLabel(written))
 
     note.press(forDuration: 1)
@@ -186,7 +186,7 @@ import XCTest
 
     cancel.tap()
     XCTAssertTrue(app.staticTexts["Discard Changes?"].waitForExistence(timeout: 5) && discard.exists)
-    app.dismissPopover()
+    app.cancelConfirmation()
     XCTAssertTrue(discard.waitForNonExistence(timeout: 5) && cancel.exists)
     app.buttons["roadmap-step-back"].tap()
     XCTAssertTrue(discard.waitForHittable())

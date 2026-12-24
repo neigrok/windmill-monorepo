@@ -143,7 +143,7 @@ import XCTest
 
   // A take the person stopped, settled and over: its line has left the bar and Talk is there to press again.
   func ended(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-    XCTAssertTrue(app.descendants(matching: .any)["talk-line"].waitForNonExistence(timeout: 30), file: file, line: line)
+    XCTAssertTrue(app.talkLine.waitForNonExistence(timeout: 30), file: file, line: line)
     XCTAssertTrue(app.buttons["talk"].waitForHittable(timeout: 5), file: file, line: line)
   }
 
@@ -258,7 +258,7 @@ import XCTest
                   "The page holds \(first.count) characters, a part of the \(state.passage.count) the service kept")
     try control.fault("clear")
     assertPage(again, holds: state)
-    XCTAssertFalse(again.buttons["talk-stop"].exists || again.descendants(matching: .any)["talk-line"].exists, "No microphone opened")
+    XCTAssertFalse(again.buttons["talk-stop"].exists || again.talkLine.exists, "No microphone opened")
     XCTAssertEqual(try control.end(), Control.Settled(sessions: 1))
     again.terminate()
     assertPage(launch(restoring: false), holds: state)
