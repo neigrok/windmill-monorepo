@@ -104,13 +104,14 @@ event, once, so the client reads the round's result from where it broke.
 
 The suite reads `WM_COACH_E2E_SERVER`, `WM_COACH_E2E_SESSION`, `WM_COACH_E2E_SENTRY`, `WM_ANONYMOUS_COACH_SERVER` and
 `WM_GYM_E2E_SENTRY`, and the `TEST_RUNNER_` copies Xcode forwards: the iPhone's are `GymCoachIntegrationFlowTests`, skipped
-without them, and `GymAnonymousCoachFlowTests.testSignedOutCoachCreatesRoutinesKeepsAndContinuesSignedIn`, which signs in with the
+without the first three, and `GymAnonymousCoachFlowTests.testSignedOutCoachCreatesRoutinesKeepsAndContinuesSignedIn`, which signs in with the
 code the stack puts in place of each one mailed, `482913`. Both Sentry values name a DSN on the origin, so the phone's reports
 reach the stack. `evidence.json` counts the passes signed, the calls, the pictures put and
 the shares through the origin, the results read again, the Coach events and the Sentry reports the phone sent, and names each
 line a program logged at `ERROR`. The run fails where the phone sent a credential of the server's toward the AI service,
 one the origin took off an upgrade included, a log holds
 the session, a pass or a credential, a log other than the suite's holds a question, an answer or a name the stories wrote
-or the account's email, no pass was signed, a question about a picture came without one, the phone shared nothing, read no cut
-round's result or told no `coach_turn`, or it sent any Sentry report or one the stack could not read: no story causes one. A suite
-that asks about no picture, as one played by hand in a browser, owes none.
+or the account's email, no pass was signed, the phone told no `coach_turn`, or it sent any Sentry report or one the stack could not
+read: no story causes one. A story asked must also have left what it leaves (`LEAVES`): the workout shared, the broken or
+unfinished round's result read again, the picture with its question. A run owes nothing for a story no case asked, so either suite
+passes alone.

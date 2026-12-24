@@ -129,7 +129,7 @@ def main():
 
     evidence = {**stack.exposed(), "errors": stack.errors(), "reports": stack.reports, "unreadableEnvelopes": stack.unreadable}
     (stack.scratch / "evidence.json").write_text(json.dumps(evidence, indent=1))
-    print("suite exit", code, json.dumps(evidence))
+    print(json.dumps(evidence))
     if evidence["leaks"] or evidence["logged"]:
         raise SystemExit("the stack's evidence fails: " + json.dumps(evidence))
     raise SystemExit(code)

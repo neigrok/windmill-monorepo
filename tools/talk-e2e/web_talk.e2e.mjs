@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { after, test } from 'node:test';
 
 const { chromium } = createRequire(new URL('../../web/package.json', import.meta.url))('playwright');
 
@@ -659,20 +660,19 @@ const CASES = { take: takeCase, blocked: blockedCase, allowance: allowanceCase, 
   early: earlyCase, returning: returningCase, tabs: tabsCase, asking: askingCase, press: pressCase };
 const browser = await chromium.launch({ channel: 'chromium', args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
   `--use-file-for-fake-audio-capture=${SPEECH}`, '--autoplay-policy=no-user-gesture-required'] });
-const failed = [];
-try {
-  for (const name of process.env.WM_TALK_E2E_CASES.split(' ')) {
-    log(`case ${name}`);
+after(async () => {
+  await browser.close();
+  writeFileSync(`${SHOTS}/report.json`, JSON.stringify(report, null, 1));
+});
+
+for (const name of process.env.WM_TALK_E2E_CASES.split(' ')) {
+  test(name, async () => {
     try {
       await CASES[name](browser);
     } catch (error) {
-      failed.push(name);
-      report.checks.push({ name, failure: String(error?.message ?? error).slice(0, 300) });
-      log(`FAIL ${name}: ${String(error?.message ?? error).slice(0, 300)}`);
+      const failure = String(error?.message ?? error).slice(0, 300);
+      report.checks.push({ name, failure });
+      throw new Error(failure);
     }
-  }
-} finally {
-  await browser.close();
-  writeFileSync(`${SHOTS}/report.json`, JSON.stringify(report, null, 1));
+  });
 }
-process.exit(failed.length ? 1 : 0);

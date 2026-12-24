@@ -19,7 +19,7 @@ import http.server
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "coach-e2e"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "local-stack"))
-from agent import Agent  # noqa: E402
+from agent import Agent, AgentRefused  # noqa: E402
 from local_stack import SIGN_IN_CODE, Account, LocalStack, private_json  # noqa: E402
 from origin import Origin  # noqa: E402
 from room_stack import RoomStack, ScriptFailed  # noqa: E402
@@ -99,7 +99,7 @@ class Control(http.server.BaseHTTPRequestHandler):
                 act = {"begin": stack.begin, "code": stack.code, "browser": stack.browser, "coach": stack.coach, "train": stack.train,
                        "held": stack.held, "page": stack.page, "end": stack.end}[parts[2]]
                 return self.answer(200, act(parts[1], body))
-        except ScriptFailed as failure:
+        except (ScriptFailed, AgentRefused) as failure:
             return self.answer(500, {"error": str(failure)})
         except (KeyError, ValueError, TypeError, IndexError) as error:
             return self.answer(400, {"error": type(error).__name__})
@@ -218,11 +218,8 @@ class DriveStack(RoomStack):
         agent = Agent(self.origin, account, "Claude")
         self.credentials.add(agent.key)
         workout = "ses_" + secrets.token_hex(8)
-        try:
-            agent.call("gym_import_session", {"id": workout, "startedAt": started, "finishedAt": finished, "sets": [
-                {"id": "set_" + secrets.token_hex(8), "exerciseId": "barbell-row", "weightKg": 40, "reps": 8, "completedAt": finished}]})
-        except SystemExit as refusal:
-            raise ScriptFailed(str(refusal))
+        agent.call("gym_import_session", {"id": workout, "startedAt": started, "finishedAt": finished, "sets": [
+            {"id": "set_" + secrets.token_hex(8), "exerciseId": "barbell-row", "weightKg": 40, "reps": 8, "completedAt": finished}]})
         return {"workout": workout}
 
     # The records a product's service holds for the account, each as the text a pull carries.
@@ -381,7 +378,7 @@ def main():
 
     evidence = stack.evidence()
     (stack.scratch / "evidence.json").write_text(json.dumps(evidence, indent=1))
-    print("suite exit", code, json.dumps(evidence))
+    print(json.dumps(evidence))
     if evidence["leaks"] or evidence["logged"]:
         raise SystemExit("the stack's evidence fails: " + json.dumps(evidence))
     raise SystemExit(code)

@@ -46,7 +46,8 @@ jobs:
 
       - run: shellcheck copy-products.sh
 
-  # The rest of the stack needs every program built; this is its routing, as production's Caddyfile says it.
+  # The rest of the stack needs every program built; this is its routing, as production's Caddyfile says it, and how it judges
+  # a suite.
   local-stack:
     runs-on: ubuntu-latest
     defaults:
@@ -55,4 +56,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - run: python3 -m unittest test_doors
+      - run: python3 -m unittest test_doors test_suite_log
+
+      - run: python3 -m unittest test_gym_stack
+        working-directory: tools/coach-e2e

@@ -9,6 +9,11 @@ def post(address, body, headers):
         return answer.headers, json.load(answer)
 
 
+# A tool that refused the agent, in the tool's words.
+class AgentRefused(Exception):
+    pass
+
+
 # An agent connected to gym by a key its account made. The key's name is the agent's, as the phone names it.
 class Agent:
     def __init__(self, origin, account, name):
@@ -23,10 +28,9 @@ class Agent:
             "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": name, "version": "1"}}}, self.headers)
         self.headers["Mcp-Session-Id"] = opened["Mcp-Session-Id"]
 
-    # What the tool answers; one that refuses ends the run.
     def call(self, tool, arguments):
         _, answer = post(self.address, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": tool, "arguments": arguments}},
                          self.headers)
         if answer["result"]["isError"]:
-            raise SystemExit(tool + " was refused: " + answer["result"]["content"][0]["text"])
+            raise AgentRefused(tool + " was refused: " + answer["result"]["content"][0]["text"])
         return answer["result"]["structuredContent"]

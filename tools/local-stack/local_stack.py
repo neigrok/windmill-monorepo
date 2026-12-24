@@ -29,6 +29,7 @@ import uuid
 
 from doors import CADDYFILE, ROOT, Doors
 from origin import Network, Origin, route
+from suite_log import SuiteLog
 
 STOP_WAIT = 6
 STOPPING = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGALRM)
@@ -344,16 +345,29 @@ class LocalStack:
         return 0
 
     # The suite's command, an argv list, in a process group of its own that `close` stops too, with `values` in its
-    # environment and in the `TEST_RUNNER_` copies Xcode forwards; its exit code, or 124 where it ran past its time.
+    # environment and in the `TEST_RUNNER_` copies Xcode forwards; its exit code, or 124 where it ran past its time. The line
+    # it prints counts the cases. A suite that ended well and ran nothing it was asked for proves nothing, so it answers 1.
     def run_suite(self, command, cwd, values):
         env = {**os.environ, **values, **{"TEST_RUNNER_" + name: value for name, value in values.items()}}
+        log = self.scratch / "suite.log"
+        log.unlink(missing_ok=True)
         suite = self.start_process(command, env, "suite", cwd)
         try:
-            return suite.wait(timeout=self.args.suite_seconds)
+            code = suite.wait(timeout=self.args.suite_seconds)
         except subprocess.TimeoutExpired:
             self.halt([suite])
             self.log("stack", "the suite ran past its time")
-            return 124
+            code = 124
+
+        told = SuiteLog(command, log.read_text(errors="replace"))
+        print("suite exit", str(code) + ":", told.summary(), flush=True)
+        if code != 0:
+            return code
+
+        unrun = told.unrun()
+        for sentence in unrun:
+            print(sentence, flush=True)
+        return 1 if unrun else 0
 
     # What no run may show: a credential of the server's sent toward the AI service, and a session, a pass or a
     # credential in any log or record under the scratch folder, a suite's own among them, each named by its kind alone.
@@ -471,7 +485,8 @@ class LocalStack:
         self.sql("postgres", "DROP DATABASE IF EXISTS " + name)
 
 
-# The stack alone, for a person or an agent to drive by hand: john@example.com signed in, with Windmill One.
+# The stack alone, for a person or an agent to drive by hand or for a suite that needs no more: john@example.com signed in,
+# with Windmill One.
 def main():
     args = LocalStack.arguments("wm_stack_", 6 * 3600).parse_args()
     LocalStack.stop_on_signals()
@@ -485,6 +500,11 @@ def main():
                           "WM_STACK_SESSION": str(stack.session_file)})
     finally:
         stack.close()
+
+    evidence = {**stack.exposed(), "errors": stack.errors()}
+    print(json.dumps(evidence))
+    if evidence["leaks"] or evidence["logged"]:
+        raise SystemExit("the stack's evidence fails: " + json.dumps(evidence))
     raise SystemExit(code)
 
 

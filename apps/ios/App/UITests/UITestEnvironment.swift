@@ -1,5 +1,14 @@
 import XCTest
 
+// What the stack a case runs on tells it by its environment, in the order named. Where any of it is missing the case skips,
+// and the skip names the stack's script and what was missing, which a stack's run prints (tools/local-stack/suite_log.py).
+func stackVariables(_ names: String..., from stack: String) throws -> [String] {
+  let environment = ProcessInfo.processInfo.environment
+  let missing = names.filter { environment[$0] == nil }
+  guard missing.isEmpty else { throw XCTSkip("requires \(stack) for \(missing.joined(separator: ", "))") }
+  return names.compactMap { environment[$0] }
+}
+
 @objc(UITestEnvironment)
 final class UITestEnvironment: NSObject, XCTestObservation {
   override init() {

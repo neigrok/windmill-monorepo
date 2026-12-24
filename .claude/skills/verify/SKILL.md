@@ -5,10 +5,32 @@ description: Run the whole of Windmill locally (the C++ server, the roadmap, gym
 
 # Verifying Windmill locally
 
+One command starts everything, once its programs are built ([Launch](#launch)), for you to look at or call by hand:
+
+```sh
+python3 tools/local-stack/local_stack.py --scratch <empty folder> --web vite
+```
+
+A drive starts the same stack, runs one suite on it, says what the stack saw and stops it all again:
+
+| Drive | Its suite |
+|---|---|
+| `tools/web-e2e/web_stack.py` | the web in Chromium: made signed out, joined to an account, seen in a second browser |
+| `tools/talk-e2e/web_talk_stack.py` | the web's Talk in Chromium |
+| `tools/local-stack/local_stack.py` | the iPhone's `JournalIntegrationFlowTests` |
+| `tools/gym-e2e/drive_stack.py` | the iPhone's `GymIntegrationFlowTests` and `WorkoutActivityFlowTests` |
+| `tools/roadmap-e2e/drive_stack.py` | the iPhone's `RoadmapIntegrationFlowTests`, `RoadmapSyncIntegrationFlowTests`, `RoadmapCoachIntegrationFlowTests` and `RoomsIntegrationFlowTests` |
+| `tools/coach-e2e/gym_stack.py` | the iPhone's `GymCoachIntegrationFlowTests` and `GymAnonymousCoachFlowTests` |
+| `tools/talk-e2e/talk_stack.py` | the iPhone's `JournalTalkIntegrationFlowTests` |
+
+A drive prints `suite exit <code>: <n> run, <n> failed, <n> skipped`, then what its stack saw. Its own exit code is the one to
+judge by: 0 only if the suite passed, a case ran of every suite asked for, and the stack's own checks held. Where a suite
+skipped whole, the drive names the variables it missed and the script that sets them.
+
 ## Launch
 
-`tools/local-stack/local_stack.py` starts everything behind one origin, which routes as production's Caddy does: it reads
-`backend/deploy/Caddyfile`. Postgres must be up (`pg_isready`); every program gets a throwaway database of its own.
+The stack is every program behind one origin, which routes as production's Caddy does: it reads `backend/deploy/Caddyfile`.
+Postgres must be up (`pg_isready`); every program gets a throwaway database of its own.
 
 ```sh
 # 1. Build what changed; a stale program silently lacks newer wiring
@@ -36,9 +58,6 @@ from one folder instead of where the checkout builds them. Each program's log is
   by port (`lsof -ti tcp:<port> -sTCP:LISTEN | xargs kill`) and `dropdb -h /tmp` each one of its prefix.
 - The subscription service is not in the stack, which answers its doors 502: [RUNNING.md](../../../backend/RUNNING.md#the-subscription-service)
   runs it. To run one program with a setting of your own, start it by hand as RUNNING.md says.
-
-`tools/web-e2e/web_stack.py --scratch <empty folder>` runs the web on that stack in Chromium: a roadmap, a finished workout and a
-page made signed out join the account signed in to, a second browser shows them, and signing out leaves nothing behind.
 
 ## Backend suites
 
@@ -167,80 +186,66 @@ Keep browser sessions bound to the account MCP acts as.
 
 ## Coach and Talk
 
-Their stacks are the same one with a provider they play in front of the AI service, for a phone's suite or for the web:
-`room_stack.py` and `gym_stack.py` ([Coach](../../../tools/coach-e2e/README.md)), `talk_stack.py` and `web_talk_stack.py`
-([Talk](../../../tools/talk-e2e/README.md)).
+Coach's and Talk's stacks play the AI provider, so no key is needed and nothing is paid. What each story and case does is in
+[Coach](../../../tools/coach-e2e/README.md) and [Talk](../../../tools/talk-e2e/README.md). `tools/coach-e2e/room_stack.py` serves
+Roadmap's Coach alone, for the web or for a phone.
 
-## The iPhone against the stack
+## The iPhone
 
-A suite is told the stack by variables, each prefixed `TEST_RUNNER_` for `xcodebuild`, and skips without them.
-`JournalIntegrationFlowTests` reads the server from `WM_JOURNAL_E2E_SERVER` and a session file from `WM_JOURNAL_E2E_SESSION`: the
-origin and the session of the stack above.
+Three steps, for any suite of the table above.
 
-Gym's run on `python3 tools/gym-e2e/drive_stack.py --scratch <empty folder> --command-file <argv.json>`, the command written as the
-Roadmap room's below. Each case that reads the server has an account of its own in the file `WM_GYM_E2E_IDENTITIES` names, with the
-session file its launch signs in from (`session`) and the key it reads gym's MCP with (`key`): `signed`, whose log is empty; `adopt`
-and `conflict`, with the link the server mailed, `conflict` with a workout open; `proposal` and `removal`, with what an agent proposed
-(`WM_GYM_E2E_PROPOSAL`, `WM_GYM_E2E_REMOVAL`); and `loads`, with a routine a load (`WM_GYM_LOAD_CASES`). A case uses up what it is
-given, so a second run needs a fresh stack. The server has no AI, as the routine case expects, and its mail to
-`gym-mail-failure@example.com` fails, as the adopt case expects: that request's two `ERROR` lines are the only ones a clean run logs.
-`WorkoutActivityFlowTests` runs there too; Coach's own, `GymCoachIntegrationFlowTests` and `GymAnonymousCoachFlowTests`, on `gym_stack.py`.
+1. Build the tests, into a DerivedData folder of your own:
 
-### The iOS Roadmap room against the backend
+   ```sh
+   export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+   cd apps/ios/App && python3 Tools/generate_project.py
+   xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill -destination 'generic/platform=iOS Simulator' \
+     -derivedDataPath <DerivedData> ARCHS=arm64
+   ```
 
-Three suites drive the room end to end (roadmap-ios.md §10) on `tools/roadmap-e2e/drive_stack.py`:
-`RoadmapIntegrationFlowTests` (Share, Export and links), `RoadmapSyncIntegrationFlowTests` (a roadmap
-joined at sign-in, a browser and the phone editing at once, Set Aside, a delete as the app leaves at once, a pasted plan,
-pasted steps, Activity) and `RoadmapCoachIntegrationFlowTests` (Coach's turns, a direct write, a
-proposal applied away from the server, a signed-out conversation joined at sign-in). It needs `web/node_modules` (clone it or
-`npm ci`, never a symlink) and Chromium (`npx playwright install chromium` in `web/`).
+2. Write the suite's command as a JSON array. Name a simulator of your own and the drive's suites:
 
-Write the suite's command as a JSON argv array, then run the stack with it from the repository root, on a simulator of
-your own with the tests built (`build-for-testing`) into your own DerivedData. The suite inherits the stack's
-environment, so `DEVELOPER_DIR` names Xcode where `xcode-select` names the Command Line Tools:
+   ```json
+   ["xcodebuild", "test-without-building", "-xctestrun", "<DerivedData>/Build/Products/<the one .xctestrun there>",
+    "-destination", "id=<your simulator>", "-resultBundlePath", "<folder>/drive.xcresult",
+    "-parallel-testing-enabled", "NO", "-testLanguage", "en", "-testRegion", "US",
+    "-only-testing:WindmillUITests/GymIntegrationFlowTests"]
+   ```
 
-```sh
-cat > <folder>/drive.json <<'EOT'
-["xcodebuild", "test-without-building",
- "-xctestrun", "<DerivedData>/Build/Products/Windmill_iphonesimulator27.3-arm64.xctestrun",
- "-destination", "id=<your simulator>", "-resultBundlePath", "<folder>/drive.xcresult",
- "-only-testing:WindmillUITests/RoadmapIntegrationFlowTests", "-only-testing:WindmillUITests/RoadmapSyncIntegrationFlowTests",
- "-only-testing:WindmillUITests/RoadmapCoachIntegrationFlowTests",
- "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "600"]
-EOT
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer perl -e 'alarm shift; exec @ARGV' 9000 python3 tools/roadmap-e2e/drive_stack.py \
-  --scratch <empty folder> --command-file <folder>/drive.json --suite-seconds 7200 > <folder>/drive.log 2>&1
-```
+3. Run the drive with it, from the repository root:
 
-It exits with the suite's code, 124 where the suite ran past `--suite-seconds`, and fails where a client sent a credential of the
-server's toward the AI service or a log holds a session, a pass or a credential. With no `--command-file` it serves for driving by
-hand: once it prints `serving`, `<scratch>/suite.json` holds the variables.
+   ```sh
+   python3 tools/gym-e2e/drive_stack.py --scratch <empty folder> --command-file <folder>/drive.json --suite-seconds 3600
+   ```
 
-- `WM_ROADMAP_E2E_SERVER` and `WM_COACH_E2E_SERVER`: an origin of the phone's own (`phone` in `LISTENERS`), which a case can take
-  away, every request closed unanswered and every socket ended, give back, or have answer a route 500 a number of times.
-- `WM_ROADMAP_E2E_WEB`: the origin nothing breaks, where the web app is.
-- `WM_ROADMAP_E2E_SENTRY`: a DSN on the phone's origin, which keeps its envelopes.
-- `WM_ROADMAP_E2E_CONTROL`: the control listener. A case that begins there skips without it.
-- `WM_ROADMAP_E2E_OWNER` and `WM_ROADMAP_E2E_READER`: session files of two accounts, the owner's holding
-  `WM_ROADMAP_E2E_ROADMAP`, *E2E Plan*, which a browser planted with *Learn to sail*'s steps.
-- `WM_COACH_E2E_SESSION` and `WM_COACH_E2E_EMAIL`: the Coach suite's account, with *Learn to sail* and its two
-  conversations seeded.
+   Talk's also needs `--simulator` and `--cases` ([Talk](../../../tools/talk-e2e/README.md)).
 
-`RoomsIntegrationFlowTests` runs there too, the phone's three rooms against their services: a door from outside over a changed
-form, what a sign-in's Discard and two refused workouts leave, and gym's service alone stopped or finding the phone too old,
-which a case asks of the control (`fault/service`).
+The drive hands the suite its variables; you set none. A suite that runs past `--suite-seconds` ends with 124. `suite.log` in the
+scratch folder is the suite's own; the drive's last lines, and where there is one its `evidence.json`, say what the stack saw. Every
+run fails where a client sent a credential of the server's to the AI service, or where a log holds a session, a pass or a credential.
 
-A case begins at the control with accounts of its own, of the stack's 80, which all hold Windmill One; the room's suites take 17
-and `RoomsIntegrationFlowTests` one a case, and once they are spent a case fails saying so: start a fresh stack. The sharing
-suite's first case and the Coach suite's first two change the stack's shared accounts, so they run once on a fresh stack. A
-browser of an account plants, edits, deletes or reads its roadmaps (`browser.mjs`, the web's sync engine and roadmap domain in
-Node), an agent of it trains (`train`), a product's service is read for what it holds of the account (`held`), and a page of the
-web app opens signed out in Chromium (`page.mjs`), each for 150 s at most.
+A case uses up the account it is given, so start a fresh stack for a second run.
 
-A case ends by writing `<scratch>/cases/<test>/` (`-2`, `-3` for a rerun): the phone's events (`events.json`), what the server and
-roadmap's service wrote (`writes.log`), the origin's requests, the Sentry events, the errors of its browsers, and what `page.mjs`
-showed. It fails where an event its steps emit did not arrive, and where its events or its envelopes hold a title or a step it
-wrote, an id its browsers planted, an email the stack signed in, or an address of the stack (`leaks.json`).
+### Gym
+
+The stack makes an account for each case, with the open workout, the routines and the proposals it needs. It has no AI. One case has
+its mail fail on purpose, so a clean run logs two `ERROR` lines and one `auth_request_code` report, and no more.
+
+### Roadmap, and the three rooms together
+
+This drive needs `web/node_modules` (`npm ci` or a clone, never a symlink) and Chromium (`npx playwright install chromium` in
+`web/`). With no `--command-file` it serves for driving by hand: `<scratch>/suite.json` then holds the variables.
+
+The phone has an origin of its own here (`phone` in `LISTENERS`), which a case can take away, make fail a route, or make answer as
+if one product's service were stopped or the phone too old. A case asks for that, for accounts, and for a browser or an agent of an
+account at the control listener, `WM_ROADMAP_E2E_CONTROL`; `Control` in `drive_stack.py` lists what it answers.
+
+The stack has 80 accounts. The Roadmap suites take 17 and `RoomsIntegrationFlowTests` one a case. When they are spent a case fails
+and says so.
+
+A case leaves what it did in `<scratch>/cases/<test>/` (`-2`, `-3` for a rerun): the phone's events, what the server and roadmap's
+service wrote, the origin's requests, the Sentry reports, and its browsers' errors. It fails where an event it must cause did not
+arrive, or where an event or a report holds a title, an id, an email or an address of the stack (`leaks.json`).
 
 ## What the servers saw
 

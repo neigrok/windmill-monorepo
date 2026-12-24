@@ -23,7 +23,7 @@ def main():
         stack.close()
 
     evidence = {**stack.exposed(), "errors": stack.errors()}
-    print("suite exit", code, json.dumps(evidence))
+    print(json.dumps(evidence))
     if any(evidence.values()):
         raise SystemExit("the stack's evidence fails; its logs are in " + str(stack.scratch))
     raise SystemExit(code)

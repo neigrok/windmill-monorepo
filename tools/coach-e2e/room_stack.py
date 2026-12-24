@@ -193,7 +193,7 @@ def main():
 
     evidence = {**stack.evidence(), "browserReadsApplied": read_back}
     (stack.scratch / "evidence.json").write_text(json.dumps(evidence, indent=1))
-    print("suite exit", code, json.dumps(evidence))
+    print(json.dumps(evidence))
     proposed = all(evidence["coachEvents"].get(name, 0) > 0 for name in ("roadmap_proposal_review_opened", "roadmap_proposal_decided"))
     exposed = evidence["leaks"] or evidence["logged"]
     if exposed or args.command_file and not (evidence["passesSigned"] and read_back and proposed):

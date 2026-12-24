@@ -95,12 +95,10 @@ import XCTest
 
   // The case begun with `count` accounts, named by the test's method.
   init(_ test: XCTestCase, accounts count: Int = 1) throws {
-    let environment = ProcessInfo.processInfo.environment
-    guard let server = environment["WM_ROADMAP_E2E_SERVER"], let sentry = environment["WM_ROADMAP_E2E_SENTRY"],
-          let web = environment["WM_ROADMAP_E2E_WEB"], let control = environment["WM_ROADMAP_E2E_CONTROL"].flatMap(URL.init(string:)) else {
-      throw XCTSkip("requires tools/roadmap-e2e/drive_stack.py")
-    }
-    (self.server, self.sentry, self.web, self.control) = (server, sentry, web, control)
+    let told = try stackVariables("WM_ROADMAP_E2E_SERVER", "WM_ROADMAP_E2E_SENTRY", "WM_ROADMAP_E2E_WEB", "WM_ROADMAP_E2E_CONTROL",
+                                  from: "tools/roadmap-e2e/drive_stack.py")
+    (server, sentry, web) = (told[0], told[1], told[2])
+    control = try XCTUnwrap(URL(string: told[3]))
     name = String(test.name.split(separator: " ")[1].dropLast())
     struct Begun: Decodable { let accounts: [Account] }
     accounts = try JSONDecoder().decode(Begun.self, from: Self.call(control, "POST", "case/\(name)/begin", ["accounts": count])).accounts

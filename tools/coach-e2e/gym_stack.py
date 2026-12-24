@@ -24,6 +24,8 @@ SETUP, SWAP = "Build a short full body routine for three days each week", "Swap 
 # What a story reads before it acts, since a question carries nothing of the log: the routine to change, the newest workout.
 READS = {PROPOSAL: ("list_routines", {"routineId": None}), SWAP: ("list_routines", {"routineId": None}),
          SHARE: ("list_sessions", {"before": None, "beforeId": None, "limit": 1})}
+# What a story's case leaves in the stack's counts once it has run: a workout shared, a round's result read again.
+LEAVES = {SHARE: "shares", LOST: "resultReads", SLOW: "resultReads"}
 # What the lifter and the provider write in the stories, by kind, which no log but the suite's may hold: the questions, the
 # answers, and the names of the routines and the proposal's summary.
 WRITTEN = {
@@ -71,6 +73,7 @@ class Provider(http.server.BaseHTTPRequestHandler):
             return self.json({"input_tokens": 10})
         question, picture = first_content(body)
         answered = results(body)
+        self.server.stack.asked.add(question)
         self.server.stack.log("provider", "round", "answered" if answered else "first")
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -196,7 +199,8 @@ class GymStack(LocalStack):
         super().__init__(args)
         self.account = Account("gym-coach-" + secrets.token_hex(4) + "@example.com")
         self.cuts = 0
-        # Whether each question about a picture came with one.
+        # Every question asked, and whether each about a picture came with one.
+        self.asked = set()
         self.pictured = []
         self.lock = threading.Lock()
 
@@ -225,25 +229,27 @@ class GymStack(LocalStack):
         products = "".join(path.read_text(errors="replace") for path in sorted(self.scratch.glob("*.log")) if path.name != "suite.log")
         names = [event["name"] for event in self.events]
         coach = sorted(name for name in set(names) if name in ("coach_turn", "coach_ability", "gym_ask_started", "gym_ask_outcome", "gym_proposal_outcome"))
+        left = {"shares": sum(1 for request in self.requests if request.startswith("POST /gym/v1/sessions/")),
+                "resultReads": sum(1 for request in self.requests if request.startswith("GET /v1/calls/") and request.endswith("/result"))}
         return {**self.exposed(), "removed": self.removed, "errors": self.errors(),
                 "writtenLogged": sorted(kind for kind, values in WRITTEN.items() if any(value in products for value in values)),
                 "emailLogged": self.account.email in products, "unreadableEnvelopes": self.unreadable,
                 "passesSigned": (self.scratch / "server.log").read_text(errors="replace").count("ai.pass.sign"),
                 "calls": sum(1 for request in self.requests if request.startswith("PUT /v1/calls/")),
                 "picturesPut": sum(1 for request in self.requests if request.startswith("PUT /v1/pictures/")), "pictured": self.pictured,
-                "shares": sum(1 for request in self.requests if request.startswith("POST /gym/v1/sessions/")),
-                "resultReads": sum(1 for request in self.requests if request.startswith("GET /v1/calls/") and request.endswith("/result")),
+                **left, "missing": sorted({count for question, count in LEAVES.items() if question in self.asked and not left[count]}),
                 "reports": self.reports, "coachEvents": {name: names.count(name) for name in coach}}
 
     # The run fails on anything exposed, a credential the origin took off an upgrade among them, since the phone sends none
-    # to the AI service, on a story that did not run, on a question about a picture that came without one, and on any Sentry
-    # report: no case of the suite causes one, so each the phone sent, or one the stack could not read, is a failure the run found.
+    # to the AI service, on a run with no pass signed or no turn told, on a story asked that did not leave what it leaves, on a
+    # question about a picture that came without one, and on any Sentry report: no case of a suite causes one, so each the
+    # phone sent, or one the stack could not read, is a failure the run found.
     @staticmethod
     def fails(evidence):
         exposed = evidence["leaks"] or evidence["removed"] or evidence["logged"] or evidence["writtenLogged"] or evidence["emailLogged"]
-        ran = evidence["passesSigned"] and all(evidence["pictured"]) and evidence["shares"] and evidence["resultReads"]
+        ran = evidence["passesSigned"] and evidence["coachEvents"].get("coach_turn", 0) and all(evidence["pictured"]) and not evidence["missing"]
         reported = evidence["reports"] or evidence["unreadableEnvelopes"]
-        return bool(exposed or not ran or reported or evidence["coachEvents"].get("coach_turn", 0) == 0)
+        return bool(exposed or not ran or reported)
 
 
 def main():
@@ -261,7 +267,7 @@ def main():
 
     evidence = stack.evidence()
     (stack.scratch / "evidence.json").write_text(json.dumps(evidence, indent=1))
-    print("suite exit", code, json.dumps(evidence))
+    print(json.dumps(evidence))
     if args.command_file and GymStack.fails(evidence):
         raise SystemExit("the stack's evidence fails: " + json.dumps(evidence))
     raise SystemExit(code)
