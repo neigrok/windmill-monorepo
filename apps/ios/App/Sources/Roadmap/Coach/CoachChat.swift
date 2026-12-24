@@ -41,17 +41,25 @@ extension RoadmapCoach {
       set { said = newValue.map { SaidRefusal(refusal: $0, reach: coach?.reach() ?? .without) } }
     }
     @ObservationIgnored var opened: Purpose?
-    // The binding the chat's draft is written under: the seat's it belongs to.
+    // The binding the chat's draft is read and written under: the seat's it belongs to.
     @ObservationIgnored var seat: ActiveBinding?
+    // No read of what the phone kept of the chat has answered yet, so nothing is written over it.
+    @ObservationIgnored var awaitsKept: Bool
     @ObservationIgnored var keeping: Task<Void, Never>?
     @ObservationIgnored private weak var coach: RoadmapCoach?
 
-    init(about: About, seat: ActiveBinding?, field: String, picture: CoachPictureRow?, coach: RoadmapCoach) {
+    init(about: About, seat: ActiveBinding?, kept: KeptDraft?, coach: RoadmapCoach) {
       (self.about, self.seat, self.coach) = (about, seat, coach)
-      (_field, _picture) = (field, picture)
+      (_field, _picture, awaitsKept) = (kept?.text ?? "", kept?.picture, kept == nil)
     }
 
     var isBlank: Bool { TextSpec.isBlank(field) && picture == nil }
+  }
+
+  // A chat's draft as the phone keeps it, its photo with it; no words and no photo where the phone keeps none.
+  struct KeptDraft {
+    let text: String
+    let picture: CoachPictureRow?
   }
 
   // How a turn ended while its chat did not stand before the person: with an answer, or with none. A foot says the latest
@@ -101,9 +109,7 @@ extension RoadmapCoach {
   // there are, so none is told.
   func chat(about: About) -> Chat {
     if let held = chats[about] { return held }
-    let draft = keptDraft(about: about)
-    let picture = draft?.picture.flatMap { id in reported { try kept(id) } ?? nil }
-    let chat = Chat(about: about, seat: room?.sync.binding(), field: draft?.text ?? "", picture: picture, coach: self)
+    let chat = Chat(about: about, seat: room?.sync.binding(), kept: reported { try keptDraft(about: about) }, coach: self)
     chats[about] = chat
     return chat
   }
@@ -174,9 +180,28 @@ extension RoadmapCoach {
 
   // MARK: - What is typed, kept
 
-  // What the phone holds in its row of what was typed in a chat.
-  func keptDraft(about: About) -> ChatDraft? {
-    reported { try runner.read(RoadmapEntry.scope) { try ChatDrafts(of: about.tree, in: $0).draft(about: about.step) } } ?? nil
+  // What the phone keeps of what was typed in a chat, read whole or not at all.
+  func keptDraft(about: About) throws -> KeptDraft {
+    try runner.read(RoadmapEntry.scope) { (account: Reader) throws -> KeptDraft in
+      let draft = try ChatDrafts(of: about.tree, in: account).draft(about: about.step)
+      let picture = try draft?.picture.flatMap { CoachPictureRow(id: $0, json: try account.device(CoachPicture.rowKey($0))) }
+      return KeptDraft(text: draft?.text ?? "", picture: picture)
+    }
+  }
+
+  // A chat takes what the phone kept of it from the first read that answers: as it opens, as a sign-in takes it into the
+  // account, and until then as the chats are read again and before its own row is written. The words kept go before those
+  // typed meanwhile, once where the two are the same, and the photo kept stands where the chat holds none. Under another
+  // binding the row is another seat's, and is not taken. The answer says whether the chat holds what the phone kept.
+  @discardableResult
+  func takeKept(_ chat: Chat) -> Bool {
+    guard chat.awaitsKept else { return true }
+    guard chat.seat == room?.sync.binding(), let kept = reported({ try keptDraft(about: chat.about) }) else { return false }
+
+    chat.awaitsKept = false
+    if kept.text != chat.field { chat.field = ChatDraft.joined(kept.text, chat.field) }
+    chat.picture = chat.picture ?? kept.picture
+    return true
   }
 
   // The phone keeps what is typed in a chat once the person pauses, and at once as the app leaves the front, a seat changes or
@@ -190,8 +215,10 @@ extension RoadmapCoach {
   }
 
   // The phone's row holds the chat's draft while there is one, and none once there is not. Under another binding the words are
-  // another seat's, whose row this is not.
+  // another seat's, whose row this is not. A chat that could not read what the row holds writes nothing over it, and its words
+  // wait to be kept.
   func keep(_ chat: Chat) {
+    guard takeKept(chat) else { return }
     chat.keeping?.cancel()
     chat.keeping = nil
     let draft = ChatDraft(step: chat.about.step, text: chat.field, picture: chat.picture?.id)
@@ -207,6 +234,7 @@ extension RoadmapCoach {
   // What was typed in a chat that can be opened no more goes on in another, after the words that one holds, its photo with
   // them where that one holds none. The chat that takes them is kept first, so the photo's row always has a draft that names it.
   func hand(_ left: Chat, to taking: Chat) {
+    takeKept(left)
     guard !left.isBlank else { return }
     taking.field = ChatDraft.joined(taking.field, left.field)
     taking.picture = taking.picture ?? left.picture

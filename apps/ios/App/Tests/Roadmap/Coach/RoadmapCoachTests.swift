@@ -743,6 +743,29 @@ import WindmillPlatform
     #expect(phone.coach.chat(about: read).field == "How do I start?")
   }
 
+  // A read of what a chat keeps that failed is no empty chat: nothing is written over the words and the photo it keeps, and
+  // once a read answers they stand in the chat, before what was typed meanwhile.
+  @Test func aReadThatFailedAsAChatOpenedLosesNothingItKeeps() async throws {
+    let phone = try await phone()
+    phone.coach.ask(in: phone.room, from: .foot)
+    phone.chat.field = "Turn this into steps."
+    await phone.coach.attach(Self.photo(), from: .library, to: phone.chat)
+    let photo = try #require(phone.chat.picture)
+    phone.room.flush()
+
+    phone.coach.chats = [:]
+    phone.replica.failsAfter.withLock { $0 = 0 }
+    phone.chat.field = "Keep it short."
+    phone.replica.failsAfter.withLock { $0 = 0 }
+    phone.room.flush()
+    #expect(phone.chat.field == "Keep it short." && phone.chat.picture == nil)
+
+    phone.coach.followScreen()
+    #expect(phone.chat.field == "Turn this into steps. Keep it short." && phone.chat.picture == photo)
+    phone.coach.chats = [:]
+    #expect(phone.chat.field == "Turn this into steps. Keep it short." && phone.chat.picture == photo, "the phone's row holds both")
+  }
+
   // F.30: the question a conversation's delete asks names the changes that still wait for an answer, and nothing else.
   @Test func aConversationsDeleteNamesTheChangesThatGoWithIt() async throws {
     let phone = try await phone()
@@ -1895,6 +1918,29 @@ import WindmillPlatform
     seat.withLock { $0 = Agent.Seat(kind: .bound, key: "acct-1") }
     phone.coach.seatChangeFinished()
 
+    #expect(chat.field == "Kept by the account. And typed signed out." && chat.picture == photo)
+    phone.coach.chats = [:]
+    #expect(phone.chat.field == "Kept by the account. And typed signed out." && phone.chat.picture == photo, "the account's row holds both")
+  }
+
+  // The account's words and photo stay where they cannot be read as the sign-in finishes, and are joined once a read answers.
+  @Test func aReadThatFailedAtASignInLosesNothingTheAccountKept() async throws {
+    let seat = Mutex(Agent.Seat(kind: .anon, key: "installation"))
+    let phone = try await phone(seat: { seat.withLock { $0 } })
+    let chat = phone.chat
+    await phone.coach.attach(Self.photo(), from: .library, to: chat)
+    let photo = try #require(chat.picture)
+    chat.picture = nil
+    chat.field = "And typed signed out."
+
+    await phone.coach.seatWillChange()
+    _ = try phone.runner.runAct(KeepChatDraft(ChatDraft(step: nil, text: "Kept by the account.", picture: photo.id), in: phone.planted.tree, photo: photo.json))
+    seat.withLock { $0 = Agent.Seat(kind: .bound, key: "acct-1") }
+    phone.replica.failsAfter.withLock { $0 = 0 }
+    phone.coach.seatChangeFinished()
+    #expect(chat.field == "And typed signed out." && chat.picture == nil)
+
+    phone.coach.followScreen()
     #expect(chat.field == "Kept by the account. And typed signed out." && chat.picture == photo)
     phone.coach.chats = [:]
     #expect(phone.chat.field == "Kept by the account. And typed signed out." && phone.chat.picture == photo, "the account's row holds both")
