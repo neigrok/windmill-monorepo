@@ -5,6 +5,9 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { catalogImports } from '../../../scripts/catalogs.js';
+import { scopeDigest } from '../../../../packages/api-contract/sync/reference/core/digest.js';
+import { Cursor } from '../../../../packages/api-contract/sync/reference/core/wire.js';
+import { row, st } from '../../../../packages/api-contract/sync/reference/vectors/fixtures.js';
 
 let server, browser, origin;
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -68,34 +71,79 @@ async function crashRenderer(page) {
   await crash;
 }
 
-// `newer` opens the device store, which this version made, one IndexedDB version up, as a build of the next store version does.
-async function open(context, name, { newer = false } = {}) {
+// Opens a page on the store `name`, with an engine in it as the app holds one. The page moves it by its ports: `connect` takes
+// the tab off line and back, `account` is whom the browser's cookie names, which `serve` answers as, `muted` keeps what the
+// tab tells the others, `storage` holds or refuses its IndexedDB, and `ahead` moves its wall clock. `newer` opens the
+// store, which this version made, one IndexedDB version up, as a build of the next store version does; `seeded` is what the
+// store's one replica says of itself before any engine opens it.
+async function open(context, name, { newer = false, seeded, account = null } = {}) {
   await serving();
   const page = await context.newPage();
   await page.goto(`${origin}/sync-test`);
-  await page.evaluate(async ({ name, newer, registryPath, referencePath }) => {
-    const { BrowserSyncEngine } = await import('/src/platform/sync/engine.js');
+  await page.evaluate(async ({ name, newer, seeded, account, registryPath, referencePath }) => {
     const { IndexedDBStore, STORE_VERSION, StoreName } = await import('/src/platform/sync/store.js');
     const { Registry } = await import(`/@fs${referencePath}core/registry.js`);
+    const { Device, Replica } = await import(`/@fs${referencePath}client/replica.js`);
+    const { readDevice, seedDevice } = await import('/test/platform/sync/device.js');
+    const { openEngine } = await import('/test/platform/sync/face.js');
     const { signIn } = await import('/test/platform/sync/signIn.js');
-    const probe = await (await fetch(`/@fs${registryPath}`)).json();
-    const storeName = new StoreName(name);
-    window.requests = 0; window.failures = []; window.events = []; window.steps = []; window.signIn = signIn;
+    const { FakeStorage } = await import('/test/platform/sync/storage.js');
+    const registry = new Registry(await (await fetch(`/@fs${registryPath}`)).json());
+    const storeName = new StoreName(name), storeVersion = STORE_VERSION + Number(newer);
+    const stored = { indexedDB, keyRange: IDBKeyRange, storeName, storeVersion };
+
+    const now = () => Date.now() + window.ahead;
+    const answer = (status, body) => {
+      const reading = { wall: now(), mono: Math.floor(performance.now()), boot: 'browser' };
+      return { response: { status, body }, timing: { send: reading, recv: reading } };
+    };
+    const serve = (endpoint, request) => {
+      if (window.account === null || endpoint === 'pull') throw new Error('offline');
+      const head = { as: window.account, epoch: 'ep-1', serverTime: Date.now() };
+      if (endpoint === 'hello') return answer(200, { ...head, registry: registry.name, schema: registry.version, minSchema: registry.minVersion, holdsRecords: { probe: false } });
+      return answer(200, { ...head, lastN: request.intents.at(-1).n, results: request.intents.map(({ n }) => ({ n, s: 'ok', seq: 1 })) });
+    };
+    const channel = (name) => {
+      const opened = new BroadcastChannel(name), post = opened.postMessage.bind(opened);
+      opened.postMessage = (message) => { if (!window.muted) post(message); };
+      return opened;
+    };
+    const connect = (onLine) => {
+      window.connected = onLine;
+      window.dispatchEvent(new Event(onLine ? 'online' : 'offline'));
+    };
+    Object.assign(window, { requests: [], failures: [], events: [], steps: [], account, muted: false, connected: true, ahead: 0, storage: new FakeStorage(indexedDB),
+      serve, answer, connect, openEngine, signIn, device: () => readDevice(stored) });
+
+    if (seeded) {
+      const replica = Replica.fresh({ replica: 'rp_00000000000000000000000000000001' });
+      Object.assign(replica.meta, seeded);
+      await seedDevice(stored, new Device({ active: replica.id, replicas: [replica.toJSON()] }));
+    }
     if (newer) await new Promise((resolve, reject) => {
-      const request = indexedDB.open(storeName.database(), STORE_VERSION + 1);
+      const request = indexedDB.open(storeName.database(), storeVersion);
       request.onsuccess = () => { request.result.close(); resolve(); };
       request.onerror = () => reject(request.error);
     });
-    const store = newer ? await IndexedDBStore.open({ name: storeName, version: STORE_VERSION + 1, newReplicaId: () => 'rp_00000000000000000000000000000001' }) : undefined;
-    window.engine = await BrowserSyncEngine.open({ storeName, store, registry: new Registry(probe),
-      transport: { request() { window.requests++; throw new Error('offline'); }, openLive() { throw new Error('offline'); } },
-      telemetry: { failure: (name) => window.failures.push(name), event: (name, { outcome }) => window.steps.push(`${name}:${outcome}`) } });
+    window.options = { storeName, registry, indexedDB: storage, leadership: { channel }, now,
+      store: newer ? await IndexedDBStore.open({ name: storeName, version: storeVersion, newReplicaId: () => 'rp_00000000000000000000000000000001' }) : undefined,
+      navigator: { get onLine() { return window.connected && navigator.onLine; }, locks: navigator.locks, storage: navigator.storage },
+      transport: {
+        async request(endpoint, request) {
+          requests.push({ endpoint, at: now(), intents: request?.intents });
+          return window.serve(endpoint, request);
+        },
+        openLive() { throw new Error('offline'); },
+      },
+      telemetry: { failure: (name) => failures.push(name), event: (name, { outcome }) => steps.push(`${name}:${outcome}`) } };
+    window.engine = await openEngine(options);
     engine.onEvent((event) => events.push(event));
     window.observation = engine.observe('self/probe');
     await engine.start();
-  }, { name, newer, registryPath, referencePath });
+  }, { name, newer, seeded, account, registryPath, referencePath });
   return page;
 }
+
 async function leader(pages) {
   for (let i = 0; i < 100; i++) {
     const states = await Promise.all(pages.map((page) => page.evaluate(() => !!engine.leader)));
@@ -105,6 +153,8 @@ async function leader(pages) {
   assert.fail('exactly one leader was not elected');
 }
 
+// How many pushes the page's tab has sent.
+const pushes = (page) => page.evaluate(() => requests.filter(({ endpoint }) => endpoint === 'push').length);
 const gesture = (page, id) => page.evaluate((id) => engine.commit('self/probe', [{ op: 'create', t: 'card', id, f: { title: 'private' } }], { hold: true }), id);
 
 // A build of the next store version opens the device store; then a page of this one opens it again, as a stale page does.
@@ -128,38 +178,15 @@ test('Chromium: a page older than the store fails to open as store-version, sayi
       return { refused, error, ready, failures };
     }, { registryPath, referencePath });
 
-    const kept = await newer.evaluate(async () => (await engine.store.read()).device.activeReplica.entries().map((entry) => entry.intent.d[0].id));
+    const kept = await newer.evaluate(async () => (await device()).activeReplica.entries().map((entry) => entry.intent.d[0].id));
     assert.deepEqual({ ...result, kept }, { refused: 'store-version', error: true, ready: false, failures: ['store-version'], kept: ['card0001'] });
   } finally { await context.close(); }
 });
 
-async function accountTransport(page) {
-  await page.evaluate(() => {
-    engine.setOnline(false);
-    window.sentRequests = [];
-    window.retryAfterMs = 0;
-    window.answer = (response) => {
-      const wall = Date.now(), mono = Math.floor(performance.now());
-      return { response, timing: { send: { wall, mono, boot: 'browser' }, recv: { wall, mono, boot: 'browser' } } };
-    };
-    window.hello = () => answer({ status: 200, body: { as: 'A', epoch: 'ep-1', serverTime: Date.now(), registry: engine.registry.name, schema: engine.registry.version,
-      minSchema: engine.registry.minVersion, holdsRecords: { probe: false } } });
-    engine.transport.request = async (endpoint, request) => {
-      sentRequests.push({ endpoint, at: Date.now(), intents: request?.intents });
-      if (endpoint === 'hello') return hello();
-      if (endpoint === 'push') {
-        if (retryAfterMs) return answer({ status: 503, body: { retryAfterMs } });
-        return answer({ status: 200, body: { as: 'A', epoch: 'ep-1', serverTime: Date.now(), lastN: request.intents.at(-1).n,
-          results: request.intents.map((intent) => ({ n: intent.n, s: 'ok', seq: 1 })) } });
-      }
-      throw new Error('pull unavailable');
-    };
-  });
-}
-
+// Two tabs of a browser signed in to A, both off line.
 async function signedTabs(context, name) {
-  const pages = await Promise.all([open(context, name), open(context, name)]);
-  await Promise.all(pages.map(accountTransport));
+  const pages = await Promise.all([open(context, name, { account: 'A' }), open(context, name, { account: 'A' })]);
+  await Promise.all(pages.map((page) => page.evaluate(() => connect(false))));
   assert.equal((await pages[0].evaluate(() => signIn(engine, 'A'))).complete, true);
   await pages[1].waitForFunction(() => engine.getSnapshot().state === 'bound');
   await leader(pages);
@@ -173,7 +200,7 @@ test('Chromium: two real tabs elect one leader, fan out durable observations, ha
     const first = await leader(pages), second = 1 - first;
     await gesture(pages[second], 'card0001');
     await pages[first].waitForFunction(() => observation.getSnapshot().drawn.length === 1);
-    assert.equal(await pages[first].evaluate(() => engine.device.activeReplica.outbox[0].state), 'held');
+    assert.equal(await pages[first].evaluate(async () => (await device()).activeReplica.outbox[0].state), 'held');
     const held = await pages[first].evaluate(() => navigator.locks.query());
     assert.equal(held.held.filter((lock) => lock.name.startsWith('wm-sync/tabs@')).length, 1);
     await pages[first].close();
@@ -183,52 +210,81 @@ test('Chromium: two real tabs elect one leader, fan out durable observations, ha
     await crashRenderer(pages[second]);
     await replacement.waitForFunction(() => engine.leader);
     assert.equal(await replacement.evaluate(() => observation.getSnapshot().drawn.length), 1);
-    assert.equal(await replacement.evaluate(() => requests), 0);
+    assert.deepEqual(await replacement.evaluate(() => requests), []);
     await pages[second].close();
   } finally { await context.close(); }
 });
+
+// A write of the page's tab that leaves something in the store's `table` stands open, all it writes placed and nothing
+// committed, once `stalled`.
+const stallWriting = (page, table) => page.evaluate((table) => {
+  window.stalled = false;
+  storage.on('commit', (transaction) => {
+    const written = transaction.objectStore(table);
+    const keepOpen = () => { written.count().onsuccess = keepOpen; };
+    written.count().onsuccess = ({ target }) => {
+      if (target.result === 0) return;
+      window.stalled = true;
+      keepOpen();
+    };
+  });
+}, table);
 
 test('Chromium: killing a tab inside an IndexedDB commit preserves the previous pointer, rows, clock and outbox', async () => {
   const context = await freshContext();
   try {
     const writer = await open(context, 'atomic');
-    await gesture(writer, 'card0001');
+    await writer.evaluate(() => engine.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0001', f: { title: 'private' } }]));
     const reader = await open(context, 'atomic');
-    const before = await reader.evaluate(async () => (await engine.store.read()).device.toJSON());
+    const before = await reader.evaluate(async () => (await device()).toJSON());
+
+    // A gesture's write: its entry, its device row and the clock.
+    await stallWriting(writer, 'records');
     await writer.evaluate(() => {
-      window.stalled = false;
-      engine.store.transact((device) => {
-        device.activeReplica.meta.hlc.ms = 999999;
-        device.activeReplica.deviceRows('probe').rack = 'uncommitted';
-        device.activeReplica.putConfirmed('self/probe', { t: 'card', id: 'card0002', seq: 1, rc: 1, ru: 1, born: '1:0:srv', life: ['alive', '1:0:srv'] });
-        device.activeReplica.outbox = [];
-      }, { beforeCommit: ({ transaction }) => {
-        window.stalled = true;
-        const table = transaction.objectStore('records');
-        const keepAlive = () => { table.get('["head"]').onsuccess = keepAlive; };
-        keepAlive();
-      } }).catch(() => {});
+      engine.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0002', f: { title: 'private' } }], { local: { rack: 'uncommitted' } }).catch(() => {});
     });
     await writer.waitForFunction(() => stalled);
     await crashRenderer(writer);
-    assert.deepEqual(await reader.evaluate(async () => (await engine.store.read()).device.toJSON()), before);
+    assert.deepEqual(await reader.evaluate(async () => (await device()).toJSON()), before);
     await writer.close();
-    await reader.evaluate(() => engine.close());
+
+    // A pulled page's write: its rows and the cursor that points past them.
+    const rows = [row({ t: 'meta', id: 'meta', f: { visibility: ['public', st(1)] }, seq: 1 })];
+    const page = { scope: 'tree/b_00000001', kind: 'rows', rows, more: false, seq: 1, cursor: Cursor.encode({ e: 'ep-1', m: 'live', s: 1 }), digest: scopeDigest(rows) };
+    await reader.waitForFunction(() => engine.leader);
+    await stallWriting(reader, 'rows');
+    await reader.evaluate((page) => {
+      const { registry } = options;
+      serve = (endpoint) => answer(200, { as: null, epoch: 'ep-1', serverTime: Date.now(),
+        ...(endpoint === 'hello' ? { registry: registry.name, schema: registry.version, minSchema: registry.minVersion } : { pages: [page] }) });
+      engine.subscribe('tree/b_00000001');
+    }, page);
+    await reader.waitForFunction(() => stalled);
+    await crashRenderer(reader);
     const reloaded = await open(context, 'atomic');
+    // The answer's own write, which holds the server's clock and epoch in the replica's meta, came before the page's.
+    const [{ meta: _heard, ...left }] = (await reloaded.evaluate(async () => (await device()).toJSON())).replicas;
+    const [{ meta: _stood, ...stood }] = before.replicas;
+    assert.deepEqual(left, stood);
+    await reader.close();
     assert.equal(await reloaded.evaluate(() => observation.getSnapshot().drawn.length), 1);
-    assert.equal(await reloaded.evaluate(() => requests), 0);
+    assert.deepEqual(await reloaded.evaluate(() => requests), []);
   } finally { await context.close(); }
 });
 
 test('Chromium: scoped writer latency and pointer swaps stay independent of cached row count', async (t) => {
   const context = await freshContext();
   try {
-    const page = await open(context, 'latency');
+    await serving();
+    const page = await context.newPage();
+    await page.goto(`${origin}/sync-test`);
     const measurements = await page.evaluate(async () => {
-      await engine.store.transact((device) => {
+      const { IndexedDBStore, StoreName } = await import('/src/platform/sync/store.js');
+      const first = await IndexedDBStore.open({ name: new StoreName('latency'), newReplicaId: () => 'rp_00000000000000000000000000000001' });
+      await first.transact((device) => {
         for (let n = 0; n < 4096; n++) device.activeReplica.putConfirmed('tree/b_00000001', { t: 'tag', id: `tag${n}`, seq: 1 });
       });
-      const store = await engine.store.reopen();
+      const store = await first.reopen();
       const control = await store.transact((device) => { device.activeReplica.meta.authPaused = true; });
       const scoped = await store.transact((device) => { device.activeReplica.putConfirmed('tree/b_00000001', { t: 'tag', id: 'tag0', seq: 2 }); },
         { scopes: [{ scope: 'tree/b_00000001', keys: ['["tag","tag0"]'] }] });
@@ -261,16 +317,15 @@ test('Chromium: the engine reopens IndexedDB while the browser is offline withou
     const before = await page.evaluate(() => observation.getSnapshot().drawn);
     await context.setOffline(true);
     const after = await page.evaluate(async () => {
-      const Constructor = engine.constructor, registry = engine.registry, transport = engine.transport;
       engine.close();
-      window.engine = await Constructor.open({ storeName: engine.store.name, registry, transport, telemetry: { event() {}, failure() {} } });
+      window.engine = await openEngine(options);
       window.observation = engine.observe('self/probe');
       await engine.start();
       return { rows: observation.getSnapshot().drawn, online: engine.online, requests };
     });
     assert.deepEqual(after.rows, before);
     assert.equal(after.online, false);
-    assert.equal(after.requests, 0);
+    assert.deepEqual(after.requests, []);
   } finally { await context.close(); }
 });
 
@@ -308,7 +363,7 @@ test('Chromium: a real bfcache restore reopens the engine and keeps existing obs
     assert.equal(held.held.filter((lock) => lock.name.startsWith('wm-sync/bfcache-restore@')).length, 1);
     await gesture(page, 'card0002');
     assert.deepEqual(await page.evaluate(() => observed.at(-1)), ['card0001', 'card0002']);
-    assert.equal(await page.evaluate(() => engine.store.closed), false);
+    assert.equal(await page.evaluate(() => engine.closed), false);
   } finally { await context.close(); }
 });
 
@@ -317,16 +372,23 @@ test('Chromium: persisted lifecycle events close and reopen real Web Locks and I
   try {
     const page = await open(context, 'persisted-lifecycle');
     await gesture(page, 'card0001');
-    const result = await page.evaluate(async () => {
-      const store = engine.store, coordination = engine.coordination;
-      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
-      const stopped = engine.closed && store.closed && coordination.closed;
+    // What the tab holds of its browser: its open stores, and the locks it takes under the store's name.
+    const holds = () => page.evaluate(async () => {
+      const { held } = await navigator.locks.query();
+      return { closed: engine.closed, stores: storage.connections.size, locks: held.filter(({ name }) => name.includes('/persisted-lifecycle@')).length };
+    });
+    const opened = await holds();
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+    await page.waitForFunction(async () => (await navigator.locks.query()).held.length === 0, null, { timeout: 5000 });
+    const suspended = await holds();
+    await page.evaluate(async () => {
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
       await engine.restoring;
-      return { stopped, closed: engine.closed, storageOpen: !engine.store.closed,
-        coordinationOpen: !engine.coordination.closed, rows: observation.getSnapshot().drawn.map((row) => row.id), events };
     });
-    assert.deepEqual(result, { stopped: true, closed: false, storageOpen: true, coordinationOpen: true,
+    await page.waitForFunction(() => engine.leader, null, { timeout: 5000 });
+    const restored = await holds();
+    assert.deepEqual({ opened, suspended, restored, ...await page.evaluate(() => ({ rows: observation.getSnapshot().drawn.map((row) => row.id), events })) }, {
+      opened: { closed: false, stores: 1, locks: 2 }, suspended: { closed: true, stores: 0, locks: 0 }, restored: { closed: false, stores: 1, locks: 2 },
       rows: ['card0001'], events: [{ event: 'suspended' }, { event: 'restored' }] });
     await gesture(page, 'card0002');
     assert.equal(await page.evaluate(() => observation.getSnapshot().drawn.length), 2);
@@ -362,13 +424,22 @@ test('Chromium: a replica transition committed before a leader crash is announce
   try {
     const pages = await Promise.all([open(context, 'transition-crash'), open(context, 'transition-crash')]);
     const owner = await leader(pages), survivor = 1 - owner;
-    const previous = await pages[survivor].evaluate(() => engine.activeReplica());
-    const replica = 'rp_99999999999999999999999999999999';
-    await pages[owner].evaluate((replica) => engine.store.transact((device) => { device.activeReplica.meta.replica = replica; }), replica);
+    await pages[owner].evaluate(async () => {
+      connect(false);
+      window.account = 'A';
+      await signIn(engine, 'A');
+    });
+    await pages[survivor].waitForFunction(() => engine.getSnapshot().state === 'bound');
+    const previous = await pages[survivor].evaluate(() => { events.length = 0; return engine.getSnapshot().replica; });
+    const replica = await pages[owner].evaluate(async () => {
+      window.muted = true;
+      await engine.finishSignOut({ choice: 'keep' });
+      return engine.getSnapshot().replica;
+    });
+    assert.notEqual(replica, previous);
     await crashRenderer(pages[owner]);
-    await pages[survivor].waitForFunction((replica) => engine.leader && engine.activeReplica() === replica, replica);
+    await pages[survivor].waitForFunction((replica) => engine.leader && engine.getSnapshot().replica === replica, replica);
     assert.deepEqual(await pages[survivor].evaluate(() => events), [{ event: 'activeReplicaChanged', previous, replica }]);
-    assert.equal(await pages[survivor].evaluate(() => engine.getSnapshot().replica), replica);
     await pages[owner].close();
   } finally { await context.close(); }
 });
@@ -376,18 +447,19 @@ test('Chromium: a replica transition committed before a leader crash is announce
 test('Chromium: a delayed hello cannot reverse another tab\'s Cancel of the sign-in', async () => {
   const context = await freshContext();
   try {
-    const [delayed, owner] = await Promise.all([open(context, 'peer-cancel'), open(context, 'peer-cancel')]);
-    await Promise.all([delayed, owner].map(accountTransport));
+    const [delayed, owner] = await Promise.all([open(context, 'peer-cancel', { account: 'A' }), open(context, 'peer-cancel', { account: 'A' })]);
+    await Promise.all([delayed, owner].map((page) => page.evaluate(() => connect(false))));
     await gesture(delayed, 'card0001');
     await delayed.evaluate(() => {
-      engine.transport.request = () => new Promise((resolve) => { window.resolveHello = resolve; });
+      const answers = serve;
+      serve = (endpoint) => new Promise((resolve) => { window.resolveHello = () => resolve(answers(endpoint)); });
       window.pendingSignIn = signIn(engine, 'A');
     });
     await delayed.waitForFunction(() => Boolean(window.resolveHello));
-    assert.equal(await owner.evaluate(async () => { await engine.refresh(); return engine.cancelSignIn(engine.device.meta.session.id); }), true);
-    const result = await delayed.evaluate(async () => { resolveHello(hello()); return pendingSignIn; });
+    assert.equal(await owner.evaluate(async () => { await engine.refresh(); return engine.cancelSignIn(engine.knownSession()); }), true);
+    const result = await delayed.evaluate(async () => { resolveHello(); return pendingSignIn; });
     assert.deepEqual(result, { complete: false, superseded: true });
-    assert.equal(await delayed.evaluate(async () => (await engine.store.read()).device.activeReplica.meta.state), 'anon');
+    assert.equal(await delayed.evaluate(async () => (await device()).activeReplica.meta.state), 'anon');
     await owner.evaluate(() => engine.close());
     const reloaded = await open(context, 'peer-cancel');
     assert.equal(await reloaded.evaluate(() => engine.getSnapshot().state), 'anon');
@@ -402,26 +474,29 @@ test('Chromium: a follower sign-out pauses numbering across leader handoff, Canc
     await pages[owner].evaluate(() => engine.beginSignOut());
     await pages[first].waitForFunction(() => engine.signingOut);
     await pages[owner].evaluate(() => engine.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0001', f: { title: 'private' } }]));
-    await pages[first].evaluate(async () => { engine.setOnline(true); await engine.send(); });
-    assert.equal(await pages[first].evaluate(() => sentRequests.filter((request) => request.endpoint === 'push').length), 0);
+    // The leader back on line says its hello, and sends nothing after it.
+    await pages[first].evaluate(() => connect(true));
+    await pages[first].waitForFunction(() => requests.some(({ endpoint }) => endpoint === 'hello'));
+    assert.equal(await pushes(pages[first]), 0);
     await pages[first].close();
     await pages[owner].waitForFunction(() => engine.leader);
-    await pages[owner].evaluate(async () => { engine.setOnline(true); await engine.send(); });
-    assert.equal(await pages[owner].evaluate(() => sentRequests.filter((request) => request.endpoint === 'push').length), 0);
-    assert.equal(await pages[owner].evaluate(() => engine.device.activeReplica.outbox[0].n), undefined);
+    await pages[owner].evaluate(() => connect(true));
+    await pages[owner].waitForFunction(() => requests.some(({ endpoint }) => endpoint === 'hello'));
+    assert.equal(await pushes(pages[owner]), 0);
+    assert.equal(await pages[owner].evaluate(async () => (await device()).activeReplica.outbox[0].n), undefined);
     await pages[owner].evaluate(() => engine.cancelSignOut());
-    await pages[owner].waitForFunction(() => sentRequests.some((request) => request.endpoint === 'push'));
+    await pages[owner].waitForFunction(() => requests.some(({ endpoint }) => endpoint === 'push'));
 
-    const follower = await open(context, 'shared-signout');
-    await accountTransport(follower);
+    const follower = await open(context, 'shared-signout', { account: 'A' });
+    await follower.evaluate(() => connect(false));
     await follower.waitForFunction(() => !engine.leader && engine.getSnapshot().state === 'bound');
     await follower.evaluate(() => engine.beginSignOut());
     await pages[owner].waitForFunction(() => engine.signingOut);
     await follower.evaluate(() => engine.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0002', f: { title: 'private' } }]));
-    const before = await pages[owner].evaluate(() => sentRequests.filter((request) => request.endpoint === 'push').length);
+    const before = await pushes(pages[owner]);
     await crashRenderer(follower);
-    await pages[owner].waitForFunction((before) => !engine.signingOut && sentRequests.filter((request) => request.endpoint === 'push').length > before, before);
-    assert.equal(await pages[owner].evaluate(async () => (await engine.store.read()).device.meta.signOut), undefined);
+    await pages[owner].waitForFunction((before) => !engine.signingOut && requests.filter(({ endpoint }) => endpoint === 'push').length > before, before);
+    assert.equal(await pages[owner].evaluate(async () => (await device()).meta.signOut), undefined);
     await follower.close();
   } finally { await context.close(); }
 });
@@ -429,24 +504,37 @@ test('Chromium: a follower sign-out pauses numbering across leader handoff, Canc
 test('Chromium: an idle leader recovers a committed outbox after writer crash without broadcasts and respects retry floors', async () => {
   const context = await freshContext();
   try {
-    const pages = await signedTabs(context, 'durable-outbox-reconcile');
-    const first = await leader(pages), writer = 1 - first;
-    await pages[first].evaluate(async () => { engine.setOnline(true); await engine.send(); });
-    await pages[first].waitForFunction(() => !engine.sending);
-    const floor = await pages[writer].evaluate(async () => {
-      const floor = Date.now() + 2200;
-      engine.coordination.post = () => {};
-      await engine.write(null, (device) => { device.activeReplica.meta.pushRetryAt = floor; });
-      await engine.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0001', f: { title: 'private' } }]);
-      return floor;
+    const hour = 3_600_000, floor = Date.now() + hour;
+    const seeded = { state: 'bound', account: 'A', serverEpoch: 'ep-1', pushRetryAt: floor };
+    const idle = await open(context, 'durable-outbox-reconcile', { account: 'A', seeded });
+    await idle.waitForFunction(() => engine.leader);
+    const writer = await open(context, 'durable-outbox-reconcile', { account: 'A' });
+    await writer.evaluate(() => {
+      window.muted = true;
+      return engine.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0001', f: { title: 'private' } }]);
     });
-    await crashRenderer(pages[writer]);
-    await pages[first].waitForFunction(() => sentRequests.some((request) => request.endpoint === 'push'));
-    const pushes = await pages[first].evaluate(() => sentRequests.filter((request) => request.endpoint === 'push'));
-    assert.equal(pushes.length, 1);
-    assert.ok(pushes[0].at >= floor, `push ${pushes[0].at} preceded retry floor ${floor}`);
-    assert.equal(pushes[0].intents[0].d[0].id, 'card0001');
-    await pages[writer].close();
+    await crashRenderer(writer);
+
+    // A wait that ends in vain says what the leader knew.
+    const reaches = (condition, arg) => idle.waitForFunction(condition, arg).catch(async (error) => {
+      const known = await idle.evaluate(() => ({ leader: engine.leader, outbox: observation.getSnapshot().outbox, requests: requests.map(({ endpoint }) => endpoint),
+        reads: storage.transactions.length, busy: storage.busy, visibility: document.visibilityState, steps, failures }));
+      throw new Error(`the idle leader never came to it: ${JSON.stringify(known)}`, { cause: error });
+    });
+
+    // The leader finds the work by itself, and looks at the store once more without a push.
+    await reaches(() => observation.getSnapshot().outbox.ready === 1);
+    const looked = await idle.evaluate(() => storage.transactions.length);
+    await reaches((looked) => storage.transactions.length > looked, looked);
+    assert.equal(await pushes(idle), 0);
+
+    await idle.evaluate((hour) => { window.ahead = hour; }, hour);
+    await reaches(() => requests.some(({ endpoint }) => endpoint === 'push'));
+    const sent = await idle.evaluate(() => requests.filter(({ endpoint }) => endpoint === 'push'));
+    assert.equal(sent.length, 1);
+    assert.ok(sent[0].at >= floor, `push ${sent[0].at} preceded retry floor ${floor}`);
+    assert.equal(sent[0].intents[0].d[0].id, 'card0001');
+    await writer.close();
   } finally { await context.close(); }
 });
 
@@ -454,26 +542,22 @@ test('Chromium: a durable commit resolves when versionchange closes IndexedDB be
   const context = await freshContext();
   try {
     const writer = await open(context, 'commit-versionchange');
-    // The tab leads before the hook below: its lead reads the replica as the lock is granted, which the engine's start does
-    // not wait for, and that read would take the hook and close the store under the lead.
     await writer.waitForFunction(() => engine.leader, null, { timeout: 10_000 });
     const reloaded = writer.waitForEvent('load', { timeout: 15_000 });
     // A step that fails before the reload closes the page under this wait, whose rejection must not stand in for that failure.
     reloaded.catch(() => {});
-    const result = await writer.evaluate(async () => {
-      const refresh = engine.refresh.bind(engine);
-      engine.refresh = async (...args) => {
-        engine.store.database.onversionchange();
-        return refresh(...args);
-      };
-      return engine.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0001', f: { title: 'private' } }], { hold: true });
+    await writer.evaluate(() => {
+      window.committed = storage.hold('readwrite', 1);
+      window.committing = engine.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0001', f: { title: 'private' } }], { hold: true });
     });
+    await writer.waitForFunction(() => committed.waiting === 1);
+    const reader = await open(context, 'commit-versionchange', { newer: true });
+    const result = await writer.evaluate(() => { committed.release(); return committing; });
     assert.equal(result.localIds.length, 1);
     assert.deepEqual(await writer.evaluate(() => ({ failures, upgradeRequired: engine.getSnapshot().upgradeRequired })), { failures: [], upgradeRequired: true });
     await reloaded;
-    const reader = await open(context, 'commit-versionchange');
     assert.equal(await reader.evaluate(() => observation.getSnapshot().drawn[0].id), 'card0001');
-    assert.equal(await reader.evaluate(() => engine.device.activeReplica.outbox[0].localId), result.localIds[0]);
+    assert.equal(await reader.evaluate(async () => (await device()).activeReplica.outbox[0].localId), result.localIds[0]);
   } finally { await context.close(); }
 });
 
@@ -496,7 +580,7 @@ test('Chromium: a newer store version leads at once over older tabs, which reloa
     await newer.waitForFunction(() => engine.leader, null, { timeout: 10_000 });
     // The older tabs let go of their locks as their stores close, each in its own task: wait out that turn, not longer.
     const { store, replica, locks } = await newer.evaluate(async () => {
-      const store = engine.store.version, replica = engine.activeReplica();
+      const store = options.store.version, { replica } = engine.getSnapshot();
       const expected = [`wm-sync/superseded@${store}:${replica}`, `wm-tab/superseded@${store}`].join();
       const held = async () => (await navigator.locks.query()).held.map(({ name }) => name).filter((name) => name.startsWith('wm-')).sort();
       for (const deadline = performance.now() + 2000; (await held()).join() !== expected && performance.now() < deadline;) {
@@ -530,31 +614,28 @@ test('Chromium: a newer store version leads at once over older tabs, which reloa
 test('Chromium: a persisted 426 blocks hello after a missed broadcast and reload, and a new build may retry', async () => {
   const context = await freshContext();
   try {
-    const [source, peer] = await Promise.all([open(context, 'persisted-upgrade'), open(context, 'persisted-upgrade')]);
+    const [source, peer] = await Promise.all([open(context, 'persisted-upgrade', { account: 'A' }), open(context, 'persisted-upgrade', { account: 'A' })]);
     await gesture(source, 'card0001');
-    await Promise.all([accountTransport(source), accountTransport(peer)]);
+    await Promise.all([source, peer].map((page) => page.evaluate(() => connect(false))));
     await source.evaluate(() => {
-      engine.coordination.post = () => {};
-      engine.transport.request = async () => answer({ status: 426 });
+      window.muted = true;
+      serve = () => answer(426);
     });
     assert.deepEqual(await source.evaluate(() => signIn(engine, 'A')), { complete: false, upgradeRequired: true });
     const peerResult = await peer.evaluate(() => signIn(engine, 'A'));
     assert.deepEqual(peerResult, { complete: false, upgradeRequired: true });
-    assert.equal(await peer.evaluate(() => sentRequests.length), 0);
+    assert.deepEqual(await peer.evaluate(() => requests), []);
     await peer.evaluate(() => engine.close());
-    const reloaded = await open(context, 'persisted-upgrade');
+    const reloaded = await open(context, 'persisted-upgrade', { account: 'A' });
     assert.equal(await reloaded.evaluate(() => engine.getSnapshot().upgradeRequired), true);
-    await accountTransport(reloaded);
     assert.deepEqual(await reloaded.evaluate(() => signIn(engine, 'A')), { complete: false, upgradeRequired: true });
-    assert.equal(await reloaded.evaluate(() => sentRequests.length), 0);
+    assert.deepEqual(await reloaded.evaluate(() => requests), []);
     const upgraded = await reloaded.evaluate(async () => {
-      const Constructor = engine.constructor, registry = engine.registry, transport = engine.transport;
       engine.close();
-      window.engine = await Constructor.open({ storeName: engine.store.name, appVersion: '2', registry, transport,
-        telemetry: { event() {}, failure() {} } });
+      window.engine = await openEngine({ ...options, appVersion: '2' });
       return signIn(engine, 'A');
     });
     assert.equal(upgraded.complete, true);
-    assert.equal(await reloaded.evaluate(() => sentRequests.filter((request) => request.endpoint === 'hello').length), 1);
+    assert.equal(await reloaded.evaluate(() => requests.filter(({ endpoint }) => endpoint === 'hello').length), 1);
   } finally { await context.close(); }
 });

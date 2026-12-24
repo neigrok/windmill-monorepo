@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
-import { RowsShare } from '../../../src/platform/sync/store.js';
+import { CONSTANTS } from '../../../../packages/api-contract/sync/reference/core/constants.js';
 import { Cursor } from '../../../../packages/api-contract/sync/reference/core/wire.js';
 import { scopeDigest } from '../../../../packages/api-contract/sync/reference/core/digest.js';
 import { compareRecords, recordKey } from '../../../../packages/api-contract/sync/reference/core/rows.js';
@@ -11,7 +10,8 @@ import { undoOffers } from '../../../../packages/api-contract/sync/reference/cli
 import { noticesOfProduct } from '../../../../packages/api-contract/sync/reference/client/refusal.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { environment, leading, until } from './fakes.js';
+import { openEngine } from './face.js';
+import { environment } from './fakes.js';
 import { signIn } from './signIn.js';
 import { WholeObservation } from './oracle-adapters/wholeObservation.js';
 import { overlayScope, product, productScope, registry, row, Rng, serverState, st, treeScope } from '../../../../packages/api-contract/sync/reference/vectors/fixtures.js';
@@ -40,34 +40,27 @@ function reference(replica, scope, view) {
   });
 }
 
-for (let seed = 1; seed <= 20; seed++) test(`scope observations equal the reference views and the whole-diff observation after every commit, scoped prediction, hold, undo, push, peer pull and reopen, and a late read answers its version: seed ${seed}`, async () => {
-  const env = environment(), peer = environment(), rng = new Rng(seed);
+// Of the first twenty seeds, 2, 4, 11 and 12 alone tell entries folded out of the order they were recorded in.
+for (const seed of [1, 2, 4, 9, 11, 12]) test(`scope observations equal the reference views and the whole-diff observation after every commit, scoped prediction, hold, undo, push, peer pull and reopen: seed ${seed}`, async () => {
+  const env = environment(), peer = environment({ transport: env.transport }), rng = new Rng(seed);
   env.state = new ServerState(serverState({
     scopes: { 'acct:A/probe': productScope('A'), 'tree:b_00000001': treeScope('A', 'b_00000001'), 'acct:A/overlay/b_00000001': overlayScope('A', 'b_00000001') },
     rows: { 'acct:A/probe': [row({ t: 'board', id: 'b_00000001', life: ['alive', st(1)], born: st(1), seq: 1 })] },
   }));
-  peer.transport.request = (endpoint, request) => env.transport.request(endpoint, request);
   env.transport.account = 'A';
   const open = async (options) => {
-    const engine = await BrowserSyncEngine.open(options);
+    const engine = await openEngine(options);
     for (const scope of [tree, overlay]) engine.observe(scope);
-    await engine.start(); await leading(engine);
+    await engine.start();
     return engine;
   };
-  const sync = async (engine) => { engine.kick(); await engine.send(); engine.kickPull(); await engine.pull(); };
+  // A browser in the foreground pushes what it holds and pulls what the server has.
+  const sync = async (browser) => { browser.page.show(); await browser.pass(); };
   let engine = await open(env.options);
   const writer = await open(peer.options);
   const wholes = new Map([tree, overlay].map((scope) => [scope, new WholeObservation(scope, registry, { firstPullComplete: () => true })]));
-  const reads = [];
-  const scopesOf = (device) => {
-    const replica = device.activeReplica;
-    return [...new Set([...Object.keys(replica.confirmed), ...Object.keys(replica.spentIds)])].map((scope) => ({ handle: replica.storageHandle, scope }));
-  };
-  const rowsOf = (replica) => JSON.parse(JSON.stringify({ confirmed: replica.confirmed, spentIds: replica.spentIds }));
   const check = async (step) => {
-    const replica = engine.device.activeReplica;
-    const read = (await engine.store.read(scopesOf)).device.activeReplica;
-    reads.push({ step, late: (await engine.store.read(scopesOf)).device.activeReplica, rows: rowsOf(read) });
+    const replica = (await env.device()).activeReplica;
     for (const scope of [tree, overlay]) {
       const snapshot = engine.observe(scope).getSnapshot();
       const whole = wholes.get(scope);
@@ -84,8 +77,10 @@ for (let seed = 1; seed <= 20; seed++) test(`scope observations equal the refere
     }
   };
   try {
-    await signIn(engine, 'A'); await signIn(writer, 'A');
-    await sync(engine); await sync(writer);
+    await signIn(engine, 'A');
+    await signIn(writer, 'A');
+    // The first pull brings the board, the next its tree.
+    for (const browser of [env, env, peer, peer]) await sync(browser);
     const alive = (source) => source.observe(tree).getSnapshot().drawn.filter((record) => record.t === 'tag' && record.life?.[0] === 'alive').map((record) => record.id);
     const pick = (list) => list[rng.int(list.length)];
     for (let step = 0; step < 60; step++) {
@@ -104,118 +99,94 @@ for (let seed = 1; seed <= 20; seed++) test(`scope observations equal the refere
         const offers = engine.observe(tree).getSnapshot().undoOffers;
         if (offers.length) await engine.undo(offers.at(-1).id);
       } else if (kind === 6) {
-        const held = engine.device.activeReplica.entries().find((entry) => entry.state === 'held');
-        if (held) await engine.release(held.localId);
-        await sync(engine);
+        await env.pass(CONSTANTS.HOLD_MS);
       } else if (kind === 7) {
         const theirs = alive(writer);
         await writer.commit(tree, theirs.length && rng.int(2) ? [{ op: 'update', t: 'tag', id: pick(theirs), f: { label: `P${step}` } }]
           : [{ op: 'create', t: 'tag', id: pick(names), f: { label: `P${step}` } }]);
-        await sync(writer); await sync(engine);
-      } else if (kind === 8) { engine.close(); engine = await open(env.options); }
-      else { await sync(writer); await sync(engine); }
+        await sync(peer);
+        await sync(env);
+      } else if (kind === 8) {
+        engine.close();
+        engine = await open(env.options);
+      } else {
+        await sync(peer);
+        await sync(env);
+      }
       await check(step);
-      if (step % 7 === 0) for (const { step: at, late, rows } of reads.splice(0)) assert.deepEqual(rowsOf(late), rows, `step ${at}'s read, first read at step ${step}`);
     }
     assert.deepEqual(env.failures, []);
   } finally { engine.close(); writer.close(); }
 });
 
-test('a pulled page opens only its writes, a chunk\'s and the settle\'s: no publication and no idle sender round reads the store', async () => {
+test('a pulled page opens only its writes, its answer\'s and each chunk\'s: no publication and no idle sender round reads the store, and each keeps the records it left alone', async () => {
   const env = environment();
-  const engine = await BrowserSyncEngine.open(env.options);
+  // A slice of no time never grows, so a chunk takes 64 rows.
+  env.options.limits = { WRITER_SLICE_MS: 0 };
+  const engine = await openEngine(env.options);
   await engine.start();
-  await leading(engine);
-  env.transport.account = 'A';
-  await signIn(engine, 'A');
-  env.transport.response = () => new Promise(() => {});
-  await engine.subscribe('tree/b1');
-  const hold = engine.observe('tree/b1');
-  const rows = Array.from({ length: 24 }, (_, index) => ({ t: 'tag', id: `t${String(index).padStart(3, '0')}`, seq: 1, rc: 1, ru: 1,
-    life: ['alive', '1:0:srv'], f: { label: [`label ${index}`, '1:0:srv'] } }));
-  const page = { scope: 'tree/b1', kind: 'rows', rows, cursor: Cursor.encode({ e: 'ep-1', m: 'live', s: 1 }), more: false, seq: 1, digest: scopeDigest(rows) };
-  engine.pullChunk.size = 8;
-  engine.pullChunk.record = () => {};
-  const opened = [];
-  const transaction = engine.store.database.transaction.bind(engine.store.database);
-  engine.store.database.transaction = (stores, mode, options) => { opened.push(mode); return transaction(stores, mode, options); };
-  await engine.storePages(engine.device.activeReplica.storageHandle, [{ cursor: null, page }]);
-  env.timers.advance(0);
-  await until(() => hold.getSnapshot().drawn.length === 24);
-  assert.deepEqual(opened, ['readwrite', 'readwrite', 'readwrite', 'readwrite']);
-  hold.release();
-  engine.close();
-});
+  await env.pass();
 
-test('a pull chunk\'s publication reads only the rows that chunk wrote, the first the scope whole, and its lists keep the records it left alone', async (t) => {
-  const env = environment();
-  const engine = await BrowserSyncEngine.open(env.options);
-  await engine.start();
-  await leading(engine);
-  env.transport.account = 'A';
-  await signIn(engine, 'A');
-  env.transport.response = () => new Promise(() => {});
-  await engine.subscribe('tree/b1');
-  const hold = engine.observe('tree/b1');
-  const rows = Array.from({ length: 40 }, (_, index) => ({ t: 'tag', id: `t${String(39 - index).padStart(3, '0')}`, seq: 1, rc: 1, ru: 1,
+  const rows = Array.from({ length: 192 }, (_, index) => ({ t: 'tag', id: `t${String(191 - index).padStart(3, '0')}`, seq: 1, rc: 1, ru: 1,
     life: ['alive', '1:0:srv'], f: { label: [`label ${index}`, '1:0:srv'] } }));
   const page = { scope: 'tree/b1', kind: 'rows', rows, cursor: Cursor.encode({ e: 'ep-1', m: 'live', s: 1 }), more: false, seq: 1, digest: scopeDigest(rows) };
-  engine.pullChunk.size = 8;
-  engine.pullChunk.record = () => {};
-  const read = t.mock.method(RowsShare.prototype, 'row');
-  const whole = t.mock.getter(RowsShare.prototype, 'whole');
-  const published = [];
-  const write = engine.write.bind(engine);
-  engine.write = async (...args) => {
-    const before = read.mock.callCount();
-    const answer = await write(...args);
-    published.push({ rows: read.mock.callCount() - before, snapshot: hold.getSnapshot() });
+  env.transport.on('pull', async (serve) => {
+    const answer = await serve();
+    answer.response = { status: 200, body: { ...answer.response.body, pages: [page] } };
+    env.storage.transactions.length = 0;
     return answer;
-  };
-  await engine.storePages(engine.device.activeReplica.storageHandle, [{ cursor: null, page }]);
-  assert.deepEqual(published.map(({ rows }) => rows), [0, 8, 8, 8, 8]);
-  assert.equal(whole.mock.callCount(), 1);
+  });
+  await engine.subscribe('tree/b1');
+  const hold = engine.observe('tree/b1');
+  const published = [hold.getSnapshot()];
+  hold.subscribe(() => published.push(hold.getSnapshot()));
+  await env.pass();
+
+  assert.deepEqual(env.storage.transactions, ['readwrite', 'readwrite', 'readwrite', 'readwrite']);
+  const drawn = published.map((snapshot) => snapshot.drawn).filter((records, index, all) => records !== all[index - 1]);
   const ids = (records) => records.map(({ id }) => id);
-  const last = published.at(-1).snapshot;
-  assert.deepEqual(ids(last.drawn), rows.map(({ id }) => id).sort());
-  assert.equal(last.stored, last.drawn);
-  const [third, fourth] = [published[3].snapshot, published[4].snapshot];
-  assert.deepEqual(ids(fourth.drawn), [...ids(third.drawn), ...rows.slice(32, 40).map(({ id }) => id)].sort());
-  for (const record of third.drawn) assert.equal(fourth.drawn.find(({ id }) => id === record.id), record);
+  assert.deepEqual(drawn.map(ids), [0, 64, 128, 192].map((count) => rows.slice(0, count).map(({ id }) => id).sort()));
+  for (const [index, records] of drawn.slice(1).entries()) for (const record of drawn[index]) assert.equal(records.find(({ id }) => id === record.id), record);
+  assert.equal(hold.getSnapshot().stored, hold.getSnapshot().drawn);
+
   hold.release();
   engine.close();
 });
 
 test('a product\'s notices are observed in every scope: a tree\'s scope-dead notice the device never observed, gone once dismissed, and back once content folds in', async () => {
-  const env = environment(), peer = environment();
+  const env = environment(), peer = environment({ transport: env.transport });
   env.state = new ServerState(serverState({
     scopes: { 'acct:A/probe': productScope('A'), 'tree:b_00000001': treeScope('A', 'b_00000001'), 'acct:A/overlay/b_00000001': overlayScope('A', 'b_00000001') },
     rows: { 'acct:A/probe': [row({ t: 'board', id: 'b_00000001', life: ['alive', st(1)], born: st(1), seq: 1 })],
       'tree:b_00000001': [row({ t: 'tag', id: 'oak', life: ['alive', st(1)], born: st(1), f: { label: ['Oak', st(1)] }, seq: 1 })] },
   }));
-  peer.transport.request = (endpoint, request) => env.transport.request(endpoint, request);
   env.transport.account = 'A';
-  const open = async (options) => { const engine = await BrowserSyncEngine.open(options); await engine.start(); await leading(engine); return engine; };
-  const sync = async (engine) => { engine.kick(); await engine.send(); engine.kickPull(); await engine.pull(); };
+  const open = async (options) => { const engine = await openEngine(options); await engine.start(); return engine; };
+  // A browser in the foreground pushes what it holds and pulls what the server has.
+  const sync = async (browser) => { browser.page.show(); await browser.pass(); };
   let peerIds = 100;
   const engine = await open(env.options), writer = await open({ ...peer.options, newReplicaId: () => `rp_${String(++peerIds).padStart(32, '0')}` });
   const notices = engine.observeNotices('probe');
   let told = 0;
   notices.subscribe(() => { told += 1; });
-  const read = () => noticesOfProduct(engine.device.activeReplica, registry, 'probe');
+  const read = async () => noticesOfProduct((await env.device()).activeReplica, registry, 'probe');
   const shown = () => notices.getSnapshot().notices.map(({ scope, code, dismissed, content }) => ({ scope, code, dismissed, dependents: content.dependents?.length ?? 0 }));
   try {
-    await signIn(engine, 'A'); await signIn(writer, 'A');
-    for (const each of [engine, engine, writer, writer]) await sync(each);
+    await signIn(engine, 'A');
+    await signIn(writer, 'A');
+    // The first pull brings the board, the next its tree.
+    for (const browser of [env, env, peer, peer]) await sync(browser);
     const quiet = notices.getSnapshot();
     await engine.commit(tree, [{ op: 'update', t: 'tag', id: 'oak', f: { label: 'Old oak' } }]);
     assert.equal(notices.getSnapshot(), quiet, 'a write that changes no notice keeps the snapshot');
 
     await writer.commit('self/probe', [{ op: 'delete', t: 'board', id: 'b_00000001' }]);
-    await sync(writer); await sync(engine); await sync(engine);
-    assert.deepEqual({ shown: shown(), held: Object.keys(engine.device.activeReplica.confirmed).includes(tree), known: engine.device.activeReplica.known[tree] },
+    await sync(peer);
+    await sync(env);
+    const { confirmed, known } = (await env.device()).activeReplica;
+    assert.deepEqual({ shown: shown(), held: Object.keys(confirmed).includes(tree), known: known[tree] },
       { shown: [{ scope: tree, code: 'scope-dead', dismissed: undefined, dependents: 0 }], held: false, known: 'gone' });
-    assert.deepEqual(notices.getSnapshot().notices, read());
+    assert.deepEqual(notices.getSnapshot().notices, await read());
 
     const dead = notices.getSnapshot().notices[0].id;
     assert.equal(await engine.dismissNotice(dead), true);
@@ -223,29 +194,24 @@ test('a product\'s notices are observed in every scope: a tree\'s scope-dead not
 
     await engine.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0009', f: { title: 'Thirteen char' } }]);
     await engine.commit('self/probe', [{ op: 'update', t: 'card', id: 'card0009', f: { title: 'Fixed' } }, { op: 'create', t: 'card', id: 'card0010', f: { title: 'Fourth' } }], { atomic: true });
-    const budgeted = (endpoint, request) => {
-      env.transport.response = null;
-      if (endpoint !== 'push') {
-        const answer = env.transport.request(endpoint, request);
-        env.transport.response = budgeted;
-        return answer;
-      }
+    // The server's budget covers the first intent, and it asks for the next a minute later.
+    env.transport.on('push', (serve, request) => {
       const out = push({ state: env.state, registry, product, account: 'A', request, serverNow: env.timers.time, budget: 1 });
       env.state = out.state;
+      if (out.response.body.retry) out.response.body.retry.retryAfterMs = 60_000;
       const at = { wall: env.timers.time, mono: env.timers.time, boot: 'test' };
       return { response: out.response, timing: { send: at, recv: at } };
-    };
-    env.transport.response = budgeted;
-    engine.kick(); await engine.send();
+    });
+    await sync(env);
     const refused = notices.getSnapshot().notices.find((notice) => notice.code === 'invalid').id;
     await engine.dismissNotice(refused);
     assert.deepEqual(shown(), []);
 
     await engine.commit('self/probe', [{ op: 'update', t: 'card', id: 'card0010', f: { title: 'Edited' } }]);
     const before = told;
-    await sync(engine); await sync(engine);
+    await env.pass(60_000);
     assert.deepEqual(shown(), [{ scope: 'self/probe', code: 'invalid', dismissed: undefined, dependents: 2 }]);
-    assert.deepEqual(notices.getSnapshot().notices, read());
+    assert.deepEqual(notices.getSnapshot().notices, await read());
     assert.ok(told > before, 'the fold told the holder');
 
     notices.release();

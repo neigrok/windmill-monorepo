@@ -114,7 +114,7 @@ export class BrowserSyncEngine {
     draw = secureDraw, limits = CONSTANTS, appVersion = import.meta.env?.VITE_RELEASE ?? '1', liveHint = () => false,
     pendingDeviceWork = () => [], adoptDeviceRows = () => undefined, rewriteDeviceValue = (product, key, value) => value,
     renameDeviceKey = (product, key) => key, mergeDeviceRow = (product, key, kept) => kept, onPushResult = () => {},
-    endSession, base, storeName }) {
+    endSession, base, storeName, boot = crypto.randomUUID() }) {
     // The products its `registry` carries to the web, in the registry's order (engine.md §7.9).
     this.products = Object.keys(registry.products).filter((product) => registry.products[product].surfaces.includes('web'));
     Object.assign(this, { registry, navigator, document, window, timers, now, monotonic,
@@ -124,8 +124,7 @@ export class BrowserSyncEngine {
     this.limits = { ...CONSTANTS, ...limits };
     this.telemetry = syncTelemetry({ ...telemetry, rails: storeName.rails });
     this.actor = newActor();
-    this.boot = crypto.randomUUID();
-    this.reading = () => ({ wall: Math.floor(now()), mono: monotonic(), boot: this.boot });
+    this.reading = () => ({ wall: Math.floor(now()), mono: monotonic(), boot });
     this.transport = transport ?? new HttpTransport({ schema: registry.version, base, reading: this.reading, timers, limits: this.limits,
       scopedCommands: [...registry.commands.values()].filter((command) => command.scopedEffects).map((command) => command.name) });
     this.leadershipOptions = leadership;

@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
-import { nextPush } from '../../../../../packages/api-contract/sync/reference/client/sender.js';
 import { isVisible } from '../../../../../packages/api-contract/sync/reference/core/rows.js';
 import { registry } from '../../../../src/products/gym/registry.js';
+import { openEngine } from '../face.js';
 import { environment } from '../fakes.js';
 
 const scope = 'self/gym';
@@ -11,41 +10,51 @@ const stamp = '1:0:srv';
 const record = (t, id, fields, v) => ({ t, id, seq: 1, rc: 100, ru: 200, born: stamp,
   life: ['alive', stamp], f: Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, [value, stamp]])), ...(v ? { v } : {}) });
 
-async function seed(engine, scope, rows) {
-  await engine.write(null, (device) => {
-    Object.assign(device.activeReplica.meta, { state: 'bound', account: 'A', serverEpoch: 'ep-1' });
-    for (const row of rows) device.activeReplica.putConfirmed(scope, row);
-  }, [scope]);
+// A device of A's, which pulled `rows` of `scope`.
+function seeded(env, scope, rows) {
+  const device = env.fresh({ state: 'bound', account: 'A', serverEpoch: 'ep-1' });
+  for (const row of rows) device.activeReplica.putConfirmed(scope, row);
+  return device;
 }
 
-async function reply(engine, result) {
-  const handle = engine.device.activeReplica.storageHandle;
-  const request = await engine.write(null, (device, context) => nextPush(device.activeReplica, context, { limit: 1 }));
+// `engine` starts on a connection where the server answers A and no pull.
+async function connect(env, engine) {
+  env.transport.account = 'A';
+  env.transport.registry = env.options.registry;
+  env.transport.on('pull', () => null);
+  await engine.start();
+  await env.pass();
+}
+
+const pushes = (env) => env.requests.filter(({ endpoint }) => endpoint === 'push').map(({ request }) => request);
+
+// `engine` pushes one intent, which the server answers `result`, and hears nothing more from it.
+async function reply(env, engine, result) {
+  env.transport.on('push', () => {
+    env.transport.on('hello', () => null);
+    const now = { wall: 1000, mono: 1000, boot: 'test' };
+    return { response: { status: 200, body: { as: 'A', epoch: 'ep-1', serverTime: 1000, lastN: 1, results: [{ n: 1, ...result }] } },
+      timing: { send: now, recv: now } };
+  });
+  await connect(env, engine);
+
+  const [request, ...more] = pushes(env);
+  assert.equal(more.length, 0);
   assert.equal(request.intents.length, 1);
   assert.equal(request.intents[0].predict, undefined);
-  await engine.pushResults(handle, request, { status: 200, body: { as: 'A', epoch: 'ep-1', serverTime: 1000, lastN: 1,
-    results: [{ n: 1, ...result }] } }, {
-    send: { wall: 1000, mono: 1000, boot: 'test' }, recv: { wall: 1000, mono: 1000, boot: 'test' },
-  });
+  return request;
 }
 
 test('persisted browser command predictions show assigned serials and deaths, and a refusal restores confirmed rows', async () => {
   const env = environment();
-  const options = { ...env.options, registry };
-  let engine = await BrowserSyncEngine.open(options);
+  env.options.registry = registry;
+  await env.seed(seeded(env, scope, [
+    record('session', 'session0001', { startedAt: 100, finishedAt: 200 }),
+    record('set', 'set00000001', { sessionId: 'session0001', exerciseId: 'bench-press', weightKg: 80, reps: 5, completedAt: 150 }, { setNumber: 1 }),
+    record('set', 'set00000002', { sessionId: 'session0001', exerciseId: 'bench-press', weightKg: 85, reps: 5, completedAt: 160 }, { setNumber: 2 }),
+  ]));
+  let engine = await openEngine(env.options);
   try {
-    engine.observe(scope);
-    const confirmed = [
-      record('session', 'session0001', { startedAt: 100, finishedAt: 200 }),
-      record('set', 'set00000001', { sessionId: 'session0001', exerciseId: 'bench-press', weightKg: 80, reps: 5, completedAt: 150 }, { setNumber: 1 }),
-      record('set', 'set00000002', { sessionId: 'session0001', exerciseId: 'bench-press', weightKg: 85, reps: 5, completedAt: 160 }, { setNumber: 2 }),
-    ];
-    await engine.write(null, (device) => {
-      device.activeReplica.meta.state = 'bound';
-      device.activeReplica.meta.account = 'A';
-      device.activeReplica.meta.serverEpoch = 'ep-1';
-      for (const row of confirmed) device.activeReplica.putConfirmed(scope, row);
-    }, [scope]);
     const result = await engine.commit(scope, [], { cmd: { name: 'gym.correctSession', args: {} }, predict: [
       { op: 'update', t: 'set', id: 'set00000001', v: { setNumber: 3 } },
       { op: 'delete', t: 'set', id: 'set00000002' },
@@ -56,20 +65,14 @@ test('persisted browser command predictions show assigned serials and deaths, an
     assert.equal(predicted.find((row) => row.id === 'set00000002').life[0], 'dead');
     assert.equal(isVisible(registry.type('set'), predicted.find((row) => row.id === 'set00000002')), false);
     assert.equal(predicted.find((row) => row.id === 'set00000003').v.setNumber, 4);
-    const entry = engine.device.activeReplica.entry(result.localIds[0]);
+    const entry = (await env.device()).activeReplica.entry(result.localIds[0]);
     assert.equal(entry.intent.d, undefined);
     assert.deepEqual(entry.intent.cmd, { name: 'gym.correctSession', args: {} });
     engine.close();
-    engine = await BrowserSyncEngine.open(options);
+    engine = await openEngine(env.options);
     assert.deepEqual(engine.observe(scope).getSnapshot().drawn, predicted);
-    const handle = engine.device.activeReplica.storageHandle;
-    const request = await engine.write(null, (device, context) => nextPush(device.activeReplica, context));
+    const request = await reply(env, engine, { s: 'refused', code: 'invalid' });
     assert.equal(request.intents[0].d, undefined);
-    assert.equal(request.intents[0].predict, undefined);
-    await engine.pushResults(handle, request, { status: 200, body: { as: 'A', epoch: 'ep-1', serverTime: 1000, lastN: 1,
-      results: [{ n: 1, s: 'refused', code: 'invalid' }] } }, {
-      send: { wall: 1000, mono: 1000, boot: 'test' }, recv: { wall: 1000, mono: 1000, boot: 'test' },
-    });
     const restored = engine.observe(scope).getSnapshot().drawn;
     assert.equal(restored.find((row) => row.id === 'set00000001').v.setNumber, 1);
     assert.equal(restored.find((row) => row.id === 'set00000002').life[0], 'alive');
@@ -78,38 +81,44 @@ test('persisted browser command predictions show assigned serials and deaths, an
 });
 
 for (const refused of [false, true]) test(`persisted applyProposal removal hides a routine through ${refused ? 'refusal and restoration' : 'acceptance before a covering pull'}`, async () => {
-  const env = environment(), options = { ...env.options, registry };
-  let engine = await BrowserSyncEngine.open(options);
+  const env = environment();
+  env.options.registry = registry;
+  await env.seed(seeded(env, scope, [record('routine', 'routine0001', { name: 'Lower', position: 0, entries: [], revision: 1, createdEntries: 0 })]));
+  let engine = await openEngine(env.options);
   try {
-    await seed(engine, scope, [record('routine', 'routine0001', { name: 'Lower', position: 0, entries: [], revision: 1, createdEntries: 0 })]);
     const before = engine.observe(scope).getSnapshot().drawn;
     const result = await engine.commit(scope, [], { cmd: { name: 'gym.applyProposal', args: { proposalId: 'proposal001' } },
       predict: [{ op: 'delete', t: 'routine', id: 'routine0001' }] });
-    const prediction = engine.device.activeReplica.entry(result.localIds[0]).predict[0];
+    const prediction = (await env.device()).activeReplica.entry(result.localIds[0]).predict[0];
     assert.deepEqual(prediction, { t: 'routine', id: 'routine0001', born: stamp, life: ['dead', result.stamp] });
     assert.deepEqual(engine.observe(scope).getSnapshot().drawn.filter((row) => isVisible(registry.type(row.t), row)), []);
-    engine.close(); engine = await BrowserSyncEngine.open(options);
+    engine.close();
+    engine = await openEngine(env.options);
     assert.deepEqual(engine.observe(scope).getSnapshot().drawn[0].life, prediction.life);
-    await reply(engine, refused ? { s: 'refused', code: 'proposal-superseded', detail: { reason: 'routine-changed' } } : { s: 'ok', seq: 2 });
+    await reply(env, engine, refused ? { s: 'refused', code: 'proposal-superseded', detail: { reason: 'routine-changed' } } : { s: 'ok', seq: 2 });
+    const { activeReplica } = await env.device();
     if (refused) {
       assert.deepEqual(engine.observe(scope).getSnapshot().drawn, before);
-      assert.deepEqual(engine.device.activeReplica.notices.map((notice) => notice.code), ['proposal-superseded']);
+      assert.deepEqual(activeReplica.notices.map((notice) => notice.code), ['proposal-superseded']);
     } else {
       assert.deepEqual(engine.observe(scope).getSnapshot().drawn[0].life, prediction.life);
-      assert.equal(engine.device.activeReplica.outbox[0].state, 'acked');
-      assert.equal(engine.device.activeReplica.confirmedRow(scope, 'routine', 'routine0001').life[0], 'alive');
+      assert.equal(activeReplica.outbox[0].state, 'acked');
+      assert.equal(activeReplica.confirmedRow(scope, 'routine', 'routine0001').life[0], 'alive');
     }
   } finally { engine.close(); }
 });
 
 for (const refused of [false, true]) for (const predictedDeletion of [false, true]) {
   test(`persisted ${predictedDeletion ? 'predicted' : 'intent'} death folds commands inheriting its life on ${refused ? 'refusal' : 'Undo'}`, async () => {
-    const env = environment(), options = env.options, scope = 'self/probe';
-    let engine = await BrowserSyncEngine.open(options);
+    const env = environment(), scope = 'self/probe';
+    // A push carries one intent, so the refusal of the first finds the two behind it unsent.
+    env.options.limits = { PUSH_MAX_INTENTS: 1 };
+    const row = record('day', '2026-01-01', { score: 1 }); delete row.born;
+    await env.seed(seeded(env, scope, [row]));
+    let engine = await openEngine(env.options);
     const cmd = { name: 'probe.predictDay', args: {} };
     try {
-      const row = record('day', '2026-01-01', { score: 1 }); delete row.born;
-      await seed(engine, scope, [row]);
+      if (!refused) await connect(env, engine);
       const before = engine.observe(scope).getSnapshot().drawn;
       const deletion = { op: 'delete', t: 'day', id: row.id };
       const source = await engine.commit(scope, predictedDeletion ? [] : [deletion], { gestureId: 'delete', hold: !refused,
@@ -118,17 +127,20 @@ for (const refused of [false, true]) for (const predictedDeletion of [false, tru
         predict: [{ op: 'put', t: 'day', id: row.id, f: { score: 2 } }] });
       await engine.commit(scope, [], { gestureId: 'last', cmd,
         predict: [{ op: 'put', t: 'day', id: row.id, f: { score: 3 } }] });
-      const entries = engine.device.activeReplica.entries();
+      const entries = (await env.device()).activeReplica.entries();
       assert.deepEqual(entries.map((entry) => entry.localId), ['delete/0', 'later/0', 'last/0']);
       assert.deepEqual(entries.slice(1).map((entry) => entry.predict[0].life), Array(2).fill(['dead', source.stamp]));
-      assert.equal(isVisible(options.registry.type('day'), engine.observe(scope).getSnapshot().drawn.find((record) => record.id === row.id)), false);
-      engine.close(); engine = await BrowserSyncEngine.open(options);
-      if (refused) await reply(engine, { s: 'refused', code: 'invalid' });
-      else {
-        assert.equal(await engine.write(null, (device, context) => nextPush(device.activeReplica, context)), null);
-        assert.equal(await engine.undo('delete'), true);
+      assert.equal(isVisible(env.options.registry.type('day'), engine.observe(scope).getSnapshot().drawn.find((record) => record.id === row.id)), false);
+      if (!refused) {
+        await env.pass();
+        assert.deepEqual(pushes(env), []);
       }
-      const remaining = engine.device.activeReplica.outbox;
+      engine.close();
+      engine = await openEngine(env.options);
+      if (refused) await reply(env, engine, { s: 'refused', code: 'invalid' });
+      else assert.equal(await engine.undo('delete'), true);
+
+      const { outbox: remaining, notices } = (await env.device()).activeReplica;
       assert.equal(remaining.length, 1);
       assert.equal(remaining[0].localId, 'later/0');
       assert.equal(remaining[0].state, 'ready');
@@ -136,17 +148,18 @@ for (const refused of [false, true]) for (const predictedDeletion of [false, tru
       assert.equal(remaining[0].predict, undefined);
       assert.deepEqual(remaining[0].intent.d.map(({ t, id }) => ({ t, id })), [{ t: 'day', id: '2026-01-02' }]);
       assert.deepEqual(engine.observe(scope).getSnapshot().drawn.find((record) => record.id === row.id), before[0]);
-      assert.equal(engine.device.activeReplica.notices.length, Number(refused));
-      if (refused) assert.deepEqual(engine.device.activeReplica.notices[0].content.dependents, [{ cmd, scope }, { cmd, scope }]);
+      assert.equal(notices.length, Number(refused));
+      if (refused) assert.deepEqual(notices[0].content.dependents, [{ cmd, scope }, { cmd, scope }]);
       const restored = engine.observe(scope).getSnapshot();
-      engine.close(); engine = await BrowserSyncEngine.open(options);
+      engine.close();
+      engine = await openEngine(env.options);
       assert.deepEqual(engine.observe(scope).getSnapshot(), restored);
     } finally { engine.close(); }
   });
 }
 
 test('keyed predictions preserve, remove and restore presence; malformed predictions roll back durably', async () => {
-  const env = environment(), engine = await BrowserSyncEngine.open(env.options), scope = 'self/probe';
+  const env = environment(), engine = await openEngine(env.options), scope = 'self/probe';
   const cmd = { name: 'probe.predictDay', args: {} };
   const drawnDay = () => engine.observe(scope).getSnapshot().drawn.find((row) => row.id === '2026-01-01');
   const predict = (change) => engine.commit(scope, [], { cmd, predict: [{ t: 'day', id: '2026-01-01', ...change }] });
@@ -163,23 +176,23 @@ test('keyed predictions preserve, remove and restore presence; malformed predict
     assert.deepEqual(drawnDay().life, ['alive', revival.stamp]);
     assert.equal(drawnDay().born, undefined);
     assert.equal(drawnDay().f.score[0], 3);
-    const before = (await engine.store.read()).device.toJSON();
+    const before = (await env.device()).toJSON();
     for (const change of [{ op: 'put', t: 'day', id: '2026-01-02' }, { op: 'delete', t: 'card', id: 'missing1' }, { op: 'move', t: 'day', id: '2026-01-01' }]) {
       await assert.rejects(engine.commit(scope, [], { cmd, predict: [change] }));
-      assert.deepEqual((await engine.store.read()).device.toJSON(), before);
+      assert.deepEqual((await env.device()).toJSON(), before);
     }
   } finally { engine.close(); }
 });
 
 test('invalid prediction serials reject before persisting any work', async () => {
   const env = environment();
-  const engine = await BrowserSyncEngine.open({ ...env.options, registry });
+  const engine = await openEngine({ ...env.options, registry });
   try {
-    const before = (await engine.store.read()).device.toJSON();
+    const before = (await env.device()).toJSON();
     for (const v of [{ unknown: 1 }, { setNumber: 0 }, { setNumber: 1.5 }, { setNumber: Number.MAX_SAFE_INTEGER + 1 }]) {
       await assert.rejects(engine.commit(scope, [], { cmd: { name: 'gym.importSession', args: {} },
         predict: [{ op: 'create', t: 'set', id: 'set00000001', v }] }));
-      assert.deepEqual((await engine.store.read()).device.toJSON(), before);
+      assert.deepEqual((await env.device()).toJSON(), before);
     }
   } finally { engine.close(); }
 });

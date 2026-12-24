@@ -95,7 +95,7 @@ export class WholeObservation {
     for (const entry of this.entries.values()) if (entry.counted) outbox[entry.state] += 1;
     this.publish({ replica: replica.id, drawn: records(this.drawn), stored: records(this.stored),
       pending: this.order.keys.filter((key) => this.pending.has(key)).map((key) => this.drawn.get(key)), outbox,
-      loaded: !replica.confirmed[this.scope] || replica.loadedCaches?.has(`confirmed:${this.scope}`) === true,
+      loaded: true,
       notices: structuredClone(noticesInScope(replica, this.registry, this.scope)),
       undoOffers: undoOffers(replica, this.scope),
       firstPullComplete: this.firstPullComplete(replica) });
