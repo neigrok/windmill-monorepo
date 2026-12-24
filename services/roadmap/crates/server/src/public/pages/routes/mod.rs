@@ -13,20 +13,22 @@ use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use domain::addresses::AppOrigin;
+use service_shell::failure::{Outcome, Sender};
 use storage::forks::PgForks;
 use storage::listings::PgListings;
 use sync_postgres::store::PgStore;
 
-use crate::errors::{ApiError, ContentFault, Outcome};
+use crate::errors::{ApiError, ContentFault};
+use crate::product::ROADMAP;
 use crate::public::pages::shell::{PageContent, PageText, WebRoot};
 
 // The pages served beside the app: a roadmap's share page, the gallery's page and a roadmap's card.
-pub fn router(pages: Arc<PageRoutes>) -> Router {
+pub fn router(pages: PageRoutes) -> Router {
     Router::new()
         .route("/t/{id}", get(share::share))
         .route("/gallery", get(gallery::gallery))
         .route("/og/{card}", get(og_card::og_card))
-        .with_state(pages)
+        .with_state(Arc::new(pages))
 }
 
 // What the pages are made of: the deployed web, the app's origin they link to, and one read each.
@@ -87,12 +89,14 @@ impl Page {
     // A wall that did not load is worth asking for again in a minute.
     pub const RETRY_AFTER: &str = "60";
 
-    pub fn operation(self) -> &'static str {
-        match self {
-            Self::Share => "roadmap.page.share",
-            Self::Gallery => "roadmap.page.gallery",
-            Self::OgCard => "roadmap.page.og_card",
-        }
+    pub fn operation(self) -> String {
+        let name = match self {
+            Self::Share => "share",
+            Self::Gallery => "gallery",
+            Self::OgCard => "og_card",
+        };
+
+        ROADMAP.operation(&format!("page.{name}"))
     }
 
     // The page its content makes, answered by the page it names: whole revalidated, without its content kept nowhere and reported.
@@ -152,12 +156,14 @@ impl Page {
             Err(error) => error,
         };
 
-        error.log(operation, micros);
+        let failure = error.failure();
+        failure.log(&operation, Sender::App, micros);
         let headers = [
             (CONTENT_TYPE, "text/plain; charset=utf-8"),
             (CACHE_CONTROL, Self::UNCACHED),
         ];
-        (error.status(), headers, error.sentence().to_owned()).into_response()
+        let sentence = failure.sentence(ROADMAP, Sender::App);
+        (failure.status(), headers, sentence).into_response()
     }
 }
 

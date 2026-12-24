@@ -9,7 +9,6 @@ domain = { path = "../domain" }
 sync_core = { path = "../../../../packages/sync/crates/core" }
 sync_server = { path = "../../../../packages/sync/crates/server" }
 
-sha2 = { version = "0.11.3", default-features = false }
 
 [lints]
 workspace = true

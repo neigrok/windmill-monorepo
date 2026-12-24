@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { hello } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { registry } from '../../../src/platform/sync/schema.js';
+import { registry } from '../../../src/products/gym/registry.js';
 import { beacon } from '../roadmap/browserFixture.js';
 import { catalogImports } from '../../../scripts/catalogs.js';
 
@@ -21,15 +21,15 @@ import { createRoot } from 'react-dom/client';
 import AuthProvider from '/src/shell/auth/AuthProvider.jsx';
 import { SignInDoorProvider } from '/src/shell/auth/SignInDoor.jsx';
 import { Shell } from '/src/shell/chrome/Shell.jsx';
-import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
-import { registry } from '/src/platform/sync/schema.js';
 import { createGymApi } from '/src/products/gym/gymRuntime.js';
 import { deviceReplicas } from '/src/shell/replicas.js';
+import { leaveVisit } from '/test/shell/visit.js';
 import '/src/styles/global.css';
 
-// The page's replicas, as the app's entry builds them; a test reaches their engine through \`window.replicas\`.
+// The page's replicas, as the app's entry builds them; a test reaches gym's through \`window.gymReplica\`.
 const replicas = deviceReplicas();
-window.replicas = replicas;
+const gymReplica = replicas.of('gym');
+window.gymReplica = gymReplica;
 
 // The page's Web Audio and buzz, counted rather than heard, so a test can tell what a rest sounded.
 window.sounded = { tones: 0, buzzes: [] };
@@ -41,25 +41,14 @@ window.AudioContext = class {
 };
 navigator.vibrate = (ms) => { window.sounded.buzzes.push(ms); return true; };
 // Settings' Default rest or Rest sound, changed as its row changes it.
-window.restSetting = (change) => createGymApi(replicas.seat.engine).saveRestSetting(change);
+window.restSetting = (change) => createGymApi(gymReplica.engine).saveRestSetting(change);
 
-window.seed = async ({ response, rows }) => {
-  const timing = { send: { wall: Date.now(), mono: 0, boot: 'seed' }, recv: { wall: Date.now(), mono: 0, boot: 'seed' } };
-  const engine = await BrowserSyncEngine.open({ registry, document: null, window: null,
-    navigator: { onLine: false, locks: navigator.locks, storage: navigator.storage },
-    transport: { request: async () => ({ response, timing }) }, telemetry: { failure() {}, event() {} } });
-  await engine.signIn('A');
-  await engine.write(null, (device) => {
-    rows.forEach((row, index) => device.activeReplica.putConfirmed('self/gym', { ...row, seq: index + 1 }));
-    device.activeReplica.cursors['self/gym'] = { ...device.activeReplica.cursorOf('self/gym'), booted: true };
-  }, ['self/gym']);
-  engine.close();
-};
-window.drawnSets = () => replicas.seat.engine.observe('self/gym').getSnapshot().drawn.filter((record) => record.t === 'set' && record.life?.[0] !== 'dead');
-window.engineOpen = () => Boolean(replicas.seat.engine);
+window.leaveVisit = (rows) => leaveVisit(replicas, { account: 'A', product: 'gym', rows });
+window.drawnSets = () => gymReplica.engine.observe('self/gym').getSnapshot().drawn.filter((record) => record.t === 'set' && record.life?.[0] !== 'dead');
+window.engineOpen = () => Boolean(gymReplica.engine);
 // This tab's engine writes wait until releaseCommits(), so a test can order two tabs' writes.
 window.holdCommits = () => {
-  const engine = replicas.seat.engine;
+  const engine = gymReplica.engine;
   const commit = engine.commit;
   let release;
   const held = new Promise((resolve) => { release = resolve; });
@@ -68,7 +57,7 @@ window.holdCommits = () => {
 };
 // This tab's next \`count\` rack settles, a write of device rows alone that names an offer, throw as a bug would.
 window.failSettles = (count) => {
-  const engine = replicas.seat.engine;
+  const engine = gymReplica.engine;
   const commit = engine.commit.bind(engine);
   engine.commit = (scope, body, ...rest) => commit(scope, typeof body !== 'function' ? body : (views) => {
     const decided = body(views);
@@ -133,7 +122,7 @@ export const entries = [
   { exerciseId: 'pull-up', sets: [{ reps: 8, weightKg: 10 }, { reps: 8, weightKg: 10 }, { reps: 8, weightKg: 10 }], restSeconds: 120 },
 ];
 
-// A browser whose copy holds Upper A, signed in as A; `/v1/sync/push` is held unless `pushes` collects it.
+// A browser whose copy holds Upper A, signed in as A; `/gym/v1/sync/push` is held unless `pushes` collects it.
 export async function browserWith(t, { width = 1440, height = 1000, pushes = null, rows = [], colorScheme = 'light' } = {}) {
   await ready;
   const context = await browser.newContext({ viewport: { width, height }, colorScheme });
@@ -141,22 +130,19 @@ export async function browserWith(t, { width = 1440, height = 1000, pushes = nul
   t.after(() => context.close());
   await context.route('**/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path === '/v1/me') return route.fulfill({ status: 200, contentType: 'application/json', body: '{"user":{"id":"A","name":"Ann"}}' });
-    if (path === '/v1/sync/hello') {
+    if (path === '/v1/me') return route.fulfill({ status: 200, contentType: 'application/json', body: '{"user":{"id":"A","name":"Ann"},"session":"s1"}' });
+    if (path === '/gym/v1/sync/hello') {
       return route.fulfill({ status: 200, contentType: 'application/json',
         body: JSON.stringify(hello({ state: ServerState.empty({ epoch: 'gym-live', accounts: { A: { name: 'A' } } }), registry, account: 'A', serverTime: Date.now() }).body) });
     }
-    if (path === '/v1/sync/push' && pushes) pushes.push(route.request().postData() ?? '');
+    if (path === '/gym/v1/sync/push' && pushes) pushes.push(route.request().postData() ?? '');
     return undefined;
   });
   const first = await context.newPage();
   await first.goto(`${origin}/gym-live#/gym`);
   await first.waitForFunction(() => window.entryReady);
-  await first.evaluate((seed) => window.seed(seed), {
-    response: hello({ state: ServerState.empty({ epoch: 'gym-live', accounts: { A: { name: 'A' } } }), registry, account: 'A', serverTime: Date.now() }),
-    rows: [{ t: 'routine', id: 'routineUpperA', born: stamp, life: ['alive', stamp],
-      f: { name: ['Upper A', stamp], position: [0, stamp], entries: [entries, stamp] } }, ...rows],
-  });
+  await first.evaluate((held) => window.leaveVisit(held), [{ t: 'routine', id: 'routineUpperA', born: stamp, life: ['alive', stamp],
+    f: { name: ['Upper A', stamp], position: [0, stamp], entries: [entries, stamp] } }, ...rows]);
   await first.close();
   const tab = async (hash = '#/gym/routines') => {
     const page = await context.newPage();

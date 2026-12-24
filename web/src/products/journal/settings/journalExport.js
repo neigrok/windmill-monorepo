@@ -3,27 +3,26 @@
 
 import { captureError } from '../../../telemetry/sentry.js';
 import { track as trackEvent } from '../../../telemetry/beacon.js';
-import { isWritten, normalizePage, pagesOf, SCOPE } from '../pages.js';
+import { pagesOf, SCOPE, writtenPages } from '../pages.js';
 import { t } from '../i18n/settings/index.js';
 
 const FILE_NAME = 'windmill-journal.md';
 
 export function journalMarkdown(pages) {
-  const written = pages.map(normalizePage).filter(isWritten).sort((a, b) => (a.day < b.day ? -1 : 1));
-  const blocks = written.map((page) => {
+  const blocks = pages.map((page) => {
     const scales = [];
     if (page.mood != null) scales.push(t('journal.export.mood', { value: page.mood }));
     if (page.energy != null) scales.push(t('journal.export.energy', { value: page.energy }));
     const lines = [`## ${page.day}`];
     if (scales.length) lines.push(`_${scales.join(' · ')}_`);
-    if (page.body.trim()) lines.push(page.body.trim());
+    lines.push(page.body.trim());
     return `${lines.join('\n\n')}\n`;
   });
   return `# ${t('journal.export.title')}\n\n${blocks.join('\n')}`;
 }
 
 // What the export holds of a snapshot of the journal: the room's written pages, as the room shows them.
-export const exportablePages = (engine, snapshot) => pagesOf(engine, snapshot).filter(isWritten);
+export const exportablePages = (engine, snapshot) => writtenPages(pagesOf(engine, snapshot));
 
 // An export's own wait, which ends it as an outcome of its own and never as a failure: `no_replica` where the browser holds
 // no open replica, `first_pull_timeout` where a bound replica's first pull of the journal did not end within the wait, and

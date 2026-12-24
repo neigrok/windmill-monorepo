@@ -50,9 +50,9 @@ with their test support `DomainKitTesting` and `:domain-kit-testing`.
 `Change`, `Command`, `DeviceWrite`, `Gesture`, `CommitOutcome`, `CommitReceipt`, `ViewMode`,
 `Record`, `Notice`, `UndoOffer`, the `Replica` port and the readers `ScopeReader` and
 `CommitContext`. `SyncCore` holds `JSON`, `Stamp`, `ScopeRef`, `Registry`, `RefusalCode`, `Quantum`,
-`MeasureUnit` and the engine's `Constants`. `SyncSchema` holds the generated registry and, per
-product, its scope and names (`Gym.scope`, `Gym.Types.note`). Together they are the kit's whole lower
-boundary.
+`MeasureUnit`, the text merge `diff3` (engine §6.11) and the engine's `Constants`. `SyncSchema` holds
+the generated registry and, per product, its scope and names (`Gym.scope`, `Gym.Types.note`). Together
+they are the kit's whole lower boundary.
 
 **D-3 Layer.** One of: engine API, engine runtime, kit, product domain, picture, agent, UI, test,
 composition (the app). Each module belongs to exactly one, the row of §2.2 that lists it.
@@ -147,7 +147,7 @@ reach them.
 
 | Package | Path | Package dependencies | May hold (test targets aside) |
 |---|---|---|---|
-| `WindmillSync` | `apps/ios/Sync/` | `GRDB.swift` | `SyncCore`, `SyncAPI`, `SyncSchema`, `RoadmapSchema`, `SyncReplica`, `SyncStore`, `SyncModelServer`, `SyncEngine`, `SyncIOS`, `SyncSchemaGen`, `SyncTesting` |
+| `WindmillSync` | `apps/ios/Sync/` | `GRDB.swift` | `SyncCore`, `SyncAPI`, `SyncSchema`, `SyncReplica`, `SyncStore`, `SyncModelServer`, `SyncEngine`, `SyncIOS`, `SyncSchemaGen`, `SyncTesting` |
 | `WindmillDomain` | `apps/ios/Domain/` | `WindmillSync`; `swift-syntax` for `LayeringTests` | `DomainKitNFC`, `DomainKit`, `DomainKitTesting`, `GymDomain`, `JournalDomain`, `RoadmapDomain`, `RoadmapLayout` |
 | `WindmillAgent` | `apps/ios/Agent/` | `WindmillSync`, its `SyncCore` product only | `Agent` |
 | `WindmillKit` | `apps/ios/WindmillKit/` | `WindmillDomain`, `WindmillSync`, `WindmillAgent` | `WindmillPlatform`, `WindmillGym`, `WindmillJournal` |
@@ -169,9 +169,8 @@ closed by package identity; the checked-in `Package.resolved` pins their revisio
 | `Agent` | `SyncCore` |
 | `Windmill<P>` | `<P>Domain`, `DomainKit`, `SyncCore`, `SyncAPI`, `SyncEngine`, `WindmillPlatform` |
 
-The app injects `SyncSchema.registry` into the runner and the UI modules, which do not import
-`SyncSchema`. `RoadmapSchema` is roadmap's own rails' registry (composition `roadmap`, engine §2.4), generated as
-`SyncSchema` is; only the app imports it, to build roadmap's replica where the build says roadmap syncs on its own rails.
+The app injects each product's registry (`Roadmap.registry`, `Gym.registry`, `Journal.registry`, engine §2.4) into its
+runner and its UI modules, which do not import `SyncSchema`.
 
 The Kotlin modules `:sync-core`, `:sync-api`, `:sync-schema`, `:sync-model-server`, `:sync-testing`
 (ER-10), `:domain-kit`, `:domain-kit-testing`, `:gym:domain` and `:agent` are `jvm` modules;
@@ -196,7 +195,7 @@ manifest. A test target is in the test layer. Every other module is in the one r
 | Layer | Swift modules | Kotlin modules | May depend on |
 |---|---|---|---|
 | composition | the app target | `:app` | anything |
-| engine API | `SyncCore`, `SyncAPI`, `SyncSchema`, `RoadmapSchema` | `:sync-core`, `:sync-api`, `:sync-schema` | engine API |
+| engine API | `SyncCore`, `SyncAPI`, `SyncSchema` | `:sync-core`, `:sync-api`, `:sync-schema` | engine API |
 | engine runtime | `SyncReplica`, `SyncStore`, `SyncModelServer`, `SyncEngine`, `SyncIOS`, `SyncSchemaGen`; `GRDB` | `:sync-engine`, `:sync-model-server` | engine API, engine runtime; `GRDB` from `SyncStore` only |
 | engine test support | `SyncTesting` | `:sync-testing` | engine API, engine runtime |
 | kit | `DomainKit`, `DomainKitNFC` | `:domain-kit` | engine API, kit |
@@ -231,7 +230,7 @@ literals are not tokens.
 | `<P>Domain` | `SyncCore`, `SyncAPI`, `SyncSchema`, `DomainKit` | yes |
 | `RoadmapLayout` | none | yes |
 | `SyncCore` | `CryptoKit`, in its digest file only | — |
-| `SyncAPI`, `SyncSchema`, `RoadmapSchema` | `SyncCore` | — |
+| `SyncAPI`, `SyncSchema` | `SyncCore` | — |
 | `Agent` | `SyncCore` | — |
 | every other non-test module | package modules (of §2.1's packages or a remote package): its declared direct dependencies; SDK modules (any other): any, but the layers below import no UI framework, and only `SyncStore` imports `SQLite3`, `CoreData` or `SwiftData` | — |
 
@@ -302,7 +301,7 @@ Kotlin does not check global mutable state (an `object` holding a `var`); a doma
 3. **Settings (compile time).** The five packages of §2.1 declare tools version 6.2 or later and
    Swift language mode 6 only, so global mutable state is a compile error. Every non-test target's
    settings are exactly these, with no condition and no plugin:
-   - `Agent`, `DomainKit`, every product domain, `SyncCore`, `SyncAPI`, `SyncSchema` and `RoadmapSchema`:
+   - `Agent`, `DomainKit`, every product domain, `SyncCore`, `SyncAPI` and `SyncSchema`:
      `[.enableUpcomingFeature("MemberImportVisibility")]`, so a Foundation member cannot be called
      from a file that does not import Foundation;
    - every `WindmillKit` target: `[.defaultIsolation(MainActor.self), .treatAllWarnings(as: .error),
@@ -346,8 +345,8 @@ Kotlin does not check global mutable state (an `object` holding a `var`); a doma
    assigns to each module (its `path`, `sources` and `exclude`), pins `DomainKitNFC`, and runs its
    fixtures; a module §2.3 names that the scan did not read fails. The `layering` task applies §2.3's
    class rules to what a kit or domain module ships (`runtimeElements`), not only to what it compiles.
-6. **CI.** The layering tests are part of `swift test` and `./gradlew check`, which `ios.yml` and
-   `android.yml` run on every push and pull request touching `apps/` or `packages/api-contract/`.
+6. **CI.** The layering tests are part of `swift test` and `./gradlew check`. `ios.yml` runs the first on every
+   push and pull request touching `apps/ios/` or `packages/api-contract/`; `android.yml` is off and runs the second by hand.
 
 ---
 
@@ -620,7 +619,7 @@ Each `apply` is an ordered, fail-fast pipeline; the first failing step throws.
    `precomposedStringWithCanonicalMapping`; Kotlin: `java.text.Normalizer`, form NFC).
 2. `trim` → remove leading and trailing whitespace. Whitespace is exactly U+0009–U+000D, U+0020,
    U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF: ECMAScript `\s`,
-   the set the engine's text merge tokenises on (engine §6.11). No platform predicate is used.
+   the set the engine's text merge splits words at (engine §6.11). No platform predicate is used.
 3. A U+0000 anywhere → `nul`: the engine refuses it in every string (engine §6.1 step 2).
 4. Measure with `MeasureUnit.chars.length(of:)` (Unicode scalars) or `MeasureUnit.bytes.length(of:)`
    (UTF-8 bytes) (ER-11). Never `String.count` or Kotlin `String.length`.
@@ -884,6 +883,8 @@ public struct Reader {                                  // valid only inside one
   public func device(_ key: String) throws -> JSON?    // device/<product> rows (engine §2.5)
   public func firstPullComplete() throws -> Bool       // engine §7.9, for the reader's scope
   public func caughtUpWithItsLog() throws -> Bool      // a record the copy lacks is gone, not still arriving
+  public func unsentWrites<E: Entity>(_ id: ID<E>) throws -> [String]   // the gestures signed out that wrote a record
+  public func confirmedText<E: Entity>(_ id: ID<E>, _ field: String) throws -> TextState?   // the server's copy of a text
 }
 ```
 
@@ -893,6 +894,15 @@ signed out (`isAnonymous`), which no server feeds, or one whose first pull has e
 what no record names any more, a Coach picture or the mark of a turn whose message is gone, asks it
 first and forgets nothing while it is false. The web kit's `Reader.caughtUpWithItsLog()` answers the
 same, and the Kotlin kit's gym domain keeps it as `Reader.caughtUpWithItsLog`.
+
+`unsentWrites(id)` answers, oldest first, the gestures that wrote the record signed out and were never sent, a held one
+among them: a save that says all they said takes their place, by `Plan.supersede` in the same commit (engine §7.1 step 4), so one write waits for a
+sign-in. It is empty once an account holds the copy. The web kit answers the same.
+
+`confirmedText(id, field)` is Swift's: the text the server holds with its version, `TextState {text, rev, merged}`, nil where
+it holds none. A write typed over a text the server had confirmed names that text by its `rev` alone (engine §6.11), so a
+save the server refused is read back beside it (`PageEdit.refused`, Appendix C.2). The web reads
+that text in the engine's own snapshot, outside a `Reader`.
 
 A `Reader` exists only inside `ActionRunner.run` and `ActionRunner.read`, over the engine's
 `CommitContext` or `ScopeReader`. Inside `run` it holds the store's writer (Swift engine §5.2), so
@@ -1920,7 +1930,7 @@ the engine's test support (ER-9). Kotlin's `Harness` has the same members over `
 
 ```swift
 @Test func secondEditorSeesStale() throws {
-  let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), rules: GymServerDouble())
+  let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), rules: GymServerDouble())
   let b = a.device()
   var new = Draft(new: Routine(id: a.runner.mint(Routine.self)))
   new.current.name = "Push"
@@ -2040,7 +2050,7 @@ run. Records are engine §9.1 `Row`s listed per view (`drawn`, `stored`), which 
 |---|---|
 | `domain/rules.json` | the rule book and entity facts, pinned (§6.3) |
 | `domain/values.json` | each LOCAL rule: spec cases, the kit's value-vector forms (§15.2) over a spec of the book, and entity cases (`{entity, id, fields, now, offsetSeconds}` → `{fields}` or `{violation}`) pinning check order |
-| `domain/<feature>-actions.json` | each action and draft save of a feature: `{action, input, records: {drawn, stored?, device?}, ids, firstPullComplete?, anonymous?, checkpoint?, now, offsetSeconds}` → `{decision}`: the action's `load` and `decision` over the records and the device keys, `stored` defaulting to `drawn`, minting `ids` in order, opaque ones included; a draft save's decision over the draft its editor opens there. Each scope's reader answers `firstPullComplete` (true by default), and in the Swift and web kits `isAnonymous` from `anonymous` (false by default), the copy being the device's own signed out, and `checkpoint()` from `checkpoint`, `{epoch, cleanSeq}`, each part null where the case gives none; the Kotlin kit, whose gym cases state neither, fails a case that states either |
+| `domain/<feature>-actions.json` | each action and draft save of a feature: `{action, input, records: {drawn, stored?, device?}, ids, firstPullComplete?, anonymous?, checkpoint?, now, offsetSeconds}` → `{decision}`: the action's `load` and `decision` over the records and the device keys, `stored` defaulting to `drawn`, minting `ids` in order, opaque ones included; a draft save's decision over the draft its editor opens there. Each scope's reader answers `firstPullComplete` (true by default), and in the Swift and web kits `isAnonymous` from `anonymous` (false by default), the copy being the device's own signed out, and `checkpoint()` from `checkpoint`, `{epoch, cleanSeq}`, each part null where the case gives none; the Kotlin kit, whose gym cases state neither, fails a case that states either. A scene signed out may list `saves`, `{gestureId, day}` each, oldest first: what `unsentWrites` answers of the record keyed by that day, whose type the product's runner names |
 | `domain/README.md` | each action's and read's `input` and result, and the forms of the product refusal |
 | `rules/<read>.json` | each derived read (§7.4; for gym, gym Coach §3.5 `rules/`): `{read, input?, records: {drawn, stored?}, firstPullComplete?, anonymous?, checkpoint?, now, offsetSeconds}` → `{result}`, the read over a reader of the records in its scope at the moment, which answers the scene as an action's does; a read of plain values names them and no records (`collation.json`, §4.6) |
 
@@ -2091,7 +2101,7 @@ stated here; ER-10 is the Kotlin engine owner's.
 |---|---|---|
 | ER-1 | `SyncAPI` (Kotlin `:sync-api`, plain JVM) holds the values of D-2, the `Replica` port and the readers, and depends only on `SyncCore`. Every value type has a public memberwise initialiser. | Swift engine §5.2 |
 | ER-2 | `Replica.commit<T>(scope, body) -> (outcome: CommitOutcome?, value: T)`: the body may return no gesture, which writes nothing and ticks no clock. It throws only before its transaction commits. | engine §7.1, the read-and-commit form |
-| ER-3 | `ScopeReader` and `CommitContext` offer `stored(type)` and `drawn(type)` (visible records), lookups by id (the folded record, visible or not), the born of the scope's spent id of a record (nil where it keeps none), `device(key)` and `firstPullComplete()`. Swift's also offer `records(type, in: view)`, every folded record of a type, visible or not, in id-byte order, which a `RecordsView` asked with `visibleOnly: false` observes, and `spentSeq(type, id)`, the `seq` that spent id keeps; and a Swift `Record` carries the stamp of each lattice register (`stamps`) and its confirmed row's `seq`. | engine §7.6, §7.9, §7.5, §2.5 `DeviceRow` and `SpentId`, §9.1 |
+| ER-3 | `ScopeReader` and `CommitContext` offer `stored(type)` and `drawn(type)` (visible records), lookups by id (the folded record, visible or not), the born of the scope's spent id of a record (nil where it keeps none), `device(key)` and `firstPullComplete()`. Swift's also offer `records(type, in: view)`, every folded record of a type, visible or not, in id-byte order, which a `RecordsView` asked with `visibleOnly: false` observes, and `spentSeq(type, id)`, the `seq` that spent id keeps; `unsentWrites(type, id)`, the gestures signed out that wrote a record, oldest first; and `confirmedText(type, id, field)`, a confirmed text with its `rev`; and a Swift `Record` carries the stamp of each lattice register (`stamps`) and its confirmed row's `seq`. | engine §7.6, §7.9, §7.5, §7.1 step 4, §6.11, §2.5 `DeviceRow` and `SpentId`, §9.1 |
 | ER-4 | `Change.create(…, anchor: OrderAnchor?)` and `Change.move(t, id, to: OrderAnchor)`; the anchor may be a member only `stored` holds. | engine D-25, §7.1 step 4 |
 | ER-5 | `Gesture.guards: [RegisterRef]` guards exactly the lattice registers named; a text field is never guarded. | engine §7.1 step 6, D-19 |
 | ER-6 | `Gesture.retire: [RecordRef]` undoes held, command-free gestures whose every delta removes a named record, in the commit's transaction; `CommitReceipt.retired` lists them. | engine §7.1 step 4, §8.1, INV-10 |
@@ -2101,7 +2111,7 @@ stated here; ER-10 is the Kotlin engine owner's.
 | ER-10 | Kotlin: `:sync-testing` runs the engine's algorithms and an in-memory store on the plain JVM, and `commit` runs on Android's main thread within a stated budget (owed). `:sync-engine` keeps its store `internal`, so no UI or platform module reaches it. | — |
 | ER-11 | `SyncCore` makes public `Quantum`, built from a step (`Quantum(step)`, nil for a step that is neither an integer nor `1/k`), with `rounded(_:)` and `holds(_:)`; `MeasureUnit.chars` and `MeasureUnit.bytes` with `length(of:)`; and `Constants.holdMs`. | engine §7.1 step 4, §6.1 step 2, D-9, Appendix B |
 | ER-12 | Both readers offer `drawn(type, where: field, is: id)` and `stored(…)`: the visible records of a type whose top-level `ref` field names `id`, in id-byte order, from an index, at a cost that follows the result and the scope's outbox, not the type. Any other `field` throws. The same narrowed read is offered as an observable view (a `RecordsView`), whose first load runs off the main thread and whose refresh follows the changed records, not the type. | engine D-10; Swift engine §3.3 (the ref index) |
-| ER-13 | `SyncCore`, `SyncAPI`, `SyncSchema` and `RoadmapSchema` follow §2.3's rules for the engine API: their settings, their imports, no `@_` attribute, no `#if` or availability branch. The determinism lint does not apply to them. | Swift engine §1.1 |
+| ER-13 | `SyncCore`, `SyncAPI` and `SyncSchema` follow §2.3's rules for the engine API: their settings, their imports, no `@_` attribute, no `#if` or availability branch. The determinism lint does not apply to them. | Swift engine §1.1 |
 | ER-14 | `SyncAPI` and `:sync-api` declare `CommitFailure`, whose `kind` is one of the three failures engine §7.1 defines: `malformed`, `notWritable` or `storeFailure`. The kit traps on `malformed` and on no other kind. | engine §7.1 |
 | ER-15 | The engine's package meets §2.1–§2.4 as the layering tests read it: its modules and their kinds, its package dependency, each module's imports, tools 6.2 and language mode 6, its targets' settings, a constant-data manifest, no symbolic link, and `GRDB` from `SyncStore` only. | Swift engine §1.1 |
 | ER-16 | `Registry` makes public what the kit reads: per type, its identity class, life, cap and each field's kind, writer, domain, quantum and `parent`; per command, its arguments with their domains, and `predicts`. | engine §2.4 |
@@ -2229,7 +2239,7 @@ public enum GymRefusal: ProductRefusal, Equatable {
 }
 
 public enum GymRules {
-  public static let book = RuleBook(registry: SyncSchema.registry, entities: [Routine.self, Note.self, Exercise.self],
+  public static let book = RuleBook(registry: Gym.registry, entities: [Routine.self, Note.self, Exercise.self],
                                     rules: RoutineRules.rules + NoteRules.rules)
 }
 ```
@@ -2386,91 +2396,57 @@ Illustrative. The canon is engine A.3 and Journal's principles in
 Web and iOS write pages through the engine, over the same adopted rows. Journal has no Android
 surface.
 
-### C.1 The document and its command
+### C.1 The page and its save
 
-`Page` is a read-only `Entity`, keyed by `ID(LocalDay)`, with no life. Its body is a server-written
-text field; mood, energy, source and `documentStamp` are server-written lattice fields. It is not
-`Writable`, `Draftable` or `Timestamped`. The editor holds an ordinary value containing the full
-body, mood, energy and source, and a dirty marker; `SaveDraft` does not save it.
+`Page` is an `Entity` keyed by `ID(LocalDay)`, with no life. Its text field is `body` and its lattice fields are
+`mood`, `energy` and `source`, all written by the client. `values.json` pins their bounds:
 
-A bound editor's `SavePage` action runs `journal.savePage`, with the complete document, after
-any pending same-day claim has followed C.3's reconciliation:
+- The day is a real Gregorian date, years 0001–9999, on the writer's own clock, never the UTC day.
+- `body` is raw text of at most 131 072 UTF-8 bytes. Its `TextSpec` has `min: 0`, `trim: false` and `nfc: false`;
+  neither the action nor the editor trims or normalises it. The engine's string and U+0000 rules still apply.
+- Mood and energy are nullable integers 0–10. `0` is an answer; null is none.
+- Source is `typed` or `spoken`.
+
+A page is not `Draftable`, and `SaveDraft` does not save it: the editor holds the page as an ordinary value beside the
+page it was typed over, the one it saved or took from the store last. `SavePage` takes both and writes what differs:
 
 ```json
 {
-  "name": "journal.savePage",
-  "args": {
-    "day": "2026-10-01",
-    "body": "The walk home was the best part.",
-    "mood": 0,
-    "energy": null,
-    "source": "typed",
-    "stamp": { "ms": 1790816400000, "counter": 0, "actor": "d-journal" }
-  }
+  "op": "write", "t": "page", "id": "2026-10-01",
+  "f": { "mood": 0 },
+  "x": { "body": { "text": "The walk home was the best part.", "from": "The walk home." } }
 }
 ```
 
-The command's local checks follow A.3, in every editor and writer:
-
-- `day` is a real Gregorian date, with years 0001–9999; a matching date-shaped string alone is
-  insufficient. It is the writer's local day, never the UTC day.
-- `body` is raw text of at most 131 072 UTF-8 bytes. Its book-bound `TextSpec` has `min: 0`,
-  `trim: false` and `nfc: false`; neither the command nor the editor trims or normalises it. A
-  whitespace-only body remains nonempty. The engine's string and U+0000 rules still apply.
-- Mood and energy are independently nullable integers 0–10. `0` is an answer; `null` clears an
-  answer. Every save sends both, including nulls, rather than sending only touched fields.
-- Source is `typed` or `spoken`, and each save sends it. `stamp` is the product's document HLC,
-  with A.3's domain and ordering; it is not an engine register stamp.
-
-The product keeps its content clock durably in device state. The action loads that clock, the
-moment and the page's `documentStamp`, advances the content clock beyond the documents it has
-observed, and commits its new clock with the command in the same local transaction. It does not
-use the engine HLC, admission stamp or text revision as the document clock. A failed commit
-advances neither clock nor document. Reopening, clock rollback and observing a remote winner
-cannot mint a document stamp below the one already observed.
-
-`Plan(running:predicting:)` carries the command and a prediction for the page's full body, mood,
-energy, source and `documentStamp`. The prediction names no text base and requests no diff3 merge;
-ordinary deltas never write the page's server-written fields. Superseded text heads and REST
-metadata follow A.3 and engine Appendix D. When the command resolves the editor
-reads the winner from the view; it preserves any input typed since that command was committed.
-A save of an older or equal document stamp may resolve without changing the account's page.
+The words go with the text they were typed over (engine §6.11), so two devices' edits of one page both stay and the
+action needs no clock, receipt or pending row of its own. A save that leaves no writing on a page that held some saves the
+empty page: that is the delete, for `DeletePage` and for typing the last words away alike.
 
 ### C.2 Durable saving and the first run
 
 The view model saves at pauses in typing and immediately when a scale changes, on the main actor.
-The editor writes today's page only; an earlier page is read-only and can be deleted (`DeletePage`, engine A.3). It settles
-today's dirty value before showing another day or rolling over at midnight. A refusal or store
-failure keeps the unsaved input available and the editor shown. It never erases the input or
-reports backup merely because an action returned `committed`.
+The editor opens today's page only; an earlier page is read-only and can be deleted. It settles what is unsaved, on the
+day it was typed, before it shows another day. A refusal or store failure keeps the unsaved input available and the editor
+shown. It never erases the input or reports backup merely because an action returned `committed`. Whenever nothing typed
+in it is unsaved, the editor takes the page the store holds.
 
-Sign-in carries every durable draft into its account or keeps it accessible for recovery on the
-device. Adoption keeps the destination's current document and retains distinct displaced writing;
-identical day and document bytes do not create another recovery copy. An untouched recovered draft
-follows newer peer corrections instead of masking them, while the older writing remains recoverable.
-A failure in cleanup after a durable save cannot turn that saved document into unsaved input or
-carry it onto another day.
-
-Legacy migration is not a prerequisite for opening the journal. Invalid commands become recoverable
-writing; malformed or unreadable sources stay intact when migration cannot finish. Valid entries
-can proceed independently. Distinct overlapping sources and replacement snapshots must not be
-discarded or replayed as another appending contribution.
+A save the server refuses has left the page and stands only in its notice. `PageEdit.refused(change, confirmed, page)` reads it
+back as what was typed and what it was typed over, and `joinedTo(page)` joins that to the page as it now stands, by the
+engine's `diff3`. The room draws the joined page, typed over the store's, so the next save sends the words again; once one
+is kept, the notice goes, unless the device drew its words already (`isDrawnIn(page)`) and it sent none of them. In Swift
+the room itself does it, over the notices its caller must give (`JournalRoom(read, refused:)`).
 
 `journalState` is a non-primary, client-written singleton. Its fields `placeholder`, `privacyLine`,
 `firstPage` and `scales` are ranked strings: `pending: 0`, `retired: 1`, default `pending`. Each
 retirement is monotone; a later device writing `pending` cannot re-offer it. This state follows the
-user through claim and reinstall, and does not make an account hold a journal page.
-Engine Appendix D fixes `firstRunPolicy = retire-existing`: an adopted account with written
-pages has all four fields retired and sees no re-onboarding.
+user through sign-in and reinstall, and does not make an account hold a journal page.
 
 - Mood and energy are visible on first open, unasked; the invitation after keeping a page does
   not control the scales' visibility.
 - First input retires `placeholder`, a press of Talk that begins a take among it on the iPhone; deleting that input
   does not bring the placeholder back.
-- The first durable written-page save retires `privacyLine` and `firstPage` in the same plan as the page
-  command. Its state delta, the bound save's content-clock device write and page command commit in one transaction;
-  the command and companion delta are one atomic intent, so a refusal cannot admit only the
-  retirement. The UI marks the first kept page only after that local transaction succeeds.
+- The first save of words retires `privacyLine` and `firstPage` in the same plan as the page: one atomic intent, so a
+  refusal cannot admit only the retirement. The UI marks the first kept page only after that local transaction succeeds.
   The privacy fact is "Only you. No prompts, no fields, nothing to fill in — write a line or a page.", which the web
   alone draws.
 - The mood and energy invitation is due after the first page is kept, while `scales` is pending.
@@ -2483,80 +2459,27 @@ first keystroke, and nothing reopens it. Arrow frames, fonts, accessibility fall
 state belong to the UI.
 
 A save status names its real durability. Signed out, kept content is saved on this phone and the
-quiet Keep invitation appears only after the scale invitation is answered or dismissed, one
-invitation at a time; it opens the shell's sign-in door. Signed-in pages never show Keep.
+quiet Keep invitation opens the shell's sign-in door. The web shows it only after the scale invitation is
+answered or dismissed, one invitation at a time; the iPhone asks no scales question, so it shows Keep once the
+first page is kept (`JournalRoom.keepDue`). Signed-in pages never show Keep.
 Signed in, locally committed content is still pending backup until the account confirms it;
 only then may the meta line say **backed up**.
 Offline or refused content keeps its truthful local/pending state. No page shows a spinner or a
 save button.
 
-Search, voice, nudges and the week have no controls or stub actions on this iOS surface.
-Echoes are an online REST feature beside the canvas; they do not participate in the writing actions.
-Their existing web computations, tables and REST doors remain as engine A.3 specifies. The page
-entity does not acquire fields for those features merely because web can derive them.
+Echoes are an online feature beside the canvas; they do not participate in the writing actions, and the page
+entity acquires no field for them.
 
 ### C.3 Joining work made signed out
 
 Sign-in follows engine §7.10 and the shell's Add/Discard rule. A room whose account already holds
-pages asks before adoption on web and native; an empty account adopts silently. The UI names the page count from `anonCount.page`; the decision also covers
-`journalState` entries, and an unanswered question sends nothing. Work belonging to another
-account never joins. The editor retains the input and its first-run state while the shell
-completes this flow.
+pages asks before adoption on web and native; an empty account adopts silently. The UI names the page count from
+`anonCount.page`; the decision also covers `journalState` entries, and an unanswered question sends nothing. A device
+whose journal holds no written page joins without a question. Work belonging to another account never joins.
 
-A same-day claim must preserve the account's text and append the local text according to A.3's
-claim rule, with the incoming null scales preserving the account's answers. The ordinary
-`journal.savePage` last-writer rule alone cannot implement that promise. Journal's claim adapter
-uses `journal.claimPage`, its durable claim identity and receipt, so a retried adoption never
-appends the same text twice.
-
-While the replica is anonymous, the journal save action queues `journal.claimPage` with its full
-document and a durable `claimId`. Each newer snapshot for the same day supersedes the older,
-never-numbered claim gesture with engine `opts.supersede`. The replacement includes every already
-retired `journalState` field that the replaced gesture carried, so replacing a page does not
-restore first-run copy. The replacement and supersession commit together; a failed commit leaves
-the earlier snapshot and its state intact. The journal command bridge must expose this engine
-option to the action; the standard draft-save API does not supply it.
-
-Only the latest snapshot for each day reaches the account, after the shell's explicit **Add** or
-its silent adoption into an empty account. Engine §7.10 adopts those claim commands intact; no
-editor writes the account's page before that decision. Binding does not make a pending same-day
-claim safe to overwrite: a `savePage` stamped at T+4 is dominated by the claim's content stamp
-when it reaches admission at T+100. Both may answer `ok`, with no save write, revision or notice
-retaining the newer words. The action MUST follow engine A.3's pending-claim reconciliation rule.
-
-The claim's local commit also writes `pendingClaim:<claimId>` in `device/journal`, `localOnly`:
-the day, frozen claim document, latest full editor document, touched fields, cumulative first-run
-retirements and the eventual successful result's epoch/seq. Anonymous supersession replaces both
-claim and record atomically. Its unique claim key moves through Add without colliding with a
-returning account's device rows. While the claim is pending, edits update that record durably,
-including replacements, deletions, zero and explicit null scales; the editor shows the retained
-document over engine prediction. No ordinary same-day `savePage` is queued yet. Process restart,
-pull and sign-in preserve the record. Failed local commits retain the last durable version and
-keep newer editor input unsaved; a refused claim keeps its writing with an unsaved notice.
-Sign-out Keep retains the pending claim, latest edits and retirements in the account's dormant
-device rows and restores them on that account's next sign-in. Discard deletes them. Install
-`JournalWriting.resultWrites` and `JournalWriting.pendingWork` on the Store or test harness; the
-pending-work hook adds one unsaved work item per pending claim with touched fields or retained
-retirements to the sign-out count, even when its frozen claim entry already resolved. Discard pins
-each pending row's full value along with its key, so an intervening edit requires a new confirmation.
-Recoverable `clock-skew` and `base-unknown` refusals leave the pending claim available for retry
-and reconciliation rather than recording a terminal refusal.
-
-The command bridge records the successful claim result in its local result transaction before
-generic resolution can remove the outbox entry. The reconciliation action waits for both that
-result and a complete joined confirmed row, with a same-epoch live cursor covering its seq and a
-successful digest check. Pull-before-result and result-before-pull both keep the latest typing.
-After an epoch change, A.3 replays the exact frozen claim under its same receipt when the engine
-has already resolved its entry, keeping the draft until the new result and covering pull.
-It follows A.3's exact frozen-contribution replacement/account-prefix rule, with the conservative
-account-first join when a concurrent rewrite makes the contribution ambiguous. Untouched fields
-come from the joined row; touched fields come from the retained document, so explicit null clears.
-
-In one read-and-commit the action observes the joined row's `documentStamp`, ticks the separate
-content clock strictly above it and the durable clock, queues the reconciled full `savePage` with
-its retained retirements, writes the new clock, and removes the pending record. The outbox then
-durably holds the latest words. A failed commit leaves the record available for retry. Only the
-reconciled save's result and covering pull justify **backed up**. If no edit followed the claim,
-its result and joined pull suffice; retire the record and commit any retained first-run retirements
-as a state delta in that transaction. Ordinary bound saves resume
-after this reconciliation. The delayed-admission end-to-end vectors are `journal/claim-edit.json`.
+Signed-out pages join as any other record does. While the replica is anonymous no server joins two edits, so a save does:
+it merges its words into the page drawn by the engine's own `diff3`, over the text they were typed over. Then, as nothing
+stands under a page there, it writes the day whole over an empty page and names the day's earlier saves in engine
+`opts.supersede`, with every `journalState` field the device holds retired. The write and the supersession commit
+together; a failed commit leaves the earlier save intact. So one write a day reaches the account, which joins it to its
+own page of that day, the account's words first, and keeps its own answers where the write gives none.

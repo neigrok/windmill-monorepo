@@ -11,9 +11,9 @@ use domain::reads::legend::Legend;
 use domain::reads::reading::TreeRead;
 use domain::records::{Hue, Kind, MarkStatus, Step};
 use serde_json::{Map, Value, json};
+use service_mcp::wire::WireText;
 
 use crate::arguments::Refusal;
-use crate::wire::WireText;
 
 // How much of a tree a read answers: the fields asked for, one page of the steps matched, under the read limits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -313,19 +313,16 @@ impl NodePage {
         self.begin
     }
 
-    // A page showing descriptions ends past the byte budget, the crossing node kept, and says how many bytes it holds.
+    // A page ends past the byte budget, the crossing node kept, and says how many bytes it holds.
     pub fn shown(&self, matches: &[&Step], nodes: &NodeView<'_>) -> ShownPage {
-        let budgeted = nodes.fields.contains(&NodeField::Description);
         let mut shown = Vec::new();
         let mut bytes = 0;
         for (index, step) in matches.iter().enumerate().take(self.end).skip(self.begin) {
             let node = nodes.shown(step);
-            if budgeted {
-                bytes += WireText::new(&node).len();
-            }
+            bytes += WireText::length(&node);
             shown.push(node);
 
-            if budgeted && bytes > Self::BYTE_BUDGET && index + 1 < self.end {
+            if bytes > Self::BYTE_BUDGET && index + 1 < self.end {
                 let next_cursor = step.id().as_str().to_owned();
                 return ShownPage::new(shown, Some(next_cursor), Some(bytes));
             }
@@ -805,25 +802,21 @@ mod tests {
             NodePage::new(&short_matches, 2, Some("Task 4")).unwrap().shown(&short_matches, &ids);
         let unknown = NodePage::new(&short_matches, 2, Some("Absent task")).err();
 
-        let description = "x".repeat(1_500_000);
-        let described = ["Task 1", "Task 2", "Task 3", "Task 4"]
-            .map(|id| task(id).with_description(description.clone()));
-        let large = read(described.to_vec());
+        let label = "x".repeat(1_500_000);
+        let labelled =
+            ["Task 1", "Task 2", "Task 3", "Task 4"].map(|id| task(id).with_label(label.clone()));
+        let large = read(labelled.to_vec());
         let large_graph = large.graph();
         let large_matches: Vec<&Step> = large_graph.steps().to_vec();
-        let with_descriptions = BTreeSet::from([NodeField::Id, NodeField::Description]);
-        let budgeted_view = NodeView::new(&large, &large_graph, with_descriptions, &origin);
-        let unbudgeted_view = NodeView::new(
-            &large,
-            &large_graph,
+        let page = NodePage::new(&large_matches, 200, None).unwrap();
+        let [cut, whole] = [
+            BTreeSet::from([NodeField::Id, NodeField::Label]),
             BTreeSet::from([NodeField::Id]),
-            &origin,
-        );
-        let budgeted =
-            NodePage::new(&large_matches, 200, None).unwrap().shown(&large_matches, &budgeted_view);
-        let unbudgeted = NodePage::new(&large_matches, 200, None)
-            .unwrap()
-            .shown(&large_matches, &unbudgeted_view);
+        ]
+        .map(|fields| {
+            let view = NodeView::new(&large, &large_graph, fields, &origin);
+            page.shown(&large_matches, &view)
+        });
 
         assert_eq!(
             first,
@@ -844,17 +837,15 @@ mod tests {
             })
         );
         assert_eq!(
-            budgeted,
+            cut,
             ShownPage::new(
-                ["Task 1", "Task 2", "Task 3"]
-                    .map(|id| json!({"id": id, "description": description}))
-                    .to_vec(),
+                ["Task 1", "Task 2", "Task 3"].map(|id| json!({"id": id, "label": label})).to_vec(),
                 Some("Task 3".to_owned()),
-                Some(4_500_096)
+                Some(4_500_078)
             )
         );
         assert_eq!(
-            unbudgeted,
+            whole,
             ShownPage::new(
                 ["Task 1", "Task 2", "Task 3", "Task 4"].map(|id| json!({"id": id})).to_vec(),
                 None,

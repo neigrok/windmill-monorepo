@@ -7,8 +7,9 @@ use domain::reads::head::Around;
 use domain::reads::reading::TreeRead;
 use domain::records::Step;
 use serde_json::{Map, Value, json};
+use service_mcp::arguments::Arguments;
 
-use crate::arguments::{Arguments, Refusal};
+use crate::arguments::{Refusal, RoadmapArguments};
 use crate::shapes::{KindField, NodeField, NodePage, NodeView};
 
 // `get_tree`: a roadmap's title, place, guides and legend, with one page of its steps.
@@ -146,23 +147,23 @@ impl GetTree {
         answer.insert("tree".to_owned(), Value::Object(tree));
 
         if self.include_edges {
-            let edges: Vec<Value> = steps
-                .iter()
-                .flat_map(|step| {
-                    graph.followed(step.id()).into_iter().map(|followed| {
-                        json!({"from": followed.step().id().as_str(), "to": step.id().as_str()})
-                    })
-                })
-                .collect();
-            match edges.len() > Self::MAX_LISTED_EDGES {
+            let listed: usize = steps.iter().map(|step| graph.followed(step.id()).len()).sum();
+            match listed > Self::MAX_LISTED_EDGES {
                 false => {
+                    let edges: Vec<Value> = steps
+                        .iter()
+                        .flat_map(|step| {
+                            graph.followed(step.id()).into_iter().map(|followed| {
+                                json!({"from": followed.step().id().as_str(), "to": step.id().as_str()})
+                            })
+                        })
+                        .collect();
                     answer.insert("edges".to_owned(), Value::Array(edges));
                 }
                 true => {
                     let omitted = format!(
-                        "this tree holds {} live edges, past the {} one reply lists — page get_tree with fields \
+                        "this tree holds {listed} live edges, past the {} one reply lists — page get_tree with fields \
                          [\"id\", \"prerequisites\"] instead.",
-                        edges.len(),
                         Self::MAX_LISTED_EDGES
                     );
                     answer.insert("edgesOmitted".to_owned(), json!(omitted));

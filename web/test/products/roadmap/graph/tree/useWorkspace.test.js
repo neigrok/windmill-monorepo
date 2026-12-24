@@ -21,17 +21,6 @@ test('useWorkspace — a checklist all checked fills its step\'s gauge and never
   assert.deepEqual(calls, [['setArcs', { rig: 0 }], ['setArcs', { rig: 0.5 }], ['setArcs', { rig: 1 }], ['setArcs', { rig: 0.5 }]]);
 });
 
-test('useWorkspace — a roadmap its read gives no workspaces is seated from this device\'s old store', async (t) => {
-  browserWith();
-  const { useWorkspace } = await import('../../../../../src/products/roadmap/graph/tree/useWorkspace.js');
-  const { WorkspaceStore } = await import('../../../../../src/products/roadmap/persistence/WorkspaceStore.js');
-  const kept = { dock: { subtasks: [{ id: 'bow', label: 'Cast off the bow line', done: false }], note: '', links: [] } };
-  new WorkspaceStore().save('tree-kept', kept);
-  const hook = renderHook(t, () => useWorkspace({ sceneRef: { current: null }, treeRef: { current: null }, replicaRef: { current: null } }));
-  hook.tree.hydrateWorkspaces('tree-kept');
-  assert.deepEqual(hook.tree.workspaceByNode, kept);
-});
-
 test('useWorkspace — a step that opens a tree gauges that tree in place of its subtasks, and draws no arc where nothing can be counted', async (t) => {
   browserWith();
   const { useWorkspace } = await import('../../../../../src/products/roadmap/graph/tree/useWorkspace.js');
@@ -55,7 +44,7 @@ test('useWorkspace — a step that opens a tree gauges that tree in place of its
   assert.deepEqual(calls.at(-1), ['setArcs', { plan: 0, sail: 3 / 8, book: 0 }]);
 });
 
-test('useWorkspace — the room seats the replica’s workspaces and sends each edit through its workspace door, keeping none here', async (t) => {
+test('useWorkspace — the room seats the replica’s workspaces and sends each edit through its workspace door', async (t) => {
   browserWith();
   const { useWorkspace } = await import('../../../../../src/products/roadmap/graph/tree/useWorkspace.js');
   const calls = [];
@@ -69,12 +58,10 @@ test('useWorkspace — the room seats the replica’s workspaces and sends each 
   hook.tree.onToggleSubtask('rig', 'mast');
   hook.tree.onEditSubtask('rig', 'mast', 'Step the mast');
   hook.tree.onDeleteSubtask('rig', 'mast');
-  hook.tree.onSetNote('rig', 'Rough day');
+  hook.tree.onSetNote('rig', { opened: 'Calm day', text: 'Rough day' });
   hook.tree.onAddLink('rig', 'example.com');
   hook.tree.onDeleteLink('rig', 'chart');
-  const reopened = renderHook(t, () => useWorkspace({ sceneRef, treeRef: { current: null }, replicaRef: { current: null } }));
-  reopened.tree.hydrateWorkspaces('tree-replica');
-  assert.deepEqual({ shown: hook.tree.workspaceByNode, calls, kept: reopened.tree.workspaceByNode }, {
+  assert.deepEqual({ shown: hook.tree.workspaceByNode, calls }, {
     shown: held,
     calls: [
       ['setArcs', { rig: 1 }],
@@ -82,10 +69,9 @@ test('useWorkspace — the room seats the replica’s workspaces and sends each 
       ['toggleSubtask', 'rig', 'mast'], ['setArcs', { rig: 1 }],
       ['editSubtask', 'rig', 'mast', 'Step the mast'],
       ['deleteSubtask', 'rig', 'mast'], ['setArcs', { rig: 1 }],
-      ['setNote', 'rig', 'Rough day'],
+      ['setNote', 'rig', { opened: 'Calm day', text: 'Rough day' }],
       ['addLink', 'rig', 'example.com'],
       ['deleteLink', 'rig', 'chart'],
     ],
-    kept: {},
   });
 });

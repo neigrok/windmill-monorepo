@@ -5,10 +5,10 @@ use crate::ids::{
 use crate::intent::Named;
 use crate::movement::Aliases;
 use crate::plan::{Plan, PlanEntry};
-use crate::proposal::Settlement;
+use crate::proposal::{ProposalBase, Settlement};
 use crate::routine::{Routine, RoutineCreation};
 use crate::time::EpochMillis;
-use crate::values::{HeldLoad, Name, Reps, Revision, SetNumber};
+use crate::values::{HeldLoad, Name, Reps, Revision, SetNumber, Words};
 use crate::workout::{Finish, LoggedSet, Workout};
 
 // What a new workout took from the routine it names. One the account cannot read leaves it neither link nor plan.
@@ -70,7 +70,7 @@ pub struct SetCorrection {
     number: SetNumber,
     load: HeldLoad,
     reps: Reps,
-    note: Option<String>,
+    note: Option<Words>,
     completed_at: EpochMillis,
 }
 
@@ -88,7 +88,7 @@ impl SetCorrection {
             number,
             load,
             reps,
-            note,
+            note: note.map(Words::new),
             completed_at,
         }
     }
@@ -110,7 +110,7 @@ impl SetCorrection {
     }
 
     pub fn note(&self) -> Option<&str> {
-        self.note.as_deref()
+        self.note.as_ref().map(Words::as_str)
     }
 
     pub fn completed_at(&self) -> EpochMillis {
@@ -118,37 +118,13 @@ impl SetCorrection {
     }
 
     pub fn corrected(&self, set: LoggedSet) -> LoggedSet {
-        let note = self.note.clone().unwrap_or_else(|| set.note().to_owned());
+        let note = self.note().unwrap_or(set.note()).to_owned();
 
         set.with_number(self.number)
             .with_load(self.load)
             .with_reps(self.reps)
             .with_note(note)
             .with_completed_at(self.completed_at)
-    }
-}
-
-// What a proposal was made over, frozen as it lands.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProposalBase {
-    revision: Revision,
-    change_count: u32,
-}
-
-impl ProposalBase {
-    pub fn new(revision: Revision, change_count: u32) -> ProposalBase {
-        ProposalBase {
-            revision,
-            change_count,
-        }
-    }
-
-    pub fn revision(&self) -> Revision {
-        self.revision
-    }
-
-    pub fn change_count(&self) -> u32 {
-        self.change_count
     }
 }
 
@@ -169,7 +145,7 @@ pub enum Change {
         workout: WorkoutId,
         started_at: EpochMillis,
         finish: Finish,
-        name: Option<String>,
+        name: Option<Words>,
     },
     WorkoutPlanned {
         workout: WorkoutId,

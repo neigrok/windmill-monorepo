@@ -1,11 +1,13 @@
 use std::sync::Arc;
 
 use domain::PRODUCT;
+use domain::ids::AccountId as DomainAccount;
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
 use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey};
+use sync_server::errors::StoreFault;
 use sync_server::ports::product::{ProductType, TypeTable};
 
 use crate::errors::BindError;
@@ -283,6 +285,11 @@ impl Declarations {
 
     pub fn key(&self, gym_type: GymType, id: &str) -> RecordKey {
         RecordKey::new(self.type_decl(gym_type).id(), RecordId::named(id))
+    }
+
+    // The account the engine knows by the id a credential carries.
+    pub fn engine_account(account: &DomainAccount) -> Result<AccountId, StoreFault> {
+        AccountId::new(account.as_str()).map_err(|error| StoreFault::adapter(PRODUCT, &error))
     }
 
     // The one scope an account's gym records live in.

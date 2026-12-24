@@ -6,13 +6,12 @@ use sync_core::limits::ByteCount;
 use sync_server::envelope::ErrorCode;
 use sync_server::errors::{ActionFault, CredentialsFault, EngineRefusal, Panic};
 
-use crate::allowance::Allowance;
 use crate::line::Operation;
 
 // What an exchange may not take, by whose bound it meets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShareRefusal {
-    ClientExchanges,
+    ClientExchanges { most: usize },
     ClientHeld { asked: ByteCount, bound: ByteCount },
     DoorsHeld { asked: ByteCount, bound: ByteCount },
 }
@@ -20,7 +19,7 @@ pub enum ShareRefusal {
 impl ShareRefusal {
     pub fn name(self) -> &'static str {
         match self {
-            Self::ClientExchanges => "client-exchanges",
+            Self::ClientExchanges { .. } => "client-exchanges",
             Self::ClientHeld { .. } => "client-held",
             Self::DoorsHeld { .. } => "doors-held",
         }
@@ -30,10 +29,9 @@ impl ShareRefusal {
 impl fmt::Display for ShareRefusal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ClientExchanges => write!(
+            Self::ClientExchanges { most } => write!(
                 formatter,
-                "its client has {} exchanges under way already",
-                Allowance::CLIENT_EXCHANGES
+                "its client has {most} exchanges under way already"
             ),
             Self::ClientHeld { asked, bound } => write!(
                 formatter,
@@ -107,10 +105,9 @@ impl Unserved {
         };
 
         let operation = operation.name();
-        if fault.is_transient() {
-            tracing::warn!(operation, %fault, "a request has no answer");
-        } else {
-            tracing::error!(operation, %fault, "a request has no answer");
+        match fault.is_transient() {
+            true => tracing::warn!(operation, %fault, "a request has no answer"),
+            false => tracing::error!(operation, %fault, "a request has no answer"),
         }
         Self::Logged(outcome)
     }

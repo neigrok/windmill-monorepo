@@ -73,6 +73,7 @@ pub struct EchoAccount {
     answer: Option<EchoesAnswer>,
     held_until: EpochMillis,
     served_at: EpochMillis,
+    paid_at: EpochMillis,
     judged: RecentJudgements<{ EchoAccount::JUDGED_A_DAY }>,
     cuts: BacklogCuts,
     version: Version,
@@ -99,7 +100,7 @@ impl EchoAccount {
         )
     }
 
-    // An account as its row holds it.
+    // An account as its row holds it, beside the time of its last paid answer.
     pub fn held(
         account: AccountId,
         answer: Option<EchoesAnswer>,
@@ -114,6 +115,7 @@ impl EchoAccount {
             answer,
             held_until,
             served_at,
+            paid_at: EpochMillis::new(0),
             judged,
             cuts,
             version,
@@ -128,6 +130,11 @@ impl EchoAccount {
         self.answer
     }
 
+    // Whether the person said yes. One who was never asked did not.
+    pub fn is_on(&self) -> bool {
+        self.answer.is_some_and(|answer| answer.is_on)
+    }
+
     pub fn held_until(&self) -> EpochMillis {
         self.held_until
     }
@@ -135,6 +142,11 @@ impl EchoAccount {
     // When it was last given a claim. The worker serves next whoever has waited longest.
     pub fn served_at(&self) -> EpochMillis {
         self.served_at
+    }
+
+    // When a call paid for from it was last answered.
+    pub fn paid_at(&self) -> EpochMillis {
+        self.paid_at
     }
 
     pub fn judged(&self) -> &RecentJudgements<{ EchoAccount::JUDGED_A_DAY }> {
@@ -150,9 +162,7 @@ impl EchoAccount {
     }
 
     pub fn may_be_served(&self, now: EpochMillis) -> bool {
-        let is_on = self.answer.is_some_and(|answer| answer.is_on);
-
-        is_on && self.held_until <= now && self.judged.has_room_at() <= now
+        self.is_on() && self.held_until <= now && self.judged.has_room_at() <= now
     }
 
     // Whether it may be served for a page that was not saved in the last day.
@@ -164,6 +174,16 @@ impl EchoAccount {
 
     pub fn may_cut_backlog(&self, now: EpochMillis) -> bool {
         self.cuts.count_in(now.month()) < EchoAccount::BACKLOG_CUTS_A_MONTH
+    }
+
+    // Whether neither a refusal nor a limit of its own keeps any page of it waiting.
+    pub fn is_unhindered(&self, now: EpochMillis) -> bool {
+        self.may_be_served(now) && self.may_look_back(now) && self.may_cut_backlog(now)
+    }
+
+    // Whether no paid call for it was answered since then, so that a limit it reached is no reason to wait. A refusal still is.
+    pub fn is_unanswered_since(&self, then: EpochMillis, now: EpochMillis) -> bool {
+        self.paid_at < then && self.held_until <= now
     }
 
     // The account after the person's answer, or none where that is not later than the one held.
@@ -196,6 +216,10 @@ impl EchoAccount {
         }
     }
 
+    pub fn with_paid_answer(self, paid_at: EpochMillis) -> EchoAccount {
+        EchoAccount { paid_at, ..self }
+    }
+
     // The account without what its last claim counted, where no call was made for it.
     pub fn without_charge(self, work: Work) -> EchoAccount {
         match work {
@@ -219,7 +243,7 @@ impl EchoAccount {
         now: EpochMillis,
     ) -> EchoAccount {
         match refusal {
-            Refusal::SubjectExhausted => {
+            Refusal::SubjectExhausted | Refusal::AccountGone => {
                 let exhausted_until = now.plus_millis(EchoAccount::EXHAUSTED_MILLIS);
                 EchoAccount {
                     held_until: self.held_until.max(exhausted_until),
@@ -238,9 +262,8 @@ impl EchoAccount {
                 answer: asked_under.map(|answer| EchoesAnswer::new(false, answer.answered_at)),
                 ..self
             },
-            Refusal::Declined
-            | Refusal::Unusable
-            | Refusal::ProviderFailed
+            Refusal::Declined | Refusal::Unusable => self.with_paid_answer(now),
+            Refusal::ProviderFailed
             | Refusal::EmbedderFailed
             | Refusal::ResultGone
             | Refusal::ServiceUnavailable
@@ -248,7 +271,8 @@ impl EchoAccount {
             | Refusal::PassExpired
             | Refusal::PassRefused
             | Refusal::Unexpected
-            | Refusal::EchoesOff => self,
+            | Refusal::EchoesOff
+            | Refusal::Stopping => self,
         }
     }
 }
@@ -378,6 +402,7 @@ mod tests {
             held_until(Refusal::AccountBusy),
             hour(5).plus_millis(60_000)
         );
+        assert_eq!(held_until(Refusal::AccountGone), hour(11));
         assert_eq!(held_until(Refusal::NoAnswer), EpochMillis::new(0));
 
         let held = turned_on().refuse(Refusal::SubjectExhausted, answer, hour(5));
@@ -387,6 +412,16 @@ mod tests {
         assert_eq!(exhausted_again.held_until(), hour(11));
         assert!(!held.may_be_served(EpochMillis::new(hour(11).millis() - 1)));
         assert!(held.may_be_served(hour(11)));
+    }
+
+    // It may be revived, and nobody asks the person again.
+    #[test]
+    fn a_gone_account_keeps_the_answer_the_person_gave() {
+        let asked_under = turned_on().answer();
+        let gone = turned_on().refuse(Refusal::AccountGone, asked_under, hour(5));
+
+        assert_eq!(gone.answer(), Some(EchoesAnswer::new(true, hour(1))));
+        assert!(gone.may_be_served(hour(11)));
     }
 
     #[test]

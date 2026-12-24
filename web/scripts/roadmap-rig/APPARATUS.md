@@ -6,28 +6,23 @@ environment variables; never store them here.
 
 ## Start and seed
 
-The rig expects Postgres, `backend/build/windmill_server`, `backend/.env`, Chrome at
-`/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`, and a local `web/node_modules`.
-Create a test session using the [local backend runbook](../../../backend/RUNNING.md).
+The rig needs the [local stack](../../../tools/local-stack/local_stack.py) with the web app, whose programs and whose own needs
+the [verify skill](../../../.claude/skills/verify/SKILL.md) names, and Chrome at
+`/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`. The session it is given is the stack's `john@example.com`.
 
-From this directory:
+From the repository root, the stack in one terminal and the seed in another:
 
 ```sh
-WM_RIG_USER=<uuid> ./start-backend.sh
-./start-vite.sh "$(git rev-parse --show-toplevel)" 5175
-node seed.mjs --backend http://localhost:8088 --cookie "$WM_RIG_COOKIE"
+python3 tools/local-stack/local_stack.py --scratch <empty folder> --web vite
+export WM_RIG_COOKIE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["token"])' <empty folder>/session.json)
+node web/scripts/roadmap-rig/seed.mjs --origin http://127.0.0.1:18600
 ```
 
-`start-backend.sh` sources `backend/.env`, sets `WINDMILL_MCP_USER` to the test user and allows
-origins on ports 5173–5178. It refuses to start while port 8088 is occupied. Logs go to
-`$WM_RIG_LOGS`, defaulting to `${TMPDIR:-/tmp}/windmill-rig`.
+`seed.mjs` defaults to the committed fixture in `web/test/products/roadmap/fixtures/dogfood-tree.json`; `--snapshot
+<file>` accepts a raw MCP `get_tree` reply. It plants with an agent's key it makes for the cookie's user.
 
-The cookie must belong to that same user. `seed.mjs` defaults to the committed fixture in
-`web/test/products/roadmap/fixtures/dogfood-tree.json`; `--snapshot <file>` accepts a raw MCP
-`get_tree` reply. The default MCP bearer is `devtoken`; `--mcpToken` overrides it.
-
-Seeding plants the roadmap through MCP (`planter.mjs`, which `web/scripts/benchmark-board.mjs` plants with too): MCP is
-the door every server write for a person takes. `create_tree` makes it with the fixture's legend, `import_subgraph`
+Seeding plants the roadmap through the service's MCP (`planter.mjs`, which `web/scripts/benchmark-board.mjs` plants with
+too). `create_tree` makes it with the fixture's legend, `import_subgraph`
 plants its steps under their own ids, so `--select` names a fixture step, and `update_nodes` writes the private progress.
 The server mints the roadmap's id, which the seed prints; capture takes it as `--tree`. The seed then reads the copy back,
 its steps, links and legend through MCP `get_tree` and its marks through `GET /v1/trees/{id}/progress`, and checks the
@@ -37,12 +32,10 @@ offline layout measurements.
 ## Capture
 
 ```sh
-node --experimental-websocket capture.mjs --origin http://localhost:5175 \
-  --api http://localhost:8088 \
+node --experimental-websocket capture.mjs --origin http://127.0.0.1:18600 \
   --tree <the id seed.mjs printed> --cookie "$WM_RIG_COOKIE" --out /tmp/roadmap-desktop \
   --port 9222 --layout bubble --focus --caption-mode fixed
-node --experimental-websocket capture.mjs --origin http://localhost:5175 \
-  --api http://localhost:8088 \
+node --experimental-websocket capture.mjs --origin http://127.0.0.1:18600 \
   --tree <the id seed.mjs printed> --cookie "$WM_RIG_COOKIE" --out /tmp/roadmap-phone \
   --phone --port 9223 --layout bubble --focus --caption-mode fixed
 ```
@@ -52,8 +45,7 @@ the app in tree view. It confirms the requested view and optional theme, waits f
 real answer to the room's session, then waits for a populated canvas, no active
 ceremony/settle/glide and a camera stable for 600 ms. Each shot also loads visible text's computed
 fonts, waits for finite animations and awaits two animation frames.
-Pass the API origin compiled into the frontend: Vite defaults to `http://localhost:8088`.
-For a same-origin built stack, omit `--api` or supply the same origin as `--origin`. Both options
+The stack serves the page and its API on one origin; for a frontend built with another API's, pass that as `--api`. Both options
 accept only HTTP(S) origins without credentials, paths, queries or fragments.
 
 | Option | Effect |
@@ -89,7 +81,7 @@ accounts, SQL/REST readers, artifacts and Graph camera internals belong to each 
 - Install `installRoadmapObserver({ origins })` before navigation with `context.addInitScript` or
   CDP's `Page.addScriptToEvaluateOnNewDocument`. It ignores non-HTTP documents and child frames,
   preserves real WebSockets and `fetch`, and observes, on the exact supplied origins only, the
-  room's session through the sync engine's `POST /v1/sync/pull` and `/v1/sync/live`.
+  room's session through the sync engine's `POST /roadmap/v1/sync/pull` and `/roadmap/v1/sync/live`.
   `window.__roadmapProof.waitForBaseline({ treeId, reach, timeoutMs })` answers once a pull has
   answered the roadmap's `tree/<id>` scope with its rows while an open live socket follows that
   scope: a `sub` of it sent, with no `unsub` and no `gone` or `not-found` frame since, and no later
@@ -102,8 +94,8 @@ accounts, SQL/REST readers, artifacts and Graph camera internals belong to each 
   transmission. All other HTTP mutations, including requests to external origins, are recorded
   and aborted before transmission. Blocking the initial external request prevents a 307/308
   redirect from carrying its body into a first-party origin without another route interception.
-  GET, HEAD and OPTIONS continue, and so does a first-party `POST /v1/sync/pull`, the sync engine's
-  read, which posts the scopes it asks for; analytics script GETs retain their bytes and integrity checks.
+  GET, HEAD and OPTIONS continue, and so does a first-party `POST` of a product's `/v1/sync/pull`, the sync
+  engine's read, which posts the scopes it asks for; analytics script GETs retain their bytes and integrity checks.
   Exact-origin classification remains in the evidence: `http-mutation` is first-party and
   `external-http-mutation` is external. The result exposes counts, a `clientErrors` count and
   mutation categories, without bodies or URLs. Keep pageerror/console listeners: the guard does
@@ -123,12 +115,7 @@ and local fixture ports 5317/8317; reserve those ports for this test process.
 
 ## Stop and interpret
 
-```sh
-./stop-port.sh 8088 5175
-```
-
-Stop only listening processes: `lsof -ti tcp:<port> -sTCP:LISTEN`. Omitting the LISTEN filter can
-also select a browser connected to that port. Avoid process-name kills.
+Interrupt the stack: it stops its programs and drops its databases. Stop nothing by its process name.
 
 Captures use SwiftShader. Geometry and DOM measurements remain useful, but pixels can differ
 from hardware rendering and these runs cannot establish GPU frame rate or interactive latency.
@@ -136,8 +123,7 @@ Use a hardware-backed browser for timing. A node_modules symlink into another ch
 put fonts outside Vite's allowed filesystem root; install dependencies in the worktree itself.
 
 Capture geometry still has legacy assumptions: the default caption mode is scaled, the reported
-focus minimum is 0.6, disc measurements omit renderer size floors, and the session cookie is
-scoped to localhost. Use `--caption-mode fixed` for current captions and a localhost fixture.
+focus minimum is 0.6 and disc measurements omit renderer size floors. Use `--caption-mode fixed` for current captions.
 Treat derived disc sizes and focus descriptions as provisional; this work does not verify the
 whole geometry apparatus. Their correction is tracked by
 [align-capture-geometry in the dogfood tree](https://windmill.works/#/app/t_9362d9bc883e0a1e?step=align-capture-geometry).

@@ -33,6 +33,14 @@ impl SetNumbers {
         SetNumber::after(highest.copied()).map_err(Refusal::SetNumberSpent)
     }
 
+    // The set as it lands, whose number the next one of its movement counts from.
+    pub fn numbered(&mut self, set: &LoggedSet) -> Result<LoggedSet, Refusal> {
+        let number = self.number(set)?;
+
+        self.take(set, number);
+        Ok(set.clone().with_number(number))
+    }
+
     pub fn take(&mut self, set: &LoggedSet, number: SetNumber) {
         self.0
             .entry(set.workout().clone())
@@ -74,6 +82,19 @@ pub fn log_set(
         return Err(Refusal::UnknownMovement(set.movement().clone()));
     }
     Ok(changes)
+}
+
+// A set an agent enters, which the app's own controls would have kept to its movement's floor.
+pub fn refuse_entered_set(set: &LoggedSet, movements: &Movements) -> Result<(), Refusal> {
+    let load = set.load().entered().map_err(Refusal::LoadBound)?;
+    let Some(movement) = movements.find(set.movement()) else {
+        return Err(Refusal::UnknownMovement(set.movement().clone()));
+    };
+
+    if load.is_assisted() && !movement.takes_assistance() {
+        return Err(Refusal::LoadFloor(set.movement().clone()));
+    }
+    Ok(())
 }
 
 // A stored set's instant is changed by a correction alone, which checks it against the workout's own.
@@ -210,7 +231,7 @@ mod tests {
         assert_eq!(
             refusals.map(|refusal| refusal.to_string()),
             [
-                "a load lies within 2000 kg either way, and 2000.01 does not",
+                "a load lies within 2000 kg either way, and this one does not",
                 "the account has no movement unheard-of",
             ]
         );
@@ -235,7 +256,7 @@ mod tests {
         assert_eq!(
             refusals.map(|refusal| refusal.to_string()),
             [
-                "a load lies within 2000 kg either way, and 2600 does not",
+                "a load lies within 2000 kg either way, and this one does not",
                 "the instant of set set-0001 is changed by a correction",
                 "the instant of set set-0001 is changed by a correction",
             ]
@@ -271,7 +292,7 @@ mod tests {
         assert_eq!(refusal.code(), "invalid");
         assert_eq!(
             refusal.to_string(),
-            "a set's number must be a whole number from 1 to 2147483647, and 2147483648 is not"
+            "a set's number must be a whole number from 1 to 2147483647, and this one is not"
         );
     }
 }

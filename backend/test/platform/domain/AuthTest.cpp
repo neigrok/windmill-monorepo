@@ -14,6 +14,20 @@ TEST(parse_email_normalizes_case_and_surrounding_space) {
   CHECK_EQ(email->value, std::string("sam.gold@example.com"));
 }
 
+TEST(a_reviewer_s_sign_in_is_a_finished_address_and_six_digits) {
+  const std::optional<ReviewerSignIn> reviewer = ReviewerSignIn::parse(" Reviewer@Example.com ", "123456");
+  REQUIRE(reviewer.has_value());
+  CHECK_EQ(reviewer->email.value, std::string("reviewer@example.com"));
+  CHECK_EQ(reviewer->code, std::string("123456"));
+
+  CHECK_FALSE(ReviewerSignIn::parse("", "").has_value());
+  CHECK_FALSE(ReviewerSignIn::parse("reviewer@example", "123456").has_value());
+  CHECK_FALSE(ReviewerSignIn::parse("reviewer@example.com", "").has_value());
+  CHECK_FALSE(ReviewerSignIn::parse("reviewer@example.com", "12345").has_value());
+  CHECK_FALSE(ReviewerSignIn::parse("reviewer@example.com", "1234567").has_value());
+  CHECK_FALSE(ReviewerSignIn::parse("reviewer@example.com", "12345a").has_value());
+}
+
 TEST(parse_email_rejects_unfinished_addresses) {
   CHECK_FALSE(parseEmail("sam").has_value());            // no @
   CHECK_FALSE(parseEmail("sam@").has_value());           // no domain

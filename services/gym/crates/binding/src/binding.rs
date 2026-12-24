@@ -7,37 +7,42 @@ use sync_core::digest::RegistryFingerprint;
 use sync_core::id::RecordKey;
 use sync_core::json::Json;
 use sync_server::errors::StoreFault;
+use sync_server::ports::clock::Entropy;
 use sync_server::ports::inverse::NoInverses;
 use sync_server::ports::product::{Binding, Elsewhere, Locked, ResolvedPart, RevisionsKept};
 
-use crate::commands::desk::CommandDesk;
 use crate::commands::dispatch::GymCommands;
 use crate::declarations::{Declarations, GymType};
+use crate::desk::GymDesk;
+use crate::door::held_account::DoorDesk;
+use crate::door::read_account::ReadDesk;
 use crate::errors::{BindError, WireRefusals};
 use crate::projection::GymProjection;
 use crate::rules::GymRules;
 use crate::seeds::SeedList;
 
-// Gym's three tables, each behind its port: the workouts and the sets of the log, and the receipts.
-pub struct GymTables<W, S, C> {
+// Gym's tables, each behind its port: the log's workouts and sets, the receipts, and the links to the log.
+pub struct GymTables<W, S, C, G> {
     workouts: Arc<W>,
-    sets: S,
+    sets: Arc<S>,
     receipts: Arc<C>,
+    log_shares: Arc<G>,
 }
 
-impl<W, S, C> GymTables<W, S, C> {
-    pub fn new(workouts: W, sets: S, receipts: C) -> Self {
+impl<W, S, C, G> GymTables<W, S, C, G> {
+    pub fn new(workouts: W, sets: S, receipts: C, log_shares: G) -> Self {
         Self {
             workouts: Arc::new(workouts),
-            sets,
+            sets: Arc::new(sets),
             receipts: Arc::new(receipts),
+            log_shares: Arc::new(log_shares),
         }
     }
 }
 
 // What the engine serves gym by, over the tables it was given.
-pub type BoundGym<W, S, C> =
-    Binding<GymRules, GymCommands<W, C>, NoInverses, GymElsewhere, GymProjection<W, S, C>>;
+pub type BoundGym<W, S, C, G> =
+    Binding<GymRules, GymCommands<W, C>, NoInverses, GymElsewhere, GymProjection<W, S, C, G>>;
 
 // Gym bound to its registry: the rules, the commands and the read models over one set of declarations.
 pub struct GymBinding {
@@ -78,24 +83,57 @@ impl GymBinding {
         &self.declarations
     }
 
-    pub fn into_binding<W, S, C>(
-        self,
-        tables: GymTables<W, S, C>,
-    ) -> Result<BoundGym<W, S, C>, BindError> {
-        let refusals = Arc::new(WireRefusals::new(&self.registry)?);
-        let rules = GymRules::new(
+    // The desk a command is decided at.
+    pub fn desk<W, S, C, G>(
+        &self,
+        tables: &GymTables<W, S, C, G>,
+    ) -> Result<GymDesk<W, C>, BindError> {
+        Ok(GymDesk::new(
             Arc::clone(&self.declarations),
-            Arc::clone(&refusals),
-            Arc::clone(&self.seeds),
-        );
-        let desk = CommandDesk::new(
-            Arc::clone(&self.declarations),
-            refusals,
+            Arc::new(WireRefusals::new(&self.registry)?),
             Arc::clone(&self.seeds),
             Arc::clone(&tables.workouts),
             Arc::clone(&tables.receipts),
+        ))
+    }
+
+    // The desk a door's write is decided at: a workout's link is its own table's, which goes with the workout.
+    pub fn door_desk<W, S, C, K, G>(
+        &self,
+        tables: &GymTables<W, S, C, G>,
+        shares: K,
+        entropy: Arc<dyn Entropy>,
+    ) -> Result<DoorDesk<W, S, C, K, G>, BindError> {
+        Ok(DoorDesk::new(
+            self.desk(tables)?,
+            Arc::clone(&tables.sets),
+            shares,
+            Arc::clone(&tables.log_shares),
+            entropy,
+        ))
+    }
+
+    // The desk a door's reads are made at, over the same tables.
+    pub fn read_desk<W, S, C, G>(&self, tables: &GymTables<W, S, C, G>) -> ReadDesk<W, S> {
+        ReadDesk::new(
+            Arc::clone(&self.declarations),
+            Arc::clone(&self.seeds),
+            Arc::clone(&tables.workouts),
+            Arc::clone(&tables.sets),
+        )
+    }
+
+    pub fn into_binding<W, S, C, G>(
+        self,
+        tables: GymTables<W, S, C, G>,
+    ) -> Result<BoundGym<W, S, C, G>, BindError> {
+        let refusals = Arc::new(WireRefusals::new(&self.registry)?);
+        let rules = GymRules::new(
+            Arc::clone(&self.declarations),
+            refusals,
+            Arc::clone(&self.seeds),
         );
-        let commands = GymCommands::new(desk)?;
+        let commands = GymCommands::new(self.desk(&tables)?)?;
         let inverses = NoInverses::new(&self.registry)?;
         let elsewhere = GymElsewhere::new(Arc::clone(&self.declarations), self.seeds);
         let projection = GymProjection::new(
@@ -103,6 +141,7 @@ impl GymBinding {
             tables.workouts,
             tables.sets,
             tables.receipts,
+            tables.log_shares,
         );
 
         let binding = Binding::new(

@@ -18,15 +18,14 @@ use crate::activity::LegacyOp;
 use crate::errors::{CopyError, StartError};
 use crate::typed_tables::{RebuiltRow, TypedTable};
 
-// The C++ server's database: its registry is the shared composition's roadmap registry, by which its tables are read.
+// The C++ server's database, and that server's own roadmap registry, by which its tables are read.
 pub struct SourceDatabase {
     pool: PgPool,
     registry: Arc<Registry>,
 }
 
 impl SourceDatabase {
-    pub const REGISTRY: &'static [u8] =
-        include_bytes!("../../../../../packages/api-contract/sync/roadmap.registry.json");
+    pub const REGISTRY: &'static [u8] = include_bytes!("../old_server/roadmap.registry.json");
 
     // One session, read only, that keeps nothing once the copy ends.
     pub fn new(connect: PgConnectOptions) -> Result<SourceDatabase, StartError> {

@@ -1,7 +1,7 @@
 // The journal surface — one continuous canvas with on-device search a keystroke away.
 
 import React, { useEffect, useState } from 'react';
-import { Search, Bell, CalendarRange } from 'lucide-react';
+import { Search, CalendarRange } from 'lucide-react';
 import { pageAiServices } from '../../platform/ai-services/aiServices.js';
 import { useOpeningAsk } from '../../platform/ai-services/react.js';
 import { API_BASE } from '../../shell/apiBase.js';
@@ -12,7 +12,6 @@ import { useAppearance } from '../../shell/useAppearance.js';
 import { Canvas } from './Canvas.jsx';
 import { TalkBand, TalkTake, TalkTool, useTalk } from './talk/Talk.jsx';
 import { SearchOverlay } from './search/SearchOverlay.jsx';
-import { NudgePanel } from './NudgePanel.jsx';
 import { ZoomView } from './zoom/ZoomView.jsx';
 import { EchoMargin } from './echoes/EchoMargin.jsx';
 import { EchoLive } from './echoes/PageEchoes.jsx';
@@ -20,7 +19,6 @@ import { InkFooter } from './echoes/Ink.jsx';
 import { EchoTrail, BackToTonight } from './echoes/EchoTrail.jsx';
 import { useEchoes } from './echoes/useEchoes.js';
 import { useToday } from './usePages.js';
-import { useNudge } from './useNudge.js';
 import { openPosition, documentEntry } from './openPosition.js';
 import { t } from './i18n/index.js';
 import './journal.css';
@@ -28,7 +26,6 @@ import './journal.css';
 export function JournalApp({ hash, aiServices = pageAiServices(API_BASE) }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [flyTo, setFlyTo] = useState(null);
-  const [nudgeOpen, setNudgeOpen] = useState(false);
   const [zoomOpen, setZoomOpen] = useState(false);
   const { resolved: theme } = useAppearance();
   const lendDoorSkin = useSignInDoorHost();
@@ -39,11 +36,10 @@ export function JournalApp({ hash, aiServices = pageAiServices(API_BASE) }) {
   const today = useToday();
   // An arrival that lands while the canvas is under something is HELD rather than spent: it kindles
   // on the first frame the canvas is back.
-  const covered = searchOpen || zoomOpen || nudgeOpen;
+  const covered = searchOpen || zoomOpen;
   const echoes = useEchoes({
     today, account, covered, onFly: (target) => setFlyTo({ ...target, at: Date.now() }),
   });
-  const nudge = useNudge(account);
   // A dialog over the room ends a take as Stop does; while one runs the rail holds Stop alone, so no other tool opens one.
   const talk = useTalk({ today, covered });
 
@@ -104,17 +100,6 @@ export function JournalApp({ hash, aiServices = pageAiServices(API_BASE) }) {
             >
               <CalendarRange size={18} strokeWidth={1.9} aria-hidden="true" />
             </button>
-            {nudge.armed && (
-              <button
-                type="button"
-                className="journal-tool"
-                onClick={() => setNudgeOpen(true)}
-                aria-label={t('journal.app.nudges')}
-                title={t('journal.app.nudges')}
-              >
-                <Bell size={18} strokeWidth={1.9} aria-hidden="true" />
-              </button>
-            )}
             <button
               type="button"
               className="journal-tool journal-search-open"
@@ -137,7 +122,6 @@ export function JournalApp({ hash, aiServices = pageAiServices(API_BASE) }) {
         onSelect={(hit) => { setFlyTo({ ...hit, at: Date.now() }); setSearchOpen(false); }}
         account={account}
       />
-      {nudgeOpen && <NudgePanel nudge={nudge} onClose={() => setNudgeOpen(false)} />}
       {zoomOpen && (
         <ZoomView
           onClose={() => setZoomOpen(false)}

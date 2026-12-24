@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent
 WIRE = json.loads((ROOT.parent.parent / 'ai' / 'wire' / 'fixtures.json').read_text())
 SPEECH, QUIET = 1000000, 0
-DAY, NOON, ACTOR = '2026-10-01', 1790856000000, 'writer:a'
+DAY, NOON = '2026-10-01', 1790856000000
 A, B, C, D = ('A' * 22, 'B' * 22, 'C' * 22, 'D' * 22)
 # ECMAScript's WhiteSpace and LineTerminator, as the journal corpus trims: U+0085 is content.
 WHITESPACE = '\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'
@@ -95,85 +95,91 @@ def vectors(cases):
 
 def save_scenes():
     stamp = '1000:0:r_aaaaaaaaaaaa'
+    first_run = ('placeholder', 'privacyLine', 'firstPage')
 
-    def page(body, source, mood=None, at=1790812800100, counter=2, actor='srv'):
-        return {'t': 'page', 'id': DAY, 'seq': 10,
-                'f': {'mood': [mood, stamp], 'energy': [None, stamp], 'source': [source, stamp], 'documentStamp': [{'ms': at, 'counter': counter, 'actor': actor}, stamp]},
-                'x': {'body': {'text': body, 'rev': 1, 'merged': False}}}
+    def page(body='', source='typed', mood=None):
+        return {'body': body, 'mood': mood, 'energy': None, 'source': source}
 
-    def scene(name, body, source, mark, drawn, now, decision, while_page=None, devices=None, day=DAY, typed_over=None):
-        given = {'action': 'SaveSpoken', 'input': {'day': day, 'body': body, 'source': source, 'mark': mark, 'whilePage': while_page},
-                 'records': {'drawn': drawn}, 'ids': [], 'now': now, 'offsetSeconds': 0, 'actor': ACTOR}
-        if devices is not None: given['devices'] = devices
-        if typed_over is not None: given['input']['typedOver'] = {'body': typed_over[0], 'mood': None, 'energy': None, 'source': typed_over[1]}
+    def drawn(document):
+        return {'t': 'page', 'id': DAY, 'seq': 10, 'f': {field: [document[field], stamp] for field in ('mood', 'energy', 'source')},
+                'x': {'body': {'text': document['body'], 'rev': 1, 'merged': False}}}
+
+    def state(*fields):
+        return {'t': 'journalState', 'id': 'journalState', 'seq': 11, 'f': {field: ['retired', stamp] for field in fields}}
+
+    # `over` is the page the words were spoken over, and None where the save writes the mark alone.
+    def scene(name, body, source, mark, over, records, now, decision, while_page=None, saves=None):
+        given = {'action': 'SaveSpoken', 'input': {'day': DAY, 'body': body, 'source': source, 'mark': mark, 'whilePage': while_page, 'typedOver': over},
+                 'records': {'drawn': records}, 'ids': [], 'now': now, 'offsetSeconds': 0}
+        if saves is not None: given.update(anonymous=True, saves=saves)
         return {'name': name, 'input': given, 'expect': {'decision': decision}}
 
-    def write(changes=(), cmd=None, predict=(), local=(), result=None):
-        return {'write': {'gesture': {'changes': list(changes), 'atomic': False, 'hold': False, 'guards': [], 'retire': [], 'cmd': cmd, 'predict': list(predict), 'local': list(local)}, 'result': result}}
+    def write(mark, *changes, supersede=None):
+        gesture = {'changes': list(changes), 'atomic': len(changes) > 1, 'hold': False, 'guards': [], 'retire': [], 'cmd': None, 'predict': [],
+                   'local': [{'key': 'talkTake', 'value': mark}]}
+        if supersede is not None: gesture['supersede'] = supersede
+        return {'write': {'gesture': gesture, 'result': None}}
 
-    def retired(*fields):
-        return [{'op': 'write', 't': 'journalState', 'id': 'journalState', 'f': {field: 'retired' for field in fields}}]
+    def wrote(text, over, **fields):
+        return {'op': 'write', 't': 'page', 'id': DAY, **({'f': fields} if fields else {}), 'x': {'body': {'text': text, 'from': over}}}
 
-    # A bound save: the command, its prediction and the content clock, then the mark, in the order of their keys.
-    def saved(body, source, mood, at, mark, changes, day=DAY):
-        clock = {'ms': at, 'counter': 0, 'actor': ACTOR}
-        return write(changes=changes,
-                     cmd={'name': 'journal.savePage', 'args': {'day': day, 'body': body, 'mood': mood, 'energy': None, 'source': source, 'stamp': clock}},
-                     predict=[{'op': 'write', 't': 'page', 'id': day, 'f': {'mood': mood, 'energy': None, 'source': source, 'documentStamp': clock}, 'x': {'body': {'text': body, 'from': None}}}],
-                     local=[{'key': 'contentClock', 'value': {'ms': at, 'counter': 0}}, {'key': 'talkTake', 'value': mark}])
+    def answered(**fields):
+        return {'op': 'write', 't': 'page', 'id': DAY, 'f': fields}
+
+    def retires(*fields):
+        return {'op': 'write', 't': 'journalState', 'id': 'journalState', 'f': {field: 'retired' for field in fields}}
 
     before, first, both = 'Up early.\n', 'Walked to the river.', 'Walked to the river. Cold water.'
-    one = placed(before, [first])
-    whole = placed(before, [both])
+    one, whole = placed(before, [first]), placed(before, [both])
+    found, spoken, ended, rated = page(before, mood=7), page(one, 'spoken', 7), page(whole, 'spoken', 7), page(first, 'spoken', 7)
     pressed = mark_of(before, [], [NOON])
     settled = mark_of(before, [first], [NOON + 3900])
     bridged = mark_of(before, [first], [NOON + 4450, NOON + 4500])
-    claim = {'day': DAY, 'claimId': 'claim01', 'base': {'body': 'Local', 'mood': None, 'energy': None, 'source': 'typed'},
-             'latest': {'body': 'Local', 'mood': None, 'energy': None, 'source': 'typed'}, 'touched': [],
-             'retirements': {'placeholder': 'retired', 'privacyLine': 'retired', 'firstPage': 'retired'}, 'claimResult': None, 'refusal': None}
-    claimed = placed('Local', [first])
-    account = 'Account words.'
-    met = mark_of('', [first], [NOON + 3900])
+    alone = mark_of('', [first], [NOON + 3900])
+    local, claimed = page('Local', mood=3), placed('Local', [first])
+    joined = page(placed('Account words.', [first]), 'spoken', 7)
     large = 'a' * 131051 + '\n\n' + first
     return [
-        scene('the press writes the mark alone', None, 'spoken', pressed, [page(before, 'typed', 7)], NOON,
-              write(local=[{'key': 'talkTake', 'value': pressed}])),
-        scene('the first settled turn saves the page as spoken with its mark', one, 'spoken', settled, [page(before, 'typed', 7)], NOON + 3900,
-              saved(one, 'spoken', 7, NOON + 3900, settled, retired('placeholder', 'privacyLine', 'firstPage', 'scales'))),
-        scene('spoken words on a day with no page create it', first, 'spoken', mark_of('', [first], [NOON + 3900]), [], NOON + 3900,
-              saved(first, 'spoken', None, NOON + 3900, mark_of('', [first], [NOON + 3900]), retired('placeholder', 'privacyLine', 'firstPage'))),
-        scene('a bridge adds its session to the mark alone', None, 'spoken', bridged, [page(one, 'spoken', 7, NOON + 3900, 0, ACTOR)], NOON + 4500,
-              write(local=[{'key': 'talkTake', 'value': bridged}])),
-        scene('the last save writes the page and clears the mark', whole, 'spoken', None, [page(one, 'spoken', 7, NOON + 3900, 0, ACTOR)], NOON + 6800,
-              saved(whole, 'spoken', 7, NOON + 6800, None, retired('placeholder', 'privacyLine', 'firstPage', 'scales'))),
-        scene('the mark is cleared alone', None, 'spoken', None, [page(one, 'spoken', 7, NOON + 3900, 0, ACTOR)], NOON + 6800,
-              write(local=[{'key': 'talkTake', 'value': None}])),
-        scene('a day that is no longer today is refused and nothing is written', one, 'spoken', settled, [], NOON + 86400000,
-              {'refuse': {'invalid': {'rule': 'journal.day', 'path': 'day', 'reason': 'custom', 'custom': 'readOnlyDay'}}}),
-        scene('a page over 131,072 bytes is refused and nothing is written', large, 'spoken', mark_of('a' * 131051, [first], [NOON + 3900]), [], NOON + 3900,
-              {'refuse': {'invalid': {'rule': 'journal.savePage.body', 'path': 'body', 'reason': 'tooLong', 'max': 131072, 'unit': 'bytes', 'measured': 131073}}}),
-        scene('a bound day with a pending claim keeps the words in its claim, with the mark', claimed, 'spoken', mark_of('Local', [first], [NOON + 3900]), [], NOON + 3900,
-              write(local=[{'key': 'pendingClaim:claim01', 'value': dict(claim, latest={'body': claimed, 'mood': None, 'energy': None, 'source': 'spoken'}, touched=['body', 'source'])},
-                           {'key': 'talkTake', 'value': mark_of('Local', [first], [NOON + 3900])}], result='claim01'),
-              devices={'pendingClaim:claim01': claim}),
-        scene('a guarded save writes while the page has the digest', whole, 'spoken', None, [page(one, 'spoken', 7, NOON + 3900, 0, ACTOR)], NOON + 60000,
-              saved(whole, 'spoken', 7, NOON + 60000, None, retired('placeholder', 'privacyLine', 'firstPage', 'scales')), while_page=digest(one)),
-        scene('a guarded save changes nothing once the page has changed', whole, 'spoken', None, [page(one + ' And home.', 'spoken', 7, NOON + 30000, 0, ACTOR)], NOON + 60000,
+        scene('the press writes the mark alone', None, 'spoken', pressed, None, [drawn(found)], NOON, write(pressed)),
+        scene('the first settled turn saves the page as spoken with its mark', one, 'spoken', settled, found, [drawn(found)], NOON + 3900,
+              write(settled, wrote(one, before, source='spoken'), retires(*first_run))),
+        scene('spoken words on a day with no page create it', first, 'spoken', alone, page(), [], NOON + 3900,
+              write(alone, wrote(first, '', source='spoken'), retires(*first_run))),
+        scene('a bridge adds its session to the mark alone', None, 'spoken', bridged, None, [drawn(spoken)], NOON + 4500, write(bridged)),
+        scene('the last save writes the page and clears the mark', whole, 'spoken', None, spoken, [drawn(spoken)], NOON + 6800,
+              write(None, wrote(whole, one), retires(*first_run))),
+        scene('a save of the page as it was last saved clears the mark alone', one, 'spoken', None, spoken, [drawn(spoken)], NOON + 6800, write(None)),
+        scene('the mark is cleared alone', None, 'spoken', None, None, [drawn(spoken)], NOON + 6800, write(None)),
+        scene('words saved after midnight stand on the day they were spoken', one, 'spoken', settled, found, [drawn(found)], NOON + 86400000,
+              write(settled, wrote(one, before, source='spoken'), retires(*first_run))),
+        scene('a page over 131,072 bytes is refused and nothing is written', large, 'spoken', mark_of('a' * 131051, [first], [NOON + 3900]), page('a' * 131051),
+              [drawn(page('a' * 131051))], NOON + 3900,
+              {'refuse': {'invalid': {'rule': 'page.body', 'path': 'body', 'reason': 'tooLong', 'max': 131072, 'unit': 'bytes', 'measured': 131073}}}),
+        scene('signed out, a take writes the day whole in the place of its earlier save, with the mark', claimed, 'spoken', mark_of('Local', [first], [NOON + 3900]), local,
+              [drawn(local), state(*first_run, 'scales')], NOON + 3900,
+              write(mark_of('Local', [first], [NOON + 3900]), wrote(claimed, '', mood=3, source='spoken'), retires(*first_run, 'scales'), supersede=['g1']),
+              saves=[{'gestureId': 'g1', 'day': DAY}]),
+        scene('a guarded save writes while the page has the digest', whole, 'spoken', None, spoken, [drawn(spoken)], NOON + 60000,
+              write(None, wrote(whole, one), retires(*first_run)), while_page=digest(one)),
+        scene('a guarded save changes nothing once the page has changed', whole, 'spoken', None, spoken, [drawn(page(one + ' And home.', 'spoken', 7))], NOON + 60000,
               {'unchanged': {'result': None}}, while_page=digest(one)),
-        scene('the mark is cleared on a page that has changed', None, 'spoken', None, [page(one + ' And home.', 'spoken', 7, NOON + 30000, 0, ACTOR)], NOON + 60000,
-              write(local=[{'key': 'talkTake', 'value': None}])),
-        scene('Undo saves the page and its source as they were and clears the mark', before, 'typed', None, [page(whole, 'spoken', 7, NOON + 6800, 0, ACTOR)], NOON + 9000,
-              saved(before, 'typed', 7, NOON + 9000, None, retired('placeholder', 'privacyLine', 'firstPage', 'scales')), while_page=digest(whole)),
-        scene('Undo on a day that had no page removes it', '', 'typed', None, [page(first, 'spoken', None, NOON + 6800, 0, ACTOR)], NOON + 9000,
-              saved('', 'typed', None, NOON + 9000, None, []), while_page=digest(first)),
-        scene('words spoken before the day was read join the page the account holds', first, 'spoken', met, [page(account, 'typed', 7)], NOON + 3900,
-              saved(placed(account, [first]), 'spoken', 7, NOON + 3900, met, retired('placeholder', 'privacyLine', 'firstPage', 'scales')), typed_over=('', 'typed')),
-        scene('the next settled turn takes the place of the words that joined the page', both, 'spoken', None,
-              [page(placed(account, [first]), 'spoken', 7, NOON + 3900, 0, ACTOR)], NOON + 6800,
-              saved(placed(account, [both]), 'spoken', 7, NOON + 6800, None, retired('placeholder', 'privacyLine', 'firstPage', 'scales')), typed_over=(first, 'spoken')),
-        scene('a passage emptied after it joined the page leaves the account its words', '', 'typed', None,
-              [page(placed(account, [first]), 'spoken', 7, NOON + 3900, 0, ACTOR)], NOON + 6800,
-              saved(account, 'spoken', 7, NOON + 6800, None, retired('placeholder', 'privacyLine', 'firstPage', 'scales')), typed_over=(first, 'spoken')),
+        scene('the mark is cleared on a page that has changed', None, 'spoken', None, None, [drawn(page(one + ' And home.', 'spoken', 7))], NOON + 60000, write(None)),
+        scene('Undo saves the page and its source as they were and clears the mark', before, 'typed', None, ended, [drawn(ended)], NOON + 9000,
+              write(None, wrote(before, whole, source='typed'), retires(*first_run)), while_page=digest(whole)),
+        scene('Undo on a day that had no page removes it', '', 'typed', None, page(first, 'spoken'), [drawn(page(first, 'spoken'))], NOON + 9000,
+              write(None, wrote('', first, source='typed')), while_page=digest(first)),
+        scene('Undo on a day that held an answer and no words leaves the answer', '', 'typed', None, rated, [drawn(rated)], NOON + 9000,
+              write(None, wrote('', first, source='typed')), while_page=digest(first)),
+        scene('signed out, Undo takes the day\'s save back and leaves the answer', '', 'typed', None, rated, [drawn(rated), state(*first_run, 'scales')], NOON + 9000,
+              write(None, answered(mood=7), retires(*first_run, 'scales'), supersede=['g1']), while_page=digest(first), saves=[{'gestureId': 'g1', 'day': DAY}]),
+        scene('signed out, words spoken over a page join the one the device draws', first, 'spoken', alone, page(), [drawn(local), state(*first_run, 'scales')], NOON + 3900,
+              write(alone, wrote(claimed, '', mood=3, source='spoken'), retires(*first_run, 'scales'), supersede=['g1']), saves=[{'gestureId': 'g1', 'day': DAY}]),
+        scene('words spoken over a page are sent with it, whatever has come since', first, 'spoken', alone, page(), [drawn(page('Account words.', mood=7))], NOON + 3900,
+              write(alone, wrote(first, '', source='spoken'), retires(*first_run))),
+        scene('the next settled turn is spoken over the words the take saved', both, 'spoken', None, page(first, 'spoken'), [drawn(joined)], NOON + 6800,
+              write(None, wrote(both, first), retires(*first_run))),
+        scene('a passage emptied after it joined a page takes out its own words alone', '', 'typed', None, page(first, 'spoken'), [drawn(joined)], NOON + 6800,
+              write(None, wrote('', first, source='typed'))),
     ]
 
 

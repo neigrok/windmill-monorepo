@@ -54,8 +54,8 @@ nonisolated enum SubscriptionFailure: Error, Equatable, Sendable {
     try Task.checkCancellation()
     // A build with no server signs no one in.
     guard let baseURL = runtime.settings.baseURL, let url = URL(string: "/v1/subscription", relativeTo: baseURL)?.absoluteURL,
-          let account = try? runtime.account(), !runtime.replicas.primary.status.authPaused,
-          let token = runtime.replicas.primary.tokens.token(for: account) else { throw SubscriptionFailure.signedOut }
+          let account = try? runtime.account(), !runtime.authPaused,
+          let token = runtime.replicas.tokens.token(for: account) else { throw SubscriptionFailure.signedOut }
     var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: deadline)
     request.httpMethod = "GET"; request.httpShouldHandleCookies = false
     request.setValue("Bearer \(token.value)", forHTTPHeaderField: "Authorization")
@@ -66,7 +66,7 @@ nonisolated enum SubscriptionFailure: Error, Equatable, Sendable {
     var status: Int?
     let failure: SubscriptionFailure
     do {
-      guard runtime.replicas.primary.status.online else { throw URLError(.notConnectedToInternet) }
+      guard runtime.online else { throw URLError(.notConnectedToInternet) }
       let (data, response) = try await withThrowingTaskGroup(of: (Data, URLResponse).self) { group in
         group.addTask { [session, request] in try await session.data(for: request) }
         group.addTask { [deadline] in
@@ -77,8 +77,8 @@ nonisolated enum SubscriptionFailure: Error, Equatable, Sendable {
         return try await group.next()!
       }
       try Task.checkCancellation()
-      guard (try? runtime.account()) == account, runtime.replicas.primary.tokens.token(for: account) == token,
-            !runtime.replicas.primary.status.authPaused else { throw SubscriptionFailure.stale }
+      guard (try? runtime.account()) == account, runtime.replicas.tokens.token(for: account) == token,
+            !runtime.authPaused else { throw SubscriptionFailure.stale }
       guard let response = response as? HTTPURLResponse, response.url?.host == baseURL.host, response.url?.scheme == baseURL.scheme,
             response.url?.port == baseURL.port else { throw URLError(.badServerResponse) }
       status = response.statusCode
@@ -93,8 +93,8 @@ nonisolated enum SubscriptionFailure: Error, Equatable, Sendable {
     } catch {
       try Task.checkCancellation()
       if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
-      guard (try? runtime.account()) == account, runtime.replicas.primary.tokens.token(for: account) == token,
-            !runtime.replicas.primary.status.authPaused else { throw SubscriptionFailure.stale }
+      guard (try? runtime.account()) == account, runtime.replicas.tokens.token(for: account) == token,
+            !runtime.authPaused else { throw SubscriptionFailure.stale }
       switch (error as? URLError)?.code {
       case .notConnectedToInternet?, .cannotFindHost?, .cannotConnectToHost?, .dnsLookupFailed?, .networkConnectionLost?:
         kind = "offline"; failure = .offline

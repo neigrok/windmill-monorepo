@@ -27,8 +27,6 @@ class AiDbTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.project = Path(directory.name)
         shutil.copy(DEPLOY / "docker-compose.yml", self.project)
-        # A host's own file, which compose reads into the server (README.md, "Roadmap's switch onto the sync engine").
-        (self.project / "roadmap-engine.env").write_text("")
         shutil.copytree(DEPLOY / "ai-db", self.project / "ai-db")
         shutil.copytree(DEPLOY / "subscriptions-db", self.project / "subscriptions-db")
         self.name = "ai-db-test-" + secrets.token_hex(4)
@@ -290,7 +288,8 @@ class AiDbTest(unittest.TestCase):
 
         self.assertEqual(result.returncode, 1)
         self.assertIn("FAIL windmill_ai database: pg_hba.conf holds a block marked as a ledger other than windmill_ai,"
-                      " windmill_analytics, windmill_roadmap and windmill_subscriptions, so it is left as it was",
+                      " windmill_analytics, windmill_gym, windmill_journal, windmill_roadmap and windmill_subscriptions, so"
+                      " it is left as it was",
                       result.stderr.splitlines())
         self.assertEqual(self.hba(), before)
         self.assertEqual(self.backend(), ("3", "3"))

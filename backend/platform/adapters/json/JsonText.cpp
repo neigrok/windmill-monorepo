@@ -32,7 +32,8 @@ Json::Value parse(const std::string& text) {
 std::optional<Json::Value> parseWhole(const std::string& text) {
   Json::Value root;
   Json::CharReaderBuilder builder;
-  builder["failIfExtra"] = true;
+  Json::CharReaderBuilder::strictMode(&builder.settings_);
+  builder["strictRoot"] = false;
   std::unique_ptr<Json::CharReader> reader(builder.newCharReader());
   std::string errors;
   try {

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use reqwest::Method;
 use serde_json::{Value, json};
-use server::clock::WallClock;
+use service_shell::clock::WallClock;
 
 use crate::support::{Platform, Push, Served, roadmap, with_database};
 

@@ -95,7 +95,7 @@ fn proposed() -> Json {
 async fn a_proposals_answer_rests_on_the_routine_the_sets_and_the_movements_beside_it() {
     let seeds = Json::parse(Log::SEEDS.as_bytes()).unwrap();
     let admission = GymAdmission::new(&seeds, || {
-        GymTables::new(MemoryTables, MemoryTables, MemoryTables)
+        GymTables::new(MemoryTables, MemoryTables, MemoryTables, MemoryTables)
     });
     let now = EpochMs::new(Log::start(0) + 5 * 3_600_000).unwrap();
     let engine: CorpusEngine<'_, _, _, _, _, _, _, GymSection> =

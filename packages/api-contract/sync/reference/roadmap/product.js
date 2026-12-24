@@ -1,8 +1,7 @@
 // Roadmap's server rules (engine.md Appendix A.1): its commands and their inverses, the life a change to a step or a
 // kind carries, a root's visibility and the reach of its branch, the end of a roadmap with Coach's records about it, the
-// owner's workspace and Coach's records; and, on roadmap's rails, that only a root takes a folder (roadmap-service.md
-// §5.5) and the server's command that makes a root whole. corpus/README.md states the same rules, and
-// roadmap/sync/corpus/README.md the rails' own.
+// owner's workspace and Coach's records; that only a root takes a folder (roadmap-service.md §5.5), and the server's
+// command that makes a root whole. roadmap/sync/corpus/README.md states the same rules.
 
 import { DEFAULT_KINDS } from '../../../genesis.js';
 import { compareBytes, utf8 } from '../core/encoding.js';
@@ -302,7 +301,7 @@ export class RoadmapProduct {
     }
   }
 
-  // Rails: a root whole, as a server door makes one in one intent: its `tree` record, in `folder` where one is named, and
+  // A root whole, as a server door makes one in one intent: its `tree` record, in `folder` where one is named, and
   // into its scope its meta's `title` and the `kinds` it is born with. A taken id is refused; a folder deleted elsewhere is
   // taken as any filing takes it, reading as no folder.
   createRoadmap(ctx, { tree, title, folder, kinds }) {
@@ -508,8 +507,7 @@ export class RoadmapProduct {
 // One rule a type, on a joined record of this intent.
 const RULES = {
   // Only a root is deleted by a person: a subtree goes with the step that owns it. Only a root takes a folder: a subtree
-  // is where its root is. A registry without folders refuses a tree's `folder` before any check, so that rule is the
-  // rails' alone.
+  // is where its root is.
   tree(ctx, record) {
     if (valueOf(record.original ?? record.after, 'parent') == null) return;
     const deltas = ctx.deltas.filter((delta) => delta.t === 'tree' && delta.id === record.after.id);

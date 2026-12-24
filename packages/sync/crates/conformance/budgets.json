@@ -30,7 +30,7 @@
     {"file": "admit/caps.json", "statements": 82},
     {"file": "admit/check.json", "statements": 121},
     {"file": "admit/commands.json", "statements": 407},
-    {"file": "admit/cross-scope.json", "statements": 402},
+    {"file": "admit/cross-scope.json", "statements": 371},
     {"file": "admit/guards.json", "statements": 95},
     {"file": "admit/identity.json", "statements": 539},
     {"file": "admit/lifecycle.json", "statements": 94},
@@ -43,7 +43,7 @@
     {"file": "admit/serial.json", "statements": 124},
     {"file": "admit/server-stamps.json", "statements": 63},
     {"file": "admit/shape.json", "statements": 473},
-    {"file": "admit/text.json", "statements": 380},
+    {"file": "admit/text.json", "statements": 488},
     {"file": "live/death.json", "statements": 100},
     {"file": "protocol/hello.jsonl", "statements": 52},
     {"file": "protocol/join.jsonl", "statements": 74},
@@ -52,9 +52,9 @@
     {"file": "protocol/push.jsonl", "statements": 209},
     {"file": "protocol/skew.jsonl", "statements": 61},
     {"file": "protocol/whole.jsonl", "statements": 182},
-    {"file": "pull/hello.json", "statements": 90},
+    {"file": "pull/hello.json", "statements": 54},
     {"file": "pull/serve.json", "statements": 610},
     {"file": "push/response-bound.json", "statements": 95},
-    {"file": "push/serve.json", "statements": 317}
+    {"file": "push/serve.json", "statements": 432}
   ]
 }

@@ -24,7 +24,7 @@ impl TextBase {
         match (members.get("rev"), members.get("text")) {
             (Some(rev), None) => {
                 let Some(rev) = Seq::parse(rev) else {
-                    return Err(RecordError::new("rev", RecordFault::NotASeq(rev.clone())));
+                    return Err(RecordError::new("rev", RecordFault::NotASeq(rev.kind())));
                 };
                 Ok(Self::Rev(rev))
             }
@@ -32,7 +32,7 @@ impl TextBase {
                 let Some(text) = text.as_str() else {
                     return Err(RecordError::new(
                         "text",
-                        RecordFault::NotAString(text.clone()),
+                        RecordFault::NotAString(text.kind()),
                     ));
                 };
                 Ok(Self::Text(text.into()))
@@ -78,7 +78,7 @@ impl TextWrite {
         let Some(text) = text.as_str() else {
             return Err(RecordError::new(
                 "text",
-                RecordFault::NotAString(text.clone()),
+                RecordFault::NotAString(text.kind()),
             ));
         };
 
@@ -127,11 +127,9 @@ impl Delta {
         let members = ObjectMembers::new(delta, &Self::MEMBERS)?;
         for part in [Part::Registers, Part::Texts] {
             let values = part.members(members.object())?;
-            let undeclared = values.iter().find(|(name, _)| type_decl.field(name).is_none());
-            if let Some((name, _)) = undeclared {
+            if values.iter().any(|(name, _)| type_decl.field(name).is_none()) {
                 let fault = RecordFault::UndeclaredField {
                     type_name: type_decl.name().into(),
-                    field: name.clone(),
                 };
                 return Err(RecordError::new(part.name(), fault));
             }
@@ -231,12 +229,12 @@ mod tests {
         assert_eq!(
             refusals,
             [
-                r#"f: "shine" is no field the type task declares"#,
-                r#""v" is no member it may hold"#,
-                r#"x.notes: "foo" is no member it may hold"#,
+                "f: holds a field the type task does not declare",
+                "holds an unknown member",
+                "x.notes: holds an unknown member",
                 "x.notes.base: a base is {rev} or {text}, and this one holds both",
                 "x.notes.base: missing member rev or text",
-                "x.notes.base.rev: -1 is not a seq from 0 to 2^53 - 1",
+                "x.notes.base.rev: a number is not a seq from 0 to 2^53 - 1",
             ]
         );
     }

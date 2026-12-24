@@ -636,7 +636,7 @@ struct ObservationTests {
     let status = rig.engine.status
     rig.connectivity.set(online: false)
     try rig.commit(Gesture(changes: [], local: [DeviceWrite(key: "rack", value: ["latest": "first"])]))
-    try await rig.engine.signOut().finish(.keep)
+    try await rig.replicas.signOut().finish(.keep)
     await rig.engine.settle()
     #expect((status.keptWork, status.online) == (true, false))
     try await rig.store.writer.write { db in
@@ -716,10 +716,7 @@ struct ObservationTests {
     withObservationTracking { _ = view.state } onChange: { told.withLock { $0 = true } }
 
     rig.tokens.save(SessionToken("token-1"), for: "A")
-    let bound = try engine.core.write { store, _ in
-      try store.signIn(account: "A", holdsRecords: [:], decisions: [:], counted: [:], identities: engine.core.identities)
-    }
-    #expect(bound.complete)
+    #expect(try engine.bind(as: "A", holdsRecords: [:], answers: [], asks: false))
     rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 0)]))
     Self.waitingOnTheMainActor { _ = await engine.puller.step() }
     #expect(try engine.read(Rig.scope) { try $0.firstPullComplete() } && !told.withLock { $0 })
@@ -843,11 +840,13 @@ final class Shelves {
     let identities = Identities(random: SeededRandomSource(seed: seed))
     _ = try store.firstLaunch(identities: identities)
     _ = try store.signIn(account: "A", holdsRecords: [:], decisions: [:], counted: [:], identities: identities)
-    return try SyncEngine(
+    let engine = try SyncEngine(
       config: EngineConfig(
         appVersion: "1.0", surface: .ios, drivesLoops: false, slicing: .fixed(.init(chunkRows: 2, settleEntries: 1, resultsPerBatch: 1))),
       store: store, transport: network, tokens: InMemoryTokenStore(["A": network.server.token(for: "A")]), forkGuard: InMemoryForkGuardStore(),
       clock: clock.engineClock, random: SeededRandomSource(seed: seed + 100), connectivity: connectivity)
+    engine.releaseStore()
+    return engine
   }
 
   // Every item, visible or not; the visible items; and the visible items of each list: each drawn and stored.
@@ -1005,9 +1004,9 @@ final class Shelves {
 
   // §7.10: what is unsent is kept or discarded.
   func signOut(_ random: inout SeededRandom) async throws -> String {
-    let session = try await phone.signOut()
+    let session = try await SyncReplicas([phone]).signOut()
     let choice: SignOutChoice = session.unsent == 0 || random.chance(0.5) ? .keep : .discard
-    _ = try await session.finish(choice)
+    try await session.finish(choice)
     signedIn = false
     return "sign-out, \(choice), \(session.unsent) unsent"
   }
@@ -1015,7 +1014,7 @@ final class Shelves {
   // §7.10: what the phone wrote signed out is added to the account or discarded.
   func signIn(_ random: inout SeededRandom) async throws -> String {
     connectivity.set(online: true)
-    let session = try await phone.signIn(account: "A", token: network.server.token(for: "A"))
+    let session = try await SyncReplicas([phone]).signIn(account: "A", token: network.server.token(for: "A"))
     let answer: LineageAnswer = random.chance(0.5) ? .add : .discard
     if !session.isComplete { try await session.complete(["shelf": answer]) }
     signedIn = true

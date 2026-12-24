@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::env;
-use std::io;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -11,11 +10,11 @@ use axum::routing::{post, put};
 use futures_util::StreamExt;
 use reqwest::{Method, RequestBuilder};
 use serde_json::{Value, json};
-use server::clock::WallClock;
-use server::config::{Config, Variables};
-use server::errors::RunError;
+use server::config::Config;
 use server::service::Service;
-use server::telemetry::Telemetry;
+use service_shell::clock::WallClock;
+use service_shell::errors::RunError;
+use service_shell::settings::Variables;
 use sqlx::{AssertSqlSafe, PgConnection};
 use sync_conformance::scratch_database::ScratchDatabase;
 use sync_server::ports::clock::Clock;
@@ -25,12 +24,6 @@ use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_util::sync::CancellationToken;
-use tracing::Dispatch;
-use tracing::subscriber::{DefaultGuard, NoSubscriber};
-use tracing_subscriber::Layer;
-use tracing_subscriber::filter::{LevelFilter, Targets};
-use tracing_subscriber::fmt::MakeWriter;
-use tracing_subscriber::layer::SubscriberExt;
 use url::Url;
 
 // A database beside ROADMAP_TEST_DATABASE_URL's for one test, by its URL, dropped even if the test fails.
@@ -228,51 +221,6 @@ impl Served {
 
     pub async fn ended(self) -> Result<(), RunError> {
         self.task.await.unwrap()
-    }
-}
-
-// Every line the service writes on this test's thread, kept as production keeps them: its crates' from INFO, as JSON.
-#[derive(Clone, Default)]
-pub struct CapturedLines(Arc<Mutex<Vec<u8>>>);
-
-impl CapturedLines {
-    // The lines go here while both stay: the service's tasks run on the test's thread, its engine's carry it along.
-    pub fn install(&self) -> (DefaultGuard, Dispatch) {
-        let kept =
-            Targets::new().with_targets(Telemetry::CRATES.map(|name| (name, LevelFilter::INFO)));
-        let lines = Telemetry::json_lines(self.clone()).with_filter(kept);
-        let capturing =
-            tracing::subscriber::set_default(tracing_subscriber::registry().with(lines));
-
-        // With one dispatcher alone, tracing caches a callsite another test's thread meets first as `never` for all.
-        let idle = Dispatch::new(NoSubscriber::default());
-
-        (capturing, idle)
-    }
-
-    pub fn lines(&self) -> Vec<Value> {
-        let written = self.0.lock().unwrap().clone();
-        let written = String::from_utf8(written).unwrap();
-        written.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
-    }
-}
-
-impl io::Write for CapturedLines {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'writer> MakeWriter<'writer> for CapturedLines {
-    type Writer = Self;
-
-    fn make_writer(&'writer self) -> Self::Writer {
-        self.clone()
     }
 }
 

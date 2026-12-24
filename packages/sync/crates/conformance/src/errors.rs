@@ -6,8 +6,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use sync_core::errors::{
-    AccountNameError, CompositionError, IdError, JoinError, JsonError, RecordError, RegistryError,
-    StampError,
+    AccountNameError, IdError, JoinError, JsonError, RecordError, RegistryError, StampError,
 };
 use sync_postgres::errors::MigrateError;
 use sync_probe::errors::ProbeError;
@@ -89,10 +88,6 @@ pub enum CorpusError {
     RegistryRefused {
         path: PathBuf,
         error: RegistryError,
-    },
-    CompositionRefused {
-        directory: PathBuf,
-        error: CompositionError,
     },
     ConnectionHeld {
         open: u32,
@@ -223,13 +218,6 @@ impl fmt::Display for CorpusError {
                     formatter,
                     "the registry {} is refused: {error}",
                     path.display()
-                )
-            }
-            Self::CompositionRefused { directory, error } => {
-                write!(
-                    formatter,
-                    "the composition in {} is refused: {error}",
-                    directory.display()
                 )
             }
             Self::ConnectionHeld { open, idle, waited } => {

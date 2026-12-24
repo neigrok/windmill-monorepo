@@ -21,13 +21,13 @@ struct AppLifecycleTests {
   let engine: SyncEngine
   let lifecycle: AppLifecycle
 
-  init() throws {
+  init() async throws {
     let registry = try Corpus.probeRegistry()
     store = try Store.inMemory(registry: registry)
     transport.otherwiseHello { token in
       Reply(status: 200, body: ["serverTime": 1_700_000_000_000, "epoch": "ep-1",
         "as": token == SessionToken("token-1") ? "acct-1" : .null,
-        "schema": JSON(registry.version), "minSchema": JSON(registry.minVersion)])
+        "schema": JSON(registry.version), "minSchema": JSON(registry.minVersion), "registry": .string(registry.name)])
     }
     let identities = Identities(random: SeededRandomSource(seed: 11))
     _ = try store.firstLaunch(identities: identities)
@@ -38,6 +38,7 @@ struct AppLifecycleTests {
       clock: SimClock(wallMs: 1_700_000_000_000).engineClock, random: SeededRandomSource(seed: 7), connectivity: SwitchedConnectivity())
     lifecycle = AppLifecycle(
       replicas: try SyncReplicas([engine]), signals: AppLifecycle.Signals(leaving: Self.leaving, returning: Self.returning), time: time, center: center)
+    await engine.start()
   }
 
   @Test func leavingReleasesEveryHoldAndPushesItInsideBackgroundTime() async throws {

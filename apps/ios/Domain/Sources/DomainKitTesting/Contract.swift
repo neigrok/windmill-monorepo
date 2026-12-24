@@ -188,7 +188,8 @@ extension RecordRef {
 
 extension Gesture {
   // `{changes, atomic, hold, guards, retire, cmd, predict, local}`, all eight keys always, and `scopedPredict`,
-  // `[{scope, changes}]`, when a prediction names another scope.
+  // `[{scope, changes}]`, when a prediction names another scope, and `supersede`, the gestures it takes the place of, when
+  // it names any.
   public var form: JSON {
     let guarded: [JSON] = guards.map { (register: RegisterRef) -> JSON in
       ["t": .string(register.type), "id": register.id.json, "field": .string(register.field)]
@@ -204,6 +205,7 @@ extension Gesture {
         ["scope": group.scope.json, "changes": .array(group.changes.map(\.form))]
       })
     }
+    if !supersede.isEmpty { form["supersede"] = .array(supersede.map(JSON.string)) }
     return .object(form)
   }
 }

@@ -203,6 +203,7 @@ struct WeighInSheet: View {
       .presentationDragIndicator(.visible)
       .presentationDetents([.height(max(RoomSpace.minimumTarget, contentHeight) + navigationHeight)])
       .interactiveDismissDisabled(saving)
+      .holdsWords(typed != (entry.map { BodyweightLogInput.kilograms($0.kg) } ?? ""), discard: { dismiss() })
       .sensoryFeedback(.success, trigger: saved)
       .onChange(of: typed) { (_: String, _: String) in refusal = nil }
       .onChange(of: weightFocused) { (_: Bool, focused: Bool) in

@@ -28,7 +28,7 @@ import SyncStore
 
   func app(_ recorder: TelemetryRecorder) throws -> AppModel {
     let (harness, _) = try fixtures.fixture(telemetry: recorder), suite = "workout-intents-" + UUID().uuidString
-    return try AppModel(runner: harness.runner, preferences: UserDefaults(suiteName: suite)!, telemetry: recorder)
+    return try AppModel.overRooms(gym: harness.runner, preferences: UserDefaults(suiteName: suite)!, telemetry: recorder)
   }
 
   @Test(arguments: [(100.0, 5, "Logged 100 kg × 5 · Workout squat.", "Logged 100 kilograms, 5 reps, Workout squat."),
@@ -113,7 +113,7 @@ import SyncStore
     #expect(app.selectedRoom == .journal && app.preferences.string(forKey: "lastRoom") == nil)
     await handling(app) { WorkoutActivityIntentHandler.open(door, surface: .shortcut) }
     #expect(app.preferences.string(forKey: "lastRoom") == "gym")
-    let relaunched = try AppModel(runner: app.runner, preferences: app.preferences, telemetry: recorder)
+    let relaunched = try AppModel.again(app, telemetry: recorder)
     #expect(relaunched.selectedRoom == .gym && !relaunched.welcome)
     app.preferences.removeObject(forKey: "lastRoom")
     await handling(app) { WorkoutActivityIntentHandler.open(door, surface: .shortcut) }
@@ -123,7 +123,7 @@ import SyncStore
   // A Log set the phone could not save logs nothing, opens the logger and is recorded as failed.
   @Test func anOutsideLogSetThePhoneCannotSaveIsRecordedFailed() async throws {
     let fault = GymStoreFault(), recorder = TelemetryRecorder()
-    let app = try LineageFlowTests().fixture(JournalModelTransport(), crashPoints: CrashPoints { point in
+    let app = try LineageFlowTests().fixture(ModelBackend(), crashPoints: CrashPoints { point in
       if fault.point.withLock({ $0 == point }) { throw AppFailure(message: "private-fault-marker") }
     }, telemetry: recorder)
     #expect(app.gym.run(CreateExercise(Exercise(id: fixtures.first, name: "Workout squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)))?.receipt != nil)

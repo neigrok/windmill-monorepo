@@ -1,7 +1,7 @@
 import SyncCore
 
 // The product plug-in port, mirroring the server's `SyncType` and command ports (§2.3, §6.4): a product's replay rules,
-// command handlers, checks on joined records and revision retention reach admission only through it. A product's
+// command handlers, checks on joined records and the replaced texts it keeps reach admission only through it. A product's
 // rules here are a test double pinned by its product's corpus.
 
 public protocol ServerRules: Sendable {
@@ -19,13 +19,11 @@ public protocol ServerRules: Sendable {
   // §6.1 step 10: the product's rules on the joined records; the deltas it appends pass steps 5, 6 and 9.
   func check(_ changes: [RecordChange], in context: inout RuleContext) throws(Refusal) -> [PlannedDelta]
 
-  // G6 and Appendix A: the superseded text heads a scope keeps once an admission has archived some and written its rows.
-  func keptRevisions(_ revisions: [Revision]) -> [Revision]
-  func pruneRevisions(_ revisions: [Revision], archived: [Revision], written: [Row], serverNow: Int64, scope: ScopeKey, product: inout JSON.Object) -> [Revision]
+  var revisionsKept: RevisionsKept { get }
 }
 
 // A product with no rules of its own conforms with an empty body: no command replays, every command is invalid, a check
-// appends nothing, and every superseded text head is kept.
+// appends nothing, and each text keeps its last replaced head.
 extension ServerRules {
   public var localCheckTypes: Set<String>? { nil }
   public func elsewhere(_ key: RecordKey, product: JSON.Object) -> Bool { false }
@@ -37,10 +35,7 @@ extension ServerRules {
   }
 
   public func localEffects(_ changes: [RecordChange], in context: inout RuleContext) throws -> Effects {
-    let types = localCheckTypes ?? Set(context.registry.types.filter { type in
-      (type.scope.productName ?? context.registry.governingType?.scope.productName)
-        .map { context.ruleProducts.contains($0) } ?? false
-    }.map(\.name))
+    let types = localCheckTypes ?? Set(context.registry.types.map(\.name))
     var scopes = Set(changes.filter { types.contains($0.key.type) }.map(\.scope))
     if context.deltas.contains(where: { types.contains($0.key.type) }) { scopes.insert(context.scope) }
     guard scopes.count <= 1 else { throw AdmissionFault(description: "local rules span multiple scopes") }
@@ -56,8 +51,7 @@ extension ServerRules {
 
   public func check(_ changes: [RecordChange], in context: inout RuleContext) throws(Refusal) -> [PlannedDelta] { [] }
 
-  public func keptRevisions(_ revisions: [Revision]) -> [Revision] { revisions }
-  public func pruneRevisions(_ revisions: [Revision], archived: [Revision], written: [Row], serverNow: Int64, scope: ScopeKey, product: inout JSON.Object) -> [Revision] { keptRevisions(revisions) }
+  public var revisionsKept: RevisionsKept { .latestPerField(1) }
 }
 
 // What a handler or check may read: the locked rows of the intent's scope with this intent's joins over them, other
@@ -77,14 +71,13 @@ public struct RuleContext: Sendable {
   let joined: [RecordKey: Row]
   let declared: Set<ScopeKey>
   let scopedJoins: [ScopeKey: [RecordKey: Row]]
-  var ruleProducts: Set<String>
 
   public var account: String { origin.account }
 
   func rebound(to scope: ScopeKey) -> RuleContext {
     RuleContext(registry: registry, scope: scope, originScope: originScope, origin: origin, deltas: deltas, guards: guards,
                 serverNow: serverNow, product: product, rules: rules, state: state,
-                joined: scopedJoins[scope] ?? [:], declared: declared, scopedJoins: scopedJoins, ruleProducts: ruleProducts)
+                joined: scopedJoins[scope] ?? [:], declared: declared, scopedJoins: scopedJoins)
   }
 
   // §4.2 the id state as admission locked it, before this intent.

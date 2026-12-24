@@ -9,19 +9,19 @@ use sync_server::errors::RuleError;
 use sync_server::ports::product::{CommandCall, CommandOutcome, Locked, OwnScope};
 
 use crate::commands::call_args::CallArgs;
-use crate::commands::desk::CommandDesk;
 use crate::declarations::{GymLink, GymType};
+use crate::desk::GymDesk;
 use crate::log_tables::WorkoutTable;
 use crate::receipts::{Receipt, ReceiptKind, ReceiptTable};
 use crate::wire::WireValue;
 
 // `gym.correctSession`: a finished workout as the lifter says it went.
 pub struct CorrectSession<W, C> {
-    desk: Arc<CommandDesk<W, C>>,
+    desk: Arc<GymDesk<W, C>>,
 }
 
 impl<W, C> CorrectSession<W, C> {
-    pub fn new(desk: Arc<CommandDesk<W, C>>) -> Self {
+    pub fn new(desk: Arc<GymDesk<W, C>>) -> Self {
         Self { desk }
     }
 
@@ -35,7 +35,14 @@ impl<W, C> CorrectSession<W, C> {
         C: ReceiptTable<T>,
     {
         let request = CallArgs::new(call.args()).required("requestId", WireValue::text)?;
-        self.desk.find_receipt(call, ReceiptKind::Correction, request, own).await
+        self.desk
+            .find_receipt(
+                call.intent().caller(),
+                ReceiptKind::Correction,
+                request,
+                own,
+            )
+            .await
     }
 
     // A workout that is gone says so before its receipt is asked.
@@ -47,17 +54,18 @@ impl<W, C> CorrectSession<W, C> {
     ) -> Result<CommandOutcome, RuleError> {
         let args = CallArgs::new(call.args());
         let id = args.required("sessionId", WireValue::workout_id)?;
+        let request = args.required("requestId", WireValue::text)?;
         let mut set_ids = Vec::new();
         for set in args.list("sets")? {
             set_ids.push(set.required("id", WireValue::text)?);
         }
 
-        let mut rows = self.desk.rows(call);
+        let mut rows = self.desk.rows(call.intent().scope());
         rows.find(GymType::Workout, &BTreeSet::from([id.as_str()]), locked).await?;
         rows.named::<Workout>(id.as_str())?
             .standing(RecordRef::Workout(id.clone()))
             .map_err(|refusal| self.desk.refused(refusal))?;
-        if !receipt.answers_correction(&id, call.sent_args()) {
+        if !receipt.answers(&Receipt::correction(request, &id, call.sent_args())) {
             return Err(self.desk.repeat_differs());
         }
         rows.find(GymType::Set, &set_ids.iter().copied().collect(), locked).await?;
@@ -88,8 +96,8 @@ impl<W, C> CorrectSession<W, C> {
         let sets = args.list("sets")?;
         let sets = sets.iter().map(|set| self.set(set)).collect::<Result<Vec<_>, _>>()?;
 
-        let mut rows = self.desk.rows(call);
-        self.desk.find_crossed(call, span, &id, &mut rows, locked).await?;
+        let mut rows = self.desk.rows(call.intent().scope());
+        self.desk.find_crossed(call.intent().caller(), span, &id, &mut rows, locked).await?;
         let ids = BTreeSet::from([id.as_str()]);
         rows.find(GymType::Workout, &ids, locked).await?;
         rows.find_linked(GymLink::SetWorkout, &ids, locked).await?;
@@ -101,7 +109,7 @@ impl<W, C> CorrectSession<W, C> {
             .map_err(|refusal| self.desk.refused(refusal))?;
 
         let receipt = Receipt::correction(request, &id, call.sent_args());
-        self.desk.add_receipt(call, receipt, locked).await?;
+        self.desk.add_receipt(call.intent().caller(), receipt, locked).await?;
         Ok(self.desk.answer(call, &changes, &rows))
     }
 

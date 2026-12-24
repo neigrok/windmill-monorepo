@@ -18,8 +18,9 @@ import { Registry } from '../../../../../packages/api-contract/sync/reference/co
 import { RecordMap } from '../../../../../packages/api-contract/sync/reference/core/references.js';
 import { checkArgument, checkFieldValue, checkId } from '../../../../../packages/api-contract/sync/reference/core/values.js';
 import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
-import { registry } from '../oracle-adapters/fixtures.js';
-import { doubleOf } from '../oracle-adapters/jcs.js';
+import { diff3, editScript, splitWords, tokenize } from '../../../../../packages/api-contract/sync/reference/core/textmerge.js';
+import { registry } from '../../../../../packages/api-contract/sync/reference/vectors/fixtures.js';
+import { doubleOf } from '../../../../../packages/api-contract/sync/reference/vectors/jcs.js';
 
 const load = (path) => JSON.parse(readFileSync(fileURLToPath(new URL(`../../../../../packages/api-contract/sync/corpus/${path}`, import.meta.url)), 'utf8'));
 const attempt = (run) => {
@@ -139,7 +140,9 @@ const RUNNERS = {
     : { digest: input.changes.reduce((d, { before, after }) => replaceRow(d, orAbsent(before), orAbsent(after)), input.start) }),
   'machine/intent.json': ({ from, event, to }) => attempt(() => ({ to: transition(INTENT_MACHINE, from, event, to) })),
   'machine/replica.json': ({ from, event, to }) => attempt(() => ({ to: transition(REPLICA_MACHINE, from, event, to) })),
-
+  'text/tokens.json': ({ text }) => ({ tokens: tokenize(text) }),
+  'text/script.json': ({ a, b }) => ({ script: editScript(splitWords(a).words, splitWords(b).words).map((step) => [step.op, step.word]) }),
+  'text/diff3.json': ({ base, head, mine }) => diff3(base, head, mine),
 };
 
 for (const [path, run] of Object.entries(RUNNERS)) {

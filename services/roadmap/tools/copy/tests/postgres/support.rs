@@ -1,27 +1,21 @@
-use std::path::PathBuf;
-use std::process;
 use std::sync::Arc;
-use std::{env, fs};
 
 use binding::binding::RoadmapBinding;
 use copy::copy::CopyRoadmap;
 use copy::report::CopyReport;
 use copy::source::SourceDatabase;
-use domain::addresses::AppOrigin;
 use serde_json::Value;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection};
 use storage::activity::PgActivity;
 use storage::forks::PgForks;
 use storage::listings::PgListings;
-use storage::schema::MIGRATOR;
 use sync_conformance::scratch_database::ScratchDatabase;
 use sync_core::clock::EpochMs;
-use sync_postgres::migrate::migrate;
 use sync_postgres::store::PgStore;
 use sync_server::ports::store::{ScopeState, Store, TableWrite};
 
-// The fixture's C++ database and an empty target migrated as the service starts it, each the test's own.
+// The fixture's C++ database and a new target, each the test's own.
 pub struct CopyDatabases {
     source: PgConnectOptions,
     target: PgConnectOptions,
@@ -54,6 +48,18 @@ impl CopyDatabases {
             PgForks::new().count(&mut connection).await.unwrap(),
             PgListings::new().count(&mut connection).await.unwrap(),
         )
+    }
+
+    // Each listing the target holds, the most forked first, as its table keeps it.
+    pub async fn listings(&self) -> Vec<String> {
+        let mut target = PgConnection::connect_with(&self.target).await.unwrap();
+        let lines = "select concat_ws(',', tree, right(owner, 4), title, done || '/' || total, dominant_kind,
+                            forks, updated_at, coalesce(source, 'no source'), reach)
+                     from roadmap.listings order by forks desc, updated_at desc";
+        let listings = sqlx::query_scalar(lines).fetch_all(&mut target).await.unwrap();
+        target.close().await.unwrap();
+
+        listings
     }
 
     // Each dead head the target holds, by key, with the time it died.
@@ -92,37 +98,12 @@ impl CopyDatabases {
         dead.into_iter().map(|(key, at)| (key, at.cast_unsigned())).collect()
     }
 
-    // The fixture's C++ answers copied to a directory of the test's own, with one file's answers replaced.
-    pub fn answers_with(&self, test_name: &str, file: &str, answers: &Value) -> PathBuf {
-        let directory = env::temp_dir().join(format!("roadmap-copy-{test_name}-{}", process::id()));
-        fs::create_dir_all(&directory).unwrap();
-        for entry in fs::read_dir(self.fixture()).unwrap() {
-            let path = entry.unwrap().path();
-            fs::copy(&path, directory.join(path.file_name().unwrap())).unwrap();
-        }
-        fs::write(directory.join(file), answers.to_string()).unwrap();
-
-        directory
-    }
-
-    // The fixture's directory, which holds the C++ answers beside the source's rows.
-    pub fn fixture(&self) -> PathBuf {
-        PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/fixture"))
-    }
-
-    // The copy as the tool runs it, with the fixture's answers, a day after the fixture was made.
+    // The copy as the tool runs it, a day after the fixture was made.
     pub fn copy(&self) -> CopyRoadmap {
-        self.copy_with_answers(self.fixture())
-    }
-
-    // The copy as the tool runs it, with the C++ answers of the directory given.
-    pub fn copy_with_answers(&self, answers: PathBuf) -> CopyRoadmap {
         CopyRoadmap::new(
             SourceDatabase::new(self.source.clone()).unwrap(),
             self.target.clone(),
             RoadmapBinding::new().unwrap(),
-            answers,
-            AppOrigin::new("http://localhost:5173"),
             EpochMs::new(1_797_700_000_000).unwrap(),
         )
     }
@@ -147,17 +128,13 @@ pub async fn with_databases<T>(test_name: &str, test: impl AsyncFnOnce(&CopyData
                     };
 
                     let schema = include_str!("../../../../../../backend/db/schema.sql");
+                    let old_tables = include_str!("../../../../../../backend/db/old_products.sql");
                     let rows = include_str!("../../fixture/source.sql");
                     let mut source = databases.source_connection().await;
                     source.execute(AssertSqlSafe(schema)).await.unwrap();
+                    source.execute(AssertSqlSafe(old_tables)).await.unwrap();
                     source.execute(AssertSqlSafe(rows)).await.unwrap();
                     source.close().await.unwrap();
-
-                    let target = databases.target();
-                    migrate(target.pool()).await.unwrap();
-                    MIGRATOR.run(target.pool()).await.unwrap();
-                    target.create().await.unwrap();
-                    target.pool().close().await;
 
                     test(&databases).await
                 })

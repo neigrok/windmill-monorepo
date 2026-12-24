@@ -353,7 +353,7 @@ impl<'a> Reader<'a> {
 
         let key = self.string()?;
         if members.contains_key(&key) {
-            return Err(JsonError::RepeatedKey { at, key });
+            return Err(JsonError::RepeatedKey { at });
         }
 
         self.skip_whitespace();
@@ -552,18 +552,9 @@ mod tests {
         assert_eq!(
             refused,
             [
-                Err(JsonError::RepeatedKey {
-                    at: 7,
-                    key: "a".into()
-                }),
-                Err(JsonError::RepeatedKey {
-                    at: 13,
-                    key: "b".into()
-                }),
-                Err(JsonError::RepeatedKey {
-                    at: 13,
-                    key: "a".into()
-                }),
+                Err(JsonError::RepeatedKey { at: 7 }),
+                Err(JsonError::RepeatedKey { at: 13 }),
+                Err(JsonError::RepeatedKey { at: 13 }),
             ]
         );
     }

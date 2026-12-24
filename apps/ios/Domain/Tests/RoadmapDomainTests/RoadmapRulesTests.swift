@@ -26,7 +26,7 @@ struct RoadmapRulesTests {
   }
 
   @Test func everyEntityAgreesWithTheRegistryItsSampleSettingEveryFieldItWrites() throws {
-    let (book, registry) = (RoadmapRules.book, SyncSchema.registry)
+    let (book, registry) = (RoadmapRules.book, Roadmap.registry)
     let tree = ID<RoadmapEntry>("t_0000000000000001")
     let basics = ID<RoadmapStep>("basics")
     try RegistryCheck.entity(RoadmapEntry.self, sample: RoadmapEntry(id: tree), book: book, registry: registry)

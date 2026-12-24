@@ -35,10 +35,8 @@ import XCTest
   }
 
   func testAPageBacksUpWaitsWhileTheServerIsAwayAndBacksUpWhenItAnswers() throws {
-    let environment = ProcessInfo.processInfo.environment
-    guard let server = environment["WM_JOURNAL_E2E_SERVER"], let session = environment["WM_JOURNAL_E2E_SESSION"] else {
-      throw XCTSkip("requires the verify skill's isolated backend")
-    }
+    let told = try stackVariables("WM_STACK_ORIGIN", "WM_STACK_SESSION", from: "tools/local-stack/local_stack.py")
+    let server = told[0], session = told[1]
     var app = launch(server, session: session, relaunch: false)
     let first = "A page from the phone."
     write(first, after: "", in: app)

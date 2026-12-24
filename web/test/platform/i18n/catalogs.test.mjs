@@ -119,8 +119,6 @@ const FIGURES = {
   'roadmap.step.requiresDone': 'a fraction with no word',
   'roadmap.step.subtaskTally': 'a fraction with no word',
   'roadmap.export.partial': 'a fraction whose word agrees with its total',
-  'journal.canvas.recoveredDraft': 'a draft\'s number',
-  'journal.canvas.recoveredDraftLabel': 'a draft\'s number',
   'journal.zoom.weekCount': 'a fraction whose word agrees with its total',
   'gym.record.forReps': 'a figure after a unit',
   'gym.progress.mostReps': 'a figure after its label',

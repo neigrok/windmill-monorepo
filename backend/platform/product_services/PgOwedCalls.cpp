@@ -64,21 +64,6 @@ bool PgOwedCalls::configured(ProductService service) const {
   return std::find(services_.begin(), services_.end(), service) != services_.end();
 }
 
-int PgOwedCalls::adoptRoadmapCalls() {
-  PgLease lease{*pool_};
-  pqxx::work txn{*lease};
-  const pqxx::result adopted = txn.exec(
-      "WITH left_over AS (DELETE FROM owed_roadmap_calls RETURNING *) "
-      "INSERT INTO owed_service_calls (service, kind, target, body, attempts, next_at_ms, last_outcome, version) "
-      "SELECT 'roadmap', kind, target, body, attempts, next_at_ms, last_outcome, version FROM left_over ORDER BY id "
-      "ON CONFLICT (service, kind, target) DO UPDATE SET body = excluded.body, attempts = excluded.attempts, "
-      "next_at_ms = excluded.next_at_ms, last_outcome = excluded.last_outcome, version = owed_service_calls.version + 1 "
-      "WHERE (nullif(owed_service_calls.body, '')::jsonb->>'order')::bigint "
-      "< (nullif(excluded.body, '')::jsonb->>'order')::bigint");
-  txn.commit();
-  return static_cast<int>(adopted.affected_rows());
-}
-
 void PgOwedCalls::owePut(pqxx::work& txn, const UserId& account, const std::string& name) {
   const std::int64_t order = txn.exec("SELECT nextval('roadmap_name_orders')")[0][0].as<std::int64_t>();
   Json::Value body(Json::objectValue);

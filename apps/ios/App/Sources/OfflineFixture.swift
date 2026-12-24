@@ -39,8 +39,7 @@ enum OfflineFixture {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [mode.loader]
     configuration.httpCookieStorage = nil
-    let transport = HTTPTransport(baseURL: baseURL, schema: SyncSchema.version, configuration: configuration, telemetry: telemetry)
-    return try AppRuntime(settings: settings, telemetry: telemetry, directory: directory, service: service, transports: GivenTransports(shared: transport),
+    return try AppRuntime(settings: settings, telemetry: telemetry, directory: directory, service: service, transports: HTTPServiceTransports(server: baseURL, configuration: configuration),
                           connectivity: FixedConnectivity(isOnline: mode != .noNetwork),
                           authSession: URLSession(configuration: configuration))
     #else

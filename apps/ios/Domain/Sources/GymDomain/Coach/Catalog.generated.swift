@@ -147,6 +147,13 @@ extension Catalog {
       result: [
         "additionalProperties": false,
         "properties": [
+          "next": [
+            "additionalProperties": false,
+            "description": "The next page's key, sent back as it is. The server answers it while older workouts remain; a phone answers none.",
+            "properties": ["before": ["type": "integer"], "beforeId": ["type": "string"]],
+            "required": ["before"],
+            "type": "object",
+          ],
           "read": [
             "additionalProperties": false,
             "properties": ["sessions": ["type": "integer"], "sets": ["type": "integer"], "weeks": ["type": "integer"]],
@@ -1091,7 +1098,7 @@ extension Catalog {
             "description": "Yours to mint, `rt_` and hex. A resend keeps it; another document needs a new one.",
             "type": "string",
           ],
-          "name": ["description": "What this day is called, at most 240 characters.", "type": "string"],
+          "name": ["description": "What this day is called, at most 240 bytes of UTF-8.", "type": "string"],
           "position": ["description": "Its place in the program, 0 to 2147483647.", "type": "integer"],
         ],
         "required": ["id", "name", "position", "entries"],
@@ -1145,7 +1152,7 @@ extension Catalog {
             "type": "string",
           ],
           "id": ["description": "Yours to mint, `ex_` and hex. A resend keeps it.", "type": "string"],
-          "name": ["description": "Its name on screen, at most 240 characters.", "type": "string"],
+          "name": ["description": "Its name on screen, at most 240 bytes of UTF-8.", "type": "string"],
           "pattern": ["enum": ["squat", "hinge", "press", "pull", "carry", "core", "isolation"], "type": "string"],
           "stepKg": [
             "description": "Its own load step in kg. Nothing reads it yet. Null for the equipment's default.",
@@ -1175,7 +1182,7 @@ extension Catalog {
       ]),
     Ability(
       name: "save_note",
-      description: "Save one useful new thing the lifter told you, for later coaching. Read list_notes first and do not repeat it. It goes to the bottom and changes no other note; there can be at most ten. An exact copy answers with the note that is there. A resend answers with the first receipt and brings back nothing the lifter has since edited or deleted: report only what the receipt says.",
+      description: "Save one useful new thing the lifter told you, for later coaching. Read list_notes first and do not repeat it. It goes to the bottom and changes no other note; there can be at most ten. An exact copy answers with the note that is there. A resend answers with the note as it now stands and never brings back one the lifter deleted: report only what the receipt says.",
       kind: .add, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "saved a note",
       input: [
@@ -1251,7 +1258,7 @@ extension Catalog {
       ]),
     Ability(
       name: "propose_routine_change",
-      description: "Propose a change to a day of the program that already stands. THIS CHANGES NOTHING: the lifter sees the difference, and the routine stays as it is until they tap Apply. Nothing on this connection can do that for them. Tell them so, and that a proposal is waiting. Read the routine with list_routines, change what you mean to, and send the WHOLE document: a line you leave out is a line you propose to REMOVE. To move one set of a ramp, send the ramp with that one item changed. It replaces your own proposal waiting on that routine. It cannot reach a logged set, a finished workout's plan or the day's place in the week.",
+      description: "Propose a change to a day of the program that already stands. THIS CHANGES NOTHING: the lifter sees the difference, and the routine stays as it is until they tap Apply. Nothing on this connection can do that for them. Tell them so, and that a proposal is waiting. Read the routine with list_routines, change what you mean to, and send the WHOLE document, each line without its `position`: a line you leave out is a line you propose to REMOVE. To move one set of a ramp, send the ramp with that one item changed. It replaces your own proposal waiting on that routine. It cannot reach a logged set, a finished workout's plan or the day's place in the week.",
       kind: .change, agent: .proposes, seats: .any, declared: true, strict: true,
       phrase: "wrote a proposal for one of your routines",
       input: [
@@ -1296,12 +1303,12 @@ extension Catalog {
             "type": "string",
           ],
           "name": [
-            "description": "A new name for the routine, at most 240 characters. Null keeps its name.",
+            "description": "A new name for the routine, at most 240 bytes of UTF-8. Null keeps its name.",
             "type": ["string", "null"],
           ],
           "routineId": ["description": "From list_routines.", "type": "string"],
           "summary": [
-            "description": "What changes and why, for the lifter's card: one sentence, at most 400 characters. Null for none.",
+            "description": "What changes and why, for the lifter's card: one sentence, at most 400 bytes of UTF-8. Null for none.",
             "type": ["string", "null"],
           ],
         ],
@@ -1419,7 +1426,7 @@ extension Catalog {
           ],
           "routineId": ["description": "From list_routines.", "type": "string"],
           "summary": [
-            "description": "Why this day should go, for the lifter's card: one sentence, at most 400 characters. Null for none.",
+            "description": "Why this day should go, for the lifter's card: one sentence, at most 400 bytes of UTF-8. Null for none.",
             "type": ["string", "null"],
           ],
         ],
@@ -1571,7 +1578,7 @@ extension Catalog {
           ],
           "sessionId": ["description": "The open workout's id.", "type": "string"],
           "summary": [
-            "description": "What changes and why, for the lifter's card: one sentence, at most 400 characters. Null for none.",
+            "description": "What changes and why, for the lifter's card: one sentence, at most 400 bytes of UTF-8. Null for none.",
             "type": ["string", "null"],
           ],
         ],
@@ -1677,7 +1684,7 @@ extension Catalog {
       ]),
     Ability(
       name: "start_session",
-      description: "Open a workout. YOU mint `id` and it IS the idempotency key for the workout this CREATES: send the same id again and the stored workout comes back \u{2014} never invent a new id to retry, that mints a second workout. By default this JOINS a session already open (that is how a handoff between devices works), and a join answers with THAT workout under ITS OWN id, leaving yours unspent: log into the id the reply carries, and do not resend this start once that workout has ended \u{2014} with nothing open, the same id would then create a new one. Send `joinOpenSession: false` to mean \"create exactly this one, which is not now\" \u{2014} a backfill. A named `routineId` is frozen onto the workout as a copy.",
+      description: "Open a workout. YOU mint `id` and it IS the idempotency key for the workout this CREATES: send the same id again and the stored workout comes back \u{2014} never invent a new id to retry, that mints a second workout. By default this JOINS a session already open (that is how a handoff between devices works), and a join answers with THAT workout under ITS OWN id: log into the id the reply carries. Sent again, a start that joined answers with the workout it joined, still open or over, and begins nothing. Send `joinOpenSession: false` to mean \"create exactly this one, which is not now\" \u{2014} a backfill. A named `routineId` is frozen onto the workout as a copy.",
       kind: .add, agent: .withheld, seats: .any, declared: true, strict: false,
       phrase: "started a workout",
       input: [
@@ -1765,7 +1772,7 @@ extension Catalog {
           "reps": ["description": "Reps completed (1\u{2013}500).", "type": "integer"],
           "sessionId": ["description": "The workout's id \u{2014} list_sessions answers with it.", "type": "string"],
           "weightKg": [
-            "description": "Load in kg, from -2000 to 2000. A barbell or a pair of dumbbells logs 0 kg or more; on any other movement a negative load is assistance, as on an assisted pull-up.",
+            "description": "Load in kg, from -2000 to 2000, at most two decimal places. A barbell or a pair of dumbbells logs 0 kg or more; on any other movement a negative load is assistance, as on an assisted pull-up.",
             "type": "number",
           ],
         ],
@@ -1809,7 +1816,7 @@ extension Catalog {
                   "type": "integer",
                 ],
                 "exerciseId": [
-                  "description": "The movement's id \u{2014} list_exercises answers with it. 1 to 128 characters.",
+                  "description": "The movement's id \u{2014} list_exercises answers with it.",
                   "type": "string",
                 ],
                 "id": [
@@ -1889,7 +1896,7 @@ extension Catalog {
                   "type": "integer",
                 ],
                 "exerciseId": [
-                  "description": "The movement's id \u{2014} list_exercises answers with it. 1 to 128 characters.",
+                  "description": "The movement's id \u{2014} list_exercises answers with it.",
                   "type": "string",
                 ],
                 "id": [
@@ -1975,7 +1982,7 @@ extension Catalog {
         "additionalProperties": false,
         "properties": [
           "finishedAt": [
-            "description": "When the workout ended, epoch ms from 1 to 253402300799000 \u{2014} at or after it started and at or after its last set.",
+            "description": "When the workout ended, epoch ms from 1 to 253402300799000. An end before its last set lands at that set.",
             "type": "integer",
           ],
           "sessionId": ["description": "The workout's id \u{2014} list_sessions answers with it.", "type": "string"],
@@ -2176,7 +2183,7 @@ extension Catalog {
             "type": "integer",
           ],
           "name": [
-            "description": "The new display name, including in past workouts, at most 240 characters.",
+            "description": "The new display name, including in past workouts, at most 240 bytes of UTF-8.",
             "type": "string",
           ],
           "requestId": [

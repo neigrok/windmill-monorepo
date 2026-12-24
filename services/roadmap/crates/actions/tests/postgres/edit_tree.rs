@@ -1301,7 +1301,7 @@ async fn a_tree_moving_under_every_attempt_answers_busy_after_the_third() {
 
         assert_eq!(
             answered(created),
-            "failed: the engine was busy before the edit wrote anything"
+            "failed: the engine was busy, and this send wrote nothing"
         );
         assert_eq!(steps, ["a", "b", "c"]);
         assert_eq!(called.load(Ordering::SeqCst), 3);

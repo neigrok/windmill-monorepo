@@ -5,30 +5,12 @@
 #include "platform/adapters/http/FeedbackApi.h"
 #include "platform/adapters/http/McpKeyApi.h"
 #include "platform/adapters/http/OAuthApi.h"
-#include "platform/adapters/http/SyncApi.h"
-#include "platform/adapters/json/JsonText.h"
 #include "platform/application/McpKeyService.h"
-#include "platform/application/WorkerPool.h"
-#include "platform/domain/sync/Jcs.h"
-#include "products/gym/adapters/http/PreferencesApi.h"
-#include "products/journal/adapters/http/JournalApi.h"
-#include "products/roadmap/adapters/http/OgImageApi.h"
-#include "products/roadmap/adapters/http/OgVideoApi.h"
-#include "products/roadmap/adapters/http/SharePageApi.h"
-#include "products/roadmap/adapters/http/TreeApi.h"
-#include "products/roadmap/application/EngineReadModels.h"
-#include "products/roadmap/domain/LooseGraph.h"
 #include "test/DrogonLoopback.h"
 #include "test/platform/Fakes.h"
-#include "test/platform/application/sync/SyncWorld.h"
-#include "test/products/gym/Fakes.h"
-#include "test/products/journal/Fakes.h"
-#include "test/products/roadmap/Fakes.h"
 #include "test/testing.h"
 
 #include <chrono>
-#include <filesystem>
-#include <fstream>
 #include <functional>
 #include <future>
 #include <iostream>
@@ -40,10 +22,10 @@
 
 // The one credential rule at every door that reads a session (Caller.h): the same header lines, sent to each door, read
 // as Ann, as anonymous, as credentials the rule refuses, or as one lapsed credential, and each door answers a reading one
-// way. A door that serves an account alone answers 401 to all but Ann; a JSON door that serves anonymous callers too
-// refuses only the refused, and serves a lapsed credential as anonymous; a page serves both as anonymous; the sync doors
-// refuse a lapsed one too. A request served as Ann rolls forward the session it is served through, the cookie's when it
-// sends one, and no other request writes a session. Logout ends every session it is sent a token of.
+// way. A door that serves an account alone answers 401 to all but Ann; one that serves anonymous callers too refuses only
+// the refused, and serves a lapsed credential as anonymous. A request served as Ann rolls forward the session it is
+// served through, the cookie's when it sends one, and no other request writes a session. Logout ends every session it is
+// sent a token of.
 
 using namespace wm;
 using namespace wm::fake;
@@ -64,9 +46,8 @@ struct Accounts {
   FakeOAuthRepository oauthRepo;
   std::shared_ptr<OAuthService> oauth = std::make_shared<OAuthService>(oauthRepo, tokens, *clock);
   FakeAccountFootprint footprint;
-  FakeSessionRevocations revocations;
   std::shared_ptr<AuthService> auth =
-      std::make_shared<AuthService>(*repo, email, tokens, *clock, footprint, revocations, "https://windmill.works");
+      std::make_shared<AuthService>(*repo, email, tokens, *clock, footprint, "https://windmill.works");
   UserId ann = seat("ann", {"s-ann", "s-ann-phone"});
   UserId bob = seat("bob", {"s-bob"});
 
@@ -102,15 +83,15 @@ struct Accounts {
 };
 
 // The request Drogon parses from `method path`, `lines` as its field lines, and `body` as JSON.
-drogon::HttpRequestPtr received(std::string_view method, const std::string& path, const sync::HeaderOccurrences& lines,
+drogon::HttpRequestPtr received(std::string_view method, const std::string& path, const HeaderOccurrences& lines,
                                 const std::string& body = "") {
-  std::vector<std::string> fields{"Host: caller-test", "Sync-Schema: 2", "User-Agent: caller-test"};
+  std::vector<std::string> fields{"Host: caller-test", "User-Agent: caller-test"};
   for (const auto& [name, value] : lines) fields.push_back(name + ": " + value);
   if (!body.empty()) fields.push_back("Content-Type: application/json");
   return wm::test::DrogonLoopback::received(method, path, fields, body);
 }
 
-// What a door answers, on whichever thread it answers; a door that has not answered within 10 s fails the case.
+// What a door answers; one that has not answered within 10 s fails the case.
 drogon::HttpResponsePtr answerOf(const std::function<void(HttpCallback&&)>& door) {
   auto replied = std::make_shared<std::promise<drogon::HttpResponsePtr>>();
   std::future<drogon::HttpResponsePtr> answer = replied->get_future();
@@ -121,12 +102,6 @@ drogon::HttpResponsePtr answerOf(const std::function<void(HttpCallback&&)>& door
 
 std::string statusOf(const drogon::HttpResponsePtr& response) {
   return std::to_string(static_cast<int>(response->statusCode()));
-}
-
-// The status and whom a cache may keep the answer for.
-std::string cachedOf(const drogon::HttpResponsePtr& response) {
-  const std::string& cache = response->getHeader("Cache-Control");
-  return statusOf(response) + (cache.empty() ? "" : ", " + cache);
 }
 
 struct FeedbackRows : FeedbackRepository {
@@ -145,22 +120,12 @@ struct EventBatches : EventRepository {
   int countInLastDay(const std::string&) override { return 0; }
 };
 
-struct ShareCards : OgImageRepository {
-  std::map<std::string, std::string> byId;
-  void put(const std::string& treeId, const std::string& pngBytes) override { byId[treeId] = pngBytes; }
-  std::optional<std::string> get(const std::string& treeId) override {
-    auto it = byId.find(treeId);
-    if (it == byId.end()) return std::nullopt;
-    return it->second;
-  }
-};
-
 std::string authorOf(const std::vector<std::optional<UserId>>& authors) {
   if (authors.empty()) return "";
   return authors.front() ? " from " + authors.front()->str() : " from anonymous";
 }
 
-using Answer = std::function<std::string(Accounts&, const sync::HeaderOccurrences&)>;
+using Answer = std::function<std::string(Accounts&, const HeaderOccurrences&)>;
 
 struct Door {
   std::string name;
@@ -173,79 +138,22 @@ std::map<Reading, std::string> accountDoor(const std::string& ann, const std::st
   return {{Reading::ann, ann}, {Reading::anonymous, others}, {Reading::refused, others}, {Reading::lapsed, others}};
 }
 
-// A JSON door that serves anonymous callers too: Ann's answer, the anonymous one to a lapsed credential as to none, and
+// A door that serves anonymous callers too: Ann's answer, the anonymous one to a lapsed credential as to none, and
 // 401 to the credentials the rule refuses.
 std::map<Reading, std::string> openDoor(const std::string& ann, const std::string& anonymous) {
   return {{Reading::ann, ann}, {Reading::anonymous, anonymous}, {Reading::refused, "401"}, {Reading::lapsed, anonymous}};
 }
 
-// A page, which shows an anonymous caller public content alone: Ann's answer, and the anonymous one to every other caller.
-std::map<Reading, std::string> page(const std::string& ann, const std::string& anonymous) {
-  return accountDoor(ann, anonymous);
-}
-
 // One of AuthApi's doors: its status, and with `standing` what it left of the accounts.
 Answer authDoor(const std::string& method, const std::string& path, const std::string& body,
                 void (AuthApi::*door)(const drogon::HttpRequestPtr&, HttpCallback&&), bool standing = false) {
-  return [method, path, body, door, standing](Accounts& accounts, const sync::HeaderOccurrences& lines) {
+  return [method, path, body, door, standing](Accounts& accounts, const HeaderOccurrences& lines) {
     AuthApi api{accounts.auth, nullptr, false, SessionCookieScopes{"", ""}};
     const drogon::HttpRequestPtr req = received(method, path, lines, body);
     const std::string status = statusOf(answerOf([&](HttpCallback&& reply) { (api.*door)(req, std::move(reply)); }));
     return standing ? status + " " + accounts.standing() : status;
   };
 }
-
-// The share page's shell, with the markers it fills.
-std::string webRoot() {
-  const std::filesystem::path dir = std::filesystem::temp_directory_path() / "wm-caller-test-web";
-  std::filesystem::create_directories(dir);
-  std::ofstream(dir / "index.html", std::ios::binary)
-      << "<!doctype html><html><head><!-- meta:unfurl:start --><title>Windmill</title><!-- meta:unfurl:end --></head></html>";
-  return dir.string();
-}
-
-// Behind the roadmap's REST reads and pages over the engine's records: Ann's private roadmap t_mine with its card and
-// video, her public one t_open with its card, and another account's public one to fork, t_src.
-struct Roadmaps {
-  // A fork that copies whatever it is asked to: these doors read the credentials before anything is copied.
-  struct Forks final : TreeForks {
-    Result fork(const TreeId&, const std::string&, const std::string&, const UserId&, const std::optional<std::string>&) override {
-      TreeData copy;
-      copy.id = TreeId{"t_copy"};
-      return Result{.outcome = Outcome::forked, .data = copy};
-    }
-    std::optional<Description> describe(const TreeId&) override { return std::nullopt; }
-  };
-
-  Accounts& accounts;
-  FakeRoadmapRecords records;
-  FakeOpLog activity;
-  std::shared_ptr<EngineReadModels> reads = std::make_shared<EngineReadModels>(records, activity, *accounts.clock);
-  std::shared_ptr<ShareCards> cards = std::make_shared<ShareCards>();
-  std::shared_ptr<FakeOgVideoRepository> videos = std::make_shared<FakeOgVideoRepository>();
-  TreeApi api{accounts.auth, std::make_shared<Forks>(), reads, nullptr};
-  SharePageApi share{accounts.auth, videos, webRoot(), "https://share.example", reads, nullptr};
-  OgImageApi card{cards, accounts.auth, reads};
-  OgVideoApi video{videos, accounts.auth, reads};
-
-  explicit Roadmaps(Accounts& seated) : accounts(seated) {
-    records.plant(accounts.ann, "t_mine", "Mine", "private");
-    records.plant(accounts.ann, "t_open", "Open", "public");
-    records.plant(UserId{"owner"}, "t_src", "Source", "public");
-    const std::string png = std::string("\x89PNG\r\n\x1a\n", 8) + "card";
-    cards->byId["t_mine"] = png;
-    cards->byId["t_open"] = png;
-    videos->byId["t_mine"] = StoredVideo{"video-bytes", "video/mp4"};
-  }
-
-  // The share page's status, whether it shows the roadmap's title or the bare shell, and whom a cache may keep it for.
-  std::string sharePage(const sync::HeaderOccurrences& lines, const char* id, const char* title) {
-    const drogon::HttpRequestPtr req = received("GET", std::string("/t/") + id, lines);
-    const drogon::HttpResponsePtr response = answerOf([&](HttpCallback&& reply) { share.page(req, std::move(reply), id); });
-    const bool shown = std::string(response->getBody()).find(title) != std::string::npos;
-    return cachedOf(response) + (shown ? " shows " + std::string(title) : " shell");
-  }
-};
 
 std::vector<Door> doors() {
   const std::string everyone = "sessions s-ann s-ann-phone s-bob";
@@ -255,7 +163,7 @@ std::vector<Door> doors() {
       {"DELETE /v1/me", authDoor("DELETE", "/v1/me", R"({"account":"u1"})", &AuthApi::deleteMe, true),
        accountDoor("200 sessions s-bob, Ann's closed", "401 " + everyone)},
       {"GET /v1/sessions",
-       [](Accounts& accounts, const sync::HeaderOccurrences& lines) {
+       [](Accounts& accounts, const HeaderOccurrences& lines) {
          AuthApi api{accounts.auth, nullptr, false, SessionCookieScopes{"", ""}};
          const drogon::HttpRequestPtr req = received("GET", "/v1/sessions", lines);
          const drogon::HttpResponsePtr response = answerOf([&](HttpCallback&& reply) { api.listSessions(req, std::move(reply)); });
@@ -268,7 +176,7 @@ std::vector<Door> doors() {
       {"DELETE /v1/sessions", authDoor("DELETE", "/v1/sessions", "", &AuthApi::signOutEverywhere, true),
        accountDoor("204 sessions s-ann s-bob rolled s-ann", "401 " + everyone)},
       {"DELETE /v1/sessions/{Ann's phone}",
-       [](Accounts& accounts, const sync::HeaderOccurrences& lines) {
+       [](Accounts& accounts, const HeaderOccurrences& lines) {
          AuthApi api{accounts.auth, nullptr, false, SessionCookieScopes{"", ""}};
          const std::string phone = accounts.repo->sessions.at("d-ann-phone").id;
          const drogon::HttpRequestPtr req = received("DELETE", "/v1/sessions/" + phone, lines);
@@ -279,21 +187,21 @@ std::vector<Door> doors() {
        accountDoor("204 sessions s-ann s-bob rolled s-ann", "401 " + everyone)},
       {"POST /v1/auth/link", authDoor("POST", "/v1/auth/link", "{}", &AuthApi::link), accountDoor("400 rolled s-ann")},
       {"GET /v1/oauth/grants",
-       [](Accounts& accounts, const sync::HeaderOccurrences& lines) {
+       [](Accounts& accounts, const HeaderOccurrences& lines) {
          OAuthApi api{accounts.oauth, accounts.auth, "https://api.windmill.works", "https://windmill.works", "/connect", {}};
          const drogon::HttpRequestPtr req = received("GET", "/v1/oauth/grants", lines);
          return statusOf(answerOf([&](HttpCallback&& reply) { api.listGrants(req, std::move(reply)); }));
        },
        accountDoor("200 rolled s-ann")},
       {"POST /v1/oauth/decision",
-       [](Accounts& accounts, const sync::HeaderOccurrences& lines) {
+       [](Accounts& accounts, const HeaderOccurrences& lines) {
          OAuthApi api{accounts.oauth, accounts.auth, "https://api.windmill.works", "https://windmill.works", "/connect", {}};
          const drogon::HttpRequestPtr req = received("POST", "/v1/oauth/decision", lines, "{}");
          return statusOf(answerOf([&](HttpCallback&& reply) { api.decision(req, std::move(reply)); }));
        },
        accountDoor("400 rolled s-ann")},
       {"GET /v1/mcp-keys",
-       [](Accounts& accounts, const sync::HeaderOccurrences& lines) {
+       [](Accounts& accounts, const HeaderOccurrences& lines) {
          FakeMcpKeyRepository keyRepo;
          McpKeyApi api{accounts.auth, std::make_shared<McpKeyService>(keyRepo, accounts.tokens, *accounts.clock)};
          const drogon::HttpRequestPtr req = received("GET", "/v1/mcp-keys", lines);
@@ -301,7 +209,7 @@ std::vector<Door> doors() {
        },
        accountDoor("200 rolled s-ann")},
       {"POST /v1/feedback",
-       [](Accounts& accounts, const sync::HeaderOccurrences& lines) {
+       [](Accounts& accounts, const HeaderOccurrences& lines) {
          auto rows = std::make_shared<FeedbackRows>();
          FeedbackApi api{rows, accounts.auth};
          const drogon::HttpRequestPtr req = received("POST", "/v1/feedback", lines, R"({"message":"The rule holds."})");
@@ -310,7 +218,7 @@ std::vector<Door> doors() {
        },
        openDoor("202 from u1 rolled s-ann", "202 from anonymous")},
       {"POST /v1/events",
-       [](Accounts& accounts, const sync::HeaderOccurrences& lines) {
+       [](Accounts& accounts, const HeaderOccurrences& lines) {
          auto batches = std::make_shared<EventBatches>();
          EventsApi api{batches, accounts.auth};
          const drogon::HttpRequestPtr req = received(
@@ -319,88 +227,15 @@ std::vector<Door> doors() {
          return status + authorOf(batches->authors);
        },
        openDoor("202 from u1 rolled s-ann", "202 from anonymous")},
-      {"GET /v1/journal/pages",
-       [](Accounts& accounts, const sync::HeaderOccurrences& lines) {
-         JournalApi api{std::make_shared<FakeJournalRepository>(), accounts.auth};
-         const drogon::HttpRequestPtr req = received("GET", "/v1/journal/pages", lines);
-         return statusOf(answerOf([&](HttpCallback&& reply) { api.listPages(req, std::move(reply)); }));
-       },
-       accountDoor("200 rolled s-ann")},
-      {"GET /v1/gym/preferences",
-       [](Accounts& accounts, const sync::HeaderOccurrences& lines) {
-         gym::fake::FakeGym gym;
-         gym::PreferencesApi api{std::shared_ptr<gym::PreferencesRepository>(std::shared_ptr<void>{}, &gym.preferences), accounts.auth};
-         const drogon::HttpRequestPtr req = received("GET", "/v1/gym/preferences", lines);
-         return statusOf(answerOf([&](HttpCallback&& reply) { api.preferences(req, std::move(reply)); }));
-       },
-       accountDoor("200 rolled s-ann")},
-      {"GET /v1/trees/{Ann's private roadmap}/progress",
-       [](Accounts& accounts, const sync::HeaderOccurrences& lines) {
-         Roadmaps roadmaps{accounts};
-         const drogon::HttpRequestPtr req = received("GET", "/v1/trees/t_mine/progress", lines);
-         return statusOf(answerOf([&](HttpCallback&& reply) { roadmaps.api.getProgress(req, std::move(reply), "t_mine"); }));
-       },
-       openDoor("200 rolled s-ann", "404")},
-      {"POST /v1/trees/{id}/fork",
-       [](Accounts& accounts, const sync::HeaderOccurrences& lines) {
-         Roadmaps roadmaps{accounts};
-         const drogon::HttpRequestPtr req = received("POST", "/v1/trees/t_src/fork", lines, "{}");
-         return statusOf(answerOf([&](HttpCallback&& reply) { roadmaps.api.forkTree(req, std::move(reply), "t_src"); }));
-       },
-       accountDoor("201 rolled s-ann")},
-      {"GET /t/{Ann's private roadmap}",
-       [](Accounts& accounts, const sync::HeaderOccurrences& lines) { return Roadmaps{accounts}.sharePage(lines, "t_mine", "Mine"); },
-       page("200, private, no-store shows Mine rolled s-ann", "200, private, no-store shell")},
-      {"GET /t/{Ann's public roadmap}",
-       [](Accounts& accounts, const sync::HeaderOccurrences& lines) { return Roadmaps{accounts}.sharePage(lines, "t_open", "Open"); },
-       page("200, public, max-age=300 shows Open rolled s-ann", "200, public, max-age=300 shows Open")},
-      {"GET /og/{Ann's private roadmap}.png",
-       [](Accounts& accounts, const sync::HeaderOccurrences& lines) {
-         Roadmaps roadmaps{accounts};
-         const drogon::HttpRequestPtr req = received("GET", "/og/t_mine.png", lines);
-         return cachedOf(answerOf([&](HttpCallback&& reply) { roadmaps.card.getImage(req, std::move(reply), "t_mine"); }));
-       },
-       page("200, private, no-store rolled s-ann", "302, private, no-store")},
-      {"GET /og/{Ann's public roadmap}.png",
-       [](Accounts& accounts, const sync::HeaderOccurrences& lines) {
-         Roadmaps roadmaps{accounts};
-         const drogon::HttpRequestPtr req = received("GET", "/og/t_open.png", lines);
-         return cachedOf(answerOf([&](HttpCallback&& reply) { roadmaps.card.getImage(req, std::move(reply), "t_open"); }));
-       },
-       page("200, public, max-age=300 rolled s-ann", "200, public, max-age=300")},
-      {"GET /v1/trees/{Ann's private roadmap}/og-video",
-       [](Accounts& accounts, const sync::HeaderOccurrences& lines) {
-         Roadmaps roadmaps{accounts};
-         const drogon::HttpRequestPtr req = received("GET", "/v1/trees/t_mine/og-video", lines);
-         return cachedOf(answerOf([&](HttpCallback&& reply) { roadmaps.video.getVideo(req, std::move(reply), "t_mine"); }));
-       },
-       page("200, private, no-store rolled s-ann", "404, private, no-store")},
-      {"GET /v1/sync/hello",
-       [](Accounts& accounts, const sync::HeaderOccurrences& lines) {
-         sync::test::FakeWorld world;
-         sync::Admission admission{world.catalog(), world.store(), world.feed, world.clock(), world.failures};
-         sync::SyncApi api{sync::SyncDeps{
-             .service = std::make_shared<sync::SyncService>(world.catalog(), world.store(), admission, *accounts.clock, nullptr, accounts.repo),
-             .auth = accounts.auth,
-             .workers = std::make_shared<WorkerPool>("caller-test", 1, 8),
-             .clock = accounts.clock,
-             .minSchema = 2,
-             .epoch = "ep-1"}};
-         const drogon::HttpRequestPtr req = received("GET", "/v1/sync/hello", lines);
-         const drogon::HttpResponsePtr response = answerOf([&](HttpCallback&& reply) { api.hello(req, std::move(reply)); });
-         return statusOf(response) + " as " + sync::jcs((*response->getJsonObject())["as"]);
-       },
-       {{Reading::ann, "200 as \"u1\" rolled s-ann"}, {Reading::anonymous, "200 as null"}, {Reading::refused, "401 as null"},
-        {Reading::lapsed, "401 as null"}}},
   };
 }
 
 }
 
-TEST(every_door_that_reads_a_session_reads_each_shape_of_credentials_as_the_sync_doors_do) {
+TEST(every_door_that_reads_a_session_reads_each_shape_of_credentials_by_the_one_rule) {
   struct Shape {
     std::string name;
-    sync::HeaderOccurrences lines;
+    HeaderOccurrences lines;
     Reading reading;
   };
   const std::vector<Shape> shapes{
@@ -437,14 +272,14 @@ TEST(every_door_that_reads_a_session_reads_each_shape_of_credentials_as_the_sync
 // expired session's row included, writes no other session, and expires the cookie however it was sent; a credential that
 // carries no token ends nothing.
 TEST(logout_ends_every_session_it_is_sent_a_token_of_and_always_clears_the_cookie) {
-  const auto logout = [](Accounts& accounts, const sync::HeaderOccurrences& lines) {
+  const auto logout = [](Accounts& accounts, const HeaderOccurrences& lines) {
     AuthApi api{accounts.auth, nullptr, false, SessionCookieScopes{"", ""}};
     const drogon::HttpRequestPtr req = received("POST", "/v1/auth/logout", lines);
     const drogon::HttpResponsePtr response = answerOf([&](HttpCallback&& reply) { api.logout(req, std::move(reply)); });
     const bool clears = response->getHeader("set-cookie").starts_with("wm_session=;");
     return statusOf(response) + (clears ? " clears the cookie, " : " keeps the cookie, ") + accounts.standing() + accounts.rolled();
   };
-  const auto after = [&logout](const sync::HeaderOccurrences& lines) {
+  const auto after = [&logout](const HeaderOccurrences& lines) {
     Accounts accounts;
     return logout(accounts, lines);
   };

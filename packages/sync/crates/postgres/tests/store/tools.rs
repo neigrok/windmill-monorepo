@@ -1,6 +1,4 @@
-use std::path::PathBuf;
-use std::process::{self, Command};
-use std::{env, fs};
+use std::process::Command;
 
 use sqlx::{ConnectOptions, Executor, PgPool};
 use sync_conformance::relay::{Break, Relay};
@@ -15,17 +13,10 @@ use sync_server::ports::store::{Batch, RowWrite, ScopeHead, Store, WriteTransact
 
 use crate::database::{probe_scope, row_write, with_store};
 
-// The probe as the one product of a composition, in a directory of its own.
-fn composition(name: &str) -> PathBuf {
-    let directory = env::temp_dir().join(format!("sync_pg_test_{name}_{}", process::id()));
-    fs::create_dir_all(&directory).unwrap();
-
-    let registry = include_str!("../../../../../api-contract/sync/probe.registry.json");
-    fs::write(directory.join("probe.registry.json"), registry).unwrap();
-    let composition = r#"{"composition": "probe", "registries": ["probe.registry.json"]}"#;
-    fs::write(directory.join("composition.json"), composition).unwrap();
-    directory
-}
+const PROBE_REGISTRY: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../api-contract/sync/probe.registry.json"
+);
 
 // A tool run as an operator runs it, on its own thread beside the test's relay: output, errors, exit code.
 async fn run(tool: &str, pool: Option<&PgPool>, arguments: &[&str]) -> Vec<String> {
@@ -190,12 +181,11 @@ async fn sync_digest_tells_each_scope_and_row_the_engine_would_not_have_left_so(
     with_store("audit_tool", async |store, pool| {
         fill(&store).await;
         let tool = env!("CARGO_BIN_EXE_sync-digest");
-        let directory = composition("audit_tool");
-        let audit = ["audit", "--composition", directory.to_str().unwrap()];
-        let nowhere = ["audit", "--composition", "nowhere"];
+        let audit = ["audit", "--registry", PROBE_REGISTRY];
+        let nowhere = ["audit", "--registry", "nowhere.json"];
 
         assert_eq!(run(tool, Some(&pool), &audit).await, ["audited 1 scopes, 5 rows: 0 findings", "exit 0"]);
-        assert_eq!(run(tool, Some(&pool), &nowhere).await, ["sync-digest: nowhere/composition.json cannot be read: entity not found", "exit 2"]);
+        assert_eq!(run(tool, Some(&pool), &nowhere).await, ["sync-digest: nowhere.json cannot be read: entity not found", "exit 2"]);
 
         // A card under its new hash, one under its old, a non-record, a non-canonical text, and a day past its head.
         pool.execute(
@@ -220,7 +210,6 @@ async fn sync_digest_tells_each_scope_and_row_the_engine_would_not_have_left_so(
         let relayed = PgPool::connect_lazy_with(relay.options().clone());
         relay.break_at(5, Break::Failed("57014"));
         assert_eq!(run(tool, Some(&relayed), &audit).await, [r#"acct:John Doe/probe card "card0002": fault: the stored card row "card0002" in acct:John Doe/probe holds a wire that is not the text its hash was kept for: it hashes to 2ddb194a871d0ca2240eb7c928afd1a0a0a0bfa9b4c42355b549933b87d7be03, not fe0dc8c8868d809a4aa238ee2cf14ed1386408ee0e6740eaaeac3724e3a47065"#, r#"acct:John Doe/probe card "card0003": fault: the stored card row "card0003" in acct:John Doe/probe names another record: t absent, id absent"#, r#"acct:John Doe/probe card "card0004": the engine reads it and would write it otherwise"#, r#"acct:John Doe/probe: fault: postgres: sync.scopes.counters holds "widget", a type the registry does not declare"#, "audited 1 scopes, 5 rows before the fault: 4 findings", "sync-digest: fault: statement timeout (postgres: 57014 a statement broken on its way)", "exit 2"]);
-        fs::remove_dir_all(directory).unwrap();
     })
     .await;
 }
@@ -309,10 +298,9 @@ async fn sync_visibility_derives_every_flag_anew_but_those_of_rows_it_cannot_rea
         fill(&store).await;
         pool.execute("update sync.rows set visible = false where type = 'card'").await.unwrap();
         let tool = env!("CARGO_BIN_EXE_sync-visibility");
-        let directory = composition("rebuild_tool");
-        let rebuild = ["rebuild", "--composition", directory.to_str().unwrap()];
+        let rebuild = ["rebuild", "--registry", PROBE_REGISTRY];
 
-        assert_eq!(run(tool, Some(&pool), &["rebuild"]).await, ["sync-visibility: usage: DATABASE_URL=<url> sync-visibility rebuild --composition <directory>", "exit 2"]);
+        assert_eq!(run(tool, Some(&pool), &["rebuild"]).await, ["sync-visibility: usage: DATABASE_URL=<url> sync-visibility rebuild --registry <file>", "exit 2"]);
         assert_eq!(run(tool, Some(&pool), &rebuild).await, [r#"card by "alive", where the store's rule is none on record"#, r#"day by "alive", where the store's rule is none on record"#, "read 5 rows, changed 4 flags", "exit 0"]);
         assert_eq!(run(tool, Some(&pool), &rebuild).await, ["read 5 rows, changed 0 flags", "exit 0"]);
 
@@ -341,7 +329,6 @@ async fn sync_visibility_derives_every_flag_anew_but_those_of_rows_it_cannot_rea
         .await
         .unwrap();
         assert_eq!(run(tool, Some(&pool), &rebuild).await, [r#"acct:John Doe/probe card "card0002": fault: the stored card row "card0002" in acct:John Doe/probe holds a wire that is not the text its hash was kept for: it hashes to 28542536acf55430bd08f0c669b655f6bae7ed5388a9af7f1977b9e75ac381dc, not fe0dc8c8868d809a4aa238ee2cf14ed1386408ee0e6740eaaeac3724e3a47065"#, "read 5 rows, changed 0 flags before the fault", "sync-visibility: fault: postgres: P0001 the rebuild is cut", "exit 2"]);
-        fs::remove_dir_all(directory).unwrap();
     })
     .await;
 }

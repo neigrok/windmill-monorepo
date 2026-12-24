@@ -15,10 +15,10 @@ import SyncTesting
   // A phone's engine in step mode on the model server, the runner roadmap's actions take, and what the phone remembers;
   // every id it mints follows `seed`.
   func phone(account: String? = "acct-1", seed: UInt64 = 1) -> (engine: SteppedEngine, runner: ActionRunner, memory: UserDefaults, suite: String) {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, seed: seed, account: account,
-                               rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let engine = SteppedEngine(registry: Roadmap.registry, startMs: 1_790_424_000_000, seed: seed, account: account,
+                               rules: RoadmapServerRules())
     let suite = "roadmap-model-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
+    return (engine, ActionRunner(replica: engine.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -210,7 +210,7 @@ import SyncTesting
     for _ in 0..<100 where read != [2, 2, 2] { read = try await counts() }
     #expect(read == [2, 2, 2])
 
-    let holding = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: true)
+    let holding = ActionRunner(replica: engine.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: true)
     guard case .committed = try holding.runAct(DeleteRoadmap(tree: rust.tree)) else {
       Issue.record("Learn Rust was not deleted")
       return
@@ -224,7 +224,7 @@ import SyncTesting
     defer { memory.removePersistentDomain(forName: suite) }
     _ = try learnToSail(on: engine, planting)
     let counted = ReadCountingReplica(engine.replica)
-    let model = room(engine, ActionRunner(replica: counted, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
+    let model = room(engine, ActionRunner(replica: counted, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
     model.roomOpened()
     await engine.settleViews()
 
@@ -248,7 +248,7 @@ import SyncTesting
     memory.set([planted.tree.description: RoadmapModel.Lens.graph.rawValue], forKey: RoadmapModel.lastLens)
     let counted = ReadCountingReplica(engine.replica), telemetry = TelemetryRecorder()
     let model = RoadmapModel(records: { scope, type in try engine.records(scope, type, .drawn, visibleOnly: false) },
-                             runner: ActionRunner(replica: counted, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
+                             runner: ActionRunner(replica: counted, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
                              phone: memory, telemetry: telemetry)
     model.start()
     await shows(model, "open Learn to sail", on: engine)
@@ -408,7 +408,7 @@ import SyncTesting
     #expect(model.band == nil && model.felt?.touch == .success)
 
     let other = engine.device()
-    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
+    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
     engine.sync()
     elsewhere.roomOpened()
     await shows(elsewhere, board: completed, on: other)
@@ -533,7 +533,7 @@ import SyncTesting
     await shows(model, board: deleted, on: engine)
 
     let other = engine.device()
-    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
+    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
     engine.sync()
     elsewhere.roomOpened()
     await shows(elsewhere, board: deleted, on: other)
@@ -664,7 +664,7 @@ import SyncTesting
     model.path.append(leave)
     let other = engine.device()
     engine.sync()
-    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    let elsewhere = ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
     guard let wind = planted.steps.first(where: { $0.key == "read" })?.id,
           case .committed = try elsewhere.runAct(DeleteStep(tree: planted.tree, step: wind)) else {
       Issue.record("the other phone did not delete Read the wind")
@@ -721,7 +721,7 @@ import SyncTesting
     #expect(model.path == [named])
 
     let other = engine.device()
-    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
+    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
     engine.sync()
     elsewhere.roomOpened()
     await shows(elsewhere, board: reset, on: other)
@@ -885,7 +885,7 @@ import SyncTesting
     #expect(details.name == String(repeating: "a", count: 200))
     details.name = "Learn to sail well"
     let other = engine.device()
-    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
+    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
     engine.sync()
     elsewhere.roomOpened()
     await shows(elsewhere, "open Learn to sail well", on: other)
@@ -940,7 +940,7 @@ import SyncTesting
     #expect(name(model.phase) == "open Learn to sail" && model.path == [.roadmaps])
 
     let other = engine.device()
-    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
+    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
     engine.sync()
     elsewhere.roomOpened()
     let without = ["3 of 7", "upNext: Read the wind", "locked: Leave the dock, Sail a triangle, Sail solo",

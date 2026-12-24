@@ -348,8 +348,8 @@ extension Store {
   }
 
   // A hello's answer to the active replica, which reads its meta alone, as the lifecycle receives it (§9.2): a stop writes
-  // nothing (§2.4 Product rails), and an answer handled as a 401 is answered so, for the engine to pause the replica once it
-  // has checked the token the hello went under.
+  // nothing (§2.4 One registry a product), and an answer handled as a 401 is answered so, for the engine to pause the
+  // replica once it has checked the token the hello went under.
   public func hear(_ hello: Answer<HelloResponse>, timing: Timing) throws -> Written<HelloOutcome> {
     try onActive(.offset, entries: EntrySelection(), journal: .unread) { replica in
       planners.lifecycle.receive(hello, in: &replica, timing: timing)
@@ -512,32 +512,26 @@ extension Store {
     try onActive(.authResume) { replica in try planners.lifecycle.reauthenticate(&replica) }
   }
 
-  // It reads of each outbox the held gestures it releases.
   public func beginSignIn(account: String) throws -> Written<Void> {
-    try onDevice(.signInBegin, entries: EntrySelection(heldGestures: true)) { device in try planners.lifecycle.beginSignIn(&device, account: account) }
+    try onDevice(.signInBegin, entries: EntrySelection()) { device in try planners.lifecycle.beginSignIn(&device, account: account) }
+  }
+
+  // What a sign-in asks of the signed-out work, one decision for each product of `holdsRecords`; it releases every held entry.
+  public func signInWork(holdsRecords: [String: Bool]) throws -> Written<[SignedOutDecision]> {
+    try onDevice(.signInAsk) { device in try planners.lifecycle.signInWork(&device, holdsRecords: holdsRecords) }
   }
 
   public func cancelSignIn(account: String) throws -> Written<String> {
     try onDevice(.signInCancel, entries: EntrySelection()) { device in try planners.lifecycle.cancelSignIn(&device, account: account) }
   }
 
-  // The corpus's sign-in step: complete when every due decision is answered, and each pin in `counted` still holds; else
-  // incomplete with nothing more changed.
+  // §7.10 the bind: complete when every due decision is answered, and each pin in `counted` still holds; else incomplete
+  // with nothing more changed.
   public func signIn(account: String, holdsRecords: [String: Bool], decisions: [String: LineageAnswer],
                      counted: [String: [String]], identities: IdentitySource) throws -> Written<SignIn> {
     try onDevice(.signInComplete) { device in
       try planners.lifecycle.signIn(
         &device, account: account, holdsRecords: holdsRecords, decisions: decisions, counted: counted, identities: identities)
-    }
-  }
-
-  // The pending sign-in as `account`, after its hello, with the answers and the entries each pins; nil when no sign-in as
-  // `account` is pending.
-  public func continueSignIn(account: String, holdsRecords: [String: Bool], answers: [String: LineageAnswer],
-                             counted: [String: [String]], identities: IdentitySource) throws -> Written<SignIn?> {
-    try onDevice(.signInComplete) { device in
-      try planners.lifecycle.continueSignIn(
-        &device, account: account, holdsRecords: holdsRecords, answers: answers, counted: counted, identities: identities)
     }
   }
 

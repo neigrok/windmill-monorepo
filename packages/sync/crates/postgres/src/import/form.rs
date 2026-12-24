@@ -92,7 +92,6 @@ impl ImportEntry {
             Self::Record(Stored::Spent(spent)) => entry.canonical("spent", &spent.thin_form()),
             Self::Revision(revision) => {
                 let mut members = entry.object("revision");
-                members.json("archive", &Json::Object(revision.archive().clone()));
                 members.count("archivedAt", revision.archived_at().get());
                 members.str("field", revision.field());
                 members.count("rev", revision.rev().get());
@@ -159,7 +158,7 @@ impl ImportedScope {
                 return Err(RecordError::new("counters", fault).into());
             };
             let Some(count) = count.as_number().and_then(Number::safe_count) else {
-                return Err(ImportRule::NotACount("counters", count.clone()));
+                return Err(ImportRule::NotACount("counters", count.kind()));
             };
             head = head.with_counter(type_id, count);
         }
@@ -285,7 +284,6 @@ pub struct ImportedRevision {
     field: Box<str>,
     rev: Seq,
     text: Box<str>,
-    archive: Object,
     archived_at: EpochMs,
 }
 
@@ -301,20 +299,18 @@ impl ImportedRevision {
             field: field.name().into(),
             rev: revision.key().rev(),
             text: revision.text().into(),
-            archive: revision.archive().clone(),
             archived_at: revision.archived_at(),
         }
     }
 
     pub fn decode(entry: &Json) -> Result<Self, ImportRule> {
-        let names = ["archive", "archivedAt", "field", "rev", "text"];
+        let names = ["archivedAt", "field", "rev", "text"];
         let members = EntryMembers::new(entry, &names)?;
 
         Ok(Self {
             field: members.text("field")?.into(),
             rev: members.seq("rev")?,
             text: members.text("text")?.into(),
-            archive: members.object("archive")?.clone(),
             archived_at: members.epoch_ms("archivedAt")?,
         })
     }
@@ -329,10 +325,6 @@ impl ImportedRevision {
 
     pub fn text(&self) -> &str {
         &self.text
-    }
-
-    pub fn archive(&self) -> &Object {
-        &self.archive
     }
 
     pub fn archived_at(&self) -> EpochMs {
@@ -391,29 +383,29 @@ impl<'j> EntryMembers<'j> {
 
     pub fn text(&self, name: &'static str) -> Result<&'j str, RecordError> {
         let value = self.required(name)?;
-        value.as_str().ok_or_else(|| RecordError::new(name, RecordFault::NotAString(value.clone())))
+        value.as_str().ok_or_else(|| RecordError::new(name, RecordFault::NotAString(value.kind())))
     }
 
     pub fn bool(&self, name: &'static str) -> Result<bool, RecordError> {
         let value = self.required(name)?;
-        value.as_bool().ok_or_else(|| RecordError::new(name, RecordFault::NotABool(value.clone())))
+        value.as_bool().ok_or_else(|| RecordError::new(name, RecordFault::NotABool(value.kind())))
     }
 
     pub fn count(&self, name: &'static str) -> Result<u64, ImportRule> {
         let value = self.required(name)?;
         let count = value.as_number().and_then(Number::safe_count);
-        count.ok_or_else(|| ImportRule::NotACount(name, value.clone()))
+        count.ok_or_else(|| ImportRule::NotACount(name, value.kind()))
     }
 
     pub fn seq(&self, name: &'static str) -> Result<Seq, RecordError> {
         let value = self.required(name)?;
-        Seq::parse(value).ok_or_else(|| RecordError::new(name, RecordFault::NotASeq(value.clone())))
+        Seq::parse(value).ok_or_else(|| RecordError::new(name, RecordFault::NotASeq(value.kind())))
     }
 
     pub fn epoch_ms(&self, name: &'static str) -> Result<EpochMs, RecordError> {
         let value = self.required(name)?;
         EpochMs::parse(value)
-            .ok_or_else(|| RecordError::new(name, RecordFault::NotEpochMs(value.clone())))
+            .ok_or_else(|| RecordError::new(name, RecordFault::NotEpochMs(value.kind())))
     }
 
     pub fn account(&self, name: &'static str) -> Result<AccountId, RecordError> {
@@ -616,8 +608,7 @@ mod tests {
         let spent =
             br#"{"id":"card0002","life":["dead","2000:0:r_aaaaaaaaaaaa"],"seq":2,"t":"card"}"#;
         let spent = Json::parse(spent).unwrap();
-        let revision =
-            br#"{"archive":{"savedAt":1000},"archivedAt":2000,"field":"memo","rev":1,"text":"First draft"}"#;
+        let revision = br#"{"archivedAt":2000,"field":"memo","rev":1,"text":"First draft"}"#;
 
         let held = HeldCounts::new().with_rows(1).with_spent(1);
         let entries = [

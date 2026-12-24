@@ -44,9 +44,7 @@ Each is a `git format-patch` file against the pinned release, with a message wri
 
 `test/third_party/drogon/PatchesTest.cpp` pins all three against Drogon itself, against its parser on a loopback
 connection in the test process. It also pins Trantor's process-wide SIGPIPE protection: a closed
-client's socket write cannot terminate the server. `test/e2e/http_disconnect_test.py` resets twelve
-connections during large replies from the production server, checking it serves a read after each;
-the deployment conformance runs it against both server compositions in CI.
+client's socket write cannot terminate the server.
 
 ## Moving to another Drogon
 

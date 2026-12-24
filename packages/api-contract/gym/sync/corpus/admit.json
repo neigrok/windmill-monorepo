@@ -86931,6 +86931,7 @@
         "replica": "rp_0000000000000000000000000000000a",
         "n": 1
       },
+      "serverNow": 1760036000000,
       "intent": {
         "scope": "self/gym",
         "d": [
@@ -86946,8 +86947,7 @@
             }
           }
         ]
-      },
-      "serverNow": 1760036000000
+      }
     },
     "expect": {
       "result": {
@@ -87923,6 +87923,7 @@
         "kind": "server",
         "account": "A"
       },
+      "serverNow": 1760036000000,
       "intent": {
         "scope": "self/gym",
         "d": [
@@ -87938,8 +87939,7 @@
             }
           }
         ]
-      },
-      "serverNow": 1760036000000
+      }
     },
     "expect": {
       "result": {
@@ -90054,6 +90054,7 @@
         "replica": "rp_0000000000000000000000000000000a",
         "n": 1
       },
+      "serverNow": 1760036000000,
       "intent": {
         "scope": "self/gym",
         "d": [
@@ -90069,8 +90070,7 @@
             }
           }
         ]
-      },
-      "serverNow": 1760036000000
+      }
     },
     "expect": {
       "result": {
@@ -91046,6 +91046,7 @@
         "kind": "server",
         "account": "A"
       },
+      "serverNow": 1760036000000,
       "intent": {
         "scope": "self/gym",
         "d": [
@@ -91061,8 +91062,7 @@
             }
           }
         ]
-      },
-      "serverNow": 1760036000000
+      }
     },
     "expect": {
       "result": {
@@ -93177,6 +93177,7 @@
         "replica": "rp_0000000000000000000000000000000a",
         "n": 1
       },
+      "serverNow": 1760036000000,
       "intent": {
         "scope": "self/gym",
         "d": [
@@ -93192,8 +93193,7 @@
             }
           }
         ]
-      },
-      "serverNow": 1760036000000
+      }
     },
     "expect": {
       "result": {
@@ -94169,6 +94169,7 @@
         "kind": "server",
         "account": "A"
       },
+      "serverNow": 1760036000000,
       "intent": {
         "scope": "self/gym",
         "d": [
@@ -94184,8 +94185,7 @@
             }
           }
         ]
-      },
-      "serverNow": 1760036000000
+      }
     },
     "expect": {
       "result": {

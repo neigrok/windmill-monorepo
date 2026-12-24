@@ -504,7 +504,7 @@ import XCTest
 
   // The canvas once it says so much of the roadmap is done.
   func graph(saying progress: String, in app: XCUIApplication) -> XCUIElement {
-    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND value == %@", "roadmap-graph", progress)).firstMatch
+    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND value == %@", "roadmap-graph", progress)).first
   }
 
   // A point of the screen so many points right of and under that centre.
@@ -677,7 +677,7 @@ import XCTest
     XCTAssertTrue(app.roadmapGroup("locked").waitForExistence(timeout: 30))
     app.openRoadmapDetails("Learn to sail", page: "activity")
     XCTAssertTrue(app.navigationBars["Activity"].waitForExistence(timeout: 10))
-    let folded = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-activity-added", "Added 8 steps, ")).firstMatch
+    let folded = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-activity-added", "Added 8 steps, ")).first
     XCTAssertTrue(activityRow("Completed Rig the boat, ", in: app).waitForExistence(timeout: 10))
     XCTAssertTrue(activityRow("Completed Name the boat parts, ", in: app).exists && activityRow("Completed Choose a sailing course, ", in: app).exists)
     XCTAssertTrue(folded.exists && !activityRow("Added Sail solo, ", in: app).exists)

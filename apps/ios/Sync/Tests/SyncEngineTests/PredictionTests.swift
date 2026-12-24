@@ -1,6 +1,6 @@
 import SyncAPI
 import SyncCore
-import SyncEngine
+@testable import SyncEngine
 import SyncModelServer
 import SyncReplica
 import SyncStore
@@ -314,9 +314,11 @@ struct GymPredictionFixture {
     let identities = Identities(random: SeededRandomSource(seed: seed))
     _ = try store.firstLaunch(identities: identities)
     _ = try store.signIn(account: "A", holdsRecords: [:], decisions: [:], counted: [:], identities: identities)
-    return try SyncEngine(config: EngineConfig(appVersion: "1", surface: .ios, drivesLoops: false), store: store,
+    let engine = try SyncEngine(config: EngineConfig(appVersion: "1", surface: .ios, drivesLoops: false), store: store,
       transport: network, tokens: InMemoryTokenStore(["A": network.server.token(for: "A")]), forkGuard: InMemoryForkGuardStore(),
       clock: clock.engineClock, random: SeededRandomSource(seed: seed + 100), connectivity: SwitchedConnectivity())
+    engine.releaseStore()
+    return engine
   }
 
   func pull() async {

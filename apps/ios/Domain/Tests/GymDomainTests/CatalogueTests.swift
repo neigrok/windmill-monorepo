@@ -9,7 +9,7 @@ import Testing
 
 struct CatalogueTests {
   @Test func standaloneEditKeepsNameLoadingAndAliasesAtomicAcrossStorageFailureAndAStaleRace() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), rules: GymServerRules())
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), rules: GymServerRules())
     let other = phone.device()
     let base = Exercise(id: phone.runner.mint(Exercise.self), name: "Press", pattern: "press", equipment: "barbell", stepKg: 2.5)
     #expect(try phone.runner.run(CreateExercise(base)).receipt != nil)
@@ -31,7 +31,7 @@ struct CatalogueTests {
   }
 
   @Test func exerciseMetadataKeepsIdsAndRawHistoryWhileChangingDerivedVolume() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
     let id = phone.runner.mint(Exercise.self)
     #expect(try phone.runner.run(CreateExercise(Exercise(id: id, name: "Custom press", pattern: "press", equipment: "barbell", stepKg: 2.5))).receipt != nil)
     let session = phone.runner.mint(Session.self)
@@ -51,7 +51,7 @@ struct CatalogueTests {
   }
 
   @Test func formerNamesAreSearchableBeforeSyncAndAfterReopeningWithoutWritingServerAliases() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
     let id = phone.runner.mint(Exercise.self)
     #expect(try phone.runner.run(CreateExercise(Exercise(id: id, name: "Old press", pattern: "press", equipment: "barbell", stepKg: 2.5))).receipt != nil)
     #expect(try phone.runner.run(RenameExercise(id, name: "New press")).receipt != nil)
@@ -65,7 +65,7 @@ struct CatalogueTests {
   }
 
   @Test func aRefusedRenameIgnoresItsDeviceOverlayAndACommitFailureKeepsFormerNames() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let id = ID<Exercise>("back-squat")
     #expect(try phone.runner.run(RenameExercise(id, name: "My squat")).receipt != nil)
     #expect(try phone.runner.read(Gym.scope) { try Catalogue($0).find(id)?.aliases } == ["Back Squat"])
@@ -77,15 +77,15 @@ struct CatalogueTests {
   }
   @Test func catalogueEntitiesAgreeWithTheRegistryAndServerAliasesAreExcluded() throws {
     let sample = Exercise(id: ID("exercise1"), name: "Custom squat", pattern: "squat", equipment: "barbell", stepKg: 2.5, aliases: ["Old squat"])
-    try RegistryCheck.entity(Exercise.self, sample: sample, book: GymRules.book, registry: SyncSchema.registry)
+    try RegistryCheck.entity(Exercise.self, sample: sample, book: GymRules.book, registry: Gym.registry)
     try RegistryCheck.entity(ExerciseName.self, sample: ExerciseName(id: ID("back-squat"), name: "My squat", equipment: "dumbbell", loadCount: 2, aliases: ["Back Squat"]),
-                             book: GymRules.book, registry: SyncSchema.registry)
+                             book: GymRules.book, registry: Gym.registry)
     #expect(sample.fields["aliases"] == nil)
     #expect(SeedExercises.all.count == 64 && Set(SeedExercises.all.map(\.id)).count == 64)
   }
 
   @Test func customCreationAndSeedRenameUseTheRunnerWithoutWritingAliases() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let custom = Exercise(id: phone.runner.mint(Exercise.self), name: " My squat ", pattern: "squat", equipment: "barbell", stepKg: 2.125)
     #expect(committed(try phone.runner.run(CreateExercise(custom))) == custom.id)
     #expect(try phone.drawn(Exercise.self).map(\.fields) == [["name": "My squat", "pattern": "squat", "equipment": "barbell", "stepKg": 2.13]])
@@ -103,7 +103,7 @@ struct CatalogueTests {
       (UpdateExercise(ID("dumbbell-bench-press"), name: "Dumbbell Bench Press", equipment: "dumbbell", loadCount: 2), [], ["dumbbell", "2"]),
     ]
     for (edit, written, resolved) in edits {
-      let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+      let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
       let outcome = try phone.runner.run(edit)
       #expect(written.isEmpty ? unchanged(outcome) != nil : outcome.receipt != nil)
       #expect(try phone.drawn(ExerciseName.self).map(\.fields) == written)
@@ -112,7 +112,7 @@ struct CatalogueTests {
   }
 
   @Test func aOneDumbbellMovementIsAdmittedByTheServerAndASetLoggedWithItSurvivesSync() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), rules: GymServerRules())
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), rules: GymServerRules())
     let id = phone.runner.mint(Exercise.self)
     #expect(try phone.runner.run(CreateExercise(Exercise(id: id, name: "One-arm row", pattern: "pull", equipment: "dumbbell", stepKg: 2, loadCount: 1))).receipt != nil)
     let session = try #require(committed(try phone.runner.run(StartSession(id: phone.runner.mint(Session.self)))))
@@ -132,7 +132,7 @@ struct CatalogueTests {
 
   // The model server holds no seed catalogue, so the seed override syncs register by register without the gym's rules.
   @Test func aStaleSeedEquipmentEditKeepsANewerRename() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let stale = phone.device()
     let id = ID<Exercise>("back-squat")
     #expect(try phone.runner.run(RenameExercise(id, name: "My squat")).receipt != nil)
@@ -148,7 +148,7 @@ struct CatalogueTests {
   }
 
   @Test func aStaleCustomRenameKeepsANewerEquipmentChange() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), rules: GymServerRules())
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), rules: GymServerRules())
     let id = phone.runner.mint(Exercise.self)
     #expect(try phone.runner.run(CreateExercise(Exercise(id: id, name: "Press", pattern: "press", equipment: "barbell", stepKg: 2.5))).receipt != nil)
     phone.sync()

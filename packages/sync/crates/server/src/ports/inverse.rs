@@ -310,8 +310,9 @@ mod tests {
     {
         let documents = [
             include_bytes!("../../../../../api-contract/sync/probe.registry.json").as_slice(),
-            include_bytes!("../../../../../api-contract/sync/roadmap.registry.json").as_slice(),
-            include_bytes!("../../../../../api-contract/sync/gym.registry.json").as_slice(),
+            include_bytes!("../../../../../api-contract/roadmap/sync/roadmap.registry.json")
+                .as_slice(),
+            include_bytes!("../../../../../api-contract/gym/sync/gym.registry.json").as_slice(),
         ];
 
         let bound = documents.map(|document| {

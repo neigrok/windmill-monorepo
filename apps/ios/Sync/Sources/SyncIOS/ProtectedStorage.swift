@@ -24,11 +24,6 @@ public struct ProtectedStorage: Sendable {
     self.telemetry = telemetry
   }
 
-  // The app's own: `Application Support/WindmillSync`.
-  public static func standard(telemetry: any Telemetry = NoopTelemetry()) throws -> ProtectedStorage {
-    try ProtectedStorage(directory: URL.applicationSupportDirectory.appending(path: "WindmillSync"), telemetry: telemetry)
-  }
-
   public var databasePath: String { directory.appending(path: "sync.sqlite").path }
 
   public var forkGuard: FileForkGuardStore { FileForkGuardStore(file: directory.appending(path: "fork-guard"), telemetry: telemetry) }

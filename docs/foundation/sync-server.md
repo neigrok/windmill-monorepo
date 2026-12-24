@@ -6,7 +6,7 @@ invariants (`INV-n`) and rulings (`R-n`) are numbered so reviews, code and roadm
 ## §0 Status and scope
 
 **Status:** Being built in `packages/sync`, whose [ARCHITECTURE.md](../../packages/sync/ARCHITECTURE.md)
-says what exists. The C++ server in `backend/platform` serves every product today. The build order
+says what exists. The roadmap service runs it; gym's and journal's are being built on it. The build order
 lives in the Rust tree (`t_b367a955fc55bdce`). Its step `implement-sync-server` opens the build tree,
 and each node there lands as one pull request.
 
@@ -19,7 +19,7 @@ and each node there lands as one pull request.
 - its performance budgets;
 - how it proves conformance.
 
-Each product's service links the library and serves one composition: roadmap first
+Each product's service links the library and serves one registry: roadmap first
 ([roadmap-service.md](roadmap-service.md)), then gym and journal.
 
 **Not here:** What the engine does lives in [engine.md](engine.md): the wire, the registry, admission,
@@ -34,7 +34,7 @@ its database, its process and its deploys, and the apps run one replica per prod
 alternative was one engine process admitting every product, and its costs are visible in the C++
 server:
 - One `/v1/sync` request carries every product's scopes.
-- One composition's version gates every product's clients.
+- One version gates every product's clients.
 - A product reads the engine's tables directly.
 - Gym runs a second server clock.
 
@@ -85,7 +85,7 @@ and its own `Cargo.lock`. A product service depends on its crates by path.
 
 | Crate | Owns | May depend on |
 |---|---|---|
-| `sync_core` | JSON values and JCS, numbers, stamps and the HLC, ids, the registry and compositions, registers and joins, text merge, the scope digest, rows, cursors, limits and constants | nothing from the workspace; `sha2`, `base64`, `ryu-js` |
+| `sync_core` | JSON values and JCS, numbers, stamps and the HLC, ids, the registry, registers and joins, text merge, the scope digest, rows, cursors, limits and constants | nothing from the workspace; `sha2`, `base64`, `ryu-js` |
 | `sync_server` | admission, push, pull, hello, server-origin calls, engine commands, the live hub, maintenance, the engine runtime, the ports and the product binding | `sync_core`, `tokio`, `tracing` |
 | `sync_postgres` | the store port over PostgreSQL, the `sync` schema and its migrator, the import, and the store's tools and their binaries | `sync_server`, `sync_core`, `sqlx`, `tokio` (the binaries' runtime), `futures-util` (a statement's stream of rows) |
 | `sync_http` | the doors `/v1/sync/hello`, `push`, `pull` and `live`, what their requests may hold, the connections they come over, the live sockets upgraded from them and the stop | `sync_server`, `sync_core`, `axum`, `hyper`, `hyper-util`, `http-body`, `http-body-util`, `bytes`, `form_urlencoded`, `futures-util`, `tokio`, `tokio-tungstenite`, `tokio-util`, `tracing` |
@@ -103,11 +103,11 @@ crate does
 ```text
 packages/sync/
   crates/
-    core/src/        json.rs jcs.rs number.rs stamp.rs clock.rs id.rs seq.rs composition.rs
+    core/src/        json.rs jcs.rs number.rs stamp.rs clock.rs id.rs seq.rs
                      record.rs versions.rs delta.rs join.rs row.rs digest.rs cursor.rs limits.rs errors.rs
                      declarations/  registry.rs types.rs fields.rs identity.rs domain.rs values.rs
                                     commands.rs products.rs names.rs pattern.rs leaves.rs reader.rs
-                     text/          tokens.rs script.rs diff3.rs merge.rs
+                     text/          tokens.rs script.rs edit.rs diff3.rs merge.rs
     server/src/      engine.rs envelope.rs access.rs pages.rs push.rs hello.rs retention.rs refusal.rs threads.rs
                      client.rs errors.rs erasure.rs fence.rs revisions.rs
                      ports/       store.rs clock.rs product.rs call.rs inverse.rs publisher.rs principal.rs
@@ -131,7 +131,7 @@ packages/sync/
                      (+ migrations/0001_sync.sql 0002_boot_and_visible.sql 0003_children.sql 0004_alive_rows.sql
                       0005_proven_texts.sql 0006_retention.sql 0007_proven_texts_and_visibility.sql
                       0008_erased_accounts.sql 0009_held_epoch.sql 0010_refs.sql
-                      0011_owned_refs.sql)
+                      0011_owned_refs.sql 0012_account_fences.sql 0013_revision_budget.sql 0014_replaced_texts.sql)
     http/src/        doors.rs actions.rs head.rs exchange.rs allowance.rs answer.rs line.rs
                      connections.rs deadline.rs written.rs errors.rs
                      routes/      hello.rs push.rs pull.rs live.rs
@@ -179,8 +179,7 @@ packages/sync/
   command names into `TypeId`, `FieldId` and `CommandId` (`u16` newtypes). Admission and paging compare
   indices and never strings. A registry that is ambiguous, for example two governing types, a field that
   is both server-written and client-lattice, or a duplicate name, MUST fail to load. Loading never takes
-  the first match. A `Composition` binds one or more registries to a deployment's name and version
-  window.
+  the first match. A service serves one registry.
 - `ScopeKey` (`acct:<A>/<product>`, `tree:<T>` or `acct:<A>/overlay/<T>`), `AccountId`, `ReplicaId`,
   `RequestId` and `RecordKey {type, id}` are newtypes. Each is built from validated parts only.
 
@@ -206,8 +205,8 @@ packages/sync/
   registry, is a precondition the engine cannot check: a part that answers one registry and reads a row
   it found honestly by a field of another reaches it, as does a caller holding two registries. It stops
   at a `panic!` worded from the type, the field and both fingerprints, never a silent default; admission
-  runs every part inside `Panic::catch`, so the intent is a counted `FaultCause::Panicked` fault naming
-  them, and the process goes on. `Delta` is a partial record of one declaration, and `Row`
+  runs every part inside `Panic::catch`, so the intent is a counted `FaultCause::Panicked` fault, whose
+  place the process's panic hook tells, and the process goes on. `Delta` is a partial record of one declaration, and `Row`
   a record in its place (`id`, `seq`, `rc`, `ru`) with its page form and, for a dead row of a revivable
   type, its `body`. `Joined::new(before, delta)` is engine.md's `joinRecord`. It is pure, refuses a
   delta of another registry, naming both fingerprints, or of another type, allocates nothing for a delta
@@ -215,7 +214,7 @@ packages/sync/
   fields it changes otherwise, and property tests prove it associative, commutative and idempotent.
   `Record::encode()` writes a record by its own declaration. Nothing recurses on a value's depth past
   what `JSON_MAX_DEPTH` keeps within a 2 MiB thread.
-- Text merge implements engine.md §6.11 (token diff3 bounded by `MERGE_WORK_CELLS`).
+- Text merge implements engine.md §6.11 (a word diff3, its scripts bounded by `MERGE_CHANGES`).
 - `Digest` is a 256-bit unsigned integer held as four `u64` limbs, with `add_hash` and `sub_hash`
   modulo 2^256.
   `RowHash` is the SHA-256 of a text a row stores: h(row) is that of a present row's page form
@@ -314,16 +313,14 @@ create table sync.row_serials (        -- engine.md §6.1 step 11's peers: alive
 );
 create index row_serials_groups on sync.row_serials (grp, scope_id, type, field, serial);
 
-create table sync.text_revisions (     -- engine.md §6.11 bases with their archive metadata (§6.4)
+create table sync.text_revisions (     -- engine.md §6.11 bases, the texts that writes replaced (§6.4)
   scope_id bigint not null references sync.scopes (id),
   type     text collate "C" not null,
   id       bytea not null,
   field    text collate "C" not null,
   rev      bigint not null,
   text     bytea not null,                         -- UTF-8 bytes: text refuses U+0000
-  archive  text not null,                          -- canonical JSON text
-  text_hash    bytea not null check (octet_length(text_hash) = 32),     -- sha256 of each
-  archive_hash bytea not null check (octet_length(archive_hash) = 32),
+  text_hash    bytea not null check (octet_length(text_hash) = 32),     -- its sha256
   archived_at  bigint not null,                    -- ms: when an admission replaced it, by that admission's clock
   text_bytes   integer not null generated always as (octet_length(text)) stored,
   primary key (scope_id, type, id, field, rev) include (archived_at, text_bytes)
@@ -432,8 +429,8 @@ create index requests_started on sync.requests (started_at, account, request_id)
 - **A keyed statement takes its scope id per key**, as `(select s.id from sync.scopes s where s.key
   = k.scope)`, never by a join with `sync.scopes`, which leaves the planner free to probe a table by
   `scope_id` alone and read a whole scope for one key.
-- **Every text is proven as it is read.** A row's `wire` and `body`, a revision's text and archive, a
-  result, and a request's result and parts each have their sha256 beside them, written by the statement
+- **Every text is proven as it is read.** A row's `wire` and `body`, a revision's text, a result,
+  and a request's result and parts each have their sha256 beside them, written by the statement
   that writes the text and read by the one that reads it, so a proof costs no round trip. A text that
   hashes to another is a `StoreFault::Fault` that names its column and both hashes: a merge takes no
   altered base, and a resend no altered answer. A read, or a resend of what was answered,
@@ -444,7 +441,7 @@ create index requests_started on sync.requests (started_at, account, request_id)
 
   ```sql
   select scope_id, type, id, field, rev from sync.text_revisions
-   where text_hash <> sha256(text) or archive_hash <> sha256(convert_to(archive, 'UTF8'));
+   where text_hash <> sha256(text);
   select replica, n from sync.results where result_hash <> sha256(convert_to(result, 'UTF8'));
   select account, request_id from sync.requests
    where result_hash <> sha256(convert_to(result, 'UTF8')) or parts_hash <> sha256(convert_to(parts, 'UTF8'));
@@ -463,7 +460,7 @@ create index requests_started on sync.requests (started_at, account, request_id)
   an erased account and `SYE04` for a fenced one, in its BEGIN's last statement (§6.1), and
   `find_account_state` reads it in one statement. `scopes_owned (owner, key)` and `replicas_owned (account,
   id)` find an account's scopes and replicas for its erasure, and `requests`' primary key its requests.
-- **No `jsonb` for answers.** A result, a request's result and parts, and a revision's archive are
+- **No `jsonb` for answers.** A result, and a request's result and parts, are
   canonical JSON in `text`, and a revision's text is its UTF-8 in `bytea`. `jsonb` and `text` refuse
   U+0000, which a string may hold (engine.md §2.4), and `jsonb` would not keep the canonical bytes a
   replay answers with. Only `counters`, which the engine writes from counts alone, is `jsonb`.
@@ -1068,10 +1065,8 @@ pub trait Projection<T>: Send + Sync {
   where step 9 mints it (engine.md §10.3), which the JS reference writes as a null stamp, and
   `Carried` where the product keeps a stored stamp, as `probe.copy` keeps its source rows' stamps and
   roadmap keeps a dead record's life. A delta's life and each register carry their own, so a delta
-  may mix them. A command replaces a text head with a `TextReplacement` (engine.md §6.4), checked as a text
-  field of the type's own: its text, and the `HistoryWrite` that says what becomes of the history it adds to.
-  `Archive` and `ArchiveNonempty` are engine.md's `archiveNonempty`, false and true, each with the archive
-  metadata, and `Forget` is the library's own (Forgotten texts, below).
+  may mix them. A command replaces a text head with its text alone (engine.md §6.4), checked as a text field of
+  the type's own.
 - **Commands.** `Commands` and `Inverses` are each one dispatching trait. When a product's part of the
   binding is built, a `CommandTable` resolves that port's command ids into the product's own
   `ProductCommand` enum, which says whether it names inverses. It refuses a registry command the product
@@ -1097,13 +1092,16 @@ pub trait Projection<T>: Send + Sync {
     `not-found`, come before the guards and before the targets step 8 judges in their order.
   - **A product says it has no inverse.** The binding takes the inverses as a part of their own, with no
     default, so a product that forgets them does not compile. `NoInverses` stands for none, and
-    `NoInverses::new(&Registry)` refuses a registry that declares one.
+    `NoInverses::new(&Registry)` refuses a registry that declares one. `NoCommands` does the same for commands,
+    and `NothingElsewhere` stands for a product that holds no global id outside its scopes.
   - **Two readings of the arguments.** `CommandCall::args` are engine.md §6.1 step 2's, a time past the
     clock's bound clamped to it, and are what a command writes. `sent_args` are the ones sent, for a product
     whose replay rule compares a call with the one its receipt keeps: a clamped time differs at every send.
 - **Projections.** `project` is pure and turns `Committed`, the admission's caller, origin, gesture, server
-  time, changes and created scopes, into the product's writes. `write` puts them through the
-  product's storage in the admitting transaction, so the statement budget counts them. `scopes_purged`
+  time, changes, forgotten texts and created scopes, into the product's writes. `write` puts them through the
+  product's storage in the admitting transaction, so the statement budget counts them. A text is told as
+  forgotten where its older versions went (engine.md §6.11 step 5), of a record the admission left as it was
+  too: a product that keeps anything made from those words has to let it go. `scopes_purged`
   deletes what the product keeps of scopes whose rows are purged, in the purging transaction (§9.3), and
   an erasure's (§9.4). `account_erased(account, storage)` deletes what the product keeps by the account
   alone, in the erasure's first transaction, at each call: it is idempotent. A listing of the account's
@@ -1113,11 +1111,11 @@ pub trait Projection<T>: Send + Sync {
   registry declares when it is made.
 - **Text revisions.** The binding states what its replaced texts are kept by, Appendix A's G6, as its
   `RevisionsKept`; there is no default. Each revision holds the server time of the admission that replaced it
-  (`archived_at`), read once and never out of the product's archive metadata.
+  (`archived_at`).
   - `All` keeps every one, and `Latest(n)` the newest n of each field by rev.
   - `Within(RevisionBudget)` bounds each scope by four values: `latest_per_field`, `latest_per_scope`,
     `bytes_per_scope` (of the texts' UTF-8) and `age`. Engine.md A.3's rule for a journal is ten, 500, 8 MiB
-    and 90 days, in the journal's own binding.
+    and 90 days, in journal's own binding.
 
   Only an admission that replaces a text prunes, in the statement that writes the replaced one: a first text,
   a merge that changes nothing and a read prune nothing, so an old revision stands until the scope's next one.
@@ -1128,28 +1126,26 @@ pub trait Projection<T>: Send + Sync {
   3. what was replaced longer ago than `age`.
 
   Bytes and age are inclusive: texts of exactly `bytes_per_scope` stay, and so does one replaced exactly `age`
-  ago. The newest is the last replaced; of one time, the highest rev, which is the law's stable retention
-  ordinal (engine.md D.3). One admission may replace several texts of a scope, which then share both. The law
-  leaves that tie open, and the library breaks it by the text's place in ascending order: its type's name, its
-  id's JCS bytes, its field's name. So of a tie the first in that order is kept longest.
+  ago. The newest is the last replaced; of one time, the highest rev. One admission may replace several texts of a
+  scope, which then share both. The law leaves that tie open, and the library breaks it by the text's place in
+  ascending order: its type's name, its id's JCS bytes, its field's name. So of a tie the first in that order is
+  kept longest.
 
   `BudgetPrune::find_past` is the rule, a pure function over ordered revisions. The memory store runs it, and
   PostgreSQL's statement is held to it over random lives (§12.4). A merge over a pruned base is refused
   `base-unknown`, as over one that never stood (engine.md §6.11).
-- **Forgotten texts.** What a binding keeps is a policy; that a text's history goes is a write's to say. A
-  command's replacement says it by `HistoryWrite::Forget`, whatever the policy, and no rule can.
-  - It holds for the field's whole history: every revision kept before, and the head this admission replaced,
-    whichever of its writes came first. A text written after it in the same admission starts a new history. A
-    `CommandDelta` holds one write a field and the last given stands, so to forget a text and write it again
-    takes two.
-  - It goes in the batch that writes the row (§6.1). An admission that only forgets prunes nothing. One that
-    also replaces another text prunes for that text, and its budget weighs no revision of the forgotten one.
-  - A refused intent, a record whose values stay as they were and an answer given again forget nothing.
-  - A merge over a forgotten base is refused `base-unknown`, as over a pruned one, in the same admission too. An
-    undo that writes the text back starts a new history, whose first revision is the head it replaces.
-  - Of `EFFECT_MAX_BYTES` it takes the bytes of `{text, replace: true, forget: true}`.
-  - No log line tells of it: none names the field, counts what went or prints a forgotten text (§10). From its
-    commit on, no read of the store finds what went. A backup taken earlier still holds it.
+- **Forgotten texts.** Which texts forget is the registry's to say (`blankForgets`, engine.md §6.11 step 5),
+  whatever a binding's policy keeps.
+  - Every revision the field had goes, and the head this admission replaced with them, whichever of its writes
+    came first. It goes in the admission's batch (§6.1), also where no row is written: the head may stay as
+    it was while an older version holds the deleted words.
+  - An admission that only forgets prunes nothing. One that also replaces another text prunes for that text,
+    and its budget weighs no revision of the forgotten one. A refused intent and an answer given again forget
+    nothing.
+  - A merge over a forgotten base is refused `base-unknown`, as over a pruned one, in the same admission too.
+    The client sends it again over its base's text, which the merge reads and no table keeps: a request and a
+    result hold a digest of what was sent, and no log line prints a text (§10).
+  - From its commit on, no read of the store finds what went. A backup taken earlier still holds it.
 - **Engine commands.** The capture and restore commands of engine.md §6.4 belong to the library. A
   registry that marks a command `engine: capture` or `engine: restore` gets them, so a product writes
   none of that code. `admission::command` is the one place that chooses: an `IntentCall` is the product's,
@@ -1440,7 +1436,7 @@ The service runs two tokio runtimes:
   request's envelope and runs hello, which is one short snapshot, and every live socket: its upgrade, its
   reads and writes and its `sub`s, each of which reads one snapshot.
 - **The engine's runtime**, `EngineThreads`, has its own worker threads and runs every push and pull. A
-  CPU-bound stage, such as a text merge of up to `MERGE_WORK_CELLS`, runs on the engine's blocking pool,
+  CPU-bound stage, such as a text merge of up to `MERGE_CHANGES`, runs on the engine's blocking pool,
   so it never stalls another admission's I/O.
 
 **Its queue.** Work takes its turn in the order it came, one turn for each worker. At most `ENGINE_QUEUE`
@@ -1578,10 +1574,9 @@ gives to `EngineThreads::run`.
   `Pull::new(engine.store(), &credentials, &engine, limits)`.
 - **Hello** (§9.2). It answers from one read snapshot, opened once the credential has resolved:
   `holdsRecords` and `holdings` are store reads of each product scope's visible rows (`holds_visible`,
-  `tally_visible`), never a scan in the service. From `HELLO_COMPOSITION_SCHEMA` it adds `composition`,
-  the composition's name (R-9). `HelloAnswer::new` writes an account's answer, walking the registry's
-  products and taking each one's `Holding` by its `ProductId`; `HelloAnswer::anonymous` writes one for no
-  one, and `HelloAnswer::widest` measures the registry's longest with every member at engine.md §9.7's
+  `tally_visible`), never a scan in the service. It carries the registry's name
+  (R-9). `HelloAnswer::new` writes an account's answer, walking the registry's products and taking each
+  one's `Holding` by its `ProductId`; `HelloAnswer::anonymous` writes one for no one, and `HelloAnswer::widest` measures the registry's longest with every member at engine.md §9.7's
   widest. The epoch it carries is an `Epoch`, which holds D-18 by construction: a store whose epoch is empty
   or passes it faults where it is read. A client's `expectedEpoch` is an `ExpectedEpoch`, any text but an empty one,
   so a claim past D-18 is another epoch and skips `epoch-changed`. A row's stored visibility is derived, as
@@ -2038,7 +2033,7 @@ operations keep that copy, each called through the product service's internal do
 
 ### §9.5 Digest audit
 
-`sync-digest audit --composition <directory>` holds every scope's head against what its rows come to, and
+`sync-digest audit --registry <file>` holds every scope's head against what its rows come to, and
 every row against what the engine would write for its record. It reports:
 - each head that does not decode, or whose kind, owner or tree is not the one its key names, or for a tree
   whose governing record is not its owner's;
@@ -2069,8 +2064,8 @@ It is a tool, never a repair path. Engine.md has no repair, and a mismatch is a 
   nothing reads;
 - revisions, accounts, replicas, results and requests. A read proves the texts among them (§5.1).
 
-Every binary of `sync_postgres` reads `DATABASE_URL`, and takes the directory of the deployment's
-`composition.json` where it reads rows. Its exit code is 0 when it did what it was asked, 1 when the store's
+Every binary of `sync_postgres` reads `DATABASE_URL`, and takes the service's registry file where it
+reads rows. Its exit code is 0 when it did what it was asked, 1 when the store's
 state refused it, an audit found anything or a rebuild met a row it cannot read, and 2 when it did not run to
 its end.
 
@@ -2093,7 +2088,7 @@ member. They stand in one order, which the reader holds them to:
 | `scope` | `{key, state, deadAt?, owner?, seq, clock, open, counters, digest, rows, spent, revisions}`: its head, and how many of each entry below follow | after the accounts, by the bytes of the key |
 | `row` | a row in its full form: `{t, id, life?, born?, f?, x?, v?, seq, rc, ru}` | after its scope, by type and then by the bytes of the id's JCS, the spent ids among the rows |
 | `spent` | a spent id's thin form: `{t, id, life, born?, seq}` | the same |
-| `revision` | `{field, rev, text, archive, archivedAt}`: a superseded head of a text field, and when it was replaced | after its row, by field and rev |
+| `revision` | `{field, rev, text, archivedAt}`: a superseded head of a text field, and when it was replaced | after its row, by field and rev |
 | `end` | `{accounts, scopes}`: how many of each there were | last |
 
 - A row stands in its full form, not its page form: a dead row of a revivable type keeps its fields, and no
@@ -2129,14 +2124,13 @@ could have written:
   a counter for each capped type and for no other, as many as its rows alive; `open` as its opener says.
 - **Any record:** a type this registry declares in this kind of scope; an id its pattern takes; a seq from 1 to
   its scope's; every stamp set, and it, `rc` and `ru` at most `MAX_SKEW` past now; each
-  field's value in its domain and under its length, and a field the registry does not declare only where it
-  names it retired; each text's rev from 1 to the row's seq; no more than `MAX_RECORD_BYTES`.
+  field one the registry declares, its value in its domain and under its length; each text's rev from 1 to the row's seq; no more than `MAX_RECORD_BYTES`.
 - **An alive record:** a life where its type has one, and `born` where its ids are minted; every client field
   of a type put whole at its life's stamp; every serial set; a parent in its own scope where its type has one.
 - **A dead one:** a row only where its type keeps its dead, with no field where it never revives, and a spent
   id only where its type spends them.
 - **A revision:** of a text field, under its length, older than the text its row holds, or than the row
-  where it holds none, and replaced no later than the import's own clock.
+  where it holds none, under no blank text that forgets, and replaced no later than the import's own clock.
 - **The store:** one scope for each global id; for each tree its governing record in its owner's scope, alive
   as long as the tree is, and for each such record alive its tree; for each overlay its tree, dead from the
   same moment or alive as it is.
@@ -2161,8 +2155,7 @@ included.
 - what only a product's rules say of its records, whether a reference names a record, and whether a child's
   parent is alive;
 - a count above its cap, which a lowered cap leaves behind;
-- two equal serials of one group, which a command may write;
-- the value and the stamp of a retired field, whose domain is gone from the registry.
+- two equal serials of one group, which a command may write.
 
 **Its cost.** It reads the input once and writes it in slices of `TOOL_SLICE_ROWS` entries or
 `TOOL_SLICE_BYTES`. It holds one slice; of the open scope its counts and the ids of its parents and their
@@ -2183,7 +2176,7 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
   names the type and both rules. A type the store never held is no mismatch. The claim then records the
   registry's rules, in the same transaction, so every flag a service writes follows a rule on record. Two
   services whose rules differ never serve one store at once.
-- **`sync-visibility rebuild --composition <directory>`** derives every flag again by the new registry, of
+- **`sync-visibility rebuild --registry <file>`** derives every flag again by the new registry, of
   every type, so it also mends a flag that went wrong under a rule on record. It walks the whole store by the
   primary key in the audit's slices, each committed by itself.
   It runs while no service does: a hello in its midst would count some rows by the old rule and some by the
@@ -2232,15 +2225,23 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
   `cut`, and one a panic ended `panicked`.
   It names no account, address, scope or token.
 - **Logs.** Each decision a client cannot see is a structured `tracing` event naming the values that
-  made it. A text a client sent is printed whole up to 40 bytes and past that by its kind (`FoundText`),
-  and a panic's message up to `Panic::MAX_CHARS`, so no client sets the length of a line:
+  made it. Of what a request's body, cursor or frame holds, a line prints the id of a replica it refuses, and no
+  other text: a fault is told by its kind and its place. **An error never holds a value that was sent or stored**,
+  text or number, since a rating or a lift is a person's as much as a sentence is. It holds the value's kind and
+  the bound it broke (`a number above 10`), so neither its message nor its `Debug` can tell more. The numbers it
+  prints are the engine's own, a seq, a time, a count or a length, and those of a registry's declaration
+  (`DeclaredValue`). A name or an id is quoted up to 40 bytes (`FoundName`, `FoundId`), so no client sets the length of a
+  line. A caught panic is told as `a panic`: its message is not kept, and the process's own panic hook tells its
+  place. A product quotes a column it cannot read (`UnreadColumn::quoted`) only where the column holds a closed set's
+  name, an id or a count of its own. A data exception of PostgreSQL (class 22) is told by its code, since its message
+  quotes the value:
   - a refused or failed `beforePull` run: `warn`, its scope, command and the answer or the `CallError`;
   - a push body that is not a push request: `info`, the `PushRequestError`;
   - a push that names another account than it is served as: `warn`; one whose replica is bound to another
     account: `warn`, the `AdmitError`;
   - a push that stopped at an intent: `warn`, its `n` and the `AdmitError`;
   - an admission of a replica's intent that faulted: `error`, the `StoreFault`;
-  - an admission whose publisher panicked after its commit: `error`, the `Panic`;
+  - an admission whose publisher panicked after its commit: `error`, that it did;
   - a push that could not bind its replica, so took no intent: the `StoreFault`, `warn` where it is
     transient and `error` where it is a fault;
   - what a push could not do beside its answer: `warn`, the fault or panic of taking its binding back, of
@@ -2260,7 +2261,7 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
     `LIVE_CLIENT_SOCKETS`, which one client reaches alone: `info`. The `LiveRefusal` names the bound;
   - a live socket's first message that is no frame: `info`, the `ClientFrameError`. The rest are counted on
     its line;
-  - a live socket that panicked: `error`, the `Panic`;
+  - a connection or a live socket that panicked: `error`, that it did;
   - a batch of a sweep: `info`, its kind, how many replicas, results, requests, scopes, rows and revisions
     it deleted, and whether more is left; `info` where another sweeper holds the place; and where it failed
     the `StoreFault`, `warn` where it is transient and `error` where it is a fault, with whether the pass
@@ -2312,7 +2313,6 @@ resources. Each is a constant in `sync_core::limits` or on the type it bounds, a
 | `AccountName::MAX_BYTES` | 320 bytes, an e-mail address's longest | `put_account` answers `PutAccountError::Name` before any statement |
 | `ClientFrame::MAX_SCOPE_BYTES` | 16 384, whose answer fits `LIVE_FRAME_BYTES` with every byte escaped | the client's frame is ignored |
 | `LiveHub::SHARDS` | 256 | — |
-| `Panic::MAX_CHARS` | 500 characters of a panic's message | the rest is cut |
 | `STATEMENT_TIMEOUT` | 5 s a statement of a write or a read | the transaction is undone: transient where it only waited for locks, else a fault (§7.3) |
 | `SWEEP_BATCH` | 500 replicas or requests a batch | the sweep says there is more, for its next turn |
 | `SWEEP_SCOPES` | 1 scope a batch | the same; a scope's rows have no bound of their own here, only their caps |
@@ -2360,15 +2360,15 @@ were added, so one account could make all 8 answers at once:
 `sync_conformance` discovers every file of the golden corpus and keeps a ledger that gives each file
 one standing:
 - **claimed**: a runner of the crate answers every vector of the file;
-- **client**: a client-role file, which no server runs;
-- **product**: a product's server rules, run by that product's own server (C++ for the shared
-  composition, the product's service on its rails), never by the library.
+- **client**: a client-role file, which no server runs.
+
+A product's corpus stands beside its registry, and that product's service runs its share.
 
 The standings follow the role table of the corpus README: client holds exactly the client-role files,
-and claimed and product hold only all-role and server-role files. The test fails on a file
+and claimed holds only all-role and server-role files. The test fails on a file
 with no standing, a standing whose file has vanished, a file the role table gives no single role, a
 standing outside its file's role, and a claimed file's vector that is unanswered, answered twice or
-answered other than its `expect`. Every all-role and server-role file that is not a product's is claimed.
+answered other than its `expect`. Every all-role and server-role file is claimed.
 
 Each claimed file that holds server states runs against both stores through one harness, which asks a
 store three things: to seed a state, to dump all it holds, and how many statements it sent:
@@ -2383,11 +2383,8 @@ The state's parts are split across the engine:
 - `clock` seeds the engine's `Hlc` and is read back from it;
 - `product` is the probe's own tables, through its storage trait and the memory store's
   `ProductSection`, which is handed the state's rows and projects the probe's findings from them, so
-  the state's JSON carries no read model; a product's own files keep their section as written, under
-  the registry the
-  contract holds for the file's directory;
-- revisions carry their metadata, whose `archivedAt`, where a file writes one, also dates the revision; one that
-  writes none is dated 0, and no dump tells it;
+  the state's JSON carries no read model;
+- a revision carries the time it was replaced, `archivedAt`;
 - every scope with rows or spent ids has its head, so the codec refuses a headless one.
 
 So a PostgreSQL run seeds and compares exactly what a memory run does, a crash, a failure and a fault of
@@ -2633,15 +2630,13 @@ survives the suite is either a test to write or dead code to delete.
   reads product tables, a product never reads `sync` tables except through the store port, and there is
   no cross-schema cascade.
 - **R-8 Retention from day one.** G3, G4 and G5 run as sweeps (§9.3).
-- **R-9 Hello names its composition on product rails.** It is defined in engine.md §2.4 Product rails, from
-  composition version `HELLO_COMPOSITION_SCHEMA`, where product rails' compositions start. A replica of such a
-  composition says hello first and sends no pull, push or live upgrade until a hello names its composition; one
-  that names another, or none, stops its whole store. The C++ composition and its clients are unchanged.
+- **R-9 Hello names its registry.** engine.md §2.4 defines it: a replica says hello first and sends no pull, push or
+  live upgrade until a hello names its registry; one that names another, or none, stops its whole store.
 - **R-10 One clock per process.** The engine owns it, and nothing else stamps.
 - **R-11 Slow readers are closed.** A full socket queue closes the socket. It is never an unbounded
   buffer.
 - **R-12 Strict registries.** An ambiguous registry fails to load.
 - **R-13 Credentials stay the platform's.** A service accepts exactly engine.md §9.1's credentials and
-  resolves them through its `Credentials` port, whose cache never outlives the session's expiry. Product rails
-  mint no credential of their own, and a session's deletion completes only once every rails has acknowledged the
-  revocation the platform owes it (engine.md §2.4 Product rails).
+  resolves them through its `Credentials` port, whose cache never outlives the session's expiry. A product's
+  service mints no credential of its own, and a session's deletion completes only once every service has acknowledged the
+  revocation the platform owes it (engine.md §2.4 One registry a product).

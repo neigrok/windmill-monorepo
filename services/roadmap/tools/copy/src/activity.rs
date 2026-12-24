@@ -170,8 +170,10 @@ impl LegacyOp {
                 to: payload.step("to")?,
             },
             "Batch" => return LegacyOp::batch_deeds(&payload),
-            burned if LegacyOp::BURNED.contains(&burned) => return Some(Told::Deeds(Vec::new())),
-            _ => return None,
+            other => {
+                let is_burned = LegacyOp::BURNED.contains(&other);
+                return is_burned.then(|| Told::Deeds(Vec::new()));
+            }
         };
 
         Some(Told::Deeds(vec![deed]))

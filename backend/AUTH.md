@@ -10,7 +10,7 @@ is the contract the frontend consumes and the operator's wiring reference.
 domain/Auth.{h,cpp}                 email parsing, verdicts, lifetimes — pure, no I/O
 application/AuthService.{h,cpp}     the lifecycle pipeline (load → domain → persist → email)
 ports/AuthRepository.h              users + magic_links + sessions persistence
-ports/SessionReplicas.h             each session's latest pushed replica, which the sync push records
+ports/SessionReplicas.h             each session's latest replica at each product service, which the service reports
 ports/EmailSender.h                 sendMagicLink / sendForkLink / sendSignInCode
 ports/TokenGenerator.h              mint() / mintCode() / digestOf()
 adapters/postgres/PgAuthRepository  the SQL
@@ -62,7 +62,7 @@ Omitting this opt-in leaves the web response unchanged, including every cookie l
 The account is created here on first sign-in. Expired, already-used and unknown collapse to one
 screen, so nothing leaks. A successful verify may also carry `"forkedTree": "<tree id>"` when the
 link rode in with a `forkOf`; a fork that cannot be planted degrades to a plain sign-in rather than
-blocking the door. With the roadmap service configured, the session's transaction owes the plant
+blocking the door. The session's transaction owes the roadmap service the plant
 (one an account and source) and the answer makes it once: `forkedTree` comes from its `200`, and a
 busy or slow service answers a plain sign-in while the plant stays owed and the copy arrives by
 sync ([RUNNING.md](RUNNING.md) §4, the calls owed to the product services). The request waits on the
@@ -98,11 +98,25 @@ A 6-digit code has 10⁶ states, so the bound is the defense, not the digest at 
 single use, 5 attempts per row, and a per-IP bucket on `/v1/auth/verify-code` (10/min, burst 10, in
 `main.cpp`'s sync advice).
 
+#### The reviewer's account
+
+A store's reviewer has no inbox to read a code from, and Windmill has no passwords. `WINDMILL_REVIEWER_EMAIL` names the
+one address whose code never changes, `WINDMILL_REVIEWER_CODE`: a request there mails nothing, answers `sent` and sets that
+code on the row, so the reviewer asks for a code and types the one the store was given. All else is as for any address: the
+row's 15 minutes, its single use, its 5 attempts and the 9 requests a window, so a stranger who knew the address could try
+45 codes in ten minutes. The account holds invented data alone, and the server refuses to start on an owner's address.
+The address and the code are secrets: neither is written in this repository. `tools/reviewer-account/set-up.sh` draws them,
+deploys with them and fills the account. Unset both once no review needs them.
+
 ### `GET /v1/me`
 
-`200 { "user": {…}, "signInMethods": [{ "kind": "email", "email": "sam@example.com" },
-{ "kind": "apple", "email": "<email_at_link>", "relay": true }], "syncReplica": "rp_…", "roadmapReplica": "rp_…" }` when the
-request's credentials resolve (the window of each session they name rolls forward), else `401 {}`.
+```json
+{ "user": { "id", "email", "name" }, "session": "<id>",
+  "signInMethods": [{ "kind": "email", "email": "sam@example.com" }, { "kind": "apple", "email": "<email_at_link>", "relay": true }],
+  "roadmapReplica": "rp_…", "gymReplica": null, "journalReplica": null }
+```
+
+answers `200` when the request's credentials resolve (the window of each session they name rolls forward), else `401 {}`.
 Email is first; bound providers follow. Apple is absent when unbound. Its address and relay flag
 describe the door at attachment, not the account's email or the latest sign-in token.
 
@@ -111,20 +125,26 @@ and served through the cookie's session when the request sends one, else the bea
 cookies, two `Authorization` lines, a credential that carries no token, a cookie and a bearer of two
 accounts, or a credential no live session holds answer `401 {}`.
 
-`syncReplica` is the replica this session's latest accepted sync push was for, `null` until its
-first: every push `/v1/sync/push` answers `200` records its `replica` on `sessions.sync_replica`
-for the session it was served through. Both read that session by the one rule, so `/v1/me` answers
-the replica a push with the same header lines records. A browser compares it with the replicas its
-own store has held, so it can tell that its store was cleared
-([web-device-parity.md](../docs/foundation/web-device-parity.md) §7). It goes with the session's
-row. The phones ignore it.
+`session` is the id of the session the request is served through, the one `DELETE /v1/sessions/{id}` ends. An agent's key is
+no session, so it answers `401` here as at every door of the account.
 
-`roadmapReplica` is the same for roadmap, which the roadmap service syncs: the replica this session last pushed roadmap
-for, `null` until its first. The service reports it through the internal listener's
-`PUT /internal/sessions/{sid}/replicas/roadmap` ([roadmap-service.md](../docs/foundation/roadmap-service.md) §8.2, §8.5),
-which records it on `sessions.roadmap_replica`, beside `sync_replica` and gone with the row. Gym's and journal's services
-report theirs the same way, under `…/replicas/gym` and `…/replicas/journal`: gym's is `syncReplica`, so a browser compares
-what it always has, and journal's is `journalReplica`, which the answer carries only for a session that has one.
+`roadmapReplica`, `gymReplica` and `journalReplica` are the replica this session last pushed each product for, `null` until
+its first push there. The product's service reports it through the internal listener's
+`PUT /internal/sessions/{sid}/replicas/<service>` ([roadmap-service.md](../docs/foundation/roadmap-service.md) §8.2, §8.5),
+which records it on the session's row, and it goes with the row. A browser compares each with the replicas its own store of
+that product has held, so it can tell that the store was cleared
+([web-device-parity.md](../docs/foundation/web-device-parity.md) §7). The phones ignore them.
+
+### `DELETE /v1/sessions/{id}`
+
+Ends one session of the caller's account, by the id `GET /v1/me` and `GET /v1/sessions` answer.
+
+| Result | Status |
+|---|---|
+| The caller's session ended, the one the request came on included | `204` |
+| No live session holds the id: a repeat, with its dead cookie too, or an id that never was | `204` |
+| The id is a live session of another account | `404` |
+| Nobody signed in, and the id is a live session | `401` |
 
 ### `POST /v1/auth/logout`
 
@@ -148,7 +168,7 @@ Signed out answers `401`.
 A match closes that account with a 30-day grace, revokes all its sessions, grants and API keys in the
 same database transaction, clears the session cookie, and answers
 `200 { "closingOn": "<ISO UTC>", "closesMs": <epoch ms> }`. A write
-whose request authenticated before the close, such as a sync push in flight, may still commit after
+whose request authenticated before the close, such as a sync push in flight at a product's service, may still commit after
 it; it lands in the closed account, comes back with it or goes with its erasure. An API key, an OAuth
 code or an OAuth token never does: each is stored only while its account is open, read under a lock
 the close's lock on the account excludes, and a key only while the session minting it is live too, so
@@ -234,7 +254,7 @@ grant metadata and its token commit together. Restoration does not reset the gen
 Any sign-in before `closesMs` brings the account back with everything it holds, but not the
 credentials the close revoked: a restored account has no API key and no connected tool, and the
 person creates keys and connects tools again. From `closesMs` on, the close is final:
-the account is erased in one transaction with every database row any product keys to it, by the
+the account is erased in one transaction with every row of this database that names it, by the
 first sign-in that meets it or by `ClosedAccountSweep` (hourly, 100 accounts a pass), whichever
 comes first. A sign-in after that starts a new, empty account on the same address or door.
 `closesMs` is `users.closes_at`, written with the close. An account closed before that column
@@ -259,13 +279,9 @@ came first leaves the sweep a standing account and nothing to owe; one that came
 the same `503 account-erasing`. An account is revived before its link or code is spent, and in the transaction that
 spends an Apple ticket, so what the refused sign-in came with is unspent.
 
-Rows that a foreign key to `users` does not cascade from are named in
-`PgAuthRepository::eraseAccount` (the sync engine, telemetry, billing, org membership, and feedback:
-the account's own, plus feedback left signed out with its address; an open account's feedback
-stays whatever address it typed) and, per product, in the `AccountErasure` list `main.cpp` passes
-it. Roadmap's takes the account's trees, in its own tables and as the sync engine's `tree` records, and everything
-keyed to them, other people's progress on those trees included (the overlays other accounts keep of them), since the
-trees are gone, so no reader is served one and no fork copies one. The delete of the `users` row,
+Rows that a foreign key to `users` does not cascade from are named in `PgAuthRepository::endFinalClose`: telemetry and
+feedback, the account's own, plus feedback left signed out with its address (an open account's feedback stays whatever
+address it typed). The delete of the `users` row,
 here or when an empty account is folded into another, records the unbind the account owes the
 subscription service through a trigger, and the subscriptions share wakes the service's sweep once the
 erasure commits ([subscriptions.md](../docs/foundation/subscriptions.md) §6.4). The delete of an Apple door that
@@ -278,7 +294,7 @@ alone, no id, until Apple takes it or 30 days pass.
 The retention sweep collects both expiring kinds, and the owed Apple revokes 30 days old. `PgAuthRepositoryTest`
 inventories every table with an account-shaped column and fails on unexpected survivors.
 
-Erasure reaches this database only. Events already forwarded to Amplitude, Sentry's issues and
+Erasure reaches this database, and each product's at its service. Events already forwarded to Amplitude, Sentry's issues and
 logs, Resend's delivery records and database backups keep what they hold until their own retention
 ends. At Apple it revokes the refresh token the account's Apple door holds; an account whose door holds none revokes
 nothing, and Windmill stays authorized in that person's Apple Account until they stop it there
@@ -413,12 +429,9 @@ Each refusal carries its sentence under `error`, naming the value it refused, an
 per request, `ok`, `unchanged` for an answer that changed nothing, or the refusal's code, labelled with the feature
 and the answer it carried ([OBSERVABILITY.md](OBSERVABILITY.md)).
 
-The backend honours the answers for its own calls to the AI service: `AiServiceClient` (`platform/ai_service/`), the
-only way the backend reaches the AI service's text door, asks nothing for an account whose answer for the question's
-feature is not `on`. Echoes is the backend's only such caller today, and gives an account whose Echoes is unasked or
-off no work at all; turning Echoes on catches the account up ([ECHOES.md](products/journal/ECHOES.md), The writer's
-answer). Coach and Talk run on the devices, which honour their own answers. Each row also keeps the server's time it
-was stored, `stored_at_ms`, which is how the repair pass finds an account that turned Echoes on. An account's erasure
+The backend signs a pass for the feature's background work only while its answer is on: journal's service asks for Echoes'
+at the internal listener, and is refused `409` for an account whose Echoes is unasked or off. Coach and Talk run on the
+devices, which honour their own answers. An account's erasure
 takes its answers (`on delete cascade`).
 
 ### `POST /v1/auth/link` — fold this account into the one the link names
@@ -539,7 +552,7 @@ A subject-only Apple identity can only open or reuse its existing binding.
 **A provider sign-in performed while already signed in attaches to the caller.** A free Apple door
 binds to that account; an already-owned door is unchanged. If Apple opens another account whose
 `AccountFootprint::anyData` is false, its Apple door moves to the caller and the empty account is
-deleted, with all its sessions revoked and live sockets disconnected. The database locks only the two account rows, then rechecks the footprint in the deletion
+deleted, with all its sessions revoked. The database locks only the two account rows, then rechecks the footprint in the deletion
 transaction. Ownership foreign keys and the non-FK writers hold account key-share locks; unrelated
 accounts can keep writing. An account with data is untouched
 and answers `409 identity-taken`. Sign-in methods retain the original `email_at_link` and relay flag.
@@ -569,19 +582,15 @@ struct AccountFootprint {
 };
 ```
 
-There is one implementation for every product. `PgAccountFootprint` takes a list of
-`{table, ownerColumn}` probes and runs them as one `UNION ALL`; the probes are named in `main.cpp`,
-so platform never learns which tables a product keeps. Identifiers cannot be bound as parameters, so
-the constructor validates each against `[a-z_][a-z0-9_]*` and throws — a malformed probe takes the
-server down at boot rather than reaching a query.
+`PgAccountFootprint` takes a list of `{table, ownerColumn}` probes over the platform's own tables and runs them as one
+`UNION ALL`, and asks every configured product service for its product; both lists are named in `main.cpp`. Identifiers
+cannot be bound as parameters, so the constructor validates each against `[a-z_][a-z0-9_]*` and throws — a malformed probe
+takes the server down at boot rather than reaching a query.
 
-**A product missing from that probe list reports an account empty that is not, and the link door then
-deletes real data.** The list is the review surface, an empty one is refused at construction, and a
-fourth product adds one line to it.
+**A table missing from that probe list, or a product whose service is not configured, reports an account empty that is not,
+and the link door then deletes real data.** The list is the review surface, and an empty one is refused at construction.
 
-The probes cover every user-owned product table in `schema.sql`, including text-owned
-`node_progress`, history, reminders, settings and feedback, plus org membership, Windmill One entitlements,
-MCP/OAuth credentials and sync state. Child-only tables are covered by their owning parent.
+The probes cover feedback, Windmill One entitlements, the grants its paid periods owe and MCP/OAuth credentials.
 `sessions` and `user_identities` are the doors, not an account's data; `magic_links` and
 `apple_tickets` are pending credentials without user ownership. `events` and `server_errors` are telemetry,
 excluded from emptiness.
@@ -659,38 +668,30 @@ its session secret; an insert failure rolls back the binding and revival.
 ### Native surface notes
 
 - A session is sent as the `wm_session` cookie or as `Authorization: Bearer <session-secret>`, and
-  `AuthService` keys every session by its token's digest, whichever carried it. The sync engine's iOS
+  `AuthService` keys every session by its token's digest, whichever carried it. The iOS
   client keeps each account's secret in the Keychain (`KeychainTokenStore`).
-- Every door that reads a session — the sync endpoints and the live upgrade, every REST route and
-  every door that admits an AI principal — reads credentials as sent
+- Every door that reads a session, every one that admits an AI principal among them, reads credentials as sent
   (`docs/foundation/engine.md` §9.1), from every header line the request was received with: the patched Drogon's
   `HttpRequest::headerOccurrences()` (`third_party/drogon`), read by `SentCredentials::fromOccurrences`
-  (`platform/domain/sync/Credentials.h`) and resolved by `SentCaller` (`Caller.cpp`). Every
+  (`platform/domain/Credentials.h`) and resolved by `SentCaller` (`Caller.cpp`). Every
   `Authorization` line and every `wm_session` piece of every `Cookie` line is a credential, a bare one
   included; header names fold ASCII case only, and only space and tab are trimmed. Each token is held
   as its digest from the parse on, so the session a request is served through is a digest, never a
   secret. They resolve only as at most one `Authorization: Bearer <token>` (the scheme in any case) and
   at most one `wm_session=<token>` (the token verbatim), each held by a live session, naming one
   account. A door that serves an account alone answers anything else `401`. A JSON door that serves
-  anonymous callers too (Apple sign-in, feedback, events, the gallery, the roadmap's reads) serves one credential no live session holds as anonymous, as a browser
-  sends once its session is revoked or expires, and answers every other credential that fails
-  `401 unauthenticated`. A page (the share page `/t/{id}`, its card and its video), which shows an
-  anonymous caller public content alone, serves every credential that fails as anonymous. The sync
-  endpoints, the live upgrade, `GET /v1/me` and the AI doors refuse a lapsed credential too, and
+  anonymous callers too (Apple sign-in, feedback, events) serves one credential no live session holds as anonymous, as a
+  browser sends once its session is revoked or expires, and answers every other credential that fails
+  `401 unauthenticated`. `GET /v1/me` and the AI doors refuse a lapsed credential too, and
   serve no request that sends a credential as anonymous. Logout ends the session of every token it is
   sent (`POST /v1/auth/logout`).
 - Each token's session is looked up with nothing written. A request served as an account rolls
   forward, and heals the user agent of, the one session it is served through; a request whose
-  credentials fail writes no session. A session keeps no address a request came from: `sessions.ip`
-  stays, blanked by every deploy, until the rollback floor passes the change that stopped writing it.
-- Every session deletion runs through `AuthService` and is told to `LiveSessions`, which closes the
-  sync sockets the session opened before they send another frame: a sign-out, a revoked session,
-  sign-out everywhere, a closed account, and a folded account with every session its deleted row took
-  along. The sockets' re-proof, once a minute, is a backstop.
+  credentials fail writes no session. A session keeps no address a request came from.
 - The Android app signs in by code: mint with `door: "app"`, post the typed digits to
   `/v1/auth/verify-code`, capture the session from `Set-Cookie`. A pasted magic link still works through `/v1/auth/verify`
   (sign-in) or `/v1/auth/link` (the merge above).
-- The iOS engine client uses the same `door: "app"` mint, adds `sessionTransport: "bearer"` to
+- The iOS client uses the same `door: "app"` mint, adds `sessionTransport: "bearer"` to
   `/v1/auth/verify-code` or `/v1/auth/verify`, and captures `session` from the response body.
 - App Store guideline 5.1.1(v) requires in-app account deletion wherever Sign in with Apple ships;
   settings has close-with-grace.
@@ -736,16 +737,16 @@ its session secret; an insert failure rolls back the binding and revival.
 |---|---|---|
 | `RESEND_API_KEY` | Resend key; without it, sends are refused → `502` | — |
 | `RESEND_FROM` | Verified sender, on a domain verified in Resend. Never Resend's shared `onboarding@resend.dev` outside a scratch box: Resend accepts it only for the account owner and rejects every other recipient `422`, so sign-up breaks for everyone except the person testing it. The deploy guards it | — |
-| `RESEND_BASE_URL` | Provider origin override for isolated integration fixtures; use a local origin and dummy key, never hosted credentials | `https://api.resend.com` |
-| `WINDMILL_APP_URL` | The app's public origin: the base of the magic-link URL and of every other link the server hands out (reminders, a tree's `url` over MCP); always a trusted CORS origin | `http://localhost:5173`, the port the web dev server is pinned to (compose: `https://${DOMAIN_APP}`) |
+| `RESEND_BASE_URL` | Provider origin override for isolated integration fixtures, as `tools/local-stack` plays the provider; use a local origin and dummy key, never hosted credentials | `https://api.resend.com` |
+| `WINDMILL_APP_URL` | The app's public origin: the base of the magic-link URL and of every other link the server hands out; always a trusted CORS origin | `http://localhost:5173`, the port the web dev server is pinned to (compose: `https://${DOMAIN_APP}`) |
 | `WINDMILL_COOKIE_DOMAIN` | Cookie `Domain`; empty = host-only. Every sign-in and sign-out also expires the cookie in each other scope: host-only, and each retired `Domain`. A `Domain` the server refuses (Frontend integration) stops it at startup | compose: `${DOMAIN_APP}` |
 | `WINDMILL_COOKIE_RETIRED_DOMAINS` | Every `Domain` the deployment set the session cookie in before the current one, comma-separated. Add the old one here whenever `WINDMILL_COOKIE_DOMAIN` changes | compose: `${WINDMILL_COOKIE_RETIRED_DOMAINS:-}`, from the GitHub variable of the same name; empty |
 | `WINDMILL_ALLOWED_ORIGINS` | Extra credentialed-CORS origins beside the app's own, comma-separated | — |
 | `ROADMAP_PLATFORM_SECRET` · `GYM_PLATFORM_SECRET` · `JOURNAL_PLATFORM_SECRET` | The bearer each product service presents to the internal listener's doors ([RUNNING.md](RUNNING.md) §4); any one set opens that listener, and each opens its own service's doors alone. No whitespace or control characters, and no two of these and the three below equal; no minimum length, so generate each as `openssl rand -hex 32` | — (listener off) |
-| `GYM_INTERNAL_URL` · `GYM_INTERNAL_SECRET`, `JOURNAL_INTERNAL_URL` · `JOURNAL_INTERNAL_SECRET` | The same as roadmap's two below, for gym's and journal's services, under the same rules: names, renames, erasures, revocations and fences are asked of and owed to each, and journal is owed each answer about Echoes too. No service of theirs runs yet, so production has neither | — (nothing owed to them) |
-| `ROADMAP_INTERNAL_URL` · `ROADMAP_INTERNAL_SECRET` | The roadmap service's internal listener, an http(s) origin, and the bearer its doors take ([RUNNING.md](RUNNING.md) §4, the calls owed to it). Both set, every session, key and grant that ends is marked and its revocation owed to the service, an account's name, rename and final erasure are owed to it, so is the plant of a fork a sign-in followed, a sign-up's fork is described by it, and a link asks it for the account's footprint. Production sets neither until the cut-over, which sets them to the service on `internal-doors`. One without the other, a URL that is no origin, or a secret with whitespace or a control character refuses to start | — (nothing owed; credentials go at once) |
-| `WINDMILL_INTERNAL_ADDRESS` | Where the internal listener listens: a host and a port, an IPv6 host in brackets, never `PORT`'s. The host is resolved once at start, the first IPv4 address taken; production sets `server-internal:8081`, the server's alias on `internal-doors`, while its secret is set. Set without any service's secret, malformed or unresolvable, it refuses to start | `127.0.0.1:8081` |
-| `WINDMILL_SYNC_STOPPED` | `1` stops the sync engine for gym and journal, for the day their data moves ([RUNNING.md](RUNNING.md) §4): their doors and MCP answer `503` and none of their background work runs, while sign-in and account deletion go on. It needs gym's and journal's `*_INTERNAL_URL` and `*_INTERNAL_SECRET`: without them, and with any other value, the server refuses to start | — (the engine runs) |
+| `GYM_INTERNAL_URL` · `GYM_INTERNAL_SECRET`, `JOURNAL_INTERNAL_URL` · `JOURNAL_INTERNAL_SECRET` | The same as roadmap's two below, for gym's and journal's services, under the same rules: names, renames, erasures, revocations and fences are asked of and owed to each, and journal is owed each answer about Echoes too. Production sets each with its service | — (nothing owed to them) |
+| `ROADMAP_INTERNAL_URL` · `ROADMAP_INTERNAL_SECRET` | The roadmap service's internal listener, an http(s) origin, and the bearer its doors take ([RUNNING.md](RUNNING.md) §4, the calls owed to it). Both set, every session, key and grant that ends is marked and its revocation owed to the service, an account's name, rename and final erasure are owed to it, so is the plant of a fork a sign-in followed, a sign-up's fork is described by it, and a link asks it for the account's footprint. Production sets them to the service on `internal-doors`. One without the other, a URL that is no origin, or a secret with whitespace or a control character refuses to start | — (nothing owed; credentials go at once) |
+| `WINDMILL_INTERNAL_ADDRESS` | Where the internal listener listens: a host and a port, an IPv6 host in brackets, never `PORT`'s. The host is resolved once at start, the first IPv4 address taken; production sets `server-internal:8081`, the server's alias on `internal-doors`. Set without any service's secret, malformed or unresolvable, it refuses to start | `127.0.0.1:8081` |
+| `WINDMILL_REVIEWER_EMAIL` · `WINDMILL_REVIEWER_CODE` | The address a store's reviewer signs in with and the six digits that always open it ([The reviewer's account](#the-reviewers-account)). One alone, a malformed one or an owner's address refuses to start | — (no such account) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google sign-in; unset → the routes bounce to the app | — |
 | `APPLE_CLIENT_ID` | The bundle identifier Sign in with Apple is issued for | — |
 | `APPLE_NATIVE_ENABLED` | Mount the native Apple identity-token door when exactly `1` and `APPLE_CLIENT_ID` is configured | off |
@@ -794,8 +795,8 @@ client registered is never shown there: anyone can register any name. It posts t
 MCP client.
 
 The server revalidates the redirect and owns codes, PKCE and tokens. The screen handles no token or
-code exchange. MCP transport, credentials and scopes are documented in the
-[adapter contract](products/roadmap/adapters/mcp/README.md).
+code exchange. A token is bound to one product's MCP resource, `<WINDMILL_API_URL>/roadmap/mcp` or `/gym/mcp`, which the
+product's service serves; what a credential grants there is in [AUTHZ.md](AUTHZ.md).
 
 ## The Resend templates
 

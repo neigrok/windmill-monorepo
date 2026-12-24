@@ -38,11 +38,11 @@ provider's strict mode: `{"catalog": "catalog/3", "abilities": [...]}`, one entr
 - In its inputs no keyword strict mode refuses, every object lists `required`, and a bound strict mode cannot
   state is in the description of the parameter it bounds.
 - `result` is the JSON Schema of the payload the server tool answers on success, its `read` tally
-  included. Four tools (`log_sets`, `import_session`, `get_sessions`, `get_last_times`) publish their
-  `result` as an MCP `outputSchema`. `list_sessions`' row names the lift behind its numbers and holds no
-  frozen plan: `movements` is one line per movement, in `exerciseId` order, with that movement's heaviest set
-  and its own `topE1rm`; `topSet` names its `exerciseId`; and `routineName` is the name the workout went by,
-  the display override else the frozen plan's routine.
+  included: every one of the server's tools publishes it as its MCP `outputSchema`. `list_sessions` names
+  where its next page begins as `next`, which only the server answers. Its row names the lift behind its
+  numbers and holds no frozen plan: `movements` is one line per movement, in `exerciseId` order, with that
+  movement's heaviest set and its own `topE1rm`; `topSet` names its `exerciseId`; and `routineName` is the
+  name the workout went by, the display override else the frozen plan's routine.
 - `class`, `agent` and `seats` follow Appendix C, with `save_note` at `seats: "bound"`. A `read` is a
   `read`-level tool, a `remove` a `delete`-level one, and only a `propose_*` tool `proposes`.
 - Each ability's `strict` says whether a device turn declares its tool strict to the provider:
@@ -51,11 +51,9 @@ provider's strict mode: `{"catalog": "catalog/3", "abilities": [...]}`, one entr
   `strict`.
 - `phrase` is the step-line text a Coach client prints for a call.
 
-`windmill_gym` embeds the file at configure time (`catalog3Text()`) and declares its tools from it
-(`gymToolCatalog()`): each tool's name, description and input schema are the file's, and its grant level is its
-`class`'s, so MCP lists its schemas. `CatalogContractTest.cpp` holds the file to this shape and pins what MCP
-lists to it byte for byte; a change that breaks either fails `ctest -R mcp`. The web's, Android's and Swift's
-replica executors read it too (`web/src/products/gym/domain/coach/`, `apps/android/gym/domain/.../coach/`,
+Gym's MCP declares its tools from the file ([gym-service.md](../../docs/foundation/gym-service.md) §7): each tool's
+name, description and input schema are the file's, and its grant level is its `class`'s. The web's, Android's and
+Swift's replica executors read it too (`web/src/products/gym/domain/coach/`, `apps/android/gym/domain/.../coach/`,
 `apps/ios/Domain/Sources/GymDomain/Coach/`), and so does each device's Coach turn.
 
 - `strict.py` checks it in the Coach contracts workflow: every ability says `strict` as a boolean,
@@ -74,7 +72,7 @@ ability Coach is offered (`agent` other than `withheld`), and one for each withh
 MCP, each an array of `{case, seat, now, zone, given, call: {name, input}, expect}`.
 
 - `given.records` are engine records as a page carries them (`engine.md` §9.1): `{t, id, seq, rc, ru,
-  born?, life?, f: {field: [value, stamp]}, v?}`, in the field names of `sync/gym.registry.json`.
+  born?, life?, f: {field: [value, stamp]}, v?}`, in the field names of `gym/sync/gym.registry.json`.
   `given.shares` lists workouts holding a live share link, a server record that only the server
   executor reads. `given.appBaseUrl` is the app origin an executor builds links on: every case of
   `propose_routine_change`, `propose_routine_removal` and `share_session` carries it, and an executor
@@ -86,7 +84,7 @@ MCP, each an array of `{case, seat, now, zone, given, call: {name, input}, expec
   register only where a replica computes it by rule, as a routine's `revision`.
 - `writes` are the intent's own records (INV-2): each record whose `life` or **client-written**
   fields the call changed, by `t` and `id`, with `life` and those fields. A field
-  `sync/gym.registry.json` declares `"writer": "server"` never appears (`revision`, `createdDoor`,
+  `gym/sync/gym.registry.json` declares `"writer": "server"` never appears (`revision`, `createdDoor`,
   `createdEntries`, note `updatedAt`, proposal `baseRevision`, `baseName`, `changeCount`, `threadId`,
   `state`, `supersededBy`, `settledAt`, set `setNumber`), and nor do stamps, `seq`, `rc` or `ru`. A
   record the server changed only in such fields, as the sibling proposal a new one supersedes, is no
@@ -102,21 +100,20 @@ MCP, each an array of `{case, seat, now, zone, given, call: {name, input}, expec
   a refusal just outside the load bound (±2,000 kg), which no schema states.
 - `list_sessions.json` adds a case for each part of its row: the heaviest set and the best estimate on different
   movements, a tie across movements, and each source of `routineName`. The fields `list_routines` answers with
-  that a write ignores are not in the write schemas, so no case sends them; that a day read back over MCP is a day
-  sent is the server door's own test (`GymToolsTest.cpp`).
+  that no write takes are not in the write schemas, so no case sends them. The gym service refuses a call that sends
+  one, as it refuses any key a schema does not declare, and its own test of every tool pins it.
 - `start_session`, `log_set`, `log_sets`, `import_session`, `finish_session` and `update_exercise`
   are withheld from Coach; their files hold the refusals of their bounds and the load bound alone, for the server
   executor, which runs them for MCP.
 
-Every executor claims the corpus. The server executor claims every case, by SHA-256 of canonical bytes, in
-`backend/test/products/gym/adapters/mcp/AbilitiesCorpusTest.cpp` under `WM_PG_TEST` (`backend/RUNNING.md` §7):
-each case seeds its records into the account's gym scope on `WM_SYNC_DATABASE_URL`, calls `GymTools` directly,
-for the account, with proposals stamped `door: ask` as Coach's are, compares the answer's JCS bytes and SHA-256, and
-holds the answer to the ability's `result`. The web's claims them in `web/test/products/gym/domain/corpus.test.js`,
-Kotlin's in `apps/android/gym/domain/src/test/.../sync/CorpusTests.kt` and Swift's in
-`apps/ios/Domain/Tests/GymDomainTests/CoachAbilitiesTests.swift`: a withheld ability's and a share's as
-`not-offered`, which each answers, and every other case byte for byte, but for one `create_exercise` case whose
-id no turn seeds.
+Every executor claims the corpus. The server's is the gym service's tools, in
+`services/gym/crates/mcp/tests/postgres/abilities.rs`: each case's records become an account's on PostgreSQL, and every
+case but `propose_workout_change`'s, which no tool serves, is answered whole and held to the ability's `result`. A
+proposal's `source` is compared apart, since a tool stamps `door: mcp` and names the agent. The web's claims them in
+`web/test/products/gym/domain/corpus.test.js`, Kotlin's in `apps/android/gym/domain/src/test/.../sync/CorpusTests.kt`
+and Swift's in `apps/ios/Domain/Tests/GymDomainTests/CoachAbilitiesTests.swift`: a withheld ability's and a share's as
+`not-offered`, which each answers, and every other case byte for byte, but for one `create_exercise` case whose id no
+turn seeds.
 
 ## `gym/movements.json`
 
@@ -124,7 +121,7 @@ The movements every gym account starts with: an array in the order they were see
 `{id, name, pattern, equipment, stepKg, loadCount}`. The file is the source, written by hand; change a movement here first.
 
 - `id` never changes: logged sets, routines and overrides name a movement by it. No account can take one for its own.
-- `pattern`, `equipment` and `stepKg` keep to what `sync/gym.registry.json` admits of an `exercise`.
+- `pattern`, `equipment` and `stepKg` keep to what `gym/sync/gym.registry.json` admits of an `exercise`.
 - `loadCount` is how many dumbbells one repetition moves, 1 or 2. Every dumbbell movement states it and no other does:
   a movement a person moves to dumbbells counts two unless they say one.
 
@@ -135,16 +132,11 @@ Who reads it, and what holds a copy to it:
   `SeedExercises.generated.swift`, and `CatalogGenTests` and `CatalogGen --check` fail while it is stale.
 - Android's list, `SeedExercises.kt` in `:gym:domain`, is written by hand, and `CataloguePreferencesTests` holds it to the
   file.
-- `backend/db/schema.sql` seeds the same rows until the C++ backend goes, and leaves a pair's count null.
-  `web/test/products/gym/domain/seedExercises.test.js` holds the rows to the file; the web's workflow runs on a change to
-  either.
+- Gym's service builds it in (`services/gym/crates/binding/src/seeds.rs`).
 - Expected results repeat the movements and stay written out, so a changed movement fails them until they follow:
   - all 64, in `gym/domain/catalogue-actions.json` ("the seed catalogue is exactly the canonical 64 movements", every field
     but the count), `gym/domain/training-reads.json` ("shared mirror 01 exercises []" and "the exercise documents carry each
     resolved equipment and dumbbell count") and `gym/abilities-3/list_exercises.json` (two cases, each with a SHA-256);
-  - all 64 again in the C++ backend's `seedCatalog()`, in `backend/test/products/gym/sync/GymCatalogDoorTest.cpp`, and their
-    number, first and last in `PgCatalogRepositoryTest.cpp`. Both compare with `schema.sql` under Postgres, in the backend's
-    CI alone;
   - the few a case lifts, by name, field or count, in other cases of those `gym/domain` files, in `training-actions.json`,
     `routines-actions.json` and `proposals-actions.json` beside them, and in `gym/abilities-3/list_sessions.json`.
 
@@ -156,10 +148,9 @@ the sentence beside each refusal code. The apps ship them as they are.
 
 ## `gym/sync/`
 
-Gym's sync rails ([gym-service.md](../../docs/foundation/gym-service.md) §6.1): the registry `gym.registry.json`,
-version 17, minimum 17, which is `sync/gym.registry.json` with a proposal's `threadId` declared a `ref` to its
-conversation; its composition `gym` in `composition.json`; and `corpus/`, the vectors the sync reference generates for
-them. [gym/sync/corpus/README.md](gym/sync/corpus/README.md) has what they add to the shared gym vectors.
+Gym's place in the sync engine: `gym.registry.json`, the registry its server and its clients share (engine.md §2.4), and
+`corpus/`, the vectors the sync reference generates for it. [gym/sync/corpus/README.md](gym/sync/corpus/README.md) has
+the rules its product adds.
 
 ## `genesis.js`
 
@@ -167,24 +158,19 @@ The kinds a roadmap is born with when it is given none: build · learn · milest
 them from here: the web's `model/Legend.js` and the sync reference's roadmap product
 (`sync/reference/roadmap/product.js`, whose `GENESIS_KINDS` adds each kind's `ord`). Two keep a copy
 pinned to these bytes: the web domain's `GENESIS_KINDS` (`domain/roadmapRules.js`, by `rules.test.js`)
-and the backend's `Legend::bornWith` (by `LegendTest`,
-`the_kinds_a_roadmap_is_born_with_are_the_shared_contracts_seed`); the backend's subtree births
-(`kGenesisKinds`, `sync/RoadmapRules.h`) are pinned to `Legend::bornWith`. `GENESIS_STAMP` is the stamp
-the kinds carry in a device's old local store, which the web's carry-over reads.
+and the roadmap service's `BornLegend::genesis` (by its domain's `tests/vectors/genesis.rs`).
 
 ## `roadmap/sync/`
 
-Roadmap's sync rails ([roadmap-service.md](../../docs/foundation/roadmap-service.md) §6.1): the registry
-`roadmap.registry.json`, version 18, minimum 17, which is `sync/roadmap.registry.json` with folders added; its
-composition `roadmap` in `composition.json`; and `corpus/`, the vectors the sync reference generates for them.
-[roadmap/sync/corpus/README.md](roadmap/sync/corpus/README.md) has what they add to the shared roadmap vectors.
+Roadmap's place in the sync engine: `roadmap.registry.json`, the registry its server and its clients share (engine.md
+§2.4), and `corpus/`, the vectors the sync reference generates for it.
+[roadmap/sync/corpus/README.md](roadmap/sync/corpus/README.md) has the rules its product adds.
 
 ## `roadmap/mcp/`
 
 Roadmap's MCP contract ([roadmap-service.md](../../docs/foundation/roadmap-service.md) §7.4): `transcript.jsonl`, one
-session of calls through the server and the bytes the server answers each, with the world it starts from. The C++
-backend replays it byte for byte (`WireCorpusTest.cpp`), and so does the Rust roadmap service, whose own answers, where
-they differ on purpose, are `service-answers.jsonl`.
+session of calls and the bytes the C++ backend answered each, with the world it starts from. The roadmap service replays
+it byte for byte; its own answers, where they differ on purpose, are `service-answers.jsonl`.
 [roadmap/mcp/README.md](roadmap/mcp/README.md) has the line format, the fixture and how to regenerate.
 
 ## `roadmap/layout/`
@@ -219,24 +205,23 @@ Roadmap Coach's abilities, which the web and the iPhone each run on the device's
 - `result` is the JSON Schema of every ability's answer, beside a read's `maxBytes`, 16384, the most its canonical text
   takes (§5.2).
 - `limits.json` holds the caps the server enforces, which every client checks first (§6, rule 4). Each names its
-  `max`; its `unit`, `characters` counted as Unicode code points, `bytes` of canonical text, or `items`; the constant of
-  `backend/products/roadmap/domain/Command.h` that holds it, where one does; every declaration of
-  `sync/roadmap.registry.json` the sync engine admits it by; and, where the web's domain holds one, its spec in
-  `RoadmapSpecs` (`web/src/products/roadmap/domain/roadmapRules.js`).
+  `max`; its `unit`, `characters` counted as Unicode code points, `bytes` of canonical text, or `items`; every
+  declaration of `roadmap/sync/roadmap.registry.json` the sync engine admits it by; and, where the web's domain holds one, its
+  spec in `RoadmapSpecs` (`web/src/products/roadmap/domain/roadmapRules.js`).
 - `abilities/` holds the ability vectors, and those of the setting a turn opens with and of what its reads saw;
   [roadmap/abilities/README.md](roadmap/abilities/README.md) has their format,
   and what of them the check holds and what it leaves to the executors.
 
 `check.py` runs in the Coach contracts workflow (`.github/workflows/coach.yml`), which runs when any of the three, the
-spec, `Command.h`, the registry, `roadmapRules.js` or the domain's actions change. It holds:
+spec, the registry, `roadmapRules.js` or the domain's actions change. It holds:
 
 - the catalog to the kit's shape and the shared vocabulary, inputs and answers alike, and to the spec's tables: §4's
   abilities, with every `seats` `any` and no tool strict; §5.1's fields and states; §6's actions and answers; §7's ops,
   each line of `propose_roadmap_change`'s description against §7's row; the registry's hues; and, of `draft_step`, that
   its fills write the fields the call names as the domain stores them (§6.2);
 - each vector to the format the vectors' README gives, and to what the case itself gives, as that README lists;
-- `limits.json` to §6's table of caps, and each cap to the backend's constant, to every registry declaration in value
-  and unit, and to the web's spec in value, unit and path, a constant or a spec defined twice refused.
+- `limits.json` to §6's table of caps, and each cap to every registry declaration in value and unit, and to the web's
+  spec in value, unit and path, a spec defined twice refused.
 
 `check_test.py`, run in the same step, holds a broken case for each refusal `check.py` makes, and the words it is
 refused with.
@@ -246,22 +231,18 @@ refused with.
 Where a roadmap and its steps open on the web, as what follows the app's origin: `/#/app/<treeId>` and
 `/#/app/<treeId>?step=<id>` for a tree the reader owns, `/t/<treeId>` and `/t/<treeId>#?step=<id>` for
 one they can only read. A tree id is always `t_` plus 16 hex and is written as it is; a step id is
-encoded as `encodeURIComponent` does. The backend builds every case (`domain/WebAddress`, tested by
-`WebAddressTest`, which reads the file at run time; the image copies it in `backend/Dockerfile`),
-`web/test/products/roadmap/addresses.test.js` proves the router opens each one, and the iPhone reads and writes each by
-`RoadmapAddress` (`apps/ios/Domain/Sources/RoadmapDomain/Addresses.swift`, run by `AddressesTests`). `localOrigin` is the
-origin a local stack serves the app on: the backend's default when `WINDMILL_APP_URL` is unset
-(`platform/infra/AppOrigin.h`) and the port `web/vite.config.js` pins the dev server to, each held to
-it by the same two tests, so an address a locally run server hands out opens the local app.
+encoded as `encodeURIComponent` does. The roadmap service builds every case (`tests/vectors/addresses.rs` of its
+domain), `web/test/products/roadmap/addresses.test.js` proves the router opens each one, and the iPhone reads and writes
+each by `RoadmapAddress` (`apps/ios/Domain/Sources/RoadmapDomain/Addresses.swift`, run by `AddressesTests`).
+`localOrigin` is the origin a local stack serves the app on: the port `web/vite.config.js` pins the dev server to, held to
+it by the web's test, and the backend's default when `WINDMILL_APP_URL` is unset (`platform/infra/AppOrigin.h`).
 
 ## `roadmap-link-urls.json`
 
 Which link urls a person is shown on a node: a url as the server stores it, trimmed of the whitespace
-around it, and whether the web shows it — `http:`, `https:` or `mailto:`, in any case. The backend's
-`shownLinkUrl` (`backend/products/roadmap/domain/Command`, tested by `CommandTest`, which reads the file
-at run time; the image copies it in `backend/Dockerfile`) takes exactly the shown ones, and
-`web/test/products/roadmap/domain/rules.test.js` proves `SAFE_URL`, the web domain's rule the room and Roadmap Coach
-read, shows exactly those.
+around it, and whether the web shows it — `http:`, `https:` or `mailto:`, in any case. The roadmap service takes exactly
+the shown ones (`tests/vectors/link_urls.rs` of its domain), and `web/test/products/roadmap/domain/rules.test.js` proves
+`SAFE_URL`, the web domain's rule the room and Roadmap Coach read, shows exactly those.
 
 ## `roadmap/quests/`
 
@@ -292,6 +273,5 @@ Read as a test — each from this file in the repo, never a bundled copy — by:
 
 ## `gym-history.md`
 
-Filtered workout history, complete scope totals and progress, local month indexes, snapshot/live log
-links and the display name a workout correction sets. Backend HTTP and Postgres tests cover the
-contract; session reads and workout shares keep their own fields.
+What a shared log answers and the links to it: filtered workout history, complete scope totals and progress, local
+month indexes, snapshot and live links; and the display name a workout correction sets.

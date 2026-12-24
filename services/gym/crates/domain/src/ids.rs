@@ -17,13 +17,27 @@ impl IdText {
         let alphabet_fits =
             value.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-');
         if !length.contains(&value.len()) || !alphabet_fits {
-            return Err(IdError::new(record, value, length));
+            return Err(IdError::new(record, length));
         }
 
         Ok(IdText(value.into()))
     }
 
     pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+// Whose gym it is, by the id the platform's credentials carry.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AccountId(Box<str>);
+
+impl AccountId {
+    pub fn new(value: &str) -> AccountId {
+        AccountId(value.into())
+    }
+
+    pub fn as_str(&self) -> &str {
         &self.0
     }
 }
@@ -148,6 +162,20 @@ impl NoteId {
     }
 }
 
+// The id whoever makes a link to the log gives it, so that asking again makes no second one.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LogShareId(IdText);
+
+impl LogShareId {
+    pub fn new(value: &str) -> Result<LogShareId, IdError> {
+        IdText::new("log link", value, IdText::MINTED).map(LogShareId)
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,11 +187,11 @@ mod tests {
 
         assert_eq!(
             SetId::new("set_1").unwrap_err().to_string(),
-            "a set id is 8 to 64 of A-Z, a-z, 0-9, _ and -, and \"set_1\" is not"
+            "a set id is 8 to 64 of A-Z, a-z, 0-9, _ and -, and this one is not"
         );
         assert_eq!(
             MovementId::new("bench press").unwrap_err().to_string(),
-            "a movement id is 1 to 64 of A-Z, a-z, 0-9, _ and -, and \"bench press\" is not"
+            "a movement id is 1 to 64 of A-Z, a-z, 0-9, _ and -, and this one is not"
         );
     }
 }

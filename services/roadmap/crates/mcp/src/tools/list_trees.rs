@@ -2,8 +2,9 @@ use domain::addresses::AppOrigin;
 use domain::ids::FolderId;
 use domain::reads::summaries::{TreeSummaries, TreeSummary};
 use serde_json::{Map, Value, json};
+use service_mcp::arguments::Arguments;
 
-use crate::arguments::{Arguments, Refusal};
+use crate::arguments::Refusal;
 
 // `list_trees`: the caller's own top-level roadmaps, most recently active first, or those filed in one folder.
 pub struct ListTrees {

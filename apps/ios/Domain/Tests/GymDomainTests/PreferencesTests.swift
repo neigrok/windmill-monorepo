@@ -8,11 +8,11 @@ import Testing
 
 struct PreferencesTests {
   @Test func theThreePhonePreferencesAgreeWithTheRegistry() throws {
-    try RegistryCheck.entity(GymPreferences.self, sample: GymPreferences(), book: GymRules.book, registry: SyncSchema.registry)
+    try RegistryCheck.entity(GymPreferences.self, sample: GymPreferences(), book: GymRules.book, registry: Gym.registry)
   }
 
   @Test func concurrentPreferenceEditsPreserveUntouchedRegistersWithoutGuards() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let b = a.device()
     var initial = Draft(new: GymPreferences())
     initial.current.confirmHaptic = false

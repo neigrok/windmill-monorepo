@@ -419,29 +419,28 @@ The ability and the host check first:
    about, or is refused as `out-of-scope`. A conversation about all roadmaps is offered no direct
    write.
 4. **The server will take it.** The write is inside the caps of `limits.json`, or it is refused on
-   the device as `over-limit` and never sent. Each cap names the constant of the backend's
-   `domain/Command.h` that holds it where one does, the declaration of the sync registry the engine
-   admits it by, and the web domain's spec of it where there is one, and the Coach contracts
-   workflow fails when any of them, or `limits.json`, differs from this table:
+   the device as `over-limit` and never sent. Each cap names the declaration of the sync registry
+   the engine admits it by, and the web domain's spec of it where there is one, and the Coach
+   contracts workflow fails when any of them, or `limits.json`, differs from this table:
 
-   | Cap | Max | Counts | Backend | Registry | Web |
-   |---|---|---|---|---|---|
-   | `id` | 128 | characters | `kMaxIdLength` | `node.id`, `kind.id` | |
-   | `label` | 200 | characters | `kMaxNodeLabelLength` | `node.label` | `label` |
-   | `description` | 16000 | characters | `kMaxNodeDescriptionLength` | `node.description` | `description` |
-   | `steps` | 10000 | items | `kMaxNodes` | `node` | |
-   | `links` | 20000 | items | `kMaxEdges` | `edge` | |
-   | `webLinks` | 32 | items | `kMaxNodeLinks` | `node.links` | `links` |
-   | `webLinkLabel` | 200 | characters | `kMaxLinkLabelLength` | `node.links.label` | `linkLabel` |
-   | `webLinkAddress` | 2048 | characters | `kMaxLinkUrlLength` | `node.links.url` | `linkUrl` |
-   | `subtaskLabel` | 200 | characters | | `subtask.label` | `subtask` |
-   | `subtasks` | 20000 | items | | `subtask` | |
-   | `kinds` | 6 | items | `kMaxKinds` | `kind` | |
-   | `kindLabel` | 24 | characters | `kMaxKindLabelLength` | `kind.label` | `kindLabel` |
-   | `kindDescription` | 80 | characters | `kMaxKindDescriptionLength` | `kind.description` | `kindDescription` |
-   | `proposalChanges` | 100 | items | | `coachProposal.changes` | |
-   | `proposalChangesBytes` | 65536 | bytes | | `coachProposal.changes` | |
-   | `proposalBaseBytes` | 262144 | bytes | | `coachProposal.base` | |
+   | Cap | Max | Counts | Registry | Web |
+   |---|---|---|---|---|
+   | `id` | 128 | characters | `node.id`, `kind.id` | |
+   | `label` | 200 | characters | `node.label` | `label` |
+   | `description` | 16000 | characters | `node.description` | `description` |
+   | `steps` | 10000 | items | `node` | |
+   | `links` | 20000 | items | `edge` | |
+   | `webLinks` | 32 | items | `node.links` | `links` |
+   | `webLinkLabel` | 200 | characters | `node.links.label` | `linkLabel` |
+   | `webLinkAddress` | 2048 | characters | `node.links.url` | `linkUrl` |
+   | `subtaskLabel` | 200 | characters | `subtask.label` | `subtask` |
+   | `subtasks` | 20000 | items | `subtask` | |
+   | `kinds` | 6 | items | `kind` | |
+   | `kindLabel` | 24 | characters | `kind.label` | `kindLabel` |
+   | `kindDescription` | 80 | characters | `kind.description` | `kindDescription` |
+   | `proposalChanges` | 100 | items | `coachProposal.changes` | |
+   | `proposalChangesBytes` | 65536 | bytes | `coachProposal.changes` | |
+   | `proposalBaseBytes` | 262144 | bytes | `coachProposal.base` | |
 
    Characters are Unicode code points, and bytes those of a value's canonical text, as the engine
    measures a field that is not text. A value is measured as the domain stores it: an address after
@@ -913,12 +912,7 @@ Coach goes live, on the web and on the iPhone, only when it works signed out too
   them from its unsent work. At sign-in the sync engine's lineage rule ([sync engine](engine.md)
   §7.10) adds or discards roadmap's signed-out work as one: Add sends the records with the roadmaps
   they name, which keep their ids, and a proposal stays as it was, pending among them; Discard takes
-  them from the device with roadmap's device rows, a running turn's mark among them. A roadmap
-  carried over from the old bundle whose creation the server refuses at sign-in keeps them too: the
-  refusal's notice holds them, and where the carry-over places the roadmap again it writes again, in
-  the same act, what the device lost of the conversations and proposals about it, with their
-  messages and write fates, and the notice goes once they are written ([Roadmap on the sync
-  engine](roadmap-on-the-engine.md) §8.2).
+  them from the device with roadmap's device rows, a running turn's mark among them.
 - **The sign-in question.** Where the work holds conversations, it counts them beside the roadmaps
   (board 10.4 on the web, 10.7 on the iPhone), as [Roadmap on the sync engine](roadmap-on-the-engine.md)
   §5 says. Work that changes no roadmap of the device's own joins the account without a question, its

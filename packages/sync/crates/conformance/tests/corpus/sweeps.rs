@@ -76,7 +76,7 @@ fn aged() -> Json {
         "spent": {
             "acct:Jane Doe/probe": [{"t": "card", "id": "card0002", "born": "1000:0:r_aaaaaaaaaaaa", "lifeStamp": "1400:0:r_aaaaaaaaaaaa", "seq": 5}],
             "acct:John Doe/probe": [{"t": "card", "id": "card0004", "born": "1000:0:r_aaaaaaaaaaaa", "lifeStamp": "1400:0:r_aaaaaaaaaaaa", "seq": 5}]},
-        "revisions": {"acct:Jane Doe/overlay/b_00000001": [{"t": "mark", "id": "oak", "field": "memo", "rev": 1, "text": "Big task"}]},
+        "revisions": {"acct:Jane Doe/overlay/b_00000001": [{"t": "mark", "id": "oak", "field": "memo", "rev": 1, "text": "Big task", "archivedAt": 2000}]},
         "product": {
             "branches": {
                 "acct:Jane Doe/probe": {"b_00000009": {"parent": "b_00000008", "title": "Plan"}},

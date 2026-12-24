@@ -7,7 +7,7 @@ that subsequent edits affect the copy. The participant can keep that copy privat
 Where coverage permits, count visitors to the starter, actual forks, activated participants and mature
 returns separately. A link copy or image export can happen without a recipient opening it. The fork's
 provenance shows its source tree but does not identify who referred the visitor. Record unassigned traffic
-separately. [Funnel views](../../../backend/db/FUNNEL.md)
+separately.
 
 **Gym pilot support.** The native apps already describe finished-session sharing. Check the behavior on the
 actual pilot build before showing it. Use only the founder's sample workout in demonstrations. Anyone can

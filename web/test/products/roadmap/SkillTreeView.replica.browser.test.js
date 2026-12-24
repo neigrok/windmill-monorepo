@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { build } from 'vite';
 import { CONSTANTS } from '../../../../packages/api-contract/sync/reference/core/constants.js';
-import { Registry } from '../../../../packages/api-contract/sync/reference/core/registry.js';
+import { registry } from '../../../src/products/roadmap/registry.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
@@ -21,8 +21,6 @@ import { scene } from './skillTreeViewHost.js';
 import { catalogImports } from '../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const registryJson = readFileSync(new URL('../../../../packages/api-contract/sync/roadmap.registry.json', import.meta.url), 'utf8');
-const registry = new Registry(JSON.parse(registryJson));
 // What the room with the switch off showed in each case the device's copy is held to.
 const TODAYS_ROOM = JSON.parse(readFileSync(new URL('./fixtures/todaysRoom.json', import.meta.url), 'utf8'));
 const TREE = 't_5a11000000000001';
@@ -34,18 +32,19 @@ const STEPS = [['course', 'Choose a course', []], ['wind', 'Read the wind', ['co
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { Registry } from '${root}../packages/api-contract/sync/reference/core/registry.js';
+import { registry } from '/src/products/roadmap/registry.js';
 import { HttpTransport } from '/src/platform/sync/transport.js';
 import { SyncReplicasContext } from '/src/platform/sync/react.js';
 import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
 import { StoreName } from '/src/platform/sync/store.js';
+import { signIn } from '/test/platform/sync/signIn.js';
 import { SkillTreeView } from '/src/products/roadmap/SkillTreeView.jsx';
 import { YourRoadmaps } from '/src/products/roadmap/identity/YourRoadmaps.jsx';
 import { RoomActions, useRoomActions } from '/src/shell/roomActions.jsx';
 import { readNavigation, subscribeNavigation } from '/src/shell/navigation.js';
 import { ProductSessions } from '/src/shell/ProductSessions.jsx';
 import { StepDraftProvider, StepDraftNotice } from '/src/products/roadmap/step/StepDraftProvider.jsx';
-import { DocumentDataScope } from '/src/shell/auth/accountChange.js';
+import { DocumentDataScope } from '/src/shell/auth/documentDataScope.js';
 import { stepDraftSession } from '/src/products/roadmap/step/StepDraftSession.js';
 import { getRoomStatus } from '/src/shell/roomStatus.js';
 import { ActionRunner, EngineReplica } from '/src/platform/domain-kit/runner.js';
@@ -68,19 +67,18 @@ window.connect = (state) => {
   window.dispatchEvent(new Event(state ? 'online' : 'offline'));
 };
 const boot = crypto.randomUUID();
-const transport = new HttpTransport({ schema: 13, base: '', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
+const transport = new HttpTransport({ schema: registry.version, base: '/roadmap', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
   socket: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
   fetch: (url, options) => (online ? fetch(url, { ...options, headers: { ...options.headers, 'x-fixture-account': account ?? '' } })
     : Promise.reject(new TypeError('Failed to fetch'))) });
-const registry = new Registry(${registryJson});
-const replicas = new SyncReplicas([new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) })]);
+const replicas = new SyncReplicas([new SyncSession({ product: 'roadmap', registry, storeName: new StoreName('roadmap'), base: '/roadmap' })]);
 const engine = await replicas.seat.open({ transport, appVersion: '1',
-  credentials: { clear: async () => {} }, telemetry: { event() {}, failure(operation) { window.syncFailures.push(operation); } } });
+  telemetry: { event() {}, failure(operation) { window.syncFailures.push(operation); } } });
 window.engine = engine;
 // The domain's change of a step on this device's engine, as the room's save runs it.
 window.changeStep = async (tree, step, changes) => (await new ActionRunner(new EngineReplica(engine), engine.registry, new FixedZone(0))
   .runAct(new ChangeStep(tree, step, changes))).kind;
-if (account && engine.device.activeReplica.meta.state !== 'bound') await engine.signIn(account);
+if (account && engine.device.activeReplica.meta.state !== 'bound') await signIn(engine, account);
 replicas.seat.publish({ signedIn: Boolean(account) });
 if (params.has('seed')) {
   await engine.commit('self/roadmap', [{ op: 'create', t: 'tree', id: tree }]);
@@ -194,9 +192,9 @@ const served = { id: TREE, title: 'Learn to sail', kinds: GENESIS.map(([id, hue,
 const http = createServer(async (request, response) => {
   const url = new URL(request.url, 'http://localhost');
   const json = (status, body) => { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(body)); };
-  if (url.pathname.startsWith('/v1/sync/')) {
+  if (url.pathname.startsWith('/roadmap/v1/sync/')) {
     const account = request.headers['x-fixture-account'] || null;
-    const endpoint = url.pathname.slice('/v1/sync/'.length);
+    const endpoint = url.pathname.slice('/roadmap/v1/sync/'.length);
     let text = '';
     for await (const chunk of request) text += chunk;
     const serverNow = Date.now();

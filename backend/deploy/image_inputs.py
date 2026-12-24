@@ -10,12 +10,11 @@ import sys
 # .env lines the deploy workflow renders (README.md, "What a deploy replaces").
 RECIPE = ".github/workflows/backend.yml"
 UNITS = {
-    # The server and its migration, one image, and the embedder. Of deploy/ and its tests, only the generator of the
-    # image's compatibility manifest is built into it; backend/Dockerfile copies the whole contract.
+    # The server and its migration, one image, and the embedder. backend/Dockerfile copies the whole contract and nothing
+    # of deploy/ or its tests.
     "BACKEND_INPUTS": {
         "backend/": True,
         "backend/deploy/": False,
-        "backend/deploy/sync_compatibility.py": True,
         "backend/test/deploy/": False,
         "services/embedder/": True,
         "packages/api-contract/": True,
@@ -24,14 +23,30 @@ UNITS = {
     "SUBSCRIPTIONS_INPUTS": {"services/subscriptions/": True, RECIPE: True},
     "AI_INPUTS": {"services/ai/": True, RECIPE: True},
     "ANALYTICS_INPUTS": {"services/analytics/": True, RECIPE: True},
-    # Beside its own folder, services/roadmap/Dockerfile copies the sync-server library and two registries: the rails'
-    # own, which the service embeds, and the C++ server's, which roadmap-copy reads its source by.
+    # Beside its own folder, a product's Dockerfile copies the two shared packages and the registry the service embeds.
     "ROADMAP_INPUTS": {
         "services/roadmap/": True,
         "services/roadmap/crates/mcp/src/quickstart.md": True,
         "packages/sync/": True,
+        "packages/service/": True,
         "packages/api-contract/roadmap/sync/roadmap.registry.json": True,
-        "packages/api-contract/sync/roadmap.registry.json": True,
+        RECIPE: True,
+    },
+    # As roadmap's does, services/gym/Dockerfile copies the two shared packages, and the contract's files the service embeds.
+    "GYM_INPUTS": {
+        "services/gym/": True,
+        "packages/sync/": True,
+        "packages/service/": True,
+        "packages/api-contract/gym/sync/gym.registry.json": True,
+        "packages/api-contract/gym/catalog-3.json": True,
+        "packages/api-contract/gym/movements.json": True,
+        RECIPE: True,
+    },
+    "JOURNAL_INPUTS": {
+        "services/journal/": True,
+        "packages/sync/": True,
+        "packages/service/": True,
+        "packages/api-contract/journal/sync/journal.registry.json": True,
         RECIPE: True,
     },
 }

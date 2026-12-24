@@ -93,9 +93,8 @@ struct Harness {
   FakeTokens tokens;
   std::shared_ptr<FakeClock> clock = std::make_shared<FakeClock>();
   FakeAccountFootprint footprint;
-  FakeSessionRevocations revocations;
   std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(
-      authRepo, email, tokens, *clock, footprint, revocations, kApp);
+      authRepo, email, tokens, *clock, footprint, kApp);
   std::shared_ptr<FakeSignupFork> fork = std::make_shared<FakeSignupFork>();
   std::shared_ptr<GoogleOAuthClient> google;
   std::shared_ptr<AuthApi> api;
@@ -246,6 +245,7 @@ TEST(auth_every_account_endpoint_refuses_a_caller_with_no_session) {
 
 TEST(auth_the_identity_probe_refuses_with_an_empty_body_and_every_other_route_explains_itself) {
   Harness h;
+  h.signIn("s-live");
 
   const drogon::HttpResponsePtr probe = getMe(h);
   CHECK_EQ(probe->getStatusCode(), drogon::k401Unauthorized);
@@ -265,26 +265,6 @@ TEST(auth_the_identity_probe_refuses_with_an_empty_body_and_every_other_route_ex
            std::string("sign in to see your devices"));
   CHECK_EQ((*revoke(h, "", "sess1")->getJsonObject())["error"].asString(),
            std::string("sign in to revoke a device"));
-}
-
-TEST(auth_a_session_id_that_is_not_yours_is_a_404_and_never_a_403) {
-  Harness h;
-  const UserId mine = h.signIn("s-mine", "sam@example.com");
-  h.signIn("s-theirs", "ada@example.com");
-  const std::string theirId = h.authRepo.sessions[h.tokens.digestOf("s-theirs")].id;
-
-  const drogon::HttpResponsePtr unknown = revoke(h, "s-mine", "sess-never-existed");
-  CHECK_EQ(unknown->getStatusCode(), drogon::k404NotFound);
-  CHECK_EQ((*unknown->getJsonObject())["error"].asString(), std::string("no such session"));
-
-  const drogon::HttpResponsePtr foreign = revoke(h, "s-mine", theirId);
-  CHECK_EQ(foreign->getStatusCode(), drogon::k404NotFound);
-  CHECK_EQ((*foreign->getJsonObject())["error"].asString(), std::string("no such session"));
-  CHECK_EQ(std::string(foreign->getBody()), std::string(unknown->getBody()));
-
-  CHECK_EQ(h.authRepo.sessions.count(h.tokens.digestOf("s-theirs")), std::size_t{1});
-  CHECK_EQ(h.authRepo.sessions.count(h.tokens.digestOf("s-mine")), std::size_t{1});
-  CHECK_EQ(h.authRepo.listSessions(mine).size(), std::size_t{1});
 }
 
 TEST(auth_a_spent_link_is_gone_and_a_non_empty_account_is_a_conflict) {
@@ -574,23 +554,45 @@ TEST(auth_closing_an_account_requires_the_intended_account) {
   }
 }
 
-TEST(auth_only_revoking_your_own_session_clears_your_own_cookie) {
+TEST(auth_ending_a_session_answers_a_repeat_as_the_first_and_clears_the_cookie_of_the_callers_own) {
   Harness h;
   const UserId mine = h.signIn("s-mine", "sam@example.com");
   h.authRepo.insertSession(h.tokens.digestOf("s-phone"), mine, h.clock->now + 1'000'000, "iPhone", h.clock->now);
   const std::string phoneId = h.authRepo.sessions[h.tokens.digestOf("s-phone")].id;
   const std::string ownId = h.authRepo.sessions[h.tokens.digestOf("s-mine")].id;
 
-  const drogon::HttpResponsePtr other = revoke(h, "s-mine", phoneId);
-  CHECK_EQ(other->getStatusCode(), drogon::k204NoContent);
-  CHECK(sessionCookieLines(other).empty());
-  CHECK_EQ(h.authRepo.sessions.count(h.tokens.digestOf("s-phone")), std::size_t{0});
-  CHECK_EQ(h.authRepo.sessions.count(h.tokens.digestOf("s-mine")), std::size_t{1});
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    const drogon::HttpResponsePtr phone = revoke(h, "s-mine", phoneId);
+    CHECK_EQ(phone->getStatusCode(), drogon::k204NoContent);
+    CHECK(sessionCookieLines(phone).empty());
+    CHECK_EQ(h.authRepo.listSessions(mine).size(), std::size_t{1});
+  }
 
-  const drogon::HttpResponsePtr own = revoke(h, "s-mine", ownId);
-  CHECK_EQ(own->getStatusCode(), drogon::k204NoContent);
-  checkSessionCookies(own, true, kDomain, 0);
-  CHECK(h.authRepo.sessions.empty());
+  // The repeat carries the cookie of the session the first ended.
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    const drogon::HttpResponsePtr own = revoke(h, "s-mine", ownId);
+    CHECK_EQ(own->getStatusCode(), drogon::k204NoContent);
+    checkSessionCookies(own, true, kDomain, 0);
+    CHECK(h.authRepo.sessions.empty());
+  }
+}
+
+TEST(auth_a_live_session_is_ended_by_its_own_account_alone_and_one_no_longer_live_is_ended_for_everyone) {
+  Harness h;
+  const UserId mine = h.signIn("s-mine", "sam@example.com");
+  h.signIn("s-theirs", "ada@example.com");
+  const std::string theirId = h.authRepo.sessions[h.tokens.digestOf("s-theirs")].id;
+  const auto answered = [&h](const std::string& session, const std::string& id) {
+    const drogon::HttpResponsePtr response = revoke(h, session, id);
+    return std::to_string(response->getStatusCode()) + " " + std::string(response->getBody());
+  };
+
+  CHECK_EQ(answered("s-mine", theirId), std::string(R"(404 {"error":"no such session of this account"})"));
+  CHECK_EQ(answered("", theirId), std::string(R"(401 {"error":"sign in to revoke a device"})"));
+  CHECK_EQ(answered("s-mine", "sess-never-existed"), std::string("204 "));
+  CHECK_EQ(answered("", "sess-never-existed"), std::string("204 "));
+  CHECK_EQ(h.authRepo.sessions.count(h.tokens.digestOf("s-theirs")), std::size_t{1});
+  CHECK_EQ(h.authRepo.listSessions(mine).size(), std::size_t{1});
 }
 
 TEST(auth_signing_out_everywhere_leaves_this_device_s_cookie_standing) {
@@ -630,7 +632,7 @@ TEST(auth_a_bearer_token_opens_the_same_door_the_cookie_does) {
   CHECK_EQ(getMe(h, {"Authorization: bearer s-live"})->getStatusCode(), drogon::k200OK);
   CHECK_EQ(getMe(h, {"Authorization: s-live"})->getStatusCode(), drogon::k401Unauthorized);
 
-  // A cookie and a bearer of two accounts: every door reads them as the sync doors do and serves neither.
+  // A cookie and a bearer of two accounts: every door reads them by the one rule and serves neither.
   h.signIn("s-other", "ada@example.com");
   CHECK_EQ(getMe(h, {"Cookie: wm_session=s-live", "Authorization: Bearer s-other"})->getStatusCode(), drogon::k401Unauthorized);
   auto both = request(drogon::Patch, "/v1/me", R"({"name":"Sam"})", "s-live");

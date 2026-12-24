@@ -61,12 +61,10 @@ class ServerStopTest(unittest.TestCase):
         self.log = tempfile.NamedTemporaryFile(prefix="server-stop-", suffix=".log", delete=False)
         self.holders = []
         self.triggers = []
-        self.trees = []
         self.server = subprocess.Popen(
             [SERVER], stdout=self.log, stderr=subprocess.STDOUT,
             env={"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/"), "DATABASE_URL": self.database,
                  "PORT": str(self.port), "WINDMILL_HOST": "127.0.0.1", "WINDMILL_ALLOWED_ORIGINS": ORIGIN,
-                 "WINDMILL_MCP_TOKEN": "stop-test-token", "WINDMILL_MCP_USER": self.user,
                  **self.ENVIRONMENT.get(self._testMethodName, {})})
         until = time.time() + 120
         while time.time() < until:
@@ -78,7 +76,6 @@ class ServerStopTest(unittest.TestCase):
                 time.sleep(0.1)
         else:
             self.fail("the server did not listen within 120 s")
-        self.session = self.mcp_session()
 
     def tearDown(self):
         if self.server.poll() is None:
@@ -90,11 +87,6 @@ class ServerStopTest(unittest.TestCase):
             holder.wait(timeout=10)
         for table, name in self.triggers:
             self.sql(f"drop trigger if exists {name} on {table}; drop function if exists {name}()")
-        for tree in self.trees:
-            self.sql(f"delete from tree_ops where tree_id = '{tree}'")
-        self.sql(f"delete from sync_spent where scope_key in (select key from sync_scopes where owner = '{self.user}')")
-        self.sql(f"delete from sync_scopes where owner = '{self.user}'")
-        self.sql(f"delete from sync_replicas where account = '{self.user}'")
         self.sql(f"delete from sessions where user_id = '{self.user}'")
         self.sql(f"delete from users where id = '{self.user}'")
         self.log.close()
@@ -105,54 +97,27 @@ class ServerStopTest(unittest.TestCase):
     def connection(self, timeout=30):
         return http.client.HTTPConnection("127.0.0.1", self.port, timeout=timeout)
 
-    def mcp_headers(self):
-        return {"Authorization": "Bearer stop-test-token", "content-type": "application/json"}
+    def signed_in(self):
+        return {"Cookie": f"wm_session={self.cookie}", "Origin": ORIGIN, "content-type": "application/json"}
 
-    def mcp_session(self):
-        conn = self.connection()
-        conn.request("POST", "/mcp", json.dumps({
-            "jsonrpc": "2.0", "id": 1, "method": "initialize",
-            "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "stop", "version": "0"}}}),
-            self.mcp_headers())
+    # A request of the signed-in person's own: the status it is answered with.
+    def ask(self, method, path, body=None, timeout=30):
+        conn = self.connection(timeout)
+        conn.request(method, path, json.dumps(body) if body else None, self.signed_in())
         response = conn.getresponse()
         response.read()
-        return response.getheader("mcp-session-id")
+        return response.status
 
-    def tool_body(self, name, arguments):
-        return json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                           "params": {"name": "roadmap_" + name, "arguments": arguments}})
-
-    # The tool call's MCP result, an error result among them.
-    def tool_result(self, name, arguments, timeout=30):
-        conn = self.connection(timeout)
-        conn.request("POST", "/mcp", self.tool_body(name, arguments), {**self.mcp_headers(), "Mcp-Session-Id": self.session})
-        response = conn.getresponse()
-        return json.loads(response.read())["result"]
-
-    def tool(self, name, arguments, timeout=30):
-        return json.loads(self.tool_result(name, arguments, timeout)["content"][0]["text"])
-
-    def tree(self, steps):
-        tree = self.tool("create_tree", {"title": "Stop"})["treeId"]
-        self.trees.append(tree)
-        self.tool("import_subgraph", {"treeId": tree, "nodes": [{"id": step, "label": step} for step in steps]})
-        return tree
-
-    # A step's label as the engine's tables hold it.
-    def label(self, tree, step):
-        return self.sql(f"select label from roadmap_nodes where scope_key = 'tree:{tree}' and id = '{step}'")
-
-    # A write of `tree`'s step `a` held `seconds` in the store, and the tree scope's seq moved after it held as long: two
-    # statements of one transaction, each inside the pool's 5 s statement_timeout.
-    def slow_write(self, tree, seconds):
-        self.slow("roadmap_nodes", f"new.scope_key = 'tree:{tree}' and new.id = 'a'", seconds, event="insert or update")
-        self.slow("sync_scopes", f"new.key = 'tree:{tree}'", seconds)
+    # The person's name as the server's table holds it.
+    def name(self):
+        return self.sql(f"select name from users where id = '{self.user}'")
 
     def slow(self, table, when, seconds, event="update"):
+        kept = "old" if event == "delete" else "new"
         name = f"wm_stop_{self.tag}_{len(self.triggers)}"
         self.triggers.append((table, name))
         self.sql(f"create function {name}() returns trigger language plpgsql as $$ begin perform pg_sleep({seconds}); "
-                 f"return new; end $$; create trigger {name} before {event} on {table} for each row when ({when}) "
+                 f"return {kept}; end $$; create trigger {name} before {event} on {table} for each row when ({when}) "
                  f"execute function {name}()")
 
     def refuse(self, table, when):
@@ -227,23 +192,22 @@ class ServerStopTest(unittest.TestCase):
         # A write that failed before the stop leaves a report the reporter cannot send. The stop itself is over at once;
         # the watch on it ends before the report is tried, so it is not cut while it writes it out, and the report is
         # waited for no longer than its limit.
-        tree = self.tree(["a"])
-        self.refuse("roadmap_nodes", f"new.scope_key = 'tree:{tree}'")
-        failed = self.tool_result("update_nodes", {"treeId": tree, "updates": [{"nodeId": "a", "label": "held"}]})
-        self.assertIs(failed.get("isError"), True)
+        self.refuse("users", f"new.id = '{self.user}'")
+        self.assertEqual(self.ask("PATCH", "/v1/me", {"name": "John Doe"}), 500)
 
         code, took = self.stop(BUDGET + EXIT_FLUSH)
 
         self.assert_clean_exit(code, took, BUDGET + 1.0)
         log = self.logged()
-        self.assertIn('"operation":"sync.admit","outcome":"failed"', log)  # the failure a report is owed for
+        self.assertIn('"operation":"platform.PATCH.v1.me","outcome":"failed"', log)  # the failure a report is owed for
         self.assertNotIn("cut-at-deadline", log)
 
     def test_a_stop_with_a_request_still_running_exits_by_the_deadline_and_that_request_is_not_answered(self):
-        tree = self.tree(["a", "b", "c"])
-        self.slow_write(tree, 4)
-        labels = {"treeId": tree, "updates": [{"nodeId": step, "label": step + " renamed"} for step in ("a", "b", "c")]}
-        caller, told = self.in_flight(lambda: self.tool("update_nodes", labels, timeout=40))
+        # Closing the account ends its session and stamps its row: two statements of one transaction, each asleep inside
+        # the pool's 5 s statement_timeout and together past the budget.
+        self.slow("sessions", f"old.user_id = '{self.user}'", 4, event="delete")
+        self.slow("users", f"new.id = '{self.user}'", 4)
+        caller, told = self.in_flight(lambda: self.ask("DELETE", "/v1/me", {"account": self.user}, timeout=40))
         self.await_the_store_asleep_in_a_write()
 
         code, took = self.stop(BUDGET + EXIT_FLUSH)
@@ -256,13 +220,13 @@ class ServerStopTest(unittest.TestCase):
         self.assertEqual(len(re.findall(r"server_stop outcome=cut-at-deadline budget_ms=5000", self.logged())), 1)
 
     def test_a_request_that_reaches_the_server_once_it_is_stopping_is_answered_a_bare_503_after_the_one_ahead_of_it(self):
-        tree = self.tree(["a"])
-        self.slow_write(tree, 0.5)
-        write = self.tool_body("update_nodes", {"treeId": tree, "updates": [{"nodeId": "a", "label": "in flight"}]})
+        self.slow("users", f"new.id = '{self.user}'", 1)
+        write = json.dumps({"name": "John Doe"})
         # Two requests in one write on one connection: the second is read with the first and reached after it.
-        both = (f"POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nAuthorization: Bearer stop-test-token\r\n"
-                f"Mcp-Session-Id: {self.session}\r\ncontent-type: application/json\r\nContent-Length: {len(write.encode())}\r\n\r\n{write}"
-                f"GET /v1/trees/{tree}/progress HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nCookie: wm_session={self.cookie}\r\n\r\n")
+        both = (f"PATCH /v1/me HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nOrigin: {ORIGIN}\r\n"
+                f"Cookie: wm_session={self.cookie}\r\ncontent-type: application/json\r\n"
+                f"Content-Length: {len(write)}\r\n\r\n{write}"
+                f"GET /v1/me HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nCookie: wm_session={self.cookie}\r\n\r\n")
         caller = socket.create_connection(("127.0.0.1", self.port), timeout=BUDGET + EXIT_FLUSH + 20)
         caller.sendall(both.encode())
         self.await_the_store_asleep_in_a_write()
@@ -283,18 +247,13 @@ class ServerStopTest(unittest.TestCase):
         unavailable = received[received.rindex(b"HTTP/1.1 503"):].lower()
         self.assertIn(b"content-length: 0\r\n", unavailable)
         self.assertTrue(unavailable.endswith(b"\r\n\r\n"), "the 503 carries no body")
-        self.assertEqual(self.label(tree, "a"), "in flight")
+        self.assertEqual(self.name(), "John Doe")
 
     def test_a_request_a_worker_answers_after_the_loops_stopped_is_logged_by_its_route(self):
-        self.hold("lock table sync_scopes in access exclusive mode", 2.5)
-        headers = {"Cookie": f"wm_session={self.cookie}", "Origin": ORIGIN, "content-type": "application/json",
-                   "Sync-Schema": "2147483647"}
-
-        def pull():
-            conn = self.connection(BUDGET + EXIT_FLUSH + 20)
-            conn.request("POST", "/v1/sync/pull", json.dumps({"scopes": [{"scope": "self/gym", "cursor": None}]}), headers)
-            return conn.getresponse().status
-        caller, told = self.in_flight(pull)
+        # An installation's door reads the caller on a worker, which waits here on the lock.
+        self.hold("lock table sessions in access exclusive mode", 2.5)
+        caller, _ = self.in_flight(lambda: self.ask("GET", "/v1/ai/installations/current",
+                                                    timeout=BUDGET + EXIT_FLUSH + 20))
         self.await_a_statement_waiting_on_a_lock()
 
         code, took = self.stop(BUDGET + EXIT_FLUSH)
@@ -302,7 +261,8 @@ class ServerStopTest(unittest.TestCase):
 
         self.assert_clean_exit(code, took, BUDGET + EXIT_FLUSH)
         after = self.logged()
-        self.assertRegex(after, r"http POST /v1/sync/pull \d+ ", "the pull was not in flight at the signal: the case proves nothing")
+        self.assertRegex(after, r"http GET /v1/ai/installations/current \d+ ",
+                         "the read was not in flight at the signal: the case proves nothing")
 
 
 if __name__ == "__main__":

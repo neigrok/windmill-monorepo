@@ -27,11 +27,14 @@ import JournalDomain
                  (Exercise.type, "movement", "movements"), (Note.type, "note", "notes"), (Page.type, "journal page", "journal pages")]
     for count in Self.counts.dropFirst() {
       for (type, one, other) in kinds {
-        #expect(AdoptionQuestion(counts: [type == Page.type ? .journal : .gym: [type: count]]).phrase == many(count, one, other))
+        #expect(AdoptionQuestion(asked: [type == Page.type ? .journal : .gym: SignedOutWork(counts: [type: count])]).phrase == many(count, one, other))
       }
     }
     for count in Self.counts {
-      #expect(AdoptionQuestion(counts: [.gym: [GymPreferences.type: count]]).phrase == many(count, "change", "changes"))
+      #expect(AdoptionQuestion(asked: [.gym: SignedOutWork(counts: [GymPreferences.type: count])]).phrase == many(count, "change", "changes"))
+    }
+    for count in Self.counts.dropFirst() {
+      #expect(AdoptionQuestion(asked: [.gym: SignedOutWork(unsaved: count)]).phrase == many(count, "unsaved change", "unsaved changes"))
     }
   }
 

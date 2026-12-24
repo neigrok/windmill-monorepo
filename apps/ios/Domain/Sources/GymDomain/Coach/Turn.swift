@@ -55,7 +55,7 @@ public struct Mark: Sendable, Equatable {
   }
 
   static func declared(_ key: String) -> Domain {
-    guard let value = SyncSchema.registry.product("gym")?.device.first(where: { $0.name == key })?.value else {
+    guard let value = Gym.registry.product("gym")?.device.first(where: { $0.name == key })?.value else {
       preconditionFailure("the gym registry declares the value of its \(key) row")
     }
     return value

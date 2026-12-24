@@ -37,20 +37,23 @@ final class JournalModel {
       deleteFailed = false
     }
   }
+  // Typing no save has kept: a save is due for it, or the last one failed and it stays on the screen.
   var dirty = false
+  // The last save did not keep the typing, so its day stays on the screen until the person changes the page.
+  @ObservationIgnored private var saveFailed = false
   // An input method still holds the editor's last words marked. Once they are finished as a save took them, the editor takes
   // the page it was kept from meanwhile.
   var composing = false {
-    didSet { if oldValue && !composing && !dirty { refresh(throughEditing: true) } }
+    didSet { if oldValue && !composing && !dirty { refresh() } }
   }
   // Typing no save has taken for good: words waiting for one, or still being composed, which a save takes only as they stand.
   var typingUnsaved: Bool { dirty || editing && composing }
-  // The page what is typed stands over, where it is not the account's own: a claim's, or one the account has yet to join, as on
-  // a day the first pull has not brought. A save hands it on, so its words join the account's page where that has come since.
-  @ObservationIgnored private var typedOver: PageDocument?
-  // What the last read of the store found beside the room: that page for the editor's day, and whether a take's mark stands
-  // for Talk to recover.
-  @ObservationIgnored private var claimed: PageDocument?
+  // The page of the device what is typed stands over, which its save hands on, so its words join whatever has come to the page
+  // since.
+  @ObservationIgnored private var typedOver = PageDocument()
+  // The refused saves whose words the document shows, which the next save carries.
+  @ObservationIgnored private var refusals: [String] = []
+  // Whether a take's mark stands for Talk to recover, as the last read of the store found it.
   @ObservationIgnored private var markStands = false
   // The store's last change that read saw, none once a read failed.
   @ObservationIgnored private var readThrough: UInt64?
@@ -105,17 +108,11 @@ final class JournalModel {
     firstOpenEligible = !preferences.bool(forKey: "journalOpened")
     editorDay = try runner.moment().today
 
-    if let draft = try runner.read(Journal.scope, { try $0.device(EditorDraft.key).map(EditorDraft.init(json:)) }) {
-      editorDay = draft.day
-      document = draft.document
-      dirty = true
-      typedOver = draft.typedOver
-    }
     refresh()
   }
 
   // The room follows its own records, whatever else the store takes: the pages and the journal's state, as drawn and as
-  // stored, and its notices. A claim may be covered with no record touched, so while one waits, each entry that ends is read.
+  // stored, and its notices.
   func start() {
     guard recordViews.isEmpty, let engine = runtime?.journalEngine else { return }
     do {
@@ -128,16 +125,6 @@ final class JournalModel {
     }
     noticesView = engine.notices("journal")
     followRecords()
-    let events = engine.events()
-    Task { [weak self] in
-      for await event in events {
-        guard let self else { return }
-        switch event {
-        case .ended: if room?.awaitsClaim == true { readChange() }
-        case .digestMismatch, .pushMalformed, .orphanOriginGone, .activeReplicaChanged, .inverseSettled, .adoptionGaveUp, .compositionCleared: break
-        }
-      }
-    }
     readChange()
   }
 
@@ -160,7 +147,7 @@ final class JournalModel {
   }
 
   // The day the editor writes has ended, or the last read failed: the room is owed a read that no change of the store brings.
-  var readDue: Bool { readFailed || editorDay != today }
+  var readDue: Bool { readFailed || dayTurned }
 
   var account: String? { app?.account ?? (try? runtime?.account()) }
   var sheet: AppModel.Sheet? { app?.sheet }
@@ -238,38 +225,26 @@ final class JournalModel {
     inkVisible = false
   }
 
-  // The room's read of the store. An editor with typing unsaved keeps its page, and the claims stay. Otherwise it takes
-  // today's page: where Talk holds the page or the editor is not editing; while editing, where it holds no writing or its
-  // day's claim has just left, its words in the page that stands; and `throughEditing`, the caret keeping its place in the
-  // text, as after a recovery's write (R-16) or a save that joined the account's page.
-  func refresh(throughEditing: Bool = false) {
+  // The room's read of the store. The editor takes its day's page whenever nothing typed is unsaved, the caret keeping its place
+  // in the text.
+  func refresh() {
     do {
-      if try transitionDay() { _ = save(); return }
-      var claimLeft = false
-      let claims = try runner.read(Journal.scope) { try $0.devices(prefix: "pendingClaim:").members.filter { $0.key != EditorDraft.key }.map { try PendingClaim(json: $0.value) } }
-      for claim in claims {
-        let outcome = try runner.run(ReconcileClaim(day: claim.day, claimId: claim.claimId, unsaved: typingUnsaved))
-        if case .committed(true, _) = outcome, claim.day == editorDay { claimLeft = true }
-      }
-
-      let day = editorDay, change = runtime?.journalEngine.lastChange
-      let (value, held, mark) = try runner.read(Journal.scope) {
-        (try JournalRoom($0), try JournalWriteState($0, day: day).claimed, try $0.device(TalkMark.key))
-      }
-      if room != value { room = value }
+      turnDay()
+      let change = runtime?.journalEngine.lastChange
+      let read = try readRoom()
+      markStands = try runner.read(Journal.scope) { try $0.device(TalkMark.key) }.map { !$0.isNull } ?? false
+      if room != read { room = read }
       readThrough = change
-      claimed = held
-      markStands = mark.map { !$0.isNull } ?? false
-      if !typingUnsaved { typedOver = claimed }
-      let hasHistory = value.stance == .holding || !value.days.isEmpty || value.state.firstPage == "retired" || document.isWritten
+
+      let hasHistory = read.stance == .holding || read.state.firstPage == "retired" || document.isWritten
       if hasHistory, firstOpenEligible { firstOpenEligible = false }
       let journalIsOpen = !welcome && (app == nil || app?.selectedRoom == .journal)
       if hasHistory || journalIsOpen, !preferences.bool(forKey: "journalOpened") { preferences.set(true, forKey: "journalOpened") }
+
       if readFailed { error = nil; readFailed = false }
-      let takesPage = JournalWriting.editorTakesPage(document, unsaved: typingUnsaved) || !typingUnsaved && (talkHolds || !editing || claimLeft || throughEditing)
-      if takesPage { takePage() }
+      if !typingUnsaved { takePage() }
       if talkHolds && !talkRuns { pageHold = nil }
-      if value.days.contains(where: { $0.backup == .refused }) {
+      if !saveFailed, read.days.contains(where: { $0.backup == .refused }) {
         say(String(localized: "Your writing is still on this phone. This page hasn't been backed up."))
       }
     } catch {
@@ -295,21 +270,50 @@ final class JournalModel {
   // The room's line, which a read that finds the same again leaves as it stands.
   private func say(_ line: String) { if error != line { error = line } }
 
-  // The editor takes today's page as the room holds it.
+  // The pages as the device draws them, each refused save's words joined back into its own.
+  func readRoom() throws -> JournalRoom {
+    let refused = try runtime?.journalEngine.currentNotices(Journal.registry.name) ?? []
+    return try runner.read(Journal.scope) { try JournalRoom($0, refused: refused) }
+  }
+
+  // The editor takes its day's page as the room holds it.
   private func takePage() {
-    let page = room?.days.first(where: { $0.day == editorDay })?.document ?? PageDocument()
-    if document != page { document = page }
+    guard let page = room?.page(on: editorDay) else { return }
+    if document != page.document { document = page.document }
+    typedOver = page.typedOver
+    refusals = page.refusals
+  }
+
+  // The day has turned and the editor may leave its page: no input method holds its words, and no save of it failed.
+  var dayTurned: Bool { editorDay != today && !composing && !saveFailed }
+
+  // What was typed is saved on the day it was typed on, and then the new day's page opens.
+  func turnDay() {
+    guard dayTurned, !dirty || write() else { return }
+    if !talkEndedByTheDay { answerLeft = true }
+    editorDay = today
+  }
+
+  // The account has left this phone, or the one that came has the store: the editor holds nothing of the page before.
+  func forgetPage() {
+    saveTask?.cancel()
+    document = PageDocument(); typedOver = PageDocument(); refusals = []
+    dirty = false; saveFailed = false; editing = false
   }
 
   // The editor's text after a change to it. `shown` is the text the change was made over, where an editor tells: one that is not
-  // the page's, as before the editor has drawn a page that came, is what these words are an edit of, and they join the page.
+  // the page's, as before the editor has drawn a page that came, is what these words are an edit of, and they join the page,
+  // whose refused saves they do not hold.
   func type(_ text: String, over shown: String? = nil) {
     guard editorEditable else { return }
-    if let shown, shown != document.body { typedOver = PageDocument(body: shown) }
-    if PageDocument(body: text).hasText { liftFirstRunNotes() } else { liftInk() }
-    document.body = text; dirty = true; error = nil
-    preserveDraft()
-    if editorDay != today { _ = save(); return }
+    if let shown, shown != document.body {
+      typedOver = document
+      typedOver.body = shown
+      refusals = []
+    }
+    if PageDocument(body: text).isWritten { liftFirstRunNotes() } else { liftInk() }
+
+    document.body = text; dirty = true; saveFailed = false; error = nil
     saveTask?.cancel()
     saveTask = Task { [weak self] in
       try? await Task.sleep(for: .milliseconds(600))
@@ -324,39 +328,63 @@ final class JournalModel {
   func liftFirstRunNotes() {
     liftInk()
     guard room?.state.placeholder == "pending" else { return }
-    do { _ = try runner.run(RetireJournalInvitation("placeholder")); room = try runner.read(Journal.scope, JournalRoom.init) }
+    do { _ = try runner.run(RetireJournalInvitation("placeholder")); room = try readRoom() }
     catch { reportBoundary("journal_choice", error: error) }
   }
 
   // The editor's page saved; `reporting` false tells nothing of a save that did not commit, on any path, which the caller
   // reports.
-  @discardableResult func save(retiring: [String] = [], reporting: Bool = true) -> Bool {
+  @discardableResult func save(reporting: Bool = true) -> Bool {
+    guard write(reporting: reporting) else { return false }
+    refresh()
+    return true
+  }
+
+  // The document over the page it was typed over, on the day it was typed on. What it saved is what the next words are typed
+  // over, and the refused saves it showed stop speaking, unless the device drew its words already and it wrote none of them:
+  // they speak on, and the next words are typed over the same page as these.
+  func write(reporting: Bool = true) -> Bool {
     saveTask?.cancel()
+    let save = SavePage(day: editorDay, document: document, typedOver: typedOver)
+    let refusalsStand: Bool
     do {
-      _ = try transitionDay()
-      if document.hasText && document.body.utf8.count > 131_072 {
-        if reporting { telemetry.event("journal_save_refused", properties: ["reason": "too_large"]) }
-        error = String(localized: "Your draft is kept on this phone. Shorten this page before it can be backed up."); dirty = true; return false
-      }
-      let previousBody = room?.days.first(where: { $0.day == editorDay })?.document.body ?? ""
-      let wasFirst = room?.state.firstPage == "pending"
-      // The phone types words alone; the domain keeps the page's ratings, and its source when Talk has written into it.
-      switch try runner.run(SaveWords(day: editorDay, body: document.body, retiring: retiring, typedOver: typedOver)) {
-      case .committed(let saved, _), .unchanged(let saved):
-        if document.isWritten && editorDay == today && document.body != previousBody { telemetry.event("journal_line_saved", properties: ["day_kind": "today"]) }
-        dirty = false; error = nil
-        if wasFirst && document.isWritten { firstKept = true }
-        typedOver = saved.typedOver
-        // The page may hold more than these words where they joined it.
-        refresh(throughEditing: typedOver != nil); return true
+      refusalsStand = try !refusals.isEmpty && save.edit.isDrawn(in: runner.read(Journal.scope) { try PageDocument.drawn($0, on: save.day) })
+      switch try runner.run(save) {
+      case .committed, .unchanged:
+        break
       case .refused(let refusal):
         if reporting { telemetry.event("journal_save_refused", properties: ["reason": Self.reason(refusal)]) }
-        error = String(localized: "This page couldn't be saved. Your writing stays in the editor."); dirty = true; return false
+        error = Self.reason(refusal) == "too_large"
+          ? String(localized: "This page is full. Shorten it to save what you typed.")
+          : String(localized: "This page couldn't be saved. Your writing stays in the editor.")
+        saveFailed = true
+        return false
       }
     } catch {
       if reporting { reportBoundary("journal_save", error: error) }
-      self.error = String(localized: "Couldn't save on this phone. Your writing stays in the editor. Try again."); dirty = true; return false
+      self.error = String(localized: "Couldn't save on this phone. Your writing stays in the editor. Try again.")
+      saveFailed = true
+      return false
     }
+
+    if save.edit.changesWords && document.isWritten {
+      if editorDay == today { telemetry.event("journal_line_saved", properties: ["day_kind": "today"]) }
+      if room?.state.firstPage == "pending" { firstKept = true }
+    }
+    dirty = false; error = nil
+    guard !refusalsStand else { return true }
+
+    typedOver = save.edit.document
+    dismissRefusals(refusals)
+    refusals = []
+    return true
+  }
+
+  // Refused saves whose words a later save carries, or whose page is deleted, are told no more; one still standing only shows
+  // its words again.
+  func dismissRefusals(_ ids: [String]) {
+    do { for id in ids { try runtime?.journalEngine.dismissNotice(id) } }
+    catch { reportBoundary("journal_save", error: error) }
   }
 
   // An earlier page removed whole, with no way back (J.9): it leaves the canvas with its echoes. One the store did not
@@ -366,8 +394,11 @@ final class JournalModel {
     let outcome: String
     do {
       switch try runner.run(DeletePage(day: day)) {
-      case .committed, .unchanged: outcome = "ok"
-      case .refused: outcome = "refused"
+      case .committed, .unchanged:
+        dismissRefusals(room?.page(on: day).refusals ?? [])
+        outcome = "ok"
+      case .refused:
+        outcome = "refused"
       }
     } catch {
       reportBoundary("journal_delete", error: error)
@@ -386,54 +417,12 @@ final class JournalModel {
   // A step of an earlier page's menu that changes nothing on the page: its words copied, its delete asked for or called off.
   func pageMenuStep(_ step: String) { telemetry.event("journal_page_menu", properties: ["step": step]) }
 
-  @discardableResult func preserveDraft() -> Bool {
-    do {
-      switch try runner.run(PreserveEditorDraft(day: editorDay, document: document, typedOver: typedOver)) {
-      case .committed, .unchanged: return true
-      case .refused: break
-      }
-    } catch { reportBoundary("journal_draft", error: error) }
-    error = String(localized: "Couldn't keep the draft on this phone. Your writing stays in the editor. Try saving again.")
-    return false
-  }
-
-  func transitionDay() throws -> Bool {
-    let current = try runner.moment().today
-    guard editorDay != current else { return false }
-    if !talkEndedByTheDay { answerLeft = true }
-    let (room, held) = try runner.read(Journal.scope) { (try JournalRoom($0), try JournalWriteState($0, day: current).claimed) }
-    claimed = held
-    let destination = room.days.first(where: { $0.day == current })?.document ?? PageDocument()
-    typedOver = held
-    if dirty || (editing && document.isWritten) {
-      if composing {
-        // The input method still holds these words, so they stay as they are, typed over none of today's page, and their save
-        // joins them to it.
-        typedOver = PageDocument()
-      } else {
-        document = PageDocument(body: JournalWriting.claimBody(destination.body, document.body), mood: document.mood ?? destination.mood,
-          energy: document.energy ?? destination.energy, source: document.source)
-      }
-      editorDay = current; dirty = true; preserveDraft()
-      return true
-    }
-    editorDay = current; document = destination
-    return false
-  }
-
-  // Leaving the foreground saves typing that waits, or the page of a day that has ended. Nothing typed waits under Talk's
-  // hold, and the room takes the new day once the hold lifts, from a page it has read.
-  func background() { if !talkHolds && (dirty || editorDay != today) { _ = save() } }
-
-  // Writing is done: typing that waits is saved, and the editor takes today's page as the room holds it, one that came while
-  // it was open included. Only that save reads the store. A room whose last read failed holds no page to take.
+  // Writing is done: typing that waits is saved, and the editor takes its day's page as the room holds it. Only that save
+  // reads the store. A room whose last read failed holds no page to take.
   func done() {
-    if dirty { _ = save() }
+    if dirty { save() }
     if editing { editing = false }
-    if !dirty, !readFailed, room != nil {
-      typedOver = claimed
-      takePage()
-    }
+    if !dirty, !readFailed { takePage() }
     recordInvitations()
   }
 
@@ -448,9 +437,9 @@ final class JournalModel {
 
   static func reason(_ refusal: JournalRefusal) -> String {
     switch refusal {
-    case .invalid: "invalid"
+    case .invalid(let violation):
+      if case .tooLong = violation.reason { "too_large" } else { "invalid" }
     case .tooLarge: "too_large"
-    case .claimConflict: "claim_conflict"
     case .other: "other"
     }
   }
@@ -578,10 +567,10 @@ final class JournalModel {
 
   func dismissTalkBand() { answerLeft = true }
 
-  // A tap on the canvas lifts the first run's note and puts out the light on the words a take added, which a scroll leaves;
-  // a band that speaks keeps its own ways of leaving, and its light with it.
-  func canvasTapped() {
-    liftInk()
+  // A tap on the canvas lifts the first run's note, which goes with the focus where the tap writes, and puts out the light on
+  // the words a take added, which a scroll leaves; a band that speaks keeps its own ways of leaving, and its light with it.
+  func canvasTapped(writes: Bool = false) {
+    if !writes { liftInk() }
     if talkAnswer == .added { answerLeft = true }
   }
 
@@ -627,7 +616,7 @@ final class JournalModel {
   func saveTypingBeforeTalk() -> Bool { !dirty || save(reporting: false) }
 
   // A recovery's write of the page committed: the room reads it into the editor in the same turn, whatever its focus.
-  func readPageTalkWrote() { refresh(throughEditing: true) }
+  func readPageTalkWrote() { refresh() }
 
   // Today's page is kept from the editor by Talk, from a press until its take has ended, and then by the room's read of
   // the page Talk left, which gives it back only once it succeeded: nothing can be typed or said meanwhile, so the read

@@ -1,6 +1,6 @@
 import SyncAPI
 import SyncCore
-import SyncEngine
+@testable import SyncEngine
 import SyncReplica
 import SyncStore
 import SyncTesting
@@ -21,11 +21,11 @@ struct SenderTests {
   }
 
   static func ready(schema: Int) -> JSON {
-    ["serverTime": JSON(Rig.startMs), "epoch": "ep-1", "as": "A", "schema": JSON(schema), "minSchema": 4]
+    ["serverTime": JSON(Rig.startMs), "epoch": "ep-1", "as": "A", "schema": JSON(schema), "minSchema": 4, "registry": "probe"]
   }
 
   @Test func sourceTenKeepsReadyWorkUnnumberedUntilAFreshServerTenHello() async throws {
-    let rig = try Rig(account: "A", registry: Self.sourceTen(), freshHelloFallback: false)
+    let rig = try Rig(account: "A", registry: Self.sourceTen())
     try rig.commit(Self.card1)
     let before = try rig.active()
     rig.transport.willAnswerHello(200, Self.ready(schema: 8))
@@ -45,7 +45,7 @@ struct SenderTests {
   }
 
   @Test func aHelloUnderAnOldTokenCannotNumberQueuedWork() async throws {
-    let rig = try Rig(account: "A", registry: Self.sourceTen(), freshHelloFallback: false)
+    let rig = try Rig(account: "A", registry: Self.sourceTen())
     try rig.commit(Self.card1)
     let before = try rig.active(), gate = Gate()
     rig.transport.willAnswerHello(200, Self.ready(schema: 10), after: gate)
@@ -61,7 +61,7 @@ struct SenderTests {
   }
 
   @Test func aReadinessHelloServedToAnotherOwnerCannotNumberOrPush() async throws {
-    let rig = try Rig(account: "A", registry: Self.sourceTen(), freshHelloFallback: false)
+    let rig = try Rig(account: "A", registry: Self.sourceTen())
     try rig.commit(Self.card1)
     let before = try rig.active()
     var hello = try Self.ready(schema: 10).asObject()
@@ -74,7 +74,7 @@ struct SenderTests {
   }
 
   @Test func aLocalEpochChangeDuringHelloRequiresAnotherHelloBeforeNumbering() async throws {
-    let rig = try Rig(account: "A", registry: Self.sourceTen(), freshHelloFallback: false)
+    let rig = try Rig(account: "A", registry: Self.sourceTen())
     try rig.commit(Self.card1)
     let before = try rig.active(), gate = Gate()
     rig.transport.willAnswerHello(200, Self.ready(schema: 10), after: gate)
@@ -100,7 +100,7 @@ struct SenderTests {
 
   @Test(arguments: [false, true])
   func aLifecycleChangeDuringHelloNeedsFreshReadinessAndPreservesBackgroundSending(returning: Bool) async throws {
-    let rig = try Rig(account: "A", registry: Self.sourceTen(), freshHelloFallback: false)
+    let rig = try Rig(account: "A", registry: Self.sourceTen())
     try rig.commit(Self.card1)
     let before = try rig.active(), gate = Gate()
     rig.transport.willAnswerHello(200, Self.ready(schema: 10), after: gate)
@@ -676,7 +676,7 @@ struct SenderTests {
     #expect(await rig.engine.sender.step() == .idle)
     #expect(rig.transport.pushes.count == 1)
     let kicks = rig.engine.sender.wake.kicks
-    try rig.engine.reauthenticate(token: SessionToken("token-2"))
+    try rig.reauthenticate(SessionToken("token-2"))
     #expect(rig.engine.sender.wake.kicks == kicks + 1)
     #expect(try rig.meta().authPaused == false)
     rig.transport.willAnswerPush(200, Rig.ok(lastN: 1, [Rig.admitted(1, seq: 1)]))
@@ -713,7 +713,7 @@ struct SenderTests {
     #expect(after.meta.replica == before.meta.replica)
     #expect(try rig.outbox() == ["g1/0 sent 1"])
     #expect((after.meta.ackThrough, after.meta.nextN) == (before.meta.ackThrough, before.meta.nextN + 1))
-    try rig.engine.reauthenticate(token: SessionToken("token-2"))
+    try rig.reauthenticate(SessionToken("token-2"))
     rig.transport.willAnswerPush(200, Rig.ok(lastN: 1, [Rig.admitted(1, seq: 1)]))
     #expect(await rig.engine.sender.step() == .again)
     #expect(rig.transport.pushes.map(\.replica) == [before.meta.replica, before.meta.replica])
@@ -731,7 +731,7 @@ struct SenderTests {
     let sender = rig.engine.sender
     let pushing = Task { await sender.step() }
     await gate.arrival()
-    try rig.engine.reauthenticate(token: SessionToken("token-2"))
+    try rig.reauthenticate(SessionToken("token-2"))
     gate.open()
     #expect(await pushing.value == .again)
     #expect(try rig.meta().authPaused == false)
@@ -748,7 +748,6 @@ struct SenderTests {
     #expect(rig.transport.calls == [])
     #expect(try rig.meta().authPaused)
     #expect(try rig.outbox() == ["g1/0 ready"])
-    #expect(throws: EngineError.notSignedIn) { try Rig().engine.reauthenticate(token: SessionToken("token-2")) }
   }
 
   @Test func a426StopsSendingForTheProcess() async throws {

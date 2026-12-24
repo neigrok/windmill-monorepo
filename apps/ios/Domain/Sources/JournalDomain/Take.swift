@@ -163,8 +163,6 @@ public struct Take: Sendable, LengthsOnly {
   // The page as the press found it, or as stored while no save of its own has written it: what Undo, and a passage emptied after a save, return to.
   var found: PageDocument?
   var before = ""
-  // Whether the page it found was not the account's own, so that its words join the account's page wherever that has come since.
-  var claimed = false
   var sessions: [Session] = []
   var reading = TakeRecovery.Reading()
   var bridge: Bridge?
@@ -216,7 +214,6 @@ public struct Take: Sendable, LengthsOnly {
   mutating func reads(_ held: HeldPage) {
     found = held.page
     before = held.text
-    claimed = held.claimed
     written = before
     shownAfter = before
   }
@@ -264,8 +261,10 @@ public struct Take: Sendable, LengthsOnly {
     return Writing(page: wrote ? (before, found?.source ?? "typed") : nil, parts: passage.savedParts, holdsText: false)
   }
 
-  // What its next save is spoken over, where that is not the account's page: its own page as it last saved it, or found it.
-  var typedOver: PageDocument? { claimed ? PageDocument(body: written, source: wrote ? "spoken" : found?.source ?? "typed") : nil }
+  // The page its next save is spoken over: its own as it last saved it, or before that the page it found.
+  var typedOver: PageDocument {
+    PageDocument(body: written, mood: found?.mood, energy: found?.energy, source: wrote ? "spoken" : found?.source ?? "typed")
+  }
 
   var mark: TalkMark {
     TalkMark(day: day.text, bytesBefore: Passage(after: before).head.utf8.count, pageDigest: TalkMark.digest(of: written),
@@ -802,7 +801,7 @@ public struct TakeRecovery: Sendable, LengthsOnly {
     passage.parts[index] = [Passage.Words(text)]
     guard let page = passage.page, page.utf8.count <= JournalRules.body.max else { return nil }
     let saved = TalkMark(mark, saving: page, parts: passage.savedParts)
-    effects.save(SaveSpoken(day: day(at), body: page, mark: saved, whilePage: mark.pageDigest))
+    effects.save(SaveSpoken(day: day(at), body: page, mark: saved, whilePage: mark.pageDigest, typedOver: effects.held.page ?? PageDocument()))
     self.mark = saved
     return page
   }

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # The engine's budgets (design §11 M11): the SyncBenchmarks suite in release, on this Mac or inside an iOS simulator.
-# Each measure prints one `bench` line beside its budget. SYNC_BENCH_REPORT=<path> also appends each as a JSON line;
-# SYNC_BENCH_PROBE_URL=http://127.0.0.1:<port> adds the boot from a probe server on a throwaway database
-# (backend/RUNNING.md, windmill_server_probe), which the simulator reaches on the host's loopback.
+# Each measure prints one `bench` line beside its budget. SYNC_BENCH_REPORT=<path> also appends each as a JSON line.
 # Run:  bash apps/ios/Sync/bench.sh [mac|simulator]      (default: mac)
 # Env: SIM=<udid> uses a booted simulator; otherwise the run makes one and deletes it when it ends.
 set -euo pipefail
@@ -12,7 +10,6 @@ cd "$(cd "$(dirname "$0")" && pwd)"
 
 passed=()
 [ -n "${SYNC_BENCH_REPORT:-}" ] && passed+=("SYNC_BENCH_REPORT=$SYNC_BENCH_REPORT")
-[ -n "${SYNC_BENCH_PROBE_URL:-}" ] && passed+=("SYNC_BENCH_PROBE_URL=$SYNC_BENCH_PROBE_URL")
 
 # Other test targets use @testable, so the release build enables testing.
 mac(){

@@ -22,13 +22,11 @@ enum JournalEchoFixture {
         "I took a different street on the way home, passing the small gardens and the corner shop. I remembered one ordinary detail from the day: the quiet pause at stop \(step)."
       }.joined(separator: "\n\n") + "\n\n\(spoken)\n\nI made tea when I got back. The kitchen window was still open, and the room had cooled down.\n\nI put my shoes by the door and left the rest of the evening unplanned."
       for offset in Array(1...18) + [120, 240, 400] {
-        let zone = FixedZone(offsetSeconds: DeviceZone().offsetSeconds(at: Instant(ms: BoardClock().nowMs())) - offset * 86_400)
-        let runner = ActionRunner(replica: runtime.journalEngine, registry: SyncSchema.registry, zone: zone)
         let body = offset == 120 ? longSource
           : offset == 240 ? "I copied this into today's page:\n\(copied)"
           : "A quiet evening, a short walk, and a page before bed."
         let document = PageDocument(body: body, source: offset == 120 ? "spoken" : "typed")
-        let result = try runner.run(SavePage(day: today.adding(days: -offset), document: document, retiring: ["placeholder", "scales"]))
+        let result = try runtime.journalRunner(daysAgo: offset).run(SavePage(day: today.adding(days: -offset), document: document, typedOver: PageDocument()))
         guard result.refusal == nil else { throw JournalEchoFailure.unavailable }
       }
       model.refresh()

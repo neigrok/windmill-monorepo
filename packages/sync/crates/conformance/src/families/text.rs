@@ -7,8 +7,8 @@ use sync_core::record::Text;
 use sync_core::seq::Seq;
 use sync_core::text::diff3::Diff3;
 use sync_core::text::merge::MergedText;
-use sync_core::text::script::{EditScript, ScriptWork};
-use sync_core::text::tokens::Tokens;
+use sync_core::text::script::EditScript;
+use sync_core::text::tokens::{Tokens, Words};
 
 use crate::corpus::CorpusFile;
 use crate::errors::CorpusError;
@@ -32,7 +32,7 @@ pub fn tokens(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError> 
     Ok(answers)
 }
 
-// text/script: the edit script from a's tokens to b's.
+// text/script: the edit script from a's words to b's.
 pub fn scripts(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError> {
     let mut answers = Vec::new();
     for vector in file.vectors()? {
@@ -43,15 +43,13 @@ pub fn scripts(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError>
             return Err(file.malformed(vector, "a and b are not strings"));
         };
 
-        let from = Tokens::new(a);
-        let to = Tokens::new(b);
-        let work = ScriptWork::new(&from, &to)
-            .map_err(|_| file.malformed(vector, "the script is over MERGE_WORK_CELLS"))?;
-        let script = EditScript::new(work);
-        let steps = script.steps().map(|step| {
+        let from = Words::new(a);
+        let to = Words::new(b);
+        let script = EditScript::new(from.words(), to.words());
+        let steps = script.steps().iter().map(|step| {
             let op = Json::String(step.op().name().into());
-            let token = Json::String(step.token().text().into());
-            Json::Array(Box::new([op, token]))
+            let word = Json::String(step.word().into());
+            Json::Array(Box::new([op, word]))
         });
 
         let members = BTreeMap::from([(Box::from("script"), Json::Array(steps.collect()))]);
@@ -73,7 +71,7 @@ pub fn diff3(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError> {
             return Err(file.malformed(vector, "base, head and mine are not strings"));
         };
 
-        let diff3 = Diff3::new(&Tokens::new(base), &Tokens::new(head), &Tokens::new(mine));
+        let diff3 = Diff3::new(base, head, mine);
 
         let members = BTreeMap::from([
             (Box::from("text"), Json::String(diff3.text().into())),

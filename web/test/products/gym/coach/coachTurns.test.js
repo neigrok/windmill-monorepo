@@ -6,7 +6,7 @@ register('../../../jsxLoader.mjs', import.meta.url);
 
 const { GymProduct } = await import('../../../../../packages/api-contract/sync/reference/gym/product.js');
 const { Id } = await import('../../../../src/platform/domain-kit/entities.js');
-const { registry } = await import('../../../../src/platform/sync/schema.js');
+const { registry } = await import('../../../../src/products/gym/registry.js');
 const { CoachMessage, CoachThread } = await import('../../../../src/products/gym/domain/coach/conversation.js');
 const { BeginRound, EndTurn, ForgetRunningTurn, Mark, OpenTurn, PictureCopy, StreamTurnText } = await import('../../../../src/products/gym/domain/coach/turn.js');
 const { Routine, RoutineEntry, RoutineValue, SetTarget } = await import('../../../../src/products/gym/domain/routines.js');

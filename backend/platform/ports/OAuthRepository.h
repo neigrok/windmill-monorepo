@@ -38,11 +38,12 @@ struct StoredToken {
   std::uint64_t accountGeneration = 0;
 };
 
-// An access token as it acts: the token as issued, and the id of its grant, the consent it acts under, which outlives
-// every rotation of the grant's tokens. No id for a token no consent row stands behind, as one issued before they were
-// kept.
+// An access token as it acts: the token as issued, the name its client registered, and the id of its grant, the consent
+// it acts under, which outlives every rotation of the grant's tokens. A client that gave no name, or whose row is gone,
+// has the empty one. No id for a token no consent row stands behind, as one issued before they were kept.
 struct AccessToken {
   StoredToken token;
+  std::string clientName;
   std::optional<std::string> grantId;
 };
 
@@ -63,13 +64,16 @@ struct RefreshRotation {
   UnixMs spentMs = 0;                // when the tombstone was stamped; only meaningful for reused
 };
 
-// A client the user has authorized; granted/last-used/scope are stable across token rotation.
+// A client the user has authorized; granted/last-used/scope are stable across token rotation. `resources` are the
+// audiences its unspent tokens are bound to, each once: several for a client that signed in to several servers under one
+// id, none for one whose sign-in ran out.
 struct GrantView {
   std::string clientId;
   std::string clientName;
   UnixMs grantedMs = 0;
   UnixMs lastUsedMs = 0;
   std::string scope;
+  std::vector<std::string> resources;
 };
 
 // Digests, not secrets, are the keys throughout.

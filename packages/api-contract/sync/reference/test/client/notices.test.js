@@ -6,12 +6,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { Device, freshMeta } from '../../client/replica.js';
 import { decodesAsNotice, dismiss, noticesInScope, noticesOfProduct, unreadNotices } from '../../client/refusal.js';
-import { composeRegistry } from '../../core/composition.js';
-import { Registry } from '../../core/registry.js';
 import { pull } from '../../server/pull.js';
 import { push } from '../../server/push.js';
 import { ServerState } from '../../server/state.js';
-import { overlayScope, product, productScope, registry, row, serverState, st, treeScope } from '../../vectors/fixtures.js';
+import { overlayScope, product, productRegistry, productScope, registry, row, serverState, st, treeScope } from '../../vectors/fixtures.js';
 import { runSteps, settle } from '../../vectors/steps.js';
 
 const REPLICA = 'rp_00000000000000000000000000000001';
@@ -68,19 +66,12 @@ test('a dismissed notice is not read, and an orphan\'s refusal folding content i
   assert.deepEqual(after, new Device(fold.expect.device).activeReplica.notices);
 });
 
-test('in the composition a product reads the notices of its own scopes, its trees and overlays among them, and no other product\'s', () => {
-  const manifest = JSON.parse(readFileSync(new URL('../../../composition.json', import.meta.url), 'utf8'));
-  const documents = Object.fromEntries(manifest.registries.map((file) => [file, JSON.parse(readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8'))]));
-  const composed = new Registry(composeRegistry(manifest, documents));
+test('a product reads the notices of its own scopes, its trees and overlays among them', () => {
   const notice = (n, scope) => ({ id: `notice:g${n}/0`, scope, code: 'scope-dead', content: { d: [] }, at: 5000 });
   const replica = new Device(settle({ active: REPLICA, replicas: [{ meta: freshMeta(REPLICA, 'bound', 'A'), notices: [
-    notice(1, 'self/gym'), notice(2, 'tree/t_0000000000000001'), notice(3, 'self/journal'), notice(4, 'self/overlay/t_0000000000000001'), notice(5, 'self/roadmap'),
+    notice(1, 'self/roadmap'), notice(2, 'tree/t_0000000000000001'), notice(3, 'self/overlay/t_0000000000000001'),
   ] }] })).activeReplica;
-  assert.deepEqual(Object.fromEntries(['roadmap', 'gym', 'journal'].map((name) => [name, noticesOfProduct(replica, composed, name).map(({ id }) => id)])), {
-    roadmap: ['notice:g2/0', 'notice:g4/0', 'notice:g5/0'],
-    gym: ['notice:g1/0'],
-    journal: ['notice:g3/0'],
-  });
+  assert.deepEqual(noticesOfProduct(replica, productRegistry('roadmap'), 'roadmap').map(({ id }) => id), ['notice:g1/0', 'notice:g2/0', 'notice:g3/0']);
 });
 
 test('each folded dependent names the scope it was committed in, and a scope reads the dependents committed in it', () => {
@@ -122,21 +113,19 @@ test('a stored notice that does not decode, a scope of no product the registry d
 // Every notice a vector's run writes, the ones it carries from its input aside, decodes under the registry the vector runs
 // under: the decoder never hides a notice the engine itself writes.
 test('every notice a corpus run writes decodes', () => {
-  const registryOf = (file) => {
-    const product = ['roadmap', 'gym', 'journal'].find((name) => file.startsWith(`${name}/`));
-    return product ? new Registry(JSON.parse(readFileSync(new URL(`../../../${product}.registry.json`, import.meta.url), 'utf8'))) : registry;
-  };
-  const files = readdirSync(new URL('../../../corpus/', import.meta.url), { recursive: true }).filter((file) => file.endsWith('.json'));
+  const corpora = [[registry, 'sync'], ...['gym', 'journal', 'roadmap'].map((name) => [productRegistry(name), `${name}/sync`])];
+  const files = corpora.flatMap(([read, folder]) => readdirSync(new URL(`../../../../${folder}/corpus/`, import.meta.url), { recursive: true })
+    .filter((file) => file.endsWith('.json')).map((file) => ({ read, path: `${folder}/corpus/${file}` })));
   const written = [], hidden = [];
-  for (const file of files) {
-    const vectors = [JSON.parse(readFileSync(new URL(`../../../corpus/${file}`, import.meta.url), 'utf8'))].flat();
+  for (const { read, path } of files) {
+    const vectors = [JSON.parse(readFileSync(new URL(`../../../../${path}`, import.meta.url), 'utf8'))].flat();
     for (const vector of vectors) {
       const stored = (device) => (device?.replicas ?? []).flatMap((replica) => replica.notices ?? []);
       const given = new Set(stored(vector?.input?.device).map((notice) => JSON.stringify(notice)));
       for (const notice of stored(vector?.expect?.device)) {
         if (given.has(JSON.stringify(notice))) continue;
         written.push(notice.id);
-        if (!decodesAsNotice(notice, registryOf(file))) hidden.push(`${file} · ${vector.name} · ${notice.id}`);
+        if (!decodesAsNotice(notice, read)) hidden.push(`${path} · ${vector.name} · ${notice.id}`);
       }
     }
   }

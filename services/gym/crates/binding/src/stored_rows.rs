@@ -234,14 +234,8 @@ impl StoredRows {
     pub fn open_workouts(&self) -> Result<Vec<LoggedWorkout>, CodecError> {
         let mut workouts = self.records::<Workout>()?;
         workouts.retain(Workout::is_open);
-        let sets = self.records::<LoggedSet>()?;
 
-        let logged = workouts.into_iter().map(|workout| {
-            let own_sets = sets.iter().filter(|set| set.workout() == workout.id());
-            let own_sets = own_sets.cloned().collect();
-            LoggedWorkout::new(workout, own_sets)
-        });
-        Ok(logged.collect())
+        Ok(LoggedWorkout::all(workouts, self.records()?))
     }
 
     pub fn finished_workouts(&self) -> Result<Vec<Workout>, CodecError> {

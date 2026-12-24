@@ -104,7 +104,7 @@ import WindmillPlatform
     let telemetry: TelemetryRecorder
     let cache: CoachDraftStore
     let connectivity: SwitchedConnectivity
-    let transport: JournalModelTransport
+    let transport: ModelBackend
     let installation: InstallationMemoryStore
     var coach: GymCoach { gym.coach! }
   }
@@ -114,7 +114,7 @@ import WindmillPlatform
   // on unless `services` says otherwise, and the account is as far to Windmill One as `reach` says.
   func phone(seat: String, services: AiServicesModel = .answered(on: [.coach]),
              reach: @escaping @MainActor () -> WindmillOneReach = { .without }) async throws -> Phone {
-    let telemetry = TelemetryRecorder(), transport = JournalModelTransport(), connectivity = SwitchedConnectivity()
+    let telemetry = TelemetryRecorder(), transport = ModelBackend(), connectivity = SwitchedConnectivity()
     let credentials = InstallationMemoryStore(String(repeating: "a", count: 43))
     let installation = AiInstallation(baseURL: URL(string: "https://gym.invalid"), credentials: credentials, telemetry: telemetry)
     let cache = CoachDraftStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)), binding = GymBinding()
@@ -123,15 +123,15 @@ import WindmillPlatform
                                               installation: installation, gymBinding: binding)
     if seat == "bound" {
       let identity = transport.identity(email: "turns@example.com")
-      _ = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
+      _ = try await runtime.replicas.signIn(account: identity.account, token: identity.token)
       await runtime.gymEngine.start()
-      try await settle { (try? runtime.runner.read(Gym.scope) { try $0.firstPullComplete() }) == true }
+      try await settle { (try? runtime.gymRunner.read(Gym.scope) { try $0.firstPullComplete() }) == true }
     }
     let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [CoachTestProtocol.self]
     CoachTestProtocol.state.withLock { $0 = .init(reply: .http(404, #"{"error":"not found","code":"not-found"}"#)) }
     let rest = GymRESTClient(runtime: runtime, telemetry: telemetry, session: URLSession(configuration: config))
     let service = ScriptedService()
-    let gym = GymModel(runner: runtime.runner, aiServices: services, runtime: runtime, telemetry: telemetry, rest: rest,
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: services, runtime: runtime, telemetry: telemetry, rest: rest,
                        coach: { try GymCoach.make(gym: $0, runtime: $1, transport: service, reach: reach) })
     for (id, name) in [("rt_00000001", "Push A"), ("rt_00000002", "Pull A")] {
       var routine = Draft(new: Routine(id: ID(RecordID(id)), name: name, entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
@@ -271,7 +271,7 @@ import WindmillPlatform
     #expect(try phone.gym.runner.read(Gym.scope) { try $0.device(GymDomain.Mark.turnKey) } == nil)
     let pass = try #require(phone.service.requests.first { $0.path == "/v1/ai/passes" })
     let account = try #require(try phone.runtime.account())
-    let token = try #require(phone.runtime.gymEngine.tokens.token(for: account))
+    let token = try #require(phone.runtime.replicas.tokens.token(for: account))
     #expect(pass.headers["Authorization"] == "Bearer " + token.value && pass.headers["X-Windmill-Installation"] == String(repeating: "a", count: 43))
     let rounds = phone.service.asked
     #expect(rounds.count == 2)
@@ -393,7 +393,7 @@ import WindmillPlatform
     let engine = phone.runtime.gymEngine, source = try #require(phone.conversation.owner)
     let identity = phone.transport.identity(email: "signed-out-start@example.com")
     phone.runtime.gymBinding.adoption?.owe(from: source, to: identity.account)
-    let session = try await engine.signIn(account: identity.account, token: identity.token)
+    let session = try await phone.runtime.replicas.signIn(account: identity.account, token: identity.token)
     if !session.isComplete { try await session.complete(["gym": .add]) }
     await engine.flushOnLeave()
 
@@ -556,7 +556,7 @@ import WindmillPlatform
     let session = phone.gym.runner.mint(Session.self)
     _ = phone.gym.run(ImportSession(id: session, startedAt: Instant(ms: 1_790_420_000_000), finishedAt: Instant(ms: 1_790_423_000_000),
       sets: [ImportedSet(id: ID("share-set"), exerciseId: ID("bench-press"), weightKg: 80, reps: 5, completedAt: Instant(ms: 1_790_421_000_000))]))
-    let door = "/v1/gym/sessions/\(session.description)/share"
+    let door = "/gym/v1/sessions/\(session.description)/share"
     CoachTestProtocol.state.withLock { $0.replies[door] = .http(200, #"{"token":"tok","expiresAt":1790500000000}"#) }
     phone.service.rounds = [.events(try asks([("share_session", ["sessionId": .string(session.description)])])), .events(try said("Here is the link."))]
     try await send(phone, "Share my last workout")
@@ -576,13 +576,13 @@ import WindmillPlatform
     let session = phone.gym.runner.mint(Session.self)
     _ = phone.gym.run(ImportSession(id: session, startedAt: Instant(ms: 1_790_420_000_000), finishedAt: Instant(ms: 1_790_423_000_000),
       sets: [ImportedSet(id: ID("share-set"), exerciseId: ID("bench-press"), weightKg: 80, reps: 5, completedAt: Instant(ms: 1_790_421_000_000))]))
-    CoachTestProtocol.state.withLock { $0.replies["/v1/gym/sessions/\(session.description)/share"] = .http(200, #"{"token":5}"#) }
+    CoachTestProtocol.state.withLock { $0.replies["/gym/v1/sessions/\(session.description)/share"] = .http(200, #"{"token":5}"#) }
     phone.service.rounds = [.events(try asks([("share_session", ["sessionId": .string(session.description)])])), .events(try said("No link this time."))]
     try await send(phone, "Share my last workout")
     let answer = try #require(try messages(phone).last)
     #expect(answer.state == .completed && answer.calls.last?.name == "share_session" && answer.calls.last?.outcome == .refused(.refused))
     #expect(events(phone, "client_error") == [["operation": "gym_rest", "failure_kind": "decode"]])
-    #expect(events(phone, "api_request_failed") == [["method": "POST", "route": "/v1/gym", "operation": "gym_rest", "failure_kind": "decode"]])
+    #expect(events(phone, "api_request_failed") == [["method": "POST", "route": "/gym/v1", "operation": "gym_rest", "failure_kind": "decode"]])
   }
 
   // A refusal before the first round withdraws the turn: the question and its picture return to the field, no message or
@@ -897,15 +897,13 @@ import WindmillPlatform
     let thread = try #require(phone.conversation.thread)
     let other = try GymModelTests().runtime(transport: phone.transport, drivesLoops: true)
     let identity = phone.transport.identity(email: "turns@example.com")
-    _ = try await other.gymEngine.signIn(account: identity.account, token: identity.token)
+    _ = try await other.replicas.signIn(account: identity.account, token: identity.token)
     await other.gymEngine.start()
-    try await settle { (try? other.runner.read(Gym.scope) { try $0.repository(CoachThread.self).find(thread, in: .drawn) != nil }) == true }
+    try await settle { (try? other.gymRunner.read(Gym.scope) { try $0.repository(CoachThread.self).find(thread, in: .drawn) != nil }) == true }
     let pushed = ID<CoachMessage>(RecordID("otherPhoneAnswer"))
-    let replica = try other.runner.read(Gym.scope) { $0.replica }
+    let replica = try other.gymRunner.read(Gym.scope) { $0.replica }
     phone.transport.state.withLock {
-      $0.server = ModelServer(registry: SyncSchema.registry, rules: ComposedServerRules(registry: SyncSchema.registry, products: [
-        "gym": ServerBeforeShapes(), "journal": JournalServerRules(), "roadmap": RoadmapServerRules(),
-      ]), state: $0.server.state)
+      $0.gym = ModelServer(registry: Gym.registry, rules: ServerBeforeShapes(), state: $0.gym.state)
     }
     _ = try other.gymEngine.commit(Gym.scope) { _ in
       (Gesture(changes: [Change.create(Gym.Types.message, id: .given(pushed.record), [
@@ -919,7 +917,7 @@ import WindmillPlatform
       return phone.conversation.messages.contains { $0.id == pushed }
     }
     phone.transport.state.withLock {
-      $0.server = ModelServer(registry: SyncSchema.registry, rules: ComposedServerRules.windmill(registry: SyncSchema.registry), state: $0.server.state)
+      $0.gym = ModelServer(registry: Gym.registry, rules: GymServerRules(), state: $0.gym.state)
     }
     #expect(phone.conversation.messages.map(\.text) == ["First question", "First answer.", "From the other phone."])
     let drawn = phone.conversation.messages.last.map { [$0.calls.count, $0.receipt == nil ? 0 : 1] }
@@ -940,8 +938,8 @@ import WindmillPlatform
   // Coach §4.5, the writer rule: another device never writes a running turn it did not open, and its text commits land
   // only from the replica named on the message.
   @Test func anotherDeviceNeverWritesARunningTurn() throws {
-    let a = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: "coach-owner",
-                    rules: ComposedServerRules.windmill(registry: SyncSchema.registry), deviceHooks: DeviceHooks(commandResultWrites: AppRuntime.commandResultWrites))
+    let a = Harness(holdRemovals: false, registry: Gym.registry, start: Instant(ms: 1_790_424_000_000), account: "coach-owner",
+                    rules: GymServerRules(), deviceHooks: AppRuntime.deviceHooks)
     let turn = try #require(committed(try a.runner.run(GymDomain.OpenTurn(question: "Still here?"))))
     #expect(committed(try a.runner.run(StreamTurnText(message: turn.coach, text: "On"))) != nil)
     let b = a.device()
@@ -1167,7 +1165,7 @@ import WindmillPlatform
     let answer = try messages(phone).last.map { [$0.state.rawValue, $0.text] }
     #expect(answer == ["completed", "Answer."])
     let pass = try #require(phone.service.requests.first { $0.path == "/v1/ai/passes" })
-    let token = try #require(try phone.runtime.account().flatMap { phone.runtime.gymEngine.tokens.token(for: $0) })
+    let token = try #require(try phone.runtime.account().flatMap { phone.runtime.replicas.tokens.token(for: $0) })
     #expect(pass.headers["Authorization"] == "Bearer " + token.value && pass.headers["X-Windmill-Installation"] == nil)
     #expect(events(phone, "client_error").isEmpty)
   }
@@ -1178,7 +1176,7 @@ import WindmillPlatform
     let phone = try await phone(seat: "bound")
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
     let account = try #require(try phone.runtime.account())
-    try phone.runtime.gymEngine.tokens.delete(for: account)
+    try phone.runtime.replicas.tokens.delete(for: account)
     phone.service.rounds = [.events(try said("Answer."))]
     let turn = await phone.coach.send("Question", picture: nil, thread: nil) { _ in }
     let error = phone.coach.error
@@ -1223,7 +1221,7 @@ import WindmillPlatform
     try await send(phone, "Is Push A still doing anything?")
     try await send(phone, "And Pull A?")
     let account = try #require(try phone.runtime.account())
-    let token = try #require(phone.runtime.gymEngine.tokens.token(for: account))
+    let token = try #require(phone.runtime.replicas.tokens.token(for: account))
     let written = ["Is Push A still doing anything?", "And Pull A?", "Bench goes up", "Push A", "Pull A", "Shoulder", "Close grip",
                    "Heavier.", "turns@example.com", token.value, String(repeating: "a", count: 43)]
     let told = phone.telemetry.entries.withLock { $0 }.flatMap { [$0.name] + $0.properties.keys + $0.properties.values }

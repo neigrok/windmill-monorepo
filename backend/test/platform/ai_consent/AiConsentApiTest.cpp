@@ -6,8 +6,6 @@
 #include "test/platform/ai_consent/FakeAiConsent.h"
 #include "test/testing.h"
 
-#include <functional>
-#include <map>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -18,17 +16,10 @@ using namespace wm::fake;
 
 namespace {
 
-// Every account that turned the watched feature on, in order.
-struct TurnedOn : AiConsentWatcher {
-  std::vector<std::string> accounts;
-  void turnedOn(const UserId& account) override { accounts.push_back(account.str()); }
-};
-
 // Answers no read: the store is down.
 struct UnreadableConsent : AiConsentRepository {
   AiConsent load(const UserId&) override { throw std::runtime_error("ai_consent is unreachable"); }
   bool save(const UserId&, AiFeature, const FeatureAnswer&, UnixMs) override { return false; }
-  std::vector<UserId> turnedOnSince(AiFeature, UnixMs) override { return {}; }
 };
 
 // The door over a signed-in session `valid-account`, the answers in memory and a clock at 1,800,000,000,000.
@@ -38,18 +29,10 @@ struct ConsentHarness {
   FakeTokens tokens;
   FakeClock clock;
   FakeAccountFootprint footprint;
-  FakeSessionRevocations revocations;
   std::shared_ptr<AuthService> auth =
-      std::make_shared<AuthService>(accounts, email, tokens, clock, footprint, revocations, "https://windmill.works");
+      std::make_shared<AuthService>(accounts, email, tokens, clock, footprint, "https://windmill.works");
   std::shared_ptr<FakeAiConsent> consent = std::make_shared<FakeAiConsent>();
-  TurnedOn echoes;
-  TurnedOn talk;
-  AiConsentApi api{auth, consent,
-                   std::make_shared<AnswerAiFeature>(
-                       *consent,
-                       std::map<AiFeature, std::reference_wrapper<AiConsentWatcher>>{{AiFeature::echoes, echoes},
-                                                                                       {AiFeature::talk, talk}},
-                       clock)};
+  AiConsentApi api{auth, consent, std::make_shared<AnswerAiFeature>(*consent, clock)};
   wm::test::DrogonLoopback::Connection wire;
   std::vector<WriteCompletion> lines;
 
@@ -106,7 +89,7 @@ struct ConsentHarness {
 
 }
 
-TEST(ai_services_door_keeps_the_last_answer_given_and_wakes_echoes_only_when_turned_on) {
+TEST(ai_services_door_keeps_the_last_answer_given) {
   ConsentHarness harness;
   const std::string session = "Authorization: Bearer valid-account\r\n";
 
@@ -131,9 +114,6 @@ TEST(ai_services_door_keeps_the_last_answer_given_and_wakes_echoes_only_when_tur
                                         R"("echoes":{"answer":"on","answeredAt":1799999996000},"talk":{"answer":"on","answeredAt":1800000000000}})"));
   CHECK_EQ(answered, aheadOfTheClock);
 
-  CHECK_EQ(harness.echoes.accounts, (std::vector<std::string>{"55555555-5555-4555-8555-555555555555",
-                                                               "55555555-5555-4555-8555-555555555555"}));
-  CHECK_EQ(harness.talk.accounts, std::vector<std::string>{"55555555-5555-4555-8555-555555555555"});
   CHECK_EQ(harness.written(), std::string("ai.consent.answer ok echoes on\n"
                                           "ai.consent.answer unchanged echoes off\n"
                                           "ai.consent.answer ok echoes off\n"
@@ -177,7 +157,6 @@ TEST(ai_services_door_refuses_a_signed_out_caller_an_unknown_feature_and_an_answ
   }));
 
   CHECK(harness.consent->rows.empty());
-  CHECK(harness.echoes.accounts.empty());
   CHECK_EQ(harness.written(), std::string("ai.consent.answer unauthenticated - -\n"
                                           "ai.consent.answer unknown-feature - -\n"
                                           "ai.consent.answer malformed - -\n"

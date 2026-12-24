@@ -6,7 +6,7 @@ import { GymProduct } from '../../../../../packages/api-contract/sync/reference/
 import { Refusal } from '../../../../../packages/api-contract/sync/reference/server/admit.js';
 import { Id } from '../../../../src/platform/domain-kit/entities.js';
 import { CONSTANTS } from '../../../../../packages/api-contract/sync/reference/core/constants.js';
-import { registry } from '../../../../src/platform/sync/schema.js';
+import { registry } from '../../../../src/products/gym/registry.js';
 import { Bodyweight, DeleteWeighIn, WeighIn, WeighInValue } from '../../../../src/products/gym/domain/bodyweight.js';
 import { GymRefusals, refusalForm } from '../../../../src/products/gym/domain/gymRules.js';
 import { Harness } from '../../../platform/domain-kit/harness.js';

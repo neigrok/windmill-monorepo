@@ -50,6 +50,8 @@ final class NewRoadmapDraft: Identifiable {
   private(set) var named: String?
   // Why the file chosen last was not read.
   private(set) var unread: Unread?
+  // Discard draft? stands over the sheet, asked as a door outside the app would close it.
+  var asksDiscard = false
 
   init(in room: RoadmapModel) {
     self.room = room
@@ -65,6 +67,9 @@ final class NewRoadmapDraft: Identifiable {
   var planting: RoadmapPlan.Planting? {
     (read?.plan ?? RoadmapPlan(reading: "", over: Self.genesis)).planting(named: name == named ? "" : name)
   }
+
+  // A name typed or a plan read back.
+  var holdsWords: Bool { read != nil || !RoadmapModel.name(typed: name).isEmpty }
 
   // Create needs a name: the field's, or a plan's own.
   var creates: Bool { planting != nil }
@@ -166,6 +171,18 @@ final class NewRoadmapDraft: Identifiable {
   func cancel() {
     room.newRoadmap = nil
     room.telemetry.event("roadmap_board_create", properties: ["step": "cancel", "door": door])
+  }
+
+  // A door outside the app, which is not the person's Cancel, would close the sheet: what it holds is asked about first.
+  func sendAway() {
+    guard holdsWords else { return cancel() }
+    asksDiscard = true
+  }
+
+  // Discard, the question's one answer: the sheet goes, and a link that waited on its words is followed.
+  func discard() {
+    cancel()
+    room.links?.followPending(in: room)
   }
 
   // Create: a blank roadmap starts with one step, named as the roadmap and in the first kind's colour, as the web's birth

@@ -35,22 +35,20 @@ import WindmillPlatform
   final class Applied { var values: [Bool] = [] }
 
   // The room as the app builds it over the rig's store, inside an app showing the journal room where `inApp`, and a driver
-  // over the rig's parts in the room, whose hold on the screen's sleep is the app's one. A `draft` stands in the store as
-  // the editor's typing that a process ended before saving, which the room opens with. The phone's answers are `services`,
+  // over the rig's parts in the room, whose hold on the screen's sleep is the app's one. The phone's answers are `services`,
   // Talk and Echoes past their asks unless a test says otherwise; the app reads them from the phone's preferences. The app's
   // App Store and subscription read are its own unless a test plays them.
   func room(at start: Int64 = 1_790_856_000_000, inApp: Bool = false, page: PageDocument? = PageDocument(body: "Up early.\n"),
-            mark: TalkMark? = nil, draft: String? = nil, services: AiServicesModel = .answered(on: [.talk, .echoes]),
+            mark: TalkMark? = nil, services: AiServicesModel = .answered(on: [.talk, .echoes]),
             subscriptionStore: (any SubscriptionStore)? = nil, subscriptionTransport: (any SubscriptionTransport)? = nil) throws -> Room {
     let preferences = UserDefaults(suiteName: UUID().uuidString)!
     preferences.set(services.copy.json.jcsText, forKey: AiServicesModel.key)
     let rig = try TalkDriverTests().rig(at: start, page: page, mark: mark, preferences: preferences, services: services)
-    if let draft { _ = try rig.inspect.run(PreserveEditorDraft(day: rig.today, document: PageDocument(body: draft))) }
     let reads = InterleavedReplica(rig.engine.replica)
-    let runner = ActionRunner(replica: reads, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    let runner = ActionRunner(replica: reads, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0))
     let told = TelemetryLog()
     let app = inApp
-      ? try AppModel(runner: runner, preferences: preferences, telemetry: told, subscriptionStore: subscriptionStore,
+      ? try AppModel.overRooms(journal: runner, preferences: preferences, telemetry: told, subscriptionStore: subscriptionStore,
                      subscriptionTransport: subscriptionTransport)
       : nil
     app?.selectedRoom = .journal
@@ -335,7 +333,7 @@ import WindmillPlatform
     let relaunched = try JournalModel(runner: room.model.runner, preferences: room.model.preferences, aiServices: room.model.aiServices)
     #expect(relaunched.readFailed && relaunched.pageNeverRead && !relaunched.editorEditable && !relaunched.writable)
     relaunched.type("Home by six.")
-    relaunched.background()
+    relaunched.done()
     #expect(!relaunched.dirty)
     Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river.", "the page after a relaunch over the store still unreadable")
 
@@ -345,7 +343,7 @@ import WindmillPlatform
     Self.same(room.model.document.body, "Up early.\n\nWalked to the river.", "the editor's page once a read succeeded")
   }
 
-  // The day turns while the store stays unreadable after a take, and the app leaves the foreground: nothing is saved, so
+  // The day turns while the store stays unreadable after a take, and the writing is done: nothing is saved, so
   // no Try again stands under the room's line, and once a read succeeds the editor holds the new day's page, with no page
   // written for it.
   @Test func aDayThatTurnsWhileTheStoreStaysUnreadableWritesNoPage() async throws {
@@ -366,7 +364,7 @@ import WindmillPlatform
     let oldDay = room.model.editorDay
 
     room.rig.time.move(to: 1_790_856_000_000 + 13 * 3_600_000)
-    room.model.background()
+    room.model.done()
     room.model.refresh()
     #expect(!room.model.dirty && room.model.error == "Your words are saved. To write, close Windmill and open it again.")
 
@@ -479,7 +477,7 @@ import WindmillPlatform
   @Test func aCleanRoomsPressSavesNothingOverAPageChangedElsewhere() async throws {
     let room = try room()
     room.rig.subscription.windmillOne = false
-    _ = try room.rig.inspect.run(SaveWords(day: room.rig.today, body: "Up early.\nWritten on the web.", retiring: []))
+    try room.rig.inspect.write(body: "Up early.\nWritten on the web.", on: room.rig.today)
     Self.same(room.model.document.body, "Up early.\n", "the editor's page before the press")
     await room.driver.press()?.value
     try await TalkDriverTests.waitUntil { !room.model.talkHolds }
@@ -630,7 +628,7 @@ import WindmillPlatform
     let socket = try await listening(room)
     socket.say(try Contract.turn(1, "Walked to the river."))
     try await TalkDriverTests.waitUntil { (try? room.rig.stored().text) == "Up early.\n\nWalked to the river." }
-    _ = try room.rig.inspect.run(SaveWords(day: room.rig.today, body: "Up early. Rang home.\n\nWalked to the river.", retiring: []))
+    try room.rig.inspect.write(body: "Up early. Rang home.\n\nWalked to the river.", on: room.rig.today)
     room.model.refresh()
     #expect(room.model.talkHolds)
     Self.same(room.model.drawnToday.text, "Up early.\n\nWalked to the river.", "the page drawn is what Talk shows")
@@ -646,20 +644,17 @@ import WindmillPlatform
     #expect(overwritten, "the take's next save writes from the head it found")
   }
 
-  // The account answers a claim while a take writes after its words: they join the account's page, which this phone had not
-  // shown, and the take's later turns go on in it.
-  @Test func aClaimAnsweredDuringATakeLosesNoneOfTheAccountsWords() async throws {
-    let room = try room(page: PageDocument(body: "Account words."))
+  // Another device writes on today's page while a take does: the service joins the two, and the take's later turns go on in
+  // the page they made.
+  @Test func wordsOfAnotherDeviceThatJoinThePageDuringATakeStay() async throws {
+    let room = try room()
+    let laptop = room.rig.engine.device()
     room.rig.engine.sync()
-    let written = PendingClaim(day: room.rig.today, claimId: "early-words", document: PageDocument(body: "Early words."), retirements: [:])
-    let claim = try ClaimPageCommand(day: room.rig.today, document: written.latest, claimId: written.claimId)
-    _ = try room.rig.engine.replica.commit(Journal.scope, Gesture(changes: [], command: Command(name: ClaimPageCommand.name,
-      args: .object(JSON.Object(uniqueKeysWithValues: claim.args.map { ($0.key, $0.value) }))), local: [DeviceWrite(key: written.key, value: written.json)]))
-    room.model.refresh()
 
     let socket = try await listening(room)
     socket.say(try Contract.turn(1, "Walked to the river."))
-    try await TalkDriverTests.waitUntil { (try? room.rig.stored().text) == "Early words.\n\nWalked to the river." }
+    try await TalkDriverTests.waitUntil { (try? room.rig.stored().text) == "Up early.\n\nWalked to the river." }
+    try ActionRunner(replica: laptop.replica, registry: Journal.registry, zone: room.rig.zone).write(body: "Slept well.\nUp early.\n", on: room.rig.today)
     room.rig.engine.sync(); room.model.refresh()
     socket.say(try Contract.turn(2, "Then soup."))
     try await TalkDriverTests.waitUntil { (try? room.rig.stored().text)?.hasSuffix("Then soup.") == true }
@@ -667,9 +662,9 @@ import WindmillPlatform
     socket.say(try Contract.last("completed", "Walked to the river. Then soup."))
     try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
 
-    room.model.refresh()
-    let joined = "Account words.\n\nEarly words.\n\nWalked to the river. Then soup."
-    Self.same(try room.rig.stored().text, joined, "the account's words, then this phone's")
+    room.rig.engine.sync(); room.model.refresh()
+    let joined = "Slept well.\nUp early.\n\nWalked to the river. Then soup."
+    Self.same(try room.rig.stored().text, joined, "the page the two made")
     Self.same(room.model.document.body, joined, "the editor's page once given back")
   }
 
@@ -883,7 +878,7 @@ import WindmillPlatform
       room.model.saveTask?.cancel()
     }
     #expect(!room.model.inkVisible && room.model.room?.state.placeholder == "retired")
-    #expect(try room.rig.inspect.read(Journal.scope, JournalRoom.init).state.placeholder == "retired")
+    #expect(try room.rig.inspect.read(Journal.scope) { try JournalRoom($0, refused: []) }.state.placeholder == "retired")
     if talking {
       room.driver.end()
       try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
@@ -907,7 +902,7 @@ import WindmillPlatform
     try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
     #expect(room.driver.ended?.started == false && room.driver.ended?.end.cause == .dayEnd)
     #expect(room.model.inkVisible && room.model.showPlaceholder && room.model.room?.state.placeholder == "pending")
-    #expect(try room.rig.inspect.read(Journal.scope, JournalRoom.init).state.placeholder == "pending")
+    #expect(try room.rig.inspect.read(Journal.scope) { try JournalRoom($0, refused: []) }.state.placeholder == "pending")
     let inkTold = room.told.all.filter { if case .event(_, let properties) = $0 { return properties["screen"] == "ink_notes" }; return false }
     #expect(inkTold == [.event("first_run_screen_viewed", ["screen": "ink_notes"])])
   }
@@ -994,7 +989,7 @@ import WindmillPlatform
     try await take(room)
     #expect(room.model.drawnToday.lit == NSRange(location: 11, length: 20))
 
-    _ = try room.rig.inspect.run(SaveWords(day: room.rig.today, body: "Up early. Rang home after.\n\nWalked to the river.", retiring: []))
+    try room.rig.inspect.write(body: "Up early. Rang home after.\n\nWalked to the river.", on: room.rig.today)
     room.model.refresh()
     #expect(room.model.drawnToday.lit == nil)
     Self.same(room.model.document.body, "Up early. Rang home after.\n\nWalked to the river.", "the editor's page after the change")
@@ -1092,7 +1087,7 @@ import WindmillPlatform
   @Test func aPressTheFullPageEndsAfterATakeSaysThePageIsFull() async throws {
     let room = try room()
     try await take(room)
-    _ = try room.rig.inspect.run(SaveWords(day: room.rig.today, body: String(repeating: "z", count: JournalRules.body.max - 2), retiring: []))
+    try room.rig.inspect.write(body: String(repeating: "z", count: JournalRules.body.max - 2), on: room.rig.today)
     room.model.refresh()
     await room.driver.press()?.value
     try await TalkDriverTests.waitUntil { !room.model.talkHolds }
@@ -1272,13 +1267,12 @@ import WindmillPlatform
   // MARK: - A recovery
 
   // The room as a process that ended during a take leaves it: today's page with the session's words as they arrived and
-  // the take's mark standing, and the editor's draft where a `draft` was typed and not yet saved; the journal's scope
-  // pulled whole where `whole`.
-  func marked(inApp: Bool = false, whole: Bool = true, draft: String? = nil) throws -> Room {
+  // the take's mark standing; the journal's scope pulled whole where `whole`.
+  func marked(inApp: Bool = false, whole: Bool = true) throws -> Room {
     let page = "Up early.\n\nWalked to"
     let mark = TalkMark(day: "2026-10-01", bytesBefore: 9, pageDigest: TalkMark.digest(of: page),
                         sessions: [TalkMark.Session(callId: "AAAAAAAAAAAAAAAAAAAAAA", bytesSaved: 9, heardAt: 1_790_856_000_000)])
-    let room = try room(inApp: inApp, page: PageDocument(body: page, source: "spoken"), mark: mark, draft: draft)
+    let room = try room(inApp: inApp, page: PageDocument(body: page, source: "spoken"), mark: mark)
     room.rig.room.pulled = false
     if whole { room.rig.pull() }
     return room
@@ -1347,7 +1341,7 @@ import WindmillPlatform
 
   // R-16: typing that waits unsaved as the answer arrives is saved first, with no hold taken and the keyboard left alone,
   // and wins: the recovery writes nothing, the mark is cleared, and the typing stands in the store as the page.
-  @Test func aRecoverysWriteUnderTypingNotYetSavedKeepsTheDraft() async throws {
+  @Test func aRecoverysWriteUnderTypingNotYetSavedKeepsTheTyping() async throws {
     let room = try marked()
     room.model.editing = true
     room.model.openJournal()
@@ -1360,21 +1354,6 @@ import WindmillPlatform
     Self.same(room.model.document.body, "Up early.\n\nWalked to\n\nZebra kite.", "the editor's page")
     #expect(try room.rig.stored().mark == nil && !room.model.dirty && room.model.editing && !room.model.talkHolds)
     #expect(room.rig.telemetry.all.contains(TalkDriverTests.recovered("recovered", answered: 1)))
-  }
-
-  // R-16 over a draft a process left: the room opens with the typing unsaved, the recovery's answer arrives, and the typing
-  // is saved first and wins; launched again over the store, the typed words are on the page.
-  @Test func aRecoverysWriteKeepsTheEditorsDraft() async throws {
-    let room = try marked(draft: "Up early.\n\nWalked to\n\nZebra kite.")
-    #expect(room.model.dirty)
-    room.model.openJournal()
-    try await Self.answer(room, "Walked to the river.")
-    try await TalkDriverTests.waitUntil { room.driver.phase == .recovered }
-    Self.same(try room.rig.stored().text, "Up early.\n\nWalked to\n\nZebra kite.", "the typing, saved before the answer")
-    #expect(try room.rig.stored().mark == nil)
-    let again = try JournalModel(runner: ActionRunner(replica: room.rig.engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
-                                 preferences: UserDefaults(suiteName: UUID().uuidString)!, aiServices: .answered(on: []), telemetry: TelemetryLog())
-    Self.same(again.document.body, "Up early.\n\nWalked to\n\nZebra kite.", "the page launched again")
   }
 
   // R-16: typing whose save does not commit keeps the answer from being stepped: the mark stands, the result is read again

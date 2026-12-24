@@ -29,7 +29,7 @@ import WindmillPlatform
 
   deinit { session.invalidateAndCancel() }
 
-  var reachable: Bool { runtime.replicas.primary.status.online && !runtime.replicas.primary.status.authPaused }
+  var reachable: Bool { runtime.online && !runtime.authPaused }
 
   func read(for account: String) async throws -> AiServiceAnswers {
     try await exchange(method: "GET", path: "/v1/me/ai-services", body: nil, for: account, operation: "ai_services_read")
@@ -43,8 +43,8 @@ import WindmillPlatform
   func exchange(method: String, path: String, body: JSON?, for account: String, operation: String) async throws -> AiServiceAnswers {
     try Task.checkCancellation()
     guard let baseURL = runtime.settings.baseURL, let url = URL(string: path, relativeTo: baseURL)?.absoluteURL,
-          (try? runtime.account()) == account, !runtime.replicas.primary.status.authPaused,
-          let token = runtime.replicas.primary.tokens.token(for: account) else { throw AiServicesFailure.signedOut }
+          (try? runtime.account()) == account, !runtime.authPaused,
+          let token = runtime.replicas.tokens.token(for: account) else { throw AiServicesFailure.signedOut }
 
     var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: deadline)
     request.httpMethod = method
@@ -59,8 +59,8 @@ import WindmillPlatform
 
     let started = ContinuousClock.now
     let stillThisSession = { [runtime] in
-      (try? runtime.account()) == account && runtime.replicas.primary.tokens.token(for: account) == token
-        && !runtime.replicas.primary.status.authPaused
+      (try? runtime.account()) == account && runtime.replicas.tokens.token(for: account) == token
+        && !runtime.authPaused
     }
     let failed = { [telemetry] (failure: AiServicesFailure, kind: String, status: Int?) -> AiServicesFailure in
       let elapsed = started.duration(to: .now).components
@@ -75,7 +75,7 @@ import WindmillPlatform
 
     let reply: (data: Data, response: URLResponse)
     do {
-      guard runtime.replicas.primary.status.online else { throw URLError(.notConnectedToInternet) }
+      guard runtime.online else { throw URLError(.notConnectedToInternet) }
       reply = try await withThrowingTaskGroup(of: (Data, URLResponse).self) { group in
         group.addTask { [session, request] in try await session.data(for: request) }
         group.addTask { [deadline] in

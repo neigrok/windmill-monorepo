@@ -8,6 +8,7 @@ use sync_core::declarations::types::ScopeKind;
 use sync_core::id::{RecordKey, ScopeKey, TypeId};
 use sync_core::record::Record;
 use sync_core::seq::Seq;
+use sync_core::text::tokens::Token;
 use sync_server::ports::store::{
     Revision, RevisionKey, RowAddress, ScopeHead, Stored, StoredRow, TextField,
 };
@@ -197,7 +198,8 @@ impl<'r> OpenScope<'r> {
             let after = format!("{field} at rev {}", rev.get()).into();
             rules.push(ImportRule::OutOfOrder { after });
         }
-        let below = last.record().text(field).map_or(last.seq(), |text| text.rev());
+        let text = last.record().text(field);
+        let below = text.map_or(last.seq(), |text| text.rev());
         if read.rev() == Seq::ZERO || read.rev() >= below {
             rules.push(ImportRule::RevisionOutside {
                 field: read.field().into(),
@@ -205,12 +207,17 @@ impl<'r> OpenScope<'r> {
                 below: below.get(),
             });
         }
+        if field.blank_forgets() && text.is_some_and(|text| Token::is_blank(text.text())) {
+            rules.push(ImportRule::RevisionForgotten {
+                field: read.field().into(),
+                rev: read.rev().get(),
+            });
+        }
         rules.extend(RecordRules::find_length_fault(field, read.text()));
 
         let field = TextField::new(last.address().clone(), FieldDecl::id(field));
         let key = RevisionKey::new(field, read.rev());
-        let archive = read.archive().clone();
-        let revision = Revision::new(key, read.text(), archive, read.archived_at());
+        let revision = Revision::new(key, read.text(), read.archived_at());
         Ok((revision, rules))
     }
 

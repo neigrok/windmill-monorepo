@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { browserLocks, called, coachOver, committed, done, labelOf, marks, messageOf, openRoom, sailing, settle, until, wait } from './coachRig.js';
+import { signIn } from '../../../platform/sync/signIn.js';
 
 const { lengthIn } = await import('../../../../../packages/api-contract/sync/reference/core/values.js');
 const { Id } = await import('../../../../src/platform/domain-kit/entities.js');
@@ -27,7 +28,7 @@ async function seatLeaves(a) {
 }
 async function seatReturns(a) {
   a.engine.online = true;
-  assert.equal((await a.engine.signIn('A')).complete, true);
+  assert.equal((await signIn(a.engine, 'A')).complete, true);
 }
 const newSeat = (a, coach) => ({ messages: a.drawn(CoachMessage).length, threads: a.drawn(CoachThread).length, marks: marks(a), unsent: a.engine.device.activeReplica.entries().length,
   snapshot: coach.getSnapshot() });

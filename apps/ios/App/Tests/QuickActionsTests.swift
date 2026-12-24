@@ -12,11 +12,8 @@ import SyncAPI
 @testable import Windmill
 
 @Suite(.serialized) @MainActor struct QuickActionsTests {
-  func model(_ recorder: TelemetryRecorder) throws -> (Harness, AppModel) {
-    let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                          deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    return (harness, try AppModel(runner: harness.runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, telemetry: recorder))
+  func model(_ recorder: TelemetryRecorder) throws -> AppModel {
+    try .overRooms(telemetry: recorder)
   }
 
   func routine(_ app: AppModel, _ name: String) throws -> Routine {
@@ -56,7 +53,7 @@ import SyncAPI
   // A quick action is a door: taken before the first screen, it waits for it, and the launch, which decides in between,
   // presents no introduction and leaves the mark unset.
   @Test func anActionTakenBeforeTheFirstScreenWaitsForItAndWritesTonight() throws {
-    let recorder = TelemetryRecorder(), (_, app) = try model(recorder)
+    let recorder = TelemetryRecorder(), app = try model(recorder)
     let launch = OnboardingLaunch(), appLaunch = OnboardingLaunch.current
     OnboardingLaunch.current = launch; defer { OnboardingLaunch.current = appLaunch }
     QuickActionHandler.model = nil
@@ -72,7 +69,7 @@ import SyncAPI
 
   // Chosen while the launch's introduction is up, a quick action closes it, clears the mark and opens its place.
   @Test func aQuickActionOverTheIntroductionClosesItAndClearsTheMark() throws {
-    let recorder = TelemetryRecorder(), (_, app) = try model(recorder)
+    let recorder = TelemetryRecorder(), app = try model(recorder)
     let launch = OnboardingLaunch(), appLaunch = OnboardingLaunch.current
     OnboardingLaunch.current = launch; QuickActionHandler.present(app)
     defer { OnboardingLaunch.current = appLaunch; QuickActionHandler.model = nil }
@@ -85,7 +82,7 @@ import SyncAPI
 
   // A quick action chosen while Windmill runs reaches the scene's delegate, which hands it to the model; another shortcut is not ours.
   @Test func theSceneDelegateHandsItsQuickActionToTheModel() throws {
-    let recorder = TelemetryRecorder(), (_, app) = try model(recorder)
+    let recorder = TelemetryRecorder(), app = try model(recorder)
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     QuickActionHandler.present(app)
     defer { QuickActionHandler.model = nil }
@@ -99,7 +96,7 @@ import SyncAPI
   }
 
   @Test func startBeginsTheRoutinesWorkoutOnceAndOpenWorkoutBringsAHiddenOneBack() throws {
-    let recorder = TelemetryRecorder(), (_, app) = try model(recorder)
+    let recorder = TelemetryRecorder(), app = try model(recorder)
     let lower = try routine(app, "Lower A")
     #expect(app.quickActions == [.write, .start(lower.id, name: "Lower A")])
     app.perform(.start(lower.id, name: "Lower A"))

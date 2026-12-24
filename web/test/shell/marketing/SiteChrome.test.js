@@ -68,3 +68,12 @@ test('by day a page leaves <html> and the metas untouched', async (t) => {
   assert.deepEqual(metas['theme-color'].dataset, {});
   setAppearance('system');
 });
+
+test('the site names every room the registry holds', async () => {
+  browser({ ground: '#F7F7F5' });
+  const { SITEMAP } = await loadScreen('shell/marketing/SiteChrome.jsx');
+  const { PRODUCTS } = await loadScreen('shell/products.js');
+
+  const [rooms] = SITEMAP;
+  assert.deepEqual(rooms.links.map(({ product }) => product).sort(), PRODUCTS.map(({ id }) => id).sort());
+});

@@ -9,7 +9,7 @@ import { CONSTANTS } from '../core/constants.js';
 import { push } from '../server/push.js';
 import { ServerState } from '../server/state.js';
 import { ACTOR, OTHER, overlayScope, product, productScope, registry, row, serverState, st, treeScope } from './fixtures.js';
-import { Session, settle, stepsVector } from './steps.js';
+import { Session, helloStep, settle, stepsVector } from './steps.js';
 
 export const REPLICA = 'rp_00000000000000000000000000000001';
 export const BOARD = 'b_00000001';
@@ -191,9 +191,6 @@ function lifecycle() {
 
 const outboxOf = (vector) => activeOf(vector)?.outbox ?? [];
 const requestStep = (actId, deviceNow = 9000) => ({ op: 'requestInverse', actId, deviceNow });
-// A hello served as A advertising `schema`, at the device's own time, so the offset stays.
-const helloStep = (schema, deviceNow = 9000) => ({ op: 'hello', deviceNow,
-  response: { status: 200, body: { serverTime: deviceNow, epoch: 'ep-1', as: 'A', schema, minSchema: 2 } } });
 const viewStep = (scope) => ({ op: 'view', scope, withHeld: true });
 const titleIn = (returned, t, id) => returned.records.find((record) => record.t === t && record.id === id)?.f?.title?.[0];
 
@@ -241,7 +238,7 @@ function barrier() {
   session.local(requestStep('g1'), { op: 'commit', scope: 'self/probe', deviceNow: 9100, changes: [{ op: 'update', t: 'card', id: CARD, f: { body: 'later' } }] });
   const blocked = session.push();
   assert.equal(blocked, null);
-  session.local({ op: 'engineStart' });
+  session.local({ op: 'engineStart' }, helloStep(session.serverNow));
   session.flush();
   const sample = session.vector('an inverse slot whose source is still held stops numbering, a restart included, until the source is authoritative');
   const numbered = sample.expect.returns.filter((value) => value?.intents).map(({ intents }) => intents.map(({ cmd }) => cmd?.name ?? 'edit'));
@@ -779,10 +776,9 @@ function revival() {
   return [offline, redrawn];
 }
 
-// A keyed record keeps no field once dead (§6.10 G1). An Undo of its removal restores its life alone, as a roadmap
-// pointer's clear does, and to a server whose hello advertised schema 14 its restore carries the values the life's
-// preimage read, so the server brings the link back with its strength, as the device drew it. The Undo of a Redo of that
-// removal brings it back the same way. To a server that advertised an older schema it sends the life alone.
+// A keyed record keeps no field once dead (§6.10 G1). An Undo of its removal restores its life, as a roadmap pointer's
+// clear does, with the values the life's preimage read, so the server brings the link back with its strength, as the
+// device drew it. The Undo of a Redo of that removal brings it back the same way.
 function keyedRevival() {
   const linked = () => new Session(world({ rows: { [TREE]: [
     row({ t: 'tag', id: 'elm', born: st(1300), life: ['alive', st(1300)], f: { label: ['Elm', st(1300)] }, seq: 3 }),
@@ -798,7 +794,7 @@ function keyedRevival() {
   const undone = linked().local(remove);
   undone.flush();
   undone.pull([TREE]);
-  undone.local(helloStep(14), requestStep('g1'));
+  undone.local(requestStep('g1'));
   undone.flush();
   undone.pull([TREE]);
   const back = undone.local(viewStep(TREE))
@@ -811,7 +807,6 @@ function keyedRevival() {
   const redone = linked().local(remove);
   redone.flush();
   redone.pull([TREE]);
-  redone.local(helloStep(14, redone.serverNow));
   for (const actId of ['g1', 'g2', 'g4']) {
     redone.local(requestStep(actId, redone.serverNow));
     redone.flush();
@@ -823,16 +818,7 @@ function keyedRevival() {
     [[['alive', { f: { strength: 3 } }]], [['dead', null]], [['alive', { f: { strength: 3 } }]]]);
   assert.deepEqual(serverLink(redone).f, { strength: [3, serverLink(redone).life[1]] });
   assert.deepEqual(linkIn(again.expect.returns.at(-1)), { t: 'link', id: ['oak', 'elm'], life: serverLink(redone).life, f: serverLink(redone).f });
-
-  const older = linked().local(remove);
-  older.flush();
-  older.pull([TREE]);
-  older.local(helloStep(13), requestStep('g1'));
-  older.flush();
-  const alone = older.vector('to a server whose hello advertised schema 13 a keyed revival\'s restore carries the life alone, which that server admits');
-  assert.deepEqual(restoresOf(alone), [[{ kind: 'field', t: 'link', id: ['oak', 'elm'], slot: { kind: 'life' }, expected: { kind: 'stamp', stamp: st(5000) },
-    before: 'alive' }]]);
-  return [back, again, alone];
+  return [back, again];
 }
 
 // A revival of a tag the device knows only by its spent id: its preimages are read over the dead row the spent id
@@ -1100,7 +1086,7 @@ function releasedBirth() {
     { op: 'commitAct', deviceNow: 5100, segments: [{ scope: 'self/probe', changes: [{ op: 'delete', t: 'day', id: day.id }] }],
       opts: { undo: { version: 1, segments: [{ index: 0, recipes: [{ kind: 'fields', restoreCommand: 'probe.restore', targets: [{ target: target('self/probe', 'day', day.id, 'life') }] }] }] } } },
     requestStep('g2', 5200), viewStep('self/probe'),
-    { op: 'signIn', account: 'A', holdsRecords: { probe: true }, decisions: { probe: 'add' } }, helloStep(14, 5300));
+    { op: 'signIn', account: 'A', holdsRecords: { probe: true }, decisions: { probe: 'add' } });
   signedOut.flush();
   signedOut.pull(['self/probe']);
   const added = signedOut.local({ op: 'readInverseResult', requestId: 'g4' }, viewStep('self/probe'))
@@ -1231,7 +1217,7 @@ function queuedOrdinaryWrites() {
     { op: 'commitAct', deviceNow: 5100, segments: [{ scope: 'self/probe', changes: [{ op: 'delete', t: 'day', id }] }],
       opts: { undo: { version: 1, segments: [{ index: 0, recipes: [{ kind: 'fields', restoreCommand: 'probe.restore', targets: [{ target: target('self/probe', 'day', id, 'life') }] }] }] } } },
     requestStep('g3', 5200), viewStep('self/probe'),
-    { op: 'signIn', account: 'A', holdsRecords: { probe: true }, decisions: { probe: 'add' } }, helloStep(14, 5300));
+    { op: 'signIn', account: 'A', holdsRecords: { probe: true }, decisions: { probe: 'add' } });
   signedOut.flush();
   signedOut.pull(['self/probe']);
   const scoreOf = (returned) => returned.records.find((record) => record.t === 'day' && record.id === id && record.life?.[0] === 'alive')?.f?.score?.[0] ?? null;
@@ -1640,7 +1626,7 @@ function signedOutSparesLaterWrites() {
   const scored = { op: 'commitAct', deviceNow: 5100, segments: [{ scope: 'self/probe', changes: [{ op: 'put', t: 'day', id: day, f: { score: 9 } }] }],
     opts: { undo: { version: 1, segments: [{ index: 0, recipes: [{ kind: 'fields', restoreCommand: 'probe.restore', targets: [{ target: target('self/probe', 'day', day, 'field', 'score') }] }] }] } } };
   const cleared = signedOut().local(put(7, 5000), scored, { op: 'commit', scope: 'self/probe', deviceNow: 5200, changes: [{ op: 'delete', t: 'day', id: day }] },
-    requestStep('g2', 5300), viewStep('self/probe'), signIn, helloStep(14, 5400));
+    requestStep('g2', 5300), viewStep('self/probe'), signIn);
   cleared.flush();
   const dropped = cleared.local({ op: 'readInverseResult', requestId: 'g5' }, viewStep('self/probe'))
     .vector('an Undo asked signed out of a field of a keyed record deleted since takes nothing back, as the server that keeps no field of it settles it');
@@ -1653,7 +1639,7 @@ function signedOutSparesLaterWrites() {
   assert.deepEqual(dropped.expect.returns.at(-2), { kind: 'settled', requestId: 'g5', inverseActId: 'g4', changed: false, appliedCount: 0, skippedCount: 1 });
   assert.deepEqual(dayIn(dropped.expect.returns.at(-1)).life[0], 'dead');
 
-  const added = signedOut().local(card, both, edit({ title: 'Mine' }), requestStep('g2', 5300), viewStep('self/probe'), signIn, helloStep(14, 5400));
+  const added = signedOut().local(card, both, edit({ title: 'Mine' }), requestStep('g2', 5300), viewStep('self/probe'), signIn);
   added.flush();
   added.pull(['self/probe']);
   const sent = added.local({ op: 'readInverseResult', requestId: 'g5' }, viewStep('self/probe'))

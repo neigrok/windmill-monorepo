@@ -18,7 +18,7 @@ import { RecordMap } from '../../core/references.js';
 import { checkArgument, checkFieldValue, checkId } from '../../core/values.js';
 import { Stamp } from '../../core/stamp.js';
 import { decide, opOf } from '../../server/identity.js';
-import { diff3, editScript, mergeText, mergedFlag, tokenize } from '../../server/textmerge.js';
+import { diff3, editScript, mergeText, mergedFlag, splitWords, tokenize } from '../../core/textmerge.js';
 import { registry } from '../../vectors/fixtures.js';
 import { doubleOf } from '../../vectors/jcs.js';
 
@@ -148,7 +148,7 @@ const RUNNERS = {
   'machine/replica.json': ({ from, event, to }) => attempt(() => ({ to: transition(REPLICA_MACHINE, from, event, to) })),
   'machine/scope.json': ({ from, event, to }) => attempt(() => ({ to: transition(SCOPE_MACHINE, from, event, to) })),
   'text/tokens.json': ({ text }) => ({ tokens: tokenize(text) }),
-  'text/script.json': ({ a, b }) => ({ script: editScript(tokenize(a), tokenize(b)).map((step) => [step.op, step.token]) }),
+  'text/script.json': ({ a, b }) => ({ script: editScript(splitWords(a).words, splitWords(b).words).map((step) => [step.op, step.word]) }),
   'text/diff3.json': ({ base, head, mine }) => diff3(base, head, mine),
   'text/merge.json': ({ stored, base, mine, revisions }) => {
     const outcome = mergeText({ stored, base, mine, revisionText: (rev) => revisions.find((r) => r.rev === rev)?.text });

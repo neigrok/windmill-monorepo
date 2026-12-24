@@ -8,7 +8,7 @@ import RoadmapDomain
 // plants it. A file the phone could not read, or past the bound it reads, is said in Start from's footer, and nothing is
 // planted. Cancel, or the sheet sent away, writes nothing.
 struct NewRoadmap: View {
-  let draft: NewRoadmapDraft
+  @Bindable var draft: NewRoadmapDraft
   @State private var choosingFile = false
 
   // Markdown by the identifier the app's Info.plist imports, which the SDK names only from iOS 27, and plain text.
@@ -35,6 +35,7 @@ struct NewRoadmap: View {
         }.roomBar(.roadmap)
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: Self.files) { chosen in Task { await draft.read(file: chosen) } }
     }.tint(RoadmapPalette.accent).presentationDetents([.large]).presentationDragIndicator(.visible)
+      .doorQuestion("Discard draft?", isPresented: $draft.asksDiscard) { draft.discard() }
   }
 
   // 01.6 and 01.8c: the two starts, and under them what a name alone plants, or the file that could not be read.

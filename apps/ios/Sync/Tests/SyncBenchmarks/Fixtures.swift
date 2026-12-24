@@ -44,7 +44,7 @@ final class Phone: Sendable {
   // Engine start, and a sign-in that nothing written signed out makes complete at once.
   func signIn(_ account: String, token: SessionToken) async throws {
     await engine.start()
-    let session = try await engine.signIn(account: account, token: token)
+    let session = try await SyncReplicas([engine]).signIn(account: account, token: token)
     guard session.isComplete else { throw BenchError("a phone with nothing written signed in with a decision due") }
   }
 
@@ -150,9 +150,9 @@ final class GymHistory: Sendable {
   var token: SessionToken { network.server.token(for: Self.account) }
 
   static func make() async throws -> GymHistory {
-    let network = SimNetwork(server: ModelServer(registry: SyncSchema.registry, rules: NoGymRules(), state: ServerState(epoch: "ep-1")),
+    let network = SimNetwork(server: ModelServer(registry: Gym.registry, rules: NoGymRules(), state: ServerState(epoch: "ep-1")),
                              clock: SystemClock())
-    let writer = try Phone(store: Store.inMemory(registry: SyncSchema.registry), transport: network)
+    let writer = try Phone(store: Store.inMemory(registry: Gym.registry), transport: network)
     try await writer.signIn(account, token: network.server.token(for: account))
     let exercises = try (0..<20).map { _ in try writer.engine.mintID(Gym.Types.exercise) }
     try writer.commit(Gesture(changes: exercises.enumerated().map { index, id in
@@ -206,7 +206,7 @@ final class GymHistory: Sendable {
   // duration.
   func bootPhone(at path: URL, keys: Phone.Keys = Phone.Keys(), crashPoints: CrashPoints = .none) async throws
     -> (phone: Phone, rounds: [Duration]) {
-    let phone = try Phone.onDisk(path, registry: SyncSchema.registry, transport: network, keys: keys, crashPoints: crashPoints)
+    let phone = try Phone.onDisk(path, registry: Gym.registry, transport: network, keys: keys, crashPoints: crashPoints)
     try await phone.signIn(Self.account, token: token)
     let rounds = await phone.pull()
     guard try phone.firstPullComplete(Gym.scope) else { throw BenchError("the boot ended before the first pull of gym was complete") }

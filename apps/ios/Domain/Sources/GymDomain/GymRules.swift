@@ -5,7 +5,7 @@ import SyncSchema
 
 // The gym's rule book, every gym feature's entities and rules, pinned by packages/api-contract/gym/domain/rules.json.
 public enum GymRules {
-  public static let book = RuleBook(registry: SyncSchema.registry,
+  public static let book = RuleBook(registry: Gym.registry,
     entities: [Note.self, WeighIn.self, Routine.self, Exercise.self, ExerciseName.self, Session.self, TrainingSet.self, GymPreferences.self, Proposal.self,
                WorkoutProposal.self],
     rules: NoteRules.rules + WeighInRules.rules + RoutineRules.rules + ExerciseRules.rules + SetRules.rules + SessionRules.rules + PreferencesRules.rules + ProposalRules.rules +

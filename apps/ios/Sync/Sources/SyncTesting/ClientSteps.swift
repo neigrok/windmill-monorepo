@@ -27,7 +27,8 @@ public protocol ClientDevice {
   mutating func push(limit: Int?, at deviceNow: Int64) throws -> PushRequest?
   // One transaction of a push answer, on the active replica.
   mutating func apply(_ step: PushStep, instance: inout Instance, timing: Timing, identities: IdentitySource) throws
-  // A hello's answer on the active replica: nil, or why the replica stops, having applied nothing (§2.4 Product rails).
+  // A hello's answer on the active replica: nil, or why the replica stops, having applied nothing (§2.4 One registry a
+  // product).
   mutating func hello(_ answer: Answer<HelloResponse>, timing: Timing) throws -> HelloStop?
   mutating func start(backup: BackupCopy, instance: inout Instance, identities: IdentitySource) throws -> EngineStart
   // Nil when no scope asked is pulled, so nothing is sent.
@@ -46,6 +47,7 @@ public protocol ClientDevice {
   mutating func reconcile(_ set: SubscriptionSet) throws -> [ScopeRef]
   mutating func signIn(account: String, holdsRecords: [String: Bool], decisions: [String: LineageAnswer],
                        counted: [String: [String]], identities: IdentitySource) throws -> SignIn
+  mutating func beginSignIn(account: String) throws
   mutating func cancelSignIn(account: String) throws -> String
   mutating func signOut(choice: SignOutChoice?, counted: [String]?, identities: IdentitySource) throws -> SignOut
   mutating func discardUnsent(_ replica: String) throws
@@ -241,6 +243,10 @@ public struct PlannedDevice: ClientDevice {
     try lifecycle.signIn(&device, account: account, holdsRecords: holdsRecords, decisions: decisions, counted: counted, identities: identities)
   }
 
+  public mutating func beginSignIn(account: String) throws {
+    try lifecycle.beginSignIn(&device, account: account)
+  }
+
   public mutating func cancelSignIn(account: String) throws -> String {
     try lifecycle.cancelSignIn(&device, account: account)
   }
@@ -283,10 +289,10 @@ public struct StepContext {
   var lastPull: (request: PullRequest?, replica: String)?
   var subscribed: [ScopeRef]?
   var opened: [ScopeRef] = []
-  // §2.4 Product rails: why a hello stopped the whole store, held in memory as the engine holds it; and whether an engine
-  // start of a composition that names itself in hello still waits for a hello that names it. While either holds, `push` and
-  // `pull` send nothing and answer null; a 200 hello that names the composition ends both.
-  var compositionStop: HelloStop?
+  // §2.4 One registry a product: why a hello stopped the whole store, held in memory as the engine holds it; and whether an
+  // engine start still waits for a hello that names the registry. While either holds, `push` and `pull` send nothing and
+  // answer null; a 200 hello that names it ends both.
+  var registryStop: HelloStop?
   var awaitsHello = false
 
   public init(registry: Registry, identities: QueuedIdentities, actor: Stamp.Actor) {
@@ -295,7 +301,7 @@ public struct StepContext {
     self.actor = actor
   }
 
-  var holdsRequests: Bool { compositionStop != nil || awaitsHello }
+  var holdsRequests: Bool { registryStop != nil || awaitsHello }
 }
 
 public enum ClientSteps {
@@ -317,12 +323,10 @@ public enum ClientSteps {
     })
   }
 
-  // Runs a vector's steps on a device built from its input, answering `{returns, device, ended, telemetry?, events?}`. The
-  // device runs against `registry` at the vector's `version`. A step that throws a commit or transition error answers
-  // `{throws: true}` and leaves everything as it was.
+  // Runs a vector's steps on a device built from its input, answering `{returns, device, ended, telemetry?, events?}`. A
+  // step that throws a commit or transition error answers `{throws: true}` and leaves everything as it was.
   public static func run<Device: ClientDevice>(_ input: JSON, registry: Registry,
                                                device makeDevice: (LoadedDevice, Registry, Limits, DeviceHooks) throws -> Device) throws -> JSON {
-    let registry = try registry.composed(atVersionOf: input)
     let limits = Limits(
       pushMaxBytes: Int(try input["limits"]?["PUSH_MAX_BYTES"]?.asInteger() ?? Int64(Constants.pushMaxBytes)),
       effectMaxBytes: Int(try input["limits"]?["EFFECT_MAX_BYTES"]?.asInteger() ?? Int64(Constants.effectMaxBytes)))
@@ -413,14 +417,14 @@ public enum ClientSteps {
       let hello = try answer(step, HelloResponse.init(json:))
       let stop = try device.hello(hello, timing: timing)
       if case .ok = hello {
-        context.compositionStop = stop
+        context.registryStop = stop
         if stop == nil { context.awaitsHello = false }
       }
       return stop.map(json) ?? .null
     case "engineStart":
       let backup: BackupCopy = try step["backupGuard"].map { $0.isNull ? .missing : .held(try $0.asString()) } ?? .notKept
       let start = try device.start(backup: backup, instance: &instance, identities: identities)
-      context.awaitsHello = context.registry.helloNamesComposition
+      context.awaitsHello = true
       return json(start)
     case "pull":
       guard !context.holdsRequests else {
@@ -483,10 +487,12 @@ public enum ClientSteps {
         guard let answer = LineageAnswer(rawValue: try json.asString()) else { throw VectorError("not a decision") }
         return answer
       }
+      let account = try step.member("account").asString()
       let signIn = try device.signIn(
-        account: try step.member("account").asString(), holdsRecords: try JSON.map(step["holdsRecords"]) { try $0.asBool() },
+        account: account, holdsRecords: try JSON.map(step["holdsRecords"]) { try $0.asBool() },
         decisions: decisions, counted: try JSON.map(step["counted"]) { try $0.asArray().map { try $0.asString() } },
         identities: identities)
+      if !signIn.complete { try device.beginSignIn(account: account) }
       return json(signIn)
     case "cancelSignIn":
       return ["credential": .string(try device.cancelSignIn(account: try step.member("account").asString()))]
@@ -689,8 +695,8 @@ public enum ClientSteps {
 
   static func json(_ stop: HelloStop) -> JSON {
     switch stop {
-    case .compositionMissing(let expected): ["stopped": .string(stop.reason), "expected": .string(expected)]
-    case .compositionMismatch(let expected, let served):
+    case .registryMissing(let expected): ["stopped": .string(stop.reason), "expected": .string(expected)]
+    case .registryMismatch(let expected, let served):
       ["stopped": .string(stop.reason), "expected": .string(expected), "served": .string(served)]
     }
   }
@@ -719,6 +725,7 @@ public enum ClientSteps {
       "counted": .array(signOut.counted.map { .string($0) }),
     ]
     if signOut.pending > 0 { result["pending"] = JSON(signOut.pending) }
+    if signOut.refused > 0 { result["refused"] = JSON(signOut.refused) }
     return .object(result)
   }
 }

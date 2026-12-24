@@ -1,0 +1,174 @@
+# Product service package — architecture
+
+What every product's Rust service shares around its own product: who a caller is, the internal doors, the public
+layer, the settings, the telemetry, the start and the stop, and the MCP protocol. It stands on the
+[sync-server library](../sync/ARCHITECTURE.md) and names no product. Its first user is
+[roadmap's service](../../services/roadmap/ARCHITECTURE.md).
+
+## Crates
+
+- **`service_mcp`**, the MCP protocol with no HTTP in it.
+- **`service_shell`**, the process around a product: two listeners over one engine.
+
+## What a product writes to be served
+
+`crates/shell/tests/service` serves two made-up products this way: a garden with a route, an internal door, tools and a
+worker of its own, and an orchard with no MCP at all.
+
+1. **Who it is:** `Product::new(name, public_port, internal_port)`, and `.with_agents()` where agents call it. Every path (`/garden/v1/sync`, `/garden/mcp`),
+   variable (`GARDEN_DATABASE_URL`), operation in a line (`garden.internal.health`) and sentence comes from the name.
+2. **Its engine:** a `Binding` of the sync library and a `Migrator` of its own schema.
+3. **Its start:** `Settings::new(product, &variables)`, then `Host::start(&settings, clock, binding, &migrator)`. The
+   host lends what the product's own parts are composed from: `store()`, `engine()`, `clock()`, `app_turns()` and
+   `agent_turns()` (a caller's share of the engine's threads), `ceiling()` for a kind of long call, `app_admission()` and
+   `app_bodies(most)` for its REST routes, `heavy_reads(…)` for the routes whose answers have a line and a room of their
+   own, and `addresses()` for those that ask for nobody. A product without agents has no `agent_turns()` and no
+   `with_mcp`: either fails its start with `StartError::NoAgents`.
+4. **What it adds:**
+   - `with_mcp(&mcp_config, tools, at_once)?`, where `tools` implements `Tools` and `at_once` is how many of their calls
+     run together, which follows from what the product's fullest answer takes. The route, the line in front of the tools, the
+     document that says who issues its tokens and the origin policy come together; without the call there is none of them.
+     A catalogue that cannot be served fails the start.
+   - `with_worker(worker)`, a `Worker`: its name, one `pass`, which answers how long to rest before the next, and the
+     `rest` after a pass that panicked. `Running::work` owns the loop, so no worker writes one. A pass is given the stop, so
+     that one of several steps begins none after it; it is cut all the same once `Connections::STOP` is over.
+   - `listen(public, internal)`, its own two routers. Every route of `public` stands behind the public layer and every
+     one of `internal` behind the internal secret, whatever the product does.
+5. **Its binary:** `Telemetry::start(config)`, then `Running::run(start, stop)`.
+
+A route's or door's failure is one `Failure`, `RestRoute` and `InternalDoor` answer and log it, and a product keeps an
+error enum of its own with a `From` into it.
+
+## `service_mcp`
+
+- **`tools.rs`:** the trait `Tools`, a product's catalogue and the answer to a call of one of its tools; `Caller`, the
+  account, the credential, the agent's name and its grants by name, exactly as the platform sent them. A product gets the
+  name with every call, to record whose work it was: `caller.agent()`, an `AgentName`, empty where no one named the agent.
+  A person typed it, so its `Debug` prints none of it, and no line, span or report may be given its `as_str()`.
+  `Catalogue::new` answers a `CatalogueError` for a tool behind a grant its server does not publish, one without an
+  `inputSchema` and two of one name. `DeclaredTool::admit` is the gate every call passes before its tool: the grant, then
+  only keys the tool's schema declares. `DeclaredTool::fit` is the one every `ToolAnswer` passes after it: past
+  `MOST_BYTES` (16 MiB) an answer is refused by its call's `Effect`. A `Read` is told how long its answer is, and to ask
+  for fewer `fields` or a smaller `limit` where the tool's schema takes them; a `Change` is told as made, with the tool
+  that shows it. An answer's length is counted without writing it.
+- **`endpoint.rs`:** `Endpoint` answers a JSON-RPC message, or a batch of up to `MAX_BATCH` under `2025-03-26`, by its
+  method, each request's `Answered` its result and the tool call it made. Each call leaves one line as it ends, with its own
+  `duration_ms`, or with the outcome `cut` where its client left before it did.
+- **`answers.rs`:** `AnswerRoom`, the port an answer is held through: its length is counted, held, and only then written,
+  by `Answers`, one message's or a batch's.
+- **`protocol.rs`:** the messages, their errors, and `TransportHeaders`, which holds a session to the version it agreed.
+  `Messages::new` counts the marks outside strings that open, name or part values, and parses nothing past `MOST_MARKS`.
+- **`sessions.rs`:** `Sessions`, each bound to the credential that opened it and to its `ProtocolVersion`, capped per
+  credential and in all, each eviction through idle-ordered indexes.
+- **`arguments.rs`:** a tool's arguments read by key, each refusal worded from what was sent and told on the call's line as
+  `ArgumentRefusal::OUTCOME`, `invalid-arguments`; a product's own refusals of what was sent use the same word, so `refused`
+  is left for a sound call the product turned down. A number is read as it was sent, or as whole, `5.0` too, and a
+  fraction is refused, never cut; the range it must lie in is its product's to say. `UnknownArguments` is every
+  key a call sent that its schema does not declare, refused at once: the paths of the first `NAMED` (10), within
+  `NAMED_BYTES` (1 KiB) unless the first alone is longer, how many more there are, and once for all the objects that take
+  the same keys, what they take. The rows of a list are read in the order sent, the keys of one object by name.
+
+## `service_shell`
+
+- **Settings** (`settings.rs`): the environment read once into typed pieces: the two listeners' addresses (a
+  `ListenAddress`: a host, by its IP or a name the listener resolves as it binds, and a port), the internal doors'
+  `Secret`, which `admits` a presented one in constant time and prints nowhere, the `DatabaseConfig` with its two pools, the
+  `AllowedOrigins`, the `PlatformConfig` and the `TelemetryConfig`. `McpConfig` is read apart, by a product that serves
+  MCP. A refused variable, one that is not UTF-8 among them, is named with what it must hold, never with its value.
+  `HeldRooms` is the one place that splits what exchanges may hold: a quarter for the agents of a product that has them
+  (`AgentsRoom`), half of that for one account's, and the rest for the doors; a part for the doors under the longest answer
+  is refused.
+- **The host** (`host.rs`): `Host::start` composes the `CredentialCache` over `PlatformCredentials`, opens the engine's
+  threads, the engine's store on them and the doors' store, migrates the `sync` schema and then the product's, creates the
+  store where it holds none, takes its `ServiceClaim`, reads its epoch and clock floor, composes the engine, and mounts the
+  library's doors under the product's path, failing at the first step that fails. Agents have a room of their own beside the
+  apps' (`Allowance::beside`), so nothing an agent holds is taken from a phone, and the same turns. `listen` binds both
+  listeners.
+- **Start and stop** (`running.rs`): `Running::run` listens for `SIGTERM` and `SIGINT`, which stop the start as well as the
+  serving, and logs once the failure it ends by. `serve` serves until it is told to stop, its claim is lost (`confirm()`
+  every `CLAIM_CONFIRM`, 5 s) or a `Listener` ends or panics; then it stops both listeners and the workers and gives the
+  claim up. What is under way at the stop, a public answer, an internal door or a worker's pass, has `Connections::STOP`
+  to end and is then cut, with a line. A worker that panics is told by its name and its place in the code as it happens,
+  and starts its next pass after its rest.
+- **Credentials** (`credentials/`): `credential.rs` holds what a token resolves to, an `AppSession`, which is a library
+  `Session` and whether it is the owner of Windmill's, or an
+  `McpCredential` with its agent's name and its grants by name, the `Audience` that asks (`App` or `Mcp`) and the
+  `CredentialSource` port. `PlatformClient` (`platform_client.rs`) is the one way to the platform's internal doors: it
+  holds the platform's secret and the `DEADLINE` of a request, follows no redirect and takes no proxy from the
+  environment. `PlatformCredentials` (`platform.rs`) speaks the resolve door's wire (roadmap-service.md
+  §8.5) through it: an unreachable, late, broken-off or `502`-`504` platform is transient, any other answer it
+  cannot read a fault, each worded from what the door said. `CredentialCache` (`cache.rs`) stands in front of it: each
+  answer kept `KEEP` (30 s) by the audience and the token's SHA-256, never past its expiry; a fault is never kept;
+  credentials and unknown tokens are bounded apart, the oldest going first, so a flood of unknown tokens pushes out no
+  credential; `revoke` drops every answer naming a `CredentialId` and keeps none asked across it. `Revocation`
+  (`revocation.rs`) drops the cache's answers, then sweeps the `LiveHub`, the order sync-server.md §8.4 requires.
+  `PlatformSessionReplicas` (`session_replicas.rs`) reports the replica a session pushed as; a failure is a fault the
+  push reports.
+- **The engine's calls** (`engine/`): `AccountTurns` runs one call on the engine's threads within its account's share of
+  them, and the work keeps its turn to its end though its caller hangs up. `ToolLine` (`tool_line.rs`) is `Tools` over a
+  product's own, a `Line` in front of every call, reads and edits alike: one with no place in time answers
+  `CallRefusal::Busy`. A call under way has its `ToolPlace` as its task's own (`tokio::task_local`), where `AccountTurns`
+  finds it and keeps it with the work's turn. So no product wires a place, but one whose tool starts a task of its own before
+  it asks for a turn would lose it. `ToolCalls` is what a product's tools ask of the
+  engine, which implements it: a built call admitted. `EngineAccounts` is the port `Accounts` of the
+  internal doors: an erasure runs one at a time per account (`ErasureTurns`, 64 stripes picked by a per-process
+  `RandomState`) and under a `CallCeiling` of the erasures' own, past which it is `503`.
+- **A line** (`line.rs`): `Line` stands in front of work that takes much of the memory: `at_once` run together, and the next
+  wait in the order they asked, up to `PATIENCE` (10 s), then get a `NoPlace`, begun in nothing. One who stops waiting gives
+  the turn up. A `Place` is held as long as it lives, so whoever does the work keeps it.
+- **The public layer** (`public/`): `PublicLayer` wraps the whole public router, the sync doors among them. It answers a
+  preflight (`cors.rs`), except the MCP path's, whose route keeps a policy of its own (`McpPolicy`), then holds the client's
+  address to `RateLimit` (25 a second in bursts of 50), a `429` dressed like any answer. No preflight is counted. The address
+  is the library's `AddressSource` from `CF-Connecting-IP`; a request with none is not counted and its line says
+  `addressed=false`.
+  - `body.rs`: `BodyReader` reads a body once its route knows the caller, into the caller's `Share`, as it arrives: the room
+    is taken before the memory is, never past the route's bound, and given back with the `HeldBody`. A refused request's body
+    it discards on an exchange of the address, for `DISCARD` (5 s) at most, so a client still sending reads the refusal; an
+    address with every exchange taken is answered at once.
+  - `answer.rs`: `HeldAnswer` is an answer's text and the `Share` it is counted in, given back together with its last byte or
+    with its connection.
+  - `heavy_reads.rs`: `HeavyReads` are a product's reads that each take much of the memory and a connection. One takes a
+    share of a room of their own, by the account or by the address that asks, at once or never; then a place in their `Line`;
+    then it runs on a thread of its own to its end, though its reader hangs up. Its `ReadTurn` makes the answer, which holds
+    the share until it is read. So neither the reads nor what is left unread takes anything from the sync doors.
+  - `app_admission.rs` admits the web's cookie or the iPhone's bearer as an account, and says whether it is the owner's: a lone credential naming no one reads as anonymous,
+    two that disagree are refused, and malformed ones refused as malformed. `rest.rs`: `RestRoute` answers and logs a
+    route's answer once, a refusal as `{error, code}`.
+  - `mcp/`: `McpRoute` refuses from the head alone, the origin, then the credential, then the transport's headers. The body's
+    share becomes the answer's (`AnswerShare`, a `HeldAnswer` once it is written). A body past
+    `BODY_BYTES` or `MOST_MARKS` is `413`, and a refusal for want of room or at the stop `503` with `Retry-After`. `McpAdmission` reads the bearer alone and answers `401` naming the document
+    `protected_resource.rs` serves, whose scopes are the catalogue's grants.
+- **The internal listener** (`internal/`): `GET /health`, open, `{"status":"ready"}` while the database answers, else
+  `503`. Every other door, the product's own among them, and every path no door has, stands behind `InternalSecret`, which
+  answers `401` before a door reads the request: an account put, erased, its footprint, its fence and the fence's release, and a credential revoked,
+  one file per route under `routes/`. `InternalDoor` names a door and logs its answer once; every failure answers
+  `{code, error}`, whose sentence never says what failed. A door takes its body as `Result<Bytes, BytesRejection>`, so one
+  past `InternalDoor::BODY_BYTES` (2 MiB) is answered and logged as the rest are.
+- **Failures** (`failure.rs`, `errors.rs`): `Failure` is why a request was not served: refused, failed, busy, a fault, or a
+  fault reported already. It gives the status, the code, the sentence and the level its line is logged at, once for REST and
+  the internal doors. One fault is one ERROR line: where the engine told it with its cause, the route's own line is a WARN.
+  What an app's body said is told to its sender alone: a line has a `BodyFault`, the kind of the fault and where the body
+  stopped, and an internal door answers no more than that.
+- **Telemetry** (`telemetry.rs`): a JSON line on stdout for each event of our own crates from INFO up, errors to Sentry
+  where a DSN is set, and a panic one `ERROR` line by its worker's name and its location, never its message. Whose a line is
+  its file says: cargo keeps every crate it fetches under `Telemetry::FETCHED`, and no line of one is kept, nor one that
+  names no file. So a product lists no crate and none of its lines can be lost for want of a name. One filter over
+  the whole subscriber decides whose lines are kept, and no layer has a filter of its own: a layer's filter remembers a
+  question asked with no line after it, as sqlx asks after a slow statement, and drops the next `ERROR` for it. The feature
+  `testing` opens `CapturedLines` to a product's own tests.
+
+## Dependency rule
+
+| Crate | May depend on |
+|---|---|
+| `service_mcp` | `sync_core`; outside both packages `getrandom`, `serde`, `serde_json` and `tracing` alone |
+| `service_shell` | `service_mcp`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
+
+`packages/sync` never depends on this package. `check-dependencies.sh` enforces the table, and fails at a line of `crates`
+that names a product or breaks the library's one-line comment rule. Dev-dependencies build tests only and are not counted.
+
+## Checks
+
+`cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `./check-dependencies.sh` and
+`cargo test --locked`, which `.github/workflows/service.yml` runs. The served products need a PostgreSQL named by
+`SERVICE_TEST_DATABASE_URL`, each on a database of its own beside it, and are ignored without it.

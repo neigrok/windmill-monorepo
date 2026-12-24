@@ -396,8 +396,9 @@ struct OutcomesTests {
     #expect(replica.cursors[.product("probe")]?.cursor == nil)
   }
 
-  // §7.4: an answer with no results is one batch, the last, which still moves ackThrough to the answer's lastN.
-  @Test func anAnswerWithNoResultsStillMovesAckThrough() throws {
+  // §7.4: an answer with no results is one batch, the last. It carries none of the results its lastN says the server
+  // holds, so ackThrough, which lets the server prune them, stays.
+  @Test func anAnswerWithNoResultsLeavesAckThroughWhereItWas() throws {
     var meta = ReplicaMeta(replica: "rp_1", state: .bound, account: "A")
     meta.serverEpoch = "ep-1"
     var replica = LoadedReplica(meta: meta, wholeScopes: true)
@@ -411,7 +412,8 @@ struct OutcomesTests {
     for step in steps {
       try planner.apply(step, to: &replica, instance: &instance, timing: .steady(send: 5000, recv: 5010), identities: try QueuedIdentities([:]))
     }
-    #expect(replica.meta.ackThrough == 3)
+    #expect(replica.meta.ackThrough == 0)
+    #expect(replica.meta.serverEpoch == "ep-1")
   }
 
   // §7.7 the restamp rule in a write map: a queued write of a register the map names takes a fresh tick of the clock of

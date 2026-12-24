@@ -70,6 +70,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.wm-code-word { display: inline-block; max-width: 100%; }
 .wm-code-prompt { flex: none; color: var(--text-tertiary); user-select: none; }
 .wm-code .wm-code-refused { padding: 0 14px 12px; }
 .wm-code-refused {
@@ -192,6 +193,7 @@
 .wm-cn-row:has(> .wm-cn-toggle:hover),
 .wm-cn-row.is-pressable:hover { background: var(--surface-hover); }
 .wm-cn-row.is-note { padding: 14px 16px; }
+.wm-cn-row.is-choice > .wm-segmented { flex: none; }
 .wm-cn-row.is-pressable {
   min-height: 60px;
   padding: 14px 16px;
@@ -350,5 +352,6 @@
 @media (max-width: 743px) {
   .wm-cn-head h1 { font-size: 28px; line-height: 36px; }
   .wm-cn-body:not([hidden]) { padding-left: 16px; }
+  .wm-cn-row.is-choice { flex-direction: column; align-items: stretch; }
   .wm-cn-prompts { grid-template-columns: minmax(0, 1fr); }
 }

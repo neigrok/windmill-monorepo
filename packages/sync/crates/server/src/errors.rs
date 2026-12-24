@@ -1,4 +1,3 @@
-use std::any::Any;
 use std::error::Error;
 use std::fmt;
 use std::future::{self, Future};
@@ -8,8 +7,8 @@ use std::task::Poll;
 
 use sync_core::digest::RegistryFingerprint;
 use sync_core::errors::{
-    AccountNameError, CanonicalError, CursorError, ForeignDeclaration, FoundText, JsonError,
-    RecordError, RefFieldError, StampError,
+    AccountNameError, CanonicalError, CursorError, ForeignDeclaration, FoundId, FoundName,
+    JsonError, RecordError, RefFieldError, StampError,
 };
 use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey, ScopeRef};
 use sync_core::jcs::Canonical;
@@ -165,24 +164,11 @@ impl fmt::Display for AdapterReport {
     }
 }
 
-// A panic caught where it is a failure like any other: what it said, when it said anything.
+// A panic caught where it is a failure like any other: that there was one, and nothing it said, which may be a person's words.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Panic {
-    message: Option<Box<str>>,
-}
+pub struct Panic;
 
 impl Panic {
-    // A message may quote a value of any size, and a log line takes its start.
-    pub const MAX_CHARS: usize = 500;
-
-    pub fn new(payload: &(dyn Any + Send)) -> Self {
-        let literal = payload.downcast_ref::<&str>().copied();
-        let message = literal.or_else(|| payload.downcast_ref::<String>().map(String::as_str));
-        Self {
-            message: message.map(|message| message.chars().take(Self::MAX_CHARS).collect()),
-        }
-    }
-
     // Work run to its end or to a panic, its failure then; all it held, an open transaction included, is dropped first.
     pub async fn catch<T, E: From<Self>>(work: impl Future<Output = Result<T, E>>) -> Result<T, E> {
         let mut work = pin!(work);
@@ -190,19 +176,17 @@ impl Panic {
             let polled = panic::catch_unwind(AssertUnwindSafe(|| work.as_mut().poll(context)));
             match polled {
                 Ok(polled) => polled,
-                Err(payload) => Poll::Ready(Err(E::from(Self::new(&*payload)))),
+                Err(_payload) => Poll::Ready(Err(E::from(Self))),
             }
         });
         caught.await
     }
 }
 
+// The process's own panic hook tells its place.
 impl fmt::Display for Panic {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.message {
-            Some(message) => write!(formatter, "a panic: {message}"),
-            None => formatter.write_str("a panic without a message"),
-        }
+        formatter.write_str("a panic")
     }
 }
 
@@ -296,7 +280,7 @@ impl fmt::Display for StoreFault {
             }) => write!(
                 formatter,
                 "fault: the stored {type_name} row {} in {} holds a {column} that is {error}",
-                row.key().id().canonical().as_str(),
+                FoundId::new(row.key().id().canonical()),
                 row.scope()
             ),
             Self::Fault(FaultCause::RowNotJson {
@@ -306,7 +290,7 @@ impl fmt::Display for StoreFault {
             }) => write!(
                 formatter,
                 "fault: the stored {type_name} row {} in {} is not JSON: {error}",
-                row.key().id().canonical().as_str(),
+                FoundId::new(row.key().id().canonical()),
                 row.scope()
             ),
             Self::Fault(FaultCause::RowMisplaced {
@@ -317,10 +301,11 @@ impl fmt::Display for StoreFault {
             }) => write!(
                 formatter,
                 "fault: the stored {type_name} row {} in {} names another record: t {}, id {}",
-                row.key().id().canonical().as_str(),
+                FoundId::new(row.key().id().canonical()),
                 row.scope(),
-                named_type.as_deref().unwrap_or("absent"),
-                named_id.as_ref().map_or("absent", Canonical::as_str)
+                named_type.as_deref().map_or("absent".to_string(), |name| FoundName::new(name)
+                    .to_string()),
+                named_id.as_ref().map_or("absent".to_string(), |id| FoundId::new(id).to_string())
             ),
             Self::Fault(FaultCause::RowMiscounted {
                 row,
@@ -331,7 +316,7 @@ impl fmt::Display for StoreFault {
             }) => write!(
                 formatter,
                 "fault: the stored {type_name} row {} in {} has {column} {} and its text has {}",
-                row.key().id().canonical().as_str(),
+                FoundId::new(row.key().id().canonical()),
                 row.scope(),
                 stored.map_or("absent".to_string(), |count| count.to_string()),
                 named.map_or("absent".to_string(), |count| count.to_string())
@@ -343,7 +328,7 @@ impl fmt::Display for StoreFault {
             }) => write!(
                 formatter,
                 "fault: the stored {type_name} row {} in {} is no {type_name} record: {error}",
-                row.key().id().canonical().as_str(),
+                FoundId::new(row.key().id().canonical()),
                 row.scope()
             ),
             Self::Fault(FaultCause::Clock(error)) => {
@@ -427,7 +412,7 @@ impl fmt::Display for StoreFault {
             Self::Fault(FaultCause::GoverningIdNoTree { id }) => write!(
                 formatter,
                 "fault: the governing id {} names no tree, so no tree scope can be made for it",
-                id.canonical().as_str()
+                FoundId::new(id.canonical())
             ),
             Self::Fault(FaultCause::ScopeTransition { scope, from, event }) => write!(
                 formatter,
@@ -688,8 +673,8 @@ impl Error for PushRequestError {}
 #[derive(Clone, Debug, PartialEq)]
 pub enum ResetCause {
     Undecodable(CursorError),
-    UndeclaredType(Box<str>),
-    OtherEpoch { cursor: Box<str>, epoch: Box<str> },
+    UndeclaredType,
+    OtherEpoch { epoch: Box<str> },
     Ahead { cursor: Seq, head: Seq },
 }
 
@@ -697,20 +682,12 @@ impl fmt::Display for ResetCause {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Undecodable(error) => write!(formatter, "the cursor is undecodable: {error}"),
-            Self::UndeclaredType(name) => {
-                write!(
-                    formatter,
-                    "the cursor's key names the type {}, which the registry does not declare",
-                    FoundText::string(name)
-                )
-            }
-            Self::OtherEpoch { cursor, epoch } => {
-                write!(
-                    formatter,
-                    "the cursor is of the epoch {}, the store's is {epoch:?}",
-                    FoundText::string(cursor)
-                )
-            }
+            Self::UndeclaredType => formatter
+                .write_str("the cursor's key names a type which the registry does not declare"),
+            Self::OtherEpoch { epoch } => write!(
+                formatter,
+                "the cursor is of another epoch than the store's, {epoch:?}"
+            ),
             Self::Ahead { cursor, head } => write!(
                 formatter,
                 "the cursor stands at seq {}, past the scope's seq {}",
@@ -1239,9 +1216,15 @@ impl Error for FenceError {}
 mod tests {
     use std::panic::panic_any;
 
+    use sync_core::cursor::{Cursor, CursorKey};
+    use sync_core::declarations::registry::Registry;
     use sync_core::json::Json;
+    use sync_core::row::Row;
 
     use super::*;
+    use crate::live::frame::ClientFrame;
+    use crate::pages::{PullRequest, Resume};
+    use crate::push::PushRequest;
     use crate::refusal::RefusalCode;
 
     #[test]
@@ -1263,47 +1246,65 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_panic_is_the_failure_of_its_work_and_says_what_the_panic_said() {
+    async fn a_panic_is_the_failure_of_its_work_and_no_line_of_it_says_what_the_panic_said() {
         let finished = Panic::catch(async { Ok::<_, StoreFault>("Big task") }).await;
-        let said = Panic::catch(async { panic!("no such card") }).await;
-        let counted = Panic::catch(async { panic!("card {} of 3", 4) }).await;
-        let quoting = Panic::catch(async { panic!("no card {}", "a".repeat(1_000)) }).await;
+        let said = Panic::catch(async { panic!("Had tea.") }).await;
+        let quoting = Panic::catch(async { panic!("no card {}", "Had tea.") }).await;
         let silent = Panic::catch(async { panic_any(4) }).await;
 
-        let failures: [Result<(), StoreFault>; 4] = [said, counted, quoting, silent];
+        let panics: [Result<(), Panic>; 3] = [said, quoting, silent];
+        let told = panics.map(|failure| {
+            let panic = failure.unwrap_err();
+            let stored = StoreFault::from(panic.clone());
+            let asked = ActionFault::from(panic.clone());
+            format!("{panic}; {stored}; {asked}")
+        });
         assert_eq!(finished, Ok("Big task"));
         assert_eq!(
-            failures.map(|failure| failure.unwrap_err().to_string()),
-            [
-                "fault: a panic: no such card".to_string(),
-                "fault: a panic: card 4 of 3".to_string(),
-                format!("fault: a panic: no card {}", "a".repeat(492)),
-                "fault: a panic without a message".to_string(),
-            ]
+            told,
+            ["a panic; fault: a panic; the request ended in a panic"; 3]
         );
     }
 
     #[test]
-    fn a_reset_names_the_cursors_epoch_and_type_whole_while_they_are_short() {
-        let causes = ["chart".to_string(), "a".repeat(39)].map(|sent| {
-            let epoch = ResetCause::OtherEpoch {
-                cursor: sent.as_str().into(),
-                epoch: "Epoch one".into(),
-            };
-            [epoch, ResetCause::UndeclaredType(sent.into())].map(|cause| cause.to_string())
-        });
+    fn what_is_told_of_a_refused_body_cursor_or_row_holds_none_of_its_words() {
+        let document = include_bytes!("../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let epoch = Epoch::new("Epoch one").unwrap();
+
+        let body = br#"{"Had tea.":1,"Had tea.":2}"#;
+        let other_epoch = Cursor::live("Had tea.", Seq::ZERO, None);
+        let card = RecordId::new(&Json::String("card0001".into())).unwrap();
+        let other_type = Cursor::live(
+            "Epoch one",
+            Seq::ZERO,
+            Some(CursorKey::new("Had tea.", card)),
+        );
+        let reset = |cursor: Cursor| {
+            let resumed = Resume::new(&registry, Some(&cursor.encode()), &epoch, Seq::ZERO);
+            resumed.unwrap_err().to_string()
+        };
+        let row = br#"{"t":"card","id":"card0001","f":{"title":"Had tea."},"seq":1,"rc":1,"ru":1}"#;
+        let row = Json::parse(row).unwrap();
+
+        let told = [
+            PushRequest::new(body, 1).unwrap_err().to_string(),
+            PullRequest::new(body, 1).unwrap_err().to_string(),
+            ClientFrame::new(body).unwrap_err().to_string(),
+            reset(other_epoch),
+            reset(other_type),
+            Row::decode(&registry, &row).unwrap_err().to_string(),
+        ];
 
         assert_eq!(
-            causes,
+            told,
             [
-                [
-                    r#"the cursor is of the epoch "chart", the store's is "Epoch one""#,
-                    r#"the cursor's key names the type "chart", which the registry does not declare"#,
-                ],
-                [
-                    r#"the cursor is of the epoch a string, the store's is "Epoch one""#,
-                    "the cursor's key names the type a string, which the registry does not declare",
-                ],
+                "the push body is not JSON: the key at byte 14 is one its object already has",
+                "the pull body is not JSON: the key at byte 14 is one its object already has",
+                "the frame is not JSON: the key at byte 14 is one its object already has",
+                r#"the cursor is of another epoch than the store's, "Epoch one""#,
+                "the cursor's key names a type which the registry does not declare",
+                "f.title: a string is not a register [value, stamp]",
             ]
         );
     }

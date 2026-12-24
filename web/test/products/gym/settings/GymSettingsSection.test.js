@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
-import { registry } from '../../../../src/platform/sync/schema.js';
+import { registry } from '../../../../src/products/gym/registry.js';
 import { KG, LB, spellWeightsIn, weightUnit } from '../../../../src/products/gym/units.js';
 import { createGymApi } from '../../../../src/products/gym/gymRuntime.js';
 import { environment, heldReplicas, until } from '../../../platform/sync/fakes.js';

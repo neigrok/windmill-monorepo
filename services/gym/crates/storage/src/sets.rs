@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use binding::log_tables::{SetRow, SetTable};
 use domain::PRODUCT;
 use domain::ids::{MovementId, SetId, WorkoutId};
@@ -38,15 +40,59 @@ impl PgSets {
             SetNumber::new(i64::from(number)).map_err(|_| {
                 UnreadColumn::quoted(PRODUCT, "gym.sets.number", &number.to_string())
             })?,
-            read_load.ok_or_else(|| UnreadColumn::quoted(PRODUCT, "gym.sets.load_kg", &load))?,
-            Reps::new(i64::from(reps))
-                .map_err(|_| UnreadColumn::quoted(PRODUCT, "gym.sets.reps", &reps.to_string()))?,
+            read_load
+                .ok_or_else(|| UnreadColumn::new(PRODUCT, "gym.sets.load_kg", load.as_bytes()))?,
+            Reps::new(i64::from(reps)).map_err(|_| {
+                UnreadColumn::new(PRODUCT, "gym.sets.reps", reps.to_string().as_bytes())
+            })?,
             EpochMillis::new(completed_at.cast_unsigned()),
         ))
     }
 }
 
 impl<H: PgHandle> SetTable<H> for PgSets {
+    async fn find_by_workouts(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        workouts: &[WorkoutId],
+    ) -> Result<Vec<SetRow>, StoreFault> {
+        let workouts: Vec<&str> = workouts.iter().map(|id| id.as_str()).collect();
+
+        let found = sqlx::query(
+            "select id, session, exercise, number, load_kg::text as load_kg, reps, completed_at
+             from gym.sets where account = $1 and session = any($2::text[]) order by id",
+        )
+        .bind(account.as_str())
+        .bind(workouts)
+        .fetch_all(handle.connection())
+        .await
+        .map_err(store_fault)?;
+
+        found.iter().map(Self::stored_row).collect()
+    }
+
+    async fn find_by_movements(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        movements: &[MovementId],
+    ) -> Result<Vec<SetRow>, StoreFault> {
+        let movements: Vec<&str> = movements.iter().map(|id| id.as_str()).collect();
+
+        let found = sqlx::query(
+            "select id, session, exercise, number, load_kg::text as load_kg, reps, completed_at
+             from gym.sets where account = $1 and exercise = any($2::text[]) order by id",
+        )
+        .bind(account.as_str())
+        .bind(movements)
+        .fetch_all(handle.connection())
+        .await
+        .map_err(store_fault)?;
+
+        found.iter().map(Self::stored_row).collect()
+    }
+
     async fn find_all(
         &self,
         handle: &mut H,
@@ -62,6 +108,37 @@ impl<H: PgHandle> SetTable<H> for PgSets {
         .map_err(store_fault)?;
 
         found.iter().map(Self::stored_row).collect()
+    }
+
+    async fn count_by_movements(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        movements: &[MovementId],
+    ) -> Result<BTreeMap<MovementId, usize>, StoreFault> {
+        if movements.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+
+        let named: Vec<&str> = movements.iter().map(|id| id.as_str()).collect();
+        let counted: Vec<(String, i64)> = sqlx::query_as(
+            "select exercise, count(*) from gym.sets
+             where account = $1 and exercise = any($2::text[]) group by exercise",
+        )
+        .bind(account.as_str())
+        .bind(named)
+        .fetch_all(handle.connection())
+        .await
+        .map_err(store_fault)?;
+
+        let counts = movements.iter().filter_map(|movement| {
+            let (_, count) = counted.iter().find(|(name, _)| name == movement.as_str())?;
+            Some((
+                movement.clone(),
+                usize::try_from(*count).unwrap_or_default(),
+            ))
+        });
+        Ok(counts.collect())
     }
 
     async fn put(
