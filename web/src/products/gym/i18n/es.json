@@ -609,7 +609,6 @@
   "gym.workout.opening": "Abriendo el entreno…",
   "gym.workout.noneOpen": "No tienes ningún entreno abierto.",
   "gym.workout.routines": "Rutinas",
-  "gym.workout.started": "Empezó a las {time}",
   "gym.workout.finish": "Terminar",
   "gym.workout.popOut": "Abrir en otra ventana",
   "gym.workout.hide": "Esconder entreno",

@@ -609,7 +609,6 @@
   "gym.workout.opening": "Training lädt…",
   "gym.workout.noneOpen": "Gerade läuft kein Training.",
   "gym.workout.routines": "Routinen",
-  "gym.workout.started": "Gestartet um {time}",
   "gym.workout.finish": "Beenden",
   "gym.workout.popOut": "Eigenes Fenster",
   "gym.workout.hide": "Training ausblenden",
