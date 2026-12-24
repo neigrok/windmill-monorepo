@@ -346,8 +346,8 @@ What Android does, and what the design makes of it:
   decisions themselves, colours, type, shapes, motion, the bars, live in Figma: the Design System file holds the
   style, and the Shell, Roadmap, Gym and Journal files hold the boards. `design/` is their one place in code. Rules
   that hold for every row stand at the head of [the table of screens](../design/android/screens.md).
-- **One typeface family**, Inter, with Caveat for the journal's ink; the system's face where Inter has no letters, as
-  for Bengali.
+- **One typeface**, the system's, Roboto, as [the brand's foundations](../design/brand-foundations.md) have it for
+  every native surface, with Caveat for the journal's ink. Noto draws what Roboto has no letters for, as Bengali.
 - **Back is the system's**, with the screen beneath shown as the gesture runs, which apps built for Android 16 and
   later get by default [S1]. Everything that opens is on one stack, so there is one answer to Back.
 - **Large windows** show one column of a readable width in the first version. Rotation, a folded phone and a window
@@ -489,8 +489,8 @@ SH-52). Google Play asks for a way to delete in the app and one on the web [S13]
   - Nothing goes to a model before the person has turned that feature on (SH-53 to SH-59).
   - **An answer can be reported in the app** (RM-114, GY-89). Google Play requires it of every app that makes content
     with AI, without leaving the app, and expects the reports to be used [S19]. The report goes to `POST /v1/feedback`
-    and carries the question's and the answer's beginning, as much as that door's 2,000 bytes hold, shown to the
-    person before it is sent.
+    and carries the question, the whole answer and what the person adds, which is what the dialog says it sends. That
+    door keeps 2,000 bytes today, so step 27 gives a report a larger bound of its own; signed out it works the same.
 - **D-22 It tells us what fails, and never what a person wrote.** Sentry for Kotlin and for native code, with Rust's
   symbols and the shrinker's map kept with each upload; Android's own record of why the last process ended (a crash, a
   freeze, too much memory) read at the next start and reported once. Events go through `POST /v1/events` as `android`,
