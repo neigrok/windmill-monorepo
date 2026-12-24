@@ -117,7 +117,7 @@ impl CorpusDevice {
         device.seed(&mut batch);
 
         let mut store = MemoryStore::new();
-        store.apply(&batch.into_writes(&Slice::default()));
+        store.apply(&batch.into_writes(Slice::default()));
         Ok(store)
     }
 }

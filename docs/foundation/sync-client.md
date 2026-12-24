@@ -588,10 +588,12 @@ are the tables `Replica::tables` lists and its version is `Replica::layout`, so 
 stored record is a body, as bytes, under a key Rust composed, with the *search keys* Rust composed for it.
 Every object store has the same one index, `multiEntry` over the search keys. A selection is a list of keys, or
 a range of keys or of search keys with a limit and a direction. It answers a record once, however many of its
-search keys lie in the range, so a host reads the keys first and each body after. A delete names a key, or a
-range and how many of its first records go. The store knows nothing of what a key means: it does not order what
-it returns, compare versions, find what changed or keep a copy between transactions. A SQLite host is the same
-port over one keyed table and a side table from each search key to its record's key.
+search keys lie in the range, so a host reads the keys first and each body after. A delete names keys, or a
+range of keys or of search keys, and takes every record of it: it carries no limit and no direction, so no host
+has to end a walk where another does, and a decision that needs the first records of a range reads them and
+names their keys. The store knows nothing of what a key means: it does not order what it returns, compare
+versions, find what changed or keep a copy between transactions. A SQLite host is the same port over one keyed
+table and a side table from each search key to its record's key.
 
 **Keys.** Every key of a replica's row begins with the replica's *handle*, the store's own name for it,
 which a re-identify leaves alone (engine.md §2.5, §7.11). A handle is the id its replica was created with, and
@@ -638,17 +640,20 @@ pub trait Stored {
 
 impl Batch {
     pub fn put(&mut self, entity: &dyn Stored) { /* … */ }
-    pub fn delete(&mut self, selection: Selection) { /* … */ }
-    // What a store that held the slice's bodies has to apply.
-    pub fn into_writes(self, loaded: &Slice) -> Vec<StoreWrite> { /* … */ }
+    // The records named, whole: keys, a range of keys or a range of search keys. A walk with a limit is a read's.
+    pub fn delete(&mut self, key_set: KeySet) { /* … */ }
+    // What a store that held the slice's bodies has to apply. The slice is spent with the batch.
+    pub fn into_writes(self, loaded: Slice) -> Vec<StoreWrite> { /* … */ }
 }
 ```
 
 1. **A body and its search keys are one record,** written by one put. The keys are a function of the body and
    the registry, and a write takes the entity, never a key by itself. A second put of a key in one decision takes
    the first one's place at the end of the batch, so a delete of a range that stands between them spares it. A
-   delete takes the keys along, so a discard and `cleanup` delete ranges they never read. **No entity says that it
-   need not be put.** The batch has one way out, and it takes the slice the decision read: a put of a body the slice
+   delete takes the keys along, so a discard and `cleanup` delete ranges they never read. It names its records
+   whole: were it to stop at a limit, the put that went from before it would let it take another record. **No
+   entity says that it need not be put.** The batch has one way out, and it takes the slice the decision read, by
+   value, since a slice tells of the store before these writes and serves no second batch: a put of a body the slice
    holds under the same key is left out, unless a delete that stands before it in the batch may take that record.
    So a record a decision read and left alone costs no write, one that moved to another key is written whole, and
    a decision that forgets the slice writes too much and never too little. A put costs the logarithm of the batch;
@@ -931,7 +936,7 @@ Chromium and WebKit.
 - Another tab's `changed`: `due` arms the hold it finds and puts no wake back.
 - The store port alone: a range of keys and of search keys, with a limit, in both directions; a record with
   many search keys in one range; absent keys; a second put, which leaves no search key of the first; a delete
-  of a key and of a range's first records.
+  of keys, of a range of keys and of a range of search keys, each whole.
 - After a cleanup no row belongs to a scope no replica holds: what a person read of a tree or an account they
   have left does not stay on the device.
 

@@ -29,7 +29,7 @@ fn a_newer_builds_member_is_passed_over_where_downgrades_allow_it_and_gone_at_th
     let mut batch = Batch::new();
     written.seed(&mut batch);
     let mut store = MemoryStore::new();
-    store.apply(&batch.into_writes(&Slice::default()));
+    store.apply(&batch.into_writes(Slice::default()));
 
     let by_a_newer_build: Vec<Body> = store
         .bodies()
@@ -63,7 +63,7 @@ fn a_newer_builds_member_is_passed_over_where_downgrades_allow_it_and_gone_at_th
     let mut batch = Batch::new();
     read.seed(&mut batch);
     let mut put_again = MemoryStore::new();
-    put_again.apply(&batch.into_writes(&Slice::default()));
+    put_again.apply(&batch.into_writes(Slice::default()));
     assert_eq!(put_again.bodies(), store.bodies());
 }
 
@@ -79,7 +79,7 @@ fn a_newer_builds_member_anywhere_else_makes_a_body_its_type_does_not_read() {
     let mut batch = Batch::new();
     written.seed(&mut batch);
     let mut store = MemoryStore::new();
-    store.apply(&batch.into_writes(&Slice::default()));
+    store.apply(&batch.into_writes(Slice::default()));
 
     let by_a_newer_build: Vec<Body> = store
         .bodies()

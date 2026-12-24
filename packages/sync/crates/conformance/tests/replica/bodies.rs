@@ -14,7 +14,7 @@ use sync_replica::model::scope_records::{KnownScope, SpentId};
 use sync_replica::store::batch::{Batch, StoreWrite, Stored, StoredRecord};
 use sync_replica::store::body::Body;
 use sync_replica::store::key::{Handle, Table};
-use sync_replica::store::selection::Selection;
+use sync_replica::store::selection::{KeySet, Selection};
 use sync_replica::store::slice::Slice;
 
 use crate::corpus_devices::CorpusDevices;
@@ -95,7 +95,7 @@ fn a_device_read_from_its_store_and_put_again_unchanged_writes_nothing() {
             read.seed(&mut batch);
 
             bodies += store.bodies().len();
-            for write in batch.into_writes(&store.slice()) {
+            for write in batch.into_writes(store.slice()) {
                 written.push(format!("{} · {write:?}", device.place()));
             }
         }
@@ -134,12 +134,12 @@ fn an_entry_changed_and_put_writes_the_half_that_changed_and_reads_back_as_it_wa
     let mut store = MemoryStore::new();
     let mut seed = Batch::new();
     seed.put(&ready);
-    store.apply(&seed.into_writes(&Slice::default()));
+    store.apply(&seed.into_writes(Slice::default()));
 
     let writes_of = |store: &MemoryStore, changed: &OutboxEntry| {
         let mut batch = Batch::new();
         batch.put(changed);
-        batch.into_writes(&store.slice())
+        batch.into_writes(store.slice())
     };
     let halves = |writes: &[StoreWrite]| -> Vec<String> {
         let halves = writes.iter().map(|write| match write {
@@ -149,7 +149,10 @@ fn an_entry_changed_and_put_writes_the_half_that_changed_and_reads_back_as_it_wa
         halves.collect()
     };
     let read_back = |store: &MemoryStore| {
-        let halves = store.load(&Selection::replica(Table::OutboxEntry, &handle));
+        let halves = store.load(&Selection::new(KeySet::replica(
+            Table::OutboxEntry,
+            &handle,
+        )));
         OutboxEntry::decode(halves.bodies(), &registry).unwrap()
     };
 
@@ -158,7 +161,7 @@ fn an_entry_changed_and_put_writes_the_half_that_changed_and_reads_back_as_it_wa
 
     let moved_a_step = writes_of(&store, &sent);
     store.apply(&moved_a_step);
-    let by_state = store.load(&Selection::standing(&handle, "sent"));
+    let by_state = store.load(&Selection::new(KeySet::standing(&handle, "sent")));
     assert_eq!(halves(&moved_a_step), ["standing"]);
     assert_eq!(read_back(&store), sent);
     assert_eq!(by_state.bodies().len(), 1);
@@ -200,15 +203,21 @@ fn an_entry_moved_to_another_replica_is_put_whole_while_its_old_replica_goes_by_
     let mut store = MemoryStore::new();
     let mut seed = Batch::new();
     seed.put(&queued_signed_out);
-    store.apply(&seed.into_writes(&Slice::default()));
+    store.apply(&seed.into_writes(Slice::default()));
 
     let mut batch = Batch::new();
-    batch.delete(Selection::replica(Table::OutboxEntry, &signed_out));
+    batch.delete(KeySet::replica(Table::OutboxEntry, &signed_out));
     batch.put(&moved);
-    store.apply(&batch.into_writes(&store.slice()));
+    store.apply(&batch.into_writes(store.slice()));
 
-    let left_behind = store.load(&Selection::replica(Table::OutboxEntry, &signed_out));
-    let carried = store.load(&Selection::replica(Table::OutboxEntry, &account));
+    let left_behind = store.load(&Selection::new(KeySet::replica(
+        Table::OutboxEntry,
+        &signed_out,
+    )));
+    let carried = store.load(&Selection::new(KeySet::replica(
+        Table::OutboxEntry,
+        &account,
+    )));
     assert_eq!(left_behind.bodies(), []);
     assert_eq!(
         OutboxEntry::decode(carried.bodies(), &registry).unwrap(),
@@ -236,20 +245,21 @@ fn an_entry_put_as_it_was_read_is_written_only_where_the_batch_changed_or_delete
     };
     let ready = entry("ready");
     let sent = entry("sent");
-    let whole_queue = Selection::replica(Table::OutboxEntry, &handle);
+    let whole_queue = KeySet::replica(Table::OutboxEntry, &handle);
 
     let mut store = MemoryStore::new();
     let mut seed = Batch::new();
     seed.put(&ready);
-    store.apply(&seed.into_writes(&Slice::default()));
+    store.apply(&seed.into_writes(Slice::default()));
     let read_back = |store: &MemoryStore| {
-        OutboxEntry::decode(store.load(&whole_queue).bodies(), &registry).unwrap()
+        let halves = store.load(&Selection::new(whole_queue.clone()));
+        OutboxEntry::decode(halves.bodies(), &registry).unwrap()
     };
 
     let mut changed_and_back = Batch::new();
     changed_and_back.put(&sent);
     changed_and_back.put(&ready);
-    let writes = changed_and_back.into_writes(&store.slice());
+    let writes = changed_and_back.into_writes(store.slice());
     assert_eq!(writes, []);
     store.apply(&writes);
     assert_eq!(read_back(&store), ready);
@@ -257,16 +267,16 @@ fn an_entry_put_as_it_was_read_is_written_only_where_the_batch_changed_or_delete
     let mut deleted_then_put = Batch::new();
     deleted_then_put.delete(whole_queue.clone());
     deleted_then_put.put(&ready);
-    let writes = deleted_then_put.into_writes(&store.slice());
+    let writes = deleted_then_put.into_writes(store.slice());
     assert_eq!(writes.len(), 3);
     store.apply(&writes);
     assert_eq!(read_back(&store), ready);
 
     let mut found_by_its_scope_then_put = Batch::new();
     let scope = ScopeRef::new("self/probe").unwrap();
-    found_by_its_scope_then_put.delete(Selection::touching_scope(&handle, &scope));
+    found_by_its_scope_then_put.delete(KeySet::touching_scope(&handle, &scope));
     found_by_its_scope_then_put.put(&ready);
-    let writes = found_by_its_scope_then_put.into_writes(&store.slice());
+    let writes = found_by_its_scope_then_put.into_writes(store.slice());
     assert_eq!(writes.len(), 2);
     store.apply(&writes);
     assert_eq!(read_back(&store), ready);
