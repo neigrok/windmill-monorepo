@@ -111,12 +111,16 @@ import WindmillPlatform
 
   // A phone on a fresh engine, signed in for a bound seat or holding an installation credential for an anon seat, whose
   // Coach asks the scripted service and whose Share door is the test's protocol; the log holds two routines. Coach is turned
-  // on unless `services` says otherwise.
-  func phone(seat: String, services: AiServicesModel = .answered(on: [.coach])) async throws -> Phone {
+  // on unless `services` says otherwise, and the account is as far to Windmill One as `reach` says.
+  func phone(seat: String, services: AiServicesModel = .answered(on: [.coach]),
+             reach: @escaping @MainActor () -> WindmillOneReach = { .without }) async throws -> Phone {
     let telemetry = TelemetryRecorder(), transport = JournalModelTransport(), connectivity = SwitchedConnectivity()
     let credentials = InstallationMemoryStore(String(repeating: "a", count: 43))
     let installation = AiInstallation(baseURL: URL(string: "https://gym.invalid"), credentials: credentials, telemetry: telemetry)
-    let runtime = try GymModelTests().runtime(telemetry: telemetry, transport: transport, drivesLoops: seat == "bound", connectivity: connectivity, installation: installation)
+    let cache = CoachDraftStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)), binding = GymBinding()
+    binding.adoption = CoachAdoption(phone: UserDefaults(suiteName: UUID().uuidString)!, drafts: cache)
+    let runtime = try GymModelTests().runtime(telemetry: telemetry, transport: transport, drivesLoops: true, connectivity: connectivity,
+                                              installation: installation, gymBinding: binding)
     if seat == "bound" {
       let identity = transport.identity(email: "turns@example.com")
       _ = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
@@ -128,21 +132,20 @@ import WindmillPlatform
     let rest = GymRESTClient(runtime: runtime, telemetry: telemetry, session: URLSession(configuration: config))
     let service = ScriptedService()
     let gym = GymModel(runner: runtime.runner, aiServices: services, runtime: runtime, telemetry: telemetry, rest: rest,
-                       coach: { try GymCoach.make(gym: $0, runtime: $1, transport: service) })
+                       coach: { try GymCoach.make(gym: $0, runtime: $1, transport: service, reach: reach) })
     for (id, name) in [("rt_00000001", "Push A"), ("rt_00000002", "Pull A")] {
       var routine = Draft(new: Routine(id: ID(RecordID(id)), name: name, entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
       _ = gym.save(&routine)
     }
-    let cache = CoachDraftStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     let conversation = CoachConversation(gym: gym, store: cache)
     await conversation.activate()
     return Phone(runtime: runtime, gym: gym, conversation: conversation, service: service, telemetry: telemetry, cache: cache, connectivity: connectivity,
                  transport: transport, installation: credentials)
   }
 
-  func settle(_ condition: () -> Bool) async throws {
+  func settle(_ held: @autoclosure () -> String = "", _ condition: () -> Bool) async throws {
     for _ in 0..<600 { if condition() { return }; try await Task.sleep(for: .milliseconds(10)) }
-    Issue.record("The turn did not settle")
+    Issue.record("The turn did not settle. \(held())")
   }
 
   func messages(_ phone: Phone) throws -> [CoachMessage] {
@@ -153,10 +156,14 @@ import WindmillPlatform
     phone.telemetry.entries.withLock { $0 }.filter { $0.name == name }.map(\.properties)
   }
 
+  // A question asked and its turn ended. The room then holds what the turn wrote, as it does in the app, which follows its
+  // engine (GymReadTests); the test bundle's copy of the engine notifies no observer in the app's, so the read is asked for.
   func send(_ phone: Phone, _ question: String) async throws {
     phone.conversation.edit(question); phone.conversation.send(from: .tab)
-    try await settle { !phone.conversation.sending }
-    try await settle { phone.coach.running == nil }
+    let held = { "\((try? self.messages(phone).map { "\($0.role) \($0.state): \($0.text)" }) ?? []), \(phone.service.asked.count) rounds asked, \(phone.conversation.error ?? "no error")" }
+    try await settle(held()) { !phone.conversation.sending }
+    try await settle(held()) { phone.coach.running == nil }
+    phone.gym.refresh()
   }
 
   // The wire's own examples: a refusal by its code, carrying the named allowance where it is given, and a round's end with
@@ -210,7 +217,7 @@ import WindmillPlatform
     let turn = Turn(host: host, client: client, telemetry: ports, runtime: ids)
     return GymCoach(runner: phone.gym.runner, engine: GymCoach.Engine(turn: turn, client: client, host: host), profile: profile,
                     telemetry: phone.gym.telemetry, seat: seat, prepare: { _ in }, online: { true }, services: phone.gym.aiServices,
-                    freshness: { controls.freshness })
+                    freshness: { controls.freshness }, reach: { .without })
   }
 
   // A picture's model copy as the conversation keeps it, from a photo added to its draft.
@@ -380,14 +387,42 @@ import WindmillPlatform
     #expect(events(phone, "coach_turn").map { $0["seat"] } == ["anon"])
   }
 
-  // The account a signed-out phone signs in to, which takes what the phone holds and answers it.
+  // The account a signed-out phone signs in to: it takes what the phone holds, and the phone holds its answer. Coach reads
+  // the new seat as soon as the engine has changed it.
   func signIn(_ phone: Phone) async throws {
+    let engine = phone.runtime.gymEngine, source = try #require(phone.conversation.owner)
     let identity = phone.transport.identity(email: "signed-out-start@example.com")
-    let session = try await phone.runtime.gymEngine.signIn(account: identity.account, token: identity.token)
+    phone.runtime.gymBinding.adoption?.owe(from: source, to: identity.account)
+    let session = try await engine.signIn(account: identity.account, token: identity.token)
     if !session.isComplete { try await session.complete(["gym": .add]) }
-    await phone.runtime.gymEngine.flushOnLeave()
+    await engine.flushOnLeave()
+
+    await engine.start()
+    let waiting = { try phone.gym.runner.read(Gym.scope) { (pulled: try $0.firstPullComplete(), queued: try $0.commands().map(\.command.name)) } }
+    try await settle("\(String(describing: try? waiting()))") { (try? waiting()).map { $0.pulled && $0.queued.isEmpty } == true }
     phone.gym.refresh()
     #expect(phone.gym.account == identity.account && !phone.gym.isAnonymous)
+    await phone.conversation.activate()
+  }
+
+  // Conversations this phone cannot move at sign-in are told and stay owed: Coach opens on what the account has here, and the
+  // next launch moves them.
+  @Test func conversationsThatCannotMoveAtSignInComeWithTheNextLaunch() async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.conversation.edit("Make it three days")
+    let file = phone.cache.file(try #require(phone.conversation.owner)), kept = try Data(contentsOf: file)
+    try Data("{".utf8).write(to: file)
+
+    try await signIn(phone)
+    #expect(phone.conversation.allowed && phone.conversation.draftReadable && phone.conversation.saved.text.isEmpty)
+    #expect(phone.telemetry.failures.withLock { $0.map { "\($0.name) \($0.properties["failure_kind"] ?? "")" } } == ["auth_adopt unexpected"])
+
+    try kept.write(to: file)
+    phone.runtime.gymBinding.settleConversations()
+    let relaunched = CoachConversation(gym: phone.gym, store: phone.cache)
+    await relaunched.activate()
+    #expect(relaunched.saved.text == "Make it three days" && !FileManager.default.fileExists(atPath: file.path))
   }
 
   // Signed out this phone is the log: a change Coach proposes applies as the lifter decides it, its card settles at once with
@@ -396,13 +431,13 @@ import WindmillPlatform
     let phone = try await phone(seat: "anon"), gym = phone.gym
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
     phone.service.rounds = [
-      .events(try asks([("propose_routine_change", ["id": "proposal-0001", "routineId": "rt_00000001", "name": "Push B", "summary": "Five kilos more.",
+      .events(try asks([("propose_routine_change", ["id": "model-named", "routineId": "rt_00000001", "name": "Push B", "summary": "Five kilos more.",
                                                     "entries": [["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 85]]]]])])),
       .events(try said("Apply it when you are ready."))]
     try await send(phone, "Make Push A heavier")
 
     let proposal = try #require(gym.proposals.first)
-    let card = ProposalCard(gym: gym, id: "proposal-0001", in: .conversation(TranscriptReader()))
+    let card = ProposalCard(gym: gym, id: proposal.id.description, in: .conversation(TranscriptReader()))
     #expect(card.stance == .open && card.title == "Push A" && card.subtitle == "2 suggested changes")
     #expect(card.decision(stalled: false) == ProposalCard.Decision(title: "Apply", retries: false, applies: true, rejects: true))
     let blocks = gym.coachDiff(proposal).blocks
@@ -416,15 +451,17 @@ import WindmillPlatform
     #expect(events(phone, "gym_proposal_outcome") == decided && !gym.coachDecisionStalled(proposal.id))
 
     phone.service.rounds = [
-      .events(try asks([("propose_routine_change", ["id": "proposal-0002", "routineId": "rt_00000001", "name": .null, "summary": "Five more.",
+      .events(try asks([("propose_routine_change", ["id": "model-named", "routineId": "rt_00000001", "name": .null, "summary": "Five more.",
                                                     "entries": [["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 90]]]]])])),
       .events(try said("Apply it when you are ready."))]
     try await send(phone, "Heavier still")
-    let next = try #require(gym.proposals.first { $0.id == ID("proposal-0002") })
+    let next = try #require(gym.proposals.first { $0.state == "pending" })
     #expect(gym.coachDecideProposal(next, apply: true) && gym.error == nil)
+    let thread = try #require(phone.conversation.thread)
 
     try await signIn(phone)
-    #expect(gym.notices.isEmpty && gym.proposals.map { "\($0.id) \($0.state)" }.sorted() == ["proposal-0001 applied", "proposal-0002 applied"])
+    #expect(phone.conversation.thread == thread, "The conversation on screen goes on signed in")
+    #expect(gym.notices.isEmpty && Set(gym.proposals.map(\.id)) == [proposal.id, next.id] && gym.proposals.map(\.state) == ["applied", "applied"])
     #expect(gym.routines.map { "\($0.name) \($0.revision ?? 0) \($0.entries[0].sets?.compactMap(\.weightKg) ?? [])" }.sorted() == ["Pull A 1 []", "Push B 3 [90.0]"])
     #expect(card.stance == .applied && events(phone, "gym_proposal_outcome") == decided + decided)
   }
@@ -433,12 +470,13 @@ import WindmillPlatform
   @Test func aSignedOutRemovalTakesTheRoutineAtOnce() async throws {
     let phone = try await phone(seat: "anon"), gym = phone.gym
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
-    phone.service.rounds = [.events(try asks([("propose_routine_removal", ["id": "proposal-0001", "routineId": "rt_00000002", "summary": "Not done in 8 weeks."])])),
+    phone.service.rounds = [.events(try asks([("propose_routine_removal", ["id": "model-named", "routineId": "rt_00000002", "summary": "Not done in 8 weeks."])])),
                             .events(try said("Pull A can go."))]
     try await send(phone, "Remove Pull A")
 
-    #expect(gym.coachDecideProposal(try #require(gym.proposals.first), apply: true))
-    let card = ProposalCard(gym: gym, id: "proposal-0001", in: .conversation(TranscriptReader()))
+    let proposal = try #require(gym.proposals.first)
+    #expect(gym.coachDecideProposal(proposal, apply: true))
+    let card = ProposalCard(gym: gym, id: proposal.id.description, in: .conversation(TranscriptReader()))
     #expect(card.stance == .applied && card.landed && !card.pending && card.title == "Applied · Pull A · routine removed")
     #expect(gym.routines.map(\.name) == ["Push A"] && gym.coachRemovalReceipts.isEmpty)
     #expect(events(phone, "gym_proposal_outcome") == [["screen": "coach", "target": "routine", "action": "apply", "outcome": "decided"]])
@@ -454,7 +492,7 @@ import WindmillPlatform
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
     let session = try #require(gym.startWorkout(routineId: ID("rt_00000001")))
     phone.service.rounds = [
-      .events(try asks([("propose_workout_change", ["id": "proposal-0001", "sessionId": session.json, "summary": "Squats after the bench.",
+      .events(try asks([("propose_workout_change", ["id": "model-named", "sessionId": session.json, "summary": "Squats after the bench.",
                                                     "entries": [["exerciseId": "bench-press"], ["exerciseId": "back-squat", "sets": [["reps": 5, "weightKg": 100]]]]])])),
       .events(try said("Apply it when you are ready."))]
     try await send(phone, "Add squats today")
@@ -476,7 +514,7 @@ import WindmillPlatform
   @Test func aSignedOutTurnSavesANote() async throws {
     let phone = try await phone(seat: "anon"), gym = phone.gym
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
-    phone.service.rounds = [.events(try asks([("save_note", ["id": "note-0001", "title": "Shoulder", "body": "Hurts on a wide grip."])])),
+    phone.service.rounds = [.events(try asks([("save_note", ["id": "model-note", "title": "Shoulder", "body": "Hurts on a wide grip."])])),
                             .events(try said("I will plan around it."))]
     try await send(phone, "My shoulder hurts on a wide grip")
 
@@ -495,7 +533,7 @@ import WindmillPlatform
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
     let session = try #require(gym.startWorkout(routineId: ID("rt_00000001")))
     phone.service.rounds = [
-      .events(try asks([("propose_workout_change", ["id": "proposal-0001", "sessionId": session.json, "summary": "Squats after the bench.",
+      .events(try asks([("propose_workout_change", ["id": "model-named", "sessionId": session.json, "summary": "Squats after the bench.",
                                                     "entries": [["exerciseId": "bench-press"], ["exerciseId": "back-squat", "sets": [["reps": 5, "weightKg": 100]]]]])])),
       .events(try said("Apply it when you are ready."))]
     try await send(phone, "Add squats today")
@@ -567,6 +605,83 @@ import WindmillPlatform
     #expect(events(phone, "gym_ask_outcome").last == ["screen": "coach", "outcome": "capped", "cap": "allowance"])
     #expect(events(phone, "coach_turn").map { $0["code"] } == ["subject_exhausted"])
     #expect(events(phone, "client_error").isEmpty)
+  }
+
+  // The service's refusal of a request whose allowance, the contract's `name`, has nothing left until `lifts`.
+  func spent(_ name: String, lifts: Int64) throws -> ScriptedService.Round {
+    var allowance = try Contract.wire().member("allowances").member(name).asObject()
+    for (field, value) in ["code": "subject_exhausted", "used": allowance["limit"] ?? "0", "reserved": "0", "remaining": "0", "resetsAt": .number(.init(lifts))] as [String: JSON] {
+      allowance[field] = value
+    }
+    return .refused(429, ["code": "subject_exhausted", "allowance": .object(allowance)])
+  }
+
+  // A cap stands as long as the allowance that named it. Once the app reads that the account holds Windmill One, the notice
+  // goes, the composer opens on the question it kept, and the send asks the service under a new pass, which states the plan the
+  // account holds then. A cap of Windmill One's own allowance stands until its day, a subscription that ends included.
+  @Test func aCapStandsUntilTheAccountHoldsWindmillOne() async throws {
+    let plans = try SubscriptionModelTests.loadSubscriptionExamples()
+    let transport = FakeSubscriptionTransport()
+    let subscription = SubscriptionModel(store: FakeSubscriptionStore(), transport: transport,
+                                         session: { SubscriptionSession(accountId: "account", token: SessionToken("tok-1")) })
+    let read = { @MainActor (plan: String) in
+      let response = try #require(plans[plan])
+      transport.state.withLock { $0.fetchResults = [.success(response)] }
+      await subscription.refresh(quietly: true)
+      for _ in 0..<10 { await Task.yield() }
+    }
+    let phone = try await phone(seat: "bound", reach: { subscription.windmillOneReach })
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let lifts = Int64(Date.now.timeIntervalSince1970 * 1_000) + 30 * 86_400_000
+
+    try await read("never_subscribed_line_open")
+    phone.service.rounds = [try spent("free", lifts: lifts), .events(try said("Rest today.")), try spent("one_subscription", lifts: lifts)]
+    try await send(phone, "Train or rest?")
+    try await settle { phone.conversation.saved.text == "Train or rest?" }
+    phone.conversation.send(from: .tab)
+    let capped = phone.coach.refusal, closed = phone.conversation.closed
+    #expect(capped == .shortfall(.spent, endsAtMs: lifts) && closed && phone.service.asked.count == 1)
+
+    try await read("active")
+    let afterPurchase = phone.coach.refusal, open = phone.conversation.canCompose
+    #expect(afterPurchase == nil && open && phone.conversation.saved.text == "Train or rest?")
+    try await send(phone, phone.conversation.saved.text)
+    let answer = try messages(phone).last.map { [$0.state.rawValue, $0.text] }
+    #expect(answer == ["completed", "Rest today."])
+    #expect(phone.service.requests.filter { $0.path == "/v1/ai/passes" }.count == 2)
+
+    try await send(phone, "And tomorrow?")
+    for plan in ["expired_line_open", "active"] {
+      try await read(plan)
+      let refusal = phone.coach.refusal, closed = phone.conversation.closed
+      #expect(refusal == .shortfall(.spent, endsAtMs: lifts, ofWindmillOne: true) && closed, "\(plan)")
+    }
+  }
+
+  // Just after a purchase the service may still read the account as free: its refusal is said and keeps nothing closed, so each
+  // send asks again, and the notice goes once the allowance is read at Windmill One's.
+  @Test func aCapSaidBeforeThePurchaseReachesTheServiceKeepsNothingClosed() async throws {
+    let active = try #require(SubscriptionModelTests.loadSubscriptionExamples()["active"])
+    let transport = FakeSubscriptionTransport()
+    transport.state.withLock { $0.fetchResults = [.success(active)] }
+    let reader = AiAllowanceReader(transport: PlayedAiDoor(allowance: try Contract.allowance("one_subscription")),
+                                   use: AiUse(name: GymProfile.name, version: GymProfile.version, label: "coach"), telemetry: NoopTelemetry())
+    let subscription = SubscriptionModel(store: FakeSubscriptionStore(), transport: transport, allowanceReader: reader,
+                                         session: { SubscriptionSession(accountId: "account", token: SessionToken("tok-1")) })
+    let phone = try await phone(seat: "bound", reach: { subscription.windmillOneReach })
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let lifts = Int64(Date.now.timeIntervalSince1970 * 1_000) + 30 * 86_400_000
+
+    await subscription.refresh()
+    phone.service.rounds = [try spent("free", lifts: lifts), try spent("free", lifts: lifts)]
+    for question in ["Train or rest?", "Asked again"] {
+      try await send(phone, question)
+      let refusal = phone.coach.refusal, open = phone.conversation.canCompose
+      #expect(refusal == .shortfall(.spent, endsAtMs: lifts) && open, "\(question)")
+    }
+
+    await subscription.refreshAllowance()
+    try await settle { phone.coach.refusal == nil }
   }
 
   // A month the shared free capacity is paused says the day Coach comes back, from the allowance beside the refusal.

@@ -38,6 +38,8 @@ export const AbilityCodes = Object.freeze({
   hueTaken: 'hue-taken',
   roadmapChanged: 'roadmap-changed',
   noChange: 'no-change',
+  // §6 rule 9: a write that would replace words of a step the turn has not read in full.
+  notRead: 'not-read',
   // §6.2: a draft_step call whose form has closed.
   noDraft: 'no-draft',
   // The gate's, which the tool host keeps for a proposal (§8): a turn proposes once about each roadmap.

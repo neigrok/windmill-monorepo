@@ -873,8 +873,9 @@ each type once as the phone holds it and once as the room draws it; only a propo
 domain judges it by. What a view shows of a proposal comes from the model and not from the store. Between `start()` and `stop()` the room is read when a record or a refusal of the log
 changes, when the account or its pause does, and, while a finish, a decision, a removal's receipt or a saved workout waits
 on the log (`awaitsLog`), when the log settles any entry. The connection, the pushes and another room's writes read
-nothing. Each minute moves the log's moment over the records already read; a new day and an open workout gone stale are
-read. The app constructs Gym's ActionRunner with immediate removals. Whole-workout and conversation deletes ask for confirmation;
+nothing. The clock turns each minute, as the app returns and as the room comes to the front (`turnClock()`): it moves the
+log's moment over the records already read and asks for the open workout's Live Activity; a new day and an open workout
+gone stale are read. The app constructs Gym's ActionRunner with immediate removals. Whole-workout and conversation deletes ask for confirmation;
 there is no Undo band or deletion delay. `flush()` keeps pending work before account transitions.
 An inactive scene persists Journal drafts while Gym live sync and REST work continue.
 Gym's `accountTransition` pauses training only while sign-out is open (`accountChanging`, set by the
@@ -995,8 +996,9 @@ model copy, uploaded to the AI service, on every seat. Open and Start work befor
 once a routine is created. Keep uses existing account adoption; usage binds before the account's seat is
 used, independently of Add/Discard. A binding outage leaves authentication and manual Gym available.
 Local drafts and archived answers transfer to the account archive on Add or empty-account adoption and
-are removed on explicit Discard; the conversation records move with the replica. Work from a previous
-account/replica cannot publish into the active seat.
+are removed on explicit Discard; the conversation records move with the replica, and `GymBinding` moves the drafts and
+answers in that same seat change, so the conversation on screen goes on signed in. A move that fails is reported and
+made at the next launch. Work from a previous account/replica cannot publish into the active seat.
 
 The live workout's ledger is a card as tall as its rows, up to the room left 8 points above the rack,
 past which it scrolls; at accessibility sizes it takes the page's height. Movement paging dots and clocks

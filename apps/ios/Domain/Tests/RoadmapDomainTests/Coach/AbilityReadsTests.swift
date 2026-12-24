@@ -19,6 +19,48 @@ struct AbilityReadsTests {
     #expect(try answer["result"]?.member("steps").asArray().map { try $0.member("id") } == ["z", "y", "x", "Q", "p", "r", "s"])
   }
 
+  // Roadmap's Coach has twelve replies to a question, the last of them its words, so eleven pages are what a turn reads of
+  // one roadmap: the opening of a large one, then its steps with only the fields asked for. Each step here waits on the one
+  // before it and has a description of about 180 characters, as in the web's `roadmapCoach.whole.test.js`.
+  @Test func aWholeRoadmapOfTwelveHundredStepsIsReadByLabelAndStateInAtMostElevenPages() throws {
+    let words = [
+      "latin": { (n: Int) in ("Practise crosswind landing, drill \(n)", "Fly the pattern with a steady crosswind and hold the centreline. "
+        + "Write down what the wind did and how the rudder felt, then compare it with drill \(n) before you move on to the next one.") },
+      "cyrillic": { (n: Int) in ("Посадка с боковым ветром, занятие \(n)", "Лети по кругу при ровном боковом ветре и держи осевую линию. "
+        + "Запиши, что делал ветер и как вёл себя руль, затем сравни всё это с занятием \(n), прежде чем перейти к следующему уроку.") },
+    ]
+    var pages: [String] = []
+    for alphabet in ["latin", "cyrillic"] {
+      for count in [150, 300, 1_200] {
+        let ids = (0..<count).map { "step" + String(repeating: "0", count: 12 - "\($0)".count) + "\($0)" }
+        let steps = ids.enumerated().map { Step(id: $0.element, label: words[alphabet]!($0.offset).0, ord: "a0", description: words[alphabet]!($0.offset).1) }
+        let tree = RoadmapTree(id: "t_0000000000000001", own: true, meta: RoadmapTree.Metadata(title: "Learn to fly", root: "t_0000000000000001"), nodes: steps,
+                               edges: zip(ids, ids.dropFirst()).map { RoadmapTree.Edge(from: $0, to: $1, present: true) })
+        for fields in [["label", "state"], ["label", "state", "prerequisites"]] as [JSON] {
+          var read: [String] = []
+          var turns = 0
+          var input: JSON.Object? = ["treeId": "t_0000000000000001"]
+          while let next = input, turns < 20 {
+            let page = try #require(Self.read("get_tree", .object(next), over: [tree])["result"])
+            turns += 1
+            read += try page.member("steps").asArray().map { try $0.member("id").asString() }
+            input = page["nextCursor"].map { ["treeId": "t_0000000000000001", "cursor": $0, "fields": fields] }
+          }
+          #expect(read == ids, "every step once, in the order of the way")
+          pages.append("\(alphabet) \(count) \(fields.jcsText): \(turns)")
+        }
+      }
+    }
+    #expect(pages == [
+      #"latin 150 ["label","state"]: 2"#, #"latin 150 ["label","state","prerequisites"]: 3"#,
+      #"latin 300 ["label","state"]: 3"#, #"latin 300 ["label","state","prerequisites"]: 4"#,
+      #"latin 1200 ["label","state"]: 8"#, #"latin 1200 ["label","state","prerequisites"]: 11"#,
+      #"cyrillic 150 ["label","state"]: 3"#, #"cyrillic 150 ["label","state","prerequisites"]: 3"#,
+      #"cyrillic 300 ["label","state"]: 4"#, #"cyrillic 300 ["label","state","prerequisites"]: 4"#,
+      #"cyrillic 1200 ["label","state"]: 10"#, #"cyrillic 1200 ["label","state","prerequisites"]: 13"#,
+    ])
+  }
+
   @Test func listTreesNamesEachRoadmapsFrontierInGetTreesOrderAndIsRefusedWhileTheDeviceHasNotReadThePersonsList() {
     let tree = RoadmapTree(
       id: "t_0000000000000001", own: true, meta: RoadmapTree.Metadata(title: "Sailing", root: "t_0000000000000001"),

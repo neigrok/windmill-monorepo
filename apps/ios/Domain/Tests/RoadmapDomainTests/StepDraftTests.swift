@@ -113,6 +113,31 @@ struct StepDraftTests {
     #expect(draft.words == ["Typed", "Small task, typed on"])
   }
 
+  @Test func aDraftBegunBeforeTheKeptOneWasReadStandsOverItFieldByField() {
+    var kept = StepDraft(of: ID("step0001"), holding: StepDraft.Held(fields: StepDraftFields(label: "Big task", description: "Original", color: "sky"), note: "Original note"))
+    kept.held.fields.label = "Kept name"
+    kept.held.fields.description = "Kept"
+    kept.held.note = "Original note, kept"
+    kept.line = StepDraft.Line(.subtask)
+    kept.line?.text = "Kept subtask"
+
+    let now = StepDraft.Held(fields: StepDraftFields(label: "Bigger task", description: "Original", color: "plum"), note: "Changed note")
+    var begun = StepDraft(of: ID("step0001"), holding: now)
+    begun.held.fields.description = "Typed"
+    begun.line = StepDraft.Line(.link)
+
+    let joined = begun.joining(kept, items: [])
+    #expect(Self.words(joined.held) == ["Kept name", "Typed", "plum", "", "Original note, kept"])
+    #expect(Self.words(joined.base) == ["Bigger task", "Original", "plum", "", "Original note"])
+    #expect(joined.words == ["Kept name", "Typed", "Original note, kept", "Kept subtask"])
+
+    begun.held.note = "Changed note, typed on"
+    begun.line?.text = "example.com"
+    let typedOn = begun.joining(kept, items: [])
+    #expect(typedOn.words == ["Kept name", "Typed", "Changed note, typed on", "example.com"])
+    #expect(typedOn.base.note == "Changed note", "the note merges by the text it was typed over")
+  }
+
   @Test func aPartWrittenAloneLeavesTheOtherWordsStandingOverIt() {
     let standing = StepDraft.Held(fields: StepDraftFields(label: "Big task", description: "Original", color: "sky"))
     var draft = StepDraft(of: ID("step0001"), holding: standing)

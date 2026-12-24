@@ -88,7 +88,7 @@ extension Catalog {
       ]),
     Ability(
       name: "list_exercises",
-      description: "Every movement, the lifter's own included (`custom`). Its `id` is the `exerciseId` elsewhere; `loadCount` is how many dumbbells it takes. The answer is long: read it only for an id you do not have.",
+      description: "Every movement, the lifter's own included (`custom`). Its `id` is the `exerciseId` elsewhere; `loadCount` is how many dumbbells it takes. The answer is long: read it only for an id you do not have, or when an id does not say the movement's name, as with one the lifter made.",
       kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read your movement list",
       input: ["additionalProperties": false, "properties": [:], "required": [], "type": "object"],

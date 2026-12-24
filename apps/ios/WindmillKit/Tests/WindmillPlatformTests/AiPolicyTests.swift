@@ -57,6 +57,32 @@ import SyncCore
     #expect(client.lastAllowance == nil)
   }
 
+  // A pass states the plan the account held as it was signed. One the allowance refused, on a call or on a read, is dropped, so
+  // the next request states the plan the account holds then; one a slot or an open allowance answered is kept.
+  @Test func aPassTheAllowanceRefusedIsNotAskedUnderAgain() async throws {
+    let spent = try Self.allowance("subject_exhausted")
+    let pass = { (name: String) in ValidationTransport.json(["pass": .string(name), "expiresIn": 600000]) }
+    let transport = ValidationTransport([pass("free"), ValidationTransport.json(["code": "subject_exhausted", "allowance": spent], status: 429),
+                                         pass("still-free"), ValidationTransport.json(spent),
+                                         pass("one"), ValidationTransport.json(try Self.allowance()), ValidationTransport.json(try Self.allowance())])
+    let diagnostics = PolicyDiagnostics()
+    let client = ServiceAiClient(transport: transport, clock: PolicyClock(), diagnostics: diagnostics, credentials: { _ in AiCredentials(session: "session") })
+    let profile = try Self.profile(), seat = Seat(kind: .bound, key: "seat")
+
+    await #expect(throws: AiFailure.self) {
+      try await client.call(id: "abcdefghijklmnopqrstuv", request: [:], profile: profile, seat: seat, pictures: []) { _ in }
+    }
+    #expect(try await client.allowance(profile: profile, seat: seat) == spent)
+    #expect(try await client.allowance(profile: profile, seat: seat) == Self.allowance())
+    #expect(try await client.allowance(profile: profile, seat: seat) == Self.allowance())
+    #expect(transport.requests.map { "\($0.path) \($0.headers["Authorization"] ?? "")" } == [
+      "/v1/ai/passes Bearer session", "/v1/calls/abcdefghijklmnopqrstuv/text?label=\(profile.label) Bearer free",
+      "/v1/ai/passes Bearer session", "/v1/allowance Bearer still-free",
+      "/v1/ai/passes Bearer session", "/v1/allowance Bearer one", "/v1/allowance Bearer one",
+    ])
+    #expect(diagnostics.failures == [])
+  }
+
   @Test func aLateAllowanceCannotCrossTheSeatFence() async throws {
     let transport = DeferredAiTransport()
     let client = ServiceAiClient(transport: transport, clock: PolicyClock(), diagnostics: PolicyDiagnostics(), credentials: { _ in AiCredentials(session: "session") })
@@ -131,10 +157,10 @@ import SyncCore
     #expect(profile.use == AiUse(name: profile.name, version: profile.version, label: profile.label))
   }
 
-  static func allowance() throws -> JSON {
+  static func allowance(_ name: String = "free") throws -> JSON {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    return try JSON(parsing: Array(Data(contentsOf: root.appending(path: "packages/api-contract/ai/wire/fixtures.json")))).field("allowance")
+    return try JSON(parsing: Array(Data(contentsOf: root.appending(path: "packages/api-contract/ai/wire/fixtures.json")))).field("allowances").field(name)
   }
 
   static func profile() throws -> Profile {

@@ -514,6 +514,26 @@ import SyncTesting
     #expect(try workout.activityRecord()?.sessionID == record.sessionID)
   }
 
+  // A workout begun while the app was out of sight, as a start from the icon's long press begins it, has no card: the return
+  // asks for one. The system may refuse a test's simulator a card, so what is pinned is the asking.
+  @Test func aReturnAsksForTheWorkoutsCard() async throws {
+    let app = try LineageFlowTests().fixture(JournalModelTransport()), gym = app.gym
+    gym.startWorkoutActivity()
+    let card = try #require(gym.existingWorkoutActivity)
+    let isIdle = { card.task == nil && !card.reconciling }
+
+    app.scenePhaseChanged(.background)
+    _ = try #require(gym.startWorkout(following: ID("bench-press")))
+    #expect(await WorkoutStateTests.until(isIdle))
+
+    app.scenePhaseChanged(.active)
+    let isAsked = card.task != nil
+
+    #expect(await WorkoutStateTests.until(isIdle))
+    await card.end()
+    #expect(isAsked)
+  }
+
   @Test func backupRestorationCannotEraseAnUnobservedSystemDismissal() async throws {
     let (_, gym) = try fixtures.fixture(), workout = try fixtures.begin(gym)
     var record = try #require(try workout.activityRecord())

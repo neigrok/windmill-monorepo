@@ -159,8 +159,10 @@ says, and writes the records of its step 2. Then:
 
 - **Nothing of the log.** Coach starts with the conversation and the question, and reads the log
   itself. `prompt.md` says what to read before what: `list_notes` before any advice, plan or change
-  about the person's training, `list_exercises` only for an id no other read gave, `list_sessions`
-  for as few workouts as answer the question, several reads in one round. Every read is an ability
+  about the person's training, `list_exercises` only for an id no other read gave or an id that does
+  not say the movement's name, `list_sessions` for as few workouts as answer the question, several
+  reads in one round. A movement of the catalog has its name for an id (`bench-press`), one the
+  lifter made has a minted id, and every other read answers the id alone. Every read is an ability
   the seat is offered, recorded as a call. What an earlier turn read is not in its history, so a
   turn reads again what matters to it.
 - **The setting.** While a workout is open, one line says so and gives its id, since the model would
@@ -324,6 +326,15 @@ The web's Coach is the Coach the phones have.
   routes and need no word: `debt_outstanding`, `coach-rate-limited`, `coach-busy`,
   `coach-vendor-error`, `coach-update-required`, `ask-daily-limit`, `ask-out-of-budget` and the
   other `ask-` and `coach-turn-` codes.
+- **A cap closes the composer only while the allowance that named it stands.** On the iPhone and on
+  the web, in Coach's room and over an open workout, a used allowance or shared pool that names the
+  day it returns closes the composer until that day; one that names no day is said and closes
+  nothing. The iPhone follows the subscription the app reads: once the account holds Windmill One,
+  or its allowance is read at Windmill One's, the notice goes and the composer opens. A cap the
+  service answers after that, before the purchase has reached it, is said and closes nothing, and a
+  cap of Windmill One's own allowance stands until its day. The web's Coach reads no entitlement:
+  while a cap stands it reads the service's allowance again as its room opens or its page takes the
+  focus, and says what that answers. The service decides every send.
 - **One call at a time.** A free account has one call in flight, so a person whose phone is
   answering is refused as busy in a browser until it has finished.
 - A plan is not shown on a phone, and nothing in this move shows one.

@@ -283,12 +283,12 @@ test('the gate: a write naming another roadmap, an unknown one, an input outside
     written: { oar: 'Hold an oar', rowed: false, dock: false, label: 'Leave the dock', proposals: 0, receipts: [], offered: 0 }, state: 'completed', reports: [] });
 });
 
-test('the caps: the thirteenth call and the seventh write of a turn are refused coach-turn-volume, and the turn keeps six receipts', async (t) => {
+test('the caps: the twenty-first call and the seventh write of a turn are refused coach-turn-volume, and the turn keeps six receipts', async (t) => {
   const { a, tree, steps } = await sailing(t);
   let results = null;
   const describe = (n) => called('update_node', { treeId: tree, nodeId: steps.dock, description: `Draft ${n}` }, `w${n}`);
   const ai = playedAi([
-    async () => ended('tool_calls', [1, 2, 3, 4, 5, 6, 7].map(describe).concat([1, 2, 3, 4, 5, 6, 7].map((n) => called('get_progress', { treeId: tree }, `r${n}`)))),
+    async () => ended('tool_calls', [1, 2, 3, 4, 5, 6, 7].map(describe).concat(Array.from({ length: 15 }, (_, n) => called('get_progress', { treeId: tree }, `r${n + 1}`)))),
     async ({ request }) => { results = request.messages.at(-1).results; return ended('completed', [{ text: 'Done.' }]); },
   ]);
   const { coach } = coachOver(a, ai);
@@ -298,7 +298,7 @@ test('the caps: the thirteenth call and the seventh write of a turn are refused 
   const refused = results.filter((result) => result.isError).map((result) => [result.id, JSON.parse(result.content).code]);
   const answer = messageOf(a, turn.coach);
   assert.deepEqual({ refused, receipts: answer.receipts.length, offered: coach.getSnapshot().writes.map((write) => write.index), calls: answer.calls.length },
-    { refused: [['w7', 'coach-turn-volume'], ['r7', 'coach-turn-volume']], receipts: 6, offered: [0, 1, 2, 3, 4, 5], calls: 14 });
+    { refused: [['w7', 'coach-turn-volume'], ['r15', 'coach-turn-volume']], receipts: 6, offered: [0, 1, 2, 3, 4, 5], calls: 22 });
   assert.deepEqual(answer.calls.filter((call) => call.outcome !== 'ok'), [{ ability: 'update_node', treeId: tree, outcome: 'coach-turn-volume' },
     { ability: 'get_progress', treeId: tree, outcome: 'coach-turn-volume' }], 'a call the gate refused is a fact of the turn too');
 });
