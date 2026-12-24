@@ -465,10 +465,15 @@ changes no behaviour and whose proof is the server's tests. Moved so:
   that gives no key says why (`errors::OrderKeyError`). The corpus's `fracindex/*` are a client's files,
   and the ledger claims them whole because the core holds their rule.
 
+- `receipt`: `EffectReceipt` and its `RowReceipt` (engine.md §6.4), beside `versions`, whose `SlotVersion` a
+  row's receipt lists. The server's admission writes them into the detail of a `scopedEffects` command, and the
+  replica keeps them as an entry's and a journal's `acceptedEffects` (engine.md §2.5): one type for one wire
+  shape. The server's own part stays the server's: which scopes a receipt names, and its bound in bytes.
+
 What does not move: the bodies. The server reads a push under its admission bounds and writes results; the
 replica writes a push from its outbox and reads results. They are mirror images with different owners, and the
-transcripts prove they agree. The receipt and restore values of K-3 follow the same rule at the pull request
-that first needs them.
+transcripts prove they agree. The restore values of K-3 move as the receipt did, at the pull request that
+first needs them.
 
 ### §5.3 `unsafe`
 

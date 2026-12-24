@@ -25,6 +25,10 @@ impl Seq {
         self.0
     }
 
+    pub fn to_json(self) -> Json {
+        Json::Number(Number::count(self.0))
+    }
+
     // The seq after this one; a scope's seq never reaches the safe bound.
     pub fn next(self) -> Self {
         let Some(next) = Self::new(self.0 + 1) else {
