@@ -51,7 +51,7 @@ import XCTest
     XCTAssertTrue(app.navigationBars["Set Aside"].waitForNonExistence(timeout: 10))
 
     app.openRoadmapMenu("Learn to sail")
-    XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "Set Aside")).firstMatch.exists)
+    XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "Set Aside")).first.exists)
   }
 
   // Roadmap · iOS F.10, 10.2 and 10.3: Reefing basics, made offline after Read the wind, which another phone deleted first,

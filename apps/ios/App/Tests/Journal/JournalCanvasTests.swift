@@ -13,6 +13,18 @@ import WindmillPlatform
 
 // The journal's canvas in a window: which pages it mounts, what draws them again, and where they stand on the screen.
 @Suite(.serialized) @MainActor struct JournalCanvasTests {
+  // How a layer stands on the screen at one moment, in the middle of an animation too.
+  struct Look: Equatable {
+    let opacity: Float
+    let position: CGPoint
+    let size: CGSize
+
+    init(_ layer: CALayer) {
+      let shown = layer.presentation() ?? layer
+      opacity = shown.opacity; position = shown.position; size = shown.bounds.size
+    }
+  }
+
   @MainActor final class Canvas {
     let app: AppModel
     let window: UIWindow
@@ -29,10 +41,18 @@ import WindmillPlatform
       host.view.layoutIfNeeded()
     }
 
+    func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
+
     // Every page mounted, the earliest first and today's last.
     var pages: [JournalTextView] {
-      func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
-      return descendants(host.view).compactMap { $0 as? JournalTextView }.sorted { top(of: $0) < top(of: $1) }
+      descendants(host.view).compactMap { $0 as? JournalTextView }.sorted { top(of: $0) < top(of: $1) }
+    }
+    // All the room draws around the pages' words, a layer on its way out included.
+    var drawn: [CALayer: Look] {
+      func drawn(in layer: CALayer) -> [CALayer] {
+        (layer.sublayers ?? []).filter { !($0.delegate is JournalTextView) }.flatMap { [$0] + drawn(in: $0) }
+      }
+      return Dictionary(uniqueKeysWithValues: drawn(in: host.view.layer).map { ($0, Look($0)) })
     }
     var earlier: [JournalTextView] { pages.filter { $0.accessibilityIdentifier?.hasPrefix("journal-body-") == true } }
 
@@ -100,5 +120,38 @@ import WindmillPlatform
 
     #expect(canvas.pages.last?.text == "Today I walked.")
     #expect(!canvas.earlier.isEmpty && canvas.earlier.filter { $0.accessibilityLabel != untouched }.count == 0)
+  }
+
+  // A fade beside the keyboard as it comes can stop the app for good, so the room's menu, the first run's note, the drawn caret
+  // and its prompt go at once: from the moment editing begins, every picture shows each layer of theirs as it stood, or not at all.
+  // What stays is not held here, though an animation that moves it then can stop the app too. The note's room stays, so the
+  // keyboard alone moves the page.
+  @Test func whatTheKeyboardTakesAwayGoesAtOnce() async throws {
+    let (app, _) = try journal([])
+    app.journal.inkVisible = true
+    let canvas = try Canvas(app)
+    defer { canvas.close() }
+    for _ in 0..<4 { try await canvas.settle() }
+    let before = canvas.drawn, height = try canvas.scroll().contentSize.height
+
+    nonisolated(unsafe) var pictures: [[CALayer: Look]] = []
+    let beginning = NotificationCenter.default.addObserver(forName: UITextView.textDidBeginEditingNotification, object: nil, queue: nil) { _ in
+      MainActor.assumeIsolated { pictures.append(canvas.drawn) }
+    }
+    defer { NotificationCenter.default.removeObserver(beginning) }
+    app.journal.editing = true
+    for _ in 0..<300 where pictures.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(!pictures.isEmpty)
+    for _ in 0..<120 {
+      try await Task.sleep(for: .milliseconds(4))
+      pictures.append(canvas.drawn)
+    }
+
+    for _ in 0..<4 { try await canvas.settle() }
+    let settled = canvas.drawn, going = before.filter { settled[$0.key] == nil }
+    #expect(!going.isEmpty, "The menu, the note, the caret and the prompt stood on the screen")
+    let partWay = pictures.filter { picture in going.contains { layer, look in (picture[layer] ?? look) != look } }
+    #expect(partWay.isEmpty, "\(partWay.count) of \(pictures.count) pictures show one of them part-way")
+    #expect(try canvas.scroll().contentSize.height == height)
   }
 }

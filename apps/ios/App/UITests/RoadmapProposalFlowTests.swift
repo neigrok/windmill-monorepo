@@ -55,7 +55,7 @@ import XCTest
 
   // The card of an applied proposal, one button that opens its record.
   func applied(in app: XCUIApplication) -> XCUIElement {
-    app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-proposal", "Applied")).firstMatch
+    app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-proposal", "Applied")).first
   }
 
   func testAProposalIsItsCardItsReviewAndOneApply() {

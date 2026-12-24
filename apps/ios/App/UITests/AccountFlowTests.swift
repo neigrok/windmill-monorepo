@@ -20,7 +20,7 @@ import XCTest
     // Too long to be asked for by its name, which XCTest bounds at 128 characters.
     let question = app.alerts["Add to your account?"], everything = question.staticTexts.matching(NSPredicate(format: "label == %@",
       "This phone has 1 routine, 1 journal page and 1 roadmap from before you signed in. "
-        + "Your account already has training, journal pages and roadmaps. Add them, or discard them from this phone.")).firstMatch
+        + "Your account already has training, journal pages and roadmaps. Add them, or discard them from this phone.")).first
     app.openYou()
     signIn(app)
     XCTAssertTrue(question.waitForExistence(timeout: 60))
@@ -75,11 +75,11 @@ import XCTest
     app.typeText(" Ask about Saturdays.")
     leaveAndEnd(app)
     let words = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Ask about Saturdays.", "Ask about Saturdays."))
-    if !words.firstMatch.waitForExistence(timeout: 10) {
+    if !words.first.waitForExistence(timeout: 10) {
       XCTAssertTrue(app.roadmapStep("Choose a sailing course").waitForHittable(timeout: 30))
       app.roadmapStep("Choose a sailing course").tap()
     }
-    XCTAssertTrue(words.firstMatch.waitForExistence(timeout: 10))
+    XCTAssertTrue(words.first.waitForExistence(timeout: 10))
   }
 
   // The app sent to the Home screen and ended at once, then opened again over what it kept.
@@ -124,7 +124,7 @@ import XCTest
     app.openRoadmapMenu(theirs.exists ? "Learn to cook" : "Learn to sail")
     app.buttons["All Roadmaps…"].tap()
     let listed = { (name: String) in
-      app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-listed", name)).firstMatch
+      app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-listed", name)).first
     }
     XCTAssertTrue(listed("Learn to cook").waitForExistence(timeout: 30))
     XCTAssertEqual(joined ? listed("Learn to sail").waitForExistence(timeout: 30) : listed("Learn to sail").exists, joined, "The account's roadmap")

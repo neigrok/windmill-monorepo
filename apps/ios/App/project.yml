@@ -107,6 +107,8 @@ targets:
           CODE_SIGN_STYLE: Automatic
           CODE_SIGN_IDENTITY[sdk=iphonesimulator*]: "-"
           CODE_SIGN_STYLE[sdk=iphonesimulator*]: Manual
+          # A phone's main thread has 1 MB of stack, a simulator's the Mac's 8: held to the phone's, it stops where a phone would.
+          OTHER_LDFLAGS[sdk=iphonesimulator*]: ["$(inherited)", "-Wl,-stack_size,0x100000"]
     preBuildScripts:
       - name: Check theme colour literals
         basedOnDependencyAnalysis: false
@@ -250,3 +252,12 @@ schemes:
     test:
       config: Debug
       targets: [WindmillTests]
+  # The app as it ships, under the one flow that opens it so (tools/release-e2e/drive_stack.py).
+  WindmillRelease:
+    build:
+      targets:
+        Windmill: all
+        WindmillUITests: [test]
+    test:
+      config: Release
+      targets: [WindmillUITests]

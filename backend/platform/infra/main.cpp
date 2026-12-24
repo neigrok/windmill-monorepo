@@ -289,10 +289,23 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     LOG_WARN << "subscriptions: an erased account's unbind is owed to the subscription service and waits, since the "
                 "unbind sweep is off while SUBSCRIPTIONS_INTERNAL_URL and SUBSCRIPTIONS_INTERNAL_TOKEN are unset";
   };
+  // WINDMILL_OWNER_EMAILS, comma-separated addresses, hold Windmill One; unset means nobody.
+  const EmailList owners{setting("WINDMILL_OWNER_EMAILS")};
+  // The account a store's reviewer signs in to (AUTH.md, The reviewer's account): nobody's while both are unset. One alone,
+  // a malformed one or an owner's address refuses to start, so a code that never changes opens no account that matters.
+  const std::string reviewerEmail = setting("WINDMILL_REVIEWER_EMAIL");
+  const std::string reviewerCode = setting("WINDMILL_REVIEWER_CODE");
+  const std::optional<ReviewerSignIn> reviewer = ReviewerSignIn::parse(reviewerEmail, reviewerCode);
+  const bool reviewerIsSet = !reviewerEmail.empty() || !reviewerCode.empty();
+  if (reviewerIsSet && (!reviewer || owners.contains(reviewer->email.value))) {
+    std::fprintf(stderr, "refusing to start: WINDMILL_REVIEWER_EMAIL must be an address no owner holds and "
+                         "WINDMILL_REVIEWER_CODE its six digits, both set or neither\n");
+    return 1;
+  }
   auto authRepo =
       std::make_shared<PgAuthRepository>(pool, accountFootprint, tryOwedEnds, oauthRepo, mcpKeyRepo, owing);
   auto authService = std::make_shared<AuthService>(*authRepo, *emailSender, *tokens, *systemClock, *accountFootprint,
-                                                   appBaseUrl);
+                                                   appBaseUrl, reviewer);
   // Empty client id/secret leaves configured() false and the routes bounce to the app. The redirect
   // URI must be registered verbatim in the Google Cloud console.
   const char* googleClientId = std::getenv("GOOGLE_CLIENT_ID");
@@ -330,11 +343,8 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
 
   // Every paid feature gates through this one seam, which reads Windmill One from the backend's own copy of each
   // account's entitlement whether or not the follower below runs (docs/foundation/subscriptions.md §6.1).
-  // WINDMILL_OWNER_EMAILS, comma-separated addresses, hold Windmill One; unset means nobody.
   auto entitlementCopy = std::make_shared<subscriptions::PgEntitlementCopy>(pool);
-  const char* ownerEmailsEnv = std::getenv("WINDMILL_OWNER_EMAILS");
-  auto entitlements = std::make_shared<Entitlements>(*entitlementCopy, *systemClock,
-                                                     EmailList{ownerEmailsEnv ? ownerEmailsEnv : ""});
+  auto entitlements = std::make_shared<Entitlements>(*entitlementCopy, *systemClock, owners);
 
   // An empty SENTRY_DSN leaves a no-op client.
   auto serverErrors = std::make_shared<PgServerErrorRepository>(pool);

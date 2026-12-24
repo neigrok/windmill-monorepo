@@ -12,7 +12,7 @@ use sync_replica::model::cursor_rec::Tally;
 use sync_replica::model::outbox_entry::OutboxEntry;
 use sync_replica::store::batch::{Batch, StoreWrite};
 use sync_replica::store::key::{Handle, RowSet, SearchKey, Table};
-use sync_replica::store::selection::Selection;
+use sync_replica::store::selection::{KeySet, Selection};
 use sync_replica::store::slice::Slice;
 
 // A store is keyed for one registry. An update that adds a list and a cap finds what the older build kept once it is put again.
@@ -66,26 +66,29 @@ fn a_body_kept_under_an_older_registry_and_put_again_under_todays_gets_todays_ke
     kept.put(&kept_row);
     kept.put(&kept_entry);
     let mut store = MemoryStore::new();
-    store.apply(&kept.into_writes(&Slice::default()));
+    store.apply(&kept.into_writes(Slice::default()));
 
-    let confirmed_list = Selection::list(
+    let confirmed_list = Selection::new(KeySet::list(
         Table::ConfirmedRow,
         SearchKey::list(&row_set, "card", "ord"),
         None,
-    );
-    let queued_list = Selection::list(
+    ));
+    let queued_list = Selection::new(KeySet::list(
         Table::OutboxEntry,
         SearchKey::queued_list(&handle, &scope, "card", "ord"),
         None,
-    );
+    ));
     let kept_bodies = store.bodies();
     assert_eq!(store.load(&confirmed_list).bodies(), []);
     assert_eq!(store.load(&queued_list).bodies(), []);
     assert_eq!(kept_tally.count("card"), 0);
 
     let held = store.slice();
-    let rows = store.load(&Selection::row_set(&row_set));
-    let halves = store.load(&Selection::replica(Table::OutboxEntry, &handle));
+    let rows = store.load(&Selection::new(KeySet::row_set(&row_set)));
+    let halves = store.load(&Selection::new(KeySet::replica(
+        Table::OutboxEntry,
+        &handle,
+    )));
     let read_row = ConfirmedRow::decode(&rows.bodies()[0], &todays).unwrap();
     let read_entry = OutboxEntry::decode(halves.bodies(), &todays).unwrap();
     let todays_tally = Tally::new(0).confirmed(None, Some(&read_row));
@@ -94,12 +97,12 @@ fn a_body_kept_under_an_older_registry_and_put_again_under_todays_gets_todays_ke
     let mut over_what_it_holds = Batch::new();
     over_what_it_holds.put(&read_row);
     over_what_it_holds.put(&read_entry);
-    assert_eq!(over_what_it_holds.into_writes(&held), [] as [StoreWrite; 0]);
+    assert_eq!(over_what_it_holds.into_writes(held), [] as [StoreWrite; 0]);
 
     let mut put_again = Batch::new();
     put_again.put(&read_row);
     put_again.put(&read_entry);
-    store.apply(&put_again.into_writes(&Slice::default()));
+    store.apply(&put_again.into_writes(Slice::default()));
 
     let listed = store.load(&confirmed_list);
     let queued = store.load(&queued_list);

@@ -9,61 +9,26 @@ pub enum Direction {
     Descending,
 }
 
-// How a range is walked and where the walk may stop: a limit counts records, each once.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Walk {
-    direction: Direction,
-    limit: Option<usize>,
-}
-
-// What a decision asks of the store: bodies by their keys, or those of a range of keys or of search keys.
+// The records a decision names, each whole: by their keys, by a range of keys or by a range of search keys.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Selection {
+pub enum KeySet {
     Keys(Vec<Key>),
-    KeyRange {
-        table: Table,
-        range: Range,
-        walk: Walk,
-    },
-    SearchRange {
-        table: Table,
-        range: Range,
-        walk: Walk,
-    },
+    KeyRange { table: Table, range: Range },
+    SearchRange { table: Table, range: Range },
 }
 
-impl Selection {
-    const WHOLE: Walk = Walk {
-        direction: Direction::Ascending,
-        limit: None,
-    };
-
+impl KeySet {
     pub fn keys(keys: Vec<Key>) -> Self {
         Self::Keys(keys)
     }
 
     pub fn key_range(table: Table, range: Range) -> Self {
-        let walk = Self::WHOLE;
-        Self::KeyRange { table, range, walk }
+        Self::KeyRange { table, range }
     }
 
     pub fn search_range(table: Table, within: SearchKey) -> Self {
         let range = Range::new(within.parts().to_vec());
-        let walk = Self::WHOLE;
-        Self::SearchRange { table, range, walk }
-    }
-
-    // The first records of the same range walked one way: a list of keys is asked whole.
-    pub fn first(self, limit: usize, direction: Direction) -> Self {
-        let walk = Walk {
-            direction,
-            limit: Some(limit),
-        };
-        match self {
-            Self::Keys(keys) => Self::Keys(keys),
-            Self::KeyRange { table, range, .. } => Self::KeyRange { table, range, walk },
-            Self::SearchRange { table, range, .. } => Self::SearchRange { table, range, walk },
-        }
+        Self::SearchRange { table, range }
     }
 
     // Every row of a row set, which is what a scope's rows are deleted by.
@@ -83,8 +48,7 @@ impl Selection {
             Some(anchor) => range.after(vec![KeyPart::text(anchor.as_str())]),
             None => range,
         };
-        let walk = Self::WHOLE;
-        Self::SearchRange { table, range, walk }
+        Self::SearchRange { table, range }
     }
 
     // The confirmed rows of one type that name a parent.
@@ -115,11 +79,9 @@ impl Selection {
     pub fn due(handle: &Handle, now: u64) -> Self {
         let holds = SearchKey::holds(handle);
         let range = Range::new(holds.parts().to_vec()).through(vec![KeyPart::Number(now)]);
-        let walk = Self::WHOLE;
         Self::SearchRange {
             table: Table::OutboxEntry,
             range,
-            walk,
         }
     }
 
@@ -128,44 +90,58 @@ impl Selection {
         Self::search_range(table, SearchKey::gesture(gesture))
     }
 
-    // Whether it may find a record of this key and these search keys: one it names or its range holds, whatever its limit.
+    // Whether a record of this key and these search keys is one it names.
     pub fn may_find(&self, key: &Key, search_keys: &[SearchKey]) -> bool {
         match self {
             Self::Keys(keys) => keys.contains(key),
-            Self::KeyRange { table, range, .. } => {
-                *table == key.table() && range.holds(key.parts())
-            }
-            Self::SearchRange { table, range, .. } => {
+            Self::KeyRange { table, range } => *table == key.table() && range.holds(key.parts()),
+            Self::SearchRange { table, range } => {
                 let mut held = search_keys.iter();
                 *table == key.table() && held.any(|search_key| range.holds(search_key.parts()))
             }
         }
     }
+}
 
-    pub fn limit(&self) -> Option<usize> {
-        match self {
-            Self::Keys(_) => None,
-            Self::KeyRange { walk, .. } | Self::SearchRange { walk, .. } => walk.limit,
+// What a decision asks of the store: a key set, walked one way and no further than a limit. Only a read is walked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Selection {
+    key_set: KeySet,
+    direction: Direction,
+    limit: Option<usize>,
+}
+
+impl Selection {
+    // Every record of a key set, upwards.
+    pub fn new(key_set: KeySet) -> Self {
+        Self {
+            key_set,
+            direction: Direction::Ascending,
+            limit: None,
         }
+    }
+
+    // The first records of a range walked one way, where a limit counts each record once. A list of keys is asked whole.
+    pub fn first(key_set: KeySet, limit: usize, direction: Direction) -> Self {
+        match key_set {
+            KeySet::Keys(_) => Self::new(key_set),
+            KeySet::KeyRange { .. } | KeySet::SearchRange { .. } => Self {
+                key_set,
+                direction,
+                limit: Some(limit),
+            },
+        }
+    }
+
+    pub fn key_set(&self) -> &KeySet {
+        &self.key_set
     }
 
     pub fn direction(&self) -> Direction {
-        match self {
-            Self::Keys(_) => Direction::Ascending,
-            Self::KeyRange { walk, .. } | Self::SearchRange { walk, .. } => walk.direction,
-        }
+        self.direction
     }
 
-    // The same range walked the same way to its end.
-    pub fn whole(&self) -> Self {
-        let walk = Walk {
-            direction: self.direction(),
-            limit: None,
-        };
-        match self.clone() {
-            Self::Keys(keys) => Self::Keys(keys),
-            Self::KeyRange { table, range, .. } => Self::KeyRange { table, range, walk },
-            Self::SearchRange { table, range, .. } => Self::SearchRange { table, range, walk },
-        }
+    pub fn limit(&self) -> Option<usize> {
+        self.limit
     }
 }

@@ -609,7 +609,6 @@
   "gym.workout.opening": "ওয়ার্কআউট খুলছে…",
   "gym.workout.noneOpen": "এখন কোনো ওয়ার্কআউট চলছে না।",
   "gym.workout.routines": "রুটিন",
-  "gym.workout.started": "শুরু {time}",
   "gym.workout.finish": "শেষ করো",
   "gym.workout.popOut": "আলাদা উইন্ডোতে খোলো",
   "gym.workout.hide": "ওয়ার্কআউট লুকাও",

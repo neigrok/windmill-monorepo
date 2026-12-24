@@ -22,6 +22,7 @@ A drive starts the same stack, runs one suite on it, says what the stack saw and
 | `tools/roadmap-e2e/drive_stack.py` | the iPhone's `RoadmapIntegrationFlowTests`, `RoadmapSyncIntegrationFlowTests`, `RoadmapCoachIntegrationFlowTests` and `RoomsIntegrationFlowTests` |
 | `tools/coach-e2e/gym_stack.py` | the iPhone's `GymCoachIntegrationFlowTests` and `GymAnonymousCoachFlowTests` |
 | `tools/talk-e2e/talk_stack.py` | the iPhone's `JournalTalkIntegrationFlowTests` |
+| `tools/release-e2e/drive_stack.py` | the iPhone's `ReleaseFlowTests`, over a Release build |
 
 A drive prints `suite exit <code>: <n> run, <n> failed, <n> skipped`, then what its stack saw. Its own exit code is the one to
 judge by: 0 only if the suite passed, a case ran of every suite asked for, and the stack's own checks held. Where a suite
@@ -246,6 +247,24 @@ and says so.
 A case leaves what it did in `<scratch>/cases/<test>/` (`-2`, `-3` for a rerun): the phone's events, what the server and roadmap's
 service wrote, the origin's requests, the Sentry reports, and its browsers' errors. It fails where an event it must cause did not
 arrive, or where an event or a report holds a title, an id, an email or an address of the stack (`leaks.json`).
+
+### The iPhone's Release build
+
+The one drive that launches the app optimised, run before every TestFlight upload. It needs `web/node_modules` to fill its account.
+Build the `WindmillRelease` scheme in place of `Windmill`:
+
+```sh
+export IOS_SENTRY_DSN=https://nonproduction@example.invalid/1
+xcodebuild build-for-testing -project Windmill.xcodeproj -scheme WindmillRelease -configuration Release \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath <DerivedData> ARCHS=arm64
+```
+
+Name `-only-testing:WindmillUITests/ReleaseFlowTests` in the command, and give the drive the same simulator, which it clears of the
+app and of its keychain:
+
+```sh
+python3 tools/release-e2e/drive_stack.py --scratch <empty folder> --command-file <folder>/drive.json --simulator <your simulator>
+```
 
 ## What the servers saw
 

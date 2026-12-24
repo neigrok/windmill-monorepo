@@ -123,6 +123,10 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           # Windmill One's owners. Addresses are secrets, so this public log masks them. Unset ⇒ none.
           WINDMILL_OWNER_EMAILS: ${{ secrets.WINDMILL_OWNER_EMAILS }}
+          # The account a store's reviewer signs in to and the code that never changes for it (backend/AUTH.md, The
+          # reviewer's account), checked below. Both unset ⇒ there is none.
+          WINDMILL_REVIEWER_EMAIL: ${{ secrets.WINDMILL_REVIEWER_EMAIL }}
+          WINDMILL_REVIEWER_CODE: ${{ secrets.WINDMILL_REVIEWER_CODE }}
           # Config (variables; safe compose defaults when unset):
           # The stores Windmill One's paid line is open on. Unset ⇒ closed.
           SUBSCRIPTIONS_PURCHASABLE_STORES: ${{ vars.SUBSCRIPTIONS_PURCHASABLE_STORES }}
@@ -302,6 +306,18 @@ jobs:
             exit 1
           fi
 
+          # The server refuses to start on a reviewer's address without its code, on a code that is not six digits and on
+          # an owner's address, so each is refused here, before anything reaches the host.
+          if [ -n "${WINDMILL_REVIEWER_EMAIL:-}${WINDMILL_REVIEWER_CODE:-}" ]; then
+            reviewer=$(printf '%s' "${WINDMILL_REVIEWER_EMAIL:-}" | tr '[:upper:]' '[:lower:]')
+            owners=$(printf ',%s,' "${WINDMILL_OWNER_EMAILS:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+            if [[ ! "$reviewer" =~ ^[a-z0-9._-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$ || ! "${WINDMILL_REVIEWER_CODE:-}" =~ ^[0-9]{6}$ \
+                  || "$owners" == *",$reviewer,"* ]]; then
+              echo "Refusing to render — WINDMILL_REVIEWER_EMAIL must be an address no owner holds and WINDMILL_REVIEWER_CODE its six digits, both set or neither."
+              exit 1
+            fi
+          fi
+
           # printf so values are written literally. Optional keys write empty; compose defaults apply.
           : > rendered.env
           {
@@ -327,7 +343,7 @@ jobs:
                        WINDMILL_SERVER_ERROR_RETENTION_DAYS \
                        GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET \
                        APPLE_NATIVE_ENABLED APPLE_CLIENT_ID APPLE_TEAM_ID APPLE_KEY_ID APPLE_TOKEN_SEAL_KEY \
-                       WINDMILL_OWNER_EMAILS SUBSCRIPTIONS_PURCHASABLE_STORES \
+                       WINDMILL_OWNER_EMAILS WINDMILL_REVIEWER_EMAIL WINDMILL_REVIEWER_CODE SUBSCRIPTIONS_PURCHASABLE_STORES \
                        SUBSCRIPTIONS_APP_STORE_API_ISSUER_ID SUBSCRIPTIONS_APP_STORE_API_KEY_ID \
                        WINDMILL_COOKIE_RETIRED_DOMAINS \
                        WINDMILL_MCP_ALLOWED_ORIGINS; do

@@ -1950,6 +1950,31 @@ esac
                                     if key != "SUBSCRIPTIONS_PURCHASABLE_STORES"})
         self.assertEqual((unset.returncode, unset.stdout + unset.stderr), (0, ""))
 
+    def test_the_reviewers_account_renders_whole_or_not_at_all_and_is_never_an_owners(self):
+        root = SCRIPT.parents[2]
+        text = (root / ".github/workflows/deploy.yml").read_text()
+        compose = (root / "backend/deploy/docker-compose.yml").read_text()
+        for name in ("WINDMILL_REVIEWER_EMAIL", "WINDMILL_REVIEWER_CODE"):
+            self.assertIn(f"          {name}: ${{{{ secrets.{name} }}}}\n", text)
+            self.assertIn(f" {name} ", re.search(r"for key in POSTGRES_PASSWORD[\s\S]*?; do", text).group())
+            self.assertIn(f"      {name}: ${{{name}:-}}\n", compose.split("\n  server:\n", 1)[1].split("\n  embedder:\n", 1)[0])
+
+        start = text.index('          if [ -n "${WINDMILL_REVIEWER_EMAIL:-}')
+        guard = textwrap.dedent(text[start:text.index("          # printf so values are written literally", start)])
+        refused = (1, "Refusing to render — WINDMILL_REVIEWER_EMAIL must be an address no owner holds and"
+                      " WINDMILL_REVIEWER_CODE its six digits, both set or neither.\n")
+        owners = "owner@example.com, Second@Example.com"
+        for email, code, outcome in (("", "", (0, "")), ("reviewer@example.com", "123456", (0, "")),
+                                     ("reviewer@example.com", "", refused), ("", "123456", refused),
+                                     ("reviewer@example", "123456", refused), ("reviewer@example.com", "12345", refused),
+                                     ("reviewer@example.com", "12345a", refused), ("a$b@example.com", "123456", refused),
+                                     ("owner@example.com", "123456", refused), ("second@example.com", "123456", refused)):
+            with self.subTest(email=email, code=code):
+                result = subprocess.run(["bash", "-euo", "pipefail", "-c", guard], capture_output=True, text=True,
+                                        env={**os.environ, "WINDMILL_REVIEWER_EMAIL": email, "WINDMILL_REVIEWER_CODE": code,
+                                             "WINDMILL_OWNER_EMAILS": owners})
+                self.assertEqual((result.returncode, result.stdout + result.stderr), outcome)
+
     def test_every_class_of_deploys_is_a_ctest_test(self):
         suites = (SCRIPT.parents[1] / "CMakeLists.txt").read_text()
         registered = re.findall(r"deploy_production_test\.py (\w+)\)", suites)

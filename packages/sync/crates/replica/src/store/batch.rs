@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::store::body::Body;
 use crate::store::key::{Key, SearchKey};
-use crate::store::selection::Selection;
+use crate::store::selection::KeySet;
 use crate::store::slice::Slice;
 
 // A body and the search keys it is found by: one put.
@@ -34,7 +34,7 @@ pub trait Stored {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StoreWrite {
     Put(StoredRecord),
-    Delete(Selection),
+    Delete(KeySet),
 }
 
 // The writes of one decision in the order they were made, each key put once, where its last put stands.
@@ -61,13 +61,14 @@ impl Batch {
         }
     }
 
-    pub fn delete(&mut self, selection: Selection) {
-        self.writes.push(Some(StoreWrite::Delete(selection)));
+    // A delete names its records whole and walks nothing: one that stopped at a limit would take another record once a put before it went.
+    pub fn delete(&mut self, key_set: KeySet) {
+        self.writes.push(Some(StoreWrite::Delete(key_set)));
     }
 
-    // What a store that held the slice's bodies has to apply, in order: a put of a body it holds is left out.
-    pub fn into_writes(self, loaded: &Slice) -> Vec<StoreWrite> {
-        let mut deletes: Vec<Selection> = Vec::new();
+    // What a store that held the slice's bodies has to apply, in order: a put of a body it holds is left out. The slice is spent with it.
+    pub fn into_writes(self, loaded: Slice) -> Vec<StoreWrite> {
+        let mut deletes: Vec<KeySet> = Vec::new();
         let mut writes = Vec::new();
 
         for write in self.writes.into_iter().flatten() {
@@ -82,7 +83,7 @@ impl Batch {
                         continue;
                     }
                 }
-                StoreWrite::Delete(selection) => deletes.push(selection.clone()),
+                StoreWrite::Delete(key_set) => deletes.push(key_set.clone()),
             }
 
             writes.push(write);
@@ -100,6 +101,7 @@ mod tests {
     use super::*;
     use crate::model::device_row::DeviceRow;
     use crate::store::key::{Handle, Table};
+    use crate::store::selection::Selection;
     use crate::store::slice::Answered;
 
     fn draft(text: &str) -> DeviceRow {
@@ -109,7 +111,7 @@ mod tests {
 
     // A slice of one answer: the device rows of the draft's replica, which held this one.
     fn loaded(held: &DeviceRow) -> Slice {
-        let every_device_row = Selection::replica(Table::DeviceRow, held.handle());
+        let every_device_row = Selection::new(KeySet::replica(Table::DeviceRow, held.handle()));
         let bodies = held.stored().into_iter().map(|record| record.body().clone());
         Slice::new(vec![Answered::new(every_device_row, bodies.collect())])
     }
@@ -118,7 +120,7 @@ mod tests {
     fn a_record_put_again_after_its_range_was_deleted_is_written_after_the_delete() {
         let first_draft = draft("First draft");
         let second_draft = draft("Second draft");
-        let every_device_row = Selection::replica(Table::DeviceRow, first_draft.handle());
+        let every_device_row = KeySet::replica(Table::DeviceRow, first_draft.handle());
 
         let mut batch = Batch::new();
         batch.put(&first_draft);
@@ -129,7 +131,7 @@ mod tests {
             StoreWrite::Delete(every_device_row),
             StoreWrite::Put(second_draft.stored().remove(0)),
         ];
-        assert_eq!(batch.into_writes(&Slice::default()), written);
+        assert_eq!(batch.into_writes(Slice::default()), written);
     }
 
     #[test]
@@ -145,12 +147,12 @@ mod tests {
         never_read.put(&first_draft);
 
         let put = |draft: &DeviceRow| vec![StoreWrite::Put(draft.stored().remove(0))];
-        assert_eq!(left_alone.into_writes(&loaded(&first_draft)), []);
+        assert_eq!(left_alone.into_writes(loaded(&first_draft)), []);
         assert_eq!(
-            changed.into_writes(&loaded(&first_draft)),
+            changed.into_writes(loaded(&first_draft)),
             put(&second_draft)
         );
-        assert_eq!(never_read.into_writes(&Slice::default()), put(&first_draft));
+        assert_eq!(never_read.into_writes(Slice::default()), put(&first_draft));
     }
 
     #[test]
@@ -162,14 +164,14 @@ mod tests {
         batch.put(&second_draft);
         batch.put(&first_draft);
 
-        assert_eq!(batch.into_writes(&loaded(&first_draft)), []);
+        assert_eq!(batch.into_writes(loaded(&first_draft)), []);
     }
 
     #[test]
     fn a_record_put_as_the_store_holds_it_is_written_once_a_delete_before_it_may_take_it() {
         let first_draft = draft("First draft");
-        let every_device_row = Selection::replica(Table::DeviceRow, first_draft.handle());
-        let every_notice = Selection::replica(Table::Notice, first_draft.handle());
+        let every_device_row = KeySet::replica(Table::DeviceRow, first_draft.handle());
+        let every_notice = KeySet::replica(Table::Notice, first_draft.handle());
 
         let mut taken = Batch::new();
         taken.delete(every_device_row.clone());
@@ -183,15 +185,15 @@ mod tests {
 
         let put = StoreWrite::Put(first_draft.stored().remove(0));
         assert_eq!(
-            taken.into_writes(&loaded(&first_draft)),
+            taken.into_writes(loaded(&first_draft)),
             [StoreWrite::Delete(every_device_row.clone()), put]
         );
         assert_eq!(
-            spared.into_writes(&loaded(&first_draft)),
+            spared.into_writes(loaded(&first_draft)),
             [StoreWrite::Delete(every_notice)]
         );
         assert_eq!(
-            deleted_after.into_writes(&loaded(&first_draft)),
+            deleted_after.into_writes(loaded(&first_draft)),
             [StoreWrite::Delete(every_device_row)]
         );
     }

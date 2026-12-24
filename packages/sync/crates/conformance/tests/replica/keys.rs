@@ -5,6 +5,7 @@ use std::path::Path;
 use sync_conformance::probe::{CONTRACT, load_probe_registry};
 use sync_conformance::replica::memory_store::MemoryStore;
 use sync_core::declarations::domain::Shape;
+use sync_core::digest::Digest;
 use sync_core::id::{GestureId, RecordId, ReplicaId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
@@ -13,11 +14,12 @@ use sync_core::order_key::OrderKey;
 use sync_core::row::Row;
 use sync_replica::model::confirmed_row::ConfirmedRow;
 use sync_replica::model::cursor_rec::CursorRec;
+use sync_replica::model::device::Device;
 use sync_replica::model::outbox_entry::{EntryState, OutboxEntry};
 use sync_replica::store::batch::{Batch, Stored, StoredRecord};
 use sync_replica::store::key::{Handle, Key, KeyPart, RowSet, SearchKey, Table};
-use sync_replica::store::selection::{Direction, Selection};
-use sync_replica::store::slice::{Answered, Slice};
+use sync_replica::store::selection::{Direction, KeySet, Selection};
+use sync_replica::store::slice::{Answered, Found, Slice, SliceReader};
 
 use crate::corpus_devices::CorpusDevices;
 
@@ -64,8 +66,11 @@ fn a_list_and_the_member_next_above_an_anchor_are_found_by_their_places() {
                         };
 
                         let list = SearchKey::list(&row_set, type_name, field);
-                        let whole =
-                            store.load(&Selection::list(Table::ConfirmedRow, list.clone(), None));
+                        let whole = store.load(&Selection::new(KeySet::list(
+                            Table::ConfirmedRow,
+                            list.clone(),
+                            None,
+                        )));
                         let found =
                             whole.bodies().iter().map(|body| body.key().text(4, "an id").unwrap());
                         let walked_ids = walked.iter().map(|(_, id)| id.as_str());
@@ -77,8 +82,8 @@ fn a_list_and_the_member_next_above_an_anchor_are_found_by_their_places() {
                         );
 
                         let anchor = OrderKey::new(top_place).unwrap();
-                        let above = Selection::list(Table::ConfirmedRow, list, Some(&anchor));
-                        let next = store.load(&above.first(1, Direction::Ascending));
+                        let above = KeySet::list(Table::ConfirmedRow, list, Some(&anchor));
+                        let next = store.load(&Selection::first(above, 1, Direction::Ascending));
                         let found =
                             next.bodies().iter().map(|body| body.key().text(4, "an id").unwrap());
                         let walked_next = walked
@@ -148,11 +153,11 @@ fn the_children_of_a_parent_are_found_by_the_parent_they_name() {
                         for (parent, mut children) in walked.into_values() {
                             children.sort();
 
-                            let found = store.load(&Selection::children(
+                            let found = store.load(&Selection::new(KeySet::children(
                                 &row_set,
                                 type_decl.name(),
                                 &parent,
-                            ));
+                            )));
                             let found = found
                                 .bodies()
                                 .iter()
@@ -226,7 +231,8 @@ fn an_entry_is_found_by_every_record_it_names_and_by_no_record_it_does_not_hold(
                         let type_name = type_name.and_then(Json::as_str).unwrap();
                         let id = RecordId::new(id.unwrap()).unwrap();
 
-                        let found = store.load(&Selection::touching(&handle, type_name, &id));
+                        let found =
+                            store.load(&Selection::new(KeySet::touching(&handle, type_name, &id)));
                         let found: Vec<&Key> =
                             found.bodies().iter().map(|body| body.key()).collect();
                         assert!(found.contains(&&writing), "{} · {local_id}", device.place());
@@ -370,7 +376,8 @@ fn the_entries_that_write_a_scope_are_found_by_it_whatever_they_name_there() {
 
                 for (scope, local_ids) in &walked {
                     let scope = ScopeRef::new(scope).unwrap();
-                    let found = store.load(&Selection::touching_scope(&handle, &scope));
+                    let found =
+                        store.load(&Selection::new(KeySet::touching_scope(&handle, &scope)));
                     let found =
                         found.bodies().iter().map(|body| body.key().text(1, "a local id").unwrap());
                     assert_eq!(
@@ -452,11 +459,17 @@ fn a_place_an_entry_writes_or_predicts_is_found_in_the_queue_of_its_list() {
                     for (scope, type_name, field, place, by_prediction) in &walked {
                         let scope_ref = ScopeRef::new(scope).unwrap();
                         let list = SearchKey::queued_list(&handle, &scope_ref, type_name, field);
-                        let whole =
-                            store.load(&Selection::list(Table::OutboxEntry, list.clone(), None));
+                        let whole = store.load(&Selection::new(KeySet::list(
+                            Table::OutboxEntry,
+                            list.clone(),
+                            None,
+                        )));
                         let anchor = OrderKey::new(place).unwrap();
-                        let above =
-                            store.load(&Selection::list(Table::OutboxEntry, list, Some(&anchor)));
+                        let above = store.load(&Selection::new(KeySet::list(
+                            Table::OutboxEntry,
+                            list,
+                            Some(&anchor),
+                        )));
 
                         let holds_entry = |answered: &Answered| {
                             let mut local_ids = answered
@@ -525,7 +538,8 @@ fn the_queue_is_found_by_state_in_commit_order_and_its_holds_by_their_deadlines(
                         .collect();
                     walked.sort();
 
-                    let found = store.load(&Selection::standing(&handle, state.name()));
+                    let found =
+                        store.load(&Selection::new(KeySet::standing(&handle, state.name())));
                     let found =
                         found.bodies().iter().map(|body| body.key().text(1, "a local id").unwrap());
                     let walked_ids = walked.iter().map(|(_, local_id)| local_id.as_str());
@@ -543,7 +557,7 @@ fn the_queue_is_found_by_state_in_commit_order_and_its_holds_by_their_deadlines(
                     .map(|entry| (count(entry, "releaseAt"), local_id(entry)))
                     .collect();
                 for (now, _) in &held {
-                    let found = store.load(&Selection::due(&handle, *now));
+                    let found = store.load(&Selection::new(KeySet::due(&handle, *now)));
                     let found =
                         found.bodies().iter().map(|body| body.key().text(1, "a local id").unwrap());
                     let walked_due = held.iter().filter(|(release_at, _)| release_at <= now);
@@ -604,8 +618,11 @@ fn a_gesture_id_is_found_taken_in_whichever_replica_holds_it_and_free_where_none
 
             for (gesture, holders) in &walked {
                 let gesture = GestureId::new(gesture);
-                let entries = store.load(&Selection::gesture(Table::OutboxEntry, &gesture));
-                let notices = store.load(&Selection::gesture(Table::Notice, &gesture));
+                let entries = store.load(&Selection::new(KeySet::gesture(
+                    Table::OutboxEntry,
+                    &gesture,
+                )));
+                let notices = store.load(&Selection::new(KeySet::gesture(Table::Notice, &gesture)));
 
                 let found =
                     entries.bodies().iter().chain(notices.bodies()).map(|body| body.key().clone());
@@ -620,7 +637,10 @@ fn a_gesture_id_is_found_taken_in_whichever_replica_holds_it_and_free_where_none
             }
 
             let never_taken = GestureId::new("a gesture no device holds");
-            let entries = store.load(&Selection::gesture(Table::OutboxEntry, &never_taken));
+            let entries = store.load(&Selection::new(KeySet::gesture(
+                Table::OutboxEntry,
+                &never_taken,
+            )));
             assert_eq!(entries.bodies(), []);
         }
     }
@@ -648,7 +668,7 @@ fn the_count_under_a_cap_is_kept_as_a_walk_of_the_scope_counts_it_and_a_staging_
                 let cursors = replica.get("cursors").and_then(Json::as_object);
                 for (scope, _) in cursors.map(Object::members).unwrap_or_default() {
                     let key = CursorRec::key(&handle, &ScopeRef::new(scope).unwrap());
-                    let loaded = store.load(&Selection::keys(vec![key]));
+                    let loaded = store.load(&Selection::new(KeySet::keys(vec![key])));
                     let cursor = CursorRec::decode(&loaded.bodies()[0]).unwrap();
 
                     let confirmed =
@@ -691,6 +711,151 @@ fn the_count_under_a_cap_is_kept_as_a_walk_of_the_scope_counts_it_and_a_staging_
     assert_eq!(staged, 1);
 }
 
+// The corpora stage one count, so every pulled scope is staged whole here: a boot that holds every row and has swapped none.
+#[test]
+fn a_scope_staged_whole_keeps_its_counts_with_its_staging_set_and_none_with_its_own_rows() {
+    let members = |part: &Json| -> BTreeMap<Box<str>, Json> {
+        part.as_object().unwrap().members().iter().cloned().collect()
+    };
+    let object = |members: BTreeMap<Box<str>, Json>| Json::Object(Object::new(members));
+    let mut staged = 0;
+
+    let corpora = CorpusDevices::all();
+    for corpus in &corpora {
+        let registry = corpus.registry();
+        let capped = registry.types().iter().filter(|type_decl| type_decl.cap().is_some());
+        let capped: Vec<&str> = capped.map(|type_decl| type_decl.name()).collect();
+
+        for device in corpus.devices() {
+            if device.seeded(registry).is_err() {
+                continue;
+            }
+
+            for (handle, replica) in device.replicas() {
+                let mut parts = members(replica);
+                let Some(confirmed) = parts.remove("confirmed") else {
+                    continue;
+                };
+                let Some(cursors) = parts.get("cursors") else {
+                    continue;
+                };
+
+                // Each scope's rows go to its staging set under their digest, and its cursor is left with the digest of no row.
+                let mut cursors = members(cursors);
+                let mut staging = BTreeMap::new();
+                for (scope, rows) in confirmed.as_object().unwrap().members() {
+                    let Some(cursor) = cursors.get(scope) else {
+                        continue;
+                    };
+                    let mut cursor = members(cursor);
+
+                    let staged_set = BTreeMap::from([
+                        (Box::from("digest"), cursor["digest"].clone()),
+                        (Box::from("rows"), rows.clone()),
+                    ]);
+                    staging.insert(scope.clone(), object(staged_set));
+
+                    let of_no_row = Json::String(Digest::ZERO.to_string().into());
+                    cursor.insert("digest".into(), of_no_row);
+                    cursors.insert(scope.clone(), object(cursor));
+                }
+                parts.insert("cursors".into(), object(cursors));
+                parts.insert("staging".into(), object(staging.clone()));
+
+                // The replica alone makes a device, which names it active unless it is dormant.
+                let id = parts["meta"].get("replica").unwrap().clone();
+                let dormant = parts["meta"].get("state").and_then(Json::as_str) == Some("dormant");
+                let replicas = Json::Array(vec![object(parts)].into());
+                let mut staged_device = BTreeMap::from([(Box::from("replicas"), replicas)]);
+                if !dormant {
+                    staged_device.insert("active".into(), id);
+                }
+
+                let mut batch = Batch::new();
+                Device::decode(&object(staged_device), registry).unwrap().seed(&mut batch);
+                let mut store = MemoryStore::new();
+                store.apply(&batch.into_writes(Slice::default()));
+
+                for (scope, staged_set) in &staging {
+                    let key = CursorRec::key(&handle, &ScopeRef::new(scope).unwrap());
+                    let loaded = store.load(&Selection::new(KeySet::keys(vec![key])));
+                    let cursor = CursorRec::decode(&loaded.bodies()[0]).unwrap();
+                    let rows = staged_set.get("rows").and_then(Json::as_array).unwrap();
+
+                    for type_name in &capped {
+                        let of_type = rows
+                            .iter()
+                            .filter(|row| row.get("t").and_then(Json::as_str) == Some(type_name));
+                        let visible = of_type.filter(|row| {
+                            Row::decode(registry, row).unwrap().record().is_visible()
+                        });
+                        let walked = visible.count() as u64;
+
+                        let kept = cursor.staging().map_or(0, |tally| tally.count(type_name));
+                        assert_eq!(kept, walked, "{}", device.place());
+                        assert_eq!(cursor.current().count(type_name), 0, "{}", device.place());
+
+                        staged += usize::from(walked > 0);
+                    }
+                }
+            }
+        }
+    }
+
+    assert_eq!(staged, 753);
+}
+
+// A limit ends an answer where the walk stopped, so a stored key past that end is not loaded: it is never taken for absent.
+#[test]
+fn a_stored_key_a_limited_walk_did_not_reach_is_not_loaded_from_either_end_of_any_table() {
+    let mut not_reached_upwards = 0;
+    let mut not_reached_downwards = 0;
+
+    let corpora = CorpusDevices::all();
+    for corpus in &corpora {
+        for device in corpus.devices() {
+            let Ok(store) = device.seeded(corpus.registry()) else {
+                continue;
+            };
+
+            for (handle, _) in device.replicas() {
+                for table in Table::ALL {
+                    let of_replica = KeySet::replica(table, &handle);
+                    let whole = store.load(&Selection::new(of_replica.clone()));
+
+                    for limit in 0..whole.bodies().len() {
+                        for direction in [Direction::Ascending, Direction::Descending] {
+                            let limited = Selection::first(of_replica.clone(), limit, direction);
+                            let slice = Slice::new(vec![store.load(&limited)]);
+                            let mut reader = SliceReader::new(&slice);
+
+                            let mut reached = 0;
+                            let mut not_reached = 0;
+                            for body in whole.bodies() {
+                                let found = reader.find(body.key());
+                                let place = device.place();
+                                assert_ne!(found, Found::Absent, "{place} {table:?} {limit}");
+
+                                reached += usize::from(found == Found::Body(body));
+                                not_reached += usize::from(found == Found::Lacking);
+                            }
+                            assert_eq!(reached, limit, "{} {table:?}", device.place());
+
+                            match direction {
+                                Direction::Ascending => not_reached_upwards += not_reached,
+                                Direction::Descending => not_reached_downwards += not_reached,
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    assert_eq!(not_reached_upwards, 18718);
+    assert_eq!(not_reached_downwards, 18718);
+}
+
 // Two members at one place keep the order of their ids, and neither is above the other.
 #[test]
 fn members_at_one_place_are_listed_by_their_ids_and_the_next_above_them_is_the_next_place() {
@@ -716,7 +881,7 @@ fn members_at_one_place_are_listed_by_their_ids_and_the_next_above_them_is_the_n
     batch.put(&card("cardAAAA0002", "Original task", "a1"));
     batch.put(&card("cardAAAA0001", "Big task", "a0"));
     let mut store = MemoryStore::new();
-    store.apply(&batch.into_writes(&Slice::default()));
+    store.apply(&batch.into_writes(Slice::default()));
 
     let list = SearchKey::list(&row_set, "card", "ord");
     let ids = |selection: Selection| {
@@ -725,12 +890,12 @@ fn members_at_one_place_are_listed_by_their_ids_and_the_next_above_them_is_the_n
             found.bodies().iter().map(|body| body.key().text(4, "an id").unwrap().to_string());
         ids.collect::<Vec<String>>()
     };
-    let whole = Selection::list(Table::ConfirmedRow, list.clone(), None);
+    let whole = KeySet::list(Table::ConfirmedRow, list.clone(), None);
     let shared_place = OrderKey::new("a0").unwrap();
-    let above = Selection::list(Table::ConfirmedRow, list, Some(&shared_place));
+    let above = KeySet::list(Table::ConfirmedRow, list, Some(&shared_place));
 
     assert_eq!(
-        ids(whole.clone()),
+        ids(Selection::new(whole.clone())),
         [
             r#""cardAAAA0001""#,
             r#""cardAAAA0003""#,
@@ -738,11 +903,43 @@ fn members_at_one_place_are_listed_by_their_ids_and_the_next_above_them_is_the_n
         ]
     );
     assert_eq!(
-        ids(above.first(1, Direction::Ascending)),
+        ids(Selection::first(above, 1, Direction::Ascending)),
         [r#""cardAAAA0002""#]
     );
     assert_eq!(
-        ids(whole.first(2, Direction::Descending)),
+        ids(Selection::first(whole, 2, Direction::Descending)),
         [r#""cardAAAA0002""#, r#""cardAAAA0003""#]
     );
+}
+
+// The corpora's bound targets name ids their entries name elsewhere, so here one is called with an id nothing else holds.
+#[test]
+fn a_command_called_with_one_id_and_bound_to_another_is_found_by_both() {
+    let registry = load_probe_registry().unwrap();
+    let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+    let entry = r#"{"localId":"g1/0","gestureId":"g1","scope":"self/probe","state":"sent","lineage":"anon",
+        "commitOrder":1,"releaseAt":0,"stamp":"5000:0:r_aaaaaaaaaaaa",
+        "intent":{"scope":"self/probe","gestureId":"g1","cmd":{"name":"probe.capture","args":{}}},
+        "writeTargets":[{"t":"run","from":"runAAAA0001","id":"runAAAA0002","born":"5000:0:srv"}]}"#;
+    let entry = OutboxEntry::new(
+        handle.clone(),
+        &registry,
+        &Json::parse(entry.as_bytes()).unwrap(),
+    )
+    .unwrap();
+
+    let mut batch = Batch::new();
+    batch.put(&entry);
+    let mut store = MemoryStore::new();
+    store.apply(&batch.into_writes(Slice::default()));
+
+    let halves_found = |id: &str| {
+        let id = RecordId::new(&Json::String(id.into())).unwrap();
+        let found = store.load(&Selection::new(KeySet::touching(&handle, "run", &id)));
+        let halves = found.bodies().iter().map(|body| body.key().text(2, "a half").unwrap());
+        halves.map(String::from).collect::<Vec<String>>()
+    };
+    assert_eq!(halves_found("runAAAA0001"), ["writing"]);
+    assert_eq!(halves_found("runAAAA0002"), ["writing"]);
+    assert_eq!(halves_found("runAAAA0003"), [] as [&str; 0]);
 }

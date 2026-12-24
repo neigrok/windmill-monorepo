@@ -77,6 +77,15 @@ LinkVerdict verifyLink(bool found, bool consumed, UnixMs expiresAt, UnixMs now) 
   return LinkVerdict::valid;
 }
 
+std::optional<ReviewerSignIn> ReviewerSignIn::parse(const std::string& email, const std::string& code) {
+  std::optional<Email> address = parseEmail(email);
+  if (!address) return std::nullopt;
+
+  const bool digitsAlone = std::all_of(code.begin(), code.end(), [](char c) { return c >= '0' && c <= '9'; });
+  if (code.size() != AuthPolicy::codeLength || !digitsAlone) return std::nullopt;
+  return ReviewerSignIn{std::move(*address), code};
+}
+
 CodeVerdict verifyCode(bool foundLive, bool matches) {
   if (!foundLive) return CodeVerdict::noLiveCode;  // a match against no live row is no match
   if (!matches) return CodeVerdict::wrongCode;

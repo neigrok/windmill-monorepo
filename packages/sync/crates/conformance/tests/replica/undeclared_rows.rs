@@ -8,7 +8,7 @@ use sync_replica::model::confirmed_row::ConfirmedRow;
 use sync_replica::model::cursor_rec::Tally;
 use sync_replica::store::batch::{Batch, Stored};
 use sync_replica::store::key::{Handle, RowSet, SearchKey, Table};
-use sync_replica::store::selection::Selection;
+use sync_replica::store::selection::{KeySet, Selection};
 use sync_replica::store::slice::Slice;
 
 // A newer server may page a type this build's registry does not declare, which the device keeps and hashes as it came.
@@ -26,9 +26,9 @@ fn a_row_of_an_undeclared_type_is_kept_to_the_byte_counted_in_no_cap_and_found_o
     let mut batch = Batch::new();
     batch.put(&row);
     let mut store = MemoryStore::new();
-    store.apply(&batch.into_writes(&Slice::default()));
+    store.apply(&batch.into_writes(Slice::default()));
 
-    let found = store.load(&Selection::row_set(&row_set));
+    let found = store.load(&Selection::new(KeySet::row_set(&row_set)));
     let [body] = found.bodies() else {
         panic!("the row set's range finds the one row it holds");
     };
@@ -37,13 +37,17 @@ fn a_row_of_an_undeclared_type_is_kept_to_the_byte_counted_in_no_cap_and_found_o
     assert_eq!(read_again.stored(), row.stored());
 
     let list = SearchKey::list(&row_set, "type-of-a-later-registry", "ord");
-    let by_place = store.load(&Selection::list(Table::ConfirmedRow, list, None));
+    let by_place = store.load(&Selection::new(KeySet::list(
+        Table::ConfirmedRow,
+        list,
+        None,
+    )));
     let first = RecordId::new(&Json::String("first".into())).unwrap();
-    let by_parent = store.load(&Selection::children(
+    let by_parent = store.load(&Selection::new(KeySet::children(
         &row_set,
         "type-of-a-later-registry",
         &first,
-    ));
+    )));
     assert_eq!(by_place.bodies(), []);
     assert_eq!(by_parent.bodies(), []);
     assert_eq!(row.stored()[0].search_keys(), []);
