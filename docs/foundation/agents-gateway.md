@@ -128,8 +128,9 @@ bearers that gym would take too. The browser's session, which every product's se
   then each service's text, in the order of the list. A service gives a caller who holds none of its grants no text.
 - **D-17 A service that is down does not take the other with it.** The gateway tries to reach a service for up to 10
   s, for a list and a call alike, so that a deploy's restart is a wait and not a refusal (a service started by hand
-  answers after 0.2 s; how long a deploy takes to replace one is for 4 of §9 to measure). They SHOULD NOT be shortened for a list: a client asks for its tools once, as it connects, so a product
-  missed then costs it those tools for the whole connection. After the 10 s:
+  answers after 0.2 s; how long a deploy takes to replace one is for 4 of §9 to measure). They SHOULD NOT be shortened
+  for a list: a client asks for its tools once, as it connects, so a product missed then costs it those tools for the
+  whole connection. After the 10 s:
   - a list has the other's tools. In `instructions`, which the model reads, the missing one's place says so: "Gym did
     not answer as you connected, so its tools may be missing. To have them, ask the person to reconnect Windmill."
   - a call is refused as the service's own `busy` is: it did not begin and wrote nothing, so send it again. Where the
