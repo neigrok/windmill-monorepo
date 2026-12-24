@@ -13,7 +13,7 @@ import { Plan } from '../../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../../platform/domain-kit/refusals.js';
 import { Valid } from '../../../../platform/domain-kit/validation.js';
 import { Path, Violation, firstNul, precondition } from '../../../../platform/domain-kit/values.js';
-import { registry } from '../../../../platform/sync/schema.js';
+import { registry } from '../../registry.js';
 import { Exercise, ExerciseValue, defaultStepKg } from '../catalogue.js';
 import { GymRefusals, RoutineRules } from '../gymRules.js';
 import { Note, NoteRules, NoteValue } from '../notes.js';

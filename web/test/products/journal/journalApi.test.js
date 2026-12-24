@@ -42,7 +42,7 @@ test('dismissEchoPage — the whole page retires on one call, not one per match'
 
   assert.equal(calls.length, 1);
   assert.deepEqual(wireOf(calls[0]), {
-    path: '/v1/journal/echoes/2026-08-09/dismiss',
+    path: '/journal/v1/echoes/2026-08-09/dismiss',
     method: 'POST',
     credentials: 'include',
     contentType: 'application/json',
@@ -53,14 +53,14 @@ test('dismissEchoPage — the whole page retires on one call, not one per match'
 test('dismissEcho — one pairing, keyed on both days so it survives re-derivation', async () => {
   serve(no(204));
   await journalApi.dismissEcho('2026-08-09', '2024-01-01');
-  assert.equal(wireOf(calls[0]).path, '/v1/journal/echoes/2026-08-09/2024-01-01/dismiss');
+  assert.equal(wireOf(calls[0]).path, '/journal/v1/echoes/2026-08-09/2024-01-01/dismiss');
   assert.equal(wireOf(calls[0]).method, 'POST');
 });
 
 test('echoUseful — the positive answer, on the pair the reader gave it about', async () => {
   serve(no(204));
   await journalApi.echoUseful('2026-08-09', '2024-01-01');
-  assert.equal(wireOf(calls[0]).path, '/v1/journal/echoes/2026-08-09/2024-01-01/useful');
+  assert.equal(wireOf(calls[0]).path, '/journal/v1/echoes/2026-08-09/2024-01-01/useful');
   assert.equal(wireOf(calls[0]).method, 'POST');
 });
 

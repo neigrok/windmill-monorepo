@@ -57,8 +57,8 @@ export async function verifyToken(token) {
   });
 }
 
-// The session's `user`, and the replica it last pushed for under each of `pushedReplicaKeys`, null before then; `heard` hears
-// an answer under 500.
+// The browser's `session`, by its id, its `user`, and the replica it last pushed for under each of `pushedReplicaKeys`, null
+// before then; `heard` hears an answer under 500. An answer that names a user and no session is a blip.
 export async function fetchMe({ pushedReplicaKeys = [], heard = () => {} } = {}) {
   let response;
   try { response = await fetch(`${API_BASE}/v1/me`, { credentials: 'include', signal: AbortSignal.timeout(10000) }); }
@@ -67,13 +67,14 @@ export async function fetchMe({ pushedReplicaKeys = [], heard = () => {} } = {})
     return undefined;
   }
   heard(response.status < 500);
-  if (response.status === 401) return { user: null, pushedReplicas: {} };
+  if (response.status === 401) return { user: null, session: null, pushedReplicas: {} };
   if (!response.ok) return undefined;
   try {
     const me = await response.json();
+    if (typeof me.session !== 'string') return undefined;
 
     const pushedReplicas = Object.fromEntries(pushedReplicaKeys.map((key) => [key, typeof me[key] === 'string' ? me[key] : null]));
-    return { user: me.user, pushedReplicas };
+    return { user: me.user, session: me.session, pushedReplicas };
   } catch { return undefined; }
 }
 
@@ -81,6 +82,18 @@ export async function logout() {
   try { sessionStorage.removeItem(LINK_SENT_KEY); } catch { /* storage unavailable */ }
   const response = await fetch(`${API_BASE}/v1/auth/logout`, { method: 'POST', credentials: 'include', signal: AbortSignal.timeout(10000) });
   if (!response.ok) throw new AuthError('Sign out failed', { code: 'unreachable', status: response.status });
+}
+
+// Ends the session `id`, whichever the browser holds now, so one it signed in to since stands. One that ended before, or that
+// this browser can no longer prove, leaves nothing to end here.
+export async function endSession(id) {
+  try { sessionStorage.removeItem(LINK_SENT_KEY); } catch { /* storage unavailable */ }
+  await holdingCookie({ signal: AbortSignal.timeout(10000) }, async () => {
+    const response = await fetch(`${API_BASE}/v1/sessions/${encodeURIComponent(id)}`,
+      { method: 'DELETE', credentials: 'include', signal: AbortSignal.timeout(10000) });
+    if (response.ok || response.status === 401 || response.status === 404) return;
+    throw new AuthError('Sign out failed', { code: 'unreachable', status: response.status });
+  });
 }
 
 // Clears the cookie of a session the server no longer holds, once a lapse. JavaScript cannot see the HttpOnly cookie, so

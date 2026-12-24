@@ -10,6 +10,7 @@ import { PRODUCTS } from './shell/products.js';
 import { captureError } from './telemetry/sentry.js';
 import { APP_LOCALE } from './platform/i18n/index.js';
 import { arrivedPage, keepArrival, reportCrash } from './shell/arrival.jsx';
+import { forgetOldStores } from './shell/oldStores.js';
 import { deviceReplicas } from './shell/replicas.js';
 import './styles/global.css';
 
@@ -26,7 +27,7 @@ if ('serviceWorker' in navigator) {
       if (!navigator.serviceWorker.controller) await new Promise((resolve) => {
         navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true });
       });
-      await Promise.all([import('./shell/chrome/Shell.jsx'), ...PRODUCTS.filter((p) => ['gym', 'journal'].includes(p.id)).map((p) => p.preloadApp())]);
+      await Promise.all([import('./shell/chrome/Shell.jsx'), ...PRODUCTS.map((product) => product.preloadApp())]);
       // Development's transformed module URLs have no build manifest.
       navigator.serviceWorker.controller?.postMessage({ type: 'warm', urls: performance.getEntriesByType('resource').map((entry) => entry.name) });
     } catch { captureError('offline', 'offline-shell', '', '/app'); }
@@ -38,8 +39,9 @@ if ('serviceWorker' in navigator) {
 initializeNavigation();
 document.documentElement.lang = APP_LOCALE;
 
+forgetOldStores();
 const replicas = deviceReplicas();
-// A local end-to-end run reaches the replicas this page opened (scripts/e2e-journal.mjs).
+// The end-to-end run reads the replicas this page opened (test/shell/threeStores.browser.test.js).
 if (import.meta.env.DEV) window.wmSyncReplicas = replicas;
 
 const root = document.getElementById('root');

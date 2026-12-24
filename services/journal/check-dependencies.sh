@@ -46,7 +46,6 @@ copy -> pages
 copy -> echoes
 copy -> binding
 copy -> storage
-copy -> actions
 copy -> sync_core
 copy -> sync_server
 copy -> sync_postgres'
@@ -116,10 +115,10 @@ while IFS= read -r source; do
   perl "$PRODUCT_RULES" "$source" || broken=1
 done <<<"$PRODUCT_SOURCES"
 
-# Each comment in the crates and the tests is one line, none is a doc comment and none cites a section.
-rust_sources="$(find crates tests -name '*.rs' | sort)"
+# Each comment in the crates, the tests and the tools is one line, none is a doc comment and none cites a section.
+rust_sources="$(find crates tests tools -name '*.rs' | sort)"
 if [[ -z "$rust_sources" ]]; then
-  echo "check-dependencies.sh: the crates and the tests hold no .rs file, so no comment is checked" >&2
+  echo "check-dependencies.sh: the crates, the tests and the tools hold no .rs file, so no comment is checked" >&2
   exit 1
 fi
 xargs awk -v place='the service' -f "$COMMENT_RULES" <<<"$rust_sources" >&2 || broken=1

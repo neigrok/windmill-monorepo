@@ -11,6 +11,7 @@ import { t } from '../i18n/index.js';
 import { DetailFocusContext } from './composerFocus.js';
 import { SourceField } from './SourceField.jsx';
 import { useStepDraft } from './StepDraftProvider.jsx';
+import { useNoteField } from './useNoteField.js';
 import { Markdown } from '../markdown/Markdown.jsx';
 import { WORKSPACE, WORKSPACE_EMPTY, LINK_EDITOR } from '../copy.js';
 import './workspace.css';
@@ -22,13 +23,11 @@ const workspaceEvent = (action) => track('roadmap_board_workspace', { action });
 // `onChecked(item)` that a subtask was checked, with the item as it stood.
 export function StepWorkspace({ nodeId, workspace, actions, writable, stepLinks, onEditing, onEditNote, onChecked }) {
   const subtasks = workspace?.subtasks ?? [];
-  const note = workspace?.note ?? '';
   const links = (workspace?.links ?? []).filter((link) => SAFE_URL.test(link.url));
   const headingId = useId();
   const focus = useContext(DetailFocusContext);
-  // The note as it stood when its source opened: only a change of that is saved, never an untouched source over a newer note.
-  const [noteDraft, setNoteDraft] = useState(null);
-  const noteOpened = useRef(null);
+  const field = useNoteField(workspace?.note ?? '', (written) => actions.onSetNote(nodeId, written));
+  const { note } = field;
   const [noted, setNoted] = useState(false);
   const [addingTask, setAddingTask] = useState(false);
   const [taskDraft, setTaskDraft] = useState('');
@@ -55,9 +54,9 @@ export function StepWorkspace({ nodeId, workspace, actions, writable, stepLinks,
 
   // A note left open as the page leaves keeps what was written, as a press away from it would.
   const pending = useRef(null);
-  pending.current = noteDraft !== null && noteDraft !== noteOpened.current ? () => {
+  pending.current = field.changed ? () => {
     if (!writable()) return;
-    actions.onSetNote(nodeId, noteDraft);
+    field.save();
     workspaceEvent('noteSave');
   } : null;
   useEffect(() => () => pending.current?.(), []);
@@ -65,14 +64,14 @@ export function StepWorkspace({ nodeId, workspace, actions, writable, stepLinks,
   // editing returns to it, Discard drops what was written.
   const drafts = useStepDraft();
   const noteField = useRef(null);
-  const noteOpen = noteDraft !== null;
+  const noteOpen = field.text !== null;
   useLayoutEffect(() => {
     if (!noteOpen || !drafts) return undefined;
     return drafts.holdDraft({
       dirty: () => pending.current !== null,
       discard: () => {
         pending.current = null;
-        setNoteDraft(null);
+        field.close();
         onEditing(false);
       },
       focus: () => noteField.current?.focus(),
@@ -82,15 +81,14 @@ export function StepWorkspace({ nodeId, workspace, actions, writable, stepLinks,
   useEffect(() => { if (addingTask) taskInput.current?.focus(); }, [addingTask]);
 
   const openNote = () => {
-    noteOpened.current = note;
-    setNoteDraft(note);
+    field.open();
     onEditing(true);
     onEditNote();
   };
   const finishNote = (how) => {
     pending.current?.();
     pending.current = null;
-    setNoteDraft(null);
+    field.close();
     setNoted(true);
     onEditing(false);
     if (how !== 'away') focus?.restore(noteOpener);
@@ -155,12 +153,12 @@ export function StepWorkspace({ nodeId, workspace, actions, writable, stepLinks,
         </form>
       ) : <AddRow opener={taskOpener} label={WORKSPACE.addSubtask} onClick={() => setAddingTask(true)} />}
 
-      {noteDraft !== null && (
+      {noteOpen && (
         <div className="st-step-note">
-          <SourceField value={noteDraft} label={WORKSPACE.note} onChange={setNoteDraft} onFinish={finishNote} inputRef={noteField} />
+          <SourceField value={field.text} label={WORKSPACE.note} onChange={field.write} onFinish={finishNote} inputRef={noteField} />
         </div>
       )}
-      {noteDraft === null && note && (
+      {!noteOpen && note && (
         <div className={`st-step-note st-step-editable${noted ? ' st-step-fade' : ''}`} onClick={(event) => {
           if (event.target.closest('a, button') || !window.getSelection()?.isCollapsed) return;
           openNote();
@@ -169,7 +167,7 @@ export function StepWorkspace({ nodeId, workspace, actions, writable, stepLinks,
           <button ref={noteOpener} type="button" className="st-step-pencil" aria-label={t('roadmap.step.editNote')} onClick={openNote}><Pencil size={16} aria-hidden /></button>
         </div>
       )}
-      {noteDraft === null && !note && <AddRow opener={noteOpener} label={WORKSPACE_EMPTY.addNote} onClick={openNote} />}
+      {!noteOpen && !note && <AddRow opener={noteOpener} label={WORKSPACE_EMPTY.addNote} onClick={openNote} />}
 
       {links.length > 0 && (
         <ul className="st-step-links" aria-label={WORKSPACE.personalLinks}>

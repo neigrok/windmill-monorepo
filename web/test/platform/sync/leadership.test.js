@@ -7,7 +7,7 @@ import { FakeLocks, FakeChannels, until, tick } from './fakes.js';
 function tabs() {
   const locks = new FakeLocks(), channels = new FakeChannels(), events = [];
   let replica = 'account-A';
-  const open = (id, visible = true) => new TabLeadership({ locks, channel: channels.open, names: StoreName.shared().locks(3), id, visible,
+  const open = (id, visible = true) => new TabLeadership({ locks, channel: channels.open, names: new StoreName('test').locks(3), id, visible,
     readReplica: async () => replica, onLeader: (leader) => events.push({ id, leader }), onMessage: () => {} });
   return { locks, channels, events, open, reidentify: () => { replica = 'account-B'; } };
 }
@@ -19,7 +19,7 @@ test('two tabs have one exclusive sender; the follower acquires leadership when 
   assert.equal(await b.start('account-A'), false);
   await until(() => a.leader);
   assert.equal(b.leader, false);
-  assert.equal((await env.locks.query()).held.filter(({ name }) => name === 'wm-sync@3:account-A').length, 1);
+  assert.equal((await env.locks.query()).held.filter(({ name }) => name === 'wm-sync/test@3:account-A').length, 1);
   a.close();
   await until(() => b.leader);
   b.close();
@@ -50,7 +50,7 @@ test('both tabs rekey their channel and lock after an active-replica change', as
   a.rekey('account-B');
   await until(() => b.replica === 'account-B' && (a.leader || b.leader));
   assert.equal(env.channels.channels.size, 2);
-  assert.ok([...env.channels.channels].every(({ name }) => name === 'wm-sync@3:account-B'));
+  assert.ok([...env.channels.channels].every(({ name }) => name === 'wm-sync/test@3:account-B'));
   a.close(); b.close();
 });
 
@@ -65,7 +65,7 @@ test('simultaneous tab starts designate exactly one first tab', async () => {
 
 test('closing a tab during startup does not acquire or leak a later shared lock', async () => {
   const env = tabs(); let release;
-  const blocker = env.locks.request('wm-tab-start@3', () => new Promise((resolve) => { release = resolve; }));
+  const blocker = env.locks.request('wm-tab-start/test@3', () => new Promise((resolve) => { release = resolve; }));
   await until(() => Boolean(release));
   const tab = env.open('a');
   const start = tab.start('account-A');
@@ -75,23 +75,22 @@ test('closing a tab during startup does not acquire or leak a later shared lock'
   assert.equal(env.channels.channels.size, 0);
 });
 
-// The released bundle names its locks and channel without the store version. An upgrade closes its store, and it keeps
-// holding them until its page closes.
-test('a tab cut off by an upgrade, holding the released bundle\'s locks, blocks no tab of this store version', async () => {
+// An upgrade closes the store of a tab of an older store version, which keeps holding its locks until its page closes.
+test('a tab cut off by an upgrade, holding its older version\'s locks, blocks no tab of this store version', async () => {
   const env = tabs();
   const forever = () => new Promise(() => {});
-  env.locks.request('wm-tab', { mode: 'shared' }, forever);
-  env.locks.request('wm-sync:account-A', forever);
-  const released = env.channels.open('wm-sync:account-A');
+  env.locks.request('wm-tab/test@2', { mode: 'shared' }, forever);
+  env.locks.request('wm-sync/test@2:account-A', forever);
+  const older = env.channels.open('wm-sync/test@2:account-A');
   const tab = env.open('a');
   assert.equal(await tab.start('account-A'), true);
   await until(() => tab.leader);
-  released.postMessage({ type: 'hello', visible: true, tab: 'released' });
+  older.postMessage({ type: 'hello', visible: true, tab: 'older' });
   await tick();
   assert.equal(tab.lastTab(), true);
-  assert.deepEqual(env.channels.messages.filter(({ name }) => name === 'wm-sync:account-A'), [
-    { name: 'wm-sync:account-A', data: { type: 'hello', visible: true, tab: 'released' } }]);
+  assert.deepEqual(env.channels.messages.filter(({ name }) => name === 'wm-sync/test@2:account-A'), [
+    { name: 'wm-sync/test@2:account-A', data: { type: 'hello', visible: true, tab: 'older' } }]);
   assert.deepEqual((await env.locks.query()).held.map(({ name }) => name).sort(),
-    ['wm-sync:account-A', 'wm-sync@3:account-A', 'wm-tab', 'wm-tab@3']);
+    ['wm-sync/test@2:account-A', 'wm-sync/test@3:account-A', 'wm-tab/test@2', 'wm-tab/test@3']);
   tab.close();
 });

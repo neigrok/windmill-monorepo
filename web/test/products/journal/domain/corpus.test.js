@@ -7,7 +7,7 @@ import { LocalDay } from '../../../../src/platform/domain-kit/time.js';
 import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { JournalRefusals, JournalRules, refusalForm } from '../../../../src/products/journal/domain/journalRules.js';
 import { PageDocument } from '../../../../src/products/journal/domain/page.js';
-import { ClaimPage, DeletePage, PreserveEditorDraft, ReconcileClaim, RetireJournalInvitation, SavePage, SaveWords } from '../../../../src/products/journal/domain/writing.js';
+import { DeletePage, RetireJournalInvitation, SavePage } from '../../../../src/products/journal/domain/writing.js';
 import { SaveSpoken, TalkMark } from '../../../../src/products/journal/domain/talkWriting.js';
 import { RegistryCheck, RuleBookCheck, RuleBookParity } from '../../../platform/domain-kit/checks.js';
 import { Contract, ContractError, withRecordsReversed } from '../../../platform/domain-kit/vectors.js';
@@ -25,43 +25,47 @@ const spokenFile = 'journal/talk/saves.json';
 const talkRuns = ['journal/talk/pauses.json', 'journal/talk/takes/'];
 const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
 
+/** @param {string} text */
+function dayOf(text) {
+  const day = LocalDay.parse(text);
+  if (day === null) throw new ContractError(`${text} is no day`);
+  return day;
+}
+
 /** @type {Record<string, (vector: Vector) => unknown>} */
 const handlers = {
   [echoesFile]: ({ input }) => ({ range: locateEcho(input.body, input.text, input.occurrenceHint,
     (value) => graphemes.segment(value)) }),
   [valuesFile]: (vector) => corpus.runValue(vector),
   [actionsFile]: (vector) => {
-    const input = vector.input;
+    const { action: name, input } = vector.input;
     /** @type {import('../../../../src/platform/domain-kit/actions.js').Decider<any, any, import('../../../../src/products/journal/domain/journalRules.js').JournalRefusal>} */
     let action;
-    switch (input.action) {
-      case 'SavePage': action = new SavePage(input.input); break;
-      case 'SaveWords': action = new SaveWords(input.input); break;
-      case 'DeletePage': action = new DeletePage(input.input); break;
-      case 'ClaimPage': action = new ClaimPage(input.input); break;
-      case 'ReconcileClaim': action = new ReconcileClaim(input.input); break;
-      case 'PreserveEditorDraft': action = new PreserveEditorDraft(input.input); break;
-      case 'RetireJournalInvitation': action = new RetireJournalInvitation(input.input); break;
-      default: throw new ContractError(`unclaimed journal action ${input.action}`);
+    switch (name) {
+      case 'SavePage':
+        action = new SavePage({ day: dayOf(input.day), document: new PageDocument(input.document), typedOver: new PageDocument(input.typedOver) });
+        break;
+      case 'DeletePage': action = new DeletePage({ day: dayOf(input.day) }); break;
+      case 'RetireJournalInvitation': action = new RetireJournalInvitation(input); break;
+      default: throw new ContractError(`unclaimed journal action ${name}`);
     }
-    const saves = ['SavePage', 'SaveWords', 'ClaimPage'].includes(input.action);
-    return corpus.decision(action, vector, (result) => (saves ? { ...result, typedOver: result.typedOver?.fields() ?? null } : result), refusalForm);
+    return corpus.decision(action, vector, (result) => result, refusalForm);
   },
   [spokenFile]: (vector) => {
     const { action, input } = vector.input;
     if (action !== 'SaveSpoken') throw new ContractError(`unclaimed Talk action ${action}`);
-    assert.deepEqual(Object.keys(input).filter((key) => key !== 'typedOver').sort(), ['body', 'day', 'mark', 'source', 'whilePage']);
-    const day = LocalDay.parse(input.day);
-    if (day === null) throw new ContractError(`${vector.name}: no day`);
-    const save = new SaveSpoken({ day, body: input.body, source: input.source, mark: input.mark === null ? null : TalkMark.fromJSON(input.mark), whilePage: input.whilePage,
-      typedOver: input.typedOver === undefined ? null : new PageDocument(input.typedOver) });
+    assert.deepEqual(Object.keys(input).sort(), ['body', 'day', 'mark', 'source', 'typedOver', 'whilePage']);
+    const save = new SaveSpoken({ day: dayOf(input.day), body: input.body, source: input.source, mark: input.mark === null ? null : TalkMark.fromJSON(input.mark),
+      whilePage: input.whilePage, typedOver: input.typedOver === null ? undefined : new PageDocument(input.typedOver) });
     return corpus.decision(save, vector, (result) => result, refusalForm);
   },
 };
 
-// One corpus, every runner: a file under packages/api-contract/journal/ that no runner here claims fails the suite.
+// One corpus, every runner: a file under packages/api-contract/journal/ that no runner claims fails the suite. Its registry and
+// the corpus of its sync rails are the engine's: the sync reference reads them, and test/platform/sync/corpus.test.js replays
+// what a client answers.
 test('the web claims every journal file', (t) => {
-  const files = Contract.files('journal');
+  const files = Contract.files('journal').filter((file) => !file.startsWith('journal/sync/'));
   const claims = (/** @type {string} */ file) => file === rulesFile || Object.hasOwn(handlers, file)
     || talkRuns.some((entry) => entry.endsWith('/') ? file.startsWith(entry) : file === entry);
   assert.deepEqual(files.filter((file) => !claims(file)), []);
@@ -85,8 +89,6 @@ for (const [file, run] of Object.entries(handlers)) for (const vector of Contrac
     const before = jcs(vector.input);
     assert.equal(jcs(run(vector)), jcs(vector.expect));
     assert.equal(jcs(vector.input), before, 'a pure decision preserves its input');
-    const reversed = withRecordsReversed(vector.input);
-    if (reversed.records?.confirmed) reversed.records.confirmed.reverse();
-    assert.equal(jcs(run({ ...vector, input: reversed })), jcs(vector.expect), 'reversed records');
+    assert.equal(jcs(run({ ...vector, input: withRecordsReversed(vector.input) })), jcs(vector.expect), 'reversed records');
   });
 }

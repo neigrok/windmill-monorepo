@@ -7,7 +7,7 @@ import { Reader, Views } from '../../../../src/platform/domain-kit/reading.js';
 import { FixedZone, Instant, Moment } from '../../../../src/platform/domain-kit/time.js';
 import { Valid } from '../../../../src/platform/domain-kit/validation.js';
 import { Path, Violation } from '../../../../src/platform/domain-kit/values.js';
-import { registry } from '../../../../src/platform/sync/schema.js';
+import { registry } from '../../../../src/products/gym/registry.js';
 import { Exercise } from '../../../../src/products/gym/domain/catalogue.js';
 import { PlanSnapshot } from '../../../../src/products/gym/domain/routines.js';
 import { Session, SessionRules, SessionValue, SetRules, TrainingSet, TrainingSetValue } from '../../../../src/products/gym/domain/training.js';

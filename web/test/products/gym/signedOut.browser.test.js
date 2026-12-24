@@ -9,14 +9,14 @@ import { hello, pull } from '../../../../packages/api-contract/sync/reference/se
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { Id } from '../../../src/platform/domain-kit/entities.js';
 import { Instant } from '../../../src/platform/domain-kit/time.js';
-import { registry } from '../../../src/platform/sync/schema.js';
+import { registry } from '../../../src/products/gym/registry.js';
 import { Catalogue, Exercise, RenameExercise } from '../../../src/products/gym/domain/catalogue.js';
 import { ChangePreferences, Preferences } from '../../../src/products/gym/domain/preferences.js';
 import { SeedExercises } from '../../../src/products/gym/domain/seedExercises.js';
 import { Session, TrainingSet, TrainingSetValue } from '../../../src/products/gym/domain/training.js';
 import { AppendSet, ImportedSet, ImportSession, StartSession } from '../../../src/products/gym/domain/trainingActions.js';
 import { Harness } from '../../platform/domain-kit/harness.js';
-import { beacon } from '../roadmap/browserFixture.js';
+import { beacon, nobodySignedIn } from '../roadmap/browserFixture.js';
 import { catalogImports } from '../../../scripts/catalogs.js';
 
 // The gym room signed out (web-device-parity §3, WD8), the sign-in that joins its work to an account holding training of
@@ -45,6 +45,7 @@ import '/src/styles/global.css';
 
 // The page's replicas, as the app's entry builds them.
 const replicas = deviceReplicas();
+const gymReplica = replicas.of('gym');
 let root = null;
 const draw = () => root.render(React.createElement(AuthProvider, { replicas }, React.createElement(SignInDoorProvider, null,
   React.createElement(Shell, { location: { pathname: '/app/gym', hash: window.location.hash, search: '' } }))));
@@ -54,14 +55,14 @@ window.mount = (hash) => {
   draw();
   window.addEventListener('hashchange', draw);
 };
-window.replica = () => replicas.seat.engine?.getSnapshot() ?? null;
-window.gym = () => createGymApi(replicas.seat.engine);
-window.notices = () => replicas.seat.engine.observe('self/gym').getSnapshot().notices;
-window.saved = () => replicas.seat.engine.readDeviceRows('gym')['rack:adoption'] ?? null;
+window.replica = () => gymReplica.engine?.getSnapshot() ?? null;
+window.gym = () => createGymApi(gymReplica.engine);
+window.notices = () => gymReplica.engine.observe('self/gym').getSnapshot().notices;
+window.saved = () => gymReplica.engine.readDeviceRows('gym')['rack:adoption'] ?? null;
 // A workout the person logs in this tab, through the gym domain on this page's engine: its start, each set, and its finish
 // when \`finishedAt\` is given.
 window.logWorkout = async ({ id, routineId = null, startedAt, sets, finishedAt = null }) => {
-  const engine = replicas.seat.engine;
+  const engine = gymReplica.engine;
   const runner = new ActionRunner(new EngineReplica(engine), engine.registry, deviceZone);
   const session = new Id(id, Session);
   const started = await runner.run(StartSession({ id: session, routineId: routineId === null ? null : new Id(routineId, Routine), startedAt: new Instant(startedAt) }));
@@ -147,12 +148,12 @@ async function visit(t, phone, { signedIn, hash = '#/gym/routines', width = 1440
     const path = new URL(request.url()).pathname;
     const json = (status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     const account = seat.signedIn ? 'A' : null;
-    if (path === '/v1/me') return json(200, { user: account ? { id: 'A', name: 'Ann' } : null });
-    if (path === '/v1/sync/hello') {
+    if (path === '/v1/me') return account ? json(200, { user: { id: 'A', name: 'Ann' }, session: 's1' }) : json(401, { error: 'sign in' });
+    if (path === '/gym/v1/sync/hello') {
       const answer = hello({ state: phone.world.server, registry, account, serverTime: Date.now() });
       return json(answer.status, answer.body);
     }
-    if (path === '/v1/sync/push' || path === '/v1/sync/pull') {
+    if (path === '/gym/v1/sync/push' || path === '/gym/v1/sync/pull') {
       const out = (path.endsWith('push') ? push : pull)({ state: phone.world.server, registry, product: phone.world.product, account,
         request: request.postDataJSON(), serverNow: Date.now() });
       phone.world.server = out.state;
@@ -163,7 +164,7 @@ async function visit(t, phone, { signedIn, hash = '#/gym/routines', width = 1440
   const page = await context.newPage();
   const failures = [];
   page.on('pageerror', (error) => failures.push(error.message));
-  page.on('console', (message) => { if (message.type() === 'error') failures.push(message.text()); });
+  page.on('console', (message) => { if (message.type() === 'error' && !nobodySignedIn(message)) failures.push(message.text()); });
   t.after(() => assert.deepEqual(failures, [], 'the page logged no error'));
   await page.goto(`${origin}/gym-signed-out`);
   await page.waitForFunction(() => window.entryReady);

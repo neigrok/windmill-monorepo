@@ -12,7 +12,7 @@ import { FixedZone } from '../../../src/platform/domain-kit/time.js';
 import { Valid } from '../../../src/platform/domain-kit/validation.js';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
 import { isVisible } from '../../../../packages/api-contract/sync/reference/core/rows.js';
-import { registry } from '../../../src/platform/sync/schema.js';
+import { registry } from '../../../src/products/gym/registry.js';
 import { GymRefusals } from '../../../src/products/gym/domain/gymRules.js';
 import { EntryTargets, Proposal, ProposalValue, ProposeRoutine, REMOVAL_RECEIPTS, RoutineChange } from '../../../src/products/gym/domain/proposals.js';
 import { Routine, RoutineEntry, SetTarget } from '../../../src/products/gym/domain/routines.js';
@@ -21,6 +21,7 @@ import { SeedExercises } from '../../../src/products/gym/domain/seedExercises.js
 import { isStoreFailure } from '../../../src/products/gym/errors.js';
 import { createGymApi, gymProposalResult } from '../../../src/products/gym/gymRuntime.js';
 import { environment, until } from '../../platform/sync/fakes.js';
+import { signIn } from '../../platform/sync/signIn.js';
 
 const scope = 'self/gym';
 const routineId = 'routine0001';
@@ -63,6 +64,11 @@ async function open(t, { removing = true } = {}) {
     await until(() => engine.leader);
     engine.observe(scope);
   };
+  // A bound store's first hello, due at once, names the registry: until then it sends nothing else.
+  const greeted = async () => {
+    env.timers.advance(0);
+    await until(() => engine.canSync());
+  };
   const sync = async () => {
     await engine.send();
     await engine.pull();
@@ -82,8 +88,9 @@ async function open(t, { removing = true } = {}) {
   };
   t.after(() => engine.close());
   await start();
-  assert.equal((await engine.signIn('A')).complete, true);
+  assert.equal((await signIn(engine, 'A')).complete, true);
   await until(() => engine.leader);
+  await greeted();
   compose();
   await prepare();
   events.length = 0;
@@ -97,6 +104,7 @@ async function open(t, { removing = true } = {}) {
       engine.close();
       engine = await BrowserSyncEngine.open(options);
       await start();
+      await greeted();
       compose();
     },
     switchAccount: async (account) => {
@@ -105,7 +113,7 @@ async function open(t, { removing = true } = {}) {
       assert.equal((await engine.finishSignOut({ choice: 'keep', counted: question.counted })).complete, true);
       env.transport.account = account;
       engine.setOnline(true);
-      assert.equal((await engine.signIn(account)).complete, true);
+      assert.equal((await signIn(engine, account)).complete, true);
       await until(() => engine.leader);
       compose();
     },

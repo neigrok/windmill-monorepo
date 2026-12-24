@@ -89,7 +89,7 @@ accounts, SQL/REST readers, artifacts and Graph camera internals belong to each 
 - Install `installRoadmapObserver({ origins })` before navigation with `context.addInitScript` or
   CDP's `Page.addScriptToEvaluateOnNewDocument`. It ignores non-HTTP documents and child frames,
   preserves real WebSockets and `fetch`, and observes, on the exact supplied origins only, the
-  room's session through the sync engine's `POST /v1/sync/pull` and `/v1/sync/live`.
+  room's session through the sync engine's `POST /roadmap/v1/sync/pull` and `/roadmap/v1/sync/live`.
   `window.__roadmapProof.waitForBaseline({ treeId, reach, timeoutMs })` answers once a pull has
   answered the roadmap's `tree/<id>` scope with its rows while an open live socket follows that
   scope: a `sub` of it sent, with no `unsub` and no `gone` or `not-found` frame since, and no later
@@ -102,8 +102,8 @@ accounts, SQL/REST readers, artifacts and Graph camera internals belong to each 
   transmission. All other HTTP mutations, including requests to external origins, are recorded
   and aborted before transmission. Blocking the initial external request prevents a 307/308
   redirect from carrying its body into a first-party origin without another route interception.
-  GET, HEAD and OPTIONS continue, and so does a first-party `POST /v1/sync/pull`, the sync engine's
-  read, which posts the scopes it asks for; analytics script GETs retain their bytes and integrity checks.
+  GET, HEAD and OPTIONS continue, and so does a first-party `POST` of a product's `/v1/sync/pull`, the sync
+  engine's read, which posts the scopes it asks for; analytics script GETs retain their bytes and integrity checks.
   Exact-origin classification remains in the evidence: `http-mutation` is first-party and
   `external-http-mutation` is external. The result exposes counts, a `clientErrors` count and
   mutation categories, without bodies or URLs. Keep pageerror/console listeners: the guard does

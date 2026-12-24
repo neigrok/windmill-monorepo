@@ -70,6 +70,7 @@ services/
 tools/                     standalone operational tools
   coach-e2e/                drives the device engines through local pass and AI services
   mac-build-slots/          lets two builds at a time run on the Mac that every session shares
+  products-copy/            moves the three products' data out of the C++ server's database, once
 docs/                       product strategy, current contracts, design canon and unresolved work
 .github/workflows/          build, test, release-input and deployment workflows
 ```

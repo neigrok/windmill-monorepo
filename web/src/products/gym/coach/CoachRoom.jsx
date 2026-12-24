@@ -21,7 +21,7 @@ import { dayWords, deleteConversation, HistoryList, useHistoryRows } from './His
 import { prepareCoachPicture } from './pictures.js';
 import './coach.css';
 
-const CONNECT_HREF = '/app/connect';
+const CONNECT_HREF = '/app/connect?product=gym';
 
 // The page's Coach and what it says now; Coach starts as the room first opens.
 export function useCoachTurns() {

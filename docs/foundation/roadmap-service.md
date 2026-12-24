@@ -641,7 +641,7 @@ backend owns sessions, so the service resolves each token through it:
   for each of the account's grants: the transaction that raises it also records a revocation owed for each,
   and the backend calls the revoke door by each grant's id (§8.5) until it is acknowledged, as in step 2.
 
-  So no frame follows a deletion, as engine.md §6.8 requires (engine.md §2.4 Product rails). The door took a
+  So no frame follows a deletion, as engine.md §6.8 requires (engine.md §2.4 One registry a product). The door took a
   session's id, `{sid}`, until MCP credentials came through resolution; it takes any credential's id now, the
   platform keeping one id space across kinds.
 - **The session's replica.** For engine.md §6.2 step 7, a push answered `200` reports its replica to
@@ -1100,16 +1100,14 @@ service's.
 ## §9 The copy
 
 `tools/copy` moves roadmap's data from the C++ database into the service's, once, at the cut-over:
-1. **Refuse** unless the target's `sync` schema holds no scope and roadmap's own tables no row, read in a snapshot
-   that closes before the source is read.
+1. **Open** the target, a new database, as the service's first start does: its migrations, and a fresh epoch. A database
+   that was opened before is refused.
 2. **Read** the source in one `REPEATABLE READ` snapshot:
    - every roadmap scope (`acct:*/roadmap`, `tree:*` and the overlays of roadmap trees), with its stored digest,
      counters, `open` and death;
    - each type's rows from its typed table, rebuilt as the C++ `feed` returns them;
    - `sync_spent`, the step-note revisions, `tree_ops`;
-   - the owners' names;
-   - and, from a directory, the C++ server's answers its generator captured: each alive tree's `get_tree` pages
-     and activity, each owner's `list_trees`, and the gallery as each account and nobody saw it.
+   - the owners' names.
 3. **Prove the rebuild.** Each scope's digest, recomputed from the rebuilt rows, MUST equal the digest
    the C++ server stored, or the copy stops and names the scope.
 4. **Map** each row into the rails registry: a field it retires dropped, any other field it does not declare
@@ -1125,27 +1123,17 @@ service's.
      refresh queued.
 
    No replica, result or request is copied: the devices start new replicas.
-6. **Verify,** in the same transaction, against the source and the C++ server's answers, never against what the
-   copy made of them:
+6. **Verify,** in the same transaction, against the source, never against what the copy made of it:
    - `sync-digest audit` is clean, its first findings named by scope, type, id and rule;
    - every head, row, spent id and revision equals the C++ server's: each row its rebuilt row less retired fields,
      each head the C++ columns (digest, counters, `open`, owner, seq, state and death), each count by type;
    - every account's name equals the source's;
-   - roadmap's own tables equal an expectation built apart: activity from `tree_ops` through a verb table, forks
-     from the metas, listings from the C++ `list_trees` and the forks, each dominant kind by the tie rule;
-   - the service's own reads equal the C++ answers: `get_tree` page by page and `list_trees` through the read
-     actions and the MCP tools, the gallery walked page by page through `ReadGallery`, and each tree's activity
-     through `ReadActivity` as its owner reads it. The C++ feed still shows the verbs the service burned
-     (`rerouted`, `tidied`, `reordered-kinds`) and the ` · cross-branch` suffix; those events are left out and the
-     suffix cut before the feeds are compared. Where a C++ answer
-     breaks the C++ server's own rule (its `list_trees` breaks a dominant-kind tie without the links), the
-     departure is accepted only where its other answers show it, and the report names it. Each read needs an
-     answer for every key it holds and none other (each alive tree, each owner of one, the gallery for nobody and
-     for each owner), and a read that compared no answer stops the copy.
-7. **Commit,** or roll back when rehearsing.
+   - activity and forks equal an expectation built apart, from `tree_ops` through a verb table and from the metas. A listing
+     is the service's own reckoning over roots proven above, and it makes it again whenever the root changes.
+7. **Commit.**
 
-It runs as a CI workflow, the only route to production, and its report is encrypted to the ops key,
-because the repository's logs are public.
+It runs with gym's and journal's on the host, as [tools/products-copy](../../tools/products-copy/README.md) says, and its
+report is encrypted to the ops key, because the repository's logs are public.
 
 ## §10 Clients
 
@@ -1167,14 +1155,18 @@ sign-in, OAuth, agent keys, events, mail), and the clients of §10. `main` serve
 
 1. **Sync the devices.** The owner opens every device, signed in, and lets it send. What stays unsent, or was written signed
    out, is lost.
-2. **Stop** the C++ server and dump its database.
-3. **Copy** the three products into their services' databases (§9 here and in the other two), from that dump and a scratch
-   C++ server over it. Counts and digests are compared before anything is committed.
-4. **Release.** Merge the branch: the backend, the services, their routes and the web go out, then the iPhone build. Agents
-   connect again, at `/roadmap/mcp` and `/gym/mcp`.
-5. **Check.** The owner opens roadmaps, workouts and pages on web and iPhone.
-6. **After.** The old tables are dropped once the copy has been checked. The dump goes after a week, so that an account
-   erased later does not live on in it.
+2. **Copy,** in one run on the host ([tools/products-copy](../../tools/products-copy/README.md)). It stops the C++ server,
+   restores what its database holds beside it, and copies the three products (§9 here and in the other two) from there and
+   from a scratch C++ server over it, into three new databases. They take the services' names together, once every count and
+   digest of all three holds; if one does not, none is kept and the C++ server starts again. It needs no new service on the
+   host, so it runs from the branch, before the release: no device ever meets an empty service.
+3. **Release.** Merge the branch: the backend, the services, their routes and the web go out, then the iPhone build. The
+   deploy gives each database's role its password, and the services start on what was copied. Agents connect again, at
+   `/roadmap/mcp` and `/gym/mcp`.
+4. **Check.** The owner opens roadmaps, workouts and pages on web and iPhone.
+5. **After.** The old tables are dropped once the copy has been checked, and with them `windmill_roadmap_unused`, the
+   database roadmap's service held before the copy. The copy makes no dump; one taken that day as a backup goes after a
+   week, so that an account erased later does not live on in it.
 
 ## §12 Observability
 
@@ -1195,9 +1187,9 @@ sign-in, OAuth, agent keys, events, mail), and the clients of §10. `main` serve
   each REST route, the pages and the internal doors, on a real PostgreSQL, happy paths only; and the MCP
   transcript, whole, on the memory store (§7.4).
 - **The copy.** It runs against a dump of synthetic accounts taken from a C++ server seeded through
-  its own doors, legacy `tree_ops` and the adopted demo included, beside that server's own answers to
-  `get_tree`, `list_trees`, activity and the gallery (`tools/copy/fixture/generate.py`). Its tests stop it on an
-  edited answer, a tampered row and a death the target re-dates, each leaving the target empty.
+  its own doors, legacy `tree_ops` and the adopted demo included (`tools/copy/fixture/generate.py`). Its tests hold the
+  listings it writes to what that server's `list_trees` told of them, and stop it on a tampered row and a death the target
+  re-dates, each leaving nothing written.
 
 ## §14 Rulings
 

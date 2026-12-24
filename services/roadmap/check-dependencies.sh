@@ -43,11 +43,7 @@ server -> sync_postgres
 server -> sync_http
 copy -> domain
 copy -> binding
-copy -> actions
 copy -> storage
-copy -> mcp
-copy -> rest
-copy -> service_mcp
 copy -> sync_core
 copy -> sync_server
 copy -> sync_postgres'

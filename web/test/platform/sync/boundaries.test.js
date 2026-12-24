@@ -36,10 +36,7 @@ test('products reach device rows and replicas only through the engine', () => {
   assert.deepEqual(linesMatching(path.join(SRC, 'products'), [/\.deviceRows\??\.?\(/, /\bdevice\.replicas\b/]), []);
 });
 
-// A product writes the device through its domain's actions and the engine's own calls. The one raw write left is the
-// journal's one-time return of what its first bundle on the engine kept in the device's metadata (journal/carry.js).
-test('no product writes the engine\'s device itself, but for the journal\'s one-time cleanup of its first bundle', () => {
-  const files = [...new Set(linesMatching(path.join(SRC, 'products'), [/\bengine\.write\(/, /\bmeta\.[A-Za-z]+\s*=[^=]/, /\bdelete\s+[\w.?]*\bmeta\./])
-    .map((line) => line.split(':')[0]))].sort();
-  assert.deepEqual(files, ['products/journal/carry.js']);
+// A product writes the device through its domain's actions and the engine's own calls.
+test('no product writes the engine\'s device itself', () => {
+  assert.deepEqual(linesMatching(path.join(SRC, 'products'), [/\bengine\.write\(/, /\bmeta\.[A-Za-z]+\s*=[^=]/, /\bdelete\s+[\w.?]*\bmeta\./]), []);
 });

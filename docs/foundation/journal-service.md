@@ -6,8 +6,8 @@ reviews, code and roadmap nodes can cite them.
 
 ## §0 Status and scope
 
-**Status:** Designed on 2026-12-22; the switch was made simpler on 2026-12-23 (§9 to §11). The service is built whole, with
-its deployment; the copy (§9) and the clients (§10) are not. Until the switch journal runs inside the C++ backend on `main`.
+**Status:** Designed on 2026-12-22; the switch was made simpler on 2026-12-23 (§9 to §11). The service, its deployment and
+the copy (§9) are built. Until the switch journal runs inside the C++ backend on `main`.
 The work is the node `journal-server` of the Rust engine tree (`t_b367a955fc55bdce`) and those around it.
 
 **Scope:** `services/journal` is a Rust service that owns everything journal keeps on a server:
@@ -55,7 +55,7 @@ Two things set it apart from roadmap:
 
 | C++ today | In the service |
 |---|---|
-| `GET /v1/journal/page/{date}`, `/pages`, `/export`, and the HLC `since` cursor | burned: no app calls them. Settings' *Export pages* builds its file on the device from its own copy (`journalExport.js`), so no promise on the support page depends on the server. Only test scripts read them (`web/scripts/e2e-journal.mjs`, `tools/talk-e2e` and three of `backend/test/e2e`); those that outlive the C++ journal move to a sync pull |
+| `GET /v1/journal/page/{date}`, `/pages`, `/export`, and the HLC `since` cursor | burned: no app calls them. Settings' *Export pages* builds its file on the device from its own copy (`journalExport.js`), so no promise on the support page depends on the server. Only test scripts read them (`tools/talk-e2e` and three of `backend/test/e2e`); those that outlive the C++ journal move to a sync pull |
 | `POST /v1/journal/transcribe`, answering 410 | burned, the 410 with it |
 | `POST /v1/journal/echoes/{day}/offer/dismiss`, `journal_echo_offer_dismissal`, and the fields `entitled`, `offerRetired` and `withheldWords` | burned: neither app reads or calls them |
 | Nudges: domain, sweep, API, repository, mail, webhook stream, `journal_nudge`, `journal_nudge_day`, the web's nudge panel | burned (R-3): off in production, where the repository sets no `JOURNAL_NUDGE_*` value, so the panel never shows |
@@ -119,7 +119,7 @@ services/journal/
 | `models` | `echoes` |
 | `actions` | `pages`, `echoes`, `binding`, `sync_server` |
 | `server` | every crate above, `service_shell`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
-| `tools/copy` | `pages`, `echoes`, `binding`, `storage`, `actions`, `sync_core`, `sync_server`, `sync_postgres` |
+| `tools/copy` | `pages`, `echoes`, `binding`, `storage`, `sync_core`, `sync_server`, `sync_postgres` |
 
 `check-dependencies.sh` enforces the table. Beside it, `pages` and `echoes` may use `sha2` alone, as roadmap's domain
 does. `pages` does not know Echoes exists; only the binding's projection joins the two.
@@ -537,14 +537,31 @@ The journal service calls, on the platform:
 
 ## §9 The copy
 
-Journal's data moves with gym's, by the same tool in the same way (gym-service.md §9): the rows as the C++ server's own sync
-address serves them, imported in the library's form, with digests and counts compared before the commit. Beside the rows it
-brings each account's answer about Echoes.
+`tools/copy` fills a new database once, on the day of the switch, as gym's does (gym-service.md §9): `pull.py` asks a
+scratch C++ server over the restore, and the Rust program `journal-copy` does the rest in one transaction of the target.
 
-**Not copied** (the owner, 2026-12-23): older versions of a page, passages, echoes, and what a person said to an echo. With
-Echoes on, every page is due once the service starts, the newest first (R-10), within the daily limits of §7.5.
+1. **Read** each account's journal scope through that server's own sync address. By SQL the program reads what a pull does
+   not say: the accounts' names, and each person's answer about Echoes, one who has written nothing included.
+2. **Prove** the pull: the rows sum to the digest the server told and still keeps, at the same `seq`. A pull hides a page
+   the engine never took and a value without a stamp, so every page and invitation is also held to its C++ row: the words
+   by their hash, the ratings and the source as they are. No type of journal's has a life, so a spent id in that server's
+   tables stops the copy.
+3. **Map** to this service's registry. Version 17 lacks one field of version 16, a page's `documentStamp`. It is taken out
+   by that name, and the digest is worked out again. Any other field it does not declare, or a value off its field's rule,
+   stops the copy, named by day and field and never by the value. The text needs no mapping: both keep it as the engine's.
+4. **Write** the records through the library's import, then the answers and the pages as Echoes knows them.
+5. **Verify** what was written, read back: each head and row against the pull without that field, which the library's
+   digest audit alone would not show; each account and answer against the source; what Echoes knows of each page against
+   the pull. Then commit.
 
-The report holds counts, sizes and durations, and for a failed check the scope, the day and the rule. Never a word or a rating
+**A page comes to Echoes as saved when it was last saved,** not at the copy. So it is owed, and waits with the backlog: the
+newest day first, 100 cuts a month and 120 judgements a day at the most (§7.5). Were it saved at the copy, every page would
+count as one saved today: 160 a day, each with a cut outside the month's 100. Without writing it is owed nothing, and with
+Echoes off it waits for a yes.
+
+**Not copied** (the owner, 2026-12-23): older versions of a page, passages, echoes, and what a person said to an echo.
+
+The report holds counts, sizes and digests, and for a failed check the scope, the day and the rule. Never a word or a rating
 (P-5).
 
 ## §10 Clients
@@ -553,7 +570,7 @@ The web and the iPhone keep journal in a store of its own, which starts empty an
 - **The editor writes a page's text over the text it was typed on** (`typedOver`), so two devices' words both stay.
 - **Mood and energy** are values of their own. **A delete is a blank page.**
 - **Signed-out pages** join the account at sign-in as every other record does, once the person says Add.
-- **On the web** the nudge panel, its hook, its API calls and its strings in eight languages go.
+- **On the web** the nudge panel, its hook, its API calls and its strings in eight languages are gone.
 
 ## §11 The switch
 

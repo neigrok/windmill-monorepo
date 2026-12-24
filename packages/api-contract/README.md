@@ -158,8 +158,7 @@ The kinds a roadmap is born with when it is given none: build · learn · milest
 them from here: the web's `model/Legend.js` and the sync reference's roadmap product
 (`sync/reference/roadmap/product.js`, whose `GENESIS_KINDS` adds each kind's `ord`). Two keep a copy
 pinned to these bytes: the web domain's `GENESIS_KINDS` (`domain/roadmapRules.js`, by `rules.test.js`)
-and the roadmap service's `BornLegend::genesis` (by its domain's `tests/vectors/genesis.rs`). `GENESIS_STAMP` is the
-stamp the kinds carry in a device's old local store, which the web's carry-over reads.
+and the roadmap service's `BornLegend::genesis` (by its domain's `tests/vectors/genesis.rs`).
 
 ## `roadmap/sync/`
 

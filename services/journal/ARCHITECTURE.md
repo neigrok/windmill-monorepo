@@ -10,7 +10,8 @@ Two domain crates: `pages`, what a journal page is to the service, and `echoes`,
 what is owed for it. Neither holds I/O, reads a clock, or knows JSON or an engine type. Two crates put journal on the sync
 library: `binding` and `storage`. Two more are Echoes at work: `models`, the services it asks, and `actions`, its worker's
 steps and what the doors call. `server` puts them together on the shared [service shell](../../packages/service/ARCHITECTURE.md)
-as the binary `windmill-journal`; [RUNBOOK.md](RUNBOOK.md) says how to operate it.
+as the binary `windmill-journal`; [RUNBOOK.md](RUNBOOK.md) says how to operate it. Beside them stands `tools/copy`,
+which fills the service's database once.
 
 ### `pages`
 
@@ -150,6 +151,22 @@ What journal adds to the host that every product's service starts by, composed i
 - **Owed watch** (`owed_watch.rs`): a `Worker` that tells every hour what is owed, and reports work that nobody did.
 - **Config** (`config.rs`): the shell's settings, and where the AI service and the embedder are.
 
+### `tools/copy`
+
+The one-off copy of the specification's §9, deleted once the switch is checked. `journal-copy` reads a C++ server's answers
+for the scope `self/journal` from its stdin, one a line, as [pull.py](../../tools/products-copy/README.md) writes them, with
+`SOURCE_DATABASE_URL` and `DATABASE_URL` set, and writes its report to stdout:
+
+- `copy.rs` is the copy, step by step; `report.rs` names the step it reached, and how it ended.
+- `pulls.rs` reads the pulls, and takes a field out of them by its name; `source.rs` reads the C++ tables beside them, and
+  `SourceJournal::prove` holds one to the other.
+- `import.rs` reads each record by the service's registry, writes the library's import form, and makes of each page what
+  Echoes knows of it.
+- `verification.rs` reads back what was written, in the transaction that wrote it.
+
+`fixture/generate.py` made `fixture/pulls.jsonl` and `fixture/source.sql` on a C++ server of `main`: three journals, and a
+person who said yes to Echoes and has written nothing. The tests copy them, so CI needs no C++ server.
+
 ## Tests
 
 Each rule is pinned beside its code. `echoes/tests/walk` runs two accounts through random saves, claims,
@@ -178,6 +195,10 @@ saved, deleted or erased while a call is out takes nothing from its answer.
 laid out as the routes are. `logs.rs` asks every door and has a call end in every way, then looks for each word, rating, pass
 and call in all that was logged, and holds the list of the fields a line may have.
 
+`tools/copy/tests/postgres` copies the fixture whole, rehearses it, spoils the pulls or the source one way at a time, and
+spoils what was written before it is verified. Beside `import.rs` a copied year of pages is claimed for a day, to show what
+it may spend.
+
 The PostgreSQL tests are built where `JOURNAL_TEST_DATABASE_URL` names a server on which the role may create databases:
 
 ```sh
@@ -188,4 +209,5 @@ JOURNAL_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' cargo test
 
 `check-dependencies.sh` holds the crate table of the specification: an edge it does not name fails. Beside the table,
 `pages` and `echoes` may depend on `sha2` alone. It also holds `binding` and `storage`
-to the library's rule for a product's SQL, which names no table of the engine's, and keeps every comment to one line.
+to the library's rule for a product's SQL, which names no table of the engine's, and keeps every comment to one line, in
+`tools` too.

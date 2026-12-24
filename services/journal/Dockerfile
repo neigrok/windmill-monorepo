@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1.7
 #
-# The journal service: the binary `windmill-journal` on a slim Debian, run as a user of its own. The context is
-# services/journal; the sync-server library its crates build against comes as the named context `sync`, what every
-# product's service shares as `service`, and the contract whose rails registry the binding embeds as `contract`:
+# The journal service: the binary `windmill-journal` on a slim Debian, run as a user of its own, beside `journal-copy`, the
+# one-off copy of journal's data that Ops · roadmap copy runs on the day of the switch. The context is services/journal; the
+# sync-server library its crates build against comes as the named context `sync`, what every product's service shares as
+# `service`, and the contract whose rails registry the binding embeds as `contract`:
 #   docker build --build-context sync=packages/sync --build-context service=packages/service \
 #     --build-context contract=packages/api-contract \
 #     --build-arg SENTRY_RELEASE="$(git rev-parse HEAD)" -t windmill-journal services/journal
@@ -25,11 +26,12 @@ COPY --from=contract journal/sync/journal.registry.json /src/packages/api-contra
 WORKDIR /src/services/journal
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+COPY tools ./tools
 COPY migrations ./migrations
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/services/journal/target \
-    cargo build --release --locked --bin windmill-journal \
- && cp target/release/windmill-journal /usr/local/bin/
+    cargo build --release --locked --bin windmill-journal --bin journal-copy \
+ && cp target/release/windmill-journal target/release/journal-copy /usr/local/bin/
 
 ########################  runtime  ########################
 # The builder's Debian release, so the binary finds the glibc it linked against. ca-certificates lets Sentry's
@@ -41,7 +43,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10005 --no-create-home --shell /usr/sbin/nologin windmill-journal
 
-COPY --from=build /usr/local/bin/windmill-journal /usr/local/bin/
+COPY --from=build /usr/local/bin/windmill-journal /usr/local/bin/journal-copy /usr/local/bin/
 
 # glibc gives threads arenas of their own and each keeps what it freed: two, so that what one answer gave back the next
 # takes, and the container's sum of memory holds (RUNBOOK.md, "Memory").

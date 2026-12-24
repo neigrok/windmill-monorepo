@@ -30,12 +30,12 @@ import { ActionRunner, EngineReplica } from '../../../src/platform/domain-kit/ru
 import { FixedZone } from '../../../src/platform/domain-kit/time.js';
 import { CreateSubtree } from '../../../src/products/roadmap/domain/roadmaps.js';
 import { FakeLocks } from '../../platform/sync/fakes.js';
+import { signIn } from '../../platform/sync/signIn.js';
 import { roadmapRegistry } from './domain/vectors.js';
 import { beacon } from './browserFixture.js';
 import { BUILD_TARGET, catalogImports } from '../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const registryJson = readFileSync(new URL('../../../../packages/api-contract/sync/roadmap.registry.json', import.meta.url), 'utf8');
 
 // Learn to sail, the roadmap every page opens, and the account's other roadmaps its lists show.
 export const TREE = 't_5a11000000000001';
@@ -120,7 +120,7 @@ class Device {
       transport, timers: globalThis, now: Date.now, monotonic: () => Math.floor(performance.now()),
       navigator: { onLine: true, locks: new FakeLocks(), storage: { persist: async () => true } }, document: null, window: null,
       telemetry: { event() {}, failure(operation) { console.warn(`the other device's engine failed: ${operation}`); } } });
-    await engine.signIn(account);
+    await signIn(engine, account);
     await engine.start();
     return new Device(engine);
   }
@@ -162,11 +162,12 @@ class Device {
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { Registry } from '${root}../packages/api-contract/sync/reference/core/registry.js';
+import { registry } from '/src/products/roadmap/registry.js';
 import { HttpTransport } from '/src/platform/sync/transport.js';
 import { SyncReplicasContext } from '/src/platform/sync/react.js';
 import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
 import { StoreName } from '/src/platform/sync/store.js';
+import { signIn } from '/test/platform/sync/signIn.js';
 import { BoardQuery } from '/src/products/roadmap/board/Board.js';
 import { LABELS } from '/src/products/roadmap/copy.js';
 import { SkillTreeView } from '/src/products/roadmap/SkillTreeView.jsx';
@@ -175,7 +176,7 @@ import { StepDraftProvider, StepDraftNotice } from '/src/products/roadmap/step/S
 import { ProductSessions } from '/src/shell/ProductSessions.jsx';
 import { PageFrame } from '/src/shell/PageFrame.jsx';
 import { setAppearance } from '/src/shell/appearance.js';
-import { DocumentDataScope } from '/src/shell/auth/accountChange.js';
+import { DocumentDataScope } from '/src/shell/auth/documentDataScope.js';
 import { stepDraftSession } from '/src/products/roadmap/step/StepDraftSession.js';
 import { requestNavigation, navigate, readNavigation, subscribeNavigation } from '/src/shell/navigation.js';
 import { ErrorBoundary } from '/src/design-system/feedback/ErrorBoundary.jsx';
@@ -222,16 +223,15 @@ window.connect = (state) => {
 };
 window.roomStatus = getRoomStatus;
 const boot = crypto.randomUUID();
-const transport = new HttpTransport({ schema: 13, base: '', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
+const transport = new HttpTransport({ schema: registry.version, base: '/roadmap', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
   socket: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
   fetch: (url, options) => (online ? fetch(url, { ...options, headers: { ...options.headers, 'x-fixture-page': page, 'x-fixture-account': account ?? '' } })
     : Promise.reject(new TypeError('Failed to fetch'))) });
-const registry = new Registry(${registryJson});
-const replicas = new SyncReplicas([new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) })]);
+const replicas = new SyncReplicas([new SyncSession({ product: 'roadmap', registry, storeName: new StoreName('roadmap'), base: '/roadmap' })]);
 const engine = await replicas.seat.open({ transport, appVersion: '1',
-  credentials: { clear: async () => {} }, telemetry: { event() {}, failure(operation) { window.syncFailures.push(operation); } } });
+  telemetry: { event() {}, failure(operation) { window.syncFailures.push(operation); } } });
 window.engine = engine;
-if (account && engine.device.activeReplica.meta.state !== 'bound') await engine.signIn(account);
+if (account && engine.device.activeReplica.meta.state !== 'bound') await signIn(engine, account);
 replicas.seat.publish({ signedIn: Boolean(account) });
 for (const [scope, ops] of deviceSeed) await engine.commit(scope, ops, { atomic: true });
 const props = { treeId: tree, demo: params.has('demo'), replica: true };
@@ -424,7 +424,7 @@ export function startRoadmapHost({ browserTypes = { chromium }, realScene = fals
     const stylesheet = [...files.keys()].find((path) => path.endsWith('.css'));
     server = createServer(async (request, response) => {
       const url = new URL(request.url, 'http://localhost');
-      if (url.pathname.startsWith('/v1/sync/')) {
+      if (url.pathname.startsWith('/roadmap/v1/sync/')) {
         let text = '';
         for await (const chunk of request) text += chunk;
         const held = servers.get(request.headers['x-fixture-page']);
@@ -434,7 +434,7 @@ export function startRoadmapHost({ browserTypes = { chromium }, realScene = fals
           return;
         }
         try {
-          const answer = held.answer(url.pathname.slice('/v1/sync/'.length), text ? JSON.parse(text) : null, request.headers['x-fixture-account'] || null);
+          const answer = held.answer(url.pathname.slice('/roadmap/v1/sync/'.length), text ? JSON.parse(text) : null, request.headers['x-fixture-account'] || null);
           response.writeHead(answer.status, { 'Content-Type': 'application/json' });
           response.end(JSON.stringify(answer.body));
         } catch (error) {
@@ -554,7 +554,7 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
 
   const errors = [];
   const requests = [];
-  page.on('request', (request) => { if (request.url().includes('/v1/') && !request.url().includes('/v1/sync/')) requests.push(new URL(request.url()).pathname); });
+  page.on('request', (request) => { if (request.url().includes('/v1/') && !request.url().includes('/roadmap/v1/sync/')) requests.push(new URL(request.url()).pathname); });
   const { fail } = runningTest.getStore();
   const report = (message) => {
     if (sceneFailure && (message.includes('Fixture renderer construction failure') || message.includes('The above error occurred in the <SkillTreeView> component'))) return;
@@ -579,9 +579,8 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
   }
   await page.route('**/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path.startsWith('/v1/sync/')) return route.continue();
+    if (path.startsWith('/roadmap/v1/sync/')) return route.continue();
     let body = {};
-    if (path === '/v1/me') body = { user: signedIn ? { id: OWNER } : null };
     // What the room shows a reader of the owner's marks.
     if (path === `/v1/trees/${TREE}/progress`) body = { marks: data.nodes.filter((node) => node.status === 'complete').map((node) => ({ node: node.id, status: 'complete', at: '1700000000000:0:srv' })), subtrees: [] };
     if (path.endsWith('/activity')) body = { events: [] };

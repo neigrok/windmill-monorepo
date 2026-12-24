@@ -332,7 +332,7 @@ test('Chromium 1440: Delete removes a focused set, the arrows step over a set it
 
     // A hold this device cannot store is told failed, and the set stays as it was.
     await page.evaluate(() => {
-      window.replicas.seat.engine.commit = async () => { throw new DOMException('storage refused', 'QuotaExceededError'); };
+      window.gymReplica.engine.commit = async () => { throw new DOMException('storage refused', 'QuotaExceededError'); };
     });
     await removeASet(page, benchCell(page, 3), 4, 'Bench Press');
     await page.waitForFunction(() => (window.events ?? []).filter((event) => event.name === 'gym_log_set').length === 2);
@@ -392,7 +392,7 @@ test('Chromium 1440: an add that breaks is reported once under its write and rea
     const row = page.locator('[data-session="ses_upper"] .gym-move').nth(1);
     await row.waitFor();
     await page.evaluate(() => {
-      const engine = window.replicas.seat.engine;
+      const engine = window.gymReplica.engine;
       for (const name of ['commit', 'commitAct']) {
         const original = engine[name];
         engine[name] = async () => { engine[name] = original; throw new Error('the store broke'); };
