@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { ReplicaChanged } from '../../../src/platform/sync/engine.js';
+import { CommitError, ReplicaChanged } from '../../../src/platform/sync/engine.js';
 import { hashText } from '../../../src/platform/sync/core/encoding.js';
 import { STORE_VERSION } from '../../../src/platform/sync/store.js';
-import { CommitError } from '../../../../packages/api-contract/sync/reference/client/commit.js';
 import { Cursor, bodyBytes } from '../../../../packages/api-contract/sync/reference/core/wire.js';
 import { CONSTANTS } from '../../../../packages/api-contract/sync/reference/core/constants.js';
 import { scopeDigest } from '../../../../packages/api-contract/sync/reference/core/digest.js';
@@ -2366,6 +2365,45 @@ test('a product drops one kind of its device rows from every replica in one writ
     writes: 1,
     replicas: [['anon', { rack: { body: 'anon' } }], ['dormant', { rack: { body: 'account' } }]],
   });
+  engine.close();
+});
+
+test('a question\'s counted entries say, in the order they were committed, what each writes: its gesture, its scopes and its records', async () => {
+  const env = environment();
+  const engine = await open(env);
+  const tree = 'tree/b_00000001';
+  const made = await engine.commit('self/probe', card());
+  const branched = await engine.commit('self/probe', [], { cmd: { name: 'probe.branch', args: { parent: 'b_00000001', child: 'b_00000002', title: 'New' } },
+    scopedPredict: [
+      { scope: 'self/probe', changes: [{ op: 'create', t: 'board', id: 'b_00000001', f: {} }] },
+      { scope: tree, changes: [{ op: 'write', t: 'meta', id: 'meta', f: { title: 'New' } }] },
+    ] });
+  const renamed = await engine.commit('self/probe', [{ op: 'update', t: 'card', id: 'card0001', f: { title: 'renamed' } }]);
+  const [first] = made.localIds;
+  const [second] = branched.localIds;
+
+  assert.deepEqual({
+    counted: engine.countedWrites([second, first, 'an entry it no longer holds']).map(({ scopes, records }) => ({ scopes, records })),
+    gestures: new Set([...engine.countedWrites([first, second]), ...engine.countedWrites(renamed.localIds)].map(({ gestureId }) => gestureId)).size,
+    none: engine.countedWrites([]),
+  }, {
+    counted: [
+      { scopes: ['self/probe'], records: [{ scope: 'self/probe', t: 'card', id: 'card0001' }] },
+      { scopes: ['self/probe', tree], records: [{ scope: 'self/probe', t: 'board', id: 'b_00000001' }, { scope: tree, t: 'meta', id: 'meta' }] },
+    ],
+    gestures: 3, none: [],
+  });
+  engine.close();
+});
+
+test('an id is drawn by its type\'s mint, and drawn again while the caller has it; a type that mints none is refused', async () => {
+  const env = environment();
+  const draws = [...'aaaaaaaabbbbbbbb'].map((digit) => '0123456789abcdef'.indexOf(digit));
+  env.options.draw = () => draws.shift();
+  const engine = await openEngine(env.options);
+
+  assert.equal(engine.recordId('board', new Set(['b_aaaaaaaa', 'b_cccccccc'])), 'b_bbbbbbbb');
+  assert.throws(() => engine.recordId('day', new Set()), /day mints no ids/);
   engine.close();
 });
 

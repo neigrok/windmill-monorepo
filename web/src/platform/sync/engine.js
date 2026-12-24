@@ -6,6 +6,7 @@ import { HttpTransport, LiveChannel } from './transport.js';
 import { syncTelemetry } from './telemetry.js';
 import { CONSTANTS } from '../../../../packages/api-contract/sync/reference/core/constants.js';
 import { RowHashes } from '../../../../packages/api-contract/sync/reference/core/digest.js';
+import { mintId } from '../../../../packages/api-contract/sync/reference/core/derive.js';
 import { recordKey } from '../../../../packages/api-contract/sync/reference/core/rows.js';
 import { bodyBytes, Cursor } from '../../../../packages/api-contract/sync/reference/core/wire.js';
 import { Stamp } from '../../../../packages/api-contract/sync/reference/core/stamp.js';
@@ -33,6 +34,13 @@ function secureDraw(bound) {
 
 const replicaId = () => `rp_${crypto.randomUUID().replace(/-/g, '')}`;
 const actorId = () => `r_${Array.from({ length: 12 }, () => '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'[secureDraw(62)]).join('')}`;
+
+// What entries write, each once: their scopes, and their records as `{scope, t, id}`.
+function writtenBy(entries) {
+  const effects = entries.flatMap((entry) => effectsOf(entry));
+  const records = new Map(effects.flatMap(({ scope, d }) => d.map(({ t, id }) => [`${scope}|${recordKey(t, id)}`, { scope, t, id }])));
+  return { scopes: [...new Set(effects.map(({ scope }) => scope))], records: [...records.values()] };
+}
 
 // A tab whose store a newer bundle's upgrade closed reloads only between gestures: the page hidden, or no input this long.
 const RELOAD_IDLE_MS = 3000;
@@ -64,6 +72,9 @@ class ProductHookFailure extends Error {
 const hooked = (hook) => (...args) => {
   try { return hook(...args); } catch (cause) { throw new ProductHookFailure(cause); }
 };
+
+// A gesture the engine cannot write; its `kind` says why.
+export { CommitError };
 
 // A commit or an act issued (or planned) under one binding, landing after a sign-in or a sign-out changed it, as one the
 // back/forward cache held while another tab moved the seat does (engine.md §7.1 Ordered local acts). It writes nothing;
@@ -744,10 +755,27 @@ export class BrowserSyncEngine {
   // scopes it holds rows of or its entries write, and the records `{scope, t, id}` they write. Empty without an anon replica.
   anonymousRecords() {
     const anon = this.device.anonReplica();
-    const effects = (anon?.entries() ?? []).flatMap((entry) => effectsOf(entry));
-    const records = new Map(effects.flatMap(({ scope, d }) => d.map(({ t, id }) => [`${scope}|${recordKey(t, id)}`, { scope, t, id }])));
-    const scopes = new Set([...Object.keys(anon?.confirmed ?? {}), ...effects.map(({ scope }) => scope)]);
-    return { scopes: [...scopes], records: [...records.values()] };
+    const { scopes, records } = writtenBy(anon?.entries() ?? []);
+    return { scopes: [...new Set([...Object.keys(anon?.confirmed ?? {}), ...scopes])], records };
+  }
+
+  // What each entry a sign-in or a sign-out question counts writes, in the order the device committed them: its gesture, its
+  // scopes and its records `{scope, t, id}`. `localIds` are a question's `counted`; one the active replica no longer holds
+  // is not among them.
+  countedWrites(localIds) {
+    const counted = new Set(localIds);
+    return this.device.activeReplica.entries().filter((entry) => counted.has(entry.localId))
+      .map((entry) => ({ gestureId: entry.gestureId, ...writtenBy([entry]) }));
+  }
+
+  // An id of `type` by its registry `mint` (engine.md D-8), drawn again while `taken` has it. A caller inside a commit or an
+  // act passes the ids of the view it was handed, which its scope and the act so far already bind.
+  recordId(type, taken) {
+    const definition = this.registry.type(type);
+    if (!definition?.mint) throw new CommitError(`${type} mints no ids`);
+    let id = mintId(definition, this.draw);
+    while (taken.has(id)) id = mintId(definition, this.draw);
+    return id;
   }
 
   // Whether the device keeps a replica of `account`, bound or dormant: a sign-out's Discard deletes it (engine.md §7.10).

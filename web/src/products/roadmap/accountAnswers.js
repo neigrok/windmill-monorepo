@@ -9,7 +9,6 @@
 // browser: every replica's landing notes, a dormant one's included, the told notice ids, and what the browser kept of
 // every roadmap but the anonymous ones. The route table hands these to the shell.
 
-import { effectsOf } from '../../../../packages/api-contract/sync/reference/client/projections.js';
 import { Id } from '../../platform/domain-kit/entities.js';
 import { ActionRunner, EngineReplica } from '../../platform/domain-kit/runner.js';
 import { FixedZone } from '../../platform/domain-kit/time.js';
@@ -30,24 +29,19 @@ const SIGN_OUT_STEPS = new Set(['shown', 'keep', 'discard', 'cancel']);
 
 const runnerOf = (engine) => new ActionRunner(new EngineReplica(engine), engine.registry, new FixedZone(0));
 
-// The active replica's entries a question pins (`counted`), in the order the device committed them.
-function entriesOf(engine, counted) {
-  const pinned = new Set(counted);
-  return engine.device.activeReplica.entries().filter((entry) => pinned.has(entry.localId));
-}
+// The ids of the records of `type` that `records` hold in the person's list.
+const listedIds = (records, type) => records
+  .filter((record) => record.scope === RoadmapScopes.account && record.t === type)
+  .map((record) => String(record.id));
 
-// The roadmaps an entry writes: those whose tree scope or overlay it writes, and those whose record in the person's list it
-// writes.
-function roadmapsWrittenBy(entry) {
-  return effectsOf(entry).flatMap(({ scope, d }) => (scope === RoadmapScopes.account
-    ? d.filter((delta) => delta.t === Roadmap.type).map((delta) => String(delta.id))
-    : [RoadmapNames.roadmapOf(scope)].filter(Boolean)));
-}
+// The roadmaps among scopes and records the engine names: those whose record in the person's list is there, and those whose
+// tree scope or overlay is.
+const roadmapsAmong = ({ scopes, records }) => [...listedIds(records, Roadmap.type), ...scopes.map((scope) => RoadmapNames.roadmapOf(scope)).filter(Boolean)];
 
-// How many changes the entries hold. A change is one act of the person's: every entry the act commits carries its
+// How many changes the counted writes hold. A change is one act of the person's: every entry the act commits carries its
 // gesture's id, so making a roadmap, which writes its record and its first words, is one change, and so is a gesture
 // composed over several scopes.
-const changesIn = (entries) => new Set(entries.map((entry) => entry.gestureId)).size;
+const changesIn = (writes) => new Set(writes.map((write) => write.gestureId)).size;
 
 // One roadmap some of the device's queued entries change: the root of its branch, its name as the active replica holds
 // it, whether it stands in that replica's list (`listed`) or stood there and was deleted (`deleted`), and how many of the
@@ -63,8 +57,8 @@ export class ChangedRoadmap {
   }
 
   // The roadmaps the entries a question pins change (`counted`, their local ids), each by the root of its branch, in
-  // the order the device first changed it. An entry changes the roadmaps whose tree scope or overlay it writes, and
-  // those whose record in the person's list it writes; a subtree's change is its root's. Each is named as the active
+  // the order the device first changed it. An entry changes the roadmaps whose record in the person's list it writes, and
+  // those whose tree scope or overlay it writes; a subtree's change is its root's. Each is named as the active
   // replica holds it, and only so: the browser never names a roadmap from another replica or from the server.
   static of(engine, counted) {
     const runner = runnerOf(engine);
@@ -76,8 +70,8 @@ export class ChangedRoadmap {
       return path.at(-1);
     };
     const changes = new Map();
-    for (const entry of entriesOf(engine, counted)) {
-      for (const root of roadmapsWrittenBy(entry).map(rootOf)) changes.set(root, (changes.get(root) ?? new Set()).add(entry.gestureId));
+    for (const write of engine.countedWrites(counted)) {
+      for (const root of roadmapsAmong(write).map(rootOf)) changes.set(root, (changes.get(root) ?? new Set()).add(write.gestureId));
     }
     return [...changes].map(([root, gestures]) => new ChangedRoadmap({
       root,
@@ -101,9 +95,7 @@ const changedRow = (name, changes) => t('roadmap.accountChoice.changedRoadmap', 
 // How many Coach conversations the work a question pins (`counted`) makes that still stand: those its entries write that
 // the active replica draws. One made and deleted here is not counted, as a roadmap made and deleted is not named.
 function conversationsOf(engine, counted) {
-  const written = new Set(entriesOf(engine, counted).flatMap((entry) => effectsOf(entry).flatMap(({ scope, d }) => (scope === RoadmapScopes.account
-    ? d.filter((delta) => delta.t === CoachThread.type).map((delta) => String(delta.id))
-    : []))));
+  const written = new Set(engine.countedWrites(counted).flatMap(({ records }) => listedIds(records, CoachThread.type)));
   return runnerOf(engine).read(RoadmapScopes.account, (read) => read.repository(CoachThread).all('drawn').filter((thread) => written.has(thread.id.record)).length);
 }
 
@@ -131,7 +123,7 @@ class SignedOutWork {
     return new SignedOutWork({
       roadmaps: ChangedRoadmap.of(engine, counted).filter((roadmap) => !roadmap.deleted),
       conversations: conversationsOf(engine, counted),
-      trees: new Set(entriesOf(engine, counted).flatMap(roadmapsWrittenBy)),
+      trees: new Set(engine.countedWrites(counted).flatMap(roadmapsAmong)),
     });
   }
 
@@ -172,7 +164,7 @@ export function signInWork(engine, due, track = beacon) {
   const items = work.kinds();
   if (items.length) return { items, total: work.own.length + work.conversations + work.changes, onStep };
 
-  const changes = changesIn(entriesOf(engine, due.counted));
+  const changes = changesIn(engine.countedWrites(due.counted));
   return { items: [{ label: t('roadmap.accountChoice.changes', { count: changes, shown: formatted(changes) }) }], total: changes, onStep };
 }
 
@@ -218,13 +210,13 @@ function forgetTaken(engine, trees) {
 // Keep unsent changes? (50.02, 50.04), where every entry the sign-out question counts is roadmap's: how many changes, and
 // each roadmap they change with how many change it. A question that counts nothing keeps the shell's words.
 export function signOutWords(engine, question, track = beacon) {
-  const entries = entriesOf(engine, question.counted);
-  if (!entries.length || entries.length !== question.counted.length) return null;
+  const writes = engine.countedWrites(question.counted);
+  if (!writes.length || writes.length !== question.counted.length) return null;
 
   const roadmaps = ChangedRoadmap.of(engine, question.counted);
   if (!roadmaps.length) return null;
 
-  const count = changesIn(entries);
+  const count = changesIn(writes);
   const asked = countBucket(count);
   return {
     title: t('roadmap.accountChoice.keepTitle'),
@@ -238,13 +230,7 @@ export function signOutWords(engine, question, track = beacon) {
 }
 
 // The roadmaps the anon replica holds: its own and those it reads.
-function anonReplicaTrees(engine) {
-  const { scopes, records } = engine?.anonymousRecords() ?? { scopes: [], records: [] };
-  return new Set([
-    ...records.filter((record) => record.scope === RoadmapScopes.account && record.t === Roadmap.type).map((record) => String(record.id)),
-    ...scopes.map((scope) => RoadmapNames.roadmapOf(scope)).filter(Boolean),
-  ]);
-}
+const anonReplicaTrees = (engine) => new Set(engine ? roadmapsAmong(engine.anonymousRecords()) : []);
 
 // An explicit sign-out, an account replacement or an account closure, Keep or Discard: every replica's landing notes and
 // its rows saying it made a roadmap go, as the account's copy of what they name may go with the seat and be pulled again

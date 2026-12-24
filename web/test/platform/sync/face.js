@@ -3,10 +3,10 @@ import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
 // What the app asks of an engine: `web/src` outside `platform/sync`, and the session and the React hooks that hold an
 // engine for it. boundaries.test.js holds this list to the source.
 export const asked = ['activeBinding', 'anonymousRecords', 'answered', 'askSignIn', 'beginSignOut', 'cancelSignIn', 'cancelSignOut',
-  'clearAccountClosure', 'clearDeviceCleanup', 'close', 'closed', 'commit', 'commitAct', 'dismissNotice', 'draw', 'dropDeviceRows',
+  'clearAccountClosure', 'clearDeviceCleanup', 'close', 'closed', 'commit', 'commitAct', 'countedWrites', 'dismissNotice', 'dropDeviceRows',
   'endOwedSession', 'finishSignOut', 'freshness', 'getSnapshot', 'hearSession', 'holdsSession', 'knownSession', 'leader',
   'newGestureId', 'now', 'observe', 'observeEngine', 'observeNotices', 'onEvent', 'online', 'owedSession', 'previewSignOut',
-  'pulledSinceStart', 'readDeviceRows', 'readInverseResult', 'readMetadata', 'recordAccountClosure', 'refresh', 'registry',
+  'pulledSinceStart', 'readDeviceRows', 'readInverseResult', 'readMetadata', 'recordAccountClosure', 'recordId', 'refresh', 'registry',
   'releaseReversibleAct', 'releaseSignOut', 'requestInverse', 'restoring', 'signIn', 'signInWork', 'signingOut', 'start',
   'subscribe', 'superseded', 'undo', 'unsubscribe'];
 

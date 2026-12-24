@@ -4,8 +4,8 @@
 request. A browser that offers no IndexedDB is not supported ([web-device-parity.md](../../../../docs/foundation/web-device-parity.md)
 §7): the open fails. `start()` installs tab coordination
 and lifecycle hooks, releases holds on the first tab, requests persistent storage and starts synchronization. Products and UI reach the engine through
-the session of their replica (`session.js`); from this module they import only `ReplicaChanged`, and a declaration of rails the
-`StoreName` of `store.js`.
+the session of their replica (`session.js`); from this module they import only what a write throws, `CommitError` and
+`ReplicaChanged`, and a declaration of rails the `StoreName` of `store.js`.
 
 The device syncs one replica for each product, over rails of the product's own (engine.md §2.4 One registry a product). A
 `SyncSession` is one of them. `SyncReplicas` holds the device's sessions in order and answers the session of a product
@@ -284,6 +284,10 @@ it counts with the product's own words for it (`counted(n)`, `many`), and `adopt
 `seatWillChange(engine)`, which the shell runs for every product before the first store of a change of the seat moves
 (`web/CLAUDE.md`) — and the session owner composes every group into the engine options; `prepare` runs before the first
 network request.
+
+`countedWrites(localIds)` says what each entry a question counts writes, in the order the device committed them: its
+gesture's id, its scopes and its records `{scope, t, id}`. `recordId(type, taken)` draws an id by the type's `mint`, again
+while the caller has it.
 
 `pendingDeviceWork(product, rows)` identifies durable work for both sign-in and sign-out decisions.
 Sign-in adopts that work even without outbox entries, exposes its count as `due.pending`, and pins

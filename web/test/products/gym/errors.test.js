@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { CommitError } from '../../../../packages/api-contract/sync/reference/client/commit.js';
+import { CommitError } from '../../../src/platform/sync/engine.js';
 import { failureReason, GymError, GymRefusal, isStoreFailure } from '../../../src/products/gym/errors.js';
 
 test('failureReason — a refusal, a lapsed sign-in, a row that is gone, this device’s store and a REST door’s silence each get their own sentence, and only a REST door names the network', () => {
