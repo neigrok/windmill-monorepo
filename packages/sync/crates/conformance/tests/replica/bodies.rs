@@ -2,14 +2,17 @@ use sync_conformance::probe::load_probe_registry;
 use sync_conformance::replica::memory_store::MemoryStore;
 use sync_core::id::{ReplicaId, ScopeRef};
 use sync_core::json::Json;
+use sync_replica::model::cancellation_receipt::CancellationReceipt;
 use sync_replica::model::confirmed_row::ConfirmedRow;
 use sync_replica::model::cursor_rec::CursorRec;
 use sync_replica::model::device::Device;
 use sync_replica::model::device_meta::DeviceMeta;
 use sync_replica::model::device_row::DeviceRow;
+use sync_replica::model::inverse_request::InverseRequest;
 use sync_replica::model::notice::Notice;
 use sync_replica::model::outbox_entry::OutboxEntry;
 use sync_replica::model::replica_meta::ReplicaMeta;
+use sync_replica::model::reversible_act::ReversibleAct;
 use sync_replica::model::scope_records::{KnownScope, SpentId};
 use sync_replica::store::batch::{Batch, StoreWrite, Stored, StoredRecord};
 use sync_replica::store::body::Body;
@@ -44,6 +47,11 @@ fn every_body_read_by_its_entity_is_put_again_as_the_same_bytes_under_the_same_s
                     Table::KnownScope => KnownScope::decode(body).unwrap().stored(),
                     Table::Notice => Notice::decode(body, registry).unwrap().stored(),
                     Table::DeviceRow => DeviceRow::decode(body).unwrap().stored(),
+                    Table::ReversibleAct => ReversibleAct::decode(body).unwrap().stored(),
+                    Table::InverseRequest => InverseRequest::decode(body).unwrap().stored(),
+                    Table::CancellationReceipt => {
+                        CancellationReceipt::decode(body).unwrap().stored()
+                    }
                     // An entry is read from its two bodies together, after the others.
                     Table::OutboxEntry => continue,
                 };

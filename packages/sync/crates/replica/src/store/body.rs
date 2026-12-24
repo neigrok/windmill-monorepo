@@ -1,5 +1,7 @@
+use sync_core::id::{RecordId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
+use sync_core::receipt::EffectReceipt;
 
 use crate::errors::{BodyError, BodyFault};
 use crate::store::key::{Key, Table};
@@ -62,6 +64,10 @@ impl<'j> Members<'j> {
         Ok(Self { table, object })
     }
 
+    pub fn table(&self) -> Table {
+        self.table
+    }
+
     pub fn fault(&self, fault: BodyFault) -> BodyError {
         BodyError::new(self.table, fault)
     }
@@ -102,6 +108,32 @@ impl<'j> Members<'j> {
         }
     }
 
+    // A member that is always there and holds a text, or null for none.
+    pub fn nullable_text(&self, member: &'static str) -> Result<Option<&'j str>, BodyError> {
+        match self.nullable(member)? {
+            Some(value) => {
+                value.as_str().map(Some).ok_or_else(|| self.not_a(member, "a string or null"))
+            }
+            None => Ok(None),
+        }
+    }
+
+    pub fn scope(&self, member: &'static str) -> Result<ScopeRef, BodyError> {
+        ScopeRef::new(self.text(member)?).map_err(|_| self.not_a(member, "a scope"))
+    }
+
+    pub fn id(&self, member: &'static str) -> Result<RecordId, BodyError> {
+        RecordId::new(self.required(member)?).map_err(|_| self.not_a(member, "a record id"))
+    }
+
+    // The one version of its record this build reads: a body of any other does not decode.
+    pub fn version(&self, read: u64) -> Result<(), BodyError> {
+        match self.count("version") {
+            Ok(version) if version == read => Ok(()),
+            Ok(_) | Err(_) => Err(self.fault(BodyFault::Version { read })),
+        }
+    }
+
     pub fn count(&self, member: &'static str) -> Result<u64, BodyError> {
         let count = self.required(member)?.as_number().and_then(|number| number.safe_count());
         count.ok_or_else(|| self.not_a(member, "a whole number"))
@@ -118,6 +150,14 @@ impl<'j> Members<'j> {
     pub fn bool(&self, member: &'static str) -> Result<bool, BodyError> {
         let value = self.required(member)?;
         value.as_bool().ok_or_else(|| self.not_a(member, "true or false"))
+    }
+
+    pub fn optional_bool(&self, member: &'static str) -> Result<Option<bool>, BodyError> {
+        if self.get(member).is_none() {
+            return Ok(None);
+        }
+
+        self.bool(member).map(Some)
     }
 
     // A mark that is either absent or `true`.
@@ -140,6 +180,20 @@ impl<'j> Members<'j> {
         }
 
         self.items(member).map(Some)
+    }
+
+    // The receipts of what the server accepted, each read as the wire carries it.
+    pub fn optional_receipts(
+        &self,
+        member: &'static str,
+    ) -> Result<Option<Vec<EffectReceipt>>, BodyError> {
+        let Some(receipts) = self.optional_items(member)? else {
+            return Ok(None);
+        };
+
+        let receipts: Option<Vec<EffectReceipt>> =
+            receipts.iter().map(EffectReceipt::parse).collect();
+        receipts.map(Some).ok_or_else(|| self.not_a(member, "a list of scoped receipts"))
     }
 
     pub fn optional_object(&self, member: &'static str) -> Result<Option<&'j Object>, BodyError> {

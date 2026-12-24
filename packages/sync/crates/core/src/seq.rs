@@ -21,6 +21,18 @@ impl Seq {
         value.as_number().and_then(Number::safe_count).map(Self)
     }
 
+    // A seq, or none where the wire says null: no row or no scope stood there.
+    pub fn parse_nullable(value: &Json) -> Option<Option<Self>> {
+        match value {
+            Json::Null => Some(None),
+            Json::Bool(_)
+            | Json::Number(_)
+            | Json::String(_)
+            | Json::Array(_)
+            | Json::Object(_) => Self::parse(value).map(Some),
+        }
+    }
+
     pub fn get(self) -> u64 {
         self.0
     }

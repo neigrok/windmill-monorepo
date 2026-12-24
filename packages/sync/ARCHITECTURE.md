@@ -124,7 +124,8 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   - `receipt`: engine.md §6.4's scoped effect receipt, one type for the server that writes it and a client
     that keeps it. `EffectReceipt` is one scope's seq before and after, none while no scope stood, with a
     `RowReceipt` for each row the admission changed: the row's seqs, and the `SlotVersion` of every slot it
-    moved, read against the row as it was locked.
+    moved, read against the row as it was locked. `parse` reads the type strictly, beside `to_json`, which writes
+    it: a member the law does not name makes it no receipt.
   - `delta`: D-12's `Delta`, a partial record of one declaration read through the same `Lattices`
     reader, with a text field's `TextWrite {text, base}`. A delta names only declared fields. `Lattices::places` is
     the place a record takes in each list of its type, an order field with the key it holds.
@@ -638,8 +639,8 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     every way a body is looked for besides its key, and `Range`. `body` holds `Body`, a key with its canonical
     text, and `Members`, which reads one strictly: a member its type does not name makes it a body that does not
     decode (engine.md §2.5). `Members::open` passes such a member over, for what engine.md §7.8's Downgrades let a
-    newer build add to: a projection here, as `clock` reads a clock reading and an offset sample; the member is
-    not kept, so it goes when its record is next put. `selection` holds `KeySet`, the records a decision names: keys,
+    newer build add to: a projection and the levels of an Undo record here, as `clock` reads a clock reading and
+    an offset sample; the member is not kept, so it goes when its record is next put. `selection` holds `KeySet`, the records a decision names: keys,
     a range of keys or a range of search keys. A delete takes a key set, whole. `Selection` is what a read asks: a
     key set walked in a `Direction` up to a limit, which a delete has no way to write: one that stopped at a limit
     would take another record once a batch dropped an earlier put. `slice` holds what one transaction loaded (`Slice` of
@@ -661,16 +662,24 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     always, and the intent machine of §8.1), `intent` (`Intent`, `RecordDelta`, `Guard`, `Cmd`, `ScopedPrediction`:
     each is read by the wire's shape and kept as it came, so a type, a field, a rank or a command that another
     registry wrote is pushed as it was committed (engine.md §7.6), and each knows the records it names or refers to
-    as far as the registry declares them), `notice` and `device_row`. `device` holds
-    `Device`, a whole local database in the corpus's canonical form: it is read from that form, seeds a store through
-    one batch and is read back from the bodies alone. The proof and a host's suite use it; no person's path does.
+    as far as the registry declares them), `notice` and `device_row`.
+    The Undo tables are `reversible_act` (an act, its source entries and their preimages, written values and
+    attempts), `inverse_request` (a request, its slots with their `SlotRecipe` and `SlotOutcome`s, and its
+    `InverseResult`, read as the engine API answers it) and `cancellation_receipt` (with its `RedoUnit`s). `undo`
+    holds the shapes they share: `Target`, `RecordAddress`, `KeptRecord`, `Values`, `VersionReference`,
+    `UndoRecipe` and `JournaledRow`. A level engine.md §7.8 lets a newer build add to is read open, and a shape the
+    wire or the engine API carries strictly. Each is found by every gesture id it took, and an act by each record
+    a preimage of it read, in that record's scope.
+    `device` holds `Device`, a whole local database in the corpus's canonical form: it is read from that form,
+    seeds a store through one batch and is read back from the bodies alone. The proof and a host's suite use it;
+    no person's path does.
     This `Intent` is not `sync_server`'s: the server's is one admission's input, checked and never stored, and the
     replica's is what a gesture wrote, kept under a local id until its answer as the bytes it was read from.
   - `clock`: the server offset's samples and a clock reading's jump (engine.md §10.4).
   - `errors`: `KeyError`, `BodyError` with its `BodyFault`, and `DeviceError`.
 
-  The Undo tables (`ReversibleAct`, `InverseRequest`, `CancellationReceipt`) and a body its type does not read are
-  the next step's, the rest of the tables; until then a test holds how many devices of the corpora wait for them.
+  `Device` does not read the Undo tables yet, nor a body its type does not read: both are the next change's, and
+  until then a test holds how many devices of the corpora wait for it.
 - **`sync_probe`** (test-only) binds the probe product: its registry, its `ProbeCommand`s, and its
   storage trait `ProbeTables` (`receipts`, `copies`, `branches`, `findings`) in `tables`, which `memory`
   implements for the memory store's `MemoryProductStorage` over `MemoryProbeTables`, the probe's part of the
@@ -840,7 +849,7 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `account_fences`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
-| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `batch`), `model` (the records of engine.md §2.5 but the Undo tables, `intent`, `device`), `clock`, `errors`. No decision yet |
+| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `batch`), `model` (the records of engine.md §2.5, `intent`, `device`), `clock`, `errors`. No decision yet |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
 | `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore`, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 

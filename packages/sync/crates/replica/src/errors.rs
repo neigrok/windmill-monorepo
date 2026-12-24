@@ -54,6 +54,10 @@ pub enum BodyFault {
     HalfAlone {
         half: &'static str,
     },
+    // A record whose `version` is not the one this build reads.
+    Version {
+        read: u64,
+    },
 }
 
 // A stored body that does not decode: its table, whose holder says what follows, and why. It carries nothing of the body.
@@ -70,6 +74,12 @@ impl BodyError {
 
     pub fn record(table: Table, error: RecordError) -> Self {
         Self::new(table, BodyFault::Record(error))
+    }
+
+    // A union whose `kind` names none of the variants its type has.
+    pub fn kind(table: Table, expected: &'static str) -> Self {
+        let member = "kind";
+        Self::new(table, BodyFault::NotA { member, expected })
     }
 
     pub fn table(&self) -> Table {
@@ -111,6 +121,12 @@ impl fmt::Display for BodyError {
                 write!(
                     formatter,
                     "a {table} body is an entry's {half} without its other half"
+                )
+            }
+            BodyFault::Version { read } => {
+                write!(
+                    formatter,
+                    "a {table} body is not of version {read}, the one this build reads"
                 )
             }
         }

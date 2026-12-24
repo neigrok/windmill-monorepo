@@ -168,6 +168,13 @@ impl ObjectBuilder {
         self.json(name, Json::String(text.into()))
     }
 
+    pub fn str_or_null(self, name: &str, text: Option<&str>) -> Self {
+        self.json(
+            name,
+            text.map_or(Json::Null, |text| Json::String(text.into())),
+        )
+    }
+
     pub fn count(self, name: &str, count: u64) -> Self {
         self.json(name, Json::Number(Number::count(count)))
     }

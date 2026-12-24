@@ -42,10 +42,13 @@ pub enum Table {
     OutboxEntry,
     Notice,
     DeviceRow,
+    ReversibleAct,
+    InverseRequest,
+    CancellationReceipt,
 }
 
 impl Table {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 12] = [
         Self::DeviceMeta,
         Self::ReplicaMeta,
         Self::ConfirmedRow,
@@ -55,6 +58,9 @@ impl Table {
         Self::OutboxEntry,
         Self::Notice,
         Self::DeviceRow,
+        Self::ReversibleAct,
+        Self::InverseRequest,
+        Self::CancellationReceipt,
     ];
 
     pub fn name(self) -> &'static str {
@@ -68,6 +74,9 @@ impl Table {
             Self::OutboxEntry => "OutboxEntry",
             Self::Notice => "Notice",
             Self::DeviceRow => "DeviceRow",
+            Self::ReversibleAct => "ReversibleAct",
+            Self::InverseRequest => "InverseRequest",
+            Self::CancellationReceipt => "CancellationReceipt",
         }
     }
 
@@ -76,7 +85,12 @@ impl Table {
             Self::ConfirmedRow | Self::SpentId | Self::CursorRec | Self::KnownScope => {
                 Holder::Server
             }
-            Self::DeviceMeta | Self::ReplicaMeta | Self::OutboxEntry => Holder::Nothing,
+            Self::DeviceMeta
+            | Self::ReplicaMeta
+            | Self::OutboxEntry
+            | Self::ReversibleAct
+            | Self::InverseRequest
+            | Self::CancellationReceipt => Holder::Nothing,
             Self::Notice => Holder::Notice,
             Self::DeviceRow => Holder::Product,
         }
@@ -280,6 +294,13 @@ impl SearchKey {
             KeyPart::text("gesture"),
             KeyPart::text(gesture.as_str()),
         ])
+    }
+
+    // A record a journaled act read before it wrote: the scope it was read in, then the record.
+    pub fn preimage(handle: &Handle, scope: &ScopeRef, type_name: &str, id: &RecordId) -> Self {
+        let scope = scope.to_string();
+        let parts = ["preimage", handle.as_str(), &scope, type_name].map(KeyPart::text);
+        Self(parts.to_vec()).then(KeyPart::id(id))
     }
 
     pub fn then(mut self, part: KeyPart) -> Self {
