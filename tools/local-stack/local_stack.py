@@ -2,8 +2,8 @@
 # The whole of Windmill on this machine, which a phone's or a browser's suite runs against (tools/web-e2e, tools/gym-e2e,
 # tools/roadmap-e2e, tools/coach-e2e, tools/talk-e2e): the C++ server signing passes with the published development key, the
 # roadmap, gym and journal services, the AI service with its provider on loopback, each on a throwaway database of its own on
-# the Postgres socket in /tmp, on the port PGPORT names or 5432; the web app where one is asked for; and in front of all of them
-# the one origin (origin.py). A stack starts only on ports no one holds, stops only the processes it started, drops and creates
+# the Postgres socket in /tmp, on the port PGPORT names or 5432; the agents' gateway, on none; the web app where one is asked
+# for; and in front of all of them the one origin (origin.py). A stack starts only on ports no one holds, stops only the processes it started, drops and creates
 # the databases of its prefix, and removes them, its session file and its holds when it closes, on its own end or on TERM, INT,
 # HUP or ALRM; it never reads a provider credential and never calls a provider.
 import argparse
@@ -40,10 +40,10 @@ PRODUCTS = ("roadmap", "gym", "journal")
 # provider and its control, and an origin of the phone's alone where a suite breaks it. Nothing listens for `subscriptions`,
 # whose doors the origin answers 502.
 LISTENERS = ("origin", "server", "server-internal", "roadmap", "roadmap-internal", "gym", "gym-internal", "journal", "journal-internal",
-             "ai", "ai-internal", "web", "mail", "provider", "control", "phone", "subscriptions")
+             "agents-gateway", "ai", "ai-internal", "web", "mail", "provider", "control", "phone", "subscriptions")
 # Each program where this checkout builds it.
-PROGRAMS = {"server": "backend/build/windmill_server", "ai": "services/ai/target/debug/windmill-ai",
-            **{product: "services/" + product + "/target/debug/windmill-" + product for product in PRODUCTS}}
+PROGRAMS = {"server": "backend/build/windmill_server", **{program: "services/" + program + "/target/debug/windmill-" + program
+                                                          for program in ("ai", *PRODUCTS, "agents-gateway")}}
 # The shells roadmap's pages are served from where the stack serves no web app.
 SHELLS = ROOT / "services/roadmap/tests/api/web"
 # A line a program logged at ERROR. Drogon says one of its own for each of its type names macOS cannot spell out, at start.
@@ -133,7 +133,8 @@ class LocalStack:
     def arguments(database_prefix, suite_seconds, web=None):
         parser = argparse.ArgumentParser()
         parser.add_argument("--programs", type=Path, help="a folder holding windmill_server, windmill-ai, windmill-roadmap, "
-                            "windmill-gym and windmill-journal; without it each is taken where this checkout builds it")
+                            "windmill-gym, windmill-journal and windmill-agents-gateway; without it each is taken where this "
+                            "checkout builds it")
         parser.add_argument("--scratch", type=Path, required=True, help="where the stack keeps its logs and what a suite leaves")
         parser.add_argument("--web", default=web, help="the web app behind the origin: `vite`, or the folder of a built one")
         parser.add_argument("--command-file", type=Path, help="a suite's command, a JSON argv array; with none the stack serves until it is stopped")
@@ -251,6 +252,7 @@ class LocalStack:
                "journal": {"JOURNAL_AI_SERVICE_URL": "http://" + self.address("ai"), "JOURNAL_EMBEDDER_URL": "http://127.0.0.1:9"}}
         for product in PRODUCTS:
             self.start_product(product, platform[product], internal[product], own[product])
+        self.start_agents_gateway()
 
     # The server over its own database, which each product's service asks who a caller is and which reaches each service's
     # internal doors for an account's footprint and its erasure (docs/foundation/roadmap-service.md §8.5).
@@ -283,9 +285,17 @@ class LocalStack:
                  "INTERNAL_ADDRESS": self.address(product + "-internal"), "ENGINE_CONNECTIONS": "2", "DOOR_CONNECTIONS": "2",
                  "PLATFORM_URL": "http://" + self.address("server-internal"), "PLATFORM_SECRET": platform, "INTERNAL_SECRET": internal}
         service = self.start_process([str(self.programs[product])], {
-            "PATH": os.environ["PATH"], "TZ": "UTC", "WINDMILL_APP_URL": self.origin, "WINDMILL_API_URL": self.origin,
+            "PATH": os.environ["PATH"], "TZ": "UTC", "WINDMILL_APP_URL": self.origin,
             **{product.upper() + "_" + name: value for name, value in named.items()}, **own}, product, self.scratch)
         self.wait_for(service, lambda: status(self.ports[product + "-internal"], "/health") == 200, 90, product + "'s service")
+
+    # The agents' gateway in front of the two products with tools, journal having none.
+    def start_agents_gateway(self):
+        services = ",".join(product + "=http://" + self.address(product + "-internal") for product in ("roadmap", "gym"))
+        gateway = self.start_process([str(self.programs["agents-gateway"])], {
+            "PATH": os.environ["PATH"], "TZ": "UTC", "AGENTS_GATEWAY_ADDRESS": self.address("agents-gateway"),
+            "AGENTS_GATEWAY_SERVICES": services, "WINDMILL_API_URL": self.origin}, "agents-gateway", self.scratch)
+        self.wait_for(gateway, lambda: status(self.ports["agents-gateway"], "/health") == 200, 90, "the agents' gateway")
 
     # The AI service over its own database, pinning the development key.
     def start_ai(self, providers):

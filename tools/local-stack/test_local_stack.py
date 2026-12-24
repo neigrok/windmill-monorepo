@@ -1,5 +1,6 @@
-# The whole stack through its one origin: every program answers there, and each product's service and the server reach each
-# other both ways. It needs the programs built (`WM_STACK_PROGRAMS` names a folder of all five) and a Postgres on /tmp.
+# The whole stack through its one origin: every program answers there, each product's service and the server reach each other
+# both ways, and an agent finds every product's tools at one address. It needs the programs built (`WM_STACK_PROGRAMS` names a
+# folder of all six) and a Postgres on /tmp.
 import http.client
 import json
 import os
@@ -8,6 +9,7 @@ import tempfile
 import time
 import unittest
 
+from agent import Agent
 from local_stack import PRODUCTS, ROOT, Account, LocalStack
 
 
@@ -30,8 +32,10 @@ class LocalStackTest(unittest.TestCase):
 
     def test_the_origin_reaches_every_program_and_the_services_and_the_server_reach_each_other(self):
         metadata = "/.well-known/oauth-protected-resource"
-        paths = ["/v1/me", "/v1/allowance", "/gallery", metadata + "/roadmap/mcp", metadata + "/gym/mcp", "/journal/v1/echoes", "/v1/stores/x"]
-        self.assertEqual([self.ask("GET", path)[0] for path in paths], [401, 401, 200, 200, 200, 401, 502])
+        paths = ["/v1/me", "/v1/allowance", "/gallery", metadata + "/mcp", "/journal/v1/echoes", "/v1/stores/x"]
+        self.assertEqual([self.ask("GET", path)[0] for path in paths], [401, 401, 200, 200, 401, 502])
+        closed = ["/roadmap/mcp", "/gym/mcp", metadata + "/roadmap/mcp", metadata + "/gym/mcp"]
+        self.assertEqual([self.ask("POST", path, {})[0] for path in ["/mcp", *closed]], [401, 404, 404, 404, 404])
 
         account = Account("john@example.com")
         self.stack.sign_in(account)
@@ -42,12 +46,11 @@ class LocalStackTest(unittest.TestCase):
             greeted.append(self.ask("GET", "/" + product + "/v1/sync/hello", headers={**session, "Sync-Schema": str(registry["version"])})[0])
         self.assertEqual(greeted, [200, 200, 200])
 
-        _, _, key = self.ask("POST", "/v1/mcp-keys", {"name": "Big laptop"}, session)
-        agent = {"Authorization": "Bearer " + json.loads(key)["token"], "Accept": "application/json, text/event-stream"}
-        hello = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-            "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "Test", "version": "1"}}}
-        opened = {product: self.ask("POST", "/" + product + "/mcp", hello, agent)[0] for product in ("roadmap", "gym")}
-        self.assertEqual(opened, {"roadmap": 200, "gym": 200})
+        agent = Agent(self.stack.origin, account, "Big laptop")
+        agent.call("roadmap_create_tree", {"title": "Big roadmap"})
+        listed = agent.call("roadmap_list_trees", {})
+        self.assertEqual([tree["title"] for tree in listed["trees"]], ["Big roadmap"])
+        self.assertEqual(agent.call("gym_list_routines", {})["routines"], [])
 
         # The key's end is owed to each service, and its row goes once each one has acknowledged it.
         _, _, keys = self.ask("GET", "/v1/mcp-keys", headers=session)
