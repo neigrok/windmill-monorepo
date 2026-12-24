@@ -29,6 +29,7 @@ import { useTrainingLog } from '/src/products/gym/useTrainingLog.js';
 import { Notes } from '/src/products/gym/notes/Notes.jsx';
 import { RoutinesList } from '/src/products/gym/Routines.jsx';
 import { LogList } from '/src/products/gym/Log.jsx';
+import { gymRoutes } from '/src/products/gym/routes.js';
 
 // The page's replicas, gym's alone, whose engine the room opens itself.
 const seat = new SyncSession({ product: 'gym', registry, storeName: new StoreName('gym'), base: '' });
@@ -40,6 +41,7 @@ window.openRoom = async ({ response, now, plan, seed }) => {
     now: () => now, monotonic: () => now, document: null, window: null,
     navigator: { onLine: false, locks: navigator.locks, storage: navigator.storage },
     transport: { request: async () => ({ response, timing }) }, telemetry: { failure() {}, event() {} } });
+  gymRoutes.sync.prepare(engine);
   if (seed) {
     await signIn(engine, 'A');
     await engine.write(null, (device) => {

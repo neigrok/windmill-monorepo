@@ -3,7 +3,7 @@ import { Decision } from '../../platform/domain-kit/actions.js';
 import { ActDecision, scopedAct } from '../../platform/domain-kit/acts.js';
 import { sameJson } from '../../platform/domain-kit/core/jcs.js';
 import { Draft } from '../../platform/domain-kit/drafts.js';
-import { DecodeError, Fields, Id } from '../../platform/domain-kit/entities.js';
+import { Fields, Id } from '../../platform/domain-kit/entities.js';
 import { Plan } from '../../platform/domain-kit/plans.js';
 import { Placement, Reader, Views } from '../../platform/domain-kit/reading.js';
 import { DomainNotice, Refused } from '../../platform/domain-kit/refusals.js';
@@ -247,23 +247,8 @@ export function gymFailure(operation, error) {
 export const deviceZone = { offsetSeconds: (instant) => -new Date(instant.ms).getTimezoneOffset() * 60 };
 export const gymMoment = (now = Date.now()) => new Moment(new Instant(now), deviceZone);
 
-function reportUnreadablePlans(views, failure, checked = new WeakSet()) {
-  let unreadable = null;
-  for (const view of [views.drawn, views.stored]) for (const record of view.values()) {
-    const register = record.f?.plan;
-    if (record.t !== 'session' || register?.[0] == null || checked.has(register)) continue;
-    checked.add(register);
-    try { PlanSnapshot.decode(register[0]); }
-    catch (error) {
-      if (!(error instanceof DecodeError)) throw error;
-      unreadable ??= error;
-    }
-  }
-  if (unreadable) failure('projection', unreadable);
-}
-
-function readGym(load, body, failure, checked) {
-  try { return load((reader) => { reportUnreadablePlans(reader.views, failure, checked); return body(reader); }); }
+function readGym(read, failure) {
+  try { return read(); }
   catch (error) {
     if (!(error instanceof GymRefusal)) failure('projection', error);
     throw error;
@@ -271,8 +256,7 @@ function readGym(load, body, failure, checked) {
 }
 
 export function gymReadView(snapshot, { now = Date.now(), zone = deviceZone, failure = gymFailure } = {}) {
-  return readGym((body) => body(new Reader(Views.ofRecords(registry, snapshot), SCOPE, new Moment(new Instant(now), zone))),
-    (reader) => new TrainingHistory(reader), failure);
+  return readGym(() => new TrainingHistory(new Reader(Views.ofRecords(registry, snapshot), SCOPE, new Moment(new Instant(now), zone))), failure);
 }
 
 // A projection's named zone uses the same Moment as a live device's zone.
@@ -429,7 +413,6 @@ export function createGymApi(engine, { event = gymStep, recovered = gymRecovery,
   const owner = engine.activeBinding();
   if (shownRemovals.get(engine)?.owner !== owner) shownRemovals.set(engine, { owner, proposals: new Map() });
   const shown = shownRemovals.get(engine).proposals;
-  const checkedPlans = new WeakSet();
   const port = new EngineReplica(engine);
   const checkOwner = (binding) => {
     if (binding !== owner) throw notWritable();
@@ -437,7 +420,6 @@ export function createGymApi(engine, { event = gymStep, recovered = gymRecovery,
   const runner = new ActionRunner({
     commit: (scope, body) => port.commit(scope, (views) => {
       checkOwner(views.binding);
-      reportUnreadablePlans(views, failure, checkedPlans);
       return body(views);
     }),
     commitAct: (prepare, segment) => port.commitAct(prepare, segment, { binding: owner }),
@@ -486,7 +468,7 @@ export function createGymApi(engine, { event = gymStep, recovered = gymRecovery,
     if (outcome.kind === 'refused') throw gymRefusalError(outcome.refusal);
     return outcome;
   };
-  const read = (body) => readGym((loaded) => runner.read(SCOPE, loaded), body, failure, checkedPlans);
+  const read = (body) => readGym(() => runner.read(SCOPE, body), failure);
   const workoutSave = (key) => read((reader) => {
     const receipt = reader.device(WORKOUT_DRAFTS)?.[key];
     if (!receipt) return null;
@@ -1176,6 +1158,28 @@ export function watchBrowserCopies(engine, { failure = gymFailure } = {}) {
   };
   engine.observe(SCOPE).subscribe(settle);
   settle();
+}
+
+// From the engine's opening for the document (`routes.sync.prepare`): a frozen plan this build cannot read is reported once
+// in the page, by its decode's stack and none of its text. The reads and writes that meet one go on without it.
+export function watchUnreadablePlans(engine, { failure = gymFailure } = {}) {
+  const training = engine.observe(SCOPE);
+  const checked = new Set();
+  const check = () => {
+    const { drawn, stored } = training.getSnapshot();
+    for (const records of [drawn, stored]) for (const record of records) {
+      if (record.t !== 'session' || record.f?.plan?.[0] == null) continue;
+      const [plan, stamp] = record.f.plan;
+      const written = `${record.id} ${stamp}`;
+      if (checked.has(written)) continue;
+
+      checked.add(written);
+      try { PlanSnapshot.decode(plan); }
+      catch (error) { failure('projection', error); }
+    }
+  };
+  training.subscribe(check);
+  check();
 }
 
 // An open workout, whichever device started it, keeps the room's sync close, until four idle hours close it.

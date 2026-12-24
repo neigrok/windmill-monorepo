@@ -272,8 +272,8 @@ refuses to issue again report `gym-workout-recover` with the error's stack frame
 (`watchBrowserCopies`) reports the same name. A local save
 records durability, not server admission. Unexpected product boundary failures use static
 `gym-<operation>` Sentry names with the error's stack frames, never its message; projection failures use `gym-projection`. A malformed frozen plan
-reports that static operation at read and write boundaries and is omitted from the display; the
-workout's facts, set corrections and deletion remain available, and its stored plan is preserved.
+reports that static operation once in a page (`watchUnreadablePlans`, from the engine's opening) and is omitted from
+the display; the workout's facts, set corrections and deletion remain available, and its stored plan is preserved.
 Workout drafts stay in account-scoped device rows while admission is pending or refused; the
 refusal step offers the retained editor without reporting its contents. A gym refusal and a store
 failure report no `gym-<operation>`: engine telemetry owns transport, storage, authentication and
