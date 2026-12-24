@@ -144,8 +144,8 @@ struct TransactionsTests {
   // A commit reads what it touches by key: the ids it mints once drawn, the entries that touch the records it reads, the
   // held gestures when it retires, and the commit orders above what it read; a delete and an edit of a capped type read
   // the one record, not the type; a push result's `ok` reads its own entry, and an epoch the replica already holds reads
-  // no entry. Each finds its replica's handle by id once, and reads its device rows once however many plans it loads. Every statement
-  // searches an index but each commit's read of the one device row, and none reads more for a fuller store.
+  // no entry. None reads a device row (§7.3), and each finds its replica's handle by id once. Every statement searches an
+  // index but each commit's read of the one row of `device`, and none reads more for a fuller store.
   @Test func aCommitAndAPushResultReadByKeyWhateverTheStoreHolds() throws {
     let runs = try [0, 40].map(Self.readsOfACommitAndAResult)
     #expect(runs[0].reads == runs[1].reads)
@@ -156,7 +156,6 @@ struct TransactionsTests {
     let handle = #"SELECT handle FROM replica WHERE id = 'rp_1'"#
     let cursors = "SELECT * FROM cursor WHERE replica = 1"
     let known = "SELECT scope, kind FROM known_scope WHERE replica = 1"
-    let deviceRows = "SELECT product, key, value FROM device_row WHERE replica = 1"
     let confirmed = #"SELECT id FROM row_set WHERE replica = 1 AND scope = 'self/probe' AND role = 'confirmed'"#
     let anyRow = "SELECT EXISTS (SELECT 1 FROM set_row WHERE row_set = 1)"
     let spent = #"SELECT type, id, born, seq FROM spent WHERE replica = 1 AND scope = 'self/probe'"#
@@ -181,24 +180,24 @@ struct TransactionsTests {
     let above = { (count: Int) in "SELECT local_id, commit_order FROM outbox WHERE replica = 1 ORDER BY commit_order DESC LIMIT \(count)" }
     let entry = { (localId: String) in "SELECT * FROM outbox WHERE local_id IN ('\(localId)')" }
     let mint: [String] = [
-      device, replica, replica, cursors, confirmed, anyRow, spent, above(1), known, deviceRows, active,
+      device, replica, replica, cursors, confirmed, anyRow, spent, above(1), known, active,
       replica, cursors, confirmed, row("lap", "0123456789ABCDEF"), anyRow, spent, touching("lap", "0123456789ABCDEF"), above(1), known,
       active,
     ]
     let result: [String] = [
       replica, replica, cursors, "SELECT local_id FROM outbox WHERE replica = 1 AND state = 'sent' AND n = 1", above(2), entry("s0/0"), known,
-      deviceRows, active, handle,
+      active, handle,
     ]
     let heldDelete: [String] = [
       device, replica, replica, cursors, confirmed, row("card", "card0001"), anyRow, spent, touching("card", "card0001"),
-      above(1), known, deviceRows, active,
+      above(1), known, active,
     ]
     let retiring: [String] = [
       device, replica, replica, cursors, confirmed, row("card", "card0001"), anyRow, spent, touching("card", "card0001"),
-      heldGestures, above(2), entry("g2/0"), known, deviceRows, active,
+      heldGestures, above(2), entry("g2/0"), known, active,
     ]
     let expected: [[String]] = [
-      mint + carried("g1") + [handle], result, [replica, replica, cursors, above(1), known, deviceRows, active],
+      mint + carried("g1") + [handle], result, [replica, replica, cursors, above(1), known, active],
       heldDelete + carried("g2") + [handle], retiring + carried("g3") + [handle],
     ]
     #expect(runs[0].reads == expected)
@@ -248,6 +247,48 @@ struct TransactionsTests {
     return (reads, plans.filter { $0.hasPrefix("SCAN") && $0 != "SCAN CONSTANT ROW" })
   }
 
+  // An answer reads no device row, which may hold a photo, until the product's result hook asks for one: its load is then
+  // short, and a second one reads all an answer may, so the hook finds any row it asks for.
+  @Test func anAnswerLoadsTheDeviceRowsOnceItsProductsHookAsksForOne() throws {
+    let hooks = DeviceHooks(commandResultWrites: { command, _, _, row in
+      command.name == "probe.start" ? [DeviceWrite(key: "rack", value: ["after": row("rack") ?? .null])] : []
+    })
+    let store = try Store.inMemory(registry: Self.probe, deviceHooks: hooks)
+    _ = try store.write(.firstLaunch) { _ in Planned((), try StoreTests.seed()) }
+    let rows = [DeviceWrite(key: "picture:photo001", value: "a photo"), DeviceWrite(key: "rack", value: 1)]
+    let gestures = [
+      Gesture(changes: [.update("card", "card0001", ["title": "Two"])], local: rows, gestureId: "edit"),
+      Gesture(changes: [], command: Command(name: "probe.predictDay", args: [:]), gestureId: "predict"),
+      Gesture(changes: [], command: Command(name: "probe.start", args: ["id": "run00001", "startedAt": 5000, "join": true]), gestureId: "start"),
+    ]
+    let taken = try Self.readsRecorded(by: store)
+    var instance = StoreTests.at(5000)
+
+    let reads = try gestures.enumerated().map { index, gesture in
+      _ = try store.commit(gesture, in: StoreTests.scope, instance: instance, identities: try StoreTests.none())
+      _ = try store.number(at: 5010)
+      _ = taken()
+      let n = Int64(index + 1)
+      let answer = ResultBatch(replica: "rp_1", results: [try PushResult(json: ["n": JSON(n), "s": "ok", "seq": JSON(n + 1)])], lastN: n, epoch: "ep-1", isLast: true)
+      _ = try store.apply(.results(answer), replica: "rp_1", instance: &instance, timing: .steady(send: 5010, recv: 5020), identities: try StoreTests.none())
+      return taken()
+    }
+
+    let replica = "SELECT * FROM replica WHERE id = 'rp_1'", cursors = "SELECT * FROM cursor WHERE replica = 1"
+    let rest = ["SELECT scope, kind FROM known_scope WHERE replica = 1", "SELECT active_replica FROM device WHERE id = 1"]
+    let load = { (n: Int, entry: String) in
+      [replica, replica, cursors, "SELECT local_id FROM outbox WHERE replica = 1 AND state = 'sent' AND n = \(n)",
+       "SELECT local_id, commit_order FROM outbox WHERE replica = 1 ORDER BY commit_order DESC LIMIT 2",
+       "SELECT * FROM outbox WHERE local_id IN ('\(entry)')"] + rest
+    }
+    let everything = [replica, cursors, "SELECT local_id FROM outbox WHERE replica = 1 ORDER BY commit_order",
+                      "SELECT * FROM outbox WHERE local_id IN ('edit/0', 'predict/0')", rest[0],
+                      "SELECT product, key, value FROM device_row WHERE replica = 1", rest[1]]
+    let write = ["SELECT handle FROM replica WHERE id = 'rp_1'"]
+    #expect(reads == [load(1, "edit/0") + write, load(2, "predict/0") + write, load(3, "start/0") + everything + write])
+    #expect(try store.read { try $0.device(rows: true).activeReplica.deviceRows.all } == ["probe": ["picture:photo001": "a photo", "rack": ["after": 1]]])
+  }
+
   // §7.3 the release timer finds when the next hold is due, and leaving the app releases every hold, through the outbox's
   // state index: the timer decodes no entry, the release the held gestures' entries alone, and each reads the same beside
   // 0 or 10,000 unsent entries.
@@ -259,8 +300,7 @@ struct TransactionsTests {
                 "SELECT gesture.local_id FROM outbox AS held JOIN outbox AS gesture USING (gesture_id)\n"
                   + "WHERE held.replica = 1 AND held.state = 'held' AND gesture.replica = 1"]
     let above = { (count: Int) in "SELECT local_id, commit_order FROM outbox WHERE replica = 1 ORDER BY commit_order DESC LIMIT \(count)" }
-    let rest = ["SELECT scope, kind FROM known_scope WHERE replica = 1", "SELECT product, key, value FROM device_row WHERE replica = 1",
-                "SELECT active_replica FROM device WHERE id = 1"]
+    let rest = ["SELECT scope, kind FROM known_scope WHERE replica = 1", "SELECT active_replica FROM device WHERE id = 1"]
     let due = #"SELECT MIN(release_at) FROM outbox WHERE replica = (SELECT handle FROM replica WHERE id = 'rp_1') AND state = 'held'"#
     #expect(runs[0] == [[due], load + [above(1)] + rest, [due],
                         load + [above(2), "SELECT * FROM outbox WHERE local_id IN ('held/0')"] + rest + [#"SELECT handle FROM replica WHERE id = 'rp_1'"#]])
@@ -333,8 +373,7 @@ struct TransactionsTests {
     ]
     let load = [replica, cursors, confirmed, created, anyRow, bound, spent, touchingCreated, above(1), known]
     let withinCap = ["SELECT fork_guard, pending_sign_in, replica.id AS active FROM device JOIN replica ON replica.handle = device.active_replica",
-                     replica] + carried + load + ["SELECT product, key, value FROM device_row WHERE replica = 1", active,
-                     #"SELECT handle FROM replica WHERE id = 'rp_1'"#]
+                     replica] + carried + load + [active, #"SELECT handle FROM replica WHERE id = 'rp_1'"#]
     #expect(runs.map(\.reads) == [withinCap, withinCap])
     #expect(runs.map(\.scans) == [[], []])
     let atCap = try Self.readsOfACappedCreate(besideEntriesOf: ["card0002", "card0003"], unsent: 2)
@@ -998,65 +1037,6 @@ struct TransactionsTests {
       #expect(try [releaseAt("g0/0"), releaseAt("g1/0")] == [9, second])
       return Planned((), ReplicaBatch())
     }
-  }
-
-  // A transaction reads a replica's device rows once, however many loads read them, and again only after it writes one:
-  // a savepoint that rolls back, by its answer or by a throw, drops what it wrote, so the rows read as the savepoint found
-  // them. A savepoint inside another drops only its own writes, and an outer one rolled back drops what an inner one kept.
-  @Test func aTransactionReadsItsDeviceRowsOnceAndASavepointRolledBackForgetsWhatItWrote() throws {
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
-      LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .bound, account: "A"), wholeScopes: true),
-    ]), registry: Self.probe)
-    let taken = try Self.readsRecorded(by: store)
-    struct Thrown: Error {}
-    let notes = try store.write(.commit) { tx in
-      let note = { () throws -> JSON? in try tx.replica("rp_1", entries: EntrySelection())!.deviceRows["probe"]?["note"] }
-      let write = { (value: JSON?) throws in
-        var replica = try tx.replica("rp_1", entries: EntrySelection())!
-        replica.apply(value.map { .putDeviceRow(product: "probe", key: "note", $0) } ?? .deleteDeviceRow(product: "probe", key: "note"))
-        try BatchWriter(tx).apply(replica.batch)
-      }
-      var notes = [try note(), try note()]
-      try write(1)
-      notes += [try note(), try note()]
-      try tx.inSavepoint {
-        try write(2)
-        notes.append(try note())
-        return .rollback
-      }
-      notes.append(try note())
-      #expect(throws: Thrown.self) {
-        try tx.inSavepoint {
-          try write(nil)
-          notes.append(try note())
-          throw Thrown()
-        }
-      }
-      notes.append(try note())
-      try tx.inSavepoint {
-        try write(3)
-        try tx.inSavepoint {
-          try write(4)
-          return .rollback
-        }
-        notes.append(try note())
-        return .commit
-      }
-      notes.append(try note())
-      try tx.inSavepoint {
-        try tx.inSavepoint {
-          try write(5)
-          return .commit
-        }
-        notes.append(try note())
-        return .rollback
-      }
-      notes.append(try note())
-      return Planned(notes, ReplicaBatch())
-    }.value
-    #expect(notes == [nil, nil, 1, 1, 2, 1, nil, 1, 3, 3, 5, 3])
-    #expect(try store.read { tx in try tx.replica("rp_1")!.deviceRows["probe"]?["note"] } == 3)
-    #expect(taken().filter { $0.hasPrefix("SELECT product, key, value FROM device_row") }.count == 11)
   }
 
   // A load reads an entry's row only when its transaction holds no copy: a whole type an entry of many records touches

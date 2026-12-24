@@ -32,8 +32,6 @@ public struct StoreTransaction {
   var restampWrite = RestampWrite.whole
   // Each outbox entry decoded and indexed by record, by its local id's bytes.
   let decodedEntries = Decoded<[UInt8], IndexedEntry>()
-  // Each replica's device rows, decoded whole.
-  let decodedDeviceRows = Decoded<ReplicaHandle, [String: JSON.Object]>()
   // What this transaction's planners read that their loads left out (`StoreError.unloaded`).
   var unloadedReads = UnloadedReads()
 
@@ -92,11 +90,11 @@ public struct StoreTransaction {
     try String.fetchAll(db, sql: "SELECT id FROM replica ORDER BY handle")
   }
 
-  // One replica with the rows `reads` names and the outbox entries `entries` names; `notices` loads its notices too, and
-  // `journal` what it names of the journal, with the entries that names. The device rows come whole, for a planner. One may
-  // hold a photo, so a read leaves them and asks for those it needs by key (`deviceRow`, `deviceRows(_:product:prefix:)`).
+  // One replica with the rows `reads` names, the outbox entries `entries` names and the device rows `deviceRows` names;
+  // `notices` loads its notices too, and `journal` what it names of the journal, with the entries that names.
   public func replica(_ id: String, reads: [ScopeRef: RowSelection] = [:], entries selection: EntrySelection = .every,
-                      notices: Bool = false, deviceRows: Bool = true, journal readsJournal: JournalSelection = .whole) throws -> LoadedReplica? {
+                      notices: Bool = false, deviceRows: DeviceRowSelection = DeviceRowSelection(),
+                      journal readsJournal: JournalSelection = .whole) throws -> LoadedReplica? {
     guard let (handle, meta, journaled) = try record(of: id) else { return nil }
     let answering: Set<RecordAddress>? = if case .answering(let records) = readsJournal, journaled, try !holdsRequests(handle) { records } else { nil }
     let journal = try answering == nil ? self.journal(of: handle, readsJournal, journaled: journaled) : .unread
@@ -139,7 +137,7 @@ public struct StoreTransaction {
       unreadCommitOrder: outbox.unreadCommitOrder, leftReadyUnread: outbox.leftReadyUnread,
       projectionTargets: entries.projectionTargets ? try projectionTargets(of: handle) : [], confirmed: confirmed,
       visibleBounds: visibleBounds, staging: staging, spent: spent, cursors: cursors.records, known: try known(of: handle),
-      notices: stored, deviceRows: deviceRows ? try self.deviceRows(of: handle) : nil, journal: loadedJournal, wholeScopes: false,
+      notices: stored, deviceRows: try self.deviceRows(of: handle, deviceRows), journal: loadedJournal, wholeScopes: false,
       isActive: try isActive(handle), unloadedReads: unloadedReads)
   }
 
@@ -216,12 +214,12 @@ public struct StoreTransaction {
       """), arguments: [handle.value]) == true
   }
 
-  // Every replica with its notices and what `entries` names of its outbox: what the lifecycle planners read. `rows` loads
-  // every row and every entry too.
-  public func device(rows: Bool = false, entries: EntrySelection = .every) throws -> LoadedDevice {
+  // Every replica with its notices and what `entries` names of its outbox and `deviceRows` of its device rows: what the
+  // lifecycle planners read. `rows` loads every row, every entry and every device row too.
+  public func device(rows: Bool = false, entries: EntrySelection = .every, deviceRows: DeviceRowSelection = DeviceRowSelection()) throws -> LoadedDevice {
     guard let device = try deviceMeta() else { throw StoreError.noDevice }
     let replicas = try replicaIDs().map { id in
-      rows ? try wholeReplica(id) : try replica(id, entries: entries, notices: true)!
+      rows ? try wholeReplica(id) : try replica(id, entries: entries, notices: true, deviceRows: deviceRows)!
     }
     return LoadedDevice(meta: device.meta, active: device.active, replicas: replicas)
   }
@@ -243,7 +241,7 @@ public struct StoreTransaction {
     let stored = try notices(of: handle)
     return LoadedReplica(
       meta: meta, outbox: try outbox(of: handle), confirmed: confirmed, staging: staging, spent: spent, cursors: cursors.records,
-      known: try known(of: handle), notices: stored, deviceRows: try deviceRows(of: handle),
+      known: try known(of: handle), notices: stored, deviceRows: try deviceRows(of: handle, .every),
       journal: try journal(of: handle, .whole, journaled: journaled), wholeScopes: true, isActive: try isActive(handle),
       unloadedReads: unloadedReads)
   }
@@ -569,14 +567,9 @@ public struct StoreTransaction {
   }
 
   // `body` in a savepoint of the transaction, which commits or rolls back as `body` answers, and rolls back when it throws;
-  // a rollback drops every entry and device row the transaction holds that was written inside it. Every savepoint runs
-  // through here.
+  // a rollback drops every entry the transaction holds that was written inside it. Every savepoint runs through here.
   func inSavepoint(_ body: () throws -> Database.TransactionCompletion) throws {
-    let marks = (entries: decodedEntries.mark, deviceRows: decodedDeviceRows.mark)
-    let rollBack = {
-      decodedEntries.rolledBack(to: marks.entries)
-      decodedDeviceRows.rolledBack(to: marks.deviceRows)
-    }
+    let mark = decodedEntries.mark
     var completion = Database.TransactionCompletion.rollback
     do {
       try db.inSavepoint {
@@ -584,10 +577,10 @@ public struct StoreTransaction {
         return completion
       }
     } catch {
-      rollBack()
+      decodedEntries.rolledBack(to: mark)
       throw error
     }
-    if completion == .rollback { rollBack() }
+    if completion == .rollback { decodedEntries.rolledBack(to: mark) }
   }
 
   func decode(_ record: GRDB.Row) throws -> OutboxEntry {
@@ -662,16 +655,34 @@ public struct StoreTransaction {
     return notices
   }
 
-  // A replica's device rows by product, read and decoded once a transaction until it writes them.
-  func deviceRows(of handle: ReplicaHandle) throws -> [String: JSON.Object] {
-    if let rows = decodedDeviceRows.held(handle) { return rows }
+  // The device rows `selection` names, and no value of another read. A row is found by its key's bytes as SQLite compares
+  // text, and those that begin with a prefix through a range of the index, which ends where the prefix is followed by
+  // U+10FFFF, the highest scalar there is.
+  func deviceRows(of handle: ReplicaHandle, _ selection: DeviceRowSelection) throws -> DeviceRows {
     var rows: [String: JSON.Object] = [:]
-    for record in try GRDB.Row.fetchAll(db.cachedStatement(sql: "SELECT product, key, value FROM device_row WHERE replica = ?"),
-                                        arguments: [handle.value]) {
-      rows[record["product"], default: JSON.Object()][record["key"]] = try Blob.json(record["value"])
+    let read = { (sql: String, arguments: StatementArguments) throws in
+      for record in try GRDB.Row.fetchAll(db.cachedStatement(sql: "SELECT product, key, value FROM device_row WHERE \(sql)"), arguments: arguments) {
+        rows[record["product"], default: JSON.Object()][record["key"]] = try Blob.json(record["value"])
+      }
     }
-    decodedDeviceRows.hold(rows, as: handle)
-    return rows
+    guard !selection.all else {
+      try read("replica = ?", [handle.value])
+      return DeviceRows(rows)
+    }
+
+    for key in selection.keys.sorted() {
+      try read("replica = ? AND product = ? AND key = ?", [handle.value, key.product, key.key])
+    }
+    for prefix in selection.prefixes.sorted() {
+      try read("replica = ? AND product = ? AND key >= ? AND key < ?", [handle.value, prefix.product, prefix.key, prefix.key + "\u{10FFFF}"])
+    }
+    return DeviceRows(rows, covering: selection)
+  }
+
+  // The device rows of `replica` that `selection` names, for a reader that needs nothing else of it.
+  public func deviceRows(_ replica: String, _ selection: DeviceRowSelection) throws -> DeviceRows {
+    guard let handle = try handle(of: replica) else { throw StoreError.noReplica(replica) }
+    return try deviceRows(of: handle, selection)
   }
 
   // §2.5: an outbox entry or a notice of any replica on the device carries the gesture id, whose local ids are
@@ -698,22 +709,6 @@ public struct StoreTransaction {
       WHERE outbox.replica = ? AND outbox_touch.scope = ? AND outbox_touch.type = ? AND (? OR outbox.state <> 'held')
       """, arguments: [handle.value, scope.text, type, withHeld])
     return try ids.map { RecordKey(type, try RecordID(text: $0)) }.sorted()
-  }
-
-  // A row of `device/<product>`, found by its key's bytes as SQLite compares text.
-  public func deviceRow(_ replica: String, product: String, key: String) throws -> JSON? {
-    guard let handle = try handle(of: replica) else { throw StoreError.noReplica(replica) }
-    return try Data.fetchOne(db, sql: "SELECT value FROM device_row WHERE replica = ? AND product = ? AND key = ?",
-                             arguments: [handle.value, product, key]).map(Blob.json)
-  }
-
-  // The rows of `device/<product>` whose key begins with `prefix`: a range of the index, which ends where `prefix` is
-  // followed by U+10FFFF, the highest scalar there is.
-  public func deviceRows(_ replica: String, product: String, prefix: String) throws -> JSON.Object {
-    guard let handle = try handle(of: replica) else { throw StoreError.noReplica(replica) }
-    let rows = try GRDB.Row.fetchAll(db, sql: "SELECT key, value FROM device_row WHERE replica = ? AND product = ? AND key >= ? AND key < ?",
-                                     arguments: [handle.value, product, prefix, prefix + "\u{10FFFF}"])
-    return JSON.Object(uniqueKeysWithValues: try rows.map { ($0["key"], try Blob.json($0["value"])) })
   }
 
   func handle(of id: String) throws -> ReplicaHandle? {

@@ -183,7 +183,7 @@ struct StoreTests {
 
   // A planner that reads or writes a part of the replica its load left out fails its transaction with that part, whether
   // it goes on to plan a write or throws: nothing it planned is written, and the next transaction commits.
-  @Test(arguments: ["row", "view", "row write", "spent ids", "entries", "notices", "device rows", "journal"])
+  @Test(arguments: ["row", "view", "row write", "spent ids", "entries", "notices", "device row", "device rows", "journal"])
   func aPlannerReadingWhatItsLoadLeftOutFailsItsTransaction(_ read: String) throws {
     struct PlannerFault: Error {}
     let store = try Store.inMemory(registry: Self.probe)
@@ -193,7 +193,7 @@ struct StoreTests {
     let plan = { (shortRead: Bool, fault: Bool) throws -> Written<Void> in
       try store.write(.settle) { tx in
         var replica = try #require(try tx.replica("rp_1", reads: [Self.scope: RowSelection(keys: [RecordKey("card", "card0001")])],
-                                                  entries: EntrySelection(), deviceRows: false, journal: .unread))
+                                                  entries: EntrySelection(), journal: .unread))
         if shortRead {
           switch read {
           case "row": _ = replica.rows(Self.scope).row(unread)
@@ -202,7 +202,8 @@ struct StoreTests {
           case "spent ids": _ = replica.spentIDs(.tree("b_00000001"))
           case "entries": _ = replica.outbox
           case "notices": _ = replica.notices
-          case "device rows": _ = replica.deviceRows
+          case "device row": _ = replica.deviceRows.row(DeviceRowKey("probe", "rack"))
+          case "device rows": _ = replica.deviceRows.rows(of: "probe")
           default: _ = replica.journal
           }
         }
@@ -216,7 +217,7 @@ struct StoreTests {
     case "spent ids": .spentIds
     case "entries": .entries
     case "notices": .notices
-    case "device rows": .deviceRows
+    case "device row", "device rows": .deviceRows
     default: .journal
     }
     #expect(throws: StoreError.unloaded(part)) { try plan(true, false) }
@@ -224,7 +225,7 @@ struct StoreTests {
     #expect(try store.read { try $0.device(rows: true).json } == before)
     #expect(Store.failureKind(StoreError.unloaded(part)) == "unloaded")
     _ = try plan(false, false)
-    #expect(try store.read { try $0.device(rows: true).activeReplica.deviceRows } == ["probe": ["planned": "yes"]])
+    #expect(try store.read { try $0.device(rows: true).activeReplica.deviceRows.all } == ["probe": ["planned": "yes"]])
   }
 
   // A read that reads what its load left out fails as a write does, and the next read answers.
@@ -316,14 +317,50 @@ struct StoreTests {
     }
   }
 
+  // A command that no longer fits a request ends as it is numbered, and its product's result hook reads any device row
+  // there too. The plan that found its load short leaves nothing: one notice, no number given out, no tick of the clock.
+  @Test func aResultHookReadsAnyRowOfItsProductWhereNumberingEndsItsCommand() throws {
+    let hooks = DeviceHooks(commandResultWrites: { _, _, _, row in [DeviceWrite(key: "rack", value: ["after": row("rack") ?? .null])] })
+    try Self.inFreshDirectory { path in
+      let store = try Store(path: path, registry: Self.probe, deviceHooks: hooks)
+      _ = try store.write(.firstLaunch) { _ in Planned((), try Self.seed()) }
+      let predict = Gesture(changes: [], command: Command(name: "probe.predictDay", args: [:]), local: [DeviceWrite(key: "rack", value: 1)], gestureId: "predict")
+      _ = try store.commit(predict, in: Self.scope, instance: Self.at(5000), identities: try Self.none())
+      let committed = try store.read { try $0.device().activeReplica.meta }
+
+      let narrow = try Store(path: path, registry: Self.probe, limits: Limits(pushMaxBytes: 100), deviceHooks: hooks)
+      #expect(try narrow.number(at: 5010).value == nil)
+
+      let replica = try narrow.read { try $0.device(rows: true).activeReplica }
+      #expect(replica.meta == committed)
+      #expect(replica.notices.map { "\($0.id) \($0.code)" } == ["notice:predict/0 too-large"])
+      #expect(replica.deviceRows.all == ["probe": ["rack": ["after": 1]]])
+    }
+  }
+
+  // §7.7 write map step 1: an answer that moves an id is applied over every device row, any of which may name it.
+  @Test func anAnswerThatMovesAnIdMovesTheRowsThatNameItThoughItsLoadLeftThemOut() throws {
+    let hooks = DeviceHooks(renameKey: { _, key, _, from, to in key == "picture:\(from.description)" ? "picture:\(to.description)" : key })
+    let store = try Store.inMemory(registry: Self.probe, deviceHooks: hooks)
+    _ = try store.write(.firstLaunch) { _ in Planned((), try Self.seed()) }
+    let start = Gesture(changes: [], command: Command(name: "probe.start", args: ["id": "runmine1", "startedAt": 5000, "join": true]),
+                        predict: [.create("run", id: .given("runmine1"), ["startedAt": 5000])],
+                        local: [DeviceWrite(key: "picture:runmine1", value: ["lap": 1]), DeviceWrite(key: "rack", value: ["lap": 2])])
+    _ = try store.commit(start, in: Self.scope, instance: Self.at(5000), identities: try Self.none())
+    _ = try store.number(at: 5010)
+    let joined = try PushResult(json: ["n": 1, "s": "ok", "seq": 2, "write": [["t": "run", "id": "runtheir", "from": "runmine1", "born": "4000:0:srv"]]])
+    try Self.push(.results(ResultBatch(replica: "rp_1", results: [joined], lastN: 1, epoch: "ep-1", isLast: true)), at: 5020).run(store)
+    #expect(try store.read { try $0.device(rows: true).activeReplica.deviceRows.all } == ["probe": ["picture:runtheir": ["lap": 1], "rack": ["lap": 2]]])
+  }
+
   @Test(arguments: [false, true])
   func changedEpochSuccessesAndTheirProductWritesCommitTogetherAcrossSlices(committed: Bool) throws {
-    let callbacks: CommandResultDeviceWrites = { _, result, _, rows in
+    let hooks = DeviceHooks(commandResultWrites: { _, result, _, row in
       let status: JSON = if case .ok = result.verdict { "ok" } else { "refused" }
-      return [DeviceWrite(key: "rack", value: .array(((try? rows["rack"]?.asArray()) ?? []) + [status]))]
-    }
+      return [DeviceWrite(key: "rack", value: .array(((try? row("rack")?.asArray()) ?? []) + [status]))]
+    })
     try Self.inFreshDirectory { path in
-      let seed = try Store(path: path, registry: Self.probe, deviceHooks: DeviceHooks(commandResultWrites: callbacks))
+      let seed = try Store(path: path, registry: Self.probe, deviceHooks: hooks)
       _ = try seed.write(.firstLaunch) { _ in Planned((), try Self.seed()) }
       _ = try seed.commit(Gesture(changes: (1...2).map { .put("day", RecordID("2026-09-0\($0)"), present: true, ["score": JSON($0)]) }, gestureId: "days"),
         in: Self.scope, instance: Self.at(5000), identities: try Self.none())
@@ -342,13 +379,13 @@ struct StoreTests {
       let resultStep = steps.next(sizes: sizes)
       let first = try #require(resultStep)
       let point: CrashPoint = committed ? .afterCommit(.results) : .beforeCommit(.results)
-      let killing = try Store(path: path, registry: Self.probe, crashPoints: CrashPoints { if $0 == point { throw Killed() } }, deviceHooks: DeviceHooks(commandResultWrites: callbacks))
+      let killing = try Store(path: path, registry: Self.probe, crashPoints: CrashPoints { if $0 == point { throw Killed() } }, deviceHooks: hooks)
       let identities = { try QueuedIdentities(["ids": ["rp_2"], "actors": ["r_bbbbbbbbbbbb"]]) }
       var instance = Self.at(5020)
       #expect(throws: Killed.self) {
         try killing.apply(first, replica: "rp_1", instance: &instance, timing: .steady(send: 5010, recv: 5020), identities: identities())
       }
-      let reopened = try Store(path: path, registry: Self.probe, deviceHooks: DeviceHooks(commandResultWrites: callbacks))
+      let reopened = try Store(path: path, registry: Self.probe, deviceHooks: hooks)
       if !committed {
         #expect(try reopened.read { try $0.device(rows: true).json } == before)
         _ = try reopened.apply(first, replica: "rp_1", instance: &instance, timing: .steady(send: 5010, recv: 5020), identities: identities())
@@ -361,7 +398,7 @@ struct StoreTests {
         == ["days/0 acked ep-2", "days/1 ready -", "start/0 acked ep-2"])
       #expect((replica.id, replica.meta.serverEpoch, replica.meta.nextN, replica.meta.ackThrough) == ("rp_2", "ep-2", 1, 0))
       #expect(replica.cursors[Self.scope]?.cursor == nil)
-      #expect(replica.deviceRows["probe"]?["rack"] == ["ok"])
+      #expect(replica.deviceRows.row(DeviceRowKey("probe", "rack")) == ["ok"])
       #expect(replica.notices.isEmpty)
       #expect(replica.entry("start/0")?.writeTargets == [WriteTarget(key: RecordKey("run", "run00001"), from: "run00001", born: try Stamp("5020:0:srv"))])
       #expect(try reopened.number(at: 5030).value?.intents.map(\.gestureId) == ["days"])

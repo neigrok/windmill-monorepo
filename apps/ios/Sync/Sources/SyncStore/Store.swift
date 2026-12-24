@@ -120,6 +120,8 @@ public final class Store: Sendable {
     }
   }
 
+  // The device rows that hold unsaved work, for a load, and that work of a replica loaded with them.
+  public var pendingRows: DeviceRowSelection { planners.lifecycle.pendingRows }
   public func pendingWork(in replica: LoadedReplica) -> [String] { planners.lifecycle.pendingWork(in: replica) }
 
   // A connection setting as SQLite reports it.

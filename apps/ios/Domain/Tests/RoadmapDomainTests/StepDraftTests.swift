@@ -469,7 +469,7 @@ struct StepDraftTests {
     #expect(RoadmapEntry.renameDeviceKey("roadmap", minted, RoadmapEntry.type, "t_0000000000000001", "t_0000000000000002") == joined)
     let merged = RoadmapEntry.mergeDeviceRow("roadmap", joined, ["step0001": draft], ["step0002": draft])
     #expect(Set(try merged.asObject().members.map(\.key)) == ["step0001", "step0002"])
-    #expect(RoadmapEntry.pendingWork("roadmap", [minted: ["step0001": draft], "made:t_0000000000000001": [:]]) == [minted])
+    #expect([minted, "made:t_0000000000000001"].filter { RoadmapEntry.pendingWork.covers(DeviceRowKey("roadmap", $0)) } == [minted])
   }
 
   // Both seats of one phone hold a draft of one step: the account's changed its name and its note, the one typed signed out its

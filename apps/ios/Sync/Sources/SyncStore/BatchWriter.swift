@@ -9,22 +9,20 @@ import SyncReplica
 // the only writer of rows, so it keeps `set_ref` (ER-12) a function of `set_row`: every row it puts replaces its record's
 // ref rows, and every delete takes them along. Rows taken out of every view go with the row set that held them, which
 // the sweep deletes afterwards, a slice a transaction (§2.5 the writer). It keeps `outbox_touch`, `outbox_guard`,
-// `act_source` and the records of `act_preimage` functions of the entries and acts it writes. It writes for one transaction, whose decoded
-// entries and device rows it keeps true: each entry, and each replica's device rows, it writes are marked written there.
+// `act_source` and the records of `act_preimage` functions of the entries and acts it writes. It writes for one
+// transaction, whose decoded entries it keeps true: each entry it writes is marked written there.
 
 struct BatchWriter {
   let transaction: StoreTransaction
   let db: Database
   let registry: Registry
   let decodedEntries: Decoded<[UInt8], IndexedEntry>
-  let decodedDeviceRows: Decoded<ReplicaHandle, [String: JSON.Object]>
 
   init(_ tx: StoreTransaction) {
     transaction = tx
     db = tx.db
     registry = tx.registry
     decodedEntries = tx.decodedEntries
-    decodedDeviceRows = tx.decodedDeviceRows
   }
 
   func apply(_ batch: ReplicaBatch) throws {
@@ -42,12 +40,9 @@ struct BatchWriter {
         """, arguments: [meta.forkGuard, meta.pendingSignIn, try handles.of(active).value, registry.version])
     case .createReplica(let meta):
       try db.execute(sql: "INSERT INTO replica (id, state, account) VALUES (?, ?, ?)", arguments: [meta.replica, meta.state.rawValue, meta.account])
-      let handle = try handles.of(meta.replica)
-      decodedDeviceRows.wrote(handle)
-      try put(meta, handle: handle)
+      try put(meta, handle: try handles.of(meta.replica))
     case .deleteReplica(let id):
       let handle = try handles.of(id)
-      decodedDeviceRows.wrote(handle)
       try db.execute(sql: "UPDATE row_set SET role = NULL WHERE replica = ?", arguments: [handle.value])
       try db.execute(sql: "DELETE FROM replica WHERE handle = ?", arguments: [handle.value])
       handles.forget(id)
@@ -151,16 +146,13 @@ struct BatchWriter {
                          stored["detail"].map(Blob.of), Blob.of(content), (try? stored["at"]?.asInteger()) ?? 0,
                          (try? stored["dismissed"]?.asBool()) ?? false])
     case .putDeviceRow(let product, let key, let value):
-      decodedDeviceRows.wrote(replica)
       try db.execute(sql: """
         INSERT INTO device_row (replica, product, key, value) VALUES (?, ?, ?, ?)
         ON CONFLICT (replica, product, key) DO UPDATE SET value = excluded.value
         """, arguments: [replica.value, product, key, Blob.of(value)])
     case .deleteDeviceRow(let product, let key):
-      decodedDeviceRows.wrote(replica)
       try db.execute(sql: "DELETE FROM device_row WHERE replica = ? AND product = ? AND key = ?", arguments: [replica.value, product, key])
     case .deleteDeviceRows(let product):
-      decodedDeviceRows.wrote(replica)
       try db.execute(sql: "DELETE FROM device_row WHERE replica = ? AND product = ?", arguments: [replica.value, product])
     case .purgeCaches:
       try db.execute(sql: "UPDATE row_set SET role = NULL WHERE replica = ? AND role IS NOT NULL", arguments: [replica.value])

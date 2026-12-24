@@ -683,7 +683,7 @@ final class EngineCore: Sendable {
     let lifecycle = ReplicaLifecycle(registry: registry)
     let subscriptions = subscriptions()
     guard let loaded = try tx.replica(replica, reads: lifecycle.reads(of: subscriptions), entries: EntrySelection(projectionTargets: true),
-                                      deviceRows: false, journal: .unread) else {
+                                      journal: .unread) else {
       throw StoreError.noReplica(replica)
     }
     let subscribed = Set(try lifecycle.subscriptionSet(of: loaded, subscriptions))

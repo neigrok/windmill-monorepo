@@ -379,8 +379,7 @@ struct ReadersTests {
   }
 
   // A device row may hold a photo of some megabytes, and one that is no JSON fails whatever reads it here: a read of the
-  // scope, of its commands or of other device rows leaves it, and so do the views and the counts beside them. A commit's
-  // planner reads every device row, so it fails.
+  // scope, of its commands or of other device rows leaves it, and so do the views and the counts beside them.
   @Test @MainActor func aReadersLoadLeavesDeviceRowsUnread() async throws {
     let rig = try Rig(account: "A")
     let rows = [DeviceWrite(key: "rack", value: 1), DeviceWrite(key: "picture:photo001", value: 2)]
@@ -406,8 +405,52 @@ struct ReadersTests {
     await rig.engine.settle()
     #expect((ObservationTests.listed(cards), offers.offers.map(\.id), notices.notices.map(\.id), status.ready)
       == ("card0001 One, card0002 Two", ["held"], [], 2))
+  }
 
-    #expect(throws: CommitFailure.self) { try rig.commit(Gesture(changes: [Rig.card("card0003", "Three")])) }
+  // Beside such a row a commit, a push round whose answer the product writes another row for, an act that writes that one
+  // and its Undo, and a pull round do what they do without it.
+  @Test func aWriteLeavesTheDeviceRowsItDoesNotNameUnread() async throws {
+    let rig = try Rig(account: "A", deviceHooks: DeviceHooks(commandResultWrites: { _, _, _, _ in [DeviceWrite(key: "rack", value: "answered")] }))
+    let rack = { () throws -> JSON? in try rig.engine.read(Rig.scope) { try $0.device("rack") } }
+    try rig.commit(Gesture(changes: [], local: [DeviceWrite(key: "picture:photo001", value: 1)]))
+    try await rig.store.writer.write { db in try db.execute(sql: "UPDATE device_row SET value = x'7b'") }
+
+    try rig.commit(Gesture(changes: [Rig.card("card0001", "One")], local: [DeviceWrite(key: "rack", value: 1)]))
+    try rig.commit(Gesture(changes: [], command: Command(name: "probe.predictDay", args: [:])))
+    #expect(try rack() == 1)
+
+    rig.transport.willAnswerPush(200, Rig.ok(lastN: 2, [Rig.admitted(1, seq: 1), Rig.admitted(2, seq: 2)]))
+    _ = await rig.engine.sender.step()
+    #expect(try rack() == "answered")
+
+    let title = RestoreTarget(target: Target(RecordAddress(scope: Rig.scope, key: RecordKey("card", "card0001")), .field("title")))
+    let undo = ActUndo(segments: [ActUndo.Segment(index: 0, recipes: [.fields(restoreCommand: "probe.restore", targets: [title])])], local: ["rack"])
+    let act = try rig.engine.commitAct({ _ in (ActRequest(scopes: [Rig.scope], undo: undo), ()) }, segment: { _, _, _ in
+      Gesture(changes: [.update("card", "card0001", ["title": "Two"])], local: [DeviceWrite(key: "rack", value: 2)])
+    })
+    guard case .committed(let receipt)? = act.outcome else { throw RigError("the act did not commit") }
+    #expect(try rack() == 2)
+    _ = try rig.engine.requestInverse(receipt.gestureId)
+    #expect(try rack() == "answered")
+
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([try Rig.cardRow("card0001", "One", seq: 1)], seq: 2)]))
+    _ = await rig.engine.puller.step()
+    #expect(try rig.engine.read(Rig.scope) { try $0.firstPullComplete() })
+  }
+
+  // A sign-out's question, its finish and the count of what was kept read the device rows that hold work, and leave such a
+  // one too.
+  @Test func aSignOutLeavesTheDeviceRowsThatHoldNoWorkUnread() async throws {
+    let rig = try Rig(account: "A", deviceHooks: DeviceHooks(pendingWork: DeviceRowSelection(keys: [DeviceRowKey("probe", "rack")])))
+    rig.connectivity.set(online: false)
+    try rig.commit(Gesture(changes: [], local: [DeviceWrite(key: "rack", value: ["slot": 1]), DeviceWrite(key: "picture:photo001", value: 1)]))
+    try await rig.store.writer.write { db in try db.execute(sql: "UPDATE device_row SET value = x'7b' WHERE key = 'picture:photo001'") }
+
+    let session = try await rig.replicas.signOut()
+    #expect((session.pending, session.unsent) == (1, 1))
+    try await session.finish(.keep)
+
+    #expect(try rig.engine.dormantReplicas() == [DormantReplica(account: "A", ready: 0, sent: 0, pending: 1)])
   }
 
   // §2.4, §9.1: a key pattern matches printable ASCII only, so a device key with a look-alike of a letter is never

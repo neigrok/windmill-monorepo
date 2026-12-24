@@ -714,6 +714,72 @@ public struct RowSelection: Sendable, Hashable {
   }
 }
 
+// A replica's device rows by product as an Action loaded them: every row, or those a selection names. Reading a row, or a
+// set of rows, the load did not cover is a loader bug, which its replica's `UnloadedReads` records, as one of `Rows` is.
+public struct DeviceRows: Sendable {
+  private var loaded: [String: JSON.Object]
+  // What may be read: what the load read, and every row written since.
+  private var coverage: DeviceRowSelection
+  private var unloadedReads = UnloadedReads.outsideATransaction
+
+  public init(_ rows: [String: JSON.Object] = [:], covering coverage: DeviceRowSelection = .every) {
+    loaded = rows
+    self.coverage = coverage
+  }
+
+  var isWhole: Bool { coverage.all }
+
+  // Whether the load read the row under `key`, or found none there.
+  func covers(_ key: DeviceRowKey) -> Bool { coverage.covers(key) }
+
+  public func row(_ key: DeviceRowKey) -> JSON? {
+    unloadedReads.require(coverage.covers(key), .deviceRows, "\(key) was read but not loaded")
+    return loaded[key.product]?[key.key]
+  }
+
+  // Every row of `product`.
+  public func rows(of product: String) -> JSON.Object {
+    unloadedReads.require(coverage.covers(prefix: .every(of: product)), .deviceRows, "every device row of \(product) was read but not every one was loaded")
+    return loaded[product] ?? [:]
+  }
+
+  // The rows `selection` names, in their keys' order.
+  public func rows(_ selection: DeviceRowSelection) -> [(key: DeviceRowKey, value: JSON)] {
+    unloadedReads.require(coverage.covers(selection), .deviceRows, "\(selection) was read but not loaded")
+    return loaded.flatMap { product, rows in rows.members.map { (key: DeviceRowKey(product, $0.key), value: $0.value) } }
+      .filter { selection.covers($0.key) }.sorted { $0.key < $1.key }
+  }
+
+  // Every row, by product.
+  public var all: [String: JSON.Object] {
+    unloadedReads.require(coverage.all, .deviceRows, "every device row was read but not every one was loaded")
+    return loaded
+  }
+
+  // The same rows, their reads recorded by `unloadedReads`.
+  func reporting(to unloadedReads: UnloadedReads) -> DeviceRows {
+    var rows = self
+    rows.unloadedReads = unloadedReads
+    return rows
+  }
+
+  // A written row is known, present or absent, whatever the load covered.
+  mutating func put(_ value: JSON, at key: DeviceRowKey) {
+    loaded[key.product, default: JSON.Object()][key.key] = value
+    coverage.keys.insert(key)
+  }
+
+  mutating func remove(_ key: DeviceRowKey) {
+    loaded[key.product]?[key.key] = nil
+    coverage.keys.insert(key)
+  }
+
+  mutating func removeAll(of product: String) {
+    loaded[product] = nil
+    coverage.prefixes.insert(.every(of: product))
+  }
+}
+
 // What a planner reads of one replica's outbox, so its Action loads exactly that: every entry, or those its row reads touch and each field names.
 public struct EntrySelection: Sendable, Hashable {
   public var all: Bool
@@ -775,8 +841,10 @@ public enum JournalSelection: Sendable, Hashable {
   case answering(Set<RecordAddress>)
 }
 
-// A planner found its load short of what its decision reads (a numbering that walked past the ready entries it loaded,
-// or a refusal folding dependents a partial load left unread): the Action loads every entry and plans again.
+// A planner found its load short of what its decision reads (a numbering that walked past the ready entries it loaded, a
+// refusal folding dependents a partial load left unread, a write map that moved an id any device row may name, or a
+// product's result hook that asked for a device row): the Action loads every entry, and what else that decision may read,
+// and plans again.
 public struct LoadShort: Error, Hashable {
   public init() {}
 }

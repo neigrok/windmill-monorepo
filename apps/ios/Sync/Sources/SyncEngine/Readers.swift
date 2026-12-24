@@ -236,7 +236,8 @@ final class TransactionReader: CommitContext {
     try reading {
       guard isOpen else { throw TransactionReader.ended }
       guard let product = registry.product(of: scope) else { return nil }
-      return try tx.deviceRow(meta.replica, product: product, key: key)
+      let row = DeviceRowKey(product, key)
+      return try tx.deviceRows(meta.replica, DeviceRowSelection(keys: [row])).row(row)
     }
   }
 
@@ -302,14 +303,15 @@ final class TransactionReader: CommitContext {
     try reading {
       guard isOpen else { throw TransactionReader.ended }
       guard let product = registry.product(of: scope) else { return [:] }
-      return try tx.deviceRows(meta.replica, product: product, prefix: prefix)
+      let rows = DeviceRowSelection(prefixes: [DeviceRowKey(product, prefix)])
+      return JSON.Object(uniqueKeysWithValues: try tx.deviceRows(meta.replica, rows).rows(rows).map { ($0.key.key, $0.value) })
     }
   }
 
   func commands() throws -> [QueuedCommand] {
     try reading {
       guard isOpen else { throw TransactionReader.ended }
-      guard let replica = try tx.replica(meta.replica, entries: EntrySelection(scopes: [scope]), deviceRows: false, journal: .unread) else {
+      guard let replica = try tx.replica(meta.replica, entries: EntrySelection(scopes: [scope]), journal: .unread) else {
         throw StoreError.noReplica(meta.replica)
       }
       return replica.entries(in: scope).filter { $0.scope == scope }.compactMap { entry in
@@ -410,7 +412,7 @@ final class TransactionReader: CommitContext {
   // The rows `selection` names, with the entries that touch them, and nothing of the device rows or the journal.
   func load(_ selection: RowSelection) throws -> LoadedReplica {
     guard isOpen else { throw TransactionReader.ended }
-    guard let replica = try tx.replica(meta.replica, reads: [scope: selection], entries: EntrySelection(), deviceRows: false, journal: .unread) else {
+    guard let replica = try tx.replica(meta.replica, reads: [scope: selection], entries: EntrySelection(), journal: .unread) else {
       throw StoreError.noReplica(meta.replica)
     }
     return replica
