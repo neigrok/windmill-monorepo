@@ -8,10 +8,11 @@ extension XCUIElement {
     return XCTWaiter.wait(for: [shown], timeout: timeout) == .completed
   }
 
-  // Whether a field is empty; on iOS 18 its value is then its placeholder. Both come from one snapshot: each reading of an
-  // element holds the app, which on a slow Mac still has keys to take.
+  // Whether a field is empty: its snapshot then has no value, and on iOS 18 its placeholder for one. Both come from one
+  // snapshot: each reading of an element holds the app, which on a slow Mac still has keys to take.
   var holdsNothing: Bool {
-    guard let shot = try? snapshot(), let held = shot.value as? String else { return false }
+    guard let shot = try? snapshot() else { return false }
+    let held = shot.value as? String ?? ""
     return held.isEmpty || held == shot.placeholderValue
   }
 
