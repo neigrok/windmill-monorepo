@@ -68,8 +68,8 @@ implementation to check it against (§9.4).
 - **C-9 Cost is pinned.** Module size, load time, time per call and the time of a gesture in the largest
   scope have budgets with gates.
 - **C-10 The host schedules nothing.** What runs next, what is sent and when a timer fires are decisions.
-  Every outcome names them, and a host does what it is told and reports what it hears. One timer is a
-  host's own: the live socket's reconnect (§6).
+  Every outcome names them, and a host does what it is told and reports what it hears. Two things are a
+  host's own: the live socket's reconnect (§6) and how many rows a page's chunk takes (§3.7).
 
 ## §3 The boundary
 
@@ -107,7 +107,7 @@ A host makes five calls. They are named for where they run, because that is what
 | `Replica::new(registry, limits)` | once for each product's store, at open | the registry document, and the law's limits, which only a test shrinks, as the corpus's `limits` does | the replica, or the registry's refusal | The registry is parsed once (0.1–1.1 ms, Appendix T) and never changes while the store is open (engine.md §2.4). |
 | `mint(kind, entropy)` | anywhere | the kind of id and random bytes | a replica id, an actor, a fork guard or a gesture id | The alphabets and lengths of D-2 and D-3 stay in Rust, and the id still comes in as an argument (§3.3). |
 | `prepare(heard, instance)` | in the instance's queue, outside every transaction | what was heard from outside the store: an answer's status and body with the request it answers, a live frame, a failure, a timer, what the page saw | the new instance value and `next` | Parsing, checking and hashing an answer MUST NOT hold the writer (engine.md §2.5, which has each engine hash a chunk's rows before the chunk's transaction). |
-| `decide(call, slice)` | in the instance's queue, inside the writer's transaction (`schedule` in a read one, §3.7) | one request with its arguments, and the rows loaded for it | `Decided`, `Lacks`, `Refused` or `Corrupt` | One decision is one transaction: it reads and writes the same snapshot (engine.md §2.5). |
+| `decide(call, slice)` | in the instance's queue, inside the writer's transaction | one request with its arguments, and the rows loaded for it | `Decided`, `Lacks`, `Refused` or `Corrupt` | One decision is one transaction: it reads and writes the same snapshot (engine.md §2.5). |
 | `read(query, slice)` | inside a read transaction, or the writer's | one query, the instance if it asks after it (`freshness`, `pulledSinceStart`, `status`), and the rows loaded for it | the records, or `Lacks` | A read has no batch and answers no instance, so it needs neither the writer nor the queue, and cannot write. |
 
 Every call is synchronous, takes bytes and answers bytes, and holds no lock: a `Replica` has no method
@@ -126,7 +126,6 @@ written specification:
 | `ids`, `actors`, `forkGuards` | The replica ids, actors and fork guards the decision may take, in order. | `mint`, from the platform's CSPRNG. |
 | `draws` | Random bytes. A draw below an alphabet's length takes a byte by rejection, so a corpus draw, an index below that length, is the same byte. | The platform's CSPRNG: 64 bytes cover every ordinary call. |
 | `instance` | The engine instance's value (§4). | The host's own variable, in its queue's turn. |
-| `held` | How long the instance's last transaction held the writer, which sizes a page's next chunk (engine.md §2.5). | The monotonic clock. |
 | `answers` | The product's answers to the questions asked so far. | The product's hooks. |
 | `binding` | The active binding the request was made under (engine.md §7.12): the active replica's handle and its account. With it a decision names its keys before it has loaded a row. | What the host last published. |
 
@@ -248,9 +247,13 @@ decide(call) {
 - **Level by level.** An evaluation does not stop at the first thing it lacks. Its first `Lacks` names
   every selection the request itself names: the head, and for each change of a commit or each result of
   an answer its record, its entry and the search keys that find the rest. Each later one names everything the
-  rows loaded so far lead to. So a decision's rounds follow the depth of what it reads and never its
-  width: a commit of thirty updates takes the rounds of a commit of one, where stopping at the first missing
-  row takes 32. No step vector of the corpus needs more than four levels (Appendix T).
+  rows loaded so far lead to, and the standing of every writing among them (§6.1): joining an entry's two
+  records costs one round a decision, never one a level. So rounds follow the depth of what a decision reads
+  and never its width: a commit of thirty updates takes the rounds of a commit of one, where stopping at the
+  first missing row takes 32. By engine.md's steps a commit is decided in its second evaluation, or its third
+  or fourth where queued entries touch what it writes or an anchor's neighbours; an answer, whose entries the
+  sender names by key (§4), in its second, or by its fourth where it reaches other entries. The memory host
+  measures it (§9.3).
 - **Bounded by progress.** Every `Lacks` MUST name a selection or a question that the call and the slice
   do not already hold. One that does not is the replica's bug: the host aborts the transaction and
   reports it. The store and an answer are finite, so the loop ends. A decision that passes
@@ -323,31 +326,32 @@ The lists are closed enums. A request that is one corpus client step has that st
 | Runs in | Requests |
 |---|---|
 | `decide`, from a gesture | `commit`, `commitAct`, `release`, `releaseAll`, `releaseDue`, `undo`, `requestInverse`, `releaseReversibleAct`, `dismiss`, `subscribe`, `unsubscribe`, `reconcile`, `dropDeviceRows` |
-| `decide`, from the lifecycle | `engineStart`, `signIn`, `cancelSignIn`, `signOut`, `discardUnsent`, `reidentify`, `epochChange`, `cleanup` (rows a transaction took out of every view, engine.md §2.5), and the seven of the next table |
+| `decide`, from the lifecycle | `engineStart`, `signIn`, `cancelSignIn`, `signOut`, `discardUnsent`, `reidentify`, `epochChange`, `cleanup` (rows a transaction took out of every view, engine.md §2.5), and the six of the next table |
 | `decide`, for the sender and the puller | `push` and `pull`: each names the next request and answers its body, ready to send |
-| `decide`, steps a `next` names | a batch of push results, a hello heard, one chunk of a page, one settling slice, a frame, `releaseJoined`, `schedule` |
+| `decide`, steps a `next` names | a batch of push results, a hello heard, one chunk of a page with the rows it takes, one settling slice, a frame, `releaseJoined` |
 | `decide`, for the proof | `seedDevice`: a canonical device written through the batch, into an empty store only (§9) |
-| `read` | the queries of §3.6; `view` (drawn, stored), `notices`, `subscriptions`, `undoOffers`, `readInverseResult`, `anonCount`, `anonymousRecords`, `hasReplicaOf`, the sign-in questions and the sign-out counts, `freshness`, `pulledSinceStart`, `status`, `device` (the canonical device) |
-| `prepare` | a push, pull or hello answered (status and body), a live frame, the socket opened or closed, a transport failure with `liveHint`, a timer that fired, a step that did not commit, what another tab said (engine.md §7.8), and what the page saw: visible, online, leaving, restored, leader or not |
+| `read` | the queries of §3.6; `view` (drawn, stored), `notices`, `subscriptions`, `undoOffers`, `readInverseResult`, `anonCount`, `anonymousRecords`, `hasReplicaOf`, the sign-in questions and the sign-out counts, `freshness`, `pulledSinceStart`, `status`, `due`, `device` (the canonical device) |
+| `prepare` | a push, pull or hello answered (status and body), a live frame, the socket opened or closed, a transport failure with `liveHint`, a timer that fired, a step that did not commit, what another tab said (engine.md §7.8), what `due` answered, and what the page saw: visible, online, leaving, restored, leader or not |
 
-`schedule` reads the first hold and the sender's next entry, and its `next` arms the holds and names a `push`
-if one is due. It writes nothing, so it runs in a read transaction: it follows another tab's `changed`, and no
-tab takes the writer because another one wrote. `dismiss` takes one notice or several.
+A decision names its own wakes: a commit its hold's deadline; a release, a numbering and a batch of results
+the next hold and whether a push is due. What another tab wrote, a tab learns from `due`: a `read` of the first
+hold, the sender's next entry and `pushRetryAt`, made when a `changed` arrives. The host hands its answer to
+`prepare`, which only brings a wake forward: a stale answer wakes a tab early, and no tab takes the writer
+because another one wrote. A chunk takes the rows its request names, and the host sizes it from how long its
+last chunk held the writer: engine.md §2.5 leaves the count to the implementation.
+`dismiss` takes one notice or several.
 
-**Seven the corpus does not have.** The browser's engine makes them today. engine.md describes most of them
-in prose (its §7.5, §7.10 and §9.1), its §2.5 names little of the state they store, and the corpus has no
-step for any. Each gets its name, its stored form and its vectors in the law's own pull request, first in
-the build order, and none is built before that (L-5).
+**Six the browser's engine made alone.** engine.md §2.5 names each with its stored form and the corpus
+runs each: the law's own pull request, first in the build order (L-5). An account's closure is the shell's (§4).
 
-| What | State the browser's engine stores for it today |
+| What | Stored as |
 |---|---|
-| The session a read of the account found, and the end a store owes it | `DeviceMeta.session`, which engine.md §2.5 names |
-| A sign-out's phases: the begin and its flush, the decision, the finish | `DeviceMeta.signOut`, `authGeneration` |
+| The session a read of the account found, and the end a store owes it | `DeviceMeta.session`, `formerReplicas` |
+| A sign-out's phases: the begin and its flush, the decision, the finish | `DeviceMeta.signOut` |
 | Cancelling a sign-out | the same |
-| An account closure, recorded and cleared | `DeviceMeta.closingAccount` |
-| Device cleanup after a sign-out, and a clear the backend reported | `DeviceMeta.deviceCleanup`; `storeCleared`, which engine.md §2.5 names |
+| The cleanup a finished sign-out owes, and a clear the backend reported | `DeviceMeta.cleanupOwed`, `storeCleared` |
 | The instant before which a replica does not push again | `ReplicaMeta.pushRetryAt` |
-| The upgrade stop (engine.md §7.5) | `DeviceMeta.upgradeStops` |
+| The upgrade stop (engine.md §7.5) | `DeviceMeta.upgradeStop` |
 
 A request body leaves Rust as the bytes to send, and an answer's body enters Rust as the bytes received.
 The host adds the address, the headers and the credentials, and enforces the response bounds of engine.md
@@ -371,15 +375,16 @@ in-memory state; none of it is a copy of the store.
 | `binding` | the binding the value was made under | what `activeBinding()` answered | §7.12 |
 | `presence` | visible, online, reachable, leader, leaving, and whether another tab is visible: what the host last reported | `visible`, `online`, `unreachable`, the leadership and its `anyVisible()` | §7.4, §7.8 |
 | `open` | the trees this tab holds open, each with its holders, and those the other tabs hold | `openings`, `openScopes`, `peerScopes` | §7.8, §7.9 |
-| `sender` | whether a push is out, its backoff, the limit a too-large push set, the hello's retry | `sending`, `wait`, `pushLimit`, `helloRetryAt` | §7.4 |
-| `puller` | its backoff, the scopes to pull, those to pull alone, those in flight and the frames that wait for them, those pulled to their head since the start, the rows a chunk takes, whether the last pull was a batch | `pullWait`, `pullDirty`, `repullSolo`, `pullInFlight`, `deferredFrames`, `pulledWhole`, `pullChunk`, `batchPulledLast` | §7.5, §7.7, §7.9 |
+| `sender` | the local ids of the entries in the push that is out, its backoff, the limit a too-large push set, the hello's retry | `sending`, `wait`, `pushLimit`, `helloRetryAt` | §7.4 |
+| `puller` | its backoff, the scopes to pull, those to pull alone, those in flight and the frames that wait for them, those pulled to their head since the start, whether the last pull was a batch | `pullWait`, `pullDirty`, `repullSolo`, `pullInFlight`, `deferredFrames`, `pulledWhole`, `batchPulledLast` | §7.5, §7.7, §7.9 |
 | `gate` | a registry stop and its backoff | `registryGate.js` | §2.4 |
 | `live` | the scopes the open socket follows | `live.following` | §7.5 |
 | `doubts` | the doubts | `doubts` | §7.9 |
 | `pull_faults` | the joined-pull fault runs | `pullFaults` | §7.7 |
 
 What must survive a restart is a row and not a part: `pushRetryAt`, the upgrade stop and a sign-out's
-phase are stored (§3.7).
+phase are stored (§3.7). The replica stores what one of its decisions reads, or what must commit with one;
+everything else is the host's, an account's closure among it (§11).
 
 **One queue.** Everything that answers an instance value runs through one queue for each engine instance,
 `prepare` and `decide` alike. A turn takes the value as it stands, and the value its outcome answers is
@@ -390,14 +395,14 @@ answers no instance and does not queue.
 
 Turns are reordered and never overlap. What the page saw goes first, so no push is decided after the lock
 was lost, and on `pagehide` the leaving push goes ahead of a page's chunks. A gesture's decision goes ahead of
-the engine's own steps, as engine.md §2.5 asks of a commit that waits for the writer; after
-`GESTURES_AHEAD` (8) in a row one engine step takes its turn, so code that commits in a loop cannot stop
-the sync.
+the engine's own steps, as engine.md §2.5 asks of a commit that waits for the writer. So a burst of
+gestures holds the sync back for its own length and loses nothing: a stated limit.
 
 Two rules follow, and they make a wrong combination impossible instead of checked:
 
 1. **Memory is never an input.** A decision's inputs are its call and a slice loaded in its own transaction.
-   The one value that lives in memory enters as an argument. So no tab has a cached copy of the store that
+   The one value that lives in memory enters as an argument, and the sender's local ids in it say what an
+   answer loads first, never which entries it answers. So no tab has a cached copy of the store that
    could be stale, and Rust cannot be ahead of a transaction that aborts.
 2. **Views are output only.** What the host keeps for React is derived from `read` answers and feeds no
    decision and no product's function.
@@ -538,8 +543,8 @@ carries every key it will be looked for by:
 | A body | Carries a key for | Which finds |
 |---|---|---|
 | A confirmed record; an entry's writing, for each record it writes | the record's place: its type and its order field's value | the neighbours of an anchor (D-25) |
-| The same two | each record it refers to | who refers to a record |
-| An entry's writing | each record its deltas, predictions or guards name, or its command's arguments refer to | a record's overlay; the entries a receipt reaches or a refusal folds; by a range, what the queue touches of a scope or a type |
+| A confirmed record | its parent, which its `parent: true` reference names (engine.md §2.4) | a parent's children |
+| An entry's writing | each record its deltas, predictions or guards name or refer to, or its command's arguments refer to | a record's overlay and a parent's queued children; the entries a receipt reaches, a refusal folds or a write map renames; by a range, what the queue touches of a scope or a type |
 | An entry's standing | its state and commit order, and a held one's deadline | the sender's next entries, the holds due, the `sent` entries of a re-identify |
 | An entry's writing, a notice, a reversible act, an inverse request, a cancellation | each gesture id it holds, without the handle | whether a gesture id is taken on the device (engine.md §7.1) |
 | A reversible act | each record its preimages name | the preimages a receipt moves (engine.md §7.3) |
@@ -568,8 +573,9 @@ impl Batch {
    brought it back. So a record carries its keys visible or not, and the reader folds each candidate with the
    entries that touch it, and decides. Over the corpus the candidates held everything the law's walk of a
    whole scope finds, and the fold dropped one in nine (Appendix T).
-3. **A key has one source.** After the handle a confirmed record's keys name its *row set*, and an entry's the
-   scope it writes. The cursor's record names the scope's current row set, and a staging swap (engine.md §7.5) writes
+3. **A key has one source.** After the handle a confirmed record's keys name its *row set*, and those of an
+   entry's writing the scope it writes. Those of its standing name no scope: the sender reads the queue across
+   scopes. The cursor's record names the scope's current row set, and a staging swap (engine.md §7.5) writes
    that one record and nothing else. A reference into another scope is kept under the row set of the scope that
    holds it, and a reader asks each scope whose records can refer to its target.
 4. **A number is not a key.** Counting a range of 10,000 takes 35 ms in Chromium and 5–7 ms in WebKit, so
@@ -578,23 +584,21 @@ impl Batch {
    it replaces, to take its hash from the digest (engine.md §6.12), and moves the count with it. A staging set
    has its own of both until the swap. A cap (INV-8) is that count corrected by the records of the type that
    entries not held touch, each compared as confirmed and as folded.
+5. **A confirmed record is found by its key, its place and its parent.** The law walks no other reference of
+   one: dependents and the write map (D-10) walk what is queued or journaled. A write map reads the journal by
+   its range, since an act carries no key for the values it holds: a map is rare, and an answer is not.
 
 **An outbox entry is two records.** What a gesture wrote changes only when the law rewrites it; where it stands
 changes at each step.
 
-- Its *writing* is the intent, the predictions, the texts it was edited from and what the server accepted. Only
-  these rewrite it: a fold (a refusal's, an Undo's, a supersede's, a retire's), a write map, a restamp, a text
-  base the server does not hold, a receipt that moves a later write's stamps, a pull that covers a joined
-  prediction a later write carries (engine.md §7.7), an epoch change that binds a command's targets, the capture
-  command an act's Undo needs, an Undo's entry at its barrier or withdrawn at sign-in, and the entry's own
-  answer.
-- Its *standing* is its state, commit order, lineage, number and digest, its deadline, the seq and epoch of its
-  answer, and which of its scopes are covered. Numbering, the end of a hold, covering and a re-identify put
-  this record alone.
+- Its *writing* is what it wrote: the intent with its scope and gesture id, its stamp, the predictions, the
+  texts it was edited from, a command's bound targets and what the server accepted.
+- Its *standing* is where it is: its state, commit order, lineage, number and digest, its deadline, the seq
+  and epoch of its answer, which of its scopes are covered, and the entry whose notice it rides as an orphan.
 
-`OutboxEntry` alone makes either. One decision creates the pair and one deletes it, by the one range their keys
-share, and a half without the other is `Corrupt` (§8). A decision that found one half loads the other in its
-next round.
+`OutboxEntry` holds the two as private parts. Each of its methods changes one or both, and the batch puts the
+parts that changed: no decision chooses a half, or remembers which steps rewrite one. One decision creates the
+pair and one deletes it, by the one range their keys share, and a half without the other is `Corrupt` (§8).
 
 The canonical device (the corpus's `DeviceJson`) is the bodies, without search keys and counts, and with each
 entry's halves joined, so the corpus sees one entry.
@@ -706,13 +710,13 @@ prove the decisions and say nothing of a host's own code, which §9.6 to §9.9 p
 
 `sync_conformance`'s ledger keeps one standing for every corpus file (sync-server.md §12.1). For a file
 of client steps it keeps one for every vector, because a vector runs steps that different pull requests
-build. The corpus has 93 files:
+build. The corpus has 100 files:
 
 | Role | Files | Standing |
 |---|---|---|
 | all (30) | `constants.json`, `stamp/{order,codec}`, `hlc/{tick,observe}`, `jcs/values`, `join/{lww,ranked,fww,life,born,record}`, `derive/{slug,bounded}`, `identity/seeded`, `digest/{row,scope}`, `registry/{refusals,ids,references}`, `text/{tokens,script,diff3}` | Claimed once, by `sync_core`, which both halves link. Nothing new to claim. |
 | | `protocol/{hello,push,pull,live,join,skew,whole}.jsonl` | The server runner's today. The replica adds the client runner (§9.2). |
-| client (34) | `hlc/{offset,jump}`, `fracindex/{between,drop}`, `machine/{intent,replica}`, `view/{drawn,stored,declared}`, `commit/{acts,deltas,grouping,guards,ids,retire,supersede,throws}`, `hold/{release,undo}`, `undo/{journal,restore}`, `refusal/{base-unknown,fold,pull-faults,restamp,transport}`, `write/{map,references,scoped-predictions}`, `refs/traversal`, `lineage/{signin,signout,start}`, `pull/pages` | Claimed, every vector: `fracindex/*` by `sync_core`'s `order_key`, where the type lives; the rest by `sync_replica`. 24 of these files hold the 586 vectors of client steps, run by the client-step runner. |
+| client (41) | `hlc/{offset,jump}`, `fracindex/{between,drop}`, `machine/{intent,replica}`, `view/{drawn,stored,declared}`, `commit/{acts,deltas,grouping,guards,ids,retire,supersede,throws}`, `hold/{release,undo}`, `undo/{journal,restore}`, `refusal/{base-unknown,fold,pull-faults,restamp,transport,server-wait,upgrade,undecodable}`, `write/{map,references,scoped-predictions,push-answers}`, `refs/traversal`, `lineage/{signin,signout,start,signout-session,session,binding}`, `pull/pages` | Claimed, every vector: `fracindex/*` by `sync_core`'s `order_key`, where the type lives; the rest by `sync_replica`. 31 of these files hold the 664 vectors of client steps, run by the client-step runner. |
 | server (29) | `admit/*` (18), `identity/table`, `text/merge`, `envelope/{credentials,bodies,versions}`, `push/{serve,response-bound}`, `pull/{serve,hello}`, `live/death`, `machine/scope` | The server's. Not the replica's. |
 
 Each product's corpus runs with that product's registry and no product code. Roadmap's and journal's
@@ -737,13 +741,15 @@ engine.md §11.2's properties that are a client's, and the boundary's own:
 - a decision is deterministic: the same call and slice answer the same bytes;
 - a decision evaluated over a larger slice than it needs answers the same batch;
 - every body round-trips through its entity to the same bytes;
-- a batch applied to a store and read back is the device the corpus expects;
+- the device is read back from the stored bodies after every step, never from an entity in memory, so a part
+  of an entry that changed and was not put is a wrong device;
 - after every vector and every step of the fuzz, each question of §6.1 has one answer, found through the keys
-  and found by the law's walk of the whole scope: the neighbours of an anchor, who refers to a record, an
+  and found by the law's walk of the whole scope: the neighbours of an anchor, a parent's children, an
   entry's dependents, whether a gesture id is taken, the count under a cap;
-- an entry's writing keeps its bytes through every step but those §6.1 names;
+- a part of an entry whose bytes a step left alone is not put again;
 - a decision's rounds do not grow with its width: a commit of 1, 30 and 300 like changes takes the same
-  number of rounds, and so does an answer of 1, 64 and 500 like results;
+  number of rounds, and so does an answer of 1, 64 and 500 like results. The memory host counts each step's
+  rounds and prints the most for each kind of request (§3.5);
 - a product's function run again is given the same ids, and its act decides the same batch.
 
 ### §9.4 The JS reference as the oracle
@@ -763,7 +769,8 @@ engine.md §11.3's simulator, in Rust: several replicas, each an in-memory host 
 Rust server in memory, with its fault list and a floor for each listed event (corpus README, Replay coverage).
 A process death drops a host's instance value and whatever was not committed; a death between two chunks, two
 settling slices or two result batches falls out of `next`, where each is its own `decide`. Two instances over
-one store are two tabs. Any panic is a failure.
+one store are two tabs. Any panic is a failure. It is the first runner of engine.md §11.2's property 9, since
+its hosts load by rounds.
 
 ### §9.6 The web's loop
 
@@ -782,8 +789,8 @@ Chromium and WebKit.
 - One tab killed in the middle of a transaction, between two rounds and again after its writes were
   placed: the other tab finds the store as it was, and goes on.
 - A trap in the middle of a transaction: aborted, the module replaced, the next call answered.
-- A lost lock heard behind a queued push: nothing is sent. A leaving push goes ahead of queued chunks, and
-  an engine step takes its turn among gestures that never stop.
+- A lost lock heard behind a queued push: nothing is sent. A leaving push goes ahead of queued chunks.
+- Another tab's `changed`: `due` arms the hold it finds and puts no wake back.
 - The store port alone: a range of keys and of search keys, with a limit, in both directions; a record with
   many search keys in one range; absent keys; a second put, which leaves no search key of the first; a delete
   of a key and of a range's first records.
@@ -838,8 +845,8 @@ real module is an estimate until step 9 of §12 builds it.
 | A gesture in the largest scope, from the call to `oncomplete`: a create among 10,000 nodes and 10,766 edges | 29 ms for the reference's commit alone, in memory; 124 ms at 4×; 60 ms in WebKit | 0.5 ms for six keys read and one written durably; 2.8 ms at 4× | **8 ms** median and **30 ms at 4×**; until the swap, never more than the JS engine's in the same run | A browser script on the built module with the product's own function, in Chromium and WebKit, in CI. |
 | A decision for one gesture (a commit of up to ten changes), Rust's time over all its rounds | Not measured apart from its transaction | 4–5 µs for each record that crosses | **200 µs** median | `sync_conformance`'s latencies, natively, and the Node script on the module. |
 | A pulled row: decode, hash, store | 5.5–6.6 µs a row to hash | 2.8–3.5 µs a row | **5 µs** a row; a chunk holds the writer within the writer rule (engine.md §2.5) | The same, and `benchmark-pull-chunks.mjs` on the swap. |
-| A first pull of the roadmap's largest scope, the store's work alone: 20,766 rows, 31,532 search keys | 0.70 s in Chromium, 0.90 s in WebKit | 1.02 s and 1.52 s | **Twice today's** in the same run | `benchmark-pull-chunks.mjs` on the built module, in both browsers. |
-| The same for gym's: 10,000 sets, 20,000 search keys | 0.33 s and 0.37 s | 0.51 s and 1.06 s | **Two and a half times today's** in the same run | The same. |
+| A first pull of the roadmap's largest scope, the store's work alone: 20,766 rows, 10,000 search keys | 0.70 s in Chromium, 0.90 s in WebKit | 1.02 s and 1.52 s with every reference keyed, 31,532 keys; not measured with places alone | **Twice today's** in the same run | `benchmark-pull-chunks.mjs` on the built module, in both browsers. |
+| The same for gym's: 10,000 sets, each with its session's key | 0.33 s and 0.37 s | 0.41 s and 0.56 s | **Twice today's** in the same run | The same. |
 | A view's record, from the store to an object | 3.5 µs: 62 ms to load the largest scope's 20,766 rows as objects and 11 ms to fold them | 7 µs: 97 ms to load them as bytes, 30 ms for Rust to parse them, 25 ms for `JSON.parse` | **10 µs** a record; a first read in slices of 16 ms or less | The same, and `benchmark-board.mjs` on the swap. |
 | The module's memory | — | Not measured | Pinned with the web's module, with `MODULE_MEMORY_MAX` (§4) | A first pull of the largest fixture. |
 
@@ -855,17 +862,18 @@ real module is an estimate until step 9 of §12 builds it.
   already makes those checks on every registry a build ships. But most are woven into the reader, so leaving
   them out needs a second form of a registry, trusted by the module: two forms of one fact, which waits for the
   gate to ask. `opt-level = "z"` is 5 % smaller and 30–60 % slower, and `wasm-opt -Oz` 1 % larger compressed.
-- **A product's function is inside the gesture's gate.** One that asks for every record of a type reads that
-  type's rows inside the transaction: 36 ms for 10,000 of gym's sets before Rust or the product has looked at
-  one. The gate runs each product's own functions, so such a read shows there and is the product's to narrow.
-- **Gym is over its line in WebKit,** at 2.8 times, so its lever is due before the swap: fewer keys for a set. A
-  set refers to its session and to its exercise, and the exercise's key has one reader, `hasStoredSessions`,
-  which goes on to read every set. With the session's key alone the pull takes 1.5 times today's. The registry
-  must say which references are searched, because the replica names no product (C-2).
-- **A receipt that reaches a wide later entry passes the writer rule.** In engine.md §2.5's own case, births
-  beside one Delete of all 5,000, each batch of answers that moves a stamp in the Delete puts its writing again
+- **A product's function is inside the gesture's gate.** One that looks for a record by a reference other
+  than its parent, or asks for every record of a type, reads that type's rows inside the transaction: 26–36 ms
+  to load 10,000 of gym's sets and 18–20 ms for Rust to parse them. The case to look at is the roadmap's edges
+  of a node: the largest tree holds 10,766, and an edge names no parent. The gate runs each product's own
+  functions, and step 9 says whether a further reference earns a key.
+- **Two decisions are as wide as what they move: a stated limit.** In engine.md §2.5's own case, births beside
+  one Delete of all 5,000, each batch of answers that moves a stamp in the Delete puts its writing again
   with 5,000 search keys. That holds the writer 0.8 s in WebKit and 48 ms in Chromium; the body alone, as today,
-  13 and 7 ms. The lever is a record of their own for those keys, since no stamp changes them.
+  13 and 7 ms. Its lever is a record of their own for those keys, since no stamp changes them. A sign-in that
+  brings signed-out work into the account's dormant replica (engine.md §7.10) puts every row of the signed-out
+  one again, under the other handle; its lever, moving the smaller replica, needs engine.md §7.12's leave.
+  Neither is built.
 - **A private window of Chromium does not keep the writer rule,** today or with search keys. There the
   database lives in memory: 159 of the pull's 302 chunks held the writer past `WRITER_SLICE_MS` (52 of 250 in
   today's form), and the pull takes 8.6 s for today's 3.0. On disk 1 chunk of 755 did. The law knows the case
@@ -890,7 +898,7 @@ One pull request, the last of §12. No compatibility is kept.
 **What changes in `web/`:**
 - `src/platform/sync/replica/` (new): the module's loader, the wrapper that owns it (§8), the two frame
   functions and `replica.d.ts`.
-- `store.js` becomes the store port of §6.1 and the loop of §3.5.
+- `store.js` becomes the store port of §6.1 and the loop of §3.5, and keeps its chunk sizer.
 - `engine.js` stops importing the reference and stops deciding. Each of its methods builds a request and
   runs the loop; its timers, page lifecycle and session handling report what they hear and do what
   `next` says.
@@ -908,6 +916,11 @@ transaction, and the write found by comparing it with what was loaded; the contr
 revision; the replay after a missing scope; `registryGate.js` and the engine's scheduling fields, whose state
 is the instance's; the overlay fold in `observation.js`.
 
+**The shell's note of a closure** leaves the shared store (§4), where it survived a killed page and every
+other tab read it in the transaction that opened its seat. The shell keeps both: the note is durable before
+the closure's first request, and a tab reads it before it opens a seat, since a tab opened while the closing
+tab is dead hears no message.
+
 **The stores on devices.** The store's version rises, and the new layout does not read the old one. At its
 first open the new build deletes the old object stores and pulls again. What the server holds comes back. Work
 not yet sent on that day is lost with the old store: every entry held, ready or sent without an answer, and
@@ -922,22 +935,23 @@ claimed and nothing is skipped in silence.
 
 | # | Pull request | Proves | After |
 |---|---|---|---|
-| 1 | **The law.** engine.md: L-1 to L-5. The corpus: a name, a stored form and vectors for each of §3.7's seven; an answer under a changed epoch with many hooked results; a vector for whatever L-3 and L-4 change. The reference implements them. | The corpus, on the reference. | — |
+| 1 | **The law.** engine.md: L-1 to L-5. The corpus: a name, a stored form and vectors for each of §3.7's six; an answer under a changed epoch with many hooked results; a vector for whatever L-3 and L-4 change. The reference implements them. | The corpus, on the reference. | — |
 | 2 | **Core moves.** The codes of engine.md §9.6 and `OrderKey::between` into `sync_core` (§5.2). | The server's suite, unchanged. `fracindex/*` claimed whole. | — |
 | 3 | **The replica's model and its door.** The entities of engine.md §2.5 and their stored forms, the slice, the batch and the search keys, the instance, the machines, the clock's offset and jump, the views, a notice's reading and `dismiss`, the subscription set, the door's codec, `seedDevice` and `device`, the in-memory host and the client-step runner, the ledger's client column. | `machine/{intent,replica}`, `hlc/{offset,jump}`, `view/{drawn,stored}`; §9.3's properties of bodies, slices and search keys. | 1, 2 |
-| 4 | **Commit, holds and Undo.** | 200 of the 586 step vectors; `refs/traversal`. | 3 |
-| 5 | **The lifecycle.** Engine start, sign-in, sign-out and its phases, the session, re-identify, epoch change, the fork guard. | 243. | 4 |
-| 6 | **The sender and recovery.** Numbering, results, the settling of what the cursor already covers, refusal, fold, the write map, restamp, the sender's part of the instance. | 405. | 5 |
-| 7 | **The puller and the live channel.** Pages, chunks, settling in slices, reset, frames, reconciling, doubts, the puller's part of the instance. | All 586; `refusal/pull-faults`. | 6 |
+| 4 | **Commit, holds and Undo.** | 203 of the 664 step vectors; `refs/traversal`. | 3 |
+| 5 | **The lifecycle.** Engine start, sign-in, sign-out and its phases, the session, re-identify, epoch change, the fork guard. | 284. | 4 |
+| 6 | **The sender and recovery.** Numbering, results, the settling of what the cursor already covers, refusal, fold, the write map, restamp, the sender's part of the instance. | 474. | 5 |
+| 7 | **The puller and the live channel.** Pages, chunks, settling in slices, reset, frames, reconciling, doubts, the puller's part of the instance. | All 664; `refusal/pull-faults`. | 6 |
 | 8 | **The whole replica.** The transcripts' client runner, the products' client files, the differential (§9.4), the replay fuzz (§9.5), the canary (§9.8), the latencies. | All seven transcripts, `roadmap` and `journal` `client.json`, a ledger with nothing pending. The replica implements the engine for its role. | 7 |
 | 9 | **The web's module.** `sync_replica_wasm`, its build, §9.9's checks and the store port with §9.6's proof. | The real size, load, memory and gesture against §10. Q-1 is asked here, with the figure. | 3; its gates need 8 |
 | 10 | **The web's suite off the engine's memory** (§9.7, step 1). In `web/` only, against today's engine. | The suite is green, reads and writes no engine memory and replaces no method. | — |
 | 11 | **The kit off the reference** (§6.3). In `web/` only, against today's engine. | No file outside `platform/sync` imports the reference; the kit's values claim their corpus files. No product's function reports from inside (§3.6). | — |
-| 12 | **The web on the replica** (§11), with engine.md §7.8's line on the store, which today says version 1 and one index, `type`. | The suite of step 10 with no assertion changed; the benchmarks side by side. | 8, 9, 10, 11 |
+| 12 | **The web on the replica** (§11), with engine.md §7.8's line on the store, which today says version 1 and one index, `type`, and with the shell's own note of a closure. | The suite of step 10 with no assertion changed; the benchmarks side by side. | 8, 9, 10, 11 |
 
 Steps 4 to 7 may be written side by side: each owns its files under `decisions/`, `recovery/`, `heard/`
 or `instance/`. A vector is claimed when everything it runs exists, and the order was checked by tracing the
-reference's functions through all 586: none runs one that a later step builds. Step 9 runs beside them once
+reference's functions through the 586 before the law's 78, which are placed by the steps they run: none
+runs one that a later step builds. Step 9 runs beside them once
 step 3 has the door. Steps 2, 10 and 11 are free of the rest, but each touches code another branch owns (the
 server's crate, `web/`), so each lands when that branch is quiet.
 
@@ -997,44 +1011,21 @@ Each beside its cleaner alternative. All exist today; this design removes them.
 
 ## §15 Open: the law, and the owner
 
-### What the law must settle
+### What the law settles
 
-This design works around none of these. Each is a change to engine.md with its corpus vectors, and
-together they are the first pull request of §12.
+This design works around none of these. Each is a rule of engine.md with its corpus vectors, written by the
+first pull request of §12.
 
-- **L-1 No Rust client.** engine.md §0 lists the clients as JS, Swift and Kotlin, and §11 gives the
-  client role to those three. The replica needs a place in both before it claims a vector.
-- **L-2 Nine corpus files have no role in engine.md §11.1's table:** `derive/bounded`, the three of
-  `registry/`, `push/response-bound`, `refs/traversal`, `refusal/pull-faults`, `write/references` and
-  `write/scoped-predictions`. The corpus README gives each a role, and §9.1 follows the README.
-- **L-3 Rules stated once for each engine.** With one replica each becomes one rule, or an argument a
-  host passes. Found so far:
-  - engine.md §7.1: "Browser storage may replay pure deterministic load", "Native prepare loads once",
-    and no decision or segment callback is replayed. Under §3.5 and §3.6 any host that loads
-    asynchronously evaluates a decision again, and runs a product's function again, over a larger slice,
-    and no identity is drawn twice, because ids ride in the call. The law needs one rule in their place:
-    a product's function is a function of what it is lent.
-  - engine.md §7.7 step 1: each client takes the device hooks once, as `DeviceHooks` on Swift and Kotlin
-    and "in the write's context" on the reference and the web. §3.6 asks them as questions on every
-    host.
-  - engine.md §7.4: a hook whose answer cannot be applied is reported "under its own static operation",
-    but "the Swift engine's hooks cannot throw; an answer it cannot apply fails the batch as malformed".
-    One replica needs one of the two. This design takes the first.
-  - engine.md §7.12: `activeBinding()` is defined three ways (a string read from the store in the
-    browser, a count in Swift, a seat key in Kotlin). This design takes the browser's for every host: the
-    handle and the account, read from the store. That holds only if a deleted replica's handle is never
-    given out again, and the law must say so: the Swift store gives a deleted replica's row to the next
-    one, which is why Swift counts instead.
-  - engine.md §2.5: `DeviceMeta.session` is "the browser engine's alone", and the browser keeps no
-    `pendingSignIn`. These stay a host's variants (§5.4), which the law should name as such.
-- **L-4 A stored row that does not decode.** The law says what an undecodable notice (§7.6), cursor
-  (§7.5) and receipt (§7.4) do, and is silent on every other table. §8 proposes two rules, by who else
-  holds the row. A confirmed row, a staged row and a spent id are the server's too: that scope is reset
-  and pulled again. An outbox entry, a meta row and a journal row exist nowhere else: nothing is written,
-  that store's engine stops and reports, and nothing is dropped.
-- **L-5 Requests the corpus does not run.** The seven of §3.7, with the state the browser's engine stores
-  for them, most of which engine.md §2.5 does not name. Each needs its name, its stored form and its
-  vectors before the replica builds it.
+- **L-1 The Rust client** has its place in engine.md §0 and §11: a host that runs the replica is a client
+  through it.
+- **L-2 Every corpus file has a role** in engine.md §11.1, and a runner names each file it does not run.
+- **L-3 One rule where each engine had its own.** A product's function is a function of what it is lent
+  (§7.1). Hooks are questions (§7.7), and one whose answer cannot be applied fails its batch alone (§7.4).
+  `activeBinding()` is the handle and the account, and a handle is never given to another replica (§7.12).
+  How a sign-in is remembered is a host's variant (§2.5).
+- **L-4 A stored row that does not decode** (§2.5). One the server holds too has its scope forgotten and
+  pulled again; one of the device's own stops that store's engine (§8).
+- **L-5 The six of §3.7** have their names, their stored forms and their vectors.
 
 ### What only the owner can answer
 
@@ -1150,7 +1141,8 @@ a transaction of its own took 0.3 ms at `strict` durability and 0.1 at `relaxed`
 **Search keys.** After every client step of 583 vectors the keys of §6.1 were composed from each body of the
 reference's device alone, and what they find was compared with the reference's walk of the whole scope. No
 place in an order (194), reference (1,842) or gesture id (9,655) was missing, and the fold dropped 264 of 2,300
-candidates. The count, corrected as §6.1 has it, was right all 24,801 times; adding up what each body
+candidates. The trial keyed every reference of a confirmed record; §6.1 keys its parent alone. The count,
+corrected as §6.1 has it, was right all 24,801 times; adding up what each body
 contributes by itself is wrong 215 times of 6,692, because an entry and the confirmed row of its record are one
 record. Of 1,194 dependents of an entry, 190 are found only by the range of their scope and 13 only by what a
 command's arguments refer to.
@@ -1178,7 +1170,7 @@ and 43 ms in Chromium and 2, 7 and 754 ms in WebKit, and the entry's own answer 
 standing alone took 0.5–1.5 and 1–2 ms at every width; as one record it would cost the commit again. Over the
 608 step vectors of the shared, roadmap and journal corpora the halves joined back to the entry in all 5,448
 states met. Of 1,434 changes to an entry, 907 left its writing alone, 604 of the 622 numberings among them;
-296 were its own answer, and 231 the rewrites §6.1 names. Beside a waiting entry of 5,000 records, 64 answers
+296 were its own answer, and 231 another step's. Beside a waiting entry of 5,000 records, 64 answers
 in one transaction took 6 ms in Chromium and 8 ms in WebKit; 48 and 807 ms with that entry's writing put
 again, 7 and 13 ms with its body alone.
 
@@ -1193,7 +1185,8 @@ signal, and the one test that failed gives its function no views at all. One unr
 `reportUnreadablePlans` report 12 times instead of once.
 
 **Rounds.** The JS reference ran the corpus's 586 step vectors with each confirmed row and spent id loaded
-when first read, and each step evaluated again from its start after every load. Every vector still answers what
+when first read, and each step evaluated again from its start after every load. The queue, the journal and
+the cursors were in memory whole. Every vector still answers what
 the corpus expects. Naming every row it met, no step takes more than four rounds of rows; ending at the first
 missing row, a commit takes up to nine, and one of 4, 8 and 30 updates takes 6, 10 and 32. With each call of a
 hook as a question of its own, an answer of 1, 8 and 64 results under a changed epoch takes 2, 9 and 65 rounds,
