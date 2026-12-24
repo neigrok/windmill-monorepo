@@ -954,8 +954,7 @@ struct TransactionsTests {
                            instance: Self.instance(5000 + Int64(index)), identities: try QueuedIdentities([:]))
     }
     struct Thrown: Error {}
-    try store.transaction(.commit) { db in
-      let tx = StoreTransaction(db: db, registry: Self.probe)
+    _ = try store.write(.commit) { tx in
       let releaseAt = { (localId: String) throws -> Int64 in try tx.replica("rp_1")!.entry(localId)!.releaseAt }
       let rewrite = { (localId: String, releaseAt: Int64) throws in
         var replica = try tx.replica("rp_1")!
@@ -997,6 +996,7 @@ struct TransactionsTests {
         return .rollback
       }
       #expect(try [releaseAt("g0/0"), releaseAt("g1/0")] == [9, second])
+      return Planned((), ReplicaBatch())
     }
   }
 
@@ -1009,8 +1009,7 @@ struct TransactionsTests {
     ]), registry: Self.probe)
     let taken = try Self.readsRecorded(by: store)
     struct Thrown: Error {}
-    let notes = try store.transaction(.commit) { db -> [JSON?] in
-      let tx = StoreTransaction(db: db, registry: Self.probe)
+    let notes = try store.write(.commit) { tx in
       let note = { () throws -> JSON? in try tx.replica("rp_1", entries: EntrySelection())!.deviceRows["probe"]?["note"] }
       let write = { (value: JSON?) throws in
         var replica = try tx.replica("rp_1", entries: EntrySelection())!
@@ -1053,8 +1052,8 @@ struct TransactionsTests {
         return .rollback
       }
       notes.append(try note())
-      return notes
-    }
+      return Planned(notes, ReplicaBatch())
+    }.value
     #expect(notes == [nil, nil, 1, 1, 2, 1, nil, 1, 3, 3, 5, 3])
     #expect(try store.read { tx in try tx.replica("rp_1")!.deviceRows["probe"]?["note"] } == 3)
     #expect(taken().filter { $0.hasPrefix("SELECT product, key, value FROM device_row") }.count == 11)
@@ -1070,16 +1069,15 @@ struct TransactionsTests {
     let days = (1...5).map { Change.put("day", RecordID("2026-09-0\($0)"), present: true, ["score": 1]) }
     _ = try store.commit(Gesture(changes: days, atomic: true, gestureId: "plant"), in: scope, instance: Self.instance(5000), identities: try QueuedIdentities([:]))
     let taken = try Self.readsRecorded(by: store)
-    let loaded = try store.transaction(.commit) { db -> [[String]] in
-      let tx = StoreTransaction(db: db, registry: Self.probe)
+    let loaded = try store.write(.commit) { tx in
       let load = { () throws -> LoadedReplica in try tx.replica("rp_1", reads: [scope: RowSelection(types: ["day"])], entries: EntrySelection())! }
       var read = try (0..<3).map { _ in try load().entriesTouchingReads.map(\.localId) }
       var replica = try load()
       replica.update(entry: "plant/0") { $0.releaseAt = 7 }
       try BatchWriter(tx).apply(replica.batch)
       read += try (0..<3).map { _ in try load().entriesTouchingReads.map(\.localId) }
-      return read
-    }
+      return Planned(read, ReplicaBatch())
+    }.value
     #expect(loaded == Array(repeating: ["plant/0"], count: 6))
     #expect(taken().filter { $0 == "SELECT * FROM outbox WHERE local_id IN ('plant/0')" }.count == 2)
   }

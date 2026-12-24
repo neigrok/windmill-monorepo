@@ -251,7 +251,7 @@ final class TransactionReader: CommitContext {
   func firstPullComplete() throws -> Bool {
     try reading {
       guard isOpen else { throw TransactionReader.ended }
-      return try core.firstPullComplete(tx, of: scope, in: meta.replica)
+      return try core.firstPulls(tx, of: [scope], in: meta.replica)[scope] == true
     }
   }
 
