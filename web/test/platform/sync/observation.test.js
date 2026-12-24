@@ -189,7 +189,10 @@ test('a product\'s notices are observed in every scope: a tree\'s scope-dead not
     assert.deepEqual(notices.getSnapshot().notices, await read());
 
     const dead = notices.getSnapshot().notices[0].id;
-    assert.equal(await engine.dismissNotice(dead), true);
+    const asked = [];
+    const kept = await engine.dismissNotices([dead], { scope: 'self/probe', when: ({ binding }) => { asked.push(binding); return false; } });
+    assert.deepEqual({ kept, asked, shown: shown().length }, { kept: false, asked: [engine.activeBinding()], shown: 1 });
+    assert.equal(await engine.dismissNotices(['notice:gone/0', dead]), true);
     assert.deepEqual(shown(), []);
 
     await engine.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0009', f: { title: 'Thirteen char' } }]);
@@ -204,7 +207,7 @@ test('a product\'s notices are observed in every scope: a tree\'s scope-dead not
     });
     await sync(env);
     const refused = notices.getSnapshot().notices.find((notice) => notice.code === 'invalid').id;
-    await engine.dismissNotice(refused);
+    await engine.dismissNotices([refused]);
     assert.deepEqual(shown(), []);
 
     await engine.commit('self/probe', [{ op: 'update', t: 'card', id: 'card0010', f: { title: 'Edited' } }]);
@@ -216,7 +219,7 @@ test('a product\'s notices are observed in every scope: a tree\'s scope-dead not
 
     notices.release();
     const released = told;
-    await engine.dismissNotice(refused);
+    await engine.dismissNotices([refused]);
     assert.equal(told, released, 'a released hold is told nothing');
     assert.deepEqual(engine.observeNotices('probe').getSnapshot().notices, []);
     assert.deepEqual(env.failures, []);

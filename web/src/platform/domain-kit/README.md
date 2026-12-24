@@ -105,8 +105,8 @@ device row its act's Undo takes back and its Redo writes again (engine §7.3 Dev
 product slot's plan writes its own device rows in place of those. Only the runner makes a handle. `runner.dismissNotices(scope, ids, when)`
 dismisses several notices in one write while `when` holds over the scope's `ScopeMetadata` (its views without
 their records: device rows, replica, commands) as that write reads it, so a rule that keeps a notice speaking
-cannot be overtaken between its reading and the dismissal; `EngineReplica` reads it with
-`engine.readMetadata(scope, replica)` inside the engine's `write`. The port method is the web kit's alone.
+cannot be overtaken between its reading and the dismissal; `EngineReplica` asks it of `engine.dismissNotices(ids, { scope, when })`.
+The port method is the web kit's alone.
 `runAct(act, {binding})` and `runComposed(parts, {binding})` hand `commitAct` the `engine.activeBinding()` a
 product planned the act under, so a sign-in or a sign-out in between rejects the run with the engine's
 `ReplicaChanged` and writes nothing; without one, the engine pins every run to the binding standing when it reaches the

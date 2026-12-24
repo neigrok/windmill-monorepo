@@ -1,17 +1,6 @@
 // Whose data this document holds in its memory, beside the stores: what a product keeps there (`routes.session`) stands only
 // while the scope is ready for the owner it was kept under.
 
-// Who holds `engine`'s store once no account change is under way in it: an account, or the anonymous person at the
-// device; null while it is closed, restoring, or between accounts.
-export function settledOwner(engine) {
-  if (!engine || engine.closed || engine.restoring || engine.signingOut) return null;
-  const meta = engine.device?.meta;
-  if (!meta || meta.signOut || meta.deviceCleanup || meta.session?.state === 'owed' || meta.closingAccount) return null;
-  const replica = engine.device.activeReplica?.meta;
-  if (!replica || !['anon', 'bound'].includes(replica.state)) return null;
-  return replica.state === 'bound' ? { kind: 'account', id: replica.account } : { kind: 'anonymous' };
-}
-
 export class DocumentDataScope {
   constructor({ invalidate = () => {}, report = () => {} } = {}) {
     this.snapshot = Object.freeze({ epoch: 0, phase: 'pending', owner: null });
@@ -50,7 +39,7 @@ export class DocumentDataScope {
   // The document's data is ready for the owner every replica's engine (`engines`) holds once each has settled and they all
   // name the same one: an account's replica bound, or the anon replica.
   reconcile(engines, ticket = this.ticket) {
-    const owners = engines.map((engine) => settledOwner(engine));
+    const owners = engines.map((engine) => (engine && !engine.restoring ? engine.settledHolder() : null));
     if (!owners.length || owners.includes(null)) return false;
     const [owner] = owners;
     if (!owners.every((each) => this.sameOwner(each, owner))) return false;

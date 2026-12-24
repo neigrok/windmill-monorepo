@@ -15,12 +15,11 @@ test('the corpus reads the replica for its own account, and makes no REST reques
     { t: 'page', id: '2026-08-02', x: { body: 'slept badly' }, f: { energy: [1], source: ['spoken'] } },
   ], notices: [], loaded: true, firstPullComplete: true };
   snapshot.stored = snapshot.drawn;
-  const engine = { registry, now: () => Date.parse('2026-08-05T12:00:00Z'), activeReplica: () => 'replica', activeBinding: () => 'binding',
+  const engine = { registry, activeReplica: () => 'replica', activeBinding: () => 'binding',
     readMetadata: () => ({ devices: {}, confirmed: new Map(), firstPullComplete: snapshot.firstPullComplete,
       commands: [], actor: 'writer', isAnonymous: false, checkpoint: { epoch: null, cleanSeq: null } }),
-    observe: () => ({ getSnapshot: () => snapshot, release() {} }), device: { activeReplica: {
-    meta: { state: 'bound', account: 'A', serverOffsetMs: 0 }, confirmedRow: () => null,
-  } } };
+    observe: () => ({ getSnapshot: () => snapshot, release() {} }), getSnapshot: () => ({ state: 'bound', account: 'A' }),
+    physNow: () => Date.parse('2026-08-05T12:00:00Z') };
   const journal = heldReplicas(engine).of('journal');
   t.mock.method(globalThis, 'fetch', () => assert.fail('local pages used REST'));
 

@@ -312,8 +312,9 @@ yes or no. They run in the host, inside the writer's transaction, before the one
 
 - **Their reads are `read`.** The host lends the function readers, and each is a query over the
   transaction's slice. They are what the web's kit reads today through its `Views` and the engine's
-  `readMetadata`: a record by type and id, as drawn, stored or confirmed (with its `seq`, `rc` and `ru`); the
-  visible records of a type; the records that refer to one; whether a type has room under its cap (INV-8);
+  `readMetadata`: a record by type and id, as drawn, stored or confirmed (with its `seq`, `rc` and `ru`, and the
+  `rev` of each text); the visible records of a type; the records that refer to one; whether a type has room
+  under its cap (INV-8);
   where an anchor puts a record (D-25); a spent id's `born` and `seq`; the product's device rows of a kind;
   the scope's queued commands and the unsent gestures that write a record; whether its first pull is complete,
   its checkpoint and its freshness. Every answer's head carries the replica's id, the binding, the actor,
@@ -357,7 +358,7 @@ The lists are closed enums. A request that is one corpus client step has that st
 | `decide`, for the sender and the puller | `push` and `pull`: each names the next request and answers its body, ready to send |
 | `decide`, steps a `next` names | a batch of push results, a hello heard, one chunk of a page with the rows it takes, one settling slice, a frame, `releaseJoined` |
 | `decide`, for the proof | `seedDevice`: a canonical device written through the batch, into an empty store only (§9) |
-| `read` | the queries of §3.6; `view` (drawn, stored), `notices`, `subscriptions`, `undoOffers`, `readInverseResult`, `anonCount`, `anonymousRecords`, `countedWrites`, the sign-in questions and the sign-out counts, `freshness`, `pulledSinceStart`, `status`, `due`, `device` (the canonical device) |
+| `read` | the queries of §3.6; `view` (drawn, stored), `notices`, `subscriptions`, `undoOffers`, `readInverseResult`, `anonCount`, `anonymousRecords`, `countedWrites`, the sign-in questions and the sign-out counts, `freshness`, `pulledSinceStart`, `settledHolder`, `sessionAccount`, `cleanupOwed`, `status`, `due`, `device` (the canonical device) |
 | `prepare` | a push, pull or hello answered (status and body), a live frame, the socket opened or closed, a transport failure with `liveHint`, a timer that fired, a step that did not commit, what another tab said (engine.md §7.8), what `due` answered, and what the page or the app saw: visible, online, leaving, restored, leader or not |
 
 A decision names its own wakes: a commit its hold's deadline; a release, a numbering and a batch of results
@@ -367,6 +368,11 @@ hold, the sender's next entry and `pushRetryAt`, made when a `changed` arrives. 
 because another one wrote. A chunk takes the rows its request names, and the host sizes it from how long its
 last chunk held the writer: engine.md §2.5 leaves the count to the implementation.
 `dismiss` takes one notice or several.
+
+`settledHolder` answers whose the store is once no account change is under way in it: an account, the anonymous
+person, or nobody yet. The shell reads its own note of a closure beside it (§11). `sessionAccount` answers the
+account of the session the browser still holds. Whether the tab a sign-out's row names still lives stays the
+host's question, which it asks of Web Locks.
 
 **What a store owes.** `due` also answers two things for a host that must know them without the writer: whether
 anything stands held, ready, or sent without an answer in the replica that may send now, by three limited ranges
@@ -1112,7 +1118,7 @@ claimed and nothing is skipped in silence.
 | 9 | **The web's module.** `sync_replica_wasm`, its build, §9.9's checks and the store port with §9.6's proof. The port keeps every record under the bytes Rust composed, as binary keys, and its IndexedDB version rises with the layout and with the registry (§6.1). | The real size, load, memory and gesture against §10, the first pull with binary keys among them. Q-1 is asked here, with the figure. A tab of an older registry is closed by `versionchange` and never writes keys beside a newer one's. | 3c; its gates need 8 |
 | 10 | **The web's suite off the engine's memory** (§9.7, step 1). In `web/` only, against today's engine. | The suite is green, reads and writes no engine memory and replaces no method. | — |
 | 11 | **The kit off the reference** (§6.3). In `web/` only, against today's engine. | No file outside `platform/sync` imports the reference; the kit's values claim their corpus files. No product's function reports from inside (§3.6). | — |
-| 11a | **The raw engine out of the web's other tests.** 46 test files outside `test/platform/sync` and 5 hosts beside them reach today's engine: 33 of the 51 open one, and the rest take the suite's fakes or its sign-in. They hold it by its face, and `leading` and the write in `signIn.js`, which stand for them alone, go. The three tools that import the fakes move with them: `tools/local-stack/roadmapBrowser.mjs`, `services/roadmap/tools/web-sync.mjs` and `web/scripts/benchmark-pull-chunks.mjs`. | No file under `web/test` but `face.js` and `mechanisms.test.js` opens an engine itself. | 10, 11 |
+| 11a | **The raw engine out of the web's other tests.** 46 test files outside `test/platform/sync` and 5 hosts beside them reach today's engine: 33 of the 51 open one, and the rest take the suite's fakes or its sign-in. The app comes first: `web/src` outside the engine's own files asks it by a name that says what is asked (§3.7) and reads none of its memory. The tests then hold it by its face, and `leading` and the write in `signIn.js`, which stand for them alone, go. The three tools that import the fakes move with them: `tools/local-stack/roadmapBrowser.mjs`, `services/roadmap/tools/web-sync.mjs` and `web/scripts/benchmark-pull-chunks.mjs`. | No file under `web/test` but `face.js` and `mechanisms.test.js` opens an engine itself, and none of `web/src` but the engine's own files reads its memory. | 10, 11 |
 | 12 | **The web on the replica** (§11), with engine.md §7.8's line on the store, which today says version 1 and one index, `type`, its sentence that the registry version keys no name, which the store's version now follows (§6.1), and with the shell's own note of a closure. A tab finishes only the sign-out it began (engine.md §7.10). Today's engine refuses a finish only while the tab has not heard of the other tab's sign-out, which is all the suite pins; the tab that has heard joins it here. | The suite of step 10 with no assertion changed; the benchmarks side by side. | 8, 9, 10, 11a |
 
 Steps 4 to 7 may be written side by side: each owns its files under `decisions/`, `recovery/`, `heard/`

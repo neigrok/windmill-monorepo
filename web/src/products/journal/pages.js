@@ -47,7 +47,7 @@ export function journalRoom(engine, snapshot = engine.observe(SCOPE).getSnapshot
 // over the refused one draws its words until the account's page comes; the account never had them, so what is typed next is not
 // typed over them.
 export function pagesOf(engine, snapshot = engine.observe(SCOPE).getSnapshot()) {
-  const replica = engine.device.activeReplica;
+  const { confirmed } = engine.readMetadata(SCOPE);
   const pages = new Map(journalRoom(engine, snapshot).pages
     .map(({ day, document }) => [day.text, { day: day.text, document, typedOver: document, refusals: [] }]));
 
@@ -55,8 +55,9 @@ export function pagesOf(engine, snapshot = engine.observe(SCOPE).getSnapshot()) 
     const refused = dismissed ? undefined : content.d?.find((change) => change.t === 'page');
     if (refused === undefined) continue;
     const page = pages.get(refused.id) ?? emptyPage(refused.id);
-    const confirmed = replica.confirmedRow(SCOPE, 'page', refused.id)?.x?.body;
-    const edit = PageEdit.refused(refused, confirmed, page.document);
+    const accounts = confirmed.get(recordKey('page', refused.id));
+    const words = accounts?.x?.body === undefined ? undefined : { text: accounts.x.body, rev: accounts.rev.body };
+    const edit = PageEdit.refused(refused, words, page.document);
     pages.set(refused.id, { ...page, document: edit.joinedTo(page.document), typedOver: edit.removedFrom(page.typedOver),
       refusals: [...page.refusals, id] });
   }
@@ -111,8 +112,7 @@ export async function retireInvitation(engine, field, binding = engine.activeBin
 export function corpus(session, { account = null } = {}) {
   const { engine } = session;
   if (!engine || !session.getSnapshot().ready) return [];
-  const meta = engine.device.activeReplica.meta;
-  if ((account ?? null) !== (meta.state === 'bound' ? meta.account : null)) return [];
+  if (account !== session.boundAccount()) return [];
   return writtenPages(pagesOf(engine, engine.observe(SCOPE).getSnapshot()));
 }
 

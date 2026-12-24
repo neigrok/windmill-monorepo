@@ -463,7 +463,7 @@ test('a stored notice that does not decode hides only itself, stays as stored an
       { product: [kept], tree: [kept], reports: [] });
     await engine.commit('self/probe', card());
     await engine.commit('self/probe', card('card0002'));
-    assert.equal(await engine.dismissNotice('notice:g2/0'), false);
+    assert.equal(await engine.dismissNotices(['notice:g2/0']), false);
     assert.deepEqual({ stored: (await env.device()).activeReplica.notices, reports },
       { stored, reports: [['storage', { reads_failed: '3', rails: 'test' }]] });
   } finally { engine.close(); }
@@ -570,7 +570,7 @@ test('dismissing a notice the active replica does not hold answers false, change
   const env = environment(), engine = await open(env);
   const before = (await env.device()).toJSON();
   const { revision } = engine.getSnapshot();
-  assert.equal(await engine.dismissNotice('notice:gone/0'), false);
+  assert.equal(await engine.dismissNotices(['notice:gone/0']), false);
   assert.deepEqual({ device: (await env.device()).toJSON(), revision: engine.getSnapshot().revision, failures: env.failures },
     { device: before, revision, failures: [] });
   engine.close();
@@ -782,7 +782,8 @@ test('undo offers are the held gestures, each with its own deadline and records,
   const first = await engine.commit('self/probe', card('card0001'), { hold: true });
   await env.pass(4000);
   const second = await engine.commit('self/probe', card('card0002'), { hold: true });
-  await engine.commit('self/probe', card('card0003'));
+  const third = await engine.commit('self/probe', card('card0003'));
+  assert.deepEqual([first, second, third].map(({ releaseAt }) => releaseAt), [1000 + 9000, 5000 + 9000, null]);
   const { activeReplica } = await env.device();
   const gesture = (result) => activeReplica.entry(result.localIds[0]).gestureId;
   assert.deepEqual(observation.getSnapshot().undoOffers, [
@@ -2075,11 +2076,79 @@ test('the session owner\'s records ride the engine\'s calls: a device cleanup cl
 
   await engine.finishSignOut({ choice: 'keep', deviceCleanup: true });
   const { cleanupOwed: owed } = (await env.device()).meta;
-  await engine.clearDeviceCleanup({ previous: owed.account, generation: Number(owed.token) - 1 });
+  await engine.clearDeviceCleanup({ account: owed.account, token: String(Number(owed.token) - 1) });
   assert.deepEqual((await env.device()).meta.cleanupOwed, owed);
-  await engine.clearDeviceCleanup({ previous: owed.account, generation: Number(owed.token) });
+  await engine.clearDeviceCleanup(owed);
   assert.deepEqual({ account: owed.account, left: (await env.device()).meta.cleanupOwed }, { account: 'A', left: undefined });
   engine.close();
+});
+
+test('a store names its holder while no account change is under way in it, and nobody while a closure, a sign-out, its cleanup or a session\'s end stands, or once it is closed', async () => {
+  const env = environment();
+  const engine = await open(env);
+  const holders = { fresh: engine.settledHolder() };
+  env.transport.account = 'A';
+  await signIn(engine, 'A');
+  holders.signedIn = engine.settledHolder();
+  assert.equal(engine.sessionAccount(), 'A');
+  await engine.hearSession(null);
+  assert.equal(engine.getSnapshot().authPaused, true);
+  holders.lapsed = engine.settledHolder();
+
+  await engine.recordAccountClosure('A', 'session-1');
+  holders.closing = engine.settledHolder();
+  assert.deepEqual(engine.accountClosure(), { account: 'A', sessionId: 'session-1' });
+  await engine.clearAccountClosure('session-1');
+
+  await env.passUntil(engine.beginSignOut());
+  holders.asked = engine.settledHolder();
+  await engine.cancelSignOut();
+  holders.cancelled = engine.settledHolder();
+
+  await engine.finishSignOut({ choice: 'keep', deviceCleanup: true });
+  await engine.endOwedSession();
+  holders.uncleaned = engine.settledHolder();
+  await engine.clearDeviceCleanup(engine.cleanupOwed());
+  holders.signedOut = engine.settledHolder();
+
+  await engine.hearSession({ id: 'ses_second', account: 'B', pushedReplica: null });
+  await engine.cancelSignIn('ses_second');
+  holders.endOwed = engine.settledHolder();
+  await engine.endOwedSession();
+  holders.ended = engine.settledHolder();
+  engine.close();
+  holders.closed = engine.settledHolder();
+
+  assert.deepEqual(holders, {
+    fresh: { kind: 'anonymous' }, signedIn: { kind: 'account', id: 'A' }, lapsed: { kind: 'account', id: 'A' }, closing: null, asked: null,
+    cancelled: { kind: 'account', id: 'A' }, uncleaned: null, signedOut: { kind: 'anonymous' }, endOwed: null, ended: { kind: 'anonymous' }, closed: null,
+  });
+  assert.deepEqual([engine.sessionAccount(), engine.accountClosure(), engine.cleanupOwed()], [null, null, null]);
+});
+
+test('a sign-out that stands is held here in the tab that began it and elsewhere in another, and by nobody once it is cancelled or its tab is gone', async () => {
+  const env = environment();
+  const owner = await openAsA(env);
+  const other = await openEngine(env.tab().options);
+  await other.start();
+  await env.pass();
+  const holders = async () => [await owner.signOutHolder(), await other.signOutHolder()];
+  assert.deepEqual(await holders(), [null, null]);
+
+  await env.passUntil(owner.beginSignOut());
+  await env.pass();
+  assert.deepEqual(await holders(), ['here', 'elsewhere']);
+
+  await owner.cancelSignOut();
+  await env.pass();
+  assert.deepEqual(await holders(), [null, null]);
+
+  await env.passUntil(owner.beginSignOut());
+  await env.pass();
+  owner.close();
+  await env.pass();
+  assert.equal(await other.signOutHolder(), null);
+  other.close();
 });
 
 test('a bound replica pauses while the browser holds another account\'s session, or none, and resumes with one of its own; an unknown answer changes nothing', async () => {

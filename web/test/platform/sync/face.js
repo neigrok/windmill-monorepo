@@ -2,16 +2,14 @@ import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
 
 // What the app asks of an engine: `web/src` outside `platform/sync`, and the session and the React hooks that hold an
 // engine for it. boundaries.test.js holds this list to the source.
-export const asked = ['activeBinding', 'anonymousRecords', 'answered', 'askSignIn', 'beginSignOut', 'cancelSignIn', 'cancelSignOut',
-  'clearAccountClosure', 'clearDeviceCleanup', 'close', 'closed', 'commit', 'commitAct', 'countedWrites', 'dismissNotice', 'dropDeviceRows',
-  'endOwedSession', 'finishSignOut', 'freshness', 'getSnapshot', 'hearSession', 'holdsSession', 'knownSession', 'leader',
-  'newGestureId', 'now', 'observe', 'observeEngine', 'observeNotices', 'onEvent', 'online', 'owedSession', 'previewSignOut',
-  'pulledSinceStart', 'readDeviceRows', 'readInverseResult', 'readMetadata', 'recordAccountClosure', 'recordId', 'refresh',
-  'releaseReversibleAct', 'releaseSignOut', 'requestInverse', 'restoring', 'signIn', 'signInWork', 'signingOut', 'start',
-  'subscribe', 'superseded', 'undo', 'unsubscribe'];
-
-// What the app still takes from the engine's memory itself, which the suite may not (docs/foundation/sync-client.md §6.3).
-export const taken = ['device', 'write'];
+export const asked = ['accountClosure', 'activeBinding', 'anonymousRecords', 'answered', 'askSignIn', 'beginSignOut',
+  'cancelSignIn', 'cancelSignOut', 'cleanupOwed', 'clearAccountClosure', 'clearDeviceCleanup', 'close', 'closed',
+  'commit', 'commitAct', 'countedWrites', 'dismissNotices', 'dropDeviceRows', 'endOwedSession', 'finishSignOut',
+  'freshness', 'getSnapshot', 'hearSession', 'holdsSession', 'knownSession', 'leader', 'newGestureId', 'observe',
+  'observeEngine', 'observeNotices', 'onEvent', 'online', 'owedSession', 'physNow', 'previewSignOut',
+  'pulledSinceStart', 'readDeviceRows', 'readInverseResult', 'readMetadata', 'recordAccountClosure', 'recordId',
+  'refresh', 'releaseReversibleAct', 'requestInverse', 'restoring', 'sessionAccount', 'settledHolder', 'signIn',
+  'signInWork', 'signOutHolder', 'signingOut', 'start', 'subscribe', 'superseded', 'undo', 'unsubscribe'];
 
 // An engine as the app holds one. The suite drives it through its ports and asks it nothing else: a name the app does not
 // ask, a write or a replaced method throws.

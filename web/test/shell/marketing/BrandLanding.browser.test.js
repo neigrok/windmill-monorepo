@@ -16,7 +16,7 @@ import { ProductSessions } from '/src/shell/ProductSessions.jsx';
 import { DocumentDataScope } from '/src/shell/auth/documentDataScope.js';
 import '/src/styles/global.css';
 const scope = new DocumentDataScope();
-scope.reconcile([{ device: { meta: {}, activeReplica: { meta: { state: 'anon' } } } }]);
+scope.reconcile([{ settledHolder: () => ({ kind: 'anonymous' }) }]);
 createRoot(document.getElementById('root')).render(React.createElement(ProductSessions, { dataScope: scope.read, products: [] }, React.createElement(BrandLanding)));
 `;
 const PICTURES = { roadmap: 'rmPicture', journal: 'jnPicture', gym: 'gyPicture' };

@@ -979,7 +979,7 @@ export function createGymApi(engine, { event = gymStep, recovered = gymRecovery,
     deleteBodyweight: (date) => remove(DeleteWeighIn(new Id(date, WeighIn))),
     // A workout on this browser's copy (web-device-parity §4): the domain's actions, each one write; the clock the log
     // stamps with, this device's corrected by the server's offset; and whether this tab leads the browser's tabs.
-    now: () => port.physNow(),
+    now: () => engine.physNow(),
     leads: () => engine.leader === true,
     startWorkout: ({ routineId = null } = {}) => workoutWrite('workout-start',
       { step: 'gym_session_started', labels: [{ screen: 'workout', door: routineId === null ? 'empty' : 'routine' }] }, async () => {
@@ -1183,8 +1183,6 @@ export function watchUnreadablePlans(engine, { failure = gymFailure } = {}) {
 }
 
 // An open workout, whichever device started it, keeps the room's sync close, until four idle hours close it.
-export function gymLiveHint(engine, replica) {
-  return gymReadView(engine.observe(SCOPE).getSnapshot(), {
-    now: Date.now() + (replica?.meta?.serverOffsetMs ?? 0),
-  }).liveHint();
+export function gymLiveHint(engine) {
+  return gymReadView(engine.observe(SCOPE).getSnapshot(), { now: engine.physNow() }).liveHint();
 }

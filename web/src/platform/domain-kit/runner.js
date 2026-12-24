@@ -588,10 +588,8 @@ export class EngineReplica {
       const notice = outcome.refused === 'too-large' ? `notice:${gestureId}/0` : null;
       return { outcome: { refused: { code: outcome.refused, detail: outcome.detail ?? null, notice } }, value };
     }
-    const entry = outcome.localIds.length ? this.engine.device.activeReplica.entry(outcome.localIds[0]) : undefined;
-    const releaseAt = entry?.state === 'held' ? entry.releaseAt : null;
     return { outcome: { receipt: { gestureId, localIds: outcome.localIds, retired: outcome.retired,
-      ...(outcome.superseded?.length ? { superseded: outcome.superseded } : {}), releaseAt } }, value };
+      ...(outcome.superseded?.length ? { superseded: outcome.superseded } : {}), releaseAt: outcome.releaseAt } }, value };
   }
 
   /**
@@ -676,14 +674,13 @@ export class EngineReplica {
     return this.engine.newGestureId();
   }
 
-  // The commit's own clock: the device clock corrected by the server offset (engine §10.4).
   physNow() {
-    return this.engine.now() + this.engine.device.activeReplica.meta.serverOffsetMs;
+    return this.engine.physNow();
   }
 
   /** @param {string} id */
   dismissNotice(id) {
-    return this.engine.dismissNotice(id);
+    return this.engine.dismissNotices([id]);
   }
 
   // D-17 in one write: `when` is asked of the scope's metadata as that write reads it, and while it holds, every notice of
@@ -695,12 +692,6 @@ export class EngineReplica {
    * @returns {Promise<boolean>}
    */
   dismissNotices(scope, ids, when) {
-    return this.engine.write(null, (/** @type {any} */ device) => {
-      const replica = device.activeReplica;
-      if (!when(this.engine.readMetadata(scope, replica))) return false;
-      const dismissed = replica.notices.filter((/** @type {{ id: string }} */ notice) => ids.includes(notice.id));
-      for (const notice of dismissed) notice.dismissed = true;
-      return dismissed.length > 0;
-    }, [scope]);
+    return this.engine.dismissNotices(ids, { scope, when });
   }
 }

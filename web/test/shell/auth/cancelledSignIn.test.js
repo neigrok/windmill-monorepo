@@ -28,7 +28,7 @@ class Tab {
       room: {
         signOutFence: () => () => {},
         cleanupDevice: async ({ engine }) => {
-          if (engine.device.meta.deviceCleanup) await engine.clearDeviceCleanup(engine.device.meta.deviceCleanup);
+          if (engine.cleanupOwed()) await engine.clearDeviceCleanup(engine.cleanupOwed());
         },
       },
     });

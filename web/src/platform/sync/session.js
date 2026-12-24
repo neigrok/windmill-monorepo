@@ -19,8 +19,8 @@ export class SyncSession {
 
   // The account whose replica the open store holds active, or null while it holds the anon replica or is not open.
   boundAccount() {
-    const meta = this.engine?.device.activeReplica.meta;
-    return meta?.state === 'bound' ? meta.account : null;
+    const held = this.engine?.getSnapshot();
+    return held?.state === 'bound' ? held.account : null;
   }
 
   bound() {

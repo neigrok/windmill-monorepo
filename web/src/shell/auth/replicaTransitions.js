@@ -179,7 +179,7 @@ export class ReplicaTransitions {
     const account = this.leaving?.account;
     const bound = this.replicas.bound();
     if (!account || bound.some((session) => session.boundAccount() !== account)
-      || this.replicas.sessions.some(({ engine }) => engine.device.meta.deviceCleanup && engine.device.meta.deviceCleanup.previous !== account))
+      || this.replicas.sessions.some(({ engine }) => (engine.cleanupOwed()?.account ?? account) !== account))
       throw new Error('account-changed-during-signout');
 
     const asked = question.parts.filter(({ session }) => bound.includes(session));
@@ -214,7 +214,8 @@ export class ReplicaTransitions {
   // began, and its failure stands.
   async beginClosure(account, sessionId) {
     const leaving = this.replicas.bound();
-    await this.begin(leaving.filter((session) => !session.engine.releaseSignOut));
+    const holders = await Promise.all(leaving.map(({ engine }) => engine.signOutHolder()));
+    await this.begin(leaving.filter((_, index) => holders[index] !== 'here'));
     this.leaving = { account, sessions: leaving };
     try {
       for (const session of leaving) await session.engine.recordAccountClosure(account, sessionId);
@@ -226,7 +227,7 @@ export class ReplicaTransitions {
 
   // The server refused the closure asked by `sessionId`: every replica recording it forgets it and cancels its sign-out.
   async refuseClosure(sessionId) {
-    const closing = this.replicas.sessions.filter(({ engine }) => engine.device.meta.closingAccount?.sessionId === sessionId);
+    const closing = this.replicas.sessions.filter(({ engine }) => engine.accountClosure()?.sessionId === sessionId);
     this.leaving = null;
     for (const { engine } of closing) {
       await engine.clearAccountClosure(sessionId);
@@ -261,9 +262,8 @@ export class ReplicaTransitions {
       .map((session) => ({ session, account: session.boundAccount(), knownSession: session.engine.knownSession() }));
     await seat.engine.refresh();
 
-    const { session: known } = seat.engine.device.meta;
-    if (seat.bound() || !known) return;
-    const leaving = bound.filter(({ account }) => known.state !== 'held' || known.account !== account);
+    if (seat.bound() || seat.engine.knownSession() === null) return;
+    const leaving = bound.filter(({ account }) => account !== seat.engine.sessionAccount());
     await this.seatWillChange(leaving.map(({ session }) => session));
     for (const { session, knownSession } of leaving) await this.finish(session, 'keep', undefined, { knownSession });
   }
