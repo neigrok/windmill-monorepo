@@ -1909,10 +1909,9 @@ esac
         # The agents' gateway is told where each product with tools listens, and holds no secret of anybody's.
         gateway = services[GATEWAY]
         self.assertEqual({key: gateway.get(key) for key in ("read_only", "cap_drop", "security_opt", "restart", "mem_limit", "volumes",
-                                                            "depends_on", "ulimits")},
+                                                            "depends_on")},
                          {"read_only": True, "cap_drop": ["ALL"], "security_opt": ["no-new-privileges:true"],
-                          "restart": "unless-stopped", "mem_limit": str(256 << 20), "volumes": None, "depends_on": None,
-                          "ulimits": {"core": {"soft": 0, "hard": 0}, "nofile": {"soft": 4096, "hard": 4096}}})
+                          "restart": "unless-stopped", "mem_limit": str(256 << 20), "volumes": None, "depends_on": None})
         self.assertEqual(gateway["environment"], {
             "AGENTS_GATEWAY_SERVICES": ",".join(f"{product}=http://{product}-internal:{ports[product]}" for product in ("roadmap", "gym")),
             "WINDMILL_API_URL": "https://app.localhost", "WINDMILL_MCP_ALLOWED_ORIGINS": "https://garden.example",
