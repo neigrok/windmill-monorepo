@@ -164,11 +164,10 @@ matching the container does not establish that its inherited text is current.
   - The lede says *With the access you allow, they can read and change your roadmaps and training log, deleting
     included. You can set your tool to ask before each change.*, where the boards say *you approve each change in the
     tool*: Windmill holds no tool to asking, and a script with a key asks nothing.
-  - The steps are the vendors' guides as read on 2026-12-03 (`clients.js` names each guide). Claude's third and fourth
-    steps read *Name it Windmill, paste the URL and choose Continue twice.* and *Choose Sign in now and Register
-    automatically, then Add.* (*Allow in the browser* in its detail), where C.02 draws *Choose Connect, then Allow*: the
-    guide's flow for individual plans has no Connect, and Windmill registers clients itself and publishes no client
-    metadata document. ChatGPT's second step keeps a description's example in its detail. Claude Code's line says
+  - The steps are the vendors' guides (`clients.js` names each guide and the day it was read). Claude's third and fourth
+    steps read *Paste the URL, choose Continue and name it Windmill.* and *Keep the sign-in that Claude has chosen, then
+    Add and Connect.* (*Allow in the browser* in its detail), where C.02 draws *Choose Connect, then Allow*: Claude finds
+    out how a server signs people in and chooses it, and its two guides name the choices differently. ChatGPT's second step keeps a description's example in its detail. Claude Code's line says
     *select windmill and sign in from its menu*, where C.04 draws *choose Authenticate*, a label the guide does not use.
     VS Code's install line says *Review it in VS Code and choose Install, then Allow in the browser.*, as its install link
     opens the server for review, and its hand-added file is `~/.copilot/mcp-config.json` with `mcpServers`, `type`, `url`

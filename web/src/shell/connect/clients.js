@@ -19,12 +19,12 @@ const known = Object.fromEntries(KNOWN_CLIENTS.map((client) => [client.id, clien
 const SERVERS_JSON = `{ "mcpServers": { "windmill": { "url": "${MCP_URL}" } } }`;
 
 export const CLIENTS = [
-  // support.claude.com/en/articles/11175166, read 2026-12-03. Windmill registers clients on the fly and publishes no client
-  // metadata document, so the OAuth client is Register automatically, not Claude's published identity.
+  // The guide below and claude.com/docs/connectors/custom/remote-mcp, read 2026-12-25. Claude finds out how the server signs
+  // people in, marks it and chooses it, and the two guides name the choices differently, so the step names none.
   {
     ...known.claude, kind: t('shell.connect.kind.chat'),
     action: { kind: 'copy', text: MCP_URL, what: 'url' },
-    guide: 'https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp',
+    guide: 'https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp',
     blocks: [
       { kind: 'steps', steps: [
         { phrase: t('shell.connect.claude.open'), detail: t('shell.connect.claude.openDetail') },

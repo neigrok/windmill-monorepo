@@ -195,12 +195,12 @@ test('a row opens its steps in place and keeps the client in the address; closin
   assert.deepEqual((await rowOf(page, 'Claude').locator('.wm-cn-steps > li').allInnerTexts()).map(lines), [
     'Open Customize › Connectors.\nIn Claude on the web or in the desktop app.',
     'Choose + Add › Add custom connector.\nFree plans allow one custom connector.',
-    'Name it Windmill, paste the URL and choose Continue twice.',
-    'Choose Sign in now and Register automatically, then Add.\nAllow in the browser. In a chat, turn Windmill on under + › Connectors.',
+    'Paste the URL, choose Continue and name it Windmill.',
+    'Keep the sign-in that Claude has chosen, then Add and Connect.\nAllow in the browser. In a chat, turn Windmill on under + › Connectors.',
   ]);
   assert.equal(lines(await rowOf(page, 'Claude').locator('.wm-code').innerText()), 'Server URL\nCopy URL\nhttps://windmill.works/mcp');
   assert.equal(await rowOf(page, 'Claude').getByRole('link', { name: 'Claude setup guide' }).getAttribute('href'),
-    'https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp');
+    'https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp');
 
   await page.getByRole('button', { name: 'Other', exact: true }).click();
   assert.equal(new URL(page.url()).hash, '#other');
