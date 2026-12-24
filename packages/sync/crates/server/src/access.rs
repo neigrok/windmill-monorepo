@@ -1,7 +1,8 @@
+use sync_core::codes::RefusalCode;
 use sync_core::id::{AccountId, ScopeKey, ScopePlace};
 
 use crate::ports::store::{RowAddress, ScopeHead};
-use crate::refusal::{Refusal, RefusalCode};
+use crate::refusal::Refusal;
 
 // Who reads a tree, for one principal, an account or anonymous, and what one it cannot read answers.
 #[derive(Clone, Copy, Debug)]

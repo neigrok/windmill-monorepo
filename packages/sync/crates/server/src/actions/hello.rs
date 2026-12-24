@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 
 use sync_core::clock::EpochMs;
+use sync_core::codes::ErrorCode;
 use sync_core::id::{ScopeKey, ScopePlace};
 
-use crate::envelope::{Answer, ErrorCode, Received};
+use crate::envelope::{Answer, Received};
 use crate::errors::ActionFault;
 use crate::hello::{HelloAnswer, Holding};
 use crate::ports::principal::Credentials;

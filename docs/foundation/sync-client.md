@@ -454,13 +454,16 @@ compiled for `wasm32-unknown-unknown` unchanged in the trial. The replica does n
 a client's engine never joins a text (D-9).
 
 A type moves into `sync_core` when both halves name it in a signature, in a pull request of its own that
-changes no behaviour and whose proof is the server's tests. Known today:
+changes no behaviour and whose proof is the server's tests. Moved so:
 
-- `RefusalCode` and `ProductCode` (`sync_server::refusal`) and `ErrorCode` (`sync_server::envelope`): the
-  closed lists of engine.md §9.6. The server writes them and the replica matches on them exhaustively, so a
-  new code breaks both builds.
-- `OrderKey::between` and the drop rule (corpus `fracindex/*`, a client's files): they join
-  `OrderKey::after` in `order_key`.
+- `codes`: the closed lists of engine.md §9.6. `ErrorCode` with the `HttpStatus` it is answered with
+  (`status`) and the wait before the same request goes again (`retry_after`, which only `unavailable`
+  names), and `RefusalCode` with a `ProductCode`, checked against the registry's product codes
+  (`errors::ProductCodeError`). The server writes them and the replica matches on them exhaustively, so a
+  new code breaks both builds. Each has the one path: `sync_server` gives none of them again.
+- `order_key`: `OrderKey::before`, `between` and `dropped`, the drop rule of D-25, beside `after`; a list
+  that gives no key says why (`errors::OrderKeyError`). The corpus's `fracindex/*` are a client's files,
+  and the ledger claims them whole because the core holds their rule.
 
 What does not move: the bodies. The server reads a push under its admission bounds and writes results; the
 replica writes a push from its outbox and reads results. They are mirror images with different owners, and the

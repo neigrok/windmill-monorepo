@@ -21,10 +21,12 @@ pub enum Standing {
 }
 
 impl Standing {
+    // The roles whose files it may hold: a family that needs no store runs what the core holds, a client's rule included.
     pub fn roles(self) -> Vec<Role> {
         match self {
             Self::Client => vec![Role::Client],
-            Self::Claimed(_) | Self::Served(_) => Role::server_side().to_vec(),
+            Self::Served(_) => Role::server_side().to_vec(),
+            Self::Claimed(_) => vec![Role::All, Role::Server, Role::Client],
         }
     }
 }
@@ -72,9 +74,9 @@ pub const LEDGER: Ledger = {
             Claimed(Runner::EnvelopeCredentials),
         ),
         ("envelope/versions.json", Claimed(Runner::EnvelopeVersions)),
-        // The server makes the key after a last one alone: `tests/corpus/order_keys.rs` claims those vectors.
-        ("fracindex/between.json", Client),
-        ("fracindex/drop.json", Client),
+        // A client's files, claimed here because the core holds the order key and its rule.
+        ("fracindex/between.json", Claimed(Runner::FracindexBetween)),
+        ("fracindex/drop.json", Claimed(Runner::FracindexDrop)),
         ("hlc/jump.json", Client),
         ("hlc/observe.json", Claimed(Runner::Hlc)),
         ("hlc/offset.json", Client),
@@ -291,12 +293,14 @@ mod tests {
             ("shared/two.json", Standing::Client),
             ("shared/gone.json", Standing::Served(StoreRunner::Script)),
             ("devices/one.json", Standing::Served(StoreRunner::Script)),
+            ("devices/two.json", Standing::Claimed(Runner::FracindexDrop)),
             ("served/one.json", Standing::Client),
             ("loose/one.json", Standing::Client),
         ]);
 
         let files = [
             "devices/one.json",
+            "devices/two.json",
             "loose/one.json",
             "served/one.json",
             "shared/new.json",

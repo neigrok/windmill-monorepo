@@ -428,6 +428,7 @@ impl<T: Send> Rules<T> for RoadmapRules {
 mod tests {
     use domain::ids::{KindId, StepId};
     use sync_core::clock::EpochMs;
+    use sync_core::codes::{ProductCode, RefusalCode};
     use sync_core::delta::Delta;
     use sync_core::id::{AccountId, RecordKey, ReplicaId, ScopeKey};
     use sync_core::jcs::Canonical;
@@ -439,7 +440,7 @@ mod tests {
     use sync_core::versions::Slot;
     use sync_server::ports::product::{IntentDelta, WriteStamp};
     use sync_server::ports::store::Epoch;
-    use sync_server::refusal::{ProductCode, Refusal, RefusalCode};
+    use sync_server::refusal::Refusal;
 
     use super::*;
     use crate::binding::RoadmapBinding;

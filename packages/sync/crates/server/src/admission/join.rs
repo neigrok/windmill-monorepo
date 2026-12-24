@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use sync_core::codes::RefusalCode;
 use sync_core::delta::{Delta, TextBase, TextWrite};
 use sync_core::errors::MergeError;
 use sync_core::join::Joined;
@@ -17,7 +18,7 @@ use crate::admission::working::{HeadWrite, HeldRow, JoinedRecord, Pending, Recor
 use crate::ports::product::{IntentDelta, ServerDelta, WriteStamp};
 use crate::ports::runtime::Compute;
 use crate::ports::store::{Revision, RevisionKey, TextField};
-use crate::refusal::{Refusal, RefusalCode};
+use crate::refusal::Refusal;
 use crate::revisions::HistoryChange;
 
 // One pass of step 9 under its minted stamp; it owns the working set, so it runs off the loop whole.

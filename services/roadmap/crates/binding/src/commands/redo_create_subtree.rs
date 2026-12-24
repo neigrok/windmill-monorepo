@@ -4,11 +4,12 @@ use std::sync::Arc;
 use domain::commands::inverses::Undone;
 use domain::commands::redo_create_subtree::Replanting;
 use domain::roadmap::Roadmap;
+use sync_core::codes::RefusalCode;
 use sync_core::json::Json;
 use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, SkipCode, Undo};
 use sync_server::ports::product::{Declared, Discovery, Locked};
-use sync_server::refusal::{Refusal, RefusalCode};
+use sync_server::refusal::Refusal;
 
 use crate::codec::RecordCodec;
 use crate::commands::create_subtree::CreateSubtree;

@@ -6,6 +6,7 @@ pub mod derive;
 pub mod digest;
 pub mod effect_plan;
 pub mod envelope;
+pub mod fracindex;
 pub mod hlc;
 pub mod identity;
 pub mod jcs;

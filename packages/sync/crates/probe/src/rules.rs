@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::future::{Future, ready};
 use std::sync::Arc;
 
+use sync_core::codes::RefusalCode;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
 use sync_core::digest::RegistryFingerprint;
@@ -14,7 +15,7 @@ use sync_server::ports::product::{
     Source, WriteStamp,
 };
 use sync_server::ports::store::RowAddress;
-use sync_server::refusal::{Refusal, RefusalCode};
+use sync_server::refusal::Refusal;
 
 use crate::errors::ProbeError;
 use crate::tables::ProbeTables;

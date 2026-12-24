@@ -7,12 +7,12 @@ publish.workspace = true
 [dependencies]
 binding = { path = "../binding" }
 domain = { path = "../domain" }
+sync_core = { path = "../../../../packages/sync/crates/core" }
 sync_server = { path = "../../../../packages/sync/crates/server" }
 
 [dev-dependencies]
 storage = { path = "../storage" }
 sync_conformance = { path = "../../../../packages/sync/crates/conformance" }
-sync_core = { path = "../../../../packages/sync/crates/core" }
 sync_memory = { path = "../../../../packages/sync/crates/memory" }
 sync_postgres = { path = "../../../../packages/sync/crates/postgres" }
 

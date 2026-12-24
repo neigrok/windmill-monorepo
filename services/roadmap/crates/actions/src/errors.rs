@@ -9,8 +9,8 @@ use binding::errors::{CallRefusal, StoredAccountError, StoredRefusal};
 use domain::errors::{ForkError, PlanError, RefreshError};
 use domain::ids::{AccountId, RequestId, StepId, TreeId, TreeSeq};
 use domain::intent::MetaRegister;
+use sync_core::codes::RefusalCode;
 use sync_server::errors::{CallError, EngineRefusal, StoreFault};
-use sync_server::refusal::RefusalCode;
 
 // Why a listing worker's action did not finish.
 #[derive(Debug)]

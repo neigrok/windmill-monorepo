@@ -1,6 +1,7 @@
+use sync_core::codes::RefusalCode;
 use sync_core::json::Json;
 use sync_server::errors::RuleError;
-use sync_server::refusal::{Refusal, RefusalCode};
+use sync_server::refusal::Refusal;
 
 use crate::wire::WireValue;
 

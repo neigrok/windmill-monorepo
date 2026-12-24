@@ -1,13 +1,14 @@
 use std::slice;
 
 use sync_core::clock::EpochMs;
+use sync_core::codes::ErrorCode;
 use sync_core::declarations::types::ScopeKind;
 use sync_core::jcs::ObjectWriter;
 use sync_core::limits::{ByteCount, PULL_MAX_BYTES, PULL_MAX_SCOPES, PULL_PAGE_BYTES};
 use sync_core::seq::Seq;
 
 use crate::access::{Access, Reader};
-use crate::envelope::{Answer, ErrorCode, Received};
+use crate::envelope::{Answer, Received};
 use crate::errors::{ActionFault, StoreFault};
 use crate::pages::{PullRequest, Resume, RowsPage, ScopePage, Target, WantedScope};
 use crate::ports::before_pull::BeforePull;

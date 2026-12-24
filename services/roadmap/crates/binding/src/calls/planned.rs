@@ -7,6 +7,7 @@ use domain::ids::{TreeId, TreeSeq};
 use domain::intent::{MetaRegister, Writes};
 use domain::records::Life;
 use sync_core::clock::EpochMs;
+use sync_core::codes::RefusalCode;
 use sync_core::id::{ScopeKey, ScopePlace, ScopeRef, TreeId as ScopeTree};
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::seq::Seq;
@@ -15,7 +16,7 @@ use sync_server::errors::{CallError, RuleError, StoreFault, TransientCause};
 use sync_server::ports::call::{Built, BuiltDeltas, CallAdmits, Initial, IntentBuilder};
 use sync_server::ports::product::{Locked, ServerDelta};
 use sync_server::ports::store::{ReadTransaction, ScopeHead};
-use sync_server::refusal::{Refusal, RefusalCode};
+use sync_server::refusal::Refusal;
 
 use crate::calls::built::CallAnswer;
 use crate::codec::RecordCodec;
