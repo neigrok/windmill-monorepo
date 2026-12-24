@@ -12,6 +12,7 @@ import { Draft } from '../../../../src/platform/domain-kit/drafts.js';
 import { Id } from '../../../../src/platform/domain-kit/entities.js';
 import { Instant } from '../../../../src/platform/domain-kit/time.js';
 import { registry } from '../../../../src/products/gym/registry.js';
+import { gym as engineRegistry } from '../../../platform/sync/registries.js';
 import { EditExercise, Exercise } from '../../../../src/products/gym/domain/catalogue.js';
 import { GymRefusals } from '../../../../src/products/gym/domain/gymRules.js';
 import { Routine, RoutineEntry, RoutineValue, SetTarget } from '../../../../src/products/gym/domain/routines.js';
@@ -216,7 +217,7 @@ async function visit(t, phone, { hash = '#/gym/workout', width = 1440, height = 
         echoes: { answer: 'unasked', answeredAt: null } });
     }
     if (path === '/gym/v1/sync/hello') {
-      const answered = hello({ state: phone.world.server, registry, account: 'A', serverTime: Date.now() });
+      const answered = hello({ state: phone.world.server, registry: engineRegistry, account: 'A', serverTime: Date.now() });
       return json(answered.status, answered.body);
     }
     if (path === '/gym/v1/sync/push' || path === '/gym/v1/sync/pull') {
@@ -226,7 +227,7 @@ async function visit(t, phone, { hash = '#/gym/workout', width = 1440, height = 
         const { code, detail } = log.refuse;
         product.applyWorkoutProposal = () => { log.refuse = null; throw new Refusal(code, detail); };
       }
-      const out = (path.endsWith('push') ? push : pull)({ state: phone.world.server, registry, product, account: 'A', request: request.postDataJSON(), serverNow: Date.now() });
+      const out = (path.endsWith('push') ? push : pull)({ state: phone.world.server, registry: engineRegistry, product, account: 'A', request: request.postDataJSON(), serverNow: Date.now() });
       phone.world.server = out.state;
       return json(out.response.status, out.response.body);
     }

@@ -30,7 +30,7 @@ export class JournalCorpus extends ProductCorpus {
   runValue(vector) {
     const { input } = vector;
     if (input.op === 'deviceRow') {
-      const row = this.book.registry.products.journal.device[input.row];
+      const row = this.book.registry.document.products.journal?.device?.[input.row];
       if (!row?.value) throw new ContractError(`the journal registry declares no value of a device row ${input.row}`);
       return { admitted: checkDomain(row.value, input.value) === null };
     }

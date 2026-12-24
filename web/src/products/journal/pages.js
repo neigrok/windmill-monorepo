@@ -7,6 +7,7 @@ import { LocalDay } from '../../platform/domain-kit/time.js';
 import { captureError } from '../../telemetry/sentry.js';
 import { JournalRoom, PageDocument } from './domain/page.js';
 import { PageEdit, RetireJournalInvitation, SavePage } from './domain/writing.js';
+import { registry } from './registry.js';
 
 export const SCOPE = 'self/journal';
 const deviceZone = { offsetSeconds: (instant) => -new Date(instant.ms).getTimezoneOffset() * 60 };
@@ -33,7 +34,7 @@ export function journalRunner(engine, binding = engine.activeBinding(), snapshot
     cancelHeld: (id) => port.cancelHeld(id),
     dismissNotice: (id) => port.dismissNotice(id),
     dismissNotices: (scope, ids, when) => port.dismissNotices(scope, ids, (metadata) => metadata.binding === binding && when(metadata)),
-  }, engine.registry, deviceZone);
+  }, registry, deviceZone);
 }
 
 export function journalRoom(engine, snapshot = engine.observe(SCOPE).getSnapshot()) {

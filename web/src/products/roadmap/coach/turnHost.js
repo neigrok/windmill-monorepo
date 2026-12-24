@@ -18,6 +18,7 @@ import { Roadmap } from '../domain/roadmaps.js';
 import { RoadmapScopes } from '../domain/roadmapRules.js';
 import { BeginRound, CoachCall, CoachReceipt, ForgetRunningTurn, RecordWriteFate, RecoverMark, RunningMark, StreamTurnText, turnsStillWritten, writersOwn }
   from '../domain/turnRecords.js';
+import { registry } from '../registry.js';
 
 // The proposal's ability, which the tool host mints rather than runs.
 const PROPOSE = 'propose_roadmap_change';
@@ -42,7 +43,7 @@ export class SeatRecords {
     this.engine = engine;
     this.binding = binding;
     this.port = new EngineReplica(engine);
-    this.runner = new ActionRunner(this.port, engine.registry, zone);
+    this.runner = new ActionRunner(this.port, registry, zone);
   }
 
   onSeat() { if (this.engine.activeBinding() !== this.binding) throw new HostUnavailable('seat'); }

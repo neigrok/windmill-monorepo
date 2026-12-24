@@ -13,6 +13,7 @@ import { Valid } from '../../../src/platform/domain-kit/validation.js';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
 import { isVisible } from '../../../../packages/api-contract/sync/reference/core/rows.js';
 import { registry } from '../../../src/products/gym/registry.js';
+import { gym as engineRegistry } from '../../platform/sync/registries.js';
 import { GymRefusals } from '../../../src/products/gym/domain/gymRules.js';
 import { EntryTargets, Proposal, ProposalValue, ProposeRoutine, REMOVAL_RECEIPTS, RoutineChange } from '../../../src/products/gym/domain/proposals.js';
 import { Routine, RoutineEntry, SetTarget } from '../../../src/products/gym/domain/routines.js';
@@ -41,9 +42,9 @@ async function open(t, { removing = true } = {}) {
     const account = env.transport.account;
     const now = env.timers.time;
     let response;
-    if (endpoint === 'hello') response = hello({ state: env.state, registry, account, serverTime: now });
+    if (endpoint === 'hello') response = hello({ state: env.state, registry: engineRegistry, account, serverTime: now });
     else {
-      const out = (endpoint === 'push' ? push : pull)({ state: env.state, registry, product, account, request, serverNow: now });
+      const out = (endpoint === 'push' ? push : pull)({ state: env.state, registry: engineRegistry, product, account, request, serverNow: now });
       env.state = out.state;
       response = out.response;
     }
@@ -51,7 +52,7 @@ async function open(t, { removing = true } = {}) {
       send: { wall: now, mono: now, boot: 'test' }, recv: { wall: now, mono: now, boot: 'test' },
     } };
   };
-  const options = { ...env.options, registry, onPushResult: gymProposalResult };
+  const options = { ...env.options, registry: engineRegistry, onPushResult: gymProposalResult };
   let engine = await BrowserSyncEngine.open(options);
   let runtime;
   const compose = () => {

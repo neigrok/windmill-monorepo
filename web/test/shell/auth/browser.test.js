@@ -35,6 +35,7 @@ const ready = (async () => {
         import { DangerSection } from '/src/shell/settings/DangerSection.jsx';
         import { deviceReplicas } from '/src/shell/replicas.js';
         import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
+        import * as registries from '/test/platform/sync/registries.js';
         import { registerRoomStatus, useRoomStatus } from '/src/shell/roomStatus.js';
         import { Shell } from '/src/shell/chrome/Shell.jsx';
         import { SignInDoorProvider } from '/src/shell/auth/SignInDoor.jsx';
@@ -88,7 +89,8 @@ const ready = (async () => {
           window.syncFailures = [];
           window.replicas = deviceReplicas();
           for (const session of replicas.sessions) {
-            const { product, registry, storeName } = session;
+            const { product, storeName } = session;
+            const registry = registries[product];
             const hello = () => ({ status: 200, body: { serverTime: Date.now(), epoch: 'test', as: 'A', registry: registry.name,
               schema: registry.version, minSchema: registry.minVersion, holdsRecords: { [product]: false } } });
             const answer = (endpoint) => (upgrade ? { status: 426, body: {} } : endpoint === 'hello' ? hello() : { status: 503, body: {} });

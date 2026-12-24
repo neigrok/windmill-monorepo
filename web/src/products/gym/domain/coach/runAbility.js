@@ -93,7 +93,8 @@ function depth(value) {
 /** @template E @param {Fields} f @param {import('../../../../platform/domain-kit/entities.js').EntityType<E>} type @returns {Id<E>} */
 function given(f, type) {
   const id = f.string('id');
-  if (!new RegExp(registry.type(type.type).idPattern, 'u').test(id)) throw new DecodeError(type.type, 'id', 'not an id the registry admits');
+  const pattern = registry.type(type.type)?.idPattern;
+  if (pattern === undefined || !new RegExp(pattern, 'u').test(id)) throw new DecodeError(type.type, 'id', 'not an id the registry admits');
   return new Id(id, type);
 }
 

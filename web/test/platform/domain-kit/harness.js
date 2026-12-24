@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
+import { Registry } from '../../../../packages/api-contract/sync/reference/core/registry.js';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
 import { steadyTiming } from '../../../../packages/api-contract/sync/reference/core/clock.js';
 import { releaseAll, releaseDue, undoOffers } from '../../../../packages/api-contract/sync/reference/client/hold.js';
@@ -17,7 +18,7 @@ import { environment } from '../sync/fakes.js';
 import { signIn } from '../sync/signIn.js';
 import { DEFAULT_NOW } from './vectors.js';
 
-/** @typedef {{ registry: import('../../../../packages/api-contract/sync/reference/core/registry.js').Registry, product: any, scope: string, scopes: Set<string>, now: number, serial: number, random: (bound: number) => number, server: any, phones: Harness[], zone: import('../../../src/platform/domain-kit/time.js').Zone, anonymous: boolean, deviceHooks: Record<string, (...args: any[]) => any> }} World */
+/** @typedef {{ registry: import('../../../src/platform/domain-kit/core/registry.js').Registry, engineRegistry: Registry, product: any, scope: string, scopes: Set<string>, now: number, serial: number, random: (bound: number) => number, server: any, phones: Harness[], zone: import('../../../src/platform/domain-kit/time.js').Zone, anonymous: boolean, deviceHooks: Record<string, (...args: any[]) => any> }} World */
 
 export class Harness {
   /** @param {World} world @param {any} env @param {any} engine @param {any} options */
@@ -33,7 +34,7 @@ export class Harness {
   // A phone of account A, or with `anonymous` one signed out, whose replica sends nothing. `deviceHooks` are the products'
   // write map hooks every phone's engine takes, by their engine option names (`rewriteDeviceValue`, `renameDeviceKey`,
   // `mergeDeviceRow`, engine.md §7.7).
-  /** @param {{ registry: import('../../../../packages/api-contract/sync/reference/core/registry.js').Registry, product: any, scope: string, start?: number, zone?: import('../../../src/platform/domain-kit/time.js').Zone, anonymous?: boolean, deviceHooks?: Record<string, (...args: any[]) => any> }} options */
+  /** @param {{ registry: import('../../../src/platform/domain-kit/core/registry.js').Registry, product: any, scope: string, start?: number, zone?: import('../../../src/platform/domain-kit/time.js').Zone, anonymous?: boolean, deviceHooks?: Record<string, (...args: any[]) => any> }} options */
   static async open({ registry, product, scope, start = DEFAULT_NOW, zone = new FixedZone(0), anonymous = false, deviceHooks = {} }) {
     let seed = 1;
     // §14.2's seeded ids: a fixed linear congruential sequence, so a second mint of a type draws another id.
@@ -41,7 +42,7 @@ export class Harness {
       seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
       return (seed >>> 8) % bound;
     };
-    const world = { registry, product, scope, scopes: new Set([scope]), now: start, serial: 0, random, server: ServerState.empty({ epoch: 'ep-domain', accounts: { A: { name: 'A' } } }), phones: [], zone, anonymous, deviceHooks };
+    const world = { registry, engineRegistry: new Registry(registry.document), product, scope, scopes: new Set([scope]), now: start, serial: 0, random, server: ServerState.empty({ epoch: 'ep-domain', accounts: { A: { name: 'A' } } }), phones: [], zone, anonymous, deviceHooks };
     return Harness.phone(world);
   }
 
@@ -49,8 +50,8 @@ export class Harness {
   static async phone(world) {
     const env = environment();
     env.timers.time = world.now;
-    env.transport.request = async () => ({ response: hello(/** @type {any} */ ({ state: world.server, registry: world.registry, account: 'A', serverTime: world.now })), timing: steadyTiming(world.now, world.now) });
-    const options = { ...env.options, registry: world.registry, now: () => world.now, monotonic: () => world.now, draw: (/** @type {number} */ bound) => world.random(bound),
+    env.transport.request = async () => ({ response: hello(/** @type {any} */ ({ state: world.server, registry: world.engineRegistry, account: 'A', serverTime: world.now })), timing: steadyTiming(world.now, world.now) });
+    const options = { ...env.options, registry: world.engineRegistry, now: () => world.now, monotonic: () => world.now, draw: (/** @type {number} */ bound) => world.random(bound),
       newActor: () => `r_${String(++world.serial).padStart(12, '0')}`, newReplicaId: () => `rp_${String(++world.serial).padStart(32, '0')}`,
       ...world.deviceHooks };
     const engine = await BrowserSyncEngine.open(options);
@@ -86,7 +87,7 @@ export class Harness {
   // The hello a sender says before it pushes, which tells the replica the server's clock and schema.
   async heardHello() {
     const { world, engine } = this;
-    const response = hello(/** @type {any} */ ({ state: world.server, registry: world.registry, account: 'A', serverTime: world.now }));
+    const response = hello(/** @type {any} */ ({ state: world.server, registry: world.engineRegistry, account: 'A', serverTime: world.now }));
     await engine.write(null, (/** @type {any} */ device, /** @type {any} */ context) => { onHello(device.activeReplica, context, response, steadyTiming(world.now, world.now)); });
   }
 
@@ -94,7 +95,7 @@ export class Harness {
     const { world, engine } = this;
     const request = await engine.write(null, (/** @type {any} */ device, /** @type {any} */ context) => nextPush(device.activeReplica, context));
     if (request === null) return false;
-    const out = push(/** @type {any} */ ({ state: world.server, registry: world.registry, product: world.product, account: 'A', request, serverNow: world.now }));
+    const out = push(/** @type {any} */ ({ state: world.server, registry: world.engineRegistry, product: world.product, account: 'A', request, serverNow: world.now }));
     world.server = out.state;
     assert.equal(out.response.status, 200);
     await engine.write(null, (/** @type {any} */ device, /** @type {any} */ context) => onPushResponse(device.activeReplica, context, request, out.response, steadyTiming(world.now, world.now)), this.scopes);
@@ -103,8 +104,8 @@ export class Harness {
 
   async pullerStep() {
     const { world, engine } = this;
-    const request = pullRequest(engine.device.activeReplica, world.registry, this.scopes);
-    const out = pull(/** @type {any} */ ({ state: world.server, registry: world.registry, product: world.product, account: 'A', request, serverNow: world.now }));
+    const request = pullRequest(engine.device.activeReplica, world.engineRegistry, this.scopes);
+    const out = pull(/** @type {any} */ ({ state: world.server, registry: world.engineRegistry, product: world.product, account: 'A', request, serverNow: world.now }));
     world.server = out.state;
     assert.equal(out.response.status, 200);
     await engine.write(null, (/** @type {any} */ device, /** @type {any} */ context) => onPullResponse(device.activeReplica, context, request, out.response, steadyTiming(world.now, world.now)), this.scopes);
@@ -120,7 +121,7 @@ export class Harness {
         while (await phone.pullerStep()) assert.ok(++pages < 100, 'pull never reached its head');
       }
       // An act still running beside the sync may commit during a round; work it left to send takes another round.
-      if (!sent && this.world.phones.some((phone) => hasWorkToSend(phone.engine.device.activeReplica, this.world.registry))) continue;
+      if (!sent && this.world.phones.some((phone) => hasWorkToSend(phone.engine.device.activeReplica, this.world.engineRegistry))) continue;
       if (!sent) {
         for (const phone of this.world.phones) assert.ok(phone.engine.device.activeReplica.entries().every((/** @type {any} */ entry) => entry.state === 'held'), 'sync left an unsettled intent');
         return;
@@ -134,12 +135,12 @@ export class Harness {
     this.world.now += ms;
     for (const phone of this.world.phones) {
       phone.env.timers.time = this.world.now;
-      await phone.engine.write(null, (/** @type {any} */ device, /** @type {any} */ context) => releaseDue(device.activeReplica, this.world.registry, context.ended, this.world.now), this.scopes);
+      await phone.engine.write(null, (/** @type {any} */ device, /** @type {any} */ context) => releaseDue(device.activeReplica, this.world.engineRegistry, context.ended, this.world.now), this.scopes);
     }
   }
 
   async leave() {
-    await this.engine.write(null, (/** @type {any} */ device, /** @type {any} */ context) => releaseAll(device.activeReplica, this.world.registry, context.ended), this.scopes);
+    await this.engine.write(null, (/** @type {any} */ device, /** @type {any} */ context) => releaseAll(device.activeReplica, this.world.engineRegistry, context.ended), this.scopes);
   }
 
   failNextCommit() {

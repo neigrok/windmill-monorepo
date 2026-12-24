@@ -113,7 +113,7 @@ function takenIn(drawn, type) {
 export class ActionRunner {
   /**
    * @param {Replica} replica
-   * @param {import('../../../../packages/api-contract/sync/reference/core/registry.js').Registry} registry
+   * @param {import('./core/registry.js').Registry} registry
    * @param {import('./time.js').Zone} zone
    */
   constructor(replica, registry, zone) {

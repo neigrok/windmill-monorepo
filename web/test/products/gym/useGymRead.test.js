@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { useGymRead } from '../../../src/products/gym/useGymRead.js';
-import { registry } from '../../../src/products/gym/registry.js';
+import { gym as registry } from '../../platform/sync/registries.js';
 import { heldReplicas } from '../../platform/sync/fakes.js';
 import { provideReplicas, renderHook, settle } from './harness.mjs';
 

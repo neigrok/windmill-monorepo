@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { registry } from '../../../src/products/gym/registry.js';
+import { gym as registry } from '../../platform/sync/registries.js';
 import { useTrainingLog } from '../../../src/products/gym/useTrainingLog.js';
 import { createGymApi } from '../../../src/products/gym/gymRuntime.js';
 import { heldReplicas } from '../../platform/sync/fakes.js';

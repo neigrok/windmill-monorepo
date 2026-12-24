@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
 import { registry } from '../../../src/products/gym/registry.js';
+import { gym as engineRegistry } from '../../platform/sync/registries.js';
 import { environment, FakeTimers, heldReplicas, tick, until } from '../../platform/sync/fakes.js';
 import { signIn } from '../../platform/sync/signIn.js';
 import { DeviceSeat, SEAT_WILL_CHANGE_MS } from '../../../src/shell/auth/deviceSeat.js';
@@ -33,8 +34,8 @@ import { DEFAULT_NOW } from '../../platform/domain-kit/vectors.js';
 
 async function open(t) {
   const env = environment();
-  env.options.registry = registry;
-  env.transport.request = async () => ({ response: hello({ state: env.state, registry, account: 'A', serverTime: env.timers.time }), timing: {
+  env.options.registry = engineRegistry;
+  env.transport.request = async () => ({ response: hello({ state: env.state, registry: engineRegistry, account: 'A', serverTime: env.timers.time }), timing: {
     send: { wall: env.timers.time, mono: env.timers.time, boot: 'test' }, recv: { wall: env.timers.time, mono: env.timers.time, boot: 'test' },
   } });
   let engine = await BrowserSyncEngine.open(env.options);
@@ -101,8 +102,8 @@ test('before its first pull of gym’s scope the copy reads no last time, and on
 
 test('a sign-in that binds the anon replica in place refuses the signed-out API in words that ask no one to sign in, and its step says so', async (t) => {
   const env = environment();
-  env.options.registry = registry;
-  env.transport.request = async () => ({ response: hello({ state: env.state, registry, account: 'A', serverTime: env.timers.time }), timing: {
+  env.options.registry = engineRegistry;
+  env.transport.request = async () => ({ response: hello({ state: env.state, registry: engineRegistry, account: 'A', serverTime: env.timers.time }), timing: {
     send: { wall: env.timers.time, mono: env.timers.time, boot: 'test' }, recv: { wall: env.timers.time, mono: env.timers.time, boot: 'test' },
   } });
   const engine = await BrowserSyncEngine.open(env.options);
@@ -183,7 +184,7 @@ test('authoritative gym fields and independent routine creation snapshots surviv
   const opened = await open(t);
   const { api, engine, reopen } = opened;
   assert.equal(registry.version, 17);
-  assert.equal(registry.minVersion, 17);
+  assert.equal(registry.document.minVersion, 17);
   const receipt = { id: routine.id, name: 'Original lower', position: 0, revision: 1, entries: [{ position: 1, exerciseId: 'bench-press' }] };
   const rows = [
     { t: 'routine', id: routine.id, born: '1000:0:srv', life: ['alive', '1000:0:srv'], fields: { name: routine.name, position: routine.position, entries: routine.entries, revision: 7, createdEntries: 3 } },

@@ -10,6 +10,7 @@ import { push } from '../../../../../packages/api-contract/sync/reference/server
 import { ServerState } from '../../../../../packages/api-contract/sync/reference/server/state.js';
 import { Harness } from '../../../platform/domain-kit/harness.js';
 import { FakeChannels, FakeLocks, FakeTimers, until } from '../../../platform/sync/fakes.js';
+import { roadmap as engineRegistry } from '../../../platform/sync/registries.js';
 import { signIn } from '../../../platform/sync/signIn.js';
 import { roadmapRegistry } from '../domain/vectors.js';
 import { ActionRunner, EngineReplica } from '../../../../src/platform/domain-kit/runner.js';
@@ -349,9 +350,9 @@ async function freshDevice(a, tree) {
   await until(() => b.engine.openScopes.has(RoadmapScopes.tree(tree)));
   const page = async (scopes, waited = 0) => {
     b.env.timers.advance(waited);
-    const asked = pullRequest(b.engine.device.activeReplica, roadmapRegistry, b.engine.scopes());
+    const asked = pullRequest(b.engine.device.activeReplica, engineRegistry, b.engine.scopes());
     const request = { ...asked, scopes: asked.scopes.filter(({ scope }) => scopes.includes(scope)) };
-    const out = pull({ state: a.server, registry: roadmapRegistry, product: new RoadmapProduct(), account: 'A', request, serverNow: a.world.now,
+    const out = pull({ state: a.server, registry: engineRegistry, product: new RoadmapProduct(), account: 'A', request, serverNow: a.world.now,
       limits: { ...CONSTANTS, PULL_PAGE_BYTES: 1 } });
     await b.engine.write(null, (device, context) => onPullResponse(device.activeReplica, context, request, out.response, steadyTiming(a.world.now, a.world.now)),
       b.engine.scopes());
@@ -599,15 +600,15 @@ test('two readings of a roadmap someone else owns hold it each: the first to lea
     const transport = {
       request: async (endpoint, request) => {
         const timing = { send: engine.reading(), recv: engine.reading() };
-        if (endpoint === 'hello') return { response: hello({ state, registry: roadmapRegistry, account, serverTime: Date.now() }), timing };
-        const out = (endpoint === 'push' ? push : pull)({ state, registry: roadmapRegistry, product, account, request, serverNow: Date.now() });
+        if (endpoint === 'hello') return { response: hello({ state, registry: engineRegistry, account, serverTime: Date.now() }), timing };
+        const out = (endpoint === 'push' ? push : pull)({ state, registry: engineRegistry, product, account, request, serverNow: Date.now() });
         state = out.state;
         return { response: out.response, timing };
       },
       openLive: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
     };
     const locks = new FakeLocks();
-    const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, storeName: ROADMAP_RAILS.storeName, registry: roadmapRegistry, transport, timers: globalThis,
+    const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, storeName: ROADMAP_RAILS.storeName, registry: engineRegistry, transport, timers: globalThis,
       now: Date.now, monotonic: () => Math.floor(performance.now()), navigator: { onLine: true, locks, storage: { persist: async () => true } },
       document: null, window: null, leadership: { locks, channel: new FakeChannels().open }, telemetry: { event() {}, failure() {} } });
     t.after(() => engine.close());
@@ -1078,7 +1079,7 @@ test('a room asks the server for its roadmap’s activity only where the server 
   const locks = new FakeLocks();
   const offline = { request: async () => { throw Object.assign(new TypeError('the server does not answer'), { kind: 'network' }); },
     openLive: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }) };
-  const browser = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, storeName: ROADMAP_RAILS.storeName, registry: roadmapRegistry, transport: offline, timers: globalThis,
+  const browser = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, storeName: ROADMAP_RAILS.storeName, registry: engineRegistry, transport: offline, timers: globalThis,
     now: Date.now, monotonic: () => Math.floor(performance.now()), navigator: { onLine: true, locks, storage: { persist: async () => true } },
     document: null, window: null, leadership: { locks, channel: new FakeChannels().open }, telemetry: { event() {}, failure() {} } });
   t.after(() => browser.close());

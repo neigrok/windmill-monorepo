@@ -17,13 +17,6 @@ export { compareText, sameJson, uniqueInByteOrder } from './core/jcs.js';
  * @template E
  * @typedef {{ id: Id<E>, fields(): Record<string, Json> }} Writable
  */
-/**
- * A registry type as the kit reads it (ER-16): the engine's TypeDef with the members `Object.assign` gives it.
- * @typedef {import('../../../../packages/api-contract/sync/reference/core/registry.js').TypeDef & { identity: string, scope: string, life?: boolean, cap?: number,
- *   wholePut?: boolean, revivable?: boolean, singletonId?: RecordID, mint?: { prefix: string, alphabet: string, length: number },
- *   fields: Record<string, { kind: string, writer: string }> }} Definition
- */
-
 export class DecodeError extends Error {
   /**
    * @param {string} type

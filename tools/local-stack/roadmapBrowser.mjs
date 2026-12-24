@@ -14,6 +14,7 @@ import { ActDecision } from '../../web/src/platform/domain-kit/acts.js';
 import { registry } from '../../web/src/products/roadmap/registry.js';
 import { RoadmapRefusals, RoadmapScopes } from '../../web/src/products/roadmap/domain/roadmapRules.js';
 import { FakeLocks, FakeTimers } from '../../web/test/platform/sync/fakes.js';
+import { roadmap as engineRegistry } from '../../web/test/platform/sync/registries.js';
 import { signIn } from '../../web/test/platform/sync/signIn.js';
 
 const { IDBFactory, IDBKeyRange } = createRequire(new URL('../../web/package.json', import.meta.url))('fake-indexeddb');
@@ -31,7 +32,7 @@ export class RoadmapBrowser {
       fetch: (url, options) => fetch(url, { ...options, signal: AbortSignal.timeout(10_000),
         headers: { ...options.headers, Authorization: `Bearer ${token}` } }) });
     const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange,
-      storeName: new StoreName('browser'), registry, transport, timers,
+      storeName: new StoreName('browser'), registry: engineRegistry, transport, timers,
       draw: (bound) => randomInt(bound), now: () => timers.time, monotonic: () => timers.time,
       navigator: { onLine: true, locks: new FakeLocks() }, document: null, window: null,
       telemetry: { limit: 100, event() {}, failure() {} } });
@@ -45,7 +46,7 @@ export class RoadmapBrowser {
   constructor(engine, timers) {
     this.engine = engine;
     this.timers = timers;
-    this.runner = new ActionRunner(new EngineReplica(engine), engine.registry, new FixedZone(0));
+    this.runner = new ActionRunner(new EngineReplica(engine), registry, new FixedZone(0));
   }
 
   // Sends what the browser wrote and pulls what the service holds, until neither has more to do. The engine asks nothing of a

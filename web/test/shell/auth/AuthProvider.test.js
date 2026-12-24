@@ -9,6 +9,7 @@ import { gymRoutes } from '../../../src/products/gym/routes.js';
 import { ANONYMOUS_OWNER, LAPSED_SESSION, SYNC_STATUS } from '../../../src/products/roadmap/copy.js';
 import { elementsOf, loadScreen, renderHook, textOf } from '../../products/gym/harness.mjs';
 import { environment, tick, until } from '../../platform/sync/fakes.js';
+import * as registries from '../../platform/sync/registries.js';
 import { signIn } from '../../platform/sync/signIn.js';
 import { productServices } from './productServices.js';
 
@@ -103,12 +104,12 @@ async function account(t, { me = { id: 'A', name: 'Ada' }, asks = false } = {}) 
   const replicas = deviceReplicas();
   const opened = {};
   const openEngine = async (session, options = {}) => {
-    const { product, registry, storeName } = session;
+    const { product, storeName } = session;
     const request = async (endpoint, body) => {
       env.requests.push({ product, endpoint });
-      return services[product].answer(endpoint, body, { registry, account: server.user?.id ?? null, now: env.timers.time });
+      return services[product].answer(endpoint, body, { account: server.user?.id ?? null, now: env.timers.time });
     };
-    return BrowserSyncEngine.open({ ...env.options, registry, storeName, transport: { ...env.transport, request }, ...options });
+    return BrowserSyncEngine.open({ ...env.options, registry: registries[product], storeName, transport: { ...env.transport, request }, ...options });
   };
   const openStores = async () => {
     for (const session of replicas.sessions) {

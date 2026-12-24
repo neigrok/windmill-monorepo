@@ -80,8 +80,8 @@ Fixed declarations keep their existing calls through the scope default. A draft 
 through edits, rebasing and saves; `runner.save(draft, refusals, scope)` rejects any different scope.
 Readers and plan translation check both the registry's scope kind and any fixed declaration.
 
-`new ActionRunner(new EngineReplica(engine), engine.registry, zone)`, where `engine` is the shell's
-`BrowserSyncEngine`. The runner mints the gesture id through `engine.newGestureId()` and passes it as
+`new ActionRunner(new EngineReplica(engine), registry, zone)`, where `engine` is the shell's
+`BrowserSyncEngine` and `registry` the product's own (`src/products/<p>/registry.js`). The runner mints the gesture id through `engine.newGestureId()` and passes it as
 `opts.gestureId`, so a `too-large` refusal names the notice the commit wrote and the runner dismisses it;
 a held removal's receipt reads `releaseAt` from the gesture's entry. Every receipt carries its act's `UndoHandle`
 (`receipt.undo`), the act id with the checks its plans named (`plan.undoCheckedBy`): `runner.undo(handle)` reads each check

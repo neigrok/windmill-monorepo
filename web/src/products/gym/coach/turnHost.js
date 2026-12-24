@@ -10,6 +10,7 @@ import { AbilityRequest, RecordShareCall, RunAbility, SERVER_RUN } from '../doma
 import { BeginRound, CoachPictureRow, EndTurn, EndTurnAtSignOut, FailTurn, ForgetRunningTurn, Mark, RecoverMark, StreamTurnText, WithdrawTurn,
   writersOwn } from '../domain/coach/turn.js';
 import { TrainingLog } from '../domain/trainingReads.js';
+import { registry } from '../registry.js';
 
 // A refusal of the turn's own record that is not the record gone or ended: a defect of this browser's turn, which the
 // host reports once a turn and the engine ends `host-fault`.
@@ -78,7 +79,7 @@ export class GymTurnHost {
       opaqueID: () => port.opaqueID(),
       physNow: () => port.physNow(),
       dismissNotice: (id) => port.dismissNotice(id),
-    }, this.engine.registry, this.zone);
+    }, registry, this.zone);
   }
 
   // A refusal of the turn's own record is no outcome of any call: it ends the turn. Gone, a conversation deleted on

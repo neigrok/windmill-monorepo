@@ -2,12 +2,12 @@
 // signed in to the account, whoever held it signed out with Keep, and `rows` all that `product`'s copy holds of it.
 
 import { BrowserSyncEngine } from '../../src/platform/sync/engine.js';
+import * as registries from '../platform/sync/registries.js';
 import { signIn } from '../platform/sync/signIn.js';
 
 export async function leaveVisit(replicas, { account, product, rows }) {
   for (const session of replicas.sessions) {
-    const { registry, storeName } = session;
-    const engine = await BrowserSyncEngine.open({ registry, storeName, document: null, window: null,
+    const engine = await BrowserSyncEngine.open({ registry: registries[session.product], storeName: session.storeName, document: null, window: null,
       navigator: { onLine: false, locks: navigator.locks, storage: navigator.storage },
       transport: { request() { throw new Error('a visit asks no service'); } }, telemetry: { failure() {}, event() {} } });
 

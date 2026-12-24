@@ -6,7 +6,7 @@ export const asked = ['activeBinding', 'anonymousRecords', 'answered', 'askSignI
   'clearAccountClosure', 'clearDeviceCleanup', 'close', 'closed', 'commit', 'commitAct', 'countedWrites', 'dismissNotice', 'dropDeviceRows',
   'endOwedSession', 'finishSignOut', 'freshness', 'getSnapshot', 'hearSession', 'holdsSession', 'knownSession', 'leader',
   'newGestureId', 'now', 'observe', 'observeEngine', 'observeNotices', 'onEvent', 'online', 'owedSession', 'previewSignOut',
-  'pulledSinceStart', 'readDeviceRows', 'readInverseResult', 'readMetadata', 'recordAccountClosure', 'recordId', 'refresh', 'registry',
+  'pulledSinceStart', 'readDeviceRows', 'readInverseResult', 'readMetadata', 'recordAccountClosure', 'recordId', 'refresh',
   'releaseReversibleAct', 'releaseSignOut', 'requestInverse', 'restoring', 'signIn', 'signInWork', 'signingOut', 'start',
   'subscribe', 'superseded', 'undo', 'unsubscribe'];
 

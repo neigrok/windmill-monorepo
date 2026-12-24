@@ -41,7 +41,7 @@ export class Refused {
   // §12.1 rule 3: the notice's first delta, else the first ref argument of its command.
   /**
    * @param {Notice} notice
-   * @param {import('../../../../packages/api-contract/sync/reference/core/registry.js').Registry} registry
+   * @param {import('./core/registry.js').Registry} registry
    */
   static ofNotice(notice, registry) {
     const first = notice.content.d?.[0];
@@ -61,14 +61,14 @@ export class Refused {
 // The first `ref<t>` argument of a command, in the JCS order of its registry arguments.
 /**
  * @param {{ name: string, args: Record<string, Json> } | undefined} command
- * @param {import('../../../../packages/api-contract/sync/reference/core/registry.js').Registry} registry
+ * @param {import('./core/registry.js').Registry} registry
  * @returns {RecordRef | null}
  */
 export function commandSubject(command, registry) {
   const definition = command ? registry.command(command.name) : undefined;
   if (!definition) return null;
   for (const name of Object.keys(definition.args).sort(compareText)) {
-    const type = /^ref<(.+)>$/u.exec(definition.args[name].type)?.[1];
+    const type = /^ref<(.+)>$/u.exec(definition.args[name]?.type ?? '')?.[1];
     const value = command?.args[name];
     if (type === undefined || value === undefined || (typeof value !== 'string' && !Array.isArray(value))) continue;
     return { t: type, id: value };
@@ -80,7 +80,7 @@ export function commandSubject(command, registry) {
 export class DomainNotice {
   /**
    * @param {Notice} notice
-   * @param {import('../../../../packages/api-contract/sync/reference/core/registry.js').Registry} registry
+   * @param {import('./core/registry.js').Registry} registry
    * @param {Refusals<R>} refusals
    */
   constructor(notice, registry, refusals) {

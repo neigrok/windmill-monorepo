@@ -8,6 +8,7 @@ import { Plan } from '../../../../src/platform/domain-kit/plans.js';
 import { ActionRunner, EngineReplica } from '../../../../src/platform/domain-kit/runner.js';
 import { FixedZone } from '../../../../src/platform/domain-kit/time.js';
 import { Probe, ProbeRefusals, probeValue } from '../../domain-kit/probe.js';
+import { probeRegistry } from '../../domain-kit/vectors.js';
 import { openEngine } from '../face.js';
 import { environment } from '../fakes.js';
 
@@ -50,7 +51,7 @@ test('load replays only for hydration, decide runs once, and escaped reader loan
   const engine = await openEngine(env.options);
   try {
     let loads = 0, decisions = 0, escaped, moment;
-    const runner = new ActionRunner(new EngineReplica(engine), env.options.registry, new FixedZone(0));
+    const runner = new ActionRunner(new EngineReplica(engine), probeRegistry, new FixedZone(0));
     const result = await runner.runAct({ refusals: ProbeRefusals,
       load(read) {
         loads++; moment = read.moment;

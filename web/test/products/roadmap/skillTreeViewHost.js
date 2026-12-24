@@ -30,6 +30,7 @@ import { ActionRunner, EngineReplica } from '../../../src/platform/domain-kit/ru
 import { FixedZone } from '../../../src/platform/domain-kit/time.js';
 import { CreateSubtree } from '../../../src/products/roadmap/domain/roadmaps.js';
 import { FakeLocks } from '../../platform/sync/fakes.js';
+import { roadmap as engineRegistry } from '../../platform/sync/registries.js';
 import { signIn } from '../../platform/sync/signIn.js';
 import { roadmapRegistry } from './domain/vectors.js';
 import { beacon } from './browserFixture.js';
@@ -101,8 +102,8 @@ class FixtureServer {
   }
 
   answer(endpoint, request, account) {
-    if (endpoint === 'hello') return hello({ state: this.state, registry: roadmapRegistry, account, serverTime: Date.now() });
-    const out = (endpoint === 'push' ? push : pull)({ state: this.state, registry: roadmapRegistry, product: this.product, account, request, serverNow: Date.now(), limits: CONSTANTS });
+    if (endpoint === 'hello') return hello({ state: this.state, registry: engineRegistry, account, serverTime: Date.now() });
+    const out = (endpoint === 'push' ? push : pull)({ state: this.state, registry: engineRegistry, product: this.product, account, request, serverNow: Date.now(), limits: CONSTANTS });
     this.state = out.state;
     return out.response;
   }
@@ -116,7 +117,7 @@ class Device {
       request: async (endpoint, request) => ({ response: server.answer(endpoint, request, account), timing: { send: engine.reading(), recv: engine.reading() } }),
       openLive: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
     };
-    const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, storeName: new StoreName(`device-${randomUUID()}`), registry: roadmapRegistry,
+    const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, storeName: new StoreName(`device-${randomUUID()}`), registry: engineRegistry,
       transport, timers: globalThis, now: Date.now, monotonic: () => Math.floor(performance.now()),
       navigator: { onLine: true, locks: new FakeLocks(), storage: { persist: async () => true } }, document: null, window: null,
       telemetry: { event() {}, failure(operation) { console.warn(`the other device's engine failed: ${operation}`); } } });

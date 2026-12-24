@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Registry } from '../../../../packages/api-contract/sync/reference/core/registry.js';
+import { Registry } from '../../../src/platform/domain-kit/core/registry.js';
 import { jcs } from '../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { ActDecision, ActPlan, ScopedPlan } from '../../../src/platform/domain-kit/acts.js';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';

@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { hello } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
 import { ServerState } from '../../../../../packages/api-contract/sync/reference/server/state.js';
-import { registry } from '../../../../src/products/gym/registry.js';
+import { gym as registry } from '../../../platform/sync/registries.js';
 import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -17,7 +17,7 @@ const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
-import { registry } from '/src/products/gym/registry.js';
+import { gym as registry } from '/test/platform/sync/registries.js';
 import { SyncReplicasContext } from '/src/platform/sync/react.js';
 import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
 import { StoreName } from '/src/platform/sync/store.js';

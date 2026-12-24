@@ -119,7 +119,7 @@ export function decision(decider, loaded, ids) {
  * @param {Plan} plan
  * @param {Views} views
  * @param {string} scope
- * @param {import('../../../../packages/api-contract/sync/reference/core/registry.js').Registry} registry
+ * @param {import('./core/registry.js').Registry} registry
  * @returns {Refused | null}
  */
 export function firstGone(plan, views, scope, registry) {
@@ -127,7 +127,7 @@ export function firstGone(plan, views, scope, registry) {
     const type = operation.entity.type;
     const definition = registry.type(type);
     if (!definition || definition.scope !== registry.scopeKindOf(scope)) continue;
-    const revives = operation.kind.op === 'revive' && definition.hasBorn && definition.revivable === true;
+    const revives = operation.kind.op === 'revive' && definition.hasBorn && definition.revivable;
     if (revives && !(views.record('drawn', type, operation.id)?.born ?? views.spentBorn(type, operation.id))) {
       return new Refused('unknown-record', operation.ref, null, 'predicted');
     }
@@ -153,7 +153,7 @@ export function firstGone(plan, views, scope, registry) {
  * @param {Plan} plan
  * @param {string} code
  * @param {Json | null} detail
- * @param {import('../../../../packages/api-contract/sync/reference/core/registry.js').Registry} registry
+ * @param {import('./core/registry.js').Registry} registry
  * @returns {RecordRef | null}
  */
 export function refusalSubject(plan, code, detail, registry) {

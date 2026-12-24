@@ -21,13 +21,14 @@ import { HeldRecord, RoadmapScopes } from './domain/roadmapRules.js';
 import { RoadmapNames } from './kept/KeptChanges.js';
 import { forgetToldNotices } from './kept/toldNotices.js';
 import { forgetShareResidue, forgetTreeResidue } from './persistence/deviceResidue.js';
+import { registry } from './registry.js';
 import { t } from './i18n/index.js';
 
 const META = new Id('meta', RoadmapMeta);
 const SIGN_IN_STEPS = new Set(['shown', 'add', 'discard', 'cancel']);
 const SIGN_OUT_STEPS = new Set(['shown', 'keep', 'discard', 'cancel']);
 
-const runnerOf = (engine) => new ActionRunner(new EngineReplica(engine), engine.registry, new FixedZone(0));
+const runnerOf = (engine) => new ActionRunner(new EngineReplica(engine), registry, new FixedZone(0));
 
 // The ids of the records of `type` that `records` hold in the person's list.
 const listedIds = (records, type) => records

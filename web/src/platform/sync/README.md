@@ -39,8 +39,9 @@ and reconnect at once, and otherwise after the sender's backoff (§7.4). A hello
 every tab and sends what waited. `RegistryGate` holds this wait and stop; every hello the engine says (`greet`, the
 sender's, the sign-in question's) is heard in one place (`hearHello`): stopped, upgrade, named or unnamed.
 
-Each product's `registry.js` reads what its store speaks, its product's own registry
-(`packages/api-contract/<product>/sync/<product>.registry.json`). The deterministic
+Each product's `registry.js` holds what its store speaks, its product's own registry
+(`packages/api-contract/<product>/sync/<product>.registry.json`), as the domain kit reads it; the session makes the
+engine's own of the same document. The deterministic
 core and replica rules import `packages/api-contract/sync/reference/core` and `client` directly.
 The shared modules use `TextEncoder`, canonical base64url and vendored synchronous SHA-256, with no
 dependencies. `core/encoding.js` exposes the shared encoding helpers to web consumers. IndexedDB, transport, leadership, session, telemetry

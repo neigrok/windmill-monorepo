@@ -450,7 +450,7 @@ export function createGymApi(engine, { event = gymStep, recovered = gymRecovery,
     opaqueID: () => port.opaqueID(),
     physNow: () => port.physNow(),
     dismissNotice: (id) => port.dismissNotice(id),
-  }, engine.registry, zone);
+  }, registry, zone);
   const boundary = async (operation, body) => {
     try { return await body(); }
     catch (thrown) {
@@ -657,7 +657,7 @@ export function createGymApi(engine, { event = gymStep, recovered = gymRecovery,
     if (!['proposal-superseded', 'proposal-settled'].includes(refused.code)) throw refused;
   };
   // Every notice of gym's scope as the domain reads it; the review hears only the live ones.
-  const recoveryNotices = () => engine.observe(SCOPE).getSnapshot().notices.map((notice) => new DomainNotice(notice, engine.registry, GymRefusals));
+  const recoveryNotices = () => engine.observe(SCOPE).getSnapshot().notices.map((notice) => new DomainNotice(notice, registry, GymRefusals));
   const reviewOf = (reader) => WorkoutRecovery.review(SignedOutWorkout.read(reader), recoveryNotices(), new TrainingLog(reader), new Catalogue(reader));
   // A copy's answer (In this browser, WD9.3): its review row's actions, run in order, then the notices the row named put away,
   // since the answer is theirs. Told as `gym_recovery` with the row's reason; a copy with no row is on its way and answers
@@ -770,7 +770,7 @@ export function createGymApi(engine, { event = gymStep, recovered = gymRecovery,
     // Whether recovery answers a notice of the engine's, so the room says nothing else of it: a start refused because another
     // device's won the race, or a refusal a saved copy owns, whose card names it.
     recoveryAnswers: (notice) => read((reader) => {
-      const refusal = new DomainNotice(notice, engine.registry, GymRefusals);
+      const refusal = new DomainNotice(notice, registry, GymRefusals);
       return SignedOutWorkout.ofRefusedStart(refusal) !== null || SignedOutWorkout.read(reader).some((copy) => copy.owns(refusal));
     }),
     // The copies the account has taken (web-device-parity §3 Sign-in): each proposal a copy held issued again once the

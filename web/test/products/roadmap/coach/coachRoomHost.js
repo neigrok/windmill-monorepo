@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { build } from 'vite';
 import { CONSTANTS } from '../../../../../packages/api-contract/sync/reference/core/constants.js';
-import { registry } from '../../../../src/products/roadmap/registry.js';
+import { roadmap as registry } from '../../../platform/sync/registries.js';
 import { ServerState } from '../../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../../packages/api-contract/sync/reference/server/push.js';

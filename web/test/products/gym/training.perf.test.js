@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Reader, Views } from '../../../src/platform/domain-kit/reading.js';
 import { FixedZone, Instant, Moment } from '../../../src/platform/domain-kit/time.js';
 import { registry } from '../../../src/products/gym/registry.js';
+import { gym as engineRegistry } from '../../platform/sync/registries.js';
 import { Session } from '../../../src/products/gym/domain/training.js';
 import { TrainingHistory } from '../../../src/products/gym/domain/trainingHistory.js';
 import { useTrainingLog } from '../../../src/products/gym/useTrainingLog.js';
@@ -15,7 +16,7 @@ function log(t, rows = []) {
   browserWith();
   let records = { replica: 'bound', drawn: rows, stored: rows, notices: [], undoOffers: [], loaded: true, firstPullComplete: true };
   const observation = { subscribe: () => () => {}, getSnapshot: () => records, release() {} };
-  const engine = { registry, now: () => Date.now(), device: { activeReplica: { meta: { serverOffsetMs: 0 } } },
+  const engine = { registry: engineRegistry, now: () => Date.now(), device: { activeReplica: { meta: { serverOffsetMs: 0 } } },
     readMetadata: () => ({ firstPullComplete: records.firstPullComplete, binding: '["bound","A"]' }), activeBinding: () => '["bound","A"]',
     observe: () => observation, getSnapshot: () => ({ state: 'bound', account: 'A', binding: '["bound","A"]' }), observeEngine: () => () => {} };
   provideReplicas(t, heldReplicas(engine, { signedIn: true, account: 'A' }));

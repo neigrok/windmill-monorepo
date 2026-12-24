@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { provideReplicas, renderHook } from '../gym/harness.mjs';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
 import { readState, SCOPE } from '../../../src/products/journal/pages.js';
-import { registry } from '../../../src/products/journal/registry.js';
+import { journal as registry } from '../../platform/sync/registries.js';
 import { useReadState } from '../../../src/products/journal/usePages.js';
 import { environment, heldReplicas, leading, until } from '../../platform/sync/fakes.js';
 import { signIn } from '../../platform/sync/signIn.js';

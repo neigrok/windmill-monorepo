@@ -12,10 +12,12 @@
  * @typedef {{ name: string, scope: string, args: Record<string, { type: string }>, predicts?: string[], scopedEffects?: boolean,
  *   engine?: string }} CommandDocument
  */
-/** @typedef {{ version: number, products: Record<string, unknown>, types: TypeDocument[], commands: CommandDocument[] }} RegistryDocument */
+/** @typedef {{ device?: Record<string, { value?: unknown }> }} ProductDocument the device rows the product keeps */
+/** @typedef {{ version: number, products: Record<string, ProductDocument>, types: TypeDocument[], commands: CommandDocument[] }} RegistryDocument */
 
 const LATTICE_KINDS = new Set(['lww', 'ranked', 'fww', 'const', 'time']);
 
+// One registry type as the kit reads it (ER-16).
 export class TypeDef {
   /** @param {TypeDocument} declared */
   constructor(declared) {
