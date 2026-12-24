@@ -90,7 +90,6 @@
   "shell.oauth.noChanges": "Rien n’a changé",
   "shell.oauth.noneOn": "Active au moins un accès pour pouvoir autoriser.",
   "shell.oauth.notYou": "C’est pas toi ?",
-  "shell.oauth.nothing": "Il demande aucune partie de ton compte, y a donc rien à autoriser.",
   "shell.oauth.preparing": "Ta connexion se prépare…",
   "shell.oauth.read": "lire",
   "shell.oauth.redirectNote": "Si tu choisis Autoriser, tu retournes sur {host}. Donne l’accès seulement aux outils que tu connais et à qui tu fais confiance. Tu peux le couper quand tu veux dans Réglages.",

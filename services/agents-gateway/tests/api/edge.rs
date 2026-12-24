@@ -1,5 +1,4 @@
-use std::time::Duration;
-
+use agents_gateway::waits::Waits;
 use axum::http::header::{
     ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN,
     ACCESS_CONTROL_EXPOSE_HEADERS, ORIGIN,
@@ -13,8 +12,7 @@ use crate::support::{ProductService, ServedGateway, garden, orchard};
 async fn a_page_reads_an_answer_only_from_a_listed_origin() {
     let garden = ProductService::start(garden).await;
     let orchard = ProductService::start(orchard).await;
-    let reach = Duration::from_secs(5);
-    let gateway = ServedGateway::start(garden.address(), orchard.address(), reach).await;
+    let gateway = ServedGateway::start(garden.address(), orchard.address(), Waits::new()).await;
     let ping = json!({"id": 1, "method": "ping"});
 
     let asked = [
@@ -65,8 +63,7 @@ async fn a_page_reads_an_answer_only_from_a_listed_origin() {
 async fn an_address_past_its_burst_is_refused_and_the_health_check_never_is() {
     let garden = ProductService::start(garden).await;
     let orchard = ProductService::start(orchard).await;
-    let reach = Duration::from_secs(5);
-    let gateway = ServedGateway::start(garden.address(), orchard.address(), reach).await;
+    let gateway = ServedGateway::start(garden.address(), orchard.address(), Waits::new()).await;
     let ping = json!({"id": 1, "method": "ping"});
 
     let pinged =

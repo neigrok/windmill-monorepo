@@ -1515,7 +1515,8 @@ gives to `EngineThreads::run`.
   - **One deadline each.** A connection that sends no whole head within `Connections::IDLE` is dropped, and so
     is one whose exchange has not ended `REQUEST_TIMEOUT` after its head. An exchange ends when the last byte
     of its answer has left the process's buffers, so a client that reads nothing holds neither its
-    connection nor its share past that, and the requests it sends meanwhile put nothing off.
+    connection nor its share past that, and the requests it sends meanwhile put nothing off. An answer passed on
+    piece by piece brings its share in its extensions, and keeps it until its last piece has left them too.
   - **At `Connections::OPEN`** the next one is accepted and closed, once every connection that has ended by
     then is off the count. Left unaccepted, its client would wait out
     the whole request. Answered `503`, its head would have to be read first, from one more place that needs
@@ -2299,7 +2300,7 @@ resources. Each is a constant in `sync_core::limits` or on the type it bounds, a
 | `Connections::OPEN` | 1 024 | the next connection is closed as it is accepted |
 | `Connections::IDLE` | 150 s without a whole head, past the 2 minutes Caddy keeps an idle connection | the connection is dropped |
 | `REQUEST_TIMEOUT` | 60 s from a request's head to the last byte of its answer | the connection is dropped |
-| `Connections::HEAD_BYTES` / `HEAD_LINES` | 64 KiB read without a head's end / 1 024 header lines | a bare `431` |
+| `Connections::HEAD_BYTES` / `HEAD_LINES` | 64 KiB read without a head's end, unless a listener has another bound / 1 024 header lines | a bare `431` |
 | `Connections::STOP` | 5 s | what is under way is cut |
 | `LIVE_QUEUE_FRAMES` / `LIVE_QUEUE_BYTES` | 256 / 4 MiB per socket | the socket is closed |
 | `LIVE_REQUEST_BYTES` | 1 MiB of requests waiting their turn per socket; to leave 4 096 scopes and follow as many takes a third of it | the socket is closed |

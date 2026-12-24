@@ -39,7 +39,7 @@ RUN apt-get update \
 
 COPY --from=build /usr/local/bin/windmill-agents-gateway /usr/local/bin/
 
-# glibc gives threads arenas of their own and each keeps what it freed: two, so that the container's 64 MiB hold.
+# glibc gives threads arenas of their own and each keeps what it freed: two, so that what an exchange gave back serves the next.
 ENV MALLOC_ARENA_MAX=2
 
 ARG SENTRY_RELEASE=

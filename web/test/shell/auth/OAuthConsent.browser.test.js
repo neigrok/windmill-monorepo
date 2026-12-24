@@ -70,9 +70,9 @@ after(async () => {
   try { await ready; } finally { await browser?.close(); await server?.close(); }
 });
 
-// A tool's sign-in asking for `scope`, at the screen's Allow. Each decision posted is in `decisions` and answered the next of
+// A tool's sign-in asking for `scope`, at the screen's Allow or where else it opens. Each decision posted is in `decisions` and answered the next of
 // `answers`, 200 once they are through.
-async function consent(t, { scope = '', answers = [], width = 1440, locale = 'en-US', colorScheme = 'light' } = {}) {
+async function consent(t, { scope = '', answers = [], opensAt = '.wm-oc-btn--allow', width = 1440, locale = 'en-US', colorScheme = 'light' } = {}) {
   await ready;
   const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce', locale, colorScheme });
   context.setDefaultTimeout(20000);
@@ -92,7 +92,7 @@ async function consent(t, { scope = '', answers = [], width = 1440, locale = 'en
   const asked = new URLSearchParams({ client_id: 'client-claude', redirect_uri: 'https://claude.ai/api/mcp/auth_callback', code_challenge: 'a-challenge',
     code_challenge_method: 'S256', resource: 'https://windmill.works/mcp', scope, state: 'a-state' });
   await page.goto(`${origin}/consent#/oauth/authorize?${asked}`);
-  await page.locator('.wm-oc-btn--allow').waitFor();
+  await page.locator(opensAt).waitFor();
   return { page, decisions };
 }
 
@@ -155,21 +155,14 @@ test('Allow posts the sign-in back untouched but for its scope, which is written
   ]);
 });
 
-test('a sign-in that asks for no product an agent can be given offers no switch and says so; Allow cannot be pressed and Cancel answers it', async (t) => {
-  const { page, decisions } = await consent(t, { scope: 'openid offline_access' });
+test('an address that asks for no product an agent can be given is a request that is not whole, and nothing is asked of the person or the server', async (t) => {
+  const { page, decisions } = await consent(t, { scope: 'openid offline_access', opensAt: '.wm-oc-card h1' });
   assert.equal(await page.locator('.wm-oc-card').ariaSnapshot(), `- text: Windmill
-- heading "Connect Claude" [level=1]
-- text: ST sam@example.com
-- button "Not you?"
-- paragraph: It asks for no part of your account, so there is nothing to allow.
-- button "Cancel"
-- button "Allow" [disabled]
-- paragraph: Allowing sends you back to claude.ai. Only grant access to tools you trust — revoke it anytime in Settings.`);
-
-  await page.getByRole('button', { name: 'Cancel' }).click();
-  await returned(page);
-  assert.deepEqual([decisions.map(({ approve, scope }) => ({ approve, scope })), await page.evaluate(() => window.events)],
-    [[{ approve: false, scope: '' }], [{ name: 'tool_consent_answered', answer: 'cancel', products: 'none', outcome: 'sent' }]]);
+- heading "This request is incomplete" [level=1]
+- paragraph: The authorization link is missing something. Start again from your MCP client — it will send you back here with a fresh one.
+- link "Back to Windmill":
+  - /url: "#/"`);
+  assert.deepEqual([decisions, await page.evaluate(() => window.events ?? [])], [[], []]);
 });
 
 test('a session that lapsed under Allow is signed in again and the same choice goes out; a failed answer reports once, says so, and leaves the switches as they were', async (t) => {

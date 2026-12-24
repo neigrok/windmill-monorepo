@@ -90,7 +90,6 @@
   "shell.oauth.noChanges": "No cambió nada",
   "shell.oauth.noneOn": "Activa al menos uno para poder dar permiso.",
   "shell.oauth.notYou": "¿No eres tú?",
-  "shell.oauth.nothing": "No pide acceso a ninguna parte de tu cuenta, así que no hay nada que permitir.",
   "shell.oauth.preparing": "Preparando tu conexión…",
   "shell.oauth.read": "leer",
   "shell.oauth.redirectNote": "Al permitirlo vuelves a {host}. Da permiso solo a herramientas de confianza. Lo puedes desactivar cuando quieras en Ajustes.",

@@ -10,24 +10,30 @@ ones there are is `AGENTS_GATEWAY_SERVICES`, and how each is called, `Gym` for `
 
 1. **`edge.rs`** stands in front of both public routes. It answers a preflight, refuses a page of an origin that is not
    listed (`cors.rs`) and an address past 25 requests a second. The services behind count neither.
-2. **`routes/mcp.rs`** wants an `Authorization` line, a version the protocol has and a body of at most 1 MiB, in that
-   order, and puts on every `401`, its own or a service's, where to sign in.
-3. **`message.rs`** reads the message as far as it is routed: the method, and a tool's name or a document's address. The
-   `id` and the arguments stay the text they were sent as, so a body takes the memory of its length.
+2. **`routes/mcp.rs`** wants one `Authorization` line, a version the protocol has and a body of at most 1 MiB, in that
+   order, and puts on every `401`, its own or a service's, where to sign in. Before it reads the body it asks for all the
+   exchange will take ("Bounds").
+3. **`service_mcp`**'s `Message` tells a request from a notification and from what is neither, as each service does, and
+   `message.rs` reads a request as far as it is routed: a tool's name or a document's address. The `id` and the arguments
+   stay the text they were sent as, so a body takes the memory of its length.
 4. **`gateway.rs`** answers it in one of three ways:
    - **joined:** `initialize`, `tools/list` and `resources/list` ask every service at once. `joined.rs` puts together what
-     they said, and says to the model which product is missing. A name that does not open with its product's is left out;
+     they said, each tool as the text its service wrote, and says to the model which product is missing. A name that does
+     not open with its product's is left out;
    - **sent on:** `tools/call` and `resources/read` go as they came to the product their name opens with, and the answer
      comes back as it is, its body passed on as it arrives;
    - **here:** the rest, in the words of `service_mcp`.
 5. **`relay.rs`** is the only place that speaks to a service. Every request has a connection of its own and carries the
-   caller's `Authorization` lines, so the gateway lends no right.
+   caller's `Authorization` line, so the gateway lends no right. No redirect is followed and no proxy is known: a bearer
+   goes to the address it is meant for.
 
 `products.rs`, `message.rs` and `joined.rs` do no I/O. `service.rs` composes the rest, and `config.rs` reads what it is told.
 
 ## What a service that is down comes to
 
-A service is tried for `Relay::REACH`, 10 s, every 250 ms, so that a deploy's restart is a wait.
+A service is tried again after 250 ms, then after twice that, up to 2 s apart, so that a deploy's restart is a wait. How
+long depends on what is asked (`waits.rs`): `initialize` and `resources/list` 2 s, `tools/list`, a call and a document 10.
+So a client that finds a product down is connected in under 15 s.
 
 | | A list | A call, or a document |
 |---|---|---|
@@ -36,20 +42,45 @@ A service is tried for `Relay::REACH`, 10 s, every 250 ms, so that a deploy's re
 | `503` | asked again | passed on with its `Retry-After` |
 | `401` | is the whole answer, at once | passed on |
 
-With no service left a list is answered `503` with `Retry-After`. An answer is waited for 45 s after its request is sent,
-which with the 10 s stays under the minute the library gives a connection for one exchange (`Connections`).
+With no service left a list is answered `503` with `Retry-After`.
+
+Every wait ends with a word, and within the minute the library gives a connection for one exchange (`Connections`). A
+body has 10 s to arrive, or the answer is `408`. A service's answer has until 50 s after the request's head came, however
+long the body took and however often the service was tried, or it counts as lost. An answer that breaks off after its head
+was passed on can be told to nobody any more: its client sees the connection end, and the report is `answer-lost`.
 
 ## Bounds
 
 | | |
 |---|---|
-| the bodies under way | 32 MiB, one address's at most 8: many people share a client's address |
+| the exchanges under way | 128 MiB, one address's at most 32: many people share a client's address |
+| what an exchange counts | its body's length and 128 KiB |
 | exchanges of one address | 256, a quarter of the connections |
 | connections | 1 024, the library's |
+| a request's head | 16 KiB read without its end, then `431` |
 
-Measured on 2026-12-24: the image holds 3 MiB at rest. A debug build on a Mac holds 12 at rest, 28 with one address's
-bodies at their bound, and 27 while twelve agents left answers of 16 MiB unread, since an answer is passed on as it is
-taken. The container has 64.
+**An exchange asks for its room once,** before its body is read, and gives it back with the last byte of its answer. Past
+the bounds it is answered `503` with `Retry-After`, and no service has heard of it. Nothing is asked for later, so no call
+that ran is refused for want of room.
+
+**The 128 KiB do whatever an answer's length,** by the way the relay is built. It reads a service through a buffer of 16
+KiB, and reads no further while the agent does not. So a few such pieces of an answer wait here, and the rest at its
+service, counted in its account's share. The services' lists are read whole: together they are some 65 KiB, held twice as
+they are joined. So one address has some 250 small calls under way at once, or 29 with bodies of 1 MB.
+
+Reaching the container's `mem_limit` kills the process. The most it can take is a sum, in MiB:
+
+| | |
+|---|---|
+| at rest | 12 |
+| the exchanges | 128 |
+| 1 024 connections, 64 KiB each: their buffers, with a head in them | 64 |
+| **the most** | **204** |
+| `mem_limit` | 256 |
+
+`backend/test/deploy/deploy_production_test.py` holds the sum to the sources and to compose, and
+`backend/test/deploy/product_compose_test.py` meets it in the container: 960 answers of 16 MB that nobody reads, then as
+many calls of 1 MB as there is room for, while another agent is answered.
 
 The library's `Connections` comes with an engine to stop. The gateway has no work for one, so its engine is one thread
 that sleeps.
@@ -57,8 +88,9 @@ that sleeps.
 ## Lines and reports
 
 - `gateway.mcp`: a message answered here, or a request refused, with the method, the outcome and the duration.
-- `gateway.mcp.relay`, an ERROR and so a Sentry report: a service that gave no answer, with the method, the product, the
-  outcome and the duration: `not-reached` and `answer-lost` for a call, `no-answer` and `unreadable` for a list.
+- `gateway.mcp.relay`, an ERROR and so a Sentry report: a service that gave no answer or not all of it, with the method,
+  the product, the outcome and the duration: `not-reached` and `answer-lost` for a call, `no-answer` and `unreadable` for
+  a list.
 - `gateway.mcp.stray`, an ERROR: a service lists a name that does not open with its product's.
 - `gateway.edge`: a request refused for its origin or its address's rate, or one whose address the edge did not name.
 

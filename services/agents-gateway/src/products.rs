@@ -1,5 +1,4 @@
 use service_process::environment::Variables;
-use url::Url;
 
 use crate::errors::ConfigError;
 
@@ -7,20 +6,17 @@ use crate::errors::ConfigError;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Product {
     name: String,
-    endpoint: Url,
+    authority: String,
 }
 
 impl Product {
     // Where every product's service answers MCP, on its internal listener.
     pub const ENDPOINT: &str = "/mcp";
 
-    pub fn new(name: &str, service: &Url) -> Self {
-        let mut endpoint = service.clone();
-        endpoint.set_path(Self::ENDPOINT);
-
+    pub fn new(name: &str, authority: String) -> Self {
         Self {
             name: name.to_owned(),
-            endpoint,
+            authority,
         }
     }
 
@@ -34,8 +30,9 @@ impl Product {
         format!("{}{rest}", first.to_ascii_uppercase())
     }
 
-    pub fn endpoint(&self) -> &Url {
-        &self.endpoint
+    // The host and the port of its service, such as `garden-internal:8081`.
+    pub fn authority(&self) -> &str {
+        &self.authority
     }
 
     // `garden_list_beds` is garden's.
@@ -70,7 +67,14 @@ impl Products {
                 return Err(ConfigError::NamedTwice(name.to_owned()));
             }
             let service = Variables::parsed_service_url(Self::VARIABLE, url)?;
-            products.push(Product::new(name, &service));
+            let ("http", Some(host), Some(port)) = (
+                service.scheme(),
+                service.host_str(),
+                service.port_or_known_default(),
+            ) else {
+                return Err(ConfigError::NotServices);
+            };
+            products.push(Product::new(name, format!("{host}:{port}")));
         }
 
         Ok(Self(products))
@@ -103,7 +107,7 @@ mod tests {
     #[test]
     fn a_name_opens_with_its_products_and_with_no_other_that_begins_alike() {
         let products =
-            products("garden=http://garden-internal:8081, gardens=http://gardens-internal:8083")
+            products("garden=http://garden-internal:8081, gardens=http://gardens-internal")
                 .unwrap();
 
         let tools = [
@@ -121,19 +125,12 @@ mod tests {
             "garden/almanac",
         ];
         let documents = documents.map(|uri| products.owner_of_document(uri).map(Product::name));
-        let endpoints: Vec<&str> =
-            products.all().iter().map(|product| product.endpoint().as_str()).collect();
+        let authorities: Vec<&str> = products.all().iter().map(Product::authority).collect();
 
         let [garden, gardens] = ["Garden", "Gardens"].map(|title| Some(title.to_owned()));
         assert_eq!(tools, [garden, gardens, None, None, None]);
         assert_eq!(documents, [Some("garden"), Some("gardens"), None, None]);
-        assert_eq!(
-            endpoints,
-            [
-                "http://garden-internal:8081/mcp",
-                "http://gardens-internal:8083/mcp"
-            ]
-        );
+        assert_eq!(authorities, ["garden-internal:8081", "gardens-internal:80"]);
     }
 
     #[test]
@@ -143,6 +140,7 @@ mod tests {
             "garden",
             "Garden=http://garden-internal:8081",
             "garden=http://garden-internal:8081,",
+            "garden=https://garden-internal:8081",
             "garden=garden-internal:8081",
             "garden=http://garden-internal:8081,garden=http://garden-internal:8083",
         ]
@@ -154,6 +152,7 @@ mod tests {
             refused,
             [
                 "AGENTS_GATEWAY_SERVICES is not set",
+                not_services,
                 not_services,
                 not_services,
                 not_services,

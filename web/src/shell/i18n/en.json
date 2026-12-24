@@ -90,7 +90,6 @@
   "shell.oauth.noChanges": "No changes made",
   "shell.oauth.noneOn": "Turn on at least one to allow access.",
   "shell.oauth.notYou": "Not you?",
-  "shell.oauth.nothing": "It asks for no part of your account, so there is nothing to allow.",
   "shell.oauth.preparing": "Preparing your connection…",
   "shell.oauth.read": "read",
   "shell.oauth.redirectNote": "Allowing sends you back to {host}. Only grant access to tools you trust — revoke it anytime in Settings.",

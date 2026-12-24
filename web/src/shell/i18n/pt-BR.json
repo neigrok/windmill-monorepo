@@ -90,7 +90,6 @@
   "shell.oauth.noChanges": "Nada mudou",
   "shell.oauth.noneOn": "Ativa pelo menos um pra poder permitir.",
   "shell.oauth.notYou": "Não é você?",
-  "shell.oauth.nothing": "Ela não pede acesso a nenhuma parte da sua conta, então não tem nada pra permitir.",
   "shell.oauth.preparing": "Preparando sua conexão…",
   "shell.oauth.read": "ler",
   "shell.oauth.redirectNote": "Se você permitir, volta pra {host}. Só libera pra ferramenta em que você confia. Dá pra desativar quando quiser em Configurações.",

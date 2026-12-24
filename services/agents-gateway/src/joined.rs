@@ -1,17 +1,18 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use serde_json::{Value, json};
 use service_mcp::protocol_version::ProtocolVersion;
 
 use crate::products::Product;
 
-// What a service told of itself: of the three members it holds the one it was asked for.
+// What a service told of itself: of the three members it holds the one it was asked for. What it lists stays the text it came as, since parsed it takes many times that.
 #[derive(Debug, Default, Deserialize)]
 pub struct Told {
     instructions: Option<String>,
     #[serde(default)]
-    tools: Vec<Value>,
+    tools: Vec<Box<RawValue>>,
     #[serde(default)]
-    resources: Vec<Value>,
+    resources: Vec<Box<RawValue>>,
 }
 
 impl Told {
@@ -25,6 +26,38 @@ impl Told {
 #[derive(Deserialize)]
 struct AnswerIn {
     result: Told,
+}
+
+// What a tool or a document is called by, as its service lists it.
+#[derive(Default, Deserialize)]
+struct ListedIn {
+    name: Option<Value>,
+    uri: Option<Value>,
+}
+
+impl ListedIn {
+    fn new(listed: &RawValue) -> Self {
+        serde_json::from_str(listed.get()).unwrap_or_default()
+    }
+}
+
+// What a request is answered with: the gateway's own words, or what the services list.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum Reply {
+    Said(Value),
+    Tools { tools: Vec<Box<RawValue>> },
+    Documents { resources: Vec<Box<RawValue>> },
+}
+
+impl Reply {
+    // A result that says it is an error, which is how a call is refused.
+    pub fn is_refusal(&self) -> bool {
+        match self {
+            Self::Said(said) => said["isError"] == true,
+            Self::Tools { .. } | Self::Documents { .. } => false,
+        }
+    }
 }
 
 // What the services told, each beside its product in the order of the list, none where one did not answer.
@@ -45,11 +78,11 @@ impl<'a> Joined<'a> {
     }
 
     // The model reads what is missing here, since no list has a place to say it.
-    pub fn introduction(&self, version: ProtocolVersion) -> Value {
+    pub fn introduction(self, version: ProtocolVersion) -> Reply {
         let mut instructions = vec![Self::INSTRUCTIONS.to_owned()];
-        for (product, told) in &self.0 {
+        for (product, told) in self.0 {
             match told {
-                Some(told) => instructions.extend(told.instructions.clone()),
+                Some(told) => instructions.extend(told.instructions),
                 None => instructions.push(format!(
                     "{} did not answer as you connected, so its tools may be missing. To have them, ask the person \
                      to reconnect Windmill.",
@@ -58,7 +91,7 @@ impl<'a> Joined<'a> {
             }
         }
 
-        json!({
+        Reply::Said(json!({
             "capabilities": {
                 "resources": {"listChanged": false, "subscribe": false},
                 "tools": {"listChanged": false},
@@ -66,44 +99,48 @@ impl<'a> Joined<'a> {
             "instructions": instructions.join("\n\n"),
             "protocolVersion": version.name(),
             "serverInfo": {"name": Self::NAME, "version": env!("CARGO_PKG_VERSION")},
-        })
+        }))
     }
 
     // A tool whose name does not open with its product's is left out: a call of it would find no service.
-    pub fn tools(&self) -> Value {
-        let mut listed = Vec::new();
-        for (product, told) in &self.0 {
-            for tool in told.iter().flat_map(|told| &told.tools) {
-                match tool["name"].as_str().is_some_and(|name| product.owns_tool(name)) {
-                    true => listed.push(tool),
-                    false => Self::report_stray(product, &tool["name"]),
+    pub fn tools(self) -> Reply {
+        let mut tools = Vec::new();
+        for (product, told) in self.0 {
+            for tool in told.unwrap_or_default().tools {
+                let name = ListedIn::new(&tool).name;
+                let name = name.as_ref().and_then(Value::as_str);
+                match name.is_some_and(|name| product.owns_tool(name)) {
+                    true => tools.push(tool),
+                    false => Self::report_stray(product, name),
                 }
             }
         }
 
-        json!({"tools": listed})
+        Reply::Tools { tools }
     }
 
-    pub fn documents(&self) -> Value {
-        let mut listed = Vec::new();
-        for (product, told) in &self.0 {
-            for document in told.iter().flat_map(|told| &told.resources) {
-                match document["uri"].as_str().is_some_and(|uri| product.owns_document(uri)) {
-                    true => listed.push(document),
-                    false => Self::report_stray(product, &document["uri"]),
+    pub fn documents(self) -> Reply {
+        let mut resources = Vec::new();
+        for (product, told) in self.0 {
+            for document in told.unwrap_or_default().resources {
+                let uri = ListedIn::new(&document).uri;
+                let uri = uri.as_ref().and_then(Value::as_str);
+                match uri.is_some_and(|uri| product.owns_document(uri)) {
+                    true => resources.push(document),
+                    false => Self::report_stray(product, uri),
                 }
             }
         }
 
-        json!({"resources": listed})
+        Reply::Documents { resources }
     }
 
     // A service lists what its code names, so the name holds no person's words.
-    pub fn report_stray(product: &Product, listed: &Value) {
+    pub fn report_stray(product: &Product, listed: Option<&str>) {
         tracing::error!(
             operation = "gateway.mcp.stray",
             product = product.name(),
-            listed = listed.as_str(),
+            listed,
             "what a service lists is left out: its name does not open with its product's"
         );
     }
@@ -112,13 +149,17 @@ impl<'a> Joined<'a> {
 #[cfg(test)]
 mod tests {
     use service_process::telemetry::CapturedLines;
-    use url::Url;
 
     use super::*;
 
     fn product(name: &str) -> Product {
-        let service = Url::parse("http://internal:8081").unwrap();
-        Product::new(name, &service)
+        Product::new(name, format!("{name}-internal:8081"))
+    }
+
+    // What the services answered to one question, joined.
+    fn joined<'a>(products: &'a [Product], answers: &[Option<Value>]) -> Joined<'a> {
+        let told = answers.iter().map(|answer| Told::new(answer.as_ref()?.to_string().as_bytes()));
+        Joined::new(products, told.collect())
     }
 
     #[test]
@@ -134,11 +175,13 @@ mod tests {
             "resources": [],
         }});
 
-        let told = [garden, orchard].map(|answer| Told::new(answer.to_string().as_bytes()));
-        let joined = Joined::new(&products, told.into());
+        let answers = [Some(garden), Some(orchard)];
+        let introduction = joined(&products, &answers).introduction(ProtocolVersion::V2025_03_26);
+        let tools = joined(&products, &answers).tools();
+        let documents = joined(&products, &answers).documents();
 
         assert_eq!(
-            joined.introduction(ProtocolVersion::V2025_03_26),
+            json!(introduction),
             json!({
                 "capabilities": {
                     "resources": {"listChanged": false, "subscribe": false},
@@ -151,7 +194,7 @@ mod tests {
             })
         );
         assert_eq!(
-            joined.tools(),
+            json!(tools),
             json!({"tools": [
                 {"name": "garden_dig"},
                 {"name": "garden_list_beds"},
@@ -159,7 +202,7 @@ mod tests {
             ]})
         );
         assert_eq!(
-            joined.documents(),
+            json!(documents),
             json!({"resources": [{"uri": "windmill://garden/almanac"}]})
         );
     }
@@ -172,18 +215,22 @@ mod tests {
             "tools": [{"name": "orchard_pick"}],
         }});
 
-        let told = vec![None, Told::new(orchard.to_string().as_bytes())];
-        let joined = Joined::new(&products, told);
-        let nobody = Joined::new(&products, vec![None, None]);
+        let answers = [None, Some(orchard)];
+        let silent = [
+            joined(&products, &answers).is_silent(),
+            joined(&products, &[None, None]).is_silent(),
+        ];
+        let introduction = joined(&products, &answers).introduction(ProtocolVersion::V2025_06_18);
+        let tools = joined(&products, &answers).tools();
 
         assert_eq!(
-            joined.introduction(ProtocolVersion::V2025_06_18)["instructions"],
+            json!(introduction)["instructions"],
             "Windmill is one account for self-growth products, and each tool's name opens with the product it belongs \
              to.\n\nGarden did not answer as you connected, so its tools may be missing. To have them, ask the person \
              to reconnect Windmill.\n\nOrchard: pick in the morning."
         );
-        assert_eq!(joined.tools(), json!({"tools": [{"name": "orchard_pick"}]}));
-        assert_eq!([joined.is_silent(), nobody.is_silent()], [false, true]);
+        assert_eq!(json!(tools), json!({"tools": [{"name": "orchard_pick"}]}));
+        assert_eq!(silent, [false, true]);
     }
 
     #[test]
@@ -196,11 +243,12 @@ mod tests {
         let captured = CapturedLines::new();
         let _capturing = captured.install();
 
-        let told = vec![Told::new(garden.to_string().as_bytes())];
-        let joined = Joined::new(&products, told);
+        let answers = [Some(garden)];
+        let tools = joined(&products, &answers).tools();
+        let documents = joined(&products, &answers).documents();
 
-        assert_eq!(joined.tools(), json!({"tools": [{"name": "garden_dig"}]}));
-        assert_eq!(joined.documents(), json!({"resources": []}));
+        assert_eq!(json!(tools), json!({"tools": [{"name": "garden_dig"}]}));
+        assert_eq!(json!(documents), json!({"resources": []}));
         let lines = captured.lines();
         let reported: Vec<(Value, Value)> = lines
             .lines()

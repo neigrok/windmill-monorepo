@@ -151,7 +151,9 @@
 # binds no network Caddy is on.
 #
 # request_buffers holds a body until all of it is here, so a slow one costs Caddy memory and the service no
-# connection. It covers every body a route takes, 2 MiB at most; a longer one streams on past it to its refusal.
+# connection. It covers every body a route takes, 2 MiB at most; a longer one streams on past it to its refusal. On /mcp it
+# bears weight: the gateway has 1,024 connections and gives a body 10 s, so without it a few hundred slow ones would keep
+# every other agent out.
 (product_doors) {
 	@agents path /mcp /.well-known/oauth-protected-resource/mcp
 	handle @agents {

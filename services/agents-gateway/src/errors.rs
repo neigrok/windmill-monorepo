@@ -6,10 +6,8 @@ use axum::body::Bytes;
 use axum::http::header::{CONTENT_TYPE, RETRY_AFTER};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use serde_json::Value;
-use service_mcp::protocol::{RpcError, TransportRefusal};
+use service_mcp::protocol::{Named, RpcError, TransportRefusal};
 use service_mcp::tools::ToolRefusal;
-use service_mcp::wire::WireText;
 use service_process::environment::{ListenAddress, VariableError};
 use sync_core::limits::TRANSIENT_RETRY;
 use sync_http::errors::ShareRefusal;
@@ -49,7 +47,8 @@ impl Unanswered {
 
     // A call is told whether it can have run, by a result that says it is an error, so that the agent reads it.
     pub fn refuse(&self, tool: &str) -> ToolRefusal {
-        ToolRefusal::new(format!("{tool}: {self}"), self.lost.outcome())
+        let sentence = format!("{}: {self}", Named::new(tool));
+        ToolRefusal::new(sentence, self.lost.outcome())
     }
 
     // A request that changes nothing is sent again whichever way its answer was lost.
@@ -83,10 +82,12 @@ impl fmt::Display for Unanswered {
 pub enum Refused {
     NoBearer,
     CookieUnread,
+    NotOneBearer,
     // A service knows no such bearer, and says so in this body.
     Unauthorized(Bytes),
     Transport(TransportRefusal),
     BrokenOff(axum::Error),
+    BodyLate,
     NoneAnswered,
 }
 
@@ -96,22 +97,40 @@ impl Refused {
     pub fn outcome(&self) -> &'static str {
         match self {
             Self::NoBearer | Self::CookieUnread => "no-bearer",
+            Self::NotOneBearer => "not-one-bearer",
             Self::Unauthorized(_) => "unauthorized",
             Self::Transport(_) => "transport",
             Self::BrokenOff(_) => "broken-off",
+            Self::BodyLate => "body-late",
             Self::NoneAnswered => "none-answered",
         }
     }
 
-    // A null-id JSON-RPC error of the gateway's own words.
-    pub fn told(message: &str) -> Bytes {
-        let error = RpcError::new(Self::CODE, message.to_owned());
-        WireText::new(&error.answering(&Value::Null)).into_string().into()
+    pub fn body(self) -> Bytes {
+        let told = |message: &str| RpcError::new(Self::CODE, message.to_owned());
+        let error = match self {
+            Self::Unauthorized(body) => return body,
+            Self::NoBearer => RpcError::no_bearer(),
+            Self::NotOneBearer => RpcError::not_one_bearer(),
+            Self::Transport(refusal) => refusal.error(),
+            Self::CookieUnread => told(
+                "MCP reads no cookie: send a personal MCP key or an OAuth token as an Authorization bearer",
+            ),
+            Self::BrokenOff(_) => told("the request's body broke off before its end"),
+            Self::BodyLate => told("the request's body did not arrive in time; send it again"),
+            Self::NoneAnswered => {
+                told("none of Windmill's products answers just now; retry shortly")
+            }
+        };
+
+        error.body().into_string().into()
     }
 
     pub fn status(&self) -> StatusCode {
         match self {
-            Self::NoBearer | Self::CookieUnread | Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
+            Self::NoBearer | Self::CookieUnread | Self::NotOneBearer | Self::Unauthorized(_) => {
+                StatusCode::UNAUTHORIZED
+            }
             Self::Transport(refusal) => match StatusCode::from_u16(refusal.status()) {
                 Ok(status) => status,
                 Err(_) => {
@@ -119,6 +138,7 @@ impl Refused {
                 }
             },
             Self::BrokenOff(_) => StatusCode::BAD_REQUEST,
+            Self::BodyLate => StatusCode::REQUEST_TIMEOUT,
             Self::NoneAnswered => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
@@ -141,24 +161,11 @@ impl From<ShareRefusal> for Refused {
     }
 }
 
-// A null-id JSON-RPC error, a service's own where it has one, and a `503` says when to send again.
+// A null-id JSON-RPC error, and a `503` says when to send again.
 impl IntoResponse for Refused {
     fn into_response(self) -> Response {
         let status = self.status();
-        let body = match self {
-            Self::NoBearer => Self::told(
-                "authorization required: send a personal MCP key or an OAuth token as an Authorization bearer",
-            ),
-            Self::CookieUnread => Self::told(
-                "MCP reads no cookie: send a personal MCP key or an OAuth token as an Authorization bearer",
-            ),
-            Self::Unauthorized(body) => body,
-            Self::Transport(refusal) => refusal.body().into_string().into(),
-            Self::BrokenOff(_) => Self::told("the request's body broke off before its end"),
-            Self::NoneAnswered => {
-                Self::told("none of Windmill's products answers just now; retry shortly")
-            }
-        };
+        let body = self.body();
 
         let mut response = (status, [(CONTENT_TYPE, "application/json")], body).into_response();
         if status == StatusCode::SERVICE_UNAVAILABLE {
@@ -205,7 +212,6 @@ impl Error for ConfigError {}
 // Why the gateway did not start.
 #[derive(Debug)]
 pub enum StartError {
-    Client(reqwest::Error),
     Threads(io::Error),
     Signals(io::Error),
     Bind {
@@ -217,7 +223,6 @@ pub enum StartError {
 impl fmt::Display for StartError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Client(error) => write!(formatter, "the services cannot be asked: {error}"),
             Self::Threads(error) => write!(formatter, "no thread is had: {error}"),
             Self::Signals(error) => write!(formatter, "no signal is heard: {error}"),
             Self::Bind { address, error } => {

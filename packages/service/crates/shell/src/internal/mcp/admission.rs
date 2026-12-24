@@ -1,10 +1,8 @@
-use std::fmt;
 use std::sync::Arc;
 
-use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
+use axum::http::header::AUTHORIZATION;
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
-use serde_json::json;
+use service_mcp::protocol::RpcError;
 use sync_server::envelope::SentCredentials;
 use sync_server::errors::CredentialsFault;
 use sync_server::ports::principal::SessionToken;
@@ -23,7 +21,7 @@ pub enum Inadmissible {
 }
 
 impl Inadmissible {
-    // Only a platform that could not be asked is the server's to retry; every other cause needs another credential.
+    // Only a platform that could not be asked is worth asking again; every other cause needs another credential.
     pub fn status(&self) -> StatusCode {
         match self {
             Inadmissible::NoBearer
@@ -33,46 +31,19 @@ impl Inadmissible {
             Inadmissible::Unresolved(_) => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
-}
 
-impl fmt::Display for Inadmissible {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Inadmissible::NoBearer => write!(
-                formatter,
-                "authorization required: send a personal MCP key or an OAuth token as an Authorization bearer"
-            ),
-            Inadmissible::Malformed => write!(
-                formatter,
-                "the Authorization header must be sent once, as \"Bearer <token>\""
-            ),
-            Inadmissible::Unknown => write!(formatter, "the bearer is unknown, expired or revoked"),
-            Inadmissible::Session => write!(
-                formatter,
+    // Said before any message is read. Whom a `401` sends its client to for a token is the agents' gateway's to say.
+    pub fn error(&self) -> RpcError {
+        let told = match self {
+            Inadmissible::NoBearer => return RpcError::no_bearer(),
+            Inadmissible::Malformed => return RpcError::not_one_bearer(),
+            Inadmissible::Unknown => "the bearer is unknown, expired or revoked",
+            Inadmissible::Session => {
                 "a session signs in to the app, not to MCP: send a personal MCP key or an OAuth token"
-            ),
-            Inadmissible::Unresolved(_) => {
-                write!(formatter, "the bearer could not be checked; retry shortly")
             }
-        }
-    }
-}
-
-// Refused before any message is read. Whom a `401` sends its client to for a token is the agents' gateway's to say.
-impl IntoResponse for Inadmissible {
-    fn into_response(self) -> Response {
-        let body = json!({
-            "jsonrpc": "2.0",
-            "id": null,
-            "error": {"code": -32001, "message": self.to_string()},
-        });
-
-        (
-            self.status(),
-            [(CONTENT_TYPE, "application/json")],
-            body.to_string(),
-        )
-            .into_response()
+            Inadmissible::Unresolved(_) => "the bearer could not be checked; retry shortly",
+        };
+        RpcError::new(-32001, told.to_owned())
     }
 }
 
@@ -121,9 +92,7 @@ impl<S: CredentialSource> McpAdmission<S> {
 
 #[cfg(test)]
 mod tests {
-    use axum::body::to_bytes;
     use axum::http::HeaderValue;
-    use serde_json::Value;
     use service_mcp::tools::AgentName;
     use service_process::telemetry::CapturedLines;
     use sync_core::clock::EpochMs;
@@ -205,21 +174,13 @@ mod tests {
 
             let answer = match admission.admit(&headers).await {
                 Ok(credential) => Ok(credential.id().as_str().to_owned()),
-                Err(unadmitted) => {
-                    let refused = unadmitted.into_response();
-                    let status = refused.status().as_u16();
-                    let body = to_bytes(refused.into_body(), 1_024).await.unwrap();
-                    let body: Value = serde_json::from_slice(&body).unwrap();
-                    Err((status, body))
-                }
+                Err(unadmitted) => Err((unadmitted.status().as_u16(), unadmitted.error())),
             };
             answered.push(answer);
         }
 
-        let refused = |status: u16, message: &str| {
-            let body = json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32001, "message": message}});
-            Err((status, body))
-        };
+        let refused =
+            |status: u16, message: &str| Err((status, RpcError::new(-32001, message.to_owned())));
         assert_eq!(
             answered,
             [

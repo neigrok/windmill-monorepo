@@ -46,9 +46,11 @@ restart loses nothing; a call cut by one may have run, which its service's line 
 
 | What they see | What it is | Where to look |
 |---|---|---|
-| a product's tools are missing after connecting | its service did not answer for 10 s, or the connection was not given that product | `gateway.mcp.relay` with that `product`; no such line means the grant |
+| a product's tools are missing after connecting | its service did not answer in 10 s, or the connection was not given that product | `gateway.mcp.relay` with that `product`; no such line means the grant |
 | `… could not be reached, so this call did not begin` | the service is down for longer than a restart | the service's own `/health` and log |
-| `…'s answer was lost, so this call may have run` | the connection broke, or 45 s passed, after the call was sent | the service's line for the call: `cut`, or its outcome |
+| `…'s answer was lost, so this call may have run` | the connection broke after the call was sent, or 50 s passed since it came | the service's line for the call: `cut`, or its outcome |
+| a call that ends with no answer at all | the service broke off in the middle of it | `gateway.mcp.relay` with `answer-lost`, and the service's line |
+| `503`, `the server has no room for this request just now` | one address, or all of them, hold the room there is for exchanges | who leaves answers unread: the edge's log by address; the gateway names none |
 | `503`, `none of Windmill's products answers` | every service is down | both services, then the `internal-doors` network |
 | `401` for everybody | the server's credential door, which the services ask | the services' `mcp.admission` lines |
 | `403`, `origin not allowed` | a client in a browser whose origin is not listed | `WINDMILL_MCP_ALLOWED_ORIGINS` |

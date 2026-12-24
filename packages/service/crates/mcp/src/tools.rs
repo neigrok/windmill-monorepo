@@ -7,6 +7,7 @@ use serde_json::{Map, Value, json};
 use sync_core::id::AccountId;
 
 use crate::arguments::Arguments;
+use crate::protocol::Named;
 use crate::wire::{Quoted, WireText};
 
 // What a product puts behind the protocol: the catalogue its server lists, and the answer to each call of its tools.
@@ -518,9 +519,10 @@ pub enum CallRefusal {
 }
 
 impl CallRefusal {
-    // The refusal of the tool called `public_name`, or of a name no tool has, which is quoted as sent.
+    // The refusal of the tool called `public_name`, or of a name no tool has, which is said back in part where it is long.
     pub fn named(self, public_name: &str) -> ToolRefusal {
-        ToolRefusal::new(format!("{public_name}: {self}"), self.outcome())
+        let sentence = format!("{}: {self}", Named::new(public_name));
+        ToolRefusal::new(sentence, self.outcome())
     }
 
     pub fn outcome(self) -> &'static str {

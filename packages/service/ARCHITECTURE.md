@@ -63,9 +63,12 @@ error enum of its own with a `From` into it.
   holds one of its grants. Each call leaves one line as it ends, with its own `duration_ms`, or with the outcome `cut` where
   its client left before it did. An answer goes through `AnswerRoom`, the port it is held by: its length is counted, held,
   and only then written.
-- **`protocol.rs`:** the messages and their errors. `PostedBody::new` takes one body of at most `MOST_BYTES` (1 MiB), counts
-  the marks outside strings that open, name or part values, and parses nothing past `MOST_MARKS`. A batch is refused. A
-  `TransportRefusal` says the HTTP status it is answered with.
+- **`protocol.rs`:** the messages and their errors. `Message` is the one place that says whether a body is a request, needs
+  no answer or is refused, and leaves the `id` and the parameters unparsed: the agents' gateway reads no more. An `id` is a
+  string or a number of at most 1 KiB, and a null one is refused, since MCP allows none. `PostedBody::new` is the service's
+  way in: it takes one body of at most `MOST_BYTES` (1 MiB), counts the marks outside strings that open, name or part
+  values, and parses nothing past `MOST_MARKS`. A batch is refused. A `TransportRefusal` says the HTTP status it is
+  answered with. A name that was sent is said back up to its first 64 characters (`Named`).
 - **`protocol_version.rs`:** `ProtocolVersion`, the three spoken.
 - **`arguments.rs`:** a tool's arguments read by key, each refusal worded from what was sent and told on the call's line as
   `ArgumentRefusal::OUTCOME`, `invalid-arguments`; a product's own refusals of what was sent use the same word, so `refused`
@@ -155,7 +158,9 @@ error enum of its own with a `From` into it.
     two that disagree are refused, and malformed ones refused as malformed. `rest.rs`: `RestRoute` answers and logs a
     route's answer once, a refusal as `{error, code}`.
 - **The internal listener** (`internal/`): `GET /health`, open, `{"status":"ready"}` while the database answers, else
-  `503`, and `/mcp`, judged by its caller's own bearer (below). Every other door, the product's own among them, and every path no door has, stands behind `InternalSecret`, which
+  `503`, and `/mcp`, judged by its caller's own bearer (below). It is served by the library's `Connections` as the public one
+  is, with twice as many connections, so that the gateway's never wait for a place: a request has a minute for its answer
+  whoever sends it, and a stop its 5 s. Every other door, the product's own among them, and every path no door has, stands behind `InternalSecret`, which
   answers `401` before a door reads the request: an account put, erased, its footprint, its fence and the fence's release, and a credential revoked,
   one file per route under `routes/`. `InternalDoor` names a door and logs its answer once; every failure answers
   `{code, error}`, whose sentence never says what failed. A door takes its body as `Result<Bytes, BytesRejection>`, so one

@@ -2,7 +2,8 @@
 # A product's service as the production compose runs it, on the database its one-shot provisions, or the agents' gateway
 # with no product behind it: `python3 product_compose_test.py <product> <image>`, or `agents-gateway` for the product. A
 # product's image starts on an empty store, starts again on the same one, and answers its internal listener, with its tools
-# at /mcp, on internal-doors alone. The stack is a compose project of its own, removed at the end. Needs Docker with compose.
+# at /mcp, on internal-doors alone. The gateway also meets its bounds. The stack is a compose project of its own, removed at
+# the end. Needs Docker with compose.
 import json
 from pathlib import Path
 import secrets
@@ -14,6 +15,7 @@ import unittest
 
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
+UNREAD_ANSWERS = Path(__file__).resolve().parent / "unread_answers.py"
 # Each product's public and internal ports, what /mcp answers a caller with no bearer, its container's limit in MiB, and the
 # deployed web where it serves pages from it. Journal has no tools.
 PRODUCTS = {"roadmap": {"public": 8086, "internal": 8087, "mcp": 401, "memory": 768, "web": [("/srv/windmill-web", False)]},
@@ -140,7 +142,25 @@ class AgentsGatewayComposeTest(ComposeTest):
         described = self.described()
         self.assertEqual({name.removeprefix(self.name + "_") for name in described["NetworkSettings"]["Networks"]},
                          {"default", "internal-doors"})
-        self.assert_holds_nothing_it_does_not_need(described, 64, [])
+        self.assert_holds_nothing_it_does_not_need(described, 256, [])
+
+    # Its bounds met at once (services/agents-gateway/ARCHITECTURE.md, "Bounds"). The peak has the kernel's buffers in it.
+    def test_answers_that_nobody_reads_fill_neither_its_memory_nor_the_room_of_another_agent(self):
+        self.write_project({}, {})
+        self.compose("up", "-d", "--no-deps", "--wait", GATEWAY)
+
+        flood = subprocess.run(["docker", "run", "--rm", "--network", f"{self.name}_internal-doors", "--network-alias",
+                                "roadmap-internal", "-v", f"{UNREAD_ANSWERS}:/unread_answers.py:ro", "python:3.12-slim",
+                                "python3", "/unread_answers.py", f"{GATEWAY}:8092", "8087"],
+                               capture_output=True, text=True, timeout=180)
+        self.assertEqual(flood.returncode, 0, flood.stderr)
+        peak = int(self.compose("exec", "-T", GATEWAY, "cat", "/sys/fs/cgroup/memory.peak").stdout) / 1024 ** 2
+        print(f"the most the gateway's container held: {peak:.0f} MiB")
+
+        self.assertEqual(json.loads(flood.stdout), {"short": {"answered": {"200": 960}, "another agent": "200"},
+                                                    "long": {"answered": {"200": 118, "503": 42}, "another agent": "200"}})
+        self.assertLess(peak, 204)
+        self.assertEqual(self.described()["RestartCount"], 0)
 
 
 if __name__ == "__main__":

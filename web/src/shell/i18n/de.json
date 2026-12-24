@@ -90,7 +90,6 @@
   "shell.oauth.noChanges": "Es bleibt alles, wie es ist",
   "shell.oauth.noneOn": "Schalt mindestens eins ein, dann kannst du den Zugriff erlauben.",
   "shell.oauth.notYou": "Bist du das nicht?",
-  "shell.oauth.nothing": "Es fragt nach keinem Teil deines Kontos, also gibt es nichts zu erlauben.",
   "shell.oauth.preparing": "Deine Verbindung ist gleich so weit…",
   "shell.oauth.read": "lesen",
   "shell.oauth.redirectNote": "Mit „Erlauben“ geht's zurück zu {host}. Erlaub den Zugriff nur Tools, denen du vertraust. Abschalten kannst du ihn jederzeit in den Einstellungen.",

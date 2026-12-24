@@ -3,7 +3,7 @@ use std::time::Instant;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::protocol::{Message, PostedBody, RpcError, TransportRefusal};
+use crate::protocol::{PostedBody, RpcError, TransportRefusal};
 use crate::protocol_version::ProtocolVersion;
 use crate::tools::{
     CallRefusal, Caller, Catalogue, CatalogueError, DeclaredTool, Resource, ToolAnswer,
@@ -193,14 +193,14 @@ impl<T: Tools> Endpoint<T> {
         body: &PostedBody,
         room: &mut impl AnswerRoom,
     ) -> Posted {
-        match body.message() {
-            Message::Request { id, method, params } => {
+        match body {
+            PostedBody::Request { id, method, params } => {
                 let answered = self.answer(method, params, caller).await;
 
                 Posted::answered(&answered.envelope(id), room)
             }
-            Message::Invalid { id, error } => Posted::answered(&error.answering(id), room),
-            Message::Notification | Message::Response => Posted::Accepted,
+            PostedBody::Invalid { id, error } => Posted::answered(&error.answering(id), room),
+            PostedBody::Unanswered => Posted::Accepted,
         }
     }
 

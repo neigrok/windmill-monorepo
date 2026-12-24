@@ -1,8 +1,8 @@
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::Router;
-use axum::body::{BodyDataStream, Bytes};
+use axum::body::{BodyDataStream, Bytes, HttpBody};
 use axum::extract::{Request, State};
 use axum::http::header::{AUTHORIZATION, COOKIE, WWW_AUTHENTICATE};
 use axum::http::request::Parts;
@@ -13,35 +13,43 @@ use futures_util::StreamExt;
 use service_mcp::protocol::{PostedBody, TransportRefusal};
 use service_mcp::protocol_version::ProtocolVersion;
 use service_process::environment::WebOrigin;
+use sync_core::limits::ByteCount;
 use sync_http::allowance::{Allowance, Share};
 use sync_http::head::{AddressSource, Peer};
 use sync_server::client::Client;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 
 use crate::errors::Refused;
 use crate::gateway::Gateway;
+use crate::relay::Exchange;
 use crate::routes::protected_resource::ProtectedResource;
+use crate::waits::Waits;
 
 // The one address agents speak to. Whose bearer it is the services judge; here it only has to be there.
 pub struct McpRoute {
     gateway: Gateway,
-    bodies: Arc<Allowance>,
+    exchanges: Arc<Allowance>,
     addresses: AddressSource,
     challenge: HeaderValue,
+    waits: Waits,
 }
 
 impl McpRoute {
     pub const PATH: &str = "/mcp";
     pub const VERSION: &str = "mcp-protocol-version";
 
+    // What an exchange takes beside its body: its way to a service and back, and what waits here of an answer its client has not read. Of one passed on that is a few pieces, however long it is.
+    pub const EXCHANGE_HELD: ByteCount = ByteCount::new(128 * 1024);
+
     // How long the rest of a refused body is waited for: its client reads the refusal once it has sent it.
     pub const DISCARD: Duration = Duration::from_secs(5);
 
     pub fn new(
         gateway: Gateway,
-        bodies: Arc<Allowance>,
+        exchanges: Arc<Allowance>,
         addresses: AddressSource,
         api_url: &WebOrigin,
+        waits: Waits,
     ) -> Self {
         let metadata_url = format!("{}{}", api_url.as_str(), ProtectedResource::PATH);
         let challenge = format!("Bearer resource_metadata=\"{metadata_url}\"");
@@ -51,9 +59,10 @@ impl McpRoute {
 
         Self {
             gateway,
-            bodies,
+            exchanges,
             addresses,
             challenge,
+            waits,
         }
     }
 
@@ -65,9 +74,10 @@ impl McpRoute {
     pub async fn post(State(route): State<Arc<Self>>, request: Request) -> Response {
         let began = Instant::now();
         let (head, body) = request.into_parts();
+        let length = body.size_hint().upper();
         let mut body = body.into_data_stream();
 
-        let mut response = match route.answer(&head, &mut body).await {
+        let mut response = match route.answer(&head, length, &mut body, began).await {
             Ok(response) => response,
             Err(refused) => {
                 tracing::info!(
@@ -89,31 +99,36 @@ impl McpRoute {
         response
     }
 
+    // The share goes with the answer, in its extensions, and is given back as the last of it is written.
     pub async fn answer(
         &self,
         head: &Parts,
+        length: Option<u64>,
         body: &mut BodyDataStream,
+        began: Instant,
     ) -> Result<Response, Refused> {
-        let authorization = Self::authorization(&head.headers)?;
+        let bearer = Self::bearer(&head.headers)?;
         Self::check_version(&head.headers)?;
 
-        let mut share = self.share(head)?;
-        let body = Self::read(body, &mut share).await?;
+        let length = Self::held_length(length)?;
+        let share = self.share(head, length)?;
+        let reading = Self::read(body, length);
+        let body = timeout(self.waits.body(), reading).await.map_err(|_| Refused::BodyLate)??;
 
-        self.gateway.answer(&authorization, &body).await
+        let exchange = Exchange::new(bearer, began + self.waits.answer());
+        let mut response = self.gateway.answer(&exchange, &body).await?;
+        response.extensions_mut().insert(Arc::new(share));
+        Ok(response)
     }
 
-    // Every line of it as it came, since it is a service that reads them.
-    pub fn authorization(headers: &HeaderMap) -> Result<HeaderMap, Refused> {
-        let mut authorization = HeaderMap::new();
-        for line in headers.get_all(AUTHORIZATION) {
-            authorization.append(AUTHORIZATION, line.clone());
-        }
-
-        match authorization.is_empty() {
-            false => Ok(authorization),
-            true if headers.contains_key(COOKIE) => Err(Refused::CookieUnread),
-            true => Err(Refused::NoBearer),
+    // The one `Authorization` line as it came, since it is a service that reads it.
+    pub fn bearer(headers: &HeaderMap) -> Result<HeaderValue, Refused> {
+        let mut lines = headers.get_all(AUTHORIZATION).iter();
+        match (lines.next(), lines.next()) {
+            (Some(bearer), None) => Ok(bearer.clone()),
+            (Some(_), Some(_)) => Err(Refused::NotOneBearer),
+            (None, _) if headers.contains_key(COOKIE) => Err(Refused::CookieUnread),
+            (None, _) => Err(Refused::NoBearer),
         }
     }
 
@@ -130,27 +145,37 @@ impl McpRoute {
         }
     }
 
-    // Counted by the client's address, or by its peer's where the edge names none.
-    pub fn share(&self, head: &Parts) -> Result<Share, Refused> {
+    // How long a body may turn out: one that does not say is taken for the longest there may be.
+    pub fn held_length(told: Option<u64>) -> Result<usize, Refused> {
+        let most = PostedBody::MOST_BYTES;
+        match told.map(usize::try_from) {
+            None => Ok(most),
+            Some(Ok(length)) if length <= most => Ok(length),
+            Some(_) => Err(TransportRefusal::TooLong { most }.into()),
+        }
+    }
+
+    // All the exchange will take is asked for before any of it is taken, so no call that ran is told there is no room. It is counted by the client's address, or by its peer's where the edge names none.
+    pub fn share(&self, head: &Parts, length: usize) -> Result<Share, Refused> {
         let Some(peer) = head.extensions.get::<Peer>().copied() else {
             unreachable!("the listener tells each request its peer");
         };
         let address = self.addresses.address(peer, &head.headers).unwrap_or(peer.address());
 
-        let share = self.bodies.share(Client::Address(address))?;
+        let mut share = self.exchanges.share(Client::Address(address))?;
+        share.hold(length + Self::EXCHANGE_HELD.get())?;
         Ok(share)
     }
 
-    pub async fn read(body: &mut BodyDataStream, share: &mut Share) -> Result<Bytes, Refused> {
-        let mut held = Vec::new();
+    pub async fn read(body: &mut BodyDataStream, length: usize) -> Result<Bytes, Refused> {
+        let mut held = Vec::with_capacity(length);
         while let Some(data) = body.next().await {
             let data = data.map_err(Refused::BrokenOff)?;
-            if held.len() + data.len() > PostedBody::MOST_BYTES {
+            if held.len() + data.len() > length {
                 let most = PostedBody::MOST_BYTES;
                 return Err(TransportRefusal::TooLong { most }.into());
             }
             held.extend_from_slice(&data);
-            share.hold(held.capacity())?;
         }
         Ok(held.into())
     }

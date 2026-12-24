@@ -141,22 +141,24 @@ impl From<UnreadBody> for Refused {
     }
 }
 
-// A transport refusal is a null-id JSON-RPC error, a `503` with when to send it again; a body cut short is told in text.
+// A null-id JSON-RPC error, a `503` with when to send the request again; a body cut short is told in text.
 impl IntoResponse for Refused {
     fn into_response(self) -> Response {
-        let refusal = match self {
-            Self::Inadmissible(inadmissible) => return inadmissible.into_response(),
+        let (status, error) = match self {
+            Self::Inadmissible(inadmissible) => (inadmissible.status(), inadmissible.error()),
             Self::BrokenOff(error) => {
                 let told = format!("Failed to buffer the request body: {error}");
                 return (StatusCode::BAD_REQUEST, told).into_response();
             }
-            Self::Transport(refusal) => refusal,
-        };
-        let Ok(status) = StatusCode::from_u16(refusal.status()) else {
-            unreachable!("a refusal is answered with a status of HTTP's: {refusal:?}");
+            Self::Transport(refusal) => match StatusCode::from_u16(refusal.status()) {
+                Ok(status) => (status, refusal.error()),
+                Err(_) => {
+                    unreachable!("a refusal is answered with a status of HTTP's: {refusal:?}")
+                }
+            },
         };
 
-        let body = refusal.body().into_string();
+        let body = error.body().into_string();
         let mut response = (status, [(CONTENT_TYPE, "application/json")], body).into_response();
         if status == StatusCode::SERVICE_UNAVAILABLE {
             let again = HeaderValue::from(TRANSIENT_RETRY.as_secs());
@@ -202,7 +204,7 @@ mod tests {
     use crate::credentials::credential::{
         Audience, Credential, CredentialId, McpCredential, McpKind,
     };
-    use crate::running::Running;
+    use crate::running::Listener;
 
     // A read key of whoever its token names: `john-doe-key` is John Doe's, and any other token no one's.
     struct ReadKeys;
@@ -339,7 +341,6 @@ mod tests {
     // The route on a listener of the service's own kind.
     struct ServedRoute {
         address: SocketAddr,
-        engine: Arc<EngineThreads>,
         stop: CancellationToken,
     }
 
@@ -352,22 +353,9 @@ mod tests {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();
             let stop = CancellationToken::new();
-            tokio::spawn(Running::serve_internal(
-                listener,
-                route.router(),
-                stop.clone(),
-            ));
-            Self {
-                address,
-                engine,
-                stop,
-            }
-        }
-
-        // As the service stops: its public listener closes the engine beside this one.
-        fn stop(&self) {
-            self.stop.cancel();
-            self.engine.close();
+            let connections = Listener::Internal.connections(Arc::clone(&engine));
+            tokio::spawn(connections.serve(listener, route.router(), stop.clone()));
+            Self { address, stop }
         }
 
         // A post whose head is sent, under the bearer given, of a body `length` bytes long.
@@ -600,7 +588,7 @@ mod tests {
         let mut admitted = served.post("john-doe-key", 1_000).await;
         admitted.send(b"[1, ").await;
         until(|| exchanges(&room, &john) == 1).await;
-        served.stop();
+        served.stop.cancel();
         let stopped = [admitted.answer().await, refused.answer().await];
 
         assert_eq!(
