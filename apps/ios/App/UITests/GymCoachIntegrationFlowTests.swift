@@ -43,7 +43,7 @@ import XCTest
   }
 
   func said(_ words: String, _ app: XCUIApplication) -> XCUIElement {
-    app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).first
   }
 
   func answered(_ app: XCUIApplication) {
@@ -71,11 +71,11 @@ import XCTest
     // Coach is not offered a workout's writes, so the lifter trains the routine; the Share door answers for a workout the
     // server holds, so the workout is shared once it has synced.
     app.tabBars.buttons["Routines"].tap()
-    let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "routine-", "Push day")).firstMatch
+    let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "routine-", "Push day")).first
     XCTAssertTrue(routine.waitForExistence(timeout: 10)); routine.tap()
     XCTAssertTrue(app.buttons["routine-start"].waitForExistence(timeout: 10)); app.buttons["routine-start"].tap()
     XCTAssertTrue(app.buttons["workout-log"].waitForExistence(timeout: 10)); app.buttons["workout-log"].tap()
-    XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workout-set-")).firstMatch.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workout-set-")).first.waitForExistence(timeout: 10))
 
     // Coach over the workout answers as the tab does, its title the set that waits, and Back finds the rack.
     let coach = app.buttons["workout-coach"]
@@ -90,7 +90,7 @@ import XCTest
     XCTAssertTrue(app.buttons["workout-done"].waitForExistence(timeout: 15)); app.buttons["workout-done"].tap()
     XCTAssertTrue(app.descendants(matching: .any)["gym-session-detail"].waitForExistence(timeout: 10))
     app.navigationBars.buttons["The log"].tap()
-    let workout = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gym-log-session-")).firstMatch
+    let workout = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gym-log-session-")).first
     XCTAssertTrue(workout.waitForExistence(timeout: 30))
     XCTAssertTrue(workout.images["iphone"].waitForNonExistence(timeout: 30), "the workout reached the server")
     app.tabBars.buttons["Coach"].tap()
@@ -132,7 +132,7 @@ import XCTest
     let again = try launch(again: true)
     let history = again.buttons["coach-history"]
     XCTAssertTrue(history.waitForHittable(timeout: 10)); history.tap()
-    let row = again.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Answer slowly")).firstMatch
+    let row = again.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Answer slowly")).first
     XCTAssertTrue(row.waitForExistence(timeout: 10)); row.tap()
     XCTAssertTrue(said("sleep well tonight.", again).waitForExistence(timeout: 90), "the turn read its last round back from the AI service")
     answered(again)

@@ -180,7 +180,7 @@ import XCTest
     wait("The service ends the session", on: control, timeout: 120) { $0.sessions.count == 1 && $0.sessions[0].closed }
     XCTAssertTrue(band(app).waitForExistence(timeout: 20), "The take ends")
     XCTAssertFalse(app.buttons["talk-stop"].exists)
-    let used = band(app).staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Your AI allowance is used.")).firstMatch
+    let used = band(app).staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Your AI allowance is used.")).first
     XCTAssertTrue(used.exists, "The band says the allowance is used")
     let sentence = used.label
     XCTAssertEqual(app.buttons["talk-band-action"].label, "Dismiss")

@@ -78,7 +78,7 @@ import XCTest
       let field = app.textFields["workout-load"]
       XCTAssertTrue(field.waitForExistence(timeout: 10)); XCTAssertEqual(try shown(field), load)
       XCTAssertTrue(app.buttons["workout-log"].waitForExistence(timeout: 5)); app.buttons["workout-log"].tap()
-      XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workout-set-")).firstMatch.waitForExistence(timeout: 5))
+      XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workout-set-")).first.waitForExistence(timeout: 5))
       app.buttons["workout-finish"].tap()
       XCTAssertTrue(app.buttons["workout-done"].waitForExistence(timeout: 15)); app.buttons["workout-done"].tap()
       var confirmed = false
@@ -132,10 +132,10 @@ import XCTest
     let identity = try XCTUnwrap(identities["removal"])
     let app = launch(as: "removal")
     let rows = app.buttons.matching(identifier: "routine-proposal")
-    XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30))
+    XCTAssertTrue(rows.first.waitForExistence(timeout: 30))
     XCTAssertEqual(rows.count, 1)
-    XCTAssertTrue(rows.firstMatch.label.hasPrefix("\(name) · a removal, From \(agent)"), rows.firstMatch.label)
-    rows.firstMatch.tap()
+    XCTAssertTrue(rows.first.label.hasPrefix("\(name) · a removal, From \(agent)"), rows.first.label)
+    rows.first.tap()
     let remove = app.buttons["coach-apply-proposal"], confirm = app.buttons["Remove routine"]
     XCTAssertTrue(remove.waitForExistence(timeout: 10)); remove.tap()
     XCTAssertTrue(confirm.waitForExistence(timeout: 5))
@@ -166,7 +166,7 @@ import XCTest
   func logAndFinish(_ app: XCUIApplication, close: Bool = true, count: Int = 4, logged: Int = 0, keep: Bool = false) {
     XCTAssertTrue(app.buttons["workout-log"].waitForExistence(timeout: 10))
     for _ in 0..<count { app.buttons["workout-log"].tap() }
-    let set = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workout-set-")).firstMatch
+    let set = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workout-set-")).first
     XCTAssertTrue(set.waitForExistence(timeout: 5)); set.tap()
     app.typeLoad("62.5", into: "workout-fix-load")
     app.buttons["workout-fix-save"].tap()
@@ -221,9 +221,9 @@ import XCTest
     app.buttons["gym-session-movement"].firstMatch.tap()
     XCTAssertTrue(app.descendants(matching: .any)["gym-movement-record"].waitForExistence(timeout: 5))
     back(app); back(app)
-    let session = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gym-log-session-")).firstMatch
+    let session = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gym-log-session-")).first
     XCTAssertTrue(session.waitForExistence(timeout: 10)); session.tap()
-    let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gym-finished-set-")).firstMatch
+    let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gym-finished-set-")).first
     XCTAssertTrue(first.waitForExistence(timeout: 10)); first.tap()
     XCTAssertTrue(app.buttons["gym-fix-save"].waitForExistence(timeout: 5))
     app.typeLoad("70", into: "gym-fix-load"); app.buttons["gym-fix-save"].tap()
@@ -247,7 +247,7 @@ import XCTest
     app.buttons["gym-weigh-in-save"].tap()
     app.tabBars.buttons["Routines"].tap()
     if !app.buttons["edit-routine"].exists {
-      let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "routine-", "Integration A")).firstMatch
+      let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "routine-", "Integration A")).first
       XCTAssertTrue(routine.waitForExistence(timeout: 5)); routine.tap()
     }
     XCTAssertTrue(app.buttons["edit-routine"].waitForExistence(timeout: 5)); app.buttons["edit-routine"].tap(); replace(app.textFields["routine-name"], "Integration B"); app.buttons["save-routine"].tap(); app.buttons["routine-close"].tap()
@@ -270,7 +270,7 @@ import XCTest
   // A past workout's discard asks first: Cancel leaves it in the log, and only the question's Discard takes it out.
   func discardAskingFirst(_ app: XCUIApplication) {
     app.tabBars.buttons["The log"].tap()
-    let session = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gym-log-session-")).firstMatch
+    let session = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gym-log-session-")).first
     XCTAssertTrue(session.waitForExistence(timeout: 10)); session.tap()
     let detail = app.descendants(matching: .any)["gym-session-detail"], question = app.alerts["Discard this workout?"]
     for answer in ["Cancel", "Discard"] {
@@ -292,7 +292,7 @@ import XCTest
     let accessory = app.buttons["gym-hidden-workout"]
     XCTAssertTrue(accessory.waitForExistence(timeout: 5))
     XCTAssertEqual(accessory.label, "Integration A, in progress")
-    let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "routine-", "Integration A,")).firstMatch
+    let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "routine-", "Integration A,")).first
     XCTAssertTrue(routine.waitForExistence(timeout: 5)); routine.tap()
     let close = app.buttons["routine-close"]
     XCTAssertTrue(close.waitForExistence(timeout: 5))
@@ -342,7 +342,7 @@ import XCTest
     XCTAssertTrue(app.buttons["routine-start"].waitForExistence(timeout: 5)); app.buttons["routine-start"].tap()
     logAndFinish(app, count: 2); back(app)
     app.tabBars.buttons["Routines"].tap()
-    let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "routine-", "Training day,")).firstMatch
+    let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "routine-", "Training day,")).first
     XCTAssertTrue(routine.waitForExistence(timeout: 5)); routine.tap()
     let start = app.buttons["routine-start"]
     XCTAssertTrue(start.waitForExistence(timeout: 5)); XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 10)); start.tap()
@@ -371,7 +371,7 @@ import XCTest
     XCTAssertTrue(app.alerts.buttons["Add"].waitForExistence(timeout: 15)); app.alerts.buttons["Add"].tap()
     let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "recovery-row-"))
     openLog(app)
-    let row = rows.firstMatch
+    let row = rows.first
     XCTAssertTrue(row.waitForExistence(timeout: 20))
     let recoveredID = String(row.identifier.dropFirst("recovery-row-".count))
     XCTAssertFalse(recoveredID.isEmpty); XCTAssertNotEqual(recoveredID, accountWorkout)
@@ -391,7 +391,7 @@ import XCTest
     let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in keep.isEnabled && keep.isHittable }, object: keep)
     XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed); keep.tap()
     XCTAssertTrue(keep.waitForNonExistence(timeout: 10), "A queued Keep leaves the band")
-    let adding = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Adding ", " to your log.")).firstMatch
+    let adding = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Adding ", " to your log.")).first
     XCTAssertTrue(adding.waitForNonExistence(timeout: 30), "Inspect says the workout is on its way only until the log confirms it")
     back(app)
     XCTAssertTrue(restoredRow.waitForNonExistence(timeout: 30), "A kept workout's row leaves once the log confirms it")
@@ -532,7 +532,7 @@ import XCTest
     let hidden = app.buttons["gym-hidden-workout"]
     XCTAssertTrue(hidden.waitForExistence(timeout: 10)); hidden.tap()
     XCTAssertTrue(app.buttons["workout-log"].waitForExistence(timeout: 10))
-    XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workout-set-")).firstMatch.exists, "The hidden workout keeps its set")
+    XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workout-set-")).first.exists, "The hidden workout keeps its set")
   }
 
   // Signed out, the receipt's Coach asks about the workout at once, and once, with no account.

@@ -99,10 +99,10 @@ import XCTest
     date.press(forDuration: 1.2)
     XCTAssertTrue(delete.waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["Copy"].exists)
-    XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Share")).firstMatch.exists)
+    XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Share")).first.exists)
     delete.tap()
     XCTAssertTrue(final.waitForExistence(timeout: 5))
-    let question = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Delete ", "25")).firstMatch
+    let question = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Delete ", "25")).first
     XCTAssertTrue(question.exists, "The question names the day")
     app.cancelConfirmation()
     XCTAssertTrue(final.waitForNonExistence(timeout: 5))

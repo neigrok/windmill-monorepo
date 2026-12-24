@@ -15,7 +15,7 @@ import XCTest
   // The room menu holds the rooms, then You.
   func switchRoom(_ room: String, in app: XCUIApplication) {
     let viewport = app.frame
-    let menu = app.buttons.matching(NSPredicate(format: "identifier == %@ AND enabled == true", "room-menu")).firstMatch
+    let menu = app.buttons.matching(NSPredicate(format: "identifier == %@ AND enabled == true", "room-menu")).first
     XCTAssertTrue(menu.waitForExistence(timeout: 10))
     XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 5))
     menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1)
@@ -29,7 +29,7 @@ import XCTest
     // A loaded runner takes up to five seconds for one snapshot of a menu still presenting, so the wait allows two.
     XCTAssertEqual(XCTWaiter.wait(for: [visibleItem], timeout: 10), .completed)
     item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1)
-    let selected = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "room-menu", room)).firstMatch
+    let selected = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "room-menu", room)).first
     XCTAssertTrue(selected.waitForExistence(timeout: 10))
     XCTAssertEqual(menu.label, room)
   }
@@ -132,7 +132,7 @@ import XCTest
       XCTAssertEqual(frames.map(\.minY), [frames[0].minY, frames[0].minY, frames[0].minY])
       XCTAssertEqual(frames.map(\.size), [frames[0].size, frames[0].size, frames[0].size])
       app.buttons["open-" + room.lowercased()].tap()
-      XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "room-menu", room)).firstMatch.waitForExistence(timeout: 15))
+      XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "room-menu", room)).first.waitForExistence(timeout: 15))
       XCTAssertFalse(app.staticTexts["Where to start?"].exists)
       app.terminate()
     }
@@ -680,7 +680,7 @@ import XCTest
     XCTAssertTrue(app.staticTexts["Delete Cook at home?"].waitForNonExistence(timeout: 5))
     app.buttons["roadmap-details-delete"].tap()
     XCTAssertTrue(app.staticTexts["Delete Cook at home?"].waitForExistence(timeout: 5))
-    app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Delete Roadmap", "roadmap-details-delete")).firstMatch.tap()
+    app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Delete Roadmap", "roadmap-details-delete")).first.tap()
     XCTAssertTrue(app.staticTexts["No roadmaps yet"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.navigationBars["Roadmap Details"].waitForNonExistence(timeout: 5))
   }
@@ -732,7 +732,7 @@ import XCTest
   func testDeletingARoadmapAsksOnceAndMovesTheRoomOn() {
     let app = launch("roadmap-several")
     XCTAssertTrue(app.roadmapGroup("locked").waitForExistence(timeout: 30))
-    let spanish = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-listed", "Spanish B1")).firstMatch
+    let spanish = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-listed", "Spanish B1")).first
     let delete = app.buttons["Delete"]
     app.openRoadmapMenu("Learn to sail")
     app.buttons["All Roadmaps…"].tap()
@@ -750,7 +750,7 @@ import XCTest
     app.openRoadmapDetails("Learn to sail", page: "delete")
     XCTAssertTrue(app.staticTexts["Delete Learn to sail?"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.staticTexts["Also removes the step that opens it in Become a day skipper. You can’t undo this."].waitForExistence(timeout: 10))
-    app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Delete Roadmap", "roadmap-details-delete")).firstMatch.tap()
+    app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Delete Roadmap", "roadmap-details-delete")).first.tap()
     XCTAssertTrue(app.navigationBars["Become a day skipper"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.navigationBars["Roadmap Details"].waitForNonExistence(timeout: 5))
   }
@@ -773,9 +773,9 @@ import XCTest
     search.tap()
     search.typeText("run ")
     XCTAssertTrue(search.waitForValue("run "))
-    XCTAssertTrue(app.buttons.matching(identifier: "roadmap-listed").firstMatch.waitForLabel("Run a 10k, 1 of 2 done", timeout: 5))
+    XCTAssertTrue(app.buttons.matching(identifier: "roadmap-listed").first.waitForLabel("Run a 10k, 1 of 2 done", timeout: 5))
     XCTAssertEqual(listedRoadmaps(app), ["Run a 10k, 1 of 2 done"])
-    app.buttons.matching(identifier: "roadmap-listed").firstMatch.tap()
+    app.buttons.matching(identifier: "roadmap-listed").first.tap()
     XCTAssertTrue(app.navigationBars["Run a 10k"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["1 of 2 done"].exists)
   }

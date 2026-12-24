@@ -157,7 +157,7 @@ import XCTest
     openTab("Coach", app)
     XCTAssertFalse(app.descendants(matching: .any)["coach-proposal-header"].exists)
     app.buttons["coach-history"].tap()
-    let previous = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Is Push A still doing anything?")).firstMatch
+    let previous = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Is Push A still doing anything?")).first
     XCTAssertTrue(previous.waitForExistence(timeout: 5)); previous.tap()
     let card = app.descendants(matching: .any)["coach-proposal-header"]
     XCTAssertTrue(waitForVisible(card, in: app))
@@ -177,7 +177,7 @@ import XCTest
     let history = app.buttons["coach-history"]
     XCTAssertTrue(waitForVisible(history, in: app)); history.tap()
     XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
-    let conversation = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Is Push A still doing anything?")).firstMatch
+    let conversation = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Is Push A still doing anything?")).first
     XCTAssertTrue(conversation.waitForExistence(timeout: 5))
     XCTAssertFalse(conversation.label.contains("waiting"), conversation.label)
     conversation.tap()
@@ -188,7 +188,7 @@ import XCTest
   func testAWorkoutProposalChangesTheRunningPlanAndGoesOutOfDateOnALoggedSet() {
     let app = launch(arguments: ["-coach-board", "workout"])
     openTab("Routines", app)
-    let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "routine-", "Upper A")).firstMatch
+    let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "routine-", "Upper A")).first
     XCTAssertTrue(routine.waitForExistence(timeout: 10)); routine.tap()
     XCTAssertTrue(app.buttons["routine-start"].waitForExistence(timeout: 10)); app.buttons["routine-start"].tap()
     let log = app.buttons["workout-log"], coach = app.buttons["workout-coach"]
@@ -229,7 +229,7 @@ import XCTest
     log.tap()
     XCTAssertTrue(coach.wait(for: \.isHittable, toEqual: true, timeout: 10)); coach.tap()
     XCTAssertTrue(app.buttons["coach-history"].waitForExistence(timeout: 10)); app.buttons["coach-history"].tap()
-    let conversation = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "And the pull-ups?")).firstMatch
+    let conversation = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "And the pull-ups?")).first
     XCTAssertTrue(conversation.waitForExistence(timeout: 5)); conversation.tap()
     let stale = app.descendants(matching: .any)["coach-workout-proposal-header"]
     XCTAssertTrue(stale.waitForValue("Out of date", timeout: 10))
@@ -260,7 +260,7 @@ import XCTest
     app.buttons["coach-stop"].tap()
     XCTAssertTrue(app.buttons["coach-stop"].waitForNonExistence(timeout: 10))
     app.buttons["coach-history"].tap()
-    let draft = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "A separate draft")).firstMatch
+    let draft = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "A separate draft")).first
     XCTAssertTrue(draft.waitForExistence(timeout: 5)); draft.tap()
     XCTAssertEqual(question.value as? String, "A separate draft")
     XCTAssertTrue(app.buttons["coach-send"].isEnabled)

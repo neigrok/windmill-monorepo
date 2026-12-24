@@ -25,7 +25,7 @@ import XCTest
 
   // The title of the open roadmap, once the roadmap named stands in the bar.
   func title(_ name: String, in app: XCUIApplication) -> XCUIElement {
-    let title = app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+    let title = app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", name)).first
     XCTAssertTrue(title.waitForExistence(timeout: 90))
     return title
   }
@@ -47,7 +47,7 @@ import XCTest
     XCTAssertTrue(footer.waitForLabel("Anyone with this link can view and fork this roadmap, and it can appear in the public gallery.", timeout: 30))
     app.buttons["roadmap-share-copy"].tap()
     app.buttons["roadmap-share-link"].tap()
-    let shareSheetCopy = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copy'")).firstMatch
+    let shareSheetCopy = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copy'")).first
     XCTAssertTrue(shareSheetCopy.waitForExistence(timeout: 30))
     shareSheetCopy.tap()
     XCTAssertTrue(shareSheetCopy.waitForNonExistence(timeout: 10))
@@ -80,7 +80,7 @@ import XCTest
     let fork = app.buttons["roadmap-attach-fork"]
     XCTAssertTrue(fork.waitForHittable() && fork.label == "Fork Roadmap")
     fork.tap()
-    let copy = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-attach-row", roadmap)).firstMatch
+    let copy = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-attach-row", roadmap)).first
     XCTAssertTrue(copy.waitForHittable(timeout: 90), "the copy arrives by sync among the reader's roadmaps")
     copy.tap()
     XCTAssertTrue(app.stepPlace("roadmap").waitForLabel("Roadmap, " + roadmap))

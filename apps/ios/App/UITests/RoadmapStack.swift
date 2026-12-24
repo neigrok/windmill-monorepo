@@ -128,7 +128,7 @@ import XCTest
 
   // The title of the open roadmap, once the roadmap named stands in the bar.
   func title(_ roadmap: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-    let title = app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", roadmap)).firstMatch
+    let title = app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", roadmap)).first
     XCTAssertTrue(title.waitForHittable(timeout: 90), "\(roadmap) stands in the bar", file: file, line: line)
     return title
   }
