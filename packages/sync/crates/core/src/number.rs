@@ -135,6 +135,11 @@ impl Number {
         Self(count as f64)
     }
 
+    // A safe integer of either sign, held the same way.
+    pub fn integer(integer: i64) -> Self {
+        Self(integer as f64)
+    }
+
     // A safe count's text: its digits.
     pub fn write_count(count: u64, out: &mut String) {
         Self::count(count).write(out);

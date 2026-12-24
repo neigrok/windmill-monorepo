@@ -10,6 +10,7 @@ pub mod names;
 pub mod postgres;
 pub mod probe;
 pub mod relay;
+pub mod replica;
 pub mod roles;
 pub mod runner;
 pub mod scratch_database;

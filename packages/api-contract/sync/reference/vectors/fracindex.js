@@ -98,6 +98,16 @@ export function files() {
         moved: 'D',
         above: 'H',
       }),
+      drop('equal keys order by the UTF-8 bytes of the id: U+FF21 before U+10000, which UTF-16 puts first', {
+        stored: [A, { id: '\u{10000}', key: 'a1' }, { id: '\uff21', key: 'a1' }, C],
+        moved: 'C',
+        above: 'A',
+      }),
+      drop('equal keys order by the id as JCS writes it: an id that goes on with a space comes before the one it extends', {
+        stored: [A, { id: 'Step', key: 'a1' }, { id: 'Step two', key: 'a1' }, C],
+        moved: 'C',
+        above: 'A',
+      }),
       drop('an anchor both views hold at different keys takes its drawn key', {
         stored: [A, B, C, D],
         drawn: [A, { id: 'B', key: 'a2V' }, C, D],

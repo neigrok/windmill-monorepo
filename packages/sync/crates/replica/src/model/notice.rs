@@ -1,0 +1,221 @@
+use sync_core::declarations::registry::Registry;
+use sync_core::id::ScopeRef;
+use sync_core::jcs::Canonical;
+use sync_core::json::{Json, ObjectBuilder};
+
+use crate::errors::BodyError;
+use crate::model::intent::{Cmd, Intent, RecordDelta, ScopedPrediction};
+use crate::model::outbox_entry::LocalId;
+use crate::store::batch::{Stored, StoredRecord};
+use crate::store::body::{Body, Members};
+use crate::store::key::{Handle, Key, KeyPart, SearchKey, Table};
+
+// What was refused: the deltas, the command and the predictions of an intent, with those of the entries that hung on it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NoticeContent {
+    scope: Option<ScopeRef>,
+    deltas: Option<Vec<RecordDelta>>,
+    cmd: Option<Cmd>,
+    predictions: Option<Vec<ScopedPrediction>>,
+    dependents: Option<Vec<NoticeContent>>,
+}
+
+impl NoticeContent {
+    pub fn decode(registry: &Registry, content: &Json) -> Result<Self, BodyError> {
+        let table = Table::Notice;
+        let names = ["scope", "d", "cmd", "predictions", "dependents"];
+        let members = Members::new(table, "content", content, &names)?;
+
+        let scope = match members.optional_text("scope")? {
+            Some(scope) => {
+                Some(ScopeRef::new(scope).map_err(|_| members.not_a("scope", "a scope"))?)
+            }
+            None => None,
+        };
+        let deltas = match members.optional_items("d")? {
+            Some(deltas) => Some(Intent::deltas(table, registry, deltas)?),
+            None => None,
+        };
+        let cmd = match members.get("cmd") {
+            Some(cmd) => Some(Cmd::decode(table, registry, cmd)?),
+            None => None,
+        };
+        let predictions = match members.optional_items("predictions")? {
+            Some(predictions) => {
+                let predictions = predictions.iter().map(|prediction| {
+                    ScopedPrediction::decode(table, registry, prediction, prediction)
+                });
+                Some(predictions.collect::<Result<Vec<ScopedPrediction>, BodyError>>()?)
+            }
+            None => None,
+        };
+        let dependents = match members.optional_items("dependents")? {
+            Some(dependents) => {
+                let dependents =
+                    dependents.iter().map(|dependent| Self::decode(registry, dependent));
+                Some(dependents.collect::<Result<Vec<Self>, BodyError>>()?)
+            }
+            None => None,
+        };
+
+        Ok(Self {
+            scope,
+            deltas,
+            cmd,
+            predictions,
+            dependents,
+        })
+    }
+
+    pub fn to_json(&self) -> Json {
+        let mut content = ObjectBuilder::new();
+        if let Some(scope) = &self.scope {
+            content = content.str("scope", &scope.to_string());
+        }
+        if let Some(deltas) = &self.deltas {
+            content = content.json(
+                "d",
+                Json::Array(deltas.iter().map(RecordDelta::to_json).collect()),
+            );
+        }
+        if let Some(cmd) = &self.cmd {
+            content = content.json("cmd", cmd.to_json());
+        }
+        if let Some(predictions) = &self.predictions {
+            let predictions = predictions
+                .iter()
+                .map(|prediction| prediction.standing(prediction.written()).object());
+            content = content.json("predictions", Json::Array(predictions.collect()));
+        }
+        if let Some(dependents) = &self.dependents {
+            content = content.json(
+                "dependents",
+                Json::Array(dependents.iter().map(Self::to_json).collect()),
+            );
+        }
+
+        content.object()
+    }
+}
+
+// A refusal a person is told of, with what was refused. Its position keeps the order its replica's notices were written in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Notice {
+    handle: Handle,
+    position: u64,
+    id: Box<str>,
+    scope: ScopeRef,
+    code: Box<str>,
+    detail: Option<Json>,
+    content: NoticeContent,
+    at: u64,
+    dismissed: bool,
+}
+
+impl Notice {
+    const TABLE: Table = Table::Notice;
+    const LAW: [&str; 7] = [
+        "id",
+        "scope",
+        "code",
+        "detail",
+        "content",
+        "at",
+        "dismissed",
+    ];
+
+    pub fn key(handle: &Handle, id: &str) -> Key {
+        Key::new(
+            Self::TABLE,
+            [handle.as_str(), id].map(KeyPart::text).to_vec(),
+        )
+    }
+
+    // A notice from the law's form of it and its position among its replica's notices, which that form leaves out.
+    pub fn new(
+        handle: Handle,
+        position: u64,
+        registry: &Registry,
+        notice: &Json,
+    ) -> Result<Self, BodyError> {
+        let members = Members::new(Self::TABLE, "notice", notice, &Self::LAW)?;
+
+        Self::read(handle, position, registry, &members)
+    }
+
+    pub fn decode(body: &Body, registry: &Registry) -> Result<Self, BodyError> {
+        let json = body.json()?;
+        let names = [&Self::LAW[..], &["position"]].concat();
+        let members = Members::new(Self::TABLE, "notice", &json, &names)?;
+
+        Self::read(
+            body.key().handle()?,
+            members.count("position")?,
+            registry,
+            &members,
+        )
+    }
+
+    fn read(
+        handle: Handle,
+        position: u64,
+        registry: &Registry,
+        members: &Members<'_>,
+    ) -> Result<Self, BodyError> {
+        let scope = ScopeRef::new(members.text("scope")?);
+
+        Ok(Self {
+            handle,
+            position,
+            id: members.text("id")?.into(),
+            scope: scope.map_err(|_| members.not_a("scope", "a scope"))?,
+            code: members.text("code")?.into(),
+            detail: members.get("detail").cloned(),
+            content: NoticeContent::decode(registry, members.required("content")?)?,
+            at: members.count("at")?,
+            dismissed: members.mark("dismissed")?,
+        })
+    }
+
+    pub fn handle(&self) -> &Handle {
+        &self.handle
+    }
+
+    pub fn position(&self) -> u64 {
+        self.position
+    }
+
+    fn law(&self) -> ObjectBuilder {
+        let mut notice = ObjectBuilder::new()
+            .str("id", &self.id)
+            .str("scope", &self.scope.to_string())
+            .str("code", &self.code)
+            .json("content", self.content.to_json())
+            .count("at", self.at);
+        if let Some(detail) = &self.detail {
+            notice = notice.json("detail", detail.clone());
+        }
+        if self.dismissed {
+            notice = notice.bool("dismissed", true);
+        }
+
+        notice
+    }
+
+    pub fn canonical(&self) -> Canonical {
+        Canonical::new(&self.law().object())
+    }
+}
+
+impl Stored for Notice {
+    // A notice carries the gesture id its own id holds: `notice:<local id>`.
+    fn stored(&self) -> Vec<StoredRecord> {
+        let body = self.law().count("position", self.position).object();
+        let body = Body::new(Self::key(&self.handle, &self.id), Canonical::new(&body));
+
+        let local_id = self.id.strip_prefix("notice:").and_then(LocalId::parse);
+        let gesture = local_id.map(|local_id| SearchKey::gesture(local_id.gesture()));
+
+        vec![StoredRecord::new(body, gesture.into_iter().collect())]
+    }
+}

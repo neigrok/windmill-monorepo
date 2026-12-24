@@ -500,6 +500,122 @@
     }
   },
   {
+    "name": "equal keys order by the UTF-8 bytes of the id: U+FF21 before U+10000, which UTF-16 puts first",
+    "input": {
+      "stored": [
+        {
+          "id": "A",
+          "key": "a0"
+        },
+        {
+          "id": "𐀀",
+          "key": "a1"
+        },
+        {
+          "id": "Ａ",
+          "key": "a1"
+        },
+        {
+          "id": "C",
+          "key": "a2"
+        }
+      ],
+      "drawn": [
+        {
+          "id": "A",
+          "key": "a0"
+        },
+        {
+          "id": "𐀀",
+          "key": "a1"
+        },
+        {
+          "id": "Ａ",
+          "key": "a1"
+        },
+        {
+          "id": "C",
+          "key": "a2"
+        }
+      ],
+      "moved": "C",
+      "above": "A"
+    },
+    "expect": {
+      "key": "a0V",
+      "drawn": [
+        "A",
+        "C",
+        "Ａ",
+        "𐀀"
+      ],
+      "stored": [
+        "A",
+        "C",
+        "Ａ",
+        "𐀀"
+      ]
+    }
+  },
+  {
+    "name": "equal keys order by the id as JCS writes it: an id that goes on with a space comes before the one it extends",
+    "input": {
+      "stored": [
+        {
+          "id": "A",
+          "key": "a0"
+        },
+        {
+          "id": "Step",
+          "key": "a1"
+        },
+        {
+          "id": "Step two",
+          "key": "a1"
+        },
+        {
+          "id": "C",
+          "key": "a2"
+        }
+      ],
+      "drawn": [
+        {
+          "id": "A",
+          "key": "a0"
+        },
+        {
+          "id": "Step",
+          "key": "a1"
+        },
+        {
+          "id": "Step two",
+          "key": "a1"
+        },
+        {
+          "id": "C",
+          "key": "a2"
+        }
+      ],
+      "moved": "C",
+      "above": "A"
+    },
+    "expect": {
+      "key": "a0V",
+      "drawn": [
+        "A",
+        "C",
+        "Step two",
+        "Step"
+      ],
+      "stored": [
+        "A",
+        "C",
+        "Step two",
+        "Step"
+      ]
+    }
+  },
+  {
     "name": "an anchor both views hold at different keys takes its drawn key",
     "input": {
       "stored": [

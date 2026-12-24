@@ -2,8 +2,9 @@
 # Fails, naming each offending crate, edge or comment, unless the crates keep the dependency rule in ARCHITECTURE.md.
 set -euo pipefail
 
-# The crates of the design's table, one per line.
+# The crates of the designs' tables, the server's and the client's, one per line.
 CRATES='sync_core
+sync_replica
 sync_server
 sync_postgres
 sync_memory
@@ -26,6 +27,8 @@ sync_conformance -> sync_server
 sync_conformance -> sync_memory
 sync_conformance -> sync_postgres
 sync_conformance -> sync_probe
+sync_conformance -> sync_replica
+sync_replica -> sync_core
 sync_http -> sync_server
 sync_http -> sync_core'
 

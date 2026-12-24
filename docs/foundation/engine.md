@@ -208,7 +208,8 @@ views (§7.6).
 
 **D-25 Fractional key.** The jitterless base-62 order key of the reference model
 (`packages/api-contract/sync/reference/core/fracindex.js`).
-- Keys compare bytewise, and a list sorts by `(key, id)`.
+- Keys compare bytewise, and a list sorts by `(key, id)`: members with equal keys order as rows do
+  (§6.4), by the UTF-8 bytes of the ID's JCS.
 - `between(a, b)` returns a key strictly between `a` and `b`.
 - When two neighbours hold equal keys, a key inserted after the first of them is
   `between(a, the next greater key)`.
@@ -574,6 +575,8 @@ type VersionReference = { kind: 'accepted', epoch: string | null, version: E7Ver
 - `KnownScope`: a tree or overlay scope known gone or not-found (§7.5), which §7.1 step 2 refuses.
 - `Notice.dismissed`: the product dismissed the notice, and no content has folded into it since
   (D-17).
+- A replica's notices keep the order they were written in. A store keeps a position for it beside each
+  notice, which is no part of the `Notice` and which the canonical form of a device (§11.1) leaves out.
 - `OutboxEntry.stamp`: the gesture's stamp (§7.1 step 3), which only `clock-skew` recovery moves
   (§7.7). `localId` is `<gestureId>/<k>`, the gesture's k-th intent from 0; gesture ids, and so local
   ids, are unique on the device.
@@ -2954,7 +2957,8 @@ before its own result is recorded; its resend then carries another digest, the s
 A native build can run over a store a newer build wrote, as a build rolled back on TestFlight does.
 
 - A record that never leaves the device is read from the store by every native engine with unknown keys ignored, so an
-  older build reads what a newer build wrote as it would without the keys it does not know. These are the journal's
+  older build reads what a newer build wrote as it would without the keys it does not know. A key an older build does
+  not know goes when that build next writes the record. These are the journal's
   records (§7.3 Undo of an act: a reversible act and its source entries, preimages, attempts, written values and device
   rows; an inverse request and its slots; a cancellation receipt and its entries), an opted entry's projections, and the
   replica's clock reading and offset samples. The Swift engine's corpus runner and test harness read the same records strictly.

@@ -1,0 +1,201 @@
+use std::error::Error;
+use std::fmt;
+
+use sync_core::errors::{JsonError, RecordError};
+
+use crate::store::key::Table;
+
+// A key whose part does not name what its table keeps there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyError {
+    table: Table,
+    part: usize,
+    names: &'static str,
+}
+
+impl KeyError {
+    pub fn new(table: Table, part: usize, names: &'static str) -> Self {
+        Self { table, part, names }
+    }
+}
+
+impl fmt::Display for KeyError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { table, part, names } = self;
+        write!(
+            formatter,
+            "part {part} of a {} key is not {names}",
+            table.name()
+        )
+    }
+}
+
+impl Error for KeyError {}
+
+// Why a stored body is not what its type reads.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BodyFault {
+    Json(JsonError),
+    Key(KeyError),
+    NotAnObject {
+        place: &'static str,
+    },
+    UnknownMember {
+        place: &'static str,
+    },
+    Missing {
+        member: &'static str,
+    },
+    NotA {
+        member: &'static str,
+        expected: &'static str,
+    },
+    Record(RecordError),
+    HalfAlone {
+        half: &'static str,
+    },
+}
+
+// A stored body that does not decode: its table, whose holder says what follows, and why. It carries nothing of the body.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BodyError {
+    table: Table,
+    fault: BodyFault,
+}
+
+impl BodyError {
+    pub fn new(table: Table, fault: BodyFault) -> Self {
+        Self { table, fault }
+    }
+
+    pub fn record(table: Table, error: RecordError) -> Self {
+        Self::new(table, BodyFault::Record(error))
+    }
+
+    pub fn table(&self) -> Table {
+        self.table
+    }
+
+    pub fn fault(&self) -> &BodyFault {
+        &self.fault
+    }
+}
+
+impl fmt::Display for BodyError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let table = self.table.name();
+        match &self.fault {
+            BodyFault::Json(error) => write!(formatter, "a {table} body is not JSON: {error}"),
+            BodyFault::Key(error) => write!(formatter, "a {table} body's key: {error}"),
+            BodyFault::NotAnObject { place } => {
+                write!(formatter, "a {table} body's {place} is not an object")
+            }
+            BodyFault::UnknownMember { place } => {
+                write!(
+                    formatter,
+                    "a {table} body's {place} holds a member its type does not read"
+                )
+            }
+            BodyFault::Missing { member } => write!(formatter, "a {table} body lacks `{member}`"),
+            BodyFault::NotA { member, expected } => {
+                write!(formatter, "`{member}` of a {table} body is not {expected}")
+            }
+            BodyFault::Record(error) => {
+                write!(
+                    formatter,
+                    "a {table} body holds a record refused at `{}`",
+                    error.place()
+                )
+            }
+            BodyFault::HalfAlone { half } => {
+                write!(
+                    formatter,
+                    "a {table} body is an entry's {half} without its other half"
+                )
+            }
+        }
+    }
+}
+
+impl Error for BodyError {}
+
+impl From<KeyError> for BodyError {
+    fn from(error: KeyError) -> Self {
+        Self::new(error.table, BodyFault::Key(error))
+    }
+}
+
+// Why a canonical device is not one a replica's store can hold.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DeviceError {
+    Shape {
+        place: Box<str>,
+        expected: &'static str,
+    },
+    Body(BodyError),
+    // The law names the active replica by its state: the bound one, or else the anon one.
+    Active {
+        named: Box<str>,
+        by_state: Option<Box<str>>,
+    },
+    // A device is reachable only when each digest it states is the sum over the rows it holds.
+    Digest {
+        scope: Box<str>,
+        stated: Box<str>,
+        summed: Box<str>,
+    },
+    RowsWithoutCursor {
+        scope: Box<str>,
+    },
+    // The journal, the inverse requests and the cancellations arrive with a change of their own.
+    UndoTable {
+        part: &'static str,
+    },
+}
+
+impl DeviceError {
+    pub fn shape(place: &str, expected: &'static str) -> Self {
+        Self::Shape {
+            place: place.into(),
+            expected,
+        }
+    }
+}
+
+impl fmt::Display for DeviceError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Shape { place, expected } => write!(formatter, "{place} is not {expected}"),
+            Self::Body(error) => write!(formatter, "{error}"),
+            Self::Active { named, by_state } => write!(
+                formatter,
+                "the device names {named} active, and by its replicas' states it is {by_state:?}"
+            ),
+            Self::Digest {
+                scope,
+                stated,
+                summed,
+            } => write!(
+                formatter,
+                "the digest of {scope} is stated as {stated}, and its rows sum to {summed}"
+            ),
+            Self::RowsWithoutCursor { scope } => {
+                write!(formatter, "{scope} holds rows and no cursor record")
+            }
+            Self::UndoTable { part } => {
+                write!(
+                    formatter,
+                    "the device holds `{part}`, which this model does not read yet"
+                )
+            }
+        }
+    }
+}
+
+impl Error for DeviceError {}
+
+impl From<BodyError> for DeviceError {
+    fn from(error: BodyError) -> Self {
+        Self::Body(error)
+    }
+}

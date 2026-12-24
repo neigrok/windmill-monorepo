@@ -1,6 +1,8 @@
 // D-25 fractional order keys: jitterless base-62 keys that sort bytewise, and the drop position over
 // the `stored` and `drawn` lists.
 
+import { compareJcs } from './jcs.js';
+
 const DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 const ZERO = DIGITS[0];
 const LAST = DIGITS[DIGITS.length - 1];
@@ -112,10 +114,10 @@ export function between(a, b) {
   return integerA + midpoint(fractionA, null);
 }
 
+// A list's order: by key, and members with equal keys as records order, by the UTF-8 bytes of the id's JCS.
 export function compareMembers(x, y) {
   if (x.key !== y.key) return x.key < y.key ? -1 : 1;
-  if (x.id === y.id) return 0;
-  return x.id < y.id ? -1 : 1;
+  return compareJcs(x.id, y.id);
 }
 
 // `stored` and `drawn`: the list's visible members `{id, key}` in each view. `above`: the member
