@@ -93,13 +93,13 @@ export class PageEditor {
     this.hold(sent);
   }
 
-  // Saves `sent` once the save before it is answered, and answers the document it saved, or the page it was typed over itself
-  // where it was not saved.
+  // Saves `sent` once the save before it is answered, and answers the page the words typed next are typed over (`savePage`), or
+  // the one it was typed over itself where it was not saved.
   async save(sent) {
     const typedOver = await sent.typedOver;
-    let document;
+    let next;
     try {
-      document = await savePage(this.engine, { ...sent, typedOver }, sent.binding);
+      next = await savePage(this.engine, { ...sent, typedOver }, sent.binding);
     } catch (error) {
       await this.fail(sent, typedOver, error);
       return typedOver;
@@ -108,7 +108,7 @@ export class PageEditor {
     this.landed += 1;
     this.failure = null;
     this.hold(this.writing === sent ? { ...sent, phase: 'saved' } : this.writing);
-    return document;
+    return next;
   }
 
   // The save of `sent` over `typedOver` did not land. Words typed since hold its own too.

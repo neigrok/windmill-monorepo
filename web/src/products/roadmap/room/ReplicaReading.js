@@ -112,7 +112,7 @@ export class ReplicaReading {
     // What the server's read of the owner's progress said, as a reader's room opened, each subtree its roadmap's steps
     // own has come to, by step (§7): the device holds none of the owner's marks of them.
     this.subtrees = new Map();
-    // Whether the server holds the roadmap, as `read` finds it: a reader's, or one of the account's.
+    // Whether the server holds the roadmap as the room opens (`ReplicaRoadmap.served`).
     this.served = false;
     this.last = null;
     this.stopped = new AbortController();
@@ -138,7 +138,7 @@ export class ReplicaReading {
     const { roadmap } = answer;
     performance.mark(OPENING_MARKS.whole);
     this.opened = roadmap;
-    this.served = !roadmap.mine || this.engine.getSnapshot().state === 'bound';
+    this.served = roadmap.served;
     this.openWrites(this.owns(roadmap));
     if (this.owns(roadmap)) return opened({ seed: roadmap.seed, overlay: roadmap.marks, workspace: roadmap.workspace, guides: roadmap.guides });
     const { subtrees, ...overlay } = await this.ownerMarks(roadmap.seed);
@@ -203,7 +203,7 @@ export class ReplicaReading {
 
   // Each change the replica draws after the room opened, handed on in the room's shapes; what the device tells of the
   // person's own changes as it opens and after each change; the server's tail of the roadmap's activity once it answers,
-  // where the server holds the roadmap: a reader's, or one of the account's, never the browser's own signed out.
+  // where the server held the roadmap as the room opened.
   follow({ onTree, onProgress, onWorkspace, onGuides, onLanding, onActivity }) {
     if (this.ready && this.room) this.room.sessionRef.current = this.writes;
     let shown = this.opened;

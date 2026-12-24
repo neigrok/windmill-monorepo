@@ -3,11 +3,13 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useSearch } from './useSearch.js';
+import { useReadState } from '../usePages.js';
 import { stampWeekday } from '../echoes/echoDates.js';
 import { t } from '../i18n/index.js';
 
 export function SearchOverlay({ open, onClose, onSelect, account = null }) {
-  const { ready, indexing, sharpening, mode, needsConnection, version, source, search } = useSearch(open, account);
+  const { ready, indexing, sharpening, mode, needsConnection, version, search } = useSearch(open, account);
+  const readState = useReadState();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const inputRef = useRef(null);
@@ -57,7 +59,7 @@ export function SearchOverlay({ open, onClose, onSelect, account = null }) {
           ))}
         </div>
         {/* Said above the foot rather than instead of it: "nothing leaves the device" is true either way. */}
-        {source === 'failed' && (
+        {readState === 'failed' && (
           <p className="journal-search-unread">{t('journal.search.unread')}</p>
         )}
         <p className={'journal-search-foot' + (sharpening ? ' is-sharpening' : '')}>
