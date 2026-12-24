@@ -1568,6 +1568,9 @@ begins. A failed preflight stops the bundle before an app launch. Launches with 
 run without UIKit animations: an open iOS 26 menu never lets them settle, so XCTest would wait out its idle timeout
 after every menu tap.
 
+A flow never uses `XCTExpectFailure`. Every flow class stops at its first failure (`continueAfterFailure = false`), and
+there an expected one ends the test on the spot too, while the log and so the result check count the test as passed.
+
 The Live Activity UI test waits for published Island content and presses SpringBoard's Activity
 container to expand it. To check its minimal layout too, `WM_ACTIVITY_RENDER_MEDIA` can point to a local
 audio page whose Play QA tone button changes to QA tone is playing after playback starts. Audio must
@@ -1900,6 +1903,23 @@ TestFlight releases run through [`.github/workflows/ios-release.yml`](../../../.
 The workflow uses the repository's signing credentials, builds with Xcode 27.3 (the iOS 27 SDK) and uploads to
 App Store Connect. Normal uploads do not require an interactive App Store Connect login. Separate
 Apple processing or distribution troubleshooting may require App Store Connect access.
+
+Before a dispatch, drive the app as it ships, on a Mac of ours, over the commit to be uploaded.
+`tools/release-e2e/drive_stack.py` starts the [local stack](../../../tools/local-stack/local_stack.py), fills an account with
+a year of work and runs `ReleaseFlowTests` over a Release build: it signs in on a fresh install, writes a line on today's
+page, shows every room and a roadmap's Graph, ends the app and opens it again, signs out and signs in again. The verify
+skill's *The iPhone's Release build* gives its commands, and it takes about eleven minutes once the app and the backend are
+built. The app is built for it with this machine's addresses inside, and the drive refuses one that would go to production
+when iOS starts it without arguments. Dispatch only when it exits 0. A Debug run does not stand in for it: build 71 passed
+every Debug test and stopped at each sign-in, through a fault of the optimiser. The workflow itself runs the engine's and the
+domains' tests optimised.
+
+Drive the update too, since a phone keeps its store through one: the same drive with `--older` and the app of the newest
+build in TestFlight, built from that build's commit. That app fills its store through its own screens, most of it away from
+the server: a line in the journal, a chat with a photo and an unsent question in Gym's Coach, a question with a photo of
+about 4 MB in Roadmap's, an open workout, and another account's page kept at its sign-out. The commit to be uploaded is
+installed over it, and all of that must stand before the phone has a connection and past an end, and reach the server once.
+Both cases together take about half an hour.
 
 Check recent release runs for an existing upload and verify the intended commit is on remote `main`
 before dispatching. The workflow is manual and does not run on push:

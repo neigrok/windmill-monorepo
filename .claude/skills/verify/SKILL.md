@@ -22,6 +22,7 @@ A drive starts the same stack, runs one suite on it, says what the stack saw and
 | `tools/roadmap-e2e/drive_stack.py` | the iPhone's `RoadmapIntegrationFlowTests`, `RoadmapSyncIntegrationFlowTests`, `RoadmapCoachIntegrationFlowTests` and `RoomsIntegrationFlowTests` |
 | `tools/coach-e2e/gym_stack.py` | the iPhone's `GymCoachIntegrationFlowTests` and `GymAnonymousCoachFlowTests` |
 | `tools/talk-e2e/talk_stack.py` | the iPhone's `JournalTalkIntegrationFlowTests` |
+| `tools/release-e2e/drive_stack.py` | the iPhone's `ReleaseFlowTests`, over a Release build, and the update from an earlier one |
 
 A drive prints `suite exit <code>: <n> run, <n> failed, <n> skipped`, then what its stack saw. Its own exit code is the one to
 judge by: 0 only if the suite passed, a case ran of every suite asked for, and the stack's own checks held. Where a suite
@@ -246,6 +247,56 @@ and says so.
 A case leaves what it did in `<scratch>/cases/<test>/` (`-2`, `-3` for a rerun): the phone's events, what the server and roadmap's
 service wrote, the origin's requests, the Sentry reports, and its browsers' errors. It fails where an event it must cause did not
 arrive, or where an event or a report holds a title, an id, an email or an address of the stack (`leaks.json`).
+
+### The iPhone's Release build
+
+The one drive that launches the app optimised, run before every TestFlight upload. It needs `web/node_modules` to fill its account.
+Build the `WindmillRelease` scheme in place of `Windmill`, with this machine's addresses in the app:
+
+```sh
+export IOS_SENTRY_DSN=https://nonproduction@127.0.0.1:1/1
+xcodebuild build-for-testing -project Windmill.xcodeproj -scheme WindmillRelease -configuration Release \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath <DerivedData> -clonedSourcePackagesDirPath <packages> ARCHS=arm64 \
+  WM_SERVER_BASE_URL=http://127.0.0.1:18590
+```
+
+A Release build holds production's address, and `-server` is an argument of the suite's own launches. iOS starts an app by itself
+too, without arguments, as it does after an update: such an app would take the account it holds to production. The drive reads every
+address in the `Info.plist` files of the apps it is given and refuses one that is not on 127.0.0.1, before the simulator is touched.
+It serves the built-in address as it does its origin, counts the requests there as `unasked`, and names them in `built-in.log`. Never
+start a Release build that holds production's address on a simulator by hand either.
+
+Name `-only-testing:WindmillUITests/ReleaseFlowTests` in the command, and give the drive the same simulator, which it clears of the
+app and of its keychain:
+
+```sh
+python3 tools/release-e2e/drive_stack.py --scratch <empty folder> --command-file <folder>/drive.json --simulator <your simulator> \
+  --app <DerivedData>/Build/Products/Release-iphonesimulator/Windmill.app
+```
+
+Then drive the update a phone takes. Build the app it holds today, by default the newest build in TestFlight, from its own commit:
+
+```sh
+git worktree add --detach <older> "$(gh run list --workflow ios-release.yml --status success --limit 1 --json headSha --jq '.[0].headSha')"
+cd <older>/apps/ios/App && python3 Tools/generate_project.py
+xcodebuild build -project Windmill.xcodeproj -scheme Windmill -configuration Release \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath <older DerivedData> -clonedSourcePackagesDirPath <packages> ARCHS=arm64 \
+  WM_SERVER_BASE_URL=http://127.0.0.1:18590
+```
+
+`<packages>` is one folder for both builds, since a copy of the packages takes 3.7 GB. The drive needs only the older build's
+`Windmill.app`; the rest of its DerivedData can go. Give the app to the same drive, which then runs both cases, or the update alone
+where the command names `-only-testing:WindmillUITests/ReleaseFlowTests/testAnUpdateKeepsWhatTheOlderAppHeldAndSendsItOnce`:
+
+```sh
+python3 tools/release-e2e/drive_stack.py --scratch <empty folder> --command-file <folder>/drive.json --simulator <your simulator> \
+  --app <DerivedData>/Build/Products/Release-iphonesimulator/Windmill.app \
+  --older <older DerivedData>/Build/Products/Release-iphonesimulator/Windmill.app
+```
+
+The older app fills its store through its own screens, so the suite that drives it is the newer one's: a control that has changed
+since needs its older name there too. Not covered: work made signed out whose question *Add to your account?* was put off with
+*Cancel sign-in*; the copy of a store cut short, or on a full disk, which the engine's own tests hold; and any real phone.
 
 ## What the servers saw
 

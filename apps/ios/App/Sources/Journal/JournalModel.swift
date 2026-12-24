@@ -567,10 +567,10 @@ final class JournalModel {
 
   func dismissTalkBand() { answerLeft = true }
 
-  // A tap on the canvas lifts the first run's note and puts out the light on the words a take added, which a scroll leaves;
-  // a band that speaks keeps its own ways of leaving, and its light with it.
-  func canvasTapped() {
-    liftInk()
+  // A tap on the canvas lifts the first run's note, which goes with the focus where the tap writes, and puts out the light on
+  // the words a take added, which a scroll leaves; a band that speaks keeps its own ways of leaving, and its light with it.
+  func canvasTapped(writes: Bool = false) {
+    if !writes { liftInk() }
     if talkAnswer == .added { answerLeft = true }
   }
 
