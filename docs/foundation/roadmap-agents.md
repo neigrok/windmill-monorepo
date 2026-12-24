@@ -192,16 +192,17 @@ their requests.
 
 **The key.** An agent's MCP key has one scope, `roadmap:agent` (R-5). It is not a level of access. It says that what the
 key opens is written in the service:
-- **At the roadmap service's own endpoint, `/roadmap/mcp`,** it opens what its agent's row says (§8). With no active
-  row it opens nothing.
-- **At the main `/mcp`** it opens nothing, gym's tools included. The platform's `parseToolScope` gives nothing for a
-  level it does not know, so this holds today. *This is the sentence that changes with one address for agents: there the
-  key opens at `/mcp` what its row says, as proposed in [agents-gateway.md](agents-gateway.md) §7. The owner has not
-  ruled on it yet.*
-- **At a later gateway** it opens nothing either, unless the gateway passes the call on to this service.
+- **At the agents' own address, `/roadmap/mcp`,** it opens what its agent's row says (§8). With no active row it opens
+  nothing. The roadmap service answers there on its public listener, and to agents' keys alone: a person's key or
+  connection opens nothing there, so it never becomes a second way in for them. The address has been closed since every
+  person's tools moved to `/mcp`, and this build opens it again.
+- **At the main `/mcp`** it opens nothing, gym's tools included. The gateway there passes a bearer on to the services
+  ([agents-gateway.md](agents-gateway.md) D-7), so it is they who refuse a credential that carries `roadmap:agent`,
+  whatever else it names. The platform's `parseToolScope` gives nothing for a level it does not know, so this holds
+  today.
 
-This is how agents stay off the main endpoint, as the owner ruled on 2026-12-22, and how no endpoint that does not
-apply the folder's limit can accept an agent's key.
+This is how agents stay off the main endpoint, as the owner ruled on 2026-12-22 and again on 2026-12-24, and how no
+endpoint that does not apply the folder's limit can accept an agent's key.
 
 The platform's part, in `make-a-roadmap-only-key`:
 - **A key can be made with a scope.** Today every key is account-wide, since `McpKeyService::mint` stores none. Two
