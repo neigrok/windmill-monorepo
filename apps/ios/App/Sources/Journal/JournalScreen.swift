@@ -145,12 +145,12 @@ struct JournalScreen: View {
               RoomTransient(message: Self.deleteFailure, room: .journal, actionTitle: String(localized: "Dismiss"), actionSymbol: "xmark",
                             actionIdentifier: "delete-failure-dismiss", action: model.dismissDeleteFailure, dismiss: model.dismissDeleteFailure,
                             type: .subheadline)
-                .accessibilityIdentifier("delete-failure").modifier(BoundedBand())
+                .accessibilityIdentifier("delete-failure").modifier(BoundedBand(limit: Self.bandLimit))
             } else if let band = model.talkBand {
               RoomTransient(message: band.sentence, room: .journal, actionTitle: band.control.title,
                             actionSymbol: band.control == .dismiss ? "xmark" : nil, actionIdentifier: "talk-band-action",
                             action: { act(on: band.control) }, dismiss: model.dismissTalkBand, type: .subheadline, actionWeight: .semibold)
-                .accessibilityIdentifier("talk-band").modifier(BoundedBand())
+                .accessibilityIdentifier("talk-band").modifier(BoundedBand(limit: Self.bandLimit))
             }
           }.roomMotion(model.talkBand).roomMotion(model.deleteFailed)
         }
@@ -209,6 +209,13 @@ struct JournalScreen: View {
   }
 
   static let deleteFailure = String(localized: "Couldn’t delete the page. Try again.")
+
+  // The band's cap at accessibility sizes. What passes it still shows under iOS 26's bar; the bar before it covers that, the
+  // band's one control first, so there the cap is higher by the bar.
+  static var bandLimit: CGFloat {
+    if #available(iOS 26.0, *) { return BoundedBand.limit }
+    return BoundedBand.limit + 84
+  }
 
   // A tap on the canvas outside the earlier pages (J.11): it lets go of words selected, or else writes on today while today
   // is on the screen, so a stray tap never throws a reader of earlier pages to the end.
@@ -320,13 +327,15 @@ struct JournalScreen: View {
 
 // The room's bottom bar (03T.01–03T.17): the Talk line in the bar's row from the press until the last words have settled,
 // apart from the trailing capsule, which holds Talk and Write, or Stop alone once a take goes on without the finger. iOS 18
-// draws the classic bar, the line leading. At accessibility sizes the line stands in the band's place and Talk takes a tap.
+// draws the classic bar, which gives an item no more width than it asks for: there the line asks for what the buttons leave.
+// At accessibility sizes the line stands in the band's place and Talk takes a tap.
 struct JournalBar: ViewModifier {
   let model: JournalModel
   @Binding var talkKey: CGRect
   let still: Bool
   let tapOnly: Bool
   let write: () -> Void
+  @State private var width: CGFloat = 0
 
   func body(content: Content) -> some View {
     if #available(iOS 26, *) {
@@ -347,13 +356,13 @@ struct JournalBar: ViewModifier {
         }
       }
     } else {
-      content.toolbar {
+      let buttons = (model.stopShown ? 1 : 2) * RoomSpace.minimumTarget
+      content.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }.toolbar {
         ToolbarItemGroup(placement: .bottomBar) {
           if let talk = model.talk, let line = model.talkLine, !tapOnly {
-            TakeState(talk: talk, phase: line, still: still, large: false).frame(maxWidth: .infinity)
-          } else {
-            Spacer()
+            TakeState(talk: talk, phase: line, still: still, large: false).frame(width: max(0, width - buttons - 3 * RoomSpace.inset))
           }
+          Spacer()
           if model.stopShown { TakeStop(stop: model.stopTalk) } else { trailing }
         }
       }

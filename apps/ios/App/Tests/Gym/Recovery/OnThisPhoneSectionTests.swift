@@ -52,9 +52,9 @@ import SyncTesting
     }
     gym.log = log(false)
     #expect(gym.recoveryWait == "Adding it needs a connection.")
-    gym.authPaused = true
+    gym.seat.authPaused = true
     #expect(gym.recoveryWait == "Sign in again to add it.")
-    gym.authPaused = false; gym.log = log(true)
+    gym.seat.authPaused = false; gym.log = log(true)
     #expect(gym.recoveryWait == nil)
   }
 }

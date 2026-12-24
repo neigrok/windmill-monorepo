@@ -126,7 +126,6 @@ import Synchronization
 
     var readBetween = false
     last.finishing = {
-      model.gym.refresh()
       coach.activate()
       readBetween = coach.owner == identity.account
     }
@@ -149,12 +148,13 @@ import Synchronization
     let inside = SeatChangeProbe("journal"), model = try fixture(server, seed: 102, bindings: [inside]), coach = CoachConversation(gym: model.gym)
     #expect(model.gym.run(SaveNoteCall(Note(id: model.gym.runner.mint(Note.self), title: "Phone note", body: "Synthetic")))?.receipt != nil)
     coach.activate()
-    let signedOut = try #require(coach.owner)
+    let signedOut = try #require(coach.owner), phoneSeat = model.gym.seat
     defer { for seat in [signedOut, identity.account] { try? drafts.delete(seat) } }
     coach.edit("Make it three days")
 
     try await model.signIn(server.identity(email: identity.email))
     #expect(model.sheet == .adoption && model.signedOutWork[.gym]?.unsaved == 1)
+    #expect(model.gym.seat == phoneSeat && coach.seat == signedOut)
     coach.activate()
     #expect(coach.owner == signedOut && coach.saved.text == "Make it three days", "The question leaves gym's seat where it was")
 
@@ -174,6 +174,28 @@ import Synchronization
     coach.activate()
     #expect(model.account == identity.account && coach.allowed && !coach.saved.hasContent)
     #expect(try drafts.archive(signedOut).entries.isEmpty && drafts.archive(identity.account).entries.isEmpty)
+    let engine = try #require(model.runtime).gymEngine
+    #expect(model.gym.seat == GymSeat(replica: try engine.activeReplica(), isAnonymous: false, account: identity.account))
+
+    await model.beginSignOut(); await model.finishSignOut(.discard)
+    #expect(model.gym.seat == GymSeat(replica: try engine.activeReplica()))
+    #expect(model.gym.seat == phoneSeat, "The phone's own replica, which the Discard emptied, is signed out again")
+  }
+
+  // A sign-in that ends before the phone is the account's leaves the gym the seat it had. Coach has none while the seat may
+  // change, and this phone's own again once it did not.
+  @Test func aSignInThatFailsLeavesTheGymItsSeat() async throws {
+    let server = ModelBackend(), gate = WorkoutSeatGate(), model = try fixture(server, bindings: [gate])
+    let coach = CoachConversation(gym: model.gym), phoneSeat = model.gym.seat
+    #expect(phoneSeat == GymSeat(replica: try model.runtime?.gymEngine.activeReplica()) && coach.seat == phoneSeat.owner)
+
+    let signingIn = Task { try await model.signIn(server.identity(email: "failed@example.com")) }
+    await gate.gate.untilWaiting()
+    #expect(model.gym.seat == phoneSeat && coach.seat == nil)
+
+    signingIn.cancel(); await gate.gate.release()
+    await #expect(throws: CancellationError.self) { try await signingIn.value }
+    #expect(model.gym.seat == phoneSeat && coach.seat == phoneSeat.owner && phoneSeat.owner != nil)
   }
 
   // A sign-in cut short with gym's seat already changing lets that seat settle where it was, conversation and all, and the

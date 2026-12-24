@@ -16,9 +16,9 @@ import SyncTesting
     let gym = GymModel(runner: harness.runner, aiServices: .answered(on: []))
     let primary = { ConnectedLogScreen(gym: gym).connectTitle }
     #expect(primary() == "Sign in first")
-    gym.account = "account"
+    gym.seat.account = "account"
     #expect(primary() == "Sign in first")
-    gym.isAnonymous = false
+    gym.seat.isAnonymous = false
     #expect(primary() == "Connect a tool")
     gym.accountChanging = true
     #expect(primary() == "Sign in first")

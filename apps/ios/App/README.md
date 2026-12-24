@@ -325,8 +325,11 @@ and the review sheet, whose close says *Close* before iOS 26, whose Graph seats 
 `Sources/Coach/Transcript/` is the chat both rooms draw, ported in look and timing from opencode's iPhone app (MIT, its notice
 in `Resources/Licenses/opencode-MIT.txt`): `AnswerMarkdown` reads an answer into blocks, `StreamedAnswer` holds which
 characters came when and when each has settled, `ArrivingText` fades them in, `RowStack` owns every row's height and eases its
-growth, `ReaderPlace`, `HeldRoom`, `JumpGlide` and `SendFlight` are the motion, `TranscriptReader` keeps what the reader opened, and `CoachTranscript` is the list, which redraws only the
-growing answer. A room gives it a `TranscriptContent`: its rows, which conversation they are, and which question just left; `Sources/Coach/CoachCapsule.swift` is the composer's glass capsule; and
+growth, `ReaderPlace`, `HeldRoom`, `JumpGlide` and `SendFlight` are the motion, and `TranscriptReader` keeps what the reader opened.
+A room gives `CoachTranscript`, the list, a `TranscriptContent`: its rows, which conversation they are, and which question just left.
+`TranscriptLines` stands between the two and turns the rows into lines, one a cell: a question, a card and a footer are a line each,
+and an answer is a line a block, the first by the answer's own id. It says which lines a change drew, so new words redraw only the
+block they reach, however long the answer, and a row takes its height once it is seen or its end comes near; `Sources/Coach/CoachCapsule.swift` is the composer's glass capsule; and
 `PlayedAiService`, Debug alone, is the AI service a launch plays with `-coach-play` (and `-coach-allowance spent` or
 `capacity`), which the flows (`RoadmapCoachFlowTests`, `RoadmapProposalFlowTests`) and captures (`RoadmapCoachCaptures`)
 run their turns on, with `-coach-photo` handing Choose File a photo and `-coach-refuse arriving` or
@@ -871,7 +874,10 @@ changes, when the account or its pause does, and, while a finish, a decision, a 
 on the log (`awaitsLog`), when the log settles any entry. The connection, the pushes and another room's writes read
 nothing. The clock turns each minute, as the app returns and as the room comes to the front (`turnClock()`): it moves the
 log's moment over the records already read and asks for the open workout's Live Activity; a new day and an open workout
-gone stale are read. The app constructs Gym's ActionRunner with immediate removals. Whole-workout and conversation deletes ask for confirmation;
+gone stale are read. Whose log it is, `GymSeat`, is one value: the replica, whether the phone is signed out, the account and
+its pause, read whole and set at once, and read again by `GymBinding` before a seat change ends. The screen that
+shows Coach's conversation has it `follow()` the seat as it appears; from then on it turns by itself, and no view asks the store
+whose log it is. The app constructs Gym's ActionRunner with immediate removals. Whole-workout and conversation deletes ask for confirmation;
 there is no Undo band or deletion delay. `flush()` keeps pending work before account transitions.
 What is typed where nothing has to be saved by hand is kept as the app leaves the front (`AppModel.keepTyping()`), in the
 background time the runtime borrows for it, while Gym's live sync and REST work continue: the journal's page, the open

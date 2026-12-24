@@ -51,14 +51,23 @@ import WindmillPlatform
       try await quiet()
     }
 
-    // Every entry sent and answered, every scope read, and the rooms drawn over what came.
+    // Every entry sent, answered and read back, and the rooms drawn over what came. An answered entry stays in its store until
+    // a pull brings its record back, which is news to its room. The server here opens no live channel to bring it, so the pull
+    // is asked for as a return to the front asks, not left to the channel's next try, seconds later. Roadmap's store is not
+    // waited for: it follows a roadmap's scope only while its page is open.
     func quiet() async throws {
-      try await wait { runtime.unsentChanges == 0 && (app.account == nil || app.journal.room?.firstRunKnown == true) }
+      try await wait("every entry was answered") { runtime.unsentChanges == 0 }
+      runtime.replicas.foreground()
+      try await wait("the journal and the gym were read back") {
+        guard app.account != nil else { return true }
+        let engines = [runtime.journalEngine, runtime.gymEngine]
+        return try app.journal.room?.firstRunKnown == true && engines.allSatisfy { try $0.store.read { try $0.device().activeReplica.outbox.isEmpty } }
+      }
       try await Task.sleep(for: .milliseconds(1_000))
     }
 
     func wait(_ comment: Comment? = nil, for condition: () throws -> Bool) async throws {
-      for _ in 0..<500 {
+      for _ in 0..<1_500 {
         if try condition() { return }
         try await Task.sleep(for: .milliseconds(20))
       }
@@ -123,7 +132,7 @@ import WindmillPlatform
     phone.app.scenePhaseChanged(.active)
 
     let asked = [phone.journal, phone.gym].map(\.asked)
-    #expect(asked.map(\.reads) == [0, 0] && asked.map(\.commits) == [0, 0])
+    #expect(asked.map(\.reads) == [0, 0] && asked.map(\.commits) == [0, 0], "\(asked)")
   }
 
   // A message of Coach's in the Roadmap room, opened, streamed into, ended, sent and settled: the journal and the gym read
@@ -146,7 +155,7 @@ import WindmillPlatform
     _ = try runner.runAct(RoadmapDomain.EndTurn(turn.coach, state: .completed, text: "Start with the first open step."))
     try await phone.quiet()
 
-    #expect([phone.journal, phone.gym].map(\.asked.reads) == [0, 0])
+    #expect([phone.journal, phone.gym].map(\.asked.reads) == [0, 0], "\(phone.journal.asked), \(phone.gym.asked)")
   }
 
   // A page another device wrote reaches the journal while the gym stands, so it is there as the journal opens.

@@ -186,6 +186,40 @@ import SyncTesting
     #expect(gym.isAnonymous)
   }
 
+  // The seat is one value, read whole as the gym's part of a sign-in ends: a room that follows nothing else stands on the
+  // account by then, and Coach with it. Asking for Coach's seat reads nothing.
+  @Test func theGymHoldsTheNewSeatAsASignInEnds() async throws {
+    let phone = try await phone(), gym = phone.gym, engine = phone.runtime.gymEngine
+    defer { phone.leave() }
+    let coach = CoachConversation(gym: gym), replica = try engine.activeReplica()
+    gym.stop()
+    phone.replica.forget()
+    #expect(coach.seat == "anonymous:" + replica && coach.replica == replica && !coach.allowed)
+    #expect(phone.replica.asked == ReadCountingReplica.Counts())
+
+    let identity = phone.transport.base.identity(email: "john.doe@example.com")
+    #expect(try await phone.runtime.replicas.signIn(account: identity.account, token: identity.token).isComplete)
+    #expect(gym.seat == GymSeat(replica: try engine.activeReplica(), isAnonymous: false, account: identity.account))
+    #expect(coach.seat == identity.account)
+  }
+
+  // A sign-in binds the store when it will, also between the gym's read of the log and its read of the seat. One refresh over
+  // it gives the gym one whole seat, the account's, and Coach opens on it: nothing would ask again.
+  @Test func aStoreBoundInTheMiddleOfARefreshLeavesOneWholeSeat() async throws {
+    let phone = try await phone(), gym = phone.gym
+    defer { phone.leave() }
+    let coach = CoachConversation(gym: gym), identity = phone.transport.base.identity(email: "john.doe@example.com")
+    gym.stop()
+    #expect(try await phone.runtime.replicas.signIn(account: identity.account, token: identity.token).isComplete)
+
+    phone.replica.beforeBind.withLock { $0 = true }
+    gym.refresh()
+    phone.replica.beforeBind.withLock { $0 = false }
+
+    #expect(gym.account == identity.account && !gym.isAnonymous)
+    #expect(coach.seat == identity.account)
+  }
+
   // Signed out Coach's change and the edit that overtakes it are written beside the room, with no server to answer them.
   @Test func aChangeProposedSignedOutAndOvertakenIsRead() async throws {
     let phone = try await phone(), gym = phone.gym, runner = phone.runtime.gymRunner, routine = try bigRoutine(gym)

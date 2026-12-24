@@ -226,6 +226,25 @@ struct RoomTitle: ViewModifier {
   }
 }
 
+// A page's own name as its title, in the bar only once the name has scrolled from the page. iOS 26 takes its title away and
+// gives it back; iOS 18 never gives one back, so there the name stands in the bar's principal slot and is shown in it.
+struct ScrolledTitle: ViewModifier {
+  let title: String
+  let isShown: Bool
+
+  func body(content: Content) -> some View {
+    if #available(iOS 26.0, *) {
+      content.navigationTitle(title).toolbar(removing: isShown ? nil : .title)
+    } else {
+      content.navigationTitle(title).toolbar {
+        ToolbarItem(placement: .principal) {
+          Text(title).font(.headline).lineLimit(1).heldAtBarSize().opacity(isShown ? 1 : 0).accessibilityHidden(!isShown)
+        }
+      }
+    }
+  }
+}
+
 @available(iOSApplicationExtension, unavailable)
 enum Keyboard {
   // The keyboard goes at once, before an act reads the words: it may correct the last one as it goes, which their owner must
@@ -247,6 +266,10 @@ extension View {
   // A bar's items take the room's label colour; the accent stays with the page under the bar and with a confirmation.
   // The tint reaches the items declared before it, so it follows a screen's toolbar.
   func roomBar(_ room: RoomColors) -> some View { tint(room.ink) }
+  // A menu's item heard with the line under its name, as iOS 26 says the two; iOS 18 gives VoiceOver the name alone.
+  func heard(as name: String, over line: String?) -> some View {
+    accessibilityLabel(Text(verbatim: line.map { "\(name), \($0)" } ?? name))
+  }
   // A control of a room's bar or its foot, held at the size the system's bar items keep at every text size.
   func heldAtBarSize() -> some View { dynamicTypeSize(...DynamicTypeSize.large) }
   // The same, shown by its title and symbol in the Large Content Viewer on a long press at the accessibility sizes.

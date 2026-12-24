@@ -33,9 +33,11 @@ struct EarlierPage: View {
       words
     }.padding(.horizontal, 24)
       .contentShape(Rectangle())
-      .onTapGesture { selection.clear(besides: page.day.text) }
+      .onTapGesture(perform: letGoOfOtherWords)
       .accessibilityElement(children: .contain).accessibilityIdentifier("journal-day-\(page.day.text)")
   }
+
+  func letGoOfOtherWords() { selection.clear(besides: page.day.text) }
 
   var words: some View {
     let text = page.document.body
@@ -43,6 +45,10 @@ struct EarlierPage: View {
       destination.text.flatMap { JournalEchoMatch(day: destination.day, text: $0, occurrenceHint: destination.occurrenceHint).range(in: text) }
     }
     return JournalBodyText(text: text, focused: .constant(false), fontSize: bodySize, editable: false,
+                           didTapWords: {
+                             withAnimation(.easeOut(duration: 0.2)) { model.canvasTapped() }
+                             letGoOfOtherWords()
+                           },
                            highlightedRange: passage.flatMap { echoesVisible && !model.echoes.hops.isEmpty ? $0 : nil },
                            day: page.day.text, selection: selection)
       .accessibilityFocused(echoFocus, equals: page.day.text)

@@ -35,7 +35,7 @@ import SyncTesting
   func fixture() -> (Harness, GymModel) {
     let h = Harness(holdRemovals: false, registry: Gym.registry, start: Instant(ms: 1_790_424_000_000), account: "coach-owner",
                     rules: GymServerRules(), deviceHooks: AppRuntime.deviceHooks)
-    let gym = GymModel(runner: h.runner, aiServices: .answered(on: [])); gym.account = "coach-owner"
+    let gym = GymModel(runner: h.runner, aiServices: .answered(on: [])); gym.seat.account = "coach-owner"
     return (h, gym)
   }
   func store() -> CoachDraftStore { CoachDraftStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)) }
@@ -154,7 +154,7 @@ import SyncTesting
     let (gym, rest, _) = try await authed(.failure(.notConnectedToInternet))
     let connections = CoachConnections(gym: gym, rest: rest); await connections.load()
     #expect(connections.failed && connections.rows == nil && !connections.reading)
-    gym.isAnonymous = true; gym.account = nil; await connections.load()
+    gym.seat.isAnonymous = true; gym.seat.account = nil; await connections.load()
     #expect(connections.rows == nil)
   }
 
@@ -697,7 +697,7 @@ import SyncTesting
   // asked an assisted load of it, so nothing is applied and the proposal still waits.
   @Test func anApplyTheLoadFloorRefusesSaysTheEditorsLine() throws {
     let (h, _) = fixture(), telemetry = TelemetryRecorder()
-    let gym = GymModel(runner: h.runner, aiServices: .answered(on: []), telemetry: telemetry); gym.account = "coach-owner"
+    let gym = GymModel(runner: h.runner, aiServices: .answered(on: []), telemetry: telemetry); gym.seat.account = "coach-owner"
     #expect(gym.run(CreateExercise(Exercise(id: ID("floor-press"), name: "Press", pattern: "press", equipment: "machine", stepKg: 2.5)))?.receipt != nil)
     var routine = Draft(new: Routine(id: ID("floor-routine"), name: "Push", entries: [RoutineEntry(exerciseId: ID("floor-press"), sets: [SetTarget(reps: 5, weightKg: 40)])]))
     #expect(saved(gym.save(&routine)))
@@ -741,7 +741,7 @@ import SyncTesting
   @Test(arguments: [false, true])
   func aSettledRemovalIsRecordedOnceAcrossLaunches(refused: Bool) throws {
     let (h, _) = fixture(), first = TelemetryRecorder()
-    let gym = GymModel(runner: h.runner, aiServices: .answered(on: []), telemetry: first); gym.account = "coach-owner"
+    let gym = GymModel(runner: h.runner, aiServices: .answered(on: []), telemetry: first); gym.seat.account = "coach-owner"
     gym.run(CreateExercise(Exercise(id: ID("recorded-bench"), name: "Bench", pattern: "press", equipment: "barbell", stepKg: 2.5)))
     var routine = Draft(new: Routine(id: ID("recorded-routine"), name: "Push A", entries: [RoutineEntry(exerciseId: ID("recorded-bench"))]))
     #expect(saved(gym.save(&routine)))
@@ -878,7 +878,7 @@ import SyncTesting
   // decision made again after the log refused the first stalls afresh.
   @Test func aDecisionRecordsItsStallOnceHoweverManyWaitsRunOut() throws {
     let (h, _) = fixture(), telemetry = TelemetryRecorder()
-    let gym = GymModel(runner: h.runner, aiServices: .answered(on: []), telemetry: telemetry); gym.account = "coach-owner"
+    let gym = GymModel(runner: h.runner, aiServices: .answered(on: []), telemetry: telemetry); gym.seat.account = "coach-owner"
     gym.run(CreateExercise(Exercise(id: ID("stall-bench"), name: "Bench", pattern: "press", equipment: "barbell", stepKg: 2.5)))
     var routine = Draft(new: Routine(id: ID("stall-routine"), name: "Push A", entries: [RoutineEntry(exerciseId: ID("stall-bench"))]))
     #expect(saved(gym.save(&routine)))
@@ -924,7 +924,7 @@ import SyncTesting
   // one the log refused and one applied elsewhere settle without them.
   @Test func onlyAnApplyThisPhoneSentAndTheLogTookLands() throws {
     let (h, gym) = fixture(), elsewhere = GymModel(runner: h.runner, aiServices: .answered(on: []))
-    elsewhere.account = "coach-owner"
+    elsewhere.seat.account = "coach-owner"
     gym.run(CreateExercise(Exercise(id: ID("landed-bench"), name: "Bench", pattern: "press", equipment: "barbell", stepKg: 2.5)))
     var routines = ["push", "pull"].map { Draft(new: Routine(id: ID(RecordID("landed-" + $0)), name: $0.capitalized, entries: [RoutineEntry(exerciseId: ID("landed-bench"))])) }
     for index in routines.indices { #expect(saved(gym.save(&routines[index]))) }
@@ -1367,12 +1367,12 @@ extension CoachTests {
   override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); appeared = true }
 }
 
-// The gym reads its new account and that the phone is no longer signed out one after the other. The Coach room takes the
-// account's seat once both stand, whichever it learned of last.
+// The Coach room follows the one seat the gym holds, with nothing else of the gym changed: the phone's own while signed out,
+// then the account's.
 extension CoachTests {
-  @Test func theRoomTakesTheAccountsSeatWhicheverPartOfTheChangeComesLast() async throws {
+  @Test func theRoomTakesTheSeatTheGymHolds() async throws {
     let (_, gym) = fixture(), coach = CoachConversation(gym: gym, store: store())
-    gym.isAnonymous = true
+    gym.seat = GymSeat(replica: "phone")
     coach.owner = "earlier-account"
 
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -1381,11 +1381,11 @@ extension CoachTests {
     window.rootViewController = UIHostingController(rootView: NavigationStack { CoachTab(gym: gym, coach: coach) })
     window.makeKeyAndVisible()
     defer { window.isHidden = true; window.rootViewController = nil }
-    try await settle { coach.owner == nil }
-    #expect(gym.account == "coach-owner" && !coach.allowed)
-
-    gym.isAnonymous = false
     try await settle { coach.allowed }
-    #expect(coach.owner == "coach-owner")
+    #expect(coach.owner == "anonymous:phone")
+
+    gym.seat = GymSeat(replica: "phone", isAnonymous: false, account: "coach-owner")
+    try await settle { coach.allowed && coach.owner == "coach-owner" }
+    #expect(coach.allowed && coach.owner == "coach-owner")
   }
 }

@@ -242,6 +242,24 @@ import WindmillPlatform
     #expect(!editor.gestureRecognizer(editor.appendTap, shouldBeRequiredToFailBy: UIPanGestureRecognizer()))
   }
 
+  // From iOS 26 on the words' double tap needs no help, and the page holds no tap of its own on them.
+  @Test func aTapOnAnEarlierPagesWordsGoesBeforeTheJournalsTapsBeforeIOS26() {
+    let editor = editor("An earlier page."), wordsOwn = UITapGestureRecognizer(), journals = UITapGestureRecognizer()
+    let scroll = UIScrollView(), canvas = UIView()
+    canvas.addSubview(scroll)
+    scroll.addSubview(editor)
+    editor.textView.addGestureRecognizer(wordsOwn)
+    canvas.addGestureRecognizer(journals)
+
+    let waiting = [journals, wordsOwn, scroll.panGestureRecognizer].map { editor.gestureRecognizer(editor.wordsTap, shouldBeRequiredToFailBy: $0) }
+    let beside = [journals, wordsOwn].map { editor.gestureRecognizer(editor.wordsTap, shouldRecognizeSimultaneouslyWith: $0) }
+    #expect(waiting == [true, false, false])
+    #expect(beside == [false, true])
+
+    let isHeld = editor.textView.gestureRecognizers?.contains(editor.wordsTap) == true
+    if #available(iOS 26.0, *) { #expect(!isHeld) } else { #expect(isHeld) }
+  }
+
   @Test func nativeEndEditsReportTheirBodyAndKeepMiddleSelections() throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)

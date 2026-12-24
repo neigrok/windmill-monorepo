@@ -67,9 +67,7 @@ final class GymModel {
   var coachUnavailable = false
   // Whether the app is on screen, as the app says: a receipt counts as seen only while it is.
   var sceneActive = true
-  var isAnonymous = true
-  var account: String?
-  var authPaused = false
+  var seat = GymSeat()
   var accountChanging = false { didSet { accountTransitionChanged() } }
   var replicaChanging = false { didSet { accountTransitionChanged() } }
   var refusal: GymRefusal?
@@ -133,6 +131,9 @@ final class GymModel {
     refresh()
   }
 
+  var isAnonymous: Bool { seat.isAnonymous }
+  var account: String? { seat.account }
+  var authPaused: Bool { seat.authPaused }
   var sessions: [Session] { log?.drawnSessions ?? [] }
   var sets: [TrainingSet] { log?.sets ?? [] }
   var openSession: Session? { log?.open }
@@ -210,7 +211,7 @@ final class GymModel {
       for await event in events {
         guard let self, !Task.isCancelled else { return }
         switch event {
-        case .activeReplicaChanged: self.refresh()
+        case .activeReplicaChanged: self.readChange()
         case .ended: if self.awaitsLog { self.readChange() }
         case .digestMismatch, .pushMalformed, .orphanOriginGone, .inverseSettled, .adoptionGaveUp, .registryCleared: break
         }
@@ -294,7 +295,7 @@ final class GymModel {
     readThrough = runtime?.gymEngine.lastChange
     defer { existingWorkoutActivity?.schedule() }
     let wasReadFailed = readFailed
-    let previousAccount = account, previousAnonymous = isAnonymous
+    let previousSeat = seat
     do {
       // The saved workouts are parsed, and the ones the account took dropped, once per change, not per refresh.
       if runtime == nil || adoptionReadThrough != readThrough {
@@ -311,7 +312,7 @@ final class GymModel {
       publish(\.catalogue, read.log.catalogue); publish(\.routines, read.routines); publish(\.notes, read.notes)
       publish(\.bodyweight, read.bodyweight); publish(\.preferences, read.preferences)
       publish(\.restSettings, read.restSettings)
-      publish(\.isAnonymous, read.isAnonymous); publish(\.personalCounts, read.counts); publish(\.workoutHidden, read.workoutHidden)
+      publish(\.personalCounts, read.counts); publish(\.workoutHidden, read.workoutHidden)
       publish(\.queuedFinishes, read.queuedFinishes)
       if read.planUnreadable { report("gym_read", UnreadablePlan()) }
       updateCoachProposals(read.proposals)
@@ -321,8 +322,8 @@ final class GymModel {
           try tx.replica(tx.activeReplica(), entries: .init(), notices: true, journal: .unread)
         }
         guard let replica else { throw StoreError.noDevice }
-        publish(\.account, replica.meta.state == .bound ? replica.meta.account : nil)
-        publish(\.authPaused, replica.meta.authPaused)
+        publish(\.seat, GymSeat(replica: replica.meta.replica, isAnonymous: replica.meta.state == .anon,
+                               account: replica.meta.state == .bound ? replica.meta.account : nil, authPaused: replica.meta.authPaused))
         publish(\.recoveryNotices, replica.notices.filter { $0.scope == Gym.scope }.map { DomainNotice<GymRefusal>($0, registry: Gym.registry) })
         phoneFinishes.follow(read.log, queued: read.queuedFinishes, removed: read.removedFinishes, notices: recoveryNotices)
         let incoming = recoveryNotices.filter { notice in
@@ -332,9 +333,11 @@ final class GymModel {
           refusal = latest.refusal; error = message(latest.refusal)
         }
         publish(\.notices, incoming)
+      } else {
+        publish(\.seat, GymSeat(replica: read.replica, isAnonymous: read.isAnonymous, account: account, authPaused: authPaused))
       }
       recordAnsweredRecoveries()
-      if previousAccount != account || previousAnonymous != isAnonymous { publish(\.coachUnavailable, false) }
+      if previousSeat.owner != seat.owner { publish(\.coachUnavailable, false) }
       publish(\.readFailed, false)
       if wasReadFailed, errorCause == .unreadable { error = nil }
     } catch {

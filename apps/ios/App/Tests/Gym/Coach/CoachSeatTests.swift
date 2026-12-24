@@ -35,18 +35,18 @@ import Testing
 
     gym.accountChanging = true
     #expect(try await shown(coach) == Shown(owner: nil, draft: "Signed-out question"))
-    gym.account = "john-doe"; gym.isAnonymous = false; gym.accountChanging = false
+    gym.seat.account = "john-doe"; gym.seat.isAnonymous = false; gym.accountChanging = false
     #expect(try await shown(coach) == Shown(owner: "john-doe", draft: ""))
     coach.edit("Account question")
 
-    gym.account = nil; gym.isAnonymous = true
+    gym.seat.account = nil; gym.seat.isAnonymous = true
     #expect(try await shown(coach) == Shown(owner: signedOut, draft: "Signed-out question"))
-    gym.isAnonymous = false; gym.account = "john-doe"
+    gym.seat.isAnonymous = false; gym.seat.account = "john-doe"
     #expect(try await shown(coach) == Shown(owner: "john-doe", draft: "Account question"))
 
-    gym.authPaused = true
+    gym.seat.authPaused = true
     #expect(try await shown(coach) == Shown(owner: nil, draft: "Account question"))
-    gym.authPaused = false
+    gym.seat.authPaused = false
     #expect(try await shown(coach) == Shown(owner: "john-doe", draft: "Account question"))
   }
 
@@ -56,11 +56,11 @@ import Testing
     coach.follow()
     let canvas = coach.canvas
 
-    gym.isAnonymous = false
+    gym.seat.isAnonymous = false
     #expect(coach.seat == nil)
-    gym.account = "john-doe"
+    gym.seat.account = "john-doe"
     #expect(coach.seat == "john-doe")
-    gym.account = "jane-doe"
+    gym.seat.account = "jane-doe"
     #expect(try await shown(coach) == Shown(owner: "jane-doe", draft: ""))
     try await Task.sleep(for: .milliseconds(50))
     #expect(coach.canvas == canvas + 1)
@@ -83,7 +83,7 @@ import Testing
     weak let gone = coach
     coach?.follow()
 
-    gym.isAnonymous = false; gym.account = "john-doe"
+    gym.seat.isAnonymous = false; gym.seat.account = "john-doe"
     #expect(try await shown(#require(coach)).owner == "john-doe")
     #expect(unshown.owner == nil)
 

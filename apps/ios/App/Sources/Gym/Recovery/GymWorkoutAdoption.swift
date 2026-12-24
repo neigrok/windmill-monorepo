@@ -29,12 +29,16 @@ import SyncSchema
     do { try gym.prepareWorkoutAdoption() }
     catch { gym.report("gym_action", error); throw error }
   }
+  // The gym reads its new seat, and the log with it, before the change ends. The seat before is given up first, so a read that
+  // fails leaves the room nobody's, and Coach shut, until one succeeds.
   func seatChangeFinished() async {
     coach?.seatChangeFinished()
     seatChanges -= 1
     guard seatChanges == 0 else { return }
     changingGym?.existingWorkoutActivity?.seatChanging = false
     settleConversations()
+    changingGym?.seat = GymSeat()
+    changingGym?.refresh()
     changingGym?.replicaChanging = false
     changingGym = nil
   }

@@ -146,9 +146,9 @@ import SyncModelServer
     do { try await gym.revokeSessionShare(id); Issue.record("Expected account refusal") }
     catch { #expect((error as? AppFailure)?.message == "Sharing needs your account. Sign in first.") }
     #expect(gym.sharingNeedsSignIn)
-    gym.isAnonymous = false; gym.account = "account"
+    gym.seat.isAnonymous = false; gym.seat.account = "account"
     #expect(!gym.sharingNeedsSignIn)
-    gym.authPaused = true
+    gym.seat.authPaused = true
     #expect(gym.sharingNeedsSignIn, "A paused account is offered the same sign-in door")
     do { _ = try await gym.mintSessionShare(id); Issue.record("Expected paused-account refusal") }
     catch { #expect((error as? AppFailure)?.message == "Sharing needs your account. Sign in first.") }
