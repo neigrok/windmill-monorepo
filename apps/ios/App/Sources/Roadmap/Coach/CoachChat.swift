@@ -45,6 +45,8 @@ extension RoadmapCoach {
     @ObservationIgnored var seat: ActiveBinding?
     // No read of what the phone kept of the chat has answered yet, so nothing is written over it.
     @ObservationIgnored var awaitsKept: Bool
+    // The phone has yet to keep what the chat holds, and the pause it waits for as the person types.
+    @ObservationIgnored var owesKeeping = false
     @ObservationIgnored var keeping: Task<Void, Never>?
     @ObservationIgnored private weak var coach: RoadmapCoach?
 
@@ -207,6 +209,7 @@ extension RoadmapCoach {
   // The phone keeps what is typed in a chat once the person pauses, and at once as the app leaves the front, a seat changes or
   // the words go elsewhere.
   func keepSoon(_ chat: Chat) {
+    chat.owesKeeping = true
     chat.keeping?.cancel()
     chat.keeping = Task { [weak self, weak chat, wait = room?.wait] in
       guard let wait, (try? await wait(Self.keepsAfter)) != nil, !Task.isCancelled, let chat else { return }
@@ -215,20 +218,25 @@ extension RoadmapCoach {
   }
 
   // The phone's row holds the chat's draft while there is one, and none once there is not. Under another binding the words are
-  // another seat's, whose row this is not. A chat that could not read what the row holds writes nothing over it, and its words
-  // wait to be kept.
+  // another seat's, whose row this is not. Where the row could not be read, which leaves it as it is, or not be written, the
+  // chat still owes it its words, which are kept as the chats are next read or kept.
   func keep(_ chat: Chat) {
-    guard takeKept(chat) else { return }
+    let holdsKept = takeKept(chat)
     chat.keeping?.cancel()
-    chat.keeping = nil
+    (chat.keeping, chat.owesKeeping) = (nil, true)
+    guard holdsKept else { return }
+
     let draft = ChatDraft(step: chat.about.step, text: chat.field, picture: chat.picture?.id)
-    do { _ = try runner.runAct(KeepChatDraft(draft, in: chat.about.tree, photo: chat.picture?.json), binding: chat.seat) } catch is ReplicaChanged {
+    do {
+      _ = try runner.runAct(KeepChatDraft(draft, in: chat.about.tree, photo: chat.picture?.json), binding: chat.seat)
+      chat.owesKeeping = false
+    } catch is ReplicaChanged {
       return
     } catch { room?.report(error, write: "coachDraft") }
   }
 
   func keepChats() {
-    for chat in chats.values where chat.keeping != nil { keep(chat) }
+    for chat in chats.values where chat.owesKeeping { keep(chat) }
   }
 
   // What was typed in a chat that can be opened no more goes on in another, after the words that one holds, its photo with

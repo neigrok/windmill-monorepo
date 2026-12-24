@@ -766,6 +766,20 @@ import WindmillPlatform
     #expect(phone.chat.field == "Turn this into steps. Keep it short." && phone.chat.picture == photo, "the phone's row holds both")
   }
 
+  // What is typed in a chat and could not be written is kept as the chats are next read, with nothing more typed.
+  @Test func whatCouldNotBeKeptIsKeptAtTheNextMove() async throws {
+    let phone = try await phone()
+    phone.coach.ask(in: phone.room, from: .foot)
+    phone.chat.field = "What is this?"
+    phone.replica.refuses.withLock { $0 = { _ in true } }
+    phone.room.flush()
+    phone.replica.refuses.withLock { $0 = { _ in false } }
+
+    phone.coach.followScreen()
+    phone.coach.chats = [:]
+    #expect(phone.chat.field == "What is this?")
+  }
+
   // F.30: the question a conversation's delete asks names the changes that still wait for an answer, and nothing else.
   @Test func aConversationsDeleteNamesTheChangesThatGoWithIt() async throws {
     let phone = try await phone()

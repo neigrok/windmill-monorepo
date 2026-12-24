@@ -513,10 +513,13 @@ import WindmillPlatform
   // The proposals before the person, on the cards of the chats that stand and in the review, each read once until it or the
   // roadmaps move. One whose chat closed stays as it was, for the page that goes, and is read again as it is next shown. One
   // whose read failed stays as it was too, and is read again as the records or the roadmaps next move or a page is next shown,
-  // and so are a photo and a chat's kept draft whose read failed.
+  // and so are a photo and a chat's kept draft whose read failed, and what was typed in a chat whose write did is kept.
   func readShown() {
     if !unreadPhotos.isEmpty { unreadPhotos = [] }
-    for chat in chats.values { takeKept(chat) }
+    for chat in chats.values {
+      takeKept(chat)
+      if chat.owesKeeping, chat.keeping == nil { keep(chat) }
+    }
     let carded = openChats.flatMap { $0.conversation?.proposals ?? [] }
     let reviewed = reviewing.flatMap { reviewing in reported { try records?.proposal(reviewing.proposal) } ?? nil }
     for shown in carded + [reviewed].compactMap({ $0 }) where folded[shown.proposal.id] != shown {
