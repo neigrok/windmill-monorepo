@@ -7,8 +7,8 @@ reviews, code and roadmap nodes can cite them.
 
 **Status:** Designed and accepted on 2026-12-24, being built on the branch `agents/one-address` (§9). The owner asked
 that day for one address in place of `/roadmap/mcp` and `/gym/mcp`. This is the gateway that
-[roadmap-service.md](roadmap-service.md) R-7 waits for. Two things are proposed and wait for the owner: the migration
-of the scopes that stand (D-9), and the agents on the tree (§7).
+[roadmap-service.md](roadmap-service.md) R-7 waits for. The owner ruled on two things the same evening: the scopes that
+stand are migrated (D-9), and the agents on the tree keep an address of their own (§7).
 
 **Scope:** An agent connects to `https://windmill.works/mcp`, signs in once and sees the tools of every product the
 person gave it. This document settles what answers there, what the services stop doing, and what the account server
@@ -176,11 +176,9 @@ switches, which no board draws, so [consistency.md](../design/consistency.md) re
 ARCHITECTURE and RUNBOOK of both services and of `packages/service`; consistency.md; marketing report 12; the `verify`
 skill. The local stack, the roadmap rig and the iPhone's gym flow connect at `/mcp` too.
 
-**Agents on the tree: proposed, not settled.** They are designed for `/roadmap/mcp`, away from the main address, as
-the owner ruled on 2026-12-22, and that address closes. Proposed is that their key works at `/mcp`: D-7 brings it to
-the roadmap service, which applies the agent's row, so INV-6 holds, and gym gives the key nothing. What changes in
-[roadmap-agents.md](roadmap-agents.md) §7 is the sentence "At the main `/mcp` it opens nothing". The owner decides it
-before the branch goes to `main`.
+**Agents on the tree keep an address of their own,** as the owner ruled on 2026-12-22 and again on 2026-12-24. Their key
+opens nothing at `/mcp`. `/roadmap/mcp` closes with this change like `/gym/mcp`, and the build of the agents opens it
+again for their keys alone ([roadmap-agents.md](roadmap-agents.md) §7). Until then no agent's key exists.
 
 ## §8 What speaks against one address
 
