@@ -1762,6 +1762,24 @@ import WindmillPlatform
     #expect(!told.contains { $0.contains(picture.original.base64EncodedString().prefix(16)) || $0.contains(picture.id) }, "no event carries the photo or its id")
   }
 
+  // Return sends what the field held, wherever the cursor stood and with the word before it just corrected. Words pasted with
+  // line breaks of their own stay as they are, and a letter typed after them sends nothing.
+  @Test func returnSendsAndWordsPastedInLinesWait() {
+    let returned = [
+      CoachComposer.wordsReturned("What is next?\n", after: "What is next?"), CoachComposer.wordsReturned("What\n is next?", after: "What is next?"),
+      CoachComposer.wordsReturned("What is the\n", after: "What is teh"), CoachComposer.wordsReturned("Knots\nTides\n", after: "Knots\nTides"),
+      CoachComposer.wordsReturned("Knots\n\nTides", after: "Knots\nTides"),
+    ]
+    let waiting = [
+      CoachComposer.wordsReturned("Knots\nTides", after: ""), CoachComposer.wordsReturned("Add: knots\r\ntides", after: "Add: "),
+      CoachComposer.wordsReturned("Knots\nTides\n", after: ""), CoachComposer.wordsReturned("Knots\nTides.", after: "Knots\nTides"),
+      CoachComposer.wordsReturned("Knots", after: "Knots\n"), CoachComposer.wordsReturned("Knots", after: "Knot"),
+    ]
+
+    #expect(returned == ["What is next?", "What is next?", "What is the", "Knots\nTides", "Knots\nTides"])
+    #expect(waiting == Array(repeating: nil, count: 6))
+  }
+
   // A file the phone cannot read as a photo is the person's to choose again; a photo the camera takes is prepared as a library
   // photo is, and Take Photo is offered only where the phone has a camera.
   @Test func aFileThatIsNoPhotoIsRefusedAndTheCamerasPhotoIsPreparedAsALibrarysIs() async throws {
