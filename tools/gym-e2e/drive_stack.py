@@ -18,6 +18,8 @@ CASES = ("signed", "adopt", "conflict", "proposal", "removal", "loads")
 # What the loads case trains: nothing on the bar, a quarter of a kilo, and the most a set may hold.
 LOADS = (0, 62.25, 2000)
 MINUTE, HOUR, DAY = 60_000, 3_600_000, 86_400_000
+# What the phone reports of a mail that failed, the one fault a case causes.
+UNDELIVERED = {"operation": "auth_request_code", "kind": "http"}
 
 
 # A workout begun a minute ago with one set in it, which stays open while a phone signed out trains one of its own.
@@ -110,6 +112,11 @@ class DriveStack(LocalStack):
                 "WM_GYM_E2E_IDENTITIES": str(self.minted / "identities.json"), "WM_GYM_E2E_PROPOSAL": str(self.minted / "proposal.json"),
                 "WM_GYM_E2E_REMOVAL": str(self.minted / "removal.json"), "WM_GYM_LOAD_CASES": str(self.minted / "loads.json")}
 
+    # What the run leaves to judge it by.
+    def evidence(self):
+        return {**self.exposed(), "errors": self.errors(), "reports": self.reports,
+                "misreported": self.misreported([UNDELIVERED] * self.turned_away)}
+
     def close(self):
         for file in self.minted.glob("*.json"):
             file.unlink(missing_ok=True)
@@ -127,10 +134,10 @@ def main():
     finally:
         stack.close()
 
-    evidence = {**stack.exposed(), "errors": stack.errors(), "reports": stack.reports, "unreadableEnvelopes": stack.unreadable}
+    evidence = stack.evidence()
     (stack.scratch / "evidence.json").write_text(json.dumps(evidence, indent=1))
     print(json.dumps(evidence))
-    if evidence["leaks"] or evidence["logged"]:
+    if evidence["leaks"] or evidence["logged"] or evidence["misreported"]:
         raise SystemExit("the stack's evidence fails: " + json.dumps(evidence))
     raise SystemExit(code)
 

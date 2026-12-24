@@ -500,9 +500,7 @@ def main():
     for path in (app_log, frameworks, stack.scratch / "events.log", stack.scratch / "sentry.log"):
         if path and path.exists() and any(hit["file"] == path.name for hit in hits + framework_hits):
             path.unlink()
-    expected_reports = [report for case in stack.cases.values() for report in case.reports]
-    unexpected_reports = [report for report in stack.reports if report not in expected_reports]
-    missing_reports = [report for report in expected_reports if report not in stack.reports]
+    misreported = stack.misreported([report for case in stack.cases.values() for report in case.reports])
     cases = {}
     for name, case in stack.cases.items():
         counts, record = money.get(name, ({}, {"moneyHolds": False}))
@@ -512,8 +510,7 @@ def main():
                        "events": stack.events_of(case), "eventsHold": stack.events_hold(case), "retried": case.retried}
     events_leaked = any(hit["file"] == "events.log" for hit in hits)
     evidence = {"suiteExit": code, "casesNamed": args.cases, "cases": cases, "leaks": stack.leaks, "removed": stack.removed,
-                "reports": stack.reports, "unexpectedReports": unexpected_reports, "missingReports": missing_reports,
-                "unreadableEnvelopes": stack.unreadable,
+                "reports": stack.reports, "misreported": misreported,
                 "passesIssued": len(stack.passes), "callIds": len(secrets_by_kind.get("callId", ())),
                 "wordsPlayed": len(secrets_by_kind.get("word", ())), "appLog": lines,
                 "scan": {"files": [path.name for path in products if path and path.exists()], "hits": hits},
@@ -541,10 +538,7 @@ def main():
         failures.append("the app's unified log held no line in the suite's window")
     failures += [hit["file"] + " holds a " + hit["kind"] for hit in hits + evidence_hits]
     failures += [hit["subsystem"] + " holds a " + hit["kind"] for hit in framework_hits if not hit["platform"]]
-    failures += ["a " + (report["operation"] or "nameless") + " report no case names" for report in unexpected_reports]
-    if stack.unreadable:
-        failures.append(str(stack.unreadable) + " Sentry envelope(s) the stack could not read")
-    failures += ["a " + report["operation"] + " report named and not sent" for report in missing_reports]
+    failures += misreported
     if stack.leaks or stack.removed:
         failures.append("the phone sent a credential of the server's toward the AI service")
     if failures:

@@ -229,7 +229,7 @@ A case uses up the account it is given, so start a fresh stack for a second run.
 ### Gym
 
 The stack makes an account for each case, with the open workout, the routines and the proposals it needs. It has no AI. One case has
-its mail fail on purpose, so a clean run logs two `ERROR` lines and one `auth_request_code` report, and no more.
+its mail fail on purpose, so a clean run logs two `ERROR` lines and one `auth_request_code` report. Any other report fails the run.
 
 ### Roadmap, and the three rooms together
 

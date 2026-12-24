@@ -89,6 +89,7 @@ class Mail(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         message = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
         if message["to"] in self.server.stack.UNDELIVERABLE:
+            self.server.stack.turned_away += 1
             return self.answer(422, {"name": "validation_error"})
         self.server.stack.mailed(message)
         self.answer(200, {"id": "local-" + secrets.token_hex(4)})
@@ -157,6 +158,8 @@ class LocalStack:
         self.signed_in, self.passes, self.credentials = [], set(), set()
         # The link each address was last mailed, until a suite asks for it.
         self.links = {}
+        # The mails the provider turned away, and the Sentry envelopes that could not be read.
+        self.turned_away = 0
         self.unreadable = 0
         self.network = Network()
         self.vectors = json.loads((ROOT / "packages/api-contract/ai/passes/vectors.json").read_text())
@@ -369,6 +372,14 @@ class LocalStack:
             print(sentence, flush=True)
         return 1 if unrun else 0
 
+    # What is wrong with the Sentry reports a run sent, a sentence each: one that is not among the `named`, which its cases
+    # cause on purpose, one named that did not come, and an envelope the stack could not read.
+    def misreported(self, named):
+        unnamed = ["a report no case names: " + report["operation"] for report in self.reports if report not in named]
+        unreadable = [str(self.unreadable) + " Sentry envelope(s) the stack could not read"] if self.unreadable else []
+        unsent = ["a report named and not sent: " + report["operation"] for report in named if report not in self.reports]
+        return unnamed + unreadable + unsent
+
     # What no run may show: a credential of the server's sent toward the AI service, and a session, a pass or a
     # credential in any log or record under the scratch folder, a suite's own among them, each named by its kind alone.
     def exposed(self):
@@ -432,7 +443,8 @@ class LocalStack:
             tags = dict(tags) if isinstance(tags, list) else tags
             if not isinstance(tags, dict):
                 raise ValueError
-            message = ((event.get("exception") or {}).get("values") or [{}])[0].get("value", "")
+            exception = ((event.get("exception") or {}).get("values") or [{}])[0]
+            message = exception.get("value") or exception.get("type") or ""
             reports.append({"operation": str(tags.get("operation", message)), "kind": str(tags.get("failure_kind", ""))})
         with self.writing, (self.scratch / "sentry.log").open("ab") as log:
             log.write(body + b"\n")

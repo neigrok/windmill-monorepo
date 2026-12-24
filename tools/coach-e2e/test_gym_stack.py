@@ -1,31 +1,18 @@
 # What gym's Coach stack asks of a run: the evidence of the stories its cases asked, and none of a story they did not. No
 # program runs, so CI runs these.
 from pathlib import Path
-import signal
 import sys
-import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "local-stack"))
 from gym_stack import LOST, PICTURE, SETUP, SHARE, SWAP, GymStack  # noqa: E402
-from local_stack import PROGRAMS, STOPPING, LocalStack  # noqa: E402
+from idle_stack import idle_stack  # noqa: E402
 
 
 class GymStackTest(unittest.TestCase):
     def setUp(self):
-        scratch = tempfile.TemporaryDirectory(prefix="gym-stack-")
-        self.addCleanup(scratch.cleanup)
-        folder = Path(scratch.name)
-        for built in PROGRAMS.values():
-            (folder / Path(built).name).touch()
-        for program in PROGRAMS:
-            (folder / (program + ".log")).write_text("ai.pass.sign\n" if program == "server" else "")
-        for number in STOPPING:
-            self.addCleanup(signal.signal, number, signal.getsignal(number))
-
-        arguments = ["--programs", scratch.name, "--scratch", scratch.name, "--first-port", "18680"]
-        self.stack = GymStack(LocalStack.arguments("wm_stack_test_", 60).parse_args(arguments))
-        self.addCleanup(self.stack.close)
+        self.stack = idle_stack(self, GymStack)
+        (self.stack.scratch / "server.log").write_text("ai.pass.sign\n")
         self.stack.events = [{"session": "", "name": "coach_turn", "props": {}, "clientMs": 0}]
 
     def test_the_signed_out_suite_alone_passes_since_its_stories_share_nothing_and_read_nothing_again(self):

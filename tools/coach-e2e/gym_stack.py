@@ -233,12 +233,12 @@ class GymStack(LocalStack):
                 "resultReads": sum(1 for request in self.requests if request.startswith("GET /v1/calls/") and request.endswith("/result"))}
         return {**self.exposed(), "removed": self.removed, "errors": self.errors(),
                 "writtenLogged": sorted(kind for kind, values in WRITTEN.items() if any(value in products for value in values)),
-                "emailLogged": self.account.email in products, "unreadableEnvelopes": self.unreadable,
+                "emailLogged": self.account.email in products,
                 "passesSigned": (self.scratch / "server.log").read_text(errors="replace").count("ai.pass.sign"),
                 "calls": sum(1 for request in self.requests if request.startswith("PUT /v1/calls/")),
                 "picturesPut": sum(1 for request in self.requests if request.startswith("PUT /v1/pictures/")), "pictured": self.pictured,
                 **left, "missing": sorted({count for question, count in LEAVES.items() if question in self.asked and not left[count]}),
-                "reports": self.reports, "coachEvents": {name: names.count(name) for name in coach}}
+                "reports": self.reports, "misreported": self.misreported([]), "coachEvents": {name: names.count(name) for name in coach}}
 
     # The run fails on anything exposed, a credential the origin took off an upgrade among them, since the phone sends none
     # to the AI service, on a run with no pass signed or no turn told, on a story asked that did not leave what it leaves, on a
@@ -248,8 +248,7 @@ class GymStack(LocalStack):
     def fails(evidence):
         exposed = evidence["leaks"] or evidence["removed"] or evidence["logged"] or evidence["writtenLogged"] or evidence["emailLogged"]
         ran = evidence["passesSigned"] and evidence["coachEvents"].get("coach_turn", 0) and all(evidence["pictured"]) and not evidence["missing"]
-        reported = evidence["reports"] or evidence["unreadableEnvelopes"]
-        return bool(exposed or not ran or reported)
+        return bool(exposed or not ran or evidence["misreported"])
 
 
 def main():

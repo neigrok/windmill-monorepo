@@ -60,9 +60,7 @@ def main():
     for path in (stack.scratch / "events.log", stack.scratch / "sentry.log"):
         if path.exists() and any(hit["file"] == path.name for hit in hits):
             path.unlink()
-    expected_reports = [report for case in stack.cases.values() for report in case.reports]
-    unexpected_reports = [report for report in stack.reports if report not in expected_reports]
-    missing_reports = [report for report in expected_reports if report not in stack.reports]
+    misreported = stack.misreported([report for case in stack.cases.values() for report in case.reports])
     cases = {}
     for name, case in stack.cases.items():
         counts, record = money.get(name, ({}, {"moneyHolds": False}))
@@ -77,8 +75,7 @@ def main():
         for case in cases.values():
             case["events"] = [{"name": event["name"]} for event in case["events"]]
     evidence = {"suiteExit": code, "casesNamed": args.cases, "cases": cases, "leaks": stack.leaks,
-                "cookiesRemovedFromUpgrades": len(stack.removed), "reports": stack.reports,
-                "unexpectedReports": unexpected_reports, "missingReports": missing_reports, "unreadableEnvelopes": stack.unreadable,
+                "cookiesRemovedFromUpgrades": len(stack.removed), "reports": stack.reports, "misreported": misreported,
                 "passesIssued": len(stack.passes), "callIds": len(secrets_by_kind.get("callId", ())),
                 "wordsPlayed": len(secrets_by_kind.get("word", ())),
                 "scan": {"files": [path.name for path in products if path.exists()], "hits": hits}}
@@ -98,10 +95,7 @@ def main():
         if not case["retried"] and not case["startedTellsWait"]:
             failures.append(name + ": a journal_talk_started with no wait")
     failures += [hit["file"] + " holds a " + hit["kind"] for hit in hits + evidence_hits]
-    failures += ["a " + (report["operation"] or "nameless") + " report no case names" for report in unexpected_reports]
-    if stack.unreadable:
-        failures.append(str(stack.unreadable) + " Sentry envelope(s) the stack could not read")
-    failures += ["a " + report["operation"] + " report named and not sent" for report in missing_reports]
+    failures += misreported
     if stack.leaks:
         failures.append("the page sent a credential of the server's to the AI service outside a WebSocket's upgrade")
     if failures:

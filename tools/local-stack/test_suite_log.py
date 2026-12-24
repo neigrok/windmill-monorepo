@@ -1,12 +1,10 @@
 # What a suite's log tells a stack, and the exit code a stack gives a suite by it. No program runs, so CI runs these.
 import contextlib
 import io
-from pathlib import Path
-import signal
-import tempfile
 import unittest
 
-from local_stack import PROGRAMS, STOPPING, LocalStack
+from idle_stack import idle_stack
+from local_stack import LocalStack
 from suite_log import SuiteLog
 
 
@@ -64,24 +62,14 @@ class SuiteLogTest(unittest.TestCase):
 
 class RunSuiteTest(unittest.TestCase):
     def setUp(self):
-        scratch = tempfile.TemporaryDirectory(prefix="local-stack-")
-        self.addCleanup(scratch.cleanup)
-        self.folder = Path(scratch.name)
-        for built in PROGRAMS.values():
-            (self.folder / Path(built).name).touch()
-        for number in STOPPING:
-            self.addCleanup(signal.signal, number, signal.getsignal(number))
-
-        arguments = ["--programs", scratch.name, "--scratch", scratch.name, "--first-port", "18680"]
-        self.stack = LocalStack(LocalStack.arguments("wm_stack_test_", 60).parse_args(arguments))
-        self.addCleanup(self.stack.close)
+        self.stack = idle_stack(self, LocalStack)
 
     # The code a stack ends with and what it prints for a suite that writes `text` and exits with `code`.
     def run_suite(self, text, code):
-        (self.folder / "written.txt").write_text(text)
+        (self.stack.scratch / "written.txt").write_text(text)
         printed = io.StringIO()
         with contextlib.redirect_stdout(printed):
-            answered = self.stack.run_suite(["sh", "-c", "cat written.txt; exit " + str(code), "-only-testing:WindmillUITests/PageTests"], self.folder, {})
+            answered = self.stack.run_suite(["sh", "-c", "cat written.txt; exit " + str(code), "-only-testing:WindmillUITests/PageTests"], self.stack.scratch, {})
         return answered, printed.getvalue()
 
     def test_a_suite_that_ran_nothing_ends_red_and_any_other_with_its_own_code(self):
