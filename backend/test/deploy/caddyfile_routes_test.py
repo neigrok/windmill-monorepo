@@ -4,6 +4,7 @@
 # App Store's door answers only Apple's subnet. The stand-in subscription and products' services answer on their internal
 # ports too, so a route that reached one would show, and every address Caddy sends a request to is read from its own
 # adaptation of the file. Needs Docker.
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import base64
 import hashlib
@@ -28,7 +29,7 @@ class CaddyfileRoutesTest(unittest.TestCase):
         self.network = "caddyfile-routes-" + secrets.token_hex(4)
         self.docker("network", "create", self.network)
         self.addCleanup(self.docker, "network", "rm", self.network)
-        self.stand_in("server", ":8080")
+        self.server = self.stand_in("server", ":8080")
         self.stand_in("subscriptions", ":8082-8083")
         class AiHandler(http.server.BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
@@ -50,6 +51,18 @@ class CaddyfileRoutesTest(unittest.TestCase):
                     body = json.dumps({"cookie": self.headers.get("Cookie"), "protocol": self.headers.get("Sec-WebSocket-Protocol")}).encode()
                     self.wfile.write(bytes([0x81, len(body)]) + body)
                     self.wfile.flush()
+                    if self.path == "/v1/calls/long/transcription":
+                        time.sleep(5)
+                        self.wfile.write(b"\x81\x04late")
+                    return
+                if self.path == "/v1/calls/long/result":
+                    self.send_response(200)
+                    self.send_header("Content-Length", "10")
+                    self.end_headers()
+                    self.wfile.write(b"early ")
+                    self.wfile.flush()
+                    time.sleep(5)
+                    self.wfile.write(b"late")
                     return
                 body = json.dumps({key: self.headers.get(key) for key in ("Cookie", "X-Windmill-Installation", "Authorization", "Sec-WebSocket-Protocol")}) if self.path in {"/v1/calls/headers", "/v1/pictures/headers"} else "ai:8084"
                 self.send_response(200)
@@ -84,6 +97,7 @@ class CaddyfileRoutesTest(unittest.TestCase):
         container = self.docker("run", "-d", "--network", self.network, "--network-alias", service, "caddy:2",
                                 "caddy", "respond", "--listen", ports, "--body", service + ":{{.Port}}")
         self.addCleanup(self.docker, "rm", "-f", container)
+        return container
 
     # A product's service: on each of its ports it answers with the port and the credentials as they reached it, and the
     # list it gives back names every request whose head it has read, before any of its body.
@@ -121,11 +135,11 @@ class CaddyfileRoutesTest(unittest.TestCase):
         self.products[product] = container
         return heads
 
-    def edge(self, cloudflare_ranges):
+    def edge(self, cloudflare_ranges, caddyfile=CADDYFILE):
         container = self.docker("run", "-d", "--network", self.network, "-p", "127.0.0.1::443",
                                 "-e", "DOMAIN_APP=app.localhost", "-e", "DOMAIN_API=api.localhost",
                                 "-e", "ACME_EMAIL=ops@example.invalid", "-e", "CF_IPS=" + cloudflare_ranges,
-                                "-v", str(CADDYFILE) + ":/etc/caddy/Caddyfile:ro",
+                                "-v", str(caddyfile) + ":/etc/caddy/Caddyfile:ro",
                                 "-v", str(self.maintenance) + ":/srv/windmill-maintenance:ro",
                                 "-v", str(self.web) + ":/srv/windmill-web:ro", "caddy:2")
         self.addCleanup(self.docker, "rm", "-f", container)
@@ -137,10 +151,10 @@ class CaddyfileRoutesTest(unittest.TestCase):
             time.sleep(0.5)
         raise AssertionError("the edge never answered: " + self.docker("logs", container))
 
-    def answer(self, port, host, method, path, client="17.58.0.1"):
-        result = subprocess.run(["curl", "-sk", "--max-time", "5", "-X", method, "--resolve", f"{host}:{port}:127.0.0.1",
+    def answer(self, port, host, method, path, client="17.58.0.1", body=""):
+        result = subprocess.run(["curl", "-sk", "--max-time", "15", "-X", method, "--resolve", f"{host}:{port}:127.0.0.1",
                                  "-H", "CF-Connecting-IP: " + client, "-w", "\n%{http_code}",
-                                 f"https://{host}:{port}{path}"],
+                                 *(["--data", body] if body else []), f"https://{host}:{port}{path}"],
                                 capture_output=True, text=True, timeout=30)
         body, status = result.stdout.rsplit("\n", 1)
         return int(status), body
@@ -283,6 +297,39 @@ class CaddyfileRoutesTest(unittest.TestCase):
         self.assertEqual((answered, heads), ((200, "agents-gateway:8092 - - 0"), ["/mcp", "/mcp"]))
         self.assertGreater(waited, 1.5)
 
+    def test_an_agent_s_renewal_waits_while_the_server_is_replaced_and_one_the_old_server_took_is_not_sent_again(self):
+        port = self.edge("0.0.0.0/0 ::/0")
+        renewal = "grant_type=refresh_token&refresh_token=a-token"
+        pool = ThreadPoolExecutor()
+        self.addCleanup(pool.shutdown)
+        requests = [("app.localhost", "POST", "/oauth/token", renewal), ("api.localhost", "POST", "/oauth/token", renewal),
+                    ("app.localhost", "POST", "/oauth/register", "{}"),
+                    ("app.localhost", "GET", "/.well-known/oauth-authorization-server", "")]
+
+        self.docker("kill", self.server)
+        waiting = [pool.submit(self.answer, port, host, method, path, body=body) for host, method, path, body in requests]
+        self.assertEqual(self.answer(port, "app.localhost", "GET", "/v1/me")[0], 502)
+        heads = self.product_stand_in("server", 8080, 8081)
+        self.assertEqual([asked.result() for asked in waiting], [(200, f"server:8080 - - {len(body)}") for *_, body in requests])
+        self.assertEqual(sorted(heads), sorted(path for _, _, path, _ in requests))
+
+        # A server that takes a renewal, says nothing and dies, with the next one there at once. Docker's log shows what it
+        # took once the line ends.
+        self.docker("kill", self.products["server"])
+        dying = self.docker("run", "-d", "--network", self.network, "--network-alias", "server", "caddy:2",
+                            "sh", "-c", "sleep 60 | nc -l -p 8080")
+        self.addCleanup(self.docker, "rm", "-f", dying)
+        asked = pool.submit(self.answer, port, "app.localhost", "POST", "/oauth/token", body=renewal + "\n")
+        for attempt in range(100):
+            taken = self.docker("logs", dying)
+            if renewal in taken:
+                break
+            time.sleep(0.1)
+        self.docker("kill", dying)
+        heads = self.product_stand_in("server", 8080, 8081)
+
+        self.assertEqual((taken.count(renewal), asked.result()[0], heads), (1, 502, []))
+
     def test_a_service_gets_every_credential_as_sent_and_a_body_only_once_the_edge_has_all_of_it(self):
         paths = {"agents-gateway": (8092, "/mcp"), "roadmap": (8086, "/roadmap/v1/sync/push"),
                  "gym": (8088, "/gym/v1/sync/push"), "journal": (8090, "/journal/v1/sync/push")}
@@ -305,6 +352,48 @@ class CaddyfileRoutesTest(unittest.TestCase):
                 self.assertEqual((before_the_rest, heads[service]), ([], [path]))
                 self.assertEqual(response.rsplit(b"\r\n\r\n", 1)[1],
                                  f"{service}:{public} wm_session=a-session Bearer a-bearer 2097152".encode())
+
+    # The file's own limit is shortened to 2 s, so that a socket and a stream can outlast it here.
+    def test_a_body_that_trickles_past_the_limit_is_ended_and_a_socket_and_a_stream_that_outlast_it_are_not(self):
+        heads = self.product_stand_in("gym", 8088, 8089)
+        shortened, limits = re.subn(r"read_body \d+s", "read_body 2s", CADDYFILE.read_text())
+        self.assertEqual(limits, 1)
+        caddyfile = self.web / "Caddyfile"
+        caddyfile.write_text(shortened)
+        port = self.edge("0.0.0.0/0 ::/0", caddyfile)
+        context = ssl._create_unverified_context()
+
+        def opened(head):
+            connection = context.wrap_socket(socket.create_connection(("127.0.0.1", int(port)), timeout=20), server_hostname="app.localhost")
+            self.addCleanup(connection.close)
+            connection.sendall((head + "\r\n\r\n").encode())
+            return connection
+
+        started = time.monotonic()
+        trickle = opened("POST /gym/v1/sync/push HTTP/1.1\r\nHost: app.localhost\r\nContent-Length: 1000")
+        live = opened("GET /v1/calls/long/transcription HTTP/1.1\r\nHost: app.localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n"
+                      "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==")
+        stream = opened("GET /v1/calls/long/result HTTP/1.1\r\nHost: app.localhost")
+
+        trickle.settimeout(0.25)
+        ended = b""
+        while not ended and time.monotonic() - started < 10:
+            try:
+                trickle.sendall(b"a")
+                ended = trickle.recv(4096)
+            except TimeoutError:
+                pass
+        ended_after = time.monotonic() - started
+        endings = []
+        for connection in (live, stream):
+            received = b""
+            while not received.endswith(b"late") and (chunk := connection.recv(4096)):
+                received += chunk
+            endings.append((received[-4:], time.monotonic() - started > 4))
+
+        self.assertEqual((ended.split(b"\r\n")[0], heads), (b"HTTP/1.1 499 status code 499", []))
+        self.assertTrue(1.5 < ended_after < 4, ended_after)
+        self.assertEqual(endings, [(b"late", True), (b"late", True)])
 
     def test_a_pause_answers_every_path_on_both_hosts_503_until_it_is_lifted_and_the_gate_still_answers_first(self):
         port = self.edge("0.0.0.0/0 ::/0")

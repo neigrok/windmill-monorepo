@@ -33,6 +33,12 @@ class DoorsTest(unittest.TestCase):
 
         self.assertEqual(removed, {"ai": {"cookie", "x-windmill-installation"}})
 
+    def test_an_agents_call_and_its_sign_in_wait_for_a_program_that_is_being_replaced(self):
+        paths = ["/mcp", "/oauth/token", "/oauth/register", "/.well-known/oauth-authorization-server", "/oauth/authorize", "/v1/me"]
+        doors = Doors(CADDYFILE.read_text())
+
+        self.assertEqual([doors.find(path).wait for path in paths], [10, 10, 10, 10, 0, 0])
+
     def test_every_program_of_the_edge_has_a_port_in_the_stack(self):
         doors = Doors(CADDYFILE.read_text())
 

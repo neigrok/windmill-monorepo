@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-# The whole of Windmill on this machine, which a phone's or a browser's suite runs against (tools/web-e2e, tools/gym-e2e,
-# tools/roadmap-e2e, tools/coach-e2e, tools/talk-e2e): the C++ server signing passes with the published development key, the
-# roadmap, gym and journal services, the AI service with its provider on loopback, each on a throwaway database of its own on
-# the Postgres socket in /tmp, on the port PGPORT names or 5432; the agents' gateway, on none; the web app where one is asked
-# for; and in front of all of them the one origin (origin.py). A stack starts only on ports no one holds, stops only the processes it started, drops and creates
-# the databases of its prefix, and removes them, its session file and its holds when it closes, on its own end or on TERM, INT,
-# HUP or ALRM; it never reads a provider credential and never calls a provider.
+# The whole of Windmill on this machine, which a phone's, a browser's or an agent's suite runs against (tools/web-e2e,
+# tools/gym-e2e, tools/roadmap-e2e, tools/coach-e2e, tools/talk-e2e, tools/agents-e2e): the C++ server signing passes with
+# the published development key, the roadmap, gym and journal services, the AI service with its provider on loopback, each on
+# a throwaway database of its own on the Postgres socket in /tmp, on the port PGPORT names or 5432; the agents' gateway, on
+# none; the web app where one is asked for; and in front of all of them the one origin (origin.py). A stack starts only on
+# ports no one holds, stops only the processes it started, drops and creates the databases of its prefix, and removes them,
+# its session file and its holds when it closes, on its own end or on TERM, INT, HUP or ALRM; it never reads a provider
+# credential and never calls a provider.
 import argparse
 import base64
 import getpass

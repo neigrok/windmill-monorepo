@@ -1,6 +1,7 @@
 # Automatic HTTPS via Let's Encrypt. Caddy proxies WebSockets transparently. No stream_timeout is
 # set, so an idle sync live socket stays open past LIVE_PING_MS + LIVE_PONG_MS (35 s, engine.md
-# §6.8); keep any timeout added here above that.
+# §6.8); keep any timeout added here above that. read_body below is no such timeout: it counts the
+# arrival of a request's body alone, never a socket, a stream or the wait for an answer.
 #
 # Single origin: the app and its own backend share $DOMAIN_APP —
 # the SPA is served statically, store and AI doors, the agents' /mcp and each product's own paths go to
@@ -10,6 +11,13 @@
 # test/deploy/caddyfile_routes_test.py drives this file against stand-ins for each upstream.
 {
 	email {$ACME_EMAIL}
+	# A body still arriving after this long is ended, however steadily it trickles. No honest upload meets it: the largest
+	# body a door takes is 8 MiB (windmill_server, a call to the AI service), which at 1 Mbit/s is 8 * 1.048576 * 8 = 67.1 s.
+	servers {
+		timeouts {
+			read_body 70s
+		}
+	}
 	# Runtime errors can contain requests too; remove the whole request before encoding every log.
 	log default {
 		format filter {
@@ -145,6 +153,8 @@
 #
 # Agents reach every product through the gateway alone (docs/foundation/agents-gateway.md). While its container is replaced
 # Caddy goes on trying to connect to it, so an agent waits and is not refused; a request it has taken is never sent twice.
+# The same holds for the account server where an agent finds it, registers and each hour renews its access token: refused
+# there, it would ask its person to sign in, and its refresh token is good for one renewal.
 #
 # Cookie and Authorization pass untouched: a service reads the session cookie as windmill_server does, and the gateway
 # passes on MCP's bearer. Only a service's public listener is named; the internal one, which answers the gateway's /mcp,
@@ -159,6 +169,12 @@
 	handle @agents {
 		reverse_proxy agents-gateway:8092 {
 			request_buffers 2100KiB
+			lb_try_duration 10s
+		}
+	}
+	@agents_sign_in path /oauth/token /oauth/register /.well-known/oauth-authorization-server /.well-known/oauth-authorization-server/* /.well-known/openid-configuration /.well-known/openid-configuration/*
+	handle @agents_sign_in {
+		reverse_proxy server:8080 {
 			lb_try_duration 10s
 		}
 	}
@@ -199,9 +215,9 @@
 	import ai_doors
 	import product_doors
 
-	# The app's own backend: REST, the OAuth authorization-server endpoints and its discovery documents.
-	# Hash-routed SPA otherwise (try_files is a net).
-	@backend path /v1/* /oauth/* /.well-known/oauth-authorization-server /.well-known/oauth-authorization-server/* /.well-known/openid-configuration /.well-known/openid-configuration/*
+	# The app's own backend: REST, and the OAuth endpoint a person's browser opens. Hash-routed SPA otherwise (try_files is a
+	# net).
+	@backend path /v1/* /oauth/*
 	handle @backend {
 		reverse_proxy server:8080
 	}

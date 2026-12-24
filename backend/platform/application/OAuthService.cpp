@@ -107,12 +107,10 @@ OAuthService::TokenResult OAuthService::refresh(const std::string& refreshToken,
     case RefreshOutcome::unknown:
       return {GrantError::invalidGrant, std::nullopt};
     case RefreshOutcome::reused: {
-      // A refresh token presented twice revokes the whole grant and forces re-consent (OAuth 2.1 §4.14.2) — unless the
-      // same client presents it again inside the rotation grace, where a retry after a lost response cannot be told from
-      // theft.
-      const bool ownRetry = rotation.grant && rotation.grant->clientId == clientId &&
-                            now - rotation.spentMs <= OAuthPolicy::refreshReplayGraceMs;
-      if (!ownRetry && rotation.grant) repo_.revokeGrant(rotation.grant->user, rotation.grant->clientId);
+      // A refresh token its client presents twice revokes the whole grant and forces re-consent (OAuth 2.1 §4.14.2) —
+      // unless it comes again inside the rotation grace, where a retry after a lost response cannot be told from theft.
+      const bool retried = now - rotation.spentMs <= OAuthPolicy::refreshReplayGraceMs;
+      if (!retried && rotation.grant) repo_.revokeGrant(rotation.grant->user, rotation.grant->clientId);
       return {GrantError::invalidGrant, std::nullopt};
     }
   }
