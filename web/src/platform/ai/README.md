@@ -36,7 +36,8 @@ admission evidence. Recovery `call_unknown` interrupts quietly; the live equival
 Passes are in-memory and cached by use/version with a 60-second refresh margin. A generation fence
 discards late pass responses after a seat change, so a caller clears the pass (`clearPass`) whenever
 its seat changes; `clearPass` also closes every live connection. `forgetPass` drops the cached pass alone, for a caller
-whose next request must read the plan the account holds now. Service text, result, allowance and picture requests use only the Bearer pass, omit
+whose next request must read the plan the account holds now, and the client does so itself once the allowance or a shared
+pool answers that it is spent. Service text, result, allowance and picture requests use only the Bearer pass, omit
 cookies, and refuse redirects without following them. Picture uploads carry raw PNG/JPEG bytes;
 requests reference their picture IDs. The SSE decoder validates complete event shapes and handles
 split UTF-8 and CRLF frames.

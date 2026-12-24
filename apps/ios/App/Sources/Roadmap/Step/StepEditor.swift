@@ -58,13 +58,15 @@ final class StepEditor: Identifiable {
   var question: Question?
   // The person's subtasks and links of the step as last read, which a line renames.
   @ObservationIgnored private var items: Set<String>
+  // No read of what the device kept of the step has answered yet, so none of it is written over or let go.
+  @ObservationIgnored private var awaitsKept: Bool
   @ObservationIgnored private var keeping: Task<Void, Never>?
 
   // A step's editor, over the words the device kept of it, which follow the step as it stands now.
   init(of page: RoadmapModel.OpenStep, in open: RoadmapModel.OpenRoadmap, by door: Door, room: RoadmapModel) {
     let step = DomainKit.ID<RoadmapStep>(RecordID(page.row.id))
-    let kept = room.keptDrafts(of: open.id)?.draft(of: step)
-    var draft = kept ?? StepDraft(of: step, holding: page.held)
+    let kept = room.keptDrafts(of: open.id)
+    var draft = kept?.draft(of: step) ?? StepDraft(of: step, holding: page.held)
     draft.follow(page.held, items: page.items)
     self.room = room
     self.open = open
@@ -73,11 +75,13 @@ final class StepEditor: Identifiable {
     tree = open.id
     seat = room.root.seat
     items = page.items
+    awaitsKept = kept == nil
     if draft.isChanged { room.telemetry.event("roadmap_step_edit", properties: ["step": "resume", "door": door.rawValue]) }
   }
 
   // New Step's editor: over the new step's draft the device kept, else a new one, whose step takes its id now. The words a
-  // Find looked for name a step with no name yet, and the step whose menu asked for the next is one it requires.
+  // Find looked for name a step with no name yet, and the step whose menu asked for the next is one it requires. Where the
+  // kept draft cannot be read the new one is another step's, kept beside it, and the kept one waits for the next New Step.
   init(newIn open: RoadmapModel.OpenRoadmap, named typed: String, after followed: String?, by door: Door, room: RoadmapModel) {
     let kept = room.keptDrafts(of: open.id)?.new
     var draft = kept ?? StepDraft(new: room.runner.mint(RoadmapStep.self, in: open.id.tree), after: followed)
@@ -91,7 +95,7 @@ final class StepEditor: Identifiable {
     self.draft = draft
     tree = open.id
     seat = room.root.seat
-    items = []
+    (items, awaitsKept) = ([], false)
     if kept != nil { room.telemetry.event("roadmap_board_create", properties: ["step": "resume", "door": door.rawValue]) }
   }
 
@@ -141,11 +145,26 @@ final class StepEditor: Identifiable {
 
   // MARK: - The device's copy of the draft
 
+  // A step's editor takes what the device kept of it from the first read that answers: as it opens, and until then as it
+  // follows the step and before anything of the draft is written. What the person typed meanwhile stands in place of the
+  // words kept. The answer says whether the draft holds what the device kept.
+  private func takeKept() -> Bool {
+    guard awaitsKept else { return true }
+    guard room.root.seat == seat, let kept = room.keptDrafts(of: tree) else { return false }
+
+    awaitsKept = false
+    guard let kept = kept.draft(of: step) else { return true }
+    draft = draft.joining(kept, items: items)
+    room.telemetry.event("roadmap_step_edit", properties: ["step": "resume", "door": door.rawValue])
+    return true
+  }
+
   // The device keeps the draft while it holds words the person has not confirmed, and lets it go once it holds none. Under
   // another binding the words are another account's, whose row this is not.
   func keep() {
+    let holdsKept = takeKept()
     keeping?.cancel()
-    guard room.root.seat == seat else { return }
+    guard holdsKept, room.root.seat == seat else { return }
     _ = room.write(KeepStepDraft(draft, of: step, in: tree), as: "draft")
   }
 
@@ -169,6 +188,7 @@ final class StepEditor: Identifiable {
       draft.follow(now.tree)
       return
     }
+    _ = takeKept()
     guard let page = now.page(of: step.description) else {
       guard !isGone, draft.isChanged else { return }
       isGone = true
@@ -228,23 +248,32 @@ final class StepEditor: Identifiable {
     if isGone { room.path = [] }
   }
 
-  // The draft goes, here and from the device.
+  // The draft goes, here and from the device, which keeps the words it could not show.
   func forget() {
     if !isNew { draft = StepDraft(of: step, holding: draft.base) }
     unsaved = nil
     keeping?.cancel()
+    guard !awaitsKept else { return }
     _ = room.write(KeepStepDraft(nil, of: step, in: tree), as: "draft")
   }
 
   // An act of the person's, as the domain says it: each write it makes, and what it leaves of the draft. A write refused or
-  // failed leaves the words standing, and says so.
+  // failed leaves the words standing, and says so. So does an act before what the device kept of the step is read, or as the
+  // words of it come: they stand before the person first.
   @discardableResult
   func take(_ act: StepDraft.Act) -> Bool {
-    guard let taken = draft.taking(act, stands: !isGone, in: tree) else { return false }
     let failed: Unsaved = switch act {
     case .confirm, .note, .line, .name: .words
     case .kind, .steps, .dropLink: .choice
     }
+    let shown = draft
+    guard takeKept(), draft == shown else {
+      unsaved = failed
+      room.say(failed.words)
+      return false
+    }
+
+    guard let taken = draft.taking(act, stands: !isGone, in: tree) else { return false }
     for each in taken {
       if let write = each.write, let unsaved = carry(write, else: failed) {
         self.unsaved = unsaved

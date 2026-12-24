@@ -746,8 +746,9 @@ import WindmillPlatform
   }
 
   // Signed out, You says in one line what this phone keeps, one count for each room that holds something; a phone that
-  // holds nothing is only not signed in.
-  @Test func signedOutYouSaysInOneLineWhatThisPhoneKeeps() throws {
+  // holds nothing is only not signed in. The Roadmap room follows its list from launch, unopened; the test bundle's copy of
+  // the engine notifies no observer in the app's, so its reads are asked for.
+  @Test func signedOutYouSaysInOneLineWhatThisPhoneKeeps() async throws {
     let model = try LineageFlowTests().fixture(JournalModelTransport())
     let identity = { [model.identityTitle, model.identityStatus] }
     #expect(identity() == ["Not signed in", nil])
@@ -755,8 +756,14 @@ import WindmillPlatform
     #expect(identity() == ["Only on this phone", "1 routine"])
     model.journal.type("A page"); model.journal.save(); model.journal.done(); model.refresh()
     #expect(identity() == ["Only on this phone", "1 page, 1 routine"])
+
+    let room = try #require(model.roadmap)
+    room.start()
     _ = try RoadmapFixture.plantLearnToSail(try #require(model.runtime).roadmapRunner)
-    #expect(model.roadmap?.roadmaps.isEmpty == true, "The Roadmap room has not been opened in this launch")
+    for _ in 0..<200 where room.rootCount == 0 {
+      try await Task.sleep(for: .milliseconds(10))
+      room.observe()
+    }
     #expect(identity() == ["Only on this phone", "1 page, 1 routine, 1 roadmap"])
   }
 

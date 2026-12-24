@@ -270,6 +270,9 @@ final class RoadmapModel {
   }
   // The person's own roadmaps, the most recent first.
   private(set) var roadmaps: [ListedRoadmap] = []
+  // How many of them the person's list on this phone holds, told as the list lands, before what they hold has been read: You
+  // counts them.
+  private(set) var rootCount = 0
   // The band every screen on the stack stands on: one for the stack, kept by the root's room, which a roadmap gone into
   // shows and ends as its own.
   var band: Band? { root.stackBand }
@@ -636,6 +639,8 @@ final class RoadmapModel {
     if case .inside(let tree, _) = role { return try readInside(tree) }
     let reading = sync.binding()
     guard let list = try snapshot(RoadmapEntry.scope, RoadmapEntry.type) else { return }
+    let roots = try Repository<RoadmapEntry>.decode(list.records).count { $0.parent == nil }
+    if roots != rootCount { rootCount = roots }
     var drawn: [ID<RoadmapEntry>: Drawn.Roadmap] = [:]
     var scopes: Set<ScopeRef> = [RoadmapEntry.scope]
     var loaded = true

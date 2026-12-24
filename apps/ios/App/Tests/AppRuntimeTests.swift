@@ -1,4 +1,6 @@
 import Foundation
+import Observation
+import Synchronization
 import Testing
 import DomainKit
 import JournalDomain
@@ -40,6 +42,23 @@ import SyncTesting
     #expect(coach.chat(about: .init(treeId: nil)).field == "What’s next?")
     coach.chats = [:]
     #expect(coach.chat(about: .init(treeId: nil)).field == "What’s next?", "the account's copy keeps it")
+  }
+
+  // You counts a roadmap made while it is open, signed out, as soon as the person's list on this phone holds it.
+  @Test(.timeLimit(.minutes(1))) func youCountsARoadmapMadeWhileItIsOpen() async throws {
+    let suite = "roadmap-count-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
+    defer { preferences.removePersistentDomain(forName: suite) }
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"], bundle: .tests), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
+                                 service: "works.windmill.roadmap-tests.\(UUID())", transports: GivenTransports(shared: JournalModelTransport()))
+    let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
+    model.roadmap?.start()
+    #expect(model.phoneHoldings == nil && model.identityTitle == "Not signed in")
+
+    let isTold = Mutex(false)
+    withObservationTracking { _ = model.phoneHoldings } onChange: { isTold.withLock { $0 = true } }
+    _ = try RoadmapFixture.plantLearnToSail(runtime.roadmapRunner)
+    for _ in 0..<500 where !isTold.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(isTold.withLock { $0 } && model.phoneHoldings == "1 roadmap" && model.identityTitle == "Only on this phone")
   }
 
   // An account's sign-out over the app's own engine. Called off, it loses neither what is typed to Coach nor the words an Apply

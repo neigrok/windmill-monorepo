@@ -79,6 +79,7 @@ enum CoachFixture {
       gym.refresh()
       return true
     }
+    guard !gym.accountTransition else { return false }
     do {
       gym.refresh()
       if gym.account == nil {
