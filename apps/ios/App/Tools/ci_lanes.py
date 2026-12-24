@@ -40,7 +40,7 @@ FULL = {
         "ShellFlowTests", "AccountFlowTests", "OfflineFlowTests", "OnboardingFlowTests", "RoadmapFlowTests",
         "RoadmapNestedFlowTests", "RoadmapSharingFlowTests", "RoadmapProposalFlowTests", "RoadmapCoachFlowTests",
         "RoadmapLandingFlowTests", "RoadmapIntegrationFlowTests", "RoadmapCoachIntegrationFlowTests",
-        "RoadmapSyncIntegrationFlowTests", "RoomsIntegrationFlowTests",
+        "RoadmapSyncIntegrationFlowTests", "RoomsIntegrationFlowTests", "ReleaseFlowTests",
     ],
 }
 UNIT_LANE = "gym-journal"
