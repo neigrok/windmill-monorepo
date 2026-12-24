@@ -2,8 +2,8 @@ import XCTest
 
 // Roadmap Coach's proposals in the room (Roadmap · iOS 11.9 to 11.16c), a turn played by the service a Debug launch
 // plays, so no flow calls the AI service: a proposal's card and its review, Apply as one act, a newer proposal and
-// Reject, a photo that becomes a proposal, a proposal made on the account's other device applied here, a review over a
-// step deleted since, and an Apply refused.
+// Reject, a photo taken from the phone's library, a photo that becomes a proposal, a proposal made on the account's other
+// device applied here, a review over a step deleted since, and an Apply refused.
 @MainActor final class RoadmapProposalFlowTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
 
@@ -114,6 +114,21 @@ import XCTest
     XCTAssertTrue(card(in: app).waitForExistence(timeout: 30))
     XCTAssertTrue(app.staticTexts["Add Capsize drill"].waitForExistence(timeout: 10))
     app.scrollBack(to: element("roadmap-coach-question-photo", in: app), in: app.roadmapCoachTranscript)
+  }
+
+  // The menu's Photo Library raises the phone's own library, which a simulator comes with photos in, and the one chosen there
+  // stands in the field.
+  func testAPhotoOfThePhonesLibraryStandsInTheField() {
+    let app = launch()
+    app.openRoadmapCoach()
+    XCTAssertTrue(element("roadmap-coach-attach", in: app).waitForPageMenu())
+    element("roadmap-coach-attach", in: app).tap()
+    XCTAssertTrue(app.buttons["Photo Library"].waitForHittable())
+    app.buttons["Photo Library"].tap()
+    let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH %@", "Photo, ")).first
+    XCTAssertTrue(photo.waitForHittable(timeout: 30), "the phone's library opens")
+    photo.tap()
+    XCTAssertTrue(element("roadmap-coach-photo", in: app).waitForExistence(timeout: 30), "the photo stands in the field")
   }
 
   // A proposal made on the account's other device, as a browser would make it, opens from History and applies here.

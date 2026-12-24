@@ -16,6 +16,7 @@ struct CoachComposer: View {
   let typing: FocusState<Bool>.Binding
   @Environment(AppModel.self) private var app
   @State private var library: PhotosPickerItem?
+  @State private var choosingPhoto = false
   @State private var choosingFile = false
   @State private var takingPhoto = false
 
@@ -33,6 +34,7 @@ struct CoachComposer: View {
         action
       }.onTapGesture { typing.wrappedValue = true }
     }
+      .photosPicker(isPresented: $choosingPhoto, selection: $library, matching: .images)
       .onChange(of: library) { _, item in
         guard let item else { return }
         Task {
@@ -57,12 +59,13 @@ struct CoachComposer: View {
   }
 
   // 11.16a: the attach circle, a menu over the composer of the photo library, the camera where the phone has one, and a file,
-  // in that order from its top, though it opens upward from the foot.
+  // in that order from its top, though it opens upward from the foot. The composer opens each: a picker of the menu's own would
+  // go with the menu as it closes.
   var attach: some View {
     Menu {
       ForEach(Self.sources(camera: CameraPicker.available), id: \.self) { source in
         switch source {
-        case .library: PhotosPicker(selection: $library, matching: .images) { Label("Photo Library", systemImage: "photo.on.rectangle") }
+        case .library: Button("Photo Library", systemImage: "photo.on.rectangle") { choosingPhoto = true }
         case .camera: Button("Take Photo", systemImage: "camera") { takingPhoto = true }
         case .file:
           Button("Choose File", systemImage: "folder") {
