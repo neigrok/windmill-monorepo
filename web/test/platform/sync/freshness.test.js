@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
 import { isStaleTurn } from '../../../src/platform/agent/turn.js';
-import { environment, leading, tick, until } from './fakes.js';
+import { openEngine } from './face.js';
+import { environment } from './fakes.js';
 import { signIn } from './signIn.js';
 
 test('two replicas with skewed clocks expose the same server age only on their actual live scope', async () => {
@@ -12,28 +12,35 @@ test('two replicas with skewed clocks expose the same server age only on their a
       const env = environment();
       env.timers.time = 2_000_000;
       env.options.now = () => env.timers.time + skew;
-      const request = env.transport.request.bind(env.transport);
-      env.transport.request = async (...args) => {
-        const value = await request(...args);
-        for (const time of [value.timing.send, value.timing.recv]) time.wall += skew;
-        return value;
-      };
-      const engine = await BrowserSyncEngine.open(env.options); engines.push(engine); engine.boot = 'test';
-      engine.observe('self/probe'); await engine.start(); await leading(engine);
-      env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
-      await engine.pull();
+      for (const endpoint of ['hello', 'pull', 'push']) env.transport.on(endpoint, async (serve) => {
+        const answer = await serve();
+        for (const time of [answer.timing.send, answer.timing.recv]) time.wall += skew;
+        return answer;
+      });
+
+      const engine = await openEngine(env.options); engines.push(engine);
+      engine.observe('self/probe');
+      await engine.start();
+      env.transport.account = 'A';
+      await signIn(engine, 'A');
+      await env.pass();
       assert.deepEqual(engine.freshness('self/probe'), { syncLive: false, serverNow: null });
-      engine.follow();
-      const socket = env.sockets.at(-1);
-      assert.ok(socket); socket.readyState = 1; socket.onopen();
+
+      env.sockets.at(-1).opens();
       assert.deepEqual(engine.freshness('self/probe'), { syncLive: true, serverNow: 2_000_000 });
       assert.equal(isStaleTurn({ state: 'running', serverUpdatedAt: 200000 }, engine.freshness('self/probe')), true);
       assert.equal(isStaleTurn({ state: 'running', serverUpdatedAt: 200001 }, engine.freshness('self/probe')), false);
       assert.deepEqual(engine.freshness('tree/unfollowed'), { syncLive: false, serverNow: null });
-      engine.signOutOpening = true;
+
+      const leaving = engine.beginSignOut();
       assert.deepEqual(engine.freshness('self/probe'), { syncLive: false, serverNow: null });
-      engine.signOutOpening = false;
-      engine.setOnline(false);
+      await env.passUntil(leaving);
+      await engine.cancelSignOut();
+      await env.pass();
+      env.sockets.at(-1).opens();
+      assert.deepEqual(engine.freshness('self/probe'), { syncLive: true, serverNow: env.timers.time });
+
+      env.connect(false);
       assert.deepEqual(engine.freshness('self/probe'), { syncLive: false, serverNow: null });
     }
   } finally { for (const engine of engines) engine.close(); }
@@ -48,68 +55,73 @@ test('staleness never uses a local clock, missing server time, or a non-running 
 
 test('a bound replica whose session lapsed is fresh again only once its live scope reconnects after the next session of its account', async () => {
   const env = environment();
-  const engine = await BrowserSyncEngine.open(env.options);
+  const engine = await openEngine(env.options);
   try {
-    engine.boot = 'test'; engine.observe('self/probe'); await engine.start(); await leading(engine);
-    env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader); await engine.pull(); engine.follow();
-    const socket = env.sockets.at(-1); socket.readyState = 1; socket.onopen();
+    engine.observe('self/probe');
+    await engine.start();
+    env.transport.account = 'A';
+    await signIn(engine, 'A');
+    await env.pass();
+    env.sockets.at(-1).opens();
     const live = engine.freshness('self/probe').syncLive;
 
     await engine.hearSession(null);
     const lapsed = engine.freshness('self/probe');
     await engine.hearSession({ id: 'ses_second', account: 'A', pushedReplica: null });
+    const resumed = engine.freshness('self/probe');
+    await env.pass();
+    env.sockets.at(-1).opens();
 
-    assert.deepEqual({ live, lapsed, resumed: engine.freshness('self/probe') },
-      { live: true, lapsed: { syncLive: false, serverNow: null }, resumed: { syncLive: false, serverNow: null } });
+    assert.deepEqual({ live, lapsed, resumed, reconnected: engine.freshness('self/probe').syncLive },
+      { live: true, lapsed: { syncLive: false, serverNow: null }, resumed: { syncLive: false, serverNow: null }, reconnected: true });
   } finally { engine.close(); }
 });
 
 test('a scope is pulled since start only by a pull asked after the engine started, in its own tab or told by the leader', async () => {
   const env = environment();
   const engines = [];
+  const booted = async () => (await env.device()).activeReplica.cursorOf('self/probe').booted;
   try {
-    const a = await BrowserSyncEngine.open(env.options); engines.push(a); a.boot = 'test';
-    a.observe('self/probe'); await a.start(); await leading(a);
-    env.transport.account = 'A'; await signIn(a, 'A'); await until(() => a.leader);
+    const a = await openEngine(env.options); engines.push(a);
+    a.observe('self/probe');
+    await a.start();
+    env.transport.account = 'A';
+    await signIn(a, 'A');
     assert.equal(a.pulledSinceStart('self/probe'), false);
-    await a.pull();
+    await env.pass();
     assert.equal(a.pulledSinceStart('self/probe'), true);
-    assert.equal(a.device.activeReplica.cursorOf('self/probe').booted, true);
+    assert.equal(await booted(), true);
 
     // A pull the leader asked before a second tab started proves nothing to that tab, though it lands after.
-    let release;
-    const request = env.transport.request.bind(env.transport);
-    env.transport.request = async (...args) => {
-      if (args[0] === 'pull' && release === undefined) await new Promise((resolve) => { release = resolve; });
-      return request(...args);
-    };
-    a.kickPull(['self/probe']);
-    const asked = a.pull();
-    await until(() => release !== undefined);
+    const pulled = env.transport.hold('pull');
+    env.page.show();
+    await env.pass();
+    assert.equal(pulled.waiting, 1);
     env.timers.time += 10;
-    const b = await BrowserSyncEngine.open(env.options); engines.push(b); b.boot = 'test';
-    b.observe('self/probe'); await b.start();
+    const b = await openEngine(env.tab().options); engines.push(b);
+    b.observe('self/probe');
+    await b.start();
+    await env.pass();
     let heard = 0;
     b.observeEngine(() => { heard += 1; });
-    release(); await asked;
-    for (let i = 0; i < 20; i++) await tick();
-    assert.equal(Boolean(b.leader), false);
-    assert.equal(b.pulledSinceStart('self/probe'), false);
-    assert.equal(b.device.activeReplica.cursorOf('self/probe').booted, true);
+    let told;
+    env.transport.on('pull', async (serve) => { told = [Boolean(b.leader), b.pulledSinceStart('self/probe'), await booted()]; return serve(); });
+    pulled.release();
+    await env.pass();
+    assert.deepEqual(told, [false, false, true]);
 
     // The leader's next pull is told, once the second tab has read the store again, and its observers hear it.
-    a.kickPull(['self/probe']);
-    await a.pull();
-    await until(() => b.pulledSinceStart('self/probe'));
+    assert.equal(b.pulledSinceStart('self/probe'), true);
     assert.ok(heard > 0);
 
     // A reload starts with nothing pulled, though its stored cursor says the scope was pulled once.
     a.close(); b.close();
-    const c = await BrowserSyncEngine.open(env.options); engines.push(c); c.boot = 'test';
-    c.observe('self/probe'); await c.start(); await leading(c);
-    assert.equal(c.device.activeReplica.cursorOf('self/probe').booted, true);
+    const c = await openEngine(env.tab().options); engines.push(c);
+    c.observe('self/probe');
+    await c.start();
+    assert.equal(await booted(), true);
     assert.equal(c.pulledSinceStart('self/probe'), false);
-    await c.pull();
+    await env.pass();
     assert.equal(c.pulledSinceStart('self/probe'), true);
   } finally { for (const engine of engines) engine.close(); }
 });
@@ -120,41 +132,39 @@ test('a tab that starts beside an idle leader is pulled for once, and one left l
   const env = environment();
   const engines = [];
   const pulls = () => env.requests.filter(({ endpoint }) => endpoint === 'pull').length;
-  // Every step and timer due now runs, and the clock stands: a scope's later re-pulls are not due.
-  const run = async () => { for (let i = 0; i < 400; i++) { env.timers.advance(0); await tick(); } };
   try {
-    const a = await BrowserSyncEngine.open(env.options); engines.push(a); a.boot = 'test';
-    a.observe('self/probe'); await a.start(); await leading(a);
-    env.transport.account = 'A'; await signIn(a, 'A'); await until(() => a.leader); await a.pull(); a.follow();
-    const socket = env.sockets.at(-1); socket.readyState = 1; socket.onopen();
-    await run();
+    const a = await openEngine(env.options); engines.push(a);
+    a.observe('self/probe');
+    await a.start();
+    env.transport.account = 'A';
+    await signIn(a, 'A');
+    await env.pass();
+    env.sockets.at(-1).opens();
+    await env.pass();
 
     // The leader is idle, followed live with no pull due, when a second tab opens the journal, which holds no tree open.
     const idle = pulls();
-    await run();
+    await env.pass();
     assert.equal(pulls(), idle);
     env.timers.time += 1;
-    const b = await BrowserSyncEngine.open(env.options); engines.push(b); b.boot = 'test';
-    b.observe('self/probe'); await b.start();
-    await run();
+    const b = await openEngine(env.tab().options); engines.push(b);
+    b.observe('self/probe');
+    await b.start();
+    await env.pass();
     assert.deepEqual({ leads: Boolean(b.leader), pulls: pulls() - idle, pulled: b.pulledSinceStart('self/probe') },
       { leads: false, pulls: 1, pulled: true });
 
     // A third tab starts while the leader's pull for it hangs, and the leader closes before it answers: the tab left leader pulls.
-    let release;
-    const request = env.transport.request.bind(env.transport);
-    env.transport.request = async (...args) => {
-      if (args[0] === 'pull' && release === undefined) await new Promise((resolve) => { release = resolve; });
-      return request(...args);
-    };
-    const c = await BrowserSyncEngine.open(env.options); engines.push(c); c.boot = 'test';
-    c.observe('self/probe'); await c.start();
-    await run();
-    assert.equal(typeof release, 'function');
+    const hanging = env.transport.hold('pull', 1);
+    const c = await openEngine(env.tab().options); engines.push(c);
+    c.observe('self/probe');
+    await c.start();
+    await env.pass();
+    assert.equal(hanging.waiting, 1);
     a.close(); b.close();
-    await until(() => c.leader);
-    await run();
+    await env.pass();
+    assert.equal(c.leader, true);
     assert.equal(c.pulledSinceStart('self/probe'), true);
-    release();
+    hanging.release();
   } finally { for (const engine of engines) engine.close(); }
 });

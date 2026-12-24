@@ -839,12 +839,14 @@ Chromium and WebKit.
 - The store port alone: a range of keys and of search keys, with a limit, in both directions; a record with
   many search keys in one range; absent keys; a second put, which leaves no search key of the first; a delete
   of a key and of a range's first records.
+- After a cleanup no row belongs to a scope no replica holds: what a person read of a tree or an account they
+  have left does not stay on the device.
 
 ### §9.7 The web's suite as acceptance
 
-`web/test/platform/sync` is 19 files and about 220 tests, and it is the acceptance test for §11: it MUST
-pass against the Rust-backed engine with its assertions unchanged. Today it cannot. It reads the engine's
-memory in about 450 places, writes it in about 90, and replaces a method of the engine in about 90. So it
+`web/test/platform/sync` is 20 test files and 371 tests, and it is the acceptance test for §11: it MUST
+pass against the Rust-backed engine with its assertions unchanged. It could not while it read the engine's
+memory in about 450 places, wrote it in about 90, and replaced a method of the engine in about 90. So it
 moves in two steps:
 
 1. Before the swap the suite stops touching the engine's memory:
@@ -852,10 +854,18 @@ moves in two steps:
    - it **seeds** state through one helper that takes a canonical device, before the engine starts;
    - it **injects faults at the host's ports**, each a fake given to the engine's constructor: the transport,
      the store (a transaction that aborts, a death before a commit), the timers and the clocks, entropy, a
-     product's hooks, the live channel, leadership and the page's lifecycle. No test replaces a method.
+     product's hooks, the live channel, leadership and the page's lifecycle. No test replaces a method;
+   - it **drives** the engine through the same ports, as a browser and a server do: time passes until nothing
+     is due and no transaction is open, the page hides, a frame lands, an answer comes late. No test calls a
+     step of the engine. The **face** holds it to that: a test holds an engine that answers only the names
+     the app asks of one, a list the suite checks against the app's source.
 
-   Today's engine answers the two helpers from its memory, and the suite stays green.
-2. In the swap, the helpers' bodies change to `device` and `seedDevice`. No assertion changes.
+   The helpers open the store themselves, beside whatever engine keeps it, and the suite stays green. The
+   tests of a mechanism that goes away stand in one file, the only one that opens an engine without its face.
+2. In the swap the bodies of the four helpers in `device.js` change, and no assertion does: `readDevice` and
+   `seedDevice` become `device` and `seedDevice`; `readRowsAtRest`, every pulled row the store still holds,
+   reads the new layout; and `readClosure` reads the note of a closure where the shell keeps it (§11). One
+   Chromium test plays a newer build by the constructor's `store`, which the swap has to play another way.
 
 A test of a mechanism that goes away (the control records cached by revision, the write found by
 comparing, the shared row generations) is deleted with it, and the swap's pull request names each deleted
@@ -994,13 +1004,14 @@ claimed and nothing is skipped in silence.
 | 9 | **The web's module.** `sync_replica_wasm`, its build, §9.9's checks and the store port with §9.6's proof. The port's IndexedDB version rises with the layout and with the registry (§6.1). | The real size, load, memory and gesture against §10. Q-1 is asked here, with the figure. A tab of an older registry is closed by `versionchange` and never writes keys beside a newer one's. | 3c; its gates need 8 |
 | 10 | **The web's suite off the engine's memory** (§9.7, step 1). In `web/` only, against today's engine. | The suite is green, reads and writes no engine memory and replaces no method. | — |
 | 11 | **The kit off the reference** (§6.3). In `web/` only, against today's engine. | No file outside `platform/sync` imports the reference; the kit's values claim their corpus files. No product's function reports from inside (§3.6). | — |
-| 12 | **The web on the replica** (§11), with engine.md §7.8's line on the store, which today says version 1 and one index, `type`, its sentence that the registry version keys no name, which the store's version now follows (§6.1), and with the shell's own note of a closure. | The suite of step 10 with no assertion changed; the benchmarks side by side. | 8, 9, 10, 11 |
+| 11a | **The raw engine out of the web's other tests.** 46 test files outside `test/platform/sync` and 5 hosts beside them reach today's engine: 33 of the 51 open one, and the rest take the suite's fakes or its sign-in. They hold it by its face, and `leading` and the write in `signIn.js`, which stand for them alone, go. The three tools that import the fakes move with them: `tools/local-stack/roadmapBrowser.mjs`, `services/roadmap/tools/web-sync.mjs` and `web/scripts/benchmark-pull-chunks.mjs`. | No file under `web/test` but `face.js` and `mechanisms.test.js` opens an engine itself. | 10, 11 |
+| 12 | **The web on the replica** (§11), with engine.md §7.8's line on the store, which today says version 1 and one index, `type`, its sentence that the registry version keys no name, which the store's version now follows (§6.1), and with the shell's own note of a closure. A tab finishes only the sign-out it began (engine.md §7.10). Today's engine refuses a finish only while the tab has not heard of the other tab's sign-out, which is all the suite pins; the tab that has heard joins it here. | The suite of step 10 with no assertion changed; the benchmarks side by side. | 8, 9, 10, 11a |
 
 Steps 4 to 7 may be written side by side: each owns its files under `decisions/`, `recovery/`, `heard/`
 or `instance/`. A vector is claimed when everything it runs exists, and the order was checked by tracing the
 reference's functions through the 585 before the law's 78, which are placed by the steps they run: none
 runs one that a later step builds. Step 9 runs beside them once
-step 3c has the door. Steps 2, 10 and 11 are free of the rest, but each touches code another branch owns (the
+step 3c has the door. Steps 2, 10, 11 and 11a are free of the rest, but each touches code another branch owns (the
 server's crate, `web/`), so each lands when that branch is quiet.
 
 ## §13 Rejected shapes

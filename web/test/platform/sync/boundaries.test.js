@@ -7,8 +7,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { asked, taken } from './face.js';
 
-const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src');
+const SUITE = path.dirname(fileURLToPath(import.meta.url));
+const SRC = path.resolve(SUITE, '../../../src');
 
 function sourceFiles(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -39,4 +41,21 @@ test('products reach device rows and replicas only through the engine', () => {
 // A product writes the device through its domain's actions and the engine's own calls.
 test('no product writes the engine\'s device itself', () => {
   assert.deepEqual(linesMatching(path.join(SRC, 'products'), [/\bengine\.write\(/, /\bmeta\.[A-Za-z]+\s*=[^=]/, /\bdelete\s+[\w.?]*\bmeta\./]), []);
+});
+
+// The suite holds an engine as the app does (docs/foundation/sync-client.md §9.7). The roadmap's layout has an engine of its
+// own, which lays a tree out.
+test('the face a test holds an engine by answers what the app asks of one, and nothing else', () => {
+  const holds = (file) => !/^products\/roadmap\/(layout|graph)\//.test(file)
+    && (!file.startsWith('platform/sync/') || ['platform/sync/session.js', 'platform/sync/react.js'].includes(file));
+  const names = sourceFiles(SRC).filter((file) => holds(path.relative(SRC, file))).flatMap((file) => {
+    const code = fs.readFileSync(file, 'utf8').replaceAll(/\/\/.*$/gm, '');
+    return [...code.matchAll(/(?<!\/)\bengine\??\.(\w+)/g)].map(([, name]) => name);
+  });
+  assert.deepEqual([...new Set(names)].sort(), [...asked, ...taken].sort());
+});
+
+test('a test opens an engine by its face, but for the mechanisms that leave with today\'s engine', () => {
+  const opening = sourceFiles(SUITE).filter((file) => /\bBrowserSyncEngine(\.open)?\(/.test(fs.readFileSync(file, 'utf8')));
+  assert.deepEqual(opening.map((file) => path.relative(SUITE, file)).sort(), ['face.js', 'mechanisms.test.js']);
 });
