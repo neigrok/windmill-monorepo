@@ -651,7 +651,10 @@ turns healthy whatever they do. One that does not start ends the run red with `F
 pass; the backend is deployed and serving`, and `/mcp` answers `502` until it starts.
 
 **While a container is replaced** an agent waits, and is not refused. Caddy goes on for 10 s trying to reach the gateway, and the
-gateway for 10 s trying to reach a product; neither sends a call twice that the other side has taken.
+gateway for 10 s trying to reach a product; neither sends a call twice that the other side has taken. A product's service stops
+at once where every device answers the close of its live socket, and after 5 s where one is silent, as a phone that lost its
+network is, so its replacement answers within those 10 s. While the account server is replaced a product
+knows the bearers it saw in the last 30 s; with another, a list waits those 10 s and a call is answered `503`, to be sent again.
 
 ## The host's lock
 
