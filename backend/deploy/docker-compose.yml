@@ -325,6 +325,9 @@ services:
   embedder:
     image: ghcr.io/neigrok/windmill-monorepo:embedder-${BACKEND_TAG:-latest}
     restart: unless-stopped
+    # Node as a container's first process ignores SIGTERM, and the server's replacement waits for the embedder's: without
+    # an init in front of it each deploy of the backend waits out the 10 s Docker gives it.
+    init: true
     volumes:
       - ./web/models:/models:ro
     healthcheck:
