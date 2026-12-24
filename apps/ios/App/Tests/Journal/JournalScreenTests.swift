@@ -138,7 +138,7 @@ import WindmillPlatform
   }
 
   func renderedInkBounds(_ text: String, size: Double, width: Double) throws -> CGRect {
-    let renderer = ImageRenderer(content: InkLabel(text: text, size: size, width: width, visible: true).lettering)
+    let renderer = ImageRenderer(content: InkLabel(text: text, size: size, width: width).lettering)
     renderer.proposedSize = ProposedViewSize(width: width, height: nil)
     renderer.scale = 3
     let image = try #require(renderer.cgImage)
@@ -153,7 +153,7 @@ import WindmillPlatform
     let window = UIWindow(windowScene: scene)
     window.frame = CGRect(x: 0, y: 0, width: 300, height: 180)
     window.backgroundColor = .clear
-    let host = UIHostingController(rootView: InkLabel(text: text, size: size, width: 240, visible: true).lettering
+    let host = UIHostingController(rootView: InkLabel(text: text, size: size, width: 240).lettering
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).ignoresSafeArea())
     host.view.backgroundColor = .clear
     host.view.isOpaque = false

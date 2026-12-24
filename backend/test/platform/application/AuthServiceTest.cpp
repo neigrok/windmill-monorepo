@@ -1093,6 +1093,53 @@ TEST(the_app_door_mails_the_code_and_any_other_door_mails_the_link) {
   CHECK_EQ(h.email.sent.back().templateId, std::string("magic-link"));
 }
 
+TEST(the_reviewers_address_is_sent_nothing_and_signs_in_with_its_own_code_every_time) {
+  Harness h;
+  AuthService service{h.repo, h.email, h.tokens, h.clock, h.footprint, "https://windmill.works",
+                      ReviewerSignIn{Email{"reviewer@example.com"}, "123456"}};
+  const auto request = [&service](const std::string& email, const std::string& door) {
+    std::optional<AuthService::RequestResult> verdict;
+    service.requestLink(email, "", std::nullopt, door, [&](AuthService::RequestResult result) { verdict = result; });
+    return verdict;
+  };
+
+  CHECK(request("Reviewer@Example.com", "app") == AuthService::RequestResult::sent);
+  const AuthService::CodeCompletion first = completed(service.completeCode("reviewer@example.com", "123456"));
+  REQUIRE(first.signedIn.has_value());
+  CHECK(completed(service.completeCode("reviewer@example.com", "123456")).verdict == CodeVerdict::noLiveCode);
+
+  CHECK(request("reviewer@example.com", "") == AuthService::RequestResult::sent);
+  const AuthService::CodeCompletion again = completed(service.completeCode("reviewer@example.com", "123456"));
+  REQUIRE(again.signedIn.has_value());
+  CHECK_EQ(again.signedIn->user.id.str(), first.signedIn->user.id.str());
+  CHECK_EQ(h.email.sent.size(), 0u);
+
+  CHECK(request("sam@example.com", "app") == AuthService::RequestResult::sent);
+  CHECK_EQ(h.email.sent.size(), 1u);
+  CHECK(completed(service.completeCode("sam@example.com", "123456")).verdict == CodeVerdict::wrongCode);
+}
+
+TEST(the_reviewers_code_dies_after_its_attempts_and_its_budget_as_any_other) {
+  Harness h;
+  AuthService service{h.repo, h.email, h.tokens, h.clock, h.footprint, "https://windmill.works",
+                      ReviewerSignIn{Email{"reviewer@example.com"}, "123456"}};
+  std::vector<AuthService::RequestResult> answers;
+  const auto request = [&] {
+    service.requestLink("reviewer@example.com", "", std::nullopt, "app",
+                        [&](AuthService::RequestResult result) { answers.push_back(result); });
+  };
+
+  request();
+  for (int guess = 0; guess < AuthPolicy::maxCodeAttempts; ++guess)
+    CHECK(completed(service.completeCode("reviewer@example.com", "000000")).verdict == CodeVerdict::wrongCode);
+  CHECK(completed(service.completeCode("reviewer@example.com", "123456")).verdict == CodeVerdict::noLiveCode);
+
+  for (int link = 1; link < AuthPolicy::maxLinksPerWindow; ++link) request();
+  CHECK(answers.back() == AuthService::RequestResult::sent);
+  request();
+  CHECK(answers.back() == AuthService::RequestResult::rateLimited);
+}
+
 TEST(complete_code_signs_in_through_the_same_tail_and_burns_the_links_row) {
   Harness h;
   h.requestCode("sam@example.com");  // token s1/d1 + code 100001

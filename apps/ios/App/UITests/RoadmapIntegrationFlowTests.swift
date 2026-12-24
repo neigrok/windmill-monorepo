@@ -31,11 +31,9 @@ import XCTest
   }
 
   func testARoadmapMadePublicIsExportedAndAnotherAccountForksItFromItsLink() throws {
-    let environment = ProcessInfo.processInfo.environment
-    guard let server = environment["WM_ROADMAP_E2E_SERVER"], let owner = environment["WM_ROADMAP_E2E_OWNER"],
-          let reader = environment["WM_ROADMAP_E2E_READER"], let roadmap = environment["WM_ROADMAP_E2E_ROADMAP"] else {
-      throw XCTSkip("requires the verify skill's isolated backend")
-    }
+    let told = try stackVariables("WM_ROADMAP_E2E_SERVER", "WM_ROADMAP_E2E_OWNER", "WM_ROADMAP_E2E_READER", "WM_ROADMAP_E2E_ROADMAP",
+                                  from: "tools/roadmap-e2e/drive_stack.py")
+    let server = told[0], owner = told[1], reader = told[2], roadmap = told[3]
     var app = launch(server, session: owner, scenario: "gym-e2e-roadmap-owner")
     let toggle = app.switches["roadmap-share-public"], footer = app.staticTexts["roadmap-share-footer"]
     XCTAssertTrue(title(roadmap, in: app).exists)

@@ -5,6 +5,10 @@ Windmill One, and the internal doors the product services ask. Roadmap, gym and 
 `services/`, each on a database of its own. `CLAUDE.md` in this directory is the map of the tree; `deploy/README.md` is the
 production runbook.
 
+`tools/local-stack/local_stack.py` runs all of them at once behind one origin, on throwaway databases and with an account signed
+in ([the verify skill](../.claude/skills/verify/SKILL.md)). This page is the server by itself, and each program on a database
+that stays.
+
 ## 1. Dependencies
 
 ```sh
@@ -41,13 +45,14 @@ Until it has run, two things hold for an account with rows there:
 
 ### The services' databases
 
-The roadmap service (`services/roadmap`) keeps the roadmaps in a database of its own and builds its tables when it starts:
+The roadmap, gym and journal services (`services/roadmap`, `services/gym`, `services/journal`) each keep their records in a
+database of their own and build its tables when they start:
 
 ```sh
-createdb -h /tmp --template=template0 --encoding=UTF8 windmill_roadmap
+for product in roadmap gym journal; do createdb -h /tmp --template=template0 --encoding=UTF8 windmill_$product; done
 ```
 
-`web/scripts/roadmap-rig/start-backend.sh` starts it beside the server ([§5](#5-exercise-it)).
+Each service's variables are in its own runbook or architecture; `tools/local-stack/local_stack.py` sets every one of them.
 
 The gym service (`services/gym`) does the same with `windmill_gym`, and the journal service (`services/journal`) with
 `windmill_journal`; what they run by is in [gym's runbook](../services/gym/RUNBOOK.md#configuration) and
@@ -475,8 +480,8 @@ SUBSCRIPTIONS_INTERNAL_URL=http://127.0.0.1:8083 SUBSCRIPTIONS_INTERNAL_TOKEN="$
   WINDMILL_HOST=127.0.0.1 PORT=8088 ./build/windmill_server
 ```
 
-Sign `ios-dev@example.com` in with a code as [the simulator's server](#a-server-for-the-ios-simulator) does,
-its `session` being `SESSION`, and claim the same `TRANSACTION`:
+Mint a session for `ios-dev@example.com` by hand ([§5](#5-exercise-it)), its cookie value being `SESSION`, and claim
+the same `TRANSACTION`:
 
 ```sh
 curl -s localhost:8088/v1/subscription/app-store/claims -H "authorization: Bearer $SESSION" \
@@ -510,61 +515,17 @@ with no one. Each call writes one `account.unbind` line. A backend that erases t
 keeps the unbind in `owed_subscription_unbinds` and its sweep tries it again, a minute or two later at first
 (`subscription.unbind`, [OBSERVABILITY.md](OBSERVABILITY.md)).
 
-### A server for the iOS simulator
+### For the iOS simulator
 
-Run from `backend/`. This serves `windmill_server` on an isolated local database, and the simulator
-reaches it at `http://127.0.0.1:<port>`; choose the port with `WM_ENGINE_PORT`. It keeps the account alone: a room's own
-sync needs its product's service beside it.
-
-```sh
-WM_ENGINE_DB=wm_ios_engine
-WM_ENGINE_PORT=8088
-createdb -h /tmp "$WM_ENGINE_DB"
-export DATABASE_URL="postgresql:///$WM_ENGINE_DB?host=/tmp"
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql
-RESEND_API_KEY= \
-  WINDMILL_HOST=127.0.0.1 WINDMILL_APP_URL="http://127.0.0.1:$WM_ENGINE_PORT" \
-  PORT="$WM_ENGINE_PORT" ./build/windmill_server
-```
-
-In a second terminal, seed a development code using the direct-database path, then verify through
-the normal app door. No Resend request or mail is needed. Repeat the SQL to issue a fresh code after
-the single-use credential expires or is consumed. Set the same database and port as above.
-
-```sh
-WM_ENGINE_DB=wm_ios_engine
-WM_ENGINE_PORT=8088
-export DATABASE_URL="postgresql:///$WM_ENGINE_DB?host=/tmp"
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
-insert into magic_links(token_hash,code_hash,email,created_ms,expires_ms)
-  select encode(sha256(convert_to(gen_random_uuid()::text,'UTF8')),'hex'),
-    encode(sha256(convert_to('483201','UTF8')),'hex'),'ios-dev@example.com',
-    (extract(epoch from clock_timestamp())*1000)::bigint,
-    (extract(epoch from clock_timestamp())*1000)::bigint+900000;
-SQL
-curl -sS "http://127.0.0.1:$WM_ENGINE_PORT/v1/auth/verify-code" \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"ios-dev@example.com","code":"483201","sessionTransport":"bearer"}'
-```
-
-The code sign-in creates the account on first use. The response's `session` is the bearer secret and
-`user.id` is the account. The app stores the secret in its Keychain and sends `Authorization: Bearer <session>`. The web
-omits `sessionTransport` and takes the session as a cookie. Read [AUTH.md](AUTH.md) for native Apple configuration and its
-identity-token/nonce exchange.
-
-After the simulator run, stop the listener by its chosen port and remove the local database:
-
-```sh
-WM_ENGINE_PID=$(lsof -tiTCP:"$WM_ENGINE_PORT" -sTCP:LISTEN)
-if [ -n "$WM_ENGINE_PID" ]; then kill $WM_ENGINE_PID; fi
-dropdb -h /tmp "$WM_ENGINE_DB"
-```
+A phone needs every service, so it takes the local stack: launch the app with `-server http://127.0.0.1:18600`, the stack's
+origin, and sign in with any address and the code `482913`, which the stack puts in place of each one the server mails.
+`john@example.com` holds Windmill One there. Read [AUTH.md](AUTH.md) for native Apple configuration and its identity-token/nonce
+exchange.
 
 ## 5. Exercise it
 
-You need a session first. Signing in through the web app needs a working `RESEND_API_KEY`: without
-it `POST /v1/auth/magic-link` answers `502`. On a bare machine, mint the session by hand —
-`sessions.token_hash` is the hex SHA-256 of the cookie value:
+You need a session first. Without a working `RESEND_API_KEY`, `POST /v1/auth/magic-link` answers `502`, so mint the
+session by hand: `sessions.token_hash` is the hex SHA-256 of the cookie value:
 
 ```sh
 psql windmill -c "insert into users (id, email, name) values (gen_random_uuid(), 'you@example.com', 'You') on conflict (email) do nothing"
@@ -580,15 +541,15 @@ curl -b wm_session=localdev localhost:8088/v1/me
 curl -b wm_session=localdev -X DELETE -w '%{http_code}\n' localhost:8088/v1/sessions/<id>     # 204, and again on a repeat
 ```
 
-A roadmap is planted through the roadmap service. `web/scripts/roadmap-rig/start-backend.sh` starts the two together, and
-`seed.mjs` beside it makes an agent's key and plants one over `/roadmap/mcp`
+That is the account. A roadmap, a workout or a page needs its product's service, which the local stack runs with the rest;
+`web/scripts/roadmap-rig/seed.mjs` plants a roadmap there over `/roadmap/mcp`
 ([its README](../web/scripts/roadmap-rig/APPARATUS.md)).
 
 ## 6. Point the frontend at it
 
-The web takes the server's address from `web/src/shell/apiBase.js`, `http://localhost:8088` outside a production build,
-and roadmap's from `web/src/products/roadmap/rails.js`. Run the server on `:8088`, then `cd ../web && npm run dev`.
-`VITE_API_BASE_URL` overrides.
+The web asks one origin for everything, so give it the local stack with `--web vite`. Against the server alone, whose account
+doors are all it has, run the server on `:8088` and `cd ../web && npm run dev`: `web/src/shell/apiBase.js` falls back to
+`http://localhost:8088` outside a production build, and `VITE_API_BASE_URL` overrides it.
 
 ## 7. Tests
 

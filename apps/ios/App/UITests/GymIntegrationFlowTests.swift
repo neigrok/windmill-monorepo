@@ -57,10 +57,8 @@ import XCTest
   }
 
   func testFiniteLoadsKeepTheirValueOnThePadAndSyncBeyondTheOldLimitIncludingZero() async throws {
-    guard server != nil, let file = ProcessInfo.processInfo.environment["WM_GYM_LOAD_CASES"] else {
-      throw XCTSkip("requires tools/gym-e2e/drive_stack.py")
-    }
-    let data = try Data(contentsOf: URL(fileURLWithPath: file))
+    let told = try stackVariables("WM_GYM_E2E_SERVER", "WM_GYM_LOAD_CASES", from: "tools/gym-e2e/drive_stack.py")
+    let data = try Data(contentsOf: URL(fileURLWithPath: told[1]))
     let cases = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
     let identity = try XCTUnwrap(identities["loads"])
     func shown(_ field: XCUIElement) throws -> Double {
@@ -100,10 +98,8 @@ import XCTest
   // A connected tool's proposal, made over MCP as the signed account, waits at the head of Routines; its row opens the
   // sheet, the toolbar's Apply lands once the log answers, and the server's routine carries the change.
   func testAConnectedToolsProposalAppliesFromItsRoutinesRow() async throws {
-    guard server != nil, let file = ProcessInfo.processInfo.environment["WM_GYM_E2E_PROPOSAL"] else {
-      throw XCTSkip("requires the isolated proposal fixture")
-    }
-    let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file))) as? [String: Any])
+    let told = try stackVariables("WM_GYM_E2E_SERVER", "WM_GYM_E2E_PROPOSAL", from: "tools/gym-e2e/drive_stack.py")
+    let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: told[1]))) as? [String: Any])
     let routine = try XCTUnwrap(fixture["routineId"] as? String), load = try XCTUnwrap(fixture["proposedWeightKg"] as? Double)
     let identity = try XCTUnwrap(identities["proposal"])
     let app = launch(as: "proposal")
@@ -123,10 +119,8 @@ import XCTest
   // A connected tool's removal, made over MCP, asks on its sheet in the name the tool's credential carries (02L.11P);
   // Cancel leaves it waiting, Remove routine removes the routine on the server, and its past workout stays in the log.
   func testAConnectedToolsRemovalAsksThenRemovesItsRoutine() async throws {
-    guard server != nil, let file = ProcessInfo.processInfo.environment["WM_GYM_E2E_REMOVAL"] else {
-      throw XCTSkip("requires the isolated removal fixture")
-    }
-    let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file))) as? [String: String])
+    let told = try stackVariables("WM_GYM_E2E_SERVER", "WM_GYM_E2E_REMOVAL", from: "tools/gym-e2e/drive_stack.py")
+    let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: told[1]))) as? [String: String])
     let name = try XCTUnwrap(fixture["routineName"])
     let workout = try XCTUnwrap(fixture["sessionId"]), agent = try XCTUnwrap(fixture["agent"])
     let identity = try XCTUnwrap(identities["removal"])

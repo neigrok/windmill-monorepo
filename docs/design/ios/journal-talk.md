@@ -1,7 +1,7 @@
 # Talk — iOS Journal
 
 Status: 🚀 In production, in the TestFlight beta from 0.2.0 (56); approved by the owner on 2026-12-12; the top bar
-away during a take, and a take's end with no Undo (R-25), 🔨 In dev. The iPhone runs
+away during a take from (69), and a take's end with no Undo (R-25) from (70). The iPhone runs
 it: the take's state beside the thumb with no state word, a tap, a hold and a lock, and the microphone opening at the
 press (Journal Talk R-19, R-21, R-22).
 Behaviour is [Journal Talk](../../foundation/journal-talk.md)'s; this

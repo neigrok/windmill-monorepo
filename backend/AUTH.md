@@ -98,6 +98,16 @@ A 6-digit code has 10⁶ states, so the bound is the defense, not the digest at 
 single use, 5 attempts per row, and a per-IP bucket on `/v1/auth/verify-code` (10/min, burst 10, in
 `main.cpp`'s sync advice).
 
+#### The reviewer's account
+
+A store's reviewer has no inbox to read a code from, and Windmill has no passwords. `WINDMILL_REVIEWER_EMAIL` names the
+one address whose code never changes, `WINDMILL_REVIEWER_CODE`: a request there mails nothing, answers `sent` and sets that
+code on the row, so the reviewer asks for a code and types the one the store was given. All else is as for any address: the
+row's 15 minutes, its single use, its 5 attempts and the 9 requests a window, so a stranger who knew the address could try
+45 codes in ten minutes. The account holds invented data alone, and the server refuses to start on an owner's address.
+The address and the code are secrets: neither is written in this repository. `tools/reviewer-account/set-up.sh` draws them,
+deploys with them and fills the account. Unset both once no review needs them.
+
 ### `GET /v1/me`
 
 ```json
@@ -727,7 +737,7 @@ its session secret; an insert failure rolls back the binding and revival.
 |---|---|---|
 | `RESEND_API_KEY` | Resend key; without it, sends are refused → `502` | — |
 | `RESEND_FROM` | Verified sender, on a domain verified in Resend. Never Resend's shared `onboarding@resend.dev` outside a scratch box: Resend accepts it only for the account owner and rejects every other recipient `422`, so sign-up breaks for everyone except the person testing it. The deploy guards it | — |
-| `RESEND_BASE_URL` | Provider origin override for isolated integration fixtures; use a local origin and dummy key, never hosted credentials | `https://api.resend.com` |
+| `RESEND_BASE_URL` | Provider origin override for isolated integration fixtures, as `tools/local-stack` plays the provider; use a local origin and dummy key, never hosted credentials | `https://api.resend.com` |
 | `WINDMILL_APP_URL` | The app's public origin: the base of the magic-link URL and of every other link the server hands out; always a trusted CORS origin | `http://localhost:5173`, the port the web dev server is pinned to (compose: `https://${DOMAIN_APP}`) |
 | `WINDMILL_COOKIE_DOMAIN` | Cookie `Domain`; empty = host-only. Every sign-in and sign-out also expires the cookie in each other scope: host-only, and each retired `Domain`. A `Domain` the server refuses (Frontend integration) stops it at startup | compose: `${DOMAIN_APP}` |
 | `WINDMILL_COOKIE_RETIRED_DOMAINS` | Every `Domain` the deployment set the session cookie in before the current one, comma-separated. Add the old one here whenever `WINDMILL_COOKIE_DOMAIN` changes | compose: `${WINDMILL_COOKIE_RETIRED_DOMAINS:-}`, from the GitHub variable of the same name; empty |
@@ -736,6 +746,7 @@ its session secret; an insert failure rolls back the binding and revival.
 | `GYM_INTERNAL_URL` · `GYM_INTERNAL_SECRET`, `JOURNAL_INTERNAL_URL` · `JOURNAL_INTERNAL_SECRET` | The same as roadmap's two below, for gym's and journal's services, under the same rules: names, renames, erasures, revocations and fences are asked of and owed to each, and journal is owed each answer about Echoes too. Production sets each with its service | — (nothing owed to them) |
 | `ROADMAP_INTERNAL_URL` · `ROADMAP_INTERNAL_SECRET` | The roadmap service's internal listener, an http(s) origin, and the bearer its doors take ([RUNNING.md](RUNNING.md) §4, the calls owed to it). Both set, every session, key and grant that ends is marked and its revocation owed to the service, an account's name, rename and final erasure are owed to it, so is the plant of a fork a sign-in followed, a sign-up's fork is described by it, and a link asks it for the account's footprint. Production sets them to the service on `internal-doors`. One without the other, a URL that is no origin, or a secret with whitespace or a control character refuses to start | — (nothing owed; credentials go at once) |
 | `WINDMILL_INTERNAL_ADDRESS` | Where the internal listener listens: a host and a port, an IPv6 host in brackets, never `PORT`'s. The host is resolved once at start, the first IPv4 address taken; production sets `server-internal:8081`, the server's alias on `internal-doors`. Set without any service's secret, malformed or unresolvable, it refuses to start | `127.0.0.1:8081` |
+| `WINDMILL_REVIEWER_EMAIL` · `WINDMILL_REVIEWER_CODE` | The address a store's reviewer signs in with and the six digits that always open it ([The reviewer's account](#the-reviewers-account)). One alone, a malformed one or an owner's address refuses to start | — (no such account) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google sign-in; unset → the routes bounce to the app | — |
 | `APPLE_CLIENT_ID` | The bundle identifier Sign in with Apple is issued for | — |
 | `APPLE_NATIVE_ENABLED` | Mount the native Apple identity-token door when exactly `1` and `APPLE_CLIENT_ID` is configured | off |
