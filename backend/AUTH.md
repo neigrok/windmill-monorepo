@@ -785,14 +785,15 @@ account linking use the rules above.
 ## MCP OAuth consent
 
 `/oauth/authorize` validates the request and redirects to the web `/#/oauth/authorize` route.
-[OAuthConsent.jsx](../web/src/shell/auth/OAuthConsent.jsx) requires a session, reads the registered
-client from `/v1/oauth/client`, checks the redirect against its registered URIs, and displays the
-requested product scopes. The title names the tool by where the answer goes: Claude or ChatGPT only for
-their own callbacks, "a tool on this computer" for loopback, otherwise the redirect's host. The name a
-client registered is never shown there: anyone can register any name. It posts the unchanged `client_id`, `redirect_uri`, `code_challenge`,
-`resource`, `scope` and `state`, plus `approve`, to `/v1/oauth/decision` and follows its returned
-`redirect`. A lapsed session returns to sign-in; an invalid request requires restarting from the
-MCP client.
+[OAuthConsent.jsx](../web/src/shell/auth/OAuthConsent.jsx) requires a session, reads the registered client
+from `/v1/oauth/client`, checks the redirect against its registered URIs, and offers a switch for each product
+the scope reaches, Roadmap and Gym where it names none, all on. The title names the tool by where the answer
+goes: Claude or ChatGPT only for their own callbacks, "a tool on this computer" for loopback, otherwise the
+redirect's host. The name a client registered is never shown there: anyone can register any name. It posts the
+unchanged `client_id`, `redirect_uri`, `code_challenge`, `resource` and `state`, plus `approve`, to
+`/v1/oauth/decision` and follows its returned `redirect`. The `scope` it posts is always written out: the
+`<product>:<level>` words of the products left on, never one the client did not ask for where it asked for
+some. A lapsed session returns to sign-in; an invalid request requires restarting from the MCP client.
 
 The server revalidates the redirect and owns codes, PKCE and tokens. The screen handles no token or
 code exchange. A token is bound to one product's MCP resource, `<WINDMILL_API_URL>/roadmap/mcp` or `/gym/mcp`, which the

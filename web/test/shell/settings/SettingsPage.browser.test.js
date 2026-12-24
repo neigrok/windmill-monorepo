@@ -59,7 +59,6 @@ const rows = Array.from({ length: 14 }, (_, index) => React.createElement(Row, {
 const StandIn = ({ id, title }) => React.createElement(Section, { id, title, purpose: 'A product stand-in.' }, React.createElement(Group, null, rows));
 export const PRODUCTS = [{ id: 'stand-in', label: 'Stand-in', settingsSections: { section: StandIn, icon: Route, exports: true, signedOut: true } }];
 export const ALLOWANCE_USE = { name: 'gym.coach', version: 1 };
-export function productName(id) { return { roadmap: 'Roadmap', gym: 'Gym' }[id]; }
 export function joinLabels(labels) { return labels.join(' and '); }
 export function activeProduct() { return PRODUCTS[0]; }
 export function homeHash() { return '#/'; }
@@ -125,9 +124,10 @@ function account({ fails = [], refuses = [], lapsed = [], unread = [], slow = 0,
     answers: { coach: { answer: 'on', answeredAt: 1797000000000 }, talk: { answer: 'off', answeredAt: 1797000000000 },
       echoes: { answer: 'unasked', answeredAt: null } },
     grants: [
-      { clientId: 'client-claude', name: 'Claude', scope: 'roadmap:read roadmap:write gym:read', products: ['roadmap', 'gym'], grantedMs: now - 3 * MINUTE,
+      { clientId: 'client-claude', name: 'Claude', scope: 'gym:read roadmap:write roadmap:read', products: ['roadmap', 'gym'], grantedMs: now - 3 * MINUTE,
         lastUsedMs: now - 120 * MINUTE },
-      { clientId: 'client-cursor', name: 'Cursor', scope: '', products: ['roadmap'], grantedMs: now - 3 * MINUTE, lastUsedMs: now - 3 * 1440 * MINUTE },
+      { clientId: 'client-cursor', name: 'Cursor', scope: 'roadmap:read roadmap:write roadmap:delete gym:read gym:write gym:delete', products: [], grantedMs: now - 3 * MINUTE,
+        lastUsedMs: now - 3 * 1440 * MINUTE },
     ],
     keys: [
       { id: 'key-codex', name: 'Codex on my laptop', createdMs: now - 3 * 1440 * MINUTE, lastUsedMs: now - 60 * MINUTE },
@@ -269,6 +269,7 @@ test('the page reads top to bottom as the boards draw it: the rail\'s sections i
     'Echoes\nJournal pages, after you save · off',
   ]);
   assert.deepEqual(await rowOf(page, 'Claude').innerText(), 'Claude\nroadmaps: read, write · training log: read · Used 2h ago\nRevoke');
+  assert.deepEqual(await rowOf(page, 'Cursor').innerText(), 'Cursor\nNothing — this grant reaches no product · Used 3d ago\nRevoke', 'a sign-in no server takes any more');
   assert.deepEqual(await rowOf(page, 'Build server').locator('.wm-settings-description').innerText(), 'Roadmaps and training log, through MCP · Created '
     + await page.evaluate(() => new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short' }).format(Date.now() - 5 * 86400000)) + ' · Never used');
   assert.equal(await page.locator('[role="status"]:has-text("revoked")').count(), 0, 'no toast');
@@ -553,38 +554,6 @@ test('a tool is revoked behind the same confirm, which Cancel closes and says so
     { name: 'settings_confirm', props: { act: 'tool_revoke', step: 'opened' } },
     { name: 'connected_tool_disconnect', props: { outcome: 'disconnected' } },
   ] });
-});
-
-test('a tool connected to both products stands twice, each row and its confirm naming the product; one signed in to neither any more says it reaches nothing', async (t) => {
-  const server = account();
-  const connected = { scope: '', grantedMs: Date.now(), lastUsedMs: null };
-  server.state.grants = [
-    { ...connected, clientId: 'client-claude-one', name: 'Claude', products: ['roadmap'] },
-    { ...connected, clientId: 'client-claude-two', name: 'Claude', products: ['gym'] },
-    { ...connected, clientId: 'client-codex', name: 'Codex', products: ['gym'] },
-    { ...connected, clientId: 'client-codex-old', name: 'Codex', products: [] },
-    { ...connected, clientId: 'client-cursor-laptop', name: 'Cursor', products: ['gym'] },
-    { ...connected, clientId: 'client-cursor-desk', name: 'Cursor', products: ['gym'] },
-    { ...connected, clientId: 'client-vscode', name: 'Visual Studio Code', products: ['roadmap', 'gym'] },
-  ];
-  const page = await settings(t, server);
-  const tools = page.locator('.wm-settings-row').filter({ has: page.getByRole('button', { name: /^Revoke (?!Codex on|Build)/ }) });
-  assert.deepEqual((await tools.allInnerTexts()).map((text) => lines(text).split('\n').slice(0, 2)), [
-    ['Claude (Roadmap)', 'roadmaps: read, write, delete · Not used yet'],
-    ['Claude (Gym)', 'training log: read, write, delete · Not used yet'],
-    ['Codex (Gym)', 'training log: read, write, delete · Not used yet'],
-    ['Codex', 'Nothing — this grant reaches no product · Not used yet'],
-    ['Cursor', 'training log: read, write, delete · Not used yet'],
-    ['Cursor', 'training log: read, write, delete · Not used yet'],
-    ['Visual Studio Code', 'roadmaps: read, write, delete · training log: read, write, delete · Not used yet'],
-  ]);
-
-  await page.getByRole('button', { name: 'Revoke Claude (Gym)' }).click();
-  const confirm = confirmOf(page, 'Revoke Claude (Gym)?');
-  await confirm.getByText('Claude (Gym) loses access now. Connect it again any time.', { exact: true }).waitFor();
-  await confirm.getByRole('button', { name: 'Revoke', exact: true }).click();
-  await page.getByRole('button', { name: 'Revoke Claude', exact: true }).waitFor();
-  assert.deepEqual({ claude: await page.getByRole('button', { name: /^Revoke Claude/ }).count(), writes: server.state.writes }, { claude: 1, writes: ['disconnect'] });
 });
 
 test('Sessions open in place: this browser first, then the others, each signed out on its own or all together, every one asked first', async (t) => {

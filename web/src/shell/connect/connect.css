@@ -193,7 +193,6 @@
 .wm-cn-row:has(> .wm-cn-toggle:hover),
 .wm-cn-row.is-pressable:hover { background: var(--surface-hover); }
 .wm-cn-row.is-note { padding: 14px 16px; }
-.wm-cn-row.is-choice > .wm-segmented { flex: none; }
 .wm-cn-row.is-pressable {
   min-height: 60px;
   padding: 14px 16px;
@@ -352,6 +351,5 @@
 @media (max-width: 743px) {
   .wm-cn-head h1 { font-size: 28px; line-height: 36px; }
   .wm-cn-body:not([hidden]) { padding-left: 16px; }
-  .wm-cn-row.is-choice { flex-direction: column; align-items: stretch; }
   .wm-cn-prompts { grid-template-columns: minmax(0, 1fr); }
 }
