@@ -149,7 +149,8 @@ contents. Native acceptance and a same-key update check precede publication. See
   [the sync engine](docs/foundation/engine.md) for every product and surface, built in the server library
   (`packages/sync`) each product's service stands on and the JS (`packages/api-contract/sync/reference/core` and `client`,
   with the browser runtime in `web/src/platform/sync`), Swift (`apps/ios/Sync`) and Kotlin
-  (`apps/android/sync-*`) clients;
+  (`apps/android/sync-*`) clients; [the sync client in Rust](docs/foundation/sync-client.md), a design not yet
+  built, which writes the client's decisions once, as a library in `packages/sync` that the web hosts first;
   [the domain kit](docs/foundation/domain-kit.md), the pure-logic layer every Swift and Kotlin feature
   domain is declared on, built in Swift (`apps/ios/Domain`) and Kotlin (`apps/android/domain-kit`); and
   [phone-hosted Coach abilities](docs/foundation/mobile/gym_coach.md), the ability catalog, executors and records
