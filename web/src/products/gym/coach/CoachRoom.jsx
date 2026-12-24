@@ -14,7 +14,7 @@ import { t } from '../i18n/index.js';
 import { COACH_HREF, NEW_ROUTINE_ID, NOTES_HREF, routineHref, shortDayLabel, THREADS_HREF, threadHref, timeLabel } from '../log.js';
 import { useDomainRead } from '../useDomainRead.js';
 import { COACH_TITLE, CoachForm } from './coach.js';
-import { coachTurnsOf } from './coachTurns.js';
+import { closesField, coachTurnsOf } from './coachTurns.js';
 import { conversationView, holdsUndecidedChange } from './conversations.js';
 import { CoachProposalCard, WorkoutProposalCard } from './CoachProposal.jsx';
 import { dayWords, deleteConversation, HistoryList, useHistoryRows } from './History.jsx';
@@ -31,9 +31,14 @@ export function useCoachTurns() {
   const snapshot = useSyncExternalStore(listen, () => turns?.getSnapshot() ?? null, () => null);
   // Coach starts for the seat in hand, and again for each seat that replaces it while the room is open.
   useEffect(() => { turns?.start(); }, [turns, snapshot?.seat]);
+  useEffect(() => {
+    if (!turns) return undefined;
+    turns.returned();
+    window.addEventListener('focus', turns.returned);
+    return () => window.removeEventListener('focus', turns.returned);
+  }, [turns]);
   return { turns, snapshot };
 }
-
 
 // Coach's tab while no account is settled (WD8.3): what Coach does and the shell's sign-in, a door rather than a room. On
 // a narrow screen it stands in the reach band above the tab bar, its Sign in as wide as the column; wider, at the head of
@@ -356,7 +361,7 @@ function Composer({ turns, snapshot, threadId, resend, picture, onPicture: setPi
   const withdrawn = snapshot?.withdrawn;
   useEffect(() => { if (withdrawn?.picture) setPicture(withdrawn.picture); }, [withdrawn]);
   const answeringHere = threadId !== null && snapshot?.turn?.thread.record === threadId;
-  const closed = ['allowance', 'capacity', 'update', 'sign-in'].includes(snapshot?.refusal?.state);
+  const closed = closesField(snapshot?.refusal, Date.now());
   const asking = Boolean(snapshot?.askingFirst);
   const send = async () => {
     if (!turns || closed || asking || (!draft.trim() && !picture)) return;

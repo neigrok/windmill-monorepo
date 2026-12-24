@@ -107,8 +107,10 @@ extension AiClock {
     guard response.status == 200 else { throw defect("invalid-answer", source: .wire) }
     let value = try await body(response, operation: "ai-call", epoch: epoch)
     try fence(epoch)
-    do { try AiWire.allowance(value) } catch { throw defect("invalid-answer", source: .wire) }
+    let code: String
+    do { try AiWire.allowance(value); code = try value.member("code").asString() } catch { throw defect("invalid-answer", source: .wire) }
     lastAllowance = value
+    if Self.spentCodes.contains(code) { forgetPass() }
     return value
   }
 
@@ -506,6 +508,7 @@ extension AiClock {
       }
     } catch { throw unexplained() }
     if let allowance { lastAllowance = allowance }
+    if Self.spentCodes.contains(code) { forgetPass() }
     if source == .pass && (Self.defectCodes.contains(code) || ["untrusted-origin", "unsupported-media-type"].contains(code)) { diagnostics.failure(operation: "ai-pass", kind: "refusal") }
     return AiFailure(source: source, code: code, admission: admission, allowance: allowance)
   }
@@ -522,6 +525,9 @@ extension AiClock {
     diagnostics.failure(operation: source == .pass ? "ai-pass" : "ai-call", kind: "wire")
     return AiFailure(source: source, code: code, admission: admission)
   }
+  // What the allowance or a shared pool answers once it is spent. A pass states the plan the account held as it was signed, so
+  // one that met such an answer is not asked under again: the next request states the plan the account holds then.
+  static let spentCodes: Set<String> = ["subject_exhausted", "free_month_exhausted", "free_day_exhausted"]
   static let recoveryRetryCodes: Set<String> = ["rate_limited", "busy", "accounting_unavailable"]
   static let transientCodes: Set<String> = ["busy", "paused", "rate_limited", "concurrency_exhausted", "accounting_unavailable", "provider_unavailable"]
   static let defectCodes: Set<String> = ["invalid_request", "too_large", "provider_rejected", "funding_required", "conflict", "call_unknown"]

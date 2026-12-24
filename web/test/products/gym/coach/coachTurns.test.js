@@ -23,7 +23,8 @@ const { createGymApi } = await import('../../../../src/products/gym/gymRuntime.j
 const { SeedExercises } = await import('../../../../src/products/gym/domain/seedExercises.js');
 const { Proposal, ProposeRoutine } = await import('../../../../src/products/gym/domain/proposals.js');
 const { BrowserSyncEngine } = await import('../../../../src/platform/sync/engine.js');
-const { CoachTurns, coachSeatWillChange } = await import('../../../../src/products/gym/coach/coachTurns.js');
+const { closesField, CoachTurns, coachSeatWillChange } = await import('../../../../src/products/gym/coach/coachTurns.js');
+const { AiClient } = await import('../../../../src/platform/ai/client.js');
 const { GymTurn } = await import('../../../../src/products/gym/coach/turnHost.js');
 const { HostUnavailable } = await import('../../../../src/platform/agent/turn.js');
 const { AiServices } = await import('../../../../src/platform/ai-services/aiServices.js');
@@ -593,6 +594,55 @@ test('a turn the pass door refused before any call is withdrawn, its question ba
     assert.equal(turns.getSnapshot().refusal.state, state);
     assert.equal(turns.getSnapshot().withdrawn.question, 'Plan my week.');
   }
+});
+
+// The account's plan travels in its pass: the service answers an allowance and a question by the plan the pass states.
+function planned(plan) {
+  const allowances = { none: { ...ok, code: 'subject_exhausted', remaining: '0', resetsAt: 1_790_000_000_000 }, one: { ...ok, tier: 'one' } };
+  const asked = [];
+  const transport = {
+    pass: async () => ({ status: 200, body: { pass: plan.held, expiresIn: 600_000 } }),
+    request: async ({ path, pass }) => {
+      asked.push(`${path.split('?')[0].replace(/call\d+/, 'id')} ${pass}`);
+      if (path === '/v1/allowance') return { status: 200, body: allowances[pass] };
+      if (pass === 'none') return { status: 429, body: { code: 'subject_exhausted', allowance: allowances.none } };
+      return { status: 200, events: (async function* () {
+        yield { id: 1, event: 'text', data: { delta: 'Rest today.' } };
+        yield ended('completed', [{ text: 'Rest today.' }]);
+      })() };
+    },
+  };
+  return { asked, ai: new AiClient({ transport, now: () => 0, connected: () => true, telemetry: { failure: (operation) => assert.fail(operation) } }) };
+}
+
+test('a used allowance closes the field until its day, or until the account holds more: a return to Coach asks the service again, the notice goes and a question is answered', async (t) => {
+  const plan = { held: 'none' };
+  const { asked, ai } = planned(plan);
+  const { phone, turns } = await room(t, ai);
+  const refusal = () => turns.getSnapshot().refusal;
+  await turns.send({ question: 'Train or rest?' });
+  await settle(turns);
+  assert.deepEqual(refusal(), { state: 'allowance', resetsAt: 1_790_000_000_000 });
+  assert.deepEqual([closesField(refusal(), 1_789_999_999_999), closesField(refusal(), 1_790_000_000_000)], [true, false], 'closed until its day');
+
+  await turns.returned();
+  assert.deepEqual(refusal(), { state: 'allowance', resetsAt: 1_790_000_000_000 }, 'the same plan holds the same cap');
+
+  plan.held = 'one';
+  await turns.returned();
+  assert.deepEqual([refusal(), turns.getSnapshot().allowance.tier, turns.getSnapshot().draft], [null, 'one', 'Train or rest?']);
+  await turns.returned();
+  const turn = await turns.send({ question: 'Train or rest?' });
+  await settle(turns);
+  assert.equal(coachOf(phone, turn).text, 'Rest today.');
+  assert.deepEqual(asked, ['/v1/calls/id/text none', '/v1/allowance none', '/v1/allowance one', '/v1/calls/id/text one'], 'a return with no cap said asks nothing');
+});
+
+test('the field closes for an update, a sign-in and a cap whose day is ahead, and for nothing that passes in moments', () => {
+  const now = 1_790_000_000_000;
+  const refusals = [null, { state: 'allowance', resetsAt: now + 1 }, { state: 'capacity', period: 'day', resetsAt: now + 1 }, { state: 'update' }, { state: 'sign-in' },
+    { state: 'allowance', resetsAt: null }, { state: 'capacity', period: 'month', resetsAt: now }, { state: 'busy' }, { state: 'offline' }, { state: 'did-not-answer' }];
+  assert.deepEqual(refusals.filter((refusal) => closesField(refusal, now)).map(({ state, period }) => period ?? state), ['allowance', 'day', 'update', 'sign-in']);
 });
 
 test('a host failure before the engine holds the turn takes the turn back, says so, and reports once with its own error', async (t) => {
