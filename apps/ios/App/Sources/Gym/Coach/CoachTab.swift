@@ -74,7 +74,7 @@ struct CoachTab: View {
       }
       .sheet(item: $sources) { reading in CoachSourcesSheet(gym: gym, reading: reading) }
       .gymTabBar(hidden: composing)
-      .task(id: "\(gym.account ?? ""):\(gym.authPaused):\(gym.accountTransition):\(handoff?.id.uuidString ?? "")") {
+      .task(id: "\(coach.seat ?? ""):\(coach.owner ?? ""):\(handoff?.id.uuidString ?? "")") {
         if !CoachFixture.setup, !fixturePrepared { fixturePrepared = await CoachFixture.prepare(gym) }
         await coach.activate(); CoachFixture.seedDraft(coach)
         if let handoff, coach.begin(handoff, from: place) { self.handoff = nil; composing = !handoff.send }

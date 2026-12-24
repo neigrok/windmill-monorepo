@@ -24,17 +24,17 @@ import WindmillPlatform
   }
 
   func runtime(failing: GymStoreFault = GymStoreFault(), telemetry: any Telemetry = NoopTelemetry(), transport: any SyncTransport = JournalModelTransport(), drivesLoops: Bool = false,
-               connectivity: SwitchedConnectivity = SwitchedConnectivity(), installation: AiInstallation? = nil) throws -> AppRuntime {
+               connectivity: SwitchedConnectivity = SwitchedConnectivity(), installation: AiInstallation? = nil, gymBinding: GymBinding? = nil) throws -> AppRuntime {
     let store = try Store.inMemory(registry: SyncSchema.registry, crashPoints: CrashPoints { point in
       if failing.point.withLock({ $0 == point }) { throw AppFailure(message: "private injected storage detail") }
     }, deviceHooks: DeviceHooks(commandResultWrites: AppRuntime.commandResultWrites))
     let tokens = InMemoryTokenStore()
-    let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios, drivesLoops: drivesLoops), store: store,
+    let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios, drivesLoops: drivesLoops), bindings: gymBinding.map { [$0] } ?? [], store: store,
                                 transport: transport, tokens: tokens, forkGuard: InMemoryForkGuardStore(),
                                 clock: .system, random: SeededRandomSource(seed: 17), connectivity: connectivity, telemetry: telemetry)
     let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
     return AppRuntime(settings: AppSettings(arguments: ["app", "-server", "http://127.0.0.1:1"], bundle: .tests), engine: engine,
-                      auth: NativeAuth(baseURL: URL(string: "http://127.0.0.1:1")), runner: runner, revocations: InMemoryTokenStore(), telemetry: telemetry, installation: installation ?? AiInstallation(baseURL: URL(string: "http://127.0.0.1:1"), credentials: InstallationMemoryStore(), telemetry: telemetry))
+                      auth: NativeAuth(baseURL: URL(string: "http://127.0.0.1:1")), runner: runner, revocations: InMemoryTokenStore(), telemetry: telemetry, gymBinding: gymBinding ?? GymBinding(), installation: installation ?? AiInstallation(baseURL: URL(string: "http://127.0.0.1:1"), credentials: InstallationMemoryStore(), telemetry: telemetry))
   }
 
   @Test func anonymousGymUsesEngineAndNeverPushes() throws {

@@ -995,8 +995,9 @@ model copy, uploaded to the AI service, on every seat. Open and Start work befor
 once a routine is created. Keep uses existing account adoption; usage binds before the account's seat is
 used, independently of Add/Discard. A binding outage leaves authentication and manual Gym available.
 Local drafts and archived answers transfer to the account archive on Add or empty-account adoption and
-are removed on explicit Discard; the conversation records move with the replica. Work from a previous
-account/replica cannot publish into the active seat.
+are removed on explicit Discard; the conversation records move with the replica, and `GymBinding` moves the drafts and
+answers in that same seat change, so the conversation on screen goes on signed in. A move that fails is reported and
+made at the next launch. Work from a previous account/replica cannot publish into the active seat.
 
 The live workout's ledger is a card as tall as its rows, up to the room left 8 points above the rack,
 past which it scrolls; at accessibility sizes it takes the page's height. Movement paging dots and clocks

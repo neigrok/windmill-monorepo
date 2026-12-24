@@ -49,7 +49,8 @@ import WindmillPlatform
   var seat: String? {
     guard !gym.accountTransition, !gym.authPaused else { return nil }
     if !gym.isAnonymous { return gym.account }
-    return try? gym.runner.read(Gym.scope) { "anonymous:" + $0.replica }
+    // A replica just bound is nobody's seat until the gym has read its account.
+    return try? gym.runner.read(Gym.scope) { $0.isAnonymous ? "anonymous:" + $0.replica : nil }
   }
   var available: Bool { seat != nil }
   var allowed: Bool { available && owner == seat }
