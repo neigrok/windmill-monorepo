@@ -111,12 +111,12 @@ struct ProposalCard: View {
   func changes(_ proposal: Proposal) -> (blocks: [ProposalChanges.Shown], unchanged: Int) {
     guard !removal else {
       let done = gym.routineHistory(proposal.routineId).first.map { gym.dates.day($0.startedAt) }
-      let fields = [ProposalDiff.Field(String(localized: "Movements"), before: String(proposal.changes.count), after: nil)]
-        + (done.map { [ProposalDiff.Field(String(localized: "Last done"), before: $0, after: nil)] } ?? [])
+      let fields = [ChangeField(String(localized: "Movements"), .gone(String(proposal.changes.count)))]
+        + (done.map { [ChangeField(String(localized: "Last done"), .gone($0))] } ?? [])
       return ([ProposalChanges.Shown(kind: .removed, title: routineName, fields: fields)], 0)
     }
     let diff = gym.coachDiff(proposal)
-    return (diff.blocks.map { ProposalChanges.Shown(kind: $0.kind, title: gym.coachTitle($0), fields: $0.fields) }, diff.unchanged)
+    return (diff.blocks.map { ProposalChanges.Shown($0, gym: gym) }, diff.unchanged)
   }
 
   var body: some View {
@@ -210,7 +210,7 @@ struct ProposalChanges: View {
   struct Shown {
     let kind: ProposalDiff.Kind
     let title: String?
-    let fields: [ProposalDiff.Field]
+    let fields: [ChangeField]
   }
 
   let blocks: [Shown]
@@ -267,6 +267,12 @@ struct ProposalChanges: View {
   }
 }
 
+extension ProposalChanges.Shown {
+  init(_ block: ProposalDiff.Block, gym: GymModel) {
+    self.init(kind: block.kind, title: gym.coachTitle(block), fields: block.fields.map { ChangeField($0) })
+  }
+}
+
 // Coach's change to the open workout, decided where it stands (08.56P): *This workout* under its clipboard, its changes in
 // the routine card's language, then Reject | Apply, its one prominent button, which rewrites the running plan and no
 // routine. Applied, it stays as the record of what changed; rejected, it folds to one line; out of date, it says why.
@@ -306,7 +312,7 @@ struct WorkoutProposalCard: View {
     return GroupBox {
       ProposalHeading(symbol: head.symbol, tint: head.tint, title: head.title, dimmed: outOfDate != nil, subtitle: head.subtitle, reason: outOfDate,
                       bounce: applied > 0, identifier: "coach-workout-proposal", value: head.value)
-      ProposalChanges(blocks: diff.blocks.map { ProposalChanges.Shown(kind: $0.kind, title: gym.coachTitle($0), fields: $0.fields) },
+      ProposalChanges(blocks: diff.blocks.map { ProposalChanges.Shown($0, gym: gym) },
                       unchanged: diff.unchanged, dimmed: outOfDate != nil, identifier: "coach-workout-proposal", id: id, reader: reader)
       if stance == .open {
         DecisionRow {

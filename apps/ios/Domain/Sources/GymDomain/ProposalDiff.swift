@@ -7,20 +7,58 @@ import SyncCore
 // replaced.
 public struct ProposalDiff: Equatable, Sendable {
   public enum Kind: String, Sendable { case renamed, moved, changed, removed, added }
-  public enum State: String, Sendable { case changed, same, new, gone }
 
-  // One line of a block: *Load  82.5 kg → 90 kg*. A new line has no before, a gone line no after. Two sides that differ only in
-  // Unicode form read the same, as Swift's string equality has it.
-  public struct Field: Equatable, Sendable {
-    public let label: String
-    public let before: String?
-    public let after: String?
-    public var state: State {
-      guard let before else { return .new }
-      guard let after else { return .gone }
-      return before == after ? .same : .changed
+  // One line of a block, as values: *Load  82.5 kg → 90 kg*. The app writes its words. A rep target that is none is the set's
+  // maximum, a load that is none last time's, a rest that is none the app's default, and a target without sets none at all;
+  // `each` where the load is each dumbbell's.
+  public enum Field: Equatable, Sendable {
+    case name(Sides<String>)
+    case order(Sides<Int>)
+    case sets(Sides<Int>)
+    case reps(Sides<Int?>)
+    case load(Sides<Double?>, each: Bool)
+    case target(Sides<[SetTarget]>, each: Bool)
+    case set(Int, Sides<SetTarget>, each: Bool)
+    case rest(Sides<Int?>)
+  }
+
+  // What stands on the two sides of a line: a new line has no before, a gone line no after.
+  public enum Sides<Value: Equatable & Sendable>: Equatable, Sendable {
+    case changed(from: Value, to: Value), same(Value), new(Value), gone(Value)
+
+    public init(from before: Value, to after: Value) { self = before == after ? .same(after) : .changed(from: before, to: after) }
+
+    init?(before: Value?, after: Value?) {
+      switch (before, after) {
+      case (let before?, let after?): self.init(from: before, to: after)
+      case (nil, let after?): self = .new(after)
+      case (let before?, nil): self = .gone(before)
+      case (nil, nil): return nil
+      }
     }
-    public init(_ label: String, before: String?, after: String?) { self.label = label; self.before = before; self.after = after }
+
+    public var before: Value? {
+      switch self {
+      case .changed(let before, _), .same(let before), .gone(let before): before
+      case .new: nil
+      }
+    }
+    public var after: Value? {
+      switch self {
+      case .changed(_, let after), .same(let after), .new(let after): after
+      case .gone: nil
+      }
+    }
+
+    // The sides read another way, and compared as they then read: a line whose loads round to one text did not change.
+    public func map<Reading>(_ read: (Value) -> Reading) -> Sides<Reading> {
+      switch self {
+      case .changed(let before, let after): Sides<Reading>(from: read(before), to: read(after))
+      case .same(let value): .same(read(value))
+      case .new(let value): .new(read(value))
+      case .gone(let value): .gone(read(value))
+      }
+    }
   }
 
   public struct Block: Equatable, Sendable {
@@ -32,25 +70,25 @@ public struct ProposalDiff: Equatable, Sendable {
   public let blocks: [Block]
   public let unchanged: Int
 
-  public init(_ proposal: Proposal, routine: Routine?, units: GymUnits = .kg, each: Set<ID<Exercise>> = []) {
-    guard proposal.intent != "remove" else { self.init([], base: nil, rename: nil, units: units, each: each); return }
+  public init(_ proposal: Proposal, routine: Routine?, each: Set<ID<Exercise>> = []) {
+    guard proposal.intent != "remove" else { self.init([], base: nil, names: nil, each: each); return }
     let pending = proposal.state == "pending"
-    let rename = Field("Name", before: proposal.baseName ?? (pending ? routine?.name : nil), after: proposal.proposedName)
-    self.init(proposal.changes, base: pending ? routine?.entries : nil, rename: rename, units: units, each: each)
+    let names = Sides(before: proposal.baseName ?? (pending ? routine?.name : nil), after: proposal.proposedName)
+    self.init(proposal.changes, base: pending ? routine?.entries : nil, names: names, each: each)
   }
 
-  public init(_ proposal: WorkoutProposal, plan: SessionPlan?, units: GymUnits = .kg, each: Set<ID<Exercise>> = []) {
-    self.init(proposal.changes, base: proposal.state == "pending" ? plan?.entries : nil, rename: nil, units: units, each: each)
+  public init(_ proposal: WorkoutProposal, plan: SessionPlan?, each: Set<ID<Exercise>> = []) {
+    self.init(proposal.changes, base: proposal.state == "pending" ? plan?.entries : nil, names: nil, each: each)
   }
 
-  init(_ changes: [RoutineChange], base: [RoutineEntry]?, rename: Field?, units: GymUnits, each: Set<ID<Exercise>>) {
+  init(_ changes: [RoutineChange], base: [RoutineEntry]?, names: Sides<String>?, each: Set<ID<Exercise>>) {
     let moves = base.map { Self.moves(changes, base: $0) } ?? [:]
     var blocks: [Block] = []
-    if let rename, rename.state == .changed { blocks.append(Block(kind: .renamed, exerciseId: nil, fields: [rename])) }
+    if let names, case .changed = names { blocks.append(Block(kind: .renamed, exerciseId: nil, fields: [.name(names)])) }
     var unchanged = 0
     for (index, change) in changes.enumerated() {
-      let order = moves[index].map { [Field("Order", before: Self.ordinal($0.from), after: Self.ordinal($0.to))] } ?? []
-      let fields = Self.fields(before: change.before, after: change.after, units: units, each: each.contains(change.exerciseId))
+      let order = moves[index].map { [Field.order(Sides(from: $0.from, to: $0.to))] } ?? []
+      let fields = Self.fields(before: change.before, after: change.after, each: each.contains(change.exerciseId))
       switch change.kind {
       case "kept" where order.isEmpty: unchanged += 1
       case "kept": blocks.append(Block(kind: .moved, exerciseId: change.exerciseId, fields: order))
@@ -70,42 +108,28 @@ public struct ProposalDiff: Equatable, Sendable {
   // A movement's targets, before and after, as lines: *Sets*, *Reps* and *Load* while every set is the same, one line per
   // set once they differ, *Target* when one side is open, and *Rest* when it changed. A side that is absent — an added or
   // a removed movement — leaves every line new or gone, its rest unsaid.
-  public static func fields(before: EntryTargets?, after: EntryTargets?, units: GymUnits = .kg, each: Bool = false) -> [Field] {
-    let sides = [before, after].compactMap { $0 }.map { $0.sets ?? [] }
-    let line = { (label: String, read: (EntryTargets) -> String?) in Field(label, before: before.flatMap(read), after: after.flatMap(read)) }
-    let load = { (kg: Double?) in kg.map { Readout.weight($0, units: units) + " " + units.rawValue + (each ? " each" : "") } }
-    let set = { (target: SetTarget) in target.weightKg == nil ? reps(target.reps) + " reps" : reps(target.reps) + " × " + load(target.weightKg)! }
+  public static func fields(before: EntryTargets?, after: EntryTargets?, each: Bool = false) -> [Field] {
+    guard let targets = Sides(before: before, after: after) else { return [] }
+    let sets = targets.map { $0.sets ?? [] }
+    let sides = [sets.before, sets.after].compactMap(\.self)
     var lines: [Field] = []
+
     if sides.contains(where: \.isEmpty) {
-      if !(sides.count == 2 && sides.allSatisfy(\.isEmpty)) {
-        lines.append(line("Target") { targets in
-          guard let sets = targets.sets, !sets.isEmpty else { return "None" }
-          guard uniform(sets) else { return sets.map(set).joined(separator: ", ") }
-          return "\(sets.count) × " + reps(sets[0].reps) + (load(sets[0].weightKg).map { " at " + $0 } ?? "")
-        })
-      }
-    } else if sides.allSatisfy(uniform) {
-      lines.append(line("Sets") { $0.sets.map { String($0.count) } })
-      lines.append(line("Reps") { $0.sets.map { reps($0[0].reps) } })
-      if sides.contains(where: { $0[0].weightKg != nil }) { lines.append(line("Load") { $0.sets.map { load($0[0].weightKg) ?? "Last time" } }) }
+      if sets != .same([]) { lines.append(.target(sets, each: each)) }
+    } else if sides.allSatisfy(SetTarget.straight) {
+      lines.append(.sets(sets.map(\.count)))
+      lines.append(.reps(sets.map { $0[0].reps }))
+      if sides.contains(where: { $0[0].weightKg != nil }) { lines.append(.load(sets.map { $0[0].weightKg }, each: each)) }
     } else {
       for index in 0..<sides.map(\.count).max()! {
-        let read = { (targets: EntryTargets?) in targets?.sets.flatMap { index < $0.count ? set($0[index]) : nil } }
-        lines.append(Field("Set \(index + 1)", before: read(before), after: read(after)))
+        let set = { (sets: [SetTarget]?) in sets.flatMap { index < $0.count ? $0[index] : nil } }
+        lines += Sides(before: set(sets.before), after: set(sets.after)).map { [.set(index + 1, $0, each: each)] } ?? []
       }
     }
-    if sides.count == 2, before?.restSeconds != after?.restSeconds {
-      lines.append(line("Rest") { targets in targets.restSeconds.map { $0 >= 120 && $0 % 60 == 0 ? "\($0 / 60) min" : "\($0) s" } ?? "Default" })
-    }
+
+    let rest = targets.map(\.restSeconds)
+    if case .changed = rest { lines.append(.rest(rest)) }
     return lines
-  }
-
-  static func reps(_ reps: Int?) -> String { reps.map(String.init) ?? "Max" }
-  static func uniform(_ sets: [SetTarget]) -> Bool { sets.allSatisfy { $0 == sets[0] } }
-
-  static func ordinal(_ place: Int) -> String {
-    let suffix = (11...13).contains(place % 100) ? "th" : [1: "st", 2: "nd", 3: "rd"][place % 10] ?? "th"
-    return "\(place)\(suffix)"
   }
 
   // The movements a pending proposal moves, by change index, each with its place in the base and in the proposal. A
@@ -135,5 +159,39 @@ public struct ProposalDiff: Equatable, Sendable {
     var moves: [Int: (from: Int, to: Int)] = [:]
     for line in left where !standing.contains(line.change) { moves[line.change] = (line.from + 1, line.to + 1) }
     return moves
+  }
+}
+
+// A line in the shared vectors' English. The app words a line itself, so its compiler does not see this one.
+extension ProposalDiff.Field {
+  package func english(in units: GymUnits) -> (label: String, sides: ProposalDiff.Sides<String>) {
+    let ordinal = { (place: Int) in
+      "\(place)" + ((11...13).contains(place % 100) ? "th" : [1: "st", 2: "nd", 3: "rd"][place % 10] ?? "th")
+    }
+    let reps = { (reps: Int?) in reps.map(String.init) ?? "Max" }
+    let load = { (kg: Double, each: Bool) in Readout.weight(kg, units: units) + " " + units.rawValue + (each ? " each" : "") }
+    let set = { (set: SetTarget, each: Bool) in
+      set.weightKg.map { reps(set.reps) + " × " + load($0, each) } ?? reps(set.reps) + (set.reps == 1 ? " rep" : " reps")
+    }
+
+    switch self {
+    case .name(let names): return ("Name", names)
+    case .order(let places): return ("Order", places.map(ordinal))
+    case .sets(let counts): return ("Sets", counts.map(String.init))
+    case .reps(let targets): return ("Reps", targets.map(reps))
+    case .load(let loads, let each): return ("Load", loads.map { $0.map { load($0, each) } ?? "Last time" })
+    case .target(let targets, let each):
+      return ("Target", targets.map { sets in
+        guard let first = sets.first else { return "None" }
+        guard SetTarget.straight(sets) else { return sets.map { set($0, each) }.joined(separator: ", ") }
+        return "\(sets.count) × " + reps(first.reps) + (first.weightKg.map { " at " + load($0, each) } ?? "")
+      })
+    case .set(let number, let targets, let each): return ("Set \(number)", targets.map { set($0, each) })
+    case .rest(let rests):
+      return ("Rest", rests.map { seconds in
+        guard let seconds else { return "Default" }
+        return seconds >= 120 && seconds % 60 == 0 ? "\(seconds / 60) min" : "\(seconds) s"
+      })
+    }
   }
 }
