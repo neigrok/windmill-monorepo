@@ -164,7 +164,7 @@ vendor credentials, the optional features' switches — is read by `deploy.yml`'
 `env:` but missing from the list is never written and is unsettable from GitHub. Add a key in both
 places, and describe it in `deploy/.env.example`.
 
-A key that holds an address or names accounts — `ACME_EMAIL`, `WINDMILL_OWNER_EMAILS` — is a secret. The repository is public, so its run logs are, and a
+A key that holds an address or names accounts — `ACME_EMAIL`, `WINDMILL_OWNER_EMAILS`, `WINDMILL_REVIEWER_EMAIL` — is a secret. The repository is public, so its run logs are, and a
 step's log prints every variable it reads in clear text. `test/deploy/deploy_production_test.py` fails a workflow that
 reads such a key from `vars`.
 

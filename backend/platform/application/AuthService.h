@@ -46,14 +46,15 @@ struct LiveSession {
 class AuthService {
 public:
   AuthService(AuthRepository& repo, EmailSender& email, TokenGenerator& tokens, Clock& clock,
-              AccountFootprint& footprint, std::string appBaseUrl);
+              AccountFootprint& footprint, std::string appBaseUrl,
+              std::optional<ReviewerSignIn> reviewer = std::nullopt);
 
   enum class RequestResult { sent, invalidEmail, rateLimited, unreachable };
 
   // `forkDescription` arrives already rendered. Only the send is deferred; `done` fires exactly
   // once and may fire on the sender's loop thread. An unreachable send still leaves the row
   // inserted, so both credentials stay usable. `door` == "app" mails the code, anything else the
-  // link.
+  // link. The reviewer's address is sent nothing and answers `sent`, its row holding the reviewer's code.
   void requestLink(const std::string& rawEmail, const std::string& forkSource,
                    const std::optional<ForkDescription>& forkDescription, const std::string& door,
                    std::function<void(RequestResult)> done);
@@ -215,6 +216,7 @@ private:
   Clock& clock_;
   AccountFootprint& footprint_;
   std::string appBaseUrl_;
+  std::optional<ReviewerSignIn> reviewer_;
 };
 
 }

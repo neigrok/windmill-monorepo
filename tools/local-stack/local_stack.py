@@ -50,6 +50,8 @@ SHELLS = ROOT / "services/roadmap/tests/api/web"
 ERROR_LINE = re.compile(r"\b(ERROR|FATAL|panicked)\b(?!.*DrClassMap\.h)")
 # The code every suite types to sign in, in place of the one the server mailed.
 SIGN_IN_CODE = "482913"
+# The address the server mails nothing and lets in by that code every time (backend/AUTH.md, The reviewer's account).
+REVIEWER = "reviewer@example.com"
 
 
 def status(port, path):
@@ -268,6 +270,7 @@ class LocalStack:
             "PATH": os.environ["PATH"], "TZ": "UTC", "DATABASE_URL": database, "WINDMILL_HOST": "127.0.0.1",
             "PORT": str(self.ports["server"]), "WINDMILL_INTERNAL_ADDRESS": self.address("server-internal"),
             "WINDMILL_APP_URL": self.origin, "WINDMILL_API_URL": self.origin, "WINDMILL_OWNER_EMAILS": ",".join(owners),
+            "WINDMILL_REVIEWER_EMAIL": REVIEWER, "WINDMILL_REVIEWER_CODE": SIGN_IN_CODE,
             "RESEND_BASE_URL": "http://" + self.address("mail"), "RESEND_API_KEY": "local-fixture",
             "RESEND_FROM": "Windmill <local@example.test>", **passes, **products},
             "server", ROOT / "backend")
