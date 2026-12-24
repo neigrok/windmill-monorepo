@@ -1,7 +1,7 @@
 // @ts-check
 
 import { ActDecision, ActPlan, ScopedPlan } from '../../../platform/domain-kit/acts.js';
-import { between, compareMembers, dropKey, isOrderKey } from '../../../platform/domain-kit/core/fracindex.js';
+import { between, isOrderKey } from '../../../platform/domain-kit/core/fracindex.js';
 import { compareText, jcs, utf8 } from '../../../platform/domain-kit/core/jcs.js';
 import { latticeOf } from '../../../platform/domain-kit/core/records.js';
 import { EntityType, Fields, Id } from '../../../platform/domain-kit/entities.js';
@@ -11,7 +11,7 @@ import { Check, Valid } from '../../../platform/domain-kit/validation.js';
 import { Path, Violation, precondition } from '../../../platform/domain-kit/values.js';
 import { components, FollowGraph } from './graph.js';
 import { StepMark, StepMarkValue } from './progress.js';
-import { LandingNote, RoadmapTree } from './records.js';
+import { DropList, LandingNote, RoadmapTree } from './records.js';
 import { HeldRecord, Restore, RoadmapChecks, RoadmapLimits, RoadmapRefusals, RoadmapScopes, RoadmapSpecs, full, gone, restoring, writeIn } from './roadmapRules.js';
 
 /** @typedef {import('../../../platform/domain-kit/time.js').Moment} Moment */
@@ -527,7 +527,7 @@ export class ChangeStep {
 }
 
 // §5 Reorder: the step lands below the sibling above it among its trunk parent's steps, which the layout names.
-// A drop in place writes nothing.
+// A drop where the step is already drawn writes nothing.
 export class MoveStep {
   /**
    * @param {string} tree
@@ -539,33 +539,25 @@ export class MoveStep {
     this.tree = tree;
     this.step = step;
     this.below = below;
-    this.siblings = siblings.filter((id) => id !== step);
+    this.siblings = siblings;
     this.refusals = RoadmapRefusals;
     Object.freeze(this);
   }
 
   /** @param {ActReader} read */
   load(read) {
-    return read.inScope(RoadmapScopes.tree(this.tree), (tree) => {
-      const steps = tree.repository(RoadmapStep);
-      const members = this.siblings.flatMap((id) => {
-        const ord = steps.find(new Id(id, RoadmapStep), 'drawn')?.ord ?? null;
-        return ord !== null && isOrderKey(ord) ? [{ id, key: ord }] : [];
-      });
-      return { ...readStep(this.tree, tree, this.step), members };
-    });
+    return read.inScope(RoadmapScopes.tree(this.tree), (tree) => ({
+      ...readStep(this.tree, tree, this.step), list: new DropList(tree.repository(RoadmapStep), this.step, this.siblings),
+    }));
   }
 
-  /** @param {ReturnType<typeof readStep> & { members: { id: string, key: string }[] }} loaded */
-  decide({ held, note, moment, members }) {
+  /** @param {ReturnType<typeof readStep> & { list: DropList }} loaded */
+  decide({ held, note, moment, list }) {
     if (!held.known) return gone(RoadmapStep.type, this.step);
-    if (this.below !== null && !members.some((member) => member.id === this.below)) return gone(RoadmapStep.type, this.below);
-    const step = held.value;
-    const own = step.ord !== null && isOrderKey(step.ord) ? { id: this.step, key: step.ord } : null;
-    const above = own === null ? null : members.filter((member) => compareMembers(member, own) < 0).sort(compareMembers).at(-1)?.id ?? null;
-    if (own !== null && above === this.below) return ActDecision.unchanged(null);
-    const ord = dropKey({ stored: members, drawn: members, moved: this.step, above: this.below });
-    return revived(this.tree, held, new Valid(step.with({ ord }), moment, ['ord']), note);
+    if (this.below !== null && !list.has(this.below)) return gone(RoadmapStep.type, this.below);
+    if (list.standsBelow(this.below)) return ActDecision.unchanged(null);
+
+    return revived(this.tree, held, new Valid(held.value.with({ ord: list.keyBelow(this.below) }), moment, ['ord']), note);
   }
 }
 
