@@ -56,9 +56,9 @@ was passed on can be told to nobody any more: its client sees the connection end
 | the exchanges under way | 128 MiB, one address's at most 32: many people share a client's address |
 | what an exchange counts | its body's length and 160 KiB |
 | exchanges of one address | 256, a quarter of the connections |
-| connections | 1 024, the library's |
-| a request's head | 16 KiB read without its end, then `431` |
-| what the kernel holds of a connection | 16 KiB each way, which Linux doubles |
+| connections | 1 024, twice the library's: an exchange and a head are small here |
+| a request's head | 16 KiB read without its end, or 100 lines, then `431` |
+| what the kernel holds of a connection | 32 KiB each way, in compose |
 | descriptors | 4 096, in compose: one for a connection, and two more while a list is asked for |
 
 **An exchange asks for its room once,** before its body is read, and gives it back with the last byte of its answer.
@@ -72,10 +72,11 @@ small calls under way at once, or 28 with bodies of 1 MB. Five addresses at thei
 edge keeps a slow body from getting this far: it sends a request on once it has all of it.
 
 **The kernel's buffers count in the container's memory too.** Left to itself Linux lets a connection's grow to megabytes,
-and an answer that nobody reads fills two of them, the one it comes in by and the one it leaves by. So `sockets.rs` makes
-every connection of the gateway's with 16 KiB each way. That has a price: side by side, an answer of 16 MB takes 0.17 s with
-them and 0.05 s with what Linux gives. And it stays that small only while the edge, the gateway and the services share a
-host, since a connection carries no more than its buffer at each round trip.
+and an answer that nobody reads fills two of them, the one it comes in by and the one it leaves by. So compose gives every
+connection of the container 32 KiB each way (`sysctls`). That is right only while the edge, the gateway and the services are
+on one host, since a connection carries no more than its buffer at each round trip: there an agent has an answer of 16 MB
+whole in 0.04 to 0.16 s, as the container's test measured it on a Mac. With a round trip of 5 ms it would take 4.9 s, and
+0.45 s with the buffers Linux gives.
 
 **The services' lists are read whole,** and it is they that take the 160 KiB:
 
@@ -96,15 +97,20 @@ Reaching the container's `mem_limit` kills the process. The most it can take is 
 |---|---|
 | at rest | 12 |
 | the exchanges | 128 |
-| 1 024 connections, 64 KiB each: a head, and what the kernel holds of it | 64 |
-| **the most** | **204** |
+| 1 024 connections, 80 KiB each: a head as read, 32, and as parsed, 16, and what the kernel holds of an answer, 32 | 80 |
+| **the most** | **220** |
 | `mem_limit` | 256 |
 
 `backend/test/deploy/deploy_production_test.py` holds the sum to the sources and to compose, and
-`backend/test/deploy/product_compose_test.py` meets it in the container: 800 answers of 16 MB that nobody reads beside 160
-heads that never end, then as many calls of 1 MB as there is room for, while another agent is answered. On 2026-12-25 the
-container held 143 MiB at most, the kernel's buffers among them. An agent that reads its answer had those 16 MB whole in
-0.06 s.
+`backend/test/deploy/product_compose_test.py` meets it in the container, each call with as long a head as is read, in 99
+lines, while another agent is answered. The most it held in some runs of each on 2026-12-25, in MiB:
+
+| Under way | |
+|---|---|
+| 800 answers of 16 MB that nobody reads, beside 160 heads that never end | 159, some 63 of them the kernel's |
+| the same with no bound on the relay's own buffer, which the test does not let pass | 192 |
+| the same with the kernel's buffers as Linux has them | killed |
+| then as many calls of a tool with a name of 1 MB as there is room for | 198: the allocator keeps what the first round's heads took |
 
 The library's `Connections` comes with an engine to stop. The gateway has no work for one, so its engine is one thread
 that sleeps.

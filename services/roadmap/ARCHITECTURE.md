@@ -434,6 +434,9 @@ under it are `service_process`'s. This crate is what roadmap adds.
 
 - **Config** (`config.rs`): the environment read once: the shell's `Settings`, and `WINDMILL_WEB_ROOT`.
   The variables are in [RUNBOOK.md](RUNBOOK.md), and what production sets them to in its "Memory".
+- **Connections:** the container bounds what the kernel holds of each to 64 KiB each way, so that the service's memory is a
+  sum ([RUNBOOK.md](RUNBOOK.md#memory)). That is safe because both ends of each are on one host, Sentry's short reports
+  aside: over a longer way a connection carries no more than its buffer at each round trip.
 - **Service** (`service.rs`): `Service::start` reads as a list of what roadmap is: its web root, its binding and its
   schema's `MIGRATOR` given to `Host::start`, then the sign-up fork doors, the apps' routes, the pages, the tools
   (`internal/mcp.rs`), `TOOLS_AT_ONCE` (2) of their calls together, and the listing worker, each composed from what the host

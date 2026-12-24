@@ -1530,7 +1530,7 @@ gives to `EngineThreads::run`.
     client is known and each IPv6 /64 is a client of its own, 65 536 of them in one /48:
     - It reads a whole head before it connects. Otherwise `Connections::OPEN` slow heads take every connection
       for `Connections::IDLE`.
-    - It limits how many connections one network has, or takes a whole body in before it connects. Otherwise 64
+    - It limits how many connections one network has, or takes a whole body in before it connects. Otherwise 32
       addresses with no session, each with 16 slow bodies, take every connection for `REQUEST_TIMEOUT`.
 - **Push** (§6.2). It reads `serverNow` once and admits each intent in turn, each in its own
   transaction.
@@ -2297,10 +2297,10 @@ resources. Each is a constant in `sync_core::limits` or on the type it bounds, a
 | `Allowance::CLIENT_EXCHANGES` | 16 for an account or an address: eight devices, each with a push and a pull | the door answers `503 unavailable` |
 | `Allowance::CLIENT_HELD` | `SCOPED_RESPONSE_MAX_BYTES`, 68 MiB of bodies and answers for an account or an address beside one exchange, which is served alone whatever its length. It is the longest answer engine.md bounds: a scoped push's, which stands alone in its batch, or a pull's of 64 pages with 64 KiB for what each has beside its rows | the door answers `503 unavailable` until some of it is written |
 | What the doors hold, and a room beside them | the service gives it, from its container's memory; 256 MiB for both is a reasoned start | the door answers `503 unavailable` |
-| `Connections::OPEN` | 1 024 | the next connection is closed as it is accepted |
+| `Connections::OPEN` | 512, unless a listener has another bound: not a guess, but what a service's sum of memory carries beside its rooms and its workers | the next connection is closed as it is accepted |
 | `Connections::IDLE` | 150 s without a whole head, past the 2 minutes Caddy keeps an idle connection | the connection is dropped |
 | `REQUEST_TIMEOUT` | 60 s from a request's head to the last byte of its answer | the connection is dropped |
-| `Connections::HEAD_BYTES` / `HEAD_LINES` | 64 KiB read without a head's end, unless a listener has another bound / 1 024 header lines | a bare `431` |
+| `Connections::HEAD_BYTES` / `HEAD_LINES` | 64 KiB read without a head's end, unless a listener has another bound / 100 header lines, each of which takes over a hundred bytes once it is parsed | a bare `431` |
 | `Connections::STOP` | 5 s | what is under way is cut |
 | `LIVE_QUEUE_FRAMES` / `LIVE_QUEUE_BYTES` | 256 / 4 MiB per socket | the socket is closed |
 | `LIVE_REQUEST_BYTES` | 1 MiB of requests waiting their turn per socket; to leave 4 096 scopes and follow as many takes a third of it | the socket is closed |
@@ -2342,7 +2342,10 @@ stored results.
   half: `Allowance::CLIENT_HELD` each, for the answers engine.md bounds.
 - **A body as it grows.** Room is asked for what has just been read of it, so at most one body's growth is
   unheld for each exchange that reads.
-- **The connections' own buffers**, up to 128 KiB each while a head or a body is read.
+- **The connections.** Each takes up to 170 KiB beside its answer's share, as measured: a head of 64 KiB as read and
+  parsed, and 68 KiB that the kernel holds of an answer nobody reads. The kernel's part is that small only where the
+  deployment bounds it. A container's `tcp_rmem` and `tcp_wmem` do, for every connection it has; 64 KiB each way is no
+  slower between two containers of one host.
 
 A service leaves room for all three. Measured on Linux with 8 workers, 256 MiB for the doors and the probe's
 engine over PostgreSQL, the process's resident memory, before a client's turns and the check of each answer

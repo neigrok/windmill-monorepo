@@ -158,12 +158,15 @@ error enum of its own with a `From` into it.
     two that disagree are refused, and malformed ones refused as malformed. `rest.rs`: `RestRoute` answers and logs a
     route's answer once, a refusal as `{error, code}`.
 - **The internal listener** (`internal/`): `GET /health`, open, `{"status":"ready"}` while the database answers, else
-  `503`, and `/mcp`, judged by its caller's own bearer (below). It is served by the library's `Connections` as the public one
-  is, with twice as many connections, so that the gateway's never wait for a place: a request has a minute for its answer
-  whoever sends it, and a stop its 5 s. Every other door, the product's own among them, and every path no door has, stands behind `InternalSecret`, which
-  answers `401` before a door reads the request: an account put, erased, its footprint, its fence and the fence's release, and a credential revoked,
-  one file per route under `routes/`. `InternalDoor` names a door and logs its answer once; every failure answers
-  `{code, error}`, whose sentence never says what failed. A door takes its body as `Result<Bytes, BytesRejection>`, so one
+  `503`, and `/mcp`, judged by its caller's own bearer (below). It is served by the library's `Connections` as the
+  public one is, with two bounds of its own. It has twice as many connections, 1 024, so that none is closed for want of
+  a place: the gateway has 819 calls at most. And it reads 16 KiB of a head (`Listener::INTERNAL_HEAD`), since
+  those who ask send short ones, so each weighs less than a public one. A request has a minute for its answer whoever
+  sends it, and a stop its 5 s. Every other door, the product's own among them, and every path no door
+  has, stands behind `InternalSecret`, which answers `401` before a door reads the request: an account put, erased, its
+  footprint, its fence and the fence's release, and a credential revoked, one file per route under `routes/`.
+  `InternalDoor` names a door and logs its answer once; every failure answers `{code, error}`, whose sentence never says
+  what failed. A door takes its body as `Result<Bytes, BytesRejection>`, so one
   past `InternalDoor::BODY_BYTES` (2 MiB) is answered and logged as the rest are.
   - `mcp/`: `McpRoute` answers `POST /mcp`, which the agents' gateway sends on. `McpAdmission` reads the `Authorization`
     header alone, and admits a bearer that carries grants, never a session's. The body is read then, and its share becomes the

@@ -78,15 +78,17 @@ pub struct Connections {
 }
 
 impl Connections {
-    // Sixty-four clients with every exchange they may have.
-    pub const OPEN: usize = 1_024;
+    // As many as a service's sum of memory carries: thirty-two clients with every exchange they may have.
+    pub const OPEN: usize = 512;
 
     // Past the edge's two-minute idle keep-alive, so the edge closes first and no request meets a closing connection.
     pub const IDLE: Duration = Duration::from_secs(150);
 
     // How much is read without the end of a request's head, and of a body or an answer at once.
     pub const HEAD_BYTES: ByteCount = ByteCount::new(65_536);
-    pub const HEAD_LINES: usize = 1_024;
+
+    // A head's lines, each of which takes over a hundred bytes once it is parsed, however short it is.
+    pub const HEAD_LINES: usize = 100;
 
     pub const STOP: Duration = Duration::from_secs(5);
 
@@ -264,7 +266,7 @@ mod tests {
     #[test]
     fn connections_are_bounded_as_the_design_says_unless_a_listener_has_other_bounds() {
         let designed = ConnectionLimits::default()
-            .with_open(1_024)
+            .with_open(512)
             .with_head(ByteCount::new(65_536))
             .with_idle(Duration::from_secs(150))
             .with_exchange(Duration::from_secs(60))

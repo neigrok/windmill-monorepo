@@ -73,17 +73,19 @@ sum, in MiB:
 | at rest | 7 |
 | held by the doors (`JOURNAL_DOORS_HELD_MIB`) | 128 |
 | an answer each worker makes, 68 each, for 2 (`JOURNAL_ENGINE_CONNECTIONS`) | 136 |
-| buffers of 1 024 connections, 128 KiB each | 128 |
+| 512 public connections, 170 KiB each | 85 |
 | the page that Echoes compares with the account's newest 20 000 passages | 70 |
 | the list of echoes that is read, 5 000 at most (`EchoList::MOST_ECHOES`) and 4 older pages at a time | 23 |
 | lists that are sent and not yet taken (`EchoLists::HELD`) | 12 |
-| **the most** | **504** |
+| **the most** | **461** |
 | `mem_limit` | 512 |
 
-`backend/test/deploy/deploy_production_test.py` holds the table to the compose file and the library's limits. One page is
-compared at a time, whoever asks, and its passages are let go before the curator is asked, so its share is never there twice.
-One list is read at a time too, whoever asks: the next waits 10 s at most, then is told `503`, and so is an account whose lists
-fill its part of the room, 3 MiB and 4 lists.
+`backend/test/deploy/deploy_production_test.py` holds the table to the compose file and the library's limits. What a
+connection takes was measured in [roadmap's container](../roadmap/RUNBOOK.md#memory), as the container bounds what the
+kernel holds of it alike; journal has no tools, so its internal connections are a few. One page is compared at a time,
+whoever asks, and its passages are let go before the curator is asked, so its share is never there twice. One list is
+read at a time too, whoever asks: the next waits 10 s at most, then is told `503`, and so is an account whose lists fill
+its part of the room, 3 MiB and 4 lists.
 
 Measured on 2026-12-24 on a Mac by the process's physical footprint, with the settings deployed and an unoptimised build,
 each page compared with 20 000 passages of 384 numbers; the container was not measured yet:

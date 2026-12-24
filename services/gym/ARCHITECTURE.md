@@ -126,6 +126,9 @@ crate is what gym adds.
 - **Service** (`service.rs`): `Service::start` reads as a list of what gym is: its binding and schema given to
   `Host::start`, then the share routes and the tools, each composed from what the host lends. Two tools run at once
   (`TOOLS_AT_ONCE`), as each may load the whole log ([RUNBOOK.md](RUNBOOK.md#memory)).
+- **Connections:** the container bounds what the kernel holds of each to 64 KiB each way, so that the service's memory is a
+  sum ([RUNBOOK.md](RUNBOOK.md#memory)). That is safe because both ends of each are on one host, Sentry's short reports
+  aside: over a longer way a connection carries no more than its buffer at each round trip.
 - **The engine's writes** (`engine_writes.rs`): `EngineWrites` is the actions' `Writes`: one call of the engine, on a turn of
   its account's share of the threads. The share routes hold one and the tools another, each with its own share.
 - **The share routes** (`public/routes/`): one file a route. The shell's `AppAdmission` tells whose request it is; a route a
