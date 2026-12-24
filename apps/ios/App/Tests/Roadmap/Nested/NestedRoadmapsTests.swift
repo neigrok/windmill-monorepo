@@ -439,7 +439,8 @@ import Synchronization
     let holds = { (room: RoadmapModel) -> Bool in
       !room.views.isEmpty && room.views.allSatisfy { key, view in
         let held = try? runner.read(key.scope) { scope in
-          RecordsView.Snapshot(records: try scope.records(in: .drawn).filter { $0.type == key.type }, firstPullComplete: try scope.firstPullComplete())
+          RecordsView.Snapshot(seat: RecordsView.Seat(replica: scope.replica, isAnonymous: scope.isAnonymous),
+                               records: try scope.records(in: .drawn).filter { $0.type == key.type }, firstPullComplete: try scope.firstPullComplete())
         }
         return held.map { view.state == .loaded($0) } ?? false
       }

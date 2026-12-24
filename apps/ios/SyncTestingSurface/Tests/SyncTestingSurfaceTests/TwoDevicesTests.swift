@@ -34,6 +34,12 @@ struct TwoDevicesTests {
     try device.drawn(probe, "card").map { $0.values["title"] }
   }
 
+  // What a loaded view of the device's own seat shows.
+  static func loaded(_ records: [Record], firstPullComplete: Bool = true, on device: SteppedEngine) throws -> RecordsView.State {
+    let seat = try device.replica.commit(probe) { (nil as Gesture?, RecordsView.Seat(replica: $0.replica, isAnonymous: $0.isAnonymous)) }.value
+    return .loaded(RecordsView.Snapshot(seat: seat, records: records, firstPullComplete: firstPullComplete))
+  }
+
   @Test func eachDeviceSeesTheOthersWorkAfterSync() throws {
     let phone = try Self.phone()
     let tablet = phone.device()
@@ -56,7 +62,7 @@ struct TwoDevicesTests {
     let laps = try phone.records(Self.probe, "lap", where: "runId", is: "run00000001")
     #expect(laps.state == .loading)
     await phone.settleViews()
-    #expect(laps.state == .loaded(RecordsView.Snapshot(records: [], firstPullComplete: false)))
+    #expect(try laps.state == Self.loaded([], firstPullComplete: false, on: phone))
     try Self.commit(Gesture(changes: [
       .create("run", id: .given("run00000001"), ["startedAt": 1]), .create("run", id: .given("run00000002"), ["startedAt": 1]),
       .create("lap", id: .given("lap0000000b"), ["runId": "run00000001", "weight": 2]),
@@ -68,7 +74,7 @@ struct TwoDevicesTests {
     let listed = try phone.drawn(Self.probe, "lap", where: "runId", is: "run00000001")
     #expect(listed.map(\.id) == ["lap0000000a", "lap0000000b"])
     #expect(try phone.stored(Self.probe, "lap", where: "runId", is: "run00000001") == listed)
-    #expect(laps.state == .loaded(RecordsView.Snapshot(records: listed, firstPullComplete: true)))
+    #expect(try laps.state == Self.loaded(listed, on: phone))
     #expect(throws: CommitFailure.malformed("lap.weight is not a top-level ref field")) {
       try phone.records(Self.probe, "lap", where: "weight", is: "run00000001")
     }
@@ -86,7 +92,7 @@ struct TwoDevicesTests {
     await phone.settleViews()
     let listed = try phone.replica.read(Self.probe) { try $0.records("card", in: .drawn) }
     let rows = phone.server.rows(Self.probe, of: "acct-1")
-    #expect(every.state == .loaded(RecordsView.Snapshot(records: listed, firstPullComplete: true)))
+    #expect(try every.state == Self.loaded(listed, on: phone))
     #expect(listed.map(\.isVisible) == [true, false])
     #expect(listed.map(\.life) == [Life(.alive, created.stamp), Life(.dead, held.stamp)])
     #expect(listed.map(\.stamps) == rows.map { $0.lattice.fields.mapValues(\.stamp) })
