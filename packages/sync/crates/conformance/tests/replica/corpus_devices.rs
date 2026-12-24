@@ -1,17 +1,25 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use sync_conformance::corpus::Corpus;
 use sync_conformance::probe::{CONTRACT, load_registry};
 use sync_conformance::replica::memory_store::MemoryStore;
 use sync_core::declarations::registry::Registry;
-use sync_core::id::ReplicaId;
+use sync_core::id::{GestureId, RecordId, ReplicaId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_replica::errors::DeviceError;
+use sync_replica::model::cancellation_receipt::CancellationReceipt;
+use sync_replica::model::confirmed_row::ConfirmedRow;
+use sync_replica::model::cursor_rec::CursorRec;
 use sync_replica::model::device::Device;
+use sync_replica::model::inverse_request::InverseRequest;
+use sync_replica::model::outbox_entry::{LocalId, OutboxEntry};
+use sync_replica::model::replica_tables::ReplicaTables;
+use sync_replica::model::reversible_act::ReversibleAct;
+use sync_replica::model::scope_records::{KnownScope, SpentId};
 use sync_replica::store::batch::Batch;
-use sync_replica::store::key::Handle;
+use sync_replica::store::key::{Handle, Key, RowSet};
 use sync_replica::store::slice::Slice;
 
 // One device a corpus vector starts from or expects, named by where it stands.
@@ -27,7 +35,7 @@ impl CorpusDevice {
         &self.place
     }
 
-    // The device as the corpus's README orders and trims it: replicas by id, records by type and id, no empty part.
+    // The device as the corpus's README orders and trims it: replicas by id, records by type and id, Undo records by theirs, no empty part.
     pub fn canonical(&self) -> Canonical {
         let object = |members: BTreeMap<Box<str>, Json>| Json::Object(Object::new(members));
         let members = |part: &Json| -> BTreeMap<Box<str>, Json> {
@@ -75,6 +83,21 @@ impl CorpusDevice {
                 parts.insert("staging".into(), object(sets));
             }
 
+            let undo_tables = [
+                ("journal", "actId"),
+                ("inverses", "requestId"),
+                ("cancellations", "inverseActId"),
+            ];
+            for (table, id) in undo_tables {
+                let Some(records) = parts.get(table).filter(|_| self.starts) else {
+                    continue;
+                };
+                let mut records = records.as_array().unwrap().to_vec();
+                records
+                    .sort_by_key(|record| record.get(id).and_then(Json::as_str).map(String::from));
+                parts.insert(table.into(), Json::Array(records.into()));
+            }
+
             parts.retain(|_, part| holds_something(part));
             replicas.push(object(parts));
         }
@@ -108,6 +131,112 @@ impl CorpusDevice {
 
         let handle = |id: &str| Handle::new(&ReplicaId::new(id).unwrap());
         replicas.into_iter().map(|(id, replica)| (handle(id), replica)).collect()
+    }
+
+    // The keys of the bodies a seeded store keeps as the device gives them, their types reading none of them.
+    pub fn unread(&self, registry: &Registry) -> BTreeSet<Key> {
+        let device = Device::decode(&self.device, registry).unwrap();
+        let unread = device.replicas().iter().flat_map(ReplicaTables::unread);
+        unread.map(|kept| kept.body().key().clone()).collect()
+    }
+
+    // Each replica as `replicas` gives it, less the records a seeded store keeps unread: a walk of search keys passes over those.
+    pub fn read_replicas(&self, registry: &Registry) -> Vec<(Handle, Json)> {
+        let unread = self.unread(registry);
+        let object = |members: BTreeMap<Box<str>, Json>| Json::Object(Object::new(members));
+        let members = |part: &Json| -> BTreeMap<Box<str>, Json> {
+            part.as_object().unwrap().members().iter().cloned().collect()
+        };
+        let text = |record: &Json, member: &str| -> String {
+            record.get(member).and_then(Json::as_str).unwrap().to_string()
+        };
+        let read = |records: &Json, key: &dyn Fn(&Json) -> Key| {
+            let records = records.as_array().unwrap().iter();
+            let read = records.filter(|record| !unread.contains(&key(record)));
+            Json::Array(read.cloned().collect())
+        };
+
+        let replicas = self.replicas().into_iter().map(|(handle, replica)| {
+            let mut parts = members(replica);
+            let scope = |scope: &str| ScopeRef::new(scope).unwrap();
+            let id = |record: &Json| RecordId::new(record.get("id").unwrap()).unwrap();
+            let gesture = |record: &Json, member: &str| GestureId::new(&text(record, member));
+
+            // A scope's rows, staged or not, and its spent ids are told apart by their type and id.
+            let rows = |scope_text: &str, generation: u64, rows: &Json| {
+                let row_set = RowSet::new(handle.clone(), scope(scope_text), generation);
+                read(rows, &|row| {
+                    ConfirmedRow::key(&row_set, &text(row, "t"), &id(row))
+                })
+            };
+            if let Some(confirmed) = parts.get("confirmed") {
+                let mut scopes = members(confirmed);
+                scopes.iter_mut().for_each(|(scope, set)| *set = rows(scope, 0, set));
+                parts.insert("confirmed".into(), object(scopes));
+            }
+            if let Some(staging) = parts.get("staging") {
+                let mut scopes = members(staging);
+                for (scope, set) in &mut scopes {
+                    let mut staged = members(set);
+                    let read = rows(scope, 1, &staged["rows"]);
+                    staged.insert("rows".into(), read);
+                    *set = object(staged);
+                }
+                parts.insert("staging".into(), object(scopes));
+            }
+            if let Some(spent) = parts.get("spentIds") {
+                let mut scopes = members(spent);
+                for (scope_text, ids) in &mut scopes {
+                    *ids = read(ids, &|spent| {
+                        SpentId::key(&handle, &scope(scope_text), &text(spent, "t"), &id(spent))
+                    });
+                }
+                parts.insert("spentIds".into(), object(scopes));
+            }
+
+            // A cursor's record and a known scope stand alone under their scope.
+            if let Some(cursors) = parts.get("cursors") {
+                let mut scopes = members(cursors);
+                scopes.retain(|name, _| !unread.contains(&CursorRec::key(&handle, &scope(name))));
+                parts.insert("cursors".into(), object(scopes));
+            }
+            if let Some(known) = parts.get("known") {
+                let mut scopes = members(known);
+                scopes.retain(|name, _| !unread.contains(&KnownScope::key(&handle, &scope(name))));
+                parts.insert("known".into(), object(scopes));
+            }
+
+            // An entry and an Undo record are told apart by the id their gesture gave them.
+            if let Some(outbox) = parts.get("outbox") {
+                let entries = read(outbox, &|entry| {
+                    let local_id = LocalId::parse(&text(entry, "localId")).unwrap();
+                    let [_, writing] = OutboxEntry::keys(&handle, &local_id);
+                    writing
+                });
+                parts.insert("outbox".into(), entries);
+            }
+            if let Some(journal) = parts.get("journal") {
+                let acts = read(journal, &|act| {
+                    ReversibleAct::key(&handle, &gesture(act, "actId"))
+                });
+                parts.insert("journal".into(), acts);
+            }
+            if let Some(inverses) = parts.get("inverses") {
+                let requests = read(inverses, &|request| {
+                    InverseRequest::key(&handle, &gesture(request, "requestId"))
+                });
+                parts.insert("inverses".into(), requests);
+            }
+            if let Some(cancellations) = parts.get("cancellations") {
+                let receipts = read(cancellations, &|receipt| {
+                    CancellationReceipt::key(&handle, &gesture(receipt, "inverseActId"))
+                });
+                parts.insert("cancellations".into(), receipts);
+            }
+
+            (handle, object(parts))
+        });
+        replicas.collect()
     }
 
     // A memory store seeded with the device through its entities and one batch.

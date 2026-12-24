@@ -54,6 +54,10 @@ pub enum BodyFault {
     HalfAlone {
         half: &'static str,
     },
+    // A record whose `version` is not the one this build reads.
+    Version {
+        read: u64,
+    },
 }
 
 // A stored body that does not decode: its table, whose holder says what follows, and why. It carries nothing of the body.
@@ -70,6 +74,27 @@ impl BodyError {
 
     pub fn record(table: Table, error: RecordError) -> Self {
         Self::new(table, BodyFault::Record(error))
+    }
+
+    // The fault of a body that was never read, its key being one its table does not write.
+    pub fn key_fault(&self) -> Option<&KeyError> {
+        match &self.fault {
+            BodyFault::Key(error) => Some(error),
+            BodyFault::Json(_)
+            | BodyFault::NotAnObject { .. }
+            | BodyFault::UnknownMember { .. }
+            | BodyFault::Missing { .. }
+            | BodyFault::NotA { .. }
+            | BodyFault::Record(_)
+            | BodyFault::HalfAlone { .. }
+            | BodyFault::Version { .. } => None,
+        }
+    }
+
+    // A union whose `kind` names none of the variants its type has.
+    pub fn kind(table: Table, expected: &'static str) -> Self {
+        let member = "kind";
+        Self::new(table, BodyFault::NotA { member, expected })
     }
 
     pub fn table(&self) -> Table {
@@ -113,6 +138,12 @@ impl fmt::Display for BodyError {
                     "a {table} body is an entry's {half} without its other half"
                 )
             }
+            BodyFault::Version { read } => {
+                write!(
+                    formatter,
+                    "a {table} body is not of version {read}, the one this build reads"
+                )
+            }
         }
     }
 }
@@ -132,7 +163,6 @@ pub enum DeviceError {
         place: Box<str>,
         expected: &'static str,
     },
-    Body(BodyError),
     // The law names the active replica by its state: the bound one, or else the anon one.
     Active {
         named: Box<str>,
@@ -144,12 +174,9 @@ pub enum DeviceError {
         stated: Box<str>,
         summed: Box<str>,
     },
+    // A cursor's record names its scope's row sets: rows beside none, or staged beside one its type does not read, belong to nothing.
     RowsWithoutCursor {
         scope: Box<str>,
-    },
-    // The journal, the inverse requests and the cancellations arrive with a change of their own.
-    UndoTable {
-        part: &'static str,
     },
 }
 
@@ -166,7 +193,6 @@ impl fmt::Display for DeviceError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Shape { place, expected } => write!(formatter, "{place} is not {expected}"),
-            Self::Body(error) => write!(formatter, "{error}"),
             Self::Active { named, by_state } => write!(
                 formatter,
                 "the device names {named} active, and by its replicas' states it is {by_state:?}"
@@ -180,22 +206,10 @@ impl fmt::Display for DeviceError {
                 "the digest of {scope} is stated as {stated}, and its rows sum to {summed}"
             ),
             Self::RowsWithoutCursor { scope } => {
-                write!(formatter, "{scope} holds rows and no cursor record")
-            }
-            Self::UndoTable { part } => {
-                write!(
-                    formatter,
-                    "the device holds `{part}`, which this model does not read yet"
-                )
+                write!(formatter, "{scope} holds rows that no cursor record names")
             }
         }
     }
 }
 
 impl Error for DeviceError {}
-
-impl From<BodyError> for DeviceError {
-    fn from(error: BodyError) -> Self {
-        Self::Body(error)
-    }
-}

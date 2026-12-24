@@ -1,0 +1,557 @@
+use sync_core::id::{GestureId, ScopeRef};
+use sync_core::jcs::Canonical;
+use sync_core::json::{Json, ObjectBuilder};
+
+use crate::errors::BodyError;
+use crate::model::outbox_entry::LocalId;
+use crate::model::undo::{
+    EvidenceSelection, KeptRecord, RecordAbsent, RecordAddress, Target, Values, VersionReference,
+};
+use crate::store::batch::{Stored, StoredRecord};
+use crate::store::body::{Body, Members};
+use crate::store::key::{Handle, Key, KeyPart, SearchKey, Table};
+
+// How far a request or one of its slots has come: reserved, bound to what it sends, or answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InverseState {
+    Waiting,
+    Materialized,
+    Settled,
+}
+
+impl InverseState {
+    pub const ALL: [Self; 3] = [Self::Waiting, Self::Materialized, Self::Settled];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Waiting => "waiting",
+            Self::Materialized => "materialized",
+            Self::Settled => "settled",
+        }
+    }
+
+    pub fn decode(members: &Members<'_>) -> Result<Self, BodyError> {
+        let state = members.text("state")?;
+        let state = Self::ALL.into_iter().find(|known| known.name() == state);
+        state.ok_or_else(|| members.not_a("state", "waiting, materialized or settled"))
+    }
+}
+
+// One operation of a restore as an Undo or a Redo plans it, before its slot is bound to what the server must still hold.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RestoreOperation {
+    Field {
+        target: Target,
+        before: Json,
+        reference: Option<VersionReference>,
+        // For a life it brings back: the record its preimage read, which the projection draws.
+        record: Option<Box<KeptRecord>>,
+    },
+    CreatedRecord {
+        record: RecordAddress,
+    },
+    CreateRecord {
+        record: RecordAddress,
+        values: Values,
+        reference: RecordAbsent,
+    },
+}
+
+impl RestoreOperation {
+    pub fn decode(operation: &Json) -> Result<Self, BodyError> {
+        let table = Table::InverseRequest;
+        let members = |names: &[&str]| Members::new(table, "an operation", operation, names);
+
+        match operation.get("kind").and_then(Json::as_str) {
+            Some("field") => {
+                let members = members(&["kind", "target", "before", "reference", "record"])?;
+                let reference = match members.get("reference") {
+                    Some(reference) => Some(VersionReference::decode(table, reference)?),
+                    None => None,
+                };
+                let record = match members.get("record") {
+                    Some(record) => Some(Box::new(KeptRecord::decode(table, record)?)),
+                    None => None,
+                };
+
+                Ok(Self::Field {
+                    target: Target::decode(table, members.required("target")?)?,
+                    before: members.required("before")?.clone(),
+                    reference,
+                    record,
+                })
+            }
+            Some("createdRecord") => {
+                let members = members(&["kind", "record"])?;
+                let record = RecordAddress::decode(table, members.required("record")?)?;
+
+                Ok(Self::CreatedRecord { record })
+            }
+            Some("createRecord") => {
+                let members = members(&["kind", "record", "values", "reference"])?;
+
+                Ok(Self::CreateRecord {
+                    record: RecordAddress::decode(table, members.required("record")?)?,
+                    values: Values::decode(table, members.required("values")?)?,
+                    reference: RecordAbsent::decode(table, members.required("reference")?)?,
+                })
+            }
+            Some(_) | None => Err(BodyError::kind(
+                table,
+                "field, createdRecord or createRecord",
+            )),
+        }
+    }
+
+    pub fn to_json(&self) -> Json {
+        match self {
+            Self::Field {
+                target,
+                before,
+                reference,
+                record,
+            } => {
+                let mut operation = ObjectBuilder::new()
+                    .str("kind", "field")
+                    .json("target", target.to_json())
+                    .json("before", before.clone());
+                if let Some(reference) = reference {
+                    operation = operation.json("reference", reference.to_json());
+                }
+                if let Some(record) = record {
+                    operation = operation.json("record", record.to_json());
+                }
+                operation.object()
+            }
+            Self::CreatedRecord { record } => ObjectBuilder::new()
+                .str("kind", "createdRecord")
+                .json("record", record.to_json())
+                .object(),
+            Self::CreateRecord {
+                record,
+                values,
+                reference,
+            } => ObjectBuilder::new()
+                .str("kind", "createRecord")
+                .json("record", record.to_json())
+                .json("values", values.to_json())
+                .json("reference", reference.to_json())
+                .object(),
+        }
+    }
+}
+
+// What an inverse slot runs: a restore of its operations, a product's inverse command, or nothing once the slot settled.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SlotRecipe {
+    Restore {
+        command: Box<str>,
+        operations: Vec<RestoreOperation>,
+    },
+    Command {
+        command: Box<str>,
+        input: Json,
+        evidence: EvidenceSelection,
+    },
+    Withdrawn {
+        command: Box<str>,
+    },
+}
+
+impl SlotRecipe {
+    pub fn decode(recipe: &Json) -> Result<Self, BodyError> {
+        let table = Table::InverseRequest;
+        let members = |names: &[&str]| Members::new(table, "a slot's recipe", recipe, names);
+
+        match recipe.get("kind").and_then(Json::as_str) {
+            Some("restore") => {
+                let members = members(&["kind", "command", "operations"])?;
+                let operations = members.items("operations")?.iter().map(RestoreOperation::decode);
+
+                Ok(Self::Restore {
+                    command: members.text("command")?.into(),
+                    operations: operations.collect::<Result<Vec<RestoreOperation>, BodyError>>()?,
+                })
+            }
+            Some("command") => {
+                let members = members(&["kind", "command", "input", "evidence"])?;
+
+                Ok(Self::Command {
+                    command: members.text("command")?.into(),
+                    input: members.required("input")?.clone(),
+                    evidence: EvidenceSelection::decode(table, members.required("evidence")?)?,
+                })
+            }
+            Some("withdrawn") => {
+                let members = members(&["kind", "command"])?;
+                let command = members.text("command")?.into();
+
+                Ok(Self::Withdrawn { command })
+            }
+            Some(_) | None => Err(BodyError::kind(table, "restore, command or withdrawn")),
+        }
+    }
+
+    pub fn to_json(&self) -> Json {
+        match self {
+            Self::Restore {
+                command,
+                operations,
+            } => {
+                let operations = operations.iter().map(RestoreOperation::to_json).collect();
+                ObjectBuilder::new()
+                    .str("kind", "restore")
+                    .str("command", command)
+                    .json("operations", Json::Array(operations))
+                    .object()
+            }
+            Self::Command {
+                command,
+                input,
+                evidence,
+            } => ObjectBuilder::new()
+                .str("kind", "command")
+                .str("command", command)
+                .json("input", input.clone())
+                .json("evidence", evidence.to_json())
+                .object(),
+            Self::Withdrawn { command } => {
+                ObjectBuilder::new().str("kind", "withdrawn").str("command", command).object()
+            }
+        }
+    }
+}
+
+// What came of one operation a slot sent, by its place among them: applied or skipped, with the code where one is given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SlotOutcome {
+    index: u64,
+    applied: bool,
+    code: Option<Box<str>>,
+}
+
+impl SlotOutcome {
+    pub fn decode(outcome: &Json) -> Result<Self, BodyError> {
+        let names = ["index", "s", "code"];
+        let members = Members::new(Table::InverseRequest, "an outcome", outcome, &names)?;
+        let applied = match members.text("s")? {
+            "applied" => true,
+            "skipped" => false,
+            _ => return Err(members.not_a("s", "applied or skipped")),
+        };
+
+        Ok(Self {
+            index: members.count("index")?,
+            applied,
+            code: members.optional_text("code")?.map(Box::from),
+        })
+    }
+
+    pub fn to_json(&self) -> Json {
+        let outcome = ObjectBuilder::new()
+            .count("index", self.index)
+            .str("s", if self.applied { "applied" } else { "skipped" });
+
+        match &self.code {
+            Some(code) => outcome.str("code", code).object(),
+            None => outcome.object(),
+        }
+    }
+}
+
+// One outbox entry a request reserved in a scope, with what it runs and what came of each operation it sent or skipped.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InverseSlot {
+    local_id: LocalId,
+    commit_order: u64,
+    origin_scope: ScopeRef,
+    recipe: SlotRecipe,
+    state: InverseState,
+    // The codes of the operations it skipped before sending.
+    skipped: Option<Vec<Box<str>>>,
+    outcomes: Option<Vec<SlotOutcome>>,
+    changed: Option<bool>,
+}
+
+impl InverseSlot {
+    pub fn decode(slot: &Json) -> Result<Self, BodyError> {
+        let table = Table::InverseRequest;
+        let members = Members::open(table, "a slot", slot)?;
+        let local_id = LocalId::parse(members.text("localId")?);
+
+        let skipped = match members.optional_items("skipped")? {
+            Some(skipped) => {
+                let codes = skipped.iter().map(|skip| {
+                    let members = Members::new(table, "a skip", skip, &["code"])?;
+                    members.text("code").map(Box::from)
+                });
+                Some(codes.collect::<Result<Vec<Box<str>>, BodyError>>()?)
+            }
+            None => None,
+        };
+        let outcomes = match members.optional_items("outcomes")? {
+            Some(outcomes) => {
+                let outcomes = outcomes.iter().map(SlotOutcome::decode);
+                Some(outcomes.collect::<Result<Vec<SlotOutcome>, BodyError>>()?)
+            }
+            None => None,
+        };
+
+        Ok(Self {
+            local_id: local_id.ok_or_else(|| members.not_a("localId", "a local id"))?,
+            commit_order: members.count("commitOrder")?,
+            origin_scope: members.scope("originScope")?,
+            recipe: SlotRecipe::decode(members.required("recipe")?)?,
+            state: InverseState::decode(&members)?,
+            skipped,
+            outcomes,
+            changed: members.optional_bool("changed")?,
+        })
+    }
+
+    pub fn to_json(&self) -> Json {
+        let mut slot = ObjectBuilder::new()
+            .str("localId", &self.local_id.text())
+            .count("commitOrder", self.commit_order)
+            .str("originScope", &self.origin_scope.to_string())
+            .json("recipe", self.recipe.to_json())
+            .str("state", self.state.name());
+
+        if let Some(skipped) = &self.skipped {
+            let skipped =
+                skipped.iter().map(|code| ObjectBuilder::new().str("code", code).object());
+            slot = slot.json("skipped", Json::Array(skipped.collect()));
+        }
+        if let Some(outcomes) = &self.outcomes {
+            let outcomes = outcomes.iter().map(SlotOutcome::to_json).collect();
+            slot = slot.json("outcomes", Json::Array(outcomes));
+        }
+        if let Some(changed) = self.changed {
+            slot = slot.bool("changed", changed);
+        }
+
+        slot.object()
+    }
+}
+
+// What a request answers when it is read, as the engine's API gives it; a request keeps the one it ended with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InverseResult {
+    Cancelled {
+        request_id: GestureId,
+        inverse_act_id: GestureId,
+        changed: bool,
+    },
+    Pending {
+        request_id: GestureId,
+        inverse_act_id: GestureId,
+        local_changed: bool,
+    },
+    Settled {
+        request_id: GestureId,
+        inverse_act_id: GestureId,
+        changed: bool,
+        applied_count: u64,
+        skipped_count: u64,
+    },
+    Unavailable {
+        request_id: Option<GestureId>,
+        reason: Box<str>,
+    },
+}
+
+impl InverseResult {
+    const SETTLED: [&str; 6] = [
+        "kind",
+        "requestId",
+        "inverseActId",
+        "changed",
+        "appliedCount",
+        "skippedCount",
+    ];
+
+    pub fn decode(result: &Json) -> Result<Self, BodyError> {
+        let table = Table::InverseRequest;
+        let members = |names: &[&str]| Members::new(table, "result", result, names);
+        let id =
+            |members: &Members<'_>, member: &'static str| members.text(member).map(GestureId::new);
+
+        match result.get("kind").and_then(Json::as_str) {
+            Some("cancelled") => {
+                let members = members(&["kind", "requestId", "inverseActId", "changed"])?;
+
+                Ok(Self::Cancelled {
+                    request_id: id(&members, "requestId")?,
+                    inverse_act_id: id(&members, "inverseActId")?,
+                    changed: members.bool("changed")?,
+                })
+            }
+            Some("pending") => {
+                let members = members(&["kind", "requestId", "inverseActId", "localChanged"])?;
+
+                Ok(Self::Pending {
+                    request_id: id(&members, "requestId")?,
+                    inverse_act_id: id(&members, "inverseActId")?,
+                    local_changed: members.bool("localChanged")?,
+                })
+            }
+            Some("settled") => {
+                let members = members(&Self::SETTLED)?;
+
+                Ok(Self::Settled {
+                    request_id: id(&members, "requestId")?,
+                    inverse_act_id: id(&members, "inverseActId")?,
+                    changed: members.bool("changed")?,
+                    applied_count: members.count("appliedCount")?,
+                    skipped_count: members.count("skippedCount")?,
+                })
+            }
+            Some("unavailable") => {
+                let members = members(&["kind", "requestId", "reason"])?;
+
+                Ok(Self::Unavailable {
+                    request_id: members.nullable_text("requestId")?.map(GestureId::new),
+                    reason: members.text("reason")?.into(),
+                })
+            }
+            Some(_) | None => Err(BodyError::kind(
+                table,
+                "cancelled, pending, settled or unavailable",
+            )),
+        }
+    }
+
+    pub fn to_json(&self) -> Json {
+        let named = |kind: &str, request_id: &GestureId, inverse_act_id: &GestureId| {
+            ObjectBuilder::new()
+                .str("kind", kind)
+                .str("requestId", request_id.as_str())
+                .str("inverseActId", inverse_act_id.as_str())
+        };
+
+        match self {
+            Self::Cancelled {
+                request_id,
+                inverse_act_id,
+                changed,
+            } => named("cancelled", request_id, inverse_act_id).bool("changed", *changed).object(),
+            Self::Pending {
+                request_id,
+                inverse_act_id,
+                local_changed,
+            } => named("pending", request_id, inverse_act_id)
+                .bool("localChanged", *local_changed)
+                .object(),
+            Self::Settled {
+                request_id,
+                inverse_act_id,
+                changed,
+                applied_count,
+                skipped_count,
+            } => named("settled", request_id, inverse_act_id)
+                .bool("changed", *changed)
+                .count("appliedCount", *applied_count)
+                .count("skippedCount", *skipped_count)
+                .object(),
+            Self::Unavailable { request_id, reason } => ObjectBuilder::new()
+                .str("kind", "unavailable")
+                .str_or_null("requestId", request_id.as_ref().map(GestureId::as_str))
+                .str("reason", reason)
+                .object(),
+        }
+    }
+}
+
+// One Undo or Redo of an act, named by its request id: its slots are the outbox entries that name it as what they invert.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InverseRequest {
+    handle: Handle,
+    request_id: GestureId,
+    source_act_id: GestureId,
+    inverse_act_id: GestureId,
+    state: InverseState,
+    requested_at: u64,
+    local_changed: Option<bool>,
+    slots: Vec<InverseSlot>,
+    result: Option<InverseResult>,
+}
+
+impl InverseRequest {
+    const TABLE: Table = Table::InverseRequest;
+
+    pub fn key(handle: &Handle, request_id: &GestureId) -> Key {
+        let parts = [handle.as_str(), request_id.as_str()].map(KeyPart::text);
+        Key::new(Self::TABLE, parts.to_vec())
+    }
+
+    pub fn decode(body: &Body) -> Result<Self, BodyError> {
+        Self::new(body.key().handle()?, &body.json()?)
+    }
+
+    // A request of a replica from the law's form of it, which is its body. A newer build's own members are passed over.
+    pub fn new(handle: Handle, request: &Json) -> Result<Self, BodyError> {
+        let members = Members::open(Self::TABLE, "request", request)?;
+        members.version(1)?;
+        let slots = members.items("slots")?.iter().map(InverseSlot::decode);
+        let result = match members.get("result") {
+            Some(result) => Some(InverseResult::decode(result)?),
+            None => None,
+        };
+
+        Ok(Self {
+            handle,
+            request_id: GestureId::new(members.text("requestId")?),
+            source_act_id: GestureId::new(members.text("sourceActId")?),
+            inverse_act_id: GestureId::new(members.text("inverseActId")?),
+            state: InverseState::decode(&members)?,
+            requested_at: members.count("requestedAt")?,
+            local_changed: members.optional_bool("localChanged")?,
+            slots: slots.collect::<Result<Vec<InverseSlot>, BodyError>>()?,
+            result,
+        })
+    }
+
+    pub fn handle(&self) -> &Handle {
+        &self.handle
+    }
+
+    pub fn request_id(&self) -> &GestureId {
+        &self.request_id
+    }
+
+    pub fn canonical(&self) -> Canonical {
+        let slots = self.slots.iter().map(InverseSlot::to_json);
+        let mut request = ObjectBuilder::new()
+            .count("version", 1)
+            .str("requestId", self.request_id.as_str())
+            .str("sourceActId", self.source_act_id.as_str())
+            .str("inverseActId", self.inverse_act_id.as_str())
+            .str("state", self.state.name())
+            .count("requestedAt", self.requested_at)
+            .json("slots", Json::Array(slots.collect()));
+        if let Some(local_changed) = self.local_changed {
+            request = request.bool("localChanged", local_changed);
+        }
+
+        if let Some(result) = &self.result {
+            request = request.json("result", result.to_json());
+        }
+
+        Canonical::new(&request.object())
+    }
+}
+
+impl Stored for InverseRequest {
+    // A request carries the two gesture ids it took: its own, and its inverse act's.
+    fn stored(&self) -> Vec<StoredRecord> {
+        let body = Body::new(Self::key(&self.handle, &self.request_id), self.canonical());
+        let mut search_keys = vec![
+            SearchKey::gesture(&self.request_id),
+            SearchKey::gesture(&self.inverse_act_id),
+        ];
+        search_keys.sort();
+        search_keys.dedup();
+
+        vec![StoredRecord::new(body, search_keys)]
+    }
+}

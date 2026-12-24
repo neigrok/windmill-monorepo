@@ -2,6 +2,7 @@ use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, GestureId, RecordId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
+use sync_core::receipt::EffectReceipt;
 use sync_core::stamp::Stamp;
 
 use crate::errors::{BodyError, BodyFault, KeyError};
@@ -24,8 +25,10 @@ impl LocalId {
 
     pub fn parse(text: &str) -> Option<Self> {
         let (gesture, index) = text.rsplit_once('/')?;
+        // An index is written one way, so that a local id read is the text it came from.
         let digits = !index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit());
-        let index = index.parse().ok().filter(|_| digits)?;
+        let written_once = index == "0" || !index.starts_with('0');
+        let index = index.parse().ok().filter(|_| digits && written_once)?;
 
         Some(Self::new(GestureId::new(gesture), index))
     }
@@ -252,10 +255,10 @@ pub struct OutboxEntry {
     stamp: Stamp,
     predict: Option<Vec<RecordDelta>>,
     predictions: Option<Vec<ScopedPrediction>>,
-    // What no decision reads yet is kept as it came: the texts it was edited from, its bound targets, its receipts.
+    // What no decision reads yet is kept as it came: the texts it was edited from, and its bound targets.
     base_texts: Option<Object>,
     write_targets: Option<Box<[Json]>>,
-    accepted_effects: Option<Box<[Json]>>,
+    accepted_effects: Option<Vec<EffectReceipt>>,
     inverse_of: Option<Box<str>>,
     // Its standing: where it is in the queue, and what its answer was.
     state: EntryState,
@@ -303,6 +306,14 @@ impl OutboxEntry {
             KeyPart::text(handle.as_str()),
             KeyPart::text(&local_id.text()),
         ]
+    }
+
+    // The keys of an entry's two bodies: its standing's, then its writing's.
+    pub fn keys(handle: &Handle, local_id: &LocalId) -> [Key; 2] {
+        Self::HALVES.map(|half| {
+            let parts = [Self::key(handle, local_id), vec![KeyPart::text(half)]].concat();
+            Key::new(Self::TABLE, parts)
+        })
     }
 
     // An entry from the bodies its keys' range holds: its standing and its writing, neither without the other.
@@ -397,7 +408,7 @@ impl OutboxEntry {
             predictions,
             base_texts: written.optional_object("baseTexts")?.cloned(),
             write_targets: written.optional_items("writeTargets")?.map(Box::from),
-            accepted_effects: written.optional_items("acceptedEffects")?.map(Box::from),
+            accepted_effects: written.optional_receipts("acceptedEffects")?,
             inverse_of: written.optional_text("inverseOf")?.map(Box::from),
             state: state.ok_or_else(|| stands.not_a("state", "held, ready, sent or acked"))?,
             commit_order: stands.count("commitOrder")?,
@@ -444,14 +455,12 @@ impl OutboxEntry {
         if let Some(base_texts) = &self.base_texts {
             writing = writing.json("baseTexts", Json::Object(base_texts.clone()));
         }
-        let lists = [
-            ("writeTargets", &self.write_targets),
-            ("acceptedEffects", &self.accepted_effects),
-        ];
-        for (member, list) in lists {
-            if let Some(list) = list {
-                writing = writing.json(member, Json::Array(list.clone()));
-            }
+        if let Some(targets) = &self.write_targets {
+            writing = writing.json("writeTargets", Json::Array(targets.clone()));
+        }
+        if let Some(effects) = &self.accepted_effects {
+            let effects = effects.iter().map(EffectReceipt::to_json).collect();
+            writing = writing.json("acceptedEffects", Json::Array(effects));
         }
         if let Some(request) = &self.inverse_of {
             writing = writing.str("inverseOf", request);
@@ -516,10 +525,7 @@ impl Stored for OutboxEntry {
     fn stored(&self) -> Vec<StoredRecord> {
         let handle = &self.handle;
         let scope = self.intent.scope();
-        let key = |half: &str| {
-            let parts = [Self::key(handle, &self.local_id), vec![KeyPart::text(half)]].concat();
-            Key::new(Self::TABLE, parts)
-        };
+        let [standing_key, writing_key] = Self::keys(handle, &self.local_id);
 
         // Its standing is found by its state in commit order, and a held one by its deadline.
         let mut standing = self.standing(ObjectBuilder::new());
@@ -529,7 +535,7 @@ impl Stored for OutboxEntry {
                 .map(|prediction| prediction.standing(ObjectBuilder::new()).object());
             standing = standing.json("predictions", Json::Array(stands.collect()));
         }
-        let standing = Body::new(key(Self::HALVES[0]), Canonical::new(&standing.object()));
+        let standing = Body::new(standing_key, Canonical::new(&standing.object()));
         let mut standing_keys = vec![SearchKey::standing(
             handle,
             self.state.name(),
@@ -540,10 +546,7 @@ impl Stored for OutboxEntry {
         }
 
         // Its writing is found by its gesture and by each scope it writes: its intent's, and each prediction's own.
-        let writing = Body::new(
-            key(Self::HALVES[1]),
-            Canonical::new(&self.writing().object()),
-        );
+        let writing = Body::new(writing_key, Canonical::new(&self.writing().object()));
         let predictions = self.predictions.iter().flatten();
         let scopes = [scope].into_iter().chain(predictions.clone().map(ScopedPrediction::scope));
         let mut writing_keys = vec![SearchKey::gesture(self.intent.gesture())];
@@ -594,5 +597,24 @@ impl Stored for OutboxEntry {
             StoredRecord::new(standing, standing_keys),
             StoredRecord::new(writing, writing_keys),
         ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_local_id_is_read_from_the_one_text_it_is_written_as_and_from_no_other_spelling() {
+        let first = LocalId::parse("g1/0").unwrap();
+        let eleventh = LocalId::parse("g1/10").unwrap();
+
+        assert_eq!(first.text(), "g1/0");
+        assert_eq!(eleventh.text(), "g1/10");
+
+        let spelled_otherwise = ["g1/00", "g1/010", "g1/+1", "g1/1.0", "g1/", "g1"];
+        let read: Vec<Option<LocalId>> =
+            spelled_otherwise.iter().map(|text| LocalId::parse(text)).collect();
+        assert_eq!(read, [None, None, None, None, None, None]);
     }
 }

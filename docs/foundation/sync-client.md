@@ -711,6 +711,22 @@ and a notice's, are read by the wire's shape (engine.md §9.1) and kept as they 
 command the registry does not declare is pushed as it was committed, as a confirmed row of an undeclared type is
 kept. Search keys come from what the registry declares, and so, from step 4, does what a view draws.
 
+**A body its type does not read.** engine.md §2.5 says what follows from one by who else holds its table, and
+that it is never guessed at, repaired or deleted alone. So a reading of a store refuses nothing but a key its
+table does not write. A body its type does not read is kept as `Unread`, the bytes as stored with the fault that
+says why, in one list beside its replica's tables, and a put of it writes the same bytes again, found by the
+gesture id its key names where it names one. What follows is a decision's (steps 4 and 5): the scope's reset or
+`Corrupt`, each naming the body's table as the law names it. A row's is `Staging` where its scope's cursor record
+names its row set as a boot's staging.
+
+- **A notice is the exception the law makes** (engine.md §7.6). Its body is the law's form beside the position
+  its store keeps for it, and a form its type does not read is a notice still: hidden and kept as it came,
+  one of those the `notices` read counts as `unread`.
+- **An Undo record is read as engine.md §7.8 has it.** A member a newer build adds at a level that paragraph
+  names is passed over and goes when the record is next put. One inside a shape the wire or the engine API
+  carries (a target, a receipt, a recipe, a reference, a result) makes the record one its type does not read,
+  as a `version` other than 1 does.
+
 **A store is keyed for one registry, and says which.** Places, parents, the records an entry touches and the
 counts under a cap come from the registry, and a body kept without `card.ord` is in no list after the update that
 declares it. So the store keeps the registry version its keys and counts were made for, beside the device's own
@@ -1107,7 +1123,7 @@ claimed and nothing is skipped in silence.
 | 2 | **Core moves.** The codes of engine.md §9.6 and `OrderKey::between` into `sync_core` (§5.2). | The server's suite, unchanged. `fracindex/*` claimed whole. | — |
 | 3a | **The replica at rest.** The entities of engine.md §2.5 but the Undo tables, and their stored forms; the slice, the batch and the search keys; the machines; the clock's offset and jump; `Device`, which seeds a store and is read back from it; the memory store; the ledger's `pending`. | `machine/{intent,replica}`, `hlc/{offset,jump}`; §9.3's properties of bodies, slices and search keys over every device of the corpora that decodes and holds no Undo table, the rest counted; 700 vectors pending, and each product's `client.json`. | 1, 2 |
 | 2b | **A core move: one receipt.** `EffectReceipt` and its row receipt into `sync_core`, beside `Slot` and `SlotVersion`: the server's admission writes it and the replica reads it, one type for one wire shape. | The server's suite, unchanged. | 3a |
-| 3b | **The rest of the tables.** The Undo tables of engine.md §2.5 with their search keys, `EffectReceipt` as the core has it, and a body its type does not read, kept as stored under its table's name. | 3a's properties over every device of the corpora, nothing left out. | 2b |
+| 3b | **The rest of the tables.** The Undo tables of engine.md §2.5 with their search keys, `EffectReceipt` as the core has it, and a body its type does not read, kept as stored under its table's name. | 3a's properties over every device of the corpora, nothing left out: all 1,370 are seeded and read back, 13 bodies kept as stored under seven of the law's table names and 24 notices hidden; by hand, the kinds of a slot's recipe, of a reference and of a result that the corpora do not hold, with `retained: false`, and a newer build's member at each level engine.md §7.8 opens and inside a shape it does not. | 2b |
 | 3c | **The replica's calls and their door.** The five calls over the library's own types (§3.2), and the door as their byte form, with a key as its bytes (§6.1); the instance, the views, a notice's reading, its scope's product with it, and `dismiss`, the subscription set, the door's codec, `seedDevice` and `device`, the in-memory host, and the frame of the client-step runner, which takes its host (§9): it seeds each vector's device and reads it back, and runs no step. | `view/{drawn,stored}`; every device of the 663 step vectors seeded and read back through the door; over every device of the corpora the order of a key's bytes is the order of the keys. | 3b |
 | 4 | **Commit, holds and Undo.** With the client-step runner's table of steps, and the law's vector for a rank that a registry does not declare in a queued delta (L-8). | 202 of the 663 step vectors; `refs/traversal`, which replaces 3a's bound from both sides on the records a delta refers to; over the corpus, a change of an entry's state alone puts one of its two records and a change of its writing alone the other. | 3c |
 | 5 | **The lifecycle.** Engine start, told whether anybody is present (§3.7), with the store's mark of the registry its keys were made for and the putting again of §6.1; sign-in, sign-out and its phases, the session, re-identify, epoch change, the fork guard. The device row's search key by its kind, for this step's questions, the first to carry device rows, and for the reader of §3.6. | 283. A store keyed for another registry, older or newer, answers today's lists and caps once the start is done, and a start cut short begins again. No question carries a device row of a kind its hook did not name. | 4 |

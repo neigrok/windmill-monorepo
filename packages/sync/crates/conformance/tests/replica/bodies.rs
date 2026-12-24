@@ -2,15 +2,19 @@ use sync_conformance::probe::load_probe_registry;
 use sync_conformance::replica::memory_store::MemoryStore;
 use sync_core::id::{ReplicaId, ScopeRef};
 use sync_core::json::Json;
+use sync_replica::model::cancellation_receipt::CancellationReceipt;
 use sync_replica::model::confirmed_row::ConfirmedRow;
 use sync_replica::model::cursor_rec::CursorRec;
 use sync_replica::model::device::Device;
 use sync_replica::model::device_meta::DeviceMeta;
 use sync_replica::model::device_row::DeviceRow;
+use sync_replica::model::inverse_request::InverseRequest;
 use sync_replica::model::notice::Notice;
 use sync_replica::model::outbox_entry::OutboxEntry;
 use sync_replica::model::replica_meta::ReplicaMeta;
+use sync_replica::model::reversible_act::ReversibleAct;
 use sync_replica::model::scope_records::{KnownScope, SpentId};
+use sync_replica::model::unread::Unread;
 use sync_replica::store::batch::{Batch, StoreWrite, Stored, StoredRecord};
 use sync_replica::store::body::Body;
 use sync_replica::store::key::{Handle, Table};
@@ -22,6 +26,7 @@ use crate::corpus_devices::CorpusDevices;
 #[test]
 fn every_body_read_by_its_entity_is_put_again_as_the_same_bytes_under_the_same_search_keys() {
     let mut read = 0;
+    let mut kept_unread = 0;
     let mut changed: Vec<String> = Vec::new();
 
     let corpora = CorpusDevices::all();
@@ -29,26 +34,37 @@ fn every_body_read_by_its_entity_is_put_again_as_the_same_bytes_under_the_same_s
         let registry = corpus.registry();
 
         for device in corpus.devices() {
-            let Ok(store) = device.seeded(registry) else {
-                continue;
-            };
+            let store = device.seeded(registry).unwrap();
 
             for record in store.records() {
                 let body = record.body();
-                let again: Vec<StoredRecord> = match body.key().table() {
-                    Table::DeviceMeta => DeviceMeta::decode(body).unwrap().stored(),
-                    Table::ReplicaMeta => ReplicaMeta::decode(body).unwrap().stored(),
-                    Table::ConfirmedRow => ConfirmedRow::decode(body, registry).unwrap().stored(),
-                    Table::SpentId => SpentId::decode(body).unwrap().stored(),
-                    Table::CursorRec => CursorRec::decode(body).unwrap().stored(),
-                    Table::KnownScope => KnownScope::decode(body).unwrap().stored(),
-                    Table::Notice => Notice::decode(body, registry).unwrap().stored(),
-                    Table::DeviceRow => DeviceRow::decode(body).unwrap().stored(),
+                let again = match body.key().table() {
+                    Table::DeviceMeta => DeviceMeta::decode(body).map(|meta| meta.stored()),
+                    Table::ReplicaMeta => ReplicaMeta::decode(body).map(|meta| meta.stored()),
+                    Table::ConfirmedRow => {
+                        ConfirmedRow::decode(body, registry).map(|row| row.stored())
+                    }
+                    Table::SpentId => SpentId::decode(body).map(|spent| spent.stored()),
+                    Table::CursorRec => CursorRec::decode(body).map(|cursor| cursor.stored()),
+                    Table::KnownScope => KnownScope::decode(body).map(|known| known.stored()),
+                    Table::Notice => Notice::decode(body, registry).map(|notice| notice.stored()),
+                    Table::DeviceRow => DeviceRow::decode(body).map(|row| row.stored()),
+                    Table::ReversibleAct => ReversibleAct::decode(body).map(|act| act.stored()),
+                    Table::InverseRequest => {
+                        InverseRequest::decode(body).map(|request| request.stored())
+                    }
+                    Table::CancellationReceipt => {
+                        CancellationReceipt::decode(body).map(|receipt| receipt.stored())
+                    }
                     // An entry is read from its two bodies together, after the others.
                     Table::OutboxEntry => continue,
                 };
 
-                read += 1;
+                // A body its type does not read is put again as stored, found by the gesture its key names and by nothing else.
+                read += usize::from(again.is_ok());
+                kept_unread += usize::from(again.is_err());
+                let again: Vec<StoredRecord> =
+                    again.unwrap_or_else(|error| Unread::new(body.clone(), error).stored());
                 if again != [record.clone()] {
                     changed.push(format!("{} · {:?}", device.place(), body.key()));
                 }
@@ -63,9 +79,14 @@ fn every_body_read_by_its_entity_is_put_again_as_the_same_bytes_under_the_same_s
             };
             for halves in halves.chunk_by(same_entry) {
                 let bodies: Vec<Body> = halves.iter().map(|half| half.body().clone()).collect();
-                let again = OutboxEntry::decode(&bodies, registry).unwrap().stored();
+                let again = OutboxEntry::decode(&bodies, registry).map(|entry| entry.stored());
 
-                read += 2;
+                read += if again.is_ok() { bodies.len() } else { 0 };
+                kept_unread += if again.is_err() { bodies.len() } else { 0 };
+                let again: Vec<StoredRecord> = again.unwrap_or_else(|error| {
+                    let kept = bodies.iter().map(|body| Unread::new(body.clone(), error.clone()));
+                    kept.flat_map(|kept| kept.stored()).collect()
+                });
                 if again != halves {
                     changed.push(format!("{} · {:?}", device.place(), bodies[0].key()));
                 }
@@ -74,7 +95,8 @@ fn every_body_read_by_its_entity_is_put_again_as_the_same_bytes_under_the_same_s
     }
 
     assert_eq!(changed, [] as [String; 0]);
-    assert_eq!(read, 8755);
+    assert_eq!(read, 10524);
+    assert_eq!(kept_unread, 13);
 }
 
 // A decision that reads a device and puts every entity of it unchanged writes nothing: each body is as the store holds it.
@@ -86,9 +108,7 @@ fn a_device_read_from_its_store_and_put_again_unchanged_writes_nothing() {
     let corpora = CorpusDevices::all();
     for corpus in &corpora {
         for device in corpus.devices() {
-            let Ok(store) = device.seeded(corpus.registry()) else {
-                continue;
-            };
+            let store = device.seeded(corpus.registry()).unwrap();
 
             let read = Device::read(&store.bodies(), corpus.registry()).unwrap();
             let mut batch = Batch::new();
@@ -102,7 +122,7 @@ fn a_device_read_from_its_store_and_put_again_unchanged_writes_nothing() {
     }
 
     assert_eq!(written, [] as [String; 0]);
-    assert_eq!(bodies, 8755);
+    assert_eq!(bodies, 10537);
 }
 
 // An entry's halves change apart: where it stands at each step, what it wrote only when the law rewrites it.

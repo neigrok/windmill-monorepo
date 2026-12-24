@@ -90,6 +90,12 @@ impl KeySet {
         Self::search_range(table, SearchKey::gesture(gesture))
     }
 
+    // The acts that read a record before they wrote it: the preimages a receipt of that record moves.
+    pub fn preimages(handle: &Handle, scope: &ScopeRef, type_name: &str, id: &RecordId) -> Self {
+        let preimage = SearchKey::preimage(handle, scope, type_name, id);
+        Self::search_range(Table::ReversibleAct, preimage)
+    }
+
     // Whether a record of this key and these search keys is one it names.
     pub fn may_find(&self, key: &Key, search_keys: &[SearchKey]) -> bool {
         match self {

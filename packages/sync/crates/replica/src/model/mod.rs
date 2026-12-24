@@ -1,10 +1,16 @@
+pub mod cancellation_receipt;
 pub mod confirmed_row;
 pub mod cursor_rec;
 pub mod device;
 pub mod device_meta;
 pub mod device_row;
 pub mod intent;
+pub mod inverse_request;
 pub mod notice;
 pub mod outbox_entry;
 pub mod replica_meta;
+pub mod replica_tables;
+pub mod reversible_act;
 pub mod scope_records;
+pub mod undo;
+pub mod unread;
