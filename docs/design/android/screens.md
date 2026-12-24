@@ -20,7 +20,7 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 
 | File | Same | Android's way | Android only | Later | Not at all | Rows |
 |---|---:|---:|---:|---:|---:|---:|
-| Shell | 57 | 30 | 3 | 2 | 4 | 96 |
+| Shell | 58 | 31 | 3 | 2 | 3 | 97 |
 | Roadmap | 84 | 20 | 1 | 2 | 7 | 114 |
 | Gym | 57 | 23 | 4 | 2 | 3 | 89 |
 | Journal | 25 | 6 | 2 | 2 | 2 | 37 |
@@ -41,9 +41,8 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 5. Never drawn: iOS 18's fallback boards (Roadmap 12.6 to 12.10), the boards rejected in Gym's lighter round
    (R.1 to R.10, R.13 to R.27, W.0 to W.10, W.14 to W.16), and the Android pages the files hold from before.
 6. An Android board that keeps the iPhone's number (*F.1 · Board at rest*) finds its pair without a table.
-7. Two rows rest on an answer that is the owner's: which doors the sign-in sheet has (SH-13, drawn with Google first
-   and email second), and whether Windmill One is sold in the first public version (SH-72 to SH-90; the plan of someone
-   who bought elsewhere, SH-82 to SH-86 and SH-91, is needed either way). Draw them last in their file.
+7. The sign-in sheet has three doors, Google, Apple and email (SH-13), and Windmill One is sold in the first public
+   version, so its screens (SH-72 to SH-91) are drawn like any other.
 
 
 ## Shell
@@ -79,11 +78,12 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 
 | | Screen or state | Signed | iPhone board | iPhone source | On Android | How, where it differs |
 |---|---|---|---|---|---|---|
-| SH-13 | Keep your pages, Keep your log, Keep your routines | out | [14](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-1871), [Light](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=71-8388) | `You/SignInSheet.swift` (`keep`) | **Android's way** | *Continue with Google* (Google's own button) stands where *Continue with Apple* stands; *Continue with email* second. Everything else is the same. |
+| SH-13 | Keep your pages, Keep your log, Keep your routines | out | [14](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-1871), [Light](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=71-8388) | `You/SignInSheet.swift` (`keep`) | **Android's way** | Three doors: *Continue with Google* (Google's own button) stands where *Continue with Apple* stands, *Continue with Apple* (Apple's own button, of the same size) under it, *Continue with email* last. Everything else is the same. |
 | SH-14 | Pick up where you left off, from Where to start? | out | [02b](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-1406), [Light](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=68-7479) | `You/SignInSheet.swift` (`keep`, returning) | **Android's way** | The same doors as SH-13. |
 | SH-15 | Sign in to fork, to open, to share a roadmap; Talk is part of Windmill One | out | [Roadmap 09.2a](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1465-43077), [Roadmap 09.9a](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1466-43764), [Roadmap 09.10b](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1466-44162), [Journal 03T.02](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=417-4783) | `You/SignInSheet.swift` (`signIn(for:)`) | **Android's way** | One sheet, its title says the verb. The same doors as SH-13. |
 | SH-16 | Google's own sheet: choose an account | out to in | — | system | **Android's way** | The system draws it. One board with it over SH-13, so the flow reads whole. |
-| SH-17 | Google could not finish; no Google account on this phone | out | none drawn | — | **Android's way** | One sentence under the doors. Email stays open. |
+| SH-17 | Google could not finish; no Google account on this phone | out | none drawn | — | **Android's way** | One sentence under the doors. Apple and email stay open. |
+| SH-97 | Apple's page in a browser tab over the app; back without signing in; back, while the phone finishes | out to in | — | system | **Android's way** | Apple draws its page and the browser its bar. One board with the tab over SH-13, so the flow reads whole; one for the sheet while it finishes, its buttons at rest; one sentence under the doors when Apple could not finish. Closing the tab leaves the sheet as it was. The same address opened where the app did not take it is a small web page with one button, *Open Windmill*: draw it once, at 360 dp. |
 | SH-18 | Email address | out | none drawn | `You/SignInSheet.swift` (`address`) | **Same** | *New here? This also creates your account.* The iPhone's second way in, a pasted sign-in link, is left out: the app's mail always carries a code. |
 | SH-19 | Email code | out | [15](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-1903), [Light](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=71-8481) | `You/SignInSheet.swift` (`code`) | **Same** | Number keyboard; the field takes a pasted code. |
 | SH-20 | Wrong or spent code, a new code sent, too many requests, no connection | out | [23e](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-2963), [Light](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=72-8982) | `You/SignInSheet.swift`, `AppModel.swift` | **Same** | One board with the states, as 23e is. |
@@ -92,7 +92,7 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 | SH-23 | Discard …? the second question | out to in | [23f](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=49-4140), [23h](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=94-5455), [23j](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=94-5511) | `AdoptionQuestion.swift` | **Same** |  |
 | SH-24 | Finish signing in: a sign-in that waits for a connection or an update | out, waiting | none drawn | `You/YouSheet.swift` (`finishSigningIn`) | **Same** | Draw it: it stands first on You. |
 | SH-25 | Sign in again, over You | in, paused | [S.5](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=895-16126) | `You/SignInSheet.swift`, `You/AccountSheet.swift` | **Android's way** | The account's address in the title's line, and the same doors. |
-| SH-26 | Apple's questions: Already on Windmill?, Your Windmill email, Apple added, no account at this email, Continue with Apple again | out | [23a](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-2884), [23b](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-2907), [23c](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-2926) | `You/SignInSheet.swift` | **Not at all** | They exist because Apple may hide the address. Google gives a checked address, so the account is found or made without a question. Apple as a door on Android and on the web is later, and is drawn then. |
+| SH-26 | Apple's questions: Already on Windmill?, Your Windmill email, Apple added, no account at this email, Continue with Apple again | out | [23a](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-2884), [23b](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-2907), [23c](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-2926) | `You/SignInSheet.swift` | **Same** | They follow SH-97 when no account answers to that Apple Account, since Apple may hide the address. |
 
 ### 5 · The room menu, You, Account
 
@@ -102,15 +102,15 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 | SH-28 | The room menu while syncing is paused | in, paused | [S.12](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=896-15546) | `WindmillApp.swift` (`RoomMenu`) | **Android's way** | *Syncing paused* under *You*. |
 | SH-29 | You, Windmill One on | in | [S.1](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=894-15369), [Dark](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=896-17516) | `You/YouSheet.swift` | **Android's way** | A full page of the app, not a sheet: its rows open pages, and Back returns. The same two cards and rows. |
 | SH-30 | You, free | in | [S.2](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=895-15891) | `You/YouSheet.swift` | **Android's way** |  |
-| SH-31 | You, signed out | out | [S.3](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=895-15962), [Dark](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=896-17561) | `You/YouSheet.swift`, `You/SignInDoors.swift` | **Android's way** | This phone, what it holds, the two doors, then the same four rows. |
+| SH-31 | You, signed out | out | [S.3](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=895-15962), [Dark](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=896-17561) | `You/YouSheet.swift`, `You/SignInDoors.swift` | **Android's way** | This phone, what it holds, the doors of SH-13, then the same four rows. |
 | SH-32 | You, signed out and offline | out | 39d, [a proposal](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=834-12717) | `You/YouSheet.swift` (`signInNote`) | **Android's way** | The doors rest, *Sign-in needs a connection.* under them. |
 | SH-33 | You, syncing paused | in, paused | [S.4](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=895-16051) | `You/YouSheet.swift` | **Android's way** |  |
 | SH-34 | You, update needed | both | [S.6](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=895-16208) | `You/YouSheet.swift` (`getUpdate`) | **Android's way** | *Get the update* goes to Google Play. |
 | SH-35 | Windmill One's row in every state | in | [S.13](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=896-16709) | `WindmillOne/WindmillOneRow.swift` | **Same** |  |
 | SH-36 | You at the largest text, and on a narrow phone | both | [S.14](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=896-16943), [S.15](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=896-17441) | `You/YouRows.swift` | **Same** | Draw at 320 dp and at 200 % text. |
-| SH-37 | Account | in | [S.7](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=895-16283) | `You/AccountScreen.swift` | **Android's way** | *Email* and *Google* under How you sign in, then *Sign out* and *Delete account*. |
-| SH-38 | Remove Google? | in | [24c](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=72-8635) | `You/AccountScreen.swift` | **Same** | The words of *Remove Apple?*, with Google's name. |
-| SH-39 | That Google account already opens another Windmill account | in | [24d](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=72-8722) | `AppModel.swift` | **Same** |  |
+| SH-37 | Account | in | [S.7](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=895-16283) | `You/AccountScreen.swift` | **Android's way** | *Email*, *Google* and *Apple* under How you sign in, each with its address, or as its door while the account does not have it, then *Sign out* and *Delete account*. |
+| SH-38 | Remove Google?, Remove Apple? | in | [24c](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=72-8635) | `You/AccountScreen.swift` | **Same** | The iPhone's words, with the door's name. |
+| SH-39 | That Google or Apple account already opens another Windmill account | in | [24d](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=72-8722) | `AppModel.swift` | **Same** |  |
 | SH-40 | Sign out? and with changes not yet confirmed: Keep, Discard, Cancel | in | [16c](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-2031), [16e](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=45-3936), [Roadmap 10.8](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1467-38454) | `You/YouSheet.swift` | **Same** | A stock dialog. |
 | SH-41 | Sign-out refused, one line under *Sign out* | in | 39h, [a proposal](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=846-13544) | `You/AccountScreen.swift` | **Same** |  |
 | SH-42 | Signed out, changes kept | out | [16d](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-2085) | `WhereToStart.swift` | **Same** | Lands on SH-10. |

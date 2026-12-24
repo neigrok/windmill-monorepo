@@ -1,8 +1,7 @@
 # Windmill for Android
 
-The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Decisions (`D-n`), rejected shapes (`X-n`),
-requests to the Rust client's design (`RC-n`) and questions for the owner (`Q-n`) are numbered so reviews, code and
-roadmap nodes can cite them.
+The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Decisions (`D-n`), rejected shapes (`X-n`) and
+requests to the Rust client's design (`RC-n`) are numbered so reviews, code and roadmap nodes can cite them.
 
 ## §0 Status and scope
 
@@ -200,14 +199,15 @@ There are three kinds of call.
 - **A read** answers what a screen shows, whole and ready to draw: a step's page, the workout, a proposal's review. It
   also answers what it was made from, so the host knows when to ask again.
 - **What was heard** is everything from outside: an answer or a piece of a stream, a frame of the live connection, a
-  timer that fired, a tenth of a second of sound for Talk, the app coming to the front or leaving it, the network
-  coming or going, the clock or zone changing. It names the lane it is for (§5.2); what concerns every store is said
-  to each.
+  timer that fired, a tenth of a second of sound for Talk, a link that opened the app, the app coming to the front or
+  leaving it, the network coming or going, the clock or zone changing. It names the lane it is for (§5.2); what
+  concerns every store is said to each.
 
 **Orders** are a closed list, and the driver in `app/` carries each one out and decides nothing: send this request and
 read its answer whole or as a stream; cancel it; open, feed or close a socket; arm or disarm a timer; keep or forget a
-secret; ask Google Play what it holds. Every condition ("only in the front", "not before", "after this one") is
-decided before the order is made (sync-client.md C-10).
+secret; show Google's sign-in sheet, or a page in the browser; make, use or forget the restore key; show Google Play's
+purchase sheet, or ask what it holds. Every condition ("only in the front", "not before", "after this one") is decided
+before the order is made (sync-client.md C-10).
 
 - **D-7 A credential is named, not carried.** An order says *as the account*, *as this installation* or *with this
   pass*, and the driver adds the header from its vault. Rust sees a session's token once, in the answer that brings
@@ -358,26 +358,79 @@ What Android does, and what the design makes of it:
 
 ### §7.1 Signing in
 
-- **D-16 Two doors: Google's own sheet and a code by email.** Signing in is never asked for before a person wants
-  something that needs it.
+- **D-16 Three doors: Google's own sheet, Apple in the browser, and a code by email.** Signing in is never asked for
+  before a person wants something that needs it. No account is locked out: whoever began on the iPhone or on the web
+  finds the same door here.
 - *Google.* The system's Credential Manager shows Google's sheet and answers a signed statement of who the person is,
   with a nonce of ours in it [S10]. The backend has Google only as redirects of a browser today
   (`/v1/auth/google/start` and `/callback`), so it needs a door for that statement: `POST /v1/auth/google/native`, the
-  counterpart of `/v1/auth/apple/native`, with a nonce the server gave, checked once.
+  counterpart of `/v1/auth/apple/native`, with a nonce the server gave, checked once. It also needs
+  `DELETE /v1/me/sign-in-methods/google`: only Apple's exists.
 - *Email.* `POST /v1/auth/magic-link` with `door: "app"` and `POST /v1/auth/verify-code` with a bearer session, as the
   iPhone has it. No change on the server.
-- *A person who signed up with Apple* comes in by the email code, if their account has an address they can read mail
-  at. One who hid their address from us has no way in on Android until there is a third door (Q-3).
+- *Apple* has no sheet on Android, only its page in a browser. This door is a walk out of the app and back, told whole
+  below.
 - What a sign-in does to work already on the phone is engine.md §7.10, with its two questions (SH-22, SH-23).
 - The session's token and the AI installation's credential lie in one file under a key of the Android Keystore,
   outside every backup. A key the system lost means signing in again, never a crash.
 
+**The walk to Apple and back.**
+
+1. Rust draws a random *verifier* and writes the *attempt* into `phone.db`: the verifier, the moment, and what the
+   person wanted when the sheet opened (to keep, to share, to fork). Only then does it order the browser.
+2. The browser opens `GET /v1/auth/apple/browser/start` with the verifier's SHA-256. The server keeps a row for
+   fifteen minutes: that digest, a *state* and a *nonce* it drew. It redirects to Apple with both, and asks for the
+   name and the address, which Apple then sends only as a form posted to a server [S34].
+3. Apple posts its answer to `POST /v1/auth/apple/browser/return`. The server spends the state, once; redeems Apple's
+   code; checks the statement as `/v1/auth/apple/native` does, its nonce among the rest; and keeps the identity in the
+   row under a *return code* that opens once. It redirects to `https://windmill.works/signin/apple` with that code.
+   The link holds no session, no name and no address. A walk the person cancelled, or that failed, ends at the same
+   address with a word in place of the code.
+4. The link opens the app. Rust finds its attempt and sends the return code with the verifier to
+   `POST /v1/auth/apple/browser`, as the account when one is signed in and only adds Apple. The answer is that of the
+   other two Apple doors: a session, *attached*, or an Apple ticket with its questions (SH-26).
+
+**The link is the app's alone, and worthless elsewhere.** Where the browser has an *Auth Tab*, it checks by the site's
+own file that the address belongs to the app that opened it, and hands the link straight to that app; other browsers
+open a *Custom Tab*, and the system opens the link in the app, whose address it is (D-19) [S35]. Where a phone has not
+checked the address yet, a small page of ours stands there with one button that opens the app by its package name
+(SH-97). Whoever else gets hold of the link can do nothing with it, because the code opens only with the verifier, and
+that never left the phone. And a link that reaches a phone with no attempt of its own is dropped, so nobody is led
+into an account that is not theirs.
+
+**The process dies while the browser is in front**, which on a small phone is the ordinary case.
+
+| When it dies | What happens |
+|---|---|
+| While the person is at Apple | The attempt is on the disk. The link starts the app, or brings the tab's answer to an activity made anew [S36], and both are the same word to Rust: *a link opened the app*. The walk goes on at 4. |
+| After the link was heard, before the answer | The return code was written into the attempt when it was heard, and the next start sends it again. If the server had spent it and only the answer was lost, it refuses, and the sheet says *Continue with Apple again*. Nothing is made twice: Apple names the same person the second time. |
+| After the answer | The sign-in is the engine's (engine.md §7.10), and a cut-short one stands on You (SH-24). |
+
+Closing the tab leaves the sheet as it was. A new press replaces the attempt, and one older than fifteen minutes is
+forgotten.
+
+**What the server lacks for it.**
+
+- *The three doors and the attempt's row.* `POST /v1/auth/apple`, which takes a code of Apple's, cannot serve: it was
+  made for the code an iPhone's own sheet gives, so it speaks to Apple under the iPhone app's identifier and names no
+  address to return to, and no page of the web uses it. Everything behind it does serve: the ticket and its questions,
+  the attach, the sealed token. The state lies in the row and not in a cookie, as Google's redirect has it, because
+  the browser sends no `SameSite=Lax` cookie with a form that Apple's page posts.
+- *A second identifier at Apple*, a Services ID with the return address registered, in one group with the iPhone's
+  app. Apple grants it beside an app that is in the App Store [S34], which 1.0 is. Apple names a person alike to all
+  apps of one team [S34], so an account begun on the iPhone opens here; step 19c proves it with one.
+- *Which identifier each kept token belongs to.* Apple revokes a token only under the identifier the person signed in
+  with [S34]. So the door, the ticket and the owed revoke each keep that beside the sealed token, and the sweep that
+  revokes speaks to Apple under it.
+
 ### §7.2 A new phone
 
 - **D-17 A new phone set up from the old one opens signed in, with nothing lost.** From April 2027 Google Play
-  requires the first half of every app with an account, through the Restore Credentials API [S11]. It is a key pair
-  the system carries to the new phone; the server keeps the public half and accepts a signed challenge for a session.
-  The backend needs three doors: keep a key, give a challenge, exchange a signature. Signing out removes the key.
+  requires the first half of every app with signing in, new or not, whether it is asked for or optional, through the
+  Restore Credentials API; an app without it loses visibility and part of its right to publish [S11]. What the system
+  carries to the new phone is a key; the server keeps its public half and accepts a signed challenge for a session.
+  The backend needs three doors: keep a key, give a challenge, exchange a signature. Signing out removes the key, so a
+  phone whose person was signed out opens signed out.
 - **The stores go too,** so a signed-out person loses nothing either. All four files are in the device-to-device
   transfer and in the cloud copy, the cloud copy only where it is encrypted end to end, a flag Android has for this
   [S12]. The tokens, the installation's credential and the fork guard are in neither (`noBackupFilesDir`), so the copy
@@ -403,15 +456,15 @@ SH-52). Google Play asks for a way to delete in the app and one on the web [S13]
 - **D-19 Links.** The app opens what the iPhone opens: a shared roadmap's page `/t/…`, and a roadmap in the web app.
   Android 15 and later read finer rules from the site's own file, with fragments and exclusions; Android 14 and
   earlier read only the paths in the manifest, and the finer rules cannot open what the manifest does not name [S15].
-  So the manifest names `/t/` alone and narrowly, the site's file gives the rest where a phone understands it, and an
-  address the app does not know goes back to the browser. The file names the certificate Google signs with, which is
-  not ours (§10).
+  So the manifest names `/t/` and `/signin/apple`, narrowly and nothing more, the site's file gives the rest where a
+  phone understands it, and an address the app does not know goes back to the browser. The file names every
+  certificate Google signs the app with, which is not ours (§10).
 - **Sharing out** is the system's sheet with a link or a file. Export writes the same JSON and image as the iPhone.
 - **Photos** come from the system's picker and the system's camera, so the app asks for neither right. The microphone
   is asked for at the first press of Talk.
-- **D-20 Windmill One is sold through Google Play, under the rules that stand.** Google Play lets an app sell a
-  digital subscription only through its own billing and lets it lead nobody elsewhere to pay [S16]; there are
-  programmes for some countries, which the first version leaves alone.
+- **D-20 Windmill One is sold through Google Play from the first public version on, under the rules that stand.**
+  Google Play lets an app sell a digital subscription only through its own billing and lets it lead nobody elsewhere
+  to pay [S16]; there are programmes for some countries, which the first version leaves alone.
   - The subscription service gains a `play_store` adapter, which subscriptions.md §3.5 already describes: a purchase
     token and the chain of tokens behind it, the account's hint, Google's message as a hint and then a read of the
     state; its door `/v1/stores/play-store/notifications`; and a claim door,
@@ -434,9 +487,10 @@ SH-52). Google Play asks for a way to delete in the app and one on the web [S13]
     beta [S18]. It is not used. It is added at one door, where an installation is issued, if the ceiling for
     signed-out people is ever reached by installations that ask nothing else.
   - Nothing goes to a model before the person has turned that feature on (SH-53 to SH-59).
-  - **An answer can be reported in the app** (RM-114, GY-89). Google Play asks it of apps whose AI answers are central
-    to them [S19]. The report goes to `POST /v1/feedback` and carries the question's and the answer's beginning, as
-    much as that door's 2,000 bytes hold, shown to the person before it is sent.
+  - **An answer can be reported in the app** (RM-114, GY-89). Google Play requires it of every app that makes content
+    with AI, without leaving the app, and expects the reports to be used [S19]. The report goes to `POST /v1/feedback`
+    and carries the question's and the answer's beginning, as much as that door's 2,000 bytes hold, shown to the
+    person before it is sent.
 - **D-22 It tells us what fails, and never what a person wrote.** Sentry for Kotlin and for native code, with Rust's
   symbols and the shrinker's map kept with each upload; Android's own record of why the last process ended (a crash, a
   freeze, too much memory) read at the next start and reported once. Events go through `POST /v1/events` as `android`,
@@ -470,20 +524,56 @@ SH-52). Google Play asks for a way to delete in the app and one on the web [S13]
   signed it [S24]. So that key is kept until the name is registered. Whoever has the old app removes it by hand first,
   since Android refuses an update signed by another key. If Google refuses the name, it becomes
   `works.windmill.android`: nothing else depends on it but Google's sign-in settings and the site's file for links.
-- **Signing.** Google holds the key that signs what phones receive; we hold a key that signs what we upload. A lost
-  upload key is replaced through the console; a leaked one signs nothing a phone accepts.
+- **Signing.** Google holds the key that signs what phones receive, and may sign with more than one, for newer and
+  older phones [S40]; we hold a key that signs what we upload. A lost upload key is replaced through the console; a
+  leaked one signs nothing a phone accepts.
 - **The way up.** One workflow, started by hand, `android-release.yml`: build the bundle, check it (§11.2), upload it
   to the internal test. The first bundle goes up by hand, since Google's interface for programs only changes an app
   that exists [S25]. From the internal test a version is promoted, never built again.
 - **What Google Play asks before the first public version:** the privacy policy's address; whether there are ads
   (none); an account the reviewer can use, which `tools/reviewer-account` makes with a code that does not change,
   since a reviewer gets no mail; the audience's age; the content rating; which data is collected and why; the health
-  declaration, which every app must file and in which Gym is *Activity and Fitness* [S26]; the web address for
-  deleting an account; pictures and texts for the listing in eight languages.
+  declaration, which every app must file and in which Gym is *Activity and Fitness* [S26]; a plain word of what the
+  microphone and the camera are for, before the system asks, since a health app owes it [S37], which *Turn on Talk?*
+  (SH-54) and the privacy policy give; the web address for deleting an account; pictures and texts for the listing in
+  eight languages.
 - **Thresholds that cost visibility:** 1.09 % of people meeting a crash in a day, 0.47 % meeting a freeze [S11]. Both
   are read with every upload.
-- **The kind of developer account** decides whether a public version must first pass a closed test with at least
-  twelve people over fourteen days [S32] (Q-1).
+
+### §10.1 The developer account
+
+- **D-29 The account is a personal one to begin with, and the app is built to move to another.** Google's pages say
+  this of a personal account, and this follows [S32] [S38]:
+
+| What Google says | What follows |
+|---|---|
+| It is checked by an official identity document, and by a real Android phone, not rooted, with Android 10 or later, signed in to the Play Console's app. | Both stand ready at step 4. The phones of D-28 are there before it. |
+| The app may become public only after a closed test: at least twelve people who stay in it for fourteen days in a row, then questions about what they did and what was changed for it, then a review. | Step 36 needs those people and that time. More than twelve are asked, since one who leaves and comes back begins again. They are people who would use the app, since Google asks whether they did. The test opens as soon as a stranger can live with the app, from step 24 on, and runs beside the building. |
+| The listing shows the holder's legal name, the country and an address for mail. Once the account sells, it shows the full postal address. | **Before step 33 it MUST be decided under which account the sale opens:** this one, with that address shown, or an organization's, to which the app has moved by then. An organization's shows its own name, address, number and telephone. Step 33 begins with an account that can sell, so this is decided before its first line and not before its release. An organization is best chosen before the closed test opens (*When*, below). |
+| An organization's account is a new account, with a D-U-N-S number that can take thirty days. No page says that a personal one can become it. An app can be transferred. | The way to an organization is a move of the app, below. The number is asked for early if that is the choice. |
+| Health apps, "such as medical apps and human subjects research apps", need an organization's account. Fitness is not named among them, and the wording does not close the list. | The health declaration is filed as the first of the papers, before the closed test, so Google's answer comes while a move costs little. If Google asks for an organization, the app moves, and nothing in it changes. |
+
+**What a move must not break.** Google takes along the people, the subscriptions, the reviews, the listing and the
+declarations. It leaves behind the test groups, the orders made before, and every right and link to other services
+[S39]. So nothing of ours may know the app by its developer account: no code, no setting, no address. It is known by
+its name and its certificates, which stay.
+
+- *Signing.* The key stays with Google and with the app. We ask for no new one at a move. The site's file and Google's
+  sign-in settings hold a list of certificates, never one, so a key added later is a line added first.
+- *Signing in.* Google's settings live in a cloud project of ours, to which the new account is added as an owner.
+  Apple's know nothing of Google Play. The restore key hangs on our address on the web.
+- *Links.* The site's file names the app and its certificates, and neither changes.
+- *Purchases.* The `play_store` adapter speaks to Google as a service account of ours and names the app. At a move the
+  new account gives that service account its rights and names the topic for messages again, before the old one's end.
+  The change is finished within `RENEWAL_SLACK` (subscriptions.md), since a renewal nobody could read ends an
+  account's plan after that. Orders made before can be given back only from the old account [S39], so that one stays
+  open. Both accounts have the same currency, or Google takes the app down until it is published again [S39].
+- *Releases.* `android-release.yml` signs in as a service account too, which gets its rights in the new account the
+  same day.
+- *When.* Before the closed test opens, or after the public version. During the test it would cost the test: its
+  groups do not come along, and the fourteen days begin again.
+- The list of these acts is kept in `apps/android/README.md`, *Moving the app*, and grows with each step that adds
+  one.
 
 ## §11 How it is proven
 
@@ -527,16 +617,18 @@ kept; and that no text of a panic or a record's type names stands in the library
   (`adb reverse`), so no right to the local network is needed.
 - The drive exists before the first upload, when it only installs, opens, kills and opens again, and grows with each
   step of §12.
-- **Seven flows a phone alone can show**, driven there too: the first plain open; Google's sheet to a signed-in room;
-  a workout logged from the notification with the screen locked and the process dead; the tile; a link from another
-  app; the microphone taken by a call during a take; the stores after a transfer. Everything else is proven below.
+- **Eight flows a phone alone can show**, driven there too: the first plain open; Google's sheet to a signed-in room;
+  the walk to Apple and back with the app killed in the middle; a workout logged from the notification with the screen
+  locked and the process dead; the tile; a link from another app; the microphone taken by a call during a take; the
+  stores after a transfer. Everything else is proven below.
 
 ### §11.4 The machines
 
 - **D-28 Phones on a cable, not emulators on the Mac.** An emulator beside a build is more than the Mac holds. Two
-  phones do the work: a slow one with the oldest Android we serve or near it, which carries the budgets, and one with
-  the newest Android. A phone costs the Mac nothing while it runs.
-- Emulators run on GitHub's Linux machines, which can accelerate them [S28], for a nightly pass over the seven flows
+  phones do the work: a cheap, slow one with the oldest Android we serve or near it, which carries the budgets, and
+  one with the newest Android. Both are there before step 4, whose drive needs one and whose account is checked with
+  one. A phone costs the Mac nothing while it runs.
+- Emulators run on GitHub's Linux machines, which can accelerate them [S28], for a nightly pass over the eight flows
   on Android versions no phone of ours has. Nothing waits for them.
 - Google's own farm of phones, Firebase Test Lab, is being shut down in 2027 [S29], so nothing is built on it.
 - Rust's build for the Mac is shared by everything that tests; the build for a phone is made only for a phone.
@@ -570,7 +662,7 @@ rows of the table of screens that must be drawn. A step waits for its own boards
 | 1 | **The old app goes.** Everything of Appendix A, first and alone. | Every other workflow is green; no document, test or page names what is gone. | the iPhone's 1.0 | — |
 | 2 | **The products' rules get their home** (D-4). | The services' own tests, their images, their dependency checks. No behaviour moves. | — | — |
 | 3 | **The bridge.** `packages/device` with `app` and `android`, `apps/android` with `app` and `core`, the Kotlin made at build time, CI. One page: it runs the products' read vectors on the phone and shows size, start and the cost of a call. Sentry catches a Kotlin crash, a Rust panic and a native crash. | That the line of §2 holds at its price. The figures decide between JNA and JNI, and whether anything of §4 must change, while there is nothing to change yet. | 2 | — |
-| 4 | **A place at Google Play.** The account, the app's entry and name, the keys, the site's file for links, `android-release.yml`, the first drive, the first upload to the internal test: the page of step 3, under the app's icon. | The way from a commit to a phone, before anything depends on it. | 3, Q-1 | SH-03 |
+| 4 | **A place at Google Play.** The account, the app's entry and name, the keys, the site's file for links, `android-release.yml`, the first drive, the first upload to the internal test: the page of step 3, under the app's icon. | The way from a commit to a phone, before anything depends on it. | 3; what D-29 names for the account; the two phones | SH-03 |
 | 5 | **The look.** `design/`: theme, type, the stock controls dressed, our few own; a page that shows them all. | Pictures of each control, light and dark, at 200 % text. | 3 | the style and the components in the Design System file |
 | 6 | **The shell.** The introduction, Where to start?, the room menu, three empty rooms, You signed out, the appearance, the languages, wide windows, the stack of screens and Back. | The first thing that looks like Windmill, on a phone, through the internal test. | 4, 5 | SH-01, SH-02, SH-04 to SH-12, SH-27, SH-31, SH-32, SH-36, SH-43, SH-94, SH-95 |
 
@@ -601,18 +693,20 @@ step 8.
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
 | 18 | **The driver and the network.** Push, pull, the live connection, leaving, the job behind, against the local stack with a session given by the test. `android` joins the surfaces of roadmap's and journal's registries. | Two phones in one test; a kill between every order and its answer; no network, bad network, a frozen process. | client 8; one room of 9, 11, 14 | JO-10, RM-017, RM-018, RM-030 |
-| 19 | **Signing in and out.** By email first, then Google with its door on the backend. The two questions, You and Account signed in, syncing paused, the update asked for. | The lineage rules over three stores, and every cut-short sign-in taken up again. | 18 | SH-13 to SH-25, SH-28 to SH-30, SH-33 to SH-42, SH-44, SH-45, GY-14 |
-| 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19 | — |
-| 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. | A phone set up from another opens signed in, as a new replica, signed-out work included. | 19 | SH-96 |
-| 22 | **Deleting the account.** | The answer lost on the way, and the phone that asks again. | 19 | SH-47 to SH-52 |
-| 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19 | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
-| 24 | **Gym: workouts the account has not taken.** | Each reason, fixed and tried again. | 13, 19 | GY-65 to GY-68 |
+| 19a | **Signing in and out, by email.** The two questions, You and Account signed in, syncing paused, the update asked for. | The lineage rules over three stores, and every cut-short sign-in taken up again. | 18 | SH-13 to SH-15, SH-18 to SH-25, SH-28 to SH-30, SH-33 to SH-37, SH-40 to SH-42, SH-44, SH-45, GY-14 |
+| 19b | **The door with Google**, with its two doors on the backend. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
+| 19c | **The door with Apple**, with what the server lacks for it (§7.1). | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
+| 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
+| 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. | A phone set up from another opens signed in, as a new replica, signed-out work included. | 19a | SH-96 |
+| 22 | **Deleting the account.** | The answer lost on the way, and the phone that asks again. | 19a | SH-47 to SH-52 |
+| 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
+| 24 | **Gym: workouts the account has not taken.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |
 
 **What answers.**
 
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
-| 25 | **The AI service from this phone.** The ask, AI services, the installation, the pass, one call. | The wire's fixtures; no word leaves before *Turn on*. | 19 | SH-53 to SH-59 |
+| 25 | **The AI service from this phone.** The ask, AI services, the installation, the pass, one call. | The wire's fixtures; no word leaves before *Turn on*. | 19a | SH-53 to SH-59 |
 | 26 | **A Coach turn**, for no product. | Every turn story: the gate, a lost connection, a refused pass, a kill in each round. | 3 to begin, 8 to end | — |
 | 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
 | 28 | **Coach in Roadmap**, with its review. | Roadmap's ability vectors; a proposal applied, undone by a newer one, too old. | 17, 25, 26 | RM-019, RM-092 to RM-110, RM-114 |
@@ -623,24 +717,22 @@ step 8.
 
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
-| 31 | **The plan, seen.** What the account holds, from whichever store. | Every state of the entitlement's fixtures. | 19 | SH-35, SH-82 to SH-86, SH-91 |
-| 32 | **Google Play in the subscription service.** The adapter, its message door, the claim. No app needed. | Its own tests with played messages: renewed, on hold, given back, bought again, bought twice. | Q-2 | — |
-| 33 | **The sale.** | A purchase with a test card killed at every step and found again. | 4, 31, 32 | SH-72 to SH-79, SH-81, SH-87 to SH-90 |
-| 34 | **Connected tools**, once the iPhone and the server have them. | — | 19 | SH-60 to SH-69 |
-| 35 | **Google Play's papers and the listing.** Pictures from the final build; the texts of our own pages that speak of Android. | Every declaration of §10 filed; the reviewer's account tried by somebody else. | all that ships | — |
-| 36 | **The test round, then the public version.** A closed test, a part of all phones, then all. | Crash and freeze figures below §10's thresholds with real people. | 35 | — |
+| 31 | **The plan, seen.** What the account holds, from whichever store. | Every state of the entitlement's fixtures. | 19a | SH-35, SH-82 to SH-86, SH-91 |
+| 32 | **Google Play in the subscription service.** The adapter, its message door, the claim. No app needed. | Its own tests with played messages: renewed, on hold, given back, bought again, bought twice; rights taken away and given back, as at a move. | — | — |
+| 33 | **The sale.** | A purchase with a test card killed at every step and found again. | 4, 31, 32; **the choice of D-29: whose account sells** | SH-72 to SH-79, SH-81, SH-87 to SH-90 |
+| 34 | **Connected tools**, once the iPhone and the server have them. | — | 19a | SH-60 to SH-69 |
+| 35 | **Google Play's papers and the listing.** The declarations first, the health one before all, since the closed test opens only with them; at the end the pictures from the final build and the texts of our own pages that speak of Android. | Every declaration of §10 filed; the reviewer's account tried by somebody else. | 24 for the declarations; all that ships for the rest | — |
+| 36 | **The closed test, then the public version.** More than twelve people for fourteen days in a row, what they found mended, Google's questions answered; then a part of all phones, then all. | Crash and freeze figures below §10's thresholds with real people. | the declarations of 35 to open it, its rest to go public; the people of D-29 | — |
 
 - **What can begin before the Rust client is done:** steps 1 to 6, step 16's layout, step 26's turn, step 32, the
   products' new reads and Coach's abilities as pure functions over given records, and every screen, drawn from scenes.
   What cannot: step 7's end, and everything that writes.
-- **The large ones** are 7, 11, 14, 15, 19, 27, 28 and 30. Where one grows past what a person can review, it splits by
-  its rows, and each part is whole. The small ones are 5, 8, 20, 22, 24, 29 and 31.
-- **What is paper and can begin at any time:** the account at Google Play (step 4). Its checks take as long as Google
-  takes.
-- **Two strings a second pair of hands can take at any time:** the Graph (16), and the server's halves (Google's door
-  of 19, the restore key's doors of 21, the claim and the adapter of 32).
-- **If the owner puts the sale off** (Q-2), steps 32 and 33 follow step 36, and RM-106, GY-07, GY-78 and JO-22 say
-  what is missing and offer nothing.
+- **The large ones** are 7, 11, 14, 15, 19a, 27, 28 and 30. Where one grows past what a person can review, it splits
+  by its rows, and each part is whole. The small ones are 5, 8, 19b, 20, 22, 24, 29 and 31.
+- **What is paper and can begin at any time:** the account at Google Play (step 4), the people for the closed test
+  (36), and a D-U-N-S number, if an organization is to sell (33). Each takes as long as others take.
+- **Two strings a second pair of hands can take at any time:** the Graph (16), and the server's halves (Google's doors
+  of 19b, Apple's of 19c, the restore key's of 21, the adapter and the claim of 32).
 
 ## §13 What can go wrong
 
@@ -652,10 +744,12 @@ step 8.
    can be found out only by a phone's host. *Noticed:* at step 7, which runs the same corpus through SQLite the day
    client 4 lands, long before the client is whole. *Then:* the ground, the Graph's layout, Coach's turn and every
    screen drawn from scenes go on without it, and RC-1 to RC-10 are sent now.
-3. **Google's gate.** A new account must be verified, one kind of account must pass a test round, the other needs a
-   number that takes its time to get, and the rules for new apps change each year. These are other people's clocks.
-   *Noticed:* at step 4, which is fourth so that every surprise is early, and at each upload to the internal test.
-   *Then:* the internal test carries the app to our own phones whatever the public version waits for.
+3. **Google's gate.** A new account must be verified; the public version waits for twelve people and fourteen days;
+   Google may ask for an organization because of Gym; the sale waits for a choice (D-29); and the rules for new apps
+   change each year. These are other people's clocks. *Noticed:* at step 4, which is fourth so that every surprise is
+   early, at the health declaration, filed before the closed test, and at each upload to the internal test. *Then:*
+   the internal test carries the app to our own phones whatever the public version waits for, and the app can move to
+   another account whole.
 4. **What happens only in the shipped build on somebody else's phone.** Shrinking removes a class the binding reaches
    by its name; a maker's battery saver kills the process at once; a phone with little memory ends it in the middle;
    Android 17 limits an app's memory [S30]. *Noticed:* by the drive before each upload, on the slow phone; and after
@@ -744,24 +838,19 @@ assumes them: where one is refused, its own section in brackets at the end chang
   has one registry and one epoch for each product.
 - **X-10 Colours taken from the person's wallpaper.** Each room's colour says where one is.
 
-## §16 Open
-
-**For the owner.** Each with its options is on a page of its own; no step but the one named waits for it.
-
-- **Q-1 Which kind of developer account** stands behind the app. Step 4.
-- **Q-2 Whether Windmill One is sold in the first public version.** Steps 32 and 33.
-- **Q-3 Whether there is a third door for people who came with Apple.** Step 19.
-- **Q-4 Which phones are bought to test on.** Step 4, whose first drive needs one; both by step 9.
-
-**Not known yet.**
+## §16 What nobody knows yet
 
 - The library's size, its start and the cost of a call on a phone: step 3.
 - How much of the services' rules serves a phone without change. They were read; no phone's act has been written over
   them: step 10 is the first to know.
-- Whether Google treats a training log as a *health app* that needs an organization's account. Its page asks that of
-  "health apps, such as medical apps and human subjects research apps" [S26], and its list of health features includes
-  *Activity and Fitness*. An organization's account ends the question.
-- Whether Google will ask for proof of the app's name (§10): step 4.
+- Whether Google asks for an organization's account because of Gym (D-29): the health declaration, in step 35.
+- Whether Google asks for proof of the app's name (§10): step 4. And whether the name's registration goes along when
+  the app moves: Google's page on moving does not say [S39].
+- Whether an account shows its holder's postal address from the day it can sell, or only once an app of its is public.
+  The pages say only *if you monetize* [S38]. D-29 is written for the first.
+- What exactly Google counts as a sign-in restored, and which apps it excuses. It has promised details [S11]: step 21
+  reads them again.
+- Whether each browser on our two phones hands the link back as its maker says (§7.1): step 19c.
 
 ## Appendix A: What the first step removes, and what only looks like Android's
 
@@ -836,7 +925,7 @@ Read on 2026-12-24. A date in brackets is the page's own or its release's.
 | S8 | Calls are wrapped in `catch_unwind`; not possible where a panic aborts | mozilla.github.io/uniffi-rs, internals, rust_calls |
 | S9 | Navigation 3 1.2.2 stable; Material 3 1.5.0 stable; Compose 1.13.1 stable [2026-12-16] | developer.android.com/jetpack/androidx/releases/navigation3, …/compose-material3, …/compose |
 | S10 | Sign in with Google through Credential Manager, the nonce, the check on the server; `androidx.credentials` 1.6.0 stable [2026-07-29] | developer.android.com/identity/sign-in/credential-manager-siwg-implementation; …/releases/credentials |
-| S11 | Google Play's technical requirements: restoring a sign-in without a tap from April 2027, thresholds for crashes and freezes, 64-bit, 16 KB | support.google.com/googleplay/android-developer/answer/17492799; developer.android.com/identity/sign-in/restore-credentials |
+| S11 | Google Play's technical requirements: restoring a sign-in without a tap from April 2027, for every app where people can sign in; what an app that fails it loses [2026-08-26]; thresholds for crashes and freezes, 64-bit, 16 KB | support.google.com/googleplay/android-developer/answer/17492799; android-developers.googleblog.com/2026/08/app-quality-memory-optimization-secure-onboarding.html; developer.android.com/identity/sign-in/restore-credentials |
 | S12 | Auto Backup: 25 MB in the cloud, the rules for cloud and direct transfer, a cloud copy only where it is encrypted, `noBackupFilesDir` | developer.android.com/identity/data/autobackup |
 | S13 | An account made in an app can be deleted in it and on the web | support.google.com/googleplay/android-developer/answer/13327111 |
 | S14 | Live Updates: which notifications qualify, starting a workout among the examples, the status chip | developer.android.com/develop/ui/views/notifications/live-update |
@@ -844,14 +933,14 @@ Read on 2026-12-24. A date in brackets is the page's own or its release's.
 | S16 | Digital subscriptions through Google Play's billing; no leading elsewhere outside its programmes | support.google.com/googleplay/android-developer/answer/9858738 |
 | S17 | A new subscription not acknowledged in three days is refunded; grace, hold, pause; purchases asked for on open; Billing Library 9.2.1 [2026-12-08] | developer.android.com/google/play/billing/lifecycle/subscriptions, …/integrate, …/release-notes |
 | S18 | Play Integrity: 10,000 requests a day by default; device recall is a beta with conditions | developer.android.com/google/play/integrity/overview, …/device-recall |
-| S19 | AI-generated content: text chatbots central to an app are in scope; reporting an answer without leaving the app | support.google.com/googleplay/android-developer/answer/14094294, …/13985936 |
+| S19 | AI-generated content: every app that makes it has a way to report an answer without leaving the app, and uses the reports | support.google.com/googleplay/android-developer/answer/13985936, …/14094294 |
 | S20 | A language for each app in the system's settings from Android 13 | developer.android.com/guide/topics/resources/app-languages |
 | S21 | Shares of Android versions on 1 October 2026, Google's figures as heise.de reports them; the sums are ours | heise.de [2026] |
 | S22 | New apps target API 36 from 31 August 2026 | developer.android.com/google/play/requirements/target-sdk |
 | S23 | 16 KB pages for every app with native code; updates without it are refused from 1 February 2027 | developer.android.com/guide/practices/page-sizes |
 | S24 | Every app is registered to a verified developer; how a name already given out is proven | support.google.com/android-developer-console/answer/16640821; android-developers.googleblog.com [2026-06] |
 | S25 | The publishing interface changes an app that exists; the first upload is by hand | developers.google.com/android-publisher/edits |
-| S26 | Which accounts must be an organization's; the health declaration for every app, and its list of features | support.google.com/googleplay/android-developer/answer/13634885, …/10788890, …/14738291 |
+| S26 | Which apps need an organization's account; the health declaration for every app, and its list of features | support.google.com/googleplay/android-developer/answer/13634885, …/10788890, …/14738291 |
 | S27 | The stand-alone plugin for picture tests is no longer kept up; test suites of the build plugin take its place | developer.android.com/studio/preview/compose-screenshot-testing |
 | S28 | Hardware acceleration for Android emulators on GitHub's Linux machines [2024-04-02] | github.blog/changelog |
 | S29 | Firebase Test Lab is deprecated and ends on 30 September 2027 | firebase.google.com/support/releases [2026-09-30] |
@@ -859,3 +948,10 @@ Read on 2026-12-24. A date in brackets is the page's own or its release's.
 | S31 | `restoreAnyVersion` is what lets an app take a copy a newer version made | developer.android.com/guide/topics/manifest/application-element |
 | S32 | Personal accounts made after 13 November 2023: twelve testers, fourteen days in a row, before a public version; the internal test is open before that | support.google.com/googleplay/android-developer/answer/14151465 |
 | S33 | `jiff` reads Android's own zone tables | docs.rs/jiff |
+| S34 | Sign in with Apple outside Apple's systems: a Services ID beside an app in the App Store, the answer posted to a registered address, control given back by our server; one identifier of a person for all apps of a team; a token revoked under the identifier it was asked for | developer.apple.com/documentation/signinwithapple: incorporating-sign-in-with-apple-into-other-platforms, configuring-your-environment-for-sign-in-with-apple, transferring-your-apps-and-users-to-another-team; …/signinwithapplerestapi/revoke-tokens |
+| S35 | Auth Tab, from Chrome 137: an `https` address checked by the site's file and handed back to the app that opened it; a Custom Tab elsewhere; `androidx.browser` 1.10.0 stable [2026-03-25] | developer.chrome.com/docs/android/custom-tabs/guide-auth-tab; developer.android.com/jetpack/androidx/releases/browser |
+| S36 | A result may come back to a process and an activity made anew | developer.android.com/training/basics/intents/result |
+| S37 | What counts as a health and fitness app; the microphone and the camera among the permissions such an app must explain | support.google.com/googleplay/android-developer/answer/13996367 |
+| S38 | What a personal and an organization's account must give and what each shows in public; the check with a real phone | support.google.com/googleplay/android-developer/answer/13628312, …/13634081, …/10841920, …/14316361 |
+| S39 | Moving an app to another account: what goes along and what does not | support.google.com/googleplay/android-developer/answer/6230247 |
+| S40 | Play App Signing: the keys Google signs with, and where their certificates must be named | support.google.com/googleplay/android-developer/answer/9842756 |
