@@ -11,13 +11,14 @@ nonisolated struct JournalWritingLayout: Equatable { let body: String; let conte
 struct JournalScreen: View {
   @Bindable var model: JournalModel
   let app: AppModel
-  // The empty page's caret on screen while the first run's note is mounted, which its arrow points at.
+  // The empty page's caret on screen while the first run's note stands, which its arrow points at.
   @State var inkCaret: CGRect?
   @State var focused = false
   @State var writeRequest = 0
   @State var appendRequest = 0
   @State var editedBodyAtEnd: String?
-  @State var inkMounted = false
+  // Whether the first run's note stood on this page until the writing that goes on.
+  @State var noteStood = false
   // Whether today's page is on the screen, where the empty canvas writes.
   @State var todayOnScreen = false
   @State var selection = PageSelection()
@@ -55,7 +56,8 @@ struct JournalScreen: View {
             ToolbarItem(placement: .topBarLeading) { RoomMenu(app: app) }
           }
         }.roomBar(.journal)
-        .animation(reduceMotion ? .easeOut(duration: 0.2) : .default, value: wordsGoIn)
+        // What the keyboard's coming takes away goes at once: a fade beside it can stop the app for good (`AccountSheet`).
+        .animation(focused ? nil : reduceMotion ? .easeOut(duration: 0.2) : .default, value: wordsGoIn)
     }
     // The lock rises 10 pt above the bar's capsule over Talk while a hold is down (03T.21).
     .overlay {
@@ -92,7 +94,7 @@ struct JournalScreen: View {
               .id("journal-day-\(day.day.text)")
           }
           today(echoesVisible: echoesVisible)
-            .padding(.horizontal, 24).padding(.bottom, inkMounted ? Self.inkClearance : 24)
+            .padding(.horizontal, 24).padding(.bottom, noteRoom ? Self.inkClearance : 24)
             .contentShape(Rectangle())
             .gesture(TapGesture().onEnded { if model.writable { appendRequest += 1 } }, including: focused ? .all : .subviews)
             .onScrollVisibilityChange(threshold: 0.01) { todayOnScreen = $0 }
@@ -113,7 +115,7 @@ struct JournalScreen: View {
         .background { JournalPalette.canvas.ignoresSafeArea() }
         .overlay { GeometryReader { geo in inkNotes(origin: geo.frame(in: .global).origin) } }
         .gesture(TapGesture().onEnded { writeOnTheCanvas() }, including: focused ? .subviews : .all)
-        .simultaneousGesture(TapGesture().onEnded { withAnimation(.easeOut(duration: 0.2)) { model.canvasTapped() } })
+        .simultaneousGesture(TapGesture().onEnded { model.canvasTapped(writes: tapWrites) })
         .task(id: echoDestination) {
           echoLaidOut = nil
           guard let destination = echoDestination, validEchoDestination(destination) else { echoHighlight = nil; return }
@@ -195,12 +197,8 @@ struct JournalScreen: View {
             .onAppear { app.roomSheetUp = true }.onDisappear { app.roomSheetUp = false }
         }
       }
-      .task(id: model.inkVisible) {
-        if model.inkVisible { inkMounted = true; return }
-        try? await Task.sleep(for: .milliseconds(360))
-        guard !Task.isCancelled else { return }
-        inkMounted = false
-      }
+      .onChange(of: noteStands, initial: true) { _, stands in if stands { noteStood = true } }
+      .onChange(of: noteRoom) { _, keeps in if !keeps { noteStood = false } }
       .sensoryFeedback(.success, trigger: model.firstKept)
       .onChange(of: model.deleteFailed) { _, failed in if failed { AccessibilityNotification.Announcement(Self.deleteFailure).post() } }
       .modifier(TalkAnswers(model: model, signInClosed: app.sheet == nil))
@@ -221,8 +219,10 @@ struct JournalScreen: View {
   // is on the screen, so a stray tap never throws a reader of earlier pages to the end.
   func writeOnTheCanvas() {
     if selection.clear() { return }
-    if todayOnScreen && model.writable { focused = true }
+    if tapWrites { focused = true }
   }
+
+  var tapWrites: Bool { todayOnScreen && model.writable }
 
   // The band's one control: the dismiss, the App Store's page for an update, or Windmill's page in Settings.
   func act(on control: TalkBand.Control) {
@@ -241,7 +241,6 @@ struct JournalScreen: View {
   func write(_ scroll: ScrollViewProxy) {
     guard model.writable else { return }
     model.dismissTalkBand()
-    model.liftInk()
     writeRequest += 1
     let request = writeRequest
     if reduceMotion {
@@ -270,10 +269,12 @@ struct JournalScreen: View {
     } ?? true
   }
 
+  var noteStands: Bool { model.inkVisible && !focused && model.sheet == nil }
+  // The page keeps the note's room until the writing that lifted the note ends, so the keyboard alone moves it.
+  var noteRoom: Bool { noteStood && (model.inkVisible || focused) }
+
   @ViewBuilder func inkNotes(origin: CGPoint) -> some View {
-    if inkMounted, let inkCaret {
-      InkNotes(caret: inkCaret.offsetBy(dx: -origin.x, dy: -origin.y), visible: model.inkVisible && !focused && model.sheet == nil)
-    }
+    if noteStands, let inkCaret { InkNotes(caret: inkCaret.offsetBy(dx: -origin.x, dy: -origin.y)) }
   }
 
   // Today's page as the room draws it (`JournalModel.drawnToday`), its unsettled words dim while a take runs (03T.12, 03T.13).
@@ -288,7 +289,7 @@ struct JournalScreen: View {
       ZStack(alignment: .topLeading) {
         JournalBodyText(text: page.text, focused: $focused, fontSize: bodySize,
                         editable: model.editorEditable, appendRequest: appendRequest,
-                        inkVisible: inkMounted && model.inkVisible && !focused && model.sheet == nil,
+                        inkVisible: noteStands,
                         didType: { model.type($0, over: $1) }, didEditAtEnd: { editedBodyAtEnd = $0 }, didCompose: { model.composing = $0 },
                         minimumLines: model.talkHolds ? 0 : 3, writingBar: true, unsettled: page.unsettled, savedText: page.saved,
                         underlinesUnsettled: differentiatesWithoutColor, settlesWithFade: !reduceMotion && model.sceneActive, litPassage: page.lit,
@@ -303,7 +304,7 @@ struct JournalScreen: View {
             }
           }.accessibilityHidden(true).allowsHitTesting(false)
         }
-      }.onGeometryChange(for: CGRect?.self) { [inkMounted] in inkMounted ? $0.frame(in: .global) : nil } action: { inkCaret = $0 }
+      }.onGeometryChange(for: CGRect?.self) { [noteStands] in noteStands ? $0.frame(in: .global) : nil } action: { inkCaret = $0 }
       if !focused && model.keepDue {
         HStack {
           Image(systemName: "iphone").font(.system(size: 14)); Text("Only on this phone").font(ShellType.meta); Spacer()

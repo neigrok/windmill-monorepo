@@ -36,7 +36,7 @@ defaults:
 jobs:
   upload:
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 100
     env:
       DEVELOPER_DIR: ${{ inputs.xcode }}/Contents/Developer
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -63,6 +63,16 @@ jobs:
         run: |
           xcodebuild -version
           test "$(xcodebuild -version | head -1)" = 'Xcode 27.3' || { echo 'The release builds with Xcode 27.3.'; exit 1; }
+
+      # The compiler that builds the archive, over the tests of what it optimises, as on main (ios.yml). The app itself, in
+      # Release, is driven on a Mac of ours before the dispatch (App/README.md, TestFlight releases).
+      - name: Test the engine optimised
+        working-directory: apps/ios/Sync
+        run: swift test -c release --explicit-target-dependency-import-check error
+
+      - name: Test the domains optimised
+        working-directory: apps/ios/Domain
+        run: swift test -c release --explicit-target-dependency-import-check error --skip LayeringTests
 
       # A Mac of ours may hold no Homebrew, so the job brings its own XcodeGen.
       - name: Fetch XcodeGen

@@ -72,7 +72,7 @@ import XCTest
   func controlCenterControl() -> XCUIElement {
     springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.003)).press(forDuration: 0.05,
       thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.6)))
-    let control = springboard.buttons.matching(identifier: "works.windmill.app.workout").firstMatch
+    let control = springboard.buttons.matching(identifier: "works.windmill.app.workout").first
     if control.waitForExistence(timeout: 3) { return control }
     let add = springboard.buttons["Add Controls"]
     XCTAssertTrue(add.waitForExistence(timeout: 5)); add.tap()
@@ -159,7 +159,7 @@ import XCTest
     app.launchArguments = ["-model-server", "-board", "onboarding-live-activity", "-coach-fixture", "-keep-for-relaunch"]
     app.open(URL(string: "windmill://workout")!)
     XCTAssertTrue(app.tabBars.buttons["Routines"].waitForExistence(timeout: 30)); app.tabBars.buttons["Routines"].tap()
-    let routine = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Push A")).firstMatch
+    let routine = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Push A")).first
     XCTAssertTrue(routine.waitForExistence(timeout: 20)); routine.tap()
     XCTAssertTrue(app.buttons["routine-start"].waitForExistence(timeout: 10)); app.buttons["routine-start"].tap()
     XCTAssertTrue(app.buttons["workout-log"].waitForExistence(timeout: 15))
@@ -168,7 +168,7 @@ import XCTest
       thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)))
     let activity = springboard.staticTexts["Push A"], log = springboard.buttons["Log set"]
     XCTAssertTrue(activity.waitForExistence(timeout: 30), springboard.debugDescription)
-    let allow = springboard.buttons.matching(NSPredicate(format: "label IN %@", ["Allow", "Always Allow"])).firstMatch
+    let allow = springboard.buttons.matching(NSPredicate(format: "label IN %@", ["Allow", "Always Allow"])).first
     if allow.waitForExistence(timeout: 2) { allow.tap() }
     XCTAssertTrue(log.wait(for: \.isHittable, toEqual: true, timeout: 20))
     app.terminate()
@@ -234,23 +234,14 @@ import XCTest
     XCTAssertFalse(introduction.exists)
     app.terminate()
 
-    let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
-    shortcuts.launch()
-    let whatsNew = shortcuts.buttons["Continue"], back = shortcuts.navigationBars.buttons["BackButton"]
-    let windmill = shortcuts.buttons["Windmill"]
-    let opened = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in whatsNew.exists || back.exists || windmill.exists }, object: nil)
-    XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 15), .completed, "Shortcuts opens")
-    if whatsNew.exists { whatsNew.tap() }
-    if !windmill.exists, back.waitForExistence(timeout: 10) { back.tap() }
-    XCTAssertTrue(windmill.waitForExistence(timeout: 10)); windmill.tap()
-    let tiles = shortcuts.cells.containing(.staticText, identifier: "Log set").firstMatch
-    XCTAssertTrue(tiles.waitForExistence(timeout: 10))
+    let shortcuts = AppleShortcuts()
+    XCTAssertEqual(shortcuts.openWindmill(), ["Log set", "Start workout"])
     XCTAssertEqual(app.state, .notRunning)
-    tiles.buttons["dumbbell.fill"].tap()
+    shortcuts.startWorkout()
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
     XCTAssertTrue(gym.waitForExistence(timeout: 15), "Start workout opens the Gym room")
     XCTAssertFalse(introduction.exists)
-    app.terminate(); shortcuts.terminate()
+    app.terminate(); shortcuts.app.terminate()
 
     XCUIDevice.shared.press(.home)
     let control = controlCenterControl()
@@ -531,7 +522,7 @@ import XCTest
       pages.assertPage(page)
       let picture = pages.picture(page).frame
       let scroll = app.scrollViews.containing(NSPredicate(format: "label == %@", OnboardingPages.titles[page])).firstMatch
-      let top = scroll.staticTexts.matching(identifier: page == 0 ? "onboarding-title" : "onboarding-eyebrow").firstMatch.frame.minY
+      let top = scroll.staticTexts.matching(identifier: page == 0 ? "onboarding-title" : "onboarding-eyebrow").first.frame.minY
       let end = scroll.staticTexts[OnboardingPages.bodies[page]].frame.maxY
       evidence += "Page \(page + 1): \(picture), text \(top)–\(end) in \(scroll.frame). "
       // Accessibility frames round outward to whole points, so each is checked to within one.
@@ -625,7 +616,7 @@ import XCTest
                                                  "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]).app
     app.buttons["onboarding-next"].tap()
     let title = app.staticTexts.matching(identifier: "onboarding-title")
-      .matching(NSPredicate(format: "label == %@", "Cartographie ce que tu apprends.")).firstMatch
+      .matching(NSPredicate(format: "label == %@", "Cartographie ce que tu apprends.")).first
     XCTAssertTrue(title.waitForExistence(timeout: 10))
     XCTAssertGreaterThan(title.frame.width, 315)
   }

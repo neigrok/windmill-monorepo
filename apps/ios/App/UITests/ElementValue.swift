@@ -71,8 +71,8 @@ extension XCUIElement {
 }
 
 extension XCUIElementQuery {
-  // The first element found, taken from one snapshot. `firstMatch` walks the tree on the app's main thread instead: over every
-  // element that is two to five seconds a look, in which the app does nothing else and a wait of five seconds ends unanswered.
+  // The first element found, taken from one snapshot. `firstMatch` walks the tree on the app's main thread instead: on a slow Mac
+  // that is up to twelve seconds a look, in which the app does nothing else and a wait of five seconds ends unanswered.
   var first: XCUIElement { element(boundBy: 0) }
 }
 
@@ -138,12 +138,12 @@ extension XCUIApplication {
   // carries the current room's title, never is one.
   func roomItem(_ room: String) -> XCUIElement {
     buttons.matching(NSPredicate(format: "identifier == %@ OR (label == %@ AND identifier != %@)",
-                                 "room-" + room.lowercased(), room, "room-menu")).firstMatch
+                                 "room-" + room.lowercased(), room, "room-menu")).first
   }
 
   // You, the last item of the open room menu, by its `you` identifier or its title, which *Syncing paused* may follow.
   var youItem: XCUIElement {
-    buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@ OR label BEGINSWITH %@", "you", "You", "You, ")).firstMatch
+    buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@ OR label BEGINSWITH %@", "you", "You", "You, ")).first
   }
 
   // You, opened from the room in front through its room menu.
@@ -181,7 +181,7 @@ extension XCUIApplication {
 
   // The ring that leads an Up next step's row on the Board, by the step's name: its value says whether it is filled.
   func roadmapRing(_ name: String) -> XCUIElement {
-    buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-ring", name)).firstMatch
+    buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-ring", name)).first
   }
 
   // The header of a group on the Board, by the group's name in the domain. Done has one only once it is all that stands.
@@ -195,7 +195,7 @@ extension XCUIApplication {
 
   // The bar's one button, once it offers the view named: the Board or the Graph.
   func roadmapView(_ name: String) -> XCUIElement {
-    buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-view", "Show " + name)).firstMatch
+    buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-view", "Show " + name)).first
   }
 
   // That button takes a tap over the whole of the 44 pt circle the bar draws, while the frame it reports is its symbol's:
@@ -216,7 +216,7 @@ extension XCUIApplication {
     var kind = XCUIElement.ElementType.any
     if #unavailable(iOS 26.0) { kind = .staticText }
     let title = navigationBars.descendants(matching: kind)
-      .matching(NSPredicate(format: "label BEGINSWITH %@ AND identifier != %@", roadmap, "BackButton")).firstMatch
+      .matching(NSPredicate(format: "label BEGINSWITH %@ AND identifier != %@", roadmap, "BackButton")).first
     XCTAssertTrue(title.waitForHittable(), file: file, line: line)
     title.tap()
     XCTAssertTrue(buttons["Find a Step"].waitForExistence(timeout: 5), file: file, line: line)
@@ -313,7 +313,7 @@ extension XCUIApplication {
 
   // A step in the Requires or Opens list, by its name, which its state's word leads.
   func roadmapChoice(_ name: String) -> XCUIElement {
-    buttons.matching(NSPredicate(format: "identifier == %@ AND label ENDSWITH %@", "roadmap-choice", ", " + name)).firstMatch
+    buttons.matching(NSPredicate(format: "identifier == %@ AND label ENDSWITH %@", "roadmap-choice", ", " + name)).first
   }
 
   // One step taken or dropped in the list a row pushes, and back.
@@ -343,7 +343,7 @@ extension XCUIApplication {
 
   // The ledger's logged row for a set number, its label *Set N, logged, …*.
   func loggedSet(_ number: Int) -> XCUIElement {
-    buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "workout-set-", "Set \(number),")).firstMatch
+    buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "workout-set-", "Set \(number),")).first
   }
 
   // Lands a load typed on the rack where it is: a tap on the page dots, outside the field and the rack.
@@ -351,7 +351,7 @@ extension XCUIApplication {
 
   // The workout's movement header: a menu VoiceOver hears as Movement options, its value the movement it stands on.
   func movementHeader(_ movement: String) -> XCUIElement {
-    buttons.matching(NSPredicate(format: "identifier == %@ AND value == %@", "workout-movement-menu", movement)).firstMatch
+    buttons.matching(NSPredicate(format: "identifier == %@ AND value == %@", "workout-movement-menu", movement)).first
   }
 
   // Types a load on the decimal pad into a load field, the rack's, Fix set's or Edit sets', focusing it first if it is not;
@@ -423,7 +423,7 @@ extension XCUIApplication {
       if cancel.exists { cancel.tap(); return }
     }
     let regions = otherElements.matching(identifier: "PopoverDismissRegion")
-    XCTAssertTrue(regions.firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(regions.first.waitForExistence(timeout: 5))
     regions.element(boundBy: regions.count - 1).coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)).tap()
   }
 }

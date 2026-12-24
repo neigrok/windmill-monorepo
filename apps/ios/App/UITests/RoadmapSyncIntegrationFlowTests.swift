@@ -42,7 +42,7 @@ import XCTest
     stack.title("E2E", in: app).tap()
     app.buttons["All Roadmaps…"].tap()
     let rows = app.buttons.matching(identifier: "roadmap-listed")
-    XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-listed", "E2E Plan, 1 of 6 done")).firstMatch
+    XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-listed", "E2E Plan, 1 of 6 done")).first
       .waitForExistence(timeout: 60))
     XCTAssertEqual(Set((0..<rows.count).map { rows.element(boundBy: $0).label }), ["E2E Plan, 1 of 6 done", "E2E Signed out, 0 of 1 done"])
     try stack.end(words: ["E2E Signed out", "E2E Plan"], events: ["roadmap_room_opened", "birth", "room_adoption_answered", "roadmap_sheet"])
@@ -163,7 +163,7 @@ import XCTest
     let app = stack.launch()
     stack.title("E2E", in: app).tap()
     app.buttons["All Roadmaps…"].tap()
-    let row = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-listed", "E2E Refit, 0 of 6 done")).firstMatch
+    let row = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-listed", "E2E Refit, 0 of 6 done")).first
     XCTAssertTrue(row.waitForExistence(timeout: 60))
     row.tap()
     XCTAssertTrue(app.staticTexts["0 of 6 done"].waitForExistence(timeout: 30))
@@ -210,7 +210,7 @@ import XCTest
     app.buttons["Discard"].tap()
     XCTAssertTrue(anchor.waitForNonExistence(timeout: 10) && written.exists)
     app.buttons["roadmap-set-aside-discard-all"].tap()
-    let answer = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Discard All", "roadmap-set-aside-discard-all")).firstMatch
+    let answer = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Discard All", "roadmap-set-aside-discard-all")).first
     XCTAssertTrue(answer.waitForHittable())
     answer.tap()
     XCTAssertTrue(app.navigationBars["Set Aside"].waitForNonExistence(timeout: 10))
