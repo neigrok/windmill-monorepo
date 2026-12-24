@@ -2442,8 +2442,8 @@ Android. It and the product differ in these places.
   `1174:5318`); the 08 section's flow instruction is `1589:13082` (replaced `1117:1706`, still
   ✅ Ready for dev). Drawing facts: 08.37 is drawn on the Changed row with its word overridden because the Added
   row holds one field; 08.41 says characters where the contract limit is bytes. Where the build and
-  the drawings differ: the step line and the What Coach read rows take the catalog's own phrases
-  (*read your program*, *wrote a proposal for one of your routines*) where 08.35 and 08.36 drew
+  the drawings differ: the step line and the What Coach read rows read in English as the catalog's phrases
+  (*read your program*, *wrote a proposal for one of your routines*), in the app's own words for each ability, where 08.35 and 08.36 drew
   *read your routines* and *proposed a change*; 08.37 draws no receipt row, the build keeps it
   where the answer read workouts; 08.35 and 08.36 omit the reads Android's build opens a turn with; 08.56P and 08.57 draw *Read
   this workout · 6 weeks*, where `CoachReading` prints a count; 08.49 and 08.50 draw a *Changed a movement* card, which no

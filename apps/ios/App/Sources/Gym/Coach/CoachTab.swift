@@ -290,7 +290,7 @@ extension CoachRecovery {
   }
 }
 
-// What Coach read (08.36): one row per ability the turn ran, in order, from its catalog phrase, with what it returned under
+// What Coach read (08.36): one row per ability the turn ran, in order, in the app's words, with what it returned under
 // it; the numbers count by identity, so a workout read twice counts once.
 struct CoachSourcesSheet: View {
   let gym: GymModel

@@ -1601,12 +1601,15 @@ the App Shortcut phrases alone stay in code and in English, since Siri's phrases
 `AppShortcuts.xcstrings`, which the app does not have. What the server sends stays as it comes. The gym draws its
 numbers and words — loads, schemes, units, *max*, *last*, *open*, *Free workout*, how long ago — through `GymReadout`
 (`Sources/Gym/Components/GymFormat.swift`), which reads in English exactly as GymDomain's `Readout`, the shared vectors'
-English, and in every other language as that language writes them; the other display strings the domains produce stay
-as they come. Each bundle has two catalogs: `Resources/Localizable.xcstrings` and `Resources/InfoPlist.xcstrings`
-for the app, `WorkoutActivityWidget/Localizable.xcstrings` and `WorkoutActivityWidget/InfoPlist.xcstrings` for the
-extension. `WorkoutActivityShared/` and `Sources/Theme/` compile into both bundles, so their strings stand in both
-catalogs. A key is its English text. An `InfoPlist.xcstrings` entry is kept by hand under the Info.plist key it
-localizes: the name under the icon, `CFBundleDisplayName`, and any `…UsageDescription` the app adds.
+English, and in every other language as that language writes them. A line of a proposal comes from the domain as values, and
+`ChangeField` words it; the English the shared vectors read of it is `package`, which the app cannot see. What Coach did
+with an ability is `GymAbilityName.words`, a switch over the names the catalog generates, so a new ability does not build
+until it has words; the catalog's phrase is the model's. The other display strings the domains produce stay as they come.
+Each bundle has two catalogs: `Resources/Localizable.xcstrings` and `Resources/InfoPlist.xcstrings` for the app,
+`WorkoutActivityWidget/Localizable.xcstrings` and `WorkoutActivityWidget/InfoPlist.xcstrings` for the extension.
+`WorkoutActivityShared/` and `Sources/Theme/` compile into both bundles, so their strings stand in both catalogs. A key
+is its English text. An `InfoPlist.xcstrings` entry is kept by hand under the Info.plist key it localizes: the name under
+the icon, `CFBundleDisplayName`, and any `…UsageDescription` the app adds.
 
 **The formatting locale.** `Locale.app` (`Sources/Theme/AppLocale.swift`) is the locale every number, date, time, list,
 duration and plural is written in: the app's language, with the phone's region, clock, first weekday, units and calendar

@@ -6,21 +6,22 @@ import GymDomain
 nonisolated enum GymCount {
   enum Noun { case set, rep, movement, workout, week, routine, note, weighIn, customMovement, change, suggestedChange, moreChange }
 
-  static func of(_ count: Int, _ noun: Noun) -> String {
-    switch noun {
-    case .set: String(localized: "\(count) sets", locale: .app)
-    case .rep: String(localized: "\(count) reps", locale: .app)
-    case .movement: String(localized: "\(count) movements", locale: .app)
-    case .workout: String(localized: "\(count) workouts", locale: .app)
-    case .week: String(localized: "\(count) weeks", locale: .app)
-    case .routine: String(localized: "\(count) routines", locale: .app)
-    case .note: String(localized: "\(count) notes", locale: .app)
-    case .weighIn: String(localized: "\(count) weigh-ins", locale: .app)
-    case .customMovement: String(localized: "\(count) custom movements", locale: .app)
-    case .change: String(localized: "\(count) changes", locale: .app)
-    case .suggestedChange: String(localized: "\(count) suggested changes", locale: .app)
-    case .moreChange: String(localized: "\(count) more changes", locale: .app)
+  static func of(_ count: Int, _ noun: Noun, locale: Locale = .app) -> String {
+    let words: LocalizedStringResource = switch noun {
+    case .set: "\(count) sets"
+    case .rep: "\(count) reps"
+    case .movement: "\(count) movements"
+    case .workout: "\(count) workouts"
+    case .week: "\(count) weeks"
+    case .routine: "\(count) routines"
+    case .note: "\(count) notes"
+    case .weighIn: "\(count) weigh-ins"
+    case .customMovement: "\(count) custom movements"
+    case .change: "\(count) changes"
+    case .suggestedChange: "\(count) suggested changes"
+    case .moreChange: "\(count) more changes"
     }
+    return words.text(in: locale)
   }
 }
 
@@ -85,6 +86,14 @@ nonisolated enum GymReadout {
     }
   }
 
+  // A movement's place in its routine: *3rd* in English, a bare *3* elsewhere, where an ordinal takes the gender of its noun.
+  static func place(_ place: Int, locale: Locale = .app) -> String {
+    guard locale.language.languageCode == .english else { return String(place) }
+    let ordinal = NumberFormatter()
+    ordinal.locale = locale; ordinal.numberStyle = .ordinal
+    return ordinal.string(from: place as NSNumber) ?? String(place)
+  }
+
   // The rack's four steps, down then up, on the ladder's grid: *−2.5 −1 +1 +2.5*.
   static func ladder(_ kg: Double) -> [String] {
     let down = WeightLadder.steps(magnitude: abs(kg), lightening: kg > 0), up = WeightLadder.steps(magnitude: abs(kg), lightening: kg < 0)
@@ -97,6 +106,12 @@ nonisolated enum GymReadout {
     if minutes < 60 { return String(localized: "\(minutes)m", locale: .app, comment: "A workout's length under an hour, in minutes: 45m") }
     return String(localized: "\(minutes / 60)h \(String(format: "%02lld", minutes % 60))m", locale: .app,
                   comment: "A workout's length past an hour, in hours and two-digit minutes: 1h 05m")
+  }
+
+  // How much of the length a note may have its words take: *412 of 500*. It counts bytes, which are no word for a person.
+  static func length(_ bytes: Int, of limit: Int) -> String {
+    String(localized: "gym-readout.length", defaultValue: "\(bytes) of \(limit)", locale: .app,
+           comment: "How much of the length a note may have is taken, under its field: 412 of 500")
   }
 
   // When something last happened, counted in the calendar's days: *today*, *yesterday*, *3 days ago*, inside a sentence.
