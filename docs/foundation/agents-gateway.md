@@ -111,14 +111,17 @@ bearers that gym would take too. The browser's session, which every product's se
   its token after the `404`s of these days is the client's affair.
 - Connections made since the switch, at the two addresses, open nothing any more, renewed or not: their resource names no
   server, and `GET /v1/oauth/grants` lists them with no products. They are made again, and the old rows are revoked in
-  Settings. Personal keys are bound to no address and go on.
+  Settings. Personal keys are bound to no address and go on. A client that takes such a sign-in along to `/mcp` does not
+  ask its person: it is renewed and turned away at each try, until the connection is revoked.
 
 ## §5 The protocol
 
 - **D-13 No sessions, at the gateway or behind it.** MCP lets a server assign none, and its newest revision has none.
   Ours hold one thing, the version agreed, which each request's `MCP-Protocol-Version` says again. Every request is
   judged by its bearer in any case. So `sessions.rs` goes, `DELETE` answers `405` as `GET` does, an `Mcp-Session-Id`
-  of old is ignored, and a restart of the gateway or a service is noticed by nobody.
+  of old is ignored, and a restart of the gateway or a service ends no connection. What is asked meanwhile waits: the
+  gateway tries to reach a service for 10 s (D-17), and Caddy the gateway as long, by the `lb_try_duration` of its
+  route. Without that line Caddy refuses with `502` at once.
 - **D-14 Versions are agreed at the gateway:** the three of today. To the services it speaks the newest.
 - **D-15 No batches.** Only `2025-03-26` has them, and the next revision took them out. A batch could name two
   services, and its answers would have to be held to be joined. It is refused with `-32600`, "batches are not
@@ -127,9 +130,10 @@ bearers that gym would take too. The browser's session, which every product's se
 - **D-16 `serverInfo.name` is `windmill`,** as before the switch. `instructions` are one sentence of the gateway's and
   then each service's text, in the order of the list. A service gives a caller who holds none of its grants no text.
 - **D-17 A service that is down does not take the other with it.** The gateway tries to reach a service for up to 10
-  s, for a list and a call alike, so that a deploy's restart is a wait and not a refusal (a service started by hand
-  answers after 0.2 s; how long a deploy takes to replace one is for 4 of §9 to measure). They SHOULD NOT be shortened for a list: a client asks for its tools once, as it connects, so a product
-  missed then costs it those tools for the whole connection. After the 10 s:
+  s, for a list and a call alike, so that a deploy's restart is a wait and not a refusal. A product's service is away for
+  about a second, and for 5 s more where a device that lost its network never answers the close of its live socket. The
+  10 s SHOULD NOT be shortened for a list: a client asks for its tools once, as it connects, so a product missed then
+  costs it those tools for the whole connection. After the 10 s:
   - a list has the other's tools. In `instructions`, which the model reads, the missing one's place says so: "Gym did
     not answer as you connected, so its tools may be missing. To have them, ask the person to reconnect Windmill."
   - a call is refused as the service's own `busy` is: it did not begin and wrote nothing, so send it again. Where the
@@ -139,6 +143,9 @@ bearers that gym would take too. The browser's session, which every product's se
   When the host starts, the gateway is up before both services are. A client that connects then waits, and gets every
   tool as soon as both answer. After 10 s it has the `503`, which it shows as a server that cannot be reached. No
   sign-in is asked for or lost by it, and the next try connects.
+
+  The account server is behind every service, which asks it who a bearer is. While it is replaced a service knows those
+  it saw in the last 30 s. With another, a list waits the 10 s and a call has the `503` at once.
 - **D-18 `listChanged` stays `false`.** To tell a client that a service is back, the gateway would hold a stream open
   for each one. A client that knows the tools calls them as soon as the service answers.
 
@@ -188,8 +195,8 @@ again for their keys alone ([roadmap-agents.md](roadmap-agents.md) §7). Until t
 
 ## §8 What speaks against one address
 
-- **One more thing to fail** in front of both products. It keeps nothing, so a restart costs a wait, but a fault in it
-  stops all agents, where today each product stands alone.
+- **One more thing to fail** in front of both products. It keeps nothing, so a restart costs a wait, as long as Caddy
+  waits for it (D-13), but a fault in it stops all agents, where each product stood alone.
 - **43 tools in one connection.** Some clients give a model only the first 40 (Cursor's users report it). C++'s `/mcp`
   had as many, and D-10 is the way to fewer.
 - **The boundary of §3:** scope alone keeps the products apart, no longer the audience.

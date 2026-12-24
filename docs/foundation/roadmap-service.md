@@ -502,15 +502,13 @@ whose holder C++ reads in a separate snapshot today.
 
 ### §7.4 The transcript
 
-Today's MCP contract is data: `packages/api-contract/roadmap/mcp/transcript.jsonl` holds the world a session
-starts from and one line per call, with its arguments and the whole result the server answers. The C++ server
-replays it (`WireCorpusTest`), and the Rust service replays it whole, byte for byte, through its own endpoint, edits
-and reads (`tests/api/internal/mcp_transcript`). C++ still serves the contract, so the transcript does not change until
-the cut-over. Where this design changes an answer (output schemas, a refusal's public name, a dry run under a
-`requestId`), the service's answer is a line of `service-answers.jsonl` beside it, naming the change by the id the
-contract's README gives it, and the review reads that line. A difference that no line names fails the replay, and so
-does a tool, an argument or a listed value of the catalogue that no successful step sends. At the cut-over the lines
-take their steps' places in the transcript.
+The MCP contract is data: `packages/api-contract/roadmap/mcp/transcript.jsonl` holds the world a session starts from
+and one line per call, with its arguments and the whole result the C++ server answered while it served roadmap. The
+service alone serves the contract since the switch, and replays it whole, byte for byte, through its own endpoint, edits
+and reads (`tests/api/internal/mcp_transcript`). Where this design changes an answer (output schemas, a refusal's public
+name, a dry run under a `requestId`), the service's answer is a line of `service-answers.jsonl` beside it, naming the
+change by the id the contract's README gives it, and the review reads that line. A difference that no line names fails
+the replay, and so does a tool, an argument or a listed value of the catalogue that no successful step sends.
 
 The replay runs on the memory store. Every tool's action is written against the engine's `Store`, no tool reads the
 product's own tables, and the engine's conformance corpora hold the memory store and PostgreSQL to the same answers;

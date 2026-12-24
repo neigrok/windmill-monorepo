@@ -245,10 +245,21 @@ must be public.
   selected image's own `db/schema.sql`. Nothing refuses a commit too old for those files. One whose
   server still held roadmap, gym and journal goes back to no product: Caddy sends the server none of their paths, and its
   `migrate` makes their old tables again.
+  One from before agents had one address (`accounts · one address for agents, and every scope written out by name`)
+  shuts them out: its products answer no `/mcp` on their internal listeners, and its server tells them of no token bound
+  to that address. It also meets tables that take no empty scope ("Migrations", below), so it answers `500` to every new
+  personal key and to a connection that names no scope. What stands stays as it was written out and is still renewed, and
+  the next deploy of a newer commit lets agents in again.
 - **Migrations**: `db/schema.sql` is idempotent and re-applied on every deploy by the `migrate`
   one-shot, a plain `psql`. It leaves the tables roadmap, gym and journal kept in the backend's database: they go by
   `db/drop_old_products.sql`, which a person runs once, by hand, when the products' data has moved
   ([Drop the old products' tables](#drop-the-old-products-tables)).
+  The step `scopes_written_out` runs once, on the first deploy that carries it: a personal key, connection, code or token
+  with an empty scope is given roadmap and gym by name, and from then on none of the four tables takes an empty one
+  ([agents-gateway.md](../../docs/foundation/agents-gateway.md) D-9). The old server has stopped before it begins and the
+  new one starts once it is done. How many rows it wrote is a `NOTICE` reading `scopes: roadmap and gym written into …`
+  in the one-shot's log, on the host alone: `docker compose logs migrate`. A deploy prints no line of that log, whether
+  the schema applied or failed, since a run's output is public.
 - **Native Apple sign-in**: the identity-token exchange defaults off (`APPLE_NATIVE_ENABLED=0`);
   [AUTH.md](../AUTH.md) names its audience and app configuration.
 - **Backup**: the dispatch-only `gym-backup.yml` (Actions → Production backup) writes a custom-format dump of
@@ -655,6 +666,8 @@ gateway for 10 s trying to reach a product; neither sends a call twice that the 
 at once where every device answers the close of its live socket, and after 5 s where one is silent, as a phone that lost its
 network is, so its replacement answers within those 10 s. While the account server is replaced a product
 knows the bearers it saw in the last 30 s; with another, a list waits those 10 s and a call is answered `503`, to be sent again.
+An agent whose access token runs out in that moment, as one does each hour, cannot renew it, and may open the sign-in page
+for its person. It keeps its sign-in, and its next call renews it with nobody asked.
 
 ## The host's lock
 
