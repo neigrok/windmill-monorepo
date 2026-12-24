@@ -868,6 +868,38 @@ import WindmillPlatform
     #expect(!model.authPaused && model.error == nil && model.signInMethods.map(\.kind) == ["email"])
   }
 
+  // A page still fading out as the keyboard comes can stop the app for good, so none is left by then, however quickly the steps
+  // followed each other.
+  @Test func aStepWithAFieldReplacesThePageAtOnce() async throws {
+    let model = try LineageFlowTests().fixture(ModelBackend())
+    model.sheet = .you
+
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.frame = scene.screen.bounds
+    window.rootViewController = UIHostingController(rootView: AccountSheet(model: model))
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true; window.rootViewController = nil }
+
+    func views<Kind: UIView>(_ kind: Kind.Type, in view: UIView) -> [Kind] {
+      view.subviews.flatMap { child in ((child as? Kind).map { [$0] } ?? []) + views(kind, in: child) }
+    }
+    for _ in 0..<200 where views(UINavigationBar.self, in: window).isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(views(UINavigationBar.self, in: window).count == 1)
+
+    model.sheet = .address
+    for _ in 0..<200 where views(UITextField.self, in: window).isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(views(UITextField.self, in: window).count == 1)
+    #expect(views(UINavigationBar.self, in: window).count == 1, "You has gone as the address asks for the keyboard")
+
+    model.sheet = .appleNoAccount
+    try await Task.sleep(for: .milliseconds(80))
+    model.sheet = .code
+    func fields() -> [String?] { views(UITextField.self, in: window).map(\.placeholder) }
+    for _ in 0..<200 where !fields().contains("6-digit code") { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(fields() == ["6-digit code"], "The address, two steps back, has gone too")
+  }
+
   @Test func theEnginesUpdateFlagSpeaksOncePerLaunch() async throws {
     let recorder = TelemetryRecorder()
     let server = ModelBackend(), model = try LineageFlowTests().fixture(server, telemetry: recorder)
