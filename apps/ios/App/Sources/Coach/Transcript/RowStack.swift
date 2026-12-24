@@ -1,19 +1,17 @@
 import Foundation
 
-// Where every row stands, each drawn at a height that eases toward its content's; nothing else decides a height.
+// Where every row stands, each drawn at a height that eases toward its content's; nothing else decides a height. A row knows where it
+// begins, set again from the row that changed down, so the rows of a stretch are found without asking them all.
 nonisolated struct RowStack: Equatable, Sendable {
   struct Row: Equatable, Sendable {
     let id: String
+    fileprivate(set) var y: CGFloat = 0
     fileprivate(set) var content: CGFloat
     fileprivate(set) var isMeasured: Bool
     fileprivate(set) var growth: RowGrowth?
 
     var height: CGFloat { growth?.height ?? content }
-  }
-
-  struct Place: Equatable, Sendable {
-    let y: CGFloat
-    let height: CGFloat
+    var end: CGFloat { y + height }
   }
 
   static let estimate: CGFloat = 88
@@ -32,14 +30,29 @@ nonisolated struct RowStack: Equatable, Sendable {
 
   var isMoving: Bool { closing != nil || rows.contains { $0.growth != nil } }
 
-  var height: CGFloat { rows.reduce(2 * margin) { $0 + $1.height } + (closing?.height ?? 0) }
+  var height: CGFloat { (rows.last?.end ?? margin) + margin + (closing?.height ?? 0) }
 
-  // Every row's place, in order.
-  var places: [Place] {
-    var y = margin
-    return rows.map { row in
-      defer { y += row.height }
-      return Place(y: y, height: row.height)
+  // The rows that stand anywhere between these heights.
+  func rows(from top: CGFloat, to bottom: CGFloat) -> Range<Int> {
+    let first = firstRow { $0.end > top }
+    return first..<max(first, firstRow { $0.y >= bottom })
+  }
+
+  // Found by halving, for what holds of a row and of all under it.
+  private func firstRow(where holds: (Row) -> Bool) -> Int {
+    var stretch = rows.startIndex..<rows.endIndex
+    while !stretch.isEmpty {
+      let middle = stretch.lowerBound + stretch.count / 2
+      stretch = holds(rows[middle]) ? stretch.lowerBound..<middle : middle + 1..<stretch.upperBound
+    }
+    return stretch.lowerBound
+  }
+
+  private mutating func place(from first: Int) {
+    var y = first == 0 ? margin : rows[first - 1].end
+    for index in first..<rows.count {
+      rows[index].y = y
+      y = rows[index].end
     }
   }
 
@@ -54,6 +67,7 @@ nonisolated struct RowStack: Equatable, Sendable {
     rows = ids.map { id in
       held[id] ?? Row(id: id, content: Self.estimate, isMeasured: false, growth: eased ? RowGrowth(from: 0, to: Self.estimate, scale: scale) : nil)
     }
+    place(from: 0)
 
     guard eased, removed > 0 else { return }
     closing = RowGrowth(from: (closing?.height ?? 0) + removed, to: 0, scale: scale)
@@ -62,6 +76,7 @@ nonisolated struct RowStack: Equatable, Sendable {
   // A row's content takes this height now. Eased, the row grows or shrinks to it from where it is drawn.
   mutating func measured(_ id: String, height: CGFloat, eased: Bool) {
     guard let index = rowIndex(id) else { return }
+    defer { place(from: index) }
     let drawn = rows[index].height
     let changed = abs(rows[index].content - height) > 0.25 || !rows[index].isMeasured
 
@@ -82,12 +97,16 @@ nonisolated struct RowStack: Equatable, Sendable {
     guard let index = rowIndex(id) else { return }
     rows[index].isMeasured = false
     rows[index].growth = nil
+    place(from: index)
   }
 
   mutating func advance(by frame: TimeInterval) {
-    for index in rows.indices {
-      rows[index].growth?.advance(by: frame)
-      if rows[index].growth?.isFinished == true { rows[index].growth = nil }
+    if let first = rows.firstIndex(where: { $0.growth != nil }) {
+      for index in first..<rows.count {
+        rows[index].growth?.advance(by: frame)
+        if rows[index].growth?.isFinished == true { rows[index].growth = nil }
+      }
+      place(from: first)
     }
 
     closing?.advance(by: frame)
@@ -97,6 +116,7 @@ nonisolated struct RowStack: Equatable, Sendable {
   // Every row takes its whole height at once.
   mutating func land() {
     for index in rows.indices { rows[index].growth = nil }
+    place(from: 0)
     closing = nil
   }
 }

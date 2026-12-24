@@ -166,7 +166,7 @@ import Testing
     var places: [CGFloat] = []
     for _ in 1...30 {
       stack.advance(by: 1 / 120)
-      places += stack.places.map { $0.y * 3 }
+      places += stack.rows.map { $0.y * 3 }
     }
 
     #expect(places.allSatisfy { abs($0 - $0.rounded()) < 0.001 })
@@ -207,7 +207,37 @@ import Testing
     stack.measured("answer", height: 900, eased: false)
 
     #expect(outdated.rows.map(\.isMeasured) == [true, false])
-    #expect(outdated.places == [.init(y: 10, height: 50), .init(y: 60, height: 300)])
-    #expect(stack.places == [.init(y: 10, height: 50), .init(y: 60, height: 900)])
+    #expect(outdated.rows.map { [$0.y, $0.height] } == [[10, 50], [60, 300]])
+    #expect(stack.rows.map { [$0.y, $0.height] } == [[10, 50], [60, 900]])
+  }
+
+  @Test func theRowsOfAStretchAreFoundWhereverTheRowsMove() {
+    var stack = RowStack(margin: 10, scale: 3)
+    let ids = (0..<40).map { "row-\($0)" }
+    var stacks: [RowStack] = []
+
+    stack.arrange(Array(ids.dropLast(2)), eased: false)
+    for (index, id) in ids.dropLast(2).enumerated() { stack.measured(id, height: CGFloat(20 + index % 7 * 30), eased: false) }
+    stacks.append(stack)
+    stack.arrange(ids, eased: true)
+    stack.measured("row-5", height: 400, eased: true)
+    stacks.append(stack)
+    stack.advance(by: 0.1)
+    stacks.append(stack)
+    stack.outdate("row-5")
+    stacks.append(stack)
+    stack.land()
+    stacks.append(stack)
+
+    for stack in stacks {
+      let begins = stack.rows.indices.map { stack.rows[..<$0].reduce(10) { $0 + $1.height } }
+      #expect(stack.rows.map(\.y) == begins)
+
+      for top in stride(from: -100, through: stack.height + 100, by: 35) {
+        let seen = stack.rows.indices.filter { stack.rows[$0].end > top && stack.rows[$0].y < top + 300 }
+        #expect(Array(stack.rows(from: top, to: top + 300)) == seen)
+      }
+    }
+    #expect(RowStack(margin: 10, scale: 3).rows(from: 0, to: 300).isEmpty)
   }
 }

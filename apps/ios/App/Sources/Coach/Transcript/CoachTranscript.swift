@@ -326,8 +326,9 @@ where Piece.ID == String {
 
   private func measure(_ ids: [String], eased: Bool) {
     guard list.bounds.width > 0 else { return }
+    let near = Set(layout.stack.rows[near].map(\.id))
     let heights = ids.compactMap { id -> (id: String, height: CGFloat)? in
-      guard let cell = preparedCell(id) else { return isNear(id) ? (id, fill(sizer, with: id)) : nil }
+      guard let cell = preparedCell(id) else { return near.contains(id) ? (id, fill(sizer, with: id)) : nil }
       return (id, fill(cell, with: id))
     }
 
@@ -344,17 +345,15 @@ where Piece.ID == String {
   private func measureNearby() {
     guard list.bounds.width > 0 else { return }
 
-    while let row = layout.stack.rows.last(where: { !$0.isMeasured && isNear($0.id) }) {
+    while let row = layout.stack.rows[near].last(where: { !$0.isMeasured }) {
       let height = fill(sizer, with: row.id)
       move { $0.measured(row.id, height: height, eased: false) }
     }
   }
 
-  private func isNear(_ id: String) -> Bool {
-    guard let index = layout.stack.rowIndex(id) else { return false }
-    let place = layout.stack.places[index]
+  private var near: Range<Int> {
     let screen = list.bounds.height
-    return place.y < list.contentOffset.y + 2 * screen && place.y + place.height > list.contentOffset.y - screen
+    return layout.stack.rows(from: list.contentOffset.y - screen, to: list.contentOffset.y + 2 * screen)
   }
 
   // Every row takes its height again, at a new width or text size; a browsing reader stays as far into the row they read.
@@ -362,8 +361,8 @@ where Piece.ID == String {
     guard list.bounds.width > 0 else { return }
 
     let edge = list.contentOffset.y + list.adjustedContentInset.top
-    let read = layout.stack.places.firstIndex { $0.y + $0.height > edge }
-    let share = read.map { (edge - layout.stack.places[$0].y) / max(1, layout.stack.places[$0].height) }
+    let read = layout.stack.rows(from: edge, to: .infinity).first
+    let share = read.map { (edge - layout.stack.rows[$0].y) / max(1, layout.stack.rows[$0].height) }
 
     move { stack in
       for row in stack.rows { stack.outdate(row.id) }
@@ -372,8 +371,8 @@ where Piece.ID == String {
     redraw()
 
     if place.mode == .browsing, let read, let share {
-      let place = layout.stack.places[read]
-      list.contentOffset.y = min(end, max(top, place.y + share * place.height - list.adjustedContentInset.top))
+      let row = layout.stack.rows[read]
+      list.contentOffset.y = min(end, max(top, row.y + share * row.height - list.adjustedContentInset.top))
       measureNearby()
     }
     settleOnEnd()
@@ -409,13 +408,13 @@ where Piece.ID == String {
   private func move(_ change: (inout RowStack) -> Void) {
     let before = layout.stack
     let holds = place.mode == .browsing || isHeld
-    let read = holds ? before.places.firstIndex { $0.y + $0.height > list.contentOffset.y + list.adjustedContentInset.top } : nil
+    let read = holds ? before.rows(from: list.contentOffset.y + list.adjustedContentInset.top, to: .infinity).first : nil
 
     var stack = before
     change(&stack)
 
     let after = read.flatMap { stack.rowIndex(before.rows[$0].id) }
-    let shift = if let read, let after { stack.places[after].y - before.places[read].y } else { CGFloat(0) }
+    let shift = if let read, let after { stack.rows[after].y - before.rows[read].y } else { CGFloat(0) }
     place.carried(by: shift)
     layout.show(stack, shift: shift)
   }
@@ -481,8 +480,8 @@ where Piece.ID == String {
     landed.land()
 
     let landedEnd = max(top, landed.height + covered - list.bounds.height)
-    let place = landed.places[index].y - (isHeld ? list.contentOffset.y : landedEnd)
-    let drawn = layout.stack.places[index].y - list.contentOffset.y
+    let place = landed.rows[index].y - (isHeld ? list.contentOffset.y : landedEnd)
+    let drawn = layout.stack.rows[index].y - list.contentOffset.y
     cell.fly(by: flight.position(toward: place) - drawn, opacity: flight.opacity)
   }
 
@@ -513,7 +512,7 @@ where Piece.ID == String {
     glide = nil
 
     place.left()
-    list.contentOffset.y = min(end, layout.stack.places[index].y - list.adjustedContentInset.top)
+    list.contentOffset.y = min(end, layout.stack.rows[index].y - list.adjustedContentInset.top)
     measureNearby()
     place.settled(at: list.contentOffset.y, end: end)
     showJump()
@@ -607,7 +606,7 @@ where Piece.ID == String {
   // VoiceOver reading a row above the last holds the list there while more comes; the last one follows again.
   @objc private func focused(_ notice: Notification) {
     guard let element = notice.userInfo?[UIAccessibility.focusedElementUserInfoKey] as? NSObject, let screen = view.window?.screen,
-          let last = layout.stack.places.last else { return }
+          let last = layout.stack.rows.last else { return }
     let read = list.convert(element.accessibilityFrame, from: screen.coordinateSpace)
     let shown = list.bounds.inset(by: list.adjustedContentInset)
     guard shown.contains(CGPoint(x: read.midX, y: read.midY)) else { return }
