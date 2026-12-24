@@ -184,3 +184,25 @@ struct CoachDraftStore {
     try written.setResourceValues(excluded)
   }
 }
+
+// The signed-out conversations' move to the account the person signs in to: owed from the sign-in on, across launches, and
+// made by `GymBinding` as the gym's seat becomes that account's.
+struct CoachAdoption {
+  static let source = "coachAdoptionSource", account = "coachAdoptionAccount", discard = "coachAdoptionDiscard"
+  let phone: UserDefaults
+  var drafts = CoachDraftStore()
+
+  func owe(from source: String, to account: String) {
+    phone.set(source, forKey: Self.source)
+    phone.set(account, forKey: Self.account)
+    phone.set(false, forKey: Self.discard)
+  }
+  // The person's answer, kept before the seat changes, so the move follows it whenever it is made.
+  func answer(discard: Bool) { phone.set(discard, forKey: Self.discard) }
+  func settle(for account: String) throws {
+    guard let source = phone.string(forKey: Self.source), phone.string(forKey: Self.account) == account else { return }
+    try drafts.adopt(from: source, account: account, discard: phone.bool(forKey: Self.discard))
+    forget()
+  }
+  func forget() { for key in [Self.source, Self.account, Self.discard] { phone.removeObject(forKey: key) } }
+}

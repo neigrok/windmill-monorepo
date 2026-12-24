@@ -116,7 +116,10 @@ import WindmillPlatform
     let telemetry = TelemetryRecorder(), transport = JournalModelTransport(), connectivity = SwitchedConnectivity()
     let credentials = InstallationMemoryStore(String(repeating: "a", count: 43))
     let installation = AiInstallation(baseURL: URL(string: "https://gym.invalid"), credentials: credentials, telemetry: telemetry)
-    let runtime = try GymModelTests().runtime(telemetry: telemetry, transport: transport, drivesLoops: seat == "bound", connectivity: connectivity, installation: installation)
+    let cache = CoachDraftStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)), binding = GymBinding()
+    binding.adoption = CoachAdoption(phone: UserDefaults(suiteName: UUID().uuidString)!, drafts: cache)
+    let runtime = try GymModelTests().runtime(telemetry: telemetry, transport: transport, drivesLoops: seat == "bound", connectivity: connectivity,
+                                              installation: installation, gymBinding: binding)
     if seat == "bound" {
       let identity = transport.identity(email: "turns@example.com")
       _ = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
@@ -133,7 +136,6 @@ import WindmillPlatform
       var routine = Draft(new: Routine(id: ID(RecordID(id)), name: name, entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
       _ = gym.save(&routine)
     }
-    let cache = CoachDraftStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     let conversation = CoachConversation(gym: gym, store: cache)
     await conversation.activate()
     return Phone(runtime: runtime, gym: gym, conversation: conversation, service: service, telemetry: telemetry, cache: cache, connectivity: connectivity,
@@ -382,14 +384,38 @@ import WindmillPlatform
     #expect(events(phone, "coach_turn").map { $0["seat"] } == ["anon"])
   }
 
-  // The account a signed-out phone signs in to, which takes what the phone holds and answers it.
+  // The account a signed-out phone signs in to, which takes what the phone holds and answers it. Coach reads the new seat as
+  // soon as the engine has changed it.
   func signIn(_ phone: Phone) async throws {
+    let source = try #require(phone.conversation.owner)
     let identity = phone.transport.identity(email: "signed-out-start@example.com")
+    phone.runtime.gymBinding.adoption?.owe(from: source, to: identity.account)
     let session = try await phone.runtime.gymEngine.signIn(account: identity.account, token: identity.token)
     if !session.isComplete { try await session.complete(["gym": .add]) }
     await phone.runtime.gymEngine.flushOnLeave()
     phone.gym.refresh()
     #expect(phone.gym.account == identity.account && !phone.gym.isAnonymous)
+    await phone.conversation.activate()
+  }
+
+  // Conversations this phone cannot move at sign-in are told and stay owed: Coach opens on what the account has here, and the
+  // next launch moves them.
+  @Test func conversationsThatCannotMoveAtSignInComeWithTheNextLaunch() async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.conversation.edit("Make it three days")
+    let file = phone.cache.file(try #require(phone.conversation.owner)), kept = try Data(contentsOf: file)
+    try Data("{".utf8).write(to: file)
+
+    try await signIn(phone)
+    #expect(phone.conversation.allowed && phone.conversation.draftReadable && phone.conversation.saved.text.isEmpty)
+    #expect(phone.telemetry.failures.withLock { $0.map { "\($0.name) \($0.properties["failure_kind"] ?? "")" } } == ["auth_adopt unexpected"])
+
+    try kept.write(to: file)
+    phone.runtime.gymBinding.settleConversations()
+    let relaunched = CoachConversation(gym: phone.gym, store: phone.cache)
+    await relaunched.activate()
+    #expect(relaunched.saved.text == "Make it three days" && !FileManager.default.fileExists(atPath: file.path))
   }
 
   // Signed out this phone is the log: a change Coach proposes applies as the lifter decides it, its card settles at once with
@@ -424,8 +450,10 @@ import WindmillPlatform
     try await send(phone, "Heavier still")
     let next = try #require(gym.proposals.first { $0.id == ID("proposal-0002") })
     #expect(gym.coachDecideProposal(next, apply: true) && gym.error == nil)
+    let thread = try #require(phone.conversation.thread)
 
     try await signIn(phone)
+    #expect(phone.conversation.thread == thread, "The conversation on screen goes on signed in")
     #expect(gym.notices.isEmpty && gym.proposals.map { "\($0.id) \($0.state)" }.sorted() == ["proposal-0001 applied", "proposal-0002 applied"])
     #expect(gym.routines.map { "\($0.name) \($0.revision ?? 0) \($0.entries[0].sets?.compactMap(\.weightKg) ?? [])" }.sorted() == ["Pull A 1 []", "Push B 3 [90.0]"])
     #expect(card.stance == .applied && events(phone, "gym_proposal_outcome") == decided + decided)
