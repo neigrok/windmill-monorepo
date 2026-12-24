@@ -1,0 +1,152 @@
+name: iOS probe, the lighter app on iOS 18
+
+# Evidence from a runtime this repo's Macs cannot run, on a branch that is never merged. The app is built with
+# the iOS 27 SDK, on the xcode-27 image, which carries no iOS 18 runtime, so the build travels to macos-15, whose Xcode 26.3
+# runs its iOS 18.6. A failing test fails no step: each job's summary tables the outcomes and its artifact keeps them for 7 days.
+
+on:
+  push:
+    branches: [ios-probe-lighter]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ios-probe-lighter
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TZ: UTC
+
+jobs:
+  # One test on the build an earlier run of this branch made, on a phone prepared as the UI tests' phones are.
+  ios18:
+    name: iOS 18
+    runs-on: macos-15
+    timeout-minutes: 170
+    defaults:
+      run:
+        working-directory: apps/ios/App
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      OUT: ${{ github.workspace }}/evidence/ios18
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select Xcode 26.3, which runs the iOS 18 runtime
+        run: |
+          echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Take the 27 SDK builds
+        uses: actions/download-artifact@v4
+        with:
+          name: build-27
+          path: ${{ runner.temp }}/handoff
+          run-id: 51515182146
+          github-token: ${{ github.token }}
+
+      - name: Unpack the builds
+        run: |
+          mkdir -p "$RUNNER_TEMP/app-build/Build/Products" "$OUT/results" "$OUT/logs"
+          tar -C "$RUNNER_TEMP/app-build/Build/Products" -xzf "$RUNNER_TEMP/handoff/tests.tgz"
+          plutil -extract DTSDKName raw "$RUNNER_TEMP/app-build/Build/Products/Debug-iphonesimulator/Windmill.app/Info.plist" || true
+
+      - name: Stop Spotlight indexing
+        run: sudo mdutil -a -i off || true
+
+      - name: Create and prepare an iPhone on the newest iOS 18
+        timeout-minutes: 10
+        run: |
+          RUNTIME=$(xcrun simctl list runtimes --json | python3 -c '
+          import json, sys
+          runtimes = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"] and r["version"].split(".")[0] == "18"]
+          print(max(runtimes, key=lambda r: [int(part) for part in r["version"].split(".")])["identifier"])')
+          echo "Runtime: $RUNTIME"
+          SIMULATOR=$(xcrun simctl create "Lighter iOS 18" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro "$RUNTIME")
+          echo "SIMULATOR=$SIMULATOR" >> "$GITHUB_ENV"
+          cd Tools
+          python3 -c '
+          import sys
+          from pathlib import Path
+          from prepare_simulator import prepare
+          prepare(sys.argv[1], Path.home() / "Library/Developer/CoreSimulator/Devices")' "$SIMULATOR" \
+            || { echo "NOT prepared, booted plainly"; xcrun simctl bootstatus "$SIMULATOR" -b; }
+          # Sliding to type off, as prepare_simulator.py writes it before the boot, and its lesson counted as shown.
+          xcrun simctl spawn "$SIMULATOR" defaults read NSGlobalDomain KeyboardContinuousPathEnabled || echo "The boot kept no value"
+          xcrun simctl spawn "$SIMULATOR" defaults write NSGlobalDomain KeyboardContinuousPathEnabled -bool false
+          xcrun simctl spawn "$SIMULATOR" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+          xcrun simctl spawn "$SIMULATOR" defaults read NSGlobalDomain KeyboardContinuousPathEnabled
+          xcrun simctl spawn "$SIMULATOR" defaults read com.apple.keyboard.preferences DidShowContinuousPathIntroduction
+
+      # Each class, or run of captures, has a result of its own, so the job's end takes none of the earlier ones with it.
+      - name: Write the run of the tests
+        run: |
+          cat > "$RUNNER_TEMP/run_tests.py" <<'PY'
+          import os
+          import subprocess
+          import sys
+          import time
+          from pathlib import Path
+
+          deadline = int(os.environ["JOB_STARTED"]) + 150 * 60
+          out = Path(os.environ["OUT"])
+          xctestrun = next(Path(os.environ["RUNNER_TEMP"], "app-build/Build/Products").glob("*.xctestrun"))
+          runs = []
+          for line in os.environ["RUNS"].splitlines():
+              name, *tests = line.split()
+              runs.append((name, tests if tests and not tests[0].startswith("test") else [f"{name}/{test}" for test in tests] or [name]))
+          for number, (name, run) in enumerate(runs, 1):
+              environment = {**os.environ, **({"TEST_RUNNER_WM_DESIGN_CAPTURE": "1"} if name.startswith("captures") else {})}
+              left = int(deadline - time.time())
+              if left < 120:
+                  print("::warning::Not run, no time left:", *[later for later, _ in runs[number - 1:]])
+                  break
+              command = ["perl", "-e", "alarm shift; exec @ARGV", str(left), "xcodebuild", "test-without-building",
+                         "-xctestrun", str(xctestrun), "-destination", f"platform=iOS Simulator,id={os.environ['SIMULATOR']}",
+                         "-parallel-testing-enabled", "NO", "-testLanguage", "en", "-testRegion", "US",
+                         "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "600",
+                         "-maximum-test-execution-time-allowance", "1200", "-resultBundlePath", str(out / "results" / f"{name}.xcresult"),
+                         *[f"-only-testing:WindmillUITests/{test}" for test in run]]
+              with open(out / "logs" / f"{name}.log", "w") as log:
+                  process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                             text=True, env=environment)
+                  for line in process.stdout:
+                      log.write(line)
+                      if any(word in line for word in ("Test Case", "error:", "Executed", "PROBE")):
+                          sys.stdout.write(line)
+                          sys.stdout.flush()
+                  print(f"{name} ended with {process.wait()}.", flush=True)
+          PY
+
+      - name: Run the double tap's test
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        env:
+          RUNS: |
+            JournalFlowTests testATapWritesOnlyWhileTodayIsOnTheScreenAndLetsGoOfSelectedWordsFirst
+        run: python3 "$RUNNER_TEMP/run_tests.py"
+
+      - name: Table the results
+        if: ${{ always() }}
+        run: python3 "$GITHUB_WORKSPACE/probe/lighter/results.py" "$OUT"/results/*.xcresult
+
+      - name: Keep the captures and the logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios18
+          path: ${{ env.OUT }}
+          retention-days: 7
+
+      - name: Delete the simulator
+        if: ${{ always() && env.SIMULATOR != '' }}
+        timeout-minutes: 2
+        run: xcrun simctl delete "$SIMULATOR"
