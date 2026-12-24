@@ -195,7 +195,9 @@ key opens is written in the service:
 - **At the roadmap service's own endpoint, `/roadmap/mcp`,** it opens what its agent's row says (§8). With no active
   row it opens nothing.
 - **At the main `/mcp`** it opens nothing, gym's tools included. The platform's `parseToolScope` gives nothing for a
-  level it does not know, so this holds today.
+  level it does not know, so this holds today. *This is the sentence that changes with one address for agents: there the
+  key opens at `/mcp` what its row says, as proposed in [agents-gateway.md](agents-gateway.md) §7. The owner has not
+  ruled on it yet.*
 - **At a later gateway** it opens nothing either, unless the gateway passes the call on to this service.
 
 This is how agents stay off the main endpoint, as the owner ruled on 2026-12-22, and how no endpoint that does not
