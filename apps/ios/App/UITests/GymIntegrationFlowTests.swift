@@ -38,20 +38,14 @@ import XCTest
 
   // What the server holds for an account, read as an agent of its reads it: the answer of one of gym's tools.
   func read(_ tool: String, _ arguments: [String: String] = [:], as identity: [String: String]) async throws -> [String: Any] {
-    func post(_ method: String, _ params: [String: Any], session: String? = nil) async throws -> (HTTPURLResponse, Data) {
-      var request = URLRequest(url: try XCTUnwrap(URL(string: try XCTUnwrap(server) + "/gym/mcp")), timeoutInterval: 5)
-      request.httpMethod = "POST"
-      request.setValue("Bearer " + (try XCTUnwrap(identity["key"])), forHTTPHeaderField: "Authorization")
-      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-      request.setValue(session, forHTTPHeaderField: "Mcp-Session-Id")
-      request.httpBody = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "method": method, "params": params])
-      let (data, response) = try await URLSession.shared.data(for: request)
-      return (try XCTUnwrap(response as? HTTPURLResponse), data)
-    }
-    let (opened, _) = try await post("initialize", ["protocolVersion": "2025-06-18", "capabilities": [String: String](),
-                                                    "clientInfo": ["name": "GymIntegrationFlowTests", "version": "1"]])
-    let session = try XCTUnwrap(opened.value(forHTTPHeaderField: "Mcp-Session-Id"))
-    let (_, data) = try await post("tools/call", ["name": tool, "arguments": arguments], session: session)
+    var request = URLRequest(url: try XCTUnwrap(URL(string: try XCTUnwrap(server) + "/mcp")), timeoutInterval: 5)
+    request.httpMethod = "POST"
+    request.setValue("Bearer " + (try XCTUnwrap(identity["key"])), forHTTPHeaderField: "Authorization")
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue("2025-06-18", forHTTPHeaderField: "MCP-Protocol-Version")
+    request.httpBody = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                                                   "params": ["name": tool, "arguments": arguments]])
+    let (data, _) = try await URLSession.shared.data(for: request)
     let answer = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     return try XCTUnwrap((answer["result"] as? [String: Any])?["structuredContent"] as? [String: Any], "\(tool) was refused")
   }

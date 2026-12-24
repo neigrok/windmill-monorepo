@@ -49,6 +49,13 @@ UNITS = {
         "packages/api-contract/journal/sync/journal.registry.json": True,
         RECIPE: True,
     },
+    # Of the contract its Dockerfile copies nothing.
+    "AGENTS_GATEWAY_INPUTS": {
+        "services/agents-gateway/": True,
+        "packages/sync/": True,
+        "packages/service/": True,
+        RECIPE: True,
+    },
 }
 
 

@@ -1,10 +1,10 @@
 // Seeds a local copy of the dogfood tree, owned by the rig's browser user, from the repo fixture
 // (test/products/roadmap/fixtures/dogfood-tree.json) or a raw MCP get_tree reply given as --snapshot, and prints its id.
 //   node seed.mjs --origin http://127.0.0.1:18600 --cookie <wm_session> [--snapshot path]
-// The cookie may also come from WM_RIG_COOKIE; it never lives in the repo. The roadmap is planted through the roadmap
-// service's MCP (planter.mjs) with an agent's key the server makes for the cookie's user. Then the copy is read back, its
-// steps, links and legend through MCP get_tree and its marks through GET /v1/trees/{id}/progress as that user, and
-// compared with the snapshot by counts.
+// The cookie may also come from WM_RIG_COOKIE; it never lives in the repo. The roadmap is planted over MCP (planter.mjs)
+// with an agent's key the server makes for the cookie's user. Then the copy is read back, its steps, links and legend
+// through MCP get_tree and its marks through GET /v1/trees/{id}/progress as that user, and compared with the snapshot by
+// counts.
 import fs from 'node:fs';
 import path from 'node:path';
 import { RoadmapPlanter } from './planter.mjs';

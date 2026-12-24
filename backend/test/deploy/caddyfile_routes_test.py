@@ -2,12 +2,14 @@
 # The production Caddyfile in Caddy's own image, its upstreams stood in by Caddy answering with their name and port:
 # which service and port each host and path reaches, that the Cloudflare gate answers ahead of every route, and that the
 # App Store's door answers only Apple's subnet. The stand-in subscription and products' services answer on their internal
-# ports too, so a route that reached one would show. Needs Docker.
+# ports too, so a route that reached one would show, and every address Caddy sends a request to is read from its own
+# adaptation of the file. Needs Docker.
 from pathlib import Path
 import base64
 import hashlib
 import http.server
 import json
+import re
 import socket
 import ssl
 import tempfile
@@ -66,7 +68,7 @@ class CaddyfileRoutesTest(unittest.TestCase):
         self.ai_container = self.docker("run", "-d", "--network", self.network, "--network-alias", "ai",
             "--add-host", "host.docker.internal:host-gateway", "-v", str(config) + ":/etc/caddy/Caddyfile:ro", "caddy:2")
         self.addCleanup(self.docker, "rm", "-f", self.ai_container)
-        self.edges = {}
+        self.edges, self.products = {}, {}
         maintenance = tempfile.TemporaryDirectory(prefix="caddy-maintenance-")
         self.addCleanup(maintenance.cleanup)
         self.maintenance = Path(maintenance.name)
@@ -116,6 +118,7 @@ class CaddyfileRoutesTest(unittest.TestCase):
         container = self.docker("run", "-d", "--network", self.network, "--network-alias", product,
             "--add-host", "host.docker.internal:host-gateway", "-v", str(config) + ":/etc/caddy/Caddyfile:ro", "caddy:2")
         self.addCleanup(self.docker, "rm", "-f", container)
+        self.products[product] = container
         return heads
 
     def edge(self, cloudflare_ranges):
@@ -187,9 +190,9 @@ class CaddyfileRoutesTest(unittest.TestCase):
         (self.web / "roadmap").mkdir()
         (self.web / "roadmap/index.html").write_text("the landing\n")
         roadmaps = ("/v1/trees/t_1/progress", "/v1/gallery", "/t/t_1", "/gallery", "/og/t_1.png",
-                    "/.well-known/oauth-protected-resource/roadmap/mcp", "/roadmap/v1/sync/hello", "/roadmap/mcp")
-        others = ("/v1/trees", "/v1/gallery/more", "/t", "/gallery.html", "/roadmap", "/roadmap/", "/roadmap/v1",
-                  "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server", "/mcp",
+                    "/roadmap/v1/sync/hello")
+        others = ("/v1/trees", "/v1/gallery/more", "/t", "/gallery.html", "/roadmap", "/roadmap/", "/roadmap/v1", "/roadmap/mcp",
+                  "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server",
                   "/internal/accounts/a/footprint")
         port = self.edge("0.0.0.0/0 ::/0")
         def answers(paths):
@@ -202,7 +205,7 @@ class CaddyfileRoutesTest(unittest.TestCase):
         absent, landing = (404, ""), (200, "the landing\n")
         beside = {(host, path): (200, "server:8080") for host in ("app", "api") for path in others}
         beside.update({("app", "/t"): absent, ("app", "/gallery.html"): (301, ""), ("app", "/roadmap"): landing,
-                       ("app", "/roadmap/"): landing, ("app", "/roadmap/v1"): absent, ("app", "/mcp"): absent,
+                       ("app", "/roadmap/"): landing, ("app", "/roadmap/v1"): absent, ("app", "/roadmap/mcp"): absent,
                        ("app", "/.well-known/oauth-protected-resource"): absent,
                        ("app", "/internal/accounts/a/footprint"): absent})
         self.assertEqual(answers(others), beside)
@@ -211,8 +214,8 @@ class CaddyfileRoutesTest(unittest.TestCase):
         self.product_stand_in("gym", 8088, 8089)
         (self.web / "gym").mkdir()
         (self.web / "gym/index.html").write_text("the landing\n")
-        gyms = ("/gym/v1/sync/hello", "/gym/v1/shared/a-token", "/gym/mcp", "/.well-known/oauth-protected-resource/gym/mcp")
-        others = {"/gym": (200, "the landing\n"), "/gym/v1": (404, ""), "/v1/gym/sessions": (200, "server:8080")}
+        gyms = ("/gym/v1/sync/hello", "/gym/v1/shared/a-token")
+        others = {"/gym": (200, "the landing\n"), "/gym/v1": (404, ""), "/gym/mcp": (404, ""), "/v1/gym/sessions": (200, "server:8080")}
         port = self.edge("0.0.0.0/0 ::/0")
 
         self.assertEqual({(host, path): self.answer(port, host + ".localhost", "GET", path)
@@ -240,6 +243,45 @@ class CaddyfileRoutesTest(unittest.TestCase):
             **{("api", path): (200, "server:8080") for path in others},
             ("app", "/journal"): landing, ("app", "/journal/"): landing, ("app", "/journal/v1"): absent,
             ("app", "/journal/mcp"): absent, ("app", "/internal/accounts/a/echoes"): absent})
+
+    def test_agents_reach_every_product_through_the_gateway_alone_at_one_address_on_both_hosts(self):
+        for product, public, internal in (("roadmap", 8086, 8087), ("gym", 8088, 8089), ("journal", 8090, 8091)):
+            self.product_stand_in(product, public, internal)
+        self.stand_in("agents-gateway", ":8092")
+        port = self.edge("0.0.0.0/0 ::/0")
+        metadata = "/.well-known/oauth-protected-resource"
+        def answers(paths):
+            return {(host, path): self.answer(port, host + ".localhost", "POST", path) for host in ("app", "api") for path in paths}
+
+        ours = ("/mcp", metadata + "/mcp")
+        self.assertEqual(answers(ours), {(host, path): (200, "agents-gateway:8092") for host in ("app", "api") for path in ours})
+
+        closed = ("/mcp/", "/mcp/x", "/internal/mcp", *(path for product in ("roadmap", "gym", "journal")
+                                                       for path in (f"/{product}/mcp", f"{metadata}/{product}/mcp")))
+        self.assertEqual(answers(closed), {(host, path): (404, "") if host == "app" else (200, "server:8080")
+                                           for host in ("app", "api") for path in closed})
+
+        # No path of any host is sent to an internal listener: these are all the addresses the file has.
+        adapted = self.docker("exec", self.edges[port], "caddy", "adapt", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile")
+        self.assertEqual(set(re.findall(r'"dial":"([^"]+)"', adapted)), {
+            "server:8080", "subscriptions:8082", "ai:8084", "roadmap:8086", "gym:8088", "journal:8090", "agents-gateway:8092"})
+
+    def test_an_agent_s_call_waits_while_the_gateway_is_replaced_and_reaches_it_once(self):
+        heads = self.product_stand_in("agents-gateway", 8092, 8093)
+        port = self.edge("0.0.0.0/0 ::/0")
+        self.assertEqual(self.answer(port, "app.localhost", "POST", "/mcp"), (200, "agents-gateway:8092 - - 0"))
+
+        gateway = self.products["agents-gateway"]
+        self.docker("stop", gateway)
+        back = threading.Timer(2, self.docker, ("start", gateway))
+        back.start()
+        started = time.monotonic()
+        answered = self.answer(port, "app.localhost", "POST", "/mcp")
+        waited = time.monotonic() - started
+        back.join()
+
+        self.assertEqual((answered, heads), ((200, "agents-gateway:8092 - - 0"), ["/mcp", "/mcp"]))
+        self.assertGreater(waited, 1.5)
 
     def test_a_product_service_gets_every_credential_as_sent_and_a_push_only_once_the_edge_has_all_of_it(self):
         heads = {product: self.product_stand_in(product, public, internal)
@@ -270,7 +312,7 @@ class CaddyfileRoutesTest(unittest.TestCase):
         (self.maintenance / "on").write_text("planned\n")
 
         self.assertEqual(self.routes(port), {request: (503, paused) for request in routes})
-        for host, path in (("app.localhost", "/"), ("app.localhost", "/roadmap"), ("app.localhost", "/roadmap/mcp"), ("api.localhost", "/robots.txt")):
+        for host, path in (("app.localhost", "/"), ("app.localhost", "/roadmap"), ("app.localhost", "/mcp"), ("api.localhost", "/robots.txt")):
             self.assertEqual(self.answer(port, host, "GET", path), (503, paused))
         headers = subprocess.run(["curl", "-sk", "--max-time", "5", "-o", "/dev/null", "-D", "-", "--resolve",
                                   f"app.localhost:{port}:127.0.0.1", "-H", "CF-Connecting-IP: 17.58.0.1",
