@@ -151,8 +151,9 @@ matching the container does not establish that its inherited text is current.
     *Kept for 30 days: signing in within them brings back your roadmaps, journal and training log, and your tools and keys
     need connecting again.*, where S.05 draws *every tool and key* and *sign in to bring it all back*: closing revokes the
     account's tools and keys, and a restored account comes back with neither.
-  - A connected tool's scope reads in lower case (*roadmaps: read, write*), where S.02 capitalises, and *Nothing — this
-    grant reaches no product* for a tool whose sign-in opens nothing any more, which no board draws.
+  - A connected tool's scope reads in lower case (*roadmaps: read, write*), where S.02 capitalises, and a tool whose
+    sign-in opens nothing any more reads *No longer has access to anything. Connect it again to use it.*, which no board
+    draws.
   - The confirm's Cancel takes the focus as it opens and shows its focus ring, which S.04c and S.05b/c do not draw.
   For the designer: draw the narrow head with one verb, the outcome line, the reminder row's privacy line, a key's reach
   and the close's two lines above.
