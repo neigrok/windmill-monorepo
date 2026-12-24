@@ -113,7 +113,7 @@ const PAGES = {
     outline: [
       ['h1', 'A workout log that remembers what you lifted'],
       ['h2', 'A coach that answers from your log'], ['h3', 'The read receipt'], ['h3', 'It waits to be asked'], ['h3', 'What it never does'],
-      ['h2', 'Or bring your own assistant'], ['h3', 'Read'], ['h3', 'Write'], ['h3', 'Never'],
+      ['h2', 'Or bring your own assistant'], ['h3', 'Read'], ['h3', 'Write'], ['h3', 'Delete'],
       ['h2', 'Your target, or last time’s numbers, before every set'], ['h3', 'On the lock screen'], ['h3', 'The finish receipt'], ['h3', 'Fix a set'],
       ['h2', 'How to track progressive overload'], ['h3', 'Estimated 1RM'], ['h3', 'Gaps stay gaps'], ['h3', 'Records'],
       ['h2', 'For the program you already run'], ['h3', 'Your movements'], ['h3', 'Show Coach a picture'], ['h3', 'Bodyweight'],
