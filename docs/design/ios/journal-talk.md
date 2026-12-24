@@ -41,7 +41,10 @@ move for either.
   (03T.01, 03T.02), as the `mic` symbol. It takes a tap and a hold, and both begin when the finger
   touches it. Once the finger has lifted from a take that goes on, the bar's trailing end holds one
   button, Stop, the bar's stock circle with `stop.fill`, and Write is absent because the page takes
-  no typing.
+  no typing. While somebody writes, Write is away, for it has nothing to offer then, and comes back
+  as the writing ends. Its place in the bar is kept and its glass is not, so Talk stands alone in a
+  glass of its own, from one picture to the next and with no motion (iOS 26 and later). A separate
+  keyboard shows it for as long as somebody writes; the one on the screen covers the bar.
 - **The Talk line.** The take's state, in the bar's row beside the thumb: a glass capsule that opens
   from the bar's leading edge at the press and stays until the last words have settled. While the
   microphone is open it holds the `mic.fill` symbol in the lamp, the level and the take's time. While
