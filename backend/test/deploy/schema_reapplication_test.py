@@ -52,11 +52,16 @@ class SchemaReapplicationTest(unittest.TestCase):
         if not parts.netloc:
             self.database = parts.scheme + ":///" + name + ("?" + parts.query if parts.query else "")
 
+    # What the script's notices said of its one-time steps.
     def apply(self, name):
-        command(["psql", self.database, "-Xq", "-v", "ON_ERROR_STOP=1", "-f", str(DB / name)])
+        applied = subprocess.run(["psql", self.database, "-Xq", "-v", "ON_ERROR_STOP=1", "-f", str(DB / name)],
+                                 capture_output=True, text=True)
+        if applied.returncode:
+            raise RuntimeError(f"{name} failed: {applied.stderr}")
+        return re.findall(r"NOTICE:  (scopes: .*)", applied.stderr)
 
     def apply_schema(self):
-        self.apply("schema.sql")
+        return self.apply("schema.sql")
 
     def snapshot(self):
         dump = command(["pg_dump", "--dbname=" + self.database])
@@ -155,6 +160,55 @@ select right(period_id::text,2)||' owed='||case when owed_since_ms is null then 
         self.assertEqual("1", command([*query, """
 select count(*) from schema_steps where step = 'period_grants_owed_for_ai_grant_starts';
 """]).strip())
+
+    # A database from before the step holds a key, a grant, a code and tokens that name no scope, and each has a neighbour
+    # that names one. An empty scope reads as nothing, so the rows are written before the server that reads it so starts.
+    def test_every_empty_scope_names_roadmap_and_gym_once_and_no_table_takes_an_empty_one_again(self):
+        self.apply_schema()
+        schema = lambda: re.sub(r"^\\(?:un)?restrict .+\n", "", command(["pg_dump", "--schema-only", "--dbname=" + self.database]),
+                                flags=re.MULTILINE)
+        fresh = schema()
+        query = ["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c"]
+        tables = ("mcp_keys", "oauth_grants", "oauth_codes", "oauth_tokens")
+        command([*query, "delete from schema_steps where step = 'scopes_written_out';" + "".join(
+            f"alter table {table} drop constraint {table}_scope_named, alter column scope set default '';" for table in tables)])
+        command([*query, """
+insert into users(id,email) values('00000000-0000-4000-8000-000000000051','scopes@example.invalid');
+insert into oauth_clients(client_id,client_name,redirect_uris) values('empty','Claude','{}'),('named','Cursor','{}');
+insert into mcp_keys(token_hash,user_id,name,scope,created_ms,revoked_ms) values
+  ('empty','00000000-0000-4000-8000-000000000051','Laptop','',1,null),
+  ('empty-revoked','00000000-0000-4000-8000-000000000051','Phone','',1,2),
+  ('named','00000000-0000-4000-8000-000000000051','Watch','gym:read',1,null);
+insert into oauth_grants(user_id,client_id,scope,granted_ms) values
+  ('00000000-0000-4000-8000-000000000051','empty','',1),
+  ('00000000-0000-4000-8000-000000000051','named','roadmap:read',1);
+insert into oauth_codes(code_hash,client_id,user_id,redirect_uri,code_challenge,resource,scope,expires_ms) values
+  ('empty','empty','00000000-0000-4000-8000-000000000051','https://client.example/cb','c','https://api.example/mcp','',1),
+  ('named','named','00000000-0000-4000-8000-000000000051','https://client.example/cb','c','https://api.example/mcp','gym:read',1);
+insert into oauth_tokens(token_hash,refresh_hash,client_id,user_id,resource,scope,expires_ms,refresh_expires_ms,rotated_ms) values
+  ('empty','empty-refresh','empty','00000000-0000-4000-8000-000000000051','https://api.example/mcp','',1,9000000000000,null),
+  ('empty-spent','empty-spent-refresh','empty','00000000-0000-4000-8000-000000000051','https://api.example/mcp','',1,2,1),
+  ('named','named-refresh','named','00000000-0000-4000-8000-000000000051','https://api.example/mcp','journal:read',1,9000000000000,null);
+"""])
+        everything = " union all ".join(f"select '{table} '||to_jsonb(t)::text from {table} t" for table in tables)
+        rows = lambda: sorted(command([*query, everything]).splitlines())
+        before = rows()
+        self.assertEqual(6, sum('"scope": ""' in row for row in before))
+
+        written = self.apply_schema()
+
+        self.assertEqual(["scopes: roadmap and gym written into 2 keys, 1 grants, 1 codes and 2 tokens whose scope was empty"],
+                         written)
+        named = '"scope": "roadmap:read roadmap:write roadmap:delete gym:read gym:write gym:delete"'
+        after = sorted(row.replace('"scope": ""', named) for row in before)
+        self.assertEqual(after, rows())
+        for table in tables:
+            with self.subTest(table=table):
+                self.assertRaisesRegex(RuntimeError, f"{table}_scope_named", command, [*query, f"update {table} set scope = '';"])
+
+        self.assertEqual([], self.apply_schema())
+        self.assertEqual(after, rows())
+        self.assertEqual(fresh, schema())
 
     # An older schema keeps bindings under the table's former name and, applied over this one, puts that table back
     # empty: a rollback and a roll forward again. Every binding written under either name stays.

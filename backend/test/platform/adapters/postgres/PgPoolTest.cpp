@@ -446,20 +446,20 @@ TEST(pg_retention_takes_what_is_past_its_window_and_leaves_everything_else) {
            "(now() - interval '1 day', 'GET', '/w2-platform-new', 500, 'boom')");
     w.exec_params("INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, "
                   "code_challenge, resource, scope, expires_ms) VALUES "
-                  "('w2-platform-code-dead', 'w2-platform-client', $1::uuid, 'https://a/cb', 'c', 'r', '', $2), "
-                  "('w2-platform-code-live', 'w2-platform-client', $1::uuid, 'https://a/cb', 'c', 'r', '', $3)",
+                  "('w2-platform-code-dead', 'w2-platform-client', $1::uuid, 'https://a/cb', 'c', 'r', 'gym:read', $2), "
+                  "('w2-platform-code-live', 'w2-platform-client', $1::uuid, 'https://a/cb', 'c', 'r', 'gym:read', $3)",
                   kRetentionUser, static_cast<long long>(now - 1000), static_cast<long long>(now + 600'000));
     w.exec_params("INSERT INTO oauth_tokens (token_hash, refresh_hash, client_id, user_id, resource, "
                   "scope, expires_ms, refresh_expires_ms) VALUES "
-                  "('w2-platform-tok-dead', 'w2-platform-ref-dead', 'w2-platform-client', $1::uuid, 'r', '', $2, $2), "
-                  "('w2-platform-tok-live', 'w2-platform-ref-live', 'w2-platform-client', $1::uuid, 'r', '', $2, $3)",
+                  "('w2-platform-tok-dead', 'w2-platform-ref-dead', 'w2-platform-client', $1::uuid, 'r', 'gym:read', $2, $2), "
+                  "('w2-platform-tok-live', 'w2-platform-ref-live', 'w2-platform-client', $1::uuid, 'r', 'gym:read', $2, $3)",
                   kRetentionUser, static_cast<long long>(now - 1000), static_cast<long long>(now + 600'000));
     w.exec("INSERT INTO oauth_clients (client_id, redirect_uris, client_name, created_at) VALUES "
            "('w2-platform-orphan', '{\"https://a/cb\"}'::text[], '', now() - interval '4000 days'), "
            "('w2-platform-attached', '{\"https://a/cb\"}'::text[], '', now() - interval '4000 days'), "
            "('w2-platform-young', '{\"https://a/cb\"}'::text[], '', now())");
     w.exec_params("INSERT INTO oauth_grants (user_id, client_id, granted_ms, last_used_ms, scope) "
-                  "VALUES ($1::uuid, 'w2-platform-attached', 1, 1, '')",
+                  "VALUES ($1::uuid, 'w2-platform-attached', 1, 1, 'gym:read')",
                   kRetentionUser);
     // A spent link is dead at its expiry like an unspent one; only the expiry decides.
     w.exec_params("INSERT INTO magic_links (token_hash, email, created_ms, expires_ms, consumed_ms) VALUES "
@@ -514,9 +514,9 @@ TEST(pg_retention_takes_what_is_past_its_window_and_leaves_everything_else) {
     w.exec_params("INSERT INTO oauth_tokens (token_hash, refresh_hash, client_id, user_id, resource, "
                   "scope, expires_ms, refresh_expires_ms, rotated_ms) VALUES "
                   "('w2-platform-tomb-old', 'w2-platform-ref-tomb-old', 'w2-platform-client', $1::uuid, "
-                  "'r', '', $2, $3, $4), "
+                  "'r', 'gym:read', $2, $3, $4), "
                   "('w2-platform-tomb-new', 'w2-platform-ref-tomb-new', 'w2-platform-client', $1::uuid, "
-                  "'r', '', $2, $3, $5)",
+                  "'r', 'gym:read', $2, $3, $5)",
                   kRetentionUser, static_cast<long long>(now + 600'000),
                   static_cast<long long>(now + 30ll * 24 * 60 * 60 * 1000),
                   static_cast<long long>(now - static_cast<long long>(OAuthPolicy::spentRefreshTombstoneMs) - 1000),

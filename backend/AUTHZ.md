@@ -17,10 +17,14 @@ that names another account's row is answered as an absent one.
 | Credential | Opens |
 |---|---|
 | A session (`wm_session` cookie, or its secret as a bearer) | The account's own doors here, and each product's sync and REST at its service |
-| A personal MCP key (`mcp_keys`, digest at rest) | A product's MCP, by the scopes it was made with. No door here: `GET /v1/me` answers it `401` |
-| An OAuth 2.1 access token | The MCP of the one resource it was issued for, `<WINDMILL_API_URL>/roadmap/mcp` or `/gym/mcp`, by the scopes the person granted. No door here |
+| A personal MCP key (`mcp_keys`, digest at rest) | The MCP resource, `<WINDMILL_API_URL>/mcp`: every product and level there was on the day it was made. No door here: `GET /v1/me` answers it `401` |
+| An OAuth 2.1 access token | The same resource, by the scopes the person granted. One bound to any other resource opens nothing. No door here |
 | An installation's credential (`X-Windmill-Installation`) | An AI pass for a device with nobody signed in, and nothing else |
 | A product service's secret | That service's own doors on the internal listener, and no other service's |
+
+A stored scope opens the products and levels it names and nothing else, so a product that joins later is closed to every
+key and connection made before it, and an empty scope, which no table takes, would open nothing
+([agents-gateway.md](../docs/foundation/agents-gateway.md) D-9).
 
 A product's service holds no credential of its own. It asks the internal listener what a token is
 (`CredentialResolution`, roadmap-service.md §8.2), for the app or for MCP, and is answered the account, the scopes and the

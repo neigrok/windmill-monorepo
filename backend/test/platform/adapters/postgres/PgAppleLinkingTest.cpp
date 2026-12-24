@@ -188,7 +188,7 @@ TEST(pg_apple_takeover_rechecks_every_footprint_and_never_deletes_data) {
     {
       PgLease lease{*pgTestPool()}; pqxx::work txn{*lease};
       if (state == 0) txn.exec_params("INSERT INTO feedback(user_id,message) VALUES($1::uuid,'Feedback')", f.other.id.str());
-      if (state == 1) txn.exec_params("INSERT INTO mcp_keys(token_hash,user_id,created_ms) VALUES('pg-apple-key',$1::uuid,1)", f.other.id.str());
+      if (state == 1) txn.exec_params("INSERT INTO mcp_keys(token_hash,user_id,scope,created_ms) VALUES('pg-apple-key',$1::uuid,'gym:read',1)", f.other.id.str());
       txn.commit();
     }
     CHECK(std::holds_alternative<AuthRepository::FoldRefused>(
@@ -349,12 +349,12 @@ TEST(pg_apple_takeover_preserves_feedback_alone) {
 
 TEST(pg_apple_takeover_preserves_oauth_codes_alone) {
   if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("oauth_codes", R"(INSERT INTO oauth_codes(code_hash,client_id,user_id,redirect_uri,code_challenge,resource,expires_ms) VALUES('pg-apple-code','client',$1::uuid,'https://client.test','challenge','resource',1))");
+  preservesFootprint("oauth_codes", R"(INSERT INTO oauth_codes(code_hash,client_id,user_id,redirect_uri,code_challenge,resource,scope,expires_ms) VALUES('pg-apple-code','client',$1::uuid,'https://client.test','challenge','resource','gym:read',1))");
 }
 
 TEST(pg_apple_takeover_preserves_oauth_tokens_alone) {
   if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("oauth_tokens", R"(INSERT INTO oauth_tokens(token_hash,refresh_hash,client_id,user_id,resource,expires_ms,refresh_expires_ms) VALUES('pg-apple-access','pg-apple-refresh','client',$1::uuid,'resource',1,2))");
+  preservesFootprint("oauth_tokens", R"(INSERT INTO oauth_tokens(token_hash,refresh_hash,client_id,user_id,resource,scope,expires_ms,refresh_expires_ms) VALUES('pg-apple-access','pg-apple-refresh','client',$1::uuid,'resource','gym:read',1,2))");
 }
 
 TEST(pg_apple_takeover_waits_for_a_first_write_then_rechecks_the_committed_footprint) {

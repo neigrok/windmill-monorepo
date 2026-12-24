@@ -49,6 +49,7 @@
 #include "platform/application/ServerEventResender.h"
 #include "platform/application/ObservabilityLifetime.h"
 #include "platform/application/WorkerPool.h"
+#include "platform/domain/McpResource.h"
 #include "platform/infra/AppOrigin.h"
 #include "platform/product_services/CallAttempts.h"
 #include "platform/product_services/CallSweep.h"
@@ -188,11 +189,14 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   // Built before PgAuthRepository, which revokes an account's tools and keys through them when it closes.
   const char* apiUrlEnv = std::getenv("WINDMILL_API_URL");
   std::string apiBaseUrl = apiUrlEnv ? apiUrlEnv : "http://localhost:8088";
+  // Where agents connect, the gateway's address, and the products behind it. Journal has no MCP.
+  const std::string mcpPath = "/mcp";
+  const McpResource mcp{apiBaseUrl + mcpPath, {ProductService::roadmap, ProductService::gym}};
   auto oauthRepo = std::make_shared<PgOAuthRepository>(pool, owing);
-  auto oauthService = std::make_shared<OAuthService>(*oauthRepo, *tokens, *systemClock);
+  auto oauthService = std::make_shared<OAuthService>(*oauthRepo, *tokens, *systemClock, mcp);
 
   auto mcpKeyRepo = std::make_shared<PgMcpKeyRepository>(pool, owing);
-  auto mcpKeyService = std::make_shared<McpKeyService>(*mcpKeyRepo, *tokens, *systemClock);
+  auto mcpKeyService = std::make_shared<McpKeyService>(*mcpKeyRepo, *tokens, *systemClock, mcp);
 
   // Does this account hold anything. Every table of the platform's own that a link would lose must appear: one missing
   // reports an account empty that is not, and the link door then deletes real data. Every product service configured is
@@ -584,14 +588,8 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
              << " sign_in_key=" << flag(appleSettings.teamId) << " seal_key=" << flag(appleSettings.tokenSealKey);
   }
 
-  // The products an agent reaches over MCP, each at its own service: a credential bound to one is resolved for that
-  // service alone, and the scopes this authorization server grants are theirs. Journal has none.
-  const std::map<ProductService, std::string> mcpPaths{{ProductService::roadmap, "/roadmap/mcp"},
-                                                       {ProductService::gym, "/gym/mcp"}};
-  std::map<ProductService, std::string> mcpResources;
-  for (const auto& [service, path] : mcpPaths) mcpResources.emplace(service, apiBaseUrl + path);
   auto oauthApi = std::make_shared<OAuthApi>(oauthService, authService, apiBaseUrl, appBaseUrl,
-                                             "/#/oauth/authorize", mcpResources);
+                                             "/#/oauth/authorize", mcp);
 
   WriteRoutes routes(app, "platform");
   // The stop of the process (ProcessStop), in this order. At the signal the product services' calls end while the
@@ -630,12 +628,10 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     return unavailable;
   });
   // Next, so each listener serves its own paths alone, and a door's request without its secret is answered before any
-  // other advice reads it or a write's observation begins (roadmap-service.md §8.5). A service serves its MCP resource's
-  // metadata itself: the authorization server binds a token to it as to any resource a client names, and resolution
-  // answers a service only the tokens bound to its own.
+  // other advice reads it or a write's observation begins (roadmap-service.md §8.5).
   if (internalListener) {
     auto credentialResolution = std::make_shared<CredentialResolution>(*authService, *mcpKeyService, *oauthService,
-                                                                       entitlements, mcpResources);
+                                                                       entitlements, mcp);
     auto serverPasses = aiPasses ? std::make_shared<SignServerPass>(*authRepo, *aiConsent, *aiPasses, *systemClock)
                                  : nullptr;
     registerInternalDoors(app, *internalListener,
@@ -870,10 +866,8 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   // The bare RFC 8414 URL plus the shapes MCP clients probe before it (openid-configuration, and either with the path of
   // the MCP server they are pointed at). Each must answer JSON, or a client that tries one first reads another answer as
   // "no authorization support".
-  std::vector<std::string> discoverySuffixes{""};
-  for (const auto& [service, path] : mcpPaths) discoverySuffixes.push_back(path);
   for (const std::string document : {"/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"})
-    for (const std::string& suffix : discoverySuffixes)
+    for (const std::string& suffix : {std::string{}, mcpPath})
       routes.registerHandler(
           document + suffix,
           [oauthApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb) { oauthApi->metadata(req, std::move(cb)); },

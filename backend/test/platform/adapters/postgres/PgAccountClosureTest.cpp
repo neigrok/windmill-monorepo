@@ -45,9 +45,9 @@ struct ClosureDatabase {
     tx.commit();
     auth.insertSession("closure-session", account, now + 1000000, "", now);
     auth.insertSession("closure-other", other, now + 1000000, "", now);
-    oauth->insertCode("closure-code", {"closure-test-client", account, "https://client.example/callback", "challenge", "resource", "", now + 1000000}, "closure-session", now);
-    oauth->insertToken("closure-token", "closure-refresh", {"closure-test-client", account, "resource", "", now + 1000000}, now + 2000000, now);
-    keys->insert("closure-key", account, "Laptop", now, "closure-session");
+    oauth->insertCode("closure-code", {"closure-test-client", account, "https://client.example/callback", "challenge", "resource", "gym:read", now + 1000000}, "closure-session", now);
+    oauth->insertToken("closure-token", "closure-refresh", {"closure-test-client", account, "resource", "gym:read", now + 1000000}, now + 2000000, now);
+    keys->insert("closure-key", account, "Laptop", "gym:read", now, "closure-session");
   }
 
   ~ClosureDatabase() {
@@ -306,7 +306,7 @@ TEST(pg_account_closure_legacy_close_leaves_no_token_usable_after_restoration) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   ClosureDatabase h;
   CHECK(h.oauth->insertToken("legacy-late", "legacy-refresh",
-      {"closure-test-client", h.account, "resource", "", h.now + 1000000}, h.now + 2000000, h.now));
+      {"closure-test-client", h.account, "resource", "gym:read", h.now + 1000000}, h.now + 2000000, h.now));
   const auto consumed = h.oauth->takeCode("closure-code", h.now);
   REQUIRE(consumed.has_value());
   CHECK_EQ(h.auth.closeAccount(h.account, h.now, closesAt(h.now)).closesAt, closesAt(h.now));
@@ -362,7 +362,7 @@ TEST(pg_account_closure_schema_fences_existing_closed_accounts_idempotently) {
   // generation commits nothing either.
   CHECK_FALSE(h.oauth->takeCode("closure-code", h.now + 1000));
   CHECK_FALSE(h.oauth->insertToken("pre-migration-exchange", "pre-migration-refresh",
-      {"closure-test-client", h.account, "resource", "", h.now + 1000000, 0}, h.now + 2000000, h.now + 1000));
+      {"closure-test-client", h.account, "resource", "gym:read", h.now + 1000000, 0}, h.now + 2000000, h.now + 1000));
 }
 
 TEST(pg_account_closure_held_at_the_lock_past_the_window_never_commits_after_a_stale_answer) {
@@ -399,7 +399,7 @@ struct AccountDoors {
   fake::FakeEmail email;
   fake::FakeAccountFootprint footprint;
   AuthService auth{h.auth, email, tokens, clock, footprint, "https://windmill.example.com"};
-  McpKeyService keys{*h.keys, tokens, clock};
+  McpKeyService keys{*h.keys, tokens, clock, fake::mcpResource()};
 
   // A person signing in by the link their mail carries; within the grace it brings a closed account back.
   AuthService::SignedIn signIn() {
@@ -508,7 +508,7 @@ TEST(pg_account_closure_refused_for_its_clock_its_session_or_its_proof_takes_no_
   CHECK_EQ(h.close(h.auth, h.operation, "closure-session", h.now).receipt, h.expected());
   CHECK(h.auth.reviveUser(h.account, h.now + 1000) == AuthRepository::Revival::revived);
   h.auth.insertSession("closure-restored", h.account, h.now + 1000000, "", h.now + 1000);
-  REQUIRE(h.keys->insert("closure-restored-key", h.account, "Desktop", h.now + 1000, "closure-restored"));
+  REQUIRE(h.keys->insert("closure-restored-key", h.account, "Desktop", "gym:read", h.now + 1000, "closure-restored"));
   auto conflicting = h.operation;
   conflicting.proofDigest = std::string(64, 'b');
   CHECK_EQ(h.close(h.auth, conflicting, "closure-restored", h.now + 1000).receipt, ClosureReceipt{});
@@ -532,7 +532,7 @@ TEST(pg_account_closure_a_key_mint_queued_behind_a_close_stores_nothing) {
     });
     REQUIRE(h.lockWaitersReach(1));
     auto mint = std::async(std::launch::async, [&] {
-      return h.keys->insert("closure-raced-key", h.account, "Racer", h.now, "closure-second");
+      return h.keys->insert("closure-raced-key", h.account, "Racer", "gym:read", h.now, "closure-second");
     });
     REQUIRE(h.lockWaitersReach(2));
     hold.commit();
@@ -559,7 +559,7 @@ TEST(pg_account_closure_and_a_key_mint_started_together_leave_the_account_no_key
       });
       auto mint = std::async(std::launch::async, [&] {
         start.arrive_and_wait();
-        return h.keys->insert("closure-raced-key", h.account, "Racer", h.now, "closure-second");
+        return h.keys->insert("closure-raced-key", h.account, "Racer", "gym:read", h.now, "closure-second");
       });
       start.arrive_and_wait();
       CHECK_EQ(close.get(), closesAt(h.now));

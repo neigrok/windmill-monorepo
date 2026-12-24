@@ -749,12 +749,12 @@ The roadmap service calls these doors on the C++ backend:
     kinds: a session's `sessions.id`, an MCP key's `mcp_keys.id`.
   - An OAuth token's `id` is its grant's, `oauth_grants.id`, a `uuid` column `cpp-resolve` added to the table,
     which is keyed by `(user_id, client_id)`. A token no grant row stands behind, as one issued before grants
-    were kept, has no such id and is unknown here, though it still serves C++'s `/mcp`. A token's rotation keeps its grant's row, so the id
-    outlives the rotation and one revocation drops every token of the grant. The client's id is no grant's:
-    every account that connected that client shares it.
-  - An OAuth token is bound to `/roadmap/mcp` as the authorization server binds every audience (RFC 8707): its
-    resource is `<WINDMILL_API_URL>/roadmap/mcp`, its scheme and host in any case and a trailing `/` dropped, or that
-    URI's bare origin. A token bound to C++'s `/mcp` is unknown here.
+    were kept, has no such id and is unknown here. A token's rotation keeps its grant's row, so the id outlives the
+    rotation and one revocation drops every token of the grant. The client's id is no grant's: every account that
+    connected that client shares it.
+  - An OAuth token is bound to the one MCP resource (RFC 8707, [agents-gateway.md](agents-gateway.md) D-8): its
+    resource is `<WINDMILL_API_URL>/mcp`, its scheme and host in any case and a trailing `/` dropped, or that URI's bare
+    origin. A token bound to any other, as one made at `/roadmap/mcp`, is unknown here.
   - `account` is the account's id, in engine.md §9.1's form.
   - `name` is what the agent is called: a key's `mcp_keys.name`, a token's client's `oauth_clients.client_name`. It
     is always there, a string, empty where no name was given: an answer for an agent without it is a fault. A tool
@@ -762,7 +762,8 @@ The roadmap service calls these doors on the C++ backend:
     shows its old name for up to the 30 s its answer is kept.
   - `expiresAt` is epoch ms. A session always carries it; a key or a token without it does not expire.
   - `grants` lists those of `roadmap:read`, `roadmap:write` and `roadmap:delete` the credential holds (§7.2).
-    An account-wide key lists all three. A grant the service does not know grants nothing here.
+    A key or a token that holds none of them, as a connection for gym alone, is known with `[]`. A grant the service
+    does not know grants nothing here.
   - A field the service does not know is ignored, never refused, so the platform can add one first.
 
   ```json

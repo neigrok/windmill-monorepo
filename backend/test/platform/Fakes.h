@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/domain/McpResource.h"
 #include "platform/ports/AccountFootprint.h"
 #include "platform/ports/AuthRepository.h"
 #include "platform/ports/Clock.h"
@@ -27,6 +28,11 @@ namespace wm::fake {
 template <class Result, class Erasing>
 Result completed(std::variant<Result, Erasing> cameTo) {
   return std::get<Result>(std::move(cameTo));
+}
+
+// Where agents connect and the products behind it, as main.cpp names them.
+inline McpResource mcpResource() {
+  return McpResource{"https://api.windmill.works/mcp", {ProductService::roadmap, ProductService::gym}};
 }
 
 // Starts at a fixed, comfortably-past-epoch instant so the 90-day window arithmetic never underflows.
@@ -99,7 +105,7 @@ struct FakeMcpKeyRepository : McpKeyRepository {
     long long createdMs = 0;
     std::optional<long long> lastUsedMs;
     std::optional<long long> expiresMs;
-    std::string scope;  // '' — the mint endpoint asks for none, so every key is account-wide
+    std::string scope;
   };
   std::map<std::string, KeyRow> keys;  // digest -> row
   int nextKeyId = 0;
@@ -107,10 +113,10 @@ struct FakeMcpKeyRepository : McpKeyRepository {
   bool sessionEnded = false;
 
   std::optional<std::string> insert(const std::string& tokenDigest, const UserId& user, const std::string& name,
-                                    long long createdMs, const std::string&) override {
+                                    const std::string& scope, long long createdMs, const std::string&) override {
     if (sessionEnded) return std::nullopt;
     std::string id = "key" + std::to_string(++nextKeyId);
-    keys[tokenDigest] = KeyRow{id, user, name, createdMs, std::nullopt, std::nullopt, ""};
+    keys[tokenDigest] = KeyRow{id, user, name, createdMs, std::nullopt, std::nullopt, scope};
     return id;
   }
   std::vector<McpKeyRow> list(const UserId& user) override {
