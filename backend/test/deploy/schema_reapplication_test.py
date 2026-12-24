@@ -161,8 +161,9 @@ select right(period_id::text,2)||' owed='||case when owed_since_ms is null then 
 select count(*) from schema_steps where step = 'period_grants_owed_for_ai_grant_starts';
 """]).strip())
 
-    # A database from before the step holds a key, a grant, a code and tokens that name no scope, and each has a neighbour
-    # that names one. An empty scope reads as nothing, so the rows are written before the server that reads it so starts.
+    # A database from before the step holds a key, a grant, a code and tokens that name no scope, some of them in blanks
+    # alone, and each has a neighbour that names one. An empty scope reads as nothing, so the rows are written before the
+    # server that reads it so starts.
     def test_every_empty_scope_names_roadmap_and_gym_once_and_no_table_takes_an_empty_one_again(self):
         self.apply_schema()
         schema = lambda: re.sub(r"^\\(?:un)?restrict .+\n", "", command(["pg_dump", "--schema-only", "--dbname=" + self.database]),
@@ -178,6 +179,7 @@ insert into oauth_clients(client_id,client_name,redirect_uris) values('empty','C
 insert into mcp_keys(token_hash,user_id,name,scope,created_ms,revoked_ms) values
   ('empty','00000000-0000-4000-8000-000000000051','Laptop','',1,null),
   ('empty-revoked','00000000-0000-4000-8000-000000000051','Phone','',1,2),
+  ('blank','00000000-0000-4000-8000-000000000051','Tablet',E' \\t\\n\\x0B\\f\\r ',1,null),
   ('named','00000000-0000-4000-8000-000000000051','Watch','gym:read',1,null);
 insert into oauth_grants(user_id,client_id,scope,granted_ms) values
   ('00000000-0000-4000-8000-000000000051','empty','',1),
@@ -188,23 +190,27 @@ insert into oauth_codes(code_hash,client_id,user_id,redirect_uri,code_challenge,
 insert into oauth_tokens(token_hash,refresh_hash,client_id,user_id,resource,scope,expires_ms,refresh_expires_ms,rotated_ms) values
   ('empty','empty-refresh','empty','00000000-0000-4000-8000-000000000051','https://api.example/mcp','',1,9000000000000,null),
   ('empty-spent','empty-spent-refresh','empty','00000000-0000-4000-8000-000000000051','https://api.example/mcp','',1,2,1),
+  ('blank','blank-refresh','empty','00000000-0000-4000-8000-000000000051','https://api.example/mcp','  ',1,9000000000000,null),
   ('named','named-refresh','named','00000000-0000-4000-8000-000000000051','https://api.example/mcp','journal:read',1,9000000000000,null);
 """])
         everything = " union all ".join(f"select '{table} '||to_jsonb(t)::text from {table} t" for table in tables)
         rows = lambda: sorted(command([*query, everything]).splitlines())
         before = rows()
-        self.assertEqual(6, sum('"scope": ""' in row for row in before))
+        unnamed = r'"scope": "(?: |\\t|\\n|\\u000b|\\f|\\r)*"'
+        self.assertEqual(8, sum(bool(re.search(unnamed, row)) for row in before))
 
         written = self.apply_schema()
 
-        self.assertEqual(["scopes: roadmap and gym written into 2 keys, 1 grants, 1 codes and 2 tokens whose scope was empty"],
+        self.assertEqual(["scopes: roadmap and gym written into 3 keys, 1 grants, 1 codes and 3 tokens whose scope was empty"],
                          written)
         named = '"scope": "roadmap:read roadmap:write roadmap:delete gym:read gym:write gym:delete"'
-        after = sorted(row.replace('"scope": ""', named) for row in before)
+        after = sorted(re.sub(unnamed, named, row) for row in before)
         self.assertEqual(after, rows())
         for table in tables:
-            with self.subTest(table=table):
-                self.assertRaisesRegex(RuntimeError, f"{table}_scope_named", command, [*query, f"update {table} set scope = '';"])
+            for scope in ("''", "'  '", "E'\\t\\n'"):
+                with self.subTest(table=table, scope=scope):
+                    self.assertRaisesRegex(RuntimeError, f"{table}_scope_named", command,
+                                           [*query, f"update {table} set scope = {scope};"])
 
         self.assertEqual([], self.apply_schema())
         self.assertEqual(after, rows())

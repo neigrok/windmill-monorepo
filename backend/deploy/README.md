@@ -248,8 +248,8 @@ must be public.
   One from before agents had one address (`accounts · one address for agents, and every scope written out by name`)
   shuts them out: its products answer no `/mcp` on their internal listeners, and its server tells them of no token bound
   to that address. It also meets tables that take no empty scope ("Migrations", below), so it answers `500` to every new
-  personal key and to a connection that names no scope. What stands stays as it was written out and is still renewed, and
-  the next deploy of a newer commit lets agents in again.
+  personal key and to a connection that names no scope, and stores neither; one that names a scope is made. What stands
+  stays as it was written out and is still renewed, and the next deploy of a newer commit lets agents in again.
 - **Migrations**: `db/schema.sql` is idempotent and re-applied on every deploy by the `migrate`
   one-shot, a plain `psql`. It leaves the tables roadmap, gym and journal kept in the backend's database: they go by
   `db/drop_old_products.sql`, which a person runs once, by hand, when the products' data has moved

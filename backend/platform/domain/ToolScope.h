@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <iterator>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -47,6 +49,14 @@ public:
     for (const Access access : kAccessLevels)
       if (allows(product, access)) grants.push_back(product + ":" + toString(access));
     return grants;
+  }
+
+  // What a token issued with this scope opens under a grant that allows `allowed`: the levels both name. So a tool signed
+  // in again for less is narrowed in every token it holds, and signed in again for more is widened in none.
+  ToolScope under(const ToolScope& allowed) const {
+    std::set<Grant> shared;
+    std::ranges::set_intersection(grants_, allowed.grants_, std::inserter(shared, shared.end()));
+    return ToolScope(std::move(shared));
   }
 
   bool operator==(const ToolScope&) const = default;

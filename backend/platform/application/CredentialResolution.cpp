@@ -47,11 +47,12 @@ std::optional<ResolvedCredential> CredentialResolution::resolve(ProductService a
                               key->name, expiresAt, std::nullopt};
   }
 
-  const std::optional<AccessToken> access = oauth_.useAccessToken(token);
-  if (!access || !access->grantId) return std::nullopt;
+  const std::optional<ActingToken> access = oauth_.useAccessToken(token);
+  if (!access) return std::nullopt;
   const StoredToken& issued = access->token;
-  return ResolvedCredential{ResolvedCredential::Kind::oauthToken, *access->grantId, issued.user,
-                            parseToolScope(issued.scope), access->clientName, issued.expiresAt, std::nullopt};
+  const ToolScope opened = parseToolScope(issued.scope).under(parseToolScope(access->grant.scope));
+  return ResolvedCredential{ResolvedCredential::Kind::oauthToken, access->grant.id, issued.user, opened,
+                            access->clientName, issued.expiresAt, std::nullopt};
 }
 
 }

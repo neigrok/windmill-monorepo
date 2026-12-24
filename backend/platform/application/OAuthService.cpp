@@ -54,12 +54,12 @@ std::optional<OAuthClient> OAuthService::describeClient(const std::string& clien
 }
 
 std::string OAuthService::issueCode(const std::string& clientId, const std::string& redirectUri,
-                                    const std::string& codeChallenge, const std::string& scope, const UserId& user,
+                                    const std::string& codeChallenge, const GrantedScope& scope, const UserId& user,
                                     const std::string& sessionDigest) {
   const MintedToken code = tokens_.mint();
   const UnixMs now = clock_.nowMs();
   if (!repo_.insertCode(code.digest, StoredCode{clientId, user, redirectUri, codeChallenge, mcp_.uri(),
-                         mcp_.grantedScope(scope), codeExpiry(now)}, sessionDigest, now)) return "";
+                         scope.words(), codeExpiry(now)}, sessionDigest, now)) return "";
   return code.secret;
 }
 
@@ -82,16 +82,26 @@ OAuthService::TokenResult OAuthService::exchangeCode(const std::string& code, co
 }
 
 OAuthService::TokenResult OAuthService::refresh(const std::string& refreshToken, const std::string& clientId) {
+  const std::string digest = tokens_.digestOf(refreshToken);
+  const std::optional<ActingToken> presented = repo_.findRefreshToken(digest);
+  if (!presented) return {GrantError::invalidGrant, std::nullopt};
+
+  // One that opens nothing here is refused, spent or not, so its client signs in again: a renewed pair would open nothing
+  // either.
+  if (!audienceMatches(presented->token.resource, mcp_.uri())) return {GrantError::invalidGrant, std::nullopt};
+  const ToolScope opened = parseToolScope(presented->token.scope).under(parseToolScope(presented->grant.scope));
+  const std::optional<GrantedScope> scope = mcp_.writtenScope(opened);
+  if (!scope) return {GrantError::invalidGrant, std::nullopt};
+
   const UnixMs now = clock_.nowMs();
   const MintedToken access = tokens_.mint();
   const MintedToken refresh = tokens_.mint();
-  const RefreshRotation rotation = repo_.refresh(
-      tokens_.digestOf(refreshToken), clientId,
-      RefreshedPair{access.digest, refresh.digest, accessExpiry(now), refreshExpiry(now)}, now);
+  const RefreshedPair pair{access.digest, refresh.digest, scope->words(), accessExpiry(now), refreshExpiry(now)};
+  const RefreshRotation rotation = repo_.refresh(digest, clientId, pair, now);
 
   switch (rotation.outcome) {
     case RefreshOutcome::rotated:
-      return {GrantError::ok, Tokens{access.secret, refresh.secret, OAuthPolicy::accessLifetimeMs, rotation.grant->scope}};
+      return {GrantError::ok, Tokens{access.secret, refresh.secret, OAuthPolicy::accessLifetimeMs, scope->words()}};
     case RefreshOutcome::foreignClient:
       return {GrantError::invalidClient, std::nullopt};
     case RefreshOutcome::unknown:
@@ -109,10 +119,10 @@ OAuthService::TokenResult OAuthService::refresh(const std::string& refreshToken,
   return {GrantError::invalidGrant, std::nullopt};
 }
 
-std::optional<AccessToken> OAuthService::useAccessToken(const std::string& accessToken) {
+std::optional<ActingToken> OAuthService::useAccessToken(const std::string& accessToken) {
   if (accessToken.empty()) return std::nullopt;
   const UnixMs now = clock_.nowMs();
-  const std::optional<AccessToken> access = repo_.findAccessToken(tokens_.digestOf(accessToken));
+  const std::optional<ActingToken> access = repo_.findAccessToken(tokens_.digestOf(accessToken));
   if (!access) return std::nullopt;
   const StoredToken& token = access->token;
   if (!accessServes(token.expiresAt, token.resource, mcp_.uri(), now)) return std::nullopt;

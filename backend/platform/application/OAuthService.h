@@ -40,10 +40,10 @@ public:
   // The registered client, for the consent screen to show verified name/redirects.
   std::optional<OAuthClient> describeClient(const std::string& clientId);
 
-  // Mints a single-use authorization code bound to the MCP resource, to what `scope` grants and to the session
-  // `sessionDigest` keys; only its digest is stored.
+  // Mints a single-use authorization code bound to the MCP resource, to `scope` and to the session `sessionDigest` keys;
+  // only its digest is stored.
   std::string issueCode(const std::string& clientId, const std::string& redirectUri,
-                        const std::string& codeChallenge, const std::string& scope, const UserId& user,
+                        const std::string& codeChallenge, const GrantedScope& scope, const UserId& user,
                         const std::string& sessionDigest);
 
   struct Tokens {
@@ -65,7 +65,7 @@ public:
 
   // The access token `accessToken` is while it is unexpired and bound to the MCP resource, or nullopt. A token used
   // advances its grant's last-used stamp (throttled).
-  std::optional<AccessToken> useAccessToken(const std::string& accessToken);
+  std::optional<ActingToken> useAccessToken(const std::string& accessToken);
 
   // disconnect drops one tool's tokens, codes and grant; an account's close drops every tool's (AuthRepository).
   std::vector<GrantView> listGrants(const UserId& user);

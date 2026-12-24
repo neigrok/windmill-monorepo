@@ -250,7 +250,8 @@ create index if not exists oauth_tokens_refresh on oauth_tokens (refresh_hash);
 alter table oauth_tokens add column if not exists rotated_ms bigint;
 
 -- Once: each row that stands with an empty scope names roadmap and gym, which it was given for, and from then on no table
--- takes an empty one, whoever writes it (agents-gateway.md D-9). The locks keep a row from landing between the two.
+-- takes an empty one, whoever writes it (agents-gateway.md D-9). One of blanks alone names nothing, so it is empty too.
+-- The locks keep a row from landing between the two.
 do $$
 declare
   roadmap_and_gym constant text := 'roadmap:read roadmap:write roadmap:delete gym:read gym:write gym:delete';
@@ -262,19 +263,23 @@ begin
   if not exists (select 1 from schema_steps where step = 'scopes_written_out') then
     lock table mcp_keys, oauth_grants, oauth_codes, oauth_tokens;
 
-    update mcp_keys set scope = roadmap_and_gym where scope = '';
+    update mcp_keys set scope = roadmap_and_gym where scope !~ '[^ \t\n\v\f\r]';
     get diagnostics keys = row_count;
-    update oauth_grants set scope = roadmap_and_gym where scope = '';
+    update oauth_grants set scope = roadmap_and_gym where scope !~ '[^ \t\n\v\f\r]';
     get diagnostics grants = row_count;
-    update oauth_codes set scope = roadmap_and_gym where scope = '';
+    update oauth_codes set scope = roadmap_and_gym where scope !~ '[^ \t\n\v\f\r]';
     get diagnostics codes = row_count;
-    update oauth_tokens set scope = roadmap_and_gym where scope = '';
+    update oauth_tokens set scope = roadmap_and_gym where scope !~ '[^ \t\n\v\f\r]';
     get diagnostics tokens = row_count;
 
-    alter table mcp_keys alter column scope drop default, add constraint mcp_keys_scope_named check (scope <> '');
-    alter table oauth_grants alter column scope drop default, add constraint oauth_grants_scope_named check (scope <> '');
-    alter table oauth_codes alter column scope drop default, add constraint oauth_codes_scope_named check (scope <> '');
-    alter table oauth_tokens alter column scope drop default, add constraint oauth_tokens_scope_named check (scope <> '');
+    alter table mcp_keys alter column scope drop default,
+      add constraint mcp_keys_scope_named check (scope ~ '[^ \t\n\v\f\r]');
+    alter table oauth_grants alter column scope drop default,
+      add constraint oauth_grants_scope_named check (scope ~ '[^ \t\n\v\f\r]');
+    alter table oauth_codes alter column scope drop default,
+      add constraint oauth_codes_scope_named check (scope ~ '[^ \t\n\v\f\r]');
+    alter table oauth_tokens alter column scope drop default,
+      add constraint oauth_tokens_scope_named check (scope ~ '[^ \t\n\v\f\r]');
 
     insert into schema_steps (step, ran_at_ms)
       values ('scopes_written_out', (extract(epoch from clock_timestamp()) * 1000)::bigint);
