@@ -16,6 +16,13 @@ nonisolated enum TranscriptRow<Piece: Equatable & Identifiable & Sendable>: Equa
     }
   }
 
+  var isAnswer: Bool {
+    switch self {
+    case .answer: true
+    case .question, .footer, .lead, .piece: false
+    }
+  }
+
   // The words of an answer still coming, whose next ones may wait for the batch.
   var isGrowingAnswer: Bool {
     switch self {
@@ -54,8 +61,6 @@ nonisolated struct TranscriptContent<Piece: Equatable & Identifiable & Sendable>
     TranscriptContent(conversation: conversation, asked: asked, rows: rows.compactMap { $0.drawn(live) }, links: links)
   }
 
-  func gap(above index: Int) -> CGFloat { rows[index].gap(below: index == 0 ? nil : rows[index - 1]) }
-
   // Whether only the words of answers still coming differ.
   func differsInWords(from other: TranscriptContent) -> Bool {
     conversation == other.conversation && asked == other.asked && links == other.links && rows.map(\.id) == other.rows.map(\.id)
@@ -67,39 +72,4 @@ nonisolated struct TranscriptContent<Piece: Equatable & Identifiable & Sendable>
 nonisolated struct LiveAnswer: Equatable, Sendable {
   let row: String
   let text: String
-}
-
-// A conversation as its rows draw it: an answer is read again as its words or the links change, and no other is.
-nonisolated struct TranscriptRows<Piece: Equatable & Identifiable & Sendable> where Piece.ID == String {
-  private(set) var content = TranscriptContent<Piece>(conversation: "", asked: nil, rows: [], links: .none)
-  private(set) var answers: [String: StreamedAnswer] = [:]
-
-  // Takes the conversation as it is now, and answers the rows that show something else than they did.
-  mutating func show(_ content: TranscriptContent<Piece>, at now: TimeInterval) -> [String] {
-    let held = self.content
-    let places = Dictionary(uniqueKeysWithValues: held.rows.indices.map { (held.rows[$0].id, $0) })
-    let isRelinked = content.links != held.links
-    var changed: [String] = []
-
-    for (index, row) in content.rows.enumerated() {
-      let place = places[row.id]
-      let isSame = place.map { held.rows[$0] == row } ?? false
-      let isSpaced = place.map { held.gap(above: $0) != content.gap(above: index) } ?? false
-      var isReread = false
-
-      if case .answer(let id, let text, let growing) = row, !isSame || isRelinked {
-        let blocks = answers[id]?.blocks
-        answers[id, default: StreamedAnswer()].update(text, growing: growing, links: content.links, at: now)
-        isReread = answers[id]?.blocks != blocks
-      }
-
-      if !isSame || isSpaced || isReread { changed.append(row.id) }
-    }
-
-    let ids = Set(content.rows.map(\.id))
-    for gone in places.keys where !ids.contains(gone) { answers[gone] = nil }
-
-    self.content = content
-    return changed
-  }
 }

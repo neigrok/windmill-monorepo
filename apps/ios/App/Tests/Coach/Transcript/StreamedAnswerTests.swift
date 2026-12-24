@@ -71,11 +71,25 @@ import Testing
   }
 
   @Test func linesThatCannotBeToldYetWait() {
-    let drawn = ["Hi\n-", "Hi\n##", "Hi\n1.", "Hi\n``", "Hi\n\n| Day | Load |", "Hi\n\n| Day | Load |\n| --", "Hi\n\n- **"].map {
+    let drawn = ["Hi\n-", "Hi\n##", "Hi\n1.", "Hi\n``", "Hi\n***", "Hi\n~~", "Hi\n\n| Day | Load |", "Hi\n\n| Day | Load |\n", "Hi\n\n| Day | Load |\n| --", "Hi\n\n- **"].map {
       Self.lines(AnswerMarkdown().blocks(in: $0, growing: true))
     }
 
-    #expect(drawn == Array(repeating: ["p Hi"], count: 7))
+    #expect(drawn == Array(repeating: ["p Hi"], count: 10))
+  }
+
+  @Test func whatWaitedComesOutOnceItIsToldOrTheAnswerEnds() {
+    let read = { (text: String, growing: Bool) -> String in
+      var answer = StreamedAnswer()
+      answer.update(text, growing: growing, at: 0)
+      return Self.lines(answer.blocks.map(\.kind)).joined(separator: " / ")
+    }
+
+    let told = ["Pick [ or ", "Pick [one or ", "Hi\n***\n", "Hi\n***now or ", "Hi\n~~ so ", "Hi\n| 1 |\nso ", "Hi\n| 1 |\n\n"].map { read($0, true) }
+    let ended = ["Pick [", "Pick [one](https://exa", "Hi\n***", "Hi\n~~", "Hi\n| 1 |", "Hi\n| 1 |\n"].map { read($0, false) }
+
+    #expect(told == ["p Pick [ or", "p Pick [one or", "p Hi / ---", "p Hi\nnow or", "p Hi\n~~ so", "p Hi / p | 1 |\nso", "p Hi / p | 1 |"])
+    #expect(ended == ["p Pick [", "p Pick [one](https://exa", "p Hi / ---", "p Hi\n~~", "p Hi / p | 1 |", "p Hi / p | 1 |"])
   }
 
   @Test func onlyWhatJustArrivedFades() {
@@ -86,24 +100,32 @@ import Testing
     #expect(answer.arrivals == [0: [TextArrival(offset: 0, time: 10), TextArrival(offset: 4, time: 10.1)]])
 
     answer.update("One. Two.\n\nThree.", growing: true, at: 10.25)
-    #expect(answer.arrivals == [0: [TextArrival(offset: 4, time: 10.1)], 1: [TextArrival(offset: 0, time: 10.25)]])
+    #expect(answer.arrivals == [0: [TextArrival(offset: 0, time: 10), TextArrival(offset: 4, time: 10.1)], 1: [TextArrival(offset: 0, time: 10.25)]])
+
+    answer.update("One. Two.\n\nThree. Four.", growing: true, at: 10.5)
+    #expect(answer.arrivals == [1: [TextArrival(offset: 6, time: 10.5)]])
 
     answer.update("One. Two.\n\nThree.", growing: false, at: 11)
     #expect(answer.arrivals.isEmpty)
   }
 
   @Test func wordStillArrivingWaitsForItsEnd() {
-    let shown = ["Lift hea", "Lift heavy ", "Lift heavy.", "https://example.com/a/long/address"].map(StreamedAnswer.wholeWords)
+    let shown = ["Lift hea", "Lift heavy ", "Lift heavy.", "Lift [", "Lift [one](ht", "https://example.com/a/long/address"].map(StreamedAnswer.wholeWords)
 
-    #expect(shown == ["Lift ", "Lift heavy ", "Lift heavy.", "https://example.com/a/long/address"])
+    #expect(shown == ["Lift ", "Lift heavy ", "Lift heavy.", "Lift ", "Lift [one](ht", "https://example.com/a/long/address"])
   }
 
   @Test func answerFirstSeenWholeNeverFades() {
     var answer = StreamedAnswer()
+    var running = StreamedAnswer()
 
     answer.update("An old answer", growing: false, at: 10)
+    running.update("Half an answer, ", growing: true, at: nil)
+    let opened = running.arrivals
+    running.update("Half an answer, and more ", growing: true, at: 10)
 
-    #expect(answer.arrivals.isEmpty)
+    #expect(answer.arrivals.isEmpty && opened.isEmpty)
+    #expect(running.arrivals == [0: [TextArrival(offset: 15, time: 10)]])
   }
 
   // Names that hold marks, begin alike, stand inside one another or spell an accent the other way are links wherever an answer

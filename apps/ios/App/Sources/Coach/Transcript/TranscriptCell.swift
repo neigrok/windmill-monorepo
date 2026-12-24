@@ -110,7 +110,6 @@ final class TranscriptCell: UICollectionViewCell {
 // Places the rows where the stack says they stand.
 final class TranscriptLayout: UICollectionViewLayout {
   private(set) var stack: RowStack
-  private var places: [RowStack.Place] = []
 
   init(stack: RowStack) {
     self.stack = stack
@@ -129,22 +128,16 @@ final class TranscriptLayout: UICollectionViewLayout {
 
   override var collectionViewContentSize: CGSize { CGSize(width: collectionView?.bounds.width ?? 0, height: stack.height) }
 
-  override func prepare() {
-    super.prepare()
-    places = stack.places
-  }
-
   override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
-    guard places.indices.contains(indexPath.item) else { return nil }
-    let place = places[indexPath.item]
+    guard stack.rows.indices.contains(indexPath.item) else { return nil }
+    let row = stack.rows[indexPath.item]
     let attributes = UICollectionViewLayoutAttributes(forCellWith: indexPath)
-    attributes.frame = CGRect(x: 0, y: place.y, width: collectionView?.bounds.width ?? 0, height: place.height)
+    attributes.frame = CGRect(x: 0, y: row.y, width: collectionView?.bounds.width ?? 0, height: row.height)
     return attributes
   }
 
   override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
-    places.indices.filter { places[$0].y <= rect.maxY && places[$0].y + places[$0].height >= rect.minY }
-      .compactMap { layoutAttributesForItem(at: IndexPath(item: $0, section: 0)) }
+    stack.rows(from: rect.minY, to: rect.maxY).compactMap { layoutAttributesForItem(at: IndexPath(item: $0, section: 0)) }
   }
 
   override func shouldInvalidateLayout(forBoundsChange bounds: CGRect) -> Bool { bounds.width != collectionView?.bounds.width }
