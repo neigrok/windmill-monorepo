@@ -267,7 +267,8 @@ struct UpdateFailure: View {
 }
 
 // The room in front, drawn as its symbol and heard by its name: its menu holds every room, then You, which says under its
-// name that syncing is paused while it waits on the person. It stays at the bar's size at every text size.
+// name that syncing is paused while it waits on the person. It stays at the bar's size at every text size. Its label is a
+// `Label`, which iOS 18 draws as a button of the bar's own; a bare image there takes a tap within 32 × 35 pt.
 struct RoomMenu: View {
   @Bindable var app: AppModel
   var body: some View {
@@ -284,8 +285,8 @@ struct RoomMenu: View {
         Image(systemName: "person.crop.circle")
       }.disabled(app.gym.accountTransition).accessibilityIdentifier("you")
     } label: {
-      Image(systemName: app.selectedRoom.symbol)
-    }.accessibilityLabel(app.selectedRoom.title).accessibilityIdentifier("room-menu")
+      Label(app.selectedRoom.title, systemImage: app.selectedRoom.symbol)
+    }.accessibilityIdentifier("room-menu")
       .heldAtBarSize(Label(app.selectedRoom.title, systemImage: app.selectedRoom.symbol))
       .disabled(app.editorReadOnly)
   }
