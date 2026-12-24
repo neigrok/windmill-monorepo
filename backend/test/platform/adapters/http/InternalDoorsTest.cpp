@@ -32,8 +32,10 @@ namespace {
 // the authorization server that issues OAuth tokens beside them; john.owner@example.com is one of Windmill's owners. Each
 // door's answer reads as it crossed the wire: its status and its body, a JSON one with its keys in order.
 struct Platform {
-  Platform(AuthRepository& sessions, McpKeyRepository& keys, OAuthRepository& oauth, const McpResource& mcp = mcpResource())
-      : auth(std::make_shared<AuthService>(sessions, email, tokens, clock, footprint,
+  Platform(AuthRepository& sessions, McpKeyRepository& keys, OAuthRepository& oauth,
+           const McpResource& resource = mcpResource())
+      : mcp(resource),
+        auth(std::make_shared<AuthService>(sessions, email, tokens, clock, footprint,
                                            "https://windmill.works")),
         authorization(oauth, tokens, clock, mcp),
         mcpKeys(keys, tokens, clock, mcp),
@@ -49,6 +51,7 @@ struct Platform {
   FakeEntitlementCopy entitlementCopy;
   FakeAiConsent consent;
   AiPasses passes{"nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A", "test-rfc8032", "development", R"({"gym.coach":1})"};
+  McpResource mcp;
   std::shared_ptr<AuthService> auth;
   OAuthService authorization;
   McpKeyService mcpKeys;
@@ -99,7 +102,7 @@ struct Platform {
   OAuthService::Tokens connect(const std::string& clientId, const UserId& account, const std::string& sessionDigest,
                                const std::string& scope) {
     const std::string code = authorization.issueCode(clientId, "https://client.example/cb", tokens.s256Challenge("verifier"),
-                                                     scope, account, sessionDigest);
+                                                     *mcp.grantedScope(scope), account, sessionDigest);
     const OAuthService::TokenResult issued =
         authorization.exchangeCode(code, clientId, "https://client.example/cb", "verifier");
     if (!issued.tokens) throw std::runtime_error("the authorization server issued no tokens for " + scope);
@@ -398,7 +401,8 @@ TEST(resolve_door_answers_a_connection_from_before_the_services_again_once_it_is
            R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["gym:read","gym:write","gym:delete"],"id":"grant1","kind":"oauthToken","name":"Claude"})");
 }
 
-TEST(resolve_door_answers_unknown_for_a_connection_made_at_an_address_since_closed_renewed_or_not) {
+// Told so as it renews, its client signs in again; a renewal that worked would keep it on tokens that open nothing.
+TEST(resolve_door_answers_unknown_for_a_connection_made_at_an_address_since_closed_which_is_renewed_no_more) {
   FakeAuthRepository sessions;
   FakeMcpKeyRepository keys;
   FakeOAuthRepository oauth;
@@ -412,13 +416,71 @@ TEST(resolve_door_answers_unknown_for_a_connection_made_at_an_address_since_clos
     REQUIRE(oauth.insertToken("d-" + address, "d-" + address + "-refresh",
                               StoredToken{"claude", john.id, closed, "roadmap:read gym:read", now + 1'000, 0},
                               now + 1'000'000, now));
-    const OAuthService::TokenResult renewed = platform.authorization.refresh("s-" + address + "-refresh", "claude");
-    REQUIRE(renewed.tokens);
 
-    for (const std::string& token : {"s-" + address, renewed.tokens->accessToken})
-      for (const ProductService asker : kProductServices)
-        CHECK_EQ(platform.resolve(token, "mcp", asker), R"(200 {"kind":"unknown"})");
+    for (const ProductService asker : kProductServices)
+      CHECK_EQ(platform.resolve("s-" + address, "mcp", asker), R"(200 {"kind":"unknown"})");
+    const OAuthService::TokenResult renewed = platform.authorization.refresh("s-" + address + "-refresh", "claude");
+    CHECK(renewed.error == OAuthService::GrantError::invalidGrant);
+    CHECK_FALSE(renewed.tokens.has_value());
   }
+}
+
+// One tool, signed in again: the person's last answer holds for every token it has, and none opens more than it was
+// issued for.
+TEST(resolve_door_answers_for_a_token_what_both_it_and_its_grant_name) {
+  FakeAuthRepository sessions;
+  FakeMcpKeyRepository keys;
+  FakeOAuthRepository oauth;
+  Platform platform{sessions, keys, oauth};
+  const UnixMs now = platform.clock.now;
+
+  const User john = sessions.createUser(Email{"john.doe@example.com"}, "John Doe");
+  sessions.insertSession("d-session", john.id, now + 1'000'000, "", now);
+  oauth.registerClient(OAuthClient{"claude", {"https://client.example/cb"}, "Claude"});
+  const auto opens = [&](const std::string& token) {
+    std::vector<std::string> grants;
+    for (const ProductService asker : {ProductService::roadmap, ProductService::gym}) {
+      const std::string answer = platform.resolve(token, "mcp", asker);
+      const std::size_t from = answer.find("\"grants\":") + 9;
+      grants.push_back(answer.substr(from, answer.find(']', from) + 1 - from));
+    }
+    return grants;
+  };
+
+  const OAuthService::Tokens everything = platform.connect("claude", john.id, "d-session", "");
+  const OAuthService::Tokens gymRead = platform.connect("claude", john.id, "d-session", "gym:read");
+  const std::vector<std::string> gymReadAlone{"[]", R"(["gym:read"])"};
+  CHECK_EQ(opens(gymRead.accessToken), gymReadAlone);
+  CHECK_EQ(opens(everything.accessToken), gymReadAlone);
+
+  const OAuthService::TokenResult narrowed = platform.authorization.refresh(everything.refreshToken, "claude");
+  REQUIRE(narrowed.tokens);
+  CHECK_EQ(narrowed.tokens->scope, std::string("gym:read"));
+  CHECK_EQ(opens(narrowed.tokens->accessToken), gymReadAlone);
+
+  const OAuthService::Tokens wider = platform.connect("claude", john.id, "d-session", "roadmap:read gym:read gym:write");
+  CHECK_EQ(opens(wider.accessToken), (std::vector<std::string>{R"(["roadmap:read"])", R"(["gym:read","gym:write"])"}));
+  CHECK_EQ(opens(narrowed.tokens->accessToken), gymReadAlone);
+  CHECK_EQ(opens(gymRead.accessToken), gymReadAlone);
+}
+
+TEST(resolve_door_answers_no_grants_for_a_token_that_shares_nothing_with_its_grant_which_is_renewed_no_more) {
+  FakeAuthRepository sessions;
+  FakeMcpKeyRepository keys;
+  FakeOAuthRepository oauth;
+  Platform platform{sessions, keys, oauth};
+  const UnixMs now = platform.clock.now;
+
+  const User john = sessions.createUser(Email{"john.doe@example.com"}, "John Doe");
+  sessions.insertSession("d-session", john.id, now + 1'000'000, "", now);
+  oauth.registerClient(OAuthClient{"claude", {"https://client.example/cb"}, "Claude"});
+  const OAuthService::Tokens roadmap = platform.connect("claude", john.id, "d-session", "roadmap:read");
+  const OAuthService::Tokens gym = platform.connect("claude", john.id, "d-session", "gym:read");
+
+  CHECK_EQ(platform.resolve(roadmap.accessToken, "mcp"),
+           R"(200 {"account":"u1","expiresAt":1700003600000,"grants":[],"id":"grant1","kind":"oauthToken","name":"Claude"})");
+  CHECK(platform.authorization.refresh(roadmap.refreshToken, "claude").error == OAuthService::GrantError::invalidGrant);
+  CHECK(platform.authorization.refresh(gym.refreshToken, "claude").error == OAuthService::GrantError::ok);
 }
 
 // With journal behind the resource too, what the migration named (db/schema.sql, scopes_written_out) opens nothing of it,
@@ -735,7 +797,7 @@ TEST(pass_door_signs_for_an_account_whose_echoes_are_on_and_says_why_it_does_not
 // Over the platform's own tables: each kind is named by its row's id, an OAuth token by its grant's across a rotation,
 // and each resolution stamps its use on its row. A raised OAuth generation answers the account's tokens unknown while its
 // session and keys still resolve; a closed account answers all three unknown; a token no consent row stands behind
-// still resolves for this server's own callers and is unknown to the roadmap service.
+// is unknown.
 TEST(pg_resolve_door_names_each_credential_by_its_row_stamps_its_use_and_fences_a_raised_generation_or_a_closed_account) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   const auto oauth = std::make_shared<PgOAuthRepository>(pgTestPool());
@@ -822,7 +884,7 @@ TEST(pg_resolve_door_names_each_credential_by_its_row_stamps_its_use_and_fences_
 
   exec("DELETE FROM oauth_grants WHERE user_id=$1::uuid", john.str());
   CHECK_EQ(platform.resolve(reconnected.accessToken, "mcp"), unknown);
-  CHECK(platform.authorization.useAccessToken(reconnected.accessToken));
+  CHECK_FALSE(platform.authorization.useAccessToken(reconnected.accessToken));
 
   exec("DELETE FROM users WHERE id=$1::uuid", john.str());
 }
