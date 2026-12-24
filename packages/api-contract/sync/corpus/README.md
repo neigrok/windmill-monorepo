@@ -31,7 +31,8 @@ registry and their rules are in `../../<product>/sync`.
 - **Array order** matters, since values compare by JCS. Records (rows, spent ids, `spent` entries) sort
   by type, then id; `revisions` by type, id, field, then rev; `results` by `n`; `requests` by
   `requestId`; request `parts` by `k`; a device's `replicas` by replica id; an outbox by `commitOrder`;
-  `notices` in the order they were written. Object keys have no order.
+  `notices` in the order they were written. Object keys have no order. A device a vector starts from may list its
+  replicas and its records in another order, which a runner reads as it reads this one; every expected device is in it.
 - **Quanta**: a number whose domain has quantum `q`, at any depth of a field value or a command
   argument, holds `roundHalfAway(x × k) ÷ k` with `k = round(1/q)` (or `roundHalfAway(x ÷ q) × q` for an
   integer `q`), computed in IEEE-754 doubles, `roundHalfAway(y) = sign(y) × round(|y|)`. So 1.005 → 1
@@ -794,7 +795,8 @@ Client vectors drive one device through **client steps**. `reference/vectors/ste
 Input: `{device, ids?, actors?, forkGuards?, draws?, actor?, limits?, renameDeviceKeys?, pushAnswers?, shared?, steps}`.
 
 - `device`: `{meta?, active, replicas: [Replica]}`, where `active` is the id of the replica the steps act
-  on and `meta` is §2.5 `DeviceMeta`, present when not empty: `{forkGuard?, pendingSignIn?: {account}}`, with
+  on, the `bound` replica of the device or else its `anon` one (engine.md §7.12), and `meta` is §2.5 `DeviceMeta`,
+  present when not empty: `{forkGuard?, pendingSignIn?: {account}}`, with
   `signOut?` and `upgradeStop?` in a shared store, `cleanupOwed?` after a finish that was given a token, and
   `session?`, `formerReplicas?` and `storeCleared?` where the store keeps the browser's session (Steps of a shared
   store, below).
@@ -852,8 +854,8 @@ Input: `{device, ids?, actors?, forkGuards?, draws?, actor?, limits?, renameDevi
   `push`, `pull` and response steps are as the table below gives them.
 - Every input device is **reachable**: no dead confirmed row (a dead row deletes it, §7.5); every scope
   with confirmed rows has a cursor record; every cursor record's `digest` is the §6.12 sum of its
-  scope's confirmed rows, and every staging digest the sum of its staged rows. The JS runner checks
-  this before the first step.
+  scope's confirmed rows, and every staging digest the sum of its staged rows; `active` names the replica
+  §7.12 makes active. The JS runner checks this before the first step.
 - **A stored row that does not decode** (engine.md §2.5) is one no client wrote, so its device is not a reachable
   one, and `refusal/undecodable.json` alone holds such devices. A row of a table the server gives again
   (`confirmed`, `staging`, `spentIds`, `cursors`, `known`) takes its scope with it: before the first step, in a
@@ -1153,7 +1155,9 @@ The steps run under `../probe.registry.json`; the device was left by the same re
 - `throws.json`: commits that throw. The step answers `{throws: true}` and writes nothing, the clock
   included: a commit is one local transaction. A text edit of a field that is not a text field of its
   type throws, a whole put's included, since a `wholePut` type has no text field. A change that removes
-  a `wholePut` record carries its life alone: one that names a field value throws.
+  a `wholePut` record carries its life alone: one that names a field value throws. No vector commits to a
+  `dormant` replica: a step commits to the active replica, which is never a dormant one (engine.md §7.12), so
+  no device the law can reach says it; the reference and the native engines hold that refusal in tests of their own.
 
 ### hold/*.json
 

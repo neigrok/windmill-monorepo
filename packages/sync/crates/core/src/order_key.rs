@@ -1,6 +1,7 @@
 use std::iter;
 
 use crate::declarations::domain::Shape;
+use crate::declarations::fields::FieldDecl;
 use crate::errors::{OrderKeyError, ValueError};
 use crate::id::RecordId;
 use crate::json::Json;
@@ -17,6 +18,14 @@ impl OrderKey {
         Shape::FracKey.check(&Json::String(text.into()))?;
 
         Ok(Self(text.into()))
+    }
+
+    // The place a value of an order field takes in its list: none of another field, or of a value that is no key.
+    pub fn placed(field: &FieldDecl, value: &Json) -> Option<Self> {
+        let ordered = field.domain().is_some_and(|domain| matches!(domain.shape(), Shape::FracKey));
+        let key = value.as_str().filter(|_| ordered)?;
+
+        Self::new(key).ok()
     }
 
     // The key that follows a list's last one, or the first of an empty list: its integer part, counted one up.
@@ -119,27 +128,27 @@ impl OrderKey {
 
     // The key of a member dropped into a list: after its anchor, as drawn or else as stored; with no anchor, first.
     pub fn dropped(
-        stored: &[(RecordId, Self)],
-        drawn: &[(RecordId, Self)],
+        stored: &StoredList,
+        drawn: &DrawnList,
         placed: &RecordId,
         anchor: Option<&RecordId>,
     ) -> Result<Self, OrderKeyError> {
-        let others = stored.iter().filter(|(id, _)| id != placed);
+        let others = stored.members().iter().filter(|member| member.id() != placed);
 
         let Some(anchor) = anchor else {
-            let first = others.map(|(_, key)| key).min();
+            let first = others.map(ListMember::key).min();
             return Ok(Self::before(first));
         };
 
-        let drawn_anchor = drawn.iter().find(|(id, _)| id == anchor);
-        let stored_anchor = others.clone().find(|(id, _)| id == anchor);
-        let Some((_, anchor_key)) = drawn_anchor.or(stored_anchor) else {
+        let drawn_anchor = drawn.members().iter().find(|member| member.id() == anchor);
+        let stored_anchor = others.clone().find(|member| member.id() == anchor);
+        let Some(anchor_key) = drawn_anchor.or(stored_anchor).map(ListMember::key) else {
             return Err(OrderKeyError::AnchorAbsent {
                 anchor: anchor.clone(),
             });
         };
 
-        let next = others.map(|(_, key)| key).filter(|key| *key > anchor_key).min();
+        let next = others.map(ListMember::key).filter(|key| *key > anchor_key).min();
         Self::between(Some(anchor_key), next)
     }
 
@@ -192,6 +201,55 @@ impl OrderKey {
 
     fn joined(parts: &[&[u8]]) -> Self {
         Self(parts.concat().into_iter().map(char::from).collect())
+    }
+}
+
+// A record in a list. Members order as a list does: by key, and equal keys by the bytes of the id's canonical text.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ListMember {
+    key: OrderKey,
+    id: RecordId,
+}
+
+impl ListMember {
+    pub fn new(id: RecordId, key: OrderKey) -> Self {
+        Self { key, id }
+    }
+
+    pub fn id(&self) -> &RecordId {
+        &self.id
+    }
+
+    pub fn key(&self) -> &OrderKey {
+        &self.key
+    }
+}
+
+// A list's members as the stored view holds them: those inside a delete window are among them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoredList(Vec<ListMember>);
+
+impl StoredList {
+    pub fn new(members: Vec<ListMember>) -> Self {
+        Self(members)
+    }
+
+    pub fn members(&self) -> &[ListMember] {
+        &self.0
+    }
+}
+
+// The same list as the drawn view holds it, which is what a person sees and drops into.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DrawnList(Vec<ListMember>);
+
+impl DrawnList {
+    pub fn new(members: Vec<ListMember>) -> Self {
+        Self(members)
+    }
+
+    pub fn members(&self) -> &[ListMember] {
+        &self.0
     }
 }
 
@@ -358,25 +416,27 @@ mod tests {
 
     #[test]
     fn a_member_dropped_below_itself_keeps_its_place_and_an_anchor_in_neither_view_is_refused() {
-        let member = |id: &str, key: &str| (RecordId::named(id), OrderKey::new(key).unwrap());
+        let member =
+            |id: &str, key: &str| ListMember::new(RecordId::named(id), OrderKey::new(key).unwrap());
         let big_task = RecordId::named("Big task");
         let unknown_task = RecordId::named("Unknown task");
 
-        let stored = [
+        let stored = StoredList::new(vec![
             member("Small task", "a0"),
             member("Big task", "a1"),
             member("Held task", "a2"),
             member("Last task", "a3"),
-        ];
-        let drawn = [
+        ]);
+        let drawn = DrawnList::new(vec![
             member("Small task", "a0"),
             member("Big task", "a1"),
             member("Last task", "a3"),
-        ];
+        ]);
+        let nothing_drawn = DrawnList::new(Vec::new());
 
         let below_itself = OrderKey::dropped(&stored, &drawn, &big_task, Some(&big_task));
         let below_unknown = OrderKey::dropped(&stored, &drawn, &big_task, Some(&unknown_task));
-        let stored_alone = OrderKey::dropped(&stored, &[], &big_task, Some(&big_task));
+        let stored_alone = OrderKey::dropped(&stored, &nothing_drawn, &big_task, Some(&big_task));
 
         assert_eq!(below_itself, Ok(OrderKey::new("a1V").unwrap()));
         assert_eq!(

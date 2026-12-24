@@ -1,0 +1,283 @@
+use std::collections::BTreeMap;
+
+use sync_core::cursor::Cursor;
+use sync_core::digest::Digest;
+use sync_core::id::ScopeRef;
+use sync_core::jcs::Canonical;
+use sync_core::json::{Json, ObjectBuilder};
+
+use crate::errors::BodyError;
+use crate::model::confirmed_row::ConfirmedRow;
+use crate::store::batch::{Stored, StoredRecord};
+use crate::store::body::{Body, Members};
+use crate::store::key::{Handle, Key, KeyPart, RowSet, Table};
+
+// What a cursor's record keeps of one row set, so that no decision counts or sums it: its digest and its capped counts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tally {
+    generation: u64,
+    digest: Digest,
+    counts: BTreeMap<Box<str>, u64>,
+}
+
+impl Tally {
+    // The tally of a row set that holds no row yet.
+    pub fn new(generation: u64) -> Self {
+        Self {
+            generation,
+            digest: Digest::ZERO,
+            counts: BTreeMap::new(),
+        }
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub fn digest(&self) -> Digest {
+        self.digest
+    }
+
+    pub fn count(&self, type_name: &str) -> u64 {
+        self.counts.get(type_name).copied().unwrap_or_default()
+    }
+
+    // The tally once a row is written over the one it replaces, or removed: the one place a digest and a count move.
+    pub fn confirmed(
+        self,
+        replaced: Option<&ConfirmedRow>,
+        written: Option<&ConfirmedRow>,
+    ) -> Self {
+        let before = replaced.and_then(ConfirmedRow::hash);
+        let after = written.and_then(ConfirmedRow::hash);
+        let digest = self.digest.apply(before, after);
+
+        let mut counts = self.counts;
+        if let Some(type_name) = replaced.and_then(ConfirmedRow::counted) {
+            let count = counts.entry(type_name.into()).or_default();
+            *count = count.saturating_sub(1);
+        }
+        if let Some(type_name) = written.and_then(ConfirmedRow::counted) {
+            *counts.entry(type_name.into()).or_default() += 1;
+        }
+        counts.retain(|_, count| *count > 0);
+
+        Self {
+            generation: self.generation,
+            digest,
+            counts,
+        }
+    }
+}
+
+// A scope's cursor in a replica and what its pulls left to say, with the tally of its row set and of a boot's staging.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CursorRec {
+    handle: Handle,
+    scope: ScopeRef,
+    cursor: Option<Cursor>,
+    booted: bool,
+    behind: bool,
+    mismatch_reset: bool,
+    digest_stop: Option<Box<str>>,
+    current: Tally,
+    staging: Option<Tally>,
+}
+
+impl CursorRec {
+    const TABLE: Table = Table::CursorRec;
+    const LAW: [&str; 6] = [
+        "cursor",
+        "digest",
+        "booted",
+        "behind",
+        "mismatchReset",
+        "digestStop",
+    ];
+    const BODY: [&str; 9] = [
+        "cursor",
+        "digest",
+        "booted",
+        "behind",
+        "mismatchReset",
+        "digestStop",
+        "rowSet",
+        "counts",
+        "staging",
+    ];
+
+    pub fn key(handle: &Handle, scope: &ScopeRef) -> Key {
+        let parts = [handle.as_str(), &scope.to_string()].map(KeyPart::text);
+        Key::new(Self::TABLE, parts.to_vec())
+    }
+
+    // A record from the law's form of it and the tallies of its row sets, which that form leaves out.
+    pub fn new(
+        handle: Handle,
+        scope: ScopeRef,
+        law: &Json,
+        current: Tally,
+        staging: Option<Tally>,
+    ) -> Result<Self, BodyError> {
+        let members = Members::new(Self::TABLE, "cursor", law, &Self::LAW)?;
+
+        Self::read(handle, scope, &members, current, staging)
+    }
+
+    pub fn decode(body: &Body) -> Result<Self, BodyError> {
+        let json = body.json()?;
+        let members = Members::new(Self::TABLE, "cursor", &json, &Self::BODY)?;
+        let tally = |set: &Members<'_>| -> Result<Tally, BodyError> {
+            let digest = Digest::parse(set.text("digest")?);
+            let counts = match set.get("counts") {
+                Some(counts) => {
+                    let counts = counts.as_object().map(|counts| counts.members().iter());
+                    let counts = counts.ok_or_else(|| set.not_a("counts", "counts by type"))?;
+                    let counts = counts.map(|(type_name, count)| {
+                        let count = count.as_number().and_then(|count| count.safe_count());
+                        Some((type_name.clone(), count?))
+                    });
+                    let counts: Option<BTreeMap<Box<str>, u64>> = counts.collect();
+                    counts.ok_or_else(|| set.not_a("counts", "counts by type"))?
+                }
+                None => BTreeMap::new(),
+            };
+            Ok(Tally {
+                generation: set.count("rowSet")?,
+                digest: digest.map_err(|_| set.not_a("digest", "a scope digest"))?,
+                counts,
+            })
+        };
+
+        let current = tally(&members)?;
+        let staging = match members.get("staging") {
+            Some(staging) => {
+                let names = ["rowSet", "digest", "counts"];
+                Some(tally(&Members::new(
+                    Self::TABLE,
+                    "staging",
+                    staging,
+                    &names,
+                )?)?)
+            }
+            None => None,
+        };
+
+        Self::read(
+            body.key().handle()?,
+            body.key().scope(1)?,
+            &members,
+            current,
+            staging,
+        )
+    }
+
+    // The members the law names, which a body and the law's form both hold.
+    fn read(
+        handle: Handle,
+        scope: ScopeRef,
+        members: &Members<'_>,
+        current: Tally,
+        staging: Option<Tally>,
+    ) -> Result<Self, BodyError> {
+        let cursor = match members.nullable("cursor")? {
+            Some(cursor) => {
+                let cursor = cursor.as_str().and_then(|text| Cursor::decode(text).ok());
+                Some(cursor.ok_or_else(|| members.not_a("cursor", "a cursor or null"))?)
+            }
+            None => None,
+        };
+
+        Ok(Self {
+            handle,
+            scope,
+            cursor,
+            booted: members.bool("booted")?,
+            behind: members.mark("behind")?,
+            mismatch_reset: members.mark("mismatchReset")?,
+            digest_stop: members.optional_text("digestStop")?.map(Box::from),
+            current,
+            staging,
+        })
+    }
+
+    pub fn handle(&self) -> &Handle {
+        &self.handle
+    }
+
+    pub fn scope(&self) -> &ScopeRef {
+        &self.scope
+    }
+
+    pub fn current(&self) -> &Tally {
+        &self.current
+    }
+
+    pub fn staging(&self) -> Option<&Tally> {
+        self.staging.as_ref()
+    }
+
+    // The row set a view reads the scope's confirmed rows from.
+    pub fn row_set(&self) -> RowSet {
+        RowSet::new(
+            self.handle.clone(),
+            self.scope.clone(),
+            self.current.generation,
+        )
+    }
+
+    // The members the law names, which a body and the law's form both hold.
+    fn law(&self) -> ObjectBuilder {
+        let cursor = self.cursor.as_ref().map(|cursor| Json::String(cursor.encode().into()));
+        let mut record = ObjectBuilder::new()
+            .json("cursor", cursor.unwrap_or(Json::Null))
+            .str("digest", &self.current.digest.to_string())
+            .bool("booted", self.booted);
+        if self.behind {
+            record = record.bool("behind", true);
+        }
+        if self.mismatch_reset {
+            record = record.bool("mismatchReset", true);
+        }
+        if let Some(app_version) = &self.digest_stop {
+            record = record.str("digestStop", app_version);
+        }
+
+        record
+    }
+
+    // The law's form: the cursor's record without what a store keeps beside it.
+    pub fn canonical(&self) -> Canonical {
+        Canonical::new(&self.law().object())
+    }
+}
+
+impl Stored for CursorRec {
+    fn stored(&self) -> Vec<StoredRecord> {
+        let counts = |tally: &Tally| {
+            let counts =
+                tally.counts.iter().fold(ObjectBuilder::new(), |counts, (type_name, count)| {
+                    counts.count(type_name, *count)
+                });
+            counts.object()
+        };
+
+        let mut record = self
+            .law()
+            .count("rowSet", self.current.generation)
+            .json("counts", counts(&self.current));
+        if let Some(staging) = &self.staging {
+            let staging = ObjectBuilder::new()
+                .count("rowSet", staging.generation)
+                .str("digest", &staging.digest.to_string())
+                .json("counts", counts(staging));
+            record = record.json("staging", staging.object());
+        }
+
+        let body = Body::new(
+            Self::key(&self.handle, &self.scope),
+            Canonical::new(&record.object()),
+        );
+        vec![StoredRecord::new(body, Vec::new())]
+    }
+}

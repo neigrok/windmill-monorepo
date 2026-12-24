@@ -432,7 +432,7 @@ binding crate may name `wasm-bindgen` or `uniffi`.
 ```
 packages/sync/crates/replica/src/
   replica.rs  door.rs  call.rs  outcome.rs  errors.rs  identity.rs  clock.rs  wire.rs
-  store/      key.rs  selection.rs  slice.rs  batch.rs: keys, slices and the one way to a write (§6.1)
+  store/      key.rs  body.rs  selection.rs  slice.rs  batch.rs: keys, slices and the one way to a write (§6.1)
   model/      the tables of engine.md §2.5, each with its one stored form, and the machines of its §8
   instance/   the engine instance's value, a file for each part (§4)
   decisions/  one file for each request `decide` takes (§3.7)
@@ -536,7 +536,10 @@ port over one keyed table and a side table from each search key to its record's 
 **Keys.** Every key of a replica's row begins with the replica's *handle*, the store's own name for it,
 which a re-identify leaves alone (engine.md §2.5, §7.11). A handle is the id its replica was created with, and
 it is never given to another replica (L-3). A key's parts are strings and whole numbers: IndexedDB stores a
-record whose search key it cannot hold and drops that key without a word.
+record whose search key it cannot hold and drops that key without a word. A number orders before a text, and a
+text part orders by its UTF-8 bytes in every store, as the law orders ids: IndexedDB orders a string by its
+UTF-16 code units, which is another order past the basic plane, so the web's store port must keep a text part in
+a form that orders by its bytes (step 9). A limited range must end at the same record in every host.
 
 **Search keys.** A decision that looked for a record by anything but its key would read its scope, and the
 roadmap's registry lets a tree hold 10,000 nodes and 20,000 edges: in Chromium, loading a scope of that size
@@ -545,42 +548,53 @@ carries every key it will be looked for by:
 
 | A body | Carries a key for | Which finds |
 |---|---|---|
-| A confirmed record; an entry's writing, for each record it writes | the record's place: its type and its order field's value | the neighbours of an anchor (D-25) |
+| A confirmed record; an entry's writing, for each record it writes or predicts, in the scope it does so | the record's place: its type and its order field's value | the neighbours of an anchor (D-25) |
 | A confirmed record | its parent, which its `parent: true` reference names (engine.md §2.4) | a parent's children |
-| An entry's writing | each record its deltas, predictions or guards name or refer to, or its command's arguments refer to | a record's overlay and a parent's queued children; the entries a receipt reaches, a refusal folds or a write map renames; by a range, what the queue touches of a scope or a type |
+| An entry's writing | each record its deltas, predictions or guards name or refer to, its command's arguments refer to or its bound targets name; and after the record, the scope that touches it | a record's overlay and a parent's queued children; the entries a receipt reaches, a refusal folds or a write map renames; by the record's range, its referrers in whichever scope they are |
+| An entry's writing | each scope it writes: its intent's, and each its command predicts in | what the queue holds for a scope, a command that names no record there and a prediction without deltas included |
 | An entry's standing | its state and commit order, and a held one's deadline | the sender's next entries, the holds due, the `sent` entries of a re-identify |
 | An entry's writing, a notice, a reversible act, an inverse request, a cancellation | each gesture id it holds, without the handle | whether a gesture id is taken on the device (engine.md §7.1) |
 | A reversible act | each record its preimages name | the preimages a receipt moves (engine.md §7.3) |
 
 ```rust
 pub struct StoredRecord {
-    key: Key,
-    body: Body,
+    body: Body,                     // a key and the bytes under it
     search_keys: Vec<SearchKey>,
 }
 
 pub trait Stored {
-    fn stored(&self) -> StoredRecord;
+    // Every record a store holds of this entity as it now is: one for most, and two for an outbox entry.
+    fn stored(&self) -> Vec<StoredRecord>;
 }
 
 impl Batch {
     pub fn put(&mut self, entity: &dyn Stored) { /* … */ }
     pub fn delete(&mut self, selection: Selection) { /* … */ }
+    // What a store that held the slice's bodies has to apply.
+    pub fn into_writes(self, loaded: &Slice) -> Vec<StoreWrite> { /* … */ }
 }
 ```
 
-1. **A body and its search keys are one record,** written by one put. The keys are a function of the entity
-   alone, and a write takes the entity, never a key by itself. A second put in one decision replaces the first,
-   and a delete takes the keys along, so a discard and `cleanup` delete ranges they never read.
+1. **A body and its search keys are one record,** written by one put. The keys are a function of the body and
+   the registry, and a write takes the entity, never a key by itself. A second put of a key in one decision takes
+   the first one's place at the end of the batch, so a delete of a range that stands between them spares it. A
+   delete takes the keys along, so a discard and `cleanup` delete ranges they never read. **No entity says that it
+   need not be put.** The batch has one way out, and it takes the slice the decision read: a put of a body the slice
+   holds under the same key is left out, unless a delete that stands before it in the batch may take that record.
+   So a record a decision read and left alone costs no write, one that moved to another key is written whole, and
+   a decision that forgets the slice writes too much and never too little. A put costs the logarithm of the batch;
+   the way out is one pass over it, where a put the slice holds is held against the deletes before it.
 2. **A key names candidates, never an answer.** An entry may have moved a confirmed record, removed it or
    brought it back. So a record carries its keys visible or not, and the reader folds each candidate with the
    entries that touch it, and decides. Over the corpus the candidates held everything the law's walk of a
    whole scope finds, and the fold dropped one in nine (Appendix T).
 3. **A key has one source.** After the handle a confirmed record's keys name its *row set*, and those of an
-   entry's writing the scope it writes. Those of its standing name no scope: the sender reads the queue across
-   scopes. The cursor's record names the scope's current row set, and a staging swap (engine.md §7.5) writes
-   that one record and nothing else. A reference into another scope is kept under the row set of the scope that
-   holds it, and a reader asks each scope whose records can refer to its target.
+   entry's writing the scope that writes: its intent's, or a prediction's own. Those of its standing name no scope:
+   the sender reads the queue across scopes. The cursor's record names the scope's current row set, and a staging
+   swap (engine.md §7.5) writes that one record and nothing else. A reference into another scope is kept under the
+   row set of the scope that holds it, and a reader asks each scope whose records can refer to its target. The
+   queue is asked once: an entry's key for a record it touches names the record before the scope, so one range
+   finds a referrer in another tree (`node.branch`, `meta.root`, `pointer.opens`).
 4. **A number is not a key.** Counting a range of 10,000 takes 35 ms in Chromium and 5–7 ms in WebKit, so
    the count a cap needs is kept: the cursor's record holds, beside the scope's digest, how many visible
    confirmed records each capped type has. The one method that writes or removes a confirmed row loads the row
@@ -599,9 +613,35 @@ changes at each step.
 - Its *standing* is where it is: its state, commit order, lineage, number and digest, its deadline, the seq
   and epoch of its answer, which of its scopes are covered, and the entry whose notice it rides as an orphan.
 
-`OutboxEntry` holds the two as private parts. Each of its methods changes one or both, and the batch puts the
-parts that changed: no decision chooses a half, or remembers which steps rewrite one. One decision creates the
-pair and one deletes it, by the one range their keys share, and a half without the other is `Corrupt` (§8).
+`OutboxEntry` is one entity. It gives a batch both halves, always, and keeps nothing of what it was read from. The
+batch leaves out the half the store holds as it is (rule 1): the writing of an entry that moved a step, and both
+of one a decision read and left alone. An entry moved into another replica at a sign-in has other keys, so both of
+its halves are written there. So no decision chooses a half, or remembers which steps rewrite one. One decision
+creates the pair and one deletes it, by the one range their keys share, and a half without the other is `Corrupt`
+(§8).
+
+**A queued write under another registry.** A store may hold what another registry wrote (engine.md §2.4, §7.6): a
+newer tab's under an older leader, or an older build's after an update. So an entry's deltas, guards and command,
+and a notice's, are read by the wire's shape (engine.md §9.1) and kept as they came: a type, a field, a rank or a
+command the registry does not declare is pushed as it was committed, as a confirmed row of an undeclared type is
+kept. Search keys come from what the registry declares, and so, from step 4, does what a view draws.
+
+**A store is keyed for one registry, and says which.** Places, parents, the records an entry touches and the
+counts under a cap come from the registry, and a body kept without `card.ord` is in no list after the update that
+declares it. So the store keeps the registry version its keys and counts were made for, beside the device's own
+rows and, like a notice's position, outside the canonical device.
+
+- **Engine start compares it with its own** (step 5). Where they differ, up or down, it reads the bodies whose
+  keys or counts come from the registry, which are the confirmed rows with their cursors' tallies and the queue's
+  writings, and puts them again, in slices, each batch over no slice, since nothing the store holds is keyed as
+  this registry keys it. It writes the mark last, so a start cut short begins again. No list or cap is answered
+  before it is done.
+- **Bodies do not change,** so nothing is pulled again and nothing queued offline is lost. This is what a phone
+  does on the store of a newer build (engine.md §7.8 Downgrades), and it refuses nobody.
+- **On the web two builds may hold one store open at once,** and the mark alone would have them undo each other.
+  There the IndexedDB version rises with the registry as with the layout, and `versionchange` closes the older tab,
+  as engine.md §7.8 does it today for a new store version (step 9). The law's sentence that the registry version
+  keys none changes with step 12, where §7.8's line on the store changes.
 
 The canonical device (the corpus's `DeviceJson`) is the bodies, without search keys and counts, and with each
 entry's halves joined, so the corpus sees one entry.
@@ -727,8 +767,9 @@ Each product's corpus runs with that product's registry and no product code. Roa
 are the server's.
 
 A vector is `pending` from the pull request that adds the ledger's client column until the one that
-claims it (§12). `pending` is printed with its count in every run and is not a pass: the gate of the
-whole replica is a ledger with none.
+claims it (§12). `pending` is not a pass: a test holds its count, for the library's corpus and for each product's
+`client.json`, so a claim changes a figure in the same change, and the gate of the whole replica is a ledger with
+none.
 
 ### §9.2 The transcripts
 
@@ -749,7 +790,8 @@ engine.md §11.2's properties that are a client's, and the boundary's own:
 - after every vector and every step of the fuzz, each question of §6.1 has one answer, found through the keys
   and found by the law's walk of the whole scope: the neighbours of an anchor, a parent's children, an
   entry's dependents, whether a gesture id is taken, the count under a cap;
-- a part of an entry whose bytes a step left alone is not put again;
+- a record whose bytes a step left alone is not written again, either half of an entry among them, while one the
+  step deleted before by its key or a range and put again is;
 - a decision's rounds do not grow with its width: a commit of 1, 30 and 300 like changes takes the same
   number of rounds, and so does an answer of 1, 64 and 500 like results. The memory host counts each step's
   rounds and prints the most for each kind of request (§3.5);
@@ -940,22 +982,25 @@ claimed and nothing is skipped in silence.
 |---|---|---|---|
 | 1 | **The law.** engine.md: L-1 to L-5. The corpus: a name, a stored form and vectors for each of §3.7's six; an answer under a changed epoch with many hooked results; a vector for whatever L-3 and L-4 change. The reference implements them. | The corpus, on the reference. | — |
 | 2 | **Core moves.** The codes of engine.md §9.6 and `OrderKey::between` into `sync_core` (§5.2). | The server's suite, unchanged. `fracindex/*` claimed whole. | — |
-| 3 | **The replica's model and its door.** The entities of engine.md §2.5 and their stored forms, the slice, the batch and the search keys, the instance, the machines, the clock's offset and jump, the views, a notice's reading and `dismiss`, the subscription set, the door's codec, `seedDevice` and `device`, the in-memory host and the client-step runner, the ledger's client column. | `machine/{intent,replica}`, `hlc/{offset,jump}`, `view/{drawn,stored}`; §9.3's properties of bodies, slices and search keys. | 1, 2 |
-| 4 | **Commit, holds and Undo.** | 203 of the 664 step vectors; `refs/traversal`. | 3 |
-| 5 | **The lifecycle.** Engine start, sign-in, sign-out and its phases, the session, re-identify, epoch change, the fork guard. | 284. | 4 |
-| 6 | **The sender and recovery.** Numbering, results, the settling of what the cursor already covers, refusal, fold, the write map, restamp, the sender's part of the instance. | 474. | 5 |
-| 7 | **The puller and the live channel.** Pages, chunks, settling in slices, reset, frames, reconciling, doubts, the puller's part of the instance. | All 664; `refusal/pull-faults`. | 6 |
+| 3a | **The replica at rest.** The entities of engine.md §2.5 but the Undo tables, and their stored forms; the slice, the batch and the search keys; the machines; the clock's offset and jump; `Device`, which seeds a store and is read back from it; the memory store; the ledger's `pending`. | `machine/{intent,replica}`, `hlc/{offset,jump}`; §9.3's properties of bodies, slices and search keys over every device of the corpora that decodes and holds no Undo table, the rest counted; 700 vectors pending, and each product's `client.json`. | 1, 2 |
+| 2b | **A core move: one receipt.** `EffectReceipt` and its row receipt into `sync_core`, beside `Slot` and `SlotVersion`: the server's admission writes it and the replica reads it, one type for one wire shape. | The server's suite, unchanged. | 3a |
+| 3b | **The rest of the tables.** The Undo tables of engine.md §2.5 with their search keys, `EffectReceipt` as the core has it, and a body its type does not read, kept as stored under its table's name. | 3a's properties over every device of the corpora, nothing left out. | 2b |
+| 3c | **The replica's door.** The instance, the views, a notice's reading and `dismiss`, the subscription set, the door's codec, `seedDevice` and `device`, the in-memory host, and the frame of the client-step runner: it seeds each vector's device and reads it back, and runs no step. | `view/{drawn,stored}`; every device of the 663 step vectors seeded and read back through the door. | 3b |
+| 4 | **Commit, holds and Undo.** With the client-step runner's table of steps. | 202 of the 663 step vectors; `refs/traversal`, which replaces 3a's bound from both sides on the records a delta refers to; over the corpus, a change of an entry's state alone puts one of its two records and a change of its writing alone the other. | 3c |
+| 5 | **The lifecycle.** Engine start, with the store's mark of the registry its keys were made for and the putting again of §6.1; sign-in, sign-out and its phases, the session, re-identify, epoch change, the fork guard. | 283. A store keyed for another registry, older or newer, answers today's lists and caps once the start is done, and a start cut short begins again. | 4 |
+| 6 | **The sender and recovery.** Numbering, results, the settling of what the cursor already covers, refusal, fold, the write map, restamp, the sender's part of the instance. | 473. | 5 |
+| 7 | **The puller and the live channel.** Pages, chunks, settling in slices, reset, frames, reconciling, doubts, the puller's part of the instance. | All 663; `refusal/pull-faults`. | 6 |
 | 8 | **The whole replica.** The transcripts' client runner, the products' client files, the differential (§9.4), the replay fuzz (§9.5), the canary (§9.8), the latencies. | All seven transcripts, `roadmap` and `journal` `client.json`, a ledger with nothing pending. The replica implements the engine for its role. | 7 |
-| 9 | **The web's module.** `sync_replica_wasm`, its build, §9.9's checks and the store port with §9.6's proof. | The real size, load, memory and gesture against §10. Q-1 is asked here, with the figure. | 3; its gates need 8 |
+| 9 | **The web's module.** `sync_replica_wasm`, its build, §9.9's checks and the store port with §9.6's proof. The port's IndexedDB version rises with the layout and with the registry (§6.1). | The real size, load, memory and gesture against §10. Q-1 is asked here, with the figure. A tab of an older registry is closed by `versionchange` and never writes keys beside a newer one's. | 3c; its gates need 8 |
 | 10 | **The web's suite off the engine's memory** (§9.7, step 1). In `web/` only, against today's engine. | The suite is green, reads and writes no engine memory and replaces no method. | — |
 | 11 | **The kit off the reference** (§6.3). In `web/` only, against today's engine. | No file outside `platform/sync` imports the reference; the kit's values claim their corpus files. No product's function reports from inside (§3.6). | — |
-| 12 | **The web on the replica** (§11), with engine.md §7.8's line on the store, which today says version 1 and one index, `type`, and with the shell's own note of a closure. | The suite of step 10 with no assertion changed; the benchmarks side by side. | 8, 9, 10, 11 |
+| 12 | **The web on the replica** (§11), with engine.md §7.8's line on the store, which today says version 1 and one index, `type`, its sentence that the registry version keys no name, which the store's version now follows (§6.1), and with the shell's own note of a closure. | The suite of step 10 with no assertion changed; the benchmarks side by side. | 8, 9, 10, 11 |
 
 Steps 4 to 7 may be written side by side: each owns its files under `decisions/`, `recovery/`, `heard/`
 or `instance/`. A vector is claimed when everything it runs exists, and the order was checked by tracing the
-reference's functions through the 586 before the law's 78, which are placed by the steps they run: none
+reference's functions through the 585 before the law's 78, which are placed by the steps they run: none
 runs one that a later step builds. Step 9 runs beside them once
-step 3 has the door. Steps 2, 10 and 11 are free of the rest, but each touches code another branch owns (the
+step 3c has the door. Steps 2, 10 and 11 are free of the rest, but each touches code another branch owns (the
 server's crate, `web/`), so each lands when that branch is quiet.
 
 ## §13 Rejected shapes
@@ -1012,7 +1057,7 @@ Each beside its cleaner alternative. All exist today; this design removes them.
 | What the engine does next lives in a dozen fields and timers of `engine.js`, each with its own condition. | One `Instance` of named parts, and a `next` in every outcome. | §3.4, §4 |
 | The browser's engine stores state that the law's types do not name and the corpus does not run. | The law names it, with vectors, before it is built again. | §3.7, L-5 |
 
-## §15 Open: the law, and the owner
+## §15 Open: the law, the owner and a phone's host
 
 ### What the law settles
 
@@ -1037,6 +1082,17 @@ first pull request of §12.
   web keeps the JS engine and Rust serves the phones only.
 - **Q-2 Which phone follows the web.** Open, and nothing here depends on it. The iPhone's store already
   runs load, plan and batch, so its host would change least.
+
+### What a phone's host settles
+
+- **P-1 A member at the top of a body that a newer build wrote.** engine.md §7.8's Downgrades let a newer build
+  add a key to a record that never leaves the device. The replica passes such a key over where the record carries
+  no version, which is a projection, a clock reading and an offset sample, and drops it when it next writes the
+  record. At the top of any other body a member it does not know makes a body its type does not read (engine.md
+  §2.5), and where nothing else holds that record the store stops. Whether an older build should open such a
+  store at all is settled when a phone's host is built. The leaning: the store's layout version refuses the older
+  build, since a body half understood is worse than a store that asks for the newer app. The mark of §6.1 is
+  another thing: it says which registry the keys were made for, and refuses nobody.
 
 ## Appendix T: the trial
 

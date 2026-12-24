@@ -1,0 +1,275 @@
+use sync_core::id::{AccountId, ReplicaId};
+use sync_core::jcs::Canonical;
+use sync_core::json::{Json, ObjectBuilder};
+use sync_core::number::Number;
+use sync_core::stamp::Stamp;
+
+use crate::clock::{ClockReading, OffsetSample, ServerOffset};
+use crate::errors::BodyError;
+use crate::store::batch::{Stored, StoredRecord};
+use crate::store::body::{Body, Members};
+use crate::store::key::{Handle, Key, KeyPart, Table};
+
+// A replica's place in the lineage of its device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplicaState {
+    Anon,
+    Bound,
+    Dormant,
+}
+
+// Where a replica is after an event: still in the store in a state, or deleted from it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplicaLife {
+    Kept(ReplicaState),
+    Deleted,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplicaEvent {
+    FirstLaunch,
+    SignIn,
+    SignOutKeep,
+    SignOutDiscard,
+    Discard,
+    Reidentify,
+}
+
+impl ReplicaEvent {
+    pub const ALL: [Self; 6] = [
+        Self::FirstLaunch,
+        Self::SignIn,
+        Self::SignOutKeep,
+        Self::SignOutDiscard,
+        Self::Discard,
+        Self::Reidentify,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::FirstLaunch => "first-launch",
+            Self::SignIn => "sign-in",
+            Self::SignOutKeep => "sign-out-keep",
+            Self::SignOutDiscard => "sign-out-discard",
+            Self::Discard => "discard",
+            Self::Reidentify => "reidentify",
+        }
+    }
+}
+
+impl ReplicaState {
+    pub const ALL: [Self; 3] = [Self::Anon, Self::Bound, Self::Dormant];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Anon => "anon",
+            Self::Bound => "bound",
+            Self::Dormant => "dormant",
+        }
+    }
+
+    // The replica machine: where an event may take a replica, the default first, from none for one not yet created.
+    pub fn targets(from: Option<Self>, event: ReplicaEvent) -> &'static [ReplicaLife] {
+        use ReplicaLife::{Deleted, Kept};
+        use ReplicaState::{Anon, Bound, Dormant};
+
+        match event {
+            ReplicaEvent::FirstLaunch => match from {
+                None => &[Kept(Anon)],
+                Some(Anon | Bound | Dormant) => &[],
+            },
+            ReplicaEvent::SignIn => match from {
+                None => &[Kept(Bound)],
+                Some(Dormant) => &[Kept(Bound), Kept(Dormant)],
+                Some(Anon) => &[Kept(Bound), Deleted, Kept(Anon)],
+                Some(Bound) => &[],
+            },
+            ReplicaEvent::SignOutKeep => match from {
+                Some(Bound) => &[Kept(Dormant)],
+                None | Some(Anon | Dormant) => &[],
+            },
+            ReplicaEvent::SignOutDiscard => match from {
+                Some(Bound) => &[Deleted],
+                None | Some(Anon | Dormant) => &[],
+            },
+            ReplicaEvent::Discard => match from {
+                Some(Dormant) => &[Deleted],
+                None | Some(Anon | Bound) => &[],
+            },
+            ReplicaEvent::Reidentify => match from {
+                Some(Anon) => &[Kept(Anon)],
+                Some(Bound) => &[Kept(Bound)],
+                Some(Dormant) => &[Kept(Dormant)],
+                None => &[],
+            },
+        }
+    }
+}
+
+// A replica's own record: its id and state, its numbering and clocks, the server's epoch and what holds its sender.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReplicaMeta {
+    handle: Handle,
+    replica: ReplicaId,
+    state: ReplicaState,
+    account: Option<AccountId>,
+    next_n: u64,
+    hlc_ms: u64,
+    hlc_counter: u64,
+    hlc_high: Stamp,
+    admitted_high: Stamp,
+    server_offset: ServerOffset,
+    server_epoch: Option<Box<str>>,
+    ack_through: u64,
+    auth_paused: bool,
+    push_retry_at: Option<u64>,
+}
+
+impl ReplicaMeta {
+    const MEMBERS: [&str; 14] = [
+        "replica",
+        "state",
+        "account",
+        "nextN",
+        "hlc",
+        "hlcHigh",
+        "admittedHigh",
+        "serverOffsetMs",
+        "offsetSamples",
+        "clockReading",
+        "serverEpoch",
+        "ackThrough",
+        "authPaused",
+        "pushRetryAt",
+    ];
+
+    pub fn key(handle: &Handle) -> Key {
+        Key::new(Table::ReplicaMeta, vec![KeyPart::text(handle.as_str())])
+    }
+
+    pub fn decode(body: &Body) -> Result<Self, BodyError> {
+        Self::new(body.key().handle()?, &body.json()?)
+    }
+
+    // A replica's record under its handle, from the law's form of it, which is its body.
+    pub fn new(handle: Handle, meta: &Json) -> Result<Self, BodyError> {
+        let members = Members::new(Table::ReplicaMeta, "meta", meta, &Self::MEMBERS)?;
+
+        let replica = ReplicaId::new(members.text("replica")?)
+            .map_err(|_| members.not_a("replica", "a replica id"))?;
+        let state = members.text("state")?;
+        let state = ReplicaState::ALL.into_iter().find(|known| known.name() == state);
+        let state = state.ok_or_else(|| members.not_a("state", "anon, bound or dormant"))?;
+        let account = match members.optional_text("account")? {
+            Some(account) => {
+                let account = AccountId::new(account);
+                Some(account.map_err(|_| members.not_a("account", "an account id"))?)
+            }
+            None => None,
+        };
+
+        let hlc = Members::new(
+            Table::ReplicaMeta,
+            "hlc",
+            members.required("hlc")?,
+            &["ms", "counter"],
+        )?;
+        let stamp = |member: &'static str| {
+            let stamp = Stamp::decode(members.required(member)?);
+            stamp.map_err(|_| members.not_a(member, "a stamp"))
+        };
+
+        let offset = members.required("serverOffsetMs")?.as_number();
+        let offset = offset.and_then(Number::safe_integer);
+        let offset = offset.ok_or_else(|| members.not_a("serverOffsetMs", "a whole number"))?;
+        let samples = members.items("offsetSamples")?.iter().map(OffsetSample::parse);
+        let samples: Option<Vec<OffsetSample>> = samples.collect();
+        let samples = samples.ok_or_else(|| members.not_a("offsetSamples", "offset samples"))?;
+        let clock_reading = match members.get("clockReading") {
+            Some(reading) => {
+                let reading = ClockReading::parse(reading);
+                Some(reading.ok_or_else(|| members.not_a("clockReading", "a clock reading"))?)
+            }
+            None => None,
+        };
+
+        let server_epoch = match members.required("serverEpoch")? {
+            Json::Null => None,
+            Json::String(epoch) => Some(epoch.clone()),
+            Json::Bool(_) | Json::Number(_) | Json::Array(_) | Json::Object(_) => {
+                return Err(members.not_a("serverEpoch", "an epoch or null"));
+            }
+        };
+
+        Ok(Self {
+            handle,
+            replica,
+            state,
+            account,
+            next_n: members.count("nextN")?,
+            hlc_ms: hlc.count("ms")?,
+            hlc_counter: hlc.count("counter")?,
+            hlc_high: stamp("hlcHigh")?,
+            admitted_high: stamp("admittedHigh")?,
+            server_offset: ServerOffset::new(samples, offset, clock_reading),
+            server_epoch,
+            ack_through: members.count("ackThrough")?,
+            auth_paused: members.bool("authPaused")?,
+            push_retry_at: members.optional_count("pushRetryAt")?,
+        })
+    }
+
+    pub fn handle(&self) -> &Handle {
+        &self.handle
+    }
+
+    pub fn replica(&self) -> &ReplicaId {
+        &self.replica
+    }
+
+    pub fn state(&self) -> ReplicaState {
+        self.state
+    }
+
+    pub fn server_offset(&self) -> &ServerOffset {
+        &self.server_offset
+    }
+
+    pub fn canonical(&self) -> Canonical {
+        let hlc = ObjectBuilder::new().count("ms", self.hlc_ms).count("counter", self.hlc_counter);
+        let samples = self.server_offset.samples().iter().map(OffsetSample::to_json).collect();
+        let offset = Number::integer(self.server_offset.server_offset_ms());
+        let epoch = self.server_epoch.clone().map_or(Json::Null, Json::String);
+
+        let mut meta = ObjectBuilder::new()
+            .str("replica", self.replica.as_str())
+            .str("state", self.state.name())
+            .count("nextN", self.next_n)
+            .json("hlc", hlc.object())
+            .json("hlcHigh", self.hlc_high.to_json())
+            .json("admittedHigh", self.admitted_high.to_json())
+            .json("serverOffsetMs", Json::Number(offset))
+            .json("offsetSamples", Json::Array(samples))
+            .json("serverEpoch", epoch)
+            .count("ackThrough", self.ack_through)
+            .bool("authPaused", self.auth_paused);
+        if let Some(account) = &self.account {
+            meta = meta.str("account", account.as_str());
+        }
+        if let Some(reading) = self.server_offset.clock_reading() {
+            meta = meta.json("clockReading", reading.to_json());
+        }
+        if let Some(retry_at) = self.push_retry_at {
+            meta = meta.count("pushRetryAt", retry_at);
+        }
+
+        Canonical::new(&meta.object())
+    }
+}
+
+impl Stored for ReplicaMeta {
+    fn stored(&self) -> Vec<StoredRecord> {
+        let body = Body::new(Self::key(&self.handle), self.canonical());
+        vec![StoredRecord::new(body, Vec::new())]
+    }
+}

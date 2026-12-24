@@ -1,0 +1,598 @@
+use sync_core::declarations::registry::Registry;
+use sync_core::id::{AccountId, GestureId, RecordId, ScopeRef};
+use sync_core::jcs::Canonical;
+use sync_core::json::{Json, Object, ObjectBuilder};
+use sync_core::stamp::Stamp;
+
+use crate::errors::{BodyError, BodyFault, KeyError};
+use crate::model::intent::{Intent, RecordDelta, RecordName, ScopedPrediction};
+use crate::store::batch::{Stored, StoredRecord};
+use crate::store::body::{Body, Members};
+use crate::store::key::{Handle, Key, KeyPart, SearchKey, Table};
+
+// An intent's name on its device: its gesture's id and its place among that gesture's intents, from 0.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocalId {
+    gesture: GestureId,
+    index: u64,
+}
+
+impl LocalId {
+    pub fn new(gesture: GestureId, index: u64) -> Self {
+        Self { gesture, index }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        let (gesture, index) = text.rsplit_once('/')?;
+        let digits = !index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit());
+        let index = index.parse().ok().filter(|_| digits)?;
+
+        Some(Self::new(GestureId::new(gesture), index))
+    }
+
+    pub fn gesture(&self) -> &GestureId {
+        &self.gesture
+    }
+
+    pub fn text(&self) -> String {
+        format!("{}/{}", self.gesture.as_str(), self.index)
+    }
+}
+
+// Whose work an entry is: an account's, or nobody's yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Lineage {
+    Anon,
+    Account(AccountId),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryOutcome {
+    Undone,
+    Resolved,
+    Refused,
+    Discarded,
+}
+
+impl EntryOutcome {
+    pub const ALL: [Self; 4] = [Self::Undone, Self::Resolved, Self::Refused, Self::Discarded];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Undone => "undone",
+            Self::Resolved => "resolved",
+            Self::Refused => "refused",
+            Self::Discarded => "discarded",
+        }
+    }
+}
+
+// Where an entry is after an event: still queued in a state, or out of the outbox with an outcome.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryPlace {
+    Queued(EntryState),
+    Ended(EntryOutcome),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IntentEvent {
+    Commit,
+    Release,
+    Undo,
+    Retire,
+    Number,
+    Outgrown,
+    SilentFold,
+    Fold,
+    TargetMerged,
+    Ok,
+    Recover,
+    Refuse,
+    Transport,
+    Reidentify,
+    Return,
+    Rewind,
+    Vacate,
+    Resolve,
+    Epoch,
+    Discard,
+}
+
+impl IntentEvent {
+    pub const ALL: [Self; 20] = [
+        Self::Commit,
+        Self::Release,
+        Self::Undo,
+        Self::Retire,
+        Self::Number,
+        Self::Outgrown,
+        Self::SilentFold,
+        Self::Fold,
+        Self::TargetMerged,
+        Self::Ok,
+        Self::Recover,
+        Self::Refuse,
+        Self::Transport,
+        Self::Reidentify,
+        Self::Return,
+        Self::Rewind,
+        Self::Vacate,
+        Self::Resolve,
+        Self::Epoch,
+        Self::Discard,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Commit => "commit",
+            Self::Release => "release",
+            Self::Undo => "undo",
+            Self::Retire => "retire",
+            Self::Number => "number",
+            Self::Outgrown => "outgrown",
+            Self::SilentFold => "silent-fold",
+            Self::Fold => "fold",
+            Self::TargetMerged => "target-merged",
+            Self::Ok => "ok",
+            Self::Recover => "recover",
+            Self::Refuse => "refuse",
+            Self::Transport => "transport",
+            Self::Reidentify => "reidentify",
+            Self::Return => "return",
+            Self::Rewind => "rewind",
+            Self::Vacate => "vacate",
+            Self::Resolve => "resolve",
+            Self::Epoch => "epoch",
+            Self::Discard => "discard",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryState {
+    Held,
+    Ready,
+    Sent,
+    Acked,
+}
+
+impl EntryState {
+    pub const ALL: [Self; 4] = [Self::Held, Self::Ready, Self::Sent, Self::Acked];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Held => "held",
+            Self::Ready => "ready",
+            Self::Sent => "sent",
+            Self::Acked => "acked",
+        }
+    }
+
+    // The intent machine: where an event may take an entry, the default first, from none for an intent not yet enqueued.
+    pub fn targets(from: Option<Self>, event: IntentEvent) -> &'static [EntryPlace] {
+        use EntryOutcome::{Discarded, Refused, Resolved, Undone};
+        use EntryPlace::{Ended, Queued};
+        use EntryState::{Acked, Held, Ready, Sent};
+
+        match event {
+            IntentEvent::Commit => match from {
+                None => &[Queued(Held), Queued(Ready)],
+                Some(Held | Ready | Sent | Acked) => &[],
+            },
+            IntentEvent::Release => match from {
+                Some(Held) => &[Queued(Ready)],
+                None | Some(Ready | Sent | Acked) => &[],
+            },
+            IntentEvent::Undo | IntentEvent::Retire => match from {
+                Some(Held) => &[Ended(Undone)],
+                None | Some(Ready | Sent | Acked) => &[],
+            },
+            IntentEvent::Number => match from {
+                Some(Ready) => &[Queued(Sent)],
+                None | Some(Held | Sent | Acked) => &[],
+            },
+            IntentEvent::Outgrown => match from {
+                Some(Ready) => &[Ended(Refused)],
+                None | Some(Held | Sent | Acked) => &[],
+            },
+            IntentEvent::Vacate => match from {
+                Some(Ready) => &[Ended(Resolved)],
+                None | Some(Held | Sent | Acked) => &[],
+            },
+            IntentEvent::SilentFold => match from {
+                Some(Held | Ready) => &[Ended(Undone)],
+                None | Some(Sent | Acked) => &[],
+            },
+            IntentEvent::Fold | IntentEvent::TargetMerged => match from {
+                Some(Held | Ready) => &[Ended(Refused)],
+                None | Some(Sent | Acked) => &[],
+            },
+            IntentEvent::Ok => match from {
+                Some(Sent) => &[Queued(Acked)],
+                None | Some(Held | Ready | Acked) => &[],
+            },
+            IntentEvent::Recover
+            | IntentEvent::Reidentify
+            | IntentEvent::Return
+            | IntentEvent::Rewind => match from {
+                Some(Sent) => &[Queued(Ready)],
+                None | Some(Held | Ready | Acked) => &[],
+            },
+            IntentEvent::Refuse => match from {
+                Some(Sent) => &[Ended(Refused)],
+                None | Some(Held | Ready | Acked) => &[],
+            },
+            IntentEvent::Transport => match from {
+                Some(Sent) => &[Queued(Sent)],
+                None | Some(Held | Ready | Acked) => &[],
+            },
+            IntentEvent::Resolve => match from {
+                Some(Acked) => &[Ended(Resolved)],
+                None | Some(Held | Ready | Sent) => &[],
+            },
+            IntentEvent::Epoch => match from {
+                Some(Acked) => &[Queued(Ready)],
+                None | Some(Held | Ready | Sent) => &[],
+            },
+            IntentEvent::Discard => match from {
+                Some(Held | Ready | Sent | Acked) => &[Ended(Discarded)],
+                None => &[],
+            },
+        }
+    }
+}
+
+// One intent in the outbox, kept as two bodies: its standing, which each step changes, and its writing, which few do.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OutboxEntry {
+    handle: Handle,
+    local_id: LocalId,
+    // Its writing: what the gesture wrote, and what the server accepted of it.
+    intent: Intent,
+    stamp: Stamp,
+    predict: Option<Vec<RecordDelta>>,
+    predictions: Option<Vec<ScopedPrediction>>,
+    // What no decision reads yet is kept as it came: the texts it was edited from, its bound targets, its receipts.
+    base_texts: Option<Object>,
+    write_targets: Option<Box<[Json]>>,
+    accepted_effects: Option<Box<[Json]>>,
+    inverse_of: Option<Box<str>>,
+    // Its standing: where it is in the queue, and what its answer was.
+    state: EntryState,
+    commit_order: u64,
+    lineage: Lineage,
+    n: Option<u64>,
+    digest: Option<Box<str>>,
+    release_at: u64,
+    result_seq: Option<u64>,
+    result_epoch: Option<Box<str>>,
+    orphan_of: Option<Box<str>>,
+}
+
+impl OutboxEntry {
+    const TABLE: Table = Table::OutboxEntry;
+    const HALVES: [&str; 2] = ["standing", "writing"];
+    const WRITING: [&str; 8] = [
+        "intent",
+        "stamp",
+        "predict",
+        "predictions",
+        "baseTexts",
+        "writeTargets",
+        "acceptedEffects",
+        "inverseOf",
+    ];
+    const STANDING: [&str; 10] = [
+        "state",
+        "commitOrder",
+        "lineage",
+        "n",
+        "digest",
+        "releaseAt",
+        "resultSeq",
+        "resultEpoch",
+        "orphanOf",
+        "predictions",
+    ];
+    // What the law's form repeats of the entry's key and intent.
+    const REPEATED: [&str; 3] = ["localId", "gestureId", "scope"];
+
+    // What the keys of an entry's two bodies begin with, and no other key does.
+    pub fn key(handle: &Handle, local_id: &LocalId) -> Vec<KeyPart> {
+        vec![
+            KeyPart::text(handle.as_str()),
+            KeyPart::text(&local_id.text()),
+        ]
+    }
+
+    // An entry from the bodies its keys' range holds: its standing and its writing, neither without the other.
+    pub fn decode(halves: &[Body], registry: &Registry) -> Result<Self, BodyError> {
+        let [standing, writing] = halves else {
+            let alone = match halves.first() {
+                Some(body) => Some(body.key().text(2, "standing or writing")?),
+                None => None,
+            };
+            let half = Self::HALVES.into_iter().find(|half| alone == Some(half)).unwrap_or("half");
+            return Err(BodyError::new(Self::TABLE, BodyFault::HalfAlone { half }));
+        };
+        let named = [
+            standing.key().text(2, "standing")?,
+            writing.key().text(2, "writing")?,
+        ];
+        if named != Self::HALVES {
+            return Err(KeyError::new(Self::TABLE, 2, "standing, then writing").into());
+        }
+
+        let handle = standing.key().handle()?;
+        let local_id = LocalId::parse(standing.key().text(1, "a local id")?);
+        let local_id = local_id.ok_or(KeyError::new(Self::TABLE, 1, "a local id"))?;
+
+        let standing_json = standing.json()?;
+        let writing_json = writing.json()?;
+        let stands = Members::new(Self::TABLE, "standing", &standing_json, &Self::STANDING)?;
+        let written = Members::new(Self::TABLE, "writing", &writing_json, &Self::WRITING)?;
+
+        Self::read(handle, local_id, registry, &written, &stands)
+    }
+
+    // An entry not yet stored, from the law's form of it: both halves in one object.
+    pub fn new(handle: Handle, registry: &Registry, entry: &Json) -> Result<Self, BodyError> {
+        let names = [&Self::WRITING[..], &Self::STANDING[..], &Self::REPEATED[..]].concat();
+        let members = Members::new(Self::TABLE, "entry", entry, &names)?;
+        let local_id = LocalId::parse(members.text("localId")?);
+        let local_id =
+            local_id.ok_or_else(|| members.not_a("localId", "a gesture id and an index"))?;
+
+        Self::read(handle, local_id, registry, &members, &members)
+    }
+
+    fn read(
+        handle: Handle,
+        local_id: LocalId,
+        registry: &Registry,
+        written: &Members<'_>,
+        stands: &Members<'_>,
+    ) -> Result<Self, BodyError> {
+        let table = Self::TABLE;
+        let stamp = Stamp::decode(written.required("stamp")?);
+        let predict = match written.optional_items("predict")? {
+            Some(deltas) => Some(Intent::deltas(table, registry, deltas)?),
+            None => None,
+        };
+        let predictions = match written.optional_items("predictions")? {
+            Some(predictions) => {
+                let standings = stands.optional_items("predictions")?.unwrap_or_default();
+                if standings.len() != predictions.len() {
+                    return Err(
+                        stands.not_a("predictions", "one standing for each prediction written")
+                    );
+                }
+                let pairs = predictions.iter().zip(standings);
+                let predictions = pairs.map(|(prediction, standing)| {
+                    ScopedPrediction::decode(table, registry, prediction, standing)
+                });
+                Some(predictions.collect::<Result<Vec<ScopedPrediction>, BodyError>>()?)
+            }
+            None => None,
+        };
+
+        let state = stands.text("state")?;
+        let state = EntryState::ALL.into_iter().find(|known| known.name() == state);
+        let lineage = match stands.text("lineage")? {
+            "anon" => Lineage::Anon,
+            account => {
+                let account = AccountId::new(account);
+                Lineage::Account(
+                    account.map_err(|_| stands.not_a("lineage", "an account id or anon"))?,
+                )
+            }
+        };
+
+        Ok(Self {
+            handle,
+            local_id,
+            intent: Intent::decode(table, registry, written.required("intent")?)?,
+            stamp: stamp.map_err(|_| written.not_a("stamp", "a stamp"))?,
+            predict,
+            predictions,
+            base_texts: written.optional_object("baseTexts")?.cloned(),
+            write_targets: written.optional_items("writeTargets")?.map(Box::from),
+            accepted_effects: written.optional_items("acceptedEffects")?.map(Box::from),
+            inverse_of: written.optional_text("inverseOf")?.map(Box::from),
+            state: state.ok_or_else(|| stands.not_a("state", "held, ready, sent or acked"))?,
+            commit_order: stands.count("commitOrder")?,
+            lineage,
+            n: stands.optional_count("n")?,
+            digest: stands.optional_text("digest")?.map(Box::from),
+            release_at: stands.count("releaseAt")?,
+            result_seq: stands.optional_count("resultSeq")?,
+            result_epoch: stands.optional_text("resultEpoch")?.map(Box::from),
+            orphan_of: stands.optional_text("orphanOf")?.map(Box::from),
+        })
+    }
+
+    pub fn handle(&self) -> &Handle {
+        &self.handle
+    }
+
+    pub fn local_id(&self) -> &LocalId {
+        &self.local_id
+    }
+
+    pub fn state(&self) -> EntryState {
+        self.state
+    }
+
+    pub fn commit_order(&self) -> u64 {
+        self.commit_order
+    }
+
+    // What the gesture wrote and what the server accepted of it: the intent unnumbered, each prediction as written.
+    fn writing(&self) -> ObjectBuilder {
+        let mut writing = ObjectBuilder::new()
+            .json("intent", self.intent.to_json(None))
+            .json("stamp", self.stamp.to_json());
+
+        if let Some(predict) = &self.predict {
+            let predict = predict.iter().map(RecordDelta::to_json).collect();
+            writing = writing.json("predict", Json::Array(predict));
+        }
+        if let Some(predictions) = &self.predictions {
+            let written = predictions.iter().map(|prediction| prediction.written().object());
+            writing = writing.json("predictions", Json::Array(written.collect()));
+        }
+        if let Some(base_texts) = &self.base_texts {
+            writing = writing.json("baseTexts", Json::Object(base_texts.clone()));
+        }
+        let lists = [
+            ("writeTargets", &self.write_targets),
+            ("acceptedEffects", &self.accepted_effects),
+        ];
+        for (member, list) in lists {
+            if let Some(list) = list {
+                writing = writing.json(member, Json::Array(list.clone()));
+            }
+        }
+        if let Some(request) = &self.inverse_of {
+            writing = writing.str("inverseOf", request);
+        }
+
+        writing
+    }
+
+    // Where the entry is in the queue and what its answer was, added to what the builder already holds of it.
+    fn standing(&self, standing: ObjectBuilder) -> ObjectBuilder {
+        let lineage = match &self.lineage {
+            Lineage::Anon => "anon",
+            Lineage::Account(account) => account.as_str(),
+        };
+        let mut standing = standing
+            .str("state", self.state.name())
+            .count("commitOrder", self.commit_order)
+            .str("lineage", lineage)
+            .count("releaseAt", self.release_at);
+
+        let counts = [("n", self.n), ("resultSeq", self.result_seq)];
+        for (member, count) in counts {
+            if let Some(count) = count {
+                standing = standing.count(member, count);
+            }
+        }
+        let texts = [
+            ("digest", &self.digest),
+            ("resultEpoch", &self.result_epoch),
+            ("orphanOf", &self.orphan_of),
+        ];
+        for (member, text) in texts {
+            if let Some(text) = text {
+                standing = standing.str(member, text);
+            }
+        }
+
+        standing
+    }
+
+    // The law's form: both halves in one object, its intent numbered, with the members that repeat its key and intent.
+    pub fn canonical(&self) -> Canonical {
+        let mut entry = self
+            .standing(self.writing())
+            .json("intent", self.intent.to_json(self.n))
+            .str("localId", &self.local_id.text())
+            .str("gestureId", self.intent.gesture().as_str())
+            .str("scope", &self.intent.scope().to_string());
+        if let Some(predictions) = &self.predictions {
+            let joined = predictions
+                .iter()
+                .map(|prediction| prediction.standing(prediction.written()).object());
+            entry = entry.json("predictions", Json::Array(joined.collect()));
+        }
+
+        Canonical::new(&entry.object())
+    }
+}
+
+impl Stored for OutboxEntry {
+    // Both halves, changed or not: which of them a store already holds is the batch's to say, with the slice it was read from.
+    fn stored(&self) -> Vec<StoredRecord> {
+        let handle = &self.handle;
+        let scope = self.intent.scope();
+        let key = |half: &str| {
+            let parts = [Self::key(handle, &self.local_id), vec![KeyPart::text(half)]].concat();
+            Key::new(Self::TABLE, parts)
+        };
+
+        // Its standing is found by its state in commit order, and a held one by its deadline.
+        let mut standing = self.standing(ObjectBuilder::new());
+        if let Some(predictions) = &self.predictions {
+            let stands = predictions
+                .iter()
+                .map(|prediction| prediction.standing(ObjectBuilder::new()).object());
+            standing = standing.json("predictions", Json::Array(stands.collect()));
+        }
+        let standing = Body::new(key(Self::HALVES[0]), Canonical::new(&standing.object()));
+        let mut standing_keys = vec![SearchKey::standing(
+            handle,
+            self.state.name(),
+            self.commit_order,
+        )];
+        if self.state == EntryState::Held {
+            standing_keys.push(SearchKey::due(handle, self.release_at));
+        }
+
+        // Its writing is found by its gesture and by each scope it writes: its intent's, and each prediction's own.
+        let writing = Body::new(
+            key(Self::HALVES[1]),
+            Canonical::new(&self.writing().object()),
+        );
+        let predictions = self.predictions.iter().flatten();
+        let scopes = [scope].into_iter().chain(predictions.clone().map(ScopedPrediction::scope));
+        let mut writing_keys = vec![SearchKey::gesture(self.intent.gesture())];
+        writing_keys.extend(scopes.map(|scope| SearchKey::written(handle, scope)));
+
+        // By each record it touches, from the scope that touches it: through its intent, a prediction or a bound target.
+        let predicted = self.predict.iter().flatten().map(|delta| (scope, delta));
+        let scoped = predictions.flat_map(|prediction| {
+            prediction.deltas().iter().map(move |delta| (prediction.scope(), delta))
+        });
+        let predicted: Vec<(&ScopeRef, &RecordDelta)> = predicted.chain(scoped).collect();
+        let bound = self.write_targets.iter().flatten().flat_map(|target| {
+            let type_name = target.get("t").and_then(Json::as_str);
+            let ids = ["from", "id"].into_iter().filter_map(|member| target.get(member));
+            let ids = ids.filter_map(|id| RecordId::new(id).ok());
+            ids.filter_map(move |id| Some(RecordName::new(type_name?, id)))
+        });
+        let own = self.intent.touched().into_iter().chain(bound).map(|name| (scope, name));
+        let by_predictions = predicted
+            .iter()
+            .flat_map(|(scope, delta)| delta.touched().into_iter().map(move |name| (*scope, name)));
+        for (scope, name) in own.chain(by_predictions) {
+            writing_keys.push(SearchKey::touched(
+                handle,
+                name.type_name(),
+                name.id(),
+                scope,
+            ));
+        }
+
+        // And by each place it writes in a list, whether its intent writes it or a prediction does.
+        let written = self.intent.written().iter().map(|delta| (scope, delta));
+        for (scope, delta) in written.chain(predicted) {
+            for (field, place) in delta.places() {
+                writing_keys.push(SearchKey::queued_place(
+                    handle,
+                    scope,
+                    delta.name().type_name(),
+                    field,
+                    place,
+                ));
+            }
+        }
+        writing_keys.sort();
+        writing_keys.dedup();
+
+        vec![
+            StoredRecord::new(standing, standing_keys),
+            StoredRecord::new(writing, writing_keys),
+        ]
+    }
+}

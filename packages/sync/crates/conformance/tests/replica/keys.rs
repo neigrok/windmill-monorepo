@@ -1,0 +1,748 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
+
+use sync_conformance::probe::{CONTRACT, load_probe_registry};
+use sync_conformance::replica::memory_store::MemoryStore;
+use sync_core::declarations::domain::Shape;
+use sync_core::id::{GestureId, RecordId, ReplicaId, ScopeRef};
+use sync_core::jcs::Canonical;
+use sync_core::json::{Json, Object};
+use sync_core::number::Number;
+use sync_core::order_key::OrderKey;
+use sync_core::row::Row;
+use sync_replica::model::confirmed_row::ConfirmedRow;
+use sync_replica::model::cursor_rec::CursorRec;
+use sync_replica::model::outbox_entry::{EntryState, OutboxEntry};
+use sync_replica::store::batch::{Batch, Stored, StoredRecord};
+use sync_replica::store::key::{Handle, Key, KeyPart, RowSet, SearchKey, Table};
+use sync_replica::store::selection::{Direction, Selection};
+use sync_replica::store::slice::{Answered, Slice};
+
+use crate::corpus_devices::CorpusDevices;
+
+// Each question is asked of every corpus device twice, through its bodies' keys and by a walk of the raw device; the rest is by hand.
+
+#[test]
+fn a_list_and_the_member_next_above_an_anchor_are_found_by_their_places() {
+    let mut lists = 0;
+
+    let corpora = CorpusDevices::all();
+    for corpus in &corpora {
+        let registry = corpus.registry();
+        let order_fields = registry.types().iter().flat_map(|type_decl| {
+            let ordered = type_decl.fields().iter().filter(|field| {
+                field.domain().is_some_and(|domain| matches!(domain.shape(), Shape::FracKey))
+            });
+            ordered.map(move |field| (type_decl.name(), field.name()))
+        });
+        let order_fields: Vec<(&str, &str)> = order_fields.collect();
+
+        for device in corpus.devices() {
+            let Ok(store) = device.seeded(registry) else {
+                continue;
+            };
+
+            for (handle, replica) in device.replicas() {
+                let confirmed = replica.get("confirmed").and_then(Json::as_object);
+                for (scope, rows) in confirmed.map(Object::members).unwrap_or_default() {
+                    let row_set = RowSet::new(handle.clone(), ScopeRef::new(scope).unwrap(), 0);
+
+                    for (type_name, field) in &order_fields {
+                        let of_type =
+                            rows.as_array().unwrap().iter().filter(|row| {
+                                row.get("t").and_then(Json::as_str) == Some(type_name)
+                            });
+                        let placed = of_type.filter_map(|row| {
+                            let place = row.get("f")?.get(field)?.as_array()?.first()?.as_str()?;
+                            Some((place, Canonical::new(row.get("id")?)))
+                        });
+                        let mut walked: Vec<(&str, Canonical)> = placed.collect();
+                        walked.sort();
+                        let Some((top_place, _)) = walked.first() else {
+                            continue;
+                        };
+
+                        let list = SearchKey::list(&row_set, type_name, field);
+                        let whole =
+                            store.load(&Selection::list(Table::ConfirmedRow, list.clone(), None));
+                        let found =
+                            whole.bodies().iter().map(|body| body.key().text(4, "an id").unwrap());
+                        let walked_ids = walked.iter().map(|(_, id)| id.as_str());
+                        assert_eq!(
+                            found.collect::<Vec<_>>(),
+                            walked_ids.collect::<Vec<_>>(),
+                            "{}",
+                            device.place()
+                        );
+
+                        let anchor = OrderKey::new(top_place).unwrap();
+                        let above = Selection::list(Table::ConfirmedRow, list, Some(&anchor));
+                        let next = store.load(&above.first(1, Direction::Ascending));
+                        let found =
+                            next.bodies().iter().map(|body| body.key().text(4, "an id").unwrap());
+                        let walked_next = walked
+                            .iter()
+                            .find(|(place, _)| place > top_place)
+                            .map(|(_, id)| id.as_str());
+                        assert_eq!(
+                            found.collect::<Vec<_>>(),
+                            Vec::from_iter(walked_next),
+                            "{}",
+                            device.place()
+                        );
+
+                        lists += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    assert_eq!(lists, 254);
+}
+
+#[test]
+fn the_children_of_a_parent_are_found_by_the_parent_they_name() {
+    let mut parents = 0;
+
+    let corpora = CorpusDevices::all();
+    for corpus in &corpora {
+        let registry = corpus.registry();
+
+        for device in corpus.devices() {
+            let Ok(store) = device.seeded(registry) else {
+                continue;
+            };
+
+            for (handle, replica) in device.replicas() {
+                let confirmed = replica.get("confirmed").and_then(Json::as_object);
+                for (scope, rows) in confirmed.map(Object::members).unwrap_or_default() {
+                    let row_set = RowSet::new(handle.clone(), ScopeRef::new(scope).unwrap(), 0);
+
+                    for type_decl in registry.types() {
+                        let Some(parent_field) = type_decl.parent() else {
+                            continue;
+                        };
+
+                        let mut walked: BTreeMap<Canonical, (RecordId, Vec<Canonical>)> =
+                            BTreeMap::new();
+                        for row in rows.as_array().unwrap() {
+                            let named =
+                                row.get("f").and_then(|fields| fields.get(parent_field.name()));
+                            let named = named.and_then(Json::as_array).and_then(<[Json]>::first);
+                            // A row of another type names no parent here, and neither does a null reference.
+                            let Some(parent) = named.and_then(|parent| RecordId::new(parent).ok())
+                            else {
+                                continue;
+                            };
+                            if row.get("t").and_then(Json::as_str) != Some(type_decl.name()) {
+                                continue;
+                            }
+
+                            let children = walked.entry(parent.canonical().clone());
+                            let (_, children) = children.or_insert_with(|| (parent, Vec::new()));
+                            children.push(Canonical::new(row.get("id").unwrap()));
+                        }
+
+                        for (parent, mut children) in walked.into_values() {
+                            children.sort();
+
+                            let found = store.load(&Selection::children(
+                                &row_set,
+                                type_decl.name(),
+                                &parent,
+                            ));
+                            let found = found
+                                .bodies()
+                                .iter()
+                                .map(|body| body.key().text(4, "an id").unwrap());
+                            let walked_ids = children.iter().map(Canonical::as_str);
+                            assert_eq!(
+                                found.collect::<Vec<_>>(),
+                                walked_ids.collect::<Vec<_>>(),
+                                "{}",
+                                device.place()
+                            );
+
+                            parents += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    assert_eq!(parents, 8);
+}
+
+// A walk without the registry knows the records an entry names, and every id its JSON holds; what it refers to lies between.
+#[test]
+fn an_entry_is_found_by_every_record_it_names_and_by_no_record_it_does_not_hold() {
+    let mut names = 0;
+    let mut touched = 0;
+
+    let corpora = CorpusDevices::all();
+    for corpus in &corpora {
+        for device in corpus.devices() {
+            let Ok(store) = device.seeded(corpus.registry()) else {
+                continue;
+            };
+
+            for (handle, replica) in device.replicas() {
+                let outbox = replica.get("outbox").and_then(Json::as_array).unwrap_or_default();
+                for entry in outbox {
+                    let local_id = entry.get("localId").and_then(Json::as_str).unwrap();
+                    let writing = [handle.as_str(), local_id, "writing"].map(KeyPart::text);
+                    let writing = Key::new(Table::OutboxEntry, writing.to_vec());
+                    let records = store.records();
+                    let record =
+                        records.iter().find(|record| record.body().key() == &writing).unwrap();
+
+                    let intent = entry.get("intent").unwrap();
+                    let scope = intent.get("scope").and_then(Json::as_str).unwrap();
+                    let lists = [intent.get("d"), intent.get("guard"), entry.get("predict")];
+                    let own = lists.into_iter().flatten().flat_map(|list| list.as_array().unwrap());
+                    let own = own.map(|named| (scope, named.get("t"), named.get("id")));
+
+                    // A bound target names its record twice: by the id its command was called with, and the one it resolved to.
+                    let targets =
+                        entry.get("writeTargets").and_then(Json::as_array).unwrap_or_default();
+                    let bound = targets.iter().flat_map(|target| {
+                        let ids = [target.get("from"), target.get("id")].into_iter().flatten();
+                        ids.map(move |id| (scope, target.get("t"), Some(id)))
+                    });
+
+                    let predictions =
+                        entry.get("predictions").and_then(Json::as_array).unwrap_or_default();
+                    let scoped = predictions.iter().flat_map(|prediction| {
+                        let scope = prediction.get("scope").and_then(Json::as_str).unwrap();
+                        let deltas = prediction.get("d").and_then(Json::as_array).unwrap();
+                        deltas.iter().map(move |delta| (scope, delta.get("t"), delta.get("id")))
+                    });
+
+                    for (scope, type_name, id) in own.chain(bound).chain(scoped) {
+                        let scope = ScopeRef::new(scope).unwrap();
+                        let type_name = type_name.and_then(Json::as_str).unwrap();
+                        let id = RecordId::new(id.unwrap()).unwrap();
+
+                        let found = store.load(&Selection::touching(&handle, type_name, &id));
+                        let found: Vec<&Key> =
+                            found.bodies().iter().map(|body| body.key()).collect();
+                        assert!(found.contains(&&writing), "{} · {local_id}", device.place());
+
+                        let from_its_scope = SearchKey::touched(&handle, type_name, &id, &scope);
+                        assert!(
+                            record.search_keys().contains(&from_its_scope),
+                            "{} · {local_id}",
+                            device.place()
+                        );
+
+                        names += 1;
+                    }
+
+                    let mut held = BTreeSet::new();
+                    let mut values = vec![entry];
+                    while let Some(value) = values.pop() {
+                        held.insert(Canonical::new(value));
+                        match value {
+                            Json::Array(items) => values.extend(items.iter()),
+                            Json::Object(object) => {
+                                values.extend(object.members().iter().map(|(_, value)| value))
+                            }
+                            Json::Null | Json::Bool(_) | Json::Number(_) | Json::String(_) => {}
+                        }
+                    }
+
+                    for search_key in record.search_keys() {
+                        let [KeyPart::Text(kind), _, _, KeyPart::Text(id), _] = search_key.parts()
+                        else {
+                            continue;
+                        };
+                        if &**kind != "touched" {
+                            continue;
+                        }
+
+                        let id = Canonical::new(&Json::parse(id.as_bytes()).unwrap());
+                        assert!(held.contains(&id), "{} · {local_id}", device.place());
+
+                        touched += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    assert_eq!(names, 1056);
+    assert_eq!(touched, 1156);
+}
+
+// The law's own vectors say what a record and a command refer to; here they hold the keys' types and ids, their scopes later.
+#[test]
+fn an_entry_touches_the_records_the_laws_traversal_reads_in_what_it_writes() {
+    let registry = load_probe_registry().unwrap();
+    let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+    let traversal = Path::new(CONTRACT).join("sync/corpus/refs/traversal.json");
+    let vectors = Json::parse(&fs::read(traversal).unwrap()).unwrap();
+
+    let mut read = 0;
+    for vector in vectors.as_array().unwrap() {
+        let name = vector.get("name").and_then(Json::as_str).unwrap();
+        let input = vector.get("input").unwrap();
+        let scope = input.get("scope").and_then(Json::as_str).unwrap();
+        let written = match (input.get("record"), input.get("cmd")) {
+            (Some(record), None) => format!(r#""d":[{}]"#, Canonical::new(record).as_str()),
+            (None, Some(cmd)) => format!(r#""cmd":{}"#, Canonical::new(cmd).as_str()),
+            (Some(_), Some(_)) | (None, None) => panic!("{name} reads a record or a command"),
+        };
+        let entry = format!(
+            r#"{{"localId":"g1/0","gestureId":"g1","scope":"{scope}","state":"ready","commitOrder":1,"lineage":"anon",
+                "releaseAt":0,"stamp":"5000:0:r_aaaaaaaaaaaa","intent":{{"scope":"{scope}","gestureId":"g1",{written}}}}}"#
+        );
+        let entry = Json::parse(entry.as_bytes()).unwrap();
+        let entry = OutboxEntry::new(handle.clone(), &registry, &entry).unwrap();
+
+        let records = entry.stored();
+        let search_keys = records.iter().flat_map(StoredRecord::search_keys);
+        let touched = search_keys.filter_map(|search_key| {
+            let [
+                KeyPart::Text(kind),
+                _,
+                KeyPart::Text(type_name),
+                KeyPart::Text(id),
+                _,
+            ] = search_key.parts()
+            else {
+                return None;
+            };
+            (&**kind == "touched").then(|| (type_name.to_string(), id.to_string()))
+        });
+        let touched: BTreeSet<(String, String)> = touched.collect();
+
+        let references = vector.get("expect").and_then(|expect| expect.get("references"));
+        let read_by_the_law =
+            references.and_then(Json::as_array).unwrap().iter().map(|reference| {
+                let type_name = reference.get("t").and_then(Json::as_str).unwrap();
+                let id = Canonical::new(reference.get("id").unwrap());
+                (type_name.to_string(), id.as_str().to_string())
+            });
+        assert_eq!(
+            touched,
+            read_by_the_law.collect::<BTreeSet<(String, String)>>(),
+            "{name}"
+        );
+
+        read += 1;
+    }
+
+    assert_eq!(read, 10);
+}
+
+#[test]
+fn the_entries_that_write_a_scope_are_found_by_it_whatever_they_name_there() {
+    let mut scopes = 0;
+
+    let corpora = CorpusDevices::all();
+    for corpus in &corpora {
+        for device in corpus.devices() {
+            let Ok(store) = device.seeded(corpus.registry()) else {
+                continue;
+            };
+
+            for (handle, replica) in device.replicas() {
+                let outbox = replica.get("outbox").and_then(Json::as_array).unwrap_or_default();
+
+                // An entry writes its own scope and each scope its command predicts in, with deltas or with none.
+                let mut walked: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+                for entry in outbox {
+                    let local_id = entry.get("localId").and_then(Json::as_str).unwrap();
+                    let own = entry.get("scope").and_then(Json::as_str).unwrap();
+                    let predictions =
+                        entry.get("predictions").and_then(Json::as_array).unwrap_or_default();
+                    let predicted = predictions
+                        .iter()
+                        .map(|prediction| prediction.get("scope").and_then(Json::as_str).unwrap());
+
+                    for scope in [own].into_iter().chain(predicted) {
+                        walked.entry(scope).or_default().insert(local_id);
+                    }
+                }
+
+                for (scope, local_ids) in &walked {
+                    let scope = ScopeRef::new(scope).unwrap();
+                    let found = store.load(&Selection::touching_scope(&handle, &scope));
+                    let found =
+                        found.bodies().iter().map(|body| body.key().text(1, "a local id").unwrap());
+                    assert_eq!(
+                        &found.collect::<BTreeSet<&str>>(),
+                        local_ids,
+                        "{}",
+                        device.place()
+                    );
+
+                    scopes += 1;
+                }
+            }
+        }
+    }
+
+    assert_eq!(scopes, 590);
+}
+
+// The law draws an entry's own deltas, those its command predicts in its scope and those it predicts in another.
+#[test]
+fn a_place_an_entry_writes_or_predicts_is_found_in_the_queue_of_its_list() {
+    let mut places = 0;
+    let mut predicted = 0;
+
+    let corpora = CorpusDevices::all();
+    for corpus in &corpora {
+        let registry = corpus.registry();
+
+        for device in corpus.devices() {
+            let Ok(store) = device.seeded(registry) else {
+                continue;
+            };
+
+            for (handle, replica) in device.replicas() {
+                let outbox = replica.get("outbox").and_then(Json::as_array).unwrap_or_default();
+                for entry in outbox {
+                    let local_id = entry.get("localId").and_then(Json::as_str).unwrap();
+                    let intent = entry.get("intent").unwrap();
+                    let own = intent.get("scope").and_then(Json::as_str).unwrap();
+
+                    let mut drawn = vec![
+                        (own, false, intent.get("d")),
+                        (own, true, entry.get("predict")),
+                    ];
+                    let predictions =
+                        entry.get("predictions").and_then(Json::as_array).unwrap_or_default();
+                    for prediction in predictions {
+                        let scope = prediction.get("scope").and_then(Json::as_str).unwrap();
+                        drawn.push((scope, true, prediction.get("d")));
+                    }
+
+                    let mut walked: Vec<(&str, &str, &str, &str, bool)> = Vec::new();
+                    for (scope, by_prediction, deltas) in drawn {
+                        for delta in deltas.and_then(Json::as_array).unwrap_or_default() {
+                            let type_name = delta.get("t").and_then(Json::as_str).unwrap();
+                            // A type the registry does not declare has no list.
+                            let Some(declared) = registry.type_decl(type_name) else {
+                                continue;
+                            };
+                            let written = delta.get("f").and_then(Json::as_object);
+
+                            for (field, register) in
+                                written.map(Object::members).unwrap_or_default()
+                            {
+                                let domain = declared.field(field).and_then(|field| field.domain());
+                                let ordered = domain
+                                    .is_some_and(|domain| matches!(domain.shape(), Shape::FracKey));
+                                let place = register
+                                    .as_array()
+                                    .and_then(<[Json]>::first)
+                                    .and_then(Json::as_str);
+                                if let Some(place) = place.filter(|_| ordered) {
+                                    walked.push((scope, type_name, field, place, by_prediction));
+                                }
+                            }
+                        }
+                    }
+
+                    for (scope, type_name, field, place, by_prediction) in &walked {
+                        let scope_ref = ScopeRef::new(scope).unwrap();
+                        let list = SearchKey::queued_list(&handle, &scope_ref, type_name, field);
+                        let whole =
+                            store.load(&Selection::list(Table::OutboxEntry, list.clone(), None));
+                        let anchor = OrderKey::new(place).unwrap();
+                        let above =
+                            store.load(&Selection::list(Table::OutboxEntry, list, Some(&anchor)));
+
+                        let holds_entry = |answered: &Answered| {
+                            let mut local_ids = answered
+                                .bodies()
+                                .iter()
+                                .map(|body| body.key().text(1, "a local id"));
+                            local_ids.any(|found| found.unwrap() == local_id)
+                        };
+                        let writes_above = walked.iter().any(|other| {
+                            let (other_scope, other_type, other_field, other_place, _) = other;
+                            (other_scope, other_type, other_field) == (scope, type_name, field)
+                                && other_place > place
+                        });
+                        assert!(holds_entry(&whole), "{} · {local_id}", device.place());
+                        assert_eq!(
+                            holds_entry(&above),
+                            writes_above,
+                            "{} · {local_id}",
+                            device.place()
+                        );
+
+                        places += 1;
+                        predicted += usize::from(*by_prediction);
+                    }
+                }
+            }
+        }
+    }
+
+    assert_eq!(places, 53);
+    assert_eq!(predicted, 33);
+}
+
+#[test]
+fn the_queue_is_found_by_state_in_commit_order_and_its_holds_by_their_deadlines() {
+    let mut queues = 0;
+    let mut deadlines = 0;
+
+    let corpora = CorpusDevices::all();
+    for corpus in &corpora {
+        for device in corpus.devices() {
+            let Ok(store) = device.seeded(corpus.registry()) else {
+                continue;
+            };
+
+            for (handle, replica) in device.replicas() {
+                let outbox = replica.get("outbox").and_then(Json::as_array).unwrap_or_default();
+                let count = |entry: &Json, member: &str| {
+                    entry
+                        .get(member)
+                        .and_then(Json::as_number)
+                        .and_then(Number::safe_count)
+                        .unwrap()
+                };
+                let local_id =
+                    |entry: &Json| entry.get("localId").and_then(Json::as_str).unwrap().to_string();
+                let in_state = |state: EntryState| {
+                    outbox.iter().filter(move |entry| {
+                        entry.get("state").and_then(Json::as_str) == Some(state.name())
+                    })
+                };
+
+                for state in EntryState::ALL {
+                    let mut walked: Vec<(u64, String)> = in_state(state)
+                        .map(|entry| (count(entry, "commitOrder"), local_id(entry)))
+                        .collect();
+                    walked.sort();
+
+                    let found = store.load(&Selection::standing(&handle, state.name()));
+                    let found =
+                        found.bodies().iter().map(|body| body.key().text(1, "a local id").unwrap());
+                    let walked_ids = walked.iter().map(|(_, local_id)| local_id.as_str());
+                    assert_eq!(
+                        found.collect::<Vec<_>>(),
+                        walked_ids.collect::<Vec<_>>(),
+                        "{}",
+                        device.place()
+                    );
+
+                    queues += usize::from(!walked.is_empty());
+                }
+
+                let held: BTreeSet<(u64, String)> = in_state(EntryState::Held)
+                    .map(|entry| (count(entry, "releaseAt"), local_id(entry)))
+                    .collect();
+                for (now, _) in &held {
+                    let found = store.load(&Selection::due(&handle, *now));
+                    let found =
+                        found.bodies().iter().map(|body| body.key().text(1, "a local id").unwrap());
+                    let walked_due = held.iter().filter(|(release_at, _)| release_at <= now);
+                    let walked_ids = walked_due.map(|(_, local_id)| local_id.as_str());
+                    assert_eq!(
+                        found.collect::<Vec<_>>(),
+                        walked_ids.collect::<Vec<_>>(),
+                        "{}",
+                        device.place()
+                    );
+
+                    deadlines += 1;
+                }
+            }
+        }
+    }
+
+    assert_eq!(queues, 524);
+    assert_eq!(deadlines, 44);
+}
+
+#[test]
+fn a_gesture_id_is_found_taken_in_whichever_replica_holds_it_and_free_where_none_does() {
+    let mut gestures = 0;
+
+    let corpora = CorpusDevices::all();
+    for corpus in &corpora {
+        for device in corpus.devices() {
+            let Ok(store) = device.seeded(corpus.registry()) else {
+                continue;
+            };
+
+            let mut walked: BTreeMap<&str, BTreeSet<Key>> = BTreeMap::new();
+            for (handle, replica) in device.replicas() {
+                let outbox = replica.get("outbox").and_then(Json::as_array).unwrap_or_default();
+                for entry in outbox {
+                    let gesture = entry.get("gestureId").and_then(Json::as_str).unwrap();
+                    let local_id = entry.get("localId").and_then(Json::as_str).unwrap();
+                    let writing = [handle.as_str(), local_id, "writing"].map(KeyPart::text);
+                    walked
+                        .entry(gesture)
+                        .or_default()
+                        .insert(Key::new(Table::OutboxEntry, writing.to_vec()));
+                }
+
+                let notices = replica.get("notices").and_then(Json::as_array).unwrap_or_default();
+                for notice in notices {
+                    let id = notice.get("id").and_then(Json::as_str).unwrap();
+                    let local_id = id.strip_prefix("notice:").unwrap();
+                    let (gesture, _) = local_id.rsplit_once('/').unwrap();
+                    let key = [handle.as_str(), id].map(KeyPart::text);
+                    walked
+                        .entry(gesture)
+                        .or_default()
+                        .insert(Key::new(Table::Notice, key.to_vec()));
+                }
+            }
+
+            for (gesture, holders) in &walked {
+                let gesture = GestureId::new(gesture);
+                let entries = store.load(&Selection::gesture(Table::OutboxEntry, &gesture));
+                let notices = store.load(&Selection::gesture(Table::Notice, &gesture));
+
+                let found =
+                    entries.bodies().iter().chain(notices.bodies()).map(|body| body.key().clone());
+                assert_eq!(
+                    &found.collect::<BTreeSet<Key>>(),
+                    holders,
+                    "{}",
+                    device.place()
+                );
+
+                gestures += 1;
+            }
+
+            let never_taken = GestureId::new("a gesture no device holds");
+            let entries = store.load(&Selection::gesture(Table::OutboxEntry, &never_taken));
+            assert_eq!(entries.bodies(), []);
+        }
+    }
+
+    assert_eq!(gestures, 888);
+}
+
+#[test]
+fn the_count_under_a_cap_is_kept_as_a_walk_of_the_scope_counts_it_and_a_staging_set_has_its_own() {
+    let mut counted = 0;
+    let mut staged = 0;
+
+    let corpora = CorpusDevices::all();
+    for corpus in &corpora {
+        let registry = corpus.registry();
+        let capped = registry.types().iter().filter(|type_decl| type_decl.cap().is_some());
+        let capped: Vec<&str> = capped.map(|type_decl| type_decl.name()).collect();
+
+        for device in corpus.devices() {
+            let Ok(store) = device.seeded(registry) else {
+                continue;
+            };
+
+            for (handle, replica) in device.replicas() {
+                let cursors = replica.get("cursors").and_then(Json::as_object);
+                for (scope, _) in cursors.map(Object::members).unwrap_or_default() {
+                    let key = CursorRec::key(&handle, &ScopeRef::new(scope).unwrap());
+                    let loaded = store.load(&Selection::keys(vec![key]));
+                    let cursor = CursorRec::decode(&loaded.bodies()[0]).unwrap();
+
+                    let confirmed =
+                        replica.get("confirmed").and_then(|confirmed| confirmed.get(scope));
+                    let staging = replica.get("staging").and_then(|staging| staging.get(scope));
+                    let row_sets = [
+                        (Some(cursor.current()), confirmed, false),
+                        (
+                            cursor.staging(),
+                            staging.and_then(|set| set.get("rows")),
+                            true,
+                        ),
+                    ];
+                    for (tally, rows, in_staging) in row_sets {
+                        let rows = rows.and_then(Json::as_array).unwrap_or_default();
+                        assert_eq!(tally.is_none(), staging.is_none() && in_staging);
+
+                        for type_name in &capped {
+                            let of_type = rows.iter().filter(|row| {
+                                row.get("t").and_then(Json::as_str) == Some(type_name)
+                            });
+                            let visible = of_type.filter(|row| {
+                                Row::decode(registry, row).unwrap().record().is_visible()
+                            });
+                            let walked = visible.count() as u64;
+
+                            let kept = tally.map_or(0, |tally| tally.count(type_name));
+                            assert_eq!(kept, walked, "{}", device.place());
+
+                            counted += usize::from(walked > 0 && !in_staging);
+                            staged += usize::from(walked > 0 && in_staging);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    assert_eq!(counted, 753);
+    assert_eq!(staged, 1);
+}
+
+// Two members at one place keep the order of their ids, and neither is above the other.
+#[test]
+fn members_at_one_place_are_listed_by_their_ids_and_the_next_above_them_is_the_next_place() {
+    let registry = load_probe_registry().unwrap();
+    let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+    let row_set = RowSet::new(handle, ScopeRef::new("self/probe").unwrap(), 0);
+    let card = |id: &str, title: &str, place: &str| {
+        let row = format!(
+            r#"{{"t":"card","id":"{id}","seq":1,"rc":1000,"ru":1000,"born":"1000:0:r_aaaaaaaaaaaa",
+                "life":["alive","1000:0:r_aaaaaaaaaaaa"],
+                "f":{{"title":["{title}","1000:0:r_aaaaaaaaaaaa"],"ord":["{place}","1000:0:r_aaaaaaaaaaaa"]}}}}"#
+        );
+        ConfirmedRow::new(
+            row_set.clone(),
+            &registry,
+            &Json::parse(row.as_bytes()).unwrap(),
+        )
+        .unwrap()
+    };
+
+    let mut batch = Batch::new();
+    batch.put(&card("cardAAAA0003", "Small task", "a0"));
+    batch.put(&card("cardAAAA0002", "Original task", "a1"));
+    batch.put(&card("cardAAAA0001", "Big task", "a0"));
+    let mut store = MemoryStore::new();
+    store.apply(&batch.into_writes(&Slice::default()));
+
+    let list = SearchKey::list(&row_set, "card", "ord");
+    let ids = |selection: Selection| {
+        let found = store.load(&selection);
+        let ids =
+            found.bodies().iter().map(|body| body.key().text(4, "an id").unwrap().to_string());
+        ids.collect::<Vec<String>>()
+    };
+    let whole = Selection::list(Table::ConfirmedRow, list.clone(), None);
+    let shared_place = OrderKey::new("a0").unwrap();
+    let above = Selection::list(Table::ConfirmedRow, list, Some(&shared_place));
+
+    assert_eq!(
+        ids(whole.clone()),
+        [
+            r#""cardAAAA0001""#,
+            r#""cardAAAA0003""#,
+            r#""cardAAAA0002""#
+        ]
+    );
+    assert_eq!(
+        ids(above.first(1, Direction::Ascending)),
+        [r#""cardAAAA0002""#]
+    );
+    assert_eq!(
+        ids(whole.first(2, Direction::Descending)),
+        [r#""cardAAAA0002""#, r#""cardAAAA0003""#]
+    );
+}

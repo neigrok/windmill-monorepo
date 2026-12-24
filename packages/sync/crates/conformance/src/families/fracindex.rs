@@ -1,6 +1,6 @@
 use sync_core::id::RecordId;
 use sync_core::json::{Json, ObjectBuilder};
-use sync_core::order_key::OrderKey;
+use sync_core::order_key::{DrawnList, ListMember, OrderKey, StoredList};
 
 use crate::corpus::CorpusFile;
 use crate::errors::CorpusError;
@@ -44,13 +44,15 @@ pub fn drops(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError> {
             let members = members.iter().map(|member| {
                 let id = RecordId::new(member.get("id")?).ok()?;
                 let key = OrderKey::new(member.get("key")?.as_str()?).ok()?;
-                Some((id, key))
+                Some(ListMember::new(id, key))
             });
-            members.collect::<Option<Vec<(RecordId, OrderKey)>>>()
+            members.collect::<Option<Vec<ListMember>>>()
         });
         let [Some(stored), Some(drawn)] = views else {
             return Err(file.malformed(vector, "a view is not a list of ids with their keys"));
         };
+        let stored = StoredList::new(stored);
+        let drawn = DrawnList::new(drawn);
 
         let Some(placed) = input.get("moved").and_then(|id| RecordId::new(id).ok()) else {
             return Err(file.malformed(vector, "moved is not an id"));
@@ -70,14 +72,13 @@ pub fn drops(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError> {
             continue;
         };
 
-        // Each view's order by key and then id, once the placed member holds its key there.
-        let orders = [stored, drawn].map(|view| {
-            let others = view.iter().filter(|(id, _)| *id != placed);
-            let mut members: Vec<(&OrderKey, &RecordId)> =
-                others.map(|(id, key)| (key, id)).collect();
-            members.push((&key, &placed));
+        // Each view's order, once the placed member holds its key there.
+        let orders = [stored.members(), drawn.members()].map(|view| {
+            let others = view.iter().filter(|member| *member.id() != placed);
+            let mut members: Vec<ListMember> = others.cloned().collect();
+            members.push(ListMember::new(placed.clone(), key.clone()));
             members.sort();
-            Json::Array(members.into_iter().map(|(_, id)| id.to_json()).collect())
+            Json::Array(members.iter().map(|member| member.id().to_json()).collect())
         });
         let [stored_order, drawn_order] = orders;
 

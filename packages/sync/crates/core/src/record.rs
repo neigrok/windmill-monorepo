@@ -9,6 +9,7 @@ use crate::errors::{RecordError, RecordFault};
 use crate::id::{FieldId, RecordId};
 use crate::jcs::{ArrayWriter, Canonical, ObjectWriter, OpenText};
 use crate::json::{Json, Object};
+use crate::order_key::OrderKey;
 use crate::seq::{Seq, Serial};
 use crate::stamp::{ServerStamp, Stamp};
 use crate::text::tokens::Token;
@@ -526,6 +527,13 @@ impl Lattices {
 
     pub fn registers(&self) -> impl Iterator<Item = (&FieldDecl, &Register)> {
         self.registers.iter(&self.type_decl)
+    }
+
+    // The place the record takes in each list of its type: an order field with the key it holds.
+    pub fn places(&self) -> impl Iterator<Item = (&FieldDecl, OrderKey)> {
+        self.registers().filter_map(|(field, register)| {
+            Some((field, OrderKey::placed(field, register.value())?))
+        })
     }
 }
 
