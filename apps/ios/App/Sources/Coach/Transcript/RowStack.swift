@@ -14,7 +14,8 @@ nonisolated struct RowStack: Equatable, Sendable {
     var end: CGFloat { y + height }
   }
 
-  static let estimate: CGFloat = 88
+  // What a block of an answer takes on average, its gap included: a taller guess leaves rows by the reader unmeasured.
+  static let estimate: CGFloat = 56
 
   let margin: CGFloat
   // Pixels in a point, which every height on the move is drawn in.
@@ -36,6 +37,14 @@ nonisolated struct RowStack: Equatable, Sendable {
   func rows(from top: CGFloat, to bottom: CGFloat) -> Range<Int> {
     let first = firstRow { $0.end > top }
     return first..<max(first, firstRow { $0.y >= bottom })
+  }
+
+  // The rows whose height a reader of this stretch could notice: all they see, and those that end within a screen of it. One that ends
+  // further down moves nothing near them, however much it grows.
+  func rowsInReach(from top: CGFloat, to bottom: CGFloat) -> Range<Int> {
+    let screen = bottom - top
+    let first = firstRow { $0.end > top - screen }
+    return first..<max(first, firstRow { $0.y >= bottom }, firstRow { $0.end >= bottom + screen })
   }
 
   // Found by halving, for what holds of a row and of all under it.

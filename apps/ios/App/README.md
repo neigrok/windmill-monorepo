@@ -332,8 +332,11 @@ and the review sheet, whose close says *Close* before iOS 26, whose Graph seats 
 `Sources/Coach/Transcript/` is the chat both rooms draw, ported in look and timing from opencode's iPhone app (MIT, its notice
 in `Resources/Licenses/opencode-MIT.txt`): `AnswerMarkdown` reads an answer into blocks, `StreamedAnswer` holds which
 characters came when and when each has settled, `ArrivingText` fades them in, `RowStack` owns every row's height and eases its
-growth, `ReaderPlace`, `HeldRoom`, `JumpGlide` and `SendFlight` are the motion, `TranscriptReader` keeps what the reader opened, and `CoachTranscript` is the list, which redraws only the
-growing answer. A room gives it a `TranscriptContent`: its rows, which conversation they are, and which question just left; `Sources/Coach/CoachCapsule.swift` is the composer's glass capsule; and
+growth, `ReaderPlace`, `HeldRoom`, `JumpGlide` and `SendFlight` are the motion, and `TranscriptReader` keeps what the reader opened.
+A room gives `CoachTranscript`, the list, a `TranscriptContent`: its rows, which conversation they are, and which question just left.
+`TranscriptLines` stands between the two and turns the rows into lines, one a cell: a question, a card and a footer are a line each,
+and an answer is a line a block, the first by the answer's own id. It says which lines a change drew, so new words redraw only the
+block they reach, however long the answer, and a row takes its height once it is seen or its end comes near; `Sources/Coach/CoachCapsule.swift` is the composer's glass capsule; and
 `PlayedAiService`, Debug alone, is the AI service a launch plays with `-coach-play` (and `-coach-allowance spent` or
 `capacity`), which the flows (`RoadmapCoachFlowTests`, `RoadmapProposalFlowTests`) and captures (`RoadmapCoachCaptures`)
 run their turns on, with `-coach-photo` handing Choose File a photo and `-coach-refuse arriving` or

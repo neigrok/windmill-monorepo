@@ -133,8 +133,9 @@ nonisolated struct AnswerMarkdown: Equatable, Sendable {
           continue
         }
 
-        // A growing answer's header row waits for the separator that makes it a table.
-        if growing, rows.count <= 2, rows.endIndex == lines.count { break }
+        // A growing answer's header row waits for the separator that makes it a table, over the line's end too.
+        let isLast = rows.endIndex == lines.count || rows.count == 1 && lines[rows.endIndex...] == [""]
+        if growing, rows.count <= 2, isLast { break }
       }
 
       if line.hasPrefix(">") {
@@ -198,7 +199,9 @@ nonisolated struct AnswerMarkdown: Equatable, Sendable {
   static func isPendingMarker(_ line: String) -> Bool {
     guard let first = line.first else { return false }
     if first == "#" { return line.count <= 6 && line.allSatisfy { $0 == "#" } }
-    if "`-*_".contains(first) { return line.count <= 2 && line.allSatisfy { $0 == first } }
+    // Three stars or underscores may still open a word; three hyphens divide.
+    if "*_".contains(first) { return line.count <= 3 && line.allSatisfy { $0 == first } }
+    if "`-~".contains(first) { return line.count <= 2 && line.allSatisfy { $0 == first } }
     if line == "•" || line == ">" { return true }
 
     let digits = line.prefix(while: \.isNumber)

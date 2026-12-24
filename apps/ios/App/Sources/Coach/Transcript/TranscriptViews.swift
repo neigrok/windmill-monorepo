@@ -57,37 +57,21 @@ nonisolated struct TrailingShare: Layout {
   }
 }
 
-// Coach's words as prose the full width of the room, a block at a time.
+// One block of Coach's words, as prose the full width of the room.
 struct AnswerProse: View {
-  let answer: StreamedAnswer
+  let block: AnswerBlock.Kind
+  let arrivals: [TextArrival]
+  let wasStreamed: Bool
   let style: TranscriptStyle
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      ForEach(answer.blocks) { block in
-        blockView(block).padding(.top, block.id == 0 ? 0 : Self.gap(above: block.kind, below: answer.blocks[block.id - 1].kind))
-      }
-    }
-    .lineSpacing(TranscriptSpace.leading).foregroundStyle(style.prose).tint(style.room.accent)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .accessibilityIdentifier("\(style.identifier)-answer")
+    prose.lineSpacing(TranscriptSpace.leading).foregroundStyle(style.prose).tint(style.room.accent)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .accessibilityIdentifier("\(style.identifier)-answer")
   }
 
-  static func gap(above block: AnswerBlock.Kind, below previous: AnswerBlock.Kind) -> CGFloat {
-    switch (previous, block) {
-    case (_, .heading): TranscriptSpace.heading
-    case (.heading, _): RoomSpace.related
-    case (.item, .item): TranscriptSpace.item
-    case (.code, _), (.table, _), (_, .code), (_, .table): TranscriptSpace.band
-    case (.paragraph, _), (.item, _), (.quote, _), (.divider, _): TranscriptSpace.paragraph
-    }
-  }
-
-  @ViewBuilder private func blockView(_ block: AnswerBlock) -> some View {
-    let arrivals = answer.arrivals[block.id] ?? []
-    let words = { (text: AttributedString) in ArrivingText(text: toned(text), arrivals: arrivals, holdsLines: answer.wasStreamed) }
-
-    switch block.kind {
+  @ViewBuilder private var prose: some View {
+    switch block {
     case .paragraph(let text): words(text).padding(.horizontal, RoomSpace.inset)
 
     case .heading(let level, let text):
@@ -96,7 +80,7 @@ struct AnswerProse: View {
 
     case .item(let marker, let level, let text):
       HStack(alignment: .firstTextBaseline, spacing: 10) {
-        arriving(arrivals) { Text(marker).font(marker == "•" ? .body : .footnote.monospacedDigit()).foregroundStyle(style.room.inkDim) }
+        arriving { Text(marker).font(marker == "•" ? .body : .footnote.monospacedDigit()).foregroundStyle(style.room.inkDim) }
           .frame(minWidth: TranscriptSpace.marker, alignment: .trailing)
         words(text)
       }.padding(.leading, CGFloat(level) * TranscriptSpace.marker).padding(.horizontal, RoomSpace.inset).accessibilityElement(children: .combine)
@@ -106,12 +90,12 @@ struct AnswerProse: View {
         .overlay(alignment: .leading) { Capsule().fill(style.line).frame(width: 3) }.padding(.horizontal, RoomSpace.inset)
 
     case .code(let text):
-      arriving(arrivals) {
+      arriving {
         band { Text(text).font(.footnote.monospaced()).lineSpacing(3).textSelection(.enabled).padding(.vertical, 12) }
       }
 
     case .table(let header, let rows):
-      arriving(arrivals) {
+      arriving {
         band {
           Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 0) {
             GridRow { cells(header, font: .footnote.weight(.semibold), ink: style.room.inkDim) }
@@ -123,9 +107,11 @@ struct AnswerProse: View {
         }
       }
 
-    case .divider: arriving(arrivals) { Rectangle().fill(style.line).frame(height: 1).padding(.horizontal, RoomSpace.inset) }
+    case .divider: arriving { Rectangle().fill(style.line).frame(height: 1).padding(.horizontal, RoomSpace.inset) }
     }
   }
+
+  private func words(_ text: AttributedString) -> some View { ArrivingText(text: toned(text), arrivals: arrivals, holdsLines: wasStreamed) }
 
   private func cells(_ cells: [AttributedString], font: Font, ink: Color) -> some View {
     ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
@@ -143,8 +129,8 @@ struct AnswerProse: View {
   }
 
   // What is drawn whole fades in once, as its block arrives.
-  @ViewBuilder private func arriving(_ arrivals: [TextArrival], @ViewBuilder _ content: () -> some View) -> some View {
-    if answer.wasStreamed { ArrivalFade(at: arrivals.first { $0.offset == 0 }?.time ?? 0, content: content) } else { content() }
+  @ViewBuilder private func arriving(@ViewBuilder _ content: () -> some View) -> some View {
+    if wasStreamed { ArrivalFade(at: arrivals.first { $0.offset == 0 }?.time ?? 0, content: content) } else { content() }
   }
 
   // Emphasised words take the room's whole ink over the prose's softer one.

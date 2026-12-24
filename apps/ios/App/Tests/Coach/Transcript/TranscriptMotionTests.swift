@@ -240,4 +240,25 @@ import Testing
     }
     #expect(RowStack(margin: 10, scale: 3).rows(from: 0, to: 300).isEmpty)
   }
+
+  @Test func aLongRowIsSizedOnceItIsSeenOrItsEndIsNear() {
+    var stack = RowStack(margin: 10, scale: 3)
+    stack.arrange(["card", "question", "answer", "footer"], eased: false)
+    for (id, height) in [("card", 900), ("question", 60), ("answer", 6_000), ("footer", 40)] as [(String, CGFloat)] {
+      stack.measured(id, height: height, eased: false)
+    }
+
+    let reached = [0, 100, 200, 1_800, 5_500, 6_300].map { (top: CGFloat) in
+      "\(Int(top)): " + stack.rows[stack.rowsInReach(from: top, to: top + 800)].map(\.id).joined(separator: " ")
+    }
+
+    #expect(reached == [
+      "0: card question",
+      "100: card question",
+      "200: card question answer",
+      "1800: answer",
+      "5500: answer footer",
+      "6300: answer footer",
+    ])
+  }
 }
