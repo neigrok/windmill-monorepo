@@ -50,7 +50,7 @@ test('the account menu is offered Kept here with the count of changes the list s
   assert.equal(list.type.name, 'KeptList');
   assert.deepEqual(list.props.notices.map(({ id }) => id), ['notice:g1/0', 'notice:g2/0', 'notice:g3/0']);
 
-  await engine.dismissNotice('notice:g1/0');
+  await engine.dismissNotices(['notice:g1/0']);
   await settle();
   assert.deepEqual(menu.tree, [], 'a list with nothing to show offers no row');
 });

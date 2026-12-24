@@ -29,21 +29,21 @@ process.env.WM_TEST_RUN_DIR = runDirectory;
 process.on('exit', () => rmSync(runDirectory, { recursive: true, force: true }));
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
 
-const files = [];
+const files = new Set();
 function discover(directory) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) discover(path);
-    else if (/\.test\.(js|mjs)$/.test(entry.name)) files.push(path);
+    else if (/\.test\.(js|mjs)$/.test(entry.name)) files.add(path);
   }
 }
-const selected = process.argv[2] ?? 'test';
-discover(selected);
-if (resolve(selected).startsWith(resolve('test/platform/sync') + sep)) files.push('test/platform/sync/corpus.test.js');
+const selected = process.argv.length > 2 ? process.argv.slice(2) : ['test'];
+for (const folder of selected) discover(folder);
+if (selected.some((folder) => resolve(folder).startsWith(resolve('test/platform/sync') + sep))) files.add('test/platform/sync/corpus.test.js');
 // Every shard of a total deals the same sorted list, so each file runs in exactly one of them: a folder is not read
 // in the same order on every machine.
-const shardFiles = files.sort().filter((_, index) => index % total === shard - 1);
-if (process.env.WM_TEST_SHARD !== undefined) console.log(`shard ${shard}/${total}: ${shardFiles.length} of ${files.length} files`);
+const shardFiles = [...files].sort().filter((_, index) => index % total === shard - 1);
+if (process.env.WM_TEST_SHARD !== undefined) console.log(`shard ${shard}/${total}: ${shardFiles.length} of ${files.size} files`);
 const performanceFiles = shardFiles.filter((file) => /\.perf\.test\.(js|mjs)$/.test(file));
 const runtimeFuzzFiles = shardFiles.filter((file) => file.endsWith('platform/sync/fuzz/runtime.test.js'));
 const ordinaryFiles = shardFiles.filter((file) => !performanceFiles.includes(file) && !runtimeFuzzFiles.includes(file));

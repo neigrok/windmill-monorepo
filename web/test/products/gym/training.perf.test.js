@@ -16,7 +16,7 @@ function log(t, rows = []) {
   browserWith();
   let records = { replica: 'bound', drawn: rows, stored: rows, notices: [], undoOffers: [], loaded: true, firstPullComplete: true };
   const observation = { subscribe: () => () => {}, getSnapshot: () => records, release() {} };
-  const engine = { registry: engineRegistry, now: () => Date.now(), device: { activeReplica: { meta: { serverOffsetMs: 0 } } },
+  const engine = { registry: engineRegistry, physNow: () => Date.now(),
     readMetadata: () => ({ firstPullComplete: records.firstPullComplete, binding: '["bound","A"]' }), activeBinding: () => '["bound","A"]',
     observe: () => observation, getSnapshot: () => ({ state: 'bound', account: 'A', binding: '["bound","A"]' }), observeEngine: () => () => {} };
   provideReplicas(t, heldReplicas(engine, { signedIn: true, account: 'A' }));

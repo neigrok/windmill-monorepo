@@ -57,7 +57,7 @@ export function usePages() {
     firstRun: room?.firstRunKnown && written.length === 0 && room.state.placeholder !== 'retired',
     scalesInvitation: room?.scaleInvitationDue ?? false, retire, settle: async () => (editor ? editor.settle() : true),
     body, mood, energy, landed,
-    saveState: saveState({ writing, failure, records, isOnline: session.online, isAnonymous, isPending: engine?.device.activeReplica.entries(SCOPE).length > 0 }),
+    saveState: saveState({ writing, failure, records, isOnline: session.online, isAnonymous, isPending: Object.values(records.outbox).some((count) => count > 0) }),
     setBody: (value) => change('body', value), setMood: (value) => change('mood', value), setEnergy: (value) => change('energy', value),
   };
 }

@@ -36,10 +36,11 @@ test('a journal without a written page joins an account unasked, one with writin
   const written = { t: 'page', id: '2026-10-02', x: { body: 'Kept words' }, f: {} };
   const asked = (drawn) => {
     const snapshot = { drawn, stored: drawn, notices: [], loaded: true, firstPullComplete: true };
-    const engine = { registry, now: () => Date.parse('2026-10-02T12:00:00Z'), activeReplica: () => 'replica', activeBinding: () => 'binding',
+    const engine = { registry, activeReplica: () => 'replica', activeBinding: () => 'binding',
       readMetadata: () => ({ devices: {}, confirmed: new Map(), firstPullComplete: true, commands: [],
         actor: 'writer', isAnonymous: true, checkpoint: { epoch: null, cleanSeq: null } }),
-      observe: () => ({ getSnapshot: () => snapshot, release() {} }), device: { activeReplica: { meta: { state: 'anon', serverOffsetMs: 0 }, confirmedRow: () => null } } };
+      observe: () => ({ getSnapshot: () => snapshot, release() {} }), getSnapshot: () => ({ state: 'anon', account: null }),
+      physNow: () => Date.parse('2026-10-02T12:00:00Z') };
     return [journalRoutes.sync.adoptionAnswer(engine), journalRoutes.sync.adoptionCount(engine)];
   };
   assert.deepEqual([asked([]), asked([answered]), asked([answered, written])], [['add', 0], ['add', 0], [null, 1]]);

@@ -602,8 +602,9 @@ test('an adapter pinned to a previous replica cannot write into another account'
 });
 
 test('liveHint follows the phone session and expires after four idle hours', async (t) => {
-  const { engine } = await open(t);
-  const now = Date.now();
+  const { env, engine } = await open(t);
+  await env.pass(5 * 3600_000);
+  const now = engine.physNow();
   let rows = [{ t: 'session', id: 'session0001', born: '1000:0:srv', life: ['alive', '1000:0:srv'], f: { startedAt: [now - 1000, 's'] } }];
   t.mock.method(engine, 'observe', () => ({ getSnapshot: () => ({ drawn: rows, stored: rows }) }));
   assert.equal(gymLiveHint(engine), true);

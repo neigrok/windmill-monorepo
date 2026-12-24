@@ -98,7 +98,7 @@ export class RoadmapCoach {
   // The seat the page draws: the engine's binding, which a sign-in in place changes and a re-identify keeps; and as the
   // engine's turn names it, an account's (`bound`) or the browser's own signed out (`anon`).
   get binding() { return this.engine.activeBinding(); }
-  get seat() { return { kind: this.engine.device.activeReplica.meta.state === 'bound' ? 'bound' : 'anon', key: this.binding }; }
+  get seat() { return { kind: this.engine.getSnapshot().state === 'bound' ? 'bound' : 'anon', key: this.binding }; }
 
   // The person's records under the seat the page draws now: what a screen reads a conversation and History through, and
   // what a proposal's Apply, Reject, review and Undo run their acts on.
@@ -361,7 +361,7 @@ export class RoadmapCoach {
   async readingOfEveryRoadmap(binding) {
     if (this.everyRoadmap?.binding !== binding) {
       const engine = this.engine;
-      const snapshot = { engine, ready: true, error: false, online: true, signedIn: engine.device.activeReplica.meta.state === 'bound' };
+      const snapshot = { engine, ready: true, error: false, online: true, signedIn: engine.getSnapshot().state === 'bound' };
       const reading = new ReplicaReading({ treeId: null, timers: this.timers, session: { getSnapshot: () => snapshot, subscribe: () => () => {} } });
       this.everyRoadmap = { binding, reading, read: reading.readEveryRoadmap({ signal: new AbortController().signal }) };
     }

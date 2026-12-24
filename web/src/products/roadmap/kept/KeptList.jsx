@@ -148,7 +148,7 @@ export function KeptList({ engine, notices, onClose }) {
     const shown = item;
     setBusy(true);
     try {
-      const gone = await engine.dismissNotice(shown.id) !== false;
+      const gone = await engine.dismissNotices([shown.id]) !== false;
       if (gone) track('roadmap_kept', { step: 'discard', reason: shown.reason });
     } catch (error) {
       reportRoadmapFailure('roadmap-kept-discard', error);

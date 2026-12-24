@@ -120,7 +120,7 @@ export class PageEditor {
 
     const binding = this.engine.activeBinding();
     const isSeatMoved = binding !== sent.binding;
-    const standing = { ...sent, binding, isAnonymous: this.engine.device.activeReplica.meta.state === 'anon', typedOver };
+    const standing = { ...sent, binding, isAnonymous: this.engine.getSnapshot().state === 'anon', typedOver };
     if (isSeatMoved && sent.isAnonymous) {
       if (this.writing === sent) this.send(standing);
       return;

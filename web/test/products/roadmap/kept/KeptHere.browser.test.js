@@ -62,7 +62,7 @@ window.mountHere = () => createRoot(document.getElementById('fixture')).render(p
 window.mountList = (dismiss) => {
   const engine = window.engine;
   const notices = engine.observeNotices('roadmap').getSnapshot().notices;
-  const door = { observe: (scope) => engine.observe(scope), dismissNotice: dismiss };
+  const door = { observe: (scope) => engine.observe(scope), dismissNotices: dismiss };
   createRoot(document.getElementById('fixture')).render(React.createElement(KeptList, { engine: door, notices, onClose: () => { window.closed = true; } }));
 };
 // Kept here with the account menu's rows it offers, each a button that opens what it offers.
@@ -249,7 +249,7 @@ test('a Discard question whose change leaves the list meanwhile goes with it, an
     await page.locator('.menu-row').click();
     await page.locator('.st-kept-actions').getByRole('button', { name: 'Discard', exact: true }).click();
     await page.getByRole('alertdialog', { name: 'Discard this change?', exact: true }).waitFor();
-    await page.evaluate(() => window.engine.dismissNotice('notice:g1/0'));
+    await page.evaluate(() => window.engine.dismissNotices(['notice:g1/0']));
     await page.waitForFunction(() => document.querySelectorAll('.st-kept-row').length === 1, null, { timeout: 10_000 });
     assert.deepEqual({
       selected: await page.locator('.st-kept-row[aria-current="true"] .st-kept-row-title').textContent(),

@@ -1,6 +1,8 @@
 // @ts-check
+import { dropKey, isOrderKey } from '../../../platform/domain-kit/core/fracindex.js';
 import { compareText, jcs } from '../../../platform/domain-kit/core/jcs.js';
 import { Stamp } from '../../../platform/domain-kit/core/stamp.js';
+import { Id } from '../../../platform/domain-kit/entities.js';
 import { HUES, RoadmapScopes } from './roadmapRules.js';
 
 /** @typedef {{id:string, present?:boolean, born?:string|null, rc?:number|null, ru?:number|null, label?:string, icon?:string, color?:string, ord?:string, status?:string, description?:string, links?:{url:string,label:string}[], branch?:string|null, branchStamp?:string|null}} StepInput */
@@ -193,6 +195,46 @@ export class RoadmapTree {
 /** @param {{id:string,ord:string,born:string}} a @param {{id:string,ord:string,born:string}} b */
 export function authoredOrder(a, b) {
   return compareText(a.ord, b.ord) || Stamp.compare(a.born, b.born) || compareText(a.id, b.id);
+}
+
+// The list a drop lands in, as the roadmap draws it: the present records among `siblings` that hold an order key, and the
+// moved record even where the device holds it deleted. Two records may hold one key, as the first steps under two parents
+// do, and once a link brings both under one parent their births order them. So whether a record already stands where it was
+// dropped is asked of the drawn order and not of the keys.
+export class DropList {
+  /**
+   * @param {import('../../../platform/domain-kit/reading.js').Repository<any>} repository
+   * @param {string} moved
+   * @param {string[]} siblings
+   */
+  constructor(repository, moved, siblings) {
+    const present = siblings.filter((id) => id !== moved && repository.find(new Id(id, repository.type), 'drawn') !== null);
+    this.moved = moved;
+    this.drawn = [moved, ...present].flatMap((id) => {
+      const record = repository.record(id, 'drawn');
+      const ord = record?.f?.ord?.[0];
+      return typeof ord === 'string' && isOrderKey(ord) ? [{ id, ord, born: record?.born ?? Stamp.UNSET }] : [];
+    }).sort(authoredOrder);
+    this.members = this.drawn.filter(({ id }) => id !== moved).map(({ id, ord }) => ({ id, key: ord }));
+    Object.freeze(this);
+  }
+
+  /** @param {string} id */
+  has(id) {
+    return this.members.some((member) => member.id === id);
+  }
+
+  // Whether the moved record is drawn right below `below`, or first where that is null. One without a key stands nowhere.
+  /** @param {string | null} below */
+  standsBelow(below) {
+    const place = this.drawn.findIndex(({ id }) => id === this.moved);
+    return place >= 0 && (this.drawn[place - 1]?.id ?? null) === below;
+  }
+
+  /** @param {string | null} below */
+  keyBelow(below) {
+    return dropKey({ stored: this.members, drawn: this.members, moved: this.moved, above: below });
+  }
 }
 
 /** @param {{from:string,to:string}} a @param {{from:string,to:string}} b */

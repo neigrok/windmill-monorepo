@@ -103,7 +103,7 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
   }));
   // Earlier queued binds cannot release a newer confirmed account's room.
   const roomOwnership = useRef({ revision: 0, confirmed: null, target: null,
-    blocked: replicas.sessions.some(({ engine }) => engine?.device.meta.deviceCleanup) });
+    blocked: replicas.sessions.some(({ engine }) => Boolean(engine?.cleanupOwed())) });
   const [roomChanging, setRoomChanging] = useState(roomOwnership.current.blocked);
   // The document's side of a replica's sign-out. Its fence lets the sign-out's commit land only while the document's data
   // is the one it began under, beginning its change to `next` there. Its cleanup is what a finished sign-out owes, its
@@ -123,14 +123,14 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     },
     cleanupDevice: async (session, next = null, navigation = null) => {
       const { engine } = session;
-      const change = engine.device.meta.deviceCleanup;
-      if (!change) return;
+      const owed = engine.cleanupOwed();
+      if (!owed) return;
       roomOwnership.current.scopeTicket = dataScope.turnTo(next ? { kind: 'account', id: next } : { kind: 'anonymous' });
       roomOwnership.current.blocked = true;
       flushSync(() => setRoomChanging(true));
-      const closed = engine.device.meta.closingAccount?.account === change.previous;
-      await seat.finishDeviceCleanup({ previous: change.previous, next, ...(closed ? { closed } : {}), ...(navigation ? { navigation } : {}) }, session);
-      await engine.clearDeviceCleanup(change);
+      const closed = engine.accountClosure()?.account === owed.account;
+      await seat.finishDeviceCleanup({ previous: owed.account, next, ...(closed ? { closed } : {}), ...(navigation ? { navigation } : {}) }, session);
+      await engine.clearDeviceCleanup(owed);
     },
   }));
   const [transitions] = useState(() => new ReplicaTransitions({ replicas, seat, questions: productQuestions, room }));
@@ -143,9 +143,7 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     if (previous !== me.id) roomOwnership.current.revision += 1;
     roomOwnership.current.confirmed = me.id;
     const engine = replicas.seat.engine;
-    const active = engine?.device.activeReplica.meta;
-    const holders = [engine?.device.meta.deviceCleanup?.previous,
-      active?.state === 'bound' ? active.account : null, seat.previousAccount, previous];
+    const holders = [engine?.cleanupOwed()?.account, replicas.seat.boundAccount(), seat.previousAccount, previous];
     if (!roomOwnership.current.blocked && engine && !holders.some((holder) => holder && holder !== me.id)) return roomOwnership.current.revision;
     roomOwnership.current.target = me.id;
     roomOwnership.current.blocked = true;
@@ -178,7 +176,7 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     // The server has answered for this account since the page loaded; a start with no connection stands on the cached hint until it does.
     setConfirmed(Boolean(value.account) && roomOwnership.current.confirmed === value.account.id);
     setLapsed(seat.lapsed);
-    if (revision === roomOwnership.current.revision && !replicas.sessions.some(({ engine }) => engine?.device.meta.deviceCleanup)
+    if (revision === roomOwnership.current.revision && !replicas.sessions.some(({ engine }) => engine?.cleanupOwed())
       && (!roomOwnership.current.target || roomOwnership.current.target === value.account?.id)) {
       roomOwnership.current.blocked = false;
       roomOwnership.current.target = null;
@@ -216,7 +214,7 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     setQuestion(null); setError(false); settle(outcome.user, undefined, outcome.revision);
   }, [settle]);
   const finishClosure = useCallback(async () => {
-    const { account, sessionId } = replicas.seat.engine.device.meta.closingAccount;
+    const { account, sessionId } = replicas.seat.engine.accountClosure();
     if (replicas.seat.boundAccount() === account) {
       const revision = roomOwnership.current.revision;
       const read = await readAccount(replicas);
@@ -243,15 +241,14 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     const engine = replicas.seat.engine;
     for (const session of replicas.sessions) await room.cleanupDevice(session);
     const owner = dataScope.read.getSnapshot();
-    const replica = engine.device.activeReplica.meta;
-    if (owner.phase === 'ready' && !engine.signingOut && !engine.device.meta.deviceCleanup) {
-      const holder = replica.state === 'bound' ? { kind: 'account', id: replica.account } : { kind: 'anonymous' };
+    const bound = replicas.seat.boundAccount();
+    if (owner.phase === 'ready' && !engine.signingOut && !engine.cleanupOwed()) {
+      const holder = bound === null ? { kind: 'anonymous' } : { kind: 'account', id: bound };
       if (!dataScope.sameOwner(owner.owner, holder)) roomOwnership.current.scopeTicket = dataScope.begin(holder);
     }
     dataScope.reconcile(documentReplicas.map((session) => session.engine), roomOwnership.current.scopeTicket ?? dataScope.ticket);
-    if (engine.device.meta.closingAccount) {
-      const lock = engine.device.meta.signOut?.lock;
-      if (lock && !engine.releaseSignOut && (await navigator.locks.query()).held.some((held) => held.name === lock)) return undefined;
+    if (engine.accountClosure()) {
+      if (await engine.signOutHolder() === 'elsewhere') return undefined;
       await finishClosure();
     }
     if (engines.some((each) => each.signingOut) || signOutResult.current) {
@@ -286,7 +283,7 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     if (revision !== roomOwnership.current.revision) return undefined;
     const confirmedRevision = confirmRoom(me);
     for (const each of engines) if (each.restoring) await each.restoring;
-    if (engines.some((each) => each.closed || each.signingOut) || engine.device.meta.closingAccount || signOutResult.current) return undefined;
+    if (engines.some((each) => each.closed || each.signingOut) || engine.accountClosure() || signOutResult.current) return undefined;
     const { heard, overtaken } = await seat.tellSession(read, known);
     if (overtaken) {
       setOvertaken((count) => count + 1);
@@ -370,9 +367,9 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     setBusy(true); setError(false);
     const engine = replicas.seat.engine;
     try {
-      if (!account || (engine.device.meta.closingAccount?.account ?? engine.device.activeReplica.meta.account) !== account)
+      if (!account || (engine.accountClosure()?.account ?? replicas.seat.boundAccount()) !== account)
         throw new Error('account-changed-during-closure');
-      if (!engine.device.meta.closingAccount) {
+      if (!engine.accountClosure()) {
         const read = await readAccount(replicas);
         if (read === undefined) throw new AuthError('Network request failed', { code: 'unreachable', status: 0 });
         if (read.user === null) throw new AuthError('Session lapsed', { code: 'unauthenticated', status: 401 });
@@ -462,7 +459,7 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
           }
           await prepare?.(engine);
         },
-        liveHint: (replica) => liveHint(session.engine, replica),
+        liveHint: () => liveHint(session.engine),
         onPushResult, pendingDeviceWork, adoptDeviceRows, rewriteDeviceValue, renameDeviceKey, mergeDeviceRow,
       });
     });
