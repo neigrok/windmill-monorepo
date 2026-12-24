@@ -155,17 +155,23 @@ class AgentsGatewayComposeTest(ComposeTest):
                                 "roadmap-internal", "-v", f"{UNREAD_ANSWERS}:/unread_answers.py:ro", "python:3.12-slim",
                                 "python3", "/unread_answers.py", f"{GATEWAY}:8092", "8087"],
                                capture_output=True, text=True, timeout=180)
-        # Killed for its memory, it says `oom` and `die` here, and starts again.
-        ends = subprocess.run(["docker", "events", "--since", f"{began:.3f}", "--until", f"{time.time():.3f}", "--filter",
-                               f"container={self.described()['Id']}", "--filter", "event=oom", "--filter", "event=die",
-                               "--format", "{{.Action}}"], capture_output=True, text=True, timeout=60, check=True)
-        self.assertEqual((ends.stdout.split(), flood.returncode), ([], 0), flood.stderr[-2000:])
         peak = int(self.compose("exec", "-T", GATEWAY, "cat", "/sys/fs/cgroup/memory.peak").stdout) / 1024 ** 2
-        print(f"the most the gateway's container held: {peak:.0f} MiB")
+        described = self.described()
+        # A container killed for its memory says `oom` and `die 137`, and starts again.
+        ends = subprocess.run(["docker", "events", "--since", f"{began:.3f}", "--until", f"{time.time():.3f}", "--filter",
+                               f"container={described['Id']}", "--filter", "event=oom", "--filter", "event=die", "--format",
+                               '{{.Action}} {{index .Actor.Attributes "exitCode"}}'],
+                              capture_output=True, text=True, timeout=60, check=True).stdout.split()
+        became = (f"the gateway's container held {peak:.0f} MiB at most since it started, and started again "
+                  f"{described['RestartCount']} times {ends}")
+        print(became)
+        became += "\n" + self.compose("logs", "--tail", "20", GATEWAY).stdout + flood.stderr[-2000:]
 
+        self.assertEqual((ends, flood.returncode), ([], 0), became)
         self.assertEqual(json.loads(flood.stdout), {"short": {"answered": {"200": 960}, "another agent": "200"},
-                                                    "long": {"answered": {"200": 118, "503": 42}, "another agent": "200"}})
-        self.assertLess(peak, 204)
+                                                    "long": {"answered": {"200": 118, "503": 42}, "another agent": "200"}},
+                         became)
+        self.assertLess(peak, 204, became)
 
 
 if __name__ == "__main__":
