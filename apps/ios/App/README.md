@@ -159,10 +159,11 @@ every product its registry lists for the iPhone: gym's, journal's and roadmap's 
 take `roadmapRunner`, which holds a removal for the engine's nine seconds. Writes made anonymously stay
 local until adoption. Occupied accounts ask one question naming every room's work by kind
 (`AdoptionQuestion`): workouts, routines, weigh-ins, movements, notes, journal pages, roadmaps and Coach's
-conversations, each room's other records as its changes, and what the account already holds of each room. The roadmaps
-and conversations named are those made signed out that still stand (`AppModel.signedOutWork(_:in:)`), and a workout is named
-as the workout it is, never also as the copy a sign-in saves of it; with no roadmap standing, roadmap's work joins the account unasked, its conversations with
-it, as the journal's does with no page written. One Add/Discard answers every room, persists against the exact counted work and
+conversations, each room's other records as its changes, and what the account already holds of each room. What it names of
+gym's work, the roadmaps and the conversations is what was made signed out and still stands (`AppModel.signedOutWork(_:in:)`): gym's records made and deleted count as
+changes where nothing it names stands. A workout is named as the workout it is, never also as the copy a sign-in saves of it.
+With no roadmap standing, roadmap's work joins the account unasked, its conversations with it, as the journal's does with no
+page written. One Add/Discard answers every room, persists against the exact counted work and
 completes together. Changed work asks again about the room that changed. Sign-in from signed out, sign-out and account
 deletion flush the rooms and then, past every check of the app's that could still refuse, the Roadmap room
 (`AppModel.beforeAccountChange()`): its open note is saved and its band leaves. The sign-out question counts every room's

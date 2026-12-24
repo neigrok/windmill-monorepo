@@ -118,7 +118,7 @@ import Synchronization
     let server = ModelBackend(), drafts = CoachDraftStore(), last = SeatChangeProbe("roadmap")
     let model = try fixture(server, seed: 101, bindings: [last]), identity = server.identity(email: "coach-moment@example.com")
     let coach = CoachConversation(gym: model.gym)
-    await coach.activate()
+    coach.activate()
     let signedOut = try #require(coach.owner)
     defer { for seat in [signedOut, identity.account] { try? drafts.delete(seat) } }
     coach.edit("Make it three days")
@@ -127,11 +127,11 @@ import Synchronization
     var readBetween = false
     last.finishing = {
       model.gym.refresh()
-      await coach.activate()
+      coach.activate()
       readBetween = coach.owner == identity.account
     }
     try await model.signIn(identity)
-    await coach.activate()
+    coach.activate()
     #expect(readBetween && coach.owner == identity.account)
     #expect(coach.saved.threadId == conversation && coach.saved.text == "Make it three days")
   }
@@ -148,30 +148,30 @@ import Synchronization
 
     let inside = SeatChangeProbe("journal"), model = try fixture(server, seed: 102, bindings: [inside]), coach = CoachConversation(gym: model.gym)
     #expect(model.gym.run(SaveNoteCall(Note(id: model.gym.runner.mint(Note.self), title: "Phone note", body: "Synthetic")))?.receipt != nil)
-    await coach.activate()
+    coach.activate()
     let signedOut = try #require(coach.owner)
     defer { for seat in [signedOut, identity.account] { try? drafts.delete(seat) } }
     coach.edit("Make it three days")
 
     try await model.signIn(server.identity(email: identity.email))
     #expect(model.sheet == .adoption && model.signedOutWork[.gym]?.unsaved == 1)
-    await coach.activate()
+    coach.activate()
     #expect(coach.owner == signedOut && coach.saved.text == "Make it three days", "The question leaves gym's seat where it was")
 
     await model.cancelSignIn()
-    await coach.activate()
+    coach.activate()
     #expect(model.account == nil && coach.allowed && coach.saved.text == "Make it three days")
 
     try await model.signIn(server.identity(email: identity.email))
     inside.starting = { throw AppFailure(message: "Synthetic") }
     await model.adopt(.discard, asked: model.pendingAdoptions)
-    await coach.activate()
+    coach.activate()
     #expect(model.account == nil && coach.owner == signedOut && coach.saved.text == "Make it three days")
     #expect(!model.preferences.bool(forKey: CoachAdoption.discard))
 
     inside.starting = nil
     await model.adopt(.discard, asked: model.pendingAdoptions)
-    await coach.activate()
+    coach.activate()
     #expect(model.account == identity.account && coach.allowed && !coach.saved.hasContent)
     #expect(try drafts.archive(signedOut).entries.isEmpty && drafts.archive(identity.account).entries.isEmpty)
   }
@@ -182,20 +182,20 @@ import Synchronization
     let server = ModelBackend(), drafts = CoachDraftStore(), inside = SeatChangeProbe("journal")
     let model = try fixture(server, seed: 104, bindings: [inside]), coach = CoachConversation(gym: model.gym)
     let identity = server.identity(email: "coach-cut-short@example.com")
-    await coach.activate()
+    coach.activate()
     let signedOut = try #require(coach.owner)
     defer { for seat in [signedOut, identity.account] { try? drafts.delete(seat) } }
     coach.edit("Make it three days")
 
     inside.starting = { throw AppFailure(message: "Synthetic") }
     await #expect(throws: (any Error).self) { try await model.signIn(identity) }
-    await coach.activate()
+    coach.activate()
     #expect(model.account == nil && !model.gym.accountTransition)
     #expect(coach.owner == signedOut && coach.saved.text == "Make it three days")
 
     inside.starting = nil
     try await model.signIn(server.identity(email: identity.email))
-    await coach.activate()
+    coach.activate()
     #expect(coach.owner == identity.account && coach.saved.text == "Make it three days")
   }
 
@@ -205,7 +205,7 @@ import Synchronization
     let server = ModelBackend(), drafts = CoachDraftStore(), tokens = InMemoryTokenStore(), telemetry = TelemetryRecorder()
     let model = try fixture(server, tokens: tokens, seed: 103, telemetry: telemetry), coach = CoachConversation(gym: model.gym)
     let identity = server.identity(email: "coach-owed@example.com")
-    await coach.activate()
+    coach.activate()
     let signedOut = try #require(coach.owner), file = drafts.file(signedOut)
     defer { for seat in [signedOut, identity.account] { try? drafts.delete(seat) } }
     coach.edit("Make it three days")
@@ -213,7 +213,7 @@ import Synchronization
     try Data("{".utf8).write(to: file)
 
     try await model.signIn(identity)
-    await coach.activate()
+    coach.activate()
     #expect(model.account == identity.account && !model.gym.accountTransition)
     #expect(coach.owner == identity.account && coach.draftReadable && coach.saved.text.isEmpty)
     #expect(telemetry.failures.withLock { $0.map(\.name) } == ["auth_adopt"])
@@ -222,7 +222,7 @@ import Synchronization
     let runtime = try #require(model.runtime)
     let again = try AppRuntime.inMemory(server, over: runtime.replicas.engines.map(\.store), modelServer: true, auth: runtime.auth, tokens: tokens, seed: 31)
     let relaunched = try AppModel(runtime: again, preferences: model.preferences), reopened = CoachConversation(gym: relaunched.gym)
-    await reopened.activate()
+    reopened.activate()
     #expect(reopened.owner == identity.account && reopened.saved.text == "Make it three days")
     #expect(!FileManager.default.fileExists(atPath: file.path))
   }

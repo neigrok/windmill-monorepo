@@ -2,9 +2,11 @@ import JournalDomain
 import GymDomain
 import RoadmapDomain
 
-// What a room holds from before the sign-in: its records by type, and what was typed and not saved.
+// What a room holds from before the sign-in: its records by type, those made and deleted since, which no kind names, and
+// what was typed and not saved.
 struct SignedOutWork: Equatable {
   var counts: [String: Int] = [:]
+  var deleted = 0
   var unsaved = 0
 }
 
@@ -53,7 +55,7 @@ struct AdoptionQuestion: Equatable {
   // A room's work in the words the question counts it by.
   static func parts(of work: SignedOutWork) -> [(count: Int, said: String)] {
     let held = named.compactMap { type, counted in work.counts[type].flatMap { $0 > 0 ? (count: $0, said: counted($0)) : nil } }
-    let changes = work.counts.filter { $0.key != JournalState.type }.values.reduce(0, +)
+    let changes = work.counts.filter { $0.key != JournalState.type }.values.reduce(work.deleted, +)
     let unnamed = held.isEmpty && (changes > 0 || work.unsaved == 0)
       ? [(count: changes, said: String(localized: "\(changes) changes", locale: .app))] : []
     let unsaved = work.unsaved > 0 ? [(count: work.unsaved, said: String(localized: "\(work.unsaved) unsaved changes", locale: .app))] : []

@@ -1390,9 +1390,9 @@ final class AppModel {
     }
   }
 
-  // A room's work made signed out, as the phone shows it: a page once it is written, a roadmap and a conversation while they
-  // stand, and what was typed and not saved, gym Coach's conversations kept on the phone alone among it. Gym's own device
-  // work is the copies of workouts the question counts already.
+  // A room's work made signed out, as the phone shows it: a page once it is written, gym's records, a roadmap and a
+  // conversation while they stand, and what was typed and not saved, gym Coach's conversations kept on the phone alone among
+  // it. Gym's own device work is the copies of workouts the question counts already.
   func signedOutWork(_ work: SignedOutDecision, in room: Room) throws -> SignedOutWork {
     var held = SignedOutWork(counts: work.counts, unsaved: work.pending)
     switch room {
@@ -1405,6 +1405,16 @@ final class AppModel {
       }
     case .gym:
       held.unsaved = try saidToCoachSignedOut()
+      let standing = try gym.runner.read(Gym.scope) { read in
+        try [Session.type: read.repository(Session.self).all(in: .drawn).count, Routine.type: read.repository(Routine.self).all(in: .drawn).count,
+             WeighIn.type: read.repository(WeighIn.self).all(in: .drawn).count, Exercise.type: read.repository(Exercise.self).all(in: .drawn).count,
+             Note.type: read.repository(Note.self).all(in: .drawn).count]
+      }
+      for (type, count) in standing {
+        guard let counted = held.counts[type], count < counted else { continue }
+        held.counts[type] = count
+        held.deleted += counted - count
+      }
     }
     return held
   }

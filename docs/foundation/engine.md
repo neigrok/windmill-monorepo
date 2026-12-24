@@ -2616,6 +2616,9 @@ anon replica's other notices as stored (§7.10), and the engine reports how many
 storage read that did not decode, once each time that count changes to a new non-zero value. An orphan whose origin
 notice is gone or does not decode is refused as an entry of its own (§7.7 step 3), and the origin's stays as stored.
 
+**What an observation tells.** An observer is told when the active replica's binding changes, also where its records and
+its first pull read the same as before: what else a client reads of that seat has moved.
+
 ### §7.7 Refusal, rebase, recovery and maps
 
 On `refused(code)` for entry `e`, in one local transaction (an orphan's refusal ends it without a

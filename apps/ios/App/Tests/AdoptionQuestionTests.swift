@@ -114,6 +114,13 @@ import RoadmapDomain
     ])
   }
 
+  // A workout made and deleted signed out is no workout the phone has. Where nothing the question names stands, what is left
+  // counts as changes, so the question is never about nothing.
+  @Test func whatWasMadeAndDeletedIsNotNamedAndCountsAsAChangeAlone() {
+    #expect(AdoptionQuestion(asked: [.gym: SignedOutWork(counts: [Session.type: 1, TrainingSet.type: 4], deleted: 1)]).phrase == "1 workout")
+    #expect(AdoptionQuestion(asked: [.gym: SignedOutWork(counts: [Routine.type: 0], deleted: 1)]).phrase == "1 change")
+  }
+
   // The work the question does not ask about joins whatever the answer, so it is said under the question and under the
   // Discard; a room whose page was left blank joins too, and is not worth a word.
   @Test func whatJoinsEitherWayIsSaidUnderTheQuestionAndUnderTheDiscard() {

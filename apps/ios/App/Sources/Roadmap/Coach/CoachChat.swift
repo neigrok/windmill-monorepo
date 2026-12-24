@@ -218,8 +218,8 @@ extension RoadmapCoach {
   }
 
   // The phone's row holds the chat's draft while there is one, and none once there is not. Under another binding the words are
-  // another seat's, whose row this is not. Where the row could not be read, which leaves it as it is, or not be written, the
-  // chat still owes it its words, which are kept as the chats are next read or kept.
+  // another seat's, whose row this is not. Where the row could not be read, which leaves it as it is, or a write of it failed
+  // or was refused, the chat still owes it its words, which are kept as the chats are next read or kept.
   func keep(_ chat: Chat) {
     let holdsKept = takeKept(chat)
     chat.keeping?.cancel()
@@ -228,8 +228,10 @@ extension RoadmapCoach {
 
     let draft = ChatDraft(step: chat.about.step, text: chat.field, picture: chat.picture?.id)
     do {
-      _ = try runner.runAct(KeepChatDraft(draft, in: chat.about.tree, photo: chat.picture?.json), binding: chat.seat)
-      chat.owesKeeping = false
+      switch try runner.runAct(KeepChatDraft(draft, in: chat.about.tree, photo: chat.picture?.json), binding: chat.seat) {
+      case .committed, .unchanged: chat.owesKeeping = false
+      case .refused(let refusal): telemetry.event("roadmap_write_refused", properties: ["write": "coachDraft", "refusal": refusal.label])
+      }
     } catch is ReplicaChanged {
       return
     } catch { room?.report(error, write: "coachDraft") }

@@ -41,7 +41,7 @@ extension CoachTests {
     let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime)
     let cache = store()
     let coach = CoachConversation(gym: gym, store: cache)
-    await coach.activate()
+    coach.activate()
     return (coach, cache)
   }
   func onboardingRecord(_ id: String, response: String) throws -> CoachOnboardingRecord {
@@ -121,7 +121,7 @@ extension CoachTests {
     #expect(anonymous.spentAllowance(needs) == nil && anonymous.spentAllowance(refused) == spentAllowance)
     let (gym, _, _) = try await authed(.stalled), cache = store()
     defer { try? FileManager.default.removeItem(at: cache.directory) }
-    let account = CoachConversation(gym: gym, store: cache); await account.activate()
+    let account = CoachConversation(gym: gym, store: cache); account.activate()
     var adopted = account.saved; adopted.onboarding = [earlier, needs, refused]; #expect(account.keep(adopted, failure: "x"))
     #expect([account.offersSignIn(earlier), account.offersSignIn(needs)] == [false, false] && account.spentAllowance(refused) == nil)
   }

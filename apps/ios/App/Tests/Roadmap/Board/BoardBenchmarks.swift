@@ -32,7 +32,7 @@ import SyncSchema
     let overlay: [Record]
 
     // The tree scope's records as its views hand them over, the same records while the views keep them.
-    var views: [RecordsView.Snapshot] { [RecordsView.Snapshot(records: tree, firstPullComplete: true)] }
+    var views: [RecordsView.Snapshot] { [RecordsView.Snapshot(seat: RecordsView.Seat(replica: "rp_board", isAnonymous: true), records: tree, firstPullComplete: true)] }
   }
 
   // The handbook planted on a phone in memory, as the simulator's board plants it.
