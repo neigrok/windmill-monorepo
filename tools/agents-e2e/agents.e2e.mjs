@@ -279,9 +279,23 @@ test('one disconnected in Settings is turned away at its next call and may be al
   assert.deepEqual(await agent.tools(), { roadmap: 0, gym: 24 });
 });
 
-// The SDK's client opens the sign-in page whenever it cannot renew. The tokens it has it keeps, so it needs nobody at its next
-// call.
-test('one whose renewal finds the server gone goes on by itself once it is back', {
+test('one whose renewal finds the server being replaced waits for the new one, and nobody is asked', {
+  skip: elsewhere }, async (t) => {
+  const agent = await runOut(t, 'Waiting agent');
+
+  agent.faults['/oauth/token'] = async (send) => {
+    await stack('/server/stop');
+    const [answer] = await Promise.all([send(), pause(2000).then(() => stack('/server/start'))]);
+    return answer;
+  };
+  assert.ok(!(await agent.call('gym_list_routines')).isError);
+  assert.deepEqual(agent.met, [...FOUND, 'POST /oauth/token 200', 'POST /mcp 200']);
+  assert.equal(agent.address, null);
+});
+
+// Longer than the edge waits. The SDK's client opens the sign-in page whenever it cannot renew. The tokens it has it keeps, so
+// it needs nobody at its next call.
+test('one whose renewal finds the server gone for longer goes on by itself once it is back', {
   skip: elsewhere }, async (t) => {
   const agent = await runOut(t, 'Patient agent');
 

@@ -666,8 +666,11 @@ gateway for 10 s trying to reach a product; neither sends a call twice that the 
 at once where every device answers the close of its live socket, and after 5 s where one is silent, as a phone that lost its
 network is, so its replacement answers within those 10 s. While the account server is replaced a product
 knows the bearers it saw in the last 30 s; with another, a list waits those 10 s and a call is answered `503`, to be sent again.
-An agent whose access token runs out in that moment, as one does each hour, cannot renew it, and may open the sign-in page
-for its person. It keeps its sign-in, and its next call renews it with nobody asked.
+An agent whose access token runs out in that moment, as one does each hour, waits too: Caddy goes on for 10 s trying to reach
+the account server for a renewal, a registration and the document that names its doors, and sends no renewal twice that a
+server has taken. One sent in the very moment the old server stops can still be refused, as is one that waited the 10 s in
+vain. The agent may then open the sign-in page for its person, but its renewal is not spent, and its next call renews it with
+nobody asked.
 
 ## The host's lock
 
@@ -737,7 +740,8 @@ the live ones to that commit's image ([Rollback](#day-to-day)).
 
 A deploy replaces the server's container when the backend changed, or a value the server reads did
 ([What a deploy replaces](#what-a-deploy-replaces)). While the old container stops and the new one
-starts, Caddy answers 502 to a request the server does not take. A deploy that ships a changed
+starts, Caddy answers 502 to a request the server does not take, but lets an agent's sign-in and renewal
+wait ([The agents' gateway](#the-agents-gateway)). A deploy that ships a changed
 Caddyfile also recreates Caddy, which refuses connections until it listens again. A rehearsal of such
 a deploy on a stand-in server, probing the edge every 0.2 s, saw about 2 s of 502 and then about 1 s
 of refused connections.

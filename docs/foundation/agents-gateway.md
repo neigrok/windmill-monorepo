@@ -148,7 +148,9 @@ bearers that gym would take too. The browser's session, which every product's se
   sign-in is asked for or lost by it, and the next try connects.
 
   The account server is behind every service, which asks it who a bearer is. While it is replaced a service knows those
-  it saw in the last 30 s. With another, a list waits the 10 s and a call has the `503` at once.
+  it saw in the last 30 s. With another, a list waits the 10 s and a call has the `503` at once. Caddy tries to reach it as
+  long where an agent registers or renews, so an access token that runs out then is renewed by the new server and nobody is
+  asked.
 - **D-18 `listChanged` stays `false`.** To tell a client that a service is back, the gateway would hold a stream open
   for each one. A client that knows the tools calls them as soon as the service answers.
 

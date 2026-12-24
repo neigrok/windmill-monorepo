@@ -4,6 +4,7 @@
 # App Store's door answers only Apple's subnet. The stand-in subscription and products' services answer on their internal
 # ports too, so a route that reached one would show, and every address Caddy sends a request to is read from its own
 # adaptation of the file. Needs Docker.
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import base64
 import hashlib
@@ -28,7 +29,7 @@ class CaddyfileRoutesTest(unittest.TestCase):
         self.network = "caddyfile-routes-" + secrets.token_hex(4)
         self.docker("network", "create", self.network)
         self.addCleanup(self.docker, "network", "rm", self.network)
-        self.stand_in("server", ":8080")
+        self.server = self.stand_in("server", ":8080")
         self.stand_in("subscriptions", ":8082-8083")
         class AiHandler(http.server.BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
@@ -96,6 +97,7 @@ class CaddyfileRoutesTest(unittest.TestCase):
         container = self.docker("run", "-d", "--network", self.network, "--network-alias", service, "caddy:2",
                                 "caddy", "respond", "--listen", ports, "--body", service + ":{{.Port}}")
         self.addCleanup(self.docker, "rm", "-f", container)
+        return container
 
     # A product's service: on each of its ports it answers with the port and the credentials as they reached it, and the
     # list it gives back names every request whose head it has read, before any of its body.
@@ -149,10 +151,10 @@ class CaddyfileRoutesTest(unittest.TestCase):
             time.sleep(0.5)
         raise AssertionError("the edge never answered: " + self.docker("logs", container))
 
-    def answer(self, port, host, method, path, client="17.58.0.1"):
-        result = subprocess.run(["curl", "-sk", "--max-time", "5", "-X", method, "--resolve", f"{host}:{port}:127.0.0.1",
+    def answer(self, port, host, method, path, client="17.58.0.1", body=""):
+        result = subprocess.run(["curl", "-sk", "--max-time", "15", "-X", method, "--resolve", f"{host}:{port}:127.0.0.1",
                                  "-H", "CF-Connecting-IP: " + client, "-w", "\n%{http_code}",
-                                 f"https://{host}:{port}{path}"],
+                                 *(["--data", body] if body else []), f"https://{host}:{port}{path}"],
                                 capture_output=True, text=True, timeout=30)
         body, status = result.stdout.rsplit("\n", 1)
         return int(status), body
@@ -294,6 +296,39 @@ class CaddyfileRoutesTest(unittest.TestCase):
 
         self.assertEqual((answered, heads), ((200, "agents-gateway:8092 - - 0"), ["/mcp", "/mcp"]))
         self.assertGreater(waited, 1.5)
+
+    def test_an_agent_s_renewal_waits_while_the_server_is_replaced_and_one_the_old_server_took_is_not_sent_again(self):
+        port = self.edge("0.0.0.0/0 ::/0")
+        renewal = "grant_type=refresh_token&refresh_token=a-token"
+        pool = ThreadPoolExecutor()
+        self.addCleanup(pool.shutdown)
+        requests = [("app.localhost", "POST", "/oauth/token", renewal), ("api.localhost", "POST", "/oauth/token", renewal),
+                    ("app.localhost", "POST", "/oauth/register", "{}"),
+                    ("app.localhost", "GET", "/.well-known/oauth-authorization-server", "")]
+
+        self.docker("kill", self.server)
+        waiting = [pool.submit(self.answer, port, host, method, path, body=body) for host, method, path, body in requests]
+        self.assertEqual(self.answer(port, "app.localhost", "GET", "/v1/me")[0], 502)
+        heads = self.product_stand_in("server", 8080, 8081)
+        self.assertEqual([asked.result() for asked in waiting], [(200, f"server:8080 - - {len(body)}") for *_, body in requests])
+        self.assertEqual(sorted(heads), sorted(path for _, _, path, _ in requests))
+
+        # A server that takes a renewal, says nothing and dies, with the next one there at once. Docker's log shows what it
+        # took once the line ends.
+        self.docker("kill", self.products["server"])
+        dying = self.docker("run", "-d", "--network", self.network, "--network-alias", "server", "caddy:2",
+                            "sh", "-c", "sleep 60 | nc -l -p 8080")
+        self.addCleanup(self.docker, "rm", "-f", dying)
+        asked = pool.submit(self.answer, port, "app.localhost", "POST", "/oauth/token", body=renewal + "\n")
+        for attempt in range(100):
+            taken = self.docker("logs", dying)
+            if renewal in taken:
+                break
+            time.sleep(0.1)
+        self.docker("kill", dying)
+        heads = self.product_stand_in("server", 8080, 8081)
+
+        self.assertEqual((taken.count(renewal), asked.result()[0], heads), (1, 502, []))
 
     def test_a_product_service_gets_every_credential_as_sent_and_a_push_only_once_the_edge_has_all_of_it(self):
         heads = {product: self.product_stand_in(product, public, internal)
