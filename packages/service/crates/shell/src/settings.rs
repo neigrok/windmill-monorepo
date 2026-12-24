@@ -299,57 +299,6 @@ impl AllowedOrigins {
     }
 }
 
-// Which browser origins read MCP's answers: any, where the list names `*`, or those it lists.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum McpOrigins {
-    Any,
-    Listed(Vec<HeaderValue>),
-}
-
-// What a product that serves MCP is deployed with beside: the API that issues its tokens, and its browser origins.
-#[derive(Clone)]
-pub struct McpConfig {
-    api_url: WebOrigin,
-    origins: McpOrigins,
-}
-
-impl McpConfig {
-    pub fn new(variables: &Variables) -> Result<Self, ConfigError> {
-        let api_url = WebOrigin::new("WINDMILL_API_URL", variables.required("WINDMILL_API_URL")?)?;
-        let named = variables.optional("WINDMILL_MCP_ALLOWED_ORIGINS")?.unwrap_or_default();
-
-        let mut listed = Vec::new();
-        for origin in named.split(',').map(|origin| origin.trim_matches(' ')) {
-            match origin {
-                "" => {}
-                "*" => {
-                    return Ok(Self {
-                        api_url,
-                        origins: McpOrigins::Any,
-                    });
-                }
-                origin => {
-                    let listed_origin = WebOrigin::new("WINDMILL_MCP_ALLOWED_ORIGINS", origin)?;
-                    listed.push(listed_origin.header().clone());
-                }
-            }
-        }
-
-        Ok(Self {
-            api_url,
-            origins: McpOrigins::Listed(listed),
-        })
-    }
-
-    pub fn api_url(&self) -> &str {
-        self.api_url.as_str()
-    }
-
-    pub fn origins(&self) -> &McpOrigins {
-        &self.origins
-    }
-}
-
 // A secret a request carries, which nothing prints.
 #[derive(Clone)]
 pub struct Secret(Box<str>);

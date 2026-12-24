@@ -3,7 +3,7 @@ use std::fs;
 
 use serde_json::{Value, json};
 
-use crate::public::mcp_transcript::records::{ServiceAnswers, Step, Transcript};
+use crate::internal::mcp_transcript::records::{ServiceAnswers, Step, Transcript};
 
 // What calls may say, by path: a tool, each argument (`roadmap_get_tree.fields[]`), and each value a schema lists.
 struct CallPaths {

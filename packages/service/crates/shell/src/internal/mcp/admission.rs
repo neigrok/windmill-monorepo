@@ -1,8 +1,8 @@
 use std::fmt;
 use std::sync::Arc;
 
-use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, COOKIE, WWW_AUTHENTICATE};
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 use sync_server::envelope::SentCredentials;
@@ -16,18 +16,10 @@ use crate::product::Product;
 #[derive(Debug)]
 pub enum Inadmissible {
     NoBearer,
-    CookieUnread,
     Malformed,
     Unknown,
     Session,
     Unresolved(CredentialsFault),
-}
-
-// A request refused before any message is read, which answers itself: a 401 names the metadata of who issues tokens.
-#[derive(Debug)]
-pub struct Unadmitted {
-    cause: Inadmissible,
-    challenge: HeaderValue,
 }
 
 impl Inadmissible {
@@ -35,7 +27,6 @@ impl Inadmissible {
     pub fn status(&self) -> StatusCode {
         match self {
             Inadmissible::NoBearer
-            | Inadmissible::CookieUnread
             | Inadmissible::Malformed
             | Inadmissible::Unknown
             | Inadmissible::Session => StatusCode::UNAUTHORIZED,
@@ -50,10 +41,6 @@ impl fmt::Display for Inadmissible {
             Inadmissible::NoBearer => write!(
                 formatter,
                 "authorization required: send a personal MCP key or an OAuth token as an Authorization bearer"
-            ),
-            Inadmissible::CookieUnread => write!(
-                formatter,
-                "MCP reads no cookie: send a personal MCP key or an OAuth token as an Authorization bearer"
             ),
             Inadmissible::Malformed => write!(
                 formatter,
@@ -71,54 +58,39 @@ impl fmt::Display for Inadmissible {
     }
 }
 
-impl IntoResponse for Unadmitted {
+// Refused before any message is read. Whom a `401` sends its client to for a token is the agents' gateway's to say.
+impl IntoResponse for Inadmissible {
     fn into_response(self) -> Response {
-        let status = self.cause.status();
         let body = json!({
             "jsonrpc": "2.0",
             "id": null,
-            "error": {"code": -32001, "message": self.cause.to_string()},
+            "error": {"code": -32001, "message": self.to_string()},
         });
 
-        let mut response = (
-            status,
+        (
+            self.status(),
             [(CONTENT_TYPE, "application/json")],
             body.to_string(),
         )
-            .into_response();
-        if status == StatusCode::UNAUTHORIZED {
-            response.headers_mut().insert(WWW_AUTHENTICATE, self.challenge);
-        }
-        response
+            .into_response()
     }
 }
 
-// What an MCP endpoint admits: a bearer carrying grants, never a cookie, so no page calls MCP as its visitor.
+// What an MCP endpoint admits: a bearer carrying grants, never a session's.
 pub struct McpAdmission<S> {
     product: Product,
     credentials: Arc<S>,
-    challenge: HeaderValue,
 }
 
 impl<S: CredentialSource> McpAdmission<S> {
-    pub fn new(product: Product, credentials: Arc<S>, metadata_url: &str) -> Self {
-        let challenge = format!("Bearer resource_metadata=\"{metadata_url}\"");
-        let Ok(challenge) = HeaderValue::from_str(&challenge) else {
-            unreachable!("the metadata url is built from an origin the config admitted and a path");
-        };
-
+    pub fn new(product: Product, credentials: Arc<S>) -> Self {
         Self {
             product,
             credentials,
-            challenge,
         }
     }
 
-    pub async fn admit(&self, headers: &HeaderMap) -> Result<McpCredential, Unadmitted> {
-        let unadmitted = |cause: Inadmissible| Unadmitted {
-            cause,
-            challenge: self.challenge.clone(),
-        };
+    pub async fn admit(&self, headers: &HeaderMap) -> Result<McpCredential, Inadmissible> {
         let authorization: Vec<(&str, &[u8])> = headers
             .get_all(AUTHORIZATION)
             .iter()
@@ -126,11 +98,8 @@ impl<S: CredentialSource> McpAdmission<S> {
             .collect();
         let bearer = match SentCredentials::new(&authorization) {
             SentCredentials::Bearer(bearer) => bearer,
-            SentCredentials::None if headers.contains_key(COOKIE) => {
-                return Err(unadmitted(Inadmissible::CookieUnread));
-            }
-            SentCredentials::None => return Err(unadmitted(Inadmissible::NoBearer)),
-            SentCredentials::Unresolvable => return Err(unadmitted(Inadmissible::Malformed)),
+            SentCredentials::None => return Err(Inadmissible::NoBearer),
+            SentCredentials::Unresolvable => return Err(Inadmissible::Malformed),
             SentCredentials::Cookie(_) | SentCredentials::Both { .. } => {
                 unreachable!("admission reads the Authorization lines alone, never a cookie")
             }
@@ -139,12 +108,12 @@ impl<S: CredentialSource> McpAdmission<S> {
         let resolved = self.credentials.resolve(&SessionToken::new(&bearer), Audience::Mcp).await;
         match resolved {
             Ok(Some(Credential::Mcp(credential))) => Ok(credential),
-            Ok(Some(Credential::Session(_))) => Err(unadmitted(Inadmissible::Session)),
-            Ok(None) => Err(unadmitted(Inadmissible::Unknown)),
+            Ok(Some(Credential::Session(_))) => Err(Inadmissible::Session),
+            Ok(None) => Err(Inadmissible::Unknown),
             Err(fault) => {
                 let operation = self.product.operation("mcp.admission");
                 tracing::warn!(operation, %fault, "a bearer could not be resolved");
-                Err(unadmitted(Inadmissible::Unresolved(fault)))
+                Err(Inadmissible::Unresolved(fault))
             }
         }
     }
@@ -153,6 +122,7 @@ impl<S: CredentialSource> McpAdmission<S> {
 #[cfg(test)]
 mod tests {
     use axum::body::to_bytes;
+    use axum::http::HeaderValue;
     use serde_json::Value;
     use service_mcp::tools::AgentName;
     use service_process::telemetry::CapturedLines;
@@ -201,18 +171,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_bearer_alone_is_judged_never_a_cookie_and_each_refusal_says_what_was_sent() {
+    async fn a_bearer_alone_is_judged_and_each_refusal_says_what_was_sent() {
         let captured = CapturedLines::new();
         let _installed = captured.install();
-        let admission = McpAdmission::new(
-            Product::new("garden", 9000, 9001),
-            Arc::new(FakePlatform),
-            "https://api.windmill.works/metadata",
-        );
+        let product = Product::new("garden", 9000, 9001);
+        let admission = McpAdmission::new(product, Arc::new(FakePlatform));
 
-        let sent: [&[(&str, &str)]; 9] = [
+        let sent: [&[(&str, &str)]; 8] = [
             &[],
-            &[("cookie", "wm_session=john-doe-key")],
             &[
                 ("authorization", "Bearer john-doe-key"),
                 ("authorization", "Bearer john-doe-key"),
@@ -242,55 +208,40 @@ mod tests {
                 Err(unadmitted) => {
                     let refused = unadmitted.into_response();
                     let status = refused.status().as_u16();
-                    let challenge = refused
-                        .headers()
-                        .get(WWW_AUTHENTICATE)
-                        .map(|value| value.to_str().unwrap().to_owned());
                     let body = to_bytes(refused.into_body(), 1_024).await.unwrap();
                     let body: Value = serde_json::from_slice(&body).unwrap();
-                    Err((status, challenge, body))
+                    Err((status, body))
                 }
             };
             answered.push(answer);
         }
 
-        let challenge =
-            Some("Bearer resource_metadata=\"https://api.windmill.works/metadata\"".to_owned());
-        let refused = |status: u16, challenge: &Option<String>, message: &str| {
+        let refused = |status: u16, message: &str| {
             let body = json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32001, "message": message}});
-            Err((status, challenge.clone(), body))
+            Err((status, body))
         };
         assert_eq!(
             answered,
             [
                 refused(
                     401,
-                    &challenge,
                     "authorization required: send a personal MCP key or an OAuth token as an Authorization bearer"
                 ),
                 refused(
                     401,
-                    &challenge,
-                    "MCP reads no cookie: send a personal MCP key or an OAuth token as an Authorization bearer"
-                ),
-                refused(
-                    401,
-                    &challenge,
                     "the Authorization header must be sent once, as \"Bearer <token>\""
                 ),
                 refused(
                     401,
-                    &challenge,
                     "the Authorization header must be sent once, as \"Bearer <token>\""
                 ),
                 refused(
                     401,
-                    &challenge,
                     "a session signs in to the app, not to MCP: send a personal MCP key or an OAuth token"
                 ),
-                refused(401, &challenge, "the bearer is unknown, expired or revoked"),
-                refused(503, &None, "the bearer could not be checked; retry shortly"),
-                refused(401, &challenge, "the bearer is unknown, expired or revoked"),
+                refused(401, "the bearer is unknown, expired or revoked"),
+                refused(503, "the bearer could not be checked; retry shortly"),
+                refused(401, "the bearer is unknown, expired or revoked"),
                 Ok("k-john".to_owned()),
             ]
         );

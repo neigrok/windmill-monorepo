@@ -9,11 +9,11 @@ use service_shell::settings::Settings;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::postgres::MIGRATOR;
 
-use crate::support::{Served, deployment, serve_platform, with_database};
+use crate::support::{Served, answered, deployment, serve_platform, with_database};
 
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs SERVICE_TEST_DATABASE_URL")]
-async fn a_product_with_no_mcp_has_no_mcp_route_document_or_policy() {
+async fn a_product_with_no_mcp_answers_none_on_either_listener() {
     with_database("orchard", async |database_url| {
         let orchard = Product::new("orchard", 9100, 9101);
         let platform_url = serve_platform().await;
@@ -25,27 +25,15 @@ async fn a_product_with_no_mcp_has_no_mcp_route_document_or_policy() {
         let agents = host.agent_turns().map(|_| ()).map_err(|refused| refused.to_string());
         let served = Served::new(host.listen(Router::new(), Router::new()).await.unwrap());
 
-        let mut answers = Vec::new();
-        for (method, path) in [
-            (Method::GET, "/orchard/v1/sync/hello"),
-            (Method::POST, "/orchard/mcp"),
-            (
-                Method::GET,
-                "/.well-known/oauth-protected-resource/orchard/mcp",
-            ),
-        ] {
-            let asked = served
-                .public(method, path)
-                .header("sync-schema", "6")
-                .header("origin", "https://windmill.works");
-            let response = asked.send().await.unwrap();
-            let granted = response.headers()["access-control-allow-origin"].to_str().unwrap();
-            answers.push((response.status().as_u16(), granted.to_owned()));
-        }
+        let hello = served.public(Method::GET, "/orchard/v1/sync/hello").header("sync-schema", "6");
+        let answers = [
+            answered(hello).await.0,
+            answered(served.public(Method::POST, "/orchard/mcp")).await.0,
+            answered(served.internal(Method::POST, "/mcp").bearer_auth("johns-key")).await.0,
+        ];
 
         served.stop().await.unwrap();
-        let listed = || "https://windmill.works".to_owned();
-        assert_eq!(answers, [(200, listed()), (404, listed()), (404, listed())]);
+        assert_eq!(answers, [200, 404, 404]);
         assert_eq!(
             agents,
             Err(

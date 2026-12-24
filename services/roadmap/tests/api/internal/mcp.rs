@@ -18,7 +18,7 @@ use crate::support::{Push, Served, roadmap, with_database};
 
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn a_read_key_opens_a_session_reads_through_it_and_ends_it() {
+async fn a_read_key_lists_and_calls_the_read_tools_and_an_app_session_opens_none() {
     with_database("mcp", async |database_url| {
         let platform = axum::Router::new().route(
             "/internal/credentials/resolve",
@@ -43,37 +43,13 @@ async fn a_read_key_opens_a_session_reads_through_it_and_ends_it() {
         let platform_url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, platform).await });
         let served = Served::serve(&Served::config_with_platform(database_url, &platform_url), Arc::new(WallClock)).await;
-        let endpoint = served.public_url("/roadmap/mcp");
+        let endpoint = served.internal_url("/mcp");
         let client = reqwest::Client::new();
 
         let anonymous = client.post(&endpoint).body("{}").send().await.unwrap();
         let session_bearer = client.post(&endpoint).bearer_auth("john-doe-session").body("{}").send().await.unwrap();
-        let session_cookie = client
-            .post(&endpoint)
-            .header("cookie", "wm_session=john-doe-session")
-            .body("{}")
-            .send()
-            .await
-            .unwrap();
-        let initialized = client
-            .post(&endpoint)
-            .bearer_auth("john-doe-key")
-            .body(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#)
-            .send()
-            .await
-            .unwrap();
-        let session = initialized.headers()["mcp-session-id"].to_str().unwrap().to_owned();
-        let initialize: Value = initialized.json().await.unwrap();
 
-        let call = |body: &'static str| {
-            client
-                .post(&endpoint)
-                .bearer_auth("john-doe-key")
-                .header("mcp-session-id", &session)
-                .header("mcp-protocol-version", "2025-06-18")
-                .body(body)
-                .send()
-        };
+        let call = |body: &'static str| client.post(&endpoint).bearer_auth("john-doe-key").body(body).send();
         let listed: Value = call(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)
             .await
             .unwrap()
@@ -102,48 +78,16 @@ async fn a_read_key_opens_a_session_reads_through_it_and_ends_it() {
             .json()
             .await
             .unwrap();
-        let old_version = client
-            .post(&endpoint)
-            .bearer_auth("john-doe-key")
-            .header("mcp-session-id", &session)
-            .header("mcp-protocol-version", "2023-01-01")
-            .body(r#"{"jsonrpc":"2.0","id":4,"method":"ping"}"#)
-            .send()
-            .await
-            .unwrap();
-        let old_version = (old_version.status().as_u16(), old_version.json::<Value>().await.unwrap());
-        let mut ended = Vec::new();
-        for _ in 0..2 {
-            let response = client
-                .delete(&endpoint)
-                .bearer_auth("john-doe-key")
-                .header("mcp-session-id", &session)
-                .send()
-                .await
-                .unwrap();
-            ended.push((response.status().as_u16(), response.text().await.unwrap()));
-        }
-        let metadata: Value = client
-            .get(served.public_url("/.well-known/oauth-protected-resource/roadmap/mcp"))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
 
         let tools: Vec<&str> =
             listed["result"]["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap()).collect();
-        let challenge = "Bearer resource_metadata=\"https://api.windmill.works/.well-known/oauth-protected-resource/roadmap/mcp\"";
         let mut refusals = Vec::new();
-        for refused in [anonymous, session_bearer, session_cookie] {
-            let status = refused.status().as_u16();
-            let challenge = refused.headers()["www-authenticate"].to_str().unwrap().to_owned();
-            refusals.push((status, challenge, refused.json::<Value>().await.unwrap()));
+        for refused in [anonymous, session_bearer] {
+            refusals.push((refused.status().as_u16(), refused.json::<Value>().await.unwrap()));
         }
         let unadmitted = |message: &str| {
             let body = json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32001, "message": message}});
-            (401, challenge.to_owned(), body)
+            (401, body)
         };
         let resource_uris: Vec<&str> =
             resources["result"]["resources"].as_array().unwrap().iter().map(|resource| resource["uri"].as_str().unwrap()).collect();
@@ -152,10 +96,8 @@ async fn a_read_key_opens_a_session_reads_through_it_and_ends_it() {
             [
                 unadmitted("authorization required: send a personal MCP key or an OAuth token as an Authorization bearer"),
                 unadmitted("a session signs in to the app, not to MCP: send a personal MCP key or an OAuth token"),
-                unadmitted("MCP reads no cookie: send a personal MCP key or an OAuth token as an Authorization bearer"),
             ]
         );
-        assert_eq!(initialize["result"]["protocolVersion"], "2025-06-18");
         assert_eq!(
             tools,
             [
@@ -179,38 +121,7 @@ async fn a_read_key_opens_a_session_reads_through_it_and_ends_it() {
             })
         );
         assert_eq!(trees["result"]["structuredContent"], json!({"trees": []}));
-        assert_eq!(resource_uris, ["windmill://quickstart"]);
-        assert_eq!(
-            old_version,
-            (
-                400,
-                json!({
-                    "jsonrpc": "2.0",
-                    "id": null,
-                    "error": {
-                        "code": -32600,
-                        "message": "MCP-Protocol-Version \"2023-01-01\" is not one this server speaks: 2025-06-18, 2025-03-26, \
-                                    2024-11-05",
-                    },
-                })
-            )
-        );
-        assert_eq!(
-            ended,
-            [
-                (204, String::new()),
-                (404, r#"{"error":{"code":-32001,"message":"unknown or expired session"},"id":null,"jsonrpc":"2.0"}"#.to_owned()),
-            ]
-        );
-        assert_eq!(
-            metadata,
-            json!({
-                "resource": "https://api.windmill.works/roadmap/mcp",
-                "authorization_servers": ["https://api.windmill.works"],
-                "bearer_methods_supported": ["header"],
-                "scopes_supported": ["roadmap:read", "roadmap:write", "roadmap:delete"],
-            })
-        );
+        assert_eq!(resource_uris, ["windmill://roadmap/quickstart"]);
 
         served.stop().await.unwrap();
     })
@@ -263,16 +174,8 @@ async fn a_write_key_edits_a_roadmap_through_the_tools_and_reads_it_back_whole()
             })
             .await;
 
-        let endpoint = served.public_url("/roadmap/mcp");
+        let endpoint = served.internal_url("/mcp");
         let client = reqwest::Client::new();
-        let initialized = client
-            .post(&endpoint)
-            .bearer_auth("john-doe-key")
-            .body(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#)
-            .send()
-            .await
-            .unwrap();
-        let session = initialized.headers()["mcp-session-id"].to_str().unwrap().to_owned();
         let call = async |id: u64, name: &str, arguments: Value| -> Value {
             let body = json!({
                 "jsonrpc": "2.0",
@@ -283,8 +186,6 @@ async fn a_write_key_edits_a_roadmap_through_the_tools_and_reads_it_back_whole()
             client
                 .post(&endpoint)
                 .bearer_auth("john-doe-key")
-                .header("mcp-session-id", &session)
-                .header("mcp-protocol-version", "2025-06-18")
                 .json(&body)
                 .send()
                 .await
@@ -528,16 +429,8 @@ async fn a_write_key_makes_files_branches_and_deletes_a_roadmap_through_the_tool
         let clock = Arc::new(MemoryClock::new(EpochMs::new(1_800_000_000_000).unwrap()));
         let served = Served::serve(&Served::config_with_platform(database_url, &platform_url), clock).await;
 
-        let endpoint = served.public_url("/roadmap/mcp");
+        let endpoint = served.internal_url("/mcp");
         let client = reqwest::Client::new();
-        let initialized = client
-            .post(&endpoint)
-            .bearer_auth("john-doe-key")
-            .body(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#)
-            .send()
-            .await
-            .unwrap();
-        let session = initialized.headers()["mcp-session-id"].to_str().unwrap().to_owned();
         let call = async |id: u64, name: &str, arguments: Value| -> Value {
             let body = json!({
                 "jsonrpc": "2.0",
@@ -548,8 +441,6 @@ async fn a_write_key_makes_files_branches_and_deletes_a_roadmap_through_the_tool
             let answer: Value = client
                 .post(&endpoint)
                 .bearer_auth("john-doe-key")
-                .header("mcp-session-id", &session)
-                .header("mcp-protocol-version", "2025-06-18")
                 .json(&body)
                 .send()
                 .await
@@ -763,16 +654,8 @@ async fn the_longest_imports_land_and_are_read_a_page_at_a_time_and_one_past_the
             .await;
         let pushed: Vec<&Value> = pushed.iter().map(|result| &result["s"]).collect();
 
-        let endpoint = served.public_url("/roadmap/mcp");
+        let endpoint = served.internal_url("/mcp");
         let client = reqwest::Client::new();
-        let initialized = client
-            .post(&endpoint)
-            .bearer_auth("john-doe-key")
-            .body(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#)
-            .send()
-            .await
-            .unwrap();
-        let session = initialized.headers()["mcp-session-id"].to_str().unwrap().to_owned();
         // Each call is sent as the longest body the door takes: spaces fill what its JSON leaves.
         let call = async |id: u64, name: &str, arguments: Value| -> (u16, Value) {
             let body = json!({
@@ -786,8 +669,6 @@ async fn the_longest_imports_land_and_are_read_a_page_at_a_time_and_one_past_the
             let answered = client
                 .post(&endpoint)
                 .bearer_auth("john-doe-key")
-                .header("mcp-session-id", &session)
-                .header("mcp-protocol-version", "2025-06-18")
                 .body(sent)
                 .send()
                 .await
@@ -904,7 +785,10 @@ async fn an_account_s_agents_have_four_messages_that_never_end_and_its_pushes_an
                     }
                 }),
             )
-            .route("/internal/sessions/{sid}/replicas/roadmap", put(async || StatusCode::NO_CONTENT));
+            .route(
+                "/internal/sessions/{sid}/replicas/roadmap",
+                put(async || StatusCode::NO_CONTENT),
+            );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let platform_url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, platform).await });
@@ -917,9 +801,9 @@ async fn an_account_s_agents_have_four_messages_that_never_end_and_its_pushes_an
         let client = reqwest::Client::new();
         let small_call = async |name: &str| {
             let answered = client
-                .post(served.public_url("/roadmap/mcp"))
+                .post(served.internal_url("/mcp"))
                 .bearer_auth(format!("{name}-key"))
-                .body(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#)
+                .body(r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#)
                 .send()
                 .await
                 .unwrap();
@@ -930,9 +814,9 @@ async fn an_account_s_agents_have_four_messages_that_never_end_and_its_pushes_an
 
         let mut stalled = Vec::new();
         for _ in 0..4 {
-            let mut post = TcpStream::connect(served.public_address()).await.unwrap();
+            let mut post = TcpStream::connect(served.internal_address()).await.unwrap();
             let head = format!(
-                "POST /roadmap/mcp HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer ann-key\r\n\
+                "POST /mcp HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer ann-key\r\n\
                  Content-Length: {longest}\r\n\r\n"
             );
             post.write_all(head.as_bytes()).await.unwrap();
@@ -940,7 +824,7 @@ async fn an_account_s_agents_have_four_messages_that_never_end_and_its_pushes_an
             stalled.push(post);
         }
 
-        // What is written is not yet read: her next call is asked, slower than the limiter, until it is refused.
+        // What is written is not yet read: her next call is asked until it is refused.
         let refusing = async {
             while small_call("ann").await != 503 {
                 sleep(Duration::from_millis(250)).await;
@@ -951,8 +835,16 @@ async fn an_account_s_agents_have_four_messages_that_never_end_and_its_pushes_an
 
         let mut landed = Vec::new();
         for (account, replica, tree) in [
-            ("ann", "rp_00000000000000000000000000000001", "t_0000000000000001"),
-            ("carl", "rp_00000000000000000000000000000002", "t_0000000000000002"),
+            (
+                "ann",
+                "rp_00000000000000000000000000000001",
+                "t_0000000000000001",
+            ),
+            (
+                "carl",
+                "rp_00000000000000000000000000000002",
+                "t_0000000000000002",
+            ),
         ] {
             let pushed = served
                 .push(Push {

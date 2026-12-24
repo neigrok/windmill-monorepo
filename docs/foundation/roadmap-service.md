@@ -80,8 +80,7 @@ The owner ruled on 2026-12-12:
 
 - **Folders** are in from the first landing (§5.5), per the rulings on node `rule-how-folders-work`
   (tree `t_ddf7bb59673e8e4c`) and the approved Figma flow.
-- **The MCP gaps are fixed from the start** (§7.1): protocol version negotiation, an authorised
-  session `DELETE`, and output schemas on every tool.
+- **The MCP gaps are fixed from the start** (§7.1): protocol version negotiation and output schemas on every tool.
 - **Retention runs**, through the library's sweeps (sync-server.md §9.3).
 - **Hello names its registry**, `roadmap` (engine.md §2.4).
 
@@ -384,39 +383,22 @@ and a fork's death does not carry its meta.
 
 ### §7.1 Protocol
 
-- **Transport.** Streamable HTTP at `/roadmap/mcp`, with JSON-RPC 2.0.
-- **Version negotiation.** `initialize` agrees a protocol version: the client's when the service
-  supports it, else the newest the service supports; a `protocolVersion` that is not a string is refused
-  `-32602`, as C++ refuses it. Requests of every method carry `MCP-Protocol-Version` and are refused `400`
-  on an unsupported version, and a version or session header that is empty or not visible ASCII is refused
-  `400`, never read as absent. The supported versions are one enum, pinned by a test. On a session the
-  header names the version that session agreed, or is absent: another supported version is refused `400`,
-  "MCP-Protocol-Version 2025-06-18 is not this session's: it agreed 2025-03-26", on `POST` and `DELETE`.
-- **Messages.** A notification or a client's own JSON-RPC response answers `202`. Valid JSON that is not an
-  object or an array answers `-32600`, not a parse error. A session negotiated at `2025-03-26` takes
-  batches, as that version requires: each element in order, one array of answers, `202` where none asks
-  for one, and an `initialize` inside answered `-32600`; under any other version a batch answers `-32600`
-  "batches are not supported". A batch holds at most 4 messages (`Endpoint::MAX_BATCH`): a longer one is
-  refused `400` whole, before any message runs, `-32600` "a batch holds at most 4 messages, got 5", so
-  one POST costs at most 4 reads, which with the layer's 25 a second per address keeps the door pool's
-  load bounded. An `initialize` sent as a notification is refused `400` and opens nothing; inside a batch
-  it is refused by the same `-32600` error as that batch's element, with a null id, since it names no id to
-  answer and JSON-RPC answers an invalid element of a batch in place while the rest run.
-- **Sessions.** A session id is issued at `initialize` and bound to the principal, the credential that
-  opened it, and keeps its negotiated version. A credential holds at most 100 sessions: past that its own
-  idlest session goes, never another's, and past 10 000 in all, the idlest of all; each eviction is
-  O(log n) through idle-ordered indexes. `DELETE` ends a session only with that principal's credential:
-  another principal's answers `404`, one without `Mcp-Session-Id` answers `400`, and an absent
-  credential answers `401`.
-- **Origins.** A browser origin the policy refuses answers `403` with C++'s JSON-RPC body,
-  `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"origin not allowed"}}`.
-- **Departures kept.** Each tool has its `roadmap_` name alone: C++'s unprefixed aliases are dropped.
-  `serverInfo.name` is `windmill-roadmap`, since this endpoint serves roadmap alone, where C++'s
-  `windmill` names the combined server. `DELETE` answers `204` where C++ answers `200`.
+Agents connect to `https://windmill.works/mcp`, which [agents-gateway.md](agents-gateway.md) designs. Behind it this
+service answers at `/mcp` of its internal listener. What belongs to a client's own connection is the gateway's: the
+origins, the version its header names, the limit on an address, and where a token comes from.
+
+- **Messages.** One JSON-RPC 2.0 message a request, by `POST`. A notification or a client's own JSON-RPC response answers
+  `202`. Valid JSON that is no object answers `-32600`, not a parse error, and a batch the same, "batches are not
+  supported". `GET` and `DELETE` answer `405`.
+- **No sessions.** Every request is judged by its own bearer, and nothing is kept between two of them.
+- **Version negotiation.** `initialize` agrees a protocol version: the client's when the service supports it, else the
+  newest the service supports; a `protocolVersion` that is not a string is refused `-32602`, as C++ refuses it. The
+  supported versions are one enum, pinned by a test.
+- **A caller with no grant on roadmap** is told of no tool, no resource and no instructions.
+- **Names.** Each tool has its `roadmap_` name alone: C++'s unprefixed aliases are dropped. `serverInfo.name` is
+  `windmill-roadmap`; the gateway answers `windmill` for the whole.
 - **Tools.** Every tool declares an input schema and an output schema, answers `structuredContent`, and
   carries annotations: read-only, destructive, idempotent.
-- **Discovery.** `/.well-known/oauth-protected-resource/roadmap/mcp` names the C++ backend as the
-  authorization server.
 
 ### §7.2 Tools
 
@@ -523,7 +505,7 @@ whose holder C++ reads in a separate snapshot today.
 Today's MCP contract is data: `packages/api-contract/roadmap/mcp/transcript.jsonl` holds the world a session
 starts from and one line per call, with its arguments and the whole result the server answers. The C++ server
 replays it (`WireCorpusTest`), and the Rust service replays it whole, byte for byte, through its own endpoint, edits
-and reads (`tests/api/public/mcp_transcript`). C++ still serves the contract, so the transcript does not change until
+and reads (`tests/api/internal/mcp_transcript`). C++ still serves the contract, so the transcript does not change until
 the cut-over. Where this design changes an answer (output schemas, a refusal's public name, a dry run under a
 `requestId`), the service's answer is a line of `service-answers.jsonl` beside it, naming the change by the id the
 contract's README gives it, and the review reads that line. A difference that no line names fails the replay, and so
@@ -540,8 +522,7 @@ so it needs no database, and every plain `cargo test` runs it.
 
 `/roadmap/v1/sync/hello`, `push`, `pull` and `live`, served by `sync_http`, so a client's transport
 base is `/roadmap`. Caddy sends the service only its own paths, ahead of the backend:
-- `/roadmap/v1/*` and `/roadmap/mcp`;
-- `/.well-known/oauth-protected-resource/roadmap/mcp`;
+- `/roadmap/v1/*`;
 - `/v1/trees/*`, `/v1/gallery`, `/t/*`, `/gallery` and `/og/*`.
 
 The web's landing page at `/roadmap/` stays with the static site. Caddy forwards `Cookie` and
@@ -555,7 +536,7 @@ The web's landing page at `/roadmap/` stays with the static site. Caddy forwards
   holds 9: its two pools, and the session that holds its claim on the store (sync-server.md §9.2), which
   no pool lends since the claim lives as long as that session. That is 54 of 97, and 67 with gym's 7 and journal's 6.
 - **What they may hold:** 256 MiB (`ROADMAP_DOORS_HELD_MIB`), set by the container's memory, in two rooms.
-  - **The agents' room** is a quarter: the bodies of `/roadmap/mcp` and its answers until they are read (§7.3), one
+  - **The agents' room** is a quarter: the bodies of `/mcp` and its answers until they are read (§7.3), one
     account's at most 4 and half of it. The exchanges of its calls are counted apart, 4 at once too. So agents can shut out other agents, and never a phone,
     their own account's included.
   - **The doors' room** is the rest: the sync doors' bodies and answers and the REST fork's bodies (§8.3). Three
@@ -597,12 +578,6 @@ backend's does today:
   `Access-Control-Allow-Origin` and `Access-Control-Allow-Credentials: true`. A preflight answers `204` with
   the methods `GET, PUT, PATCH, POST, DELETE, OPTIONS`, the headers `content-type, authorization, sync-schema,
   x-windmill-installation` and a max age of 600 s.
-- **MCP's own CORS:** `/roadmap/mcp` keeps a policy of its own, as the C++ backend's MCP does
-  (`backend/platform/infra/main.cpp`). To an origin `WINDMILL_MCP_ALLOWED_ORIGINS` lists, or to any where it
-  lists `*`, it answers `Access-Control-Allow-Origin` (`*` or that origin), `Access-Control-Expose-Headers:
-  Mcp-Session-Id` and `Vary: Origin`, never `Access-Control-Allow-Credentials`: its credentials are tokens,
-  not cookies. It answers its own preflight. The layer's own answer there, a `429`, wears this policy too, and the
-  layer counts none of its preflights.
 
 ### §8.2 Credentials
 
@@ -611,14 +586,12 @@ Bearer`, with its rules on how many a request may send and which combinations an
 backend owns sessions, so the service resolves each token through it:
 - **Resolution.** The service asks `POST /internal/credentials/resolve` on the C++ internal listener about
   each token, naming who asks (the wire is §8.5's): `app` for the sync doors and the REST routes, `mcp` for
-  `/roadmap/mcp`.
-  - A session token resolves for either audience. The resolve door answers it, but `/roadmap/mcp` admits
-    only a credential that carries grants: it reads the `Authorization: Bearer` header alone, never the
-    cookie, and answers a session, or a request with only a cookie, `401` with `resource_metadata`, as it
-    answers an absent credential. Each `401` says what was sent: no `Authorization`, one sent twice or not
-    as `Bearer <token>`, a cookie it does not read, a session, or a token it does not know. A cookie it read would let any page call MCP as its visitor, since a simple
-    form POST carries a Lax cookie.
-  - A personal MCP key, or an OAuth access token bound to `/roadmap/mcp`, resolves for `mcp` alone and is
+  `/mcp`.
+  - A session token resolves for either audience. The resolve door answers it, but `/mcp` admits only a
+    credential that carries grants: it reads the `Authorization: Bearer` header alone, never a cookie, and
+    answers a session `401`, as it answers an absent credential. Each `401` says what was sent: no
+    `Authorization`, one sent twice or not as `Bearer <token>`, a session, or a token it does not know.
+  - A personal MCP key, or an OAuth access token bound to `/mcp`, resolves for `mcp` alone and is
     unknown to `app`. So an MCP credential never opens a sync session (engine.md §9.1).
   - The answer names the credential's kind, its id, its account, its grants where the kind carries them, and
     its expiry where it has one.
@@ -670,7 +643,7 @@ no bearer) answer `401` saying so. Every refusal answers `{"error": "<a sentence
 `not-a-root` with the root and the `parent` it hangs from, and a limit outside its range is refused (`bad-limit`),
 never clamped.
 
-The fork alone takes a body, up to 2 MiB, read as `/roadmap/mcp` reads its own (§7.3): the credential is judged first,
+The fork alone takes a body, up to 2 MiB, read as `/mcp` reads its own (§7.3): the credential is judged first,
 and the body is counted in the caller's share of the doors' allowance until it is parsed. A longer one is `413`
 `bad-body`, one broken off `400` `bad-body`, and one there is no room for, or that the stop meets, `503` `busy`.
 
@@ -762,7 +735,7 @@ The roadmap service calls these doors on the C++ backend:
   {"token": "<the token as the request carried it>", "audience": "app"}
   ```
 
-  `audience` is `app` for the sync doors and the REST routes, `mcp` for `/roadmap/mcp`.
+  `audience` is `app` for the sync doors and the REST routes, `mcp` for `/mcp`.
 - **Answers.** `200` with one JSON object, whose `kind` names what the token is:
 
   | `kind` | Fields | Answered to |
@@ -1163,7 +1136,7 @@ sign-in, OAuth, agent keys, events, mail), and the clients of §10. `main` serve
    host, so it runs from the branch, before the release: no device ever meets an empty service.
 3. **Release.** Merge the branch: the backend, the services, their routes and the web go out, then the iPhone build. The
    deploy gives each database's role its password, and the services start on what was copied. Agents connect again, at
-   `/roadmap/mcp` and `/gym/mcp`.
+   `/roadmap/mcp` and `/gym/mcp`, which R-7 has since closed.
 4. **Check.** The owner opens roadmaps, workouts and pages on web and iPhone.
 5. **After.** The old tables are dropped once the copy has been checked, and with them `windmill_roadmap_unused`, the
    database roadmap's service held before the copy. The copy makes no dump; one taken that day as a backup goes after a
@@ -1208,6 +1181,7 @@ sign-in, OAuth, agent keys, events, mail), and the clients of §10. `main` serve
   its own.
 - **R-6 One switch for all three products,** with a downtime, and no old app served (the owner, 2026-12-23). It replaces the
   switch of roadmap alone.
-- **R-7 An MCP endpoint for each service** until a gateway presents them as one server: `/roadmap/mcp` and `/gym/mcp`.
+- **R-7 One MCP address for every product** (the owner, 2026-12-24): the gateway of [agents-gateway.md](agents-gateway.md)
+  in front of each service's own endpoint. `/roadmap/mcp` and `/gym/mcp` stood from the switch until it.
 - **R-8 Data by copy, ids kept.** The copy keeps every id and every row's seq, so a C++ digest proves
   the rebuild before anything is written.

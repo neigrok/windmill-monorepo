@@ -1954,7 +1954,6 @@ dependencies = [
 name = "service_mcp"
 version = "0.0.0"
 dependencies = [
- "getrandom 0.3.4",
  "serde",
  "serde_json",
  "sync_core",

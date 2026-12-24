@@ -11,7 +11,7 @@ engine tree (`t_b367a955fc55bdce`) and those around it.
 
 **Scope:** `services/gym` is a Rust service that owns everything gym keeps on a server:
 - the scope `acct:<A>/gym` and its sync, through the sync-server library ([sync-server.md](sync-server.md));
-- the MCP endpoint `/gym/mcp`;
+- the 24 tools an agent calls, behind the one address of [agents-gateway.md](agents-gateway.md);
 - the share links, and the history a shared log shows;
 - the closing of a workout nobody finished.
 
@@ -75,7 +75,7 @@ saying so.
 ## §3 The switch
 
 Gym moves with roadmap and journal in one downtime: [roadmap-service.md](roadmap-service.md) §10 and §11. It gets addresses
-of its own, shaped like roadmap's: `/gym/v1/sync`, `/gym/v1/…` and `/gym/mcp`. `/v1/sync`, `/v1/gym` and `/mcp` go with the C++
+of its own, shaped like roadmap's: `/gym/v1/sync` and `/gym/v1/…`. `/v1/sync`, `/v1/gym` and `/mcp` go with the C++
 engine. Every app keeps gym in a store of its own, which starts empty.
 
 ## §4 Structure
@@ -103,7 +103,7 @@ Three crates of `packages/service` are shared and not written twice
 - **The service shell** (`service_shell`): credentials and their cache, revocation, the internal doors, CORS, settings, the
   start and the stop.
 - **What any process has** (`service_process`): its variables, telemetry and the limit on an address.
-- **The MCP protocol** (`service_mcp`): sessions, versions, batches, wire form and gate. It asks a `Tools` trait for the
+- **The MCP protocol** (`service_mcp`): messages, versions, wire form and gate. It asks a `Tools` trait for the
   catalogue and the calls.
 
 ## §5 Domain (`domain`)
@@ -270,8 +270,8 @@ keeps its workout's id in `result`, which a replay compares, and a start and a n
 
 ## §7 MCP (`mcp`)
 
-- **Address.** `/gym/mcp`, with its protected-resource document as roadmap's has. Agents connect again after the switch;
-  personal keys stay valid.
+- **Address.** `/mcp` of the internal listener, as roadmap's (roadmap-service.md §7.1), behind the one address agents
+  connect to. Personal keys stay valid.
 - **Tools.** The 24 that MCP lists today, under their `gym_` names, from `catalog-3.json`: names, descriptions,
   inputs and levels are the file's. `propose_workout_change` stays Coach's own and is not listed.
 - **A key the schema does not declare is refused.** So are the ones `list_routines` answers with and no write takes: a

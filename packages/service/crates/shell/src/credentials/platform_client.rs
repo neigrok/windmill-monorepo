@@ -97,7 +97,7 @@ mod tests {
             ]);
             let config = PlatformConfig::new(garden, &Variables::new(variables)).unwrap();
             let platform = Arc::new(PlatformClient::new(&config).unwrap());
-            let credentials = PlatformCredentials::new(garden, Arc::clone(&platform));
+            let credentials = PlatformCredentials::new(Arc::clone(&platform));
             let replicas = PlatformSessionReplicas::new(garden, platform);
 
             let token = SessionToken::new("john-web");

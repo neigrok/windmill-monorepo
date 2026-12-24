@@ -1,10 +1,10 @@
 use std::env;
 use std::fs;
 
-use crate::public::mcp_transcript::records::{
+use crate::internal::mcp_transcript::records::{
     IntendedChanges, Regenerated, ServiceAnswers, Transcript,
 };
-use crate::public::mcp_transcript::world::World;
+use crate::internal::mcp_transcript::world::World;
 
 // WM_REGEN_SERVICE_ANSWERS=1 writes the service's answers over their lines, and that run fails on purpose.
 #[tokio::test]

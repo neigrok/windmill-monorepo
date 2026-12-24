@@ -230,7 +230,7 @@ pub enum PlatformError {
     Unavailable(StatusCode),
     Refused(StatusCode),
     Misshapen,
-    Foreign { kind: McpKind, product: Product },
+    Foreign(McpKind),
 }
 
 impl PlatformError {
@@ -259,15 +259,14 @@ impl fmt::Display for PlatformError {
                 write!(formatter, "{door} answered {}", status.as_u16())
             }
             Self::Misshapen => write!(formatter, "{door} answered a body that is no resolution"),
-            Self::Foreign { kind, product } => {
+            Self::Foreign(kind) => {
                 let kind = match kind {
                     McpKind::Key => "an MCP key",
                     McpKind::OAuthToken => "an OAuth token",
                 };
                 write!(
                     formatter,
-                    "{door} answered the app's audience {kind}, which only {} takes",
-                    product.mcp_path()
+                    "{door} answered the app's audience {kind}, which only MCP takes"
                 )
             }
         }
@@ -284,9 +283,9 @@ impl From<PlatformError> for CredentialsFault {
             | PlatformError::Late
             | PlatformError::BrokenOff
             | PlatformError::Unavailable(_) => Self::Transient(report),
-            PlatformError::Refused(_)
-            | PlatformError::Misshapen
-            | PlatformError::Foreign { .. } => Self::Fault(report),
+            PlatformError::Refused(_) | PlatformError::Misshapen | PlatformError::Foreign(_) => {
+                Self::Fault(report)
+            }
         }
     }
 }

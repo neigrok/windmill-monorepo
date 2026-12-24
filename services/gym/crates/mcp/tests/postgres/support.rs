@@ -21,8 +21,7 @@ use domain::time::EpochMillis;
 use mcp::catalogue::{Contract, Tool};
 use mcp::gym_tools::GymTools;
 use serde_json::{Value, json};
-use service_mcp::sessions::{CredentialKey, Holder};
-use service_mcp::tools::{AgentName, Caller, Catalogue, ToolRefusal, Tools};
+use service_mcp::tools::{AgentName, Caller, Catalogue, CredentialKey, ToolRefusal, Tools};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{Connection, Executor, PgConnection};
 use storage::frozen_workouts::PgFrozenWorkouts;
@@ -161,9 +160,9 @@ impl<'c> AgentGym<'c> {
     // The answer to a call as its client reads it, once it is held to the schema the tool declares for it.
     pub async fn call(&self, name: &str, arguments: Value) -> Result<Value, ToolRefusal> {
         let account = sync_core::id::AccountId::new("john").unwrap();
-        let holder = Holder::new(account, CredentialKey::new("connection-1"));
+        let credential = CredentialKey::new("connection-1");
         let grants = self.catalogue.grants().iter().map(|grant| (*grant).to_owned()).collect();
-        let caller = Caller::new(holder, AgentName::new("Big laptop"), grants);
+        let caller = Caller::new(account, credential, AgentName::new("Big laptop"), grants);
 
         let declared = self.catalogue.tool(name).unwrap();
         let admitted = declared.admit(&caller, &arguments)?;

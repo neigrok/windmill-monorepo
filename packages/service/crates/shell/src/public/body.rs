@@ -73,7 +73,12 @@ impl BodyReader {
             return;
         };
 
-        let discarded = async {
+        self.drain(body).await;
+    }
+
+    // The same with no share, for a listener that only the services beside this one reach.
+    pub async fn drain(&self, body: &mut BodyDataStream) {
+        let drained = async {
             let mut left = Self::DISCARD_BYTES;
             while left > 0 {
                 let Some(Ok(data)) = body.next().await else {
@@ -84,7 +89,7 @@ impl BodyReader {
         };
         tokio::select! {
             biased;
-            () = discarded => {}
+            () = drained => {}
             () = sleep(Self::DISCARD) => {}
             () = self.engine.closed() => {}
         }

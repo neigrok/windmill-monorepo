@@ -25,8 +25,7 @@ service_shell -> sync_http'
 
 # Crates outside both packages that service_mcp, the protocol alone, and service_process, what any process of ours has
 # around it, may depend on. Each addition is a reviewed decision. service_shell, which joins them all, has no such list.
-OUTSIDE_ALLOWED_EDGES='service_mcp -> getrandom
-service_mcp -> serde
+OUTSIDE_ALLOWED_EDGES='service_mcp -> serde
 service_mcp -> serde_json
 service_mcp -> tracing
 service_process -> axum

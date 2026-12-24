@@ -72,13 +72,9 @@ pub fn deployment(product: Product, database_url: &str, platform_url: &str) -> V
         ("INTERNAL_SECRET", "Big internal secret"),
     ];
     let own = own.map(|(named, value)| (product.variable(named).into(), value.into()));
-    let shared = [
-        ("WINDMILL_APP_URL", "https://windmill.works"),
-        ("WINDMILL_API_URL", "https://api.windmill.works"),
-    ];
-    let shared = shared.map(|(name, value)| (name.into(), value.into()));
+    let app = ("WINDMILL_APP_URL".into(), "https://windmill.works".into());
 
-    Variables::new(BTreeMap::from_iter(own.into_iter().chain(shared)))
+    Variables::new(BTreeMap::from_iter(own.into_iter().chain([app])))
 }
 
 // A product's service as its binary runs it.
