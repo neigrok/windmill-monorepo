@@ -1,11 +1,14 @@
 #include "platform/domain/McpResource.h"
 
 #include "platform/domain/OAuth.h"
-#include "platform/domain/ToolScope.h"
 
 #include <utility>
 
 namespace wm {
+
+GrantedScope::GrantedScope(const std::vector<std::string>& words) {
+  for (const std::string& word : words) words_ += (words_.empty() ? "" : " ") + word;
+}
 
 McpResource::McpResource(std::string uri, std::set<ProductService> products)
     : uri_(std::move(uri)), products_(std::move(products)) {}
@@ -21,12 +24,19 @@ std::vector<std::string> McpResource::scopes() const {
   return scopes;
 }
 
-std::string McpResource::grantedScope(const std::string& asked) const {
-  if (!scopeWords(asked).empty()) return asked;
+GrantedScope McpResource::everyScope() const { return GrantedScope{scopes()}; }
 
-  std::string everyScope;
-  for (const std::string& scope : scopes()) everyScope += (everyScope.empty() ? "" : " ") + scope;
-  return everyScope;
+std::optional<GrantedScope> McpResource::grantedScope(const std::string& asked) const {
+  if (scopeWords(asked).empty()) return everyScope();
+  return writtenScope(parseToolScope(asked));
+}
+
+std::optional<GrantedScope> McpResource::writtenScope(const ToolScope& scope) const {
+  std::vector<std::string> words;
+  for (const ProductService product : products_)
+    for (const std::string& word : scope.grantsFor(productServiceName(product))) words.push_back(word);
+  if (words.empty()) return std::nullopt;
+  return GrantedScope{words};
 }
 
 }

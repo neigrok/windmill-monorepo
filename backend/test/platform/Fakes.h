@@ -614,14 +614,22 @@ struct FakeOAuthRepository : OAuthRepository {
     return true;
   }
   // The account's close and OAuth generation are the Postgres store's to fence (PgOAuthRepositoryTest).
-  std::optional<AccessToken> findAccessToken(const std::string& digest) override {
+  std::optional<ActingToken> findAccessToken(const std::string& digest) override {
     auto token = access.find(digest);
     if (token == access.end()) return std::nullopt;
-    const auto client = clients.find(token->second.clientId);
+    return acting(token->second);
+  }
+  std::optional<ActingToken> findRefreshToken(const std::string& digest) override {
+    auto refresh = refreshes.find(digest);
+    if (refresh == refreshes.end()) return std::nullopt;
+    return acting(refresh->second.grant);
+  }
+  std::optional<ActingToken> acting(const StoredToken& token) {
+    const auto client = clients.find(token.clientId);
     const std::string clientName = client == clients.end() ? "" : client->second.name;
-    auto grant = grants.find({token->second.user.str(), token->second.clientId});
-    if (grant == grants.end()) return AccessToken{token->second, clientName, std::nullopt};
-    return AccessToken{token->second, clientName, grant->second.id};
+    const auto grant = grants.find({token.user.str(), token.clientId});
+    if (grant == grants.end()) return std::nullopt;
+    return ActingToken{token, clientName, StandingGrant{grant->second.id, grant->second.scope}};
   }
   // `rejectToken` plays an account whose generation moved on: nothing rotates. Whether the token's grant is revoked is
   // the Postgres store's to hold against a refresh (PgOwedCallsTest).
@@ -640,6 +648,7 @@ struct FakeOAuthRepository : OAuthRepository {
     if (spent.clientId != clientId) return RefreshRotation{RefreshOutcome::foreignClient, spent, now};
 
     StoredToken minted = spent;
+    minted.scope = pair.scope;
     minted.expiresAt = pair.accessExpiresAt;
     access[pair.accessDigest] = minted;
     refreshes[pair.refreshDigest] = Refresh{minted, pair.refreshExpiresAt, pair.accessDigest, 0, false};

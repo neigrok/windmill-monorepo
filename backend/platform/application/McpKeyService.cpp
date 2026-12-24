@@ -25,7 +25,7 @@ McpKeyService::McpKeyService(McpKeyRepository& repo, TokenGenerator& tokens, Clo
 std::optional<MintedKey> McpKeyService::mint(const UserId& user, const std::string& sessionDigest, const std::string& name) {
   const long long now = static_cast<long long>(clock_.nowMs());
   const std::string keyName = storedName(name);
-  const std::string scope = mcp_.grantedScope("");
+  const std::string scope = mcp_.everyScope().words();
   const MintedToken minted = tokens_.mint();
   const std::optional<std::string> id = repo_.insert(minted.digest, user, keyName, scope, now, sessionDigest);
   if (!id) return std::nullopt;

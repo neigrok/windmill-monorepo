@@ -799,8 +799,11 @@ The server revalidates the redirect and owns codes, PKCE and tokens. The screen 
 code exchange. A token is bound to the one MCP resource there is, `<WINDMILL_API_URL>/mcp`
 ([agents-gateway.md](../docs/foundation/agents-gateway.md) D-8). A request may name that URI, its bare origin or nothing:
 `/oauth/authorize`, `/v1/oauth/decision` and `/oauth/token` refuse any other `resource` with `invalid_target` (RFC 8707 §2).
-A scope is stored by name: a request that names none is granted every product and level of that day, written out. What a
-credential grants is in [AUTHZ.md](AUTHZ.md).
+Of the `scope` a request names, it is granted the words that are scopes of that day, and one that names none is granted every
+one of them, written out; the token's answer says which. Where nothing named is a scope, `/oauth/authorize` sends the client
+`invalid_scope` (RFC 6749 §4.1.2.1) before anybody is asked, and `/v1/oauth/decision` refuses it the same. A refresh token
+that would open nothing, bound to another resource or sharing no scope with its grant, is refused with `invalid_grant`, so the
+client signs in again. What a credential grants is in [AUTHZ.md](AUTHZ.md).
 
 ## The Resend templates
 

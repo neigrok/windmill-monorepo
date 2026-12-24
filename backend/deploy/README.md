@@ -242,7 +242,9 @@ must be public.
   rolled back to, it exits at start and restarts in a loop, and `/v1/calls/*` answers 502; dispatch
   with that commit or a newer one ([services/ai/RUNBOOK.md](../../services/ai/RUNBOOK.md)). Only the images go back: the run renders `.env` and ships `docker-compose.yml`, the Caddyfile and
   `deploy-production.sh` from the branch it is dispatched on (`main` only), and `migrate` applies the
-  selected image's own `db/schema.sql`. Nothing refuses a commit too old for those files. One whose
+  selected image's own `db/schema.sql`. On a schema whose step `scopes_written_out` has run, a server from
+  before that step answers 500 to a personal key being made and to a connection that names no scope, and stores
+  neither, while a connection that names one works. Nothing refuses a commit too old for those files. One whose
   server still held roadmap, gym and journal goes back to no product: Caddy sends the server none of their paths, and its
   `migrate` makes their old tables again.
 - **Migrations**: `db/schema.sql` is idempotent and re-applied on every deploy by the `migrate`

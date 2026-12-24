@@ -61,6 +61,9 @@ drogon::HttpResponsePtr redirect(const std::string& url) {
 
 // What each door says beside `invalid_target` (RFC 8707 §2).
 std::string foreignResource(const McpResource& mcp) { return "access is granted to " + mcp.uri() + " alone"; }
+
+// What each door says beside `invalid_scope` (RFC 6749 §4.1.2.1).
+std::string foreignScope(const McpResource& mcp) { return "a scope names any of " + mcp.everyScope().words(); }
 }
 
 OAuthApi::OAuthApi(std::shared_ptr<OAuthService> oauth, std::shared_ptr<AuthService> auth,
@@ -176,6 +179,11 @@ void OAuthApi::authorize(const drogon::HttpRequestPtr& req, HttpCallback&& cb) {
                 enc(foreignResource(mcp_)) + "&state=" + enc(state)));
     return;
   }
+  if (!mcp_.grantedScope(scope)) {
+    cb(redirect(headerSafe(redirectUri) + "?error=invalid_scope&error_description=" + enc(foreignScope(mcp_)) +
+                "&state=" + enc(state)));
+    return;
+  }
 
   // The decision endpoint re-validates client + redirect, so passing them through is safe.
   const std::string url = appBaseUrl_ + consentPath_ + "?client_id=" + enc(clientId) +
@@ -192,17 +200,28 @@ void OAuthApi::decision(const drogon::HttpRequestPtr& req, HttpCallback&& cb) {
     return;
   }
   std::shared_ptr<Json::Value> body = req->getJsonObject();
-  if (!body) {
-    cb(oauthError("invalid_request", "expected a JSON body", drogon::k400BadRequest));
+  if (!body || !body->isObject()) {
+    cb(oauthError("invalid_request", "expected a JSON object", drogon::k400BadRequest));
     return;
   }
+  for (const std::string field : {"client_id", "redirect_uri", "code_challenge", "resource", "scope", "state"}) {
+    const Json::Value value = body->get(field, "");
+    if (value.isString() && value.asString().find('\0') == std::string::npos) continue;
+    cb(oauthError("invalid_request", field + " must be a string with no NUL in it", drogon::k400BadRequest));
+    return;
+  }
+  const Json::Value approve = body->get("approve", false);
+  if (!approve.isBool()) {
+    cb(oauthError("invalid_request", "approve must be true or false", drogon::k400BadRequest));
+    return;
+  }
+
   const std::string clientId = body->get("client_id", "").asString();
   const std::string redirectUri = body->get("redirect_uri", "").asString();
   const std::string codeChallenge = body->get("code_challenge", "").asString();
   const std::string resource = body->get("resource", "").asString();
   const std::string scope = body->get("scope", "").asString();
   const std::string state = body->get("state", "").asString();
-  const bool approve = body->get("approve", false).asBool();
 
   if (oauth_->checkAuthorize(clientId, redirectUri, codeChallenge, "S256").error !=
       OAuthService::AuthorizeError::ok) {
@@ -213,12 +232,17 @@ void OAuthApi::decision(const drogon::HttpRequestPtr& req, HttpCallback&& cb) {
     cb(oauthError("invalid_target", foreignResource(mcp_), drogon::k400BadRequest));
     return;
   }
+  const std::optional<GrantedScope> granted = mcp_.grantedScope(scope);
+  if (!granted) {
+    cb(oauthError("invalid_scope", foreignScope(mcp_), drogon::k400BadRequest));
+    return;
+  }
 
   Json::Value out(Json::objectValue);
-  if (!approve) {
+  if (!approve.asBool()) {
     out["redirect"] = headerSafe(redirectUri) + "?error=access_denied&state=" + enc(state);
   } else {
-    const std::string code = oauth_->issueCode(clientId, redirectUri, codeChallenge, scope, caller.user->id,
+    const std::string code = oauth_->issueCode(clientId, redirectUri, codeChallenge, *granted, caller.user->id,
                                                *caller.credential.session());
     if (code.empty()) {
       cb(oauthError("login_required", "sign in to authorize", drogon::k401Unauthorized));

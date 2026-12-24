@@ -61,6 +61,15 @@ TEST(tool_scope_names_a_products_grants_in_the_order_read_write_delete) {
   CHECK_EQ(scope.grantsFor("journal"), std::vector<std::string>{});
 }
 
+TEST(tool_scope_opens_under_a_grant_what_both_name) {
+  const ToolScope token = parseToolScope("roadmap:read gym:read gym:write");
+
+  CHECK(token.under(parseToolScope("gym:read gym:delete")) == parseToolScope("gym:read"));
+  CHECK(token.under(parseToolScope("roadmap:read roadmap:write gym:read gym:write gym:delete")) == token);
+  CHECK(token.under(parseToolScope("roadmap:write")) == ToolScope{});
+  CHECK(token.under(ToolScope{}) == ToolScope{});
+}
+
 TEST(tool_scope_levels_spell_delete_in_full_on_the_wire) {
   CHECK_EQ(toString(Access::read), std::string("read"));
   CHECK_EQ(toString(Access::write), std::string("write"));
