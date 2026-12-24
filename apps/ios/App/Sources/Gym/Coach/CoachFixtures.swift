@@ -232,6 +232,7 @@ enum CoachFixture {
       case .decisionMissing: return "decision_missing"
       case .signInChanged: return "sign_in_changed"
       case .signInEnded: return "sign_in_ended"
+      case .signInMissed: return "sign_in_missed"
       case .signOutChanged: return "sign_out_changed"
       case .signOutEnded: return "sign_out_ended"
       case .signOutMissed: return "sign_out_missed"
