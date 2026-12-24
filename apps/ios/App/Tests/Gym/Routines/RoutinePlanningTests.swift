@@ -332,13 +332,15 @@ import UIKit
 
   @Test func aProposalIsNamedByItsRoutineAndWhatItChanges() throws {
     let (_, gym) = fixture()
-    var routine = draft(gym)
-    #expect(gym.saveRoutine(&routine))
+    var push = draft(gym), pull = draft(gym, name: "Pull A")
+    #expect(gym.saveRoutine(&push) && gym.saveRoutine(&pull))
+
     let heavier = [RoutineEntry(exerciseId: ID("bench-press"), sets: [SetTarget(reps: 8, weightKg: 62.5)]), RoutineEntry(exerciseId: ID("deadlift"))]
-    #expect(gym.run(ProposeRoutine(id: ID("change"), routineId: routine.id, name: "Push A", entries: heavier, summary: "Heavier"))?.refusal == nil)
-    #expect(gym.run(ProposeRoutine(id: ID("removal"), routineId: routine.id, name: "Push A", entries: [], summary: "Gone", removing: true))?.refusal == nil)
+    #expect(gym.run(ProposeRoutine(id: ID("change"), routineId: push.id, name: "Push A", entries: heavier, summary: "Heavier"))?.refusal == nil)
+    #expect(gym.run(ProposeRoutine(id: ID("removal"), routineId: pull.id, name: "Pull A", entries: [], summary: "Gone", removing: true))?.refusal == nil)
+
     let titles = Dictionary(uniqueKeysWithValues: gym.routineProposals.map { ($0.id, gym.proposalTitle($0)) })
-    #expect(titles == [ID("change"): "Push A · 2 changes", ID("removal"): "Push A · a removal"])
+    #expect(titles == [ID("change"): "Push A · 2 changes", ID("removal"): "Pull A · a removal"])
   }
 
   @Test func theEditorDeletesItsRoutineImmediatelyAndRefusesAnotherAccount() throws {

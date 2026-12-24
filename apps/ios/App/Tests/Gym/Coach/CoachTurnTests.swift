@@ -116,7 +116,8 @@ import WindmillPlatform
     let telemetry = TelemetryRecorder(), transport = JournalModelTransport(), connectivity = SwitchedConnectivity()
     let credentials = InstallationMemoryStore(String(repeating: "a", count: 43))
     let installation = AiInstallation(baseURL: URL(string: "https://gym.invalid"), credentials: credentials, telemetry: telemetry)
-    let runtime = try GymModelTests().runtime(telemetry: telemetry, transport: transport, drivesLoops: seat == "bound", connectivity: connectivity, installation: installation)
+    let runtime = try GymModelTests().runtime(telemetry: telemetry, transport: transport, drivesLoops: true, connectivity: connectivity,
+                                              installation: installation, gymBinding: GymBinding())
     if seat == "bound" {
       let identity = transport.identity(email: "turns@example.com")
       _ = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
@@ -140,9 +141,9 @@ import WindmillPlatform
                  transport: transport, installation: credentials)
   }
 
-  func settle(_ condition: () -> Bool) async throws {
+  func settle(_ held: @autoclosure () -> String = "", _ condition: () -> Bool) async throws {
     for _ in 0..<600 { if condition() { return }; try await Task.sleep(for: .milliseconds(10)) }
-    Issue.record("The turn did not settle")
+    Issue.record("The turn did not settle. \(held())")
   }
 
   func messages(_ phone: Phone) throws -> [CoachMessage] {
@@ -153,10 +154,14 @@ import WindmillPlatform
     phone.telemetry.entries.withLock { $0 }.filter { $0.name == name }.map(\.properties)
   }
 
+  // A question asked and its turn ended. The room then holds what the turn wrote, as it does in the app, which follows its
+  // engine (GymReadTests); the test bundle's copy of the engine notifies no observer in the app's, so the read is asked for.
   func send(_ phone: Phone, _ question: String) async throws {
     phone.conversation.edit(question); phone.conversation.send(from: .tab)
-    try await settle { !phone.conversation.sending }
-    try await settle { phone.coach.running == nil }
+    let held = { "\((try? self.messages(phone).map { "\($0.role) \($0.state): \($0.text)" }) ?? []), \(phone.service.asked.count) rounds asked, \(phone.conversation.error ?? "no error")" }
+    try await settle(held()) { !phone.conversation.sending }
+    try await settle(held()) { phone.coach.running == nil }
+    phone.gym.refresh()
   }
 
   // The wire's own examples: a refusal by its code, carrying the named allowance where it is given, and a round's end with
@@ -380,12 +385,16 @@ import WindmillPlatform
     #expect(events(phone, "coach_turn").map { $0["seat"] } == ["anon"])
   }
 
-  // The account a signed-out phone signs in to, which takes what the phone holds and answers it.
+  // The account a signed-out phone signs in to: it takes what the phone holds, and the phone holds its answer.
   func signIn(_ phone: Phone) async throws {
-    let identity = phone.transport.identity(email: "signed-out-start@example.com")
-    let session = try await phone.runtime.gymEngine.signIn(account: identity.account, token: identity.token)
+    let engine = phone.runtime.gymEngine, identity = phone.transport.identity(email: "signed-out-start@example.com")
+    let session = try await engine.signIn(account: identity.account, token: identity.token)
     if !session.isComplete { try await session.complete(["gym": .add]) }
-    await phone.runtime.gymEngine.flushOnLeave()
+    await engine.flushOnLeave()
+
+    await engine.start()
+    let waiting = { try phone.gym.runner.read(Gym.scope) { (pulled: try $0.firstPullComplete(), queued: try $0.commands().map(\.command.name)) } }
+    try await settle("\(String(describing: try? waiting()))") { (try? waiting()).map { $0.pulled && $0.queued.isEmpty } == true }
     phone.gym.refresh()
     #expect(phone.gym.account == identity.account && !phone.gym.isAnonymous)
   }
@@ -396,13 +405,13 @@ import WindmillPlatform
     let phone = try await phone(seat: "anon"), gym = phone.gym
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
     phone.service.rounds = [
-      .events(try asks([("propose_routine_change", ["id": "proposal-0001", "routineId": "rt_00000001", "name": "Push B", "summary": "Five kilos more.",
+      .events(try asks([("propose_routine_change", ["id": "model-named", "routineId": "rt_00000001", "name": "Push B", "summary": "Five kilos more.",
                                                     "entries": [["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 85]]]]])])),
       .events(try said("Apply it when you are ready."))]
     try await send(phone, "Make Push A heavier")
 
     let proposal = try #require(gym.proposals.first)
-    let card = ProposalCard(gym: gym, id: "proposal-0001", in: .conversation(TranscriptReader()))
+    let card = ProposalCard(gym: gym, id: proposal.id.description, in: .conversation(TranscriptReader()))
     #expect(card.stance == .open && card.title == "Push A" && card.subtitle == "2 suggested changes")
     #expect(card.decision(stalled: false) == ProposalCard.Decision(title: "Apply", retries: false, applies: true, rejects: true))
     let blocks = gym.coachDiff(proposal).blocks
@@ -416,15 +425,15 @@ import WindmillPlatform
     #expect(events(phone, "gym_proposal_outcome") == decided && !gym.coachDecisionStalled(proposal.id))
 
     phone.service.rounds = [
-      .events(try asks([("propose_routine_change", ["id": "proposal-0002", "routineId": "rt_00000001", "name": .null, "summary": "Five more.",
+      .events(try asks([("propose_routine_change", ["id": "model-named", "routineId": "rt_00000001", "name": .null, "summary": "Five more.",
                                                     "entries": [["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 90]]]]])])),
       .events(try said("Apply it when you are ready."))]
     try await send(phone, "Heavier still")
-    let next = try #require(gym.proposals.first { $0.id == ID("proposal-0002") })
+    let next = try #require(gym.proposals.first { $0.state == "pending" })
     #expect(gym.coachDecideProposal(next, apply: true) && gym.error == nil)
 
     try await signIn(phone)
-    #expect(gym.notices.isEmpty && gym.proposals.map { "\($0.id) \($0.state)" }.sorted() == ["proposal-0001 applied", "proposal-0002 applied"])
+    #expect(gym.notices.isEmpty && Set(gym.proposals.map(\.id)) == [proposal.id, next.id] && gym.proposals.map(\.state) == ["applied", "applied"])
     #expect(gym.routines.map { "\($0.name) \($0.revision ?? 0) \($0.entries[0].sets?.compactMap(\.weightKg) ?? [])" }.sorted() == ["Pull A 1 []", "Push B 3 [90.0]"])
     #expect(card.stance == .applied && events(phone, "gym_proposal_outcome") == decided + decided)
   }
@@ -433,12 +442,13 @@ import WindmillPlatform
   @Test func aSignedOutRemovalTakesTheRoutineAtOnce() async throws {
     let phone = try await phone(seat: "anon"), gym = phone.gym
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
-    phone.service.rounds = [.events(try asks([("propose_routine_removal", ["id": "proposal-0001", "routineId": "rt_00000002", "summary": "Not done in 8 weeks."])])),
+    phone.service.rounds = [.events(try asks([("propose_routine_removal", ["id": "model-named", "routineId": "rt_00000002", "summary": "Not done in 8 weeks."])])),
                             .events(try said("Pull A can go."))]
     try await send(phone, "Remove Pull A")
 
-    #expect(gym.coachDecideProposal(try #require(gym.proposals.first), apply: true))
-    let card = ProposalCard(gym: gym, id: "proposal-0001", in: .conversation(TranscriptReader()))
+    let proposal = try #require(gym.proposals.first)
+    #expect(gym.coachDecideProposal(proposal, apply: true))
+    let card = ProposalCard(gym: gym, id: proposal.id.description, in: .conversation(TranscriptReader()))
     #expect(card.stance == .applied && card.landed && !card.pending && card.title == "Applied · Pull A · routine removed")
     #expect(gym.routines.map(\.name) == ["Push A"] && gym.coachRemovalReceipts.isEmpty)
     #expect(events(phone, "gym_proposal_outcome") == [["screen": "coach", "target": "routine", "action": "apply", "outcome": "decided"]])
@@ -454,7 +464,7 @@ import WindmillPlatform
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
     let session = try #require(gym.startWorkout(routineId: ID("rt_00000001")))
     phone.service.rounds = [
-      .events(try asks([("propose_workout_change", ["id": "proposal-0001", "sessionId": session.json, "summary": "Squats after the bench.",
+      .events(try asks([("propose_workout_change", ["id": "model-named", "sessionId": session.json, "summary": "Squats after the bench.",
                                                     "entries": [["exerciseId": "bench-press"], ["exerciseId": "back-squat", "sets": [["reps": 5, "weightKg": 100]]]]])])),
       .events(try said("Apply it when you are ready."))]
     try await send(phone, "Add squats today")
@@ -476,7 +486,7 @@ import WindmillPlatform
   @Test func aSignedOutTurnSavesANote() async throws {
     let phone = try await phone(seat: "anon"), gym = phone.gym
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
-    phone.service.rounds = [.events(try asks([("save_note", ["id": "note-0001", "title": "Shoulder", "body": "Hurts on a wide grip."])])),
+    phone.service.rounds = [.events(try asks([("save_note", ["id": "model-note", "title": "Shoulder", "body": "Hurts on a wide grip."])])),
                             .events(try said("I will plan around it."))]
     try await send(phone, "My shoulder hurts on a wide grip")
 
@@ -495,7 +505,7 @@ import WindmillPlatform
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
     let session = try #require(gym.startWorkout(routineId: ID("rt_00000001")))
     phone.service.rounds = [
-      .events(try asks([("propose_workout_change", ["id": "proposal-0001", "sessionId": session.json, "summary": "Squats after the bench.",
+      .events(try asks([("propose_workout_change", ["id": "model-named", "sessionId": session.json, "summary": "Squats after the bench.",
                                                     "entries": [["exerciseId": "bench-press"], ["exerciseId": "back-squat", "sets": [["reps": 5, "weightKg": 100]]]]])])),
       .events(try said("Apply it when you are ready."))]
     try await send(phone, "Add squats today")
