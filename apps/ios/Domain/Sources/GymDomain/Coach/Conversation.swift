@@ -403,8 +403,9 @@ public enum RecordedRead: Equatable, Sendable {
 }
 
 // What names one call on its Coach message: the round whose terminal message delivered it, by the AI service's `callId`
-// of that round, and the model's tool-use id, so the same model id in two rounds is two calls. The turn's context reads,
-// `context-<ability>`, belong to no round, as does a call whose record names none.
+// of that round, and the model's tool-use id, so the same model id in two rounds is two calls. A record with no `round` is
+// of a read an app made by itself as a turn opened, named `context-<ability>`, or of a call recorded before calls named
+// their round.
 public struct CallIdentity: Hashable, Sendable {
   public let round: String?
   public let callId: String

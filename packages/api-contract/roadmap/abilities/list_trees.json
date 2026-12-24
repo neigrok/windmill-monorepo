@@ -315,5 +315,250 @@
         ]
       }
     }
+  },
+  {
+    "case": "a row names the first ten steps its roadmap has available, in get_tree's order, and its counts say how many there are",
+    "about": null,
+    "given": {
+      "trees": [
+        {
+          "id": "t_0000000000000003",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": null,
+          "meta": {
+            "title": "Learn to cook",
+            "guide": "",
+            "guideInherited": false,
+            "root": "t_0000000000000003",
+            "depth": 0,
+            "visibility": "private",
+            "reach": "private"
+          },
+          "nodes": [
+            {
+              "id": "a",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Boil an egg",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "a0",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            },
+            {
+              "id": "b",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Bake bread",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "a1",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            },
+            {
+              "id": "c",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Chop an onion",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "a2",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            },
+            {
+              "id": "d",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Cook rice",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "a3",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            },
+            {
+              "id": "e",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Dress a salad",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "a4",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            },
+            {
+              "id": "f",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Fry an egg",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "a5",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            },
+            {
+              "id": "g",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Grill a fish",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "a6",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            },
+            {
+              "id": "h",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Make a stock",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "a7",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            },
+            {
+              "id": "i",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Poach a pear",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "a8",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            },
+            {
+              "id": "j",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Roast a carrot",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "a9",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            },
+            {
+              "id": "k",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Steam a dumpling",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "aA",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            },
+            {
+              "id": "l",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Whisk a sauce",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "aB",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        }
+      ]
+    },
+    "call": {
+      "name": "list_trees",
+      "input": {}
+    },
+    "expect": {
+      "result": {
+        "trees": [
+          {
+            "id": "t_0000000000000003",
+            "title": "Learn to cook",
+            "counts": {
+              "total": 12,
+              "done": 0,
+              "available": 12,
+              "locked": 0,
+              "unknown": 0
+            },
+            "frontier": [
+              "Boil an egg",
+              "Bake bread",
+              "Chop an onion",
+              "Cook rice",
+              "Dress a salad",
+              "Fry an egg",
+              "Grill a fish",
+              "Make a stock",
+              "Poach a pear",
+              "Roast a carrot"
+            ],
+            "lastCompletedAt": null
+          }
+        ]
+      }
+    }
   }
 ]

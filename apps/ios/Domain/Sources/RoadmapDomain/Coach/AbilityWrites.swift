@@ -6,9 +6,10 @@ import SyncSchema
 // Roadmap Coach §6: the direct writes, each answering the room's acts it is carried out as, the parts of one act, and what
 // the call answers, by §6's table, or refusing the call (§6.1). A write changes one step and removes nothing. A call is
 // checked in §6's order: the roadmap it names and whether this write may reach it (rules 1 to 3), the rules of its input,
-// a text the domain cannot store among them, the caps the server keeps (4), the graph (5), the marks (7) and that it
-// changes something (8); but `connect` asks whether the step already follows the step it names before it asks whether the
-// link closes a loop, since a link that stands closes none. A new step's id is drawn last, once the call is taken (6).
+// a text the domain cannot store among them, the caps the server keeps (4), the graph (5), the marks (7), that it changes
+// something (8) and that it replaces no words the turn has not read (9); but `connect` asks whether the step already follows
+// the step it names before it asks whether the link closes a loop, since a link that stands closes none. A new step's id is
+// drawn last, once the call is taken (6).
 
 extension StandingRoadmaps {
   // §6 rules 1 to 3: the roadmap a call names, where the device holds it whole and the person may write it in this
@@ -39,7 +40,7 @@ struct SetProgress: RoadmapAbility {
     completes = try input.text("status") == "complete"
   }
 
-  func answer(over standing: StandingRoadmaps, about: String?, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
+  func answer(over standing: StandingRoadmaps, about: String?, reads: TurnReads, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
     let roadmap = try standing.writable(treeId, about: about, naming: [nodeId])
     guard roadmap.shown(nodeId) != nil else { throw CoachRefusal(.unknownStep, nodeId) }
     guard EffectsRead(roadmap.graph, ids: [nodeId]).marks != false else { throw CoachRefusal(.opensRoadmap, nodeId) }
@@ -54,8 +55,8 @@ struct SetProgress: RoadmapAbility {
 // `update_node`: the room's change of the step's label, description and web links, each sent replaced whole and written as
 // the domain stores it (an address trimmed, a label left out empty), and the room's new subtask for each item it adds to
 // the end of the step's checklist, the person's own: one act. It never edits, checks or removes an item. A call that names
-// no field is malformed, every address must be one the room shows, and a call whose every field the step already holds,
-// adding no subtask, changes nothing.
+// no field is malformed, every address must be one the room shows, a call whose every field the step already holds, adding no
+// subtask, changes nothing, and a description or web links the turn has not read in full are not replaced.
 struct UpdateNode: RoadmapAbility {
   static let name = "update_node"
 
@@ -75,7 +76,7 @@ struct UpdateNode: RoadmapAbility {
     subtasks = try input.texts(ifAny: "subtasks")
   }
 
-  func answer(over standing: StandingRoadmaps, about: String?, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
+  func answer(over standing: StandingRoadmaps, about: String?, reads: TurnReads, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
     let roadmap = try standing.writable(treeId, about: about, naming: [nodeId])
     guard label != nil || description != nil || links != nil || subtasks != nil else { throw CoachRefusal(.invalidInput, nodeId) }
     let adding = subtasks ?? []
@@ -95,6 +96,9 @@ struct UpdateNode: RoadmapAbility {
     let takes: JSON = ["label": .string(label ?? step.label), "description": .string(description ?? step.description),
                        "links": .array((carried ?? step.links).map(\.json))]
     guard takes != holds || !adding.isEmpty else { throw CoachRefusal(.noChange, nodeId) }
+    if reads.replacesUnread(roadmap, nodeId, description: description.map { .string($0) }, links: carried.map { .array($0.map(\.json)) }) {
+      throw CoachRefusal(.notRead, nodeId)
+    }
     let (tree, id) = (ID<RoadmapEntry>(RecordID(treeId)), ID<RoadmapStep>(RecordID(nodeId)))
     let change = RoomAct.changeStep(ChangeStep(tree: tree, step: id, changes: RoadmapStep.Changes(label: label, description: description, links: carried)))
     return .writes((takes != holds ? [change] : []) + adding.map { .addSubtask(AddSubtask(tree: tree, step: id, item: Subtask.Changes(label: $0))) },
@@ -123,7 +127,7 @@ struct CreateNode: RoadmapAbility {
     prerequisites = (try input.texts(ifAny: "prerequisites") ?? []).filter { named.insert(Array($0.utf8)).inserted }
   }
 
-  func answer(over standing: StandingRoadmaps, about: String?, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
+  func answer(over standing: StandingRoadmaps, about: String?, reads: TurnReads, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
     let roadmap = try standing.writable(treeId, about: about, naming: prerequisites)
     if let code = CoachRefusal.Code(refusing: [(label, RoadmapSpecs.label), (description, RoadmapSpecs.description)]) { throw CoachRefusal(code) }
     if roadmap.passesCaps(steps: 1, links: prerequisites.count) { throw CoachRefusal(.overLimit, treeId) }
@@ -156,7 +160,7 @@ struct Connect: RoadmapAbility {
     prerequisiteId = try input.text("prerequisiteId")
   }
 
-  func answer(over standing: StandingRoadmaps, about: String?, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
+  func answer(over standing: StandingRoadmaps, about: String?, reads: TurnReads, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
     let roadmap = try standing.writable(treeId, about: about, naming: [nodeId, prerequisiteId])
     if roadmap.passesCaps(links: 1) { throw CoachRefusal(.overLimit, treeId) }
     if let unknown = [nodeId, prerequisiteId].first(where: { roadmap.shown($0) == nil }) { throw CoachRefusal(.unknownStep, unknown) }

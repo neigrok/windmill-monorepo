@@ -1,8 +1,8 @@
 // @ts-check
 // Roadmap Coach D-2, §3, §5: the standing roadmap, the roadmaps the room reads as it shows them, in the plain data every
 // ability takes (`Standing`). `readStanding` makes it from the device's copies through the domain's reads, and
-// `StandingRoadmaps` is what every ability and the context read of it: whether a call may read the roadmap it names, and
-// each step, completion and diagnostic of that roadmap as the room shows it.
+// `StandingRoadmaps` is what every ability reads of it: whether a call may read the roadmap it names, and each step,
+// completion and diagnostic of that roadmap as the room shows it. It also says what a turn opens with, its setting (D-8).
 
 import { compareText } from '../../../../platform/domain-kit/entities.js';
 import { Reader, Views } from '../../../../platform/domain-kit/reading.js';
@@ -15,9 +15,8 @@ import { RoadmapTree } from '../records.js';
 import { LegendRead } from '../reads.js';
 import { Roadmap, readRoadmap } from '../roadmaps.js';
 import { RoadmapScopes } from '../roadmapRules.js';
-import { RoadmapKind } from '../kinds.js';
-import { RoadmapLink, RoadmapStep } from '../steps.js';
 import { StepMark, StepPointer } from '../progress.js';
+import { RoadmapStep } from '../steps.js';
 import { Subtask } from '../workspace.js';
 import { AbilityCodes, refusal } from './answers.js';
 
@@ -205,6 +204,19 @@ export class StandingRoadmaps {
     return { roadmap };
   }
 
+  // D-8, §5 The setting of a conversation about `about`, which only the app can say as its turn opens: the roadmap by id and
+  // title, null where the device holds none, and whether it is the person's own; and the step it started from, by id and
+  // title, while the roadmap shows it. Null about all of the person's roadmaps, which have nothing to name.
+  /** @param {string | null} about @param {string | null} step @returns {JsonObject | null} */
+  setting(about, step) {
+    precondition(about !== null || step === null, 'a conversation started from a step is about that step\'s roadmap');
+    if (about === null) return null;
+    const tree = this.account.trees.get(about);
+    const started = tree?.nodes.find((node) => node.present && node.id === step);
+    return { roadmap: { id: about, title: tree?.meta?.title ?? null, yours: tree?.own === true },
+      ...(started ? { step: { id: started.id, label: started.label } } : {}) };
+  }
+
   // §5 A roadmap's completed steps and their dates as the room shows them: the domain's `progress` read, where a step
   // that opens a roadmap is complete when that roadmap is; and on a roadmap the person only reads, a step that opens one
   // the device holds no whole copy of, complete where the mark the room shows of it says so, the server's word.
@@ -238,15 +250,15 @@ export class StandingRoadmaps {
     return this.listRead ? { rows: this.account.list() } : refusal(AbilityCodes.roadmapUnavailable);
   }
 
-  // §5.1 list_trees' row of a roadmap the person owns: its title, its steps by state, the titles of its frontier and its
-  // newest completion's date. A roadmap the device has not finished bringing has its counts, frontier and date null, and
+  // §5.1 list_trees' row of a roadmap the person owns: its title, its steps by state, the first titles of its frontier
+  // and its newest completion's date. A roadmap the device has not finished bringing has its counts, frontier and date null, and
   // the title the device holds of it, null where it holds none.
   /** @param {{ id: string, title: string | null }} listed @returns {JsonObject} */
   row({ id, title }) {
     const opened = this.open(id, null);
     if (!('roadmap' in opened)) return { id, title: title ?? this.account.trees.get(id)?.meta?.title ?? null, counts: null, frontier: null, lastCompletedAt: null };
     const { roadmap } = opened;
-    return { id, title, counts: roadmap.counts(), frontier: roadmap.frontier().map((step) => roadmap.label(step)), lastCompletedAt: roadmap.lastCompletedAt };
+    return { id, title, counts: roadmap.counts(), frontier: roadmap.frontier().slice(0, FRONTIER_TITLES).map((step) => roadmap.label(step)), lastCompletedAt: roadmap.lastCompletedAt };
   }
 
   // §5 Whether what an opening comes to waits on a roadmap the device has not brought: one it has not finished bringing
@@ -295,31 +307,12 @@ export const RoadmapCaps = Object.freeze({
   subtasks: limits.limits.subtasks.max,
 });
 
-// §5.1 The fields a step comes with where a call names none: the context's line.
+// §5.1 The fields a step comes with where a call names none, its line.
 export const STEP_LINE = Object.freeze(['id', 'label', 'kind', 'state', 'prerequisites', 'unlockCount', 'summary']);
+// §5.1 The titles of its frontier a row of list_trees gives: the rest `counts` counts, and find_nodes answers.
+const FRONTIER_TITLES = 10;
 // §5.1 A summary is the description's first 160 Unicode scalars, `…` added where it is longer.
-const SUMMARY_SCALARS = 160;
-
-// §5 What one read of a roadmap saw, as the tool host notes it for a proposal's base (§7): of each step the read answered,
-// its record's life and every field, its mark and the life of each link into it, and of a roadmap whose header it
-// answered, its kinds'. A read answers a step in a line of `steps`, as a completion, or as the step a conversation started
-// from; a read of no one roadmap, or one refused, saw nothing. The stamps are the copy's, in the order it holds them.
-/** @param {Standing} standing @param {string | null} treeId @param {Record<string, any>} answer @returns {RecordStamps[]} */
-export function seenStamps(standing, treeId, answer) {
-  if (treeId === null) return [];
-  const lines = [...['steps', 'completed', 'recent'].flatMap((key) => (Array.isArray(answer[key]) ? answer[key] : [])), ...(answer.step ? [answer.step] : [])];
-  const steps = new Set(lines.flatMap((line) => (typeof line?.id === 'string' ? [line.id] : [])));
-  const header = answer.tree !== undefined;
-  const tree = RoadmapScopes.tree(treeId);
-  const overlay = RoadmapScopes.overlay(treeId);
-  return (standing.stamps ?? []).filter((record) => {
-    if (record.scope === overlay) return record.t === StepMark.type && steps.has(/** @type {string} */ (record.id));
-    if (record.scope !== tree) return false;
-    if (record.t === RoadmapStep.type) return steps.has(/** @type {string} */ (record.id));
-    if (record.t === RoadmapLink.type) return Array.isArray(record.id) && steps.has(/** @type {string} */ (record.id.at(-1)));
-    return record.t === RoadmapKind.type && header;
-  });
-}
+export const SUMMARY_SCALARS = 160;
 
 // One roadmap as the room shows it, read whole: its present steps in the room's order, what each follows through removed
 // steps and what finishing it alone opens, the kind that owns each hue, what each step opens, each step's state, and the
@@ -461,10 +454,28 @@ export class StandingRoadmap {
     return this.order().filter((id) => this.state(id) === 'available');
   }
 
-  // §5.1 get_tree's header: the roadmap's title, its kinds as the legend shows them, its own guide and how many steps it has.
+  get title() {
+    return this.roadmaps.account.locate(this.id).title ?? '';
+  }
+
+  // §5.1 get_tree's header: the roadmap's title, its steps counted by state, and its kinds as the legend shows them, each
+  // with its own steps counted so.
   get header() {
-    return { title: this.roadmaps.account.locate(this.id).title ?? '', kinds: this.kinds.map(({ id, label, hue, description }) => ({ id, label, hue, description })),
-      guide: this.tree.meta?.guide ?? '', stepCount: this.graph.ids.length };
+    return { title: this.title, counts: this.counts(),
+      kinds: this.kinds.map(({ id, label, hue, description }) => ({ id, label, hue, description, counts: this.counts((slot) => this.kindAt(slot) === id) })) };
+  }
+
+  // §5.1 The guides Coach reads before it works the roadmap, as the server's get_tree gives them to an outside assistant: on a
+  // roadmap of the person's own, those of their roadmaps above it and its own, farthest first, the domain's `guides` read; on
+  // one they only read, its own alone. `yours` says the words are the person's own: written, not inherited, on a roadmap
+  // that is theirs.
+  /** @returns {{ treeId: string, title: string, text: string, yours: boolean }[]} */
+  get guides() {
+    const { account } = this.roadmaps;
+    const text = this.tree.meta?.guide ?? '';
+    if (!this.tree.own) return text === '' ? [] : [{ treeId: this.id, title: this.title, text, yours: false }];
+    return account.guides(this.id).map((guide) => ({ treeId: guide.tree, title: guide.title, text: guide.text,
+      yours: guide.own && account.trees.get(guide.tree)?.own === true }));
   }
 
   // §5.1 One present step with the fields asked for, `id` always and first.
@@ -503,11 +514,12 @@ export class StandingRoadmap {
     return counts;
   }
 
-  // §5.1 get_progress' completions: each step the person has completed as the room shows it, in id byte order, with the
-  // date the domain's `progress` read gives it, null where it gives none.
+  // §5.1 get_progress' completions: each step the person has completed as the room shows it, with the date the domain's
+  // `progress` read gives it, null where it gives none; the newest first, then those of no date, in id byte order at one date.
   get completions() {
     const dates = new Map(this.roadmaps.progress(this.id).dates.map(({ node, at }) => [node, at]));
-    return [...dates.keys()].sort(compareText).map((id) => ({ id, at: dates.get(id) ?? null }));
+    return [...dates].map(([id, at]) => ({ id, at }))
+      .sort((a, b) => (b.at ?? 0) - (a.at ?? 0) || compareText(a.id, b.id));
   }
 
   // §5.1 get_diagnostics' report: what is wrong with the roadmap's graph, from the domain's `diagnostics` read, and on a

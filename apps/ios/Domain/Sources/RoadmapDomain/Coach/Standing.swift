@@ -39,29 +39,6 @@ public struct RecordStamps: Sendable {
     ["scope": .string(scope), "t": .string(t), "id": id, "life": .of(life),
      "f": .object(JSON.Object(uniqueKeysWithValues: f.sorted { $0.key < $1.key }.map { ($0.key, JSON.string($0.value)) }))]
   }
-
-  // §5 What one read of a roadmap saw, as the tool host notes it for a proposal's base (§7): of each step the read answered,
-  // its record's life and every field, its mark and the life of each link into it, and of a roadmap whose header it answered,
-  // its kinds'. A read answers a step in a line of `steps`, as a completion, or as the step a conversation started from; a
-  // read of no one roadmap, or one refused, saw nothing. The stamps are the copy's, in the order it holds them.
-  public static func seen(by answer: JSON, of treeId: String?, over standing: StandingRoadmaps) -> [RecordStamps] {
-    guard let treeId else { return [] }
-    let lines = ["steps", "completed", "recent"].flatMap { (try? answer[$0]?.asArray()) ?? [] } + [answer["step"]].compactMap { $0 }
-    let steps = Set(lines.compactMap { try? $0.member("id").asString() }.map { Array($0.utf8) })
-    let header = answer["tree"] != nil
-    let (tree, overlay) = (ScopeRef.tree(treeId).description, ScopeRef.overlay(treeId).description)
-    let answered = { (id: JSON) in (try? id.asString()).map { steps.contains(Array($0.utf8)) } ?? false }
-    return standing.stamps.filter { record in
-      if record.scope == overlay { return record.t == StepMark.type && answered(record.id) }
-      guard record.scope == tree else { return false }
-      switch record.t {
-      case RoadmapStep.type: return answered(record.id)
-      case RoadmapLink.type: return ((try? record.id.asArray()) ?? []).last.map(answered) ?? false
-      case RoadmapKind.type: return header
-      default: return false
-      }
-    }
-  }
 }
 
 // §6 rule 4: the sync registry's caps of a roadmap's steps, links and kinds, and of the subtasks of its owner's checklists.
@@ -191,9 +168,27 @@ public struct StandingRoadmaps: Sendable {
     }
   }
 
+  // These standing roadmaps with the one of `treeId` read from the device's copy again, or without it where the person's list
+  // no longer holds it: what a write to one roadmap costs, however many the device holds.
+  public func rereading(_ treeId: String, from runner: ActionRunner) throws -> StandingRoadmaps {
+    let (entries, listRead) = try Self.list(from: runner)
+    let copies = try entries.filter { $0.id.description.utf8.elementsEqual(treeId.utf8) }.map { try Copy($0, listRead: listRead, from: runner) }
+
+    let id = ID<RoadmapEntry>(RecordID(treeId))
+    let (list, tree, overlay) = (RoadmapEntry.scope.description, id.tree.description, id.overlay.description)
+    let isOther = { (named: String) in !named.utf8.elementsEqual(treeId.utf8) }
+    let others = stamps.filter { stamp in
+      if stamp.scope == list { return (try? stamp.id.asString()).map(isOther) ?? true }
+      return stamp.scope != tree && stamp.scope != overlay
+    }
+    return StandingRoadmaps(trees: account.trees.filter { isOther($0.id) } + copies.map(\.tree), held: held.filter { isOther($0.tree) } + copies.flatMap(\.held),
+                            subtasks: subtasks.filter { isOther($0.tree) } + copies.flatMap(\.subtasks), listRead: listRead,
+                            stamps: others + copies.flatMap(\.stamps))
+  }
+
   // One roadmap of the person's list as the device's copy holds it: its tree, the steps under a delete the person can still
   // undo, their checklists, and the stamps of every register read.
-  struct Copy {
+  public struct Copy: Sendable {
     let tree: RoadmapTree
     let held: [Held]
     let subtasks: [ChecklistItem]
@@ -207,19 +202,29 @@ public struct StandingRoadmaps: Sendable {
         let kept = try steps.records(in: .stored).filter { $0.isVisible && !shown.contains($0.id) }.map(\.id.description)
         return (try scope.records(in: .drawn), try scope.firstPullComplete(), kept)
       }
-      let (overlay, overlayRead, items) = try read.reading(id.overlay) { (scope: Reader) throws -> ([Record], Bool, [Subtask]) in
-        (try scope.records(in: .drawn), try scope.firstPullComplete(), try scope.repository(Subtask.self).all(in: .drawn))
+      let (overlay, overlayRead) = try read.reading(id.overlay) { (scope: Reader) throws -> ([Record], Bool) in
+        (try scope.records(in: .drawn), try scope.firstPullComplete())
       }
       let made = try read.reading(RoadmapEntry.scope) { (account: Reader) throws -> Bool in try account.device(id.made) != nil }
-      tree = try RoadmapTree(id: id, listed: listed, tree: records, overlay: overlay, read: listRead && treeRead && overlayRead, made: made)
-      held = kept.map { Held(tree: id.description, step: $0) }
-      subtasks = items.map { ChecklistItem(tree: id.description, step: $0.step.description, label: $0.label, done: $0.done) }
+      let tree = try RoadmapTree(id: id, listed: listed, tree: records, overlay: overlay, read: listRead && treeRead && overlayRead, made: made)
+      try self.init(tree: tree, listed: listed, records: records, overlay: overlay, held: kept)
+    }
+
+    // The same roadmap as a room that follows the copy holds it: `tree` as it read it, from the list's record, the records of
+    // the tree scope and those of the person's overlay, each type's as `drawn` holds them, and the ids of the steps `held`
+    // under a delete the person can still undo.
+    public init(tree: RoadmapTree, listed: Record, records: [Record], overlay: [Record], held: [String]) throws {
+      let id = ID<RoadmapEntry>(listed.id)
+      self.tree = tree
+      self.held = held.map { Held(tree: id.description, step: $0) }
+      subtasks = try Repository<Subtask>.decode(overlay.filter { $0.type == Subtask.type })
+        .map { ChecklistItem(tree: id.description, step: $0.step.description, label: $0.label, done: $0.done) }
       stamps = [RecordStamps(listed, in: RoadmapEntry.scope)] + records.map { RecordStamps($0, in: id.tree) }
         + overlay.filter { $0.type == StepMark.type || $0.type == StepPointer.type }.map { RecordStamps($0, in: id.overlay) }
     }
   }
 
-  init(copies: [Copy], listRead: Bool) {
+  public init(copies: [Copy], listRead: Bool) {
     self.init(trees: copies.map(\.tree), held: copies.flatMap(\.held), subtasks: copies.flatMap(\.subtasks), listRead: listRead,
               stamps: copies.flatMap(\.stamps))
   }
@@ -314,10 +319,10 @@ public struct StandingRoadmaps: Sendable {
 enum StepField: String {
   case id, label, kind, state, prerequisites, unlockCount, summary, description, links, subtasks, opens
 
-  // Where a call names none: the context's line.
+  // Where a call names none: a step's line.
   static let line: [StepField] = [.id, .label, .kind, .state, .prerequisites, .unlockCount, .summary]
 
-  // The fields a call names of each step, the context's line where it names none.
+  // The fields a call names of each step, its line where it names none.
   static func asked(_ names: [String]?) -> [StepField] {
     names.map { $0.compactMap(StepField.init(rawValue:)) } ?? line
   }
@@ -460,12 +465,20 @@ struct StandingRoadmap {
     return order + looped.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
   }
 
-  // §5.1 get_tree's header: the roadmap's title, its kinds as the legend shows them, its own guide and how many steps it has.
+  // §5.1 get_tree's header: the roadmap's title, its steps counted by state, and its kinds as the legend shows them, each
+  // with its own steps counted so.
   var header: JSON.Object {
-    let legend: [JSON] = kinds.map {
-      ["id": .string($0.id), "label": .string($0.label), "hue": .string($0.hue), "description": .string($0.description)]
+    let owned = states.indices.map(kindAt)
+    let legend = kinds.map { (kind: Kind) -> JSON in
+      ["id": .string(kind.id), "label": .string(kind.label), "hue": .string(kind.hue), "description": .string(kind.description),
+       "counts": .object(counts { owned[$0]?.utf8.elementsEqual(kind.id.utf8) == true })]
     }
-    return ["title": .string(title ?? ""), "kinds": .array(legend), "guide": .string(tree.meta?.guide ?? ""), "stepCount": JSON(graph.ids.count)]
+    return ["title": .string(title ?? ""), "counts": .object(counts()), "kinds": .array(legend)]
+  }
+
+  // §5.1 The id of the kind that owns the hue of the step at `slot`; none where no kind does.
+  func kindAt(_ slot: Int) -> String? {
+    owners[tree.index.nodes[slot].color]
   }
 
   // §5.1 One present step with the fields asked for, `id` always.
@@ -493,10 +506,12 @@ struct StandingRoadmap {
     return line
   }
 
-  // §5.1 list_trees' counts: every present step, and how many stand in each state.
-  var counts: JSON.Object {
-    let count = { (state: State) in JSON(states.count { $0 == state }) }
-    return ["total": JSON(states.count), "done": count(.complete), "available": count(.available), "locked": count(.locked),
+  // §5.1 The counts of the present steps `keep` takes, by slot, every one by default: how many, and how many stand in each
+  // state.
+  func counts(where keep: (Int) -> Bool = { _ in true }) -> JSON.Object {
+    let kept = states.indices.filter(keep).map { states[$0] }
+    let count = { (state: State) in JSON(kept.count { $0 == state }) }
+    return ["total": JSON(kept.count), "done": count(.complete), "available": count(.available), "locked": count(.locked),
             "unknown": count(.unknown)]
   }
 }

@@ -126,6 +126,7 @@ final class AppModel {
   @ObservationIgnored var observationTask: Task<Void, Never>?
   @ObservationIgnored var timerTask: Task<Void, Never>?
   @ObservationIgnored var polledThrough: UInt64?
+  @ObservationIgnored let switchTimer: RoomSwitchTimer
   @ObservationIgnored var backupTask: Task<Void, Never>?
   @ObservationIgnored var authTask: Task<Void, Never>?
   @ObservationIgnored var recoveryDue: ContinuousClock.Instant?
@@ -209,21 +210,24 @@ final class AppModel {
 
   init(runner: ActionRunner, preferences: UserDefaults, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), authRetryNow: @escaping () -> Date = Date.init, subscriptionStore: (any SubscriptionStore)? = nil, subscriptionTransport: (any SubscriptionTransport)? = nil) throws {
     self.runner = runner; self.preferences = preferences; self.runtime = runtime; self.telemetry = telemetry; self.authRetryNow = authRetryNow
+    switchTimer = RoomSwitchTimer(telemetry: telemetry)
     // The account's door where the build has a server to reach; a board's model server keeps the answers on the phone.
     let door: any AiServicesDoor = if let runtime, !runtime.settings.modelServer { AiServicesREST(runtime: runtime, telemetry: telemetry) }
       else { UnreachableAiServicesDoor() }
     aiServices = AiServicesModel(door: door, preferences: preferences, account: try? runtime?.account(), clock: runtime?.wall ?? SystemClock(),
                                  telemetry: telemetry)
     journal = try JournalModel(runner: runner, preferences: preferences, aiServices: aiServices, runtime: runtime, telemetry: telemetry)
-    gym = GymModel(runner: runner, aiServices: aiServices, runtime: runtime, telemetry: telemetry, phone: preferences)
-    runtime?.gymBinding.adoption = CoachAdoption(phone: preferences)
-    runtime?.gymBinding.settleConversations()
-    subscription = SubscriptionModel(
+    let subscription = SubscriptionModel(
       store: subscriptionStore ?? runtime?.subscriptionStore ?? NoopSubscriptionStore(),
       transport: subscriptionTransport ?? runtime?.subscriptionTransport ?? UnconfiguredSubscriptionTransport(),
       allowanceReader: runtime?.allowanceReader,
       telemetry: telemetry
     )
+    self.subscription = subscription
+    gym = GymModel(runner: runner, aiServices: aiServices, runtime: runtime, telemetry: telemetry, phone: preferences,
+                   coach: { try GymCoach.make(gym: $0, runtime: $1, reach: { subscription.windmillOneReach }) })
+    runtime?.gymBinding.adoption = CoachAdoption(phone: preferences)
+    runtime?.gymBinding.settleConversations()
     roadmap = runtime.map { (runtime: AppRuntime) -> RoadmapModel in
       // The room holds roadmap's notices view and the engine's status, so both stay live and observed.
       let (engine, notices) = (runtime.roadmapEngine, runtime.roadmapEngine.notices("roadmap"))
@@ -237,7 +241,7 @@ final class AppModel {
     // Roadmap Coach in the room, in every build, signed in and signed out (roadmap-ios.md §8).
     if let roadmap, let runtime {
       do {
-        let coach = try RoadmapCoach.make(runtime: runtime, telemetry: telemetry, services: aiServices)
+        let coach = try RoadmapCoach.make(runtime: runtime, telemetry: telemetry, services: aiServices, reach: { subscription.windmillOneReach })
         coach.room = roadmap
         roadmap.coach = coach
         coach.start()
@@ -394,7 +398,7 @@ final class AppModel {
   // One count for each room that holds something: 3 pages, 1 workout, 1 roadmap.
   var phoneHoldings: String? {
     let pages = journal.room?.days.filter { $0.document.isWritten }.count ?? 0
-    let roadmaps = (try? standingRoadmaps()) ?? 0
+    let roadmaps = roadmap?.rootCount ?? 0
     let counts = [
       pages == 0 ? nil : String(localized: "\(pages) pages", locale: .app, comment: "The written journal pages this phone holds, in You"),
       gym.phoneCount,
@@ -404,7 +408,7 @@ final class AppModel {
   }
 
   // The roadmaps on this phone that stand on their own, read from the store that serves roadmap, its own once roadmap syncs
-  // on its own rails: the Roadmap room lists them only once it has been opened.
+  // on its own rails: a sign-in decides by them, which waits for no view.
   func standingRoadmaps() throws -> Int {
     try runtime?.roadmapRunner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).all(in: .drawn).count { $0.parent == nil } } ?? 0
   }
@@ -416,26 +420,34 @@ final class AppModel {
     selectedRoom = room; welcome = false; preferences.set(false, forKey: "roomWelcomeRequired")
     choose("open_" + room.rawValue, screen: "welcome")
     if room == .journal { journal.openJournal() }
-    refresh()
   }
 
+  // Each room follows its own records, so the one that comes to the front stands as it was left, or as its news made it, and
+  // reads nothing: only a gym whose last read failed is read again.
   func switchRoom(_ room: Room) {
     guard !editorReadOnly else { return }
     if selectedRoom == .journal { journal.liftInk() }
     guard room != selectedRoom else { return }
     journal.done()
     selectedRoom = room
-    telemetry.event("room_switched", properties: ["room": room.rawValue])
-    refresh()
-    if room == .journal {
+    switchTimer.began(room)
+
+    switch room {
+    case .journal:
       preferences.set(true, forKey: "journalOpened")
+      journal.recordInvitations()
       journal.automaticallyShowInk()
+    case .gym:
+      if gym.readFailed { gym.refresh() }
+    case .roadmap:
+      break
     }
   }
 
+  // Both rooms and the account read anew: at launch, once the account or its replica changed, and for a write made with no
+  // room in front.
   func refresh() {
-    poll(); gym.refresh(); advanceRestore()
-    if windmillOneOpen, account == nil || authPaused { windmillOneOpen = false }
+    journal.refresh(); poll(); gym.refresh(); advanceRestore()
   }
 
   // 02c: SignInRestore's rule opens the room and ends the arrival; a phone out of reach opens it at once and stops.
@@ -469,10 +481,10 @@ final class AppModel {
     (try? runner.read(room == .journal ? Journal.scope : Gym.scope) { read in try !read.isAnonymous && read.firstPullComplete() }) ?? false
   }
 
-  // The clock re-reads the journal, the account and the connection once the store moves; the gym observes its own records.
+  // Once the store moved: the account and the connection, and Talk's word that the journal's scope may have been pulled. The
+  // rooms observe their own records.
   func poll() {
     polledThrough = runtime?.replicas.primary.lastChange
-    journal.refresh()
     journal.recoverTalk()
     if runtime?.connectivity?.isOnline == false {
       telemetry.event("api_request_failed", properties: ["operation": "sync_hello", "route": "/v1/sync", "method": "GET", "failure_kind": "offline"])
@@ -487,21 +499,33 @@ final class AppModel {
       polledThrough = nil
       reportBoundary("auth_restore", error: error); self.error = String(localized: "Couldn't read the account. Your work stays on this phone. Try again.")
     }
+    if windmillOneOpen, account == nil || authPaused { windmillOneOpen = false }
   }
 
-  // Since the last poll the store moved, the journal's day turned, or a read failed.
-  var pollDue: Bool {
-    runtime?.replicas.primary.lastChange != polledThrough || journal.editorDay != journal.today || journal.readFailed
+  // The store moved since the last poll.
+  var pollDue: Bool { runtime?.replicas.primary.lastChange != polledThrough }
+
+  // What the clock and a return to the app may owe a read, and nothing while neither does: the account once the store moved,
+  // the journal once its day turned or its last read failed.
+  func readWhatIsDue() {
+    if pollDue { poll() }
+    if journal.readDue {
+      journal.refresh()
+      journal.recoverTalk()
+    }
   }
 
   // The scene's phase: the journal draws a take's settled words alone while it is not active (journal-talk.md §5.3).
   func scenePhaseChanged(_ phase: ScenePhase) {
     journal.sceneActive = phase == .active
+    gym.sceneActive = phase == .active
     switch phase {
     case .inactive: if journal.dirty { _ = journal.preserveDraft() }
     case .background: background()
     case .active:
-      refresh()
+      readWhatIsDue()
+      if gym.readFailed { gym.refresh() }
+      journal.recoverTalk()
       Task { await aiServices.read() }
     @unknown default: if journal.dirty { _ = journal.preserveDraft() }
     }
@@ -509,7 +533,7 @@ final class AppModel {
 
   // Leaving ends a Talk take with the words it has (journal-talk.md R-5), has the phone keep what is being written of a step
   // in the Roadmap room, and sends its band away.
-  func background() { journal.talk?.background(); journal.background(); gym.background(); roadmap?.flush() }
+  func background() { switchTimer.left(); journal.talk?.background(); journal.background(); gym.background(); roadmap?.flush() }
 
   @discardableResult func flushRooms() -> Bool {
     if journal.dirty && !journal.save() { error = journal.error; return false }
@@ -544,12 +568,21 @@ final class AppModel {
       let events = runtime.replicas.events()
       observationTask = Task { [weak self] in
         for await event in events {
-          self?.refresh()
-          if event == .compositionCleared { self?.catchUpReplicas() }
+          switch event {
+          case .activeReplicaChanged:
+            self?.refresh()
+          case .compositionCleared:
+            self?.refresh()
+            self?.catchUpReplicas()
+          case .ended, .digestMismatch, .pushMalformed, .orphanOriginGone, .inverseSettled, .adoptionGaveUp:
+            break
+          }
         }
       }
     }
+    journal.start()
     gym.start()
+    roadmap?.start()
     subscription.start()
     Task { await runtime.revokeSignedOutSessions(force: true) }
     if timerTask == nil {
@@ -557,7 +590,7 @@ final class AppModel {
         while !Task.isCancelled {
           try? await Task.sleep(for: .milliseconds(350))
           guard let self, !Task.isCancelled else { return }
-          if self.pollDue { self.poll() }
+          self.readWhatIsDue()
           self.advanceRestore()
           self.noticeUpdateRequired()
           self.expireAppleTicket()

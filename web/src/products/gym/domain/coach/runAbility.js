@@ -38,7 +38,7 @@ import { Mark, TurnRefusals, writersOwn } from './turn.js';
 /** @typedef {{ kind: 'result', jcs: Uint8Array, sha256: string } | { kind: 'refused', code: string }} AbilityOutcome */
 
 // One call as the model made it: the round that delivered it, the model's id for it, the ability's name and the input, in
-// the model's own words; or one of the turn's opening context reads, which belongs to no round (`AbilityCall`).
+// the model's own words. The shared vectors run calls that name no round, as records written before rounds hold them.
 export class AbilityRequest {
   /** @param {{ round: string | null, callId: string, name: string, input: Json }} call */
   constructor({ round, callId, name, input }) {
@@ -49,9 +49,6 @@ export class AbilityRequest {
     this.input = input;
     Object.freeze(this);
   }
-
-  /** @param {string} name @param {Json} input */
-  static context(name, input) { return new AbilityRequest({ round: null, callId: AbilityCall.contextId(name), name, input }); }
 
   // gym Coach G-7: the abilities that create a record, and the type each creates. The turn names the record, never the
   // model (`RunAbility.ordinal`).

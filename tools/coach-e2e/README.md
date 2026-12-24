@@ -53,9 +53,9 @@ AI service, a provider it plays and one origin in front of both, its databases, 
 [`tools/local-stack`](../local-stack/local_stack.py), which Talk's stack shares. It creates its databases
 (`--database-prefix`), signs a throwaway account in, and has `room_seed.mjs`, a browser on the web's domain and sync
 engine, plant *Learn to sail* and begin two conversations about it, the second answered by a proposal the web's domain
-mints, of a new step and a rewritten description. The provider answers in words, for a question "add a subtask:
-<words>" calls `update_node` and then says nothing, and for any question asked from the New step form calls
-`draft_step` and then says nothing.
+mints, of a new step and a rewritten description. The provider reads the roadmap a conversation is about with `get_tree`,
+then answers in words, for a question "add a subtask: <words>" calls `update_node` and then says nothing, and for any
+question asked from the New step form calls `draft_step` and then says nothing.
 
 ```sh
 python3 tools/coach-e2e/room_stack.py --backend-binary <build>/windmill_server --ai-binary <target>/windmill-ai \
@@ -134,8 +134,9 @@ python3 tools/coach-e2e/gym_stack.py --backend-binary <build>/windmill_server --
 
 The ports are those of `room_stack.py`, in its order; the databases are on the Postgres socket in `/tmp`, on the port
 `PGPORT` names or 5432. The provider plays a story by the question a turn's first content ends with (`Provider` names each): a question
-answered in words, `create_routine`, `propose_routine_change` on the routine it made, `share_session` of the newest
-workout (Coach is not offered a workout's writes, so the suite trains the routine on the phone first), a picture seen,
+answered in words, `create_routine`, `propose_routine_change` on the routine it made after `list_routines` names it,
+`share_session` of the newest workout after `list_sessions` names it (Coach is not offered a workout's writes, so the
+suite trains the routine on the phone first), a picture seen,
 three full-body days created signed out and a change to the second, a round slow enough to stop, to lose the connection under or to end the app in,
 and one after which the stack spends the rest of the account's month in its throwaway ledger, so the next question is
 refused `subject_exhausted`. The origin cuts the

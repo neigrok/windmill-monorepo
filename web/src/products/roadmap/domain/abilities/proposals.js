@@ -18,6 +18,7 @@ import { HUES, RoadmapScopes, RoadmapSpecs, SAFE_URL, UNSET } from '../roadmapRu
 import { firstLoop, newStepOrd } from '../steps.js';
 import { AbilityCodes, refusal, textRefusal } from './answers.js';
 import { RoadmapCaps, StandingRoadmaps } from './standing.js';
+import { TurnReads } from './turnReads.js';
 
 /** @typedef {import('../../../../platform/domain-kit/values.js').Json} Json */
 /** @typedef {import('../../../../platform/domain-kit/values.js').TextSpec} TextSpec */
@@ -304,12 +305,18 @@ export class ProposalFold {
   #tree = null;
   /** @type {StandingRoadmap | null} */
   #roadmap = null;
+  /** @type {StandingRoadmap} */
+  #copy;
+  /** @type {TurnReads | null} */
+  #reads;
 
-  // `roadmap` is the standing roadmap the set changes, of the standing roadmaps `standing`; `seen` the stamps of the
-  // registers the turn's context and reads returned, as the tool host noted them (§5).
-  /** @param {Standing} standing @param {StandingRoadmap} roadmap @param {RecordStamps[]} [seen] */
-  constructor(standing, roadmap, seen = []) {
+  // `roadmap` is the standing roadmap the set changes, of the standing roadmaps `standing`; `reads` what the turn that calls
+  // has read (§5), null for a record folded again, behind which no turn stands.
+  /** @param {Standing} standing @param {StandingRoadmap} roadmap @param {TurnReads | null} reads */
+  constructor(standing, roadmap, reads) {
     this.standing = standing;
+    this.#copy = roadmap;
+    this.#reads = reads;
     this.id = roadmap.id;
     this.held = roadmap.held;
     this.input = roadmap.tree.json;
@@ -320,7 +327,7 @@ export class ProposalFold {
       marks: new Map((this.input.marks ?? []).map((mark) => [mark.node, mark])),
     };
     this.stamps = new Map((standing.stamps ?? []).map((record) => [recordKey(record.scope, record.t, record.id), record]));
-    this.seen = new Map(seen.map((record) => [recordKey(record.scope, record.t, record.id), record]));
+    this.seen = new Map((reads?.seen ?? []).map((record) => [recordKey(record.scope, record.t, record.id), record]));
   }
 
   // A record's changes folded over the standing roadmap as it is now: the fold, or the refusal of the first change that
@@ -329,7 +336,7 @@ export class ProposalFold {
   static over(standing, treeId, changes) {
     const opened = StandingRoadmaps.of(standing).open(treeId, treeId);
     if (!('roadmap' in opened)) return opened;
-    const fold = new ProposalFold(standing, opened.roadmap);
+    const fold = new ProposalFold(standing, opened.roadmap, null);
     for (const [at, change] of changes.entries()) {
       const refused = fold.apply(change, at);
       if (refused) return refused;
@@ -426,7 +433,8 @@ export class ProposalFold {
   // §7 One change in the record's form folded over the scratch, after the checks of the copy, in order: a step under a
   // delete the person can still undo, an id it gives that the copy holds, the steps and kinds it names, the caps of the
   // roadmap's counts, the op's own check of its links or hues, a register the turn saw at another stamp than the copy's,
-  // the marks, and a change that writes nothing. Answers the refusal of the change at `at`, or null once it has folded.
+  // the marks, a change that writes nothing, and one that replaces words of a step the turn has not read in full. Answers the
+  // refusal of the change at `at`, or null once it has folded.
   /** @param {Change} change @param {number} at @returns {Refused | null} */
   apply(change, at) {
     const records = this.#records;
@@ -454,6 +462,8 @@ export class ProposalFold {
     if (folding.unchanged ?? folding.writes.every((write) => sameJson(valueIn(records, write), write.value))) {
       return refusal(AbilityCodes.noChange, subjectOf(change), at);
     }
+    const unread = folding.writes.find((write) => this.replacesUnread(write));
+    if (unread) return refusal(AbilityCodes.notRead, String(unread.id), at);
     if (folding.removes !== undefined) this.#removes.push(this.removal(folding.removes));
     if (folding.recolour !== undefined && !this.#given.has(folding.recolour.kind)) this.#recolours.push(folding.recolour);
     for (const { key, entry } of touched) if (!this.#base.has(key)) this.#base.set(key, entry);
@@ -462,6 +472,14 @@ export class ProposalFold {
     this.#tree = null;
     this.#roadmap = null;
     return null;
+  }
+
+  // §6 rule 9 of a proposal: whether a write replaces a description or web links the copy holds that the turn has not read
+  // in full. The words of a step the set itself adds are its own to replace.
+  /** @param {Write} write */
+  replacesUnread({ t, id, register, value }) {
+    if (this.#reads === null || t !== 'node' || this.#copy.shown(String(id)) === undefined) return false;
+    return this.#reads.replacesUnread(this.#copy, String(id), { [register]: value });
   }
 
   // What one change writes, by its op, of a scratch that shows every step and kind it names.
@@ -712,14 +730,14 @@ const linkLife = (from, to, alive) => ({ t: 'edge', id: [from, to], register: 'l
 // and the proposal minted of them: its id and one id for each ref, drawn from the tool host's random source once the set
 // validates, the record's changes each ref under its id, and the base. The call is checked in order: its Shape; the
 // roadmap and the person; the count of changes; each change, at its index, the rules of its input and then the fold's
-// checks; and the record's size. `seen` are the stamps the turn's reads returned (§5), and `proposed` the roadmaps the turn
-// has proposed about already, each of which it proposes about once (§8), refused `one-proposal` before anything else is read.
+// checks; and the record's size. `reads` is what the turn has read (§5), and `proposed` the roadmaps the turn has proposed
+// about already, each of which it proposes about once (§8), refused `one-proposal` before anything else is read.
 /**
- * @param {Standing} standing @param {Change} input @param {string | null} about @param {IdSource} ids @param {RecordStamps[]} [seen]
+ * @param {Standing} standing @param {Change} input @param {string | null} about @param {IdSource} ids @param {TurnReads} [reads]
  * @param {readonly string[]} [proposed]
  * @returns {AbilityResponse}
  */
-function proposeRoadmapChange(standing, input, about, ids, seen = [], proposed = []) {
+function proposeRoadmapChange(standing, input, about, ids, reads = new TurnReads(), proposed = []) {
   const shape = shapeRefusal(input);
   if (shape) return shape;
   const { treeId, changes } = input;
@@ -728,7 +746,7 @@ function proposeRoadmapChange(standing, input, about, ids, seen = [], proposed =
   if (!('roadmap' in opened)) return opened;
   if (!opened.roadmap.tree.own) return refusal(AbilityCodes.notOwner, treeId);
   if (changes.length > limits.limits.proposalChanges.max) return refusal(AbilityCodes.overLimit, undefined, limits.limits.proposalChanges.max);
-  const fold = new ProposalFold(standing, opened.roadmap, seen);
+  const fold = new ProposalFold(standing, opened.roadmap, reads);
   /** @type {Set<string>} */
   const refs = new Set();
   for (const [at, change] of /** @type {[number, Change][]} */ ([...changes.entries()])) {

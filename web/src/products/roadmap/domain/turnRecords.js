@@ -27,21 +27,22 @@ export const TURN_STALE_MS = 1_800_000;
 // A round's call id: 22 characters of unpadded base64url (Coach engine §4.2).
 const CALL_ID = /^[A-Za-z0-9_-]{22}$/u;
 
-// One call a turn made, as its Coach message records it (§9, INV-5): the ability, or `context` for what the turn was told
-// before it asked anything; the roadmap it read or wrote; `ok` or the refusal code; and of a read, how many steps it
-// answered and how many of them were done, the steps it named by id (at most 50) and the fields it asked for. Nothing of
-// what it answered.
+// One call a turn made, as its Coach message records it (§9, INV-5): the ability, or `context` in a conversation from
+// before Coach read for itself, for what its turn was told before it asked anything; the roadmap it read or wrote; `ok` or
+// the refusal code; and of a read, how many steps it answered, how many of them the turn had not read before (`fresh`) and
+// how many were done, the steps it named by id (at most 50) and the fields it asked for. Nothing of what it answered.
 export class CoachCall {
   /**
-   * @param {{ ability: string, treeId?: string | null, outcome?: string, steps?: number | null, done?: number | null,
-   *   nodeIds?: readonly string[] | null, fields?: readonly string[] | null }} call
+   * @param {{ ability: string, treeId?: string | null, outcome?: string, steps?: number | null, fresh?: number | null,
+   *   done?: number | null, nodeIds?: readonly string[] | null, fields?: readonly string[] | null }} call
    */
-  constructor({ ability, treeId = null, outcome = 'ok', steps = null, done = null, nodeIds = null, fields = null }) {
+  constructor({ ability, treeId = null, outcome = 'ok', steps = null, fresh = null, done = null, nodeIds = null, fields = null }) {
     precondition(nodeIds === null || nodeIds.length <= CoachCall.nodeIds, 'a call records at most 50 steps by id');
     this.ability = ability;
     this.treeId = treeId;
     this.outcome = outcome;
     this.steps = steps;
+    this.fresh = fresh;
     this.done = done;
     this.nodeIds = nodeIds === null ? null : Object.freeze([...nodeIds]);
     this.fields = fields === null ? null : Object.freeze([...fields]);
@@ -53,14 +54,14 @@ export class CoachCall {
   /** @returns {Json} */
   get json() {
     return { ability: this.ability, treeId: this.treeId, outcome: this.outcome, ...(this.steps === null ? {} : { steps: this.steps }),
-      ...(this.done === null ? {} : { done: this.done }), ...(this.nodeIds === null ? {} : { nodeIds: [...this.nodeIds] }),
-      ...(this.fields === null ? {} : { fields: [...this.fields] }) };
+      ...(this.fresh === null ? {} : { fresh: this.fresh }), ...(this.done === null ? {} : { done: this.done }),
+      ...(this.nodeIds === null ? {} : { nodeIds: [...this.nodeIds] }), ...(this.fields === null ? {} : { fields: [...this.fields] }) };
   }
 
   /** @param {any} json */
   static decode(json) {
-    return new CoachCall({ ability: json.ability, treeId: json.treeId ?? null, outcome: json.outcome ?? 'ok', steps: json.steps ?? null, done: json.done ?? null,
-      nodeIds: json.nodeIds ?? null, fields: json.fields ?? null });
+    return new CoachCall({ ability: json.ability, treeId: json.treeId ?? null, outcome: json.outcome ?? 'ok', steps: json.steps ?? null, fresh: json.fresh ?? null,
+      done: json.done ?? null, nodeIds: json.nodeIds ?? null, fields: json.fields ?? null });
   }
 }
 

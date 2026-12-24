@@ -270,6 +270,9 @@ final class RoadmapModel {
   }
   // The person's own roadmaps, the most recent first.
   private(set) var roadmaps: [ListedRoadmap] = []
+  // How many of them the person's list on this phone holds, told as the list lands, before what they hold has been read: You
+  // counts them.
+  private(set) var rootCount = 0
   // The band every screen on the stack stands on: one for the stack, kept by the root's room, which a roadmap gone into
   // shows and ends as its own.
   var band: Band? { root.stackBand }
@@ -367,15 +370,34 @@ final class RoadmapModel {
   @ObservationIgnored var dayChanges: NotificationWatch?
   // Every view the room asked the engine for, kept so each stays live.
   @ObservationIgnored var views: [ViewKey: RecordsView] = [:]
-  // Each of the person's roadmaps' overlay records as the last read held them, which a roadmap gone into reads its
-  // workspace from.
-  @ObservationIgnored var overlays: [ID<RoadmapEntry>: [Record]] = [:]
+  // The records the last read made the person's roadmaps of, which a roadmap gone into reads its workspace from, and Coach the
+  // standing roadmaps (`CoachStanding.swift`): of each, its place in the list, its tree scope and the person's overlay of it,
+  // both by type.
+  struct Drawn {
+    struct Roadmap {
+      let listed: Record
+      let tree: [RecordsView.Snapshot]
+      let overlay: [RecordsView.Snapshot]
+
+      var overlaid: [Record] { overlay.flatMap(\.records) }
+      var firstPullComplete: Bool { (tree + overlay).allSatisfy(\.firstPullComplete) }
+    }
+
+    let listRead: Bool
+    let roadmaps: [ID<RoadmapEntry>: Roadmap]
+  }
+
+  // None until every view of the person's roadmaps has loaded.
+  @ObservationIgnored var drawn: Drawn?
   // The room of the roadmap gone into from this one, while its visit stands on this room's stack, and the room this one
   // was gone into from.
   var inside: RoadmapModel?
   @ObservationIgnored weak var outside: RoadmapModel?
   // The observation now live; one begun later ends the one before it.
   @ObservationIgnored var watch = 0
+  // The room reads the copy and has not come to the front since the app started: which roadmap it would open on is neither
+  // kept, since a first pull brings them in any order, nor told.
+  @ObservationIgnored var isAhead = false
   @ObservationIgnored var reportedFailures: Set<String> = []
   @ObservationIgnored var bandTime: Task<Void, Never>?
   let role: Role
@@ -561,9 +583,23 @@ final class RoadmapModel {
     return String(localized: "\(progress) · Offline", comment: "The bar's subtitle while the phone has no connection: the roadmap's progress")
   }
 
-  // The room came to the front.
+  // The app started: the room reads the phone's copy before the person comes to it, so it opens on what it holds.
+  func start() {
+    guard watch == 0 else { return }
+    isAhead = true
+    observe()
+  }
+
+  // The room came to the front. The roadmap a room read ahead opens on is the one the person has open from here on.
   func roomOpened() {
     telemetry.event("roadmap_room_opened")
+    if isAhead {
+      isAhead = false
+      if let shown {
+        phone.set(shown.listed.id, forKey: Self.lastOpen)
+        if view(of: shown) == .graph { viewOpened(shown) }
+      }
+    }
     if watch == 0 { observe() }
   }
 
@@ -580,11 +616,6 @@ final class RoadmapModel {
     do { try read() }
     catch { fail(error) }
     if case .owner = role { readSetAside() }
-    if root === self, let coach {
-      // Coach's records are read with the room's, so a conversation shows what the copy holds of it as it changes.
-      for type in [CoachThread.type, CoachMessage.type, CoachProposal.type, CoachWriteFate.type] { _ = try? snapshot(CoachThread.scope, type) }
-      coach.readAgain()
-    }
     inside?.observe()
     links?.followPending(in: self)
     // Whether Windmill can be reached is read too: a reader's cover says it needs a connection, and a link waiting for the
@@ -608,9 +639,9 @@ final class RoadmapModel {
     if case .inside(let tree, _) = role { return try readInside(tree) }
     let reading = sync.binding()
     guard let list = try snapshot(RoadmapEntry.scope, RoadmapEntry.type) else { return }
-    let made = try runner.read(RoadmapEntry.scope) { try $0.devices(prefix: "made:") }
-    var trees: [RoadmapTree] = []
-    var overlays: [ID<RoadmapEntry>: [Record]] = [:]
+    let roots = try Repository<RoadmapEntry>.decode(list.records).count { $0.parent == nil }
+    if roots != rootCount { rootCount = roots }
+    var drawn: [ID<RoadmapEntry>: Drawn.Roadmap] = [:]
     var scopes: Set<ScopeRef> = [RoadmapEntry.scope]
     var loaded = true
     for listed in list.records {
@@ -619,15 +650,18 @@ final class RoadmapModel {
       let tree = try Self.treeTypes.compactMap { try snapshot(id.tree, $0) }
       let overlay = try Self.overlayTypes.compactMap { try snapshot(id.overlay, $0) }
       loaded = loaded && tree.count == Self.treeTypes.count && overlay.count == Self.overlayTypes.count
-      guard loaded else { continue }
-      overlays[id] = overlay.flatMap(\.records)
-      trees.append(try RoadmapTree(id: id, listed: listed, scope: treeScopes.scope(of: id, in: tree), overlay: overlays[id],
-                                   read: list.firstPullComplete && (tree + overlay).allSatisfy(\.firstPullComplete), made: made[id.made] != nil))
+      drawn[id] = Drawn.Roadmap(listed: listed, tree: tree, overlay: overlay)
     }
     views = views.filter { scopes.contains($0.key.scope) }
     guard loaded else { return }
-    self.overlays = overlays
-    treeScopes.keep(Set(overlays.keys))
+
+    let made = try runner.read(RoadmapEntry.scope) { try $0.devices(prefix: "made:") }
+    let trees = try drawn.map { id, held in
+      try RoadmapTree(id: id, listed: held.listed, scope: treeScopes.scope(of: id, in: held.tree), overlay: held.overlaid,
+                      read: list.firstPullComplete && held.firstPullComplete, made: made[id.made] != nil)
+    }
+    self.drawn = Drawn(listRead: list.firstPullComplete, roadmaps: drawn)
+    treeScopes.keep(Set(drawn.keys))
     account = RoadmapAccount(trees)
     seat = reading
     // A roadmap whose tree holds no meta names nothing: one deleted elsewhere reads so while its delete reaches the phone
@@ -637,9 +671,10 @@ final class RoadmapModel {
     roadmaps = account.list()
     // §6 The landing note of a roadmap gone from the person's list goes whole, so a roadmap that never opens again keeps
     // no name of its steps on the phone.
-    for gone in listed where !roadmaps.contains(where: { $0.id.utf8.elementsEqual(gone.id.utf8) }) {
-      _ = write(ClearLanding(tree: ID(RecordID(gone.id))), as: "clearLanding")
-    }
+    let gone = listed.filter { listed in !roadmaps.contains { $0.id.utf8.elementsEqual(listed.id.utf8) } }
+    for roadmap in gone { _ = write(ClearLanding(tree: ID(RecordID(roadmap.id))), as: "clearLanding") }
+    // What Coach shows of the roadmaps is read again once the room shows them, whichever it opens.
+    defer { coach?.roadmapsRead(left: !gone.isEmpty) }
     if let arrival, roadmaps.contains(where: { $0.id.utf8.elementsEqual(arrival.tree.utf8) }) {
       phone.set(arrival.tree, forKey: Self.lastOpen)
     } else if case .link(let link) = arrival {
@@ -652,12 +687,12 @@ final class RoadmapModel {
       phase = list.firstPullComplete ? .empty : .unread
       return
     }
-    let workspaces = try StepWorkspace.read(overlays[ID(RecordID(listed.id))] ?? [])
+    let workspaces = try StepWorkspace.read(drawn[ID(RecordID(listed.id))]?.overlaid ?? [])
     guard let open = OpenRoadmap(listed, in: account, workspaces: workspaces) else {
       phase = .unread
       return
     }
-    if !listed.id.utf8.elementsEqual(last.utf8) { phone.set(listed.id, forKey: Self.lastOpen) }
+    if !isAhead, !listed.id.utf8.elementsEqual(last.utf8) { phone.set(listed.id, forKey: Self.lastOpen) }
     present(open, in: (phone.dictionary(forKey: Self.lastLens)?[listed.id] as? String).flatMap { Lens(rawValue: $0) } ?? .board)
     guard let arrival, arrival.tree.utf8.elementsEqual(listed.id.utf8) else { return }
 
@@ -688,9 +723,9 @@ final class RoadmapModel {
   // and is read, in the view the phone last switched it to.
   func readInside(_ tree: String) throws {
     guard let outside else { return }
-    (account, roadmaps, overlays) = (outside.account, outside.roadmaps, outside.overlays)
+    (account, roadmaps, drawn) = (outside.account, outside.roadmaps, outside.drawn)
     guard let listed = account.listing(tree),
-          let open = OpenRoadmap(listed, in: account, workspaces: try StepWorkspace.read(overlays[ID(RecordID(tree))] ?? [])) else {
+          let open = OpenRoadmap(listed, in: account, workspaces: try StepWorkspace.read(drawn?.roadmaps[ID(RecordID(tree))]?.overlaid ?? [])) else {
       phase = .unread
       return
     }
@@ -733,7 +768,7 @@ final class RoadmapModel {
     if !again { root.landed.keep(Set(root.rooms.compactMap { $0.shown?.id })) }
     hearLanding(of: open)
     guard view(of: open) == .graph else { return }
-    if !again { viewOpened(open) }
+    if !again, !isAhead { viewOpened(open) }
     graph.follow(open.graph, of: open.listed.id, opened: open.graphLines)
   }
 

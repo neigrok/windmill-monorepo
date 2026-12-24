@@ -306,7 +306,8 @@ nonisolated final class CoachFixtureProtocol: URLProtocol, @unchecked Sendable {
 // One conversation per fixture state: a change to Push A, its removal read from totals (`-coach-removal`), a routine and a note
 // (`-coach-created`), a Markdown answer (`-coach-markdown`), Coach held mid-answer (`-coach-streaming`) or before its
 // first word (`-coach-thinking`), or a board's own turn. `calls` are the ability calls the turn's first round asks the phone
-// to run, by name and input; `text` streams in the round after their results, and `end` says how that round closes.
+// to run, by name and input, after the reads every answer but a held-before-its-first-word one begins with; `text` streams
+// in the round after their results, and `end` says how that round closes.
 nonisolated struct CoachFixtureConversation {
   enum End: Equatable { case completed, truncated, declined, failed(String), held, lost }
   let question: String
@@ -345,6 +346,13 @@ nonisolated struct CoachFixtureConversation {
         "entries": CoachBoard.json([CoachBoard.entry("back-squat", 1, 3, 90), RoutineEntry(exerciseId: ID("bench-press"))]),
         "summary": "Three triples at 90 keeps the weekly tonnage and gives you a top set to push."])]
     }
+    if !arguments.contains("-coach-thinking") { calls = Self.reads(workout: workout?.session) + calls }
+  }
+
+  // Notes, the last workouts, the program and the workout that is open: what Coach reads before it speaks of training.
+  static func reads(workout: String?) -> [(String, [String: Any])] {
+    [("list_notes", [:]), ("list_sessions", ["before": NSNull(), "beforeId": NSNull(), "limit": 5]), ("list_routines", ["routineId": NSNull()])]
+      + (workout.map { [("get_session", ["sessionId": $0, "review": false])] } ?? [])
   }
 
   // A phone screenshot of a three-day program, as a lifter shares one to build from.

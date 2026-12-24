@@ -74,8 +74,9 @@ What gym gives the engine, for each seat. Its name is `gym.coach` and its versio
 
 - **The words** are files in `packages/api-contract/gym/coach/`, which every app ships:
   - `prompt.md`, the system prompt of every device's turn, with nothing put into it at run time;
-  - the words of the first content: the sentence that leads each context read, the line that marks
-    the earlier conversation, and the question that stands for a picture sent with none;
+  - the words of the first content: the line that marks the earlier conversation, the line that says
+    which workout is open, the question that stands for a picture sent with none, and, for Android
+    alone, the sentence that leads each read it sends (§4.1);
   - the sentence the model reads beside each refusal code of the gate, but `invalid-input`.
     `invalid-input` and the executor's own codes have no sentence in the words: they carry an empty
     one, as [`agent/turns/gate-shape.json`](../../packages/api-contract/agent/turns/gate-shape.json)
@@ -84,6 +85,9 @@ What gym gives the engine, for each seat. Its name is `gym.coach` and its versio
   Android, the web and the iPhone carry them. A person can read the words in the app; they hold no
   secret.
   (R-8)
+
+  Every word is paid for in every question, the prompt's and the tools' descriptions'. A word stays
+  when it tells the model when to call, what to send or how to read an answer, and is said once.
 - **The catalog** is `catalog/3`, `packages/api-contract/gym/catalog-3.json` (below), with its
   corpora in `abilities-3/`. The model
   reads each ability's `description` from the copy the app ships, so each generated catalog carries
@@ -153,9 +157,16 @@ gives it.
 The host admits a send locally, as [phone-hosted Coach abilities](mobile/gym_coach.md) §4.1 step 1
 says, and writes the records of its step 2. Then:
 
-- **Context.** The four list reads, and the open workout's `get_session`, run through the executor
-  and recorded as calls on the Coach message, within `CONTEXT_READ_BYTES`. Each enters the first
-  content as its lead sentence and its result in canonical form.
+- **Nothing of the log.** Coach starts with the conversation and the question, and reads the log
+  itself. `prompt.md` says what to read before what: `list_notes` before any advice, plan or change
+  about the person's training, `list_exercises` only for an id no other read gave or an id that does
+  not say the movement's name, `list_sessions` for as few workouts as answer the question, several
+  reads in one round. A movement of the catalog has its name for an id (`bench-press`), one the
+  lifter made has a minted id, and every other read answers the id alone. Every read is an ability
+  the seat is offered, recorded as a call. What an earlier turn read is not in its history, so a
+  turn reads again what matters to it.
+- **The setting.** While a workout is open, one line says so and gives its id, since the model would
+  not know to look. It reads the workout with `get_session`.
 - **History.** The newest completed turns, at most `CONTEXT_TURNS` and `CONTEXT_BYTES`.
 - **Pictures.** The model copies of this message's picture and the previous lifter message's, at
   most `CONTEXT_PICTURES`. The device uploads each to the AI service once, and every round of the
@@ -163,6 +174,11 @@ says, and writes the records of its step 2. Then:
 
 The first content is built word for word from the files of §3. Its
 words name no device.
+
+Android still reads for the model as a turn opens: the four list reads, and the open workout's
+`get_session`, run through the executor and recorded as calls on the Coach message, within
+`CONTEXT_READ_BYTES`. Each enters its first content as its lead sentence and its result in canonical
+form, in place of the setting.
 
 ### §4.2 Ability calls
 
@@ -174,10 +190,10 @@ words name no device.
   ordinal ([phone-hosted Coach abilities](mobile/gym_coach.md) G-7), and replaces an id the model supplies.
 - **A call** is the pair of the round that delivered it, by that round's `callId`, and the model's
   id for it; its record keeps both, as `round` and `callId`. The same model id in two rounds is two
-  calls, with two records and two ordinals, and a model id equal to a context read's
-  `context-<ability>` is a call of its own. The context reads belong to no round. A call run again
-  under the same pair keeps its place and its ordinal. A record written before calls named their
-  round has no `round`.
+  calls, with two records and two ordinals. A call run again under the same pair keeps its place and
+  its ordinal. A record with no `round` is of a read the app made by itself as the turn opened, as
+  Android does, under the `callId` `context-<ability>`, or of a call written before calls named their
+  round. Every surface draws both as it draws any other call.
 - The executor runs a call only on this replica's own Coach message, and only while its writer has
   not ended it. A message another device marked `interrupted` is still the writer's to answer
   (Coach engine §5).
@@ -310,6 +326,15 @@ The web's Coach is the Coach the phones have.
   routes and need no word: `debt_outstanding`, `coach-rate-limited`, `coach-busy`,
   `coach-vendor-error`, `coach-update-required`, `ask-daily-limit`, `ask-out-of-budget` and the
   other `ask-` and `coach-turn-` codes.
+- **A cap closes the composer only while the allowance that named it stands.** On the iPhone and on
+  the web, in Coach's room and over an open workout, a used allowance or shared pool that names the
+  day it returns closes the composer until that day; one that names no day is said and closes
+  nothing. The iPhone follows the subscription the app reads: once the account holds Windmill One,
+  or its allowance is read at Windmill One's, the notice goes and the composer opens. A cap the
+  service answers after that, before the purchase has reached it, is said and closes nothing, and a
+  cap of Windmill One's own allowance stands until its day. The web's Coach reads no entitlement:
+  while a cap stands it reads the service's allowance again as its room opens or its page takes the
+  focus, and says what that answers. The service decides every send.
 - **One call at a time.** A free account has one call in flight, so a person whose phone is
   answering is refused as busy in a browser until it has finished.
 - A plan is not shown on a phone, and nothing in this move shows one.

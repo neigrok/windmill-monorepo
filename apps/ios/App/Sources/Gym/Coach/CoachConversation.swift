@@ -59,7 +59,7 @@ import WindmillPlatform
   var thread: ID<CoachThread>? { saved.conversation.map { ID(RecordID($0)) } }
   var refusal: CoachTurnRefusal? { coach?.refusal }
   // A refusal the composer stays closed on, at the log's moment.
-  var closed: Bool { refusal?.closes(at: gym.dates.moment.now.ms) ?? false }
+  var closed: Bool { coach?.closed(at: gym.dates.moment.now.ms) ?? false }
   var canCompose: Bool { allowed && draftReadable && !closed }
   // How far the draft runs past the question bound (Coach §4.1), in bytes; the composer refuses it as it is typed.
   var tooLongBy: Int { max(0, saved.text.utf8.count - textLimit) }

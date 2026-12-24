@@ -226,9 +226,11 @@ public struct WorkoutProposalState: Sendable {
     self.overtaken = overtaken
   }
 
+  // A superseded proposal is out of date whatever its workout holds, so its workout is not read.
   public init(_ read: Reader, id: ID<WorkoutProposal>) throws {
     let proposal = try read.repository(WorkoutProposal.self).find(id, in: .stored)
-    self.init(proposal: proposal, workout: try proposal.map { try OpenWorkout(read, id: $0.sessionId) }, moment: read.moment,
+    let judged = proposal?.state == "superseded" ? nil : proposal
+    self.init(proposal: proposal, workout: try judged.map { try OpenWorkout(read, id: $0.sessionId) }, moment: read.moment,
               isAnonymous: read.isAnonymous, overtaken: try proposal.flatMap { try Self.overtaken($0, in: read) })
   }
 

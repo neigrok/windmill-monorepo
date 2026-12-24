@@ -357,6 +357,7 @@
   "gym.coach.newChat": "New chat",
   "gym.coach.subtitle": "Reads your log · helps plan training",
   "gym.coach.stopping": "Stopping…",
+  "gym.coach.thinking": "Coach is thinking",
   "gym.coach.send": "Send",
   "gym.coach.stopResponse": "Stop response",
   "gym.coach.door.line": "Coach reads your training and suggests changes you apply. Sign in to use it.",

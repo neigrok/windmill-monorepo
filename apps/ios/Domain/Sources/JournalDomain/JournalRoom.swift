@@ -21,10 +21,10 @@ public struct RetireJournalInvitation: Action {
   }
 }
 
-public struct JournalRoom: Sendable {
+public struct JournalRoom: Sendable, Equatable {
   public enum Stance: Sendable { case unknown, empty, holding }
   public enum Backup: Sendable { case savedHere, pending, backedUp, refused }
-  public struct Day: Sendable {
+  public struct Day: Sendable, Equatable {
     public let day: LocalDay
     public let document: PageDocument
     public let backup: Backup
@@ -43,13 +43,13 @@ public struct JournalRoom: Sendable {
     var state = try read.repository(JournalState.self).find(ID(RecordID("journalState")), in: .drawn) ?? JournalState()
     let stored = try read.repository(Page.self).all(in: .stored)
     stance = !stored.contains(where: { $0.document.isWritten }) ? (firstRunKnown ? .empty : .unknown) : .holding
-    let pages = try read.repository(Page.self).all(in: .drawn)
     var byDay: [LocalDay: Day] = [:]
-    for page in pages {
+    for record in try read.repository(Page.self).records(in: .drawn) where record.isVisible {
+      let page = try Page(Fields(record))
       guard let day = page.id.day, page.document.isWritten else { continue }
-      let record = try read.repository(Page.self).record(page.id, in: .drawn)
-      let clean = complete && record?.isPending == false
-      byDay[day] = Day(day: day, document: page.document, backup: isAnonymous ? .savedHere : clean ? .backedUp : .pending)
+
+      let backup: Backup = isAnonymous ? .savedHere : complete && !record.isPending ? .backedUp : .pending
+      byDay[day] = Day(day: day, document: page.document, backup: backup)
     }
     for (key, value) in try read.devices(prefix: "pendingClaim:").members where key != EditorDraft.key {
       let pending = try PendingClaim(json: value)

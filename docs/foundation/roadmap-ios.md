@@ -339,6 +339,11 @@ chat over the whole screen, a page on the room's stack. New Step has no Coach: h
 - Its conversations, proposals and receipts are roadmap's synced records, so a conversation begun
   in a browser is the same one on the phone.
 - Every build carries it, for a person signed in and signed out (R-2, Roadmap Coach R-11).
+- Coach follows its own records through the engine's views (`ConversationRecords`), from the app's start: a chat, History, What
+  Coach Read and a card are read from what it holds, and drawing one asks the store for nothing.
+- Its cards, its review and its tools read one standing roadmap (Roadmap Coach D-2), made of what the room holds and kept until
+  the room reads the person's roadmaps again (`CoachStanding.swift`). A direct write reads the roadmap it wrote from the store
+  again, and no other, so the turn's next call finds what it wrote.
 - [Roadmap Coach](roadmap-coach.md) specifies it for both surfaces.
 - A chat and a turn belong to no screen: the seat holds one chat for each thing asked about, with its conversation, its
   draft and how its last turn ended, and a turn runs on while its chat is closed, the foot saying how it ended

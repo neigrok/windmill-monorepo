@@ -538,10 +538,12 @@ public struct RoutineRemovalReceipt: Equatable, Sendable {
     self.json = json
   }
 
-  public static func read(_ read: Reader) throws -> [RoutineRemovalReceipt] {
+  public static func read(_ read: Reader) throws -> [RoutineRemovalReceipt] { try self.read(read, queue: read.commands()) }
+
+  // Over the queue its read already holds.
+  public static func read(_ read: Reader, queue: [QueuedCommand]) throws -> [RoutineRemovalReceipt] {
     guard !read.isAnonymous else { return [] }
-    let commands = try read.commands()
-    return try (read.device(key)?.asObject().members ?? []).map { try RoutineRemovalReceipt(id: $0.key, json: $0.value, commands: commands) }
+    return try (read.device(key)?.asObject().members ?? []).map { try RoutineRemovalReceipt(id: $0.key, json: $0.value, commands: queue) }
       .sorted { $0.proposal.id < $1.proposal.id }
   }
 

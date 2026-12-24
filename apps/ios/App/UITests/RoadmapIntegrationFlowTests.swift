@@ -74,11 +74,11 @@ import XCTest
     XCTAssertTrue(app.roadmapStepPage("A place to start"))
     app.openStepDetails()
     app.stepPlace("roadmap").tap()
-    XCTAssertTrue(app.buttons["roadmap-attach-paste"].waitForHittable(timeout: 10))
+    XCTAssertTrue(app.buttons["roadmap-attach-paste"].waitForHittable())
     app.buttons["roadmap-attach-paste"].tap()
     XCTAssertTrue(app.descendants(matching: .any)["roadmap-attach-pasted"].waitForExistence(timeout: 60))
     let fork = app.buttons["roadmap-attach-fork"]
-    XCTAssertTrue(fork.waitForHittable(timeout: 10) && fork.label == "Fork Roadmap")
+    XCTAssertTrue(fork.waitForHittable() && fork.label == "Fork Roadmap")
     fork.tap()
     let copy = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-attach-row", roadmap)).firstMatch
     XCTAssertTrue(copy.waitForHittable(timeout: 90), "the copy arrives by sync among the reader's roadmaps")
