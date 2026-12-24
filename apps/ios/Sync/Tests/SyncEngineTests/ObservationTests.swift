@@ -229,7 +229,8 @@ struct ObservationTests {
   }
 
   // Thirty views made at once on a file store, whose readers are five: one read loads them all, and one more, the turn
-  // that shows them, finds what the store holds since.
+  // that shows them, finds what the store holds since. Nothing changes once they are asked for, so that turn comes only as
+  // their loads ask for it.
   @Test(.timeLimit(.minutes(3))) func manyFirstLoadsAtOnceTakeOneRead() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: "views-\(UUID().uuidString)", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
