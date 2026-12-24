@@ -212,6 +212,23 @@ import struct RoadmapDomain.OpenTurn
     #expect(gym.isAnonymous)
   }
 
+  // The seat is one value, read whole as the gym's part of a sign-in ends: a room that follows nothing else stands on the
+  // account by then, and Coach with it. Asking for Coach's seat reads nothing.
+  @Test func theGymHoldsTheNewSeatAsASignInEnds() async throws {
+    let phone = try await phone(), gym = phone.gym, engine = phone.runtime.gymEngine
+    defer { phone.leave() }
+    let coach = CoachConversation(gym: gym), replica = try engine.activeReplica()
+    gym.stop()
+    phone.replica.forget()
+    #expect(coach.seat == "anonymous:" + replica && coach.replica == replica && !coach.allowed)
+    #expect(phone.replica.asked == ReadCountingReplica.Counts())
+
+    let identity = phone.transport.model.identity(email: "john.doe@example.com")
+    #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
+    #expect(gym.seat == GymSeat(replica: try engine.activeReplica(), isAnonymous: false, account: identity.account))
+    #expect(coach.seat == identity.account)
+  }
+
   // Signed out Coach's change and the edit that overtakes it are written beside the room, with no server to answer them.
   @Test func aChangeProposedSignedOutAndOvertakenIsRead() async throws {
     let phone = try await phone(), gym = phone.gym, runner = phone.runtime.runner, routine = try bigRoutine(gym)

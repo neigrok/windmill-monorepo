@@ -875,7 +875,9 @@ changes, when the account or its pause does, and, while a finish, a decision, a 
 on the log (`awaitsLog`), when the log settles any entry. The connection, the pushes and another room's writes read
 nothing. The clock turns each minute, as the app returns and as the room comes to the front (`turnClock()`): it moves the
 log's moment over the records already read and asks for the open workout's Live Activity; a new day and an open workout
-gone stale are read. The app constructs Gym's ActionRunner with immediate removals. Whole-workout and conversation deletes ask for confirmation;
+gone stale are read. Whose log it is, `GymSeat`, is one value: the replica, whether the phone is signed out, the account and
+its pause, read whole and set at once, and read again by `GymBinding` before a seat change ends. Coach's conversations go by
+it, and no view asks the store for it. The app constructs Gym's ActionRunner with immediate removals. Whole-workout and conversation deletes ask for confirmation;
 there is no Undo band or deletion delay. `flush()` keeps pending work before account transitions.
 An inactive scene persists Journal drafts while Gym live sync and REST work continue.
 Gym's `accountTransition` pauses training only while sign-out is open (`accountChanging`, set by the
