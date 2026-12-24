@@ -277,7 +277,7 @@ final class GymModel {
   // a workout that goes stale closes what waits on it, so the log is read again for them, as it is after a read that failed.
   func turnClock() {
     guard !readFailed, let log, let moment = try? runner.moment() else { refresh(); return }
-    let next = TrainingLog(sessions: log.sessions, sets: log.sets, moment: moment, firstPullComplete: log.firstPullComplete, catalogue: log.catalogue)
+    let next = log.at(moment)
     guard moment.today == log.moment.today, next.open?.id == log.open?.id else { refresh(); return }
 
     if !log.drawsTheSame(as: next) { self.log = next }
