@@ -112,7 +112,7 @@ jobs:
           test "$(sent -H 'Authorization: Bearer ci' -d '{"id":1,"method":"tools/list"}')" = 503
           curl -fsS http://127.0.0.1:8092/.well-known/oauth-protected-resource/mcp \
             | grep -qF '"resource":"https://windmill.works/mcp"'
-          docker logs gateway | grep '"operation":"gateway.mcp.relay"' | grep '"outcome":"not-reached"'
+          docker logs gateway | grep '"operation":"gateway.mcp.relay"' | grep '"outcome":"no-answer"'
           docker stop gateway
           test "$(docker inspect -f '{{.State.ExitCode}}' gateway)" = 0
           docker logs gateway | grep '"message":"the gateway stopped"'

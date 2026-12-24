@@ -155,8 +155,9 @@ bearers that gym would take too. The browser's session, which every product's se
 ## §7 Deploy
 
 - **Container:** `agents-gateway`, port 8092, on `default` for Caddy and on `internal-doors` for the services, 64 MiB:
-  32 for bodies, one address's at most a quarter of them, and the rest for connections. Measured in the build: 12 at rest
-  and 28 at that quarter, and an answer of 16 MiB that waits to be read adds about 1.
+  32 for bodies, one address's at most a quarter of them, and the rest for connections. Measured in the build: the image
+  holds 3 at rest. A debug build holds 12 at rest and 28 at that quarter, and an answer of 16 MiB that waits to be read
+  adds about 1.
 - **Settings:** `AGENTS_GATEWAY_SERVICES`, `WINDMILL_API_URL`, `WINDMILL_MCP_ALLOWED_ORIGINS` (the services stop
   reading it) and Sentry's. No secret.
 - **Health:** `GET /health` answers while the process serves. It does not ask the services: one that is down would
