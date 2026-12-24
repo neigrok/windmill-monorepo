@@ -1911,7 +1911,7 @@ esac
         self.assertEqual({key: gateway.get(key) for key in ("read_only", "cap_drop", "security_opt", "restart", "mem_limit", "volumes",
                                                             "depends_on")},
                          {"read_only": True, "cap_drop": ["ALL"], "security_opt": ["no-new-privileges:true"],
-                          "restart": "unless-stopped", "mem_limit": str(64 << 20), "volumes": None, "depends_on": None})
+                          "restart": "unless-stopped", "mem_limit": str(256 << 20), "volumes": None, "depends_on": None})
         self.assertEqual(gateway["environment"], {
             "AGENTS_GATEWAY_SERVICES": ",".join(f"{product}=http://{product}-internal:{ports[product]}" for product in ("roadmap", "gym")),
             "WINDMILL_API_URL": "https://app.localhost", "WINDMILL_MCP_ALLOWED_ORIGINS": "https://garden.example",
@@ -1951,6 +1951,26 @@ esac
             limit = int(re.search(r"mem_limit: (\d+)m", container)[1])
             settings[product] = (workers, held, at_rest + held + beside + workers * answer + opened * 128 // 1024, limit)
         self.assertEqual(settings, {"roadmap": (4, 256, 663, 768), "gym": (2, 96, 401, 512), "journal": (2, 128, 504, 512)})
+
+        # The agents' gateway holds what its exchanges take, and has lower bounds on a head and on what the kernel holds of a
+        # connection, so less for one (its ARCHITECTURE.md, "Bounds").
+        gateway = (root / "services/agents-gateway/src/service.rs").read_text()
+        held = int(re.search(r"const HELD: ByteCount = ByteCount::new\((\d+) \* 1024 \* 1024\);", gateway)[1])
+        head = int(re.search(r"const HEAD: ByteCount = ByteCount::new\((\d+) \* 1024\);", gateway)[1])
+        sockets = (root / "services/agents-gateway/src/sockets.rs").read_text()
+        waiting = int(re.search(r"const HELD: u32 = (\d+) \* 1024;", sockets)[1])
+        container = re.split(r"\n  (?! )", compose.split("\n  agents-gateway:\n", 1)[1], maxsplit=1)[0]
+        limit = int(re.search(r"mem_limit: (\d+)m", container)[1])
+        # What it counts for an exchange is each product's list, by the bound of the list's own test, and a buffer to read it.
+        lists = [int(re.search(r"bytes <= (\d+) \* 1024,", (root / f"services/{product}/crates/mcp/src/catalogue.rs").read_text())[1])
+                 for product in ("roadmap", "gym")]
+        piece = int(re.search(r"const PIECE: ByteCount = ByteCount::new\((\d+) \* 1024\);",
+                              (root / "services/agents-gateway/src/relay.rs").read_text())[1])
+        exchange = int(re.search(r"const EXCHANGE_HELD: ByteCount = ByteCount::new\((\d+) \* 1024\);",
+                                 (root / "services/agents-gateway/src/routes/mcp.rs").read_text())[1])
+        self.assertEqual((lists, piece, exchange), ([64, 64], 16, sum(lists) + len(lists) * piece))
+        # Of a connection: a head in a buffer that has grown past it, and what the kernel doubles.
+        self.assertEqual((head, waiting, 12 + held + opened * 2 * (head + waiting) // 1024, limit), (16, 16, 204, 256))
 
     def test_no_workflow_reads_an_address_or_an_account_list_from_a_plain_variable(self):
         workflows = sorted((SCRIPT.parents[2] / ".github/workflows").glob("*.yml"))

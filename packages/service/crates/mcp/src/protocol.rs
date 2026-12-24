@@ -1,9 +1,33 @@
-use serde::Serialize;
-use serde_json::{Map, Value, json};
+use std::fmt;
 
-use crate::arguments::Sent;
+use serde::de::IgnoredAny;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::value::RawValue;
+use serde_json::{Value, json};
+
 use crate::protocol_version::ProtocolVersion;
 use crate::wire::WireText;
+
+// A name as an answer says it back: its first 64 characters, so that a long one is not sent back whole.
+#[derive(Clone, Copy, Debug)]
+pub struct Named<'a>(&'a str);
+
+impl<'a> Named<'a> {
+    pub const SHOWN: usize = 64;
+
+    pub fn new(name: &'a str) -> Named<'a> {
+        Named(name)
+    }
+}
+
+impl fmt::Display for Named<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0.char_indices().nth(Self::SHOWN) {
+            Some((end, _)) => write!(formatter, "{}\u{2026}", &self.0[..end]),
+            None => formatter.write_str(self.0),
+        }
+    }
+}
 
 // A JSON-RPC error: its code, and the sentence its client reads.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -17,12 +41,30 @@ impl RpcError {
         RpcError { code, message }
     }
 
+    pub fn no_bearer() -> RpcError {
+        let message = "authorization required: send a personal MCP key or an OAuth token as an Authorization bearer";
+        RpcError::new(-32001, message.to_owned())
+    }
+
+    pub fn not_one_bearer() -> RpcError {
+        let message = "the Authorization header must be sent once, as \"Bearer <token>\"";
+        RpcError::new(-32001, message.to_owned())
+    }
+
     pub fn no_method() -> RpcError {
         RpcError::new(-32600, "\"method\" must be a string".to_owned())
     }
 
+    pub fn no_id() -> RpcError {
+        let message = format!(
+            "invalid request: \"id\" must be a string or a number, at most {} bytes long; only a notification has none",
+            Message::MOST_ID_BYTES
+        );
+        RpcError::new(-32600, message)
+    }
+
     pub fn unknown_method(method: &str) -> RpcError {
-        RpcError::new(-32601, format!("unknown method: {method}"))
+        RpcError::new(-32601, format!("unknown method: {}", Named::new(method)))
     }
 
     pub fn params_no_object() -> RpcError {
@@ -38,13 +80,21 @@ impl RpcError {
     }
 
     pub fn no_such_resource(uri: &str) -> RpcError {
-        let message = format!("no such resource: \"{uri}\" \u{2014} call resources/list");
+        let message = format!(
+            "no such resource: \"{}\" \u{2014} call resources/list",
+            Named::new(uri)
+        );
         RpcError::new(-32002, message)
     }
 
     // The error answering the message `id`, null where the message named none.
     pub fn answering(&self, id: &Value) -> Value {
         json!({"jsonrpc": "2.0", "id": id, "error": {"code": self.code, "message": self.message}})
+    }
+
+    // The whole body of a refused request, of which no message was answered.
+    pub fn body(&self) -> WireText {
+        WireText::new(&self.answering(&Value::Null))
     }
 }
 
@@ -93,6 +143,7 @@ impl TransportRefusal {
             TransportRefusal::VersionUnsupported(version) => {
                 let spoken: Vec<&str> =
                     ProtocolVersion::all().into_iter().map(ProtocolVersion::name).collect();
+                let version = Named::new(version).to_string();
                 RpcError::new(
                     -32600,
                     format!(
@@ -161,15 +212,114 @@ impl TransportRefusal {
             }
         }
     }
+}
 
-    pub fn body(&self) -> WireText {
-        WireText::new(&self.error().answering(&Value::Null))
+// A message by what it is, decided here alone for whoever reads one: a request, one that is answered nothing, or none.
+#[derive(Debug)]
+pub enum Message<'a> {
+    Request {
+        id: &'a RawValue,
+        method: String,
+        params: Option<&'a RawValue>,
+    },
+    // A notification, or the client's own response.
+    Unanswered,
+    Invalid {
+        id: &'a RawValue,
+        error: RpcError,
+    },
+}
+
+impl<'a> Message<'a> {
+    // An answer says the id back, so a longer one is no request's.
+    pub const MOST_ID_BYTES: usize = 1024;
+
+    // Its id and its parameters stay the text they were sent as.
+    pub fn new(body: &'a [u8]) -> Result<Message<'a>, TransportRefusal> {
+        let Ok(sent) = serde_json::from_slice::<&RawValue>(body) else {
+            return Err(TransportRefusal::Unparsable);
+        };
+        let sent: MessageIn<'a> = match sent.get().as_bytes() {
+            [b'{', ..] => {
+                serde_json::from_str(sent.get()).map_err(|_| TransportRefusal::Unparsable)?
+            }
+            [b'[', ..] => return Err(TransportRefusal::Batch),
+            [b'"', ..] => return Err(TransportRefusal::NotAMessage("string")),
+            [b't' | b'f', ..] => return Err(TransportRefusal::NotAMessage("boolean")),
+            [b'n', ..] => return Err(TransportRefusal::NotAMessage("null")),
+            _ => return Err(TransportRefusal::NotAMessage("number")),
+        };
+
+        let method = sent.method.map(|method| serde_json::from_str::<String>(method.get()).ok());
+        let answers = sent.result.is_some() || sent.error.is_some();
+        let id = sent.id.filter(|id| Self::is_id(id));
+
+        Ok(match (sent.id, method) {
+            (None, Some(Some(_))) => Message::Unanswered,
+            (Some(_), None) if answers => Message::Unanswered,
+            (Some(_), Some(Some(method))) => match id {
+                Some(id) => Message::Request {
+                    id,
+                    method,
+                    params: sent.params,
+                },
+                None => Message::Invalid {
+                    id: RawValue::NULL,
+                    error: RpcError::no_id(),
+                },
+            },
+            (_, Some(None) | None) => Message::Invalid {
+                id: id.unwrap_or(RawValue::NULL),
+                error: RpcError::no_method(),
+            },
+        })
+    }
+
+    // MCP lets no request have a null id.
+    pub fn is_id(sent: &RawValue) -> bool {
+        let text = sent.get();
+        let opens = text.as_bytes().first();
+        text.len() <= Self::MOST_ID_BYTES && matches!(opens, Some(b'"' | b'-' | b'0'..=b'9'))
     }
 }
 
-// The one message a POST carries, read from its body whole.
+// A message's own members, each none only where it was not sent: one that was sent as null is there.
+#[derive(Deserialize)]
+struct MessageIn<'a> {
+    #[serde(borrow, default, deserialize_with = "MessageIn::sent")]
+    id: Option<&'a RawValue>,
+    #[serde(borrow, default, deserialize_with = "MessageIn::sent")]
+    method: Option<&'a RawValue>,
+    #[serde(borrow, default, deserialize_with = "MessageIn::sent")]
+    params: Option<&'a RawValue>,
+    #[serde(default, deserialize_with = "MessageIn::sent")]
+    result: Option<IgnoredAny>,
+    #[serde(default, deserialize_with = "MessageIn::sent")]
+    error: Option<IgnoredAny>,
+}
+
+impl MessageIn<'_> {
+    fn sent<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+        member: D,
+    ) -> Result<Option<T>, D::Error> {
+        T::deserialize(member).map(Some)
+    }
+}
+
+// The one message a POST carries, its parameters parsed for the tool that takes them.
 #[derive(Debug, PartialEq)]
-pub struct PostedBody(Map<String, Value>);
+pub enum PostedBody {
+    Request {
+        id: Value,
+        method: String,
+        params: Value,
+    },
+    Unanswered,
+    Invalid {
+        id: Value,
+        error: RpcError,
+    },
+}
 
 impl PostedBody {
     // Many times the longest call an agent writes; `MOST_MARKS` bounds what it takes parsed.
@@ -185,17 +335,23 @@ impl PostedBody {
                 most: PostedBody::MOST_MARKS,
             });
         }
-        let Ok(sent) = serde_json::from_slice::<Value>(body) else {
-            return Err(TransportRefusal::Unparsable);
-        };
 
-        match sent {
-            Value::Object(fields) => Ok(PostedBody(fields)),
-            Value::Array(_) => Err(TransportRefusal::Batch),
-            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {
-                Err(TransportRefusal::NotAMessage(Sent::new(&sent).type_name()))
-            }
-        }
+        Ok(match Message::new(body)? {
+            Message::Request { id, method, params } => PostedBody::Request {
+                id: PostedBody::parsed(id)?,
+                method,
+                params: PostedBody::parsed(params.unwrap_or(RawValue::NULL))?,
+            },
+            Message::Unanswered => PostedBody::Unanswered,
+            Message::Invalid { id, error } => PostedBody::Invalid {
+                id: PostedBody::parsed(id)?,
+                error,
+            },
+        })
+    }
+
+    pub fn parsed(sent: &RawValue) -> Result<Value, TransportRefusal> {
+        serde_json::from_str(sent.get()).map_err(|_| TransportRefusal::Unparsable)
     }
 
     // How many values and keys the body holds, by the marks outside its strings that open, name or part them.
@@ -215,41 +371,6 @@ impl PostedBody {
         }
         marks
     }
-
-    pub fn message(&self) -> Message<'_> {
-        let fields = &self.0;
-        let answers = fields.contains_key("result") || fields.contains_key("error");
-
-        match (fields.get("id"), fields.get("method")) {
-            (Some(id), Some(Value::String(method))) => Message::Request {
-                id,
-                method,
-                params: fields.get("params").unwrap_or(&Value::Null),
-            },
-            (None, Some(Value::String(_))) => Message::Notification,
-            (Some(_), None) if answers => Message::Response,
-            (id, Some(_) | None) => Message::Invalid {
-                id: id.unwrap_or(&Value::Null),
-                error: RpcError::no_method(),
-            },
-        }
-    }
-}
-
-// A JSON-RPC message as sent: a request, a notification, the client's own response, or none of them.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Message<'a> {
-    Request {
-        id: &'a Value,
-        method: &'a str,
-        params: &'a Value,
-    },
-    Notification,
-    Response,
-    Invalid {
-        id: &'a Value,
-        error: RpcError,
-    },
 }
 
 #[cfg(test)]
@@ -257,20 +378,105 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_body_carries_one_message_and_anything_else_is_refused_by_what_it_is() {
-        let bodies: [&[u8]; 5] = [br#"{"id":1}"#, b"[7, {}]", br#""ping""#, b"ping", b""];
+    fn a_message_is_a_request_is_answered_nothing_or_is_refused_by_the_members_it_has() {
+        let longest = format!(r#"{{"id":"{}","method":"ping"}}"#, "7".repeat(1_022));
+        let longer = longest.replace(r#""id":""#, r#""id":"7"#);
+        let bodies = [
+            r#" {"id":1,"method":"tools/call","params":{"name":"garden_dig"}}"#,
+            r#"{"jsonrpc":"2.0","id":"a","method":"ping"}"#,
+            &longest,
+            &longer,
+            r#"{"id":null,"method":"ping"}"#,
+            r#"{"id":{"a":[1]},"method":"ping"}"#,
+            r#"{"id":2}"#,
+            r#"{"id":3,"method":7,"result":{}}"#,
+            r#"{"method":null}"#,
+            r#"{"method":"notifications/initialized"}"#,
+            r#"{"id":4,"result":null}"#,
+            r#"{"id":null,"error":{}}"#,
+        ];
 
-        let read = bodies.map(PostedBody::new);
+        let read = bodies.map(|body| PostedBody::new(body.as_bytes()).unwrap());
 
-        let message = Map::from_iter([("id".to_owned(), json!(1))]);
+        let request = |id: Value, method: &str, params: Value| PostedBody::Request {
+            id,
+            method: method.to_owned(),
+            params,
+        };
+        let invalid = |id: Value, error: RpcError| PostedBody::Invalid { id, error };
         assert_eq!(
             read,
             [
-                Ok(PostedBody(message)),
-                Err(TransportRefusal::Batch),
-                Err(TransportRefusal::NotAMessage("string")),
-                Err(TransportRefusal::Unparsable),
-                Err(TransportRefusal::Unparsable),
+                request(json!(1), "tools/call", json!({"name": "garden_dig"})),
+                request(json!("a"), "ping", Value::Null),
+                request(json!("7".repeat(1_022)), "ping", Value::Null),
+                invalid(Value::Null, RpcError::no_id()),
+                invalid(Value::Null, RpcError::no_id()),
+                invalid(Value::Null, RpcError::no_id()),
+                invalid(json!(2), RpcError::no_method()),
+                invalid(json!(3), RpcError::no_method()),
+                invalid(Value::Null, RpcError::no_method()),
+                PostedBody::Unanswered,
+                PostedBody::Unanswered,
+                PostedBody::Unanswered,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_body_that_holds_no_one_message_is_refused_by_what_it_is() {
+        let bodies = [
+            "[7, {}]",
+            r#""ping""#,
+            "-7",
+            "false",
+            "null",
+            "ping",
+            "",
+            r#"{"id":1,"method":"ping""#,
+            r#"{"id":1,"method":"ping","method":"tools/list"}"#,
+        ];
+
+        let refused = bodies.map(|body| Message::new(body.as_bytes()).unwrap_err());
+
+        assert_eq!(
+            refused,
+            [
+                TransportRefusal::Batch,
+                TransportRefusal::NotAMessage("string"),
+                TransportRefusal::NotAMessage("number"),
+                TransportRefusal::NotAMessage("boolean"),
+                TransportRefusal::NotAMessage("null"),
+                TransportRefusal::Unparsable,
+                TransportRefusal::Unparsable,
+                TransportRefusal::Unparsable,
+                TransportRefusal::Unparsable,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_name_is_said_back_up_to_its_first_64_characters() {
+        let whole = "é".repeat(64);
+        let longer = "é".repeat(1_000_000);
+
+        let said = [
+            RpcError::unknown_method(&whole),
+            RpcError::unknown_method(&longer),
+            RpcError::no_such_resource(&longer),
+            TransportRefusal::VersionUnsupported(longer).error(),
+        ]
+        .map(|error| error.message);
+
+        assert_eq!(
+            said,
+            [
+                format!("unknown method: {whole}"),
+                format!("unknown method: {whole}…"),
+                format!("no such resource: \"{whole}…\" — call resources/list"),
+                format!(
+                    "MCP-Protocol-Version \"{whole}…\" is not one this server speaks: 2025-06-18, 2025-03-26, 2024-11-05"
+                ),
             ]
         );
     }
@@ -320,7 +526,7 @@ mod tests {
         ];
 
         let bodies: Vec<String> =
-            refusals.iter().map(|refusal| refusal.body().into_string()).collect();
+            refusals.iter().map(|refusal| refusal.error().body().into_string()).collect();
         assert_eq!(
             bodies,
             [

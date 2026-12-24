@@ -4,7 +4,7 @@ name: Agents gateway CI
 # formatting, Clippy with warnings denied and the tests, against two made-up products. It builds against the crates
 # every product's service shares in packages/service and the sync-server library's listener in packages/sync. Then the
 # image, built and run once in front of no service: it is healthy, answers for itself, says who is down and stops
-# cleanly; and once more as the production compose runs it.
+# cleanly; and once more as the production compose runs it, where it also meets its bounds.
 
 on:
   push:
@@ -15,6 +15,7 @@ on:
       - 'packages/service/**'
       - 'backend/deploy/docker-compose.yml'
       - 'backend/test/deploy/product_compose_test.py'
+      - 'backend/test/deploy/unread_answers.py'
       - '.github/workflows/agents-gateway.yml'
       - '!services/agents-gateway/**/*.md'
       - '!packages/sync/**/*.md'
@@ -26,6 +27,7 @@ on:
       - 'packages/service/**'
       - 'backend/deploy/docker-compose.yml'
       - 'backend/test/deploy/product_compose_test.py'
+      - 'backend/test/deploy/unread_answers.py'
       - '.github/workflows/agents-gateway.yml'
       - '!services/agents-gateway/**/*.md'
       - '!packages/sync/**/*.md'
@@ -101,7 +103,7 @@ jobs:
 
       - name: Drive the container
         run: |
-          docker run -d --name gateway --memory 64m -p 8092:8092 -e SENTRY_ENVIRONMENT=ci \
+          docker run -d --name gateway --memory 256m -p 8092:8092 -e SENTRY_ENVIRONMENT=ci \
             -e AGENTS_GATEWAY_SERVICES=garden=http://garden-internal:8081 \
             -e WINDMILL_API_URL=https://windmill.works windmill-agents-gateway:ci
           for _ in $(seq 1 30); do
@@ -121,5 +123,5 @@ jobs:
           test "$(docker inspect -f '{{.State.ExitCode}}' gateway)" = 0
           docker logs gateway | grep '"message":"the gateway stopped"'
 
-      - name: As the production compose runs it, it starts with no product and its container holds nothing it does not need
+      - name: As the production compose runs it, it starts with no product, and its memory holds at its bounds
         run: python3 backend/test/deploy/product_compose_test.py agents-gateway windmill-agents-gateway:ci -v

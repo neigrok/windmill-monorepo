@@ -38,7 +38,6 @@ export function OAuthConsent() {
   const { user, status, signOut, refresh } = useAuth();
   const params = useMemo(readParams, []);
   const tool = useMemo(() => askingTool(params.redirectUri), [params]);
-  const missingParams = !params.clientId || !params.redirectUri || !params.codeChallenge;
 
   const [verified, setVerified] = useState(false);
   const [failure, setFailure] = useState(null); // null | 'unknown_client' | 'bad_redirect' | 'expired' | 'unreachable'
@@ -47,6 +46,8 @@ export function OAuthConsent() {
   const pending = useRef(null);                  // a decision waiting on a re-auth
 
   const asked = useMemo(() => rowsAsked(params.scope), [params]);
+  // The account server never sends a person here with one of these missing or with nothing to allow.
+  const incomplete = !params.clientId || !params.redirectUri || !params.codeChallenge || asked.length === 0;
   const [turnedOff, setTurnedOff] = useState([]); // the products whose switch is off
   const granted = asked.filter(({ product }) => !turnedOff.includes(product));
 
@@ -54,7 +55,7 @@ export function OAuthConsent() {
 
   // The answer may only go to an address this client registered; until that is known, nothing is asked.
   useEffect(() => {
-    if (missingParams || !signedIn || verified || failure) return undefined;
+    if (incomplete || !signedIn || verified || failure) return undefined;
     let cancelled = false;
     fetchConsentClient(params.clientId)
       .then((client) => {
@@ -64,7 +65,7 @@ export function OAuthConsent() {
       })
       .catch((err) => { if (!cancelled) setFailure(err.code ?? 'unreachable'); });
     return () => { cancelled = true; };
-  }, [missingParams, signedIn, verified, failure, tool, params.clientId, params.redirectUri]);
+  }, [incomplete, signedIn, verified, failure, tool, params.clientId, params.redirectUri]);
 
   const decide = useCallback(async (approve, rows) => {
     const tell = (outcome) => track('tool_consent_answered', { answer: approve ? 'allow' : 'cancel', products: productsLabel(rows), outcome });
@@ -101,7 +102,7 @@ export function OAuthConsent() {
     }
   }, [signedIn, decide]);
 
-  if (missingParams) return <Shell><FailureCard kind="malformed" /></Shell>;
+  if (incomplete) return <Shell><FailureCard kind="malformed" /></Shell>;
   if (status === 'loading') return <Shell><Loader /></Shell>;
 
   if (!signedIn) {
@@ -135,8 +136,7 @@ export function OAuthConsent() {
 
 export default OAuthConsent;
 
-// Under the switches one paragraph says what allowing does as they stand, or why it cannot be pressed with none on. A sign-in
-// that asks for no product Windmill knows has no switch, and the line above them says so.
+// Under the switches one paragraph says what allowing does as they stand, or why it cannot be pressed with none on.
 function ConsentCard({ user, tool, asked, granted, onTurn, onAllow, onCancel, onNotYou }) {
   const name = user.name?.trim() || user.email;
   return (
@@ -150,25 +150,21 @@ function ConsentCard({ user, tool, asked, granted, onTurn, onAllow, onCancel, on
         <button type="button" onClick={onNotYou} style={notYou}>{t('shell.oauth.notYou')}</button>
       </div>
 
-      <p id="consent-asked" style={{ ...quiet, margin: '8px 0 12px' }}>{asked.length > 0 ? t('shell.oauth.choose') : t('shell.oauth.nothing')}</p>
-      {asked.length > 0 && (
-        <>
-          <Group list>
-            {asked.map((row) => (
-              <li key={row.product}>
-                <Row label={productName(row.product)} labelId={`consent-${row.product}`} description={OPENS[row.product]}
-                  control={<Switch checked={granted.includes(row)} labelledBy={`consent-${row.product}`} onChange={(on) => onTurn(row.product, on)} />} />
-              </li>
-            ))}
-          </Group>
-          <p id="consent-effect" role="status" style={effect}>{granted.length > 0 ? allowingLets(granted) : t('shell.oauth.noneOn')}</p>
-        </>
-      )}
+      <p style={{ ...quiet, margin: '8px 0 12px' }}>{t('shell.oauth.choose')}</p>
+      <Group list>
+        {asked.map((row) => (
+          <li key={row.product}>
+            <Row label={productName(row.product)} labelId={`consent-${row.product}`} description={OPENS[row.product]}
+              control={<Switch checked={granted.includes(row)} labelledBy={`consent-${row.product}`} onChange={(on) => onTurn(row.product, on)} />} />
+          </li>
+        ))}
+      </Group>
+      <p id="consent-effect" role="status" style={effect}>{granted.length > 0 ? allowingLets(granted) : t('shell.oauth.noneOn')}</p>
 
       <div style={btnRow}>
         <button type="button" className="wm-oc-btn" onClick={onCancel}>{t('shell.common.cancel')}</button>
         <button type="button" className="wm-oc-btn wm-oc-btn--allow" disabled={granted.length === 0}
-          aria-describedby={asked.length > 0 ? 'consent-effect' : 'consent-asked'} onClick={onAllow}>{t('shell.oauth.allow')}</button>
+          aria-describedby="consent-effect" onClick={onAllow}>{t('shell.oauth.allow')}</button>
       </div>
 
       <p style={foot}>{t('shell.oauth.redirectNote', { host: tool.host })}</p>

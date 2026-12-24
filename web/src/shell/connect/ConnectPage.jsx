@@ -228,9 +228,9 @@ function Disclosure({ mark: Mark, label, description = null, open, onToggle, chi
 }
 
 // The account's connected tools by the known client each one is, the most recently used where several are, a tool by any
-// other name and one whose sign-in opens nothing any more left out: read for a signed-in account, and again whenever the window takes the focus, as a person comes back
-// from connecting one. A read that fails leaves the rows saying what kind of tool each is; Settings is where a failure to
-// list them is said.
+// other name and one whose sign-in opens nothing any more left out: read for a signed-in account, and again whenever the
+// window takes the focus, as a person comes back from connecting one. A read that fails leaves the rows saying what kind
+// of tool each is; Settings is where a failure to list them is said.
 function useConnections(signedIn) {
   const [connections, setConnections] = useState(null);
   useEffect(() => {

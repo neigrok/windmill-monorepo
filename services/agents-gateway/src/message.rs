@@ -1,60 +1,34 @@
+use std::time::Duration;
+
 use serde::Deserialize;
-use serde::de::IgnoredAny;
 use serde_json::value::RawValue;
-use service_mcp::protocol::{PostedBody, RpcError, TransportRefusal};
+use service_mcp::protocol::{Named, RpcError, TransportRefusal};
 use service_mcp::protocol_version::ProtocolVersion;
 
-// A request as far as the gateway reads it: the id its answer takes, and what it asks. Its arguments stay unparsed.
-#[derive(Debug)]
-pub struct SentRequest<'a> {
-    id: &'a RawValue,
-    asked: Asked,
-}
+use crate::waits::Waits;
 
-impl<'a> SentRequest<'a> {
-    // None for a notification or a client's own response, which are taken and answered nothing.
-    pub fn new(body: &'a [u8]) -> Result<Option<Self>, TransportRefusal> {
-        let message: MessageIn<'a> = match body.trim_ascii_start().first() {
-            Some(b'{') => serde_json::from_slice(body).map_err(|_| TransportRefusal::Unparsable)?,
-            Some(b'[') => return Err(TransportRefusal::Batch),
-            Some(_) | None => match PostedBody::new(body) {
-                Err(refusal) => return Err(refusal),
-                Ok(_) => unreachable!("a JSON object opens with a brace"),
-            },
-        };
+// A name that was sent, kept as far as an answer says it back: a call keeps it for as long as it waits, beside its body, which holds the whole of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShownName(String);
 
-        let method = message.method.map(ParamsIn::text);
-        let is_response = message.result.is_some() || message.error.is_some();
-        let asked = match (message.id, method) {
-            (None, Some(Some(_))) => return Ok(None),
-            (Some(_), None) if is_response => return Ok(None),
-            (Some(_), Some(Some(method))) => Asked::new(&method, message.params)?,
-            (_, Some(None) | None) => Asked::Nothing(RpcError::no_method()),
-        };
-
-        Ok(Some(Self {
-            id: message.id.unwrap_or(RawValue::NULL),
-            asked,
-        }))
+impl ShownName {
+    pub fn new(sent: &str) -> Self {
+        Self(Named::new(sent).to_string())
     }
 
-    pub fn id(&self) -> &'a RawValue {
-        self.id
-    }
-
-    pub fn asked(&self) -> &Asked {
-        &self.asked
+    pub fn as_str(&self) -> &str {
+        &self.0
     }
 }
 
-// What a request asks for, by which the gateway joins, passes on or answers it.
+// What a request asks for, by which the gateway joins, passes on or answers it. Its arguments stay unparsed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Asked {
     Introduction { version: ProtocolVersion },
     Tools,
     Documents,
-    Call { tool: String },
-    Document { uri: String },
+    Call { tool: ShownName },
+    Document { uri: ShownName },
     Templates,
     Ping,
     Nothing(RpcError),
@@ -82,14 +56,16 @@ impl Asked {
             "tools/call" => match params.name.map(ParamsIn::text) {
                 Some(None) => Self::Nothing(RpcError::not_a_string("name")),
                 name => match name.flatten().filter(|name| !name.is_empty()) {
-                    Some(tool) => Self::Call { tool },
+                    Some(tool) => Self::Call {
+                        tool: ShownName::new(&tool),
+                    },
                     None => Self::Nothing(RpcError::no_tool_named()),
                 },
             },
             "resources/read" => match params.uri.map(ParamsIn::text) {
                 Some(None) => Self::Nothing(RpcError::not_a_string("uri")),
                 uri => Self::Document {
-                    uri: uri.flatten().unwrap_or_default(),
+                    uri: ShownName::new(&uri.flatten().unwrap_or_default()),
                 },
             },
             "resources/templates/list" => Self::Templates,
@@ -111,19 +87,15 @@ impl Asked {
             Self::Nothing(_) => "none",
         }
     }
-}
 
-// A message's own members, each left as the text it was sent as.
-#[derive(Deserialize)]
-struct MessageIn<'a> {
-    #[serde(borrow)]
-    id: Option<&'a RawValue>,
-    #[serde(borrow)]
-    method: Option<&'a RawValue>,
-    #[serde(borrow)]
-    params: Option<&'a RawValue>,
-    result: Option<IgnoredAny>,
-    error: Option<IgnoredAny>,
+    // How long a service that is down is tried for. A client asks for its tools once, so they are worth a longer wait than its first word.
+    pub fn patience(&self, waits: &Waits) -> Duration {
+        match self {
+            Self::Introduction { .. } | Self::Documents => waits.introduction(),
+            Self::Tools | Self::Call { .. } | Self::Document { .. } => waits.reach(),
+            Self::Templates | Self::Ping | Self::Nothing(_) => Duration::ZERO,
+        }
+    }
 }
 
 // The three parameters a message is routed or agreed by.
@@ -147,92 +119,82 @@ impl ParamsIn<'_> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+    use serde_json::value::to_raw_value;
+
     use super::*;
 
     #[test]
     fn a_request_is_read_as_far_as_it_is_routed_and_refused_in_the_protocols_words() {
-        let bodies = [
-            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#,
-            r#"{"id":"a","method":"tools/list"}"#,
-            r#" {"id":3,"method":"tools/call","params":{"arguments":{"name":"Roses"},"name":"garden_\u0064ig"}}"#,
-            r#"{"id":4,"method":"resources/read","params":{"uri":"windmill://garden/almanac"}}"#,
-            r#"{"id":5,"method":"tools/call","params":{"name":["garden_dig"]}}"#,
-            r#"{"id":6,"method":"tools/call","params":{}}"#,
-            r#"{"id":7,"method":"tools/call","params":[1]}"#,
-            r#"{"id":{"a":[1]},"method":"garden/dig"}"#,
-            r#"{"id":9}"#,
-            r#"{"method":7}"#,
+        let sent = [
+            ("initialize", Some(r#"{"protocolVersion":"2025-03-26"}"#)),
+            ("tools/list", None),
+            (
+                "tools/call",
+                Some(r#"{"arguments":{"name":"Roses"},"name":"garden_\u0064ig"}"#),
+            ),
+            (
+                "resources/read",
+                Some(r#"{"uri":"windmill://garden/almanac"}"#),
+            ),
+            ("tools/call", Some(r#"{"name":["garden_dig"]}"#)),
+            ("tools/call", Some("{}")),
+            ("tools/call", Some("[1]")),
+            ("garden/dig", None),
         ];
 
-        let read = bodies.map(|body| {
-            let request = SentRequest::new(body.as_bytes()).unwrap().unwrap();
-            (request.id().get().to_owned(), request.asked().clone())
+        let read = sent.map(|(method, params)| {
+            let params = params.map(|params| serde_json::from_str(params).unwrap());
+            Asked::new(method, params).unwrap()
         });
-
-        let nothing =
-            |code: i64, message: &str| Asked::Nothing(RpcError::new(code, message.to_owned()));
-        let expected = [
-            (
-                "1",
-                Asked::Introduction {
-                    version: ProtocolVersion::V2025_03_26,
-                },
-            ),
-            (r#""a""#, Asked::Tools),
-            (
-                "3",
-                Asked::Call {
-                    tool: "garden_dig".to_owned(),
-                },
-            ),
-            (
-                "4",
-                Asked::Document {
-                    uri: "windmill://garden/almanac".to_owned(),
-                },
-            ),
-            ("5", nothing(-32602, "\"name\" must be a string")),
-            ("6", nothing(-32602, "tools/call requires a \"name\"")),
-            ("7", nothing(-32602, "\"params\" must be an object")),
-            (
-                r#"{"a":[1]}"#,
-                nothing(-32601, "unknown method: garden/dig"),
-            ),
-            ("9", nothing(-32600, "\"method\" must be a string")),
-            ("null", nothing(-32600, "\"method\" must be a string")),
-        ]
-        .map(|(id, asked)| (id.to_owned(), asked));
-        assert_eq!(read, expected);
-    }
-
-    #[test]
-    fn a_body_that_is_no_request_is_taken_in_silence_or_refused_by_what_it_is() {
-        let bodies = [
-            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
-            r#"{"jsonrpc":"2.0","id":2,"result":{}}"#,
-            r#"{"jsonrpc":"2.0","id":null,"method":"ping"}"#,
-            r#"[{"id":1,"method":"ping"}]"#,
-            r#""ping""#,
-            r#"{"id":1,"method":"ping""#,
-            r#"{"id":1,"method":"ping","method":"tools/list"}"#,
-            "",
-        ];
-
-        let read =
-            bodies.map(|body| SentRequest::new(body.as_bytes()).map(|request| request.is_some()));
 
         assert_eq!(
             read,
             [
-                Ok(false),
-                Ok(false),
-                Ok(false),
-                Err(TransportRefusal::Batch),
-                Err(TransportRefusal::NotAMessage("string")),
-                Err(TransportRefusal::Unparsable),
-                Err(TransportRefusal::Unparsable),
-                Err(TransportRefusal::Unparsable),
+                Asked::Introduction {
+                    version: ProtocolVersion::V2025_03_26,
+                },
+                Asked::Tools,
+                Asked::Call {
+                    tool: ShownName::new("garden_dig"),
+                },
+                Asked::Document {
+                    uri: ShownName::new("windmill://garden/almanac"),
+                },
+                Asked::Nothing(RpcError::not_a_string("name")),
+                Asked::Nothing(RpcError::no_tool_named()),
+                Asked::Nothing(RpcError::params_no_object()),
+                Asked::Nothing(RpcError::unknown_method("garden/dig")),
             ]
+        );
+    }
+
+    #[test]
+    fn a_name_of_a_megabyte_is_kept_as_an_answer_says_it_back() {
+        let tool = format!("garden_{}", "x".repeat(1_000_000));
+        let uri = format!("windmill://garden/{}", "x".repeat(1_000_000));
+        let call = to_raw_value(&json!({"name": tool})).unwrap();
+        let reading = to_raw_value(&json!({"uri": uri})).unwrap();
+
+        let Ok(Asked::Call { tool: kept_tool }) = Asked::new("tools/call", Some(&call)) else {
+            unreachable!("a tool is called");
+        };
+        let Ok(Asked::Document { uri: kept_uri }) = Asked::new("resources/read", Some(&reading))
+        else {
+            unreachable!("a document is read");
+        };
+
+        assert_eq!(
+            kept_tool.as_str(),
+            format!("garden_{}\u{2026}", "x".repeat(57))
+        );
+        assert_eq!(
+            kept_uri.as_str(),
+            format!("windmill://garden/{}\u{2026}", "x".repeat(46))
+        );
+        assert_eq!(
+            RpcError::no_such_resource(kept_uri.as_str()),
+            RpcError::no_such_resource(&uri)
         );
     }
 }

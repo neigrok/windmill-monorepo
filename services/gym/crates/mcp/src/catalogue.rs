@@ -312,7 +312,23 @@ impl Error for ContractError {}
 
 #[cfg(test)]
 mod tests {
+    use service_mcp::wire::WireText;
+
     use super::*;
+
+    #[test]
+    fn the_list_fits_what_the_agents_gateway_counts_for_it() {
+        let declared = Contract::new().unwrap().declared_tools();
+        let entries: Vec<_> = declared.iter().map(DeclaredTool::entry).collect();
+
+        let bytes = WireText::length(&entries);
+
+        assert!(
+            bytes <= 64 * 1024,
+            "gym's list of tools is {bytes} bytes, and the agents' gateway counts 64 KiB for it: raise its \
+             EXCHANGE_HELD and the sum in services/agents-gateway/ARCHITECTURE.md, and cut nothing from the list"
+        );
+    }
 
     #[test]
     fn a_tool_is_listed_as_the_contract_declares_it_and_named_as_an_agent_calls_it() {

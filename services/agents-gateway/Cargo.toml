@@ -20,13 +20,14 @@ sync_server = { path = "../../packages/sync/crates/server" }
 
 axum = { version = "0.8.9", default-features = false, features = ["json"] }
 futures-util = "0.3.31"
-reqwest = { version = "0.13.5", default-features = false }
+http-body-util = "0.1.5"
+hyper = { version = "1.12.0", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["raw_value"] }
 tokio = { version = "1.54.1", features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
 tokio-util = { version = "0.7.15", default-features = false }
 tracing = "0.1.44"
-url = "2.5"
 
 [dev-dependencies]
 service_process = { path = "../../packages/service/crates/process", features = ["testing"] }

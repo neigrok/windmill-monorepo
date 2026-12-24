@@ -62,8 +62,10 @@ agent ── Caddy ── agents-gateway ──┬── roadmap   (internal lis
 | a tool of no service, an unknown method, no JSON | refuses in `service_mcp`'s words |
 
 - **D-5 A call is relayed, never read.** The gateway parses the method and the name and nothing else, and passes the
-  service's status, body and `Retry-After` through as they arrive. So a long answer takes no memory here, and stays
-  counted in its account's share at the service until the agent has read it.
+  service's status, body and `Retry-After` through as they arrive. So of a long answer only what waits to be read is
+  here, some tens of KiB whatever its length, and the whole stays counted in its account's share at the service until
+  the agent has read it. What a call will take here is asked for before it is sent, so that none that ran is refused
+  for want of room.
 - **D-6 A prefix is a promise.** A listed tool whose name does not open with its service's is left out and reported.
 
 ## §3 Who asks
@@ -133,10 +135,11 @@ bearers that gym would take too. The browser's session, which every product's se
 - **D-16 `serverInfo.name` is `windmill`,** as before the switch. `instructions` are one sentence of the gateway's and
   then each service's text, in the order of the list. A service gives a caller who holds none of its grants no text.
 - **D-17 A service that is down does not take the other with it.** The gateway tries to reach a service for up to 10
-  s, for a list and a call alike, so that a deploy's restart is a wait and not a refusal. A product's service is away for
-  about a second, and for 5 s more where a device that lost its network never answers the close of its live socket. The
-  10 s SHOULD NOT be shortened for a list: a client asks for its tools once, as it connects, so a product missed then
-  costs it those tools for the whole connection. After the 10 s:
+  s, for `tools/list` and a call alike, so that a deploy's restart is a wait and not a refusal. A product's service is
+  away for about a second, and for 5 s more where a device that lost its network never answers the close of its live
+  socket. The 10 s SHOULD NOT be shortened for the tools: a client asks for them once, as it connects, so a product
+  missed then costs it its tools for the whole connection. `initialize` and `resources/list` wait 2 s, since a missed one
+  costs a sentence or a document, and a client that asks for all three in turn is connected in under 15 s. After that:
   - a list has the other's tools. In `instructions`, which the model reads, the missing one's place says so: "Gym did
     not answer as you connected, so its tools may be missing. To have them, ask the person to reconnect Windmill."
   - a call is refused as the service's own `busy` is: it did not begin and wrote nothing, so send it again. Where the
@@ -144,11 +147,11 @@ bearers that gym would take too. The browser's session, which every product's se
   - with no service left, the answer is `503` with `Retry-After`. A `401` from any service is the answer.
 
   When the host starts, the gateway is up before both services are. A client that connects then waits, and gets every
-  tool as soon as both answer. After 10 s it has the `503`, which it shows as a server that cannot be reached. No
+  tool as soon as both answer. After 2 s it has the `503`, which it shows as a server that cannot be reached. No
   sign-in is asked for or lost by it, and the next try connects.
 
   The account server is behind every service, which asks it who a bearer is. While it is replaced a service knows those
-  it saw in the last 30 s. With another, a list waits the 10 s and a call has the `503` at once. Caddy tries to reach it as
+  it saw in the last 30 s. With another, `tools/list` waits the 10 s and a call has the `503` at once. Caddy tries to reach it as
   long where an agent registers or renews, so an access token that runs out then is renewed by the new server and nobody is
   asked.
 - **D-18 `listChanged` stays `false`.** To tell a client that a service is back, the gateway would hold a stream open
@@ -166,16 +169,16 @@ bearers that gym would take too. The browser's session, which every product's se
 - **D-19 Revocation needs nothing here.** The gateway keeps no bearer and no answer. The account server tells the
   services, as it does today.
 - **D-20 One line for a call, and the service writes it.** The gateway writes a line for what it answers itself, and
-  for a call whose service was not reached or broke off, which is also reported to Sentry as `gateway.mcp.relay`. A
+  for a call whose service was not reached or broke off, before its answer's head or after it, which is also reported to
+  Sentry as `gateway.mcp.relay`. A
   line has the method, the product, the outcome and the duration. It never has the name that was sent, an argument or
   an answer.
 
 ## §7 Deploy
 
-- **Container:** `agents-gateway`, port 8092, on `default` for Caddy and on `internal-doors` for the services, 64 MiB:
-  32 for bodies, one address's at most a quarter of them, and the rest for connections. Measured in the build: the image
-  holds 3 at rest. A debug build holds 12 at rest and 28 at that quarter, and an answer of 16 MiB that waits to be read
-  adds about 1.
+- **Container:** `agents-gateway`, port 8092, on `default` for Caddy and on `internal-doors` for the services, 256 MiB:
+  128 for the exchanges under way, one address's at most a quarter of them, 64 for 1,024 connections and 12 at rest. The
+  sum and what was measured are in its [ARCHITECTURE.md](../../services/agents-gateway/ARCHITECTURE.md), "Bounds".
 - **Settings:** `AGENTS_GATEWAY_SERVICES`, `WINDMILL_API_URL`, `WINDMILL_MCP_ALLOWED_ORIGINS` (the services stop
   reading it) and Sentry's. No secret.
 - **Health:** `GET /health` answers while the process serves. It does not ask the services: one that is down would

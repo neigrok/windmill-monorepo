@@ -7,7 +7,9 @@ set -euo pipefail
 # product's crate.
 ALLOWED_DEPENDENCIES='axum
 futures-util
-reqwest
+http-body-util
+hyper
+hyper-util
 serde
 serde_json
 service_mcp
@@ -17,8 +19,7 @@ sync_http
 sync_server
 tokio
 tokio-util
-tracing
-url'
+tracing'
 
 # The products served behind it, which its settings name and its sources never do.
 PRODUCTS='roadmap|gym|journal'

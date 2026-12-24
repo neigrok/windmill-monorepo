@@ -6,12 +6,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
-use axum::serve::ListenerExt;
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use service_process::environment::ListenAddress;
 use service_process::telemetry::Telemetry;
-use sync_http::connections::Connections;
+use sync_http::connections::{ConnectionLimits, Connections};
 use sync_postgres::claims::ServiceClaim;
 use sync_postgres::store::PgStore;
 use sync_server::threads::EngineThreads;
@@ -36,6 +35,16 @@ impl Listener {
             Self::Public => "public",
             Self::Internal => "internal",
         }
+    }
+
+    // Both have the library's bounds, the minute an exchange has among them. The agents' gateway sends one internal listener as many calls at once as it has connections, and the platform asks there too, so none is closed for want of a place: a call that is may have run, for all its agent knows.
+    pub fn connections(self, engine: Arc<EngineThreads>) -> Connections {
+        let limits = ConnectionLimits::new();
+        let limits = match self {
+            Self::Public => limits,
+            Self::Internal => limits.with_open(2 * Connections::OPEN),
+        };
+        Connections::new(engine).with_limits(limits)
     }
 
     pub async fn bind(self, address: &ListenAddress) -> Result<TcpListener, StartError> {
@@ -160,7 +169,10 @@ impl Running {
                         worker.rest()
                     }
                 },
-                () = Self::cut(&stop) => {
+                () = async {
+                    stop.cancelled().await;
+                    sleep(Connections::STOP).await;
+                } => {
                     tracing::warn!("the {name} worker stopped: its pass under way is cut");
                     return;
                 }
@@ -168,34 +180,6 @@ impl Running {
 
             stop.run_until_cancelled(sleep(rest)).await;
         }
-    }
-
-    // The internal doors until `stop`, which gives what is under way its bound and then cuts it, as the public doors' does.
-    pub async fn serve_internal(listener: TcpListener, doors: Router, stop: CancellationToken) {
-        let listener = listener.tap_io(|connection| {
-            if let Err(error) = connection.set_nodelay(true) {
-                tracing::debug!(%error, "a connection sends its last packet late");
-            }
-        });
-        let serving =
-            axum::serve(listener, doors).with_graceful_shutdown(stop.clone().cancelled_owned());
-
-        tokio::select! {
-            biased;
-            served = serving => match served {
-                Ok(()) => {}
-                Err(error) => unreachable!("axum's serve never fails: {error}"),
-            },
-            () = Self::cut(&stop) => {
-                tracing::warn!("the internal doors stopped: what was under way is cut");
-            }
-        }
-    }
-
-    // Ends once what was under way at the stop has had the time a stop gives it.
-    pub async fn cut(stop: &CancellationToken) {
-        stop.cancelled().await;
-        sleep(Connections::STOP).await;
     }
 
     pub fn public_address(&self) -> Result<SocketAddr, io::Error> {
@@ -222,13 +206,14 @@ impl Running {
         let listeners_stop = CancellationToken::new();
         let mut listeners = JoinSet::new();
 
-        let public_stop = listeners_stop.clone();
-        let public_serving = Connections::new(engine).serve(public, public_routes, public_stop);
-        listeners.spawn(Listener::Public.serve(public_serving));
-
-        let internal_stop = listeners_stop.clone();
-        let internal_serving = Self::serve_internal(internal, internal_routes, internal_stop);
-        listeners.spawn(Listener::Internal.serve(internal_serving));
+        for (named, listener, routes) in [
+            (Listener::Public, public, public_routes),
+            (Listener::Internal, internal, internal_routes),
+        ] {
+            let connections = named.connections(Arc::clone(&engine));
+            let serving = connections.serve(listener, routes, listeners_stop.clone());
+            listeners.spawn(named.serve(serving));
+        }
 
         let mut working = JoinSet::new();
         for worker in workers {
@@ -273,6 +258,7 @@ impl Running {
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
+    use std::num::NonZeroUsize;
     use std::sync::Mutex;
 
     use axum::body::to_bytes;
@@ -280,7 +266,7 @@ mod tests {
     use axum::routing::post;
     use serde_json::{Value, json};
     use service_process::telemetry::CapturedLines;
-    use tokio::io::AsyncWriteExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpStream;
     use tokio::sync::mpsc;
     use tokio::time::{Instant, timeout};
@@ -425,9 +411,9 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_internal_request_whose_body_never_ends_holds_the_stop_for_five_seconds_alone() {
-        let captured = CapturedLines::new();
-        let _installed = captured.install();
+    async fn an_internal_request_whose_body_never_ends_is_given_its_minute_and_five_seconds_at_a_stop()
+     {
+        let _installed = CapturedLines::new().install();
         let (arrived, mut arriving) = mpsc::channel(1);
         let door = async move |body: Request| {
             arrived.send(()).await.unwrap();
@@ -436,24 +422,26 @@ mod tests {
         let doors = Router::new().route("/internal/seedlings", post(door));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
+        let engine = Arc::new(EngineThreads::new(NonZeroUsize::MIN).unwrap());
         let stop = CancellationToken::new();
-        let serving = tokio::spawn(Running::serve_internal(listener, doors, stop.clone()));
+        let connections = Listener::Internal.connections(engine);
+        let serving = tokio::spawn(connections.serve(listener, doors, stop.clone()));
 
-        let mut stream = TcpStream::connect(address).await.unwrap();
         let unending = "POST /internal/seedlings HTTP/1.1\r\nHost: localhost\r\nContent-Length: 10\r\n\r\n[1, ";
-        stream.write_all(unending.as_bytes()).await.unwrap();
+        let from = Instant::now();
+        let mut stalled = TcpStream::connect(address).await.unwrap();
+        stalled.write_all(unending.as_bytes()).await.unwrap();
+        let _ended = stalled.read(&mut [0; 1]).await;
+        let dropped_after = from.elapsed().as_secs();
+        arriving.recv().await.unwrap();
+
+        let mut stopped = TcpStream::connect(address).await.unwrap();
+        stopped.write_all(unending.as_bytes()).await.unwrap();
         arriving.recv().await.unwrap();
         let from = Instant::now();
         stop.cancel();
         timeout(Duration::from_secs(60), serving).await.unwrap().unwrap();
 
-        assert_eq!(from.elapsed().as_secs(), 5);
-        assert_eq!(
-            told(&captured),
-            [json!([
-                "WARN",
-                "the internal doors stopped: what was under way is cut"
-            ])]
-        );
+        assert_eq!((dropped_after, from.elapsed().as_secs()), (60, 5));
     }
 }

@@ -330,27 +330,28 @@ class CaddyfileRoutesTest(unittest.TestCase):
 
         self.assertEqual((taken.count(renewal), asked.result()[0], heads), (1, 502, []))
 
-    def test_a_product_service_gets_every_credential_as_sent_and_a_push_only_once_the_edge_has_all_of_it(self):
-        heads = {product: self.product_stand_in(product, public, internal)
-                 for product, public, internal in (("roadmap", 8086, 8087), ("gym", 8088, 8089), ("journal", 8090, 8091))}
+    def test_a_service_gets_every_credential_as_sent_and_a_body_only_once_the_edge_has_all_of_it(self):
+        paths = {"agents-gateway": (8092, "/mcp"), "roadmap": (8086, "/roadmap/v1/sync/push"),
+                 "gym": (8088, "/gym/v1/sync/push"), "journal": (8090, "/journal/v1/sync/push")}
+        heads = {service: self.product_stand_in(service, public, public + 1) for service, (public, _) in paths.items()}
         port = self.edge("0.0.0.0/0 ::/0")
         context = ssl._create_unverified_context()
-        for product, public in (("roadmap", b"8086"), ("gym", b"8088"), ("journal", b"8090")):
-            with self.subTest(product), socket.create_connection(("127.0.0.1", int(port)), timeout=20) as connection:
+        for service, (public, path) in paths.items():
+            with self.subTest(service), socket.create_connection(("127.0.0.1", int(port)), timeout=20) as connection:
                 with context.wrap_socket(connection, server_hostname="app.localhost") as stream:
-                    stream.sendall((f"POST /{product}/v1/sync/push HTTP/1.1\r\nHost: app.localhost:{port}\r\n"
+                    stream.sendall((f"POST {path} HTTP/1.1\r\nHost: app.localhost:{port}\r\n"
                         "Cookie: wm_session=a-session\r\nAuthorization: Bearer a-bearer\r\nConnection: close\r\n"
                         "Content-Length: 2097152\r\n\r\n").encode() + b"a" * 2_000_000)
                     time.sleep(2)
-                    before_the_rest = list(heads[product])
+                    before_the_rest = list(heads[service])
                     stream.sendall(b"a" * 97_152)
                     response = b""
                     while chunk := stream.recv(4096):
                         response += chunk
 
-                self.assertEqual((before_the_rest, heads[product]), ([], [f"/{product}/v1/sync/push"]))
+                self.assertEqual((before_the_rest, heads[service]), ([], [path]))
                 self.assertEqual(response.rsplit(b"\r\n\r\n", 1)[1],
-                                 product.encode() + b":" + public + b" wm_session=a-session Bearer a-bearer 2097152")
+                                 f"{service}:{public} wm_session=a-session Bearer a-bearer 2097152".encode())
 
     # The file's own limit is shortened to 2 s, so that a socket and a stream can outlast it here.
     def test_a_body_that_trickles_past_the_limit_is_ended_and_a_socket_and_a_stream_that_outlast_it_are_not(self):

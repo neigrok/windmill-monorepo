@@ -90,7 +90,6 @@
   "shell.oauth.noChanges": "Nggak ada yang berubah",
   "shell.oauth.noneOn": "Nyalain minimal satu dulu, baru bisa diizinkan.",
   "shell.oauth.notYou": "Bukan kamu?",
-  "shell.oauth.nothing": "Dia nggak minta akses ke bagian mana pun dari akunmu, jadi nggak ada yang perlu diizinkan.",
   "shell.oauth.preparing": "Lagi nyiapin sambunganmu…",
   "shell.oauth.read": "baca",
   "shell.oauth.redirectNote": "Habis diizinin, kamu balik ke {host}. Kasih akses cuma ke aplikasi yang kamu percaya. Aksesnya bisa kamu cabut kapan aja di Pengaturan.",

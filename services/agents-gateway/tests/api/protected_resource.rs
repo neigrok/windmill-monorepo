@@ -1,5 +1,4 @@
-use std::time::Duration;
-
+use agents_gateway::waits::Waits;
 use axum::http::StatusCode;
 use axum::http::header::{ALLOW, COOKIE, WWW_AUTHENTICATE};
 use axum::response::{IntoResponse, Response};
@@ -17,8 +16,7 @@ async fn whoever_is_not_signed_in_is_sent_to_the_one_document_that_says_where() 
     }
     let garden = ProductService::start(garden).await;
     let orchard = ProductService::start(unknown).await;
-    let reach = Duration::from_secs(5);
-    let gateway = ServedGateway::start(garden.address(), orchard.address(), reach).await;
+    let gateway = ServedGateway::start(garden.address(), orchard.address(), Waits::new()).await;
 
     let list = json!({"id": 1, "method": "tools/list"});
     let call = json!({"id": 2, "method": "tools/call", "params": {"name": "orchard_pick"}});

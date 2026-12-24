@@ -1,12 +1,10 @@
-use std::time::Duration;
-
 use service_process::environment::{ListenAddress, VariableError, Variables, WebOrigin};
 use service_process::telemetry::TelemetryConfig;
 
 use crate::cors::McpOrigins;
 use crate::errors::ConfigError;
 use crate::products::Products;
-use crate::relay::Relay;
+use crate::waits::Waits;
 
 // All the gateway is told: what stands behind it, and who may speak to it. It has no secret.
 pub struct Config {
@@ -14,7 +12,7 @@ pub struct Config {
     api_url: WebOrigin,
     origins: McpOrigins,
     products: Products,
-    reach: Duration,
+    waits: Waits,
     telemetry: TelemetryConfig,
 }
 
@@ -37,14 +35,13 @@ impl Config {
             api_url,
             origins: McpOrigins::new(variables)?,
             products: Products::new(variables)?,
-            reach: Relay::REACH,
+            waits: Waits::new(),
             telemetry: TelemetryConfig::new(variables)?,
         })
     }
 
-    // How long a service that is down is tried for, `Relay::REACH` unless a test shortens it.
-    pub fn with_reach(self, reach: Duration) -> Self {
-        Self { reach, ..self }
+    pub fn with_waits(self, waits: Waits) -> Self {
+        Self { waits, ..self }
     }
 
     pub fn address(&self) -> &ListenAddress {
@@ -63,8 +60,8 @@ impl Config {
         &self.products
     }
 
-    pub fn reach(&self) -> Duration {
-        self.reach
+    pub fn waits(&self) -> Waits {
+        self.waits
     }
 
     pub fn telemetry(&self) -> &TelemetryConfig {

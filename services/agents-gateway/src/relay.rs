@@ -1,70 +1,87 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::body::{Body, Bytes};
-use axum::http::header::{CONTENT_TYPE, RETRY_AFTER};
-use axum::http::{HeaderMap, Response as Answer, StatusCode};
+use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, HOST, RETRY_AFTER};
+use axum::http::{HeaderValue, Request, Response as Answer, StatusCode};
 use axum::response::Response;
-use reqwest::redirect::Policy;
-use reqwest::{Client, RequestBuilder};
+use http_body_util::{BodyExt, LengthLimitError, Limited};
+use hyper::body::Incoming;
+use hyper::client::conn::http1::Builder;
+use hyper_util::rt::TokioIo;
 use serde_json::json;
-use tokio::time::{sleep, timeout};
+use sync_core::limits::ByteCount;
+use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 
 use crate::errors::{Lost, Refused, Unanswered};
 use crate::joined::Told;
+use crate::message::Asked;
 use crate::products::Product;
+use crate::sockets::Sockets;
+use crate::waits::Waits;
+
+// One exchange with an agent, as the services are asked for it: the bearer it came with, and when its answer is given up.
+#[derive(Clone, Debug)]
+pub struct Exchange {
+    bearer: HeaderValue,
+    due: Instant,
+}
+
+impl Exchange {
+    pub fn new(bearer: HeaderValue, due: Instant) -> Self {
+        Self { bearer, due }
+    }
+}
 
 // The products' services, asked over their internal listeners, each with what the caller says who it is by.
 pub struct Relay {
-    client: Client,
-    reach: Duration,
+    waits: Waits,
 }
 
 impl Relay {
     pub const OPERATION: &str = "gateway.mcp.relay";
 
-    // How long a service that is down is tried for, so that a deploy's restart is a wait and not a refusal.
-    pub const REACH: Duration = Duration::from_secs(10);
-    pub const AGAIN: Duration = Duration::from_millis(250);
     pub const CONNECT: Duration = Duration::from_secs(2);
 
-    // How long an answer is waited for once its request is sent: with the reach before it, less than the minute a connection has.
-    pub const ANSWER: Duration = Duration::from_secs(45);
+    // How long before a service is tried again, twice as long each time.
+    pub const AGAIN: Duration = Duration::from_millis(250);
+    pub const AGAIN_MOST: Duration = Duration::from_secs(2);
 
-    // Each request has a connection of its own, since one kept for the next could close under a call already sent. A bearer goes to the service alone, so no redirect and no proxy is followed.
-    pub fn new(reach: Duration) -> Result<Self, reqwest::Error> {
-        let client = Client::builder()
-            .connect_timeout(Self::CONNECT)
-            .pool_max_idle_per_host(0)
-            .redirect(Policy::none())
-            .no_proxy()
-            .build()?;
+    // How much of an answer is read at once: with its client not reading, no more than a few such pieces wait here, however long it is.
+    pub const PIECE: ByteCount = ByteCount::new(16 * 1024);
 
-        Ok(Self { client, reach })
+    // The longest a service's list is read, several times what one is.
+    pub const MOST_TOLD: ByteCount = ByteCount::new(256 * 1024);
+
+    pub fn new(waits: Waits) -> Self {
+        Self { waits }
     }
 
     // Tried until the service is reached and sent once: a call that was sent may have run, so it is never sent again.
     pub async fn send(
         &self,
         product: &Product,
-        method: &'static str,
-        authorization: &HeaderMap,
+        asked: &Asked,
+        exchange: &Exchange,
         body: &Bytes,
     ) -> Result<Response, Unanswered> {
         let began = Instant::now();
+        let reached_by = began + asked.patience(&self.waits);
+        let mut again = Self::AGAIN;
 
         let lost = loop {
-            let request = self.request(product, authorization, body);
-            match timeout(Self::ANSWER, request.send()).await {
-                Ok(Ok(answer)) => return Ok(Self::relayed(answer.into())),
-                Ok(Err(error)) if error.is_connect() && began.elapsed() < self.reach => {
-                    sleep(Self::AGAIN).await;
+            let trying = Self::try_once(product, exchange, body);
+            let tried = timeout_at(exchange.due, trying).await;
+            match tried.unwrap_or(Err(Lost::AnswerLost)) {
+                Ok(answer) => return Ok(Self::relayed(product, asked.name(), began, answer)),
+                Err(Lost::NotReached) if Instant::now() < reached_by => {
+                    sleep_until(reached_by.min(Instant::now() + again)).await;
+                    again = Self::AGAIN_MOST.min(again * 2);
                 }
-                Ok(Err(error)) if error.is_connect() => break Lost::NotReached,
-                Ok(Err(_)) | Err(_) => break Lost::AnswerLost,
+                Err(lost) => break lost,
             }
         };
 
-        Self::report(product, method, lost.outcome(), began);
+        Self::report(product, asked.name(), lost.outcome(), began);
         Err(Unanswered::new(product, lost))
     }
 
@@ -72,29 +89,37 @@ impl Relay {
     pub async fn ask(
         &self,
         product: &Product,
-        method: &'static str,
-        authorization: &HeaderMap,
+        asked: &Asked,
+        exchange: &Exchange,
     ) -> Result<Option<Told>, Refused> {
         let began = Instant::now();
+        let method = asked.name();
         let question = json!({"id": 1, "jsonrpc": "2.0", "method": method}).to_string();
         let question = Bytes::from(question);
 
         let asking = async {
+            let mut again = Self::AGAIN;
             loop {
-                let asked = self.request(product, authorization, &question).send().await;
-                match asked {
-                    Ok(answer) if answer.status() != StatusCode::SERVICE_UNAVAILABLE => {
-                        let status = answer.status();
-                        if let Ok(body) = answer.bytes().await {
-                            return (status, body);
+                let answer = Self::try_once(product, exchange, &question).await;
+                if let Ok(answer) = answer
+                    && answer.status() != StatusCode::SERVICE_UNAVAILABLE
+                {
+                    let status = answer.status();
+                    let told = Limited::new(answer.into_body(), Self::MOST_TOLD.get());
+                    match told.collect().await {
+                        Ok(body) => return (status, body.to_bytes()),
+                        // It would be as long asked again, so it tells nothing.
+                        Err(error) if error.is::<LengthLimitError>() => {
+                            return (status, Bytes::new());
                         }
+                        Err(_) => {}
                     }
-                    Ok(_) | Err(_) => {}
                 }
-                sleep(Self::AGAIN).await;
+                sleep(again).await;
+                again = Self::AGAIN_MOST.min(again * 2);
             }
         };
-        let Ok((status, body)) = timeout(self.reach, asking).await else {
+        let Ok((status, body)) = timeout(asked.patience(&self.waits), asking).await else {
             Self::report(product, method, "no-answer", began);
             return Ok(None);
         };
@@ -109,22 +134,49 @@ impl Relay {
         Ok(told)
     }
 
-    pub fn request(
-        &self,
+    // On a connection of its own, since one kept for the next could close under a call already sent. The bearer goes to that service alone: nothing here follows a redirect or knows a proxy.
+    pub async fn try_once(
         product: &Product,
-        authorization: &HeaderMap,
+        exchange: &Exchange,
         body: &Bytes,
-    ) -> RequestBuilder {
-        self.client
-            .post(product.endpoint().clone())
-            .headers(authorization.clone())
+    ) -> Result<Answer<Incoming>, Lost> {
+        let connecting = Sockets::connect(product.authority());
+        let Ok(Ok(stream)) = timeout(Self::CONNECT, connecting).await else {
+            return Err(Lost::NotReached);
+        };
+        stream.set_nodelay(true).map_err(|_| Lost::NotReached)?;
+        let speaking =
+            Builder::new().max_buf_size(Self::PIECE.get()).handshake(TokioIo::new(stream)).await;
+        let Ok((mut service, connection)) = speaking else {
+            return Err(Lost::NotReached);
+        };
+        // It ends with its answer, or as soon as no one waits for one; how it ends the answer tells.
+        tokio::spawn(connection);
+
+        let request = Request::post(Product::ENDPOINT)
+            .header(HOST, product.authority())
+            .header(AUTHORIZATION, exchange.bearer.clone())
             .header(CONTENT_TYPE, "application/json")
-            .body(body.clone())
+            .body(Body::from(body.clone()));
+        let Ok(request) = request else {
+            unreachable!("a product's authority is one a url had");
+        };
+        service.send_request(request).await.map_err(|_| Lost::AnswerLost)
     }
 
-    // The service's answer as it came, its body passed on as it arrives.
-    pub fn relayed(answer: Answer<reqwest::Body>) -> Response {
+    // The service's answer as it came, its body passed on as it arrives. Where that breaks off, its client has the head and can be told nothing more, so the report is all there is.
+    pub fn relayed(
+        product: &Product,
+        method: &'static str,
+        began: Instant,
+        answer: Answer<Incoming>,
+    ) -> Response {
         let (head, body) = answer.into_parts();
+        let product = product.clone();
+        let body = body.map_err(move |error| {
+            Self::report(&product, method, Lost::AnswerLost.outcome(), began);
+            error
+        });
 
         let mut relayed = Response::new(Body::new(body));
         *relayed.status_mut() = head.status;

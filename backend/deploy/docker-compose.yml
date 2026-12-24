@@ -592,14 +592,18 @@ services:
     restart: unless-stopped
     # As the products': 5 s for what is under way, and its reports after that.
     stop_grace_period: 15s
-    # In MiB: 32 for the bodies under way, and the rest for its connections (services/agents-gateway/ARCHITECTURE.md,
-    # "Bounds").
-    mem_limit: 64m
+    # In MiB: 12 at rest, 128 for the exchanges under way and 64 for its connections, so about 50 stay free
+    # (services/agents-gateway/ARCHITECTURE.md, "Bounds").
+    mem_limit: 256m
     read_only: true
     ulimits:
       core:
         soft: 0
         hard: 0
+      # A connection of an agent's and two to the services: Docker's own 1,024 would be too few.
+      nofile:
+        soft: 4096
+        hard: 4096
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:

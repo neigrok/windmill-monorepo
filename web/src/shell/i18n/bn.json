@@ -90,7 +90,6 @@
   "shell.oauth.noChanges": "কিছুই বদলানো হয়নি",
   "shell.oauth.noneOn": "অনুমতি দিতে হলে অন্তত একটা চালু করো।",
   "shell.oauth.notYou": "এটা তুমি না?",
-  "shell.oauth.nothing": "তোমার অ্যাকাউন্টের কিছুই চায়নি, তাই অনুমতি দেওয়ার কিছু নেই।",
   "shell.oauth.preparing": "কানেকশন তৈরি হচ্ছে…",
   "shell.oauth.read": "পড়তে",
   "shell.oauth.redirectNote": "অনুমতি দিলে {host}-এ ফিরে যাবে। যে টুলকে বিশ্বাস করো, শুধু তাকেই দাও। সেটিংস থেকে যখন খুশি বন্ধ করতে পারবে।",
