@@ -48,14 +48,12 @@ import WindmillPlatform
   var anonymous: Bool { gym.isAnonymous }
   var seat: String? {
     guard !gym.accountTransition, !gym.authPaused else { return nil }
-    if !gym.isAnonymous { return gym.account }
-    // A replica just bound is nobody's seat until the gym has read its account.
-    return try? gym.runner.read(Gym.scope) { $0.isAnonymous ? "anonymous:" + $0.replica : nil }
+    return gym.seat.owner
   }
   var available: Bool { seat != nil }
   var allowed: Bool { available && owner == seat }
   // The replica this phone writes: a running Coach message of another's is answering on another device (Coach §4.5).
-  var replica: String? { try? gym.runner.read(Gym.scope) { $0.replica } }
+  var replica: String? { gym.seat.replica }
   var thread: ID<CoachThread>? { saved.conversation.map { ID(RecordID($0)) } }
   var refusal: CoachTurnRefusal? { coach?.refusal }
   // A refusal the composer stays closed on, at the log's moment.

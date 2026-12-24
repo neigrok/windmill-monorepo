@@ -287,6 +287,21 @@ import WindmillPlatform
     #expect(entries.first?.properties == ["method": "GET", "route": "/v1/gym", "operation": "gym_rest", "failure_kind": "http", "status": "408"])
   }
 
+  // A seat change the gym cannot read after leaves Coach no seat, never the one before it, until a read succeeds.
+  @Test func aSeatChangeThatCannotBeReadLeavesNoSeatUntilARead() async throws {
+    let fault = GymStoreFault(), runtime = try runtime(failing: fault)
+    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime), coach = CoachConversation(gym: gym)
+    let seat = gym.seat
+
+    try await runtime.gymBinding.seatWillChange()
+    fault.point.withLock { $0 = .read }
+    await runtime.gymBinding.seatChangeFinished()
+    #expect(gym.readFailed && !gym.accountTransition && gym.seat == GymSeat() && coach.seat == nil)
+
+    fault.point.withLock { $0 = nil }; gym.refresh()
+    #expect(!gym.readFailed && gym.seat == seat && coach.seat == seat.owner && seat.owner != nil)
+  }
+
   @Test func cancelStopsStalledRestWorkAndEmitsNoFailure() async throws {
     let telemetry = TelemetryRecorder(), (rest, _) = try await rest(.stalled, telemetry: telemetry)
     let request = Task { try await rest.request("/v1/gym/threads") }

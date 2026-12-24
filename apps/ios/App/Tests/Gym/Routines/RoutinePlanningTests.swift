@@ -115,11 +115,11 @@ import UIKit
     #expect(gym.catalogue.find(ID("bench-press"))?.name == "Bench Press")
     #expect(gym.routines == [stored.current])
     let pending = editing.draft.current
-    gym.account = "another-owner"; gym.isAnonymous = false
+    gym.seat.account = "another-owner"; gym.seat.isAnonymous = false
     #expect(!editing.save(gym))
     #expect(editing.refusal == "The account changed while editing. Open the routine again.")
     #expect(editing.draft.current == pending && gym.routines == [stored.current])
-    gym.account = nil; gym.isAnonymous = true
+    gym.seat.account = nil; gym.seat.isAnonymous = true
     harness.failNextCommit()
     #expect(!editing.save(gym))
     #expect(editing.draft.current == pending && editing.id == stored.id && gym.routines == [stored.current])
@@ -205,11 +205,11 @@ import UIKit
     editing.editMovement(ID("bench-press"), gym: gym)
     editing.form?.targets.setCount(2)
     editing.form?.targets.retargetAll { $0.weightKg = -12.5 }
-    gym.account = "changed"
+    gym.seat.account = "changed"
     #expect(!editing.stageMovement(gym))
     #expect(editing.form?.targets.shared.weightKg == -12.5 && editing.draft.current.entries.isEmpty)
     #expect(editing.refusal == "The account changed while editing. Open the routine again.")
-    gym.account = nil
+    gym.seat.account = nil
     editing.form?.name = ""
     #expect(!editing.stageMovement(gym) && editing.form != nil)
     editing.form?.name = "Bench Press"
@@ -287,7 +287,7 @@ import UIKit
   @Test func aWaitingProposalsRowSaysWhenTheLogTookIt() throws {
     let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: "routines-owner",
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry), deviceHooks: DeviceHooks(commandResultWrites: AppRuntime.commandResultWrites))
-    let gym = GymModel(runner: harness.runner, aiServices: .answered(on: []), locale: Locale(identifier: "en_US")); gym.account = "routines-owner"
+    let gym = GymModel(runner: harness.runner, aiServices: .answered(on: []), locale: Locale(identifier: "en_US")); gym.seat.account = "routines-owner"
     gym.run(CreateExercise(Exercise(id: ID("timed-bench"), name: "Bench", pattern: "press", equipment: "barbell", stepKg: 2.5)))
     var routine = Draft(new: Routine(id: ID("timed-routine"), name: "Push A", entries: [RoutineEntry(exerciseId: ID("timed-bench"))]))
     #expect(gym.saveRoutine(&routine))
@@ -306,7 +306,7 @@ import UIKit
   @Test func aProposalsRowReadsTheWordItsCardStandsOn() throws {
     let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: "routines-owner",
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry), deviceHooks: DeviceHooks(commandResultWrites: AppRuntime.commandResultWrites))
-    let gym = GymModel(runner: harness.runner, aiServices: .answered(on: []), locale: Locale(identifier: "en_US")); gym.account = "routines-owner"
+    let gym = GymModel(runner: harness.runner, aiServices: .answered(on: []), locale: Locale(identifier: "en_US")); gym.seat.account = "routines-owner"
     gym.run(CreateExercise(Exercise(id: ID("word-bench"), name: "Bench", pattern: "press", equipment: "barbell", stepKg: 2.5)))
     var routines = ["push", "pull", "legs"].map { Draft(new: Routine(id: ID(RecordID("word-" + $0)), name: $0.capitalized, entries: [RoutineEntry(exerciseId: ID("word-bench"))])) }
     for index in routines.indices { #expect(gym.saveRoutine(&routines[index])) }
@@ -348,9 +348,9 @@ import UIKit
     var routine = draft(gym)
     #expect(gym.saveRoutine(&routine))
     let stranger = RoutineEditingSession(gym: gym, routine: gym.routines.first)
-    gym.account = "another-account"
+    gym.seat.account = "another-account"
     #expect(!stranger.delete(gym) && stranger.refusal == "The account changed while editing. Open the routine again.")
-    gym.account = nil
+    gym.seat.account = nil
     let editing = RoutineEditingSession(gym: gym, routine: gym.routines.first)
     #expect(editing.delete(gym) && gym.routines.isEmpty)
     #expect(GymModel(runner: gym.runner, aiServices: .answered(on: [])).routines.isEmpty)
@@ -447,7 +447,7 @@ import UIKit
   // Coach proposal leaves for its card in the conversation, and a newer proposal or a routine out of sight takes the row away.
   @Test func aConnectedToolsOutOfDateProposalKeepsItsRowAsTheDoorToItsReview() {
     let (_, gym) = fixture()
-    gym.isAnonymous = false; gym.account = "routines-owner"
+    gym.seat.isAnonymous = false; gym.seat.account = "routines-owner"
     gym.routines = ["push", "legs", "pull", "arms", "core"].map { Routine(id: ID(RecordID($0)), name: $0.capitalized, entries: [RoutineEntry(exerciseId: ID("bench-press"))]) }
     let proposal = { (id: String, routine: String, door: String, state: String) in
       Proposal(id: ID(RecordID(id)), routineId: ID(RecordID(routine)), intent: "revise", proposedName: routine.capitalized, summary: "Heavier",

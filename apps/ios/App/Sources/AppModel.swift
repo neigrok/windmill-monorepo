@@ -1106,7 +1106,7 @@ final class AppModel {
     let changing = account == nil
     if changing { beforeAccountChange() }
     defer { if changing { journal.talkSeatSettled() } }
-    if gym.isAnonymous, let source = try? runtime.runner.read(Gym.scope, { "anonymous:" + $0.replica }) {
+    if let source = try? runtime.runner.read(Gym.scope, { GymSeat(replica: $0.replica, isAnonymous: $0.isAnonymous).owner }) {
       runtime.gymBinding.adoption?.owe(from: source, to: identity.account)
     }
     accountName = identity.name
