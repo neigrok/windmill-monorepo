@@ -580,7 +580,7 @@ mod tests {
                 (
                     json!(
                         "garden_water_bed: this connection was not granted garden:write, so it cannot run this tool. \
-                         Reconnect and approve that level."
+                         Reconnect and allow it."
                     ),
                     Called::new(Some("water_bed"), "not-granted", None)
                 ),

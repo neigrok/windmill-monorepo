@@ -277,7 +277,7 @@ async fn a_second_products_agent_calls_the_tools_its_grants_open() {
             texts,
             [
                 (200, false, r#"{"beds":["Roses"],"of":"john-doe","through":"Big laptop"}"#.to_owned()),
-                (200, true, "garden_plant_bed: this connection was not granted garden:write, so it cannot run this tool. Reconnect and approve that level.".to_owned()),
+                (200, true, "garden_plant_bed: this connection was not granted garden:write, so it cannot run this tool. Reconnect and allow it.".to_owned()),
             ]
         );
     })
