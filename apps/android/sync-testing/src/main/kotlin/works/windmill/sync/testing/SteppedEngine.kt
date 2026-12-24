@@ -97,6 +97,17 @@ class SteppedEngine private constructor(private val registry: Registry, snapshot
 }
 
 object ClientCorpus {
+    // Client files that run what the JS reference alone holds as pure steps (corpus/README.md, engine.md §11.1). This engine is alone on
+    // its store; it claims them with the client library (docs/foundation/sync-client.md §12).
+    val pending = mapOf(
+        "lineage/signout-session.json" to "§2.5 A shared store: this engine keeps an open sign-out in memory, and the steps beginSignOut, flushSignOut and cancelSignOut are not in its runner",
+        "lineage/session.json" to "§2.5 A host's variants: DeviceMeta.session is the browser's form, and this store keeps pendingSignIn",
+        "lineage/binding.json" to "§7.12: this engine's binding names a seat key held in memory and is not read from the store",
+        "refusal/server-wait.json" to "§7.4 The server's wait: this engine keeps the wait in memory and stores no pushRetryAt",
+        "refusal/upgrade.json" to "§2.5 A shared store: this engine keeps the upgrade stop in memory and stores no DeviceMeta.upgradeStop",
+        "refusal/undecodable.json" to "§2.5 A stored row that does not decode: this engine holds neither rule yet",
+        "write/push-answers.json" to "§7.4 A product's hook: this engine takes hooks as callbacks (DeviceHooks) and its runner reads no pushAnswers table",
+    )
     // A vector's next gesture id passes over every id an outbox entry, a notice, a reversible act, an inverse request or a cancellation of
     // the device already carries (corpus/README.md).
     fun carriesGesture(device: Json, gestureId: String): Boolean = device.member("replicas").arr().any { replica ->

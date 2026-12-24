@@ -138,8 +138,10 @@ export function signInQuestions(device, ctx, holdsRecords) {
 
 // Sign-in as `account`, after a hello whose holdsRecords is given. `decisions[product]` is 'add' or
 // 'discard', answering the question whose entry ids and device-work bytes `counted[product]` pins.
-// An incomplete sign-in changes nothing past the release of holds; changed work is asked again.
+// An incomplete sign-in changes nothing past the release of holds; changed work is asked again. No sign-in
+// passes an open sign-out (§2.5 A shared store): it ends first, by its finish or its Cancel.
 export function signIn(device, ctx, { account, holdsRecords, decisions = {}, counted = {} }) {
+  if (device.meta.signOut) throw new TransitionError('a sign-out is open');
   const { registry } = ctx;
   const previous = device.activeReplica?.id;
   const anon = device.anonReplica();

@@ -1,6 +1,8 @@
 // The client-step language of corpus/README.md ("Client steps"). Each step answers one snapshot in
 // `returns`; a throwing step answers {throws: true} and changes nothing, being one local transaction.
 // While a hello holds the store stopped (§2.4 One registry a product), `push` and `pull` send nothing and answer null.
+// A vector's `shared: true` makes the store one several engine instances open (§2.5 A shared store), whose rows the
+// steps then write and obey.
 // `Session` pairs the steps with the reference server, so every response a vector carries is one it answered.
 
 import assert from 'node:assert/strict';
@@ -11,13 +13,17 @@ import { TransitionError } from '../core/machines.js';
 import { compareRecords, isAlive } from '../core/rows.js';
 import { Cursor } from '../core/wire.js';
 import { commitAct } from '../client/acts.js';
-import { CommitError, commit } from '../client/commit.js';
+import { CommitError, DeviceHookError, commit } from '../client/commit.js';
 import { release, releaseAll, releaseDue, undo } from '../client/hold.js';
-import { anonCount, cancelSignIn, discardUnsent, engineStart, epochChange, reidentify, renewActor, signIn, signOut } from '../client/lifecycle.js';
+import { anonCount, cancelSignIn, discardUnsent, engineStart, epochChange, reidentify, renewActor, signIn } from '../client/lifecycle.js';
 import { onFrame, onPullResponse, pullRequest, releaseJoined } from '../client/puller.js';
 import { dismiss, noticesOfProduct, unreadNotices } from '../client/refusal.js';
 import { Device } from '../client/replica.js';
 import { nextPush, onHello, onPushResponse, ResponseError } from '../client/sender.js';
+import { cancelSignInBySession, endSession, hearSession, rememberLetGo, signInBySession } from '../client/session.js';
+import { hearUpgrade, keepServerWait, senderHold, upgradeStopped } from '../client/shared-store.js';
+import { beginSignOut, cancelSignOut, clearCleanup, flushSignOut, signOutAs } from '../client/signout-session.js';
+import { corruptTable, forgetUndecodable, undecodableScopes } from '../client/stored.js';
 import { forgetClosedTrees, reconcile, subscribe, subscriptionsOf } from '../client/subscriptions.js';
 import { capCount, view } from '../client/views.js';
 import { readInverseResult, requestInverse } from '../client/inverse.js';
@@ -49,20 +55,22 @@ function assertDistinctLocalIds(deviceJson, what) {
 }
 
 // An input device must be one a client can reach: distinct local ids, no dead confirmed row (a dead row deletes),
-// no confirmed rows without their scope's cursor record, and every digest the sum of its rows.
-export function assertReachable(deviceJson) {
+// no confirmed rows without their scope's cursor record, and every digest the sum of its rows. A scope holding a row
+// that does not decode (`lost`, engine.md §2.5) is one no client wrote, and is not checked.
+export function assertReachable(deviceJson, lost = undecodableScopes(deviceJson)) {
   assertDistinctLocalIds(deviceJson, 'unreachable input');
   for (const replica of deviceJson.replicas) {
     const where = (scope) => `${replica.meta.replica} ${scope}`;
-    for (const [scope, rows] of Object.entries(replica.confirmed ?? {})) {
+    const decodes = ([scope]) => !lost.some((each) => each.replica === replica.meta.replica && each.scope === scope);
+    for (const [scope, rows] of Object.entries(replica.confirmed ?? {}).filter(decodes)) {
       if (rows.some((row) => !isAlive(row))) throw new Error(`unreachable input: a dead confirmed row in ${where(scope)}`);
       if (rows.length && !replica.cursors?.[scope]) throw new Error(`unreachable input: confirmed rows without a cursor record in ${where(scope)}`);
     }
-    for (const [scope, record] of Object.entries(replica.cursors ?? {})) {
+    for (const [scope, record] of Object.entries(replica.cursors ?? {}).filter(decodes)) {
       const digest = scopeDigest(replica.confirmed?.[scope] ?? []);
       if (record.digest !== digest) throw new Error(`unreachable input: cursor digest ${record.digest} is not ${digest} in ${where(scope)}`);
     }
-    for (const [scope, staged] of Object.entries(replica.staging ?? {})) {
+    for (const [scope, staged] of Object.entries(replica.staging ?? {}).filter(decodes)) {
       if (staged.digest !== scopeDigest(staged.rows)) throw new Error(`unreachable input: staging digest in ${where(scope)}`);
     }
   }
@@ -99,8 +107,31 @@ export function keyRenames(table) {
   };
 }
 
-export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, actor = ACTOR, steps, limits, renameDeviceKeys }, registry = probe) {
-  assertReachable(deviceJson);
+// A vector's table for a product's push-result hook (corpus/README.md): the first `{command, s, rows?, dismiss?}` whose
+// `command` names the command the result answers, null for an entry that carries none, and whose `s` is the result's,
+// answers it. Each of its `rows` puts the device row `key` of `product`, or drops it where `value` is null, `{n}` in a
+// key standing for the result's `n` and `{epoch}` in a text value for the answer's epoch; `dismiss` names a command
+// whose notices it dismisses.
+export function pushAnswers(table) {
+  return (answer) => {
+    const rule = table.find((each) => each.command === (answer.command?.name ?? null) && each.s === answer.result.s);
+    if (rule === undefined) return;
+
+    for (const { product, key, value } of rule.rows ?? []) {
+      answer.editDeviceRows(product, (rows) => {
+        const spelled = key.replaceAll('{n}', String(answer.result.n));
+        if (value === null) delete rows[spelled];
+        else rows[spelled] = typeof value === 'string' ? value.replaceAll('{epoch}', answer.epoch) : value;
+      });
+    }
+    if (rule.dismiss !== undefined) answer.dismissNotices((content) => content.cmd?.name === rule.dismiss);
+  };
+}
+
+export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, actor = ACTOR, steps, limits, renameDeviceKeys, pushAnswers: answers, shared = false }, registry = probe) {
+  let lost = undecodableScopes(deviceJson);
+  const corrupt = corruptTable(deviceJson);
+  assertReachable(deviceJson, lost);
   let device = new Device(structuredClone(deviceJson));
   const ended = [];
   const telemetry = [];
@@ -115,9 +146,22 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
   let pulledFor = null;
   let reconciled = null;
   const opened = new Set();
+  // The store's handle of each replica (engine.md §2.5): the id it was created with, which a re-identify leaves alone.
+  let handles = new Map();
+  const handleOf = (replica) => handles.get(replica) ?? handles.set(replica, replica.id).get(replica);
+  const snapshot = () => ({ device: device.toJSON(), handles: device.replicas.map((replica) => [replica.id, handleOf(replica)]),
+    registryStop: device.registryStop, awaitsHello: device.awaitsHello, ended: ended.length, telemetry: telemetry.length,
+    events: events.length, queues: queues.snapshot(), gestures, current });
   for (const step of structuredClone(steps)) {
-    const before = { device: device.toJSON(), registryStop: device.registryStop, awaitsHello: device.awaitsHello, ended: ended.length, telemetry: telemetry.length,
-      events: events.length, queues: queues.snapshot(), gestures, current };
+    if (corrupt !== null) {
+      answer({ corrupt });
+      continue;
+    }
+    // A scope holding a row that does not decode is forgotten in a transaction of its own, before the first step's.
+    if (lost.length) forgetUndecodable(device, { telemetry }, lost);
+    lost = [];
+    const before = snapshot();
+    let batch = null;
     const stepActor = step.actor ?? current;
     const ctx = {
       registry,
@@ -143,9 +187,11 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
       },
       limits: { ...CONSTANTS, ...limits },
       ...(renameDeviceKeys ? { renameDeviceKey: keyRenames(renameDeviceKeys) } : {}),
+      ...(answers ? { onPushResult: pushAnswers(answers) } : {}),
     };
     try {
       const replica = device.activeReplica;
+      const held = device.replicas.map(({ id }) => id);
       const timing = step.send ? { send: step.send, recv: step.recv } : steadyTiming(step.tSend ?? ctx.deviceNow, step.tRecv ?? ctx.deviceNow);
       switch (step.op) {
         case 'commit':
@@ -187,18 +233,32 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
         case 'notices':
           answer({ notices: noticesOfProduct(replica, registry, step.product), unread: unreadNotices(replica, registry) });
           break;
-        case 'push':
-          lastPush = device.holdsRequests() ? null : nextPush(replica, ctx, step.limit === undefined ? {} : { limit: step.limit });
+        case 'push': {
+          const stopped = device.holdsRequests() || (shared && senderHold(device, replica, ctx) !== null);
+          lastPush = stopped ? null : nextPush(replica, ctx, step.limit === undefined ? {} : { limit: step.limit });
           answer(lastPush);
           break;
-        case 'pushResponse':
-          answer(onPushResponse(replica, ctx, lastPush, step.response, timing, dieAfter(step)) ?? null);
+        }
+        case 'pushResponse': {
+          if (shared && hearUpgrade(device, ctx, 'push', step.response)) {
+            answer({ stopped: 'upgrade' });
+            break;
+          }
+          const hooked = answers || renameDeviceKeys ? { batched: () => { batch = snapshot(); } } : {};
+          const outcome = onPushResponse(replica, ctx, lastPush, step.response, timing, { ...dieAfter(step), ...hooked }) ?? null;
+          if (shared) keepServerWait(replica, ctx, step.response);
+          answer(outcome);
           break;
+        }
         case 'hello':
+          if (shared && hearUpgrade(device, ctx, 'hello', step.response)) {
+            answer({ stopped: 'upgrade' });
+            break;
+          }
           answer(onHello(replica, ctx, step.response, timing));
           break;
         case 'pull':
-          if (device.holdsRequests()) {
+          if (device.holdsRequests() || (shared && upgradeStopped(device, ctx))) {
             lastPull = null;
             pulledFor = null;
             answer(null);
@@ -216,6 +276,10 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
         case 'pullResponse':
           if (pulledFor !== replica) {
             answer(null);
+            break;
+          }
+          if (shared && hearUpgrade(device, ctx, 'pull', step.response)) {
+            answer({ stopped: 'upgrade' });
             break;
           }
           answer(onPullResponse(replica, ctx, lastPull, step.response, timing, {
@@ -256,14 +320,40 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
         case 'subscriptions':
           answer(subscriptionsOf(replica, registry, ['probe'], opened));
           break;
-        case 'signIn':
-          answer(signIn(device, ctx, { account: step.account, holdsRecords: step.holdsRecords, decisions: step.decisions, counted: step.counted }));
+        case 'signIn': {
+          const given = { holdsRecords: step.holdsRecords, decisions: step.decisions, counted: step.counted };
+          if (step.session === undefined) answer(signIn(device, ctx, { account: step.account, ...given }));
+          else answer(signInBySession(device, ctx, { session: step.session, ...given, ...(step.asks === undefined ? {} : { asks: step.asks }) }));
           break;
+        }
         case 'cancelSignIn':
-          answer(cancelSignIn(device, step.account));
+          answer(step.session === undefined ? cancelSignIn(device, step.account) : cancelSignInBySession(device, step.session));
+          break;
+        case 'beginSignOut':
+          beginSignOut(device, ctx, { holder: step.holder, ...(step.online === undefined ? {} : { online: step.online }) });
+          answer(null);
+          break;
+        case 'flushSignOut':
+          answer(flushSignOut(device, ctx));
           break;
         case 'signOut':
-          answer(signOut(device, ctx, { choice: step.choice, counted: step.counted }));
+          answer(signOutAs(device, ctx, { holder: step.holder, choice: step.choice, counted: step.counted, cleanup: step.cleanup, knownSession: step.knownSession }));
+          break;
+        case 'cancelSignOut':
+          answer(cancelSignOut(device, step.holder));
+          break;
+        case 'clearCleanup':
+          answer(clearCleanup(device, step.token));
+          break;
+        case 'hearSession':
+          answer(hearSession(device, ctx, step.read, ...(step.since === undefined ? [] : [step.since])));
+          break;
+        case 'endSession':
+          endSession(device, step.session);
+          answer(null);
+          break;
+        case 'binding':
+          answer({ handle: handleOf(replica), account: replica.meta.account ?? null });
           break;
         case 'discardUnsent':
           discardUnsent(device, ctx, device.replica(step.replica));
@@ -294,20 +384,26 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
         default:
           throw new Error(`unknown step ${step.op}`);
       }
+      rememberLetGo(device, held);
       if (ctx.actor !== stepActor) current = ctx.actor;
     } catch (error) {
       if (!(error instanceof CommitError) && !(error instanceof TransitionError) && !(error instanceof ResponseError)) throw error;
-      device = new Device(before.device);
-      device.registryStop = before.registryStop;
-      device.awaitsHello = before.awaitsHello;
+      // A product hook's answer the engine cannot apply fails its own batch alone: the batches before it stay recorded.
+      const failedHook = error instanceof DeviceHookError;
+      const stands = failedHook && batch !== null ? batch : before;
+      device = new Device(stands.device);
+      const kept = new Map(stands.handles);
+      handles = new Map(device.replicas.map((replica) => [replica, kept.get(replica.id)]));
+      device.registryStop = stands.registryStop;
+      device.awaitsHello = stands.awaitsHello;
       if (pulledFor) pulledFor = device.replica(pulledFor.id);
-      ended.length = before.ended;
-      telemetry.length = before.telemetry;
-      events.length = before.events;
-      queues.restore(before.queues);
-      gestures = before.gestures;
-      current = before.current;
-      answer({ throws: true });
+      ended.length = stands.ended;
+      telemetry.length = stands.telemetry;
+      events.length = stands.events;
+      queues.restore(stands.queues);
+      gestures = stands.gestures;
+      current = stands.current;
+      answer(failedHook ? { failed: 'hook' } : { throws: true });
     }
   }
   return { returns, device: device.toJSON(), ended, telemetry, events };
@@ -324,8 +420,8 @@ export const helloStep = (deviceNow) => ({ op: 'hello', deviceNow, response: { s
   body: { serverTime: deviceNow, epoch: 'ep-1', as: 'A', schema: probe.version, minSchema: probe.minVersion, registry: probe.name } } });
 
 export function stepsVector(name, input, registry = probe) {
-  for (const key of ['limits', 'ids', 'actors', 'forkGuards', 'draws', 'actor', 'renameDeviceKeys']) {
-    if (input[key] === undefined || (Array.isArray(input[key]) && input[key].length === 0)) delete input[key];
+  for (const key of ['limits', 'ids', 'actors', 'forkGuards', 'draws', 'actor', 'renameDeviceKeys', 'pushAnswers', 'shared']) {
+    if (input[key] === undefined || input[key] === false || (Array.isArray(input[key]) && input[key].length === 0)) delete input[key];
   }
   const out = runSteps(input, registry);
   assertDistinctLocalIds(out.device, `${name} expects a device`);

@@ -7,6 +7,7 @@ import { jcs, sameJson } from '../core/jcs.js';
 import { moveEntry } from '../core/machines.js';
 import { Stamp } from '../core/stamp.js';
 import { RecordMap } from '../core/references.js';
+import { arrayOf, isCommand, isDelta, isObject, isProjection, isScopeRef, isText, optional } from '../core/wire-types.js';
 import { DeviceHookError, baseTextKey } from './commit.js';
 import { Dependents, deltasOf, isEmpty, removeDependent } from './dependents.js';
 import { remapJournal, settleEnded } from './journal.js';
@@ -159,34 +160,6 @@ function foldDependents(replica, ctx, source, origin) {
   }
   return folded;
 }
-
-const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
-const optional = (value, decodes) => value === undefined || decodes(value);
-const arrayOf = (value, decodes) => Array.isArray(value) && value.every(decodes);
-const membersOf = (value, decodes) => isObject(value) && Object.values(value).every(decodes);
-const isText = (value) => typeof value === 'string';
-const PRINTABLE = /^[\x20-\x7e]+$/;
-
-// §9.1's wire types, as every engine's decoder reads them: a scope ref's shapes, a record id, a stamped register and life,
-// a text write, a delta and a command.
-function isScopeRef(value) {
-  if (!isText(value) || !PRINTABLE.test(value)) return false;
-  const parts = value.split('/');
-  if (parts.some((part) => part === '')) return false;
-  if (parts[0] === 'self') return parts.length === 2 || (parts.length === 3 && parts[1] === 'overlay');
-  return parts.length === 2 && (parts[0] === 'tree' || parts[0] === 'device');
-}
-const isRecordId = (id) => isText(id) || (Array.isArray(id) && id.length > 0 && id.every(isText));
-const isRegister = (pair) => Array.isArray(pair) && pair.length === 2 && Stamp.isValid(pair[1]);
-const isLife = (pair) => isRegister(pair) && (pair[0] === 'alive' || pair[0] === 'dead');
-const isTextBase = (base) => isObject(base) && (base.rev !== undefined ? Number.isSafeInteger(base.rev) : isText(base.text));
-const isTextWrite = (write) => isObject(write) && isText(write.text) && isTextBase(write.base);
-const isDelta = (delta) => isObject(delta) && isText(delta.t) && isRecordId(delta.id)
-  && optional(delta.life, isLife) && optional(delta.born, Stamp.isValid)
-  && optional(delta.f, (f) => membersOf(f, isRegister) && Object.keys(f).every((name) => PRINTABLE.test(name)))
-  && optional(delta.x, (x) => membersOf(x, isTextWrite)) && optional(delta.v, isObject);
-const isCommand = (cmd) => isObject(cmd) && isText(cmd.name) && cmd.args !== undefined;
-const isProjection = (projection) => isObject(projection) && isScopeRef(projection.scope) && arrayOf(projection.d, isDelta);
 
 function isContent(content) {
   return isObject(content) && optional(content.scope, isScopeRef) && optional(content.d, (d) => arrayOf(d, isDelta))
