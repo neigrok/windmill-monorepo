@@ -5,7 +5,8 @@ import { EntityType, Fields, Id, compareText } from '../../../platform/domain-ki
 import { Plan, Prediction, UndoRecipe, UndoTarget } from '../../../platform/domain-kit/plans.js';
 import { Check, Valid } from '../../../platform/domain-kit/validation.js';
 import { Path, Violation } from '../../../platform/domain-kit/values.js';
-import { between, dropKey, isOrderKey } from '../../../../../packages/api-contract/sync/reference/core/fracindex.js';
+import { between, isOrderKey } from '../../../../../packages/api-contract/sync/reference/core/fracindex.js';
+import { DropList } from './records.js';
 import { GENESIS_KINDS, HeldRecord, Restore, RoadmapChecks, RoadmapRefusals, RoadmapScopes, RoadmapSpecs, UNSET, full, gone, restoring, writeIn } from './roadmapRules.js';
 import { RoadmapStep } from './steps.js';
 
@@ -207,21 +208,21 @@ export class MoveKind {
   }
 
   /** @param {ActReader} read */
-  load(read) { return read.inScope(RoadmapScopes.tree(this.tree), (tree) => readKinds(tree, this.kind)); }
+  load(read) {
+    return read.inScope(RoadmapScopes.tree(this.tree), (tree) => {
+      const kinds = readKinds(tree, this.kind);
+      const siblings = kinds.present.map((kind) => String(kind.id.record));
+      return { ...kinds, list: new DropList(tree.repository(RoadmapKind), this.kind, siblings) };
+    });
+  }
 
-  /** @param {LoadedKinds} loaded */
-  decide({ held, present, moment }) {
+  /** @param {LoadedKinds & { list: DropList }} loaded */
+  decide({ held, moment, list }) {
     if (!held.known) return gone(RoadmapKind.type, this.kind);
-    const kind = held.value;
-    const members = present.filter((other) => String(other.id.record) !== this.kind && other.ord !== null && isOrderKey(other.ord))
-      .map((other) => ({ id: String(other.id.record), key: /** @type {string} */ (other.ord) }))
-      .sort((a, b) => compareText(a.key, b.key) || compareText(a.id, b.id));
-    if (this.below !== null && !members.some((member) => member.id === this.below)) return gone(RoadmapKind.type, this.below);
-    const own = kind.ord !== null && isOrderKey(kind.ord) ? kind.ord : null;
-    const above = own === null ? undefined : members.filter((member) => member.key < own || (member.key === own && compareText(member.id, this.kind) < 0)).at(-1)?.id ?? null;
-    if (above === this.below) return ActDecision.unchanged(null);
-    const ord = dropKey({ stored: members, drawn: members, moved: this.kind, above: this.below });
-    return revived(this.tree, held, new Valid(kind.with({ ord }), moment, ['ord']));
+    if (this.below !== null && !list.has(this.below)) return gone(RoadmapKind.type, this.below);
+    if (list.standsBelow(this.below)) return ActDecision.unchanged(null);
+
+    return revived(this.tree, held, new Valid(held.value.with({ ord: list.keyBelow(this.below) }), moment, ['ord']));
   }
 }
 
