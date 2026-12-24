@@ -8,9 +8,9 @@ from pathlib import Path
 import secrets
 import sys
 import time
-import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "local-stack"))
+from agent import Agent, post  # noqa: E402
 from local_stack import Account, LocalStack, private_json  # noqa: E402
 
 # The accounts by the case each is for; `signed` is the routine's, trained, noted and edited from a log that starts empty.
@@ -18,35 +18,6 @@ CASES = ("signed", "adopt", "conflict", "proposal", "removal", "loads")
 # What the loads case trains: nothing on the bar, a quarter of a kilo, and the most a set may hold.
 LOADS = (0, 62.25, 2000)
 MINUTE, HOUR, DAY = 60_000, 3_600_000, 86_400_000
-
-
-def post(address, body, headers):
-    request = urllib.request.Request(address, json.dumps(body).encode(), {"Content-Type": "application/json", **headers})
-    with urllib.request.urlopen(request, timeout=20) as answer:
-        return answer.headers, json.load(answer)
-
-
-# An agent connected to gym by a key its account made. The key's name is the agent's, as the phone names it.
-class Agent:
-    def __init__(self, origin, account, name):
-        self.address = origin + "/gym/mcp"
-        self.name = name
-
-        _, minted = post(origin + "/v1/mcp-keys", {"name": name}, {"Authorization": "Bearer " + account.token})
-        self.key = minted["token"]
-        self.headers = {"Authorization": "Bearer " + self.key}
-
-        opened, _ = post(self.address, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-            "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": name, "version": "1"}}}, self.headers)
-        self.headers["Mcp-Session-Id"] = opened["Mcp-Session-Id"]
-
-    # What the tool answers; one that refuses ends the run.
-    def call(self, tool, arguments):
-        _, answer = post(self.address, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": tool, "arguments": arguments}},
-                         self.headers)
-        if answer["result"]["isError"]:
-            raise SystemExit(tool + " was refused: " + answer["result"]["content"][0]["text"])
-        return answer["result"]["structuredContent"]
 
 
 # A workout begun a minute ago with one set in it, which stays open while a phone signed out trains one of its own.

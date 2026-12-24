@@ -212,6 +212,25 @@ import XCTest
   // The next `times` requests to the route answered 500.
   func fail(_ route: String, times: Int = 1) throws { _ = try Self.call(control, "POST", "fault/fail", ["route": route, "times": times]) }
 
+  // One product's service taken away from the phone alone (`stopped`), made to find the phone too old (`outdated`), or given
+  // back (`running`): every socket ends, and the phone comes back to each service as it then stands.
+  func service(_ product: String, _ state: String) throws {
+    _ = try Self.call(control, "POST", "fault/service", ["product": product, "state": state])
+  }
+
+  // A finished workout an agent of the account's writes, over the time named.
+  func train(from started: Date, to finished: Date, account: Int = 0) throws {
+    let times = ["startedAt": Int(started.timeIntervalSince1970 * 1000), "finishedAt": Int(finished.timeIntervalSince1970 * 1000)]
+    _ = try Self.call(control, "POST", "case/\(name)/train", ["account": account].merging(times) { $1 })
+  }
+
+  // What a product's service holds for the account, a record a line, as a pull carries it.
+  func held(by product: String, account: Int = 0) throws -> String {
+    struct Held: Decodable { let records: [String] }
+    let answer = try Self.call(control, "POST", "case/\(name)/held", ["account": account, "product": product])
+    return try JSONDecoder().decode(Held.self, from: answer).records.joined(separator: "\n")
+  }
+
   // The fixture code, made the account's sign-in code once the backend has mailed it one of its own, which no test reads.
   func code(account: Int = 0) throws -> String {
     struct Given: Decodable { let code: String }

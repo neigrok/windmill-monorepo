@@ -226,11 +226,16 @@ hand: once it prints `serving`, `<scratch>/suite.json` holds the variables.
 - `WM_COACH_E2E_SESSION` and `WM_COACH_E2E_EMAIL`: the Coach suite's account, with *Learn to sail* and its two
   conversations seeded.
 
-A case begins at the control with accounts of its own, of the stack's 80, which all hold Windmill One; a full drive takes 17, and
-once they are spent a case fails saying so: start a fresh stack. The sharing suite's first case and the Coach suite's first two
-change the stack's shared accounts, so they run once on a fresh stack. A browser of an account plants, edits, deletes or reads its
-roadmaps (`browser.mjs`, the web's sync engine and roadmap domain in Node), and a page of the web app opens signed out in
-Chromium (`page.mjs`), each for 150 s at most.
+`RoomsIntegrationFlowTests` runs there too, the phone's three rooms against their services: a door from outside over a changed
+form, what a sign-in's Discard and two refused workouts leave, and gym's service alone stopped or finding the phone too old,
+which a case asks of the control (`fault/service`).
+
+A case begins at the control with accounts of its own, of the stack's 80, which all hold Windmill One; the room's suites take 17
+and `RoomsIntegrationFlowTests` one a case, and once they are spent a case fails saying so: start a fresh stack. The sharing
+suite's first case and the Coach suite's first two change the stack's shared accounts, so they run once on a fresh stack. A
+browser of an account plants, edits, deletes or reads its roadmaps (`browser.mjs`, the web's sync engine and roadmap domain in
+Node), an agent of it trains (`train`), a product's service is read for what it holds of the account (`held`), and a page of the
+web app opens signed out in Chromium (`page.mjs`), each for 150 s at most.
 
 A case ends by writing `<scratch>/cases/<test>/` (`-2`, `-3` for a rerun): the phone's events (`events.json`), what the server and
 roadmap's service wrote (`writes.log`), the origin's requests, the Sentry events, the errors of its browsers, and what `page.mjs`

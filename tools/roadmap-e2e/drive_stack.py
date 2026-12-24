@@ -3,9 +3,10 @@
 # (tools/coach-e2e/room_stack.py), with the web app and an origin of the phone's own, which can go away and come back as a
 # phone's connection does and fail a route it is told to. A control listener lets a suite begin each case with accounts of
 # its own, sign one in by the fixture code, have a browser of an account read or change it (browser.mjs), seed Coach's
-# conversations for it (room_seed.mjs), open a page of the web app in a real browser (page.mjs), and end the case, which
-# writes what the stack saw of it beside the run: the phone's events, what was written, the origin's requests and the
-# Sentry reports, each searched for the words, ids, emails and addresses no event or report may carry.
+# conversations for it (room_seed.mjs), have an agent of it train, open a page of the web app in a real browser (page.mjs),
+# read what a product's service holds for it, take one product's service away alone or have it find the phone too old, and
+# end the case, which writes what the stack saw of it beside the run: the phone's events, what was written, the origin's
+# requests and the Sentry reports, each searched for the words, ids, emails and addresses no event or report may carry.
 from collections import Counter
 import json
 from pathlib import Path
@@ -18,24 +19,33 @@ import http.server
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "coach-e2e"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "local-stack"))
+from agent import Agent  # noqa: E402
 from local_stack import SIGN_IN_CODE, Account, LocalStack, private_json  # noqa: E402
 from origin import Origin  # noqa: E402
 from room_stack import RoomStack, ScriptFailed  # noqa: E402
 
 # Every account a case begins with holds Windmill One, as the Coach suite's does, so the room's Coach answers each alike:
-# the server's owner list names them all when it starts, so a stack has this many and no more. A full drive takes 17,
-# the sharing suite's owner and reader and the 15 its cases begin with.
+# the server's owner list names them all when it starts, so a stack has this many and no more. The Roadmap room's suites take
+# 17, the sharing suite's owner and reader and the 15 their cases begin with, and RoomsIntegrationFlowTests one a case.
 POOL = 80
 SIGN_IN_WAIT = 30
 EVENTS_QUIET = 4
 # The phone sends its events again 30 seconds after a send that failed, and every 30 seconds besides.
 EVENTS_WAIT = 75
+SCHEMA = re.compile(r"\bschema=\d+")
+# How a product's service stands to the phone, as a case sets it.
+SERVICE_STATES = ("running", "stopped", "outdated")
 
 
 # The phone's origin, which a case can take away, as the phone's connection goes: every request is closed unanswered and
 # every socket ended, the sync engine's with the rest, until the case gives it back. A route the case names fails as many
-# times as it asks, answered 500. Sentry's envelopes always reach the stack.
+# times as it asks, answered 500. A product's service alone is `stopped`, as the edge answers for one that is, or finds the
+# phone `outdated`: it is asked at a version it no longer serves and answers for itself. Sentry's envelopes always reach the
+# stack.
 class PhoneOrigin(Origin):
+    def service(self):
+        return self.server.stack.services.get(urllib.parse.urlsplit(self.path).path.split("/")[1], "running")
+
     def forward(self):
         stack = self.server.stack
         path = urllib.parse.urlsplit(self.path).path
@@ -46,12 +56,19 @@ class PhoneOrigin(Origin):
         if stack.failing(path):
             stack.log("origin", self.command, "failed", 500)
             return self.answer(500, b'{"error":"failing"}')
+        if self.service() == "stopped":
+            return self.answer(502, b"{}")
+        if self.service() == "outdated" and "Sync-Schema" in self.headers:
+            self.headers.replace_header("Sync-Schema", "0")
         super().forward()
 
     def carry(self):
-        if self.server.stack.away:
+        if self.server.stack.away or self.service() == "stopped":
             self.close_connection = True
             return
+        if self.service() == "outdated":
+            self.path = SCHEMA.sub("schema=0", self.path)
+            self.requestline = SCHEMA.sub("schema=0", self.requestline)
         super().carry()
 
 
@@ -79,8 +96,8 @@ class Control(http.server.BaseHTTPRequestHandler):
             if len(parts) == 2 and parts[0] == "fault":
                 return self.answer(200, stack.fault(parts[1], body))
             if len(parts) == 3 and parts[0] == "case":
-                act = {"begin": stack.begin, "code": stack.code, "browser": stack.browser, "coach": stack.coach, "page": stack.page,
-                       "end": stack.end}[parts[2]]
+                act = {"begin": stack.begin, "code": stack.code, "browser": stack.browser, "coach": stack.coach, "train": stack.train,
+                       "held": stack.held, "page": stack.page, "end": stack.end}[parts[2]]
                 return self.answer(200, act(parts[1], body))
         except ScriptFailed as failure:
             return self.answer(500, {"error": str(failure)})
@@ -105,6 +122,8 @@ class DriveStack(RoomStack):
         self.cases_folder = self.scratch / "cases"
         self.away = False
         self.failures = {}
+        # The products whose service the phone's origin does not hand its requests to as they are: `stopped` or `outdated`.
+        self.services = {}
         # The addresses the server has mailed a sign-in code and no case has asked for yet; never the code itself.
         self.coded = set()
         self.cases = {}
@@ -174,6 +193,7 @@ class DriveStack(RoomStack):
                  "envelopes": len(self.envelopes), "requests": len(self.requests)}
         accounts = [self.signed(name + "-" + str(index)) for index in range(int(body.get("accounts", 1)))]
         self.cases[name] = Case(name, accounts, folder, marks)
+        self.services.clear()
         self.log("stack", "case", name, "begun with", len(accounts), "accounts")
         return {"accounts": [{"email": account.email, "session": str(session)} for account, session in accounts]}
 
@@ -190,6 +210,27 @@ class DriveStack(RoomStack):
         case = self.cases[name]
         session = case.accounts[int(body.get("account", 0))][1]
         return {"ok": self.seed(session, ["read-back"] if body.get("readBack") else [], case.folder / "seed.log")}
+
+    # A finished workout of one set an agent of the account's writes, from `startedAt` to `finishedAt`.
+    def train(self, name, body):
+        account = self.cases[name].accounts[int(body.get("account", 0))][0]
+        started, finished = body["startedAt"], body["finishedAt"]
+        agent = Agent(self.origin, account, "Claude")
+        self.credentials.add(agent.key)
+        workout = "ses_" + secrets.token_hex(8)
+        try:
+            agent.call("gym_import_session", {"id": workout, "startedAt": started, "finishedAt": finished, "sets": [
+                {"id": "set_" + secrets.token_hex(8), "exerciseId": "barbell-row", "weightKg": 40, "reps": 8, "completedAt": finished}]})
+        except SystemExit as refusal:
+            raise ScriptFailed(str(refusal))
+        return {"workout": workout}
+
+    # The records a product's service holds for the account, each as the text a pull carries.
+    def held(self, name, body):
+        account = self.cases[name].accounts[int(body.get("account", 0))][0]
+        rows = self.sql(self.databases[body["product"]], "SELECT coalesce(json_agg(convert_from(wire, 'UTF8')), '[]') FROM sync.rows "
+                        "JOIN sync.scopes ON scopes.id = scope_id WHERE owner = '" + account.id + "' AND rows.state = 'present'")
+        return {"records": json.loads(rows)}
 
     def page(self, name, body):
         case = self.cases[name]
@@ -225,6 +266,11 @@ class DriveStack(RoomStack):
         elif kind == "fail":
             with self.guard:
                 self.failures[body["route"]] = int(body.get("times", 1))
+        elif kind == "service":
+            if body["state"] not in SERVICE_STATES:
+                raise ValueError(body["state"])
+            self.services[body["product"]] = body["state"]
+            self.network.close()
         else:
             raise KeyError(kind)
         self.log("stack", "fault", kind)

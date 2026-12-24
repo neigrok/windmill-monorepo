@@ -35,6 +35,13 @@ EXPECTED_SKIPS = {
         ("RoadmapSyncIntegrationFlowTests", "testActivityShowsACompletionMadeInABrowserOnceItHasSynced"),
         ("RoadmapSyncIntegrationFlowTests", "testAPageHoldingWordsStaysWhenABrowserDeletesItsStep"),
         ("RoadmapSyncIntegrationFlowTests", "testASharedLinkSaysItNeedsAConnectionWhileTheServerDoesNotAnswer"),
+        ("RoomsIntegrationFlowTests", "testWriteTonightAsksEachChangedFormOfGymBeforeItClosesIt"),
+        ("RoomsIntegrationFlowTests", "testWriteTonightAsksAChangedRoutineUnderAMovementNotChanged"),
+        ("RoomsIntegrationFlowTests", "testADoorAsksANewRoadmapWithANameBeforeItClosesIt"),
+        ("RoomsIntegrationFlowTests", "testWriteTonightAsksAChangedGuideBeforeItClosesIt"),
+        ("RoomsIntegrationFlowTests", "testWordsTypedToCoachAndDiscardedAtTheSignInStayOutOfTheAccount"),
+        ("RoomsIntegrationFlowTests", "testTwoWorkoutsTheAccountRefusesStandOnThisPhoneAfterTheSecondSignIn"),
+        ("RoomsIntegrationFlowTests", "testJournalAndRoadmapSyncWhileGymAsksForAnUpdateAndWhileItIsGone"),
     )},
     **{("GymCoachIntegrationFlowTests", case): "requires tools/coach-e2e/gym_stack.py" for case in (
         "testAQuestionIsAnsweredAndItsCallsWriteOnThePhone",
