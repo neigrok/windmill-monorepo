@@ -181,11 +181,12 @@ import WindmillPlatform
   }
 
   // A phone on the model server, signed in as `account` or signed out when nil, with *Learn to sail* open, two of its steps
-  // done, and Coach on the played service; `seat` reads the seat a turn runs under, the account's by default, and `textEvery`
-  // how often an answer's words are written.
+  // done, and Coach on the played service; `seat` reads the seat a turn runs under, the account's by default, `textEvery` how
+  // often an answer's words are written, and `reach` how far the account has come to Windmill One.
   func phone(account: String? = "acct-1", allowance: PlayedAiService.Allowance = .ok, online: Bool = true,
              seat read: (@MainActor () throws -> Agent.Seat)? = nil, installation: @escaping @MainActor () async throws -> Void = {},
-             textEvery: Duration = .zero, services: AiServicesModel = .answered(on: [.coach])) async throws -> Phone {
+             textEvery: Duration = .zero, services: AiServicesModel = .answered(on: [.coach]),
+             reach: @escaping @MainActor () -> WindmillOneReach = { .without }) async throws -> Phone {
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, seed: 1, account: account,
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let replica = FaultyReplica(engine.replica)
@@ -207,7 +208,7 @@ import WindmillPlatform
     let relay = Relay(client)
     let turn = Turn(host: host, client: relay, telemetry: ports, runtime: CoachRuntime(clock: AiSystemClock(), lease: NoLease(), answers: services, expired: {}))
     let coach = RoadmapCoach(runner: runner, engine: .init(turn: turn, client: client, host: host), profile: profile, telemetry: telemetry,
-                             seat: seat, installation: installation, online: { online }, services: services, freshness: { SyncFreshness() })
+                             seat: seat, installation: installation, online: { online }, services: services, freshness: { SyncFreshness() }, reach: reach)
     coach.room = room
     room.coach = coach
     let planted = try RoadmapFixture.plantLearnToSail(runner, done: ["choose", "parts"])
@@ -848,6 +849,46 @@ import WindmillPlatform
     await phone.coach.send(in: phone.chat)
     #expect(phone.answering.reads == 1, "the later request read the other allowance")
     #expect(phone.chat.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)))
+  }
+
+  // How far the account has come to Windmill One, as the app's subscription reads it.
+  @Observable @MainActor final class Account {
+    var reach = WindmillOneReach.without
+  }
+
+  // A cap stands as long as the allowance that named it. Once the account holds Windmill One the notice goes, and the question
+  // the chat kept is asked and answered. A cap of Windmill One's own allowance stays as the account comes further, until the
+  // allowance, read again as the chat opens, has something left.
+  @Test func aCapStandsUntilTheAccountHoldsWindmillOne() async throws {
+    let account = Account()
+    let phone = try await phone(reach: { account.reach })
+    let spent = { (tier: String) -> JSON in
+      ["tier": .string(tier), "period": "calendar_month_utc", "limit": "0.5", "used": "0.5", "reserved": "0", "remaining": "0",
+       "resetsAt": 1_796_083_200_000, "budgetResetsAt": .null, "code": "subject_exhausted",
+       "capabilities": ["text": ["large": "medium", "medium": "medium", "small": "small"], "transcription": false]]
+    }
+    phone.coach.ask(in: phone.room, from: .foot)
+    phone.chat.field = "Should I add a night sail?"
+    phone.answering.refused = spent("free")
+    await phone.coach.send(in: phone.chat)
+    #expect(phone.chat.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)))
+
+    account.reach = .held
+    for _ in 0..<100 where phone.chat.notice != nil { await Task.yield() }
+    #expect(phone.chat.notice == nil && phone.chat.field == "Should I add a night sail?")
+
+    phone.answering.refused = nil
+    await phone.coach.send(in: phone.chat)
+    await land(phone)
+    #expect(phone.chat.conversation?.messages.map { $0.isCoach ? $0.state.rawValue : $0.text } == ["Should I add a night sail?", "completed"])
+
+    phone.answering.refused = spent("one")
+    await phone.coach.send("And a day sail?", in: phone.chat)
+    account.reach = .funded
+    for _ in 0..<100 { await Task.yield() }
+    #expect(phone.chat.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000), ofWindmillOne: true))
+    await phone.coach.readAllowance(in: phone.chat)
+    #expect(phone.chat.notice == nil)
   }
 
   // An allowance earlier requests hold is not used up: the notice says what holds the request, in gym Coach's words since

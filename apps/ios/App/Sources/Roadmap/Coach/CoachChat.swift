@@ -34,7 +34,12 @@ extension RoadmapCoach {
     var field = "" { didSet { if field != oldValue { coach?.keepSoon(self) } } }
     var picture: CoachPictureRow? { didSet { if picture?.id != oldValue?.id { coach?.keepSoon(self) } } }
     var ended: Ended?
-    var notice: Notice?
+    // The notice with how far the account had come to Windmill One as it was said.
+    private(set) var said: SaidRefusal<Notice>?
+    var notice: Notice? {
+      get { said?.refusal }
+      set { said = newValue.map { SaidRefusal(refusal: $0, reach: coach?.reach() ?? .without) } }
+    }
     @ObservationIgnored var opened: Purpose?
     // The binding the chat's draft is written under: the seat's it belongs to.
     @ObservationIgnored var seat: ActiveBinding?

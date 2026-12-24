@@ -17,7 +17,7 @@ import WindmillPlatform
 // Why a send could not go: the phone's own admission (§4.1), or the AI service's refusal by code (AI service §6.5). Each is
 // said once, as a notice at the conversation's end with the one door that exists (boards 08.38–08.45, 08.8, 08.58, 01.10,
 // 01.11, 08.7).
-nonisolated enum CoachTurnRefusal: Equatable, Sendable {
+nonisolated enum CoachTurnRefusal: Equatable, Sendable, CoachRefusing {
   case offline
   case logArriving
   // `subject_exhausted`, by what holds the request where the refusal carried the allowance, the moment a spent allowance
@@ -97,7 +97,6 @@ nonisolated enum CoachTurnRefusal: Equatable, Sendable {
     }
   }
 
-  // Whether an account that comes to Windmill One leaves this refusal behind: a cap of any allowance but Windmill One's own.
   var endsWithWindmillOne: Bool {
     switch self {
     case .shortfall(_, _, let ofWindmillOne): !ofWindmillOne
@@ -132,7 +131,7 @@ nonisolated enum CoachRecovery: Equatable, Sendable {
   }
 }
 
-@Observable @MainActor final class GymCoach: GymTurnHost.Listener {
+@Observable @MainActor final class GymCoach: GymTurnHost.Listener, CapFollowing {
   // The turn this phone runs, from its admission until it ends: one it sent, or one it recovered after the process ended,
   // under a seat signed in or signed out.
   struct Running: Equatable {
@@ -173,10 +172,10 @@ nonisolated enum CoachRecovery: Equatable, Sendable {
   var reconnecting = false
   // How the last send was refused, said once at the conversation's end, with how far the account had come to Windmill One
   // by then; and a fault of this phone's own, said in the band.
-  var refused: (refusal: CoachTurnRefusal, reach: WindmillOneReach)?
+  var refused: SaidRefusal<CoachTurnRefusal>?
   var refusal: CoachTurnRefusal? {
     get { refused?.refusal }
-    set { refused = newValue.map { ($0, reach()) } }
+    set { refused = newValue.map { SaidRefusal(refusal: $0, reach: reach()) } }
   }
   var error: String?
   @ObservationIgnored var sweep: Task<Void, Never>?
@@ -206,13 +205,9 @@ nonisolated enum CoachRecovery: Equatable, Sendable {
     followReach()
   }
 
-  // A cap stands as long as the allowance that named it: once the account has come further to Windmill One than it had as the
-  // cap was said, the notice goes, the composer opens and the next send asks the service.
-  func followReach() {
-    let come = withObservationTracking { reach() } onChange: { [weak self] in
-      Task { @MainActor [weak self] in self?.followReach() }
-    }
-    guard let refused, refused.refusal.endsWithWindmillOne, come > refused.reach else { return }
+  // A cap that stands no more goes with its notice, and the composer opens.
+  func dropCaps(at come: WindmillOneReach) {
+    guard let refused, !refused.stands(at: come) else { return }
 
     refusal = nil
   }
