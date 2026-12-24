@@ -91,7 +91,7 @@ enum CoachFixture {
       guard let owner = gym.account, gym.coachAccountAvailable else { throw AppFailure(message: "Coach fixture account is unavailable.") }
       // An account the lifter signed into after a signed-out start keeps the conversation it adopted.
       if !runtime.settings.restoreBoard, runtime.settings.scenario?.hasPrefix("gym-e2e-anonymous") != true {
-        try? FileManager.default.removeItem(at: CoachDraftStore().file(owner))
+        try? CoachDraftStore().delete(owner)
       }
       if ProcessInfo.processInfo.arguments.contains("-coach-setup-fixture") {
         if ProcessInfo.processInfo.arguments.contains("-coach-archived-answer") { try seedSetupAnswer(owner: owner) }

@@ -43,7 +43,7 @@ nonisolated struct CoachHandoff: Identifiable, Equatable {
 }
 
 nonisolated struct CoachArchive: Codable {
-  struct Entry: Codable, Identifiable {
+  struct Entry: Codable, Identifiable, Equatable {
     var saved: CoachSaved
     var updatedAt: Int64
     var id: String { saved.threadId }
@@ -69,119 +69,155 @@ nonisolated struct CoachArchive: Codable {
       }
     }
   }
+  enum CodingKeys: String, CodingKey { case version, shared, entries }
   var version = 1
-  // An entry's id or nothing: `select` is the one way to set it.
+  // The entry on screen, or none: `select` is the one way to set it, and it is kept in a file of its own.
   private(set) var selected: String?
   var shared = CoachSaved()
   var entries: [Entry] = []
 
   mutating func select(_ id: String?) { selected = entries.contains { $0.id == id } ? id : nil }
+  // An entry whose content stands as it was stays as it is, its date with it: the owner's marks are read from `shared`.
   mutating func put(_ saved: CoachSaved, select: Bool, at: Int64) {
-    shared.acceptedFirstMessage = shared.acceptedFirstMessage == true || saved.acceptedFirstMessage == true
-    shared.adoptedSources = Array(Set((shared.adoptedSources ?? []) + (saved.adoptedSources ?? []))).sorted()
-    shared.rejectedDrafts = Array(Set((shared.rejectedDrafts ?? []) + (saved.rejectedDrafts ?? []))).sorted()
+    if saved.acceptedFirstMessage == true { shared.acceptedFirstMessage = true }
+    shared.adoptedSources = Self.union(shared.adoptedSources, saved.adoptedSources)
+    shared.rejectedDrafts = Self.union(shared.rejectedDrafts, saved.rejectedDrafts)
     shared.setupChoice = saved.setupChoice ?? shared.setupChoice
-    let previous = entries.first { $0.id == saved.threadId }
-    var previousContent = previous?.saved
-    previousContent?.acceptedFirstMessage = saved.acceptedFirstMessage
-    previousContent?.adoptedSources = saved.adoptedSources
-    previousContent?.rejectedDrafts = saved.rejectedDrafts
-    let unchanged = previousContent == saved
-    entries.removeAll { $0.id == saved.threadId }
-    if saved.hasContent { entries.append(Entry(saved: saved, updatedAt: unchanged ? previous?.updatedAt ?? at : at)) }
+
+    var previous = entries.first { $0.id == saved.threadId }?.saved
+    previous?.acceptedFirstMessage = saved.acceptedFirstMessage
+    previous?.adoptedSources = saved.adoptedSources
+    previous?.rejectedDrafts = saved.rejectedDrafts
+    if previous != saved {
+      entries.removeAll { $0.id == saved.threadId }
+      if saved.hasContent { entries.append(Entry(saved: saved, updatedAt: at)) }
+      sort()
+    }
     if select { self.select(saved.threadId) }
+  }
+  // A conversation as it stands now, the one on screen.
+  mutating func keep(_ saved: CoachSaved) { put(saved, select: true, at: Int64(Date().timeIntervalSince1970 * 1000)) }
+  mutating func remove(_ id: String) {
+    entries.removeAll { $0.id == id }
+    if selected == id { select(nil) }
+  }
+  // History's door: the conversation holds an entry and is selected, and takes the engine's id where the engine holds it.
+  // Reading one changes nothing of this phone's, so an entry new here carries no date of its own, and History goes by what
+  // was said in it.
+  mutating func open(_ id: String, heldByEngine: Bool) -> CoachSaved {
+    var opened = conversation(id)
+    opened.threadId = id
+    if heldByEngine { opened.conversation = id }
+    put(opened, select: true, at: 0)
+    return opened
+  }
+  // The conversations and marks of another owner, once.
+  mutating func adopt(_ other: CoachArchive, from source: String) {
+    guard shared.adoptedSources?.contains(source) != true else { return }
+    let held = Set(entries.map(\.id))
+    entries += other.entries.filter { !held.contains($0.id) }
+    sort()
+    if other.shared.acceptedFirstMessage == true { shared.acceptedFirstMessage = true }
+    shared.rejectedDrafts = Self.union(shared.rejectedDrafts, other.shared.rejectedDrafts)
+    shared.adoptedSources = Self.union(shared.adoptedSources, [source])
+    shared.setupChoice = shared.setupChoice ?? other.shared.setupChoice
+    if selected == nil { select(other.selected) }
+  }
+  private mutating func sort() {
     entries.sort { $0.updatedAt == $1.updatedAt ? $0.id > $1.id : $0.updatedAt > $1.updatedAt }
+  }
+  // Both sets of marks, as they were held where the other brings nothing new.
+  static func union(_ held: [String]?, _ other: [String]?) -> [String]? {
+    let brought = Set(other ?? []).subtracting(held ?? [])
+    return brought.isEmpty ? held : (brought + (held ?? [])).sorted()
   }
   func conversation(_ id: String? = nil) -> CoachSaved {
     guard var saved = entries.first(where: { $0.id == (id ?? selected) })?.saved else { return shared.carried }
     saved.acceptedFirstMessage = saved.acceptedFirstMessage == true || shared.acceptedFirstMessage == true
     saved.adoptedSources = shared.adoptedSources
-    saved.rejectedDrafts = Array(Set((saved.rejectedDrafts ?? []) + (shared.rejectedDrafts ?? []))).sorted()
+    saved.rejectedDrafts = Self.union(saved.rejectedDrafts, shared.rejectedDrafts)
     return saved
   }
 }
 
+// An owner's archive on this phone, in two files: the conversations it keeps, each with its photo, and which of them is on
+// screen. Moving between conversations writes the second alone, so no photo is written for it.
 struct CoachDraftStore {
   let directory: URL
   init(directory: URL = URL.applicationSupportDirectory.appending(path: "GymCoach", directoryHint: .isDirectory)) { self.directory = directory }
-  func file(_ account: String) -> URL {
-    let key = SHA256.hash(data: Data(account.utf8)).map { String(format: "%02x", $0) }.joined()
-    return directory.appending(path: key + ".json")
+
+  private func path(_ account: String) -> URL {
+    directory.appending(path: SHA256.hash(data: Data(account.utf8)).map { String(format: "%02x", $0) }.joined())
   }
+  func file(_ account: String) -> URL { path(account).appendingPathExtension("json") }
+  func selection(_ account: String) -> URL { path(account).appendingPathExtension("selected") }
+
+  // A selection naming no conversation of the archive reads as nothing selected.
   func archive(_ account: String) throws -> CoachArchive {
-    let url = file(account)
-    guard FileManager.default.fileExists(atPath: url.path) else { return CoachArchive() }
-    let data = try Data(contentsOf: url)
+    guard FileManager.default.fileExists(atPath: file(account).path) else { return CoachArchive() }
+    let data = try Data(contentsOf: file(account))
     let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-    if object?["version"] != nil {
-      var archive = try JSONDecoder().decode(CoachArchive.self, from: data)
-      guard archive.version == 1, Set(archive.entries.map(\.id)).count == archive.entries.count else { throw CocoaError(.fileReadCorruptFile) }
-      // A selection naming no entry reads as nothing selected; the file stays as it is until the next write.
-      archive.select(archive.selected)
+    guard object?["version"] != nil else {
+      let saved = try JSONDecoder().decode(CoachSaved.self, from: data)
+      var archive = CoachArchive()
+      archive.put(saved, select: true, at: 0)
+      try write(archive, over: CoachArchive(), account: account)
       return archive
     }
-    let saved = try JSONDecoder().decode(CoachSaved.self, from: data)
-    var archive = CoachArchive()
-    archive.put(saved, select: true, at: 0)
-    try writeArchive(archive, account: account)
+
+    var archive = try JSONDecoder().decode(CoachArchive.self, from: data)
+    guard archive.version == 1, Set(archive.entries.map(\.id)).count == archive.entries.count else { throw CocoaError(.fileReadCorruptFile) }
+    archive.select(try? String(contentsOf: selection(account), encoding: .utf8))
     return archive
   }
   func read(_ account: String) throws -> CoachSaved { try archive(account).conversation() }
-  func write(_ saved: CoachSaved, account: String, select: Bool = true) throws {
-    var archive = try archive(account)
-    archive.put(saved, select: select, at: Int64(Date().timeIntervalSince1970 * 1000))
-    try writeArchive(archive, account: account)
+
+  // One act over the archive: read once, changed in place and written once.
+  @discardableResult func change<Value>(_ account: String, _ act: (inout CoachArchive) throws -> Value) throws -> Value {
+    let held = try archive(account)
+    var next = held
+    let value = try act(&next)
+    try write(next, over: held, account: account)
+    return value
   }
-  // History's door: the conversation holds an entry and is selected. Reading one changes nothing of this phone's, so an
-  // entry new here carries no date of its own, and History goes by what was said in it.
-  func open(_ saved: CoachSaved, account: String) throws {
-    var archive = try archive(account)
-    archive.put(saved, select: true, at: 0)
-    try writeArchive(archive, account: account)
+  // A conversation kept as it stands now and selected, in place of the entry it was kept under before.
+  func write(_ saved: CoachSaved, account: String, replacing previous: String? = nil) throws {
+    try change(account) { archive in
+      if let previous, previous != saved.threadId { archive.remove(previous) }
+      archive.keep(saved)
+    }
   }
-  func deselect(account: String) throws {
-    var archive = try archive(account)
-    archive.select(nil)
-    try writeArchive(archive, account: account)
-  }
-  func remove(_ id: String, account: String, replacement: CoachSaved? = nil) throws {
-    var archive = try archive(account)
-    archive.entries.removeAll { $0.id == id }
-    if archive.selected == id { archive.select(nil) }
-    if let replacement { archive.put(replacement, select: true, at: Int64(Date().timeIntervalSince1970 * 1000)) }
-    try writeArchive(archive, account: account)
+  func select(_ id: String?, account: String) throws {
+    guard let id else { return try remove(selection(account)) }
+    try write(Data(id.utf8), to: selection(account))
   }
   func adopt(from source: String, account: String, discard: Bool) throws {
-    let sourceURL = file(source)
-    guard FileManager.default.fileExists(atPath: sourceURL.path) else { return }
-    if !discard {
+    if !discard, FileManager.default.fileExists(atPath: file(source).path) {
       let local = try archive(source)
-      var target = try archive(account)
-      if target.shared.adoptedSources?.contains(source) != true {
-        let existing = Set(target.entries.map(\.id))
-        target.entries += local.entries.filter { !existing.contains($0.id) }
-        target.shared.acceptedFirstMessage = target.shared.acceptedFirstMessage == true || local.shared.acceptedFirstMessage == true
-        target.shared.rejectedDrafts = Array(Set((target.shared.rejectedDrafts ?? []) + (local.shared.rejectedDrafts ?? []))).sorted()
-        target.shared.adoptedSources = Array(Set((target.shared.adoptedSources ?? []) + [source])).sorted()
-        target.shared.setupChoice = target.shared.setupChoice ?? local.shared.setupChoice
-        if target.selected == nil { target.select(local.selected) }
-        target.entries.sort { $0.updatedAt == $1.updatedAt ? $0.id > $1.id : $0.updatedAt > $1.updatedAt }
-        try writeArchive(target, account: account)
-      }
+      try change(account) { $0.adopt(local, from: source) }
     }
-    try FileManager.default.removeItem(at: sourceURL)
+    try delete(source)
   }
   func delete(_ account: String) throws {
-    let url = file(account)
-    if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+    try remove(file(account))
+    try remove(selection(account))
   }
-  func writeArchive(_ archive: CoachArchive, account: String) throws {
+
+  // Each file is written only where the act changed what it holds.
+  private func write(_ archive: CoachArchive, over held: CoachArchive, account: String) throws {
+    if archive.entries != held.entries || archive.shared != held.shared { try write(JSONEncoder().encode(archive), to: file(account)) }
+    if archive.selected != held.selected { try select(archive.selected, account: account) }
+  }
+  private func write(_ data: Data, to file: URL) throws {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    var folder = directory, written = file(account), excluded = URLResourceValues()
+    var folder = directory, written = file, excluded = URLResourceValues()
     excluded.isExcludedFromBackup = true
     try folder.setResourceValues(excluded)
-    try JSONEncoder().encode(archive).write(to: written, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    try data.write(to: written, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     try written.setResourceValues(excluded)
+  }
+  private func remove(_ file: URL) throws {
+    if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
   }
 }
 

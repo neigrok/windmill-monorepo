@@ -127,6 +127,55 @@ extension CoachTests {
     #expect(archive.entries.map(\.id) == [coach.saved.threadId, id])
   }
 
+  // Every write of the archive leaves a new file in its place, so one that is still there was not written: the photo kept in it
+  // is encoded for its own conversation's change alone, never for going from one conversation to another.
+  @Test func goingBetweenConversationsLeavesTheKeptPhotoUnwritten() async throws {
+    let (gym, _, _) = try await authed(.stalled), cache = store()
+    defer { try? FileManager.default.removeItem(at: cache.directory) }
+    let owner = try #require(gym.account)
+    let pictured = CoachSaved(threadId: "big-photo", text: "What is this machine?",
+                              photo: CoachAttachment(id: "photo", mediaType: "image/png", width: 1, height: 1, bytes: 3), photoData: Data([1, 2, 3]))
+    let plain = CoachSaved(threadId: "small-draft", text: "Plan my week")
+    try cache.write(pictured, account: owner)
+    try cache.write(plain, account: owner)
+    let written = { try FileManager.default.attributesOfItem(atPath: cache.file(owner).path)[.systemFileNumber] as? Int }
+    let kept = try #require(try written())
+
+    let coach = CoachConversation(gym: gym, store: cache)
+    coach.activate()
+    var screens = [coach.saved.threadId]
+    for id in ["big-photo", "small-draft", "big-photo"] {
+      #expect(coach.open(id))
+      screens.append("\(coach.saved.threadId) \(coach.saved.photoData?.count ?? 0)")
+      #expect(try cache.archive(owner).selected == id)
+    }
+    #expect(coach.fresh(door: "workout") && coach.fresh(door: "tab"))
+    #expect(screens == ["small-draft", "big-photo 3", "small-draft 0", "big-photo 3"])
+    #expect(try written() == kept && cache.archive(owner).selected == nil && !coach.hasConversation)
+
+    coach.edit("The next question")
+    #expect(try written() != kept)
+    #expect(try cache.archive(owner).conversation("big-photo").photoData == Data([1, 2, 3]))
+  }
+
+  // Words the field took whose write failed are the archive's as soon as the conversation is left.
+  @Test func wordsTheArchiveMissedAreKeptOnLeavingTheConversation() async throws {
+    let (gym, _, _) = try await authed(.stalled), cache = store()
+    defer { try? FileManager.default.removeItem(at: cache.directory) }
+    let coach = CoachConversation(gym: gym, store: cache)
+    coach.activate()
+    let owner = try #require(coach.owner)
+
+    try FileManager.default.createDirectory(at: cache.file(owner), withIntermediateDirectories: true)
+    coach.edit("A question the disk refused")
+    #expect(coach.saved.text == "A question the disk refused" && coach.error == "Your draft couldn’t be saved. Try again.")
+    #expect(!coach.fresh(door: "tab") && coach.saved.text == "A question the disk refused")
+
+    try FileManager.default.removeItem(at: cache.file(owner))
+    #expect(coach.fresh(door: "tab") && coach.saved.text.isEmpty)
+    #expect(try cache.archive(owner).entries.map(\.headline) == ["A question the disk refused"])
+  }
+
   // A conversation the engine holds nothing of and this phone keeps nothing of has no entry to select.
   @Test func openingAnIdNothingHoldsSelectsNothing() async throws {
     let (gym, _, _) = try await authed(.stalled), cache = store()
@@ -154,15 +203,16 @@ extension CoachTests {
     #expect(archive.selected == nil)
   }
 
-  // The file a phone holds when it selected a conversation with no entry. It reads as nothing selected, the file stays
-  // byte for byte until the next write, and that write keeps all it holds.
-  @Test func aSelectionNamingNoEntryReadsAsNothingSelectedAndTheFileStandsUntilTheNextWrite() async throws {
+  // A selection naming no conversation of the archive reads as nothing selected, and a new chat beside it changes nothing the
+  // archive keeps: its file stays byte for byte until a conversation changes, and that write keeps all it holds.
+  @Test func aSelectionNamingNoEntryReadsAsNothingSelectedAndTheFileStandsUntilAConversationChanges() async throws {
     let (gym, _, _) = try await authed(.stalled), cache = store()
     defer { try? FileManager.default.removeItem(at: cache.directory) }
     let owner = try #require(gym.account)
-    let bytes = Data(#"{"version":1,"selected":"from-the-other-phone","shared":{"threadId":"shared-id","acceptedFirstMessage":true,"adoptedSources":["anonymous:phone"],"rejectedDrafts":["declined"],"setupChoice":"describe","text":""},"entries":[{"updatedAt":200,"saved":{"threadId":"local-draft","text":"Kept draft"}},{"updatedAt":100,"saved":{"threadId":"my-thread","conversation":"my-thread","acceptedFirstMessage":true,"text":""}}]}"#.utf8)
+    let bytes = Data(#"{"version":1,"shared":{"threadId":"shared-id","acceptedFirstMessage":true,"adoptedSources":["anonymous:phone"],"rejectedDrafts":["declined"],"setupChoice":"describe","text":""},"entries":[{"updatedAt":200,"saved":{"threadId":"local-draft","text":"Kept draft"}},{"updatedAt":100,"saved":{"threadId":"my-thread","conversation":"my-thread","acceptedFirstMessage":true,"text":""}}]}"#.utf8)
     try FileManager.default.createDirectory(at: cache.directory, withIntermediateDirectories: true)
     try bytes.write(to: cache.file(owner))
+    try cache.select("from-the-other-phone", account: owner)
 
     let archive = try cache.archive(owner)
     #expect(archive.selected == nil)
@@ -181,31 +231,26 @@ extension CoachTests {
     #expect(try Data(contentsOf: cache.file(owner)) == bytes)
 
     #expect(coach.fresh(door: "history"))
-    var written = try cache.archive(owner)
-    #expect(written.selected == nil)
-    #expect(written.entries.map { [$0.id, $0.saved.conversation ?? "none", $0.saved.text, String($0.updatedAt)] } == [["local-draft", "none", "Kept draft", "200"], ["my-thread", "my-thread", "", "100"]])
-    #expect(written.shared.threadId == "shared-id" && written.shared.acceptedFirstMessage == true && written.shared.adoptedSources == ["anonymous:phone"])
-    #expect(written.shared.rejectedDrafts == ["declined"] && written.shared.setupChoice == .describe)
+    #expect(try Data(contentsOf: cache.file(owner)) == bytes)
 
     coach.edit("The next question")
-    written = try cache.archive(owner)
+    let written = try cache.archive(owner)
     #expect(written.selected == coach.saved.threadId)
     #expect(Set(written.entries.map(\.id)) == ["local-draft", "my-thread", coach.saved.threadId])
     #expect(written.conversation("local-draft").text == "Kept draft" && written.conversation("my-thread").conversation == "my-thread")
-    #expect(written.shared.threadId == "shared-id" && written.shared.setupChoice == .describe)
+    #expect(written.shared.threadId == "shared-id" && written.shared.acceptedFirstMessage == true && written.shared.adoptedSources == ["anonymous:phone"])
+    #expect(written.shared.rejectedDrafts == ["declined"] && written.shared.setupChoice == .describe)
   }
 
-  // Only the selection recovers: every other malformed file is refused as it was, and stays as it is.
-  @Test func everyOtherMalformedArchiveIsRefusedAndLeftAlone() throws {
+  // A malformed file is refused as it was, and stays as it is.
+  @Test func aMalformedArchiveIsRefusedAndLeftAlone() throws {
     let cache = store()
     defer { try? FileManager.default.removeItem(at: cache.directory) }
     try FileManager.default.createDirectory(at: cache.directory, withIntermediateDirectories: true)
     let files = [
-      #"{"version":2,"selected":"gone","shared":{"threadId":"s","text":""},"entries":[]}"#,
+      #"{"version":2,"shared":{"threadId":"s","text":""},"entries":[]}"#,
       #"{"version":1,"shared":{"threadId":"s","text":""},"entries":[{"updatedAt":1,"saved":{"threadId":"twice","text":"a"}},{"updatedAt":2,"saved":{"threadId":"twice","text":"b"}}]}"#,
-      #"{"version":1,"selected":"gone","shared":{"threadId":"s","text":""},"entries":[{"updatedAt":1,"saved":{"threadId":"twice","text":"a"}},{"updatedAt":2,"saved":{"threadId":"twice","text":"b"}}]}"#,
-      #"{"version":1,"selected":"gone","shared":{"threadId":"s","text":""},"entries":[{"saved":{"threadId":"undated","text":"a"}}]}"#,
-      #"{"version":1,"selected":7,"shared":{"threadId":"s","text":""},"entries":[]}"#,
+      #"{"version":1,"shared":{"threadId":"s","text":""},"entries":[{"saved":{"threadId":"undated","text":"a"}}]}"#,
       "corrupt"
     ]
     for file in files {

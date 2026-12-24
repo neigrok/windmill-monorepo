@@ -20,6 +20,8 @@ import WindmillPlatform
   let store: CoachDraftStore
   var owner: String?
   var saved = CoachSaved()
+  // The conversation on screen as the archive holds it.
+  @ObservationIgnored private var kept = CoachSaved()
   var error: String?
   var draftReadable = true
   // A question on its way to its record, drawn at its place in the conversation until the record is there.
@@ -95,6 +97,8 @@ import WindmillPlatform
     !asking && saved.acceptedFirstMessage != true && messages.isEmpty && !(saved.onboarding ?? []).contains { $0.response?.status == "completed" }
   }
   var hasConversation: Bool { saved.hasContent }
+  // What the archive has yet to hold: words whose write failed, or the first ones a handoff gave the field.
+  var unkept: CoachSaved? { saved.hasContent && saved != kept ? saved : nil }
   // The Coach message whose calls proposed it, as the room scrolls to its card; none when no answer here did.
   func proposalTurn(_ id: String) -> AnyHashable? {
     messages.first { message in message.calls.contains { call in call.outcome == .ok && call.created.contains { $0.id.description == id } } }?.id.description
@@ -132,8 +136,8 @@ import WindmillPlatform
       owner = next; error = nil; sending = false
       turnedTo()
       guard let next else { observe(); return }
-      saved = CoachSaved(); draftReadable = true
-      do { saved = try store.read(next) }
+      hold(CoachSaved()); draftReadable = true
+      do { hold(try store.read(next)) }
       catch { draftReadable = false; self.error = CoachCopy.unreadableDraft; gym.report("gym_read", error) }
     }
     observe()
@@ -155,14 +159,17 @@ import WindmillPlatform
     } catch { gym.report("gym_read", error) }
   }
 
-  @discardableResult func keep(_ next: CoachSaved, failure: String) -> Bool {
+  // The conversation on screen is `next`, as the archive gave it or took it.
+  private func hold(_ next: CoachSaved) { saved = next; kept = next }
+
+  @discardableResult func keep(_ next: CoachSaved, replacing previous: String? = nil, failure: String) -> Bool {
     guard let owner, allowed else { return false }
-    do { try store.write(next, account: owner); saved = next; return true }
+    do { try store.write(next, account: owner, replacing: previous); hold(next); return true }
     catch { self.error = failure; gym.report("gym_action", error); return false }
   }
   func reloadDraft() {
     guard let owner, allowed else { return }
-    do { saved = try store.read(owner); draftReadable = true; error = nil; observe() }
+    do { hold(try store.read(owner)); draftReadable = true; error = nil; observe() }
     catch { self.error = CoachCopy.unreadableDraft; gym.report("gym_read", error) }
   }
 
@@ -282,26 +289,22 @@ import WindmillPlatform
   // conversation the turn had opened for them is gone with it.
   func restore(_ turn: OpenTurn.Turn, question: String, photo: (CoachAttachment, Data)?) {
     asked = nil
-    guard let owner, saved.conversation == turn.thread.description else { return }
+    guard saved.conversation == turn.thread.description else { return }
     var next = saved
     next.text = question; next.photo = photo?.0; next.photoData = photo?.1
     let stands = (try? gym.runner.read(Gym.scope) { try $0.repository(CoachThread.self).find(turn.thread, in: .drawn) != nil }) ?? false
-    if !stands {
-      next.conversation = nil; next.threadId = UUID().uuidString
-      try? store.remove(saved.threadId, account: owner)
-    }
-    keep(next, failure: String(localized: "Your message couldn’t be saved. Try again."))
+    if !stands { next.conversation = nil; next.threadId = UUID().uuidString }
+    keep(next, replacing: saved.threadId, failure: String(localized: "Your message couldn’t be saved. Try again."))
     observe()
   }
 
   // The turn's thread becomes this conversation's, under the engine's id; the field clears, since the question is a message now.
   func adopt(_ turn: OpenTurn.Turn, from previous: String) {
-    guard saved.threadId == previous, let owner else { return }
+    guard saved.threadId == previous else { return }
     var next = saved
     next.conversation = turn.thread.description; next.threadId = turn.thread.description
     next.text = ""; next.photo = nil; next.photoData = nil; next.acceptedFirstMessage = true
-    if previous != next.threadId { try? store.remove(previous, account: owner) }
-    keep(next, failure: String(localized: "Your message couldn’t be saved. Try again."))
+    keep(next, replacing: previous, failure: String(localized: "Your message couldn’t be saved. Try again."))
     observe()
   }
 
@@ -312,26 +315,26 @@ import WindmillPlatform
 
   // MARK: - Conversations
 
-  @discardableResult func preserveCurrent() -> Bool {
-    guard allowed, draftReadable else { return false }
-    guard saved.hasContent else { return true }
-    return keep(saved, failure: String(localized: "Your conversation couldn’t be kept. Try again."))
-  }
-
   // A fresh canvas: the conversation on screen stays in the archive, and the next one starts with the owner's marks alone.
+  // One the archive already holds is only left, and what it keeps is neither read nor written for that.
   @discardableResult func fresh(door: String = "new_chat", seed: String = "") -> Bool {
-    guard preserveCurrent(), let owner else {
+    guard allowed, draftReadable, let owner else {
       gym.telemetry.event("gym_action", properties: ["screen": "coach", "action": "new_chat", "door": door, "outcome": "failed"])
       return false
     }
-    var next = saved.carried; next.text = seed
-    do { try store.deselect(account: owner) } catch {
-      self.error = String(localized: "Your new conversation couldn’t be opened. Try again.")
+    let unkept = unkept
+    do {
+      if let unkept { try store.change(owner) { $0.keep(unkept); $0.select(nil) } } else { try store.select(nil, account: owner) }
+    } catch {
+      self.error = unkept == nil ? String(localized: "Your new conversation couldn’t be opened. Try again.")
+        : String(localized: "Your conversation couldn’t be kept. Try again.")
       gym.report("gym_action", error)
       gym.telemetry.event("gym_action", properties: ["screen": "coach", "action": "new_chat", "door": door, "outcome": "failed"])
       return false
     }
-    saved = next
+
+    hold(saved.carried)
+    saved.text = seed
     turnedTo()
     if !closed { error = nil }
     observe()
@@ -347,14 +350,15 @@ import WindmillPlatform
 
   // History's door: the archived conversation of that id, or the engine thread with nothing of this phone's beside it.
   @discardableResult func open(_ id: String) -> Bool {
-    guard preserveCurrent(), let owner else { return false }
+    guard allowed, draftReadable, let owner else { return false }
+    let unkept = unkept
     do {
-      let archive = try store.archive(owner)
-      var next = archive.entries.contains(where: { $0.id == id }) ? archive.conversation(id) : saved.carried
-      next.threadId = id
-      if try holds(id) { next.conversation = id }
-      try store.open(next, account: owner)
-      saved = next; error = nil
+      let heldByEngine = try holds(id)
+      let opened = try store.change(owner) { archive in
+        if let unkept { archive.keep(unkept) }
+        return archive.open(id, heldByEngine: heldByEngine)
+      }
+      hold(opened); error = nil
       turnedTo()
       observe()
       gym.telemetry.event("gym_action", properties: ["screen": "history", "action": "open_conversation", "outcome": "ok"])
@@ -394,11 +398,11 @@ import WindmillPlatform
     do {
       if saved.threadId == id {
         var next = saved.carried; next.text = saved.text; next.photo = saved.photo; next.photoData = saved.photoData
-        try store.remove(id, account: owner, replacement: next)
-        saved = next
+        try store.write(next, account: owner, replacing: id)
+        hold(next)
         turnedTo()
         observe()
-      } else { try store.remove(id, account: owner) }
+      } else { try store.change(owner) { $0.remove(id) } }
     } catch {
       self.error = String(localized: "Your deleted conversation couldn’t be cleared. Try again.")
       gym.report("gym_action", error)

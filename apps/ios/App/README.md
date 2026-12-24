@@ -952,7 +952,9 @@ Coach runs, a running Coach message no write has reached for thirty minutes by t
 connection measures it, is ended interrupted (`InterruptStaleTurn`).
 Draft text and photos, the drafts a signed-out start left, the signed-out onboarding answers earlier
 versions kept and the acceptance marks live in an account- or replica-scoped Coach archive, out of
-backups. Deliberately entering the Coach tab opens a fresh canvas; History lists every conversation
+backups. The archive is two files (`CoachDraftStore`): the conversations with their photos, and which of them is on
+screen, so going from one to another writes no photo; every act reads the archive once and writes once what it changed.
+Deliberately entering the Coach tab opens a fresh canvas; History lists every conversation
 and draft. A fresh draft shows Answer in progress and View chat while a turn runs on another
 conversation. The archive applies adoption or deletion to all conversations for the captured owner.
 Coach keeps the full tab bar while scrolling; the composer has no backing panel. Programmatic end
