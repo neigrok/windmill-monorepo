@@ -266,6 +266,10 @@ extension View {
   // A bar's items take the room's label colour; the accent stays with the page under the bar and with a confirmation.
   // The tint reaches the items declared before it, so it follows a screen's toolbar.
   func roomBar(_ room: RoomColors) -> some View { tint(room.ink) }
+  // A menu's item heard with the line under its name, as iOS 26 says the two; iOS 18 gives VoiceOver the name alone.
+  func heard(as name: String, over line: String?) -> some View {
+    accessibilityLabel(Text(verbatim: line.map { "\(name), \($0)" } ?? name))
+  }
   // A control of a room's bar or its foot, held at the size the system's bar items keep at every text size.
   func heldAtBarSize() -> some View { dynamicTypeSize(...DynamicTypeSize.large) }
   // The same, shown by its title and symbol in the Large Content Viewer on a long press at the accessibility sizes.

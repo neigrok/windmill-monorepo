@@ -283,7 +283,8 @@ struct RoomMenu: View {
         Text("You")
         if app.syncingPaused { Text("Syncing paused") }
         Image(systemName: "person.crop.circle")
-      }.disabled(app.gym.accountTransition).accessibilityIdentifier("you")
+      }.heard(as: String(localized: "You"), over: app.syncingPaused ? String(localized: "Syncing paused") : nil)
+        .disabled(app.gym.accountTransition).accessibilityIdentifier("you")
     } label: {
       Label(app.selectedRoom.title, systemImage: app.selectedRoom.symbol)
     }.accessibilityIdentifier("room-menu")
