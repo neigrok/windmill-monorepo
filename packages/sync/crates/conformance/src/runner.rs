@@ -44,6 +44,8 @@ pub enum Runner {
     EnvelopeCredentials,
     EnvelopeBodies,
     EnvelopeVersions,
+    FracindexBetween,
+    FracindexDrop,
 }
 
 impl Runner {
@@ -76,6 +78,8 @@ impl Runner {
             Self::EnvelopeCredentials => families::envelope::credentials(file)?,
             Self::EnvelopeBodies => families::envelope::bodies(file)?,
             Self::EnvelopeVersions => families::envelope::versions(file)?,
+            Self::FracindexBetween => families::fracindex::between(file)?,
+            Self::FracindexDrop => families::fracindex::drops(file)?,
         };
 
         let answers = answers.into_iter().map(|(entry, json)| Answer::new(entry, json));

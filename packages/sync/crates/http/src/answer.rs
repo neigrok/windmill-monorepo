@@ -3,8 +3,9 @@ use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::Response;
 use bytes::Bytes;
+use sync_core::codes::ErrorCode;
 use sync_core::jcs::Canonical;
-use sync_server::envelope::{Answer, ErrorCode};
+use sync_server::envelope::Answer;
 
 use crate::allowance::Share;
 use crate::errors::ShareRefusal;

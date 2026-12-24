@@ -3,6 +3,7 @@ use std::convert::Infallible;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use sync_core::clock::{EpochMs, ServerClock};
+use sync_core::codes::RefusalCode;
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, ScopeRef, TreeId};
@@ -32,7 +33,7 @@ use sync_server::ports::product::{
 };
 use sync_server::ports::publisher::Frame;
 use sync_server::ports::store::Epoch;
-use sync_server::refusal::{Refusal, RefusalCode};
+use sync_server::refusal::Refusal;
 use sync_server::runtimes::InlineRuntime;
 
 use crate::reads::four_trees;

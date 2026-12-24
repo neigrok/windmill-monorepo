@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
+use sync_core::codes::RefusalCode;
 use sync_core::digest::PayloadDigest;
 use sync_core::id::{AccountId, ReplicaId, RequestId};
 use sync_core::jcs::ObjectWriter;
@@ -10,7 +11,7 @@ use sync_probe::binding::ProbeBinding;
 use sync_server::admission::result::{Admitted, IntentResult};
 use sync_server::ports::call::{FixedIntent, InOrder};
 use sync_server::ports::product::Origin;
-use sync_server::refusal::{Refusal, RefusalCode};
+use sync_server::refusal::Refusal;
 use sync_server::runtimes::InlineRuntime;
 
 use crate::watched::{Injected, Watch};

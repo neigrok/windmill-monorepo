@@ -25,6 +25,7 @@ storage -> sync_server
 storage -> sync_postgres
 actions -> domain
 actions -> binding
+actions -> sync_core
 actions -> sync_server
 mcp -> domain
 mcp -> actions

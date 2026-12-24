@@ -6,14 +6,15 @@ use domain::errors::{
     AccountError, CommandRefusal, FolderError, Refusal as DomainRefusal, RoadmapError,
 };
 use domain::ids::TreeId;
+use sync_core::codes::{ProductCode, RefusalCode};
 use sync_core::declarations::registry::Registry;
 use sync_core::errors::JsonError;
+use sync_core::errors::ProductCodeError;
 use sync_core::errors::RegistryError;
 use sync_core::json::Json;
-use sync_server::errors::ProductCodeError;
 use sync_server::errors::{BindingError, RuleError, StoreFault};
 use sync_server::ports::store::RowAddress;
-use sync_server::refusal::{ProductCode, Refusal, RefusalCode};
+use sync_server::refusal::Refusal;
 
 // Why roadmap does not bind to a registry: the registry is not one roadmap reads, or names what it does not run.
 #[derive(Debug)]

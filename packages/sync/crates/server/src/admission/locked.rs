@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use sync_core::codes::RefusalCode;
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::identity::IdSpace;
 use sync_core::declarations::registry::{FindableRef, Registry};
@@ -17,7 +18,7 @@ use crate::ports::product::{Discovery, Elsewhere, IdState, Locked, OwnScope, Rea
 use crate::ports::store::{
     RowAddress, RowRepository, ScopeHead, ScopeRepository, Stored, StoredRow, WriteTransaction,
 };
-use crate::refusal::{Refusal, RefusalCode};
+use crate::refusal::Refusal;
 
 // The transaction lent as product storage alone, the working set, step 8's targets and the unlocked reads' moment.
 pub struct LockedView<'a, W, E> {

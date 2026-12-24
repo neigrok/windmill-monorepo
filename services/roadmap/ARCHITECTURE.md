@@ -546,7 +546,7 @@ In the order of the design: the sign-up fork doors.
 | `domain` | nothing |
 | `binding` | `domain`, `sync_core`, `sync_server` |
 | `storage` | `domain`, `binding`, `sync_server`, `sync_postgres` |
-| `actions` | `domain`, `binding`, `sync_server` |
+| `actions` | `domain`, `binding`, `sync_core`, `sync_server` |
 | `mcp` | `domain`, `actions`, `service_mcp` |
 | `rest` | `domain` |
 | `server` | every crate above, `service_shell`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |

@@ -4,6 +4,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use sync_core::clock::{EpochMs, ServerClock};
+use sync_core::codes::RefusalCode;
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
@@ -34,7 +35,7 @@ use sync_server::ports::store::{
     Account, AccountState, BootPosition, Epoch, FeedMark, FeedPage, Footprint, OwnedRows,
     ReadTransaction, RowAddress, ScopeHead, Store, Tally,
 };
-use sync_server::refusal::{Refusal, RefusalCode};
+use sync_server::refusal::Refusal;
 use sync_server::runtimes::InlineRuntime;
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};

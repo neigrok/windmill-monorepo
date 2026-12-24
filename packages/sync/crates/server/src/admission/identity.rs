@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use sync_core::codes::RefusalCode;
 use sync_core::declarations::fields::FieldKind;
 use sync_core::declarations::identity::{IdSpace, IdentityKind};
 use sync_core::declarations::registry::Registry;
@@ -11,7 +12,7 @@ use crate::admission::working::{Appended, Effect, HeldRow, ScopedEffects, Workin
 use crate::errors::{FaultCause, StoreFault};
 use crate::ports::product::{IdState, IntentDelta, Stamped, WriteStamp};
 use crate::ports::store::{RowAddress, ScopeHead};
-use crate::refusal::{Refusal, RefusalCode};
+use crate::refusal::Refusal;
 
 // What a delta's shape asks of its record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

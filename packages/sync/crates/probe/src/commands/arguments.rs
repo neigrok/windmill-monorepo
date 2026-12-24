@@ -1,7 +1,8 @@
 use sync_core::clock::EpochMs;
+use sync_core::codes::RefusalCode;
 use sync_core::id::{RecordId, TreeId};
 use sync_core::json::Json;
-use sync_server::refusal::{Refusal, RefusalCode};
+use sync_server::refusal::Refusal;
 
 // Step 2 checked each argument against the registry, so one the command does not declare is `invalid`, never a fault.
 #[derive(Clone, Copy)]

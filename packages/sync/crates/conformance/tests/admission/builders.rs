@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use sqlx::postgres::PgPoolOptions;
 use sync_core::clock::EpochMs;
+use sync_core::codes::RefusalCode;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
 use sync_core::digest::RegistryFingerprint;
@@ -22,7 +23,7 @@ use sync_server::ports::product::{
     Binding, CommandCall, CommandOutcome, Commands, Committed, Declared, Discovery, Effects,
     IdState, Locked, NothingElsewhere, OwnScope, Projection, ResolvedPart,
 };
-use sync_server::refusal::{Refusal, RefusalCode};
+use sync_server::refusal::Refusal;
 use sync_server::runtimes::{InlineRuntime, TokioRuntime};
 
 use crate::calls::{canonical, lock_waiters};

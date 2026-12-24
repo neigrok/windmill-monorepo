@@ -3,13 +3,14 @@ use std::fmt;
 
 use domain::PRODUCT;
 use domain::errors::{IdError, Reason, Refusal as DomainRefusal, ValueError};
+use sync_core::codes::{ProductCode, RefusalCode};
 use sync_core::declarations::registry::Registry;
-use sync_core::errors::{JsonError, RegistryError};
+use sync_core::errors::{JsonError, ProductCodeError, RegistryError};
 use sync_core::json::ObjectBuilder;
-use sync_server::errors::{BindingError, ProductCodeError, RuleError, StoreFault};
+use sync_server::errors::{BindingError, RuleError, StoreFault};
 use sync_server::ports::product::ProductType;
 use sync_server::ports::store::RowAddress;
-use sync_server::refusal::{ProductCode, Refusal, RefusalCode};
+use sync_server::refusal::Refusal;
 
 use crate::declarations::GymLink;
 

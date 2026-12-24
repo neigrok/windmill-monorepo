@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
+use sync_core::codes::ErrorCode;
 
 use crate::client::{Client, ClientAddress};
-use crate::envelope::{Answer, ErrorCode, Received, SentCredentials};
+use crate::envelope::{Answer, Received, SentCredentials};
 use crate::errors::{ActionFault, LiveRefusal};
 use crate::live::hub::LiveHub;
 use crate::live::inbox::Inbox;

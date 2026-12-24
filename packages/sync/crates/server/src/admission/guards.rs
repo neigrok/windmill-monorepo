@@ -1,12 +1,13 @@
 use std::collections::BTreeMap;
 
+use sync_core::codes::RefusalCode;
 use sync_core::declarations::registry::Registry;
 use sync_core::json::{Json, Object};
 
 use crate::admission::working::{HeldRow, Working};
 use crate::ports::product::WriteStamp;
 use crate::ports::store::RowAddress;
-use crate::refusal::{Refusal, RefusalCode};
+use crate::refusal::Refusal;
 
 // Step 7: each guard holds on the stored stamp or the stamp this intent writes; else `stale`.
 pub fn hold(registry: &Registry, working: &Working) -> Result<(), Refusal> {

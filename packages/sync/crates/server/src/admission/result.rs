@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use sync_core::codes::RefusalCode;
 use sync_core::digest::PayloadDigest;
 use sync_core::json::{Json, Object};
 use sync_core::limits::K_POISON;
@@ -11,7 +12,7 @@ use crate::admission::requests::PartReceipt;
 use crate::ports::inverse::SkipCode;
 use crate::ports::product::{WriteEntry, WriteStamp};
 use crate::ports::store::{Batch, Replica, ResultKey, StoredResult};
-use crate::refusal::{Refusal, RefusalCode};
+use crate::refusal::Refusal;
 
 // Step 16's answer: ok at the origin scope's seq, with a command's write map and detail, or a refusal.
 #[derive(Clone, Debug, PartialEq)]

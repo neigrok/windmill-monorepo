@@ -12,10 +12,10 @@ use domain::ids::{TreeId, TreeSeq};
 use domain::plans::create_subtree::{self, NewSubtree, SubtreeCreated};
 use domain::plans::planned::Caller;
 use domain::reads::neighbourhood::Reach;
+use sync_core::codes::RefusalCode;
 use sync_server::errors::{CallError, StoreFault, TransientCause};
 use sync_server::ports::clock::Entropy as EntropySource;
 use sync_server::ports::store::Store;
-use sync_server::refusal::RefusalCode;
 use sync_server::threads::CallCeiling;
 
 use crate::calls::ServerCalls;

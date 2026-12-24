@@ -18,9 +18,15 @@ service links it (`services/roadmap`, `services/gym`).
   - `number`: a finite `Number` that is never negative zero, its ECMAScript text through `ryu-js`, and
     the safe-integer check. A literal's errors (`LiteralError`) and a value's (`NumberError`) are
     apart.
-  - `order_key`: `OrderKey`, a list's base-62 key (D-25), and `OrderKey::after`, the one that follows the last. A product
-    calls it to put a new record last; the server never inserts between two, so it has no `between`. The corpus file is a
-    client's, and `tests/corpus/order_keys.rs` claims its vectors whose upper end is open.
+  - `order_key`: `OrderKey`, a list's base-62 key (D-25), and the keys a list makes: `OrderKey::after`, the one that
+    follows the last, which a product calls to put a new record last; `OrderKey::before`, the one that precedes the first;
+    `OrderKey::between`, with either end open; and `OrderKey::dropped`, D-25's drop position over a list's members as
+    `stored` and as `drawn` hold them. The server never inserts between two; the last three are a client's, held here
+    because the key is. The corpus files are a client's too, and the ledger claims both whole (`fracindex`). Below the
+    smallest integer, which is no key, `before` answers a fraction of it.
+  - `codes`: engine.md §9.6's closed lists. `ErrorCode` with the `HttpStatus` it is answered with and the wait it names,
+    and `RefusalCode` with a `ProductCode`, checked against the registry's product codes (`ProductCodeError`). The server
+    writes them and a client matches on them, so a new code breaks both builds.
   - `jcs`: `Canonical`, the RFC 8785 text of a value, written into one caller-owned `String`. Only
     `Canonical::new`, `Canonical::parse`, `Canonical::proven`, which takes a stored text with the
     `RowHash` kept for it, and a top-level `ObjectWriter`'s `finish` make one. The writer
@@ -357,7 +363,7 @@ service links it (`services/roadmap`, `services/gym`).
     `Received::envelope` checks the version (`check_version`: a safe JSON integer, at or above
     `minSchema`), then resolves `SentCredentials` (one `Bearer` b64token and one `wm_session` cookie,
     a value that is not UTF-8 resolving to no one) through the `Credentials` port, and answers an
-    `Envelope`, served or refused with an `ErrorCode`. `Answer` is an `HttpStatus` and a body written
+    `Envelope`, served or refused with the core's `ErrorCode`. `Answer` is an `HttpStatus` and a body written
     once in jcs order.
   - `access`: the one access rule. `Reader`, for any principal, anonymous included, and the `Access` it
     answers: readable, `gone` to a dead tree's owner, or `not-found`. A pull answers an `Access` as a
@@ -446,10 +452,11 @@ service links it (`services/roadmap`, `services/gym`).
     the texts an admission archived, the `RevisionPrune` its batch carries; `WeighedRevision` is a kept text as a
     budget weighs it, whose order is the one order, newest first; and `BudgetPrune::find_past` says what goes,
     which the memory store runs and PostgreSQL's statement answers as.
-  - `refusal`: `Refusal` and its `RefusalCode`, the closed list and a `ProductCode` checked against
-    the registry's product codes. `errors`: `StoreFault` (transient or fault, each class of §6.6 with
+  - `refusal`: `Refusal`, an intent's answer when a rule stops it: a `RefusalCode` of the core's closed list and its
+    detail. The codes are the core's (`sync_core::codes`) and have that one path: the server gives none of them
+    again. `errors`: `StoreFault` (transient or fault, each class of §6.6 with
     the adapter's `AdapterReport`), `Panic` (a caught panic, told as one and never by its message, and
-    `Panic::catch`, the one place that catches one), `PositionError`, `BindingError`, `ProductCodeError`,
+    `Panic::catch`, the one place that catches one), `PositionError`, `BindingError`,
     `CredentialsFault`, `SessionReplicaFault`, `RuleError`, the pull's `PullRequestError`, the push's
     `PushRequestError`, the live socket's `ClientFrameError`, `ResetCause` and
     `ActionFault` (a store or the sessions failing an endpoint, which its door answers `503`), and why
@@ -633,8 +640,9 @@ service links it (`services/roadmap`, `services/gym`).
   `Send`.
 - **`sync_conformance`** (test-only) holds the corpus ledger and its runners. The ledger gives every
   corpus file one standing (sync-server.md §12.1):
-  - claimed by a runner of this crate;
-  - client, for a client-role file;
+  - claimed by a runner of this crate, whatever the file's role: `fracindex/` is a client's, and the core holds its
+    rule;
+  - client, for a client-role file no runner of this crate runs;
   - product, for a product's server rules, which that product's own server runs, never the library
     (S-2).
 
@@ -765,13 +773,13 @@ service links it (`services/roadmap`, `services/gym`).
 
 | Crate | State |
 |---|---|
-| `sync_core` | built: `json`, `number`, `order_key`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
+| `sync_core` | built: `json`, `number`, `order_key`, `codes`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
 | `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `hello`, `live`, `retention`, `erasure`, `fence`, `threads`, `revisions`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`, `erase_account`, `put_account`, `fence_account`, `release_fence`), `refusal`, `errors` |
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `account_fences`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
-| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine` and `envelope` runners, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
+| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 
 ## Dependency rule
 

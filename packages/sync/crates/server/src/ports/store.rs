@@ -4,6 +4,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
+use sync_core::codes::RefusalCode;
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::identity::{IdSpace, IdentityKind};
 use sync_core::declarations::registry::{FindableRef, Registry};
@@ -27,7 +28,7 @@ use crate::access::{Readable, Reader, Writable};
 use crate::erasure::ClosedAccount;
 use crate::errors::{AdmitError, EpochError, FaultCause, OpenError, PositionError, StoreFault};
 use crate::ports::clock::ClockFloor;
-use crate::refusal::{Refusal, RefusalCode};
+use crate::refusal::Refusal;
 use crate::revisions::RevisionPrune;
 
 // The engine's storage: an owned write from an admission's locks to its commit, or an owned read.
