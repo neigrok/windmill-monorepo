@@ -132,7 +132,7 @@ test('a sign-in that names no scope offers Roadmap and Gym, both on; each switch
 });
 
 test('Allow posts the sign-in back untouched but for its scope, which is written out: the words asked for of the products left on, or every word of them where none was asked for', async (t) => {
-  const asked = [['', []], ['', ['Roadmap']], ['gym:read  roadmap:delete roadmap:read', []], ['gym:read  roadmap:delete roadmap:read', ['Gym']], ['gym:read gym:write journal:read', []]];
+  const asked = [['', []], ['', ['Roadmap']], ['gym:read  roadmap:delete roadmap:read', []], ['gym:read  roadmap:delete roadmap:read', ['Gym']], ['openid gym:read gym:write offline_access', []]];
   const allowed = [];
   for (const [scope, off] of asked) {
     const { page, decisions } = await consent(t, { scope });
@@ -156,9 +156,15 @@ test('Allow posts the sign-in back untouched but for its scope, which is written
 });
 
 test('a sign-in that asks for no product an agent can be given offers no switch and says so; Allow cannot be pressed and Cancel answers it', async (t) => {
-  const { page, decisions } = await consent(t, { scope: 'journal:read nonsense' });
-  assert.deepEqual({ switches: await page.getByRole('switch').count(), said: await page.locator('#consent-asked').innerText(), allow: await page.getByRole('button', { name: 'Allow' }).isEnabled() },
-    { switches: 0, said: 'It asks for no part of your account, so there is nothing to allow.', allow: false });
+  const { page, decisions } = await consent(t, { scope: 'openid offline_access' });
+  assert.equal(await page.locator('.wm-oc-card').ariaSnapshot(), `- text: Windmill
+- heading "Connect Claude" [level=1]
+- text: ST sam@example.com
+- button "Not you?"
+- paragraph: It asks for no part of your account, so there is nothing to allow.
+- button "Cancel"
+- button "Allow" [disabled]
+- paragraph: Allowing sends you back to claude.ai. Only grant access to tools you trust — revoke it anytime in Settings.`);
 
   await page.getByRole('button', { name: 'Cancel' }).click();
   await returned(page);

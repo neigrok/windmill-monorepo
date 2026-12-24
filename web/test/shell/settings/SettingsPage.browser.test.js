@@ -269,7 +269,7 @@ test('the page reads top to bottom as the boards draw it: the rail\'s sections i
     'Echoes\nJournal pages, after you save · off',
   ]);
   assert.deepEqual(await rowOf(page, 'Claude').innerText(), 'Claude\nroadmaps: read, write · training log: read · Used 2h ago\nRevoke');
-  assert.deepEqual(await rowOf(page, 'Cursor').innerText(), 'Cursor\nNothing — this grant reaches no product · Used 3d ago\nRevoke', 'a sign-in no server takes any more');
+  assert.deepEqual(await rowOf(page, 'Cursor').innerText(), 'Cursor\nNo longer has access to anything. Connect it again to use it.\nRevoke', 'a sign-in no server takes any more');
   assert.deepEqual(await rowOf(page, 'Build server').locator('.wm-settings-description').innerText(), 'Roadmaps and training log, through MCP · Created '
     + await page.evaluate(() => new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short' }).format(Date.now() - 5 * 86400000)) + ' · Never used');
   assert.equal(await page.locator('[role="status"]:has-text("revoked")').count(), 0, 'no toast');

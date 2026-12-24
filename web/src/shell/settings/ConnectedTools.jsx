@@ -77,17 +77,11 @@ export function ConnectedTools() {
         </div>
       )}
       {grants?.length === 0 && <div className="wm-settings-block"><span className="wm-settings-line">{t('shell.connectedTools.empty')}</span></div>}
-      {grants?.map((grant) => {
-        const scope = reachLine(grant);
-        return (
-          <Row key={grant.clientId} mark={knownClientOf(grant)?.mark ?? Plug} label={grant.name}
-            description={grant.lastUsedMs
-              ? t('shell.connectedTools.meta', { scope, used: relativeTime(grant.lastUsedMs) })
-              : t('shell.connectedTools.metaUnused', { scope })}
-            control={<Button variant="ghost" size="sm" ariaLabel={t('shell.connectedTools.revokeNamed', { name: grant.name })}
-              onClick={() => ask(grant)}>{t('shell.common.revoke')}</Button>} />
-        );
-      })}
+      {grants?.map((grant) => (
+        <Row key={grant.clientId} mark={knownClientOf(grant)?.mark ?? Plug} label={grant.name} description={standing(grant)}
+          control={<Button variant="ghost" size="sm" ariaLabel={t('shell.connectedTools.revokeNamed', { name: grant.name })}
+            onClick={() => ask(grant)}>{t('shell.common.revoke')}</Button>} />
+      ))}
       <AddRow href="/app/connect" label={t('shell.connectedTools.connect')} />
     </Group>
 
@@ -102,11 +96,14 @@ export function ConnectedTools() {
 
 export default ConnectedTools;
 
-// What a connection opens now, in one line. A tool connected at an address that has closed opens nothing, whatever it holds.
-function reachLine({ scope, products }) {
-  const opened = rowsOpened(scope).filter(({ product }) => products.includes(product));
-  if (opened.length === 0) return t('shell.scopes.nothing');
-  return opened
+// What a connection opens and when it was last used. One the server lists with no products, made at an address since closed,
+// opens nothing whatever its scope holds, and the line says that and what to do instead.
+function standing({ scope, products, lastUsedMs }) {
+  if (products.length === 0) return t('shell.connectedTools.noAccess');
+
+  const opened = rowsOpened(scope)
     .map(({ product, levels }) => t('shell.scopes.summary', { product: REACHED[product], levels: LEVEL_LIST.format(levels.map((level) => LEVELS[level])) }))
     .join(' · ');
+  if (!lastUsedMs) return t('shell.connectedTools.metaUnused', { scope: opened });
+  return t('shell.connectedTools.meta', { scope: opened, used: relativeTime(lastUsedMs) });
 }
