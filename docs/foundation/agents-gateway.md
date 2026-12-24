@@ -74,18 +74,23 @@ agent ── Caddy ── agents-gateway ──┬── roadmap   (internal lis
   resource, `<WINDMILL_API_URL>/mcp`, and each service still has the audience checked.
 - **D-8 The account server binds tokens to that one resource.** `mcpPaths` becomes one path and a set of products.
   `CredentialResolution` answers each service the grants on its own product, as now, so gym never learns what the
-  bearer opens at roadmap. Each service checks its grants at its own tools.
-- **D-9 A stored scope names what it opens.** An empty scope means everything today, products to come included, so at
-  one address the next product would open to every old connection unasked.
+  bearer opens at roadmap. Each service checks its grants at its own tools. A request may name the resource by its URI,
+  by its bare origin or not at all, and its token is bound to the URI as the server writes it. Any other `resource` is
+  refused with `invalid_target` (RFC 8707 §2): at `/oauth/authorize` before the person is asked, and at the consent's
+  answer and the token endpoint.
+- **D-9 A stored scope names what it opens.** An empty scope meant everything, products to come included, so at one
+  address the next product would open to every old connection unasked. The owner settled on 2026-12-24 that the scopes
+  that stand are written out too, so an empty one opens nothing from the first deploy on.
   - **From now on** the account server stores no empty scope. It writes out each product and level of that day as the
-    person allows a connection, and as a personal key is made. A renewal is no new grant: it copies the scope its
-    token has, an empty one too.
-  - **An empty row that stands** is read as roadmap and gym, all three levels, by their names in the code, and no
-    longer as everything. So it opens what it opened, and never a product that joins later. A test connects a third
-    product and finds it closed to an empty row.
-  - **Their migration** writes those same names into the rows that stand, of keys, grants and tokens, after which an
-    empty scope opens nothing. It changes stored access, so it goes out only when the owner says so, and nothing else
-    waits for it. The phones gain by it: they tell a connection's reach by its scope alone.
+    person allows a connection, and as a personal key is made. A renewal is no new grant: it copies the scope its token
+    has.
+  - **The rows that stand** with an empty scope, of keys, grants, codes and tokens, are given roadmap and gym by name,
+    all three levels, which is what they opened. `db/schema.sql` does it once (`scopes_written_out`), says how many rows
+    of each kind it wrote, and touches no other. A test adds a third product and finds it closed to what was written.
+  - **The order holds by the deploy and by the tables.** Compose stops the old server, applies the schema and only then
+    starts the new one. The same step has the four tables refuse an empty scope, so an old server that still ran could
+    not store one either.
+  - The phones gain by it: they tell a connection's reach by its scope alone.
 - **D-10 The person chooses the products.** Choosing one address was how a person gave an agent gym alone, and that
   must not be lost with it. The consent page has two switches, Roadmap and Gym, both on, each with one line on what it
   opens. There are no levels to choose. Allow sends the scopes of those left on, and needs one. A connection for gym
@@ -102,10 +107,11 @@ bearers that gym would take too. The browser's session, which every product's se
 - **D-12 They work again, without signing in, and that is right.** They are bound to `https://windmill.works/mcp`, the
   very resource of D-8. Their access tokens lived an hour and are gone, but a refresh token lives 30 days, anew with
   each renewal, no step of the switch ended any, and `/oauth/token` renews it for the resource it has. They open what
-  the person once allowed: roadmap and gym, never journal, which had no MCP. Whether a client still keeps its token
-  after the `404`s of these days is the client's affair.
-- Connections made since the switch, at the two addresses, open nothing any more: their resource names no server. They
-  are made again, and the old rows are revoked in Settings. Personal keys are bound to no address and go on.
+  the person once allowed: roadmap and gym by name (D-9), never journal, which had no MCP. Whether a client still keeps
+  its token after the `404`s of these days is the client's affair.
+- Connections made since the switch, at the two addresses, open nothing any more, renewed or not: their resource names no
+  server, and `GET /v1/oauth/grants` lists them with no products. They are made again, and the old rows are revoked in
+  Settings. Personal keys are bound to no address and go on.
 
 ## §5 The protocol
 
@@ -201,7 +207,7 @@ contract and can be built side by side, 1 before 2.
 | 0 | The split: what the gateway shares with a product's service leaves `service_shell` for a crate of its own, `service_process`: the environment, the log and reports, the limit on an address. Moves only | about +150, −50 beside the moves |
 | 1 | `packages/service`, roadmap and gym: MCP on the internal listener; sessions, batches, CORS, origins and the discovery document go | about +400, −1 500 |
 | 2 | `services/agents-gateway`: the service, its tests against two made-up products, its workflow | about +1 500 |
-| 3 | The account server: one resource, scopes written out as they are granted; the standing rows' migration as a commit of its own, which waits for the owner | about +250, −100 |
+| 3 | The account server: one resource, any other refused, scopes written out as they are granted and in the rows that stand | about +250, −100 |
 | 4 | Deploy: compose, Caddyfile, the eighth unit, their tests; the local stack and the rig | about +350, −50 |
 | 5 | The web: Connect, the guide, the consent's switches, Settings, eight languages | about +400, −600 |
 

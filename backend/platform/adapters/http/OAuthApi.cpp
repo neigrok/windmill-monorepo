@@ -58,14 +58,17 @@ Json::Value strArray(const std::vector<std::string>& items) {
 drogon::HttpResponsePtr redirect(const std::string& url) {
   return drogon::HttpResponse::newRedirectionResponse(url);
 }
+
+// What each door says beside `invalid_target` (RFC 8707 §2).
+std::string foreignResource(const McpResource& mcp) { return "access is granted to " + mcp.uri() + " alone"; }
 }
 
 OAuthApi::OAuthApi(std::shared_ptr<OAuthService> oauth, std::shared_ptr<AuthService> auth,
                    std::string issuerUrl, std::string appBaseUrl, std::string consentPath,
-                   std::map<ProductService, std::string> mcpResources)
+                   McpResource mcp)
     : oauth_(std::move(oauth)), auth_(std::move(auth)), issuerUrl_(std::move(issuerUrl)),
       appBaseUrl_(std::move(appBaseUrl)), consentPath_(std::move(consentPath)),
-      mcpResources_(std::move(mcpResources)) {}
+      mcp_(std::move(mcp)) {}
 
 void OAuthApi::metadata(const drogon::HttpRequestPtr&, HttpCallback&& cb) {
   Json::Value m(Json::objectValue);
@@ -78,9 +81,7 @@ void OAuthApi::metadata(const drogon::HttpRequestPtr&, HttpCallback&& cb) {
   m["code_challenge_methods_supported"] = strArray({"S256"});
   m["token_endpoint_auth_methods_supported"] = strArray({"none"});
   // Publish the whole scope vocabulary: a client cannot ask for a level it was never told about.
-  std::vector<std::string> products;
-  for (const auto& [service, resource] : mcpResources_) products.push_back(productServiceName(service));
-  m["scopes_supported"] = strArray(supportedScopes(products));
+  m["scopes_supported"] = strArray(mcp_.scopes());
   cb(jsonResponse(m));
 }
 
@@ -170,6 +171,11 @@ void OAuthApi::authorize(const drogon::HttpRequestPtr& req, HttpCallback&& cb) {
                 enc("PKCE S256 required") + "&state=" + enc(state)));
     return;
   }
+  if (!mcp_.namedBy(resource)) {
+    cb(redirect(headerSafe(redirectUri) + "?error=invalid_target&error_description=" +
+                enc(foreignResource(mcp_)) + "&state=" + enc(state)));
+    return;
+  }
 
   // The decision endpoint re-validates client + redirect, so passing them through is safe.
   const std::string url = appBaseUrl_ + consentPath_ + "?client_id=" + enc(clientId) +
@@ -203,12 +209,16 @@ void OAuthApi::decision(const drogon::HttpRequestPtr& req, HttpCallback&& cb) {
     cb(oauthError("invalid_request", "authorization request is no longer valid", drogon::k400BadRequest));
     return;
   }
+  if (!mcp_.namedBy(resource)) {
+    cb(oauthError("invalid_target", foreignResource(mcp_), drogon::k400BadRequest));
+    return;
+  }
 
   Json::Value out(Json::objectValue);
   if (!approve) {
     out["redirect"] = headerSafe(redirectUri) + "?error=access_denied&state=" + enc(state);
   } else {
-    const std::string code = oauth_->issueCode(clientId, redirectUri, codeChallenge, resource, scope, caller.user->id,
+    const std::string code = oauth_->issueCode(clientId, redirectUri, codeChallenge, scope, caller.user->id,
                                                *caller.credential.session());
     if (code.empty()) {
       cb(oauthError("login_required", "sign in to authorize", drogon::k401Unauthorized));
@@ -222,11 +232,15 @@ void OAuthApi::decision(const drogon::HttpRequestPtr& req, HttpCallback&& cb) {
 void OAuthApi::token(const drogon::HttpRequestPtr& req, HttpCallback&& cb) {
   const std::string grantType = req->getParameter("grant_type");
   const std::string clientId = req->getParameter("client_id");
+  if (!mcp_.namedBy(req->getParameter("resource"))) {
+    cb(oauthError("invalid_target", foreignResource(mcp_), drogon::k400BadRequest));
+    return;
+  }
 
   OAuthService::TokenResult result;
   if (grantType == "authorization_code") {
     result = oauth_->exchangeCode(req->getParameter("code"), clientId, req->getParameter("redirect_uri"),
-                                  req->getParameter("code_verifier"), req->getParameter("resource"));
+                                  req->getParameter("code_verifier"));
   } else if (grantType == "refresh_token") {
     result = oauth_->refresh(req->getParameter("refresh_token"), clientId);
   } else {
@@ -264,14 +278,16 @@ void OAuthApi::listGrants(const drogon::HttpRequestPtr& req, HttpCallback&& cb) 
     row["name"] = grant.clientName;
     row["grantedMs"] = static_cast<Json::Int64>(grant.grantedMs);
     row["lastUsedMs"] = static_cast<Json::Int64>(grant.lastUsedMs);
-    // What this tool may do, in the wire spelling — '' is the account-wide grant.
+    // What this tool may do, in the wire spelling.
     row["scope"] = grant.scope;
-    // The products whose MCP server its tokens serve.
+    // The products its tokens open anything of now: none for one that signed in at an address since closed.
+    const bool serves = std::any_of(grant.resources.begin(), grant.resources.end(),
+                                    [&](const std::string& bound) { return audienceMatches(bound, mcp_.uri()); });
+    const ToolScope scope = parseToolScope(grant.scope);
     Json::Value products(Json::arrayValue);
-    for (const auto& [service, resource] : mcpResources_) {
-      const bool served = std::any_of(grant.resources.begin(), grant.resources.end(),
-                                      [&](const std::string& bound) { return audienceMatches(bound, resource); });
-      if (served) products.append(productServiceName(service));
+    for (const ProductService product : mcp_.products()) {
+      const std::string name = productServiceName(product);
+      if (serves && !scope.grantsFor(name).empty()) products.append(name);
     }
     row["products"] = products;
     list.append(row);

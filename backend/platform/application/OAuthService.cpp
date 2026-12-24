@@ -1,9 +1,11 @@
 #include "platform/application/OAuthService.h"
 
+#include <utility>
+
 namespace wm {
 
-OAuthService::OAuthService(OAuthRepository& repo, TokenGenerator& tokens, Clock& clock)
-    : repo_(repo), tokens_(tokens), clock_(clock) {}
+OAuthService::OAuthService(OAuthRepository& repo, TokenGenerator& tokens, Clock& clock, McpResource mcp)
+    : repo_(repo), tokens_(tokens), clock_(clock), mcp_(std::move(mcp)) {}
 
 OAuthService::Registration OAuthService::registerClient(std::vector<std::string> redirectUris,
                                                         std::string name) {
@@ -52,28 +54,24 @@ std::optional<OAuthClient> OAuthService::describeClient(const std::string& clien
 }
 
 std::string OAuthService::issueCode(const std::string& clientId, const std::string& redirectUri,
-                                    const std::string& codeChallenge, const std::string& resource,
-                                    const std::string& scope, const UserId& user, const std::string& sessionDigest) {
+                                    const std::string& codeChallenge, const std::string& scope, const UserId& user,
+                                    const std::string& sessionDigest) {
   const MintedToken code = tokens_.mint();
   const UnixMs now = clock_.nowMs();
-  if (!repo_.insertCode(code.digest, StoredCode{clientId, user, redirectUri, codeChallenge,
-                         canonicalResource(resource), scope, codeExpiry(now)}, sessionDigest, now)) return "";
+  if (!repo_.insertCode(code.digest, StoredCode{clientId, user, redirectUri, codeChallenge, mcp_.uri(),
+                         mcp_.grantedScope(scope), codeExpiry(now)}, sessionDigest, now)) return "";
   return code.secret;
 }
 
 OAuthService::TokenResult OAuthService::exchangeCode(const std::string& code, const std::string& clientId,
                                                      const std::string& redirectUri,
-                                                     const std::string& codeVerifier,
-                                                     const std::string& resource) {
+                                                     const std::string& codeVerifier) {
   const UnixMs now = clock_.nowMs();
   const std::optional<StoredCode> stored = repo_.takeCode(tokens_.digestOf(code), now);
   if (!stored || stored->expiresAt <= now) return {GrantError::invalidGrant, std::nullopt};
   if (stored->clientId != clientId) return {GrantError::invalidClient, std::nullopt};
   if (stored->redirectUri != redirectUri) return {GrantError::badRedirect, std::nullopt};
   if (tokens_.s256Challenge(codeVerifier) != stored->codeChallenge) return {GrantError::pkceMismatch, std::nullopt};
-  // The token stays bound to the resource the code was issued for; a repeated one must match, an
-  // omitted one falls back to that binding.
-  if (!resource.empty() && !audienceMatches(resource, stored->resource)) return {GrantError::badResource, std::nullopt};
   const MintedToken access = tokens_.mint();
   const MintedToken refresh = tokens_.mint();
   const StoredToken token{stored->clientId, stored->user, stored->resource, stored->scope, accessExpiry(now),
@@ -111,14 +109,13 @@ OAuthService::TokenResult OAuthService::refresh(const std::string& refreshToken,
   return {GrantError::invalidGrant, std::nullopt};
 }
 
-std::optional<AccessToken> OAuthService::useAccessToken(const std::string& accessToken,
-                                                       const std::string& serverResource) {
+std::optional<AccessToken> OAuthService::useAccessToken(const std::string& accessToken) {
   if (accessToken.empty()) return std::nullopt;
   const UnixMs now = clock_.nowMs();
   const std::optional<AccessToken> access = repo_.findAccessToken(tokens_.digestOf(accessToken));
   if (!access) return std::nullopt;
   const StoredToken& token = access->token;
-  if (!accessServes(token.expiresAt, token.resource, serverResource, now)) return std::nullopt;
+  if (!accessServes(token.expiresAt, token.resource, mcp_.uri(), now)) return std::nullopt;
 
   repo_.touchGrantUsed(token.user, token.clientId, now, OAuthPolicy::grantTouchThrottleMs);
   return access;

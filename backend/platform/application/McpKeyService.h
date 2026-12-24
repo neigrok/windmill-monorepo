@@ -1,6 +1,7 @@
 #pragma once
 
 #include "platform/domain/Ids.h"
+#include "platform/domain/McpResource.h"
 #include "platform/ports/Clock.h"
 #include "platform/ports/McpKeyRepository.h"
 #include "platform/ports/TokenGenerator.h"
@@ -31,10 +32,11 @@ struct McpKeyView {
 // that cannot do OAuth. Only a digest is stored; the token is shown once at mint and never again.
 class McpKeyService {
 public:
-  McpKeyService(McpKeyRepository& repo, TokenGenerator& tokens, Clock& clock);
+  McpKeyService(McpKeyRepository& repo, TokenGenerator& tokens, Clock& clock, McpResource mcp);
 
-  // A key minted through the session `sessionDigest` keys. A blank name is stored as "MCP key", an over-long one capped
-  // to 60 characters. nullopt, with nothing stored, once the account has closed or that session has ended.
+  // A key minted through the session `sessionDigest` keys, with every scope of today stored by name. A blank name is
+  // stored as "MCP key", an over-long one capped to 60 characters. nullopt, with nothing stored, once the account has
+  // closed or that session has ended.
   std::optional<MintedKey> mint(const UserId& user, const std::string& sessionDigest, const std::string& name);
 
   // Newest first, never the token.
@@ -53,6 +55,7 @@ private:
   McpKeyRepository& repo_;
   TokenGenerator& tokens_;
   Clock& clock_;
+  McpResource mcp_;
 };
 
 }
