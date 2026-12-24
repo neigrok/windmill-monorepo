@@ -190,7 +190,7 @@ fn a_new_segmenter_has_today_s_page_judged_twice_however_many_pages_it_echoes() 
 fn a_page_that_is_never_answered_leaves_a_new_segmenter_the_cuts_of_the_month() {
     let mut world = World::alone(48);
     for number in 0..41 {
-        world.write(number, &format!("Big task number{number}"));
+        world.write(number, &format!("Big task number{number}. It rained."));
     }
     world.silence(BTreeSet::from([20]));
     world.live(19 * 24);
@@ -208,7 +208,7 @@ fn a_page_that_is_never_answered_leaves_a_new_segmenter_the_cuts_of_the_month() 
 fn a_page_of_a_day_without_answers_is_judged_though_the_cuts_of_the_month_are_spent() {
     let mut world = World::alone(180);
     for number in 0..130 {
-        world.write(number, &format!("Big task number{number}"));
+        world.write(number, &format!("Big task number{number}. It rained."));
     }
     world.wait(72 * 3_600_000);
     world.live(48);
@@ -228,7 +228,7 @@ fn a_page_of_a_day_without_answers_is_judged_though_the_cuts_of_the_month_are_sp
 fn a_journal_saved_in_one_day_is_cut_outside_the_month_s_cuts_for_that_day_alone() {
     let mut world = World::alone(200);
     for number in 0..200 {
-        world.write(number, &format!("Big task number{number}"));
+        world.write(number, &format!("Big task number{number}. It rained."));
     }
 
     for _ in 0..200 {
@@ -284,22 +284,29 @@ fn a_writer_who_pauses_is_looked_at_once_more_after_the_writing() {
 
 #[test]
 fn an_edit_of_an_old_day_does_not_keep_today_s_page_waiting() {
+    // A word for each page, of letters that few of the others have.
+    let word = |number: usize| -> String {
+        let letters = (0..6).map(|place| (number * (place + 3) + place * place * 5) % 26);
+        letters.map(|letter| char::from(b'a' + letter as u8)).collect()
+    };
     let mut world = World::alone(180);
     for number in 0..170 {
-        world.write(number, &format!("Big task number{number}"));
+        world.write(number, &word(number));
         world.wait(1_200_000);
         world.serve();
     }
     world.wait(48 * 3_600_000);
     assert_eq!(world.take_served().judged.len(), 170);
 
-    // The whole night long every later page is looked at again.
-    world.write(0, "Small task");
+    // The whole night long every later page is looked at again, and the curator asked about the word it finds there.
+    let words: Vec<String> = (7..170).map(|number| format!("{} task.", word(number))).collect();
+    world.write(0, &words.join(" "));
     for _ in 0..12 * 60 {
         world.wait(60_000);
         world.serve();
     }
-    assert_eq!(world.take_served().judged.len(), 120);
+    assert_eq!(world.busiest_day(), 120);
+    world.take_served();
 
     world.write(175, "Big task of today");
     world.wait(8_000);

@@ -2,9 +2,11 @@
 # Fails, naming each offending edge or comment, unless the crates keep the dependency rule in ARCHITECTURE.md.
 set -euo pipefail
 
-# The sync-server library's crates, governed beside the service's own: an edge to one the
-# table below does not name fails, test-only ones included.
-SHARED_CRATES='sync_core
+# The shared packages' crates, the sync-server library's and what every product's service shares, governed beside the
+# service's own: an edge to one the table below does not name fails, test-only ones included.
+SHARED_CRATES='service_mcp
+service_shell
+sync_core
 sync_server
 sync_postgres
 sync_http
@@ -35,6 +37,7 @@ server -> binding
 server -> storage
 server -> models
 server -> actions
+server -> service_shell
 server -> sync_core
 server -> sync_server
 server -> sync_postgres
@@ -112,10 +115,10 @@ while IFS= read -r source; do
   perl "$PRODUCT_RULES" "$source" || broken=1
 done <<<"$PRODUCT_SOURCES"
 
-# Each comment in the crates and the tools is one line, none is a doc comment and none cites a section.
-rust_sources="$(find crates tools -name '*.rs' | sort)"
+# Each comment in the crates, the tests and the tools is one line, none is a doc comment and none cites a section.
+rust_sources="$(find crates tests tools -name '*.rs' | sort)"
 if [[ -z "$rust_sources" ]]; then
-  echo "check-dependencies.sh: the crates and the tools hold no .rs file, so no comment is checked" >&2
+  echo "check-dependencies.sh: the crates, the tests and the tools hold no .rs file, so no comment is checked" >&2
   exit 1
 fi
 xargs awk -v place='the service' -f "$COMMENT_RULES" <<<"$rust_sources" >&2 || broken=1

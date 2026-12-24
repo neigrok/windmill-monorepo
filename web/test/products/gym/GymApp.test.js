@@ -26,7 +26,7 @@ test('bookmarked gym connection doors replace themselves with shared setup witho
           context: { status, user: status === 'signed-in' ? { id: 'member' } : null, open() {}, lendHost() {} },
         });
         assert.equal(view.tree, null, 'the retired page mounts neither a pitch nor an authenticated log');
-        assert.equal(browser.location.href, 'https://windmill.works/app/connect');
+        assert.equal(browser.location.href, 'https://windmill.works/app/connect?product=gym');
         assert.equal(entries.length, direct ? 1 : 2, 'redirect replaces the legacy entry');
         await returnToPreviousLocation();
         assert.equal(browser.location.href, direct ? 'https://windmill.works/app' : 'https://windmill.works/app/gym?week=2#/gym/ask');

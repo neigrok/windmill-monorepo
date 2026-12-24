@@ -296,9 +296,11 @@ mod tests {
             );
             let page = match claim.work() {
                 Work::CutAlone => page.store_cut(until, cut, now).unwrap().release(now),
-                Work::Derive => {
-                    page.store_cut(until, cut, now).unwrap().judge(until, &versions, now).unwrap()
-                }
+                Work::Derive => page
+                    .store_cut(until, cut, now)
+                    .unwrap()
+                    .judge(until, true, &versions, now)
+                    .unwrap(),
                 Work::PlaceAlone => unreachable!("no page was cut by another embedder"),
             };
             owed.retain(|other| other.day() != page.day());

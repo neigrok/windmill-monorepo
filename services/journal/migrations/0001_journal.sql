@@ -7,6 +7,8 @@ create table journal.echo_accounts (
   answered_at bigint,
   held_until  bigint not null,
   served_at   bigint not null,
+  -- When a call paid for from it was last answered.
+  paid_at     bigint not null,
   judged_at   bigint[] not null,
   -- Pages of a backlog cut in that month.
   cuts_month  bigint not null,
@@ -40,7 +42,9 @@ create table journal.echo_pages (
   derived_judge   text,
   judged_at      bigint[] not null,
   attempts       integer not null,
+  -- Calls without an answer since its last save, and since when it waits for one, through saves too.
   unanswered     integer not null,
+  unanswered_since bigint,
   version        bigint not null,
   primary key (account, day),
   check (octet_length(body_hash) = 32 and coalesce(octet_length(cut_body_hash), 32) = 32),
@@ -52,7 +56,8 @@ create table journal.echo_pages (
       when 'claimed' then num_nulls(ready_at, cause, work) = 0
       else num_nonnulls(ready_at, cause, work) = 0
     end
-    and (opened_bytes is not null) = (cause is not distinct from 'saved')),
+    and (opened_bytes is not null) = (cause is not distinct from 'saved')
+    and (unanswered_since is null or ready_at is not null)),
   check (num_nulls(derived_segment, derived_embed, derived_judge) in (0, 3)),
   check (array_position(judged_at, null) is null)
 );

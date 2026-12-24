@@ -149,6 +149,7 @@ impl Echo {
 // What a judgement leaves of a page's echoes. An echo stored earlier goes only where its own pair is refused.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Curation {
+    is_asked: bool,
     kept: Vec<Echo>,
     refused: Vec<EchoId>,
 }
@@ -194,7 +195,16 @@ impl Curation {
             kept.push(Echo::new(*pairing, relation, verdict.is_own_voice));
         }
 
-        Curation { kept, refused }
+        Curation {
+            is_asked: question.is_some(),
+            kept,
+            refused,
+        }
+    }
+
+    // Whether the curator was asked. Where nothing was proposed, nobody is.
+    pub fn is_asked(&self) -> bool {
+        self.is_asked
     }
 
     pub fn kept(&self) -> &[Echo] {

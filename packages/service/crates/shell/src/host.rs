@@ -27,6 +27,7 @@ use sync_server::threads::{CallCeiling, EngineThreads};
 use crate::clock::OsEntropy;
 use crate::credentials::cache::CredentialCache;
 use crate::credentials::platform::PlatformCredentials;
+use crate::credentials::platform_client::PlatformClient;
 use crate::credentials::revocation::Revocation;
 use crate::credentials::session_replicas::{PlatformSessionReplicas, ReplicaReporter};
 use crate::engine::accounts::EngineAccounts;
@@ -36,23 +37,46 @@ use crate::errors::StartError;
 use crate::internal;
 use crate::internal::routes::AccountDoors;
 use crate::product::Product;
-use crate::public::answer::AddressRoom;
 use crate::public::app_admission::AppAdmission;
 use crate::public::body::BodyReader;
 use crate::public::cors::{Cors, McpPolicy};
+use crate::public::heavy_reads::HeavyReads;
 use crate::public::layer::PublicLayer;
 use crate::public::mcp::admission::McpAdmission;
 use crate::public::mcp::protected_resource::ProtectedResource;
 use crate::public::mcp::route::McpRoute;
 use crate::public::rate_limit::RateLimit;
 use crate::running::{Listener, Running, Worker};
-use crate::settings::{HeldRooms, McpConfig, Settings};
+use crate::settings::{AgentsRoom, McpConfig, Settings};
 
 // The engine as every service runs it: a product's binding over the service's own database.
 pub type HostEngine<R, C, I, E, P> = Engine<PgStore, R, C, I, E, P, TokioRuntime>;
 
 // Every caller of a service, as its platform tells whom a credential names, each answer kept a while.
 pub type HostCredentials = CredentialCache<PlatformCredentials>;
+
+// What a product's agents may hold, apart from its apps. A request keeps its exchange until it is answered, so the calls it makes are counted apart from it.
+struct AgentAllowances {
+    exchanges: Arc<Allowance>,
+    calls: Arc<Allowance>,
+}
+
+impl AgentAllowances {
+    fn new(apps: &Allowance, room: AgentsRoom) -> Self {
+        let beside = || {
+            Arc::new(apps.beside(
+                room.held(),
+                room.account_held(),
+                AgentsRoom::ACCOUNT_REQUESTS,
+            ))
+        };
+
+        Self {
+            exchanges: beside(),
+            calls: beside(),
+        }
+    }
+}
 
 // What a product's routes and workers are composed from, once its store is migrated and claimed and its engine built.
 pub struct Host<'s, R, C, I, E, P> {
@@ -67,8 +91,7 @@ pub struct Host<'s, R, C, I, E, P> {
     addresses: AddressSource,
     sync: Router,
     apps: Arc<Allowance>,
-    agents: Arc<Allowance>,
-    agents_calls: Arc<Allowance>,
+    agents: Option<AgentAllowances>,
     mcp: Router,
     mcp_policy: Option<McpPolicy>,
     workers: Vec<Box<dyn Worker>>,
@@ -98,10 +121,11 @@ where
         let database = settings.database();
         let registry = Arc::clone(binding.registry());
 
-        let platform = PlatformCredentials::new(product, settings.platform());
-        let platform = platform.map_err(StartError::Platform)?;
-        let credentials = Arc::new(CredentialCache::new(platform, Arc::clone(&clock)));
-        let platform_replicas = PlatformSessionReplicas::new(product, settings.platform())?;
+        let platform = PlatformClient::new(settings.platform()).map_err(StartError::Platform)?;
+        let platform = Arc::new(platform);
+        let credentials = PlatformCredentials::new(product, Arc::clone(&platform));
+        let credentials = Arc::new(CredentialCache::new(credentials, Arc::clone(&clock)));
+        let platform_replicas = PlatformSessionReplicas::new(product, platform);
 
         let workers = database.engine_connections().workers();
         let threads = Arc::new(EngineThreads::new(workers).map_err(StartError::EngineThreads)?);
@@ -178,17 +202,7 @@ where
         );
         // The apps' calls and bodies count with their pushes and pulls; agents have a room apart and the same turns.
         let apps = Arc::clone(doors.allowance());
-        let agents = Arc::new(apps.beside(
-            held.agents(),
-            held.account_agents(),
-            HeldRooms::ACCOUNT_AGENTS,
-        ));
-        // A request keeps its exchange until it is answered, so the calls it makes are counted apart from it.
-        let agents_calls = Arc::new(apps.beside(
-            held.agents(),
-            held.account_agents(),
-            HeldRooms::ACCOUNT_AGENTS,
-        ));
+        let agents = held.agents().map(|room| AgentAllowances::new(&apps, room));
 
         Ok(Self {
             settings,
@@ -203,7 +217,6 @@ where
             sync: Router::new().nest(&product.base_path(), router(doors)),
             apps,
             agents,
-            agents_calls,
             mcp: Router::new(),
             mcp_policy: None,
             workers: Vec::new(),
@@ -233,8 +246,13 @@ where
     }
 
     // An agent's calls into the engine, counted apart from the request that makes them.
-    pub fn agent_turns(&self) -> AccountTurns {
-        AccountTurns::new(Arc::clone(&self.threads), Arc::clone(&self.agents_calls))
+    pub fn agent_turns(&self) -> Result<AccountTurns, StartError> {
+        let agents = self.agents.as_ref().ok_or(StartError::NoAgents(self.product()))?;
+
+        Ok(AccountTurns::new(
+            Arc::clone(&self.threads),
+            Arc::clone(&agents.calls),
+        ))
     }
 
     // A quarter of the engine's threads for one kind of long call; the kinds that share one share its places.
@@ -256,15 +274,21 @@ where
         )
     }
 
-    // A room apart for what is answered to whoever asks: `held` in all, and one address's part of it and requests.
-    pub fn address_room(
+    // Where a request's own address is read, for a route that asks for nobody.
+    pub fn addresses(&self) -> &AddressSource {
+        &self.addresses
+    }
+
+    // A line of its own for a product's heavy reads, and a room apart from the sync doors': `held` in all, and one client's part of it and requests.
+    pub fn heavy_reads(
         &self,
+        at_once: usize,
         held: ByteCount,
-        address_held: ByteCount,
-        address_requests: usize,
-    ) -> AddressRoom {
-        let room = self.apps.beside(held, address_held, address_requests);
-        AddressRoom::new(Arc::new(room), self.addresses.clone())
+        client_held: ByteCount,
+        client_requests: usize,
+    ) -> HeavyReads {
+        let room = self.apps.beside(held, client_held, client_requests);
+        HeavyReads::new(Arc::new(room), at_once)
     }
 
     // The product's tools at its MCP path in one line, with the document that says who issues its tokens and its origin policy.
@@ -275,6 +299,8 @@ where
         at_once: usize,
     ) -> Result<Self, StartError> {
         let product = self.product();
+        let agents = self.agents.as_ref().ok_or(StartError::NoAgents(product))?;
+
         let tools = ToolLine::new(tools, at_once)?;
         let endpoint = Endpoint::new(product.operation("mcp"), tools)?;
         let grants = endpoint.catalogue().grants();
@@ -285,7 +311,7 @@ where
             &protected_resource.metadata_url(),
         );
         let bodies = BodyReader::new(
-            Arc::clone(&self.agents),
+            Arc::clone(&agents.exchanges),
             Arc::clone(&self.threads),
             self.addresses.clone(),
             McpRoute::<ToolLine<T>, HostCredentials>::BODY_BYTES,

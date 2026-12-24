@@ -83,16 +83,19 @@ class ProductDbTest(unittest.TestCase):
         return outcome(network), outcome(socket)
 
     def test_without_its_password_it_provisions_nothing(self):
-        product = PRODUCTS[0]
-        self.write_env({**self.passwords, "windmill_" + product: ""})
+        self.write_env({**self.passwords, **{"windmill_" + product: "" for product in PRODUCTS}})
         before = self.hba()
 
-        result = self.provision(product + "-db")
+        for product in PRODUCTS:
+            with self.subTest(product):
+                result = self.provision(product + "-db")
 
-        roles = self.reach("windmill", "windmill", f"select count(*) from pg_roles where rolname = 'windmill_{product}'")
-        self.assertEqual((result.returncode, result.stdout, result.stderr.strip().splitlines()[-1], roles),
-                         (1, "", f"FAIL windmill_{product} database: {product.upper()}_DB_PASSWORD is not set", ("0", "0")))
-        self.assertEqual(self.hba(), before)
+                roles = self.reach("windmill", "windmill",
+                                   f"select count(*) from pg_roles where rolname = 'windmill_{product}'")
+                unset = f"FAIL windmill_{product} database: {product.upper()}_DB_PASSWORD is not set"
+                self.assertEqual((result.returncode, result.stdout, result.stderr.strip().splitlines()[-1], roles),
+                                 (1, "", unset, ("0", "0")))
+                self.assertEqual(self.hba(), before)
 
     def test_after_the_other_ledgers_each_admits_its_own_role_alone_and_theirs_stay_closed_to_it(self):
         first = [self.provision(ledger + "-db").returncode for ledger in LEDGERS]

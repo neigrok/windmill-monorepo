@@ -70,6 +70,7 @@ impl Store {
             account.cuts(),
             moved,
         );
+        let row = row.with_paid_answer(account.paid_at());
 
         self.accounts.insert(account.account().clone(), row);
     }

@@ -36,9 +36,9 @@ impl PgEchoTables {
         .bind(ids.iter().map(|echo| echo.trigger().value()).collect::<Vec<_>>())
         .bind(ids.iter().map(|echo| echo.matched().value()).collect::<Vec<_>>())
         .bind(reactions.collect::<Vec<_>>())
-        .bind(signals.iter().map(|signal| signal.echo().cosine()).collect::<Vec<_>>())
-        .bind(signals.iter().map(|signal| signal.echo().relation()).collect::<Vec<_>>())
-        .bind(signals.iter().map(|signal| signal.echo().curator().as_str()).collect::<Vec<_>>())
+        .bind(signals.iter().map(|signal| signal.echo().worth().cosine()).collect::<Vec<_>>())
+        .bind(signals.iter().map(|signal| signal.echo().worth().relation()).collect::<Vec<_>>())
+        .bind(signals.iter().map(|signal| signal.echo().worth().curator().as_str()).collect::<Vec<_>>())
         .execute(handle.connection())
         .await
         .map_err(store_fault)?;

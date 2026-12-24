@@ -7,13 +7,10 @@ use axum::http::StatusCode;
 use binding::errors::BindError;
 use domain::errors::{IdError, QueryError, Reason, Refusal};
 use mcp::catalogue::ContractError;
-use service_shell::errors::{StartError as HostError, UnreadBody};
+use service_shell::errors::{StartError as HostError, UnreadBody, UnservedRead};
 use service_shell::failure::{BodyFault, Failure};
-use service_shell::line::NoPlace;
 use service_shell::public::app_admission::AppInadmissible;
-use sync_http::errors::ShareRefusal;
 use sync_server::errors::StoreFault;
-use tokio::task::JoinError;
 
 // Why the service never served: gym's own rails, its tools' contract, or a step every product's start has.
 #[derive(Debug)]
@@ -196,23 +193,9 @@ impl From<Refusal> for ApiError {
     }
 }
 
-// Its address has as many requests under way as one may, or the answers wait to be read by whoever asked for them.
-impl From<ShareRefusal> for ApiError {
-    fn from(refusal: ShareRefusal) -> Self {
-        Self(Failure::busy(&refusal))
-    }
-}
-
-impl From<NoPlace> for ApiError {
-    fn from(no_place: NoPlace) -> Self {
-        Self(Failure::busy(&no_place))
-    }
-}
-
-// A task ends short only by a panic, which has its ERROR line already, or with the service. What panicked may quote a log.
-impl From<JoinError> for ApiError {
-    fn from(_: JoinError) -> Self {
-        Self(Failure::reported(&"the read ended before its answer"))
+impl From<UnservedRead> for ApiError {
+    fn from(unserved: UnservedRead) -> Self {
+        Self(Failure::from(unserved))
     }
 }
 

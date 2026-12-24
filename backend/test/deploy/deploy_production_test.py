@@ -28,7 +28,7 @@ READER_DARK = ("NOTE windmill_analytics_reader role: ANALYTICS_READER_DB_PASSWOR
 READER_PASSED = ("PASS windmill_analytics_reader role: provisioned, admitted to the database windmill alone (rules "
                  "unchanged)\n")
 # Each product service in the order a deploy starts it, and the image it is pinned to here.
-PRODUCT_IMAGES = {"roadmap": "sha256:" + "4" * 64, "gym": "sha256:" + "6" * 64}
+PRODUCT_IMAGES = {"roadmap": "sha256:" + "4" * 64, "gym": "sha256:" + "6" * 64, "journal": "sha256:" + "3" * 64}
 PRODUCT_PROVISIONED = {product: f"PASS windmill_{product} database: provisioned, refused to the backend role (rules unchanged)\n"
                        for product in PRODUCT_IMAGES}
 PRODUCTS_DEPLOYED = "".join(PRODUCT_PROVISIONED[product] + f"PASS {product} service: healthy on its pinned image\n"
@@ -703,8 +703,10 @@ class DeployProductionTest(unittest.TestCase):
             "deployed and serving\n"
             "FAIL gym database provisioning waits on the AI database's, which did not succeed; the backend is "
             "deployed and serving\n"
-            "FAIL deploy: the subscription service, the AI service, the analytics service, the roadmap service and the gym "
-            "service did not pass; the backend is deployed and serving\n"))
+            "FAIL journal database provisioning waits on the AI database's, which did not succeed; the backend is "
+            "deployed and serving\n"
+            "FAIL deploy: the subscription service, the AI service, the analytics service, the roadmap service, the gym "
+            "service and the journal service did not pass; the backend is deployed and serving\n"))
         self.assertEqual([command for command in self.state()["commands"] if command[:2] == ["compose", "up"]][-2:],
                          [SUBSCRIPTIONS_UP, AI_UP[0]])
 
@@ -739,7 +741,8 @@ class DeployProductionTest(unittest.TestCase):
                 ([password, "ROADMAP_PLATFORM_SECRET=" + "A" * 64, "ROADMAP_INTERNAL_SECRET=" + "3" * 63],
                  ["ROADMAP_PLATFORM_SECRET" + shape, "ROADMAP_INTERNAL_SECRET" + shape]),
                 ([password, platform, internal + "\r"], ["ROADMAP_INTERNAL_SECRET" + shape]),
-                ([password, platform, "ROADMAP_INTERNAL_SECRET=" + platform.split("=")[1]], [own])):
+                ([password, platform, "ROADMAP_INTERNAL_SECRET=" + platform.split("=")[1]], [own]),
+                ([password, platform, "ROADMAP_INTERNAL_SECRET=" + others[0].split("=")[1]], [own])):
             with self.subTest(faults=faults):
                 self.upload_candidate()
                 path = self.work / "rendered.env"
@@ -747,6 +750,21 @@ class DeployProductionTest(unittest.TestCase):
                 self.state(commands=[])
                 self.assert_refused_before_any_change(None, "".join("FAIL product services: " + fault + "\n" for fault in faults),
                                                       [["compose", "version"]])
+
+    def test_journal_s_admin_token_is_a_token_or_unset_and_any_other_refuses_before_any_change(self):
+        fault = ("FAIL product services: JOURNAL_ADMIN_TOKEN must be empty or 64 lowercase hex characters"
+                 " (openssl rand -hex 32)\n")
+        for token, refusal in (("PRIVATE$token", fault), ("A" * 64, fault), ("", ""), ("a" * 64, "")):
+            with self.subTest(token=token):
+                self.upload_candidate()
+                with (self.work / "rendered.env").open("a") as rendered:
+                    rendered.write(f"JOURNAL_ADMIN_TOKEN={token}\n")
+                self.state(commands=[])
+                if refusal:
+                    self.assert_refused_before_any_change(None, refusal, [["compose", "version"]])
+                    continue
+                result = self.deploy()
+                self.assertEqual((result.returncode, result.stderr), (0, ""))
 
     def test_a_roadmap_service_whose_image_cannot_be_pinned_refuses_before_any_change_and_one_running_is_kept(self):
         self.state(roadmapImageMissing=True)
@@ -783,7 +801,7 @@ class DeployProductionTest(unittest.TestCase):
                 ups = [command for command in self.state()["commands"] if command[:2] == ["compose", "up"]]
                 self.assertEqual(ups[ups.index(SUBSCRIPTIONS_UP):], [SUBSCRIPTIONS_UP, *AI_UP, *ANALYTICS_UP, *(
                     PRODUCT_UP["roadmap"][:1] if failure.startswith("roadmap database") else PRODUCT_UP["roadmap"]),
-                    *PRODUCT_UP["gym"]])
+                    *PRODUCT_UP["gym"], *PRODUCT_UP["journal"]])
 
     def test_a_missing_roadmap_provisioning_candidate_refuses_before_any_change(self):
         shutil.rmtree(self.work / "roadmap-db.next")
@@ -809,8 +827,8 @@ class DeployProductionTest(unittest.TestCase):
         return rendered
 
     def test_a_deploy_replaces_only_the_units_whose_inputs_this_commit_changes(self):
-        for changed in ({"AI"}, {"SUBSCRIPTIONS"}, {"BACKEND"}, {"ROADMAP"}, {"GYM"}, {"BACKEND", "AI"},
-                        {"BACKEND", "SUBSCRIPTIONS", "AI", "ROADMAP", "GYM"}):
+        for changed in ({"AI"}, {"SUBSCRIPTIONS"}, {"BACKEND"}, {"ROADMAP"}, {"GYM"}, {"JOURNAL"}, {"BACKEND", "AI"},
+                        {"BACKEND", "SUBSCRIPTIONS", "AI", "ROADMAP", "GYM", "JOURNAL"}):
             with self.subTest(changed=sorted(changed)):
                 self.upload_candidate()
                 inputs = self.fingerprinted_deployment(changed)
@@ -834,9 +852,10 @@ class DeployProductionTest(unittest.TestCase):
                 commands = self.state()["commands"]
                 self.assertEqual(result.replaced, [{"BACKEND": "NOTE backend", "SUBSCRIPTIONS": "NOTE subscription service",
                                                     "AI": "NOTE AI service", "ROADMAP": "NOTE roadmap service",
-                                                    "GYM": "NOTE gym service"}[unit] +
+                                                    "GYM": "NOTE gym service", "JOURNAL": "NOTE journal service"}[unit] +
                                                    ": pulls this commit's image, since this commit changes what it is built from\n"
-                                                   for unit in ("BACKEND", "SUBSCRIPTIONS", "AI", "ROADMAP", "GYM") if unit in changed])
+                                                   for unit in ("BACKEND", "SUBSCRIPTIONS", "AI", "ROADMAP", "GYM", "JOURNAL")
+                                                   if unit in changed])
                 self.assertEqual([command[6:] for command in commands if command[5:6] == ["pull"]],
                                  ([BACKEND_UP[5:]] if "BACKEND" in changed else [BACKEND_UNPINNED]) +
                                  ([["subscriptions"]] if "SUBSCRIPTIONS" in changed else []) +
@@ -1530,7 +1549,8 @@ class DeployWorkflowTest(unittest.TestCase):
         rendered = (repository / "rendered.env").read_text().splitlines()
         self.assertEqual(rendered[:len(fingerprints) + 1], ["IMAGE_TAG=" + commit] + fingerprints)
         self.assertEqual([line.partition("=")[0] for line in fingerprints],
-                         ["BACKEND_INPUTS", "SUBSCRIPTIONS_INPUTS", "AI_INPUTS", "ANALYTICS_INPUTS", "ROADMAP_INPUTS", "GYM_INPUTS"])
+                         ["BACKEND_INPUTS", "SUBSCRIPTIONS_INPUTS", "AI_INPUTS", "ANALYTICS_INPUTS", "ROADMAP_INPUTS",
+                          "GYM_INPUTS", "JOURNAL_INPUTS"])
         self.assertEqual([line for line in rendered if line.startswith(("SENTRY_RELEASE=", "BACKEND_TAG="))], [])
         compose = (root / "backend/deploy/docker-compose.yml").read_text()
         server = compose.split("\n  server:\n", 1)[1].split("\n  embedder:\n", 1)[0]
@@ -1564,13 +1584,15 @@ class DeployWorkflowTest(unittest.TestCase):
                    "backend/test/platform/server_test.cpp", "services/embedder/server.js",
                    "services/subscriptions/src/main.rs", "services/subscriptions/ARCHITECTURE.md", "services/ai/src/main.rs",
                    "services/analytics/crates/service/src/main.rs", "services/roadmap/crates/server/src/main.rs",
-                   "services/gym/crates/server/src/main.rs", "services/roadmap/RUNBOOK.md", "services/roadmap/crates/mcp/src/quickstart.md",
+                   "services/gym/crates/server/src/main.rs", "services/journal/crates/server/src/main.rs",
+                   "services/roadmap/RUNBOOK.md", "services/roadmap/crates/mcp/src/quickstart.md",
                    "packages/sync/crates/core/src/lib.rs", "packages/sync/ARCHITECTURE.md",
                    "packages/service/crates/shell/src/lib.rs",
                    "packages/api-contract/roadmap/sync/roadmap.registry.json",
                    "packages/api-contract/gym/sync/gym.registry.json", "packages/api-contract/sync/corpus/case.json",
                    "packages/api-contract/sync/reference/core/merge.js", "packages/api-contract/gym/catalog-3.json",
-                   "packages/api-contract/gym/movements.json", "packages/api-contract/roadmap-addresses.json", "packages/api-contract/subscriptions/feed.json",
+                   "packages/api-contract/gym/movements.json", "packages/api-contract/journal/sync/journal.registry.json",
+                   "packages/api-contract/roadmap-addresses.json", "packages/api-contract/subscriptions/feed.json",
                    "packages/api-contract/ai/wire/call.json", "packages/api-contract/domain-kit/vector.json",
                    "web/src/main.js", ".github/workflows/backend.yml", ".github/workflows/deploy.yml",
                    ".github/workflows/ai.yml", ".github/workflows/analytics.yml", ".github/workflows/roadmap.yml")
@@ -1580,7 +1602,8 @@ class DeployWorkflowTest(unittest.TestCase):
             (root / path).write_text("first\n")
         base = commit(lambda: None, "base")
         before = fingerprints(base)
-        self.assertEqual(list(before), ["BACKEND_INPUTS", "SUBSCRIPTIONS_INPUTS", "AI_INPUTS", "ANALYTICS_INPUTS", "ROADMAP_INPUTS", "GYM_INPUTS"])
+        self.assertEqual(list(before), ["BACKEND_INPUTS", "SUBSCRIPTIONS_INPUTS", "AI_INPUTS", "ANALYTICS_INPUTS",
+                                        "ROADMAP_INPUTS", "GYM_INPUTS", "JOURNAL_INPUTS"])
         def moved(sha):
             after = fingerprints(sha)
             return {unit.removesuffix("_INPUTS") for unit in after if after[unit] != before[unit]}
@@ -1590,8 +1613,9 @@ class DeployWorkflowTest(unittest.TestCase):
             ("services/analytics/crates/service/src/main.rs", {"ANALYTICS"}),
             ("services/roadmap/crates/server/src/main.rs", {"ROADMAP"}),
             ("services/gym/crates/server/src/main.rs", {"GYM"}),
-            ("packages/sync/crates/core/src/lib.rs", {"ROADMAP", "GYM"}),
-            ("packages/service/crates/shell/src/lib.rs", {"ROADMAP", "GYM"}),
+            ("services/journal/crates/server/src/main.rs", {"JOURNAL"}),
+            ("packages/sync/crates/core/src/lib.rs", {"ROADMAP", "GYM", "JOURNAL"}),
+            ("packages/service/crates/shell/src/lib.rs", {"ROADMAP", "GYM", "JOURNAL"}),
             ("packages/api-contract/roadmap/sync/roadmap.registry.json", {"BACKEND", "ROADMAP"}),
             ("services/roadmap/crates/mcp/src/quickstart.md", {"ROADMAP"}),
             ("services/roadmap/RUNBOOK.md", set()), ("packages/sync/ARCHITECTURE.md", set()),
@@ -1602,9 +1626,10 @@ class DeployWorkflowTest(unittest.TestCase):
             ("packages/api-contract/sync/corpus/case.json", {"BACKEND"}),
             ("packages/api-contract/gym/catalog-3.json", {"BACKEND", "GYM"}),
             ("packages/api-contract/gym/movements.json", {"BACKEND", "GYM"}),
+            ("packages/api-contract/journal/sync/journal.registry.json", {"BACKEND", "JOURNAL"}),
             ("packages/api-contract/roadmap-addresses.json", {"BACKEND"}),
             ("packages/api-contract/subscriptions/feed.json", {"BACKEND"}),
-            (".github/workflows/backend.yml", {"BACKEND", "SUBSCRIPTIONS", "AI", "ANALYTICS", "ROADMAP", "GYM"}),
+            (".github/workflows/backend.yml", {"BACKEND", "SUBSCRIPTIONS", "AI", "ANALYTICS", "ROADMAP", "GYM", "JOURNAL"}),
             ("backend/README.md", set()), ("services/subscriptions/ARCHITECTURE.md", set()),
             ("backend/deploy/Caddyfile", set()), ("backend/deploy/product_settings.py", set()), ("backend/deploy/docker-compose.yml", set()),
             ("backend/deploy/ai-db/pg_hba.conf", set()), ("backend/test/deploy/ai_db_test.py", set()),
@@ -1641,11 +1666,11 @@ class DeployWorkflowTest(unittest.TestCase):
         units = {"backend": "BACKEND_INPUTS", "services/embedder": "BACKEND_INPUTS",
                  "services/subscriptions": "SUBSCRIPTIONS_INPUTS", "services/ai": "AI_INPUTS",
                  "services/analytics": "ANALYTICS_INPUTS", "services/roadmap": "ROADMAP_INPUTS",
-                 "services/gym": "GYM_INPUTS"}
+                 "services/gym": "GYM_INPUTS", "services/journal": "JOURNAL_INPUTS"}
         self.assertEqual(re.findall(r"^          context: (\S+)$", build, re.M), list(units))
         self.assertEqual(re.findall(r"^          build-contexts: (?:\|\n)?((?: *\S+=\S+\n)+)", build, re.M), [
             "contract=packages/api-contract\n",
-            *["            sync=packages/sync\n            service=packages/service\n            contract=packages/api-contract\n"] * 2])
+            *["            sync=packages/sync\n            service=packages/service\n            contract=packages/api-contract\n"] * 3])
         for context, unit in units.items():
             with self.subTest(context=context):
                 listed = subprocess.run(["git", "ls-files", "-z", "--", context], cwd=root, check=True,
@@ -1658,7 +1683,7 @@ class DeployWorkflowTest(unittest.TestCase):
         named = {"contract": root / "packages/api-contract", "sync": root / "packages/sync",
                  "service": root / "packages/service"}
         for dockerfile, unit in (("backend/Dockerfile", "BACKEND_INPUTS"), ("services/roadmap/Dockerfile", "ROADMAP_INPUTS"),
-                                 ("services/gym/Dockerfile", "GYM_INPUTS")):
+                                 ("services/gym/Dockerfile", "GYM_INPUTS"), ("services/journal/Dockerfile", "JOURNAL_INPUTS")):
             with self.subTest(dockerfile=dockerfile):
                 instructions = "\n".join(line for line in (root / dockerfile).read_text().splitlines()
                                          if not line.lstrip().startswith("#"))
@@ -1977,7 +2002,8 @@ esac
             host = Path(home) / "windmill"
             host.mkdir()
             (host / ".env").write_text("SUBSCRIPTIONS_DB_PASSWORD=subscriptions-password\nAI_DB_PASSWORD=ai-password\n"
-                                       "ROADMAP_DB_PASSWORD=roadmap-password\nGYM_DB_PASSWORD=gym-password\n")
+                                       "ROADMAP_DB_PASSWORD=roadmap-password\nGYM_DB_PASSWORD=gym-password\n"
+                                       "JOURNAL_DB_PASSWORD=journal-password\n")
             docker = Path(home) / "docker"
             docker.write_text(shim)
             docker.chmod(0o755)
@@ -1987,13 +2013,15 @@ esac
             self.assertEqual([re.sub(r"\d{8}T\d{6}Z-\d+", "STAMP", Path(line).name) for line in result.stdout.splitlines()
                               if line.startswith(("PASS", "SKIP"))],
                              ["products-STAMP.dump", "subscriptions-STAMP.dump",
-                              "SKIP ai backup: windmill_ai does not exist", "roadmap-STAMP.dump", "gym-STAMP.dump"])
+                              "SKIP ai backup: windmill_ai does not exist", "roadmap-STAMP.dump", "gym-STAMP.dump",
+                              "journal-STAMP.dump"])
             self.assertEqual((host / "dumps").read_text().splitlines(), [
                 f"compose exec -T -e PGPASSWORD db pg_dump --username=windmill_{service} --dbname=windmill_{service} "
-                f"--format=custom as {service}-password" for service in ("subscriptions", "roadmap", "gym")])
+                f"--format=custom as {service}-password" for service in ("subscriptions", "roadmap", "gym", "journal")])
             self.assertEqual(sorted(re.sub(r"-\d{8}T\d{6}Z-\d+", "", path.name) for path in (host / "backups").iterdir()),
-                             ["gym.dump", "gym.dump.sha256", "products.dump", "products.dump.sha256", "roadmap.dump", "roadmap.dump.sha256",
-                              "subscriptions.dump", "subscriptions.dump.sha256"])
+                             ["gym.dump", "gym.dump.sha256", "journal.dump", "journal.dump.sha256", "products.dump",
+                              "products.dump.sha256", "roadmap.dump", "roadmap.dump.sha256", "subscriptions.dump",
+                              "subscriptions.dump.sha256"])
 
     def test_each_product_s_service_runs_on_its_own_database_with_each_internal_listener_on_internal_doors_alone(self):
         if not shutil.which("docker") or subprocess.run(["docker", "compose", "version"], capture_output=True).returncode:
@@ -2009,7 +2037,7 @@ esac
         secrets = dict(line.split("=") for line in PRODUCT_ENV.splitlines())
 
         # Which containers hold each secret, and where each side finds the other's internal listener.
-        ports = {"roadmap": 8087, "gym": 8089}
+        ports = {"roadmap": 8087, "gym": 8089, "journal": 8091}
         self.assertEqual(list(ports), list(PRODUCT_IMAGES))
         for product, port in ports.items():
             prefix = product.upper()
@@ -2030,8 +2058,10 @@ esac
 
         self.assertEqual(services["server"]["environment"]["WINDMILL_INTERNAL_ADDRESS"], "server-internal:8081")
         self.assertEqual(services["roadmap"]["environment"]["WINDMILL_WEB_ROOT"], "/srv/windmill-web")
+        self.assertEqual({key: services["journal"]["environment"][key] for key in ("JOURNAL_AI_SERVICE_URL", "JOURNAL_EMBEDDER_URL")},
+                         {"JOURNAL_AI_SERVICE_URL": "http://ai:8084", "JOURNAL_EMBEDDER_URL": "http://embedder:8081"})
         self.assertEqual({product: [(volume["target"], volume["read_only"]) for volume in services[product].get("volumes", [])]
-                          for product in ports}, {"roadmap": [("/srv/windmill-web", True)], "gym": []})
+                          for product in ports}, {"roadmap": [("/srv/windmill-web", True)], "gym": [], "journal": []})
         aliases = {name: (service["networks"]["internal-doors"] or {}).get("aliases") for name, service in services.items()
                    if "internal-doors" in (service.get("networks") or {})}
         self.assertEqual(aliases, {name: [name + "-internal"] for name in ("server", "subscriptions", *ports)})
@@ -2052,18 +2082,23 @@ esac
         opened = int(re.search(r"const OPEN: usize = ([0-9_]+);", connections)[1])
         self.assertEqual((answer, opened), (68, 1024))
 
-        links = (root / "services/gym/crates/server/src/public/shared_reads.rs").read_text()
-        linked = int(re.search(r"pub const HELD: ByteCount = ByteCount::new\((\d+) \* 1024 \* 1024\);", links)[1])
+        # The room each of them keeps beside the doors: gym for its links' answers, journal for its lists of echoes.
+        rooms = {product: int(re.search(r"pub const HELD: ByteCount = ByteCount::new\((\d+) \* 1024 \* 1024\);",
+                                        (root / f"services/{product}/crates/server/src/public" / source).read_text())[1])
+                 for product, source in (("gym", "shared_reads.rs"), ("journal", "echo_lists.rs"))}
+        self.assertEqual(rooms, {"gym": 16, "journal": 12})
 
-        # At rest, and 128 KiB of buffers a connection, as measured (each service's RUNBOOK.md, "Memory").
+        # At rest, and 128 KiB of buffers a connection, as measured (each service's RUNBOOK.md, "Memory"). Journal holds the
+        # page that Echoes compares too, 70, and the list of echoes that is read, 23.
         settings = {}
-        for product, at_rest, strangers in (("roadmap", 7, 0), ("gym", 25, linked)):
+        for product, at_rest, beside in (("roadmap", 7, 0), ("gym", 25, rooms["gym"]),
+                                         ("journal", 7, 70 + 23 + rooms["journal"])):
             container = re.split(r"\n  (?! )", compose.split(f"\n  {product}:\n", 1)[1], maxsplit=1)[0]
             workers = int(re.search(product.upper() + r'_ENGINE_CONNECTIONS: "(\d+)"', container)[1])
             held = int(re.search(product.upper() + r'_DOORS_HELD_MIB: "(\d+)"', container)[1])
             limit = int(re.search(r"mem_limit: (\d+)m", container)[1])
-            settings[product] = (workers, held, at_rest + held + strangers + workers * answer + opened * 128 // 1024, limit)
-        self.assertEqual(settings, {"roadmap": (4, 256, 663, 768), "gym": (2, 96, 401, 512)})
+            settings[product] = (workers, held, at_rest + held + beside + workers * answer + opened * 128 // 1024, limit)
+        self.assertEqual(settings, {"roadmap": (4, 256, 663, 768), "gym": (2, 96, 401, 512), "journal": (2, 128, 504, 512)})
 
     def test_no_workflow_reads_an_address_or_an_account_list_from_a_plain_variable(self):
         workflows = sorted((SCRIPT.parents[2] / ".github/workflows").glob("*.yml"))

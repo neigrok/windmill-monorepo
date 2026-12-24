@@ -15,7 +15,9 @@ import unittest
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 # Each product's public and internal ports, its container's limit in MiB, and the deployed web where it serves pages from it.
-PRODUCTS = {"roadmap": (8086, 8087, 768, [("/srv/windmill-web", False)]), "gym": (8088, 8089, 512, [])}
+PRODUCTS = {"roadmap": {"public": 8086, "internal": 8087, "memory": 768, "web": [("/srv/windmill-web", False)]},
+            "gym": {"public": 8088, "internal": 8089, "memory": 512, "web": []},
+            "journal": {"public": 8090, "internal": 8091, "memory": 512, "web": []}}
 
 
 class ProductComposeTest(unittest.TestCase):
@@ -23,7 +25,7 @@ class ProductComposeTest(unittest.TestCase):
     product = image = None
 
     def setUp(self):
-        self.public, self.internal, self.memory, self.web = PRODUCTS[self.product]
+        self.expected = PRODUCTS[self.product]
         directory = tempfile.TemporaryDirectory(prefix=f"{self.product}-compose-test-")
         self.addCleanup(directory.cleanup)
         self.project = Path(directory.name)
@@ -67,7 +69,7 @@ class ProductComposeTest(unittest.TestCase):
 
     def test_it_starts_on_an_empty_database_and_again_on_the_store_it_made(self):
         created = "the store is created under a fresh epoch"
-        hello = f"http://{self.product}:{self.public}/{self.product}/v1/sync/hello"
+        hello = f"http://{self.product}:{self.expected['public']}/{self.product}/v1/sync/hello"
 
         self.compose("up", "-d", "--wait", self.product)
         first = self.messages()
@@ -91,10 +93,10 @@ class ProductComposeTest(unittest.TestCase):
         bearer = ("-H", "Authorization: Bearer " + self.internal_secret)
         alias = self.product + "-internal"
         names = (self.product, alias, address["default"], address["internal-doors"])
-        self.assertEqual({where: self.ask("default", f"http://{where}:{self.internal}{footprint}", *bearer) for where in names},
+        self.assertEqual({where: self.ask("default", f"http://{where}:{self.expected['internal']}{footprint}", *bearer) for where in names},
                          {where: None for where in names})
-        self.assertEqual((self.ask("internal-doors", f"http://{alias}:{self.internal}{footprint}")[0],
-                          self.ask("internal-doors", f"http://{alias}:{self.internal}{footprint}", *bearer)[0]), (401, 200))
+        self.assertEqual((self.ask("internal-doors", f"http://{alias}:{self.expected['internal']}{footprint}")[0],
+                          self.ask("internal-doors", f"http://{alias}:{self.expected['internal']}{footprint}", *bearer)[0]), (401, 200))
 
         host = described["HostConfig"]
         self.assertEqual({"ports": host["PortBindings"], "root": host["ReadonlyRootfs"], "dropped": host["CapDrop"],
@@ -103,7 +105,8 @@ class ProductComposeTest(unittest.TestCase):
                           "web": [(mount["Destination"], mount["RW"]) for mount in described["Mounts"]],
                           "user": described["Config"]["User"] in ("", "0", "root")},
                          {"ports": {}, "root": True, "dropped": ["ALL"], "options": ["no-new-privileges:true"],
-                          "memory": self.memory, "core": [("core", 0, 0)], "web": self.web, "user": False})
+                          "memory": self.expected["memory"], "core": [("core", 0, 0)], "web": self.expected["web"],
+                          "user": False})
 
 
 if __name__ == "__main__":

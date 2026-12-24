@@ -88,7 +88,11 @@ impl AppRoutes {
 
     // The account whose links the request makes, lists or ends: a request that names none is turned away.
     pub async fn admit(&self, headers: &HeaderMap) -> Result<EngineAccount, AppInadmissible> {
-        self.admission.admit(headers).await?.ok_or(AppInadmissible::Unnamed)
+        let Some(admitted) = self.admission.admit(headers).await? else {
+            return Err(AppInadmissible::Unnamed);
+        };
+
+        Ok(admitted.account().clone())
     }
 
     pub async fn owner(&self, headers: &HeaderMap) -> Result<AccountId, AppInadmissible> {

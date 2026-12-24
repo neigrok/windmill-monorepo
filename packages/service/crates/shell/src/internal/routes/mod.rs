@@ -114,6 +114,7 @@ mod tests {
     use super::*;
     use crate::clock::WallClock;
     use crate::credentials::cache::CredentialCache;
+    use crate::credentials::platform_client::PlatformClient;
     use crate::errors::{EngineFailure, FenceFailure, PutAccountFailure};
     use crate::settings::{PlatformConfig, Variables};
 
@@ -243,8 +244,9 @@ mod tests {
                 ("GARDEN_PLATFORM_SECRET".into(), "Big secret".into()),
             ]);
             let platform = PlatformConfig::new(garden, &Variables::new(platform)).unwrap();
-            let platform = PlatformCredentials::new(garden, &platform).unwrap();
-            let credentials = Arc::new(CredentialCache::new(platform, Arc::new(WallClock)));
+            let platform = PlatformClient::new(&platform).unwrap();
+            let credentials = PlatformCredentials::new(garden, Arc::new(platform));
+            let credentials = Arc::new(CredentialCache::new(credentials, Arc::new(WallClock)));
             let clock = MemoryClock::new(EpochMs::new(100_000).unwrap());
             let hub = Arc::new(LiveHub::new(Arc::new(clock)));
             let revocation = Revocation::new(credentials, hub);
@@ -471,14 +473,14 @@ mod tests {
                     400,
                     json!({
                         "code": "invalid",
-                        "error": "the body is not the JSON object the door takes: missing field `name` at line 1 column 21",
+                        "error": "the body is not what the door takes at line 1 column 21",
                     })
                 ),
                 Answered::new(
                     400,
                     json!({
                         "code": "invalid",
-                        "error": "the body is not the JSON object the door takes: missing field `order` at line 1 column 20",
+                        "error": "the body is not what the door takes at line 1 column 20",
                     })
                 ),
                 Answered::new(
@@ -575,7 +577,7 @@ mod tests {
                     400,
                     json!({
                         "code": "invalid",
-                        "error": "the body is not the JSON object the door takes: EOF while parsing a value at line 1 column 0",
+                        "error": "the body ends early, at line 1 column 0",
                     })
                 ),
                 Answered::new(

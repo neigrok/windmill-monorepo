@@ -1,6 +1,7 @@
 // The tools the account has let in through sign-in (OAuth grants), each by the name it registered with and marked as
 // Connect marks it (a plug for any tool Windmill does not know by that name): what each reaches and when it last used it,
-// Revoke behind one confirm, and the way to connect another on /app/connect. Revoking a tool never signs a device out.
+// Revoke behind one confirm, and the way to connect another on /app/connect. Each product is connected by itself, so a tool
+// connected to both stands twice, each row and its confirm naming the product. Revoking a tool never signs a device out.
 
 import React, { useEffect, useState } from 'react';
 import { Plug } from 'lucide-react';
@@ -9,6 +10,7 @@ import { track } from '../../telemetry/beacon.js';
 import { listGrants, revokeGrant } from '../auth/OAuthClient.js';
 import { summarizeScope } from '../auth/scopes.js';
 import { knownClientOf } from '../connect/knownClients.js';
+import { joinLabels, productName } from '../products.js';
 import { ConfirmDialog } from './ConfirmDialog.jsx';
 import { AddRow, Group, GroupLabel, RetryButton, Row } from './Section.jsx';
 import { relativeTime } from './format.js';
@@ -54,7 +56,7 @@ export function ConnectedTools() {
     } catch (error) {
       const outcome = writeFailure('account-tool-disconnect', error?.status);
       track('connected_tool_disconnect', { outcome });
-      setFailure(outcome === 'lapsed' ? t('shell.settings.lapsed') : t('shell.connectedTools.revokeFailed', { name: grant.name }));
+      setFailure(outcome === 'lapsed' ? t('shell.settings.lapsed') : t('shell.connectedTools.revokeFailed', { name: connectionName(grant, grants) }));
     } finally {
       setBusy(false);
     }
@@ -74,13 +76,14 @@ export function ConnectedTools() {
       )}
       {grants?.length === 0 && <div className="wm-settings-block"><span className="wm-settings-line">{t('shell.connectedTools.empty')}</span></div>}
       {grants?.map((grant) => {
-        const scope = summarizeScope(grant.scope);
+        const name = connectionName(grant, grants);
+        const scope = summarizeScope(grant.scope, grant.products);
         return (
-          <Row key={grant.clientId} mark={knownClientOf(grant)?.mark ?? Plug} label={grant.name}
+          <Row key={grant.clientId} mark={knownClientOf(grant)?.mark ?? Plug} label={name}
             description={grant.lastUsedMs
               ? t('shell.connectedTools.meta', { scope, used: relativeTime(grant.lastUsedMs) })
               : t('shell.connectedTools.metaUnused', { scope })}
-            control={<Button variant="ghost" size="sm" ariaLabel={t('shell.connectedTools.revokeNamed', { name: grant.name })}
+            control={<Button variant="ghost" size="sm" ariaLabel={t('shell.connectedTools.revokeNamed', { name })}
               onClick={() => ask(grant)}>{t('shell.common.revoke')}</Button>} />
         );
       })}
@@ -88,12 +91,21 @@ export function ConnectedTools() {
     </Group>
 
     {asking && (
-      <ConfirmDialog title={t('shell.connectedTools.confirmTitle', { name: asking.name })} act={t('shell.common.revoke')}
+      <ConfirmDialog title={t('shell.connectedTools.confirmTitle', { name: connectionName(asking, grants) })} act={t('shell.common.revoke')}
         busyAct={t('shell.common.revoking')} busy={busy} failure={failure} onConfirm={() => revoke(asking)} onCancel={cancel}>
-        <p>{t('shell.connectedTools.confirmBody', { name: asking.name })}</p>
+        <p>{t('shell.connectedTools.confirmBody', { name: connectionName(asking, grants) })}</p>
       </ConfirmDialog>
     )}
   </>;
 }
 
 export default ConnectedTools;
+
+// What a connection is called: the name its tool registered with and, where a tool of the same name is connected to another
+// product, the product this one is connected to.
+function connectionName(grant, grants) {
+  const reached = grant.products.join();
+  const told = grants.some((other) => other.name === grant.name && other.products.join() !== reached);
+  if (!told || !reached) return grant.name;
+  return t('shell.connectedTools.nameWithProduct', { name: grant.name, product: joinLabels(grant.products.map(productName)) });
+}

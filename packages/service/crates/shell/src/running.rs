@@ -64,8 +64,8 @@ pub trait Worker: Send + Sync + 'static {
     // How long it rests after a pass that panicked.
     fn rest(&self) -> Duration;
 
-    // One pass, answering how long to rest before the next. It tells its own failures, in lines that hold no one's words.
-    fn pass(&self) -> BoxFuture<'_, Duration>;
+    // One pass, answering how long to rest before the next. It tells its own failures, in lines that hold no one's words. One of several steps begins none once `stop` is told; what it is at by then is cut by its bound.
+    fn pass<'a>(&'a mut self, stop: &'a CancellationToken) -> BoxFuture<'a, Duration>;
 }
 
 // A service that is started and bound: what it holds until it stops.
@@ -145,11 +145,11 @@ impl Running {
     }
 
     // A worker's whole life: a pass, its rest and the next, until `stop`, which ends a rest at once and a pass by its bound.
-    pub async fn work(worker: Box<dyn Worker>, stop: CancellationToken) {
+    pub async fn work(mut worker: Box<dyn Worker>, stop: CancellationToken) {
         let name = worker.name();
         while !stop.is_cancelled() {
             // The hook tells a panic as it happens, by this name and its place; one on another thread has no name there.
-            let pass = Telemetry::named(name, async { worker.pass().await });
+            let pass = Telemetry::named(name, async { worker.pass(&stop).await });
             let rest = tokio::select! {
                 biased;
                 passed = AssertUnwindSafe(pass).catch_unwind() => match passed {
@@ -314,7 +314,7 @@ mod tests {
             Duration::from_secs(2)
         }
 
-        fn pass(&self) -> BoxFuture<'_, Duration> {
+        fn pass<'a>(&'a mut self, _: &'a CancellationToken) -> BoxFuture<'a, Duration> {
             Box::pin(async move {
                 self.began.lock().unwrap().push(self.made.elapsed().as_secs());
 

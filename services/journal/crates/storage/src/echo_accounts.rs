@@ -60,6 +60,16 @@ impl<H: PgHandle> EchoAccountRepository<H> for PgEchoTables {
         let accounts = found.into_iter().map(EchoAccountRow::account);
         Ok(accounts.collect::<Result<_, UnreadColumn>>()?)
     }
+
+    async fn find_paid_at(&self, handle: &mut H) -> Result<EpochMillis, StoreFault> {
+        let paid_at: i64 =
+            sqlx::query_scalar("select coalesce(max(paid_at), 0) from journal.echo_accounts")
+                .fetch_one(handle.connection())
+                .await
+                .map_err(store_fault)?;
+
+        Ok(EpochMillis::new(paid_at.cast_unsigned()))
+    }
 }
 
 impl PgEchoTables {
@@ -73,20 +83,21 @@ impl PgEchoTables {
 
         let saved = sqlx::query(
             "insert into journal.echo_accounts (
-               account, is_on, answered_at, held_until, served_at, judged_at, cuts_month, cuts, version)
-             select $1, $2, $3, $4, $5, $6, $7, $8, 1
-             where $9 = 0 or exists (select from journal.echo_accounts where account = $1)
+               account, is_on, answered_at, held_until, served_at, paid_at, judged_at, cuts_month, cuts, version)
+             select $1, $2, $3, $4, $5, $6, $7, $8, $9, 1
+             where $10 = 0 or exists (select from journal.echo_accounts where account = $1)
              on conflict (account) do update set
                is_on = excluded.is_on, answered_at = excluded.answered_at, held_until = excluded.held_until,
-               served_at = excluded.served_at, judged_at = excluded.judged_at,
+               served_at = excluded.served_at, paid_at = excluded.paid_at, judged_at = excluded.judged_at,
                cuts_month = excluded.cuts_month, cuts = excluded.cuts, version = echo_accounts.version + 1
-             where echo_accounts.version = $9",
+             where echo_accounts.version = $10",
         )
         .bind(row.account)
         .bind(row.is_on)
         .bind(row.answered_at)
         .bind(row.held_until)
         .bind(row.served_at)
+        .bind(row.paid_at)
         .bind(row.judged_at)
         .bind(row.cuts_month)
         .bind(row.cuts)
@@ -126,6 +137,7 @@ pub struct EchoAccountRow {
     answered_at: Option<i64>,
     held_until: i64,
     served_at: i64,
+    paid_at: i64,
     judged_at: Vec<i64>,
     cuts_month: i64,
     cuts: i32,
@@ -143,6 +155,7 @@ impl EchoAccountRow {
             answered_at: answer.map(|answer| answer.answered_at().millis().cast_signed()),
             held_until: account.held_until().millis().cast_signed(),
             served_at: account.served_at().millis().cast_signed(),
+            paid_at: account.paid_at().millis().cast_signed(),
             judged_at: judged_at.collect(),
             cuts_month: account.cuts().month().number().cast_signed(),
             cuts: account.cuts().count().cast_signed(),
@@ -162,7 +175,7 @@ impl EchoAccountRow {
             }
         };
 
-        Ok(EchoAccount::held(
+        let account = EchoAccount::held(
             AccountId::new(&self.account),
             answer,
             time(self.held_until),
@@ -173,7 +186,9 @@ impl EchoAccountRow {
                 self.cuts.cast_unsigned(),
             ),
             Version::new(self.version.cast_unsigned()),
-        ))
+        );
+
+        Ok(account.with_paid_answer(time(self.paid_at)))
     }
 }
 
@@ -185,6 +200,7 @@ impl FromRow<'_, PgRow> for EchoAccountRow {
             answered_at: row.try_get("answered_at")?,
             held_until: row.try_get("held_until")?,
             served_at: row.try_get("served_at")?,
+            paid_at: row.try_get("paid_at")?,
             judged_at: row.try_get("judged_at")?,
             cuts_month: row.try_get("cuts_month")?,
             cuts: row.try_get("cuts")?,

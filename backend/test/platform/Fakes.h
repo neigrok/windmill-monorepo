@@ -664,7 +664,13 @@ struct FakeOAuthRepository : OAuthRepository {
       std::string name;
       auto c = clients.find(key.second);
       if (c != clients.end()) name = c->second.name;
-      out.push_back(GrantView{key.second, name, row.grantedMs, row.lastUsedMs, row.scope});
+      std::set<std::string> resources;
+      for (const auto& [digest, refresh] : refreshes) {
+        const StoredToken& token = refresh.grant;
+        if (!refresh.spent && token.user == user && token.clientId == key.second) resources.insert(token.resource);
+      }
+      out.push_back(GrantView{key.second, name, row.grantedMs, row.lastUsedMs, row.scope,
+                              {resources.begin(), resources.end()}});
     }
     return out;
   }
