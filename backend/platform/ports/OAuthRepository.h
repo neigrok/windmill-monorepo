@@ -54,7 +54,9 @@ struct ActingToken {
 };
 
 // `unknown`: never a refresh token here, its window has closed, or its grant is revoked. `reused`: already spent, and
-// the grant it names is the one to revoke. `foreignClient`: spent by a client it was not issued to, which gets no pair.
+// the grant it names is the one to revoke. `foreignClient`: presented by a client it was not issued to, live or spent,
+// which changes nothing and reads as no reuse: whoever holds the token can name its own client too, so spending it would
+// end a healthy sign-in and stop nobody.
 enum class RefreshOutcome { rotated, unknown, reused, foreignClient };
 // The pair a refresh minted to take the presented token's place, and the scope it carries on.
 struct RefreshedPair {
@@ -108,8 +110,8 @@ struct OAuthRepository {
   // whether a refresh token is spent is `refresh`'s.
   virtual std::optional<ActingToken> findAccessToken(const std::string& accessDigest) = 0;
   virtual std::optional<ActingToken> findRefreshToken(const std::string& refreshDigest) = 0;
-  // A refresh, in one transaction that holds the account and the token's grant: spends the presented token (if
-  // unexpired and unspent) and, for the client it was issued to, stores `pair` in its place. A revoked grant refreshes
+  // A refresh by the client the token was issued to, in one transaction that holds the account and the token's grant:
+  // spends the presented token (if unexpired and unspent) and stores `pair` in its place. A revoked grant refreshes
   // nothing, so a revocation either comes first and the refresh finds the grant revoked, or comes after and ends the new
   // pair with the grant's other tokens. A spent token leaves a tombstone so reuse stays distinguishable from an invalid
   // string; it lives as long as the refresh token would have (OAuthPolicy::spentRefreshTombstoneMs).

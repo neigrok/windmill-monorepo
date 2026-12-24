@@ -193,13 +193,15 @@ RefreshRotation PgOAuthRepository::refresh(const std::string& refreshDigest, con
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
 
-  // The account's row, then the token's grant, held before the token is spent: the order a close and a revocation take
-  // them in. A token no grant stands behind, issued before they were kept, is refreshed no more.
   const pqxx::result presented =
       txn.exec_params("SELECT user_id::text, client_id FROM oauth_tokens WHERE refresh_hash = $1", refreshDigest);
   if (presented.empty()) return RefreshRotation{RefreshOutcome::unknown, std::nullopt};
   const std::string user = presented[0]["user_id"].as<std::string>();
   const std::string client = presented[0]["client_id"].as<std::string>();
+  if (client != clientId) return RefreshRotation{RefreshOutcome::foreignClient, std::nullopt};
+
+  // The account's row, then the token's grant, held before the token is spent: the order a close and a revocation take
+  // them in. A token no grant stands behind, issued before they were kept, is refreshed no more.
   txn.exec_params("SELECT 1 FROM users WHERE id = $1::uuid FOR UPDATE", user);
   const pqxx::result grant = txn.exec_params(
       "SELECT revoked_ms IS NULL AS live FROM oauth_grants WHERE user_id = $1::uuid AND client_id = $2 FOR UPDATE", user,
@@ -240,10 +242,6 @@ RefreshRotation PgOAuthRepository::refresh(const std::string& refreshDigest, con
   const StoredToken spent{row["client_id"].as<std::string>(), UserId{row["user_id"].as<std::string>()},
                           row["resource"].as<std::string>(), row["scope"].as<std::string>(), 0,
                           row["account_generation"].as<std::uint64_t>()};
-  if (spent.clientId != clientId) {
-    txn.commit();
-    return RefreshRotation{RefreshOutcome::foreignClient, spent, now};
-  }
 
   txn.exec_params(
       "INSERT INTO oauth_tokens (token_hash, refresh_hash, client_id, user_id, resource, scope, "

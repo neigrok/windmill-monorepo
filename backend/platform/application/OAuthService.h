@@ -59,8 +59,8 @@ public:
   };
   TokenResult exchangeCode(const std::string& code, const std::string& clientId,
                            const std::string& redirectUri, const std::string& codeVerifier);
-  // Presenting an already-spent refresh token revokes the whole (user, client) grant before
-  // answering invalid_grant.
+  // Presenting an already-spent refresh token past its grace revokes the whole (user, client) grant before answering
+  // invalid_grant. Presented by a client it was not issued to, any refresh token stays as it was.
   TokenResult refresh(const std::string& refreshToken, const std::string& clientId);
 
   // The access token `accessToken` is while it is unexpired and bound to the MCP resource, or nullopt. A token used
