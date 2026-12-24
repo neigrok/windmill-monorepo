@@ -98,4 +98,28 @@ import UIKit
     #expect(list.contentSize.height > height + 100)
     #expect(ink.asked.withLock { $0 } - asked == 0)
   }
+
+  // A row that comes takes its height in the cell it is seen in.
+  @Test func aRowThatComesIsDrawnOnce() throws {
+    var drawn: [String] = []
+    let setting = TranscriptSetting(typeSize: .large, appearance: .light, locale: Locale(identifier: "en_US"), scale: 3)
+    let controller = TranscriptController<Piece>(style: .roadmap, reader: TranscriptReader(), setting: setting,
+                                                 doors: TranscriptDoors(openReceipt: { _ in }, openLink: { _ in .handled })) { piece in
+      drawn.append(piece.id)
+      return AnyView(Text("A card").frame(height: 200))
+    }
+    let screen = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: screen)
+    window.rootViewController = controller
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+
+    let question = TranscriptRow<Piece>.question(id: "question", text: "What next?")
+    controller.show(TranscriptContent(conversation: "chat", asked: nil, rows: [question], links: .none), in: setting)
+    window.layoutIfNeeded()
+    controller.show(TranscriptContent(conversation: "chat", asked: nil, rows: [question, .piece(Piece(id: "card"))], links: .none), in: setting)
+    window.layoutIfNeeded()
+
+    #expect(drawn == ["card"])
+  }
 }

@@ -118,9 +118,12 @@ final class TranscriptLayout: UICollectionViewLayout {
 
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("A transcript's layout is made in code") }
 
-  // Takes the rows' new places, moving the reader with the row they read by `shift`.
-  func show(_ stack: RowStack, shift: CGFloat) {
+  // Takes the rows' new places, moving the reader with the row they read by `shift`. `takeRows` tells the list of rows that came or
+  // went, between the two: a list told before its layout, or after it, is laid out by rows it does not hold.
+  func show(_ stack: RowStack, shift: CGFloat, takeRows: () -> Void = {}) {
     self.stack = stack
+    takeRows()
+
     let context = UICollectionViewLayoutInvalidationContext()
     context.contentOffsetAdjustment.y = shift
     invalidateLayout(with: context)
