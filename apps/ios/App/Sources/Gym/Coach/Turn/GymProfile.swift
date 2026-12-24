@@ -7,8 +7,8 @@ import SyncCore
 // Gym's profile for the Coach engine, for each seat (gym Coach on the AI service §3): catalog/3's tools the seat is offered,
 // each strict as the catalog states it, the words every app ships (packages/api-contract/gym/coach, which the bundle carries
 // under gym/coach), the limits of phone-hosted Coach abilities Appendix A, and the groups the gate allows once. The engine
-// builds the first content around what the host gives it, so the words of history and context are put together here, as
-// web's and Android's profiles put them together.
+// builds the first content around what the host gives it, so the words of the history and the setting are put together
+// here, as web's profile puts them together.
 struct GymProfile {
   static let name = "gym.coach"
   static let version = 1
@@ -65,9 +65,10 @@ struct GymProfile {
       + lines.map { "\n\n" + (try earlier.member($0.role.rawValue).asString()) + ": " + $0.text }.joined()
   }
 
-  // A context read as the model reads it: its lead sentence, then its result in canonical form.
-  func context(_ ability: String, result: [UInt8]) throws -> String {
-    try firstContent.member("contextLeads").member(ability).asString() + "\n" + String(decoding: result, as: UTF8.self)
+  // The setting of a question: which workout is open, since the model would not know to look; nothing when none is.
+  func setting(openWorkout: Session?) throws -> [String] {
+    guard let openWorkout else { return [] }
+    return [try firstContent.member("openWorkout").asString().replacingOccurrences(of: "{sessionId}", with: openWorkout.id.description)]
   }
 
   // The sentence beside each code the model may read. The gate's codes are the words' own; `one-proposal` names no target,

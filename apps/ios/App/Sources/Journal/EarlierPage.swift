@@ -1,0 +1,92 @@
+import SwiftUI
+import DomainKit
+import JournalDomain
+import WindmillPlatform
+
+// An earlier page as the canvas draws it, read-only: its date, which holds the page's menu, its echo count, and its words.
+// It holds values and takes no closure, so a word typed on today's page draws no earlier page again. A tap on it writes
+// nothing and lets go of words selected on another page.
+struct EarlierPage: View {
+  let model: JournalModel
+  let page: JournalRoom.Day
+  let today: LocalDay
+  let echoesVisible: Bool
+  // Where an echo led, while it led to this page.
+  let destination: JournalEchoDestination?
+  let still: Bool
+  let selection: PageSelection
+  // The destination whose passage the page has laid out, so the canvas can scroll to it.
+  @Binding var laidOut: JournalEchoDestination?
+  @Binding var echoDetent: PresentationDetent
+  let echoFocus: AccessibilityFocusState<String?>.Binding
+  @ScaledMetric(relativeTo: .body) private var bodySize = JournalType.bodySize
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      JournalDateRow(model: model, day: page.day, echoesVisible: echoesVisible, echoDetent: $echoDetent) {
+        JournalDateStamp(day: page.day).frame(maxWidth: .infinity, minHeight: RoomSpace.minimumTarget, alignment: .leading)
+          .contentShape(Rectangle())
+          .modifier(JournalPageMenu(model: model, page: page, today: today, still: still))
+          .accessibilityIdentifier("journal-date-\(page.day.text)")
+          .padding(.vertical, -11)
+      }
+      words
+    }.padding(.horizontal, 24)
+      .contentShape(Rectangle())
+      .onTapGesture(perform: letGoOfOtherWords)
+      .accessibilityElement(children: .contain).accessibilityIdentifier("journal-day-\(page.day.text)")
+  }
+
+  func letGoOfOtherWords() { selection.clear(besides: page.day.text) }
+
+  var words: some View {
+    let text = page.document.body
+    let passage = destination.flatMap { destination in
+      destination.text.flatMap { JournalEchoMatch(day: destination.day, text: $0, occurrenceHint: destination.occurrenceHint).range(in: text) }
+    }
+    return JournalBodyText(text: text, focused: .constant(false), fontSize: bodySize, editable: false,
+                           didTapWords: {
+                             withAnimation(.easeOut(duration: 0.2)) { model.canvasTapped() }
+                             letGoOfOtherWords()
+                           },
+                           highlightedRange: passage.flatMap { echoesVisible && !model.echoes.hops.isEmpty ? $0 : nil },
+                           day: page.day.text, selection: selection)
+      .accessibilityFocused(echoFocus, equals: page.day.text)
+      .overlay(alignment: .topLeading) {
+        if let passage {
+          GeometryReader { geo in
+            VStack(spacing: 0) {
+              Color.clear.frame(height: JournalBodyText.passageOffset(in: text, range: passage, width: geo.size.width, fontSize: bodySize))
+              Color.clear.frame(height: 1).id("journal-echo-passage")
+                .onGeometryChange(for: Bool.self) { $0.size.height > 0 } action: { ready in if ready { laidOut = destination } }
+              Spacer(minLength: 0)
+            }
+          }.id(destination?.id).allowsHitTesting(false).accessibilityHidden(true)
+        }
+      }
+  }
+}
+
+// A day's date with its echo count trailing, while echoes stand and the day is not being written. The count opens the day's
+// sheet at its passages, straight at every one of them at accessibility sizes, and ends the writing.
+struct JournalDateRow<Stamp: View>: View {
+  let model: JournalModel
+  let day: LocalDay
+  let echoesVisible: Bool
+  @Binding var echoDetent: PresentationDetent
+  @ViewBuilder let stamp: Stamp
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    HStack(spacing: 6) {
+      stamp
+      if echoesVisible && !(model.editing && day == model.editorDay) {
+        JournalEchoTab(echoes: model.echoes, day: day.text, writing: model.editing || model.sheet != nil) {
+          model.editing = false; model.liftInk()
+          if model.echoes.sheetDay != day.text { echoDetent = typeSize.isAccessibilitySize ? .large : .medium }
+          model.echoes.toggle(day.text, expanded: typeSize.isAccessibilitySize)
+        }.padding(.vertical, -11)
+      }
+    }.frame(minHeight: 22)
+  }
+}

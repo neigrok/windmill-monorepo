@@ -421,8 +421,8 @@ import XCTest
     let question = app.descendants(matching: .any)["coach-question"]
     XCTAssertTrue(question.waitForExistence(timeout: 10)); question.tap(); question.typeText("Hi")
     clear(question, "Coach's composer")
-    app.buttons["coach-close"].tap()
-    XCTAssertTrue(app.buttons["coach-close"].waitForNonExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["workout-load-done"].exists, "The rack's ✓ stays with the rack's keyboard")
+    app.leaveWorkoutCoach()
     app.descendants(matching: .any)["workout-current-set"].swipeLeft()
     let menu = app.movementHeader("Overhead Press")
     XCTAssertTrue(menu.waitForExistence(timeout: 5)); menu.tap()
@@ -497,17 +497,106 @@ import XCTest
     XCTAssertTrue(load.waitForLabel("Weight, 130 kg total"))
   }
 
-  // Coach over a typed load closes back to the rack exactly as it was, the load in the field.
-  func testCoachOverATypedLoadClosesBackToTheFieldAsItWas() {
+  // Coach over a typed load takes the set that waits for its title, and going back finds the rack as it was, the load in the
+  // field: by the back button, then by a swipe from the edge.
+  func testCoachOverATypedLoadGoesBackToTheFieldAsItWas() {
     let app = launchTypingTheRack()
     let load = app.textFields["workout-load"]
     load.typeText("123")
     XCTAssertTrue(load.waitForValue("123"))
     app.buttons["workout-coach"].tap()
-    XCTAssertTrue(app.buttons["coach-close"].waitForExistence(timeout: 10)); app.buttons["coach-close"].tap()
-    XCTAssertTrue(app.buttons["coach-close"].waitForNonExistence(timeout: 5))
+    let title = app.descendants(matching: .any).matching(identifier: "coach-waiting-set").first
+    XCTAssertTrue(title.waitForExistence(timeout: 10))
+    XCTAssertTrue(title.label.hasPrefix("Set 3, current, "), title.label)
+    app.leaveWorkoutCoach()
     XCTAssertTrue(load.waitForValue("123") && load.waitForLabel("Weight, 123 kg total"))
-    XCTAssertTrue(app.buttons["workout-log"].isHittable)
+    XCTAssertTrue(app.buttons["workout-log"].isHittable && !app.keyboards.firstMatch.exists)
+
+    let swipeBack = {
+      app.buttons["workout-coach"].tap()
+      XCTAssertTrue(title.waitForExistence(timeout: 10))
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.002, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+      XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+      XCTAssertTrue(load.waitForValue("123") && app.buttons["workout-log"].isHittable && !app.keyboards.firstMatch.exists)
+    }
+    swipeBack()
+
+    // Brought back from where a hidden workout waits, the screen zooms, and the swipe is still Coach's alone.
+    app.chooseFromWorkoutTitle("Hide Workout")
+    if #unavailable(iOS 26.0) { app.tabBars.buttons["The log"].tap() }
+    let hidden = app.buttons["gym-hidden-workout"]
+    XCTAssertTrue(hidden.waitForHittable(timeout: 5)); hidden.tap()
+    XCTAssertTrue(app.buttons["workout-log"].waitForHittable(timeout: 5))
+    swipeBack()
+  }
+
+  // A door from outside never closes a changed form unasked: the workout's link over a weigh-in being typed asks first. Keep
+  // editing keeps the weight, the form's own Cancel is out of reach while the question stands, and the hidden workout rises
+  // once the weigh-in is discarded.
+  func testTheWorkoutsLinkAsksBeforeItClosesAWeighInBeingTyped() {
+    let app = launchHidingTheWorkout()
+    let log = app.tabBars.buttons["The log"]
+    XCTAssertTrue(log.waitForHittable(timeout: 10)); log.tap()
+    let weighIn = app.buttons["gym-weigh-in"]
+    XCTAssertTrue(weighIn.waitForHittable(timeout: 10)); weighIn.tap()
+    let weight = app.textFields["gym-weigh-in-weight"]
+    XCTAssertTrue(weight.waitForExistence(timeout: 5)); weight.typeText("82")
+    XCTAssertTrue(weight.waitForValue("82"))
+    let cancel = app.buttons["gym-weigh-in-cancel"].frame
+
+    let question = openTheWorkoutsLink(app)
+    XCTAssertTrue(question.buttons["Discard"].exists && question.buttons["Keep editing"].isHittable)
+    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: cancel.midX, dy: cancel.midY)).tap()
+    XCTAssertFalse(question.waitForNonExistence(timeout: 2), "A tap behind the question answers nothing")
+    question.buttons["Keep editing"].tap()
+    XCTAssertTrue(question.waitForNonExistence(timeout: 5) && weight.waitForValue("82"))
+    XCTAssertFalse(app.buttons["workout-log"].exists)
+
+    openTheWorkoutsLink(app).buttons["Discard"].tap()
+    XCTAssertTrue(app.buttons["workout-log"].waitForHittable(timeout: 10))
+    XCTAssertFalse(weight.exists)
+  }
+
+  // A movement's form opened and not changed goes first, and the question rises from the routine under it, whose words stand
+  // after Keep editing.
+  func testTheWorkoutsLinkAsksARoutineUnderAMovementNotChanged() {
+    let app = launchHidingTheWorkout()
+    let routines = app.tabBars.buttons["Routines"]
+    XCTAssertTrue(routines.waitForHittable(timeout: 10)); routines.tap()
+    XCTAssertTrue(app.buttons["new-routine"].waitForHittable(timeout: 10)); app.buttons["new-routine"].tap()
+    let name = app.textFields["routine-name"], movement = app.textFields["gym-movement-name"]
+    XCTAssertTrue(name.waitForExistence(timeout: 5)); name.tap(); name.typeText("Big day\n")
+    app.buttons["add-movement"].tap()
+    XCTAssertTrue(app.buttons["gym-movement-bench-press"].waitForHittable()); app.buttons["gym-movement-bench-press"].tap()
+    XCTAssertTrue(app.buttons["gym-movement-editor-commit"].waitForHittable()); app.buttons["gym-movement-editor-commit"].tap()
+    XCTAssertTrue(app.buttons["builder-movement-bench-press"].waitForHittable()); app.buttons["builder-movement-bench-press"].tap()
+    XCTAssertTrue(movement.waitForExistence(timeout: 10))
+
+    openTheWorkoutsLink(app).buttons["Keep editing"].tap()
+    XCTAssertTrue(name.waitForValue("Big day") && !movement.exists)
+    XCTAssertTrue(app.buttons["builder-movement-bench-press"].exists)
+
+    openTheWorkoutsLink(app).buttons["Discard"].tap()
+    XCTAssertTrue(app.buttons["workout-log"].waitForHittable(timeout: 10))
+    XCTAssertFalse(name.exists)
+  }
+
+  private func launchHidingTheWorkout() -> XCUIApplication {
+    let app = XCUIApplication()
+    app.launchArguments = ["-model-server", "-board", "workout-planned", "-onboarding-appearance", "dark"]
+    app.launch()
+    app.chooseFromWorkoutTitle("Hide Workout")
+    return app
+  }
+
+  // The Live Activity's link opened over the form in front, and the question it raises.
+  private func openTheWorkoutsLink(_ app: XCUIApplication) -> XCUIElement {
+    XCUIDevice.shared.system.open(URL(string: "windmill://workout")!)
+    let open = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
+    if open.waitForExistence(timeout: 3) { open.tap() }
+    let question = app.alerts["Discard Changes?"]
+    XCTAssertTrue(question.waitForExistence(timeout: 10))
+    return question
   }
 
   // Fix set's load emptied and saved keeps the set's load: only a readable value replaces it.

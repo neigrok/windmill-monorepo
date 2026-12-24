@@ -351,17 +351,29 @@ public struct ProposeRoutine: Action {
 }
 
 // A proposal with its routine three ways: as this phone stores it, whether it is in sight, and as the log last confirmed it.
-// A confirmed routine row that is dead has no fields to read, and is no confirmed copy.
+// A confirmed routine row that is dead has no fields to read, and is no confirmed copy. Signed out there is no log: the
+// phone sets a proposal aside itself, and keeps with a decision what the log keeps with the proposal.
 public struct ProposalState {
+  // Why a proposal can no longer be applied, in the log's words.
+  public enum Reason: String, Sendable {
+    case replaced
+    case routineChanged = "routine-changed"
+    case superseded
+  }
+
   public let proposal: Proposal?
   public let routine: Routine?
   public let routineVisible: Bool
   public let confirmedRoutine: Routine?
   public let moment: Moment
+  let isAnonymous: Bool
+  // Why this phone, signed out, set the waiting proposal aside.
+  let overtaken: Reason?
 
-  public init(proposal: Proposal?, routine: Routine?, moment: Moment, routineVisible: Bool = true, confirmedRoutine: Routine? = nil) {
+  public init(proposal: Proposal?, routine: Routine?, moment: Moment, routineVisible: Bool = true, confirmedRoutine: Routine? = nil,
+              isAnonymous: Bool = false, overtaken: Reason? = nil) {
     self.proposal = proposal; self.routine = routine; self.moment = moment; self.routineVisible = routineVisible
-    self.confirmedRoutine = confirmedRoutine
+    self.confirmedRoutine = confirmedRoutine; self.isAnonymous = isAnonymous; self.overtaken = overtaken
   }
 
   public init(_ read: Reader, id: ID<Proposal>) throws {
@@ -369,21 +381,39 @@ public struct ProposalState {
     let routines = read.repository(Routine.self)
     self.init(proposal: proposal, routine: try proposal.flatMap { try routines.find($0.routineId, in: .stored) }, moment: read.moment,
               routineVisible: try proposal.flatMap { try routines.find($0.routineId, in: .drawn) } != nil,
-              confirmedRoutine: try proposal.flatMap { try read.confirmed(Routine.self, $0.routineId) }.flatMap { $0.isVisible ? $0 : nil }.map { try Routine(Fields($0)) })
+              confirmedRoutine: try proposal.flatMap { try read.confirmed(Routine.self, $0.routineId) }.flatMap { $0.isVisible ? $0 : nil }.map { try Routine(Fields($0)) },
+              isAnonymous: read.isAnonymous, overtaken: try proposal.flatMap { try Self.overtaken($0, in: read) })
+  }
+
+  // The stamps of the records say what the log would at sign-in, when it takes the same writes in the same order: a later
+  // proposal of the routine by the same door and connection replaced this one, and a name or movements written since changed
+  // the routine under it, even back to what they were. An Apply writes its routine before a later proposal is made.
+  static func overtaken(_ proposal: Proposal, in read: Reader) throws -> Reason? {
+    let proposals = read.repository(Proposal.self)
+    guard read.isAnonymous, proposal.state == "pending", let born = try proposals.record(proposal.id, in: .stored)?.born else { return nil }
+
+    let rivals = try proposals.all(in: .stored).filter {
+      $0.routineId == proposal.routineId && $0.door == proposal.door && $0.connection == proposal.connection
+    }
+    if try rivals.contains(where: { try (proposals.record($0.id, in: .stored)?.born ?? born) > born }) { return .replaced }
+
+    let written = try read.repository(Routine.self).record(proposal.routineId, in: .stored)?.stamps ?? [:]
+    return ["name", "entries"].contains { (written[$0] ?? born) > born } ? .routineChanged : nil
   }
 
   // What the log would answer the decision, said before it is sent. Applying asks more than turning down: the routine must
   // stand as the proposal found it, on the log and on this phone, and in sight.
   public func refusal(for id: ID<Proposal>, applying: Bool) -> GymRefusal? {
     guard let proposal else { return GymRefusal(Refused(.unknownRecord, subject: id.ref, path: .predicted)) }
+    if let overtaken { return superseded(id, reason: overtaken) }
     if proposal.state == "superseded" {
-      if proposal.supersededBy != nil { return superseded(id, reason: "replaced") }
+      if proposal.supersededBy != nil { return superseded(id, reason: .replaced) }
       guard let revision = routine?.revision, let base = proposal.baseRevision else { return nil }
-      return superseded(id, reason: revision == base ? "superseded" : "routine-changed")
+      return superseded(id, reason: revision == base ? .superseded : .routineChanged)
     }
     if proposal.state == "pending" {
       guard applying else { return nil }
-      if routineMoved(under: proposal) { return superseded(id, reason: "routine-changed") }
+      if routineMoved(under: proposal) { return superseded(id, reason: .routineChanged) }
       guard routine != nil, routineVisible else { return GymRefusal(Refused(.unknownRecord, subject: proposal.routineId.ref, path: .predicted)) }
       return nil
     }
@@ -407,8 +437,19 @@ public struct ProposalState {
     return !routine.name.utf8.elementsEqual(confirmedRoutine.name.utf8) || routine.entries != confirmedRoutine.entries
   }
 
-  func superseded(_ id: ID<Proposal>, reason: String) -> GymRefusal {
-    GymRefusal(Refused(Gym.Codes.proposalSuperseded, subject: id.ref, detail: ["reason": .string(reason)], path: .predicted))
+  func superseded(_ id: ID<Proposal>, reason: Reason) -> GymRefusal {
+    GymRefusal(Refused(Gym.Codes.proposalSuperseded, subject: id.ref, detail: ["reason": .string(reason.rawValue)], path: .predicted))
+  }
+
+  // What a decision writes on its proposal. The log keeps the routine's name and the count of changes when the proposal
+  // reaches it; signed out the decision keeps them, while the routine still stands as the proposal found it.
+  func settling(_ proposal: Proposal, as state: String) -> Prediction {
+    var fields: [String: JSON] = ["state": .string(state), "settledAt": JSON(moment.now.ms)]
+    if isAnonymous, let routine {
+      fields["baseName"] = .string(routine.name)
+      fields["changeCount"] = JSON(proposal.countChanges(comparedTo: routine))
+    }
+    return .update(Proposal.self, proposal.id, fields)
   }
 }
 
@@ -433,7 +474,7 @@ public struct ApplyProposal: Action {
     if proposal.state == "superseded" { return .write(try Plan(running: Command(proposalId: id))) }
     try RoutineRules.bounded(proposal.changes)
     try RoutineRules.floored(proposal.changes, catalogue: loaded.catalogue)
-    var predictions: [Prediction] = [.update(Proposal.self, id, ["state": "applied", "settledAt": JSON(loaded.state.moment.now.ms)])]
+    var predictions: [Prediction] = [loaded.state.settling(proposal, as: "applied")]
     if proposal.intent == "remove" {
       predictions.append(.remove(Routine.self, proposal.routineId))
     } else {
@@ -461,8 +502,7 @@ public struct DismissProposal: Action {
     guard let proposal = loaded.proposal else { return .refuse(GymRefusal(Refused(.unknownRecord, subject: id.ref, path: .predicted))) }
     if proposal.state == "dismissed" { return .unchanged(()) }
     if proposal.state == "superseded" { return .write(try Plan(running: Command(proposalId: id))) }
-    let settled = Prediction.update(Proposal.self, id, ["state": "dismissed", "settledAt": JSON(loaded.moment.now.ms)])
-    return .write(try Plan(running: Command(proposalId: id), predicting: [settled]))
+    return .write(try Plan(running: Command(proposalId: id), predicting: [loaded.settling(proposal, as: "dismissed")]))
   }
 }
 
@@ -498,10 +538,12 @@ public struct RoutineRemovalReceipt: Equatable, Sendable {
     self.json = json
   }
 
-  public static func read(_ read: Reader) throws -> [RoutineRemovalReceipt] {
+  public static func read(_ read: Reader) throws -> [RoutineRemovalReceipt] { try self.read(read, queue: read.commands()) }
+
+  // Over the queue its read already holds.
+  public static func read(_ read: Reader, queue: [QueuedCommand]) throws -> [RoutineRemovalReceipt] {
     guard !read.isAnonymous else { return [] }
-    let commands = try read.commands()
-    return try (read.device(key)?.asObject().members ?? []).map { try RoutineRemovalReceipt(id: $0.key, json: $0.value, commands: commands) }
+    return try (read.device(key)?.asObject().members ?? []).map { try RoutineRemovalReceipt(id: $0.key, json: $0.value, commands: queue) }
       .sorted { $0.proposal.id < $1.proposal.id }
   }
 
@@ -511,7 +553,7 @@ public struct RoutineRemovalReceipt: Equatable, Sendable {
     switch result.verdict {
     case .ok(let seq, _):
       receipt["status"] = "applied"; receipt["seq"] = JSON(seq); receipt["epoch"] = .string(epoch)
-    case .refused(let code) where code != .clockSkew && code != .baseUnknown:
+    case .refused(let code) where !RefusalCode.recovered.contains(code):
       receipt["status"] = "refused"; receipt["code"] = code.json
     case .refused: return []
     }
@@ -520,18 +562,21 @@ public struct RoutineRemovalReceipt: Equatable, Sendable {
   }
 }
 
+// Apply, a removal keeping its receipt until the log answers; signed out no log answers, and it keeps none.
 public struct ApplyProposalKeepingReceipt: Action {
+  public typealias Loaded = (apply: ApplyProposal.Loaded, receipts: JSON.Object?)
   public let id: ID<Proposal>
   public var scope: ScopeRef { Gym.scope }
   public init(_ id: ID<Proposal>) { self.id = id }
-  public func load(_ read: Reader) throws -> (ApplyProposal.Loaded, JSON.Object) {
-    (try ApplyProposal(id).load(read), try read.device(RoutineRemovalReceipt.key)?.asObject() ?? [:])
+  public func load(_ read: Reader) throws -> Loaded {
+    (try ApplyProposal(id).load(read), read.isAnonymous ? nil : try read.device(RoutineRemovalReceipt.key)?.asObject() ?? [:])
   }
-  public func decide(_ loaded: (ApplyProposal.Loaded, JSON.Object), ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
-    if let receipt = loaded.1[id.description], receipt["status"] != "refused" { return .unchanged(()) }
-    let decision = try ApplyProposal(id).decide(loaded.0, ids: ids)
-    guard let proposal = loaded.0.state.proposal, proposal.intent == "remove", case .write(var plan, _) = decision else { return decision }
-    var receipts = loaded.1; receipts[id.description] = RoutineRemovalReceipt(proposal).json
+  public func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+    if let receipt = loaded.receipts?[id.description], receipt["status"] != "refused" { return .unchanged(()) }
+    let decision = try ApplyProposal(id).decide(loaded.apply, ids: ids)
+    guard var receipts = loaded.receipts, let proposal = loaded.apply.state.proposal, proposal.intent == "remove",
+          case .write(var plan, _) = decision else { return decision }
+    receipts[id.description] = RoutineRemovalReceipt(proposal).json
     plan.device(RoutineRemovalReceipt.key, .object(receipts))
     return .write(plan)
   }

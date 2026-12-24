@@ -1,12 +1,13 @@
 // @ts-check
 // Roadmap Coach §6: the direct writes, each a pure function of the standing roadmap (D-2), the call's input, the roadmap
-// the conversation is about (D-7, null for all of the person's) and the tool host's random source of a new step's id. Each
-// answers the room's acts it is carried out as, the parts of one act, and what the call answers, by §6's table, or the
-// refusal of the call (§6.1). A write changes one step and removes nothing. A call is checked in §6's order: the roadmap it names and whether this
-// write may reach it (rules 1 to 3), the rules of its input, a text the domain cannot store among them, the caps the
-// server keeps (4), the graph (5), the marks (7) and that it changes something (8); but `connect` asks whether the step
-// already follows the step it names before it asks whether the link closes a loop, since a link that stands closes none.
-// A new step's id is drawn last, once the call is taken (6).
+// the conversation is about (D-7, null for all of the person's), the tool host's random source of a new step's id and what
+// the turn has read. Each answers the room's acts it is carried out as, the parts of one act, and what the call answers, by
+// §6's table, or the refusal of the call (§6.1). A write changes one step and removes nothing. A call is checked in §6's
+// order: the roadmap it names and whether this write may reach it (rules 1 to 3), the rules of its input, a text the domain
+// cannot store among them, the caps the server keeps (4), the graph (5), the marks (7), that it changes something (8) and
+// that it replaces no words the turn has not read (9); but `connect` asks whether the step already follows the step it names
+// before it asks whether the link closes a loop, since a link that stands closes none. A new step's id is drawn last, once
+// the call is taken (6).
 
 import { sameJson } from '../../../../platform/domain-kit/entities.js';
 import { EffectsRead } from '../reads.js';
@@ -14,6 +15,7 @@ import { RoadmapSpecs, SAFE_URL } from '../roadmapRules.js';
 import { firstLoop } from '../steps.js';
 import { AbilityCodes, refusal, textRefusal } from './answers.js';
 import { StandingRoadmaps } from './standing.js';
+import { TurnReads } from './turnReads.js';
 
 /** @typedef {import('../../../../platform/domain-kit/values.js').Json} Json */
 /** @typedef {import('../../../../platform/domain-kit/values.js').TextSpec} TextSpec */
@@ -71,10 +73,10 @@ function setProgress(standing, { treeId, nodeId, status }, about) {
 // `update_node`: the room's change of the step's label, description and web links, each sent replaced whole and written as
 // the domain stores it (an address trimmed, a label left out empty), and the room's new subtask for each item it adds to
 // the end of the step's checklist, the person's own: one act. It never edits, checks or removes an item. A call that
-// names no field is malformed, every address must be one the room shows, and a call whose every field the step already
-// holds, adding no subtask, changes nothing.
-/** @param {Standing} standing @param {UpdateRequest} input @param {string | null} about @returns {AbilityResponse} */
-function updateNode(standing, { treeId, nodeId, label, description, links, subtasks }, about) {
+// names no field is malformed, every address must be one the room shows, a call whose every field the step already
+// holds, adding no subtask, changes nothing, and a description or web links the turn has not read in full are not replaced.
+/** @param {Standing} standing @param {UpdateRequest} input @param {string | null} about @param {IdSource} ids @param {TurnReads} [reads] @returns {AbilityResponse} */
+function updateNode(standing, { treeId, nodeId, label, description, links, subtasks }, about, ids, reads = new TurnReads()) {
   const opened = writable(standing, treeId, about, [nodeId]);
   if (!('roadmap' in opened)) return opened;
   const { roadmap } = opened;
@@ -95,6 +97,7 @@ function updateNode(standing, { treeId, nodeId, label, description, links, subta
   const holds = { label: step.label, description: step.description, links: step.links.map(({ url, label: title }) => ({ url, label: title })) };
   const changed = !sameJson({ ...holds, ...changes }, holds);
   if (!changed && adding.length === 0) return refusal(AbilityCodes.noChange, nodeId);
+  if (reads.replacesUnread(roadmap, nodeId, changes)) return refusal(AbilityCodes.notRead, nodeId);
   return written([...(changed ? [{ action: 'ChangeStep', input: { tree: treeId, step: nodeId, changes } }] : []),
     ...adding.map((item) => ({ action: 'AddSubtask', input: { tree: treeId, step: nodeId, label: item } }))]);
 }

@@ -106,7 +106,7 @@ function seenFirstEcho() {
 
 // The body a quote is re-located in: the page as this device holds it for `account`, and nothing for a
 // page it does not hold.
-const deviceBodies = (session, account) => (day) => corpus(session, { account }).pages.find((page) => page.day === day)?.body ?? '';
+const deviceBodies = (session, account) => (day) => corpus(session, { account }).find((page) => page.day === day)?.body ?? '';
 
 // `covered` is the canvas being under something — search or the zoom view. An arrival that
 // lands then is HELD rather than spent: it kindles on the first frame the canvas is back. `bodyOf`

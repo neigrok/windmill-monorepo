@@ -23,7 +23,8 @@ struct JournalScreen: View {
   @State var selection = PageSelection()
   @State var echoHighlight: JournalEchoDestination?
   @State var echoDestination: JournalEchoDestination?
-  @State var echoReadyDestination: JournalEchoDestination?
+  // The destination whose passage its page has laid out, or whose whole page is the place to go.
+  @State var echoLaidOut: JournalEchoDestination?
   @State var echoNavigationAccount: String?
   @State var echoDetent = PresentationDetent.medium
   @State var echoSheetHeight: CGFloat = 0
@@ -75,8 +76,8 @@ struct JournalScreen: View {
   var wordsGoIn: Bool { focused || model.talkLine != nil }
 
   var journal: some View {
-    // Today is a read of the store's clock: the canvas takes it once per render, never once per page.
-    let currentDay = model.today
+    // The canvas's day is the one being written, which the model turns: the store's clock is a read, and a render makes none.
+    let currentDay = model.editorDay
     let echoAccess = JournalEchoAccess(account: app.account, today: currentDay.text,
       available: scenePhase == .active && model.runtime?.journalEngine.status.online == true &&
         !model.authPaused && !model.editorReadOnly && !model.readFailed)
@@ -86,7 +87,9 @@ struct JournalScreen: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 40) {
           ForEach(model.room?.days.filter { $0.day < currentDay } ?? [], id: \.day) { day in
-            pastDay(day, today: currentDay, echoesVisible: echoesVisible)
+            EarlierPage(model: model, page: day, today: currentDay, echoesVisible: echoesVisible, destination: echoLed(to: day.day),
+                        still: reduceMotion, selection: selection, laidOut: $echoLaidOut, echoDetent: $echoDetent, echoFocus: $echoFocus)
+              .id("journal-day-\(day.day.text)")
           }
           today(echoesVisible: echoesVisible)
             .padding(.horizontal, 24).padding(.bottom, inkMounted ? Self.inkClearance : 24)
@@ -112,16 +115,16 @@ struct JournalScreen: View {
         .gesture(TapGesture().onEnded { writeOnTheCanvas() }, including: focused ? .subviews : .all)
         .simultaneousGesture(TapGesture().onEnded { withAnimation(.easeOut(duration: 0.2)) { model.canvasTapped() } })
         .task(id: echoDestination) {
-          echoReadyDestination = nil
+          echoLaidOut = nil
           guard let destination = echoDestination, validEchoDestination(destination) else { echoHighlight = nil; return }
           focused = false
           echoHighlight = destination
-          if destination.text == nil { echoReadyDestination = destination }
-        }.task(id: echoReadyDestination) {
-          guard let destination = echoReadyDestination, validEchoDestination(destination) else { return }
-          let anchor = destination.day == model.today.text ? "journal-today" : destination.text == nil ? "journal-day-\(destination.day)" : "journal-echo-passage"
+          if destination.text == nil { echoLaidOut = destination }
+        }.task(id: echoLaidOut) {
+          guard let destination = echoLaidOut, destination == echoDestination, validEchoDestination(destination) else { return }
+          let anchor = destination.day == currentDay.text ? "journal-today" : destination.text == nil ? "journal-day-\(destination.day)" : "journal-echo-passage"
           withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) {
-            scroll.scrollTo(anchor, anchor: destination.day == model.today.text ? .bottom : .center)
+            scroll.scrollTo(anchor, anchor: destination.day == currentDay.text ? .bottom : .center)
           } completion: {
             if echoDestination == destination && validEchoDestination(destination) { echoFocus = destination.day }
           }
@@ -142,12 +145,12 @@ struct JournalScreen: View {
               RoomTransient(message: Self.deleteFailure, room: .journal, actionTitle: String(localized: "Dismiss"), actionSymbol: "xmark",
                             actionIdentifier: "delete-failure-dismiss", action: model.dismissDeleteFailure, dismiss: model.dismissDeleteFailure,
                             type: .subheadline)
-                .accessibilityIdentifier("delete-failure").modifier(BoundedBand())
+                .accessibilityIdentifier("delete-failure").modifier(BoundedBand(limit: Self.bandLimit))
             } else if let band = model.talkBand {
               RoomTransient(message: band.sentence, room: .journal, actionTitle: band.control.title,
                             actionSymbol: band.control == .dismiss ? "xmark" : nil, actionIdentifier: "talk-band-action",
                             action: { act(on: band.control) }, dismiss: model.dismissTalkBand, type: .subheadline, actionWeight: .semibold)
-                .accessibilityIdentifier("talk-band").modifier(BoundedBand())
+                .accessibilityIdentifier("talk-band").modifier(BoundedBand(limit: Self.bandLimit))
             }
           }.roomMotion(model.talkBand).roomMotion(model.deleteFailed)
         }
@@ -207,6 +210,13 @@ struct JournalScreen: View {
 
   static let deleteFailure = String(localized: "Couldn’t delete the page. Try again.")
 
+  // The band's cap at accessibility sizes. What passes it still shows under iOS 26's bar; the bar before it covers that, the
+  // band's one control first, so there the cap is higher by the bar.
+  static var bandLimit: CGFloat {
+    if #available(iOS 26.0, *) { return BoundedBand.limit }
+    return BoundedBand.limit + 84
+  }
+
   // A tap on the canvas outside the earlier pages (J.11): it lets go of words selected, or else writes on today while today
   // is on the screen, so a stray tap never throws a reader of earlier pages to the end.
   func writeOnTheCanvas() {
@@ -214,10 +224,9 @@ struct JournalScreen: View {
     if todayOnScreen && model.writable { focused = true }
   }
 
-  // The band's one control: Undo, the dismiss, the App Store's page for an update, or Windmill's page in Settings.
+  // The band's one control: the dismiss, the App Store's page for an update, or Windmill's page in Settings.
   func act(on control: TalkBand.Control) {
     switch control {
-    case .undo: model.undoTalk()
     case .dismiss: model.dismissTalkBand()
     case .update:
       model.followTalkBand("update")
@@ -247,67 +256,14 @@ struct JournalScreen: View {
     }
   }
 
-  // A day's date, with its echo count trailing while echoes stand and the day is not being written.
-  func dateRow(_ day: LocalDay, echoesVisible: Bool, @ViewBuilder stamp: () -> some View) -> some View {
-    HStack(spacing: 6) {
-      stamp()
-      if echoesVisible && !(focused && day == model.editorDay) {
-        JournalEchoTab(echoes: model.echoes, day: day.text, writing: focused || model.sheet != nil) {
-          focused = false; model.liftInk()
-          if model.echoes.sheetDay != day.text { echoDetent = typeSize.isAccessibilitySize ? .large : .medium }
-          model.echoes.toggle(day.text, expanded: typeSize.isAccessibilitySize)
-        }.padding(.vertical, -11)
-      }
-    }.frame(minHeight: 22)
-  }
-
-  // A read-only earlier page: its date, which holds the page's menu, its echo count, and its words. A tap on it writes
-  // nothing and lets go of words selected on another page.
-  func pastDay(_ day: JournalRoom.Day, today: LocalDay, echoesVisible: Bool) -> some View {
-    VStack(alignment: .leading, spacing: 10) {
-      dateRow(day.day, echoesVisible: echoesVisible) {
-        JournalDateStamp(day: day.day).frame(maxWidth: .infinity, minHeight: RoomSpace.minimumTarget, alignment: .leading)
-          .contentShape(Rectangle())
-          .modifier(JournalPageMenu(model: model, page: day, today: today, still: reduceMotion))
-          .accessibilityIdentifier("journal-date-\(day.day.text)")
-          .padding(.vertical, -11)
-      }
-      pastBody(day.document.body, day: day.day.text, echoesVisible: echoesVisible)
-    }.padding(.horizontal, 24).id("journal-day-\(day.day.text)")
-      .contentShape(Rectangle())
-      .onTapGesture { selection.clear(besides: day.day.text) }
-      .accessibilityElement(children: .contain).accessibilityIdentifier("journal-day-\(day.day.text)")
-  }
-
-  func pastBody(_ body: String, day: String, echoesVisible: Bool) -> some View {
-    let destination = echoHighlight?.day == day && echoNavigationAccount == app.account ? echoHighlight : nil
-    let range = destination.flatMap { destination in
-      destination.text.flatMap { JournalEchoMatch(day: day, text: $0, occurrenceHint: destination.occurrenceHint).range(in: body) }
-    }
-    return JournalBodyText(text: body, focused: .constant(false), fontSize: bodySize, editable: false,
-      highlightedRange: echoesVisible && !model.echoes.hops.isEmpty ? range : nil, day: day, selection: selection)
-      .accessibilityFocused($echoFocus, equals: day)
-      .overlay(alignment: .topLeading) {
-        if let range {
-          GeometryReader { geo in
-            VStack(spacing: 0) {
-              Color.clear.frame(height: JournalBodyText.passageOffset(in: body, range: range, width: geo.size.width, fontSize: bodySize))
-              Color.clear.frame(height: 1).id("journal-echo-passage")
-                .onGeometryChange(for: Bool.self) { $0.size.height > 0 } action: { ready in
-                  if ready, let destination, echoDestination == destination, validEchoDestination(destination) {
-                    echoReadyDestination = destination
-                  }
-                }
-              Spacer(minLength: 0)
-            }
-          }.id(destination?.id).allowsHitTesting(false).accessibilityHidden(true)
-        }
-      }
+  // Where an echo led, if it led to `day` and for the account that is signed in.
+  func echoLed(to day: LocalDay) -> JournalEchoDestination? {
+    echoHighlight?.day == day.text && echoNavigationAccount == app.account ? echoHighlight : nil
   }
 
   func validEchoDestination(_ destination: JournalEchoDestination) -> Bool {
     guard app.account != nil, echoNavigationAccount == app.account else { return false }
-    if destination.day == model.today.text { return true }
+    if destination.day == model.editorDay.text { return true }
     guard let body = model.echoBodies[destination.day] else { return false }
     return destination.text.map {
       JournalEchoMatch(day: destination.day, text: $0, occurrenceHint: destination.occurrenceHint).range(in: body) != nil
@@ -326,7 +282,7 @@ struct JournalScreen: View {
   func today(echoesVisible: Bool) -> some View {
     let page = model.drawnToday
     return VStack(alignment: .leading, spacing: 0) {
-      dateRow(model.editorDay, echoesVisible: echoesVisible) {
+      JournalDateRow(model: model, day: model.editorDay, echoesVisible: echoesVisible, echoDetent: $echoDetent) {
         JournalDateStamp(day: model.editorDay).accessibilityIdentifier("journal-date").frame(maxWidth: .infinity, alignment: .leading)
       }.padding(.bottom, 12)
       ZStack(alignment: .topLeading) {
@@ -337,7 +293,7 @@ struct JournalScreen: View {
                         minimumLines: model.talkHolds ? 0 : 3, writingBar: true, unsettled: page.unsettled, savedText: page.saved,
                         underlinesUnsettled: differentiatesWithoutColor, settlesWithFade: !reduceMotion && model.sceneActive, litPassage: page.lit,
                         talkHolds: model.talkHolds, selection: selection)
-          .accessibilityFocused($echoFocus, equals: model.today.text)
+          .accessibilityFocused($echoFocus, equals: model.editorDay.text)
           .allowsHitTesting(focused || model.editorReadOnly || model.talkHolds)
         if page.text.isEmpty && !focused && !model.talkHolds {
           HStack(alignment: .top, spacing: 3) {
@@ -370,15 +326,16 @@ struct JournalScreen: View {
 }
 
 // The room's bottom bar (03T.01–03T.17): the Talk line in the bar's row from the press until the last words have settled,
-// apart from the trailing capsule, which holds Talk and Write, or Stop alone once a take goes on without the finger. Undo of
-// the words a take added stands beside that capsule in its own (J.4). iOS 18 draws the classic bar, the line leading. At
-// accessibility sizes the line stands in the band's place and Talk takes a tap.
+// apart from the trailing capsule, which holds Talk and Write, or Stop alone once a take goes on without the finger. iOS 18
+// draws the classic bar, which gives an item no more width than it asks for: there the line asks for what the buttons leave.
+// At accessibility sizes the line stands in the band's place and Talk takes a tap.
 struct JournalBar: ViewModifier {
   let model: JournalModel
   @Binding var talkKey: CGRect
   let still: Bool
   let tapOnly: Bool
   let write: () -> Void
+  @State private var width: CGFloat = 0
 
   func body(content: Content) -> some View {
     if #available(iOS 26, *) {
@@ -392,10 +349,6 @@ struct JournalBar: ViewModifier {
         } else {
           ToolbarSpacer(.flexible, placement: .bottomBar)
         }
-        if model.undoInBar {
-          ToolbarItem(placement: .bottomBar) { TakeUndo(undo: model.undoTalk) }
-          ToolbarSpacer(.fixed, placement: .bottomBar)
-        }
         if model.stopShown {
           ToolbarItem(placement: .bottomBar) { TakeStop(stop: model.stopTalk) }
         } else {
@@ -403,14 +356,13 @@ struct JournalBar: ViewModifier {
         }
       }
     } else {
-      content.toolbar {
+      let buttons = (model.stopShown ? 1 : 2) * RoomSpace.minimumTarget
+      content.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }.toolbar {
         ToolbarItemGroup(placement: .bottomBar) {
           if let talk = model.talk, let line = model.talkLine, !tapOnly {
-            TakeState(talk: talk, phase: line, still: still, large: false).frame(maxWidth: .infinity)
-          } else {
-            Spacer()
+            TakeState(talk: talk, phase: line, still: still, large: false).frame(width: max(0, width - buttons - 3 * RoomSpace.inset))
           }
-          if model.undoInBar { TakeUndo(undo: model.undoTalk) }
+          Spacer()
           if model.stopShown { TakeStop(stop: model.stopTalk) } else { trailing }
         }
       }

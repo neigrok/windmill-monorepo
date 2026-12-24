@@ -1,5 +1,5 @@
 // @ts-check
-// The read abilities' own rules beyond the corpus's cases: get_tree's order around loops, list_trees' frontier in that
+// The read abilities' own rules beyond the corpus's cases: get_tree's order around loops and whose a guide is, list_trees' frontier in that
 // order, and get_diagnostics' lists paged with their counts of what is left off on the first page alone.
 
 import assert from 'node:assert/strict';
@@ -16,6 +16,17 @@ test('get_tree answers each step after every step it follows, the first in the r
     edges: [['y', 'x'], ['p', 'Q'], ['Q', 'p'], ['p', 'r'], ['s', 's']].map(([from = '', to = '']) => ({ from, to, present: true })) };
   const answer = /** @type {any} */ (ReadAbilities.get_tree({ trees: [tree] }, { treeId: tree.id, fields: ['state'] }, tree.id));
   assert.deepEqual(answer.result.steps.map((/** @type {{ id: string }} */ step) => step.id), ['z', 'y', 'x', 'Q', 'p', 'r', 's']);
+});
+
+test('a guide written on a roadmap the person does not own is not theirs, though it sits above a roadmap of theirs', () => {
+  const mine = { id: 't_0000000000000001', own: true, meta: { title: 'Learn to sail', guide: 'One step a weekend.' }, nodes: [{ id: 'a', label: 'Leave the dock' }] };
+  const theirs = { id: 't_0000000000000002', own: false, meta: { title: 'A sailing club', guide: 'Ask the club before you sail alone.' },
+    nodes: [{ id: 'p', label: 'Learn to sail' }], pointers: [{ node: 'p', present: true, opens: mine.id }] };
+  const answer = /** @type {any} */ (ReadAbilities.get_tree({ trees: [mine, theirs] }, { treeId: mine.id }, mine.id));
+  assert.deepEqual(answer.result.guides, [
+    { treeId: theirs.id, title: 'A sailing club', text: 'Ask the club before you sail alone.', yours: false },
+    { treeId: mine.id, title: 'Learn to sail', text: 'One step a weekend.', yours: true },
+  ]);
 });
 
 test('list_trees names each roadmap\'s frontier in get_tree\'s order, and is refused while the device has not read the person\'s list', () => {

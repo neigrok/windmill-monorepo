@@ -232,9 +232,9 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
   the owner's marks go to `RoomProgress.adoptRemote`, as another device's do, and the workspace and guides are seated
   again. A roadmap that stops standing while the room is open keeps its last picture; the next load says it is not there.
   The room's activity feed is the server's (`GET /v1/trees/{id}/activity`), asked only where the server holds the
-  roadmap (`served`): a reader's, or one of the account's, whose failed read reports once a visit
-  (`roadmap-activity-load`). A browser's own roadmap signed out, which the server never held, asks nothing and shows no
-  feed.
+  roadmap as the room opens (`served`): a reader's, or one of the account's whose row in the list it has received, whose
+  failed read reports once a visit (`roadmap-activity-load`). A roadmap the server has not received, the browser's own
+  signed out or one whose first push has not landed, asks nothing and shows the visit's own changes alone.
 - **Landing.** On the person's own roadmap the reading reads what the device tells of their changes that met another
   device's (§6), the domain's `landingOf`, as the room opens and after each change; `ReplicaReading.landing` puts each in
   the room's names, a line a step: the step their edit brought back, or the step they made or linked that now follows
@@ -1224,7 +1224,7 @@ by its fate; how a turn ended where it did not complete; the line of what Coach 
 `proposals({ proposals, titleOf })`, the slot a message's proposals stand in after its answer, which
 `useRoomProposals` fills with their cards ([Roadmap Coach's proposals](#roadmap-coachs-proposals)). While this
 conversation's turn runs on the page the field reads its step line, what Coach is doing by the ability it runs now
-(`snapshot.calling`) in fixed words, *Reading your roadmap…* before its first call, a reader's naming *this roadmap*,
+(`snapshot.calling`) in fixed words, *Coach is thinking…* before its first call, a reader's naming *this roadmap*,
 and Send is Stop. A reader's fresh chat about a step offers no question that asks for a change. A notice appears inside
 a status that stands empty before it, so it is announced. The composer keeps its draft in the page's Coach and attaches
 one picture, chosen through one control; the Enter that commits an input method's composition asks nothing. History

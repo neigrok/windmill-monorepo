@@ -24,7 +24,9 @@ nonisolated struct CoachSaved: Codable, Equatable {
     next.rejectedDrafts = rejectedDrafts; next.setupChoice = setupChoice
     return next
   }
-  var hasContent: Bool { !text.isEmpty || photo != nil || conversation != nil || !(onboarding ?? []).isEmpty || !(phoneDrafts ?? []).isEmpty }
+  // It holds a message typed and not sent, in the field or set aside.
+  var isUnsent: Bool { !text.isEmpty || photo != nil || !(phoneDrafts ?? []).isEmpty }
+  var hasContent: Bool { isUnsent || conversation != nil || !(onboarding ?? []).isEmpty }
 }
 
 nonisolated struct CoachPhoneDraft: Codable, Equatable {
@@ -34,7 +36,7 @@ nonisolated struct CoachPhoneDraft: Codable, Equatable {
   var setupChoice: CoachSetupChoice?
 }
 
-// A question handed to Coach from elsewhere in the room, for the account it was asked under.
+// A question handed to Coach from elsewhere in the room, for the account it was asked under, or the seat signed out.
 nonisolated struct CoachHandoff: Identifiable, Equatable {
   var id = UUID()
   let account: String?
@@ -74,6 +76,8 @@ nonisolated struct CoachArchive: Codable {
   private(set) var selected: String?
   var shared = CoachSaved()
   var entries: [Entry] = []
+
+  var unsent: Int { entries.count { $0.saved.isUnsent } }
 
   mutating func select(_ id: String?) { selected = entries.contains { $0.id == id } ? id : nil }
   mutating func put(_ saved: CoachSaved, select: Bool, at: Int64) {
@@ -183,4 +187,35 @@ struct CoachDraftStore {
     try JSONEncoder().encode(archive).write(to: written, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     try written.setResourceValues(excluded)
   }
+}
+
+// The signed-out conversations' move to the account the person signs in to: owed from the sign-in on, across launches, and
+// made by `GymBinding` as the gym's seat becomes that account's.
+struct CoachAdoption {
+  static let source = "coachAdoptionSource", account = "coachAdoptionAccount", discard = "coachAdoptionDiscard"
+  let phone: UserDefaults
+  var drafts = CoachDraftStore()
+
+  func owe(from source: String, to account: String) {
+    phone.set(source, forKey: Self.source)
+    phone.set(account, forKey: Self.account)
+    phone.set(false, forKey: Self.discard)
+  }
+  // How many conversations wait to move.
+  func owed() throws -> Int {
+    guard let source = phone.string(forKey: Self.source) else { return 0 }
+    return try drafts.archive(source).entries.count
+  }
+  // The person's answer, kept before the seat changes, so the move follows it whenever it is made.
+  func answer(discard: Bool) { phone.set(discard, forKey: Self.discard) }
+  // The move, once the gym is the account's. A gym still signed out took no answer, so a Discard given before is given up: it
+  // never reaches what the person says to Coach after it.
+  func settle(for account: String?) throws {
+    guard let source = phone.string(forKey: Self.source) else { return }
+    guard let account else { answer(discard: false); return }
+    guard phone.string(forKey: Self.account) == account else { return }
+    try drafts.adopt(from: source, account: account, discard: phone.bool(forKey: Self.discard))
+    forget()
+  }
+  func forget() { for key in [Self.source, Self.account, Self.discard] { phone.removeObject(forKey: key) } }
 }

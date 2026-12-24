@@ -24,7 +24,6 @@ struct ProposalCard: View {
   @State var confirmingRemoval = false
   // The sheet's field rows stand under their change's title, past its symbol's column.
   @ScaledMetric(relativeTo: .body) var column = 32.0
-  @Environment(\.scenePhase) var phase
   @Environment(\.dismiss) var dismiss
 
   init(gym: GymModel, id: String, in presentation: Presentation, stallAfter: Duration = .seconds(15)) {
@@ -35,15 +34,15 @@ struct ProposalCard: View {
   // The routine as the proposal found it, so an applied rename still reads *Applied · Push A*.
   var routineName: String { proposal?.baseName ?? proposal.flatMap(gym.coachRoutine)?.name ?? String(localized: "Routine") }
   var removal: Bool { proposal?.intent == "remove" }
-  // Only an Apply this phone sent that the log took bounces the check and plays the haptic, as it lands: never one refused
-  // before it was sent, one applied elsewhere, or one that landed before this card was drawn.
+  // Only an Apply this phone sent that the log took, or one made signed out, bounces the check and plays the haptic, as it
+  // lands: never one refused before it was sent, one applied elsewhere, or one that landed before this card was drawn.
   var landed: Bool { proposal.map { gym.landedCoachApplies.contains($0.id) } ?? false }
   // The decision the log has not answered yet, while it waits.
   var waiting: CoachQueuedDecision? { proposal.flatMap { gym.coachQueuedDecision($0.id) } }
   var pending: Bool { waiting != nil }
   var decidable: Bool {
     guard let proposal, proposal.state == "pending", !gym.coachProposalOutOfDate(proposal) else { return false }
-    return !pending && gym.coachAccountAvailable && !gym.readFailed
+    return !pending && gym.coachDecides
   }
   var stance: ProposalStance { proposal.map(gym.coachProposalStance) ?? .open }
   // Why an out-of-date proposal has no buttons, said once under its title.
@@ -128,7 +127,7 @@ struct ProposalCard: View {
       }
     }.sensoryFeedback(.success, trigger: landed)
       .onAppear { acknowledgeReceipt() }
-      .onChange(of: phase) { _, _ in acknowledgeReceipt() }
+      .onChange(of: gym.sceneActive) { _, _ in acknowledgeReceipt() }
       .onChange(of: stance) { _, _ in acknowledgeReceipt() }
       .task(id: "\(pending):\(resent)") {
         stalled = false
@@ -200,7 +199,7 @@ struct ProposalCard: View {
   }
 
   func acknowledgeReceipt() {
-    guard phase == .active, !pending, let proposal else { return }
+    guard gym.sceneActive, !pending, let proposal else { return }
     gym.coachRemovalReceiptShown(proposal.id, owner: gym.account)
   }
 }
@@ -269,8 +268,8 @@ struct ProposalChanges: View {
 }
 
 // Coach's change to the open workout, decided where it stands (08.56P): *This workout* under its clipboard, its changes in
-// the routine card's language, then Reject | Apply — the sheet's one prominent Apply, which rewrites the running plan and
-// no routine. Applied, it stays as the record of what changed; rejected, it folds to one line; out of date, it says why.
+// the routine card's language, then Reject | Apply, its one prominent button, which rewrites the running plan and no
+// routine. Applied, it stays as the record of what changed; rejected, it folds to one line; out of date, it says why.
 struct WorkoutProposalCard: View {
   let gym: GymModel
   let id: String
@@ -297,7 +296,7 @@ struct WorkoutProposalCard: View {
     }
     let diff = gym.coachWorkoutDiff(proposal)
     let count = gym.coachWorkoutChangeCount(proposal)
-    let decidable = stance == .open && gym.coachAccountAvailable && !gym.readFailed
+    let decidable = stance == .open && gym.coachDecides
     // One head through every stance, so the check bounces in as the Apply lands rather than arriving with the new head.
     let head: (symbol: String, tint: Color, title: String, subtitle: String?, value: String) = switch stance {
     case .applied: ("checkmark.circle.fill", GymPalette.done, String(localized: "Applied · this workout"), GymCount.of(count, .change), String(localized: "Applied"))

@@ -40,7 +40,7 @@ extension CoachTests {
     let (gym, _, _) = try await authed(.stalled), cache = store()
     defer { try? FileManager.default.removeItem(at: cache.directory) }
     let coach = CoachConversation(gym: gym, store: cache)
-    await coach.activate()
+    coach.activate()
     #expect(coach.fresh(door: "tab")); #expect(coach.fresh(door: "tab"))
     let owner = try #require(coach.owner)
     #expect(try cache.archive(owner).entries.isEmpty)
@@ -86,7 +86,7 @@ extension CoachTests {
     let owner = try #require(gym.account)
     try FileManager.default.createDirectory(at: cache.directory, withIntermediateDirectories: true)
     try Data("corrupt".utf8).write(to: cache.file(owner))
-    let coach = CoachConversation(gym: gym, store: cache); await coach.activate()
+    let coach = CoachConversation(gym: gym, store: cache); coach.activate()
     #expect(!coach.draftReadable && !coach.canCompose && coach.error == CoachCopy.unreadableDraft)
     #expect(!coach.fresh(door: "tab") && !coach.open("anything"))
     try FileManager.default.removeItem(at: cache.file(owner)); coach.reloadDraft()
@@ -99,7 +99,7 @@ extension CoachTests {
     let (gym, _, _) = try await authed(.stalled), cache = store()
     defer { try? FileManager.default.removeItem(at: cache.directory) }
     let coach = CoachConversation(gym: gym, store: cache)
-    await coach.activate()
+    coach.activate()
     let owner = try #require(coach.owner)
     let turn = try #require(committed(try gym.runner.run(OpenTurn(question: "Started on the other phone"))))
     let id = turn.thread.description
@@ -112,7 +112,7 @@ extension CoachTests {
     #expect(archive.entries.map { [$0.id, $0.saved.conversation ?? "none", $0.saved.text, String($0.updatedAt)] } == [[id, id, "", "0"]])
 
     let relaunched = CoachConversation(gym: gym, store: cache)
-    await relaunched.activate()
+    relaunched.activate()
     #expect(relaunched.draftReadable && relaunched.error == nil && relaunched.saved.conversation == id)
 
     #expect(coach.fresh(door: "history"))
@@ -132,7 +132,7 @@ extension CoachTests {
     let (gym, _, _) = try await authed(.stalled), cache = store()
     defer { try? FileManager.default.removeItem(at: cache.directory) }
     let coach = CoachConversation(gym: gym, store: cache)
-    await coach.activate()
+    coach.activate()
     let owner = try #require(coach.owner)
 
     #expect(coach.open("nothing-holds-this"))
@@ -176,7 +176,7 @@ extension CoachTests {
     #expect(try Data(contentsOf: cache.file(owner)) == bytes)
 
     let coach = CoachConversation(gym: gym, store: cache)
-    await coach.activate()
+    coach.activate()
     #expect(coach.draftReadable && coach.canCompose && coach.error == nil && coach.saved.conversation == nil)
     #expect(try Data(contentsOf: cache.file(owner)) == bytes)
 

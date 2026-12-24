@@ -16,8 +16,8 @@ struct CoachReading: Identifiable {
   let steps: [Step]
   let workouts: Int
   let weeks: Int
-  let nothing: Bool
-  let stats: Bool
+  let readHistory: Bool
+  let madeWithoutReading: Bool
   // What Coach did last, on the working line while the answer is on its way (08T.2).
   var latestStep: String? { steps.last?.title }
 
@@ -25,7 +25,8 @@ struct CoachReading: Identifiable {
     var served = ReadServed()
     var counted = ReadTally()
     var steps: [Step] = []
-    for call in calls where call.outcome == .ok {
+    let ran = calls.filter { $0.outcome == .ok }
+    for call in ran {
       guard let ability = Catalog.gym.ability(named: call.name) else { continue }
       switch call.read {
       case .ids(let read): served.saw(read)
@@ -36,8 +37,10 @@ struct CoachReading: Identifiable {
     self.steps = steps
     workouts = served.sessions.count + counted.sessions
     weeks = served.weeks.count + counted.weeks
-    nothing = served.isEmpty && counted.isEmpty
-    stats = calls.contains { $0.name == "get_stats" && $0.outcome == .ok }
+    readHistory = ran.contains { $0.name == "get_stats" }
+
+    let noneRead = ran.allSatisfy { call in Catalog.gym.ability(named: call.name).map { $0.kind != .read } ?? false }
+    madeWithoutReading = noneRead && ran.contains { !$0.created.isEmpty }
   }
 
   // One row of What Coach read: a read that served workouts says how many and over which weeks and days; every other
@@ -76,11 +79,12 @@ struct CoachReading: Identifiable {
     return Step(title: phrase.prefix(1).uppercased() + phrase.dropFirst(), detail: detail)
   }
 
-  // The receipt row: the workouts by identity, else what it read in words with no number; none when it read what no line can say.
+  // The receipt row, by the first that holds: the workouts by identity; the movement history; that it read nothing, where it
+  // made or proposed something and no read ran. None for a read these words do not name, and none for words alone (08T.4).
   var line: String? {
     if workouts > 0 { return "\(String(localized: "Read \(workouts) workouts", locale: .app)) · \(GymCount.of(weeks, .week))" }
-    if nothing { return String(localized: "Read nothing from your log") }
-    return stats ? String(localized: "Read your movement history") : nil
+    if readHistory { return String(localized: "Read your movement history") }
+    return madeWithoutReading ? String(localized: "Read nothing from your log") : nil
   }
 }
 

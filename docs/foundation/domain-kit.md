@@ -147,7 +147,7 @@ reach them.
 
 | Package | Path | Package dependencies | May hold (test targets aside) |
 |---|---|---|---|
-| `WindmillSync` | `apps/ios/Sync/` | `GRDB.swift` | `SyncCore`, `SyncAPI`, `SyncSchema`, `RoadmapSchema`, `SyncReplica`, `SyncStore`, `SyncModelServer`, `SyncEngine`, `SyncIOS`, `SyncSchemaGen`, `SyncTesting` |
+| `WindmillSync` | `apps/ios/Sync/` | `GRDB.swift` | `SyncCore`, `SyncAPI`, `SyncSchema`, `SyncReplica`, `SyncStore`, `SyncModelServer`, `SyncEngine`, `SyncIOS`, `SyncSchemaGen`, `SyncTesting` |
 | `WindmillDomain` | `apps/ios/Domain/` | `WindmillSync`; `swift-syntax` for `LayeringTests` | `DomainKitNFC`, `DomainKit`, `DomainKitTesting`, `GymDomain`, `JournalDomain`, `RoadmapDomain`, `RoadmapLayout` |
 | `WindmillAgent` | `apps/ios/Agent/` | `WindmillSync`, its `SyncCore` product only | `Agent` |
 | `WindmillKit` | `apps/ios/WindmillKit/` | `WindmillDomain`, `WindmillSync`, `WindmillAgent` | `WindmillPlatform`, `WindmillGym`, `WindmillJournal` |
@@ -169,9 +169,8 @@ closed by package identity; the checked-in `Package.resolved` pins their revisio
 | `Agent` | `SyncCore` |
 | `Windmill<P>` | `<P>Domain`, `DomainKit`, `SyncCore`, `SyncAPI`, `SyncEngine`, `WindmillPlatform` |
 
-The app injects `SyncSchema.registry` into the runner and the UI modules, which do not import
-`SyncSchema`. `RoadmapSchema` is roadmap's own registry (engine §2.4), generated as
-`SyncSchema` is; only the app imports it, to build roadmap's replica where the build says roadmap syncs on its own rails.
+The app injects each product's registry (`Roadmap.registry`, `Gym.registry`, `Journal.registry`, engine §2.4) into its
+runner and its UI modules, which do not import `SyncSchema`.
 
 The Kotlin modules `:sync-core`, `:sync-api`, `:sync-schema`, `:sync-model-server`, `:sync-testing`
 (ER-10), `:domain-kit`, `:domain-kit-testing`, `:gym:domain` and `:agent` are `jvm` modules;
@@ -196,7 +195,7 @@ manifest. A test target is in the test layer. Every other module is in the one r
 | Layer | Swift modules | Kotlin modules | May depend on |
 |---|---|---|---|
 | composition | the app target | `:app` | anything |
-| engine API | `SyncCore`, `SyncAPI`, `SyncSchema`, `RoadmapSchema` | `:sync-core`, `:sync-api`, `:sync-schema` | engine API |
+| engine API | `SyncCore`, `SyncAPI`, `SyncSchema` | `:sync-core`, `:sync-api`, `:sync-schema` | engine API |
 | engine runtime | `SyncReplica`, `SyncStore`, `SyncModelServer`, `SyncEngine`, `SyncIOS`, `SyncSchemaGen`; `GRDB` | `:sync-engine`, `:sync-model-server` | engine API, engine runtime; `GRDB` from `SyncStore` only |
 | engine test support | `SyncTesting` | `:sync-testing` | engine API, engine runtime |
 | kit | `DomainKit`, `DomainKitNFC` | `:domain-kit` | engine API, kit |
@@ -231,7 +230,7 @@ literals are not tokens.
 | `<P>Domain` | `SyncCore`, `SyncAPI`, `SyncSchema`, `DomainKit` | yes |
 | `RoadmapLayout` | none | yes |
 | `SyncCore` | `CryptoKit`, in its digest file only | — |
-| `SyncAPI`, `SyncSchema`, `RoadmapSchema` | `SyncCore` | — |
+| `SyncAPI`, `SyncSchema` | `SyncCore` | — |
 | `Agent` | `SyncCore` | — |
 | every other non-test module | package modules (of §2.1's packages or a remote package): its declared direct dependencies; SDK modules (any other): any, but the layers below import no UI framework, and only `SyncStore` imports `SQLite3`, `CoreData` or `SwiftData` | — |
 
@@ -302,7 +301,7 @@ Kotlin does not check global mutable state (an `object` holding a `var`); a doma
 3. **Settings (compile time).** The five packages of §2.1 declare tools version 6.2 or later and
    Swift language mode 6 only, so global mutable state is a compile error. Every non-test target's
    settings are exactly these, with no condition and no plugin:
-   - `Agent`, `DomainKit`, every product domain, `SyncCore`, `SyncAPI`, `SyncSchema` and `RoadmapSchema`:
+   - `Agent`, `DomainKit`, every product domain, `SyncCore`, `SyncAPI` and `SyncSchema`:
      `[.enableUpcomingFeature("MemberImportVisibility")]`, so a Foundation member cannot be called
      from a file that does not import Foundation;
    - every `WindmillKit` target: `[.defaultIsolation(MainActor.self), .treatAllWarnings(as: .error),
@@ -884,6 +883,8 @@ public struct Reader {                                  // valid only inside one
   public func device(_ key: String) throws -> JSON?    // device/<product> rows (engine §2.5)
   public func firstPullComplete() throws -> Bool       // engine §7.9, for the reader's scope
   public func caughtUpWithItsLog() throws -> Bool      // a record the copy lacks is gone, not still arriving
+  public func unsentWrites<E: Entity>(_ id: ID<E>) throws -> [String]   // the gestures signed out that wrote a record
+  public func confirmedText<E: Entity>(_ id: ID<E>, _ field: String) throws -> TextState?   // the server's copy of a text
 }
 ```
 
@@ -893,6 +894,15 @@ signed out (`isAnonymous`), which no server feeds, or one whose first pull has e
 what no record names any more, a Coach picture or the mark of a turn whose message is gone, asks it
 first and forgets nothing while it is false. The web kit's `Reader.caughtUpWithItsLog()` answers the
 same, and the Kotlin kit's gym domain keeps it as `Reader.caughtUpWithItsLog`.
+
+`unsentWrites(id)` answers, oldest first, the gestures that wrote the record signed out and were never sent, a held one
+among them: a save that says all they said takes their place, by `Plan.supersede` in the same commit (engine §7.1 step 4), so one write waits for a
+sign-in. It is empty once an account holds the copy. The web kit answers the same.
+
+`confirmedText(id, field)` is Swift's: the text the server holds with its version, `TextState {text, rev, merged}`, nil where
+it holds none. A write typed over a text the server had confirmed names that text by its `rev` alone (engine §6.11), so a
+save the server refused is read back beside it (`PageEdit.refused`, Appendix C.2). The web reads
+that text in the engine's own snapshot, outside a `Reader`.
 
 A `Reader` exists only inside `ActionRunner.run` and `ActionRunner.read`, over the engine's
 `CommitContext` or `ScopeReader`. Inside `run` it holds the store's writer (Swift engine §5.2), so
@@ -1920,7 +1930,7 @@ the engine's test support (ER-9). Kotlin's `Harness` has the same members over `
 
 ```swift
 @Test func secondEditorSeesStale() throws {
-  let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), rules: GymServerDouble())
+  let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), rules: GymServerDouble())
   let b = a.device()
   var new = Draft(new: Routine(id: a.runner.mint(Routine.self)))
   new.current.name = "Push"
@@ -2040,7 +2050,7 @@ run. Records are engine §9.1 `Row`s listed per view (`drawn`, `stored`), which 
 |---|---|
 | `domain/rules.json` | the rule book and entity facts, pinned (§6.3) |
 | `domain/values.json` | each LOCAL rule: spec cases, the kit's value-vector forms (§15.2) over a spec of the book, and entity cases (`{entity, id, fields, now, offsetSeconds}` → `{fields}` or `{violation}`) pinning check order |
-| `domain/<feature>-actions.json` | each action and draft save of a feature: `{action, input, records: {drawn, stored?, device?}, ids, firstPullComplete?, anonymous?, checkpoint?, now, offsetSeconds}` → `{decision}`: the action's `load` and `decision` over the records and the device keys, `stored` defaulting to `drawn`, minting `ids` in order, opaque ones included; a draft save's decision over the draft its editor opens there. Each scope's reader answers `firstPullComplete` (true by default), and in the Swift and web kits `isAnonymous` from `anonymous` (false by default), the copy being the device's own signed out, and `checkpoint()` from `checkpoint`, `{epoch, cleanSeq}`, each part null where the case gives none; the Kotlin kit, whose gym cases state neither, fails a case that states either |
+| `domain/<feature>-actions.json` | each action and draft save of a feature: `{action, input, records: {drawn, stored?, device?}, ids, firstPullComplete?, anonymous?, checkpoint?, now, offsetSeconds}` → `{decision}`: the action's `load` and `decision` over the records and the device keys, `stored` defaulting to `drawn`, minting `ids` in order, opaque ones included; a draft save's decision over the draft its editor opens there. Each scope's reader answers `firstPullComplete` (true by default), and in the Swift and web kits `isAnonymous` from `anonymous` (false by default), the copy being the device's own signed out, and `checkpoint()` from `checkpoint`, `{epoch, cleanSeq}`, each part null where the case gives none; the Kotlin kit, whose gym cases state neither, fails a case that states either. A scene signed out may list `saves`, `{gestureId, day}` each, oldest first: what `unsentWrites` answers of the record keyed by that day, whose type the product's runner names |
 | `domain/README.md` | each action's and read's `input` and result, and the forms of the product refusal |
 | `rules/<read>.json` | each derived read (§7.4; for gym, gym Coach §3.5 `rules/`): `{read, input?, records: {drawn, stored?}, firstPullComplete?, anonymous?, checkpoint?, now, offsetSeconds}` → `{result}`, the read over a reader of the records in its scope at the moment, which answers the scene as an action's does; a read of plain values names them and no records (`collation.json`, §4.6) |
 
@@ -2091,7 +2101,7 @@ stated here; ER-10 is the Kotlin engine owner's.
 |---|---|---|
 | ER-1 | `SyncAPI` (Kotlin `:sync-api`, plain JVM) holds the values of D-2, the `Replica` port and the readers, and depends only on `SyncCore`. Every value type has a public memberwise initialiser. | Swift engine §5.2 |
 | ER-2 | `Replica.commit<T>(scope, body) -> (outcome: CommitOutcome?, value: T)`: the body may return no gesture, which writes nothing and ticks no clock. It throws only before its transaction commits. | engine §7.1, the read-and-commit form |
-| ER-3 | `ScopeReader` and `CommitContext` offer `stored(type)` and `drawn(type)` (visible records), lookups by id (the folded record, visible or not), the born of the scope's spent id of a record (nil where it keeps none), `device(key)` and `firstPullComplete()`. Swift's also offer `records(type, in: view)`, every folded record of a type, visible or not, in id-byte order, which a `RecordsView` asked with `visibleOnly: false` observes, and `spentSeq(type, id)`, the `seq` that spent id keeps; and a Swift `Record` carries the stamp of each lattice register (`stamps`) and its confirmed row's `seq`. | engine §7.6, §7.9, §7.5, §2.5 `DeviceRow` and `SpentId`, §9.1 |
+| ER-3 | `ScopeReader` and `CommitContext` offer `stored(type)` and `drawn(type)` (visible records), lookups by id (the folded record, visible or not), the born of the scope's spent id of a record (nil where it keeps none), `device(key)` and `firstPullComplete()`. Swift's also offer `records(type, in: view)`, every folded record of a type, visible or not, in id-byte order, which a `RecordsView` asked with `visibleOnly: false` observes, and `spentSeq(type, id)`, the `seq` that spent id keeps; `unsentWrites(type, id)`, the gestures signed out that wrote a record, oldest first; and `confirmedText(type, id, field)`, a confirmed text with its `rev`; and a Swift `Record` carries the stamp of each lattice register (`stamps`) and its confirmed row's `seq`. | engine §7.6, §7.9, §7.5, §7.1 step 4, §6.11, §2.5 `DeviceRow` and `SpentId`, §9.1 |
 | ER-4 | `Change.create(…, anchor: OrderAnchor?)` and `Change.move(t, id, to: OrderAnchor)`; the anchor may be a member only `stored` holds. | engine D-25, §7.1 step 4 |
 | ER-5 | `Gesture.guards: [RegisterRef]` guards exactly the lattice registers named; a text field is never guarded. | engine §7.1 step 6, D-19 |
 | ER-6 | `Gesture.retire: [RecordRef]` undoes held, command-free gestures whose every delta removes a named record, in the commit's transaction; `CommitReceipt.retired` lists them. | engine §7.1 step 4, §8.1, INV-10 |
@@ -2101,7 +2111,7 @@ stated here; ER-10 is the Kotlin engine owner's.
 | ER-10 | Kotlin: `:sync-testing` runs the engine's algorithms and an in-memory store on the plain JVM, and `commit` runs on Android's main thread within a stated budget (owed). `:sync-engine` keeps its store `internal`, so no UI or platform module reaches it. | — |
 | ER-11 | `SyncCore` makes public `Quantum`, built from a step (`Quantum(step)`, nil for a step that is neither an integer nor `1/k`), with `rounded(_:)` and `holds(_:)`; `MeasureUnit.chars` and `MeasureUnit.bytes` with `length(of:)`; and `Constants.holdMs`. | engine §7.1 step 4, §6.1 step 2, D-9, Appendix B |
 | ER-12 | Both readers offer `drawn(type, where: field, is: id)` and `stored(…)`: the visible records of a type whose top-level `ref` field names `id`, in id-byte order, from an index, at a cost that follows the result and the scope's outbox, not the type. Any other `field` throws. The same narrowed read is offered as an observable view (a `RecordsView`), whose first load runs off the main thread and whose refresh follows the changed records, not the type. | engine D-10; Swift engine §3.3 (the ref index) |
-| ER-13 | `SyncCore`, `SyncAPI`, `SyncSchema` and `RoadmapSchema` follow §2.3's rules for the engine API: their settings, their imports, no `@_` attribute, no `#if` or availability branch. The determinism lint does not apply to them. | Swift engine §1.1 |
+| ER-13 | `SyncCore`, `SyncAPI` and `SyncSchema` follow §2.3's rules for the engine API: their settings, their imports, no `@_` attribute, no `#if` or availability branch. The determinism lint does not apply to them. | Swift engine §1.1 |
 | ER-14 | `SyncAPI` and `:sync-api` declare `CommitFailure`, whose `kind` is one of the three failures engine §7.1 defines: `malformed`, `notWritable` or `storeFailure`. The kit traps on `malformed` and on no other kind. | engine §7.1 |
 | ER-15 | The engine's package meets §2.1–§2.4 as the layering tests read it: its modules and their kinds, its package dependency, each module's imports, tools 6.2 and language mode 6, its targets' settings, a constant-data manifest, no symbolic link, and `GRDB` from `SyncStore` only. | Swift engine §1.1 |
 | ER-16 | `Registry` makes public what the kit reads: per type, its identity class, life, cap and each field's kind, writer, domain, quantum and `parent`; per command, its arguments with their domains, and `predicts`. | engine §2.4 |
@@ -2229,7 +2239,7 @@ public enum GymRefusal: ProductRefusal, Equatable {
 }
 
 public enum GymRules {
-  public static let book = RuleBook(registry: SyncSchema.registry, entities: [Routine.self, Note.self, Exercise.self],
+  public static let book = RuleBook(registry: Gym.registry, entities: [Routine.self, Note.self, Exercise.self],
                                     rules: RoutineRules.rules + NoteRules.rules)
 }
 ```
@@ -2420,6 +2430,12 @@ day it was typed, before it shows another day. A refusal or store failure keeps 
 shown. It never erases the input or reports backup merely because an action returned `committed`. Whenever nothing typed
 in it is unsaved, the editor takes the page the store holds.
 
+A save the server refuses has left the page and stands only in its notice. `PageEdit.refused(change, confirmed, page)` reads it
+back as what was typed and what it was typed over, and `joinedTo(page)` joins that to the page as it now stands, by the
+engine's `diff3`. The room draws the joined page, typed over the store's, so the next save sends the words again; once one
+is kept, the notice goes, unless the device drew its words already (`isDrawnIn(page)`) and it sent none of them. In Swift
+the room itself does it, over the notices its caller must give (`JournalRoom(read, refused:)`).
+
 `journalState` is a non-primary, client-written singleton. Its fields `placeholder`, `privacyLine`,
 `firstPage` and `scales` are ranked strings: `pending: 0`, `retired: 1`, default `pending`. Each
 retirement is monotone; a later device writing `pending` cannot re-offer it. This state follows the
@@ -2443,8 +2459,9 @@ first keystroke, and nothing reopens it. Arrow frames, fonts, accessibility fall
 state belong to the UI.
 
 A save status names its real durability. Signed out, kept content is saved on this phone and the
-quiet Keep invitation appears only after the scale invitation is answered or dismissed, one
-invitation at a time; it opens the shell's sign-in door. Signed-in pages never show Keep.
+quiet Keep invitation opens the shell's sign-in door. The web shows it only after the scale invitation is
+answered or dismissed, one invitation at a time; the iPhone asks no scales question, so it shows Keep once the
+first page is kept (`JournalRoom.keepDue`). Signed-in pages never show Keep.
 Signed in, locally committed content is still pending backup until the account confirms it;
 only then may the meta line say **backed up**.
 Offline or refused content keeps its truthful local/pending state. No page shows a spinner or a

@@ -115,6 +115,7 @@ struct RoutineDetail: View {
   var awaitSync = false
   @State private var editing: RoutineEditingSession?
   @State private var confirmedAbsent = false
+  @State private var refreshes = 0
   @Environment(\.dismiss) private var dismiss
   var routine: Routine? { gym.routines.first { $0.id == id } }
   var waitsForSync: Bool { awaitSync && routine == nil && !confirmedAbsent }
@@ -135,7 +136,7 @@ struct RoutineDetail: View {
           Label("Routine not on this phone yet", systemImage: "arrow.triangle.2.circlepath")
         } description: { Text("Your log may still be syncing, or this routine may have been removed. Refresh to check.") }
         actions: {
-          Button("Refresh") { Task { await refreshReceipt() } }
+          Button("Refresh") { refreshes += 1 }
             .disabled(gym.runtime?.gymEngine.status.online == false)
         }
       } else {
@@ -167,15 +168,8 @@ struct RoutineDetail: View {
       // The editor deletes the routine at once, so the detail it leaves behind has nothing to show and goes too.
       .sheet(item: $editing, onDismiss: { if routine == nil { dismiss() } }) { editing in RoutineEditor(gym: gym, editing: editing) { _ in } }
       .onAppear { gym.telemetry.event("gym_screen_viewed", properties: ["screen": "routine"]) }
-      .task(id: id) { if awaitSync, routine == nil { await refreshReceipt() } }
-  }
-
-  func refreshReceipt() async {
-    let owner = gym.account
-    let exists = await gym.routineExists(id)
-    guard owner == gym.account, !Task.isCancelled else { return }
-    confirmedAbsent = exists == false
-    gym.runtime?.gymEngine.foreground(); gym.refresh()
+      // A routine this phone lacks may be on its way: it is gone only once the log, asked for again, has come whole without it.
+      .task(id: refreshes) { if awaitSync, routine == nil { confirmedAbsent = await gym.pullLog() } }
   }
 }
 
@@ -190,7 +184,7 @@ struct RoutineSummarySheet: View {
     NavigationStack { RoutineDetail(gym: gym, id: id, start: start, awaitSync: awaitSync) }
       .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.fraction(0.62), .large])
       .presentationDragIndicator(.visible)
-      .onAppear { if awaitSync { gym.runtime?.gymEngine.foreground(); gym.refresh() } }
+      .onAppear { if awaitSync { gym.runtime?.gymEngine.foreground() } }
   }
 }
 
@@ -217,16 +211,6 @@ enum RoutineLines {
 }
 
 extension GymModel {
-  func routineExists(_ id: ID<Routine>) async -> Bool? {
-    do {
-      _ = try await rest.request("/v1/gym/routines/" + CoachCopy.escaped(id.description))
-      return true
-    } catch {
-      if (error as? GymRESTFailure)?.status == 404 { return false }
-      return nil
-    }
-  }
-
   var historyKnown: Bool { !readFailed && (isAnonymous || log?.firstPullComplete == true) }
 
   var routinesByLastTraining: [Routine] {
@@ -246,14 +230,8 @@ extension GymModel {
   // the newest proposal on a routine in sight. A Coach proposal out of date leaves for its card; a tool's has no other door.
   // A removal the log answered is its receipt's row alone, though a refused one still waits.
   var routineProposals: [Proposal] {
-    let born: [ID<Proposal>: Stamp]
-    do {
-      born = try runner.read(Routine.scope) { read in
-        try Dictionary(uniqueKeysWithValues: proposals.map { ($0.id, try read.repository(Proposal.self).record($0.id, in: .drawn)?.born ?? .unset) })
-      }
-    } catch { report("gym_read", error); born = [:] }
     let newest = proposals.sorted {
-      let a = born[$0.id] ?? .unset, b = born[$1.id] ?? .unset
+      let a = proposalStamps[$0.id]?.born ?? .unset, b = proposalStamps[$1.id]?.born ?? .unset
       return a == b ? $0.id < $1.id : a > b
     }
     let answered = Set(routineRemovalReceipts.map(\.proposal.id))
@@ -320,7 +298,7 @@ extension GymModel {
       let intent: JSON = ["scope": "self/gym", "d": [["t": .string(Proposal.type), "id": proposal.id.json, "born": .null, "life": ["alive", .null], "f": .object(fields)]]]
       let tool = removing ? "gym.propose_routine_removal" : "gym.propose_routine_change"
       let call = ServerCall(account: account, requestId: nil, tool: tool, args: [:], intents: [intent])
-      guard server.state.withLock({ $0.server.call(call, at: server.now) })?["s"] == "ok" else { self.error = "The connected tool's proposal was refused."; return false }
+      guard server.state.withLock({ $0.gym.call(call, at: server.now) })?["s"] == "ok" else { self.error = "The connected tool's proposal was refused."; return false }
       runtime.gymEngine.foreground()
       for _ in 0..<250 where !proposals.contains(where: { $0.id == proposal.id }) {
         try await Task.sleep(for: .milliseconds(20)); refresh()

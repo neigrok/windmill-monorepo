@@ -93,7 +93,7 @@ enum ProposalWords {
   }
 
   // What a decided card says, by the state the device shows it in, or Undone once an Undo on the web took something back.
-  enum Outcome: String {
+  nonisolated enum Outcome: String {
     case applied, rejected, stale, replaced, undone
   }
 

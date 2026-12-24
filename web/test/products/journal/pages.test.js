@@ -24,18 +24,15 @@ test('the corpus reads the replica for its own account, and makes no REST reques
   const journal = heldReplicas(engine).of('journal');
   t.mock.method(globalThis, 'fetch', () => assert.fail('local pages used REST'));
 
-  assert.deepEqual(corpus(journal, { account: 'A' }), { source: 'account', pages: [
+  assert.deepEqual(corpus(journal, { account: 'A' }), [
     { day: '2026-08-02', body: 'slept badly', mood: null, energy: 1, source: 'spoken' },
     { day: '2026-08-04', body: 'better', mood: 0, energy: null, source: 'typed' },
-  ] });
-  assert.deepEqual(corpus(journal, { account: 'B' }), { pages: [], source: 'failed' }, 'another account’s pages are not this one’s');
-
-  snapshot.firstPullComplete = false;
-  assert.equal(corpus(journal, { account: 'A' }).source, 'failed', 'an account not yet read says so');
+  ]);
+  assert.deepEqual(corpus(journal, { account: 'B' }), [], 'another account’s pages are not this one’s');
 });
 
-test('the corpus is empty and failed before the engine is ready', () => {
+test('the corpus is empty before the engine is ready', () => {
   const journal = new SyncSession({ product: 'journal', registry, storeName: new StoreName('journal'), base: '' });
 
-  assert.deepEqual(corpus(journal, { account: 'A' }), { pages: [], source: 'failed' });
+  assert.deepEqual(corpus(journal, { account: 'A' }), []);
 });

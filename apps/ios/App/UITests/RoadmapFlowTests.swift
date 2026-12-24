@@ -83,7 +83,7 @@ import XCTest
     XCTAssertTrue(subtask("Buy onions", in: app).waitForValue("1") && complete.exists)
 
     line.tap()
-    XCTAssertTrue(app.buttons["roadmap-line-note"].waitForHittable(timeout: 5))
+    XCTAssertTrue(app.buttons["roadmap-line-note"].waitForHittable())
     app.buttons["roadmap-line-note"].tap()
     let note = app.stepField("roadmap-note-field")
     XCTAssertTrue(note.waitForExistence(timeout: 10) && app.keyboards.firstMatch.waitForExistence(timeout: 10))
@@ -92,7 +92,7 @@ import XCTest
     XCTAssertTrue(app.stepField("roadmap-note").waitForLabel("Dice, do not mash.") && complete.waitForExistence(timeout: 5))
 
     line.tap()
-    XCTAssertTrue(app.buttons["roadmap-line-link"].waitForHittable(timeout: 5) && !app.buttons["roadmap-line-note"].exists)
+    XCTAssertTrue(app.buttons["roadmap-line-link"].waitForHittable() && !app.buttons["roadmap-line-note"].exists)
     app.buttons["roadmap-line-link"].tap()
     line.typeText("example.com/knives\n\n")
     XCTAssertTrue(link("example.com", in: app).waitForExistence(timeout: 10) && app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
@@ -123,7 +123,7 @@ import XCTest
     XCTAssertTrue(app.buttons["roadmap-complete"].exists && !app.buttons["roadmap-take-back"].exists)
 
     subtask("Check the harbour flag", in: app).press(forDuration: 1)
-    XCTAssertTrue(app.buttons["Rename"].waitForHittable(timeout: 5))
+    XCTAssertTrue(app.buttons["Rename"].waitForHittable())
     app.buttons["Rename"].tap()
     let line = app.stepField("roadmap-new-subtask")
     XCTAssertTrue(line.waitForValue("Check the harbour flag") && app.keyboards.firstMatch.waitForExistence(timeout: 5))
@@ -132,25 +132,28 @@ import XCTest
     XCTAssertEqual(subtasks(app), ["Watch the telltales for ten minutes 1", "Check the harbour flag twice 1"])
 
     subtask("Check the harbour flag twice", in: app).swipeLeft()
-    XCTAssertTrue(app.buttons["Delete"].waitForHittable(timeout: 5))
+    XCTAssertTrue(app.buttons["Delete"].waitForHittable())
     app.buttons["Delete"].tap()
     XCTAssertTrue(subtask("Check the harbour flag twice", in: app).waitForNonExistence(timeout: 10))
     guide.swipeLeft()
-    XCTAssertTrue(app.buttons["Delete"].waitForHittable(timeout: 5))
+    XCTAssertTrue(app.buttons["Delete"].waitForHittable())
     app.buttons["Delete"].tap()
     XCTAssertTrue(guide.waitForNonExistence(timeout: 10))
 
     let written = note.label
     note.tapPastItsWords()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-    app.stepField("roadmap-note-field").typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: written.count + 5))
+    let field = app.stepField("roadmap-note-field")
+    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: written.count + 5))
+    // On a slow Mac a tap overtakes the keys typed before it.
+    XCTAssertTrue(field.waitForValue("", timeout: 30))
     app.buttons["roadmap-edit-save"].tap()
-    XCTAssertTrue(app.buttons["Delete Note"].waitForHittable(timeout: 5))
-    app.dismissPopover()
+    XCTAssertTrue(app.buttons["Delete Note"].waitForHittable())
+    app.cancelConfirmation()
     XCTAssertTrue(app.buttons["Delete Note"].waitForNonExistence(timeout: 5) && note.waitForLabel(written))
 
     note.press(forDuration: 1)
-    XCTAssertTrue(app.buttons["Delete"].waitForHittable(timeout: 5) && !app.buttons["Rename"].exists)
+    XCTAssertTrue(app.buttons["Delete"].waitForHittable() && !app.buttons["Rename"].exists)
     app.buttons["Delete"].tap()
     XCTAssertTrue(app.staticTexts["Delete this note?"].waitForExistence(timeout: 5))
     app.buttons["Delete Note"].tap()
@@ -183,10 +186,10 @@ import XCTest
 
     cancel.tap()
     XCTAssertTrue(app.staticTexts["Discard Changes?"].waitForExistence(timeout: 5) && discard.exists)
-    app.dismissPopover()
+    app.cancelConfirmation()
     XCTAssertTrue(discard.waitForNonExistence(timeout: 5) && cancel.exists)
     app.buttons["roadmap-step-back"].tap()
-    XCTAssertTrue(discard.waitForHittable(timeout: 5))
+    XCTAssertTrue(discard.waitForHittable())
     discard.tap()
     XCTAssertTrue(app.roadmapGroup("upNext").waitForExistence(timeout: 10))
     page(of: "Read the wind", in: app)
@@ -217,7 +220,7 @@ import XCTest
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
     text.typeText(" Then name them.")
     cancel.tap()
-    XCTAssertTrue(discard.waitForHittable(timeout: 5))
+    XCTAssertTrue(discard.waitForHittable())
     discard.tap()
     XCTAssertTrue(cancel.waitForNonExistence(timeout: 10) && discard.waitForNonExistence(timeout: 5))
     XCTAssertEqual(text.words, written)
@@ -252,7 +255,7 @@ import XCTest
     XCTAssertTrue(held.waitForExistence(timeout: 5))
 
     held.swipeLeft()
-    XCTAssertTrue(app.buttons["Delete"].waitForHittable(timeout: 5))
+    XCTAssertTrue(app.buttons["Delete"].waitForHittable())
     app.buttons["Delete"].tap()
     XCTAssertTrue(held.waitForNonExistence(timeout: 5))
     let line = app.stepField("roadmap-new-link")
@@ -268,7 +271,7 @@ import XCTest
 
     app.openStepDetails()
     app.stepPlace("links").tap()
-    XCTAssertTrue(line.waitForHittable(timeout: 5))
+    XCTAssertTrue(line.waitForHittable())
     line.tap()
     app.typeText("harbour")
     app.leaveStepList("Links")
@@ -310,7 +313,8 @@ import XCTest
   }
 
   func closeFind(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-    let close = app.buttons.matching(NSPredicate(format: "label ==[c] %@", "close")).firstMatch
+    // The system's own button: a cross called Close since iOS 26, and the word Cancel before it.
+    let close = app.buttons.matching(NSPredicate(format: "label ==[c] %@ OR label == %@", "close", "Cancel")).firstMatch
     XCTAssertTrue(close.waitForExistence(timeout: 5), file: file, line: line)
     close.tap()
     XCTAssertTrue(app.searchFields.firstMatch.waitForNonExistence(timeout: 5) && app.buttons["roadmap-new-step"].waitForExistence(timeout: 5),
@@ -439,9 +443,9 @@ import XCTest
     app.buttons["roadmap-find-new-step"].tap()
     XCTAssertTrue(app.stepField("roadmap-new-step-name").waitForValue("reef"))
     app.stepField("roadmap-new-step-line").tap()
-    XCTAssertTrue(app.stepPlace("kind").waitForHittable(timeout: 5))
+    XCTAssertTrue(app.stepPlace("kind").waitForHittable())
     app.stepPlace("kind").tap()
-    XCTAssertTrue(app.buttons["roadmap-edit-kinds"].waitForHittable(timeout: 5))
+    XCTAssertTrue(app.buttons["roadmap-edit-kinds"].waitForHittable())
     app.buttons["roadmap-edit-kinds"].tap()
     XCTAssertTrue(app.buttons["roadmap-kinds-add"].waitForExistence(timeout: 10))
 
@@ -458,14 +462,15 @@ import XCTest
     app.buttons["roadmap-kinds-add"].tap()
     XCTAssertTrue(app.navigationBars["Brick"].waitForExistence(timeout: 5))
     app.navigationBars["Brick"].buttons.element(boundBy: 0).tap()
-    // In edit mode a row says its delete control first: *Remove, Brick, 0*.
+    // In edit mode a row says its delete control first since iOS 26: *Remove, Brick, 0*.
     let brick = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-kinds-row", "Brick")).firstMatch
     XCTAssertTrue(brick.waitForExistence(timeout: 5))
     app.buttons["roadmap-kinds-edit"].tap()
-    XCTAssertTrue(app.staticTexts["A kind that steps wear can’t be removed."].waitForExistence(timeout: 5) && brick.waitForLabel("Remove, Brick, 0"))
+    XCTAssertTrue(app.staticTexts["A kind that steps wear can’t be removed."].waitForExistence(timeout: 5))
+    if #available(iOS 26.0, *) { XCTAssertTrue(brick.waitForLabel("Remove, Brick, 0")) }
     let build = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-kinds-row", "Build")).firstMatch
     XCTAssertEqual(build.label, "Build, Things you make, 3")
-    brick.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
+    brick.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)).tap()
     let remove = app.buttons["Delete"]
     XCTAssertTrue(remove.waitForExistence(timeout: 5))
     remove.tap()
@@ -499,7 +504,7 @@ import XCTest
 
   // The canvas once it says so much of the roadmap is done.
   func graph(saying progress: String, in app: XCUIApplication) -> XCUIElement {
-    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND value == %@", "roadmap-graph", progress)).firstMatch
+    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND value == %@", "roadmap-graph", progress)).first
   }
 
   // A point of the screen so many points right of and under that centre.
@@ -672,7 +677,7 @@ import XCTest
     XCTAssertTrue(app.roadmapGroup("locked").waitForExistence(timeout: 30))
     app.openRoadmapDetails("Learn to sail", page: "activity")
     XCTAssertTrue(app.navigationBars["Activity"].waitForExistence(timeout: 10))
-    let folded = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-activity-added", "Added 8 steps, ")).firstMatch
+    let folded = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-activity-added", "Added 8 steps, ")).first
     XCTAssertTrue(activityRow("Completed Rig the boat, ", in: app).waitForExistence(timeout: 10))
     XCTAssertTrue(activityRow("Completed Name the boat parts, ", in: app).exists && activityRow("Completed Choose a sailing course, ", in: app).exists)
     XCTAssertTrue(folded.exists && !activityRow("Added Sail solo, ", in: app).exists)
@@ -682,7 +687,7 @@ import XCTest
     activityRow("Completed Rig the boat, ", in: app).tap()
     XCTAssertTrue(app.roadmapStepPage("Rig the boat"))
     app.buttons["roadmap-step-more"].tap()
-    XCTAssertTrue(app.buttons["roadmap-step-history"].waitForHittable(timeout: 5))
+    XCTAssertTrue(app.buttons["roadmap-step-history"].waitForHittable())
     app.buttons["roadmap-step-history"].tap()
     XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
     XCTAssertTrue(activityRow("Completed, ", in: app, history: true).waitForExistence(timeout: 10))

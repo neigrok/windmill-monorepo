@@ -7,15 +7,17 @@ import { registry } from '../../../src/products/journal/registry.js';
 import { environment, leading, until } from '../../platform/sync/fakes.js';
 import { signIn } from '../../platform/sync/signIn.js';
 import { JournalProduct } from '../../../../packages/api-contract/sync/reference/journal/product.js';
+import { Refusal } from '../../../../packages/api-contract/sync/reference/server/admit.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 
 const day = '2026-09-27';
 
-// The web's engine over the reference server, which holds the accounts A and B.
+// The web's engine over the reference server, which holds the accounts A and B; `product` judges what it admits.
 async function setup() {
   const env = environment();
+  const product = new JournalProduct();
   env.timers.time = Date.parse(`${day}T12:00:00Z`);
   let state = ServerState.empty({ epoch: 'ep-1', accounts: { A: {}, B: {} } });
   env.options.registry = registry;
@@ -24,7 +26,7 @@ async function setup() {
     let response;
     if (endpoint === 'hello') response = hello({ state, registry, account: env.transport.account, serverTime: at });
     else {
-      const result = (endpoint === 'push' ? push : pull)({ state, registry, product: new JournalProduct(),
+      const result = (endpoint === 'push' ? push : pull)({ state, registry, product,
         account: env.transport.account, request, serverNow: at });
       state = result.state; response = result.response;
     }
@@ -34,7 +36,7 @@ async function setup() {
   engine.observe(SCOPE);
   await engine.start();
   await leading(engine);
-  return { env, engine };
+  return { env, engine, product };
 }
 
 async function converge(engine) {
@@ -204,6 +206,24 @@ test('a page the server refused stands on the screen through a reload, and a cor
   reopened.close();
 });
 
+test('a sign-out counts a page the server refused, and a Discard that did not count it is asked again', async () => {
+  const { engine, env } = await setup();
+  env.transport.account = 'A'; await signIn(engine, 'A'); await converge(engine);
+  await type(engine, { body: 'a'.repeat(100_000) }); await converge(engine);
+  engine.setOnline(false); await engine.finishSignOut({ choice: 'discard' });
+  await signIn(engine, 'A');
+  await type(engine, { body: 'b'.repeat(40_000) });
+  engine.setOnline(true); await converge(engine);
+
+  const uncounted = await engine.finishSignOut({ choice: 'discard', counted: [] });
+  const [notice] = engine.observe(SCOPE).getSnapshot().notices;
+  assert.deepEqual(uncounted, { complete: false, unsent: 1, ready: 0, sent: 0, counted: [notice.id], refused: 1 });
+
+  const counted = await engine.finishSignOut({ choice: 'discard', counted: uncounted.counted });
+  assert.deepEqual({ complete: counted.complete, state: engine.device.activeReplica.meta.state }, { complete: true, state: 'anon' });
+  engine.close();
+});
+
 // Three saves of a page near its bound: the account refuses the first, and the second, typed over it, still stands in the device's
 // page as the person types the third. The refused words are in that page then, and the account has none of them.
 test('words of a refused save go with the next one, though a save typed over them still draws them as it is typed', async () => {
@@ -244,6 +264,45 @@ test('words of a refused save go with the next one, though a save typed over the
   assert.deepEqual({ waiting, speaking: speaking(engine), account: accountsPage(engine).body.replace(/a{9,}/, 'a…').replace(/c{9,}/, 'c…') },
     { waiting: 1, speaking: [], account: 'Third. Second. c… a… Refused.' });
   for (const each of [engine, elsewhere]) each.close();
+});
+
+// The person typed on while the first save was on its way, so the second, typed over it, draws the words the account refused.
+test('a save that writes none of the words it shows leaves the refused one speaking, and the words typed next carry them all', async () => {
+  const { engine, env, product } = await setup();
+  env.transport.account = 'A'; await signIn(engine, 'A'); await converge(engine);
+  product.check = () => { delete product.check; throw new Refusal('too-large'); };
+  const first = await type(engine, { body: 'Morning.' }); await converge(engine);
+  engine.setOnline(false);
+  await savePage(engine, { ...emptyPage(day), document: new PageDocument({ body: 'Morning. Evening.' }), typedOver: first });
+
+  await type(engine, {});
+  const asItStood = speaking(engine);
+  const typedOver = await type(engine, { mood: 4 });
+  const answered = speaking(engine);
+  engine.setOnline(true); await converge(engine);
+  assert.deepEqual({ asItStood, answered, shown: opened(engine).document.fields(), account: accountsPage(engine).body }, {
+    asItStood: ['too-large'], answered: ['too-large'],
+    shown: { body: 'Evening.\n\nMorning.', mood: 4, energy: null, source: 'typed' }, account: 'Evening.' });
+
+  await savePage(engine, { ...opened(engine), document: new PageDocument({ body: 'Morning. Evening. Night.', mood: 4 }), typedOver });
+  await converge(engine);
+  assert.deepEqual({ speaking: speaking(engine), account: accountsPage(engine) },
+    { speaking: [], account: { body: 'Morning. Evening. Night.', mood: 4, energy: null, source: 'typed' } });
+  engine.close();
+});
+
+test('taking a refused save\'s words away takes its notice back, though the page left is the device\'s own', async () => {
+  const { engine, env, product } = await setup();
+  env.transport.account = 'A'; await signIn(engine, 'A'); await converge(engine);
+  await type(engine, { body: 'Morning.' }); await converge(engine);
+  product.check = () => { delete product.check; throw new Refusal('too-large'); };
+  await type(engine, { body: 'Morning. Evening.' }); await converge(engine);
+  const shown = { speaking: speaking(engine), body: opened(engine).document.body };
+
+  await type(engine, { body: 'Morning.' });
+  assert.deepEqual({ shown, speaking: speaking(engine), left: opened(engine).document.body },
+    { shown: { speaking: ['too-large'], body: 'Morning. Evening.' }, speaking: [], left: 'Morning.' });
+  engine.close();
 });
 
 test('a page past its bound reaches no store and leaves the day\'s earlier save', async () => {

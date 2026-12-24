@@ -26,8 +26,9 @@ public struct ChatDraft: Equatable, Sendable {
     return TextSpec.isBlank(after) ? first : "\(first) \(after)"
   }
 
-  func adding(_ after: ChatDraft) -> ChatDraft {
-    ChatDraft(step: step, text: Self.joined(text, after.text), picture: picture ?? after.picture)
+  // The draft with another of its chat, a second photo let go: a chat's field holds one.
+  func adding(_ other: ChatDraft) -> ChatDraft {
+    ChatDraft(step: step, text: RoadmapEntry.joinedWords(text, other.text), picture: picture ?? other.picture)
   }
 
   // Whether the step the chat is about has gone from a roadmap that stands. The device tells it once it has read what became

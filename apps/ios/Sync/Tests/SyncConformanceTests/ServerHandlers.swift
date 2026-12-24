@@ -16,18 +16,6 @@ enum ServerHandlers {
   static let files: [String: @Sendable (JSON) throws -> JSON] = [
     "identity/table.json": { try identityTable($0) },
     "machine/scope.json": { try scopeMachine($0) },
-    "text/tokens.json": { input in ["tokens": .array(TextMerge.tokens(try input.member("text").asString()).map(JSON.string))] },
-    "text/script.json": { input in
-      let script = TextMerge.script(
-        TextMerge.tokens(try input.member("a").asString()), TextMerge.tokens(try input.member("b").asString()))
-      return ["script": .array(script.map { [.string($0.0.rawValue), .string($0.1)] })]
-    },
-    "text/diff3.json": { input in
-      let merged = TextMerge.diff3(
-        base: try input.member("base").asString(), head: try input.member("head").asString(),
-        mine: try input.member("mine").asString(), workCells: Constants.mergeWorkCells)
-      return ["text": .string(merged.text), "conflict": .bool(merged.conflict)]
-    },
     "text/merge.json": { try textMerge($0) },
     "envelope/bodies.json": { input in
       let body = try input.member("body").asString()
@@ -41,16 +29,8 @@ enum ServerHandlers {
     },
     "admit/requests.json": { try requests($0) },
     "journal/admit.json": { try admit($0, registry: journal, rules: JournalServerRules()) },
-    "journal/revisions.json": { input in
-      let rows = try input.member("revisions").asArray().map { row in
-        Revision(key: RecordKey("page", RecordID(try row.member("day").asString())), field: "body",
-          rev: try row.member("rev").asInteger(), text: String(repeating: "x", count: Int(try row.member("bytes").asInteger())),
-          metadata: ["archivedAt": try row.member("archivedAt")])
-      }
-      let days = try Set(input.member("days").asArray().map { RecordID(try $0.asString()) })
-      let emptied = try Set(input.member("emptied").asArray().map { RecordID(try $0.asString()) })
-      return ["kept": .array(JournalServerRules.prune(rows, days: days, emptied: emptied, serverNow: try input.member("serverNow").asInteger()).map { JSON($0.rev) })]
-    },
+    "journal/hello.json": { try hello($0, registry: journal, rules: JournalServerRules()) },
+    "journal/revisions.json": { try journalRevisions($0) },
     "gym/admit.json": { try admit($0, registry: gym, rules: GymServerRules()) },
     "roadmap/admit.json": { try admit($0, registry: roadmap, rules: RoadmapServerRules()) },
     "push/serve.json": { try push($0) },
@@ -60,10 +40,7 @@ enum ServerHandlers {
       let server = try makeServer(input)
       return ["frame": server.deathFrame(of: try ScopeRef(json: input.member("scope")), for: try account(input)) ?? .null]
     },
-    "pull/hello.json": { input in
-      var server = try makeServer(input)
-      return ["response": server.hello(credential: try credential(input), at: try input.member("serverTime").asInteger()).json]
-    },
+    "pull/hello.json": { try hello($0) },
   ]
 
   // Server-internal admission rules added after 2026-12-17 (corpus/README.md), which the Rust library and the JS reference
@@ -79,16 +56,29 @@ enum ServerHandlers {
       return (file, run)
     })
 
-  // The server over the vector's state and limits: the composition its `composition` names, with each product's rules,
-  // or else the probe's at its `version`.
-  static func makeServer(_ input: JSON) throws -> ModelServer {
-    let state = try ServerState(json: input.member("state"))
-    let limits = try ServerLimits(json: input["limits"])
-    if let name = try input["composition"]?.asString() {
-      let composition = try Corpus.composition(name)
-      return ModelServer(registry: composition, rules: ComposedServerRules.windmill(registry: composition), state: state, limits: limits)
+  static func makeServer(_ input: JSON, registry: Registry = probe, rules: any ServerRules = ProbeServerRules()) throws -> ModelServer {
+    ModelServer(
+      registry: registry, rules: rules, state: try ServerState(json: input.member("state")), limits: try ServerLimits(json: input["limits"]))
+  }
+
+  static func hello(_ input: JSON, registry: Registry = probe, rules: any ServerRules = ProbeServerRules()) throws -> JSON {
+    var server = try makeServer(input, registry: registry, rules: rules)
+    return ["response": server.hello(credential: try credential(input), at: try input.member("serverTime").asInteger()).json]
+  }
+
+  // `{revisions: [{day, rev, bytes, archivedAt}, …], replaced: [day, …], serverNow}`: the revs journal keeps, ascending.
+  static func journalRevisions(_ input: JSON) throws -> JSON {
+    let held = try input.member("revisions").asArray().map { row in
+      let text = String(repeating: "x", count: Int(try row.member("bytes").asInteger()))
+      return Revision(
+        key: RecordKey("page", RecordID(try row.member("day").asString())), field: "body", rev: try row.member("rev").asInteger(),
+        text: text, archivedAt: try row.member("archivedAt").asInteger())
     }
-    return ModelServer(registry: try probe.composed(atVersionOf: input), rules: ProbeServerRules(), state: state, limits: limits)
+    let replacedDays = try input.member("replaced").asArray().map { RecordID(try $0.asString()) }
+    let replaced = replacedDays.map { day in Revision(key: RecordKey("page", day), field: "body", rev: 0, text: "", archivedAt: 0) }
+
+    let kept = JournalServerRules().revisionsKept.kept(of: held, replaced: replaced, serverNow: try input.member("serverNow").asInteger())
+    return ["kept": .array(kept.map(\.rev).sorted().map { JSON($0) })]
   }
 
   static func account(_ input: JSON) throws -> String? {
@@ -154,14 +144,13 @@ enum ServerHandlers {
 
   static func textMerge(_ input: JSON) throws -> JSON {
     let stored = TextHead(try TextState(json: input.member("stored")))
-    let base = try TextBase(json: input.member("base"))
-    let mine = try input.member("mine").asString()
+    let write = TextWrite(text: try input.member("mine").asString(), base: try TextBase(json: input.member("base")))
     let revisions = try input.member("revisions").asArray().map { (try $0.member("rev").asInteger(), try $0.member("text").asString()) }
     do throws(Refusal) {
-      let merged = try TextMerge.merge(head: stored, base: base, mine: mine, workCells: Constants.mergeWorkCells) { rev in
-        revisions.first { $0.0 == rev }?.1
-      }
-      return ["text": .string(merged.text), "conflict": .bool(merged.conflict), "merged": .bool(merged.merged), "baseText": .string(merged.baseText)]
+      let merged = try stored.merging(write) { rev in revisions.first { $0.0 == rev }?.1 }
+      return [
+        "text": .string(merged.text), "conflict": .bool(merged.conflict), "merged": .bool(merged.merged), "baseText": .string(merged.baseText),
+      ]
     } catch let refusal {
       return ["refuse": refusal.code.json]
     }
@@ -370,5 +359,5 @@ struct EffectPlanRules: ServerRules {
     return delta
   }
 
-  func keptRevisions(_ revisions: [Revision]) -> [Revision] { probe.keptRevisions(revisions) }
+  var revisionsKept: RevisionsKept { probe.revisionsKept }
 }

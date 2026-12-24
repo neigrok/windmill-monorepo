@@ -14,7 +14,7 @@ struct TrainingTests {
   static let exerciseID = ID<Exercise>(RecordID("custom01"))
 
   static func phone(holdRemovals: Bool = true) -> Harness {
-    Harness(holdRemovals: holdRemovals, registry: SyncSchema.registry, start: Instant(ms: now), rules: GymServerRules())
+    Harness(holdRemovals: holdRemovals, registry: Gym.registry, start: Instant(ms: now), rules: GymServerRules())
   }
 
   static func exercise(_ h: Harness) throws {
@@ -331,7 +331,7 @@ struct TrainingTests {
     try Self.exercise(a)
     var finishes = PhoneFinishes()
     let told = {
-      let read = try b.runner.read(Session.scope) { (try TrainingLog($0), try $0.queuedFinishes(), try $0.removedFinishes()) }
+      let read = try b.runner.read(Session.scope) { (try TrainingLog($0), try $0.queuedFinishes(), try $0.removedFinishes(among: $0.queuedFinishes())) }
       let notices = try b.notices(GymRefusal.self)
       finishes.follow(read.0, queued: read.1, removed: read.2, notices: notices)
       return notices.filter { !$0.notice.isDismissed && !finishes.answers($0, in: read.0) }.compactMap(\.subject?.id.description)
@@ -560,13 +560,13 @@ struct TrainingTests {
   @Test func entitiesAgreeWithRegistryAndSerialNeverEntersClientWrites() throws {
     let sample = TrainingSet(id: ID(RecordID("set00001")), sessionId: Self.sessionID, exerciseId: Self.exerciseID,
                              weightKg: 80, reps: 5, completedAt: Instant(ms: Self.now), setNumber: 9)
-    try RegistryCheck.entity(TrainingSet.self, sample: sample, book: GymRules.book, registry: SyncSchema.registry)
+    try RegistryCheck.entity(TrainingSet.self, sample: sample, book: GymRules.book, registry: Gym.registry)
     #expect(sample.fields["setNumber"] == nil)
-    try RegistryCheck.entity(Session.self, registry: SyncSchema.registry)
-    try RegistryCheck.command(StartSessionCommand.self, book: GymRules.book, registry: SyncSchema.registry)
-    try RegistryCheck.command(FinishSessionCommand.self, book: GymRules.book, registry: SyncSchema.registry)
-    try RegistryCheck.command(ImportSessionCommand.self, book: GymRules.book, registry: SyncSchema.registry)
-    try RegistryCheck.command(CorrectSessionCommand.self, book: GymRules.book, registry: SyncSchema.registry)
+    try RegistryCheck.entity(Session.self, registry: Gym.registry)
+    try RegistryCheck.command(StartSessionCommand.self, book: GymRules.book, registry: Gym.registry)
+    try RegistryCheck.command(FinishSessionCommand.self, book: GymRules.book, registry: Gym.registry)
+    try RegistryCheck.command(ImportSessionCommand.self, book: GymRules.book, registry: Gym.registry)
+    try RegistryCheck.command(CorrectSessionCommand.self, book: GymRules.book, registry: Gym.registry)
   }
 
   @Test(arguments: try Contract.vectors("gym/domain/training-actions.json"))

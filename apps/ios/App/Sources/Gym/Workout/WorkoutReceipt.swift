@@ -4,6 +4,7 @@ import Observation
 import DomainKit
 import GymDomain
 import SyncCore
+import SyncSchema
 
 @Observable nonisolated final class WorkoutReceiptData {
   let session: Session
@@ -15,8 +16,6 @@ import SyncCore
   let changes: PlanChanges
   let routine: String
   var review: WorkoutReview?
-  var reviewFailed = false
-  var readingReview = false
   // The switch, off until the lifter turns it on; Done saves only while it is on.
   var savesPlan = false
   // The routine moved after the card was drawn, so the switch gives way to its sentence.
@@ -89,21 +88,16 @@ import SyncCore
     let notStarted = SpokenText(String(localized: "Not started", comment: "The finish receipt: a planned movement with no set logged"))
     return begun + unbegun.map { line($0, [notStarted]) } + removed.map { line($0, []) }
   }
-  // The server reviews the workout it holds, so the review is read once the log has answered its finish, the last sets
-  // landed before it.
-  @MainActor func loadReview(_ gym: GymModel) async {
-    guard !gym.isAnonymous, !gym.queuedFinishes.contains(session.id), !readingReview, review == nil else { return }
-    readingReview = true; reviewFailed = false; defer { readingReview = false }
+  // The account's workout against the log on this phone, read once the whole log is here: a part of it could call a lift a
+  // record that is none.
+  @MainActor func readReview(_ gym: GymModel) {
+    guard review == nil, !gym.isAnonymous, gym.historyKnown else { return }
     do {
-      let data = try await gym.rest.request("/v1/gym/sessions/\(session.id.record)/review")
-      try Task.checkCancellation()
-      review = try JSONDecoder().decode(WorkoutReview.self, from: data)
-    } catch is CancellationError { return }
-    catch {
-      if Task.isCancelled { return }
-      reviewFailed = true
-      if !(error is GymRESTFailure), !(error is URLError), !(error is AppFailure) { gym.telemetry.failure("gym_read", kind: "decode") }
-    }
+      let stated = CoachDocuments.stated(try gym.runner.read(Gym.scope) { try TrainingHistory($0).review(session.id) })
+      guard !stated.isNull else { return }
+      review = try JSONDecoder().decode(WorkoutReview.self, from: Data(stated.jcs))
+    } catch is DecodingError { gym.telemetry.failure("gym_read", kind: "decode") }
+    catch { gym.report("gym_read", error) }
   }
 }
 
@@ -199,8 +193,8 @@ nonisolated struct WorkoutReview: Decodable, Sendable {
   }
 }
 
-// The finish receipt (W.13), all of it one list: the outcome over the workout in one line, the record it set once the log
-// has reviewed it, then a line per movement, the routine's switch ending them. Coach stands beside Done. A workout is
+// The finish receipt (W.13), all of it one list: the outcome over the workout in one line, the record it set once the
+// whole log is on this phone, then a line per movement, the routine's switch ending them. Coach stands beside Done. A workout is
 // discarded from its page or the log.
 struct WorkoutReceipt: View {
   let gym: GymModel
@@ -232,15 +226,6 @@ struct WorkoutReceipt: View {
           }
           routine
         }
-        if receipt.reviewFailed {
-          Section {
-            RoomTransient(message: String(localized: "The log didn’t answer. The workout is saved."), room: .gym, actionTitle: String(localized: "Try again"),
-                          actionIdentifier: "workout-review-retry") {
-              gym.telemetry.event("gym_action", properties: ["screen": "receipt", "action": "retry"])
-              Task { await receipt.loadReview(gym) }
-            }
-          }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
-        }
       }.listRowBackground(GymPalette.card)
     }.listSectionSpacing(RoomSpace.panel).contentMargins(.top, RoomSpace.minimumTarget, for: .scrollContent)
       .disabled(gym.accountTransition)
@@ -248,7 +233,7 @@ struct WorkoutReceipt: View {
       .reachBand(onSurface: true) { band }
       .presentationDetents([.large]).presentationDragIndicator(.hidden)
       .onAppear { gym.telemetry.event("gym_screen_viewed", properties: ["screen": "receipt"]) }
-      .task(id: gym.queuedFinishes.contains(receipt.session.id)) { await receipt.loadReview(gym) }
+      .onChange(of: gym.historyKnown, initial: true) { receipt.readReview(gym) }
   }
 
   var head: some View {
@@ -303,7 +288,7 @@ struct WorkoutReceipt: View {
         }
           .buttonStyle(RoomSecondaryStyle(room: .gym)).controlSize(.large).buttonBorderShape(.capsule)
           .accessibilityIdentifier("workout-share-coach")
-          .accessibilityHint(gym.sharingNeedsSignIn ? "Sign in to continue" : gym.coachUnavailable ? "Coach is unavailable" : "Opens Coach to review this workout")
+          .accessibilityHint(gym.coachNeedsSignIn ? "Sign in to continue" : gym.coachUnavailable ? "Coach is unavailable" : "Opens Coach to review this workout")
           .disabled(gym.coachUnavailable)
         Button {
           gym.telemetry.event("first_run_choice", properties: ["screen": "workout", "action": "close"])

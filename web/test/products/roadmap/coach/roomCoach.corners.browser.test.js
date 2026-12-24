@@ -171,6 +171,25 @@ test('the log is busy while a turn runs and still once it ends; one control choo
   });
 });
 
+test('a turn whose replies run out in reads says under its question that Coach couldn\'t finish, and the open field asks again', async (t) => {
+  const page = await room.ownersRoom(t);
+  await page.locator('[data-room-action="coach"]').click();
+  const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
+  await panel.waitFor();
+  await play(page, ...Array.from({ length: 11 }, () => ({ calls: [{ name: 'list_trees', input: {} }] })));
+  await ask(page, 'Is my plan sound?');
+  await panel.locator('.st-coach-line', { hasText: 'Coach couldn’t finish.' }).waitFor();
+  await settled(page);
+  const ranOut = { log: await log(page), notices: await panel.locator('.st-coach-notice').count(), field: await panel.locator('.st-coach-input').isEnabled() };
+
+  await play(page, { text: 'It is.' });
+  await ask(page, 'Is my plan sound?');
+  await answered(page, 'It is.');
+  assert.deepEqual({ ranOut, failures: page.failures }, {
+    ranOut: { log: ['Is my plan sound?', 'Coach couldn’t finish. Ask again. | Read Learn to sail · 8 steps · your progress'], notices: 0, field: true }, failures: [],
+  });
+});
+
 test('the Enter that commits an input method\'s composition asks nothing, in the shape WebKit gives it, and the next Enter asks', async (t) => {
   const page = await room.ownersRoom(t);
   await page.locator('[data-room-action="coach"]').click();
@@ -464,7 +483,7 @@ test('a reader\'s Coach about a step offers no question that asks for a change, 
   await panel.waitFor();
   const scope = await panel.locator('.st-coach-scope').innerText();
   const questions = await panel.locator('.st-coach-suggestion').allInnerTexts();
-  // Each round waits to be answered: the line is the turn's own before its first call, then the last call's it began.
+  // Each round waits to be answered: the line is the last call's the turn began, its read of the roadmap first.
   const lines = [];
   const heldAfter = async (ability) => {
     await page.waitForFunction((calling) => typeof window.aiResume === 'function' && window.pageCoach().getSnapshot().calling === calling, ability);
@@ -478,7 +497,7 @@ test('a reader\'s Coach about a step offers no question that asks for a change, 
   await play(page, { calls: [{ name: 'find_nodes', input: { treeId: TREE, query: 'wind' } }], pause: true }, { calls: [{ name: 'get_diagnostics', input: { treeId: TREE } }], pause: true },
     { chunks: ['An ', 'answer.'], pause: true });
   await ask(page, 'a question');
-  await heldAfter(null);
+  await heldAfter('get_tree');
   await heldAfter('find_nodes');
   await heldAfter('get_diagnostics');
   await answered(page, 'An answer.');

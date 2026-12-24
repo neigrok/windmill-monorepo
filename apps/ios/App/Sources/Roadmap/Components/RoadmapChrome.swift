@@ -114,7 +114,7 @@ struct RefusedHere: ViewModifier {
 }
 
 // A sheet's close (Roadmap · iOS 12.10): the system's close button on iOS 26, and before it the sheet's word, Done, or
-// Close on Coach's review.
+// Close on Coach's review and on Kinds, where Done is what Edit turns into.
 struct SheetClose: View {
   let word: LocalizedStringResource
   let action: () -> Void

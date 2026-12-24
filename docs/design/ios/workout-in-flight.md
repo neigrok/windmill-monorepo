@@ -3,7 +3,8 @@
 Status: ✅ Ready for dev — owner approved 2026-10-30. Every board below is built. Boards are on
 the Gym file's iOS page: 03.20–03.32 in [03 · Workout](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1114-1513)
 with the wave's READ ME (`1717:15737`), 04.6 and 04.7 in [04 · Outside the app](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1115-1576)
-and 08.54, 08.56P and 08.57 in [08 · Coach](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1117-1703).
+and 08.56P and 08.57 in [08 · Coach](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1117-1703); Coach over the
+workout is W.12 (it took the place of 08.54).
 Every board is drawn Dark and Daylight. Build tasks: `iosgym_tasks/60`–`69`. The rack's load, the sign key
 and the ledger's open rows follow Direction A (🚀 In production): 03.23A `1940:16624` / `1940:16714`, 03.30 `1940:16984` / `1940:17074`, 03.34a–c
 `1940:17164` / `1940:17254` / `1940:17344`, with their [note](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1942-17441)
@@ -26,13 +27,13 @@ Press two (16 × 8, the last at 18:32:33): workout clock 32:10, since last set 1
 (03.30) and adds Face Pull (cable, 2 × 15 · 15). The workout finishes at 18:58: 56 minutes, 15 sets
 (4 + 3 + 3 + 3 + 2), volume 2,000 + 768 + 260 + 1,500 + 450 = 4,978 kg (bodyweight counts only the
 added load). Boards that need another state say so in their caption: 03.28 (a fourth bench set),
-03.31 (swapping Pull-up), the Coach scene at 18:34 before any edit (08.54, 08.56P, 08.57) and the Live Activity
+03.31 (swapping Pull-up), the Coach scene at 18:34 before any edit (W.12, 08.56P, 08.57) and the Live Activity
 between squat sets (04.6, 04.7).
 
 ## The live workout
 
 - **Toolbar.** Leading: one glass group (`ToolbarItemGroup`) holding *This workout*
-  (`list.bullet.clipboard`, 03.4) and *Coach* (`bubble.left.and.bubble.right`, 08.54). Trailing:
+  (`list.bullet.clipboard`, 03.4) and *Coach* (`bubble.left.and.bubble.right`, W.12). Trailing:
   *Finish*.
 - **The workout's name is its menu** (W.11 `2392:17965`, open `2382:17503`): *Hide Workout* and, in system red,
   *Discard Workout*, the two ways to leave a workout without finishing it. Hide keeps it running, its return in the tab
@@ -122,8 +123,8 @@ One `.large` sheet over the workout (W.13 `2369:17201`), all of it one list:
 
 - **The head.** *Well done.*, or *Ended early.* below four sets, over the workout in one line: *56 min · 15 sets ·
   4,978 kg*, a fact only while it is known. The phone's first signed-out receipt adds *Only on this phone · Keep it* under it.
-- **The record**, once the log has reviewed the workout and only when it set one: the medal, *Pull-up 12.5 × 8* and
-  *Past 10 from 15 Oct*, in `gym/record`. Nothing holds its place while the review is read.
+- **The record**, reviewed on the phone against the account's whole log and only when it set one: the medal, *Pull-up 12.5 × 8* and
+  *Past 10 from 15 Oct*, in `gym/record`. Nothing holds its place while the log is still arriving.
 - **The movements**, a line each in the order they were logged, then the ones planned and never begun, *Not started*,
   then the ones taken out of the plan, *Removed*. The reading trails the name: *4 × 5 · 100*, or set by set where the
   sets differ, *12.5 × 8 › 10 × 8*; it goes under the name where the two do not fit a line. Under the name, in the
@@ -144,12 +145,17 @@ One `.large` sheet over the workout (W.13 `2369:17201`), all of it one list:
 
 ## Coach during a workout
 
-- **The door.** *Coach* in the toolbar group opens Coach as a sheet over the workout cover, `.medium`
-  and `.large` (08.54). Deliberate entry is a fresh chat; History is one tap. Close returns to the
-  rack exactly as it was. The open workout is part of what Coach reads.
+- **The door.** *Coach* in the toolbar group opens Coach over the whole screen, pushed on the workout's own
+  stack (W.12 `2369:17115`, Daylight `2392:18177`). Deliberate entry is a fresh chat; History is one tap. Back, or a
+  swipe from the edge, returns to the rack exactly as it was. The open workout is part of what Coach reads.
+- **The title** is the set that waits on the movement the rack stands on, *Set 3 · 16 × 8*, over the time since the last
+  set and the rest target, *1:37 / 2:00*. No target leaves the clock alone, no set yet leaves the first line alone, and a
+  workout with no movement reads *Coach*. At the target the clock turns `gym/accent` and the one light impact plays, as on
+  the rack.
+- **The doors out of Coach**, *You*, Windmill One, *Keep* and a routine, go back first, then hide the workout.
 - **Two kinds of change**, both proposals the lifter applies on the card:
   - *This workout*, under `list.bullet.clipboard`, *N suggested changes · now* (08.56P). Apply rewrites
-    this workout's plan and is the sheet's one prominent button. It may change movements with nothing
+    this workout's plan and is the page's one prominent button. It may change movements with nothing
     logged and add movements, never a logged movement.
   - *{Routine}*, *N suggested changes · next time* while a workout is open (08.56P). It applies
     mid-workout: Apply, drawn `.glass`, changes the routine and never the running workout.

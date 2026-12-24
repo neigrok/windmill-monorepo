@@ -45,17 +45,15 @@ public struct ModelServer: Sendable {
 
   // MARK: - Hello
 
-  // §9.2: `holdsRecords` and `holdings` are present iff the hello is served as an account. From the composed version that
-  // names it (§2.4 Product rails), every 200 names the composition the registry composes.
+  // §9.2: `holdsRecords` and `holdings` are present iff the hello is served as an account.
   public mutating func hello(credential: Credential, at wall: Int64) -> Reply {
     let serverNow = physNow(wall: wall)
     guard !credential.fails else { return failure(401, "unauthenticated", as: nil, at: serverNow) }
     let account = credential.account
     var body: JSON.Object = [
       "serverTime": JSON(serverNow), "epoch": .string(state.epoch), "as": Self.served(account),
-      "schema": JSON(registry.version), "minSchema": JSON(registry.minVersion),
+      "schema": JSON(registry.version), "minSchema": JSON(registry.minVersion), "registry": .string(registry.name),
     ]
-    if registry.helloNamesComposition { body["composition"] = .string(registry.name) }
     body["holdsRecords"] = account.map { feed.holdsRecords($0, in: state) }
     body["holdings"] = account.map { feed.holdings($0, in: state) }
     return Reply(status: 200, body: .object(body))
@@ -132,7 +130,7 @@ public struct ModelServer: Sendable {
       guard let stored = state.results[replica]?[n], stored.digest == digest, let result = stored.result else {
         return answer.stop(conflict: "replica-forked")
       }
-      return answer.carry(result, n: n)
+      return answer.carry(result, of: intent, n: n)
     }
     guard n == lastN + 1 else { return answer.stop(conflict: "gap") }
     if let budget = faults.budget, answer.admissions >= budget { return answer.stop(retryAt: n, after: 0) }
@@ -140,13 +138,15 @@ public struct ModelServer: Sendable {
     if faults.byN[n] == .transient { return answer.stop(retryAt: n, after: Self.transientRetryAfterMs) }
     do {
       guard faults.byN[n] == nil else { throw AdmissionFault(description: "injected at \(n)") }
+      let overtakes = !PushAnswer.texts(of: intent).isDisjoint(with: answer.comingAgain)
+      if overtakes { scripted.insert(Refusal(.outOfTurn), at: 0) }
       let admitted = try admitNumbered(intent, n: n, digest: digest, replica: replica, account: account, at: serverNow)
       publish(admitted.events)
       answer.events += admitted.events
-      return answer.carry(admitted.result.json, n: n)
+      return answer.carry(admitted.result.json, of: intent, n: n)
     } catch {
       guard countFault(n: n, digest: digest, replica: replica) else { return answer.stop(retryAt: n, after: 0) }
-      return answer.carry(state.results[replica]![n]!.result!, n: n)
+      return answer.carry(state.results[replica]![n]!.result!, of: intent, n: n)
     }
   }
 
@@ -514,6 +514,8 @@ struct PushAnswer {
   let bound: Int
   let copies: [Int64: Int]
   var results: [JSON] = []
+  // §6.2 step 4: the texts an earlier write of this push is coming again to; a later write of one is out of turn.
+  var comingAgain: Set<JSON> = []
   // The n of the opted result this answer holds alone.
   var scoped: Int64?
   var events: [LiveEvent] = []
@@ -524,7 +526,7 @@ struct PushAnswer {
   // §6.2 step 5: a result goes in under its n, the first of a batch whatever its size, a copy behind its first, and any
   // other only while it and every copy of its n keep the answer within the bound. A stored result that does not fit stops
   // the push before n (false), which the next push answers first.
-  mutating func carry(_ result: JSON, n: Int64) -> Bool {
+  mutating func carry(_ result: JSON, of intent: JSON, n: Int64) -> Bool {
     var numbered = (try? result.asObject()) ?? JSON.Object()
     numbered["n"] = JSON(n)
     let follows = results.isEmpty || results.last?["n"] == JSON(n)
@@ -533,7 +535,19 @@ struct PushAnswer {
       return stop(retryAt: n, after: 0)
     }
     results.append(.object(numbered))
+    if RefusalCode.recovered.contains(where: { $0.json == numbered["code"] }) { comingAgain.formUnion(Self.texts(of: intent)) }
     return true
+  }
+
+  // Each text an intent writes, by its scope, record and field.
+  static func texts(of intent: JSON) -> Set<JSON> {
+    guard case .array(let deltas)? = intent["d"] else { return [] }
+
+    let texts = deltas.flatMap { delta -> [JSON] in
+      guard case .object(let written)? = delta["x"] else { return [] }
+      return written.keys.map { [intent["scope"] ?? .null, delta["t"] ?? .null, delta["id"] ?? .null, .string($0)] }
+    }
+    return Set(texts)
   }
 
   mutating func stop(retryAt n: Int64, after retryAfterMs: Int64) -> Bool {

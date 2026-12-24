@@ -16,7 +16,7 @@ import XCTest
   }
 
   func change(_ words: String, in app: XCUIApplication) -> XCUIElement {
-    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-set-aside-row", words)).firstMatch
+    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-set-aside-row", words)).first
   }
 
   // Roadmap · iOS 10.5a to 10.5c: Winter refit, deleted on another phone while this one, offline, added a step to it and
@@ -40,7 +40,7 @@ import XCTest
     XCTAssertTrue(anchor.exists && rota.exists)
 
     anchor.swipeLeft()
-    XCTAssertTrue(app.buttons["Discard"].waitForHittable(timeout: 5))
+    XCTAssertTrue(app.buttons["Discard"].waitForHittable())
     app.buttons["Discard"].tap()
     XCTAssertTrue(anchor.waitForNonExistence(timeout: 10) && rota.exists)
 

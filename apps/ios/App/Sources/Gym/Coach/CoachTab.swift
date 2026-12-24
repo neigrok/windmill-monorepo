@@ -7,11 +7,11 @@ import WindmillPlatform
 
 private enum CoachDestination: Hashable { case history, notes, connectedLog }
 
-// Coach's room: the Coach tab, or a sheet over the open workout (08.54), which closes from its bar.
+// Coach's room: the Coach tab, or a page over the open workout, whose waiting set is its title (W.12).
 struct CoachTab: View {
   let gym: GymModel
+  let place: CoachConversation.Place
   var escapeSetup: ((CoachSetupChoice) -> Void)?
-  var close: (() -> Void)?
   @Binding var handoff: CoachHandoff?
   // A proposal whose card the conversation scrolls to, from its Routines row.
   @Binding var revealedProposal: String?
@@ -30,27 +30,22 @@ struct CoachTab: View {
   @Environment(\.dynamicTypeSize) var typeSize
   @Environment(\.openURL) var openURL
   @FocusState var composing: Bool
-  init(gym: GymModel, handoff: Binding<CoachHandoff?> = .constant(nil), revealedProposal: Binding<String?> = .constant(nil),
-       coach: CoachConversation? = nil, escapeSetup: ((CoachSetupChoice) -> Void)? = nil, close: (() -> Void)? = nil) {
-    self.gym = gym; self.escapeSetup = escapeSetup; self.close = close; _handoff = handoff; _revealedProposal = revealedProposal
+  init(gym: GymModel, place: CoachConversation.Place = .tab, handoff: Binding<CoachHandoff?> = .constant(nil),
+       revealedProposal: Binding<String?> = .constant(nil), coach: CoachConversation? = nil, escapeSetup: ((CoachSetupChoice) -> Void)? = nil) {
+    self.gym = gym; self.place = place; self.escapeSetup = escapeSetup; _handoff = handoff; _revealedProposal = revealedProposal
     _coach = State(initialValue: coach ?? CoachConversation(gym: gym))
     _fixturePrepared = State(initialValue: !gym.isAnonymous)
   }
 
-  // Where this room's sends raise their ask: over the workout when it closes from its bar, else over the Coach tab.
-  var askPlace: CoachConversation.AskPlace { close == nil ? .tab : .workout }
+  // The movement whose waiting set is the title over the workout; Coach names a room that has none.
+  var waiting: ID<Exercise>? { place == .workout && gym.workout.session?.isOpen == true ? gym.workout.selected : nil }
 
   var body: some View {
     room.modifier(GymPage()).navigationTitle("Coach").accessibilityIdentifier("gym-coach")
-      .aiServicesAsk(coach.ask(over: askPlace), services: gym.aiServices) { ask, answer in coach.answered(ask, answer) }
-      .onDisappear { coach.withdrawAsk(over: askPlace) }
+      .aiServicesAsk(coach.ask(over: place), services: gym.aiServices) { ask, answer in coach.answered(ask, answer) }
+      .onDisappear { coach.withdrawAsk(over: place) }
       .toolbar {
-        if let close {
-          ToolbarItem(placement: .cancellationAction) {
-            if #available(iOS 26, *) { Button(role: .close, action: close).accessibilityIdentifier("coach-close") }
-            else { Button("Close", action: close).accessibilityIdentifier("coach-close") }
-          }
-        }
+        if let waiting { ToolbarItem(placement: .principal) { WaitingSetTitle(workout: gym.workout, exerciseId: waiting) } }
         ToolbarItemGroup(placement: .topBarTrailing) {
           Button("Notes", systemImage: "note.text") { destination = .notes }.accessibilityIdentifier("coach-notes")
           if coach.allowed {
@@ -79,15 +74,15 @@ struct CoachTab: View {
       }
       .sheet(item: $sources) { reading in CoachSourcesSheet(gym: gym, reading: reading) }
       .gymTabBar(hidden: composing)
-      .task(id: "\(gym.account ?? ""):\(gym.authPaused):\(gym.accountTransition):\(handoff?.id.uuidString ?? "")") {
+      .task(id: "\(coach.owner ?? ""):\(handoff?.id.uuidString ?? "")") {
         if !CoachFixture.setup, !fixturePrepared { fixturePrepared = await CoachFixture.prepare(gym) }
-        await coach.activate(); CoachFixture.seedDraft(coach)
-        if let handoff, coach.begin(handoff, from: askPlace) { self.handoff = nil; composing = !handoff.send }
+        CoachFixture.seedDraft(coach)
+        if let handoff, coach.begin(handoff, from: place) { self.handoff = nil; composing = !handoff.send }
         coach.noteOffline()
       }
       .onChange(of: coach.coach?.running?.turn.thread) { _, running in
         if running == nil { CoachFixture.afterTurn(gym, coach) }
-        if running == nil, let handoff, coach.begin(handoff, from: askPlace) { self.handoff = nil; composing = !handoff.send }
+        if running == nil, let handoff, coach.begin(handoff, from: place) { self.handoff = nil; composing = !handoff.send }
       }
       .onChange(of: coach.offline) { _, offline in
         if offline { coach.noteOffline() } else { coach.noteOnline() }
@@ -108,7 +103,10 @@ struct CoachTab: View {
           } catch { if conversation.allowed { conversation.error = String(localized: "Choose a supported photo.") } }
         }
       }
-      .onAppear { gym.telemetry.event("gym_screen_viewed", properties: ["screen": "coach"]) }
+      .onAppear {
+        coach.follow()
+        gym.telemetry.event("gym_screen_viewed", properties: ["screen": "coach"])
+      }
   }
 
   // A room without a seat, while the account changes, keeps the question in the field (08.6); a deployment without Coach
@@ -168,7 +166,7 @@ struct CoachTab: View {
 
   func recover(_ recovery: CoachRecovery) {
     switch recovery {
-    case .tryAgain: coach.send(from: askPlace)
+    case .tryAgain: coach.send(from: place)
     case .signIn: signIn()
     case .windmillOne: openWindmillOne?()
     case .ownAgent:
@@ -221,7 +219,7 @@ struct CoachTab: View {
       let held = isEmpty || preparing || coach.answeringElsewhere || coach.tooLongBy > 0 || !coach.allowed
       CoachCapsuleAction(title: "Ask Coach", symbol: "arrow.up", fill: GymPalette.accent, ink: GymPalette.onAccent, isDimmed: held || coach.sendHint != nil) {
         if coach.sendHint == nil { composing = false }
-        coach.send(from: askPlace)
+        coach.send(from: place)
       }.disabled(held).accessibilityHint(coach.sendHint ?? "").accessibilityIdentifier("coach-send")
     }
   }

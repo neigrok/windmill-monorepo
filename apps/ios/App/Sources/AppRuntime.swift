@@ -9,7 +9,6 @@ import SyncCore
 import SyncEngine
 import SyncIOS
 import SyncReplica
-import RoadmapSchema
 import SyncSchema
 import SyncStore
 import Synchronization
@@ -74,13 +73,8 @@ nonisolated struct DeviceZone: Zone {
 }
 
 struct AppSettings {
+  // The one origin of Windmill's servers: the platform's doors, and each product's service under its own path.
   let baseURL: URL?
-  // Where roadmap syncs as the build said (`WMRoadmapRails`, `RoadmapRails`), read by the launch alone
-  // (`AppRuntime.launch`); a simulator's Debug launch may name it (`-roadmap-rails`).
-  let roadmapRailsSetting: String?
-  // The roadmap service's base, which only a dev build sets (`WMRoadmapServerBaseURL`, or a simulator's Debug launch's
-  // `-roadmap-server`); unset, roadmap's own rails are at the platform's base.
-  let roadmapServiceURL: URL?
   let board: String?
   let restoreBoard: Bool
   let modelServer: Bool
@@ -108,12 +102,7 @@ struct AppSettings {
     }
     let configured = argument("server") ?? (bundle.object(forInfoDictionaryKey: "WMServerBaseURL") as? String ?? "")
     baseURL = configured.isEmpty ? nil : URL(string: configured)
-    let builtService = bundle.object(forInfoDictionaryKey: "WMRoadmapServerBaseURL") as? String ?? ""
-    let builtRails = bundle.object(forInfoDictionaryKey: "WMRoadmapRails") as? String
     #if DEBUG && targetEnvironment(simulator)
-    let roadmapService = argument("roadmap-server") ?? builtService
-    roadmapServiceURL = roadmapService.isEmpty ? nil : URL(string: roadmapService)
-    roadmapRailsSetting = argument("roadmap-rails") ?? builtRails
     board = argument("board")
     restoreBoard = arguments.contains("-restore-board")
     modelServer = arguments.contains("-model-server") || board != nil
@@ -125,8 +114,6 @@ struct AppSettings {
     playsCoach = arguments.contains("-coach-play")
     aiServicesUnasked = (argument("ai-services-unasked") ?? "").split(separator: ",").compactMap { AiFeature(rawValue: String($0)) }
     #else
-    roadmapServiceURL = builtService.isEmpty ? nil : URL(string: builtService)
-    roadmapRailsSetting = builtRails
     board = nil; restoreBoard = false; modelServer = false; appleFixture = nil; scenario = nil; report = nil; codeFile = nil; roadmapLink = nil
     playsCoach = false
     aiServicesUnasked = []
@@ -142,7 +129,7 @@ struct AppSettings {
     appleEnabled = modelServer || (baseURL != nil && bundle.object(forInfoDictionaryKey: "WMAppleSignInEnabled") as? String == "YES")
   }
 
-  // The version every replica's engine reports as the app's.
+  // The version every store's engine reports as the app's.
   static let appVersion = "0.2.0"
 
   // How you sign in's footer: what adding Apple does, said to an account with email alone where this build offers Apple.
@@ -170,21 +157,20 @@ nonisolated enum RelaunchArguments {
 final class AppRuntime {
   let settings: AppSettings
   let telemetry: any Telemetry
-  // One replica per composition the phone syncs (§2.4 Product rails), each product reaching its own through its engine;
-  // the shell reads the first's account and status. The shared composition serves all three products today.
+  // A store for each product (engine.md §2.4 One registry a product), each reached through its own engine. The seat,
+  // roadmap's, says whose account the phone holds (§7.10).
   let replicas: SyncReplicas
+  let roadmapEngine: SyncEngine
   let gymEngine: SyncEngine
   let journalEngine: SyncEngine
-  let roadmapEngine: SyncEngine
   let gymBinding: GymBinding
   // Roadmap Coach's part in a change of seat.
-  let roadmapBinding = RoadmapBinding()
-  // Where roadmap syncs, as the build said: the replicas the phone keeps follow from it.
-  let rails: RoadmapRails
-  // Gym's and Journal's actions remove at once, over the one replica that serves both.
-  let runner: ActionRunner
-  // Roadmap's removals leave as they are written: the iPhone's room asks before a delete and takes none back.
-  lazy var roadmapRunner = ActionRunner(replica: roadmapEngine, registry: roadmapEngine.registry, zone: DeviceZone(), holdRemovals: false)
+  let roadmapBinding: RoadmapBinding
+  // Each product's actions over its own store. A removal leaves as it is written: a room asks before it, and takes none back.
+  let zone: any Zone
+  lazy var roadmapRunner = ActionRunner(replica: roadmapEngine, registry: roadmapEngine.registry, zone: zone, holdRemovals: false)
+  lazy var gymRunner = ActionRunner(replica: gymEngine, registry: gymEngine.registry, zone: zone, holdRemovals: false)
+  lazy var journalRunner = ActionRunner(replica: journalEngine, registry: journalEngine.registry, zone: zone, holdRemovals: false)
   let auth: NativeAuth
   let lifecycle: AppLifecycle
   // The background time a Coach turn keeps the process alive within (Coach §4.5).
@@ -201,40 +187,25 @@ final class AppRuntime {
   var lastRevocationAttempt = Date.distantPast
   var revocationOnline = false
 
-  // The app's own runtime, where the build (or a simulator's Debug launch) says roadmap syncs; a position it does not
-  // name is refused before any store opens.
-  static func launch(settings: AppSettings, telemetry: any Telemetry) throws -> AppRuntime {
-    try AppRuntime(settings: settings, rails: RoadmapRails(setting: settings.roadmapRailsSetting), telemetry: telemetry)
-  }
-
-  // `rails`: where roadmap syncs, `shared` unless said, so a runtime a test or a fixture makes never reads the position
-  // the app hosting it was built at. `transports`: each replica's, the launch's own (HTTP, or the in-app model server)
-  // unless handed in.
-  init(settings: AppSettings, rails: RoadmapRails = .shared, telemetry: any Telemetry = NoopTelemetry(), directory: URL? = nil,
-       service: String? = nil, transports: (any ReplicaTransports)? = nil,
+  // `directory`: where the phone's stores are, the app's own unless a test or a fixture names one. `transports`: each
+  // store's, the launch's own (HTTP, or the model backend inside the app) unless handed in.
+  init(settings: AppSettings, telemetry: any Telemetry = NoopTelemetry(), directory: URL? = nil,
+       service: String? = nil, transports: (any ServiceTransports)? = nil,
        connectivity: (any Connectivity)? = nil, authSession: URLSession? = nil, installation: AiInstallation? = nil,
        wall: (any WallClock)? = nil) throws {
     self.settings = settings; self.telemetry = telemetry
-    if settings.modelServer && rails == .own {
-      guard let board = settings.board else { throw RoadmapRailsError.modelServer }
-      throw RoadmapRailsError.board(board)
-    }
-    // With no server configured, every replica asks a closed port, and stays unreachable.
-    let unreachable = try URL("http://127.0.0.1:1", strategy: .url)
-    self.rails = rails
-    let recipes = try rails.replicas(shared: SyncSchema.registry, rails: { RoadmapSchema.registry }, platform: settings.baseURL ?? unreachable,
-                                     roadmapService: settings.roadmapServiceURL)
-    gymBinding = GymBinding()
+    gymBinding = GymBinding(); roadmapBinding = RoadmapBinding()
+    zone = DeviceZone()
     let telemetry: any Telemetry = telemetry is NoopTelemetry ? telemetry : BoundedTelemetry(telemetry)
-    let storageDirectory = directory ?? URL.applicationSupportDirectory.appending(path: settings.board.map { "JournalBoards/\($0)" } ?? settings.scenario.map { "JournalVerification/\($0)" } ?? "WindmillSync")
+    if directory == nil && !settings.automated { Self.deleteStoreOfAllProducts(at: Self.storeOfAllProducts, telemetry: telemetry) }
+    let stores = directory ?? URL.applicationSupportDirectory.appending(path: settings.board.map { "JournalBoards/\($0)" } ?? settings.scenario.map { "JournalVerification/\($0)" } ?? "WindmillStores")
     if directory == nil && ((settings.board != nil || settings.scenario != nil) && !settings.restoreBoard) {
-      for recipe in recipes { try? FileManager.default.removeItem(at: recipe.name.directory(beside: storageDirectory)) }
+      try? FileManager.default.removeItem(at: stores)
     }
     let keychainService = service ?? settings.board.map { "works.windmill.boards.\($0)" } ?? settings.scenario.map { "works.windmill.scenarios.\($0)" } ?? "works.windmill.app"
     // A scenario launched afresh finds none of an earlier launch's sessions or AI installation, as it finds none of its storage.
     if service == nil && settings.board == nil && settings.scenario != nil && !settings.restoreBoard {
-      let sessions = recipes.map { $0.name.keychainService(base: keychainService) }
-      for kept in sessions + [keychainService + ".signed-out-sessions", keychainService + ".ai-installation"] {
+      for kept in [keychainService, keychainService + ".signed-out-sessions", keychainService + ".ai-installation"] {
         SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: kept] as CFDictionary)
       }
     }
@@ -260,9 +231,11 @@ final class AppRuntime {
       subscriptionTransport = UnconfiguredSubscriptionTransport()
       allowanceReader = nil
     }
-    let launched: any ReplicaTransports
+    // With no server configured, every store asks a closed port, and stays unreachable.
+    let http = try HTTPServiceTransports(server: settings.baseURL ?? URL("http://127.0.0.1:1", strategy: .url))
+    let launched: any ServiceTransports
     let boardClock = (settings.board != nil && settings.board?.contains("live-activity") != true) || OfflineFixture.argument != nil
-    // The phone's clock, which the model server reads too: a board's stands still, a board whose Coach the launch plays runs
+    // The phone's clock, which the model backend reads too: a board's stands still, a board whose Coach the launch plays runs
     // on from launch, and a board named for a Live Activity keeps the phone's own.
     let phoneWall: any WallClock = if !boardClock { SystemClock() } else if settings.playsCoach { RunningBoardClock() } else { BoardClock() }
     #if DEBUG
@@ -272,8 +245,8 @@ final class AppRuntime {
       // (journal-talk.md §5.6).
       let persistsModel = settings.scenario == "gym-e2e-conflict" || ProcessInfo.processInfo.arguments.contains("-coach-fixture")
         || settings.board?.hasPrefix("journal-talk-") == true
-      let snapshotURL = persistsModel ? storageDirectory.appending(path: "model-server.json") : nil
-      let model = JournalModelTransport(wall: phoneWall, snapshotURL: snapshotURL)
+      let snapshotURL = persistsModel ? stores.appending(path: "model-backend.json") : nil
+      let model = ModelBackend(wall: phoneWall, snapshotURL: snapshotURL)
       if snapshotURL != nil, settings.restoreBoard { try model.restore() }
       model.state.withLock { state in
         if settings.appleFixture != nil || settings.board?.hasPrefix("23") == true || settings.board?.hasPrefix("24") == true {
@@ -290,83 +263,92 @@ final class AppRuntime {
           if settings.appleFixture == "taken" { state.dataAccounts.insert("model-other@example.com") }
         }
       }
-      launched = GivenTransports(shared: model)
+      launched = model
       auth = NativeAuth(baseURL: nil, fake: model, telemetry: telemetry)
     } else {
-      launched = HTTPReplicaTransports()
+      launched = http
       auth = NativeAuth(baseURL: settings.baseURL, telemetry: telemetry, session: authSession)
     }
     #else
-    launched = HTTPReplicaTransports()
+    launched = http
     auth = NativeAuth(baseURL: settings.baseURL, telemetry: telemetry, session: authSession)
     #endif
 
-    // Each replica syncs through the transport made for its recipe, every report of a rails replica naming its rails.
     let transports = transports ?? launched
-    let wired = recipes.map { recipe in
-      let reported = recipe.name.telemetry(telemetry)
-      return (recipe: recipe, telemetry: reported, transport: transports.transport(for: recipe, telemetry: reported))
-    }
     #if DEBUG
-    // The model server answers inside the app, so the device's network path never stands between them; a board may cut it.
-    let reach: any Connectivity = connectivity ?? (wired.first?.transport is JournalModelTransport ? BoardConnectivity() : PathConnectivity())
+    // The model backend answers inside the app, so the device's network path never stands between them; a board may cut it.
+    let reach: any Connectivity = connectivity ?? (transports is ModelBackend ? BoardConnectivity() : PathConnectivity())
     #else
     let reach: any Connectivity = connectivity ?? PathConnectivity()
     #endif
     self.connectivity = reach
     self.wall = wall ?? phoneWall
 
-    let bindings: [any ProductBinding] = [gymBinding, roadmapBinding]
+    // The seat first (engine.md §7.10 One account change over the iPhone's stores), all over the phone's one store of
+    // session credentials.
+    let tokens = KeychainTokenStore(service: keychainService, telemetry: telemetry)
     let clock = EngineClock(wall: wall ?? phoneWall, sleeper: ContinuousClock())
-    let engines = try wired.map { replica in
-      try Self.replica(
-        replica.recipe.name, registry: replica.recipe.registry, shared: storageDirectory, keychainBase: keychainService,
-        crashPoints: RoadmapFixture.faults(settings), transport: replica.transport, config: replica.recipe.config(appVersion: AppSettings.appVersion),
-        bindings: replica.recipe.bindings(bindings), clock: clock, connectivity: reach, telemetry: replica.telemetry)
+    let products: [(registry: Registry, bindings: [any ProductBinding])] = [
+      (Roadmap.registry, [roadmapBinding]), (Gym.registry, [gymBinding]), (Journal.registry, []),
+    ]
+    let engines = try products.map { product in
+      let telemetry = ProductTelemetry(sink: telemetry, product: product.registry.name)
+      let transport = try transports.transport(for: product.registry, telemetry: telemetry)
+      return try Self.engine(of: product.registry, in: stores, bindings: product.bindings, crashPoints: RoadmapFixture.faults(settings),
+                             transport: transport, tokens: tokens, clock: clock, connectivity: reach, telemetry: telemetry)
     }
     replicas = try SyncReplicas(engines)
-    gymEngine = try replicas.serving("gym", with: "journal")
-    journalEngine = gymEngine
-    roadmapEngine = try replicas.serving("roadmap")
-    runner = ActionRunner(replica: gymEngine, registry: gymEngine.registry, zone: DeviceZone(), holdRemovals: false)
+    roadmapEngine = try replicas.serving(Roadmap.registry.name)
+    gymEngine = try replicas.serving(Gym.registry.name)
+    journalEngine = try replicas.serving(Journal.registry.name)
     lifecycle = AppLifecycle(replicas: replicas, signals: .application, time: ApplicationBackgroundTime())
     background = BackgroundActivity(time: ApplicationBackgroundTime())
     updateTelemetryIdentity()
   }
 
-  // MARK: The account's state across every replica, as the shell says it
+  // The one store every build before this one kept for all three products. No service speaks its registry now, so what it
+  // holds can reach none: the launch deletes it unread.
+  static let storeOfAllProducts = URL.applicationSupportDirectory.appending(path: "WindmillSync", directoryHint: .isDirectory)
 
-  // What no server has confirmed yet, in every replica: entries ready to send and sent without an answer.
-  var unsentChanges: Int {
-    replicas.engines.reduce(0) { unsent, engine in unsent + engine.status.ready + engine.status.sent }
+  static func deleteStoreOfAllProducts(at directory: URL, telemetry: any Telemetry) {
+    guard FileManager.default.fileExists(atPath: directory.path) else { return }
+    do { try FileManager.default.removeItem(at: directory) } catch { telemetry.failure("storage_delete", kind: "storage") }
   }
 
-  // Work a sign-out with Keep left on this phone, in any replica.
+  // MARK: The account's state across every store, as the shell says it
+
+  // Each store's last committed change: one that differs says a store moved.
+  var lastChanges: [UInt64] { replicas.engines.map(\.lastChange) }
+
+  // What no service has confirmed, in every store: entries ready to send and sent without an answer, and refused saves the
+  // person has not dismissed.
+  var unsentChanges: Int {
+    let entries = replicas.engines.map { $0.status.ready + $0.status.sent }
+    let refused = refusals.map { $0.notices.count + $0.unread }
+    return (entries + refused).reduce(0, +)
+  }
+
+  // Every product's notices, as its store holds them.
+  private lazy var refusals = replicas.engines.flatMap { engine in engine.servedProducts.map { engine.notices($0) } }
+
+  // Work a sign-out with Keep left on this phone, in any store.
   var keptWork: Bool { replicas.engines.contains { $0.status.keptWork } }
 
-  // A server refused the session: syncing waits for a sign-in again, wherever it was refused.
+  // A service refused the session: syncing waits for a sign-in again, wherever it was refused.
   var authPaused: Bool { replicas.engines.contains { $0.status.authPaused } }
 
-  // A server needs a newer app: a 426, or a hello that names another composition or none (engine §2.4 The stop).
-  var upgradeRequired: Bool { replicas.engines.contains { $0.status.upgradeRequired || $0.status.compositionStop != nil } }
+  // A service needs a newer app: a 426, or a hello that names another registry or none (engine §2.4 The stop).
+  var upgradeRequired: Bool { replicas.engines.contains { $0.status.upgradeRequired || $0.status.registryStop != nil } }
 
-  // The device's network path, as the seat reports it: every replica reads the one connectivity the runtime hands them,
-  // so the seat's reading is every replica's.
+  // The device's network path, as the seat reports it: every store reads the one connectivity the runtime hands them.
   var online: Bool { replicas.primary.status.online }
 
-  // The base of roadmap's own requests (a roadmap's progress, a fork): the server that syncs roadmap.
-  var roadmapRequestsBase: URL? {
-    rails.roadmapRequests(platform: settings.baseURL, roadmapService: settings.roadmapServiceURL)
-  }
-
-  // One composition's replica on this phone, made once for each composition it syncs: its store in the protected
-  // directory `name` derives beside the shared store's (`shared`), the session tokens kept under the Keychain service it
-  // derives from `keychainBase`, and the engine over both. The shared composition's names are the ones the app has always
-  // used.
-  static func replica(_ name: StoreName, registry: Registry, shared: URL, keychainBase: String, crashPoints: CrashPoints,
-                      transport: any SyncTransport, config: EngineConfig, bindings: [any ProductBinding], clock: EngineClock,
-                      connectivity: any Connectivity, telemetry: any Telemetry) throws -> SyncEngine {
-    let storage = try ProtectedStorage(directory: name.directory(beside: shared), telemetry: telemetry)
+  // One product's store on this phone, in the protected directory its registry names under the phone's `stores`, and the
+  // engine over it.
+  static func engine(of registry: Registry, in stores: URL, bindings: [any ProductBinding], crashPoints: CrashPoints,
+                     transport: any SyncTransport, tokens: any TokenStore, clock: EngineClock, connectivity: any Connectivity,
+                     telemetry: any Telemetry) throws -> SyncEngine {
+    let storage = try ProtectedStorage(directory: StoreName(registry.name).directory(in: stores), telemetry: telemetry)
     let store: Store
     do {
       store = try Store(path: storage.databasePath, registry: registry, crashPoints: crashPoints, deviceHooks: deviceHooks)
@@ -375,20 +357,26 @@ final class AppRuntime {
       throw error
     }
 
-    let tokens = KeychainTokenStore(service: name.keychainService(base: keychainBase), telemetry: telemetry)
-    return try SyncEngine(config: config, bindings: bindings, store: store, transport: transport, tokens: tokens, forkGuard: storage.forkGuard,
-                          clock: clock, random: SystemRandom(), connectivity: connectivity, telemetry: telemetry)
+    return try SyncEngine(config: EngineConfig(appVersion: AppSettings.appVersion, surface: .ios), bindings: bindings, store: store,
+                          transport: transport, tokens: tokens, forkGuard: storage.forkGuard, clock: clock, random: SystemRandom(),
+                          connectivity: connectivity, telemetry: telemetry)
   }
 
-  init(settings: AppSettings, engine: SyncEngine, auth: NativeAuth, runner: ActionRunner, revocations: any TokenStore, telemetry: any Telemetry = NoopTelemetry(), gymBinding: GymBinding = GymBinding(), installation: AiInstallation? = nil, subscriptionStore: any SubscriptionStore = NoopSubscriptionStore(), subscriptionTransport: any SubscriptionTransport = UnconfiguredSubscriptionTransport()) {
+  // Over stores made elsewhere, as the tests make them in memory.
+  init(settings: AppSettings, replicas: SyncReplicas, auth: NativeAuth, revocations: any TokenStore, telemetry: any Telemetry = NoopTelemetry(),
+       gymBinding: GymBinding = GymBinding(), roadmapBinding: RoadmapBinding = RoadmapBinding(), zone: any Zone = DeviceZone(),
+       installation: AiInstallation? = nil, subscriptionStore: any SubscriptionStore = NoopSubscriptionStore(),
+       subscriptionTransport: any SubscriptionTransport = UnconfiguredSubscriptionTransport()) throws {
     self.telemetry = telemetry
-    self.gymBinding = gymBinding
+    self.gymBinding = gymBinding; self.roadmapBinding = roadmapBinding
+    self.zone = zone
     connectivity = nil
     wall = SystemClock()
-    replicas = SyncReplicas(engine)
-    gymEngine = engine; journalEngine = engine; roadmapEngine = engine
-    rails = .shared
-    self.settings = settings; self.auth = auth; self.runner = runner
+    self.replicas = replicas
+    roadmapEngine = try replicas.serving(Roadmap.registry.name)
+    gymEngine = try replicas.serving(Gym.registry.name)
+    journalEngine = try replicas.serving(Journal.registry.name)
+    self.settings = settings; self.auth = auth
     self.revocations = revocations
     self.installation = installation ?? AiInstallation(baseURL: settings.baseURL, credentials: KeychainInstallationCredentialStore(service: "works.windmill.tests.ai-installation." + UUID().uuidString), telemetry: telemetry)
     self.subscriptionStore = subscriptionStore
@@ -398,15 +386,13 @@ final class AppRuntime {
     background = BackgroundActivity(time: ApplicationBackgroundTime())
   }
 
-  nonisolated static let commandResultWrites: CommandResultDeviceWrites = { command, result, epoch, rows in
-    JournalWriting.resultWrites(command, result, epoch, rows) + RoutineRemovalReceipt.resultWrites(command, result, epoch, rows)
-  }
-
-  // What every product does to its own device rows as the engine applies the server's answers: gym's coach-import
+  // What every product does to its own device rows as its engine applies the service's answers: gym's coach-import
   // receipts follow a joined routine or movement, and its Live Activity record a joined workout; each product's key for a
   // row keyed by a write map's joined id, in turn, until one drops it, and roadmap's two landing notes become one (engine
-  // §7.7); the result writes above; the work the person has not saved, the journal's, a step's being written and what was
-  // typed to Coach; and the words an Apply of Coach's replaced, which end with the account's sign-out.
+  // §7.7); the result writes above; the work no entry holds, which the account's questions count: a step's words being
+  // written, what was typed to Roadmap's Coach and the workouts saved for a sign-in; the words an Apply of Coach's replaced,
+  // which end with the account's sign-out; and what was made signed out joined to the account's on Add (§7.10), of two
+  // drafts under one key the words of both, of two sets of saved workouts every workout.
   nonisolated static let deviceHooks = DeviceHooks(
     rewriteValue: { product, key, value, type, from, to in
       WorkoutActivityRecord.rewriteDeviceValue(product, key, ImportCoachRoutineBatch.rewriteDeviceValue(product, key, value, type, from, to), type, from, to)
@@ -414,23 +400,22 @@ final class AppRuntime {
     renameKey: { product, key, type, from, to in
       [WorkoutWalk.renameDeviceKey, RoadmapEntry.renameDeviceKey].reduce(key) { kept, rename in kept.flatMap { rename(product, $0, type, from, to) } }
     },
-    mergeRow: RoadmapEntry.mergeDeviceRow, commandResultWrites: commandResultWrites,
-    pendingWork: { product, rows in JournalWriting.pendingWork(product, rows) + RoadmapEntry.pendingWork(product, rows) },
-    endsWithSignOut: RoadmapEntry.endsWithSignOut)
+    mergeRow: RoadmapEntry.mergeDeviceRow, commandResultWrites: RoutineRemovalReceipt.resultWrites,
+    pendingWork: { product, rows in RoadmapEntry.pendingWork(product, rows) + SignedOutWorkout.pendingWork(product, rows) },
+    endsWithSignOut: RoadmapEntry.endsWithSignOut,
+    adoptRows: { product, incoming, kept in
+      RoadmapEntry.adoptDeviceRows(product, incoming, kept) ?? SignedOutWorkout.adoptDeviceRows(product, incoming, kept)
+    })
 
   func prepareRevocation(account: String) throws -> String? {
-    guard let token = replicas.primary.tokens.token(for: account) else { return nil }
+    guard let token = replicas.tokens.token(for: account) else { return nil }
     let key = UUID().uuidString
     let data = try JSONSerialization.data(withJSONObject: ["account": account, "token": token.value])
     try revocations.save(SessionToken(String(decoding: data, as: UTF8.self)), for: key)
     return key
   }
 
-  // Logs out every signed-out session owed it, but one whose token a replica still holds for the signed-in account. The
-  // seat hands its token to each replica holding its account (`SyncReplicas`), and one it has not reached keeps its own:
-  // the seat has none to hand on, or the replica, its sign-in pending, was held stopped through a sign-in again. That
-  // revocation stays owed until the replica takes the seat's token (a sign-in, a resume, a catch-up or the next launch),
-  // or the account signs out.
+  // Logs out every signed-out session owed it, but the one the signed-in account syncs with.
   func revokeSignedOutSessions(force: Bool = false) async {
     let online = replicas.primary.status.online
     defer { revocationOnline = online }
@@ -445,7 +430,7 @@ final class AppRuntime {
               let item = try JSONSerialization.jsonObject(with: Data(saved.value.utf8)) as? [String: String],
               let account = item["account"], let value = item["token"] else { continue }
         let token = SessionToken(value)
-        if try self.account() == account && replicas.engines.contains(where: { $0.tokens.token(for: account) == token }) { continue }
+        if try self.account() == account && replicas.tokens.token(for: account) == token { continue }
         try await auth.logout(token: token); try revocations.delete(for: key)
       } catch {}
     }
@@ -455,7 +440,7 @@ final class AppRuntime {
     guard let telemetry = telemetry as? AppTelemetry else { return }
     do {
       let account = try account()
-      telemetry.setIdentity(account: account, token: account.flatMap { replicas.primary.tokens.token(for: $0) })
+      telemetry.setIdentity(account: account, token: account.flatMap { replicas.tokens.token(for: $0) })
     } catch {
       telemetry.setIdentity(account: nil, token: nil)
       self.telemetry.event("auth_restore", properties: ["outcome": "failed"])
@@ -463,18 +448,17 @@ final class AppRuntime {
     }
   }
 
-  func storageRead<Value>(_ body: (StoreTransaction) throws -> Value) throws -> Value {
-    do { return try replicas.primary.store.read(body) }
+  func storageRead<Value>(of engine: SyncEngine, _ body: (StoreTransaction) throws -> Value) throws -> Value {
+    do { return try engine.store.read(body) }
     catch {
-      if let kind = Store.failureKind(error) { telemetry.failure("storage_read", kind: kind) }
+      if let kind = Store.failureKind(error) { telemetry.failure("storage_read", kind: kind, properties: ["product": engine.registry.name]) }
       throw error
     }
   }
 
-  // The account the shell's store's active replica is bound to, read from the device row and the replica's: no entry is
-  // read.
+  // The account the seat's active replica is bound to, read from the device row and the replica's: no entry is read.
   func account() throws -> String? {
-    try storageRead { tx in
+    try storageRead(of: replicas.primary) { tx in
       let meta = try tx.meta(of: tx.activeReplica())
       return meta?.state == .bound ? meta?.account : nil
     }
@@ -553,8 +537,8 @@ final class NativeAuth {
     }
   }
   #if DEBUG
-  let fake: JournalModelTransport?
-  init(baseURL: URL?, fake: JournalModelTransport? = nil, telemetry: any Telemetry = NoopTelemetry(), session: URLSession? = nil) { self.baseURL = baseURL; self.fake = fake; self.telemetry = telemetry; self.session = session ?? Self.nativeSession() }
+  let fake: ModelBackend?
+  init(baseURL: URL?, fake: ModelBackend? = nil, telemetry: any Telemetry = NoopTelemetry(), session: URLSession? = nil) { self.baseURL = baseURL; self.fake = fake; self.telemetry = telemetry; self.session = session ?? Self.nativeSession() }
   #else
   init(baseURL: URL?, telemetry: any Telemetry = NoopTelemetry(), session: URLSession? = nil) { self.baseURL = baseURL; self.telemetry = telemetry; self.session = session ?? Self.nativeSession() }
   #endif
@@ -578,12 +562,14 @@ final class NativeAuth {
     }
   }
 
+  // The mailed link holds its token behind the `#`, in the address of the web's page.
   static func linkToken(_ input: String) throws -> String {
     let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
     let token: String
     if trimmed.contains("://") {
-      guard let link = URLComponents(string: trimmed), ["https", "http"].contains(link.scheme),
-            let value = link.queryItems?.first(where: { $0.name == "token" })?.value else {
+      let link = URLComponents(string: trimmed), page = link?.fragment.flatMap { URLComponents(string: $0) }
+      guard let link, ["https", "http"].contains(link.scheme),
+            let value = ((page?.queryItems ?? []) + (link.queryItems ?? [])).first(where: { $0.name == "token" })?.value else {
         throw AppFailure(message: String(localized: "Paste the full sign-in link or its token."))
       }
       token = value

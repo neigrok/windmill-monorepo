@@ -119,7 +119,7 @@ extension Contract {
   struct Rig {
     let reader: SubscriptionREST
     let runtime: AppRuntime
-    let server: JournalModelTransport
+    let server: ModelBackend
     let network: SwitchedConnectivity
     let telemetry: TelemetryLog
     let host: String
@@ -127,17 +127,11 @@ extension Contract {
 
   func rig(_ reply: PlayedSubscriptionRoute.Reply, signedIn: Bool = true, deadline: TimeInterval = 10) async throws -> Rig {
     let host = UUID().uuidString.lowercased() + ".invalid"
-    let server = JournalModelTransport(), tokens = InMemoryTokenStore(), network = SwitchedConnectivity()
-    let store = try Store.inMemory(registry: SyncSchema.registry, deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios, drivesLoops: false), store: store,
-                                transport: server, tokens: tokens, forkGuard: InMemoryForkGuardStore(), clock: .system,
-                                random: SeededRandomSource(seed: 17), connectivity: network)
-    let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://" + host], bundle: .tests), engine: engine,
-                             auth: NativeAuth(baseURL: nil, fake: server), runner: runner, revocations: InMemoryTokenStore())
+    let server = ModelBackend(), network = SwitchedConnectivity()
+    let runtime = try AppRuntime.inMemory(server, server: "https://" + host, auth: NativeAuth(baseURL: nil, fake: server), connectivity: network)
     if signedIn {
       let identity = server.identity(email: "subscription-reader@example.com")
-      _ = try await engine.signIn(account: identity.account, token: identity.token)
+      _ = try await runtime.replicas.signIn(account: identity.account, token: identity.token)
     }
     PlayedSubscriptionRoute.play(reply, on: host)
     let configuration = URLSessionConfiguration.ephemeral
@@ -168,7 +162,7 @@ extension Contract {
     #expect(requests.map { $0.url?.absoluteString } == ["https://\(rig.host)/v1/subscription"])
     let request = try #require(requests.first)
     let account = try #require(try rig.runtime.account())
-    let token = try #require(rig.runtime.replicas.primary.tokens.token(for: account))
+    let token = try #require(rig.runtime.replicas.tokens.token(for: account))
     let bearer = request.value(forHTTPHeaderField: "Authorization") == "Bearer \(token.value)"
     #expect(bearer)
     #expect(request.httpMethod == "GET" && request.httpBody == nil)
@@ -278,9 +272,9 @@ extension Contract {
       _ = try await signOut.finish(.keep)
       let identity = rig.server.identity(email: "other-subscription-reader@example.com")
       _ = try await rig.runtime.replicas.signIn(account: identity.account, token: identity.token)
-    case "token": try rig.runtime.replicas.primary.tokens.save(SessionToken("replacement-token"), for: account)
+    case "token": try rig.runtime.replicas.tokens.save(SessionToken("replacement-token"), for: account)
     default:
-      try rig.server.revoke(try #require(rig.runtime.replicas.primary.tokens.token(for: account)))
+      try rig.server.revoke(try #require(rig.runtime.replicas.tokens.token(for: account)))
       await rig.runtime.replicas.start()
       for _ in 0..<200 where !rig.runtime.replicas.primary.status.authPaused { try await Task.sleep(for: .milliseconds(5)) }
       #expect(rig.runtime.replicas.primary.status.authPaused)

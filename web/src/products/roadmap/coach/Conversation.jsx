@@ -25,9 +25,9 @@ const TIME = new Intl.DateTimeFormat(FORMAT_LOCALE, { hour: 'numeric', minute: '
 const CONNECT_HREF = '/app/connect?product=roadmap';
 
 // A running turn's step line (Roadmap · iOS 11.2): what Coach is doing, by the ability it runs now, in fixed words, a
-// reader's naming the roadmap as not theirs. A turn reading the roadmap, or between calls, says so in the conversation's
-// own.
+// reader's naming the roadmap as not theirs. Before its first call it is thinking.
 const STEP_LINES = {
+  get_tree: (reader) => (reader ? t('roadmap.coach.readingReader') : t('roadmap.coach.reading')),
   get_nodes: () => t('roadmap.coach.line.steps'),
   find_nodes: (reader) => (reader ? t('roadmap.coach.line.searchingReader') : t('roadmap.coach.line.searching')),
   get_progress: () => t('roadmap.coach.line.progress'),
@@ -97,7 +97,7 @@ export function Conversation({ coach, snapshot, shown, about, title, titleOf, pr
         <ol className="st-coach-log" role="log" aria-live="polite" aria-busy={running}>
           {messages.length === 0 && !elsewhere && <Greeting coach={coach} title={title} stepId={stepOfChat} reader={reader} all={about.treeId === null} />}
           {messages.map((message) => (message.isCoach
-            ? <CoachMessage key={message.id.record} message={message} snapshot={snapshot} live={live} shown={shown} coach={coach} title={title} titleOf={titleOf}
+            ? <CoachMessage key={message.id.record} message={message} snapshot={snapshot} live={live} shown={shown} coach={coach} titleOf={titleOf}
               owner={here && coach.owner} step={step} proposals={proposals} onRead={onRead} />
             : <PersonMessage key={message.id.record} message={message} pictures={shown.pictures} />))}
         </ol>
@@ -116,7 +116,7 @@ export function Conversation({ coach, snapshot, shown, about, title, titleOf, pr
       </div>
       <Composer coach={coach} snapshot={snapshot} picture={picture} running={running} closed={elsewhere}
         placeholder={running ? (snapshot.stopping ? t('roadmap.coach.stopping') : STEP_LINES[snapshot.calling]?.(reader)
-          ?? (about.treeId === null ? t('roadmap.coach.readingAll') : reader ? t('roadmap.coach.readingReader') : t('roadmap.coach.reading')))
+          ?? t('roadmap.coach.thinking'))
           : stepOfChat !== null ? t('roadmap.coach.placeholderStep') : reader ? t('roadmap.coach.placeholderReader') : t('roadmap.coach.placeholder')}
         onAsk={ask} onPicture={setPicture} onPhotoFault={setPhotoFault} />
     </>
@@ -161,7 +161,7 @@ function PersonMessage({ message, pictures }) {
 // Coach's answer: its words as they arrive, each block of them a bubble (board 07.1) and a rule a hairline between them, the
 // receipt of each direct write, how its turn ended where it did not complete, the line of what Coach read, and the proposals
 // it made, in their slot.
-function CoachMessage({ message, snapshot, live, shown, coach, title, titleOf, owner, step, proposals, onRead }) {
+function CoachMessage({ message, snapshot, live, shown, coach, titleOf, owner, step, proposals, onRead }) {
   const mine = snapshot.turn?.coach.equals(message.id) === true;
   const blocks = useMarkdownBlocks(live?.message.equals(message.id) ? live.text : message.text);
   const running = message.state === 'running';
@@ -169,7 +169,7 @@ function CoachMessage({ message, snapshot, live, shown, coach, title, titleOf, o
   const receipts = message.receipts ?? snapshot.writes.filter((write) => write.message.equals(message.id)).map((write) => write.facts.json);
   const fateOf = (index) => shown.conversation.fates.find((fate) => fate.messageId.equals(message.id) && fate.receipt === index)?.fate ?? null;
   const end = message.state === 'completed' ? (message.truncated ? t('roadmap.coach.end.cutShort') : null) : END_WORDS[message.state]?.() ?? null;
-  const read = readLine(message.calls, { title, owner, photo: questionHoldsPicture(shown.conversation, message) });
+  const read = readLine(message.calls, { titleOf, owner, photo: questionHoldsPicture(shown.conversation, message) });
   return (
     <li className="st-coach-message st-coach-message--coach">
       {blocks.map((block, index) => (

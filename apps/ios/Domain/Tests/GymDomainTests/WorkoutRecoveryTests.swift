@@ -36,7 +36,7 @@ struct WorkoutRecoveryTests {
   let squat = ID<Exercise>("recovery-squat")
 
   func harness() throws -> Harness {
-    let h = Harness(registry: SyncSchema.registry, start: Instant(ms: Self.now), account: "recovery", rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let h = Harness(registry: Gym.registry, start: Instant(ms: Self.now), account: "recovery", rules: GymServerRules())
     _ = try h.runner.run(CreateExercise(Exercise(id: squat, name: "Recovery squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)))
     h.sync()
     return h
@@ -394,6 +394,6 @@ extension WorkoutRecoveryTests {
     let notice = Notice(id: try json.member("id").asString(), product: "gym", scope: try ScopeRef(json.member("scope").asString()),
                         code: RefusalCode(try json.member("code").asString()), detail: json["detail"], content: try content(json.member("content")),
                         at: try json["at"]?.asInteger() ?? 0, isDismissed: try json["dismissed"]?.asBool() ?? false)
-    return DomainNotice(notice, registry: SyncSchema.registry)
+    return DomainNotice(notice, registry: Gym.registry)
   }
 }

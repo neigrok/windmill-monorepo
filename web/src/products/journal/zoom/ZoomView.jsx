@@ -5,7 +5,7 @@
 import React, { useEffect, useMemo } from 'react';
 import { corpus, SCOPE } from '../pages.js';
 import { useSyncRecords, useSyncSession } from '../../../platform/sync/react.js';
-import { useToday } from '../usePages.js';
+import { useReadState, useToday } from '../usePages.js';
 import { buildYear } from './yearGrid.js';
 import { weekReadout } from './weekReadout.js';
 import { energyBars, moodBand } from '../scaleBands.js';
@@ -30,8 +30,8 @@ function dow(iso) {
 export function ZoomView({ onClose, onPick, account = null }) {
   const records = useSyncRecords('journal', SCOPE);
   const session = useSyncSession('journal');
-  const read = useMemo(() => corpus(session, { account }), [session, account, records]);
-  const { pages } = read;
+  const pages = useMemo(() => corpus(session, { account }), [session, account, records]);
+  const readState = useReadState();
   const today = useToday();
 
   useEffect(() => {
@@ -71,7 +71,7 @@ export function ZoomView({ onClose, onPick, account = null }) {
         </section>
       )}
 
-      {read.source === 'failed' && (
+      {readState === 'failed' && (
         <p className="journal-zoom-unread">{t('journal.zoom.unread')}</p>
       )}
 

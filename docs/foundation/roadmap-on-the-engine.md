@@ -423,10 +423,6 @@ sync, the store all products shared (`wm-sync`), and the device index, workspace
 `localStorage` (`web/src/shell/oldStores.js`). The last place, the view, the legend and the ledgers of what the person saw
 stay, since the room reads them still.
 
-The carry-over that moved those stores into the engine is gone, with the ledgers it kept and the part of the one list
-(§6) that read them. Its shared vectors (`carry-actions.json`) are the last of it: every surface and the server name the
-file, and none runs it.
-
 ### §8.3 Old bundles
 
 - An old bundle's roadmap room, from the release production served before the cutover on, knows what a retired build
@@ -485,7 +481,7 @@ What changes is built only from boards marked ✅ Ready for dev:
 - The backend's rooms, the roadmap socket, presence and the routes §7's table retires, which answer 410 (§8.3). The
   lattice stays as the domain the door plans an edit in (`TreeRoom`, built from a tree scope's rows); the old tables
   and their land-sequence columns stay, served by nothing, read by the demo seeder and cleared by an account's erasure.
-- The web's roadmap sync, its stores, and the carry-over that read them (§8.2).
+- The web's roadmap sync and its stores (§8.2).
 - The graph sync document and `backend/test/golden`.
 
 ## §13 Values

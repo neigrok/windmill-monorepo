@@ -11,8 +11,8 @@ import WindmillPlatform
 // the one turn the phone runs through Coach. One instance serves the room; History opens another conversation
 // into it, and a fresh canvas keeps the previous one in the archive.
 @Observable @MainActor final class CoachConversation {
-  // The presenters an ask to turn Coach on may stand over, one at a time: the Coach tab, and Coach's sheet over the workout.
-  enum AskPlace {
+  // Where the room stands: the Coach tab, or the open workout's own stack. An ask to turn Coach on stands over one of them.
+  enum Place {
     case tab, workout
   }
 
@@ -35,10 +35,11 @@ import WindmillPlatform
   // Which conversation is on screen; its first turn gives it the engine's id and leaves it the same one.
   private(set) var canvas = 0
   // The ask to turn Coach on a send raised while Coach is not on, over the place it came from; the question waits in the field.
-  private(set) var raisedAsk: (ask: AiAsk, over: AskPlace)?
+  private(set) var raisedAsk: (ask: AiAsk, over: Place)?
   @ObservationIgnored var messagesView: RecordsView?
   @ObservationIgnored var threadsView: RecordsView?
   @ObservationIgnored var allMessagesView: RecordsView?
+  @ObservationIgnored private var follows = false
 
   init(gym: GymModel, store: CoachDraftStore = CoachDraftStore()) {
     self.gym = gym; self.store = store
@@ -48,17 +49,16 @@ import WindmillPlatform
   var anonymous: Bool { gym.isAnonymous }
   var seat: String? {
     guard !gym.accountTransition, !gym.authPaused else { return nil }
-    if !gym.isAnonymous { return gym.account }
-    return try? gym.runner.read(Gym.scope) { "anonymous:" + $0.replica }
+    return gym.seat.owner
   }
   var available: Bool { seat != nil }
   var allowed: Bool { available && owner == seat }
   // The replica this phone writes: a running Coach message of another's is answering on another device (Coach §4.5).
-  var replica: String? { try? gym.runner.read(Gym.scope) { $0.replica } }
+  var replica: String? { gym.seat.replica }
   var thread: ID<CoachThread>? { saved.conversation.map { ID(RecordID($0)) } }
   var refusal: CoachTurnRefusal? { coach?.refusal }
   // A refusal the composer stays closed on, at the log's moment.
-  var closed: Bool { refusal?.closes(at: gym.dates.moment.now.ms) ?? false }
+  var closed: Bool { coach?.closed(at: gym.dates.moment.now.ms) ?? false }
   var canCompose: Bool { allowed && draftReadable && !closed }
   // How far the draft runs past the question bound (Coach §4.1), in bytes; the composer refuses it as it is typed.
   var tooLongBy: Int { max(0, saved.text.utf8.count - textLimit) }
@@ -108,9 +108,25 @@ import WindmillPlatform
 
   // MARK: - The owner and its archive
 
+  // The screen that shows the conversation has it follow its seat, as it appears: it turns to the seat before the call
+  // returns, and from then on by itself, a turn after what the seat is read from changes, so changes that come together
+  // end in one turn to the last. SwiftUI makes one with every room it draws and keeps the first: the others never follow.
+  func follow() {
+    guard !follows else { return }
+    follows = true
+    turnWithSeat()
+  }
+
+  private func turnWithSeat() {
+    withObservationTracking { _ = seat } onChange: { [weak self] in
+      Task { @MainActor [weak self] in self?.turnWithSeat() }
+    }
+    activate()
+  }
+
   // The seat's own conversation and draft; while the account changes there is no seat, and the draft on screen stays
   // where it is (board 08.6) until the next seat's own replaces it.
-  func activate() async {
+  func activate() {
     let next = seat
     if next != owner {
       owner = next; error = nil; sending = false
@@ -197,7 +213,7 @@ import WindmillPlatform
   // Coach §4.1: the question and its picture go to Coach; once the turn is recorded the field clears and this conversation
   // is the thread the turn opened. A refused send keeps the draft, and Coach's refusal says why. While Coach is not turned
   // on, a send asks to turn it on first, and nothing leaves the phone.
-  func send(from place: AskPlace) {
+  func send(from place: Place) {
     guard allowed, draftReadable, !asking, !answeringElsewhere, let coach, tooLongBy == 0, CoachCopy.sendable(saved.text, photo: saved.photo != nil) else { return }
     if closed { return }
     let question = saved.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -243,7 +259,7 @@ import WindmillPlatform
   }
 
   // The ask that stands over `place`, none where it was raised elsewhere.
-  func ask(over place: AskPlace) -> AiAsk? {
+  func ask(over place: Place) -> AiAsk? {
     guard let raisedAsk, raisedAsk.over == place else { return nil }
 
     return raisedAsk.ask
@@ -258,7 +274,7 @@ import WindmillPlatform
   }
 
   // The place gone, its ask goes unanswered with it: the next send asks again.
-  func withdrawAsk(over place: AskPlace) {
+  func withdrawAsk(over place: Place) {
     if raisedAsk?.over == place { raisedAsk = nil }
   }
 
@@ -323,7 +339,7 @@ import WindmillPlatform
     return true
   }
 
-  func begin(_ handoff: CoachHandoff, from place: AskPlace) -> Bool {
+  func begin(_ handoff: CoachHandoff, from place: Place) -> Bool {
     guard allowed, draftReadable, handoff.account == owner, coach?.running == nil, fresh(door: "handoff", seed: handoff.question) else { return false }
     if handoff.send { send(from: place) }
     return true

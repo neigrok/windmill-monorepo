@@ -10,7 +10,7 @@ struct RoutinesTests {
   static let entry = RoutineEntry(exerciseId: ID("back-squat"), sets: [SetTarget(reps: 5, weightKg: 80)], restSeconds: 120)
 
   @Test func performedZeroLoadTargetsRemainExplicitAndCanBeSaved() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let target = SetTarget(reps: 10, weightKg: 0)
     #expect(try target.validated(at: "sets.0") == target)
     var routine = Draft(new: Routine(id: phone.runner.mint(Routine.self), name: "Bodyweight", entries: [RoutineEntry(exerciseId: ID("dip"), sets: [target])]))
@@ -29,13 +29,13 @@ struct RoutinesTests {
 
   @Test func theRoutineAndItsOrderedTargetsAgreeWithTheRegistry() throws {
     let sample = Routine(id: ID("routine1"), name: "Lower A", entries: [Self.entry, RoutineEntry(exerciseId: ID("dip"))])
-    try RegistryCheck.entity(Routine.self, sample: sample, book: GymRules.book, registry: SyncSchema.registry)
+    try RegistryCheck.entity(Routine.self, sample: sample, book: GymRules.book, registry: Gym.registry)
     #expect(try RoutineEntry(Fields(Self.entry.json)) == Self.entry)
     #expect(try SessionPlan.decode(SessionPlan(sample).json) == SessionPlan(sample))
   }
 
   @Test func untouchedRoutineFieldsMergeAcrossPhonesAndTheEditedFieldIsGuarded() throws {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let b = a.device()
     let id = try Self.add(a)
     a.sync()
@@ -59,7 +59,7 @@ struct RoutinesTests {
   }
 
   @Test func routineReorderIsAtomicAndADeleteCanBeUndoneBeforeItsWindowEnds() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let one = try Self.add(phone)
     let two = try Self.add(phone, name: "Upper A", position: 1)
     #expect(unchanged(try phone.runner.run(ReorderRoutines([one, two]))) != nil)

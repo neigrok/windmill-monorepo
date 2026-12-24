@@ -6,7 +6,7 @@ import SyncCore
 
 struct WorkoutScreen: View {
   nonisolated enum Sheet: Identifiable, Equatable {
-    case assembly, movement, fix(TrainingSet), wheel, coach
+    case assembly, movement, fix(TrainingSet), wheel
     case editSets(ID<Exercise>, opening: Int?), swap(ID<Exercise>), rename(ID<Exercise>)
     var id: String {
       switch self {
@@ -14,7 +14,6 @@ struct WorkoutScreen: View {
       case .movement: "movement"
       case .fix(let set): "fix-\(set.id)"
       case .wheel: "wheel"
-      case .coach: "coach"
       case .editSets(let id, let set): "edit-sets-\(id)-\(set.map(String.init) ?? "")"
       case .swap(let id): "swap-\(id)"
       case .rename(let id): "rename-\(id)"
@@ -28,6 +27,8 @@ struct WorkoutScreen: View {
   @State var activeSheet: Sheet?
   @FocusState var loadFocused: Bool
   @State var nextSheet: Sheet?
+  // Coach stands on the workout's stack (W.12), over the rack.
+  @State var coaching = false
   // The workout the discard question asks about, whatever opens behind the question.
   @State var discarding: ID<Session>?
 
@@ -50,6 +51,7 @@ struct WorkoutScreen: View {
         }
       }
       .background(GymPalette.canvas)
+      .navigationDestination(isPresented: $coaching) { coachRoom }
       .sensoryFeedback(.selection, trigger: workout.selected) { (old: ID<Exercise>?, new: ID<Exercise>?) in
         old != nil && new != nil && old != new
       }
@@ -75,6 +77,11 @@ struct WorkoutScreen: View {
         }
       }.roomBar(.gym)
     }
+    .roomBar(.gym)
+    .environment(\.coachOpenAccount, { leave(for: .you) })
+    .environment(\.coachOpenWindmillOne, { leave(for: .windmillOne) })
+    .environment(\.coachKeepRoutines, { leave(for: .keepRoutines) })
+    .environment(\.coachOpenRoutine, { id in leave(for: .routine(ID(RecordID(id)))) })
   }
   // The workout's name is its menu (W.11): the two ways to leave it without finishing it.
   @ViewBuilder func menu(_ session: Session) -> some View {
@@ -113,12 +120,6 @@ struct WorkoutScreen: View {
         RepsWheelSheet(title: String(localized: "Set \(String(workout.currentSets.count + 1))", locale: .app, comment: "A set by its place: Set 3"),
                        movement: movement?.name ?? String(localized: "Movement"),
                        reps: workout.reps) { reps in workout.adjustRack(weightKg: workout.weightKg, reps: reps) }
-      case .coach:
-        NavigationStack { coachRoom }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
-          .environment(\.coachOpenAccount, { leave(for: .you) })
-          .environment(\.coachOpenWindmillOne, { leave(for: .windmillOne) })
-          .environment(\.coachKeepRoutines, { leave(for: .keepRoutines) })
-          .environment(\.coachOpenRoutine, { id in leave(for: .routine(ID(RecordID(id)))) })
       }
     }
     .sheet(isPresented: Binding(get: { workout.receipt != nil }, set: { if !$0 { workout.closeReceipt() } })) {
@@ -128,12 +129,15 @@ struct WorkoutScreen: View {
 
   var observedWorkout: some View {
     presentation
-    // The rack's load is typed in while its field has focus; a sheet opening or a change of movement takes the focus, so the
-    // load lands before the sheet, and nothing brings the field back after it.
+    // The rack's load is typed in while its field has focus; a sheet, Coach or a change of movement takes the focus, so the
+    // load lands before they open, and nothing brings the field back after them.
     .onChange(of: loadFocused) { (_: Bool, typing: Bool) in workout.typingLoad = typing }
     .onChange(of: activeSheet == Sheet.wheel) { (_: Bool, open: Bool) in workout.wheelOpen = open }
     .onChange(of: activeSheet) { (_: Sheet?, destination: Sheet?) in if destination != nil { loadFocused = false } }
+    .onChange(of: coaching) { (_: Bool, open: Bool) in if open { loadFocused = false } }
     .onChange(of: workout.selected) { (_: ID<Exercise>?, _: ID<Exercise>?) in loadFocused = false }
+    // The screen waits for the rest itself, so its end is felt on time whatever stands over the ledger's clock.
+    .task(id: workout.restAhead) { await workout.awaitRest() }
     .sensoryFeedback(.impact(weight: .light), trigger: workout.restReaches) { (_: Int, _: Int) in
       activeSheet == nil && workout.receipt == nil && scenePhase == .active && gym.preferences.confirmHaptic
     }
@@ -152,10 +156,10 @@ struct WorkoutScreen: View {
     observedWorkout
     .onAppear(perform: appear)
     .onChange(of: gym.account) { _, _ in
-      nextSheet = nil; activeSheet = nil; workout.accountChanged(); updateAwake()
+      nextSheet = nil; activeSheet = nil; coaching = false; workout.accountChanged(); updateAwake()
     }
     .onChange(of: gym.accountTransition) { _, changing in
-      if changing { nextSheet = nil; activeSheet = nil; loadFocused = false }
+      if changing { nextSheet = nil; activeSheet = nil; coaching = false; loadFocused = false }
     }
     .onChange(of: scenePhase) { _, phase in
       if phase == .background { workout.flushRack() }
@@ -165,34 +169,32 @@ struct WorkoutScreen: View {
   }
 
   func appear() {
+    coach.follow()
     if workout.sessionId != gym.openSession?.id && gym.openSession != nil { workout.restore() }
     workout.reconcile()
     updateAwake()
     gym.telemetry.event("gym_screen_viewed", properties: ["screen": "workout"])
   }
 
-  // Coach over the workout keeps its answers clear of its bar at the large detent: the bar's edge is hard (08.54).
-  @ViewBuilder var coachRoom: some View {
-    let room = CoachTab(gym: gym, coach: coach, escapeSetup: { choice in if choice == .buildManually { leave(for: .buildRoutine) } },
-                        close: { activeSheet = nil })
-    if #available(iOS 26.0, *) { room.scrollEdgeEffectStyle(.hard, for: .top) } else { room }
+  var coachRoom: some View {
+    CoachTab(gym: gym, place: .workout, coach: coach, escapeSetup: { choice in if choice == .buildManually { leave(for: .buildRoutine) } })
   }
 
-  // Coach over the workout is a deliberate entry, so it opens on a fresh chat (08.54); closing it leaves the rack as it was.
+  // Coach over the workout is a deliberate entry, so it opens on a fresh chat; going back finds the rack as it was.
   func openCoach() {
     let account = gym.account, session = workout.sessionId
     Task {
-      await coach.activate()
-      guard activeSheet == nil, workout.receipt == nil, gym.account == account, workout.sessionId == session,
+      coach.activate()
+      guard activeSheet == nil, !coaching, !workout.paging, workout.receipt == nil, gym.account == account, workout.sessionId == session,
             workout.session?.isOpen == true else { return }
       _ = coach.fresh(door: "workout")
-      activeSheet = .coach
+      coaching = true
     }
   }
-  // Coach's doors to the rest of the gym, its account, Keep, a routine and a new one, close the sheet and hide the workout
+  // Coach's doors to the rest of the gym, its account, Keep, a routine and a new one, go back to the rack and hide the workout
   // as Build my routine does; the room opens them once the cover has gone.
   func leave(for handoff: WorkoutHandoff) {
-    activeSheet = nil
+    coaching = false
     gym.hideWorkout(handingOff: handoff)
   }
 
@@ -501,47 +503,66 @@ struct WorkoutLedgerRow: View {
 
 // The workout clock leads; at the trailing edge the time since the last set stands before the movement's rest target, which
 // never moves (03.20). Reaching it turns the since clock and its glyph gym/accent (03.21); with no target the since clock
-// stands alone (03.22). The selected movement's row reports the reach, once per rest, and VoiceOver announces nothing.
+// stands alone (03.22). VoiceOver announces nothing.
 struct WorkoutFacts: View {
   let workout: WorkoutState
   let exerciseId: ID<Exercise>
   @Environment(\.dynamicTypeSize) var typeSize
-  static func spokenRest(sinceMs: Int64, target: RestTarget?) -> String {
-    let since = WorkoutClocks.spoken(sinceMs)
-    guard let target else { return since }
-    return String(localized: "\(since), target \(WorkoutClocks.spoken(Int64(target.seconds) * 1_000))", comment: "Time since the last set, then the rest target")
-  }
   var body: some View {
     TimelineView(.periodic(from: .now, by: 1)) { _ in
       if let clocks = workout.clocks {
-        let target = workout.restTarget(exerciseId)
-        let reached = clocks.sinceSetMs.map { since in target?.isReached(sinceMs: since) ?? false } ?? false
+        let rest = clocks.rest(target: workout.restTarget(exerciseId))
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: RoomSpace.small))
           : AnyLayout(HStackLayout(spacing: RoomSpace.related))
         layout {
           Label(WorkoutClocks.reading(clocks.workoutMs), systemImage: "clock")
             .accessibilityLabel("Workout time").accessibilityValue(WorkoutClocks.spoken(clocks.workoutMs))
           if !typeSize.isAccessibilitySize { Spacer(minLength: RoomSpace.related) }
-          if let since = clocks.sinceSetMs {
+          if let rest {
             HStack(spacing: RoomSpace.related) {
               Label {
-                Text(WorkoutClocks.reading(since)).foregroundStyle(reached ? GymPalette.accent : GymPalette.ink)
+                Text(rest.reading).foregroundStyle(rest.reached ? GymPalette.accent : GymPalette.ink)
               } icon: {
-                Image(systemName: "timer").foregroundStyle(reached ? GymPalette.accent : GymPalette.inkDim)
+                Image(systemName: "timer").foregroundStyle(rest.reached ? GymPalette.accent : GymPalette.inkDim)
               }
-              if let target { Text("/ " + WorkoutClocks.reading(Int64(target.seconds) * 1_000)) }
+              if let target = rest.targetReading { Text(target) }
             }.accessibilityElement(children: .ignore)
-              .accessibilityLabel("Since last set").accessibilityValue(Self.spokenRest(sinceMs: since, target: target))
+              .accessibilityLabel("Since last set").accessibilityValue(rest.spoken)
           }
         }.font(.subheadline).foregroundStyle(GymPalette.inkDim)
-          .onChange(of: reached) { (_: Bool, now: Bool) in if now, exerciseId == workout.selected { workout.reachRest() } }
       }
     }
   }
 }
 
+// Coach's title over the workout (W.12): the set that waits on the movement the rack stands on, over the time since the last
+// set and the rest target, which turns the clock gym/accent as it is reached.
+struct WaitingSetTitle: View {
+  let workout: WorkoutState
+  let exerciseId: ID<Exercise>
+  var body: some View {
+    let row = workout.ledger(exerciseId).current
+    let set = String(localized: "Set \(row.marker)", locale: .app, comment: "A set by its place: Set 3")
+    VStack(spacing: 1) {
+      Text(set + " · " + row.reading).font(.headline).foregroundStyle(GymPalette.ink)
+        .accessibilityLabel(WorkoutLedgerRow(row: row, unsent: false).spoken)
+      TimelineView(.periodic(from: .now, by: 1)) { _ in
+        if let rest = workout.rest(exerciseId) {
+          HStack(spacing: RoomSpace.small) {
+            Text(rest.reading).fontWeight(.semibold).foregroundStyle(rest.reached ? GymPalette.accent : GymPalette.ink)
+            if let target = rest.targetReading { Text(target).foregroundStyle(GymPalette.inkDim) }
+          }.font(.subheadline).monospacedDigit()
+            .accessibilityElement(children: .ignore).accessibilityLabel("Since last set").accessibilityValue(rest.spoken)
+        }
+      }
+    }.lineLimit(1).minimumScaleFactor(0.7).heldAtBarSize(Label(set + " · " + row.reading, systemImage: "dumbbell"))
+      .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader).accessibilityIdentifier("coach-waiting-set")
+  }
+}
+
 // The rack drafts the next set (03.23A): its numeral is the load's field on the decimal pad, and the rack rides the pad as one block.
-// A typed load lands as the field lets go: the pad row's ✓ (03.23D), Log set, a tap outside, a sheet or a change of movement.
+// A typed load lands as the field lets go: the pad row's ✓ (03.23D), Log set, a tap outside, a sheet, Coach or a change of
+// movement.
 struct WorkoutRack: View {
   @Bindable var workout: WorkoutState
   let loadFocused: FocusState<Bool>.Binding

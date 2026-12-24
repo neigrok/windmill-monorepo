@@ -101,7 +101,7 @@ struct UndoScene {
       let input = try bound(propose)
       let treeId = try input.member("treeId").asString()
       let tree = ID<RoadmapEntry>(RecordID(treeId))
-      let answer = RoadmapProposals.answer(input, over: try StandingRoadmaps(reading: phone.runner), about: treeId) { (mint: ProposalMint) -> String in
+      let answer = RoadmapProposals.answer(input, over: try StandingRoadmaps(reading: phone.runner), about: treeId, reads: nil) { (mint: ProposalMint) -> String in
         switch mint {
         case .coachProposal: phone.runner.mint(CoachProposal.self).description
         case .node: phone.runner.mint(RoadmapStep.self, in: tree.tree).description

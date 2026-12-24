@@ -31,7 +31,7 @@ const { GymTurnTelemetry } = await import('../../../../src/products/gym/coach/tu
 // Coach during a workout (web-device-parity §4, WD7) in Chromium: the real account provider and shell over the browser's own
 // engine, every `/v1` request answered by the engine's reference server, which a phone of the same account (the domain
 // harness) writes to as well, the phone having started Upper A. Coach's AI service is played: each round is the next of
-// `window.aiRounds`, calls to Coach's abilities or its words, held while `window.aiGate` waits. `WM_COACH_SHOTS` names a
+// `window.aiRounds`, calls to Coach's abilities, its words or an allowance spent, held while `window.aiGate` waits. `WM_COACH_SHOTS` names a
 // folder for WD7's states at 1440 and 390.
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const repo = fileURLToPath(new URL('../../../../../', import.meta.url));
@@ -81,11 +81,15 @@ let calls = 0;
 export class AiClient {
   connected() { return true; }
   clearPass() {}
-  async allowance() { return allowance; }
+  async allowance() { return window.aiAllowance ?? allowance; }
   async text({ onText }) {
     if (window.aiGate) await window.aiGate;
     const round = (window.aiRounds ?? []).shift();
     if (!round) throw new Error('no round left to play');
+    if (round.spentUntil) {
+      window.aiAllowance = { ...allowance, code: 'subject_exhausted', remaining: '0', resetsAt: round.spentUntil };
+      return { failure: { source: 'text', code: 'subject_exhausted', admission: 'none', allowance: window.aiAllowance } };
+    }
     if (round.calls) return ended('tool_calls', round.calls.map((call) => ({ toolCall: { id: 'toolu_' + (calls += 1), name: call.name, input: call.input } })));
     await onText?.(round.text);
     return ended('completed', [{ text: round.text }]);
@@ -397,6 +401,29 @@ test('Chromium: Coach closed mid-answer reopens on the answer still running, and
   });
 });
 
+test('Chromium: a used allowance closes the field, and once the account holds more a return to the page opens it, its notice gone and the question still there to send', async (t) => {
+  const phone = await account(t);
+  const { page } = await visit(t, phone);
+  await withBrowserErrors(page, async () => {
+    await loggable(page);
+    await page.getByRole('tab', { name: 'Coach', exact: true }).click();
+    const coach = page.getByRole('tabpanel', { name: 'Coach', exact: true });
+    const field = coach.getByRole('textbox', { name: 'Ask about your training', exact: true });
+    const notice = coach.getByText('You have used all of your AI allowance.', { exact: true });
+    await page.evaluate(() => { window.aiRounds = [{ spentUntil: Date.now() + 86_400_000 }, { text: 'Rest today.' }]; });
+    await ask(coach, 'Train or rest?');
+    await notice.waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.evaluate(() => new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); }));
+    assert.deepEqual([await notice.count(), await field.isDisabled(), await field.inputValue()], [1, true, 'Train or rest?']);
+
+    await page.evaluate(() => { window.aiAllowance = null; window.dispatchEvent(new Event('focus')); });
+    await notice.waitFor({ state: 'detached' });
+    await field.press('Enter');
+    await coach.getByText('Rest today.', { exact: true }).waitFor();
+  });
+});
+
 test('Chromium: a change the copy holds out of date says why in one sentence, its refused Apply is told once, and once its cause is undone it stands ready again (WD7.3)', async (t) => {
   const phone = await account(t);
   const { page } = await visit(t, phone);
@@ -409,10 +436,10 @@ test('Chromium: a change the copy holds out of date says why in one sentence, it
     const card = coach.getByRole('region', { name: 'This workout', exact: true });
     await card.getByRole('button', { name: 'Apply', exact: true }).waitFor();
     await page.waitForFunction(() => window.unsent() === 0);
-    // The phone logs a pull-up; this tab's Apply waits until the copy has heard of it, so its own rules refuse it.
-    const set = await phoneLogsPullUp(phone);
+    // This tab's Apply waits while the phone logs a pull-up and the copy hears of it, so its own rules refuse it.
     await page.evaluate(() => window.holdCommits());
     await card.getByRole('button', { name: 'Apply', exact: true }).click();
+    const set = await phoneLogsPullUp(phone);
     await page.evaluate(() => window.kick());
     await card.getByText('You logged Pull Up since this suggestion. Nothing was applied.', { exact: true }).waitFor();
     await page.evaluate(() => window.releaseCommits());

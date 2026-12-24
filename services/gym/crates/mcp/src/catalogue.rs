@@ -324,14 +324,12 @@ mod tests {
             json!({
                 "name": "gym_revoke_share",
                 "title": "Gym \u{b7} Revoke share",
-                "description": "End a workout link now. The url stops resolving immediately, and a link that was \
-                                revoked, has expired, or never existed are one answer to whoever holds it. A workout \
-                                with no link is answered the same: no link opens it now.",
+                "description": "End a workout's link now: its url stops working at once.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {"sessionId": {
                         "type": "string",
-                        "description": "The workout's id \u{2014} gym_list_sessions answers with it.",
+                        "description": "From gym_list_sessions.",
                     }},
                     "required": ["sessionId"],
                     "additionalProperties": false,

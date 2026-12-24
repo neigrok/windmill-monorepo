@@ -73,14 +73,18 @@ export function emptyPage(day) {
   return { day, document, typedOver: document, refusals: [] };
 }
 
-// Saves what an editor holds of a day over the page it was typed over, and answers the document it saved, which the words
-// typed next are typed over. The refused saves it showed stop speaking once its own is kept.
+// Saves what an editor holds of a day over the page it was typed over, and answers the page the words typed next are typed
+// over: the document it saved. The refused saves it showed stop speaking once it is kept, unless the device drew its words
+// already and it wrote none of them: they speak on, and what is typed next is typed over the same page as this save.
 export async function savePage(engine, { day, document, typedOver, refusals = [] }, binding = engine.activeBinding()) {
   const runner = journalRunner(engine, binding);
   const save = new SavePage({ day: LocalDay.parse(day), document, typedOver });
+  const drawn = runner.read(SCOPE, (read) => PageDocument.drawn(read, save.day));
+
   const outcome = await runner.run(save);
   if (outcome.kind === 'refused') throw new LocalRefusal(outcome.refusal);
   if (refusals.length === 0) return save.edit.document;
+  if (save.edit.isDrawnIn(drawn)) return save.edit.typedOver;
 
   try { await runner.dismissNotices(SCOPE, refusals, () => true); }
   catch (error) { captureError('journal', 'journal-notice-cleanup', error?.stack ?? '', '/journal'); }
@@ -105,9 +109,17 @@ export async function retireInvitation(engine, field, binding = engine.activeBin
 
 export function corpus(session, { account = null } = {}) {
   const { engine } = session;
-  if (!engine || !session.getSnapshot().ready) return { pages: [], source: 'failed' };
+  if (!engine || !session.getSnapshot().ready) return [];
   const meta = engine.device.activeReplica.meta;
-  if ((account ?? null) !== (meta.state === 'bound' ? meta.account : null)) return { pages: [], source: 'failed' };
-  const snapshot = engine.observe(SCOPE).getSnapshot();
-  return { pages: writtenPages(pagesOf(engine, snapshot)), source: meta.state === 'anon' ? 'device' : snapshot.firstPullComplete ? 'account' : 'failed' };
+  if ((account ?? null) !== (meta.state === 'bound' ? meta.account : null)) return [];
+  return writtenPages(pagesOf(engine, engine.observe(SCOPE).getSnapshot()));
+}
+
+// How much of the journal the device's store holds: `device` signed out, where the device's own pages are all there are;
+// `ready` once the account's pages came whole; `loading` while they are on their way, and `failed` while they cannot come.
+export function readState({ state, connection, authPaused, upgradeRequired }, records) {
+  if (state === 'anon') return 'device';
+  if (records.firstPullComplete) return 'ready';
+  if (!records.loaded) return 'loading';
+  return connection === 'online' && !authPaused && !upgradeRequired ? 'loading' : 'failed';
 }

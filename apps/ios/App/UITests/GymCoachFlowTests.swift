@@ -142,7 +142,7 @@ import XCTest
     XCTAssertEqual(sources.label, "Read 1 workout · 1 week")
     sources.tap()
     XCTAssertTrue(app.navigationBars["What Coach read"].waitForExistence(timeout: 5))
-    // One step per call, in order: the context reads, the workout the batch read again (counted once), the proposal;
+    // One step per call, in order: Notes, the last workouts, the program, the workout read again (counted once), the proposal;
     // the sheet opens at half height, so its tail is dragged up before it is read.
     XCTAssertTrue(app.staticTexts["What Coach used, in order"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.staticTexts["Read 1 workout"].exists && app.staticTexts["1 week · Sep 26"].exists)
@@ -204,10 +204,6 @@ import XCTest
       if app.keyboards.firstMatch.exists { app.putCoachKeyboardAway() }
       return header
     }
-    func closeCoach() {
-      app.buttons["coach-close"].tap()
-      XCTAssertTrue(app.descendants(matching: .any)["coach-question"].waitForNonExistence(timeout: 5))
-    }
     func page(to movement: String) {
       for _ in 0..<4 where !app.movementHeader(movement).exists {
         app.descendants(matching: .any)["workout-current-set"].swipeLeft(); RunLoop.current.run(until: Date().addingTimeInterval(0.6))
@@ -222,13 +218,13 @@ import XCTest
     XCTAssertTrue(lighter.waitForValue("Applied", timeout: 10))
     XCTAssertTrue(lighter.label.hasPrefix("Applied · this workout"), lighter.label)
     XCTAssertFalse(apply.exists || app.buttons["coach-reject-workout-proposal"].exists)
-    closeCoach()
+    app.leaveWorkoutCoach()
     page(to: "Seated Cable Row")
     XCTAssertTrue(app.buttons["workout-reps"].waitForLabel("12 reps", timeout: 5), "The rack takes the applied plan's target")
     XCTAssertTrue(app.textFields["workout-load"].label.contains("40"), app.textFields["workout-load"].label)
     let belt = askOverTheWorkout("And the pull-ups?")
     XCTAssertTrue(belt.label.hasPrefix("This workout"), belt.label)
-    closeCoach()
+    app.leaveWorkoutCoach()
     page(to: "Pull Up")
     log.tap()
     XCTAssertTrue(coach.wait(for: \.isHittable, toEqual: true, timeout: 10)); coach.tap()

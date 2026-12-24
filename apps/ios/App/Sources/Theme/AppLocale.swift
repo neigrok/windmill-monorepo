@@ -1,12 +1,20 @@
 import Foundation
+import Synchronization
+import UIKit
 
 // The locale every number, date, list and plural the app writes is formatted in. Its language is the one the bundle
 // speaks: the first of the person's languages it ships, matched by language (de-AT reads de, pt-PT pt-BR), else English.
 // When the person reads that language, the phone's region, clock, first weekday, units and calendar stay theirs; when the
-// bundle fell back to English, the language's own conventions stand. Digits are Latin in every language. It is read anew each
-// time, so a change of region or clock applies without a relaunch; a change of language relaunches the app.
+// bundle fell back to English, the language's own conventions stand. Digits are Latin in every language. A change of region or
+// clock applies without a relaunch; a change of language relaunches the app.
 extension Locale {
-  nonisolated static var app: Locale {
+  nonisolated private static let held = HeldLocale(read: readApp)
+
+  nonisolated static var app: Locale { held.locale }
+
+  // The app's locale as the phone's settings have it now. Each reading asks the system's settings process for the person's
+  // languages, so what is drawn takes `app`.
+  nonisolated static func readApp() -> Locale {
     Locale(app: Bundle.main.preferredLocalizations.first ?? "en", preferred: Locale.preferredLanguages, current: .current)
   }
 
@@ -23,6 +31,25 @@ extension Locale {
     components.numberingSystem = "latn"
     self.init(components: components)
   }
+}
+
+// A locale read once and held, and read again only when it can have changed: at the system's notice, and as the app comes back
+// from where the person changes it.
+nonisolated final class HeldLocale: Sendable {
+  static let notices = [NSLocale.currentLocaleDidChangeNotification, UIApplication.willEnterForegroundNotification]
+  private let held: Mutex<Locale>
+
+  init(read: @escaping @Sendable () -> Locale, center: NotificationCenter = .default) {
+    held = Mutex(read())
+    for notice in Self.notices {
+      center.addObserver(forName: notice, object: nil, queue: nil) { [weak self] _ in
+        let now = read()
+        self?.held.withLock { $0 = now }
+      }
+    }
+  }
+
+  var locale: Locale { held.withLock { $0 } }
 }
 
 // A date in a locale and that locale's own calendar. `Date.FormatStyle(locale:)` keeps the phone's calendar, so a phone on the

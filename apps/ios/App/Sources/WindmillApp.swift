@@ -77,17 +77,17 @@ struct WindmillApp: App {
     .modifier(StoreKitMessagesModifier(enabled: !settings.automated))
     // Every view formats its numbers, dates and plurals in the app's language, not the phone's, and in its calendar.
     .environment(\.locale, locale).environment(\.calendar, locale.calendar)
-    .onReceive(NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)) { _ in locale = .app }
+    .onReceive(NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)) { _ in locale = .readApp() }
     .task(id: scenePhase) {
       guard scenePhase == .active, model == nil else { return }
       await Task.yield()
       guard !Task.isCancelled else { return }
       do {
-        let runtime = try WorkoutActivityIntentHandler.model?.runtime ?? OfflineFixture.runtime(settings: settings, telemetry: telemetry) ?? AppRuntime.launch(settings: settings, telemetry: telemetry)
+        let runtime = try WorkoutActivityIntentHandler.model?.runtime ?? OfflineFixture.runtime(settings: settings, telemetry: telemetry) ?? AppRuntime(settings: settings, telemetry: telemetry)
         if !settings.restoreBoard, let suite { preferences.removePersistentDomain(forName: suite) }
         AiServicesFixture.prepare(settings, preferences: preferences)
         let authenticationTime = settings.appleFixture == "hello-failure" ? Date() : nil
-        let created = try WorkoutActivityIntentHandler.model ?? AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime, telemetry: telemetry,
+        let created = try WorkoutActivityIntentHandler.model ?? AppModel(runtime: runtime, preferences: preferences, telemetry: telemetry,
           authRetryNow: { authenticationTime ?? Date() })
         WorkoutActivityIntentHandler.model = created
         if let owed = created.discardOwed { _ = await created.discard(owed) }
@@ -267,7 +267,8 @@ struct UpdateFailure: View {
 }
 
 // The room in front, drawn as its symbol and heard by its name: its menu holds every room, then You, which says under its
-// name that syncing is paused while it waits on the person. It stays at the bar's size at every text size.
+// name that syncing is paused while it waits on the person. It stays at the bar's size at every text size. Its label is a
+// `Label`, which iOS 18 draws as a button of the bar's own; a bare image there takes a tap within 32 × 35 pt.
 struct RoomMenu: View {
   @Bindable var app: AppModel
   var body: some View {
@@ -282,10 +283,11 @@ struct RoomMenu: View {
         Text("You")
         if app.syncingPaused { Text("Syncing paused") }
         Image(systemName: "person.crop.circle")
-      }.disabled(app.gym.accountTransition).accessibilityIdentifier("you")
+      }.heard(as: String(localized: "You"), over: app.syncingPaused ? String(localized: "Syncing paused") : nil)
+        .disabled(app.gym.accountTransition).accessibilityIdentifier("you")
     } label: {
-      Image(systemName: app.selectedRoom.symbol)
-    }.accessibilityLabel(app.selectedRoom.title).accessibilityIdentifier("room-menu")
+      Label(app.selectedRoom.title, systemImage: app.selectedRoom.symbol)
+    }.accessibilityIdentifier("room-menu")
       .heldAtBarSize(Label(app.selectedRoom.title, systemImage: app.selectedRoom.symbol))
       .disabled(app.editorReadOnly)
   }

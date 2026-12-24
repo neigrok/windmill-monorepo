@@ -132,7 +132,6 @@ struct RestampTests {
     for step in 0..<steps {
       let deviceNow = 5000 + Int64(step) * 10
       let instance = TransactionsTests.instance(deviceNow)
-      let timing = Timing.steady(send: deviceNow, recv: deviceNow)
       let context = "seed \(random.seed), step \(step)"
       switch random.below(100) {
       case ..<45:
@@ -310,7 +309,6 @@ struct RestampTests {
       current = excerpt.patched(current)
       try Self.expectWhole(store, holding: [current], "round \(round)")
     }
-    #expect(try store.writer.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM outbox_reindex") } == 0)
   }
 
   // A patch of up to `patchedPlaces` places is one json_replace a column; past it the entry is written whole. Both leave

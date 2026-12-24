@@ -32,7 +32,7 @@ jobs:
 
       - run: python3 -m unittest
 
-      - run: shellcheck install.sh
+      - run: shellcheck install.sh ios_job.sh
 
   products-copy:
     runs-on: ubuntu-latest

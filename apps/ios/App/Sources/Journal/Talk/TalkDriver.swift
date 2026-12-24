@@ -212,9 +212,9 @@ import WindmillPlatform
   // What Talk shows, for a screen: the acting part's phase and page; whether a running take's microphone is open, since
   // when, and the energies it heard last; why the last press opened no take, or the door refused one, and what that
   // refusal opens once the finger lifts, decided as it is published, so the band and the door agree however the room
-  // changes after; how the last take ended, the row of its code and the capture's stop that ended it; whether its Undo is
-  // offered and what the last Undo that was offered did; when it must end by; a check in flight; how the last press was
-  // made (D-6); and what a person feels last.
+  // changes after; how the last take ended, the row of its code and the capture's stop that ended it; whether the words it
+  // added are on today's page; when it must end by; a check in flight; how the last press was made (D-6); and what a
+  // person feels last.
   private(set) var phase: TakePhase?
   private(set) var page: ShownPage?
   private(set) var microphoneOpen = false
@@ -227,8 +227,7 @@ import WindmillPlatform
   private(set) var ended: Ended?
   private(set) var endedWhy: TalkRefusal?
   private(set) var stop: CaptureStop?
-  private(set) var offersUndo = false
-  private(set) var undone: Bool?
+  private(set) var addedWords = false
   private(set) var mustEndBy: Int64?
   var checking: Bool { pressing != nil }
   private(set) var pressed = TalkPress.tap
@@ -308,9 +307,8 @@ import WindmillPlatform
   // check. A press made while another's check runs joins it, and answers that press; the app leaving, a change of seat and
   // a driver let go each let a press go, and it opens nothing. The check holds no driver, so a screen that taps and lets
   // go keeps nothing alive. A press the store could not be read for is busy. A press forgets what the last press met, so
-  // a press let go opens no door the last one opened, and one that is stepped forgets what the last Undo did too, so its
-  // own end speaks for it. Answers the press in flight, for whoever waits on it, or one already answered; nil for a press
-  // not taken.
+  // a press let go opens no door the last one opened. Answers the press in flight, for whoever waits on it, or one already
+  // answered; nil for a press not taken.
   @discardableResult
   func press() -> Task<Void, Never>? {
     if let pressing { return pressing.task }
@@ -322,11 +320,10 @@ import WindmillPlatform
     let number = presses, access = access, quick = access.opensQuick()
     if quick {
       seat = access.session().map { Agent.Seat(kind: .bound, key: $0.account) }
-      guard feed(.listen) != nil else {
+      guard feed(.listen) else {
         refuse(.busy)
         return Task {}
       }
-      undone = nil
       guard running, capture.isOpen else { return Task {} }
     } else {
       feel(.pressed)
@@ -344,8 +341,7 @@ import WindmillPlatform
       }
       guard let session = access.session() else { return refuse(.signedOut) }
       seat = Agent.Seat(kind: .bound, key: session.account)
-      guard feed(.press) != nil else { return refuse(.busy) }
-      undone = nil
+      guard feed(.press) else { return refuse(.busy) }
       if running { room?.takeBegan() }
     }
     pressing = Press(number: number, quick: quick, task: task)
@@ -375,11 +371,11 @@ import WindmillPlatform
     if press == .lock { feel(.locked) }
   }
 
-  // The system's zone or its clock changed: a running take, an ended one whose Undo is offered, or a recovery under way is
-  // stepped at once by the offset now, which ends a take that left its day, withdraws an Undo offered outside it and
-  // clears a mark of a day gone by.
+  // The system's zone or its clock changed: a running take, an ended one whose words are on today's page, or a recovery
+  // under way is stepped at once by the offset now, which ends a take that left its day, forgets the words added on a day
+  // gone by and clears a mark of one.
   func timeChanged() {
-    guard running || talk.offersUndo || recovering else { return }
+    guard running || addedWords || recovering else { return }
     feed(.clock)
   }
 
@@ -395,17 +391,6 @@ import WindmillPlatform
 
   // The app's word that the seat a change began with has settled: the change finished, failed or was called off.
   func seatSettled() { seatChanging = false }
-
-  // An Undo while one is offered, told with what it came to: its write committed, the one save of a step that a digest
-  // guards being Undo's; the page had changed, so the offer went; or the store did not take it, so the offer stands. One
-  // while none is offered is none, so `undone` keeps what the Undo before it did, until a press is stepped.
-  func undo() {
-    guard talk.offersUndo else { return }
-    let wrote = feed(.undo)?.contains { $0.whilePage != nil } ?? false
-    undone = wrote
-    let outcome = wrote ? "removed" : talk.offersUndo ? "not_saved" : "page_changed"
-    access.telemetry.event("journal_talk_undone", properties: ["outcome": outcome])
-  }
 
   // R-5, R-8: the take ends and sends no audio after, and a press in flight is let go, so the next press runs its own
   // check. The capture calls it in the system's own call when the app leaves with the microphone open, and the app when
@@ -447,7 +432,6 @@ import WindmillPlatform
     timing = nil
     told = Told()
     refusal = nil
-    undone = nil
     publish(nil)
   }
 
@@ -456,18 +440,18 @@ import WindmillPlatform
 
   private var recovering: Bool { talk.recovery?.phase == .recovering }
 
-  // One input carried out whole. A press and an Undo read the page, so one whose read fails is not stepped; the store's
-  // word on a save, any other input of a running take, and a recovery's answer or wake, are stepped over the page as last
-  // held, which a step's one save that did not commit leaves the store as. A press's step begins what is told of its take. The saves run in order
-  // until one does not commit, the rest being not taken, and then the store's word is fed: `unsaved`, over the page and
-  // the mark as the store now holds them. The timer is armed again whenever the wake, or the monotonic instant the take's
-  // clock reads it at, moved. Answers the saves that committed, or nil where the input was not stepped.
+  // One input carried out whole. A press reads the page, so one whose read fails is not stepped; the store's word on a
+  // save, any other input of a running take, and a recovery's answer or wake, are stepped over the page as last held, which
+  // a step's one save that did not commit leaves the store as. A press's step begins what is told of its take. The saves
+  // run in order until one does not commit, the rest being not taken, and then the store's word is fed: `unsaved`, over the
+  // page and the mark as the store now holds them. The timer is armed again whenever the wake, or the monotonic instant the
+  // take's clock reads it at, moved. Answers whether the input was stepped.
   @discardableResult
-  private func feed(_ given: TakeInput, frame: AudioFrame? = nil, bridgedBy cause: String? = nil) -> [SaveSpoken]? {
+  private func feed(_ given: TakeInput, frame: AudioFrame? = nil, bridgedBy cause: String? = nil) -> Bool {
     let timed = running, reading = recovering
     var input = given
     let overLastHeld: Bool = switch input {
-    case .press, .listen, .undo: false
+    case .press, .listen: false
     case .unsaved: true
     case .result, .clock: timed || reading
     default: timed
@@ -484,18 +468,18 @@ import WindmillPlatform
     }
     let read = stored(askingWhole: begins)
     if begins {
-      guard let read, let mark = read.held.mark, let session = access.session() else { return nil }
+      guard let read, let mark = read.held.mark, let session = access.session() else { return false }
       let waiting = { (reason: String) in
         guard !self.recoveredOnce, self.toldWaiting.insert(reason).inserted else { return }
         self.access.telemetry.event("journal_talk_recovery_waiting", properties: ["reason": reason])
       }
       guard read.whole else {
         waiting("scope")
-        return nil
+        return false
       }
       guard !session.paused else {
         waiting("session")
-        return nil
+        return false
       }
       seat = Agent.Seat(kind: .bound, key: session.account)
       counted = Recovering(sessions: mark.sessions.count)
@@ -507,12 +491,12 @@ import WindmillPlatform
     case let read? where timed: (at, held) = (takeNow(), read.held)
     case let read?: (at, held) = (read.at, read.held)
     case nil where overLastHeld:
-      guard let last = self.held else { return nil }
+      guard let last = self.held else { return false }
       (at, held) = (now(), last)
       // A recovery's answer whose read of the store failed is stepped as a read that failed: it writes nothing, so the
       // page last held serves, and the result is read again `RESULT_POLL` later.
       if reading, !timed, case .result(let callId, _) = input { input = .result(callId: callId, .unread) }
-    case nil: return nil
+    case nil: return false
     }
     switch input {
     case .press, .listen:
@@ -532,11 +516,8 @@ import WindmillPlatform
       guard run(save) else { break }
       committed.append(save)
     }
-    // A recovery's own write of the page, made while it read, whatever part acts; an Undo's being the Undo's.
-    let rewrote = switch input {
-    case .undo: false
-    default: reading && committed.contains { $0.body != nil }
-    }
+    // A recovery's own write of the page, made while it read, whatever part acts.
+    let rewrote = reading && committed.contains { $0.edit != nil }
     if rewrote { counted.written += 1 }
     for sending in step.send {
       guard let connection = current.flatMap({ doors[$0]?.connection }) else { continue }
@@ -584,10 +565,10 @@ import WindmillPlatform
       }
     }
     if committed.count < step.saves.count { feed(.unsaved) }
-    // A recovery that ended here, by a press, an Undo or its own last answer and with the store's word on its write
-    // heard, lets its reads go, a take a press began here having none yet, and its end is told: the end it came to. The
-    // page a recovery wrote is read into the room's editor in this same turn. A take that ended here with its mark
-    // standing is recovered at once.
+    // A recovery that ended here, by a press or its own last answer and with the store's word on its write heard, lets its
+    // reads go, a take a press began here having none yet, and its end is told: the end it came to. The page a recovery
+    // wrote is read into the room's editor in this same turn. A take that ended here with its mark standing is recovered
+    // at once.
     if reading, !recovering { letReadsGo() }
     if !counted.told, !recovering, let end = talk.recovery?.recovered {
       counted.told = true
@@ -595,7 +576,7 @@ import WindmillPlatform
     }
     if rewrote { room?.readPageTalkWrote() }
     if recoversEndedTakes, timed, !running, committed.last.map({ $0.mark != nil }) ?? (self.held?.mark != nil) { recover() }
-    return committed
+    return true
   }
 
   private func takeNow() -> Int64 { timing?.now(clock.nowMs) ?? 0 }
@@ -810,7 +791,8 @@ import WindmillPlatform
       trace = LevelTrace()
       if open { feel(.microphoneOpened) }
     }
-    offersUndo = talk.offersUndo
+    // The logic offers an Undo while an ended take's words are on its day's page; the iPhone lights them and asks for none.
+    addedWords = talk.offersUndo
     mustEndBy = running ? take?.mustEndBy : nil
     if running != awake {
       awake = running
@@ -1016,7 +998,7 @@ extension TalkDriver {
     let access = try TalkAccess.make(runtime: runtime, telemetry: telemetry, standings: standings, services: services, microphone: microphone,
                                      transport: transport ?? TalkFixture.transport(for: runtime), clock: clock)
     let driver = try TalkDriver(
-      runner: runtime.runner, access: access,
+      runner: runtime.journalRunner, access: access,
       capture: MicrophoneCapture(microphone: microphone, foreground: ApplicationForeground(), telemetry: access.telemetry),
       room: room, backgroundTime: runtime.background, keepAwake: { ScreenAwake.app.keep($0, for: .talk) },
       clock: clock,

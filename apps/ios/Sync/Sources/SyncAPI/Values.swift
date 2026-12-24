@@ -660,9 +660,14 @@ public typealias DeviceValueRewrite = @Sendable (_ product: String, _ key: Strin
 public typealias DeviceKeyRename = @Sendable (_ product: String, _ key: String, _ type: String, _ from: RecordID, _ to: RecordID) -> String?
 public typealias DeviceRowMerge = @Sendable (_ product: String, _ key: String, _ kept: JSON, _ moved: JSON) -> JSON
 
+// §7.10 Add: the rows a product is left with where the signed-out replica's `incoming` rows join the `kept` ones of the
+// account's, both documents of a collision among them; nil where the product merges none.
+public typealias DeviceRowAdoption = @Sendable (_ product: String, _ incoming: JSON.Object, _ kept: JSON.Object) -> JSON.Object?
+
 // What the products do to their own device rows as the engine applies the server's answers and asks the seat's questions,
 // taken once by a store: a write map's renames (`rewriteValue`, `renameKey`, `mergeRow`), a command result's device
-// writes, the rows holding unsaved work and those a sign-out ends. `none` keeps every row as it is.
+// writes, the rows holding unsaved work, those a sign-out ends and the rows two replicas join into. `none` keeps every row
+// as it is.
 public struct DeviceHooks: Sendable {
   public var rewriteValue: DeviceValueRewrite
   public var renameKey: DeviceKeyRename
@@ -670,19 +675,22 @@ public struct DeviceHooks: Sendable {
   public var commandResultWrites: CommandResultDeviceWrites
   public var pendingWork: PendingDeviceWork
   public var endsWithSignOut: EndingDeviceRows
+  public var adoptRows: DeviceRowAdoption
 
   public init(rewriteValue: @escaping DeviceValueRewrite = { _, _, value, _, _, _ in value },
               renameKey: @escaping DeviceKeyRename = { _, key, _, _, _ in key },
               mergeRow: @escaping DeviceRowMerge = { _, _, kept, _ in kept },
               commandResultWrites: @escaping CommandResultDeviceWrites = { _, _, _, _ in [] },
               pendingWork: @escaping PendingDeviceWork = { _, _ in [] },
-              endsWithSignOut: @escaping EndingDeviceRows = { _, _ in [] }) {
+              endsWithSignOut: @escaping EndingDeviceRows = { _, _ in [] },
+              adoptRows: @escaping DeviceRowAdoption = { _, _, _ in nil }) {
     self.rewriteValue = rewriteValue
     self.renameKey = renameKey
     self.mergeRow = mergeRow
     self.commandResultWrites = commandResultWrites
     self.pendingWork = pendingWork
     self.endsWithSignOut = endsWithSignOut
+    self.adoptRows = adoptRows
   }
 
   public static let none = DeviceHooks()

@@ -34,7 +34,8 @@ struct ObservationTests {
 
   // What the one-shot read of a view's list returns, beside the scope's first pull, as a loaded view shows them.
   static func read(_ view: RecordsView, on engine: SyncEngine) throws -> RecordsView.Snapshot {
-    try engine.read(view.scope) { reader in
+    let seat = try seat(of: engine)
+    return try engine.read(view.scope) { reader in
       let listing = view.key.listing
       let records = switch (listing.narrowing, listing.mode) {
       case (let narrowing?, .drawn): try reader.drawn(listing.type, where: narrowing.field, is: narrowing.id)
@@ -43,8 +44,18 @@ struct ObservationTests {
       case (nil, .drawn): try reader.drawn(listing.type)
       case (nil, .stored): try reader.stored(listing.type)
       }
-      return RecordsView.Snapshot(records: records, firstPullComplete: try reader.firstPullComplete())
+      return RecordsView.Snapshot(seat: seat, records: records, firstPullComplete: try reader.firstPullComplete())
     }
+  }
+
+  static func seat(of engine: SyncEngine) throws -> RecordsView.Seat {
+    let active = try #require(try engine.core.seat())
+    return RecordsView.Seat(replica: active.replica, isAnonymous: active.state == .anon)
+  }
+
+  // A view that lists nothing in the engine's seat as it stands.
+  static func empty(on engine: SyncEngine, firstPullComplete: Bool = true) throws -> RecordsView.State {
+    .loaded(RecordsView.Snapshot(seat: try seat(of: engine), records: [], firstPullComplete: firstPullComplete))
   }
 
   @Test func aRecordsViewShowsEachCommitOnceTheViewsSettle() async throws {
@@ -52,7 +63,7 @@ struct ObservationTests {
     let drawn = try rig.engine.records(Rig.scope, "card")
     let stored = try rig.engine.records(Rig.scope, "card", .stored)
     await rig.engine.settle()
-    #expect(drawn.state == .loaded(RecordsView.Snapshot(records: [], firstPullComplete: true)))
+    #expect(try drawn.state == Self.empty(on: rig.engine))
     #expect(try rig.engine.records(Rig.scope, "card") === drawn)
     try rig.commit(Gesture(changes: [Rig.card("card0001", "One"), Rig.card("card0002", "Two")]))
     await rig.engine.settle()
@@ -346,8 +357,8 @@ struct ObservationTests {
 
     faults.failReads(false)
     try await retried(3)
-    let empty = RecordsView.Snapshot(records: [], firstPullComplete: true)
-    #expect(views.map(\.state) == [.loaded(empty), .loaded(empty)])
+    let empty = try Self.empty(on: engine)
+    #expect(views.map(\.state) == [empty, empty])
     faults.failReads(true)
     let later = try engine.records(Rig.scope, "card", .drawn, visibleOnly: false)
     await engine.settle()
@@ -367,7 +378,7 @@ struct ObservationTests {
     reads.failNext()
     try rig.commit(Gesture(changes: [Rig.card("card0001", "One")]))
     await rig.engine.settle()
-    #expect(view.state == .loaded(RecordsView.Snapshot(records: [], firstPullComplete: true)))
+    #expect(try view.state == Self.empty(on: rig.engine))
     #expect(view.state != .loaded(try Self.read(view, on: rig.engine)))
     let retry = try #require(rig.engine.hub.retry)
     await rig.clock.asleep(until: ViewHub.retryMs[0])
@@ -385,11 +396,12 @@ struct ObservationTests {
       Record(type: "item", id: RecordID(id), life: nil, born: nil, values: ["name": .string(name)], stamps: [:], texts: [:], serials: [:],
              seq: nil, rc: nil, ru: nil, isVisible: true, isPending: false, isHeld: false)
     }
-    let shown = RecordsView.Snapshot(records: [record("i_a", "a"), record("i_c", "c"), record("i_e", "e"), record("i_g", "g")],
+    let seat = RecordsView.Seat(replica: "rp_1", isAnonymous: true)
+    let shown = RecordsView.Snapshot(seat: seat, records: [record("i_a", "a"), record("i_c", "c"), record("i_e", "e"), record("i_g", "g")],
                                      firstPullComplete: true)
     let touched: Set<RecordKey> = [RecordKey("item", "i_b"), RecordKey("item", "i_c"), RecordKey("item", "i_e"), RecordKey("item", "i_h")]
     let next = shown.updating(touched, to: [RecordKey("item", "i_b"): record("i_b", "b"), RecordKey("item", "i_e"): record("i_e", "E")])
-    #expect(next == RecordsView.Snapshot(records: [record("i_a", "a"), record("i_b", "b"), record("i_e", "E"), record("i_g", "g")],
+    #expect(next == RecordsView.Snapshot(seat: seat, records: [record("i_a", "a"), record("i_b", "b"), record("i_e", "E"), record("i_g", "g")],
                                          firstPullComplete: true))
     #expect(shown.updating(touched, to: [RecordKey("item", "i_c"): record("i_c", "c"), RecordKey("item", "i_e"): record("i_e", "e")]) == nil)
     #expect(shown.updating([], to: [:]) == nil)
@@ -400,7 +412,7 @@ struct ObservationTests {
   // shown beside the records the view had: the view reads both in one read, whatever the change owed touched.
   @Test func aFirstPullThatMovedIsReadWithTheRecordsItCompletedOver() throws {
     let view = try Rig().engine.records(Rig.scope, "card")
-    let unread = RecordsView.Snapshot(records: [], firstPullComplete: false)
+    let unread = RecordsView.Snapshot(seat: RecordsView.Seat(replica: "rp_1", isAnonymous: false), records: [], firstPullComplete: false)
     var elsewhere = StoreChange()
     elsewhere.firstPulls = true
     #expect(view.refresh(of: unread, owing: elsewhere, firstPullComplete: true) == .read(.whole(shown: unread)))
@@ -624,7 +636,7 @@ struct ObservationTests {
     let status = rig.engine.status
     rig.connectivity.set(online: false)
     try rig.commit(Gesture(changes: [], local: [DeviceWrite(key: "rack", value: ["latest": "first"])]))
-    try await rig.engine.signOut().finish(.keep)
+    try await rig.replicas.signOut().finish(.keep)
     await rig.engine.settle()
     #expect((status.keptWork, status.online) == (true, false))
     try await rig.store.writer.write { db in
@@ -685,11 +697,42 @@ struct ObservationTests {
     let engine = rig.engine
     let view = try engine.records(Rig.scope, "card")
     await engine.settle()
-    #expect(view.state == .loaded(RecordsView.Snapshot(records: [], firstPullComplete: false)))
+    #expect(try view.state == Self.empty(on: engine, firstPullComplete: false))
     rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 0)]))
     #expect(await engine.puller.step() == .pulled([PageReport(scope: Rig.scope, outcome: .applied)]))
     await engine.settle()
-    #expect(view.state == .loaded(RecordsView.Snapshot(records: [], firstPullComplete: true)))
+    #expect(try view.state == Self.empty(on: engine))
+  }
+
+  // A slow phone: the account's empty first page is in the store before the views read what the sign-in changed. The list
+  // reads as it did signed out, none and complete, and the view still tells its room, which read the account at the bind,
+  // before that page.
+  @Test func aSignInIsToldInTheViewsEvenWhereTheAccountsListReadsAsTheOneBefore() async throws {
+    let rig = try Rig()
+    let engine = rig.engine
+    let view = try engine.records(Rig.scope, "card")
+    await engine.settle()
+    let told = Mutex(false)
+    withObservationTracking { _ = view.state } onChange: { told.withLock { $0 = true } }
+
+    rig.tokens.save(SessionToken("token-1"), for: "A")
+    #expect(try engine.bind(as: "A", holdsRecords: [:], answers: [], asks: false))
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 0)]))
+    Self.waitingOnTheMainActor { _ = await engine.puller.step() }
+    #expect(try engine.read(Rig.scope) { try $0.firstPullComplete() } && !told.withLock { $0 })
+
+    await engine.settle()
+    #expect(told.withLock { $0 })
+  }
+
+  // Runs `work` with the main actor held, so no view reads before it ended.
+  static func waitingOnTheMainActor(_ work: @escaping @Sendable () async -> Void) {
+    let ended = DispatchSemaphore(value: 0)
+    Task.detached {
+      await work()
+      ended.signal()
+    }
+    ended.wait()
   }
 
   // A commit moves the last change to the one it published, which a read taken after it sees; a view's first load lands
@@ -700,7 +743,7 @@ struct ObservationTests {
     let started = rig.engine.lastChange
     let view = try rig.engine.records(Rig.scope, "card")
     await rig.engine.settle()
-    #expect(view.state == .loaded(RecordsView.Snapshot(records: [], firstPullComplete: true)))
+    #expect(try view.state == Self.empty(on: rig.engine))
     #expect(rig.engine.lastChange == started)
     try rig.commit(Gesture(changes: [Rig.card("card0001", "One")]))
     let committed = rig.engine.lastChange
@@ -797,11 +840,13 @@ final class Shelves {
     let identities = Identities(random: SeededRandomSource(seed: seed))
     _ = try store.firstLaunch(identities: identities)
     _ = try store.signIn(account: "A", holdsRecords: [:], decisions: [:], counted: [:], identities: identities)
-    return try SyncEngine(
+    let engine = try SyncEngine(
       config: EngineConfig(
         appVersion: "1.0", surface: .ios, drivesLoops: false, slicing: .fixed(.init(chunkRows: 2, settleEntries: 1, resultsPerBatch: 1))),
       store: store, transport: network, tokens: InMemoryTokenStore(["A": network.server.token(for: "A")]), forkGuard: InMemoryForkGuardStore(),
       clock: clock.engineClock, random: SeededRandomSource(seed: seed + 100), connectivity: connectivity)
+    engine.releaseStore()
+    return engine
   }
 
   // Every item, visible or not; the visible items; and the visible items of each list: each drawn and stored.
@@ -959,9 +1004,9 @@ final class Shelves {
 
   // §7.10: what is unsent is kept or discarded.
   func signOut(_ random: inout SeededRandom) async throws -> String {
-    let session = try await phone.signOut()
+    let session = try await SyncReplicas([phone]).signOut()
     let choice: SignOutChoice = session.unsent == 0 || random.chance(0.5) ? .keep : .discard
-    _ = try await session.finish(choice)
+    try await session.finish(choice)
     signedIn = false
     return "sign-out, \(choice), \(session.unsent) unsent"
   }
@@ -969,7 +1014,7 @@ final class Shelves {
   // §7.10: what the phone wrote signed out is added to the account or discarded.
   func signIn(_ random: inout SeededRandom) async throws -> String {
     connectivity.set(online: true)
-    let session = try await phone.signIn(account: "A", token: network.server.token(for: "A"))
+    let session = try await SyncReplicas([phone]).signIn(account: "A", token: network.server.token(for: "A"))
     let answer: LineageAnswer = random.chance(0.5) ? .add : .discard
     if !session.isComplete { try await session.complete(["shelf": answer]) }
     signedIn = true

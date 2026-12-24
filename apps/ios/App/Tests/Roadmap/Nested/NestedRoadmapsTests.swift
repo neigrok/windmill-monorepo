@@ -18,10 +18,10 @@ import Synchronization
 // detaching with Undo, and the step form's Roadmap row, over a phone's engine in step mode on the model server.
 @Suite(.serialized) @MainActor struct NestedRoadmapsTests {
   func phone() -> (engine: SteppedEngine, runner: ActionRunner, memory: UserDefaults, suite: String) {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "acct-1",
-                               rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let engine = SteppedEngine(registry: Roadmap.registry, startMs: 1_790_424_000_000, account: "acct-1",
+                               rules: RoadmapServerRules())
     let suite = "roadmap-nested-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
+    return (engine, ActionRunner(replica: engine.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -274,7 +274,7 @@ import Synchronization
   // As the app leaves the front, and as the account changes, the phone keeps what is typed on a page two rooms deep as it
   // keeps the root's own.
   @Test func wordsTwoRoomsDeepAreKeptAsTheAppLeavesTheFrontAndAsTheAccountChanges() async throws {
-    let server = JournalModelTransport()
+    let server = ModelBackend()
     let app = try LineageFlowTests().fixture(server)
     defer { app.gym.stop() }
     try await app.signIn(server.identity(email: "roadmap-nested@example.com"))
@@ -302,7 +302,7 @@ import Synchronization
 
   // The model server, answering each pull for the scopes `passes` lets through, so a test lands a roadmap's tree scope
   // before its overlay.
-  nonisolated final class GatedPulls: SyncTransport {
+  nonisolated final class GatedPulls: StagedServices {
     enum Passes: Sendable {
       case all, products, trees
 
@@ -314,25 +314,22 @@ import Synchronization
       }
     }
 
-    let base: JournalModelTransport
+    let base: ModelBackend
     let passes = Mutex(Passes.all)
 
-    init(_ base: JournalModelTransport) { self.base = base }
+    init(_ base: ModelBackend) { self.base = base }
 
-    func hello(token: SessionToken?) async -> Reply<HelloResponse> { await base.hello(token: token) }
-    func push(_ request: PushRequest, token: SessionToken) async -> Reply<PushResponse> { await base.push(request, token: token) }
-    func pull(_ request: PullRequest, token: SessionToken?) async -> Reply<PullResponse> {
+    func pull(_ product: String, _ request: PullRequest, token: SessionToken?) async -> Reply<PullResponse> {
       let passes = passes.withLock { $0 }
-      return await base.pull(PullRequest(scopes: request.scopes.filter { passes.lets($0.scope) }), token: token)
+      return await base.service(product).pull(PullRequest(scopes: request.scopes.filter { passes.lets($0.scope) }), token: token)
     }
-    func openLive(token: SessionToken) async -> Reply<any LiveConnection> { await base.openLive(token: token) }
   }
 
   // Roadmaps made on this phone read as read before the account pulls them. Their tree scopes then land with the server's
   // receipt while their overlays have yet to: each still reads as read, and the room two deep keeps every screen. Once
   // the overlays land, each is read whole.
   @Test func aRoadmapMadeHereStaysReadTwoDeepWhileItsTreeScopeLandsBeforeItsOverlay() async throws {
-    let server = JournalModelTransport()
+    let server = ModelBackend()
     let gate = GatedPulls(server)
     let app = try LineageFlowTests().fixture(server, syncTransport: gate)
     defer { app.gym.stop() }
@@ -384,7 +381,7 @@ import Synchronization
   // sign-out took the phone's row saying it made the roadmap, so while a pull lands its tree scope before its overlay the
   // domain reads the phone's copy of it as not read yet, where it read it before as made here.
   @Test func aRoadmapMadeHereReadAgainAfterAKeptSignOutWaitsForItsOverlay() async throws {
-    let server = JournalModelTransport()
+    let server = ModelBackend()
     let gate = GatedPulls(server)
     let app = try LineageFlowTests().fixture(server, syncTransport: gate)
     defer { app.gym.stop() }
@@ -423,7 +420,7 @@ import Synchronization
   // account, its tree scopes landing before their overlays, every view the room reads holds at each step what a read of
   // the engine finds, and the room lists the roadmaps the engine holds.
   @Test func theRoomReadsWhatTheEngineHoldsThroughAKeptSignOutAndASignInBack() async throws {
-    let server = JournalModelTransport()
+    let server = ModelBackend()
     let gate = GatedPulls(server)
     let telemetry = TelemetryRecorder()
     let app = try LineageFlowTests().fixture(server, syncTransport: gate, telemetry: telemetry)
@@ -439,7 +436,8 @@ import Synchronization
     let holds = { (room: RoadmapModel) -> Bool in
       !room.views.isEmpty && room.views.allSatisfy { key, view in
         let held = try? runner.read(key.scope) { scope in
-          RecordsView.Snapshot(records: try scope.records(in: .drawn).filter { $0.type == key.type }, firstPullComplete: try scope.firstPullComplete())
+          RecordsView.Snapshot(seat: RecordsView.Seat(replica: scope.replica, isAnonymous: scope.isAnonymous),
+                               records: try scope.records(in: .drawn).filter { $0.type == key.type }, firstPullComplete: try scope.firstPullComplete())
         }
         return held.map { view.state == .loaded($0) } ?? false
       }

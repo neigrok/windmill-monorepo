@@ -66,16 +66,16 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     models = []
     try await super.tearDown()
   }
-  func fixture(planned: Bool = true, count: Int = 3) throws -> (Harness, GymModel) {
+  func fixture(planned: Bool = true, count: Int = 3, restSeconds: Int? = nil) throws -> (Harness, GymModel) {
     let at = Instant(ms: Int64(Date().timeIntervalSince1970 * 1_000) - 937_000)
-    let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: at, account: nil,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let harness = Harness(holdRemovals: false, registry: Gym.registry, start: at, account: nil,
+                          rules: GymServerRules())
     let gym = GymModel(runner: harness.runner, aiServices: .answered(on: []))
     models.append(gym)
     let started: ID<Session>?
     if planned {
       var draft = Draft(new: Routine(id: gym.runner.mint(Routine.self), name: "Lower A", entries: [
-        RoutineEntry(exerciseId: ID("back-squat"), sets: Array(repeating: SetTarget(reps: 5, weightKg: 100), count: 4)),
+        RoutineEntry(exerciseId: ID("back-squat"), sets: Array(repeating: SetTarget(reps: 5, weightKg: 100), count: 4), restSeconds: restSeconds),
         RoutineEntry(exerciseId: ID("romanian-deadlift"), sets: Array(repeating: SetTarget(reps: 6, weightKg: 82.5), count: 3)),
       ]))
       guard case .saved = gym.save(&draft) else { XCTFail("Fixture routine failed"); return (harness, gym) }
@@ -161,9 +161,8 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
       let (_, free) = try fixture(planned: false, count: 5)
       free.workout.finish()
       let receipt = try XCTUnwrap(free.workout.receipt)
-      receipt.reviewFailed = true
       try await capture(WorkoutReceipt(gym: free, receipt: receipt), name: "receipt-" + name, appearance: appearance)
-      free.isAnonymous = false; free.workout.coachAvailable = true; receipt.reviewFailed = false
+      free.seat.isAnonymous = false
       receipt.review = try JSONDecoder().decode(WorkoutReview.self, from: Data(#"{"record":{"kind":"e1rm","exerciseId":"back-squat","value":116.7,"weightKg":100,"reps":5,"previous":110.8,"previousAt":1790000000000},"against":{"routine":"Lower A","movements":[{"exerciseId":"back-squat","now":{"sets":4,"reps":5,"weightKg":100},"before":{"sets":4,"reps":5,"weightKg":95}}]}}"#.utf8))
       try await capture(WorkoutReceipt(gym: free, receipt: receipt), name: "receipt-review-" + name, appearance: appearance)
       try await capture(WorkoutReceipt(gym: free, receipt: receipt), name: "receipt-coach-" + name, appearance: appearance, bottom: true)
@@ -174,11 +173,11 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
       empty.workout.remove(ID("back-squat"))
       try await capture(WorkoutScreen(gym: empty), name: "empty-" + name, appearance: appearance)
       gym.workout.select(ID("back-squat"))
-      gym.isAnonymous = false; gym.authPaused = true
+      gym.seat.isAnonymous = false; gym.seat.authPaused = true
       try await capture(WorkoutScreen(gym: gym), name: "lapsed-" + name, appearance: appearance)
-      gym.authPaused = false
+      gym.seat.authPaused = false
       let readFault = GymStoreFault(), readRuntime = try GymModelTests().runtime(failing: readFault)
-      let unreadable = GymModel(runner: readRuntime.runner, aiServices: .answered(on: []), runtime: readRuntime); models.append(unreadable)
+      let unreadable = GymModel(runner: readRuntime.gymRunner, aiServices: .answered(on: []), runtime: readRuntime); models.append(unreadable)
       let originalRoutine = try XCTUnwrap(gym.routines.first)
       var readRoutine = Draft(new: Routine(id: unreadable.runner.mint(Routine.self), name: originalRoutine.name, entries: originalRoutine.entries))
       guard case .saved = unreadable.save(&readRoutine) else { XCTFail("Read-failure fixture routine failed"); return }
@@ -214,30 +213,24 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
       XCTAssertEqual(unreadable.workout.walk, retainedWalk)
       XCTAssertNil(gym.run(DeleteSet(set.id))?.refusal)
       try await capture(WorkoutScreen(gym: gym), name: "delete-" + name, appearance: appearance)
-      let connectivity = SwitchedConnectivity(), transport = JournalModelTransport()
-      let store = try Store.inMemory(registry: SyncSchema.registry), tokens = InMemoryTokenStore()
-      let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios, drivesLoops: false), store: store,
-                                  transport: transport, tokens: tokens, forkGuard: InMemoryForkGuardStore(),
-                                  clock: .system, random: SeededRandomSource(seed: 24), connectivity: connectivity)
-      let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-      let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"], bundle: .tests), engine: engine,
-                               auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner, revocations: InMemoryTokenStore(), telemetry: NoopTelemetry())
+      let connectivity = SwitchedConnectivity(), transport = ModelBackend()
+      let runtime = try AppRuntime.inMemory(transport, seed: 24, connectivity: connectivity), engine = runtime.gymEngine
       let identity = transport.identity(email: "workout-capture@example.com")
-      let admission = try await engine.signIn(account: identity.account, token: identity.token)
+      let admission = try await runtime.replicas.signIn(account: identity.account, token: identity.token)
       XCTAssertTrue(admission.isComplete)
       connectivity.set(online: false)
       for _ in 0..<100 where engine.status.online { try await Task.sleep(for: .milliseconds(2)) }
       XCTAssertFalse(engine.status.online)
-      let offline = GymModel(runner: runner, aiServices: .answered(on: []), runtime: runtime); models.append(offline)
+      let offline = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime); models.append(offline)
       XCTAssertNotNil(offline.startWorkout(following: ID("back-squat")))
       offline.workout.weightKg = 100; offline.workout.logSet()
       XCTAssertEqual(offline.workout.sets.count, 1)
       try await capture(WorkoutScreen(gym: offline), name: "offline-" + name, appearance: appearance)
       let fault = WorkoutFaultTransport(), failedRuntime = try WorkoutStateTests.faultRuntime(fault)
-      let failedIdentity = fault.model.identity(email: "failed-push-capture@example.com")
-      let failedAdmission = try await failedRuntime.gymEngine.signIn(account: failedIdentity.account, token: failedIdentity.token)
+      let failedIdentity = fault.base.identity(email: "failed-push-capture@example.com")
+      let failedAdmission = try await failedRuntime.replicas.signIn(account: failedIdentity.account, token: failedIdentity.token)
       XCTAssertTrue(failedAdmission.isComplete)
-      let failed = GymModel(runner: failedRuntime.runner, aiServices: .answered(on: []), runtime: failedRuntime); models.append(failed)
+      let failed = GymModel(runner: failedRuntime.gymRunner, aiServices: .answered(on: []), runtime: failedRuntime); models.append(failed)
       XCTAssertNotNil(failed.startWorkout(following: ID("back-squat")))
       failed.workout.logSet()
       fault.failure.withLock { $0 = 503 }
@@ -387,6 +380,29 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     XCTAssertEqual(cards.map(\.fit), Array(repeating: CardFit(height: .room, endsOnTheLastRow: true), count: 3))
   }
 
+  // The screen reports the rest's end on time with another screen over the ledger's clock.
+  func testARestEndsOnTimeUnderAScreenOverTheRack() async throws {
+    let (harness, gym) = try fixture(restSeconds: 120)
+    harness.advance(ms: 600_000)
+    let window = try host(WorkoutScreen(gym: gym), appearance: .dark)
+    defer { window.isHidden = true; window.rootViewController = nil }
+    func stacks(_ controller: UIViewController) -> [UINavigationController] {
+      (controller as? UINavigationController).map { [$0] } ?? controller.children.flatMap(stacks)
+    }
+    try await waitUntil { window.rootViewController.map(stacks)?.isEmpty == false }
+    let stack = try XCTUnwrap(window.rootViewController.map(stacks)?.first)
+    stack.pushViewController(UIViewController(), animated: false)
+    try await Task.sleep(for: .milliseconds(300))
+
+    XCTAssertTrue(gym.workout.logSet())
+    harness.advance(ms: 119_700)
+    try await Task.sleep(for: .milliseconds(150))
+    XCTAssertEqual(gym.workout.restReaches, 0)
+    harness.advance(ms: 300)
+    try await waitUntil { gym.workout.restReaches == 1 }
+    XCTAssertEqual(gym.workout.restReaches, 1)
+  }
+
   // The rack speaks its numeral in the movement's load basis and Log set with the whole set it logs.
   func testTheRackSpeaksItsLoadInItsBasis() {
     XCTAssertEqual([MovementEquipment("barbell"), MovementEquipment("dumbbell"), MovementEquipment("dumbbell", loadCount: 1), MovementEquipment("bodyweight")]
@@ -429,6 +445,35 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     XCTAssertEqual(seen.reps, 12)
   }
 
+  // A key counts whenever it comes: the first replaces the load even before the field has reported its focus, the last is
+  // kept as the field lets go, and an emptied field still gives back the load it opened on.
+  func testALoadTypedAsTheFieldTakesFocusOrLetsGoIsKept() async throws {
+    var seen = -5.0
+    let window = try host(FixSetNumbersProbe(load: -5, reps: 8, changed: { load, _ in seen = load }), appearance: .light)
+    defer { window.isHidden = true; window.rootViewController = nil }
+    try await Task.sleep(for: .milliseconds(300))
+    window.layoutIfNeeded()
+    let field = try XCTUnwrap(views(window, UITextField.self).first)
+
+    XCTAssertTrue(field.becomeFirstResponder())
+    field.insertText("1")
+    try await Task.sleep(for: .milliseconds(150))
+    XCTAssertEqual(seen, 1)
+    field.insertText("2")
+    try await Task.sleep(for: .milliseconds(150))
+    XCTAssertEqual(seen, 12)
+
+    field.selectAll(nil); field.deleteBackward()
+    try await Task.sleep(for: .milliseconds(150))
+    XCTAssertEqual(seen, -5)
+
+    field.insertText("20")
+    XCTAssertTrue(field.resignFirstResponder())
+    try await Task.sleep(for: .milliseconds(150))
+    XCTAssertEqual(seen, 20)
+    XCTAssertEqual(field.text, LoadText.typed(20))
+  }
+
   func testUnavailableEstimateNeverRendersAnIneligibilityClaim() async throws {
     for unavailable in [false, true] {
       let helpers = TrainingLogUITests(), (_, gym) = helpers.fixture()
@@ -466,7 +511,7 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
   // The longest line the workout says above the rack, its movement order unread, still leaves Log set in reach.
   func testWorkoutWarningLeadsTheRackAtLargestText() async throws {
     let fault = GymStoreFault(), runtime = try GymModelTests().runtime(failing: fault)
-    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime); models.append(gym)
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime); models.append(gym)
     XCTAssertNotNil(gym.startWorkout(following: ID("back-squat")))
     fault.point.withLock { $0 = .read }
     defer { fault.point.withLock { $0 = nil } }
@@ -501,43 +546,6 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     for phrase in ["movement order", "could not be read"] {
       XCTAssertTrue(rendered.contains(phrase), "The warning never showed ‘\(phrase)’: \(rendered)")
     }
-  }
-
-  // The server reviews the workout it holds, so a receipt shown while its finish waits on the network asks for nothing;
-  // once the log answers the finish, the receipt asks once and shows the record.
-  func testAReceiptAsksForItsReviewOnceTheLogAnswersItsFinish() async throws {
-    let fault = WorkoutFaultTransport(), runtime = try WorkoutStateTests.faultRuntime(fault, drivesLoops: true), engine = runtime.gymEngine
-    let identity = fault.model.identity(email: "receipt-review@example.com")
-    let admission = try await engine.signIn(account: identity.account, token: identity.token)
-    XCTAssertTrue(admission.isComplete)
-    ReviewWire.paths.withLock { $0 = [] }
-    let wire = URLSessionConfiguration.ephemeral; wire.protocolClasses = [ReviewWire.self]
-    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime,
-                       rest: GymRESTClient(runtime: runtime, telemetry: NoopTelemetry(), session: URLSession(configuration: wire)))
-    models.append(gym)
-    let id = try XCTUnwrap(gym.startWorkout(following: ID("back-squat"))), workout = gym.workout
-    await engine.flushOnLeave(); gym.refresh(); workout.reconcile()
-    fault.failure.withLock { $0 = 0 }
-    XCTAssertTrue(workout.logSet())
-    workout.finish()
-    let receipt = try XCTUnwrap(workout.receipt)
-    XCTAssertEqual(gym.queuedFinishes, [id])
-    let window = try host(WorkoutReceipt(gym: gym, receipt: receipt), appearance: .light)
-    defer { window.isHidden = true; window.rootViewController = nil }
-    try await Task.sleep(for: .milliseconds(450))
-    XCTAssertEqual(ReviewWire.paths.withLock { $0 }, [])
-    XCTAssertNil(receipt.review)
-    XCTAssertFalse(receipt.readingReview || receipt.reviewFailed)
-    fault.failure.withLock { $0 = nil }
-    await engine.flushOnLeave(); await engine.start()
-    try await waitUntil { gym.refresh(); return receipt.review != nil }
-    XCTAssertEqual(gym.queuedFinishes, [])
-    XCTAssertEqual(receipt.review?.record?.value, 116.7)
-    try await Task.sleep(for: .milliseconds(450))
-    window.layoutIfNeeded()
-    let words = try recognizedWords(in: window, attachment: "receipt-review").map(\.text).joined(separator: " ").lowercased()
-    XCTAssertTrue(words.contains("116.7") && words.contains("past"), "The record never showed: \(words)")
-    XCTAssertEqual(ReviewWire.paths.withLock { $0 }, ["/v1/gym/sessions/\(id.record)/review"])
   }
 
   // A wide load keeps its unit beside it: at large text the numeral's full size would push the unit past the rack's edge,
@@ -644,18 +652,4 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     try await Task.sleep(for: .milliseconds(150))
     XCTAssertEqual(UIApplication.shared.isIdleTimerDisabled, prior)
   }
-}
-
-// The receipt's review route: each path asked, answered with a review that holds a record.
-nonisolated final class ReviewWire: URLProtocol, @unchecked Sendable {
-  static let paths = Mutex<[String]>([])
-  override class func canInit(with request: URLRequest) -> Bool { true }
-  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-  override func startLoading() {
-    Self.paths.withLock { $0.append(request.url?.path ?? "") }
-    let review = #"{"record":{"kind":"e1rm","exerciseId":"back-squat","value":116.7,"weightKg":100,"reps":5,"previous":110.8,"previousAt":1790000000000}}"#
-    client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
-    client?.urlProtocol(self, didLoad: Data(review.utf8)); client?.urlProtocolDidFinishLoading(self)
-  }
-  override func stopLoading() {}
 }

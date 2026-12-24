@@ -267,6 +267,27 @@ final class TransactionReader: CommitContext {
     }
   }
 
+  func confirmedText(_ type: String, _ id: RecordID, _ field: String) throws -> TextState? {
+    try reading {
+      try checkLives(type)
+      let key = RecordKey(type, id)
+      return try load(RowSelection(keys: [key])).rows(scope).row(key)?.texts[field]
+    }
+  }
+
+  func unsentWrites(_ type: String, _ id: RecordID) throws -> [String] {
+    try reading {
+      try checkLives(type)
+      guard isAnonymous else { return [] }
+      let key = RecordKey(type, id)
+      let touching = try load(RowSelection(keys: [key])).entries(touching: [RecordAddress(scope: scope, key: key)])
+      let writes = touching.filter { entry in entry.isQueued && entry.intent.deltas.contains { $0.key == key } }
+      return writes.reduce(into: []) { gestures, entry in
+        if !gestures.contains(entry.gestureId) { gestures.append(entry.gestureId) }
+      }
+    }
+  }
+
   func checkpoint() throws -> ScopeCheckpoint {
     try reading {
       let replica = try load(RowSelection())

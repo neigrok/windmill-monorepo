@@ -3,50 +3,34 @@ import SyncSchema
 import SyncTesting
 import Testing
 
-// The generated registry is the composition's product registries, gym's, journal's and roadmap's, with the registry's own
-// names and version.
+// Each generated registry is its product's file, with every name it declares.
 
 struct SyncSchemaTests {
-  @Test func theRegistryIsTheProductRegistryFilesComposed() throws {
-    let registries: [JSON.Object] = try ["gym", "journal", "roadmap"].map { (name: String) throws -> JSON.Object in try Corpus.registryFile(name).asObject() }
-    let products: [(String, JSON)] = try registries.flatMap { (registry: JSON.Object) throws -> [(String, JSON)] in
-      try registry.member("products").asObject().members.map { ($0.key, $0.value) }
-    }
-    let types: [JSON] = try registries.flatMap { (registry: JSON.Object) throws -> [JSON] in try registry.member("types").asArray() }
-    let commands: [JSON] = try registries.flatMap { (registry: JSON.Object) throws -> [JSON] in try registry.member("commands").asArray() }
-    let expected: JSON = [
-      "registry": "windmill", "version": 16, "minVersion": 16, "products": .object(JSON.Object(uniqueKeysWithValues: products)),
-      "types": .array(types), "commands": .array(commands),
-    ]
-    #expect(SyncSchema.registry.json == expected)
-  }
+  static let registries = [Gym.registry, Journal.registry, Roadmap.registry]
 
-  @Test func theRegistryRoundTripsThroughTheDecoder() throws {
-    #expect(try Registry(json: SyncSchema.registry.json).json == SyncSchema.registry.json)
-  }
-
-  @Test func theVersionIsTheRegistrys() {
-    #expect([SyncSchema.version, SyncSchema.registry.version, SyncSchema.registry.minVersion] == [16, 16, 16])
+  @Test func eachRegistryIsItsProductsFile() throws {
+    let files = try ["gym", "journal", "roadmap"].map { name in try Registry(json: Corpus.registryFile(name)).json }
+    #expect(Self.registries.map(\.json) == files)
   }
 
   @Test func everyTypeAndCommandHasItsName() {
     let types = [
       Gym.Types.routine, Gym.Types.routineCreation, Gym.Types.exercise, Gym.Types.exerciseName, Gym.Types.session, Gym.Types.set, Gym.Types.note,
       Gym.Types.weighin, Gym.Types.prefs, Gym.Types.proposal, Gym.Types.workoutProposal, Gym.Types.thread, Gym.Types.message, Journal.Types.page, Journal.Types.journalState,
-      Roadmap.Types.tree, Roadmap.Types.meta, Roadmap.Types.node, Roadmap.Types.edge, Roadmap.Types.kind, Roadmap.Types.progress, Roadmap.Types.pointer,
+      Roadmap.Types.tree, Roadmap.Types.folder, Roadmap.Types.meta, Roadmap.Types.node, Roadmap.Types.edge, Roadmap.Types.kind, Roadmap.Types.progress, Roadmap.Types.pointer,
       Roadmap.Types.subtask, Roadmap.Types.stepLink, Roadmap.Types.stepNote, Roadmap.Types.coachThread, Roadmap.Types.coachMessage,
       Roadmap.Types.coachProposal, Roadmap.Types.coachWriteFate,
     ]
     let commands = [
       Gym.Commands.start, Gym.Commands.importSession, Gym.Commands.correctSession, Gym.Commands.finish,
       Gym.Commands.applyProposal, Gym.Commands.dismissProposal, Gym.Commands.applyWorkoutProposal,
-      Gym.Commands.dismissWorkoutProposal, Gym.Commands.closeStale, Journal.Commands.savePage, Journal.Commands.claimPage,
-      Roadmap.Commands.createSubtree, Roadmap.Commands.recolourKind, Roadmap.Commands.undoCreateRoadmap, Roadmap.Commands.undoCreateSubtree,
+      Gym.Commands.dismissWorkoutProposal, Gym.Commands.closeStale,
+      Roadmap.Commands.createRoadmap, Roadmap.Commands.createSubtree, Roadmap.Commands.recolourKind, Roadmap.Commands.undoCreateRoadmap, Roadmap.Commands.undoCreateSubtree,
       Roadmap.Commands.redoCreateSubtree, Roadmap.Commands.capture, Roadmap.Commands.captureTree, Roadmap.Commands.captureOverlay,
       Roadmap.Commands.restore, Roadmap.Commands.restoreTree, Roadmap.Commands.restoreOverlay,
     ]
-    #expect(types == SyncSchema.registry.types.map(\.name))
-    #expect(commands == SyncSchema.registry.commands.map(\.name))
+    #expect(types == Self.registries.flatMap(\.types).map(\.name))
+    #expect(commands == Self.registries.flatMap(\.commands).map(\.name))
   }
 
   @Test func everyRefusalCodeAndDefaultIsTheRegistrys() throws {
@@ -54,10 +38,9 @@ struct SyncSchemaTests {
       Gym.Codes.payloadConflict, Gym.Codes.sessionFinished, Gym.Codes.sessionOpen, Gym.Codes.sessionOverlap,
       Gym.Codes.unknownExercise, Gym.Codes.badInstant, Gym.Codes.proposalSettled, Gym.Codes.proposalSuperseded, Gym.Codes.messageFinal,
       Gym.Codes.planLogged,
-      Journal.Codes.claimConflict,
       Roadmap.Codes.stepOpensATree, Roadmap.Codes.depthLimit, Roadmap.Codes.notARoot, Roadmap.Codes.turnFinal,
     ]
-    #expect(codes == SyncSchema.registry.products.flatMap(\.codes))
+    #expect(codes == Self.registries.flatMap(\.products).flatMap(\.codes))
     let meta: [String: JSON] = [
       "depth": JSON(Roadmap.Defaults.Meta.depth), "guide": .string(Roadmap.Defaults.Meta.guide), "guideInherited": .bool(Roadmap.Defaults.Meta.guideInherited),
       "parent": Roadmap.Defaults.Meta.parent, "reach": .string(Roadmap.Defaults.Meta.reach), "title": .string(Roadmap.Defaults.Meta.title),
@@ -73,7 +56,8 @@ struct SyncSchemaTests {
       "state": .string(Roadmap.Defaults.CoachMessage.state), "truncated": .bool(Roadmap.Defaults.CoachMessage.truncated),
     ]
     let roadmap: [String: [String: JSON]] = [
-      Roadmap.Types.tree: ["parent": Roadmap.Defaults.Tree.parent], Roadmap.Types.meta: meta, Roadmap.Types.node: node,
+      Roadmap.Types.tree: ["folder": Roadmap.Defaults.Tree.folder.map(JSON.string) ?? .null, "parent": Roadmap.Defaults.Tree.parent],
+      Roadmap.Types.folder: ["guide": .string(Roadmap.Defaults.Folder.guide)], Roadmap.Types.meta: meta, Roadmap.Types.node: node,
       Roadmap.Types.kind: [
         "description": .string(Roadmap.Defaults.Kind.description), "hue": .string(Roadmap.Defaults.Kind.hue), "label": .string(Roadmap.Defaults.Kind.label),
       ],
@@ -83,6 +67,7 @@ struct SyncSchemaTests {
       Roadmap.Types.coachProposal: ["state": .string(Roadmap.Defaults.CoachProposal.state), "undone": .bool(Roadmap.Defaults.CoachProposal.undone)],
     ]
     let products: [String: [String: JSON]] = [
+      Journal.Types.page: ["energy": .null, "mood": .null, "source": "typed"],
       Journal.Types.journalState: ["placeholder": "pending", "privacyLine": "pending", "firstPage": "pending", "scales": "pending"],
       Gym.Types.routine: ["position": JSON(Gym.Defaults.Routine.position)],
       Gym.Types.proposal: ["state": .string(Gym.Defaults.Proposal.state)],
@@ -94,7 +79,7 @@ struct SyncSchemaTests {
         "confirmSound": .bool(Gym.Defaults.Prefs.confirmSound),
       ],
     ]
-    let declared = SyncSchema.registry.types.compactMap { type -> (String, [String: JSON])? in
+    let declared = Self.registries.flatMap(\.types).compactMap { type -> (String, [String: JSON])? in
       let fields = Dictionary(uniqueKeysWithValues: type.fields.compactMap { field in field.defaultValue.map { (field.name, $0) } })
       guard !fields.isEmpty else { return nil }
       return (type.name, fields)
@@ -102,22 +87,23 @@ struct SyncSchemaTests {
     let defaults: [String: [String: JSON]] = products.merging(roadmap) { (product: [String: JSON], _: [String: JSON]) -> [String: JSON] in product }
     #expect(defaults == Dictionary(uniqueKeysWithValues: declared))
   }
-  @Test func journalDeviceRowsAreLocalOnlyAndPagesAreServerWritten() throws {
-    let journal = try #require(SyncSchema.registry.product("journal"))
-    #expect(journal.device.map(\.name) == ["carry", "contentClock", "pendingClaim", "talkTake"])
-    #expect(journal.device.allSatisfy { $0.localOnly })
-    #expect(journal.device.contains { $0.keyPattern.matches("carry:0123456789abcdef") })
-    #expect(journal.device.contains { $0.keyPattern.matches("contentClock") })
-    #expect(journal.device.contains { $0.keyPattern.matches("pendingClaim:a") })
-    let talkTake = try #require(journal.device.first { $0.name == "talkTake" })
+
+  @Test func journalKeepsOneTalkTakeOnTheDeviceAndItsPagesAreTheClientsToWrite() throws {
+    let journal = try #require(Journal.registry.product("journal"))
+    #expect(journal.device.map(\.name) == ["talkTake"])
+    #expect(journal.device.filter(\.localOnly).map(\.name) == ["talkTake"])
+
+    let talkTake = try #require(journal.device.first)
     #expect(talkTake.keyPattern.matches("talkTake"))
     #expect(!talkTake.keyPattern.matches("talkTake:2026-11-28"))
-    #expect(SyncSchema.registry.type(Journal.Types.page)?.fields.allSatisfy { $0.writer == .server } == true)
-    #expect(SyncSchema.registry.types.filter { $0.scope == .product("journal") && $0.primary }.map(\.name) == [Journal.Types.page])
+
+    let page = try #require(Journal.registry.type(Journal.Types.page))
+    #expect(page.fields.filter { $0.writer == .client }.map(\.name) == page.fields.map(\.name))
+    #expect(Journal.registry.types.filter(\.primary).map(\.name) == [Journal.Types.page])
   }
 
   @Test func theGymCoachDeviceRowsAreTheRunningTurnAndItsLocalOnlyPictures() throws {
-    let gym = try #require(SyncSchema.registry.product("gym"))
+    let gym = try #require(Gym.registry.product("gym"))
     #expect(gym.device.map(\.name) == ["movement", "movementOrder", "offer", "picture", "rack", "runningRound", "runningTurn"])
     #expect(gym.device.filter(\.localOnly).map(\.name) == ["picture"])
     let runningTurn = try #require(gym.device.first { $0.name == "runningTurn" })

@@ -38,11 +38,10 @@ struct ProposalsTests {
     let description = try #require(entry).member("description").asString()
     var lines: [String: ProposalOps.Row] = [:]
     for line in description.split(separator: "\n") {
-      guard let colon = line.firstIndex(of: ":"), line.contains(": required "), let semicolon = line.firstIndex(of: ";") else { continue }
-      let names = { (list: Substring) -> [String] in list == "none" ? [] : list.split(separator: ", ").map(String.init) }
-      let required = line[line.index(colon, offsetBy: ": required ".count)..<semicolon]
-      let optional = line[line.index(semicolon, offsetBy: "; optional ".count)...].prefix { $0 != "." }
-      lines[String(line[..<colon])] = ProposalOps.Row(required: names(required), optional: names(optional))
+      guard let row = line.prefixMatch(of: /(\w+): ([^.]+)\./) else { continue }
+      let fields = row.2.split(separator: ", ")
+      lines[String(row.1)] = ProposalOps.Row(required: fields.filter { !$0.hasSuffix("?") }.map(String.init),
+                                               optional: fields.filter { $0.hasSuffix("?") }.map { String($0.dropLast()) })
     }
     #expect(lines == ProposalOps.rows)
   }
@@ -205,7 +204,7 @@ struct ProposalsTests {
     #expect(accepted.count > 10)
     for (each, raw) in zip(try AbilityCase.all(in: file).filter { $0.expect["proposal"] != nil }, accepted) {
       var minted = each.ids
-      guard case .minted(let proposal, _) = RoadmapProposals.answer(each.input, over: each.standing, about: each.about, ids: { _ in minted.removeFirst() }) else {
+      guard case .minted(let proposal, _) = RoadmapProposals.answer(each.input, over: each.standing, about: each.about, reads: each.reads, ids: { _ in minted.removeFirst() }) else {
         Issue.record("\(each.title) is refused")
         continue
       }

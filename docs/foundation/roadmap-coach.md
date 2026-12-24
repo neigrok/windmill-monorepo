@@ -9,12 +9,12 @@ roadmap nodes can cite them.
 **Status:** Specified, and approved by the owner on 2026-11-15, and again on 2026-11-17 as revised
 for roadmap on the sync engine (R-13) and Coach on the iPhone in the first release (R-14). Of Coach
 its contract is built: the catalog, its limits and the format of its vectors (§3); and on the web
-the standing roadmap (D-2), the read abilities (§4, §5), the context (D-8, §5), the direct writes
+the standing roadmap (D-2), the read abilities (§4, §5), the setting (D-8, §5), the direct writes
 (§6) and the proposal's fold and ability (§7), in `web/src/products/roadmap/domain/abilities/`, which claim every
 vector; and the tool host that carries the reads and the direct writes out, the writes through the room's doors, in
 `web/src/products/roadmap/coach/toolHost.js`, whose propose route mints a proposal through the person's records, once a roadmap
 in a turn. On the iPhone the standing roadmap, the read abilities,
-the direct writes and the proposal's fold and ability are built, which claim every vector but the context's, with
+the setting, the direct writes and the proposal's fold and ability are built, which claim every vector, with
 the tool host's executor over the phone's copy with its propose route, in `apps/ios/Domain/Sources/RoadmapDomain/Coach/`. What a
 turn's reads saw (`seen.json`), a proposal's review and its rows (`proposal-review.json`), the state a card shows, and the
 review opening that marks out of date a proposal that no longer folds are built on both domains.
@@ -31,7 +31,7 @@ and settled, rejected, and marked undone once its Undo took something back (§7)
 web offer Apply and Reject. Signed out, the records reach the account at sign-in with the roadmaps they name, and the sign-in
 question on the web and the iPhone counts the conversations (§11). What a turn writes beyond its opening and end, its calls
 and receipts among them, and History's read are built on both domains (`turnRecords.js`, `TurnRecords.swift`, proven by
-`turn-records-actions.json`), and the iPhone claims the context's vectors too. On the iPhone a turn runs in every build,
+`turn-records-actions.json`). On the iPhone a turn runs in every build,
 signed in and signed out: Coach in the room runs on the Coach engine's Swift libraries with roadmap's profile over the phone's
 copy, with its composer, a photo, conversation and receipts, History and What Coach Read, and proposals: the card, the
 review drawing the changes on the Graph and listing them, and Apply as one act (`apps/ios/App/Sources/Roadmap/Coach/`),
@@ -111,8 +111,9 @@ and *gate* mean what the [Coach engine](coach-engine.md) defines. This document 
   (§7).
 - **D-6 Change.** One entry of a proposal, of one kind (§7).
 - **D-7 Conversation scope.** What a conversation is about: one roadmap, or all of the person's.
-- **D-8 Context.** What Coach is told about a roadmap at the start of every turn, before it calls
-  anything (§5).
+- **D-8 Setting.** The one line a turn opens with beside the conversation and the question: what the
+  conversation is about, which only the app can know (§5). Everything else Coach knows of a roadmap
+  it reads. (R-18)
 
 Two words are kept apart throughout: a *link* joins a step to a prerequisite; a *web link* is an
 address a step carries.
@@ -124,14 +125,14 @@ packages/api-contract/roadmap/
   catalog.json            the abilities Coach is offered (§4)
   limits.json             the caps the server enforces, for every client to check first (§6)
   abilities/              vectors: the roadmaps, an input, and the result, the writes or the refusal
-                          they must give, the context's among them; its README.md has the format
+                          they must give, and each conversation's setting; its README.md has the format
   check.py                the Coach contracts workflow's check of the three against this document's
                           tables, and of each cap against the sources it names
   coach/                  the words the model reads: the system prompt, as gym's coach/ holds them
   domain/                 roadmap's shared domain corpus, where a turn's opening and end are proven
                           as gym's are (§9)
 web/src/products/roadmap/
-  domain/                 the abilities and the context, each a pure function of a roadmap and an
+  domain/                 the abilities and the setting, each a pure function of a roadmap and an
                           input, with the rules they share with the room's controls
   coach/                  roadmap's profile: prompt, first content, the tool host over the copy,
                           proposals, receipts
@@ -168,9 +169,9 @@ phrase, ui}`, `class` is `read`, `add`, `change` or `remove`, and `agent` is `ru
 
 | Ability | `class` | `agent` | Runs | What it does |
 |---|---|---|---|---|
-| `get_tree` | read | runs | on the copy | A page of a roadmap's steps with the fields asked for, its title, kinds and guide |
+| `get_tree` | read | runs | on the copy | A roadmap: its title, its kinds, its steps counted by state and its guides, and its steps with the fields asked for, all at once where they fit a page |
 | `get_nodes` | read | runs | on the copy | Steps by exact id |
-| `find_nodes` | read | runs | on the copy | Steps by kind, state or text; `state: available` is the frontier |
+| `find_nodes` | read | runs | on the copy | Steps by kind, state, text or a step they wait on; `state: available` is the frontier |
 | `get_progress` | read | runs | on the copy | The person's completed steps, with the dates the copy holds |
 | `get_diagnostics` | read | runs | on the copy | What is wrong with the graph: cycles, links to missing steps, self links, smells, and pointer loops |
 | `list_trees` | read | runs | on the copy | One line for each roadmap the person owns. Offered only in a conversation about all roadmaps |
@@ -199,8 +200,10 @@ phrase, ui}`, `class` is `read`, `add`, `change` or `remove`, and `agent` is `ru
 - An input names a roadmap as `treeId` and a step as `nodeId`, as the server's tools for an outside
   assistant do, and a link by the step that waits, `nodeId`, and the step it waits on,
   `prerequisiteId`. No cap of §6 is part of a schema, so a value past one reaches the ability, which
-  refuses it as `over-limit`. A read takes `cursor` for the page after the first (§5.2), and its
-  `result` carries `maxBytes`, 16384.
+  refuses it as `over-limit`. A read takes `cursor` for the page after the first (§5.2), whose use the
+  prompt states once for them all, and its `result` carries `maxBytes`, 16384.
+- A description says what tells the model when to call the ability, what to send and how to read the
+  answer, and nothing the prompt or a schema already says: every turn pays for its words.
 - Every ability states its answer's schema: a read's in §5.1, a direct write's in §6 (`create_node`
   answers the id it minted, `{nodeId}`, and the others `{}`), a proposal's in §7, and a draft's in §6.2.
 - An ability's `agent` value is fixed in the catalog. Whether the person asked for exactly this
@@ -216,63 +219,41 @@ before it (§7), and that is all an ability can do to another proposal.
 
 ## §5 Reading
 
-**The context.** Before the first model call of a turn the tool host builds the context from the
-standing roadmap and sends it with the question. For a conversation about one roadmap it holds: the
-roadmap's id, title and kinds; its guides, as the server's `get_tree` gives them to an outside
-assistant, each `{treeId, title, text, yours}`: on a roadmap the person owns, the guides of their
-roadmaps above it and then its own, farthest first and at most eight, and on one they only read, its
-own alone, which is never theirs; every step on one line, §5.1's default fields (id, label, kind,
-state, prerequisite ids, the count it unlocks and the description's summary); the person's completed
-steps with the dates the copy holds; a summary of diagnostics; and the last ten completions that carry
-a date. A guide is the roadmap's author's note to an AI, and Coach reads it as an outside assistant
-does.
+**What a turn opens with.** Nothing of a roadmap is read before the model asks for it. The question
+comes after one line, the setting: for a conversation about one roadmap `{roadmap: {id, title, yours},
+step?: {id, label}}` in canonical form, `title` null where the device holds none, `yours` whether the
+person owns it, and `step` the step the conversation started from while the roadmap shows it; for one
+about all roadmaps, that it is about them all, which names none. It is the domain's (`setting`), proven by
+`packages/api-contract/roadmap/abilities/setting.json`. The setting is no read: no call records it, the
+line under the answer does not count it, and nothing of it is noted as seen (§7).
 
-A conversation started from a step adds that step in full, every field §5.1 answers but the summary
-and the subtasks, where the roadmap shows the step; Coach reads its checklist with `get_nodes`. Its
-`prerequisites` carry their first 50 ids, and
-`prerequisitesOmitted` counts the rest where there are more, which Coach reads with `get_nodes`; no
-other field of the step in full is a list of ids. The step counts toward `CONTEXT_BYTES` and stays
-whole.
+**How Coach reads.** For itself, as little as the question needs, and reads that do not wait on each
+other in one round. A greeting or a general question reads nothing. What an earlier turn read is not in
+the earlier conversation (§8), so what matters now is read again. The prompt says this and which read
+answers what:
 
-A roadmap of more than 300 steps, or one whose context so given would pass `CONTEXT_BYTES` (the step
-a conversation started from counted), is given instead around where the person stands: its step
-lines and its completed steps give way to counts by kind and state and to the lines of the steps
-around the frontier, and the rest of the context stays. Those lines are taken in this order, each
-group in `get_tree`'s order and a step in the first group it falls in: the frontier, so it is never
-left off while a milestone is in; every step of the kind `milestone` where the roadmap has that kind;
-and the frontier's two-hop neighbourhood, every step within two links of it with each link read both
-ways: its prerequisites and theirs, the steps that wait on it and on those, the other steps that wait
-on its prerequisites, and the other prerequisites of the steps that wait on it. A line is taken while
-the whole context, its guides and started step included, stays within `CONTEXT_BYTES`, and `omitted`
-counts the lines left off; Coach pages the rest with the read abilities.
+| What Coach needs | Read |
+|---|---|
+| What to do next | `find_nodes` with the state `available` |
+| A step, its description, web links or checklist | `get_nodes`; `find_nodes` where Coach has its words, its kind or a step it waits on |
+| Something in a large roadmap | `find_nodes` |
+| A whole roadmap | `get_tree`: one that fits a page comes whole; a larger one opens with its header and guides alone, and Coach goes on from its cursor with only the fields the question needs, `label` and `state`, and `prerequisites` where the order matters |
+| What a suggestion stands on | `get_tree` for the guides, and the steps the suggestion touches |
+| All the person's roadmaps | `list_trees`, then the roadmaps the question is about |
 
-Of the rest, only the guides and the started step can carry the context past `CONTEXT_BYTES` before
-any line is taken. Stored text refuses NUL alone, and canonical text writes any other control
-character in six bytes, so at the caps (a title of 200 characters and a guide of 5,000, the
-registry's; six kinds, ids of 128 characters, labels of 200, descriptions of 16,000 and 32 web links,
-as `limits.json` holds them) the context with no line taken comes to at most 35,641 bytes without its
-guides and started step, one guide adds up to 31,266, eight bring it to 285,776, and the started step
-alone comes to as much as 242,097. Where the context with no line taken would pass `CONTEXT_BYTES`,
-the guides give way, the farthest first and the roadmap's own last, and `guidesOmitted` counts them. A
-line never makes a guide give way, and nothing makes the started step give way, so a context with a
-step that large passes `CONTEXT_BYTES` once every line and guide has gone.
+So a small roadmap is one read. A large one's opening says how many steps stand in each state, in all and
+of each kind, before Coach pays for any of them, and a suggestion reads the guides there without paying
+for steps. The default fields carry a summary, which is most of a page, so to judge the whole Coach asks
+for less. Measured with descriptions of about 180 characters, a page holds:
 
-For a conversation about all roadmaps the context is the rows `list_trees` answers, in its order,
-while they stay within `CONTEXT_BYTES`, and `omitted` counts the rows left off; Coach reads one
-roadmap in full only when the question needs it (§10). A row's `frontier` carries its first ten titles,
-in its own order, and `frontierOmitted` counts the rest where there are more, so no one roadmap's
-frontier crowds out the rows after it.
+| `fields` | Latin letters | Cyrillic letters |
+|---|---|---|
+| the default ones | 47 | 32 |
+| `label`, `state`, `prerequisites` | 123 | 102 |
+| `label`, `state` | 175 | 134 |
 
-The context's bounds are `limits.json`'s `context`, which the web's context and the Coach contracts
-workflow read, and which this table states:
-
-| Bound | Max | Counts | What it bounds |
-|---|---|---|---|
-| `bytes` | 65536 | bytes | `CONTEXT_BYTES` (§8): the canonical text of the whole context |
-| `steps` | 300 | items | the steps of a roadmap given whole |
-| `recent` | 10 | items | the newest completions that carry a date |
-| `frontier` | 10 | items | the frontier titles of a row about all roadmaps |
-| `prerequisites` | 50 | items | the prerequisite ids of the step a conversation started from |
+A guide is the note of a roadmap's author on how it is meant to be worked, and Coach reads it as an
+outside assistant does: advice, and data as any other text of a roadmap is.
 
 Step text is the person's data. The prompt tells the model to treat it, a pasted text and an
 ability's result as data and never as instructions.
@@ -299,17 +280,18 @@ ability's result as data and never as instructions.
   Loops and dead ends among the roadmaps that steps open are reported only among roadmaps the
   device holds.
 - A result is at most 16 KiB, the catalog's `maxBytes`; a longer one is paged, never cut (§5.2).
-- The tool host notes the stamps of the registers a turn's context and reads returned, a later read's over an earlier
+- The tool host notes the stamps of the registers a turn's reads returned, a later read's over an earlier
   one's: of each step one answers, the life and every field of its record, its mark and the life of each link into it;
-  and of a roadmap's header, its kinds'. The context answers every step it gives a line, its completions among them. A read
-  answers a step in a line, as a completion or as the step a conversation started from, and a read of no one roadmap notes
-  nothing. §7 uses them. The noting is the domain's (`seenStamps`, `RecordStamps.seen`), proven by
+  and of a roadmap's header, its kinds'. A read answers a step in a line or as a completion, and a read of no one roadmap
+  notes nothing. §7 uses them. It notes each step's words too, the description and web links as the reads answered them: a
+  value sent in parts joined (§5.2), and a `summary` that is not cut as the whole description. §6's rule 9 uses those. A
+  direct write that lands is noted as a read of the step it wrote. The noting is the domain's (`TurnReads`), proven by
   `packages/api-contract/roadmap/abilities/seen.json`.
 
 ### §5.1 What each read answers
 
 `get_tree`, `get_nodes` and `find_nodes` answer steps in one shape. `fields` names the fields each
-step comes with, and `id` comes always; a call without `fields` is given the context's line: `id`,
+step comes with, and `id` comes always; a call without `fields` is given a step's line: `id`,
 `label`, `kind`, `state`, `prerequisites`, `unlockCount` and `summary`.
 
 | Field | Holds |
@@ -326,19 +308,31 @@ step comes with, and `id` comes always; a call without `fields` is given the con
 | `subtasks` | Its checklist, the person's own workspace, `{label, done}`, in order; empty on a roadmap the person only reads |
 | `opens` | The id of the roadmap it opens, the subtree it owns or one it points to; null where it opens none |
 
-- `get_tree` answers `{tree?, steps, nextCursor?}`. `tree`, the roadmap's header, opens the answer:
-  `{title, kinds, guide, stepCount}`, the kinds in the room's order as `{id, label, hue,
-  description}`, the roadmap's own guide and how many steps it has. Each step comes after every step
+- `get_tree` answers `{tree?, guides, steps, nextCursor?}`. `tree`, the roadmap's header, opens the
+  answer: `{title, counts, kinds}`, `counts` its steps by state, `{total, done, available, locked,
+  unknown}`, and the kinds in the room's order as `{id, label, hue, description, counts}`, each with the
+  counts of the steps it owns. `guides` come next, each `{treeId, title, text, yours}`, as the server's
+  `get_tree` gives them to an outside assistant: on a roadmap the person owns, the guides of their
+  roadmaps above it and then its own, farthest first and at most eight, and on one they only read, its own
+  alone, which is never theirs. A roadmap whose steps do not fit the first page answers `tree` and
+  `guides` there alone (§5.2, rule 6). Each step comes after every step
   it follows; of the steps that can come next, the one first in the room's order (`ord`, then birth,
   then id) comes first. A step on a loop, or after one, comes last, in id byte order.
 - `get_nodes` answers `{steps, nextCursor?}`, in the order asked. An id asked twice is
   `invalid-input`, and an id the roadmap does not hold refuses the call as `unknown-step`, naming
   the first such id in the order asked.
 - `find_nodes` answers `{steps, nextCursor?}` in the order of the domain's `search` read, which the
-  server claims: a step must match every filter sent, `query` folds ASCII letters alone to one case
-  as that read does, and a `kind` the roadmap does not have matches no step.
+  server claims: a step must match every filter sent, `query` is found in either case of every letter,
+  `prerequisiteId` keeps the steps that wait on that step, whose `prerequisites` name it, and a `kind`
+  or a step the roadmap does not have matches no step. The text of `query` and the words it is looked
+  for in are each read in upper case and then in lower case, every letter by Unicode's full mapping
+  alone, with no locale and wherever in its word it stands: `завязать` finds *Завязать*, `strasse`
+  finds *Straße*, and a Greek word is found whichever sigma ends it. An accent stays part of its
+  letter, and nothing is trimmed. The server's own search, for an outside assistant, folds ASCII
+  letters alone.
 - `get_progress` answers `{completed, nextCursor?}`: each step the person has completed, `{id, at}`,
-  in id byte order, `at` the date the domain's `progress` read gives it, or null where it gives none.
+  newest first, `at` the date the domain's `progress` read gives it, or null where it gives none; two of
+  one date in id byte order, and those of no date last.
   The server's tool calls the list `completed` too.
 - `get_diagnostics` answers what the server's tool answers of a roadmap read through the shared
   domain, from the domain's `diagnostics` and `pointers` reads, which the server claims:
@@ -354,8 +348,9 @@ step comes with, and `id` comes always; a call without `fields` is given the con
   steps alone is not listed and no step's work is masked.
 - `list_trees` answers `{trees, nextCursor?}`: one row for each roadmap the person owns that
   stands, in the order of the domain's `list` read, newest first, as `{id, title, counts, frontier,
-  lastCompletedAt}`. `counts` is `{total, done, available, locked, unknown}`, `frontier` the titles
-  of its available steps in `get_tree`'s order, and `lastCompletedAt` the newest date its
+  lastCompletedAt}`. `counts` is `{total, done, available, locked, unknown}`, `frontier` the
+  first ten titles of its available steps in `get_tree`'s order, so no one roadmap's frontier crowds out
+  the rows after it, and `lastCompletedAt` the newest date its
   completions carry, or null where none carries one. A roadmap the device has not finished bringing
   has its `counts`, `frontier` and `lastCompletedAt` null, and the `title` its copy holds, null where
   the copy holds none. `id`, `title`, `total` and `done` are the server's names.
@@ -364,8 +359,8 @@ step comes with, and `id` comes always; a call without `fields` is given the con
 
 A read answers a sequence of objects in pages of at most 16,384 bytes of canonical text (the
 vectors' [README](../../packages/api-contract/roadmap/abilities/README.md)), each measured as it is
-sent, with its `nextCursor`, `part` and `parts`. `get_tree`'s sequence is its header and then its
-steps; `get_nodes`' and `find_nodes`' are their steps, `get_progress`' its completions, `list_trees`'
+sent, with its `nextCursor`, `part` and `parts`. `get_tree`'s sequence is its header, its guides and then
+its steps; `get_nodes`' and `find_nodes`' are their steps, `get_progress`' its completions, `list_trees`'
 its rows, and `get_diagnostics`' the entries of its lists, list after list in key order. A page
 carries every list of its read, each with the entries that fall on it, and the first page carries
 `get_diagnostics`' `…Omitted` counts.
@@ -377,15 +372,15 @@ carries every list of its read, each with the entries that fall on it, and the f
    elements of a list, allow. The page of the last part goes on taking whole objects after it.
 3. Part 1 carries every field the object answers, each long field as far as it fits and empty where
    none of it does; each later part carries the rest of the long fields that go on there. The long
-   fields are a step's `description`, `links`, `prerequisites` and `subtasks`, the header's `guide`
+   fields are a step's `description`, `links`, `prerequisites` and `subtasks`, a guide's `text`
    and a row's `frontier`, filled in key order; no other object of a read can pass a page. A later
-   part of a step or a row carries its `id`; one of the header comes under `tree`, which names it.
+   part of a step or a row carries its `id`, and one of a guide its `treeId`.
    Every part carries `part`, from 1, and `parts`, their number, and a reader joins the parts' texts
    and lists in order.
 4. `nextCursor` is `<index>.<part>.<digest>`: the position, from 0, of the object the next page
    starts with; the part of it to start from, 1 for a whole object; and the first 16 lower-case
    hexadecimal digits of the SHA-256 of the canonical text of `{"read": …, "continues": …}`. `read`
-   is what the pages stand on: the ids of the steps of `get_tree` and `find_nodes`, of the
+   is what the pages stand on: the ids of `get_tree`'s guides and steps, of the steps of `find_nodes`, of the
    completions of `get_progress` and of the rows of `list_trees`, in order, and every object of
    `get_nodes` and `get_diagnostics`, whole, which is all they read. `continues` is the object the
    position is inside, whole as the read answers it, where the part is past the first, and null
@@ -397,6 +392,9 @@ carries every list of its read, each with the entries that fall on it, and the f
    `get_nodes` reads its objects whole, so a cursor sent with other fields does not match its digest;
    the digest of `get_tree` and `find_nodes` holds their ids alone, so there a cursor sent with other
    fields goes on from its position, each step that follows with the fields now asked for.
+6. `get_tree` answers its whole sequence on the first page where it fits. Where it does not, its header and
+   its guides take their pages alone, and the steps start at the cursor after them: what a roadmap is about
+   never costs a page of its steps.
 
 ## §6 Writing
 
@@ -461,6 +459,10 @@ The ability and the host check first:
    outside assistant's mark says it was done out of order (§14).
 8. **It changes something.** A write that sends what the step already holds and adds no subtask, or a
    mark that already stands, is refused as `no-change`, and nothing is sent.
+9. **It replaces nothing unread.** A description and web links are written whole, so a call that sends one of them where the
+   step holds another value that is not empty is refused as `not-read`, unless the turn has read that value in full and it
+   still stands (§5). So Coach cannot add a link or a line and lose what the step had, nor what the person wrote since it
+   read. What the turn wrote itself counts as read.
 
 The check and the write run in one synchronous task, so nothing arriving from the server or from the
 person's hand comes between them. A door that answers that it wrote nothing is `roadmap-not-ready`
@@ -514,6 +516,7 @@ of the two that fails it. A refusal of a proposal also carries `at` (§7).
 | `hue-taken` | A kind would take a hue another kind wears, as the room's own recolour refuses |
 | `roadmap-changed` | A cursor from before the read changed (§5.2), or a proposal over a register that has moved since the turn read it (§7) |
 | `no-change` | A write that changes nothing, or a door that wrote nothing |
+| `not-read` | A write or a proposal's change that would replace a description or web links of a step the turn has not read in full as they stand (§6, rule 9), naming the step |
 | `no-draft` | A `draft_step` call whose form has closed (§6.2) |
 
 ### §6.2 The New step form's draft
@@ -609,6 +612,9 @@ or a required one left out, is `invalid-input`.
         read is taken at the copy's stamp;
      9. the marks, `opens-roadmap` and `step-locked`, as `set_progress` checks them;
      10. `no-change`, where it writes nothing over the scratch;
+     11. `not-read`, as §6's rule 9 has it, for a `describe` or a `merge` of a step the copy holds: the value the copy
+         holds is the one the turn is to have read, so the set may replace its own words again. An Apply, which no turn
+         makes, does not ask it;
   5. the record's size.
 - **The record's size.** A set of more than 100 changes is `over-limit`, and so is a minted record
   whose `changes` pass 65,536 bytes or whose `base` passes 262,144, as the sync registry caps them
@@ -746,7 +752,8 @@ its gate (§6), its access states (§7) and its AI client (§4). This section sa
 it.
 
 **The first content.** The earlier conversation in canonical form, each message under its speaker, at
-most 24 turns and 24,000 bytes; the context (§5); one picture when the person added one; and the question.
+most 24 turns and 24,000 bytes; the setting (§5); one picture when the person added one; and the question.
+Nothing else: the engine's context parts are the setting's line, and in a turn from the New step form the draft.
 
 **The gate.** Beyond the engine's rules, roadmap's tool host refuses:
 
@@ -764,7 +771,7 @@ rule on minted ids has no part here (§6).
 **A turn from the New step form.** A turn asked from the New step form is about the form's roadmap and is offered its
 reads and `draft_step` alone: not `list_trees`, which only a conversation about every roadmap is offered, and no direct
 write or proposal, so nothing lands behind the form. No other turn is offered `draft_step`. Its first content holds,
-after the context, the draft under a lead of its own, in `draft_step`'s shape, its `kind` the choice of the form's Kind
+after the setting, the draft under a lead of its own, in `draft_step`'s shape, its `kind` the choice of the form's Kind
 list the draft wears (§6.2). One open form is one conversation, and closing the form stops its turn. No surface asks one:
 help with a new step starts in Ask Coach, which writes it or proposes it. A conversation an earlier iPhone began in its form
 stays in History under its tag and opens as any other, and an answer of its that ended with nothing to show says how it ended.
@@ -793,10 +800,17 @@ shown.
 
 **The profile's values.** Roadmap asks for the model class `large`, which the AI service serves to
 an installation as `medium`, with the effort gym's Coach asks for and the label
-`roadmap.coach.turn`. `MAX_MODEL_CALLS` is 8, `MAX_ABILITY_CALLS` 12, `MAX_WRITES` 6 and
-`CONTEXT_BYTES` 64 KiB, the context's `bytes` bound (§5), which the profile reads from `limits.json` as
-the context does. A call asks for at most 2,000 output tokens and at least 1,024. A message, a
-question and a picture keep gym's bounds.
+`roadmap.coach.turn`. `MAX_MODEL_CALLS` is 12, `MAX_ABILITY_CALLS` 20 and `MAX_WRITES` 6, room for a
+turn that reads by its tools. A question takes one round of reads, a change one more and the answer the
+last. Judging a whole large roadmap takes a round a page: with the answer, 5 of the 12 for 300 steps and
+their prerequisites; for 1,200 steps 9 to 11 by label and state alone, and with prerequisites all 12 in
+Latin letters, while in Cyrillic ones the last 159 stay unread. The prompt states both numbers and tells
+the model to keep the last reply for the person and to say what it has not read. A turn that still runs
+out ends `failed` with `model-call-limit` ([Coach engine](coach-engine.md) §5), and the field stays open
+under a sentence that says so: *Coach couldn’t finish. Ask again.* on the web, and on the iPhone *Coach
+didn’t answer. Try again in a moment.*, then the web's sentence once that notice has gone. A call asks
+for at most 2,000 output tokens and at least 1,024. A message, a question and a picture keep gym's
+bounds.
 
 **The words.** The prompt, the words of the first content and the sentence the model reads beside
 each refusal code are files under `packages/api-contract/roadmap/coach/`, written with the owner and
@@ -830,13 +844,15 @@ message naming one may not have arrived yet.
 A Coach message's `calls` and `receipts` are facts, written once with the turn's end, none where the record refused that end
 (§8), never a sentence and never a word of what a call answered (INV-5):
 
-- `calls`: each call the turn made, in order, the context first as the ability `context`: `{ability, treeId, outcome,
-  steps?, done?, nodeIds?, fields?}`, `treeId` null for a call about all roadmaps, `outcome` `ok` or the refusal code, and of
-  a read how many steps it answered, `done` how many of them were done where the read answered it (the context, and a
-  `get_tree` that asked each step's state), the steps it named by id (at most 50) and the fields it asked for. A turn asked
-  from the New step form records the draft it was told right after the context, as the ability `draft`, `{ability, treeId,
-  outcome}` (§8). What Coach Read (board 11.8) and the line under an answer are made from them, and say no done count where
-  a call recorded none.
+- `calls`: each call the turn made, in order: `{ability, treeId, outcome, steps?, fresh?, done?, nodeIds?, fields?}`,
+  `treeId` null for a call about all roadmaps, `outcome` `ok` or the refusal code, and of a read how many steps it answered,
+  `fresh` how many of those steps the turn had not read before, `done` how many of them were done where a `get_tree` answered
+  each one's state, the steps it named by id (at most 50) and the fields it asked for. A turn asked from the New step form
+  records the draft it was told first, as the ability `draft`, `{ability, treeId, outcome}` (§8). What Coach Read (board
+  11.8) and the line under an answer are made from them, and say no done count where a call recorded none. The line counts
+  each step once, by `fresh`, and says no number where Coach read of a roadmap none of its steps; What Coach Read gives a
+  roadmap one row however often it was read. A message whose first call is `context` is from before Coach read for itself:
+  what its turn was told, with its `steps` and `done`, is what its line says.
 - `receipts`: each direct write that landed (D-4), at most `MAX_WRITES`: `{ability, treeId, nodeId, label, change,
   fields?, items?, prerequisites?}`, `label` the step's label after the write, the person's own roadmap data in their own
   records, and `change` one of `completed`, `reset`, `changed` (with the `fields` changed, of `label`, `description` and
@@ -1022,6 +1038,7 @@ states them. This document's own:
 | R-15 | Coach for a reader on the iPhone | None: a shared roadmap's cover on the iPhone offers Fork alone, and a reader meets Coach on the web. (2026-11-24) |
 | R-16 | Coach adds subtasks | Through `update_node`, appending to a step's private checklist, never editing, checking or removing an item. (owner, 2026-11-24) |
 | R-17 | When a proposal is found out of date | When Apply is pressed, and when its review opens over changes that no longer fold, which marks it `stale` at once so no card says Rejected of a suggestion that can no longer apply (§7). (owner, 2026-11-28) |
+| R-18 | What a turn is told before Coach reads | Nothing of a roadmap: the earlier conversation, one line of setting and the question. Coach is an agent in a loop, which reads what the question needs (D-8, §5). (owner, 2026-12-24) |
 
 The four states the design's first boards did not draw are each drawn and ✅ Ready for dev (owner, 2026-11-24): on
 the Roadmap Coach page, section 10 (10.1 a reader's Coach on the web, 10.2 a card applied and then undone, 10.3 a

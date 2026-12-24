@@ -439,6 +439,7 @@ package final class Simulator {
   package func perform(_ action: Action, on index: Int) async {
     let phone = phones[index]
     note("\(phone.name) \(action)")
+    await phone.device.probe()
     switch action {
     case .gesture: await gesture(on: phone)
     case .commit(let scope, let gesture): await commit(PlannedGesture("given", in: scope, gesture), on: phone)
@@ -470,7 +471,7 @@ package final class Simulator {
       count("fork guard copy lost")
     case .corruptDigest: corruptDigest(on: phone)
     case .signIn(let answer): await signIn(phone, answering: answer)
-    case .cancelSignIn: cancelSignIn(phone)
+    case .cancelSignIn: await cancelSignIn(phone)
     case .signOut(let choice): await signOut(phone, choosing: choice)
     case .discardDormant: discardDormant(on: phone)
     case .revokeSession:
@@ -479,7 +480,7 @@ package final class Simulator {
         count("session revoked")
       }
     case .foreignSession: holdForeignSession(on: phone)
-    case .reauthenticate: reauthenticate(phone)
+    case .reauthenticate: await reauthenticate(phone)
     case .online(let online):
       phone.device.connectivity.set(online: online)
       count(online ? "online" : "offline")
@@ -763,12 +764,9 @@ package final class Simulator {
   func signIn(_ phone: Phone, answering answer: LineageAnswer?) async {
     guard let meta = try? phone.active().meta, meta.state != .bound else { return }
     do {
-      let session = try await phone.engine.signIn(account: phone.account, token: server.issueToken(for: phone.account))
+      let session = try await phone.device.replicas.signIn(account: phone.account, token: server.issueToken(for: phone.account))
       guard !session.isComplete else { return count("sign-in with no decision") }
-      guard let answer else {
-        session.cancel()
-        return count("sign-in left pending")
-      }
+      guard let answer else { return count("sign-in left pending") }
       let notices = phone.noticeIDs()
       try await session.complete(["probe": answer])
       discard(notices.subtracting(phone.noticeIDs()), on: phone, by: answer == .discard ? nil : "sign-in adding")
@@ -779,9 +777,9 @@ package final class Simulator {
   }
 
   // The pending sign-in given up; with none pending nothing happens.
-  func cancelSignIn(_ phone: Phone) {
+  func cancelSignIn(_ phone: Phone) async {
     do {
-      try phone.engine.cancelSignIn()
+      guard try await phone.device.replicas.cancelSignIn(account: phone.account) else { return count("no sign-in to cancel") }
       count("sign-in cancelled")
     } catch {
       count("sign-in cancel failed \(error)")
@@ -793,7 +791,7 @@ package final class Simulator {
   func signOut(_ phone: Phone, choosing choice: SignOutChoice?) async {
     guard let meta = try? phone.active().meta, meta.state == .bound else { return }
     do {
-      let session = try await phone.engine.signOut()
+      let session = try await phone.device.replicas.signOut()
       if session.unsent == 0 {
         try await session.finish(.keep)
         return count("sign-out with nothing unsent")
@@ -836,10 +834,10 @@ package final class Simulator {
   }
 
   // A new session for a bound phone, which clears a pause a 401 set (§8.2).
-  func reauthenticate(_ phone: Phone) {
+  func reauthenticate(_ phone: Phone) async {
     guard let meta = try? phone.active().meta, meta.state == .bound else { return }
     do {
-      try phone.engine.reauthenticate(token: server.issueToken(for: phone.account))
+      _ = try await phone.device.replicas.signIn(account: phone.account, token: server.issueToken(for: phone.account))
       count("reauthenticated")
     } catch {
       count("reauthentication failed")
@@ -1112,7 +1110,7 @@ package final class Simulator {
       }
       phone.opened = []
       await signIn(phone, answering: .add)
-      reauthenticate(phone)
+      await reauthenticate(phone)
       settleAccounts()
     }
     if await fleet.settle() {
@@ -1324,7 +1322,7 @@ package final class Simulator {
         if !phone.digestCorrupted { found.append("INV-15 \(phone.name): a digest mismatch in a \(kind) scope at \(seq)") }
       case .orphanOriginGone:
         found.append("D-17 \(phone.name): an orphan was refused with its origin's notice gone")
-      case .pushMalformed, .activeReplicaChanged, .inverseSettled, .adoptionGaveUp, .compositionCleared:
+      case .pushMalformed, .activeReplicaChanged, .inverseSettled, .adoptionGaveUp, .registryCleared:
         break
       }
     }

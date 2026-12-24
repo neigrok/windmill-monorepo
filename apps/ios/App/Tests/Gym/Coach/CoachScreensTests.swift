@@ -11,14 +11,14 @@ import SyncTesting
 @MainActor struct CoachScreensTests {
   // Connected tools read the account: signed out, or while an account changes, the page's one primary is Sign in first.
   @Test func connectingAToolNeedsTheAccount() {
-    let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let harness = Harness(holdRemovals: false, registry: Gym.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                          rules: GymServerRules())
     let gym = GymModel(runner: harness.runner, aiServices: .answered(on: []))
     let primary = { ConnectedLogScreen(gym: gym).connectTitle }
     #expect(primary() == "Sign in first")
-    gym.account = "account"
+    gym.seat.account = "account"
     #expect(primary() == "Sign in first")
-    gym.isAnonymous = false
+    gym.seat.isAnonymous = false
     #expect(primary() == "Connect a tool")
     gym.accountChanging = true
     #expect(primary() == "Sign in first")
@@ -26,8 +26,8 @@ import SyncTesting
 
   // Notes is everyone's, signed out too; while an account changes, an open note saves nothing and no note moves.
   @Test func notesStandStillWhileTheAccountChanges() throws {
-    let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let harness = Harness(holdRemovals: false, registry: Gym.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                          rules: GymServerRules())
     let gym = GymModel(runner: harness.runner, aiServices: .answered(on: []))
     for title in ["First note", "Second note"] {
       var draft = Draft(new: Note(id: gym.runner.mint(Note.self), title: title), placed: .bottom)

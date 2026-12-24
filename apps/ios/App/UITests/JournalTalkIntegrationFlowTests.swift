@@ -141,8 +141,11 @@ import XCTest
 
   func band(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["talk-band"] }
 
-  // The bar's Undo, once a take the person ended has settled.
-  func undo(_ app: XCUIApplication) -> XCUIElement { app.buttons["talk-undo"] }
+  // A take the person stopped, settled and over: its line has left the bar and Talk is there to press again.
+  func ended(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertTrue(app.talkLine.waitForNonExistence(timeout: 30), file: file, line: line)
+    XCTAssertTrue(app.buttons["talk"].waitForHittable(timeout: 5), file: file, line: line)
+  }
 
   // A take's events as the app names them (docs/IOS_OBSERVABILITY.md): a tap's take that opened slow, its account's first
   // press, started, then ended by `cause` with its bridges and no failed read of the page. Its wait, length, turns and
@@ -157,7 +160,7 @@ import XCTest
     talk(app)
     wait("Three turns settle", on: control) { $0.sessions.first.map { $0.settled.count >= 3 } ?? false }
     app.buttons["talk-stop"].tap()
-    XCTAssertTrue(undo(app).waitForExistence(timeout: 30))
+    ended(app)
     XCTAssertEqual(try control.end(), Control.Settled(sessions: 1))
     let state = try control.state()
     XCTAssertGreaterThanOrEqual(state.sentences, 3)
@@ -180,14 +183,16 @@ import XCTest
     let used = band(app).staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Your AI allowance is used.")).firstMatch
     XCTAssertTrue(used.exists, "The band says the allowance is used")
     let sentence = used.label
-    XCTAssertEqual(app.buttons["talk-band-action"].label, "Undo")
+    XCTAssertEqual(app.buttons["talk-band-action"].label, "Dismiss")
     XCTAssertEqual(try control.end(), Control.Settled(sessions: 1))
     let state = try control.state()
     XCTAssertGreaterThanOrEqual(state.sentences, 1)
     assertPage(app, holds: state)
 
+    app.buttons["talk-band-action"].tap()
+    XCTAssertTrue(band(app).waitForNonExistence(timeout: 5))
     app.buttons["talk"].tap()
-    XCTAssertTrue(app.buttons["talk-band-action"].waitForLabel("Dismiss", timeout: 30), "A second press is refused")
+    XCTAssertTrue(band(app).waitForExistence(timeout: 30), "A second press is refused")
     XCTAssertTrue(band(app).staticTexts[sentence].exists, "with the same reason")
     XCTAssertFalse(app.buttons["talk-stop"].exists)
     XCTAssertEqual(try control.state().sessions.count, 1, "The refused press opened no session")
@@ -206,7 +211,7 @@ import XCTest
       $0.sessions.count == 2 && $0.sessions[1].settled.count >= 2 && $0.results >= 1
     }
     app.buttons["talk-stop"].tap()
-    XCTAssertTrue(undo(app).waitForExistence(timeout: 30))
+    ended(app)
     XCTAssertEqual(try control.end(), Control.Settled(sessions: 2))
     assertPage(app, holds: try control.state())
   }
@@ -222,7 +227,7 @@ import XCTest
       $0.sessions.count == 2 && !$0.sessions[1].settled.isEmpty && $0.results >= 1
     }
     app.buttons["talk-stop"].tap()
-    XCTAssertTrue(undo(app).waitForExistence(timeout: 30))
+    ended(app)
     XCTAssertEqual(try control.end(), Control.Settled(sessions: 2))
     assertPage(app, holds: try control.state())
   }
@@ -253,7 +258,7 @@ import XCTest
                   "The page holds \(first.count) characters, a part of the \(state.passage.count) the service kept")
     try control.fault("clear")
     assertPage(again, holds: state)
-    XCTAssertFalse(again.buttons["talk-stop"].exists || again.descendants(matching: .any)["talk-line"].exists, "No microphone opened")
+    XCTAssertFalse(again.buttons["talk-stop"].exists || again.talkLine.exists, "No microphone opened")
     XCTAssertEqual(try control.end(), Control.Settled(sessions: 1))
     again.terminate()
     assertPage(launch(restoring: false), holds: state)

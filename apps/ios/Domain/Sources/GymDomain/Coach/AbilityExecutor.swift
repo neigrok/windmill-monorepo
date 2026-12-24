@@ -8,7 +8,7 @@ import SyncSchema
 // call on the Coach message, or, when the call is refused, records the refusal alone.
 
 // One call as the model made it: the round that delivered it, its id, the ability's name and the input, in the model's own
-// words; or one of the turn's context reads, which belongs to no round (`CallIdentity`).
+// words. The shared vectors run calls that name no round, as records written before rounds hold them (`CallIdentity`).
 public struct AbilityRequest: Sendable, Equatable {
   // gym Coach G-7: the abilities that create a record, and the type each creates. The turn names the record, never the
   // model (`RunAbility.ordinal`).
@@ -29,9 +29,6 @@ public struct AbilityRequest: Sendable, Equatable {
     self.name = name
     self.input = input
   }
-
-  // A context read the turn makes of itself as it opens (gym Coach on the AI service §4.1), before any round.
-  public static func context(_ name: String, input: JSON) -> AbilityRequest { AbilityRequest(callId: "context-" + name, name: name, input: input) }
 
   public var identity: CallIdentity { CallIdentity(round: round, callId: callId) }
 
@@ -167,7 +164,7 @@ public struct RunAbility: Action {
   func gate(on turn: CoachMessage) throws -> Gate {
     var seeded = request
     if let type = AbilityRequest.creates[request.name], case .object(var input) = request.input,
-       let registered = SyncSchema.registry.type(type), let seed = turn.id.record.string {
+       let registered = Gym.registry.type(type), let seed = turn.id.record.string {
       input["id"] = .string(try SeededID(seed: seed, ordinal: Self.ordinal(on: turn, of: request.identity), for: registered).id)
       seeded = request.input(.object(input))
     }
@@ -317,7 +314,7 @@ public struct RunAbility: Action {
   // Coach G-7, kit §4 "given": the id the turn minted for the call's new record, in the shape the registry admits.
   static func given<E: Entity>(_ field: String, _ f: Fields, _ type: E.Type) throws -> ID<E> {
     let id = try f.string(field)
-    guard let pattern = SyncSchema.registry.type(E.type)?.idPattern, pattern.matches(id) else {
+    guard let pattern = Gym.registry.type(E.type)?.idPattern, pattern.matches(id) else {
       throw DecodeError(type: E.type, field: field, reason: "not an id the registry admits")
     }
     return ID(RecordID(id))

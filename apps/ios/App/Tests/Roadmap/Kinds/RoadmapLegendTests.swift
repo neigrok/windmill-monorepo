@@ -12,10 +12,10 @@ import SyncTesting
 @Suite(.serialized) @MainActor struct RoadmapLegendTests {
   // A phone never signed in: its engine in step mode, the runner roadmap's actions take, and what the phone remembers.
   func phone(account: String? = nil) -> (engine: SteppedEngine, runner: ActionRunner, memory: UserDefaults, suite: String) {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: account,
-                               rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let engine = SteppedEngine(registry: Roadmap.registry, startMs: 1_790_424_000_000, account: account,
+                               rules: RoadmapServerRules())
     let suite = "roadmap-legend-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
+    return (engine, ActionRunner(replica: engine.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -248,7 +248,7 @@ import SyncTesting
     model.openDetails()
     let kinds = try #require(model.details?.kinds)
 
-    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    let elsewhere = ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
     guard case .committed = try elsewhere.runAct(DeleteRoadmap(tree: sail.tree)) else {
       Issue.record("the other phone did not delete Learn to sail")
       return

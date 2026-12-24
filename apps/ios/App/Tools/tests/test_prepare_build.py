@@ -49,7 +49,7 @@ class BuildConfigurationTests(unittest.TestCase):
         self.assertEqual({**self.links, **self.group}, self.read("Windmill.entitlements"))
         self.assertEqual({**self.template, "WMSentryDSN": "", "WMSourceRevision": "abc123",
                           "WMTelemetryEnvironment": "development", "WMDebugTelemetry": "NO",
-                          "WMAppleSignInEnabled": "NO", "WMRoadmapRails": "shared", "WMRoadmapServerBaseURL": ""}, self.read())
+                          "WMAppleSignInEnabled": "NO"}, self.read())
 
     def test_apple_entitlement_requires_explicit_yes_and_can_be_disabled_again(self):
         self.settings["WM_APPLE_SIGN_IN_ENABLED"] = "YES"
@@ -92,36 +92,6 @@ class BuildConfigurationTests(unittest.TestCase):
                            ("WM_APPLE_SIGN_IN_ENABLED", "true")):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 prepare_build.prepare({**self.settings, key: value})
-
-    def test_roadmap_syncs_on_its_own_rails_only_where_the_build_says_own(self):
-        self.settings.update(WM_ROADMAP_RAILS="own", WM_ROADMAP_SERVER_BASE_URL="http://127.0.0.1:18106")
-        prepare_build.prepare(self.settings)
-        self.assertEqual(("own", "http://127.0.0.1:18106"),
-                         (self.read()["WMRoadmapRails"], self.read()["WMRoadmapServerBaseURL"]))
-
-        refusals = (
-            ({"WM_ROADMAP_RAILS": "bogus"},
-             'WM_ROADMAP_RAILS is "bogus", where roadmap syncs on the "shared" composition or on its "own" rails.'),
-            ({"WM_ROADMAP_RAILS": ""},
-             'WM_ROADMAP_RAILS is "", where roadmap syncs on the "shared" composition or on its "own" rails.'),
-            ({"WM_ROADMAP_RAILS": "shared", "WM_ROADMAP_SERVER_BASE_URL": "http://127.0.0.1:18106"},
-             'WM_ROADMAP_SERVER_BASE_URL is "http://127.0.0.1:18106" while WM_ROADMAP_RAILS is "shared": '
-             "roadmap syncs with the platform, and nothing reaches the roadmap service."),
-            ({"WM_ROADMAP_RAILS": "own", "WM_ROADMAP_SERVER_BASE_URL": "http://127.0.0.1:18106/roadmap"},
-             'WM_ROADMAP_SERVER_BASE_URL is "http://127.0.0.1:18106/roadmap", where it is a server\'s origin, '
-             "such as http://127.0.0.1:18106."),
-            ({"WM_ROADMAP_RAILS": "own", "WM_ROADMAP_SERVER_BASE_URL": "http://127.0.0.1:99999"},
-             'WM_ROADMAP_SERVER_BASE_URL is "http://127.0.0.1:99999", where it is a server\'s origin, '
-             "such as http://127.0.0.1:18106."),
-            ({"WM_ROADMAP_RAILS": "own", "WM_ROADMAP_SERVER_BASE_URL": "http://127.0.0.1:18106", "CONFIGURATION": "Release",
-              "IOS_SENTRY_DSN": "https://public@example.invalid/1"},
-             'WM_ROADMAP_SERVER_BASE_URL is "http://127.0.0.1:18106" in a Release build, which syncs roadmap with the '
-             "platform's host: only a Debug build names a roadmap service of its own."),
-        )
-        for overrides, message in refusals:
-            with self.subTest(overrides=overrides), self.assertRaises(ValueError) as refused:
-                prepare_build.prepare({**self.settings, **overrides})
-            self.assertEqual(message, str(refused.exception))
 
     def test_revision_prefers_build_setting_then_github_then_local_git(self):
         self.settings["GITHUB_SHA"] = "github123"
@@ -179,17 +149,9 @@ class ReleaseProjectTests(unittest.TestCase):
                           "SWIFT_TREAT_WARNINGS_AS_ERRORS": "YES", "SWIFT_DEFAULT_ACTOR_ISOLATION": "MainActor",
                           "IOS_SENTRY_DSN": "https://public@example.invalid/1", "WM_SOURCE_REVISION": "abc123",
                           "WM_TELEMETRY_ENVIRONMENT": "production", "WM_DEBUG_TELEMETRY": "NO",
-                          "WM_APPLE_SIGN_IN_ENABLED": "NO", "WM_ROADMAP_RAILS": "shared",
-                          "WM_ROADMAP_SERVER_BASE_URL": ""}, target["base"])
+                          "WM_APPLE_SIGN_IN_ENABLED": "NO"}, target["base"])
         self.assertEqual({"CODE_SIGN_STYLE": "Automatic", "CODE_SIGN_IDENTITY": "Apple Development",
                           "DEVELOPMENT_TEAM": "ABCDEFGHIJ"}, target["configs"]["Release"])
-
-    def test_the_cut_over_build_carries_own_into_the_project(self):
-        configured = generate_project.configured_spec(deepcopy(self.spec), {**self.settings, "WM_ROADMAP_RAILS": "own"}, True)
-        self.assertEqual(("own", ""), (configured["targets"]["Windmill"]["settings"]["base"]["WM_ROADMAP_RAILS"],
-                                       configured["targets"]["Windmill"]["settings"]["base"]["WM_ROADMAP_SERVER_BASE_URL"]))
-        with self.assertRaises(ValueError):
-            generate_project.configured_spec(deepcopy(self.spec), {**self.settings, "WM_ROADMAP_RAILS": "Own"}, True)
 
     def test_release_rejects_invalid_team_or_run_number(self):
         for key, value in (("APPLE_TEAM_ID", ""), ("APPLE_TEAM_ID", "content"),

@@ -265,9 +265,10 @@ struct FoldedText: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       Text(text).lineLimit(fold.isFolded ? lines : nil).frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(TextFold.Measure(text: text, lines: lines, fold: $fold))
         .contentShape(Rectangle()).onTapGesture { edit?() }
         .accessibilityAddTraits(edit == nil ? [] : .isButton)
+        // Last, or iOS 18 makes a button of the hidden copies too, one that says nothing.
+        .modifier(TextFold.Measure(text: text, lines: lines, fold: $fold))
       if fold.isFolded {
         Button("More") { withAnimation { fold.isOpen = true } }.buttonStyle(.plain).foregroundStyle(RoadmapPalette.accent)
           .frame(minHeight: RoomSpace.minimumTarget).accessibilityIdentifier("roadmap-step-whole")

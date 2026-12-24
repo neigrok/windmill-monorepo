@@ -218,7 +218,7 @@ public enum CoachRules {
 
   // The Coach entities and rules, a book of their own beside GymRules.book until every gym implementation carries them:
   // packages/api-contract/gym/domain/rules.json pins the shared book for Android too.
-  public static let book = RuleBook(registry: SyncSchema.registry, entities: [CoachThread.self, CoachMessage.self], rules: [
+  public static let book = RuleBook(registry: Gym.registry, entities: [CoachThread.self, CoachMessage.self], rules: [
     .local(title), .local(role), .local(replica), .local(text), .local(pictures), .local(pictureId), .local(mediaType),
     .local("message.receipt", subject: CoachMessage.type), .local("message.calls", subject: CoachMessage.type),
     .local(question, subject: CoachMessage.type),
@@ -403,8 +403,9 @@ public enum RecordedRead: Equatable, Sendable {
 }
 
 // What names one call on its Coach message: the round whose terminal message delivered it, by the AI service's `callId`
-// of that round, and the model's tool-use id, so the same model id in two rounds is two calls. The turn's context reads,
-// `context-<ability>`, belong to no round, as does a call whose record names none.
+// of that round, and the model's tool-use id, so the same model id in two rounds is two calls. A record with no `round` is
+// of a read an app made by itself as a turn opened, named `context-<ability>`, or of a call recorded before calls named
+// their round.
 public struct CallIdentity: Hashable, Sendable {
   public let round: String?
   public let callId: String

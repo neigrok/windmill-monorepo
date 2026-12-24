@@ -14,12 +14,11 @@ nonisolated enum CoachSetupEligibility {
 }
 
 // Coach's first word, local and no model turn, in its own prose: who it is, then what it can do, each line led by its anchor
-// word. Signed out, the account is the third thing it offers.
+// word.
 struct CoachGreeting: View {
-  let signedIn: Bool
   // What Coach offers, a line each: its term set semibold, a dash, and what the term means.
-  enum Capability {
-    case build, goals, notes, changes, account
+  enum Capability: CaseIterable {
+    case build, goals, notes, changes
 
     var term: Text {
       switch self {
@@ -27,7 +26,6 @@ struct CoachGreeting: View {
       case .goals: Text("Goals", comment: "A term in Coach's greeting: the person's goals")
       case .notes: Text("Notes", comment: "The notes Coach keeps: a term in Coach's greeting, the button in Coach's bar and its screen's title")
       case .changes: Text("Changes", comment: "A term in Coach's greeting: the changes Coach suggests to routines")
-      case .account: Text("Account", comment: "The person's Windmill account: a term in Coach's greeting, and the page behind their name in You")
       }
     }
     var line: Text {
@@ -37,17 +35,14 @@ struct CoachGreeting: View {
       case .goals: Text("\(term) — tell me your goals, and I will plan for them.", comment: "Coach's greeting; the placeholder is the term Goals")
       case .notes: Text("\(term) — I save important facts, like an old injury.", comment: "Coach's greeting; the placeholder is the term Notes")
       case .changes: Text("\(term) — ask me, and I suggest changes to your routines.", comment: "Coach's greeting; the placeholder is the term Changes")
-      case .account: Text("\(term) — sign in, and I can also save notes and suggest changes to your routines.",
-                          comment: "Coach's greeting; the placeholder is the term Account")
       }
     }
   }
-  var capabilities: [Capability] { [.build, .goals] + (signedIn ? [.notes, .changes] : [.account]) }
   var body: some View {
     VStack(alignment: .leading, spacing: TranscriptSpace.paragraph) {
       Text("Hi, I’m Coach. I can help you with:").accessibilityIdentifier("coach-greeting")
       VStack(alignment: .leading, spacing: TranscriptSpace.paragraph) {
-        ForEach(capabilities, id: \.self) { $0.line }
+        ForEach(Capability.allCases, id: \.self) { $0.line }
       }.accessibilityElement(children: .combine).accessibilityIdentifier("coach-capabilities")
     }.lineSpacing(TranscriptSpace.leading).foregroundStyle(GymPalette.prose).frame(maxWidth: .infinity, alignment: .leading)
   }

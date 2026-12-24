@@ -81,7 +81,7 @@ extension Contract {
   struct Rig {
     let access: TalkAccess
     let runtime: AppRuntime
-    let server: JournalModelTransport
+    let server: ModelBackend
     let network: SwitchedConnectivity
     let door: PlayedAiDoor
     let microphone: TestMicrophone
@@ -104,17 +104,11 @@ extension Contract {
            permission: MicrophonePermission = .granted, signedIn: Bool = true, pulled: Bool = true, deadline: TimeInterval = 10,
            wait: Duration = .seconds(10), server origin: String? = nil, services: AiServicesModel = .answered(on: [.talk])) async throws -> Rig {
     let host = UUID().uuidString.lowercased() + ".invalid"
-    let server = JournalModelTransport(), tokens = InMemoryTokenStore(), network = SwitchedConnectivity()
-    let store = try Store.inMemory(registry: SyncSchema.registry, deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios, drivesLoops: false), store: store,
-                                transport: server, tokens: tokens, forkGuard: InMemoryForkGuardStore(), clock: .system,
-                                random: SeededRandomSource(seed: 17), connectivity: network)
-    let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", origin ?? "https://" + host], bundle: .tests), engine: engine,
-                             auth: NativeAuth(baseURL: nil, fake: server), runner: runner, revocations: InMemoryTokenStore())
+    let server = ModelBackend(), network = SwitchedConnectivity()
+    let runtime = try AppRuntime.inMemory(server, server: origin ?? "https://" + host, auth: NativeAuth(baseURL: nil, fake: server), connectivity: network)
     if signedIn {
       let identity = server.identity(email: "talk-access@example.com")
-      _ = try await engine.signIn(account: identity.account, token: identity.token)
+      _ = try await runtime.replicas.signIn(account: identity.account, token: identity.token)
     }
     PlayedSubscriptionRoute.play(subscription, on: host)
     let configuration = URLSessionConfiguration.ephemeral
@@ -124,8 +118,8 @@ extension Contract {
     if let pass { door.passes = [pass] }
     let clock = AiSystemClock()
     let client = ServiceAiClient(transport: door, clock: clock, diagnostics: talk,
-                                 credentials: { seat in AiCredentials(session: tokens.token(for: seat.key)?.value) },
-                                 connection: { engine.status.online })
+                                 credentials: { seat in AiCredentials(session: runtime.replicas.tokens.token(for: seat.key)?.value) },
+                                 connection: { runtime.journalEngine.status.online })
     let microphone = TestMicrophone()
     microphone.permission = permission
     let reader = SubscriptionREST(runtime: runtime, telemetry: talk, session: URLSession(configuration: configuration), deadline: deadline)
@@ -181,7 +175,7 @@ extension Contract {
 
   func pause(_ rig: Rig) async throws {
     let account = try #require(try rig.runtime.account())
-    try rig.server.revoke(try #require(rig.runtime.journalEngine.tokens.token(for: account)))
+    try rig.server.revoke(try #require(rig.runtime.replicas.tokens.token(for: account)))
     await rig.runtime.journalEngine.start()
     for _ in 0..<200 where !rig.runtime.journalEngine.status.authPaused { try await Task.sleep(for: .milliseconds(5)) }
     #expect(rig.runtime.journalEngine.status.authPaused)
@@ -194,13 +188,13 @@ extension Contract {
   }
 
   func signOut(_ rig: Rig) async throws {
-    let signOut = try await rig.runtime.journalEngine.signOut()
+    let signOut = try await rig.runtime.replicas.signOut()
     _ = try await signOut.finish(.keep)
   }
 
   func signIn(_ rig: Rig, as email: String) async throws {
     let identity = rig.server.identity(email: email)
-    _ = try await rig.runtime.journalEngine.signIn(account: identity.account, token: identity.token)
+    _ = try await rig.runtime.replicas.signIn(account: identity.account, token: identity.token)
   }
 
   // MARK: - Talk not turned on (ai-consent.md)
@@ -295,7 +289,7 @@ extension Contract {
     #expect(try await pressed.value == nil)
     let pass = try #require(rig.door.requests.first)
     let account = try #require(try rig.runtime.account())
-    let token = try #require(rig.runtime.journalEngine.tokens.token(for: account))
+    let token = try #require(rig.runtime.replicas.tokens.token(for: account))
     let session = pass.headers["Authorization"] == "Bearer \(token.value)"
     #expect(session && pass.headers["X-Windmill-Installation"] == nil)
     #expect(pass.body.map { String(decoding: $0, as: UTF8.self) } == #"{"client":"ios","use":"journal.talk","version":1}"#)
@@ -581,7 +575,7 @@ extension Contract {
   @Test func aSignOutWhileTheMicrophoneIsAskedStartsTheCheckOver() async throws {
     let rig = try await rig(try active(), try Contract.allowance("one_subscription"), permission: .undetermined)
     rig.microphone.prompt = { [runtime = rig.runtime] in
-      let signOut = try? await runtime.journalEngine.signOut()
+      let signOut = try? await runtime.replicas.signOut()
       _ = try? await signOut?.finish(.keep)
     }
     #expect(try await press(rig) == Outcome(answer: .signedOut, asked: 1, telemetry: [refused("signedOut")]))
@@ -700,10 +694,10 @@ extension Contract {
       guard request.path == "/v1/allowance", changes == 0 else { return }
       changes += 1
       let held = try await PlayedSubscriptionRoute.holding(on: host)
-      let signOut = try await runtime.journalEngine.signOut()
+      let signOut = try await runtime.replicas.signOut()
       _ = try await signOut.finish(.keep)
       let identity = server.identity(email: "other-talk-access@example.com")
-      _ = try await runtime.journalEngine.signIn(account: identity.account, token: identity.token)
+      _ = try await runtime.replicas.signIn(account: identity.account, token: identity.token)
       held.answer(200, try Contract.subscription("active"))
     }
     #expect(try await press(rig) == Outcome(answer: nil, reads: 2, ai: Self.read + Self.read, asked: 1))
@@ -720,10 +714,10 @@ extension Contract {
       guard request.path == "/v1/allowance", changes == 0 else { return }
       changes += 1
       for _ in 0..<400 where telemetry.all.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
-      let signOut = try await runtime.journalEngine.signOut()
+      let signOut = try await runtime.replicas.signOut()
       _ = try await signOut.finish(.keep)
       let identity = server.identity(email: "other-talk-access@example.com")
-      _ = try await runtime.journalEngine.signIn(account: identity.account, token: identity.token)
+      _ = try await runtime.replicas.signIn(account: identity.account, token: identity.token)
     }
     #expect(try await press(rig) == Outcome(answer: nil, reads: 2, ai: Self.read + Self.read,
                                             telemetry: [subscriptionFailed("http", status: 404)]))
@@ -754,7 +748,7 @@ extension Contract {
     rig.door.arrived = { [runtime = rig.runtime, host = rig.host] request in
       guard request.path == "/v1/allowance" else { return }
       let held = try await PlayedSubscriptionRoute.holding(on: host)
-      let signOut = try await runtime.journalEngine.signOut()
+      let signOut = try await runtime.replicas.signOut()
       _ = try await signOut.finish(.keep)
       held.answer(200, try Contract.subscription("active"))
     }

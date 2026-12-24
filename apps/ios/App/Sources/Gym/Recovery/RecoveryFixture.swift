@@ -31,8 +31,8 @@ enum RecoveryFixture {
     do {
       guard let runtime = gym.runtime, let server = runtime.auth.fake else { throw AppFailure(message: "no model server") }
       let identity = server.identity(email: "recovery-fixture@example.com")
-      _ = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
-      await runtime.gymEngine.start()
+      _ = try await runtime.replicas.signIn(account: identity.account, token: identity.token)
+      await runtime.replicas.start()
       try await settled(gym) { $0.log?.firstPullComplete == true }
       let seed = Seed(gym: gym, now: try gym.runner.moment().now.ms)
       if board == "recovery-paused" {
@@ -91,14 +91,14 @@ enum RecoveryFixture {
     }
 
     // Each copy the account refuses goes alone, so the model server's refusal answers its import and nothing else.
-    func refused(_ workout: SignedOutWorkout, _ code: RefusalCode, runtime: AppRuntime, server: JournalModelTransport) async throws {
+    func refused(_ workout: SignedOutWorkout, _ code: RefusalCode, runtime: AppRuntime, server: ModelBackend) async throws {
       try run(Save(workouts: [workout]))
-      server.state.withLock { $0.server.refuse(code: code) }
+      server.state.withLock { $0.gym.refuse(code: code) }
       try run(AdoptWorkout(workout.session.id, mode: .keep))
       await runtime.gymEngine.flushOnLeave()
     }
 
-    func everyReason(runtime: AppRuntime, server: JournalModelTransport) async throws {
+    func everyReason(runtime: AppRuntime, server: ModelBackend) async throws {
       let push = try routine("Push A", "bench-press"), pull = try routine("Pull A", "barbell-row"), legs = try routine("Legs", "back-squat")
       let crossed = ID<Session>(RecordID("fixture-account-lower"))
       try run(ImportSession(id: crossed, startedAt: Instant(ms: now - 2 * Self.day), finishedAt: Instant(ms: now - 2 * Self.day + Self.hour),
@@ -109,7 +109,7 @@ enum RecoveryFixture {
       await runtime.gymEngine.flushOnLeave()
       let stranded = TrainingSet(id: ID(RecordID("fixture-stranded-set")), sessionId: landed, exerciseId: ID("bench-press"),
                                  weightKg: 82.5, reps: 5, completedAt: Instant(ms: now - 3 * Self.day + 300_000))
-      server.state.withLock { $0.server.refuse(code: Gym.Codes.sessionFinished) }
+      server.state.withLock { $0.gym.refuse(code: Gym.Codes.sessionFinished) }
       try run(AppendSet(stranded))
       try run(FinishSession(id: landed, finishedAt: Instant(ms: now - 3 * Self.day + 600_000)))
       try run(Save(workouts: [SignedOutWorkout(session: Session(id: landed, startedAt: Instant(ms: now - 3 * Self.day), routineId: push.id,

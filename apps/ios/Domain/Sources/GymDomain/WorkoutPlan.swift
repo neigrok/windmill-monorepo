@@ -17,12 +17,13 @@ public struct OpenWorkout: Sendable {
 
   public init(_ read: Reader, id: ID<Session>) throws {
     let sessions = read.repository(Session.self), sets = read.repository(TrainingSet.self)
-    let stored = try sets.all(in: .stored).filter { $0.sessionId == id }
+    let stored = try sets.children(of: id, via: "sessionId", in: .stored)
+    let drawn = try sets.children(of: id, via: "sessionId", in: .drawn)
     self.id = id
     session = try sessions.find(id, in: .stored)
     visible = try sessions.find(id, in: .drawn) != nil
     self.sets = stored
-    logged = Set((try sets.all(in: .drawn).filter { $0.sessionId == id } + stored).map(\.exerciseId))
+    logged = Set((drawn + stored).map(\.exerciseId))
     catalogue = try Catalogue(read)
     self.moment = read.moment
   }

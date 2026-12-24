@@ -342,8 +342,10 @@ struct ScratchRecords {
 // base, with the stamp the copy holds of it.
 public final class ProposalFold {
   let standing: StandingRoadmaps
+  let copy: StandingRoadmap
   let original: RoadmapTree
   let held: Set<[UInt8]>
+  let reads: TurnReads?
   let stamps: [String: RecordStamps]
   let seen: [String: RecordStamps]
   var records: ScratchRecords
@@ -355,22 +357,24 @@ public final class ProposalFold {
   var cachedTree: RoadmapTree?
   var cachedRoadmap: StandingRoadmap?
 
-  // `roadmap` is the standing roadmap the set changes, of the standing roadmaps `standing`; `seen` the stamps of the
-  // registers the turn's context and reads returned, as the tool host noted them (§5).
-  init(_ standing: StandingRoadmaps, _ roadmap: StandingRoadmap, seen: [RecordStamps] = []) {
+  // `roadmap` is the standing roadmap the set changes, of the standing roadmaps `standing`; `reads` what the turn that calls
+  // has read (§5), none for a record folded again, behind which no turn stands.
+  init(_ standing: StandingRoadmaps, _ roadmap: StandingRoadmap, reads: TurnReads?) {
     self.standing = standing
+    copy = roadmap
     original = roadmap.tree
     held = roadmap.held
+    self.reads = reads
     records = ScratchRecords(roadmap.tree)
     self.stamps = Dictionary(standing.stamps.map { ($0.key, $0) }) { _, last in last }
-    self.seen = Dictionary(seen.map { ($0.key, $0) }) { _, last in last }
+    seen = Dictionary((reads?.seen ?? []).map { ($0.key, $0) }) { _, last in last }
   }
 
   // A record's changes folded over the standing roadmap as it is now: the fold, or the refusal of the first change that no
   // longer folds, or of the roadmap.
   public static func over(_ standing: StandingRoadmaps, treeId: String, changes: [JSON]) -> Result<ProposalFold, CoachRefusal> {
     do throws(CoachRefusal) {
-      let fold = ProposalFold(standing, try standing.open(treeId, about: treeId))
+      let fold = ProposalFold(standing, try standing.open(treeId, about: treeId), reads: nil)
       for (at, change) in changes.enumerated() {
         guard case .object(let object) = change else { return .failure(CoachRefusal(.invalidInput, at: at)) }
         if let refused = fold.apply(ProposalChange(json: object)) { return .failure(refused.at(at)) }
@@ -537,7 +541,8 @@ public final class ProposalFold {
   // §7 One change in the record's form folded over the scratch, after the checks of the copy, in order: a step under a delete
   // the person can still undo, an id it gives that the copy holds, the steps and kinds it names, the caps of the roadmap's
   // counts, the op's own check of its links or hues, a register the turn saw at another stamp than the copy's, the marks,
-  // and a change that writes nothing. Answers the refusal of the change, or none once it has folded.
+  // a change that writes nothing, and one that replaces words of a step the turn has not read in full. Answers the refusal of
+  // the change, or none once it has folded.
   func apply(_ change: ProposalChange) -> CoachRefusal? {
     let named = change.stepsNamed
     if let step = named.first(where: { held.contains(Array($0.utf8)) }) { return CoachRefusal(.roadmapNotReady, step) }
@@ -560,6 +565,7 @@ public final class ProposalFold {
     if let moved = touching.first(where: \.moved) { return CoachRefusal(.roadmapChanged, moved.owner) }
     if let marks = folding.marks?() { return marks }
     if folding.unchanged ?? folding.writes.allSatisfy({ records.value($0) == $0.value }) { return CoachRefusal(.noChange, change.subject) }
+    if let unread = folding.writes.first(where: replacesUnread) { return CoachRefusal(.notRead, unread.ids[0]) }
     if let removed = folding.removes { removes.append(removal(removed)) }
     if let recolour = folding.recolour, !given.contains(Array(recolour.kind.utf8)) { recolours.append(recolour) }
     for each in touching where touchedKeys.insert(each.key).inserted { touched.append(each.register) }
@@ -568,6 +574,17 @@ public final class ProposalFold {
     cachedTree = nil
     cachedRoadmap = nil
     return nil
+  }
+
+  // §6 rule 9 of a proposal: whether a write replaces a description or web links the copy holds that the turn has not read in
+  // full. The words of a step the set itself adds are its own to replace.
+  func replacesUnread(_ write: ProposalWrite) -> Bool {
+    guard let reads, write.t == "node", copy.shown(write.ids[0]) != nil else { return false }
+    switch write.register {
+    case "description": return reads.replacesUnread(copy, write.ids[0], description: write.value)
+    case "links": return reads.replacesUnread(copy, write.ids[0], links: write.value)
+    default: return false
+    }
   }
 
   // A step the scratch shows: present, and named by its id, or by a ref an earlier change gave.
@@ -823,20 +840,20 @@ public final class ProposalFold {
 // the proposal minted of them: its id and one id for each ref, drawn from the tool host's random source once the set
 // validates, the record's changes each ref under its id, and the base. The call is checked in order: its Shape; the roadmap
 // and the person; the count of changes; each change, at its index, the rules of its input and then the fold's checks; and
-// the record's size. `seen` are the stamps the turn's reads returned (§5), and `proposed` the roadmaps the turn has proposed
-// about already, each of which it proposes about once (§8), refused `one-proposal` before anything else is read.
+// the record's size. `reads` is what the turn that calls has read (§5), nothing by default and none where no turn calls, and
+// `proposed` the roadmaps the turn has proposed about already, each of which it proposes about once (§8), refused `one-proposal` before anything else is read.
 public enum RoadmapProposals {
   public static let name = "propose_roadmap_change"
 
-  public static func answer(_ input: JSON, over standing: StandingRoadmaps, about: String?, seen: [RecordStamps] = [], proposed: [String] = [],
-                            ids: (ProposalMint) -> String) -> ProposalAnswer {
+  public static func answer(_ input: JSON, over standing: StandingRoadmaps, about: String?, reads: TurnReads? = TurnReads(),
+                            proposed: [String] = [], ids: (ProposalMint) -> String) -> ProposalAnswer {
     do throws(CoachRefusal) {
       let (treeId, changes) = try shaped(input)
       if proposed.contains(where: { $0.utf8.elementsEqual(treeId.utf8) }) { throw CoachRefusal(.oneProposal, treeId) }
       let roadmap = try standing.open(treeId, about: about)
       guard roadmap.tree.own else { throw CoachRefusal(.notOwner, treeId) }
       guard changes.count <= proposalChanges else { throw CoachRefusal(.overLimit, at: proposalChanges) }
-      let fold = ProposalFold(standing, roadmap, seen: seen)
+      let fold = ProposalFold(standing, roadmap, reads: reads)
       var refs = Set<[UInt8]>()
       for (at, change) in changes.enumerated() {
         if let step = change.stepsNamed.first(where: { fold.held.contains(Array($0.utf8)) }) { throw CoachRefusal(.roadmapNotReady, step, at: at) }
@@ -887,7 +904,7 @@ public enum RoadmapProposals {
   static let proposalBaseBytes = registryCap("base").bytes
 
   static func registryCap(_ name: String) -> (bytes: Int, items: Int?) {
-    guard let field = SyncSchema.registry.type(CoachProposal.type)?.field(name), let bytes = field.bounds?.max else {
+    guard let field = Roadmap.registry.type(CoachProposal.type)?.field(name), let bytes = field.bounds?.max else {
       preconditionFailure("the sync registry caps coachProposal.\(name)")
     }
     guard case .array(_, let items)? = field.domain?.shape else { return (bytes, nil) }

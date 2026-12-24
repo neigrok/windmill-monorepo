@@ -151,7 +151,7 @@ struct CoachAbilitiesTests {
   // MARK: - INV-1 beyond the corpus
 
   static func phone() throws -> (Harness, OpenTurn.Turn, AbilityExecutor) {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let turn = try #require(committed(try a.runner.run(OpenTurn(question: "How heavy today?"))))
     return (a, turn, AbilityExecutor(runner: a.runner, appBaseUrl: "https://windmill.works"))
   }
@@ -331,12 +331,14 @@ struct CoachAbilitiesTests {
     #expect(!Catalog.gym.abilities.contains { $0.description.isEmpty })
   }
 
+  // Every seat is offered what the contract gives it, but for `save_note`: the iPhone's Notes opens signed out, and so does
+  // Coach's note there (gym Coach Appendix C).
   @Test func theCatalogOffersBySeat() {
     let bound = Catalog.gym.offered(seat: .bound).map(\.name)
     #expect(bound == ["list_routines", "list_exercises", "list_sessions", "get_session", "get_sessions", "last_time", "get_last_times", "get_stats",
                       "list_notes", "list_bodyweight", "create_routine", "create_exercise", "save_note", "share_session",
                       "propose_routine_change", "propose_routine_removal", "propose_workout_change", "revoke_share"])
-    #expect(Catalog.gym.offered(seat: .anon).map(\.name) == bound.filter { !["save_note", "share_session", "revoke_share"].contains($0) })
+    #expect(Catalog.gym.offered(seat: .anon).map(\.name) == bound.filter { !["share_session", "revoke_share"].contains($0) })
     #expect(Catalog.gym.ability(named: "log_set")?.agent == .withheld)
     #expect(Catalog.gym.ability(named: "get_record")?.declared == false)
     #expect(Catalog.gym.ability(named: "propose_routine_change")?.phrase == "wrote a proposal for one of your routines")
@@ -344,6 +346,28 @@ struct CoachAbilitiesTests {
     #expect(Catalog.gym.abilities.filter(\.strict).map(\.name)
       == ["create_routine", "create_exercise", "propose_routine_change", "propose_routine_removal", "propose_workout_change"])
     #expect(Catalog.gym.ability(named: "no_such_ability") == nil)
+  }
+
+  // Gym's service §7: a model that sends a routine back as `list_routines` answered it is refused, for the keys no write takes.
+  @Test func aKeyOfARoutineReadBackThatNoWriteTakesIsNoInput() throws {
+    let schema = JSONSchema(try #require(Catalog.gym.ability(named: "propose_routine_change")).input)
+    let line: JSON.Object = ["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 60]], "restSeconds": 120]
+    let proposal: JSON.Object = ["id": "proposal-1", "routineId": "routine-1", "name": .null, "summary": .null, "entries": [.object(line)]]
+    #expect(schema.fault(in: .object(proposal)) == nil)
+
+    let readBack: [(String, JSON)] = [("revision", 1), ("lastTrainedAt", 1_790_000_000_000), ("pendingProposal", ["id": "proposal-2"])]
+    let ofTheRoutine = readBack.map { (key: String, value: JSON) -> String? in
+      var sent = proposal
+      sent[key] = value
+      return schema.fault(in: .object(sent))?.description
+    }
+    #expect(ofTheRoutine == ["revision: not a property", "lastTrainedAt: not a property", "pendingProposal: not a property"])
+
+    var numbered = line
+    numbered["position"] = 1
+    var sent = proposal
+    sent["entries"] = [.object(numbered)]
+    #expect(schema.fault(in: .object(sent))?.description == "entries.0.position: not a property")
   }
 
   // A bound strict mode cannot state moved out of the schema into the executor (R-11): the schema admits a session named

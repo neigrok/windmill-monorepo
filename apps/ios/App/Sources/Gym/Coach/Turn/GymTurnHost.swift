@@ -7,11 +7,12 @@ import SyncCore
 import SyncSchema
 
 // gym Coach on the AI service §4 on the phone: what gym gives the Coach engine's turn. It admits a send's records under a
-// lease and hands them to the engine's open with the context reads, the history and the pictures; runs every call through
-// the replica executor, or a share through the Share door; writes the text at its pace and the mark at each round; and
-// ends, withdraws or recovers the turn. Each write is one act on the room's runner, run in the same synchronous span as the
-// check of the turn's lease, so a write that comes after the seat changed or the record went lands nowhere (Coach engine
-// §5, The seat changes). Records the engine never took are ended or withdrawn here, so none is left running.
+// lease and hands them to the engine's open with the history, the pictures and which workout is open, reading nothing of
+// the log until the model asks; runs every call through the replica executor, or a share through the Share door; writes the
+// text at its pace and the mark at each round; and ends, withdraws or recovers the turn. Each write is one act on the
+// room's runner, run in the same synchronous span as the check of the turn's lease, so a write that comes after the seat
+// changed or the record went lands nowhere (Coach engine §5, The seat changes). Records the engine never took are ended or
+// withdrawn here, so none is left running.
 @MainActor final class GymTurnHost: Agent.ToolHost {
   // Who reads the words as they come, ahead of their record.
   @MainActor protocol Listener: AnyObject {
@@ -35,12 +36,6 @@ import SyncSchema
 
     init(_ turn: GymDomain.OpenTurn.Turn) { self.turn = turn }
   }
-
-  // Each context read as catalog/3 asks for it (§4.1): the newest page of the log, every note, movement and routine.
-  static let contextReads: [(name: String, input: JSON)] = [
-    ("list_sessions", ["before": .null, "beforeId": .null, "limit": JSON(LogRead.defaultPage)]),
-    ("list_notes", [:]), ("list_exercises", [:]), ("list_routines", ["routineId": .null]),
-  ]
 
   let runner: ActionRunner
   let profile: GymProfile
@@ -106,32 +101,13 @@ import SyncSchema
     return true
   }
 
-  // §4.1: the four list reads and, while a workout is open, `get_session` of it, each recorded on the Coach message and
-  // within their byte bound together; the newest completed turns; the model copies of this question's picture and the
-  // previous one's, each under an id this turn mints, so each turn uploads its pictures once (R-12). The admitted records
-  // pass to the engine only once all of it is read; until then they are the host's to give back.
+  // §4.1: the newest completed turns; which workout is open; the model copies of this question's picture and the previous
+  // one's, each under an id this turn mints, so each turn uploads its pictures once (R-12). The admitted records pass to the
+  // engine only once all of it is read; until then they are the host's to give back.
   func open(_ input: TurnInput) async throws -> Agent.OpenTurn {
     guard let opened = admitted, opened.lease.turnId == input.turnId, opened.lease.seat == input.seat else { throw HostFailure.recordGone }
     let lease = opened.lease
     try check(lease)
-    var reads = Self.contextReads
-    if let workout = try runner.read(Gym.scope, { try TrainingLog($0).open?.id }) {
-      reads.append(("get_session", ["sessionId": workout.json, "review": false]))
-    }
-    var context: [String] = []
-    var bytes = 0
-    for (name, input) in reads {
-      let answered = try run(AbilityRequest.context(name, input: input), on: opened.turn, lease: lease)
-      switch answered {
-      case .refused(let code):
-        telemetry.ability(name: name, code: code.rawValue)
-      case .result(let jcs, _):
-        telemetry.ability(name: name, code: nil)
-        guard bytes + jcs.count <= CoachTurnBounds.contextReadBytes else { continue }
-        bytes += jcs.count
-        context.append(try profile.context(name, result: jcs))
-      }
-    }
     let messages = try runner.read(Gym.scope) { try $0.repository(CoachMessage.self).children(of: opened.turn.thread, via: "threadId", in: .drawn) }
     // A picture whose row this phone does not hold, or cannot read, goes unsent. This question's was kept with it, so its
     // row missing is the store's fault and is reported; an earlier question's may have been asked on another device,
@@ -144,10 +120,11 @@ import SyncSchema
     if zip(asked, rows).contains(where: { kept.contains($0.id) && $1 == nil }) { telemetry.failure("storage") }
     let pictures = try rows.compactMap { $0 }.map { Agent.Picture(pictureId: try pictureId(), mediaType: "image/jpeg", bytes: [UInt8]($0.model)) }
     let history = try profile.history(messages.history(before: opened.turn.coach))
+    let setting = try profile.setting(openWorkout: try runner.read(Gym.scope) { try TrainingLog($0).open })
     try check(lease)
     admitted = nil
     writing = Writing(opened.turn)
-    return Agent.OpenTurn(lease: lease, history: history, context: context, pictures: pictures)
+    return Agent.OpenTurn(lease: lease, history: history, context: setting, pictures: pictures)
   }
 
   // Coach engine §5, the process ends: the turn the mark names, while its writer has not ended it, with the round the mark
@@ -325,8 +302,8 @@ import SyncSchema
   func share(_ request: AbilityRequest, on turn: GymDomain.OpenTurn.Turn, lease: HostLease) async throws -> AbilityOutcome {
     let session = try request.input.member("sessionId").asString()
     var answered = AbilityOutcome.refused(.refused)
-    if SyncSchema.registry.type(Session.type)?.isScalarID(.string(session)) == true {
-      let path = "/v1/gym/sessions/\(session)/share"
+    if Gym.registry.type(Session.type)?.isScalarID(.string(session)) == true {
+      let path = "/gym/v1/sessions/\(session)/share"
       do {
         let result: JSON
         if request.name == "share_session" {

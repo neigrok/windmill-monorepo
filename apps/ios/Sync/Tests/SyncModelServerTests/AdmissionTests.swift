@@ -271,7 +271,7 @@ struct Boards: ServerRules {
     .map { PlannedDelta.serverDelete($0.key, born: $0.after.lattice.born) }
   }
 
-  func keptRevisions(_ revisions: [Revision]) -> [Revision] { revisions }
+  var revisionsKept: RevisionsKept { .latestPerField(.max) }
 
   // The intents admitted in order from the fixture: the last one's result, and the tables before and after it.
   static func admit(_ intents: [JSON], limits: ServerLimits = ServerLimits()) throws
@@ -426,7 +426,7 @@ struct Creators: ServerRules {
     throw Refusal(.invalid, detail: .object(JSON.Object(uniqueKeysWithValues: creators)))
   }
 
-  func keptRevisions(_ revisions: [Revision]) -> [Revision] { probe.keptRevisions(revisions) }
+  var revisionsKept: RevisionsKept { probe.revisionsKept }
 }
 
 // A seeded SplitMix64, so a failing seed replays.

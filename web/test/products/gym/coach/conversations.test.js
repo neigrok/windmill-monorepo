@@ -9,6 +9,8 @@ const { registry } = await import('../../../../src/products/gym/registry.js');
 const { Instant, Moment } = await import('../../../../src/platform/domain-kit/time.js');
 const { viewRecords } = await import('../../../platform/domain-kit/vectors.js');
 const { conversationView, historyRows } = await import('../../../../src/products/gym/coach/conversations.js');
+const { receiptWords } = await import('../../../../src/products/gym/coach/CoachRoom.jsx');
+const { GymProfile } = await import('../../../../src/products/gym/coach/profile.js');
 
 const stamp = 'h1';
 const row = (t, id, fields) => ({ t, id, seq: 1, life: ['alive', stamp], f: Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, [value, stamp]])) });
@@ -35,7 +37,7 @@ test('a phone\'s conversation reads here whole: its picture held there, the rout
   assert.deepEqual(view.messages[0].pictures, [{ id: 'picture0001', copy: null }]);
   const answer = view.messages[1];
   assert.deepEqual([answer.answering, answer.read, answer.routines, answer.proposals, answer.workoutProposals], [null,
-    { sets: 0, sessions: 1, weeks: 6, totalsOnly: false, thisWorkout: false }, [{ id: 'routine001', name: 'Upper A', movements: 2 }], [], ['workout001']]);
+    { sets: 0, sessions: 1, weeks: 6, thisWorkout: false }, [{ id: 'routine001', name: 'Upper A', movements: 2 }], [], ['workout001']]);
 });
 
 test('History names what a conversation\'s last turn made, newest first, and a running turn of another device answers elsewhere', () => {
@@ -47,11 +49,46 @@ test('History names what a conversation\'s last turn made, newest first, and a r
   assert.equal(historyRows(reader(running))[0].line, null);
 });
 
-test('an answer whose one workout read is the workout open at its opening says it read this workout', () => {
-  const opened = records.map((each) => (each.id === 'coach00001' ? row('message', 'coach00001', { threadId: 'thread0001', role: 'coach',
-    at: 1_799_999_000_000, replica, text: 'Bench stays as logged.', state: 'completed', truncated: false,
-    receipt: { read: { sets: 4, sessions: 1, weeks: 6 }, results: [] }, calls: [{ ...call('get_session'), callId: 'context-get_session' }] }) : each));
-  assert.equal(conversationView(reader(opened), 'thread0001', null).messages[1].read.thisWorkout, true);
+test('an answer whose one workout read was going on as it was asked says it read this workout, the calls an app made at its opening included; one that read a finished workout names a count', () => {
+  const answered = (workout, callId) => {
+    const read = { ...call('get_session'), callId, read: { sessions: ['session001'], sets: [], weeks: [] } };
+    const rows = [...records.filter((each) => each.id !== 'coach00001'), row('session', 'session001', workout),
+      row('message', 'coach00001', { threadId: 'thread0001', role: 'coach', at: 1_799_999_000_000, replica, text: 'Bench stays as logged.', state: 'completed',
+        truncated: false, receipt: { read: { sets: 4, sessions: 1, weeks: 6 }, results: [] }, calls: [call('list_notes'), read] })];
+    const [, answer] = conversationView(reader(rows), 'thread0001', null).messages;
+    return [answer.read.thisWorkout, answer.steps.map((step) => [step.name, step.read.sessions])];
+  };
+  const steps = [['list_notes', 0], ['get_session', 1]];
+
+  assert.deepEqual(answered({ startedAt: 1_799_998_000_000 }, 'toolu_1'), [true, steps]);
+  assert.deepEqual(answered({ startedAt: 1_799_998_000_000, finishedAt: 1_799_999_500_000, closedBy: 'finish' }, 'context-get_session'), [true, steps]);
+  assert.deepEqual(answered({ startedAt: 1_799_990_000_000, finishedAt: 1_799_994_000_000, closedBy: 'finish' }, 'toolu_1'), [false, steps]);
+});
+
+test('the line under an answer says the workouts it read, or its movement history, or that it made something from no read at all; for any other read, and for words alone, there is none', () => {
+  const { catalog } = new GymProfile();
+  const line = (...calls) => {
+    const rows = [...records.filter((each) => each.id !== 'coach00001'), row('message', 'coach00001', { threadId: 'thread0001', role: 'coach',
+      at: 1_799_999_000_000, replica, text: 'Bench stays as logged.', state: 'completed', truncated: false, calls })];
+    return receiptWords(conversationView(reader(rows), 'thread0001', null).messages[1], catalog);
+  };
+  const week = 1_799_625_600_000;
+  const workouts = { ...call('list_sessions'), read: { sessions: ['session001', 'session002'], sets: [], weeks: [week] } };
+  const history = { ...call('get_stats'), read: { sessions: [], sets: [], weeks: [week, week + 7 * 86_400_000] } };
+  const notes = call('list_notes');
+  const routine = call('create_routine', [{ t: 'routine', id: 'routine001' }]);
+
+  assert.deepEqual({
+    workouts: line(notes, workouts, history), history: line(notes, history),
+    routine: line(routine), refusedRead: line({ ...notes, outcome: 'refused' }, routine),
+    notesAndProgram: line(notes, call('list_routines')), routineAfterARead: line(notes, routine),
+    openingReadsOfAnEmptyLog: line({ ...call('list_sessions'), callId: 'context-list_sessions' }, { ...notes, callId: 'context-list_notes' }), words: line(),
+  }, {
+    workouts: 'Read 2 workouts · 2 weeks', history: 'Read your movement history',
+    routine: 'Read nothing from your log', refusedRead: 'Read nothing from your log',
+    notesAndProgram: null, routineAfterARead: null,
+    openingReadsOfAnEmptyLog: null, words: null,
+  });
 });
 
 test('History counts a workout proposal\'s changes as its card does: the lines that change in its workout\'s plan, until the log counts', () => {

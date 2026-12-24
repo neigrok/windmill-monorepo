@@ -229,7 +229,7 @@ struct MovementPicker: View {
         }
         if purpose == .workout && firstSession {
           Section {
-            Text(gym.isAnonymous ? "Have a written program? An agent can build it — sign in first." : "Have a written program? Ask Coach to build it into a routine.")
+            Text("Have a written program? Ask Coach to build it into a routine.")
             if let onBuildRoutine { Button("Build my routine") { dismiss(); onBuildRoutine() }.accessibilityIdentifier("gym-build-written-program") }
           }
         }
@@ -290,6 +290,7 @@ struct CreateMovementSheet: View {
       GymTransient(gym: gym, message: draft.refusal, dismiss: { draft.refusal = nil }, errorIdentifier: "gym-movement-creation-refusal")
     }
     .interactiveDismissDisabled(busy)
+    .holdsWords(!NameField.movement.trimmed(draft.name).isEmpty, discard: { if let onCancel { onCancel() } else { dismiss() } })
     .onAppear { gym.telemetry.event("gym_screen_viewed", properties: ["screen": purpose.screen]) }
     .onChange(of: draft.name) { _, value in draft.name = NameField.movement.capped(value); draft.refusal = nil }
     .onChange(of: draft.equipment) { _, _ in draft.refusal = nil }

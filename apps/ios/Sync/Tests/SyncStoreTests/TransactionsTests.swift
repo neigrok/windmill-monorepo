@@ -29,7 +29,7 @@ struct TransactionsTests {
     let touches = try store.read { try $0.touchIndex() }
     #expect(touches.stored == touches.expected, "\(vector)")
     let acts = try store.read { try $0.actIndex() }
-    #expect(acts.stored == acts.expected && acts.untaken == 0, "\(vector)")
+    #expect(acts.stored == acts.expected, "\(vector)")
   }
 
   static let roadmap = try! Registry(json: Corpus.registryFile("roadmap"))
@@ -667,7 +667,7 @@ struct TransactionsTests {
                               tree: CursorRecord(cursor: Cursor(epoch: "ep-1", mode: .live, seq: 2).text, booted: true)],
                     journal: .whole(Journal(acts: [act])), wholeScopes: true),
     ])
-    var stored = try StoredDevice(seeding: seeded, registry: Self.probe, limits: Limits())
+    let stored = try StoredDevice(seeding: seeded, registry: Self.probe, limits: Limits())
     var planned = PlannedDevice(seeded, registry: Self.probe, limits: Limits())
     let card = Row(key: RecordKey("card", "card0009"), lattice: alive, seq: 2)
     let dead = Row(key: board.key, lattice: Lattice(life: Life(.dead, try Stamp("2000:0:r_aaaaaaaaaaaa")), born: stamp), seq: 3)
@@ -1393,21 +1393,20 @@ struct TransactionsTests {
     #expect(try store.read { try $0.device(rows: true).json } == device.json)
   }
 
-  // §2.4 Product rails: the engine's hello on a store composed at 17, from a server that names its composition by no string,
-  // names none. The store answers the stop and writes nothing: no offset sample, no server schema.
-  @Test func aHelloNamingItsCompositionByNoStringStopsTheReplicaAndWritesNothing() throws {
-    let registry = try Self.probe.composed(atVersionOf: ["version": 17])
+  // §2.4 One registry a product: a hello whose `registry` is no string names none. The store answers the stop and writes
+  // nothing, no offset sample either.
+  @Test func aHelloNamingItsRegistryByNoStringStopsTheReplicaAndWritesNothing() throws {
     let device = try LoadedDevice(json: try JSON(parsing: """
       {"active": "rp_00000000000000000000000000000001", "replicas": [{"meta": {"replica": "rp_00000000000000000000000000000001",
         "state": "bound", "account": "A", "nextN": 1, "hlc": {"ms": 0, "counter": 0}, "hlcHigh": "0:0:", "admittedHigh": "0:0:",
         "serverOffsetMs": 0, "offsetSamples": [], "serverEpoch": "ep-1", "ackThrough": 0, "authPaused": false}}]}
-      """), registry: registry)
-    let store = try Store.inMemory(holding: device, registry: registry)
+      """), registry: Self.probe)
+    let store = try Store.inMemory(holding: device, registry: Self.probe)
 
-    let hello = try HelloResponse(json: ["serverTime": 9000, "epoch": "ep-1", "as": "A", "schema": 17, "minSchema": 2, "composition": 17])
+    let hello = try HelloResponse(json: ["serverTime": 9000, "epoch": "ep-1", "as": "A", "schema": 1, "minSchema": 1, "registry": 17])
     let written = try store.hear(.ok(hello), timing: .steady(send: 5000, recv: 5010))
 
-    #expect(written.value == .stopped(.compositionMissing(expected: "probe")))
+    #expect(written.value == .stopped(.registryMissing(expected: "probe")))
     #expect(written.change == StoreChange())
     #expect(try store.read { try $0.device(rows: true).json } == device.json)
   }
@@ -1500,7 +1499,7 @@ struct StoredDevice: ClientDevice {
     case .stopped(let stop):
       return stop
     case .unauthenticated:
-      _ = take(try store.write(.authPause) { tx in
+      take(try store.write(.authPause) { tx in
         guard var replica = try tx.replica(try tx.activeReplica()) else { throw VectorError("no active replica to pause") }
         replica.update { $0.authPaused = true }
         return Planned((), replica.batch)
@@ -1553,6 +1552,7 @@ struct StoredDevice: ClientDevice {
     take(try store.signIn(account: account, holdsRecords: holdsRecords, decisions: decisions, counted: counted, identities: identities))
   }
 
+  mutating func beginSignIn(account: String) throws { take(try store.beginSignIn(account: account)) }
   mutating func cancelSignIn(account: String) throws -> String { take(try store.cancelSignIn(account: account)) }
 
   mutating func signOut(choice: SignOutChoice?, counted: [String]?, identities: IdentitySource) throws -> SignOut {

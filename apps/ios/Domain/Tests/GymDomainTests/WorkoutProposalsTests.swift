@@ -46,12 +46,67 @@ struct WorkoutProposalsTests {
       == GymRefusal(Refused(Gym.Codes.proposalSettled, subject: Self.proposalId.ref, detail: ["state": "applied"], path: .predicted)))
   }
 
+  // Signed out, a change to the open workout applies to its plan and keeps its count, and one made after it applies in its
+  // turn. The log makes the same of the same queue.
+  @Test func aSignedOutPhoneChangesTheOpenWorkoutAsTheLogDoesAtSignIn() throws {
+    let signedOut = try WorkoutPlanTests.phone(account: nil), account = try WorkoutPlanTests.phone()
+    let later = ID<WorkoutProposal>(RecordID("wproposal2"))
+    let swapped = [WorkoutPlanTests.entries[1], WorkoutPlanTests.entries[0]]
+    for phone in [signedOut, account] {
+      #expect(try committed(Self.propose(phone, swapped)) == Self.proposalId)
+      #expect(try phone.runner.run(ApplyWorkoutProposal(Self.proposalId)).receipt != nil)
+      let shorter = ProposeWorkout(id: later, sessionId: WorkoutPlanTests.sessionId, entries: [WorkoutPlanTests.entries[1]], summary: "")
+      #expect(try committed(phone.runner.run(shorter)) == later)
+      #expect(try phone.runner.run(ApplyWorkoutProposal(later)).receipt != nil)
+    }
+    account.sync()
+
+    #expect(try account.notices(GymRefusal.self).isEmpty)
+    for phone in [signedOut, account] {
+      #expect(try phone.drawn(WorkoutProposal.self).map { "\($0.id) \($0.state) \($0.changeCount ?? 0)" } == ["wproposal1 applied 1", "wproposal2 applied 1"])
+      #expect(try WorkoutPlanTests.plan(phone) == SessionPlan(routine: "Upper A", entries: [WorkoutPlanTests.entries[1]]))
+    }
+  }
+
+  // Signed out, a change to the open workout goes out of date for the writes that would make the log refuse it at sign-in, and
+  // in its words: a newer change, or a plan edited and edited back. Neither decision is written.
+  @Test func aSignedOutPhoneSetsAsideTheChangesTheLogWould() throws {
+    let writes: [(reason: String, write: (Harness) throws -> Void)] = [
+      ("replaced", { phone in
+        let newer = ProposeWorkout(id: ID("wproposal2"), sessionId: WorkoutPlanTests.sessionId, entries: [WorkoutPlanTests.entries[1]], summary: "")
+        _ = try committed(phone.runner.run(newer))
+      }),
+      ("workout-changed", { phone in
+        _ = try committed(WorkoutPlanTests.revise(phone, [.setRest(index: 1, restSeconds: 90)]))
+        _ = try committed(WorkoutPlanTests.revise(phone, [.setRest(index: 1, restSeconds: 120)]))
+      }),
+    ]
+    for (reason, write) in writes {
+      let signedOut = try WorkoutPlanTests.phone(account: nil), account = try WorkoutPlanTests.phone()
+      let queued = try signedOut.runner.read(Gym.scope) { try $0.commands().count }
+      for phone in [signedOut, account] {
+        #expect(try committed(Self.propose(phone, [WorkoutPlanTests.entries[0]])) == Self.proposalId)
+        #expect(try phone.runner.read(Gym.scope) { try WorkoutProposalState($0, id: Self.proposalId).outOfDate } == nil)
+        try write(phone)
+      }
+      account.sync()
+
+      let refusal = GymRefusal(Refused(Gym.Codes.proposalSuperseded, subject: Self.proposalId.ref, detail: ["reason": .string(reason)], path: .predicted))
+      for phone in [signedOut, account] {
+        #expect(try phone.runner.read(Gym.scope) { try WorkoutProposalState($0, id: Self.proposalId).outOfDate?.reason.rawValue } == reason)
+        #expect(try phone.runner.run(ApplyWorkoutProposal(Self.proposalId)).refusal == refusal)
+        #expect(try phone.runner.run(DismissWorkoutProposal(Self.proposalId)).refusal == refusal)
+      }
+      #expect(try signedOut.runner.read(Gym.scope) { try $0.commands().count } == queued)
+    }
+  }
+
   @Test func everyWorkoutProposalFieldAgreesWithTheCurrentRegistry() throws {
     let value = WorkoutProposal(id: Self.proposalId, sessionId: WorkoutPlanTests.sessionId, summary: "Lighter pull-ups",
                                 changes: [RoutineChange(kind: "added", exerciseId: ID("facepull"), after: EntryTargets(sets: [SetTarget(reps: 15, weightKg: 15)]))])
-    try RegistryCheck.entity(WorkoutProposal.self, sample: value, book: GymRules.book, registry: SyncSchema.registry)
-    try RegistryCheck.command(ApplyWorkoutProposal.Command.self, book: GymRules.book, registry: SyncSchema.registry)
-    try RegistryCheck.command(DismissWorkoutProposal.Command.self, book: GymRules.book, registry: SyncSchema.registry)
+    try RegistryCheck.entity(WorkoutProposal.self, sample: value, book: GymRules.book, registry: Gym.registry)
+    try RegistryCheck.command(ApplyWorkoutProposal.Command.self, book: GymRules.book, registry: Gym.registry)
+    try RegistryCheck.command(DismissWorkoutProposal.Command.self, book: GymRules.book, registry: Gym.registry)
   }
 
   @Test func clientFieldsLeaveOutServerFieldsAndKeepProvenance() throws {

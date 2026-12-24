@@ -366,7 +366,8 @@ final class ViewHub {
     let reader = try TransactionReader(tx, core: core, scope: key.scope, deviceNow: core.clock.wall.nowMs())
     switch read {
     case .whole(let shown):
-      let loaded = RecordsView.Snapshot(records: try reader.records(key.listing), firstPullComplete: try reader.firstPullComplete())
+      let seat = RecordsView.Seat(replica: reader.replica, isAnonymous: reader.isAnonymous)
+      let loaded = RecordsView.Snapshot(seat: seat, records: try reader.records(key.listing), firstPullComplete: try reader.firstPullComplete())
       return loaded == shown ? nil : loaded
     case .records(let touched, let shown):
       return shown.updating(touched, to: try reader.records(touched, in: key.listing))
@@ -426,7 +427,7 @@ final class ViewHub {
     let tally = try tx.outboxTally(of: device.active)
     let snapshot = SyncStatus.Snapshot(
       account: meta.state == .bound ? meta.account : nil, authPaused: meta.authPaused,
-      upgradeRequired: core.upgradeRequired, compositionStop: core.compositionStop, online: core.connectivity.isOnline,
+      upgradeRequired: core.upgradeRequired, registryStop: core.registryStop, online: core.connectivity.isOnline,
       unreachable: core.unreachable.load(ordering: .relaxed), pendingSignIn: device.meta.pendingSignIn,
       ready: tally.ready, sent: tally.sent, failedPushes: failedPushes, unansweredPushes: unansweredPushes)
     return StatusRead(snapshot: snapshot, keptWork: Result {
@@ -458,13 +459,27 @@ public final class RecordsView {
     case failed
   }
 
+  // The seat a list was read in: the replica, and whether it is signed out, which a sign-in changes in place.
+  public struct Seat: Sendable, Equatable {
+    let replica: String
+    let isAnonymous: Bool
+
+    public init(replica: String, isAnonymous: Bool) {
+      self.replica = replica
+      self.isAnonymous = isAnonymous
+    }
+  }
+
   // What a loaded view lists: its records in id-byte order, as the one-shot read of the same list returns them, and
-  // whether the scope's first pull is complete (§7.9).
+  // whether the scope's first pull is complete (§7.9). It names the seat it was read in, so a list that reads the same for
+  // the next account is another one, and the view tells of it: what else the UI reads of that account may have moved.
   public struct Snapshot: Sendable, Equatable {
+    let seat: Seat
     public let records: [Record]
     public let firstPullComplete: Bool
 
-    public init(records: [Record], firstPullComplete: Bool) {
+    public init(seat: Seat, records: [Record], firstPullComplete: Bool) {
+      self.seat = seat
       self.records = records
       self.firstPullComplete = firstPullComplete
     }
@@ -499,7 +514,7 @@ public final class RecordsView {
         kept = index < records.count && records[index].id == key.id ? index + 1 : index
       }
       next += records[kept...]
-      return Snapshot(records: next, firstPullComplete: firstPullComplete)
+      return Snapshot(seat: seat, records: next, firstPullComplete: firstPullComplete)
     }
   }
 
@@ -600,18 +615,18 @@ public final class UndoOffers {
 }
 
 // What the person may need to know about sync: who is signed in, a pause waiting for re-authentication, an upgrade the
-// server requires, a server that serves another composition (§2.4 Product rails), the network and whether the server
+// server requires, a server that serves another registry (§2.4 One registry a product), the network and whether the server
 // answers, the unsent entries (a sent one may already have landed), and an unfinished sign-in.
 // `unansweredPushes` are the scopes of `failedPushes` whose last push got no answer the engine could read. `keptWork`
-// says a replica left by a sign-out with Keep (§7.10) still holds an entry or pending device work, which goes when its
-// account signs in here again.
+// says a replica left by a sign-out with Keep (§7.10) still holds an entry, pending device work or a refused save, which
+// goes when its account signs in here again.
 @MainActor @Observable
 public final class SyncStatus {
   struct Snapshot: Sendable, Equatable {
     var account: String?
     var authPaused = false
     var upgradeRequired = false
-    var compositionStop: HelloStop?
+    var registryStop: HelloStop?
     var online = true
     var unreachable = false
     var pendingSignIn: String?
@@ -623,7 +638,7 @@ public final class SyncStatus {
 
     static func == (lhs: Snapshot, rhs: Snapshot) -> Bool {
       lhs.account.map { Array($0.utf8) } == rhs.account.map { Array($0.utf8) } && lhs.authPaused == rhs.authPaused
-        && lhs.upgradeRequired == rhs.upgradeRequired && lhs.compositionStop == rhs.compositionStop && lhs.online == rhs.online
+        && lhs.upgradeRequired == rhs.upgradeRequired && lhs.registryStop == rhs.registryStop && lhs.online == rhs.online
         && lhs.unreachable == rhs.unreachable
         && lhs.pendingSignIn.map { Array($0.utf8) } == rhs.pendingSignIn.map { Array($0.utf8) } && lhs.ready == rhs.ready
         && lhs.sent == rhs.sent && lhs.failedPushes == rhs.failedPushes && lhs.unansweredPushes == rhs.unansweredPushes
@@ -634,9 +649,9 @@ public final class SyncStatus {
   public private(set) var account: String?
   public private(set) var authPaused = false
   public private(set) var upgradeRequired = false
-  // Why a hello stopped the whole store (§2.4 Product rails), until one names its composition: nothing is sent or pulled
+  // Why a hello stopped the whole store (§2.4 One registry a product), until one names its registry: nothing is sent or pulled
   // meanwhile, and commits queue as they do offline.
-  public private(set) var compositionStop: HelloStop?
+  public private(set) var registryStop: HelloStop?
   public private(set) var online = true
   // The server answered none of the engine's last requests: each ended with no answer, past its deadline or with a 5xx,
   // until the server is heard again, whatever the network says. The engine asks again on a backoff while it is not.
@@ -657,7 +672,7 @@ public final class SyncStatus {
   public var reachable: Bool { online && !unreachable }
 
   var snapshot: Snapshot {
-    Snapshot(account: account, authPaused: authPaused, upgradeRequired: upgradeRequired, compositionStop: compositionStop, online: online,
+    Snapshot(account: account, authPaused: authPaused, upgradeRequired: upgradeRequired, registryStop: registryStop, online: online,
              unreachable: unreachable, pendingSignIn: pendingSignIn, ready: ready, sent: sent, failedPushes: failedPushes, unansweredPushes: unansweredPushes,
              keptWork: keptWork)
   }
@@ -667,7 +682,7 @@ public final class SyncStatus {
     account = next.account
     authPaused = next.authPaused
     upgradeRequired = next.upgradeRequired
-    compositionStop = next.compositionStop
+    registryStop = next.registryStop
     online = next.online
     unreachable = next.unreachable
     pendingSignIn = next.pendingSignIn

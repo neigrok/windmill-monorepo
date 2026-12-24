@@ -12,16 +12,37 @@ import RoadmapLayout
 // decided, the changes stay with one quiet line and no buttons (11.9b, 11.13, 11.14, 11.24), and an applied card opens its
 // record (F.33).
 struct CoachProposalCard: View {
+  // What the card says of a proposal: how many changes it holds, the first of them, each by its symbol and its line, and how
+  // it was decided.
+  nonisolated struct Content: Equatable, Sendable {
+    struct Change: Equatable, Sendable {
+      let symbol: String
+      let line: String
+    }
+
+    let id: ID<CoachProposal>
+    let count: Int
+    let first: [Change]
+    let outcome: ProposalWords.Outcome?
+
+    @MainActor init(_ proposal: RoadmapCoach.Proposal) {
+      id = proposal.record.id
+      count = proposal.rows.count
+      first = proposal.rows.prefix(CoachProposalCard.shown).map { Change(symbol: CoachProposalCard.symbol($0), line: ProposalWords.headline($0).0) }
+      outcome = proposal.outcome
+    }
+  }
+
   let coach: RoadmapCoach
-  let proposal: RoadmapCoach.Proposal
+  let content: Content
   static let shown = 3
   @Environment(\.dynamicTypeSize) private var typeSize
   // The column the changes' symbols stand in, so their words start on one line (F.13).
   @ScaledMetric(relativeTo: .subheadline) private var symbols = 18.0
 
   var body: some View {
-    if proposal.isRecord {
-      Button { coach.openRecord(proposal.record) } label: { card }.buttonStyle(.plain).accessibilityIdentifier("roadmap-coach-proposal")
+    if content.outcome == .applied {
+      Button { coach.openRecord(content.id) } label: { card }.buttonStyle(.plain).accessibilityIdentifier("roadmap-coach-proposal")
     } else {
       card.accessibilityElement(children: .contain).accessibilityIdentifier("roadmap-coach-proposal")
     }
@@ -29,9 +50,9 @@ struct CoachProposalCard: View {
 
   var card: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text(ProposalWords.count(proposal.rows.count)).font(.headline).foregroundStyle(RoadmapPalette.ink)
+      Text(ProposalWords.count(content.count)).font(.headline).foregroundStyle(RoadmapPalette.ink)
       changes
-      if let outcome = proposal.outcome { decided(outcome) } else { decisions }
+      if let outcome = content.outcome { decided(outcome) } else { decisions }
     }
     .padding(RoomSpace.inset).frame(maxWidth: .infinity, alignment: .leading)
     .background(RoadmapPalette.card, in: .card).overlay { RoundedRectangle.card.strokeBorder(RoadmapPalette.line) }
@@ -39,14 +60,14 @@ struct CoachProposalCard: View {
 
   var changes: some View {
     VStack(alignment: .leading, spacing: RoomSpace.related) {
-      ForEach(Array(proposal.rows.prefix(Self.shown).enumerated()), id: \.offset) { _, row in
+      ForEach(Array(content.first.enumerated()), id: \.offset) { _, change in
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-          Image(systemName: Self.symbol(row)).foregroundStyle(RoadmapPalette.inkDim).frame(width: symbols).accessibilityHidden(true)
-          Text(ProposalWords.headline(row).0).foregroundStyle(RoadmapPalette.ink)
+          Image(systemName: change.symbol).foregroundStyle(RoadmapPalette.inkDim).frame(width: symbols).accessibilityHidden(true)
+          Text(change.line).foregroundStyle(RoadmapPalette.ink)
         }
       }
-      if proposal.rows.count > Self.shown {
-        Text(ProposalWords.more(proposal.rows.count - Self.shown)).foregroundStyle(RoadmapPalette.inkDim).padding(.leading, symbols + 10)
+      if content.count > Self.shown {
+        Text(ProposalWords.more(content.count - Self.shown)).foregroundStyle(RoadmapPalette.inkDim).padding(.leading, symbols + 10)
       }
     }.font(.subheadline)
   }
@@ -64,12 +85,12 @@ struct CoachProposalCard: View {
   }
 
   var reject: some View {
-    Button { coach.reject(proposal.record.id, from: .card) } label: { Text("Reject").frame(maxWidth: .infinity) }
+    Button { coach.reject(content.id, from: .card) } label: { Text("Reject").frame(maxWidth: .infinity) }
       .foregroundStyle(RoadmapPalette.ink).accessibilityIdentifier("roadmap-coach-reject")
   }
 
   var review: some View {
-    Button { coach.review(proposal.record) } label: { Text("Review").frame(maxWidth: .infinity) }
+    Button { coach.review(content.id) } label: { Text("Review").frame(maxWidth: .infinity) }
       .foregroundStyle(RoadmapPalette.accent).accessibilityIdentifier("roadmap-coach-review")
   }
 
@@ -126,12 +147,11 @@ struct CoachReviewSheet: View {
   init(coach: RoadmapCoach, roadmap: RoadmapModel) {
     self.coach = coach
     self.roadmap = roadmap
-    segment = coach.reviewed()?.isRecord == true ? .changes : .graph
+    segment = coach.reviewed?.isRecord == true ? .changes : .graph
   }
 
   var body: some View {
-    let _ = coach.revision
-    let proposal = coach.reviewed()
+    let proposal = coach.reviewed
     NavigationStack {
       VStack(spacing: 0) {
         Picker("View", selection: $segment) {

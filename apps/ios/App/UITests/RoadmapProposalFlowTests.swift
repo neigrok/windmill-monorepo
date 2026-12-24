@@ -15,7 +15,7 @@ import XCTest
     return app
   }
 
-  func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)[identifier].firstMatch }
+  func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any).matching(identifier: identifier).first }
 
   // A question typed into the composer and sent from the keyboard. The field stands only once the turn before has ended,
   // which a loaded runner can take twelve seconds to stream after its card shows.
@@ -30,7 +30,7 @@ import XCTest
 
   // An element whose label says `words`, alone or, as a Changes row's fact joins its label and value, among others.
   func saying(_ words: String, in app: XCUIApplication) -> XCUIElement {
-    app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).first
   }
 
   // The review of the pending card, opened from it.
@@ -46,7 +46,7 @@ import XCTest
     app.openRoadmapCoach()
     XCTAssertTrue(app.buttons["roadmap-coach-history"].waitForHittable(timeout: 30))
     app.buttons["roadmap-coach-history"].tap()
-    let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-history-row", question)).firstMatch
+    let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-history-row", question)).first
     XCTAssertTrue(row.waitForHittable(timeout: 30))
     row.tap()
     XCTAssertTrue(app.navigationBars["Coach"].waitForExistence(timeout: 10))
@@ -76,7 +76,7 @@ import XCTest
     applied(in: app).tap()
     XCTAssertTrue(app.staticTexts["3 changes applied"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["Before"].waitForExistence(timeout: 10) && app.staticTexts["Now"].exists)
-    XCTAssertTrue(app.buttons["roadmap-review-copy"].waitForHittable(timeout: 10))
+    XCTAssertTrue(app.buttons["roadmap-review-copy"].waitForHittable())
     XCTAssertFalse(app.buttons["roadmap-review-apply"].exists || app.buttons["roadmap-review-reject"].exists)
     element("roadmap-review-close", in: app).tap()
 
@@ -104,9 +104,9 @@ import XCTest
     let app = launch(asking: ["-coach-photo"])
     let field = element("roadmap-coach-field", in: app)
     app.openRoadmapCoach()
-    XCTAssertTrue(element("roadmap-coach-attach", in: app).waitForHittable(timeout: 10))
+    XCTAssertTrue(element("roadmap-coach-attach", in: app).waitForPageMenu())
     element("roadmap-coach-attach", in: app).tap()
-    XCTAssertTrue(app.buttons["Choose File"].waitForHittable(timeout: 10))
+    XCTAssertTrue(app.buttons["Choose File"].waitForHittable())
     XCTAssertTrue(app.buttons["Photo Library"].exists)
     app.buttons["Choose File"].tap()
     XCTAssertTrue(element("roadmap-coach-photo", in: app).waitForExistence(timeout: 10))

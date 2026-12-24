@@ -79,7 +79,7 @@ test('a turn about a roadmap is stopped once the room open on it has left: it ke
   assert.deepEqual({ closed: session.closed, done: done(a, tree, steps.dock), offeredAfterLeaving: coach.getSnapshot().writes.length, heldByClosedSession: session.kept.length,
     state: answer.state, text: answer.text, calls: answer.calls.map((call) => call.ability), rounds: ai.requests.length, stopping: coach.getSnapshot().stopping,
     told: told.events.map(([name, props]) => [name, props?.state]) },
-  { closed: true, done: false, offeredAfterLeaving: 0, heldByClosedSession: 0, state: 'stopped', text: 'Let me mark it. ', calls: ['context'], rounds: 1, stopping: false,
+  { closed: true, done: false, offeredAfterLeaving: 0, heldByClosedSession: 0, state: 'stopped', text: 'Let me mark it. ', calls: [], rounds: 1, stopping: false,
     told: [['roadmap_coach_turn', 'stopped']] });
 });
 
@@ -104,7 +104,7 @@ test('a call the gate admitted writes nothing once the room has left: it is refu
   await settle(coach);
   const answer = messageOf(a, turn.coach);
   assert.deepEqual({ answered, done: done(a, tree, steps.dock), proposals: a.drawn(CoachProposal).length, state: answer.state, receipts: answer.receipts,
-    calls: answer.calls.slice(1), offered: coach.getSnapshot().writes.length },
+    calls: answer.calls, offered: coach.getSnapshot().writes.length },
   { answered: [['c1', { ok: false, code: 'roadmap-not-ready' }]], done: false, proposals: 0, state: 'stopped', receipts: [],
     calls: [{ ability: 'set_progress', treeId: tree, outcome: 'roadmap-not-ready' }], offered: 0 });
 
@@ -115,7 +115,7 @@ test('a call the gate admitted writes nothing once the room has left: it is refu
   beneath();
   await settle(every.coach);
   assert.deepEqual({ state: messageOf(a, asked.coach).state, calls: messageOf(a, asked.coach).calls.map((call) => [call.ability, call.outcome]) },
-    { state: 'completed', calls: [['context', 'ok'], ['list_trees', 'ok']] });
+    { state: 'completed', calls: [['list_trees', 'ok']] });
 });
 
 test('an Undo pressed while the turn still answers records its receipt\'s fate, so the receipt reads Undone (§6, §9)', async (t) => {
