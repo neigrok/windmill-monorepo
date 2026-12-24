@@ -185,8 +185,10 @@ extension XCUIApplication {
   // The line the room's foot tells once: what a sync changed, or why nothing was pasted.
   var roadmapBand: XCUIElement { descendants(matching: .any).matching(identifier: "roadmap-band").firstMatch }
 
-  // The Talk line, in the journal's bar or over it. iOS 18's bar gives the line's identifier to the view it stands the line in too.
-  var talkLine: XCUIElement { descendants(matching: .any).matching(identifier: "talk-line").firstMatch }
+  // The Talk line, in the journal's bar or over it. iOS 18's bar gives the line's identifier to the view it stands the line in too,
+  // so it is the first of them, taken from one snapshot: `firstMatch` over every element walks the tree on the app's main thread,
+  // four seconds in which a take hears nothing the service says.
+  var talkLine: XCUIElement { descendants(matching: .any).matching(identifier: "talk-line").element(boundBy: 0) }
 
   // The bar's one button, once it offers the view named: the Board or the Graph.
   func roadmapView(_ name: String) -> XCUIElement {
