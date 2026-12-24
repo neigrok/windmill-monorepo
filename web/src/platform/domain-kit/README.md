@@ -25,7 +25,7 @@ file names and claims the shared corpus files of its functions (`test/platform/d
 | File | Engine | Holds |
 |---|---|---|
 | `core/jcs.js` | §3.2 | canonical JSON: `jcs`, `jcsBytes`, `utf8`, `sameJson`; the orders `compareText`, `compareJcs` and `uniqueInByteOrder` |
-| `core/sha256.js` | §3.2 | `sha256`, and `hashText`, its base64url over a text's UTF-8 |
+| `core/sha256.js` | §3.2 | `sha256`, as lowercase hex, and `hashText`, the same over a text's UTF-8 |
 | `core/stamp.js` | D-1 | `Stamp`, the text a write is ordered by |
 | `core/fracindex.js` | D-25 | order keys: `between`, `isOrderKey`, `dropKey`, and `compareMembers`, a list's order |
 | `core/textmerge.js` | §6.11 | `diff3`, the merge of two edits of one text |
