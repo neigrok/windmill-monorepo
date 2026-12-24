@@ -1,0 +1,277 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use axum::http::header::{CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER};
+use axum::http::{HeaderName, StatusCode};
+use axum::response::{IntoResponse, Response};
+use serde_json::{Value, json};
+use tokio::io::AsyncReadExt;
+use tokio::net::TcpListener;
+use tokio::time::sleep;
+
+use crate::support::{ProductService, ServedGateway, garden, orchard};
+
+#[tokio::test]
+async fn an_agent_connects_once_and_is_told_of_every_product() {
+    let garden = ProductService::start(garden).await;
+    let orchard = ProductService::start(orchard).await;
+    let reach = Duration::from_secs(5);
+    let gateway = ServedGateway::start(garden.address(), orchard.address(), reach).await;
+
+    let initialize = json!({
+        "jsonrpc": "2.0", "id": "first", "method": "initialize",
+        "params": {"protocolVersion": "2025-03-26", "capabilities": {}},
+    });
+    let introduced = gateway.answer(&initialize).await;
+    let initialized = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
+    let taken = gateway.message(&initialized).send().await.unwrap();
+    let tools = gateway.answer(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).await;
+    let documents =
+        gateway.answer(&json!({"jsonrpc": "2.0", "id": 3, "method": "resources/list"})).await;
+    let templates = json!({"jsonrpc": "2.0", "id": 4, "method": "resources/templates/list"});
+    let templates = gateway.answer(&templates).await;
+    let alive = gateway.answer(&json!({"jsonrpc": "2.0", "id": 5, "method": "ping"})).await;
+
+    assert_eq!(
+        introduced,
+        json!({"jsonrpc": "2.0", "id": "first", "result": {
+            "capabilities": {
+                "resources": {"listChanged": false, "subscribe": false},
+                "tools": {"listChanged": false},
+            },
+            "instructions": "Windmill is one account for self-growth products, and each tool's name opens with the \
+                             product it belongs to.\n\nGarden: water at dusk.\n\nOrchard: pick in the morning.",
+            "protocolVersion": "2025-03-26",
+            "serverInfo": {"name": "windmill", "version": "0.0.0"},
+        }})
+    );
+    assert_eq!(taken.status(), StatusCode::ACCEPTED);
+    assert_eq!(
+        tools,
+        json!({"jsonrpc": "2.0", "id": 2, "result": {
+            "tools": [{"name": "garden_dig"}, {"name": "orchard_pick"}],
+        }})
+    );
+    assert_eq!(
+        documents,
+        json!({"jsonrpc": "2.0", "id": 3, "result": {
+            "resources": [{"uri": "windmill://garden/almanac"}],
+        }})
+    );
+    assert_eq!(
+        templates,
+        json!({"jsonrpc": "2.0", "id": 4, "result": {"resourceTemplates": []}})
+    );
+    assert_eq!(alive, json!({"jsonrpc": "2.0", "id": 5, "result": {}}));
+
+    let asked = ["initialize", "tools/list", "resources/list"].map(|method| {
+        let question = json!({"id": 1, "jsonrpc": "2.0", "method": method});
+        ("Bearer john-doe-key".to_owned(), question.to_string())
+    });
+    assert_eq!([garden.heard(), orchard.heard()], [asked.clone(), asked]);
+}
+
+#[tokio::test]
+async fn a_call_goes_to_its_product_as_it_came_and_the_answer_comes_back_as_it_was() {
+    fn busy(_message: &Value) -> Response {
+        let told = "Garden is full.\u{a0}Wait.";
+        let headers = [(CONTENT_TYPE, "text/plain"), (RETRY_AFTER, "7")];
+        (StatusCode::SERVICE_UNAVAILABLE, headers, told).into_response()
+    }
+    let garden = ProductService::start(busy).await;
+    let orchard = ProductService::start(orchard).await;
+    let reach = Duration::from_secs(5);
+    let gateway = ServedGateway::start(garden.address(), orchard.address(), reach).await;
+
+    let call = r#" {"id": 1.0, "method": "tools/call", "params": {"name": "garden_dig", "arguments": {"bed": "Ros\u00e9s"}}}"#;
+    let dug = gateway.message(&Value::Null).body(call).send().await.unwrap();
+    let status = dug.status();
+    let headers =
+        [CONTENT_TYPE, RETRY_AFTER, CONTENT_LENGTH].map(|name| dug.headers()[name].clone());
+    let told = dug.text().await.unwrap();
+    let read =
+        json!({"id": 2, "method": "resources/read", "params": {"uri": "windmill://orchard/map"}});
+    let read_back = gateway.answer(&read).await;
+
+    let strange_tool = json!({"id": 3, "method": "tools/call", "params": {"name": "field_sow"}});
+    let strange_document =
+        json!({"id": 4, "method": "resources/read", "params": {"uri": "windmill://field"}});
+    let strange = [
+        gateway.answer(&strange_tool).await,
+        gateway.answer(&strange_document).await,
+    ];
+
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(headers, ["text/plain", "7", "22"]);
+    assert_eq!(told, "Garden is full.\u{a0}Wait.");
+    assert_eq!(
+        read_back,
+        json!({"id": 2, "jsonrpc": "2.0", "result": {"orchard": "resources/read"}})
+    );
+    assert_eq!(
+        strange,
+        [
+            json!({"id": 3, "jsonrpc": "2.0", "result": {
+                "content": [{
+                    "type": "text",
+                    "text": "field_sow: no such tool on this server \u{2014} call tools/list for the whole surface.",
+                }],
+                "isError": true,
+            }}),
+            json!({"id": 4, "jsonrpc": "2.0", "error": {
+                "code": -32002,
+                "message": "no such resource: \"windmill://field\" \u{2014} call resources/list",
+            }}),
+        ]
+    );
+
+    let bearer = "Bearer john-doe-key".to_owned();
+    assert_eq!(garden.heard(), [(bearer.clone(), call.to_owned())]);
+    assert_eq!(orchard.heard(), [(bearer, read.to_string())]);
+}
+
+#[tokio::test]
+async fn a_service_that_restarts_is_waited_for_and_its_call_is_sent_once() {
+    let garden = ProductService::start(garden).await;
+    let restarting = ProductService::no_one().await;
+    let reach = Duration::from_secs(10);
+    let gateway = ServedGateway::start(garden.address(), restarting, reach).await;
+
+    let list = json!({"id": 1, "method": "tools/list"});
+    let call = json!({"id": 2, "method": "tools/call", "params": {"name": "orchard_pick"}});
+    let (tools, picked, orchard) =
+        tokio::join!(gateway.answer(&list), gateway.answer(&call), async {
+            sleep(Duration::from_millis(600)).await;
+            ProductService::start_at(restarting, orchard).await
+        });
+
+    assert_eq!(
+        tools,
+        json!({"id": 1, "jsonrpc": "2.0", "result": {
+            "tools": [{"name": "garden_dig"}, {"name": "orchard_pick"}],
+        }})
+    );
+    assert_eq!(
+        picked,
+        json!({"id": 2, "jsonrpc": "2.0", "result": {"orchard": "tools/call"}})
+    );
+    let calls: Vec<String> = orchard
+        .heard()
+        .into_iter()
+        .map(|(_, body)| body)
+        .filter(|body| body.contains("tools/call"))
+        .collect();
+    assert_eq!(calls, [call.to_string()]);
+}
+
+#[tokio::test]
+async fn a_service_that_stays_down_leaves_the_other_and_a_lost_answer_is_not_asked_for_again() {
+    let garden_service = ProductService::start(garden).await;
+    let nobody = ProductService::no_one().await;
+    let reach = Duration::from_millis(400);
+    let gateway = ServedGateway::start(garden_service.address(), nobody, reach).await;
+
+    let introduced = gateway.answer(&json!({"id": 1, "method": "initialize"})).await;
+    let tools = gateway.answer(&json!({"id": 2, "method": "tools/list"})).await;
+    let call = json!({"id": 3, "method": "tools/call", "params": {"name": "orchard_pick"}});
+    let not_reached = gateway.answer(&call).await;
+    let read =
+        json!({"id": 5, "method": "resources/read", "params": {"uri": "windmill://orchard/map"}});
+    let unread = gateway.answer(&read).await;
+
+    let breaking = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let breaks_at = breaking.local_addr().unwrap();
+    let sent = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&sent);
+    tokio::spawn(async move {
+        loop {
+            let (mut connection, _) = breaking.accept().await.unwrap();
+            let _read = connection.read(&mut [0; 4_096]).await;
+            counted.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    let gateway = ServedGateway::start(nobody, breaks_at, reach).await;
+    let lost = gateway.answer(&call).await;
+    let calls_sent = sent.load(Ordering::SeqCst);
+    let none = gateway.message(&json!({"id": 4, "method": "tools/list"})).send().await.unwrap();
+    let none_status = none.status();
+    let again = none.headers()[RETRY_AFTER].clone();
+    let none: Value = none.json().await.unwrap();
+
+    assert_eq!(
+        introduced["result"]["instructions"],
+        "Windmill is one account for self-growth products, and each tool's name opens with the product it belongs \
+         to.\n\nGarden: water at dusk.\n\nOrchard did not answer as you connected, so its tools may be missing. To \
+         have them, ask the person to reconnect Windmill."
+    );
+    assert_eq!(tools["result"], json!({"tools": [{"name": "garden_dig"}]}));
+    let refused = [not_reached, lost].map(|answer| answer["result"]["content"][0]["text"].clone());
+    assert_eq!(
+        refused,
+        [
+            "orchard_pick: Orchard could not be reached, so this call did not begin and wrote nothing. Send the \
+             same call again.",
+            "orchard_pick: Orchard's answer was lost, so this call may have run. Read the affected records before \
+             you send it again.",
+        ]
+    );
+    assert_eq!(calls_sent, 1);
+    assert_eq!(
+        unread["error"],
+        json!({"code": -32001, "message": "Orchard gave no answer. Send the same request again."})
+    );
+    assert_eq!(none_status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(again, "1");
+    assert_eq!(
+        none,
+        json!({"id": null, "jsonrpc": "2.0", "error": {
+            "code": -32001,
+            "message": "none of Windmill's products answers just now; retry shortly",
+        }})
+    );
+}
+
+#[tokio::test]
+async fn a_message_the_protocol_does_not_let_through_reaches_no_service() {
+    let garden = ProductService::start(garden).await;
+    let orchard = ProductService::start(orchard).await;
+    let reach = Duration::from_secs(5);
+    let gateway = ServedGateway::start(garden.address(), orchard.address(), reach).await;
+    let version = HeaderName::from_static("mcp-protocol-version");
+    let list = json!({"id": 1, "method": "tools/list"});
+
+    let sent = [
+        gateway.message(&list).header(version, "2023-01-01"),
+        gateway.message(&json!([list])),
+        gateway.message(&json!({"id": 1, "method": "x".repeat(1_048_576)})),
+        gateway.message(&json!({"id": 1, "method": "garden/dig"})),
+    ];
+    let mut refused = Vec::new();
+    for request in sent {
+        let answer = request.send().await.unwrap();
+        let status = answer.status().as_u16();
+        let body: Value = answer.json().await.unwrap();
+        refused.push((
+            status,
+            body["error"]["message"].as_str().unwrap().to_owned(),
+        ));
+    }
+
+    let expected = [
+        (
+            400,
+            "MCP-Protocol-Version \"2023-01-01\" is not one this server speaks: 2025-06-18, 2025-03-26, 2024-11-05",
+        ),
+        (400, "batches are not supported: send one message a request"),
+        (
+            413,
+            "a message is at most 1048576 bytes, and this one is longer: send the work in several calls, a long \
+             import a part at a time",
+        ),
+        (200, "unknown method: garden/dig"),
+    ]
+    .map(|(status, message)| (status, message.to_owned()));
+    assert_eq!(refused, expected);
+    assert_eq!([garden.heard(), orchard.heard()], [vec![], vec![]]);
+}

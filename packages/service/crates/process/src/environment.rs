@@ -45,9 +45,14 @@ impl Variables {
 
     // Where a service beside this one listens, under which this one names the doors it asks.
     pub fn service_url(&self, name: &str) -> Result<Url, VariableError> {
+        Self::parsed_service_url(name, self.required(name)?)
+    }
+
+    // The same of one part of a variable that lists several.
+    pub fn parsed_service_url(name: &str, value: &str) -> Result<Url, VariableError> {
         let refused = || VariableError::NotAServiceUrl(name.to_owned());
 
-        let url = Url::parse(self.required(name)?).map_err(|_| refused())?;
+        let url = Url::parse(value).map_err(|_| refused())?;
         let is_listener = matches!(url.scheme(), "http" | "https")
             && url.has_host()
             && url.path() == "/"

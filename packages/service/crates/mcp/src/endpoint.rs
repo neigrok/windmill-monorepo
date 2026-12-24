@@ -208,8 +208,7 @@ impl<T: Tools> Endpoint<T> {
     pub fn initialize(&self, params: &Value, caller: &Caller) -> Answered {
         let asked = &params["protocolVersion"];
         if !asked.is_null() && !asked.is_string() {
-            let refused = RpcError::new(-32602, "\"protocolVersion\" must be a string".to_owned());
-            return Answered::new(Err(refused), None);
+            return Answered::new(Err(RpcError::not_a_string("protocolVersion")), None);
         }
 
         let server = self.catalogue.server();
@@ -231,8 +230,7 @@ impl<T: Tools> Endpoint<T> {
     // One request's result or error, and the tool call it made.
     pub async fn answer(&self, method: &str, params: &Value, caller: &Caller) -> Answered {
         if !params.is_null() && !params.is_object() {
-            let refused = RpcError::new(-32602, "\"params\" must be an object".to_owned());
-            return Answered::new(Err(refused), None);
+            return Answered::new(Err(RpcError::params_no_object()), None);
         }
 
         match method {
@@ -261,8 +259,7 @@ impl<T: Tools> Endpoint<T> {
             "resources/read" => {
                 let uri = &params["uri"];
                 if !uri.is_null() && !uri.is_string() {
-                    let refused = RpcError::new(-32602, "\"uri\" must be a string".to_owned());
-                    return Answered::new(Err(refused), None);
+                    return Answered::new(Err(RpcError::not_a_string("uri")), None);
                 }
                 let uri = uri.as_str().unwrap_or_default();
                 let told = self.catalogue.opens_to(caller);
@@ -270,34 +267,24 @@ impl<T: Tools> Endpoint<T> {
                     Some(resource) => {
                         Answered::protocol(json!({"contents": [resource.contents()]}))
                     }
-                    None => {
-                        let message =
-                            format!("no such resource: \"{uri}\" \u{2014} call resources/list");
-                        Answered::new(Err(RpcError::new(-32002, message)), None)
-                    }
+                    None => Answered::new(Err(RpcError::no_such_resource(uri)), None),
                 }
             }
             "resources/templates/list" => Answered::protocol(json!({"resourceTemplates": []})),
             "tools/call" => {
                 let name = &params["name"];
                 if !name.is_null() && !name.is_string() {
-                    let refused = RpcError::new(-32602, "\"name\" must be a string".to_owned());
-                    return Answered::new(Err(refused), None);
+                    return Answered::new(Err(RpcError::not_a_string("name")), None);
                 }
                 let Some(name) = name.as_str().filter(|name| !name.is_empty()) else {
-                    let refused =
-                        RpcError::new(-32602, "tools/call requires a \"name\"".to_owned());
-                    return Answered::new(Err(refused), None);
+                    return Answered::new(Err(RpcError::no_tool_named()), None);
                 };
 
                 let none_sent = json!({});
                 let arguments = params.get("arguments").unwrap_or(&none_sent);
                 self.call(name, arguments, caller).await
             }
-            unknown => {
-                let refused = RpcError::new(-32601, format!("unknown method: {unknown}"));
-                Answered::new(Err(refused), None)
-            }
+            unknown => Answered::new(Err(RpcError::unknown_method(unknown)), None),
         }
     }
 

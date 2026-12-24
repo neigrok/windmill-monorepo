@@ -17,6 +17,31 @@ impl RpcError {
         RpcError { code, message }
     }
 
+    pub fn no_method() -> RpcError {
+        RpcError::new(-32600, "\"method\" must be a string".to_owned())
+    }
+
+    pub fn unknown_method(method: &str) -> RpcError {
+        RpcError::new(-32601, format!("unknown method: {method}"))
+    }
+
+    pub fn params_no_object() -> RpcError {
+        RpcError::new(-32602, "\"params\" must be an object".to_owned())
+    }
+
+    pub fn not_a_string(param: &str) -> RpcError {
+        RpcError::new(-32602, format!("\"{param}\" must be a string"))
+    }
+
+    pub fn no_tool_named() -> RpcError {
+        RpcError::new(-32602, "tools/call requires a \"name\"".to_owned())
+    }
+
+    pub fn no_such_resource(uri: &str) -> RpcError {
+        let message = format!("no such resource: \"{uri}\" \u{2014} call resources/list");
+        RpcError::new(-32002, message)
+    }
+
     // The error answering the message `id`, null where the message named none.
     pub fn answering(&self, id: &Value) -> Value {
         json!({"jsonrpc": "2.0", "id": id, "error": {"code": self.code, "message": self.message}})
@@ -205,7 +230,7 @@ impl PostedBody {
             (Some(_), None) if answers => Message::Response,
             (id, Some(_) | None) => Message::Invalid {
                 id: id.unwrap_or(&Value::Null),
-                error: RpcError::new(-32600, "\"method\" must be a string".to_owned()),
+                error: RpcError::no_method(),
             },
         }
     }
