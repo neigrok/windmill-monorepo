@@ -147,7 +147,7 @@ mod tests {
                 "instructions": "Windmill is one account for self-growth products, and each tool's name opens with \
                                  the product it belongs to.\n\nGarden: water at dusk.",
                 "protocolVersion": "2025-03-26",
-                "serverInfo": {"name": "windmill", "version": "0.0.0"},
+                "serverInfo": {"name": "windmill", "version": "1.0.0"},
             })
         );
         assert_eq!(
