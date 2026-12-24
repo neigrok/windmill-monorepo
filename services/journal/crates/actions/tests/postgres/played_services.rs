@@ -24,6 +24,8 @@ pub struct PlayedServices {
     calls: Mutex<Vec<String>>,
     // The codes that the next calls of the AI service end with. One that is `answered` gets its answer.
     refusals: Mutex<VecDeque<&'static str>>,
+    // The code that every call of it ends with while it is out.
+    outage: Mutex<Option<&'static str>>,
     // The code that the platform refuses a pass with.
     unsigned: Mutex<Option<&'static str>>,
     embedder: Mutex<Option<&'static str>>,
@@ -74,6 +76,10 @@ impl PlayedServices {
 
     pub fn refuse_next(&self, codes: &[&'static str]) {
         self.refusals.lock().unwrap().extend(codes);
+    }
+
+    pub fn answer_nothing(&self, code: Option<&'static str>) {
+        *self.outage.lock().unwrap() = code;
     }
 
     pub fn sign_nothing(&self, code: Option<&'static str>) {
@@ -179,7 +185,8 @@ impl PlayedServices {
         services.asked.lock().unwrap().push(step);
         services.wait_at(if is_cut { "cut" } else { "judge" }).await;
 
-        let refusal = services.refusals.lock().unwrap().pop_front();
+        let outage = *services.outage.lock().unwrap();
+        let refusal = services.refusals.lock().unwrap().pop_front().or(outage);
         match refusal {
             // The stream breaks off before its end.
             Some("no_answer") => ": beat\n\n".to_owned(),

@@ -251,7 +251,7 @@ pub struct EchoPage {
     derived: Option<PipelineVersions>,
     judged: RecentJudgements<4>,
     attempts: u32,
-    unanswered: u32,
+    unanswered: UnansweredCalls,
     version: Version,
 }
 
@@ -286,11 +286,11 @@ nothing. The page's row keeps it, so a claim means the same after a restart.
 
 `cut` names the body and the versions the page's stored passages were cut from. A page whose `cut` is not its content's is cut
 before it is judged. `opened_bytes` is the body's size at the save that opened the wait. `judged` holds the times of the page's
-last four judgements. `attempts` counts the tries that failed by the page's own fault, `unanswered` the calls in a row that
-got no answer (§7.4).
+last four judgements. `attempts` counts the tries that failed by the page's own fault. `unanswered` holds how many calls in a
+row got no answer (§7.4), and since when the page waits for one.
 
 `EchoAccount` holds the person's answer about Echoes with the time it was given, until when the account is held back,
-what it spent in the last day, and how many pages of a backlog it cut this month. Both are versioned entities: a write names the version it loaded, and a lost race is an
+when a paid call for it was last answered, what it spent in the last day, and how many pages of a backlog it cut this month. Both are versioned entities: a write names the version it loaded, and a lost race is an
 `OptimisticLockingError` (as `roadmap`'s `ListingRefresh`).
 
 ### §7.2 What makes a page due
@@ -437,9 +437,9 @@ A resting page reopens on a new body or version. Today one that never settled is
 - A page or an account at its daily limit stays `Due`, ready when the oldest of those judgements is a day old. An account at
   its limit is not served at all, cuts included. Once 120 are spent, only pages saved in the last day are, so an edit of an
   old day cannot keep today's page waiting.
-- **A judgement counts when it is claimed**, so a restart forgets none. It is given back only where no call was made (§7.4)
-  and the page was not saved meanwhile. A cut of the backlog counts the same way, and one that asked no segmenter is given
-  back as well.
+- **A judgement counts when it is claimed**, so a restart forgets none. It is given back only where no call was made, by a
+  refusal (§7.4) or because there was nobody to ask, as for a page of one sentence that comes near no other, and the page
+  was not saved meanwhile. A cut of the backlog counts the same way, and one that asked no segmenter is given back as well.
 - **The worker's pause** begins before the refusal that caused it is stored, so a store that takes nothing does not have the
   next call made at once. Only the answer to a paid call ends it early.
 - **Ten a page, one for each past day,** holds for one judgement, as today: echoes stored before it stand beside its own.
@@ -462,9 +462,10 @@ is roadmap-service.md §8.1's.
 **Size.** Journal's rows are few and its pushes small, so it starts with half of roadmap's workers:
 - connections: 2 for the engine, 3 for the doors and the worker, 1 for the claim. That makes 6, and with roadmap's 9,
   gym's 7 and the other services' 45, 67 of the 97 PostgreSQL gives;
-- memory: 128 MiB for what the doors hold, all of it theirs, and 70 MiB for the page that Echoes compares. The container's
-  limit, 512 MiB, holds the sum of the most it can take, 469 ([the runbook](../../services/journal/RUNBOOK.md#memory)), and is
-  measured again on the deployed image on the real host beside the other two.
+- memory: 128 MiB for what the doors hold, all of it theirs, 70 MiB for the page that Echoes compares, 23 MiB for the list
+  of echoes that is read and 12 MiB for the lists that are sent (§8.3). The container's limit, 512 MiB, holds the sum of the
+  most it can take, 504 ([the runbook](../../services/journal/RUNBOOK.md#memory)), and is measured again on the deployed
+  image on the real host beside the other two.
 
 **Database.** A database `windmill_journal` and a role of its name in the one PostgreSQL container, made by the
 provisioning script the subscription, AI and analytics services use.
@@ -493,6 +494,12 @@ The routes, their status codes and their error sentences are
 - The list reads the service's own tables, and the match pages' live bodies through the engine. `occurrenceHint` says which
   occurrence of the passage in that body is meant, and both apps mark the passage by it. A quote that an edit moved has no
   hint until its page is cut again, and one that the older page no longer says is not listed.
+- **One list is read at a time,** whoever asks, since each holds one of the three connections that hello, the person's
+  answer, `/health` and the workers need too, and may be of a whole journal. The next waits its turn 10 s at most, without a
+  connection. What is sent is held in a room of its own until its last byte has left: 12 MiB, of which an account has 3 MiB
+  and 4 lists at once. Without a place or room the answer is `503`.
+- A list holds at most 5 000 echoes, those of the newest pages, so what it takes has a bound. The older ones are asked for by
+  `to`.
 - `floorWaived` is true for the owner's accounts today, by email. The service never learns an email: resolution answers a new
   field, `owner` (C-3).
 - `firstEchoEver`, which both apps can read, is sent by no server today and stays unsent.
@@ -560,9 +567,15 @@ once the first pages have been judged.
   `journal.echo.derive`, one line a derivation, with its cause, its work, its outcome, counts and the code that stopped it,
   and one a pass that claims nothing for want of an embedder (`no_embedder`, `embedder_moving`);
   `journal.echo.call`, one line a paid call, with its step, the code it ended with, how often it was asked and its duration.
-- **Owed work is watched,** by `journal.echo.owed` every hour: how many pages are due and ready, and the age of the oldest.
-  An account with a page ready, neither held back nor off nor at a limit, for which nothing was derived in a day, is
-  reported. Nothing did this before.
+- **Owed work is watched,** by `journal.echo.owed` every hour: how many pages are due and ready, the age of the oldest, and
+  for how long a page has waited for an answer that no paid call got. An account that is neither held back nor off nor at a
+  limit, and for which nothing was derived in a day, is reported within an hour of that day:
+  - a page that was ready all that time while none of the account's was taken up;
+  - a page whose call got no answer (`service_unavailable`, `no_answer`, `result_gone`), while nobody's paid call got one
+    since. The page and the account keep these times in their rows, so neither a restart nor a save begins the day anew,
+    and a page that is deleted or turned off waits for nothing. A limit that such calls reached excuses nothing.
+
+  Nothing did this before.
 - **Sentry's names** stay `journal.echo.derive`, `.pass_refused` and `.unexpected_answer`, so its history goes on.
 - **Privacy (P-5).** No body, passage, prompt, model answer, rating, pass or `callId` is a field of any span, log or Sentry
   event, and an error from a vendor or the database is reported by its class and never by its message. A test puts synthetic

@@ -5,7 +5,7 @@ use echoes::echo_page::EchoPage;
 use echoes::ids::AccountId;
 use echoes::ports::{DismissalRepository, EchoPageRepository, EchoRepository, PassageRepository};
 use echoes::selection::Dismissal;
-use echoes::standing::StandingEcho;
+use echoes::standing::{EchoList, StandingEcho};
 use pages::day::Day;
 use sync_server::errors::StoreFault;
 use sync_server::ports::store::Store;
@@ -49,7 +49,8 @@ where
         let Some(page) = self.tables.find_page(&mut read, account, day).await? else {
             return Ok(None);
         };
-        let echoes = self.tables.find_echoes(&mut read, account, day..=day).await?;
+        let most = EchoList::MOST_ECHOES;
+        let echoes = self.tables.find_echoes(&mut read, account, day..=day, most).await?;
         let triggers: Vec<_> = echoes.iter().map(|echo| echo.texts().trigger()).collect();
         let dismissals = self.tables.find_dismissals(&mut read, account, &triggers).await?;
         drop(read);

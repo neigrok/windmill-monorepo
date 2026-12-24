@@ -161,9 +161,8 @@ where
 
         let end = match self.derive(&claim, &versions, stop).await {
             Ok((cut, judged)) => {
-                let is_answered =
-                    cut.as_ref().is_some_and(PageCut::is_paid) || judged.proposed_count > 0;
-                if is_answered {
+                let is_cut_paid = cut.as_ref().is_some_and(PageCut::is_paid);
+                if is_cut_paid || judged.proposed_count > 0 {
                     self.pause = WorkerPause::NONE;
                 }
 
@@ -206,7 +205,10 @@ where
         let judged = match claim.work() {
             Work::CutAlone | Work::PlaceAlone => Judged::default(),
             Work::Derive if stop.is_cancelled() => return Err(Refusal::Stopping.into()),
-            Work::Derive => self.judge.run(claim, versions).await?,
+            Work::Derive => {
+                let is_cut_paid = cut.as_ref().is_some_and(PageCut::is_paid);
+                self.judge.run(claim, is_cut_paid, versions).await?
+            }
         };
 
         Ok((cut, judged))

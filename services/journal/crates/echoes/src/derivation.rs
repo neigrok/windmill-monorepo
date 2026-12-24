@@ -206,9 +206,13 @@ impl Claim {
             Work::Derive => cut_page,
             Work::CutAlone | Work::PlaceAlone => cut_page.release(now),
         };
-        let account = match self.work {
-            Work::CutAlone if !cut.is_paid() => self.account.without_charge(self.work),
-            Work::Derive | Work::CutAlone | Work::PlaceAlone => self.account,
+        let account = if cut.is_paid() {
+            self.account.with_paid_answer(now)
+        } else {
+            match self.work {
+                Work::CutAlone => self.account.without_charge(self.work),
+                Work::Derive | Work::PlaceAlone => self.account,
+            }
         };
 
         // Its account goes with it, so that a no told since both were loaded refuses the whole.
@@ -229,9 +233,11 @@ impl Claim {
         Ok(batch)
     }
 
+    // The page's echoes as the curator left them. A judgement is given back where neither this nor its cut asked anyone.
     pub fn judge(
         self,
         curation: Curation,
+        is_cut_paid: bool,
         versions: &PipelineVersions,
         now: EpochMillis,
     ) -> Result<EchoBatch, StepError> {
@@ -239,14 +245,23 @@ impl Claim {
         if !self.account.is_on() {
             return Err(StepError::EchoesOff { day });
         }
-        let judged = self.page.judge(self.until, versions, now)?;
+
+        let is_charged = is_cut_paid || curation.is_asked();
+        let judged = self.page.judge(self.until, is_charged, versions, now)?;
+        let account = if curation.is_asked() {
+            self.account.with_paid_answer(now)
+        } else if is_charged {
+            self.account
+        } else {
+            self.account.without_charge(self.work)
+        };
 
         let mut batch = EchoBatch::new();
-        batch.save_account(self.account.clone());
+        batch.save_account(account.clone());
         batch.save_page(judged);
         let curator = versions.judge().curator();
         let echoes = EchoesWrite::Curated { curation, curator };
-        batch.write_echoes(self.account.account(), day, echoes);
+        batch.write_echoes(account.account(), day, echoes);
 
         Ok(batch)
     }
@@ -299,7 +314,7 @@ mod tests {
     use crate::rules::SelectionRules;
     use crate::selection::PageSelection;
     use crate::versions::{EmbedVersion, SegmentVersion};
-    use crate::work::RecentJudgements;
+    use crate::work::{RecentJudgements, UnansweredCalls};
 
     use super::*;
 
@@ -347,7 +362,13 @@ mod tests {
 
     fn cut(page: EchoPage) -> EchoPage {
         let cut = cut_from(SegmentVersion::served(), "served");
-        page.with_record(Some(cut), None, RecentJudgements::default(), 0, 0)
+        page.with_record(
+            Some(cut),
+            None,
+            RecentJudgements::default(),
+            0,
+            UnansweredCalls::default(),
+        )
     }
 
     fn saved_early() -> DueCause {
@@ -357,7 +378,7 @@ mod tests {
     fn settled(number: u32) -> EchoPage {
         let page = cut(page(number, saved_early())).claim(Work::Derive, hour(1)).unwrap();
         let until = page.claimed_until().unwrap();
-        page.judge(until, &versions(), hour(1)).unwrap()
+        page.judge(until, true, &versions(), hour(1)).unwrap()
     }
 
     fn passages(stored: &[StoredPassage], text: &str) -> PagePassages {
@@ -549,7 +570,7 @@ mod tests {
             None,
             RecentJudgements::default(),
             0,
-            0,
+            UnansweredCalls::default(),
         );
         assert_eq!(
             next(embedder_moved),
@@ -561,7 +582,7 @@ mod tests {
             None,
             RecentJudgements::default(),
             0,
-            0,
+            UnansweredCalls::default(),
         );
         assert_eq!(next(segmenter_moved.clone()), None);
         assert_eq!(next(page(4, saved_early())), None);
@@ -740,7 +761,10 @@ mod tests {
         assert_eq!(stored, refused);
 
         let to_judge = off(claim(cut(page(1, saved_early()))));
-        assert_eq!(to_judge.judge(no_echoes(), &versions(), now()), refused);
+        assert_eq!(
+            to_judge.judge(no_echoes(), false, &versions(), now()),
+            refused
+        );
     }
 
     #[test]
@@ -748,14 +772,29 @@ mod tests {
         let curation = no_echoes();
 
         let versions = versions();
-        let batch =
-            claim(cut(page(1, saved_early()))).judge(curation.clone(), &versions, now()).unwrap();
+        let batch = claim(cut(page(1, saved_early())))
+            .judge(curation.clone(), false, &versions, now())
+            .unwrap();
 
         let states: Vec<Derivation> = batch.pages().values().map(EchoPage::derivation).collect();
         assert_eq!(states, [Derivation::Settled(Settlement::Derived)]);
         let echoes: Vec<&EchoesWrite> = batch.echoes().values().collect();
         let curator = versions.judge().curator();
         assert_eq!(echoes, [&EchoesWrite::Curated { curation, curator }]);
+    }
+
+    #[test]
+    fn a_judgement_that_asked_nobody_and_whose_cut_was_free_is_given_back() {
+        let counted_after = |is_cut_paid: bool| {
+            let claim = claim(cut(page(1, saved_early())));
+            let batch = claim.judge(no_echoes(), is_cut_paid, &versions(), now()).unwrap();
+            let account = batch.accounts().values().next().unwrap();
+            let page = batch.pages().values().next().unwrap();
+            [account.judged().times().len(), page.judged().times().len()]
+        };
+
+        assert_eq!(counted_after(false), [0, 0]);
+        assert_eq!(counted_after(true), [1, 1]);
     }
 
     #[test]

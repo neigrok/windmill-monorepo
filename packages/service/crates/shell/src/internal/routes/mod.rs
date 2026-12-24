@@ -473,14 +473,14 @@ mod tests {
                     400,
                     json!({
                         "code": "invalid",
-                        "error": "the body is not the JSON object the door takes: missing field `name` at line 1 column 21",
+                        "error": "the body is not what the door takes at line 1 column 21",
                     })
                 ),
                 Answered::new(
                     400,
                     json!({
                         "code": "invalid",
-                        "error": "the body is not the JSON object the door takes: missing field `order` at line 1 column 20",
+                        "error": "the body is not what the door takes at line 1 column 20",
                     })
                 ),
                 Answered::new(
@@ -577,7 +577,7 @@ mod tests {
                     400,
                     json!({
                         "code": "invalid",
-                        "error": "the body is not the JSON object the door takes: EOF while parsing a value at line 1 column 0",
+                        "error": "the body ends early, at line 1 column 0",
                     })
                 ),
                 Answered::new(

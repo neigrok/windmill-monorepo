@@ -26,7 +26,7 @@ async fn a_judgement_that_failed_finds_its_cut_and_buys_no_other() {
         assert_eq!(paused, format!("paused until {} s", 16 + 600));
         assert_eq!(asked_first, ["cut 2", "judge 2026-10-01 1"]);
         assert_eq!(journals.services.asked(), ["judge 2026-10-01 1"]);
-        assert_eq!(journals.accounts().await, ["John on 3 judged 0 cut"]);
+        assert_eq!(journals.accounts().await, ["John on 2 judged 0 cut"]);
         assert_eq!(journals.echoes().await.len(), 1);
 
         // That answer had the pauses begin at the shortest again.
@@ -69,7 +69,7 @@ async fn a_judgement_without_an_answer_waits_six_hours_and_then_a_day() {
                 "saved derive: 0 cut, 1 proposed, 1 kept",
             ]
         );
-        assert_eq!(journals.accounts().await, ["John on 4 judged 0 cut"]);
+        assert_eq!(journals.accounts().await, ["John on 3 judged 0 cut"]);
     })
     .await;
 }
@@ -125,7 +125,7 @@ async fn a_restart_gives_back_the_claim_that_was_cut_and_forgets_no_judgement() 
             journals.services.asked(),
             ["cut 2", "judge 2026-10-01 1", "judge 2026-10-01 1"]
         );
-        assert_eq!(journals.accounts().await, ["John on 3 judged 0 cut"]);
+        assert_eq!(journals.accounts().await, ["John on 2 judged 0 cut"]);
     })
     .await;
 }
@@ -143,7 +143,7 @@ async fn a_page_whose_process_dies_at_it_over_and_over_is_asked_about_less_and_l
 
         let died = "died at its cut";
         assert_eq!(ends, [died, died, "idle", died, "idle", died]);
-        assert_eq!(journals.accounts().await, ["John on 5 judged 0 cut"]);
+        assert_eq!(journals.accounts().await, ["John on 4 judged 0 cut"]);
     })
     .await;
 }
@@ -161,7 +161,7 @@ async fn a_service_told_to_stop_begins_no_other_call_and_gives_its_page_back_unc
 
         assert_eq!(stopped, "saved derive: stopping");
         assert_eq!(asked, ["cut 2"]);
-        assert_eq!(accounts, ["John on 1 judged 0 cut"]);
+        assert_eq!(accounts, ["John on 0 judged 0 cut"]);
         assert_eq!(passes, ["saved derive: 0 cut, 1 proposed, 1 kept"]);
     })
     .await;
@@ -209,7 +209,7 @@ async fn a_call_that_was_never_made_is_not_counted_and_its_account_waits() {
         let served = journals.work().await;
 
         assert_eq!(exhausted, "saved derive: subject_exhausted");
-        assert_eq!(accounts, ["John on 1 judged 0 cut"]);
+        assert_eq!(accounts, ["John on 0 judged 0 cut"]);
         assert_eq!(held_back, [""; 0]);
         assert_eq!(served, ["saved derive: 0 cut, 1 proposed, 1 kept"]);
         assert_eq!(journals.echoes().await.len(), 1);

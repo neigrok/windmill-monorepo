@@ -5,6 +5,7 @@ use echoes::batch::EchoBatch;
 use echoes::ids::AccountId;
 use echoes::ports::{BatchWriter, EchoRepository};
 use echoes::signals::{EchoSignal, Reaction};
+use echoes::standing::EchoList;
 use pages::day::Day;
 use sync_server::errors::StoreFault;
 use sync_server::ports::store::{ReadTransaction, Store};
@@ -37,7 +38,8 @@ where
     ) -> Result<(), ActionFailure> {
         let mut read = self.store.read().await?;
         let epoch = read.find_epoch().await?;
-        let echoes = self.tables.find_echoes(&mut read, account, day..=day).await?;
+        let most = EchoList::MOST_ECHOES;
+        let echoes = self.tables.find_echoes(&mut read, account, day..=day, most).await?;
         drop(read);
 
         let mut batch = EchoBatch::new();

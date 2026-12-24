@@ -5,6 +5,7 @@ use std::time::Instant;
 use actions::compare_page::ComparedPage;
 use actions::explain_page::ExplainedPage;
 use axum::Json;
+use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
@@ -82,7 +83,7 @@ impl From<&EchoPage> for PageStateOut {
             embedded_by: page.cut().map(|cut| cut.embed().as_str().to_owned()),
             judged_by: page.derived().map(|versions| versions.judge().as_str().to_owned()),
             attempts: page.attempts(),
-            unanswered: page.unanswered(),
+            unanswered: page.unanswered().count(),
         }
     }
 }
@@ -193,7 +194,7 @@ impl StandingEchoOut {
 // `GET /journal/v1/admin/echoes/explain/{day}`: why the owner's own page has the echoes it has, by what is stored now.
 pub async fn explain_page(
     State(routes): State<Arc<EchoRoutes>>,
-    Path(day): Path<String>,
+    path: Result<Path<String>, PathRejection>,
     headers: HeaderMap,
 ) -> Response {
     let began = Instant::now();
@@ -207,6 +208,7 @@ pub async fn explain_page(
         if !reader.is_owner() {
             return Err(ApiError::NotTheOwner);
         }
+        let Path(day) = path.map_err(|_| ApiError::BadDate)?;
         let day = Day::new(&day)?;
 
         let explained = routes.explain().run(reader.account(), day).await?;

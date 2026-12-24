@@ -125,6 +125,12 @@ pub trait EchoAccountRepository<H>: Send + Sync {
         offset: usize,
         limit: usize,
     ) -> impl Future<Output = Result<Vec<EchoAccount>, Self::Fault>> + Send;
+
+    // When a paid call was last answered, whoever's, or the first moment of all where none was.
+    fn find_paid_at(
+        &self,
+        handle: &mut H,
+    ) -> impl Future<Output = Result<EpochMillis, Self::Fault>> + Send;
 }
 
 pub trait EchoPageRepository<H>: Send + Sync {
@@ -161,7 +167,7 @@ pub trait EchoPageRepository<H>: Send + Sync {
         account: &AccountId,
     ) -> impl Future<Output = Result<usize, Self::Fault>> + Send;
 
-    // What waits in each account that has a page ready.
+    // What waits in each account that has a page ready, or one whose call got no answer.
     fn find_backlogs(
         &self,
         handle: &mut H,
@@ -208,12 +214,13 @@ pub trait PassageRepository<H>: Send + Sync {
 pub trait EchoRepository<H>: Send + Sync {
     type Fault: Send;
 
-    // The own echoes of the pages of these days, those waved away among them.
+    // The own echoes of the pages of these days, the newest page's first, those waved away among them.
     fn find_echoes(
         &self,
         handle: &mut H,
         account: &AccountId,
         days: RangeInclusive<Day>,
+        limit: usize,
     ) -> impl Future<Output = Result<Vec<StandingEcho>, Self::Fault>> + Send;
 
     // The newest days whose pages have an echo of this one.

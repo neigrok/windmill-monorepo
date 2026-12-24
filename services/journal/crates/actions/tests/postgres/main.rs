@@ -3,6 +3,7 @@
 
 mod journals;
 mod limits;
+mod outage;
 mod person;
 mod played_services;
 mod races;

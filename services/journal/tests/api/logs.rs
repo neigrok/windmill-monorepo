@@ -185,6 +185,7 @@ async fn no_line_holds_a_word_a_rating_a_pass_or_the_name_of_a_call_whatever_doo
                 "message",
                 "method",
                 "micros",
+                "neglected",
                 "oldest_wait_ms",
                 "operation",
                 "outcome",
@@ -204,6 +205,7 @@ async fn no_line_holds_a_word_a_rating_a_pass_or_the_name_of_a_call_whatever_doo
                 "timestamp",
                 "trees_killed",
                 "unanswered",
+                "unanswered_ms",
                 "work",
             ])
         );

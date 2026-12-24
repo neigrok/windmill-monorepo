@@ -21,8 +21,9 @@ worker of its own, and an orchard with no MCP at all.
 3. **Its start:** `Settings::new(product, &variables)`, then `Host::start(&settings, clock, binding, &migrator)`. The
    host lends what the product's own parts are composed from: `store()`, `engine()`, `clock()`, `app_turns()` and
    `agent_turns()` (a caller's share of the engine's threads), `ceiling()` for a kind of long call, `app_admission()` and
-   `app_bodies(most)` for its REST routes, and `address_room(…)` for the answers of routes that ask for nobody. A product
-   without agents has no `agent_turns()` and no `with_mcp`: either fails its start with `StartError::NoAgents`.
+   `app_bodies(most)` for its REST routes, `heavy_reads(…)` for the routes whose answers have a line and a room of their
+   own, and `addresses()` for those that ask for nobody. A product without agents has no `agent_turns()` and no
+   `with_mcp`: either fails its start with `StartError::NoAgents`.
 4. **What it adds:**
    - `with_mcp(&mcp_config, tools, at_once)?`, where `tools` implements `Tools` and `at_once` is how many of their calls
      run together, which follows from what the product's fullest answer takes. The route, the line in front of the tools, the
@@ -125,8 +126,11 @@ error enum of its own with a `From` into it.
     it discards on an exchange of the address, for `DISCARD` (5 s) at most, so a client still sending reads the refusal; an
     address with every exchange taken is answered at once.
   - `answer.rs`: `HeldAnswer` is an answer's text and the `Share` it is counted in, given back together with its last byte or
-    with its connection. `AddressRoom` shares out a room of its own by the address a request comes from, for routes anyone may
-    ask: what strangers leave unread takes nothing from the sync doors.
+    with its connection.
+  - `heavy_reads.rs`: `HeavyReads` are a product's reads that each take much of the memory and a connection. One takes a
+    share of a room of their own, by the account or by the address that asks, at once or never; then a place in their `Line`;
+    then it runs on a thread of its own to its end, though its reader hangs up. Its `ReadTurn` makes the answer, which holds
+    the share until it is read. So neither the reads nor what is left unread takes anything from the sync doors.
   - `app_admission.rs` admits the web's cookie or the iPhone's bearer as an account, and says whether it is the owner's: a lone credential naming no one reads as anonymous,
     two that disagree are refused, and malformed ones refused as malformed. `rest.rs`: `RestRoute` answers and logs a
     route's answer once, a refusal as `{error, code}`.
@@ -143,7 +147,8 @@ error enum of its own with a `From` into it.
 - **Failures** (`failure.rs`, `errors.rs`): `Failure` is why a request was not served: refused, failed, busy, a fault, or a
   fault reported already. It gives the status, the code, the sentence and the level its line is logged at, once for REST and
   the internal doors. One fault is one ERROR line: where the engine told it with its cause, the route's own line is a WARN.
-  What a body said is told to its sender alone: a line has a `BodyFault`, the kind of the fault and where the body stopped.
+  What an app's body said is told to its sender alone: a line has a `BodyFault`, the kind of the fault and where the body
+  stopped, and an internal door answers no more than that.
 - **Telemetry** (`telemetry.rs`): a JSON line on stdout for each event of our own crates from INFO up, errors to Sentry
   where a DSN is set, and a panic one `ERROR` line by its worker's name and its location, never its message. Whose a line is
   its file says: cargo keeps every crate it fetches under `Telemetry::FETCHED`, and no line of one is kept, nor one that

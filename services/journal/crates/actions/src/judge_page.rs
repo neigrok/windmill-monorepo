@@ -63,7 +63,13 @@ where
         }
     }
 
-    pub async fn run(&self, claim: &Claim, versions: &PipelineVersions) -> Result<Judged, Stop> {
+    // `is_cut_paid` is whether this claim has paid for the page's cut.
+    pub async fn run(
+        &self,
+        claim: &Claim,
+        is_cut_paid: bool,
+        versions: &PipelineVersions,
+    ) -> Result<Judged, Stop> {
         let (proposed_count, curation) = self.curate(claim, versions).await?;
 
         let account = claim.account().account();
@@ -77,7 +83,7 @@ where
 
             let now = EpochMillis::new(self.clock.now().get());
             let claim = claim.clone().reloaded(held, page);
-            let batch = claim.judge(curation.clone(), versions, now)?;
+            let batch = claim.judge(curation.clone(), is_cut_paid, versions, now)?;
 
             let write = self.store.write(&StoredPages::account(account)?, &epoch).await;
             match commit_batch(&self.tables, write, &batch).await {

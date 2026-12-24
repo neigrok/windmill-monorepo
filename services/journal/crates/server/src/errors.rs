@@ -6,7 +6,7 @@ use axum::extract::rejection::BytesRejection;
 use axum::http::StatusCode;
 use binding::errors::BindError;
 use pages::errors::DayError;
-use service_shell::errors::{InternalError, StartError as HostError};
+use service_shell::errors::{InternalError, StartError as HostError, UnservedRead};
 use service_shell::failure::Failure;
 use service_shell::public::app_admission::AppInadmissible;
 
@@ -49,6 +49,7 @@ pub enum ApiError {
     NoAdminToken,
     NotTheOwner,
     NoPage,
+    Unserved(UnservedRead),
     Action(ActionFailure),
 }
 
@@ -63,6 +64,7 @@ impl fmt::Display for ApiError {
                 formatter.write_str("only the owner of Windmill is told why a page has its echoes")
             }
             Self::NoPage => formatter.write_str("Echoes knows no page of that day"),
+            Self::Unserved(unserved) => write!(formatter, "{unserved}"),
             Self::Action(failure) => write!(formatter, "{failure}"),
         }
     }
@@ -84,6 +86,12 @@ impl From<DayError> for ApiError {
     }
 }
 
+impl From<UnservedRead> for ApiError {
+    fn from(unserved: UnservedRead) -> Self {
+        Self::Unserved(unserved)
+    }
+}
+
 impl From<ActionFailure> for ApiError {
     fn from(failure: ActionFailure) -> Self {
         Self::Action(failure)
@@ -102,6 +110,7 @@ impl From<ApiError> for Failure {
                 Self::refused(StatusCode::FORBIDDEN, "forbidden", &error)
             }
             ApiError::NoPage => Self::refused(StatusCode::NOT_FOUND, "not-found", &error),
+            ApiError::Unserved(unserved) => Self::from(unserved),
             ApiError::Action(failure) if failure.is_transient() => Self::busy(&failure),
             ApiError::Action(failure) => Self::fault(&failure),
         }

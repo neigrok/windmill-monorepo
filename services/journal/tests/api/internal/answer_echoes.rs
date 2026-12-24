@@ -26,7 +26,7 @@ async fn an_answer_about_echoes_is_kept_by_its_time_and_one_that_says_neither_is
             refused,
             [
                 (400, json!({"code": "invalid", "error":
-                    "the body is not the JSON object the door takes: missing field `answeredAt` at line 1 column 12"})),
+                    "the body is not what the door takes at line 1 column 12"})),
                 (400, json!({"code": "invalid", "error":
                     "answeredAt 0 is outside 1 to 2^53 - 1, the milliseconds a person answers at"})),
                 (400, json!({"code": "invalid", "error":

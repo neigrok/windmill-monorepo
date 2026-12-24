@@ -1,10 +1,10 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::Json;
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
+use axum::http::header::CONTENT_TYPE;
 use axum::response::{IntoResponse, Response};
 use echoes::standing::{EchoList, ListedEcho, ListedPage};
 use pages::day::Day;
@@ -33,10 +33,10 @@ pub struct EchoListOut {
 
 impl EchoListOut {
     // The apps offer Echoes once enough pages are written, a floor that is waived for the owner.
-    pub fn new(list: &EchoList, is_floor_waived: bool) -> Self {
+    pub fn new(list: EchoList, is_floor_waived: bool) -> Self {
         Self {
-            pages: list.pages().iter().map(ListedPageOut::from).collect(),
             pages_written: list.written_count(),
+            pages: list.into_pages().into_iter().map(ListedPageOut::from).collect(),
             floor_waived: is_floor_waived,
         }
     }
@@ -48,11 +48,11 @@ pub struct ListedPageOut {
     matches: Vec<ListedEchoOut>,
 }
 
-impl From<&ListedPage> for ListedPageOut {
-    fn from(page: &ListedPage) -> Self {
+impl From<ListedPage> for ListedPageOut {
+    fn from(page: ListedPage) -> Self {
         Self {
             day: page.day().text(),
-            matches: page.echoes().iter().map(ListedEchoOut::from).collect(),
+            matches: page.into_echoes().into_iter().map(ListedEchoOut::from).collect(),
         }
     }
 }
@@ -70,8 +70,9 @@ pub struct ListedEchoOut {
     occurrence_hint: Option<usize>,
 }
 
-impl From<&ListedEcho> for ListedEchoOut {
-    fn from(listed: &ListedEcho) -> Self {
+// Each echo is let go as it is told, so that a long list is not in memory twice.
+impl From<ListedEcho> for ListedEchoOut {
+    fn from(listed: ListedEcho) -> Self {
         let echo = listed.echo();
 
         Self {
@@ -105,9 +106,11 @@ pub async fn list_echoes(
             to => Day::new(to)?,
         };
 
-        let list = routes.list().run(reader.account(), first..=last).await?;
+        let (turn, list) = routes.lists().read(&reader, first..=last).await?;
+        let answer = turn.answer(&EchoListOut::new(list, reader.is_owner()))?;
 
-        Ok(Json(EchoListOut::new(&list, reader.is_owner())).into_response())
+        let headers = [(CONTENT_TYPE, "application/json")];
+        Ok((headers, answer.into_body()).into_response())
     }
     .await;
 

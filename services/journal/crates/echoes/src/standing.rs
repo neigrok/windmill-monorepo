@@ -194,6 +194,44 @@ impl ListedPage {
     pub fn echoes(&self) -> &[ListedEcho] {
         &self.echoes
     }
+
+    pub fn into_echoes(self) -> Vec<ListedEcho> {
+        self.echoes
+    }
+}
+
+// The echoes their reader has not waved apart, by the day of the older page each quotes, until that page tells its place.
+#[derive(Debug)]
+pub struct UnplacedEchoes {
+    by_match_day: BTreeMap<Day, Vec<StandingEcho>>,
+}
+
+impl UnplacedEchoes {
+    pub fn new(standing: Vec<StandingEcho>, dismissals: &HashSet<Dismissal>) -> UnplacedEchoes {
+        let mut by_match_day: BTreeMap<Day, Vec<StandingEcho>> = BTreeMap::new();
+        for echo in standing {
+            if !dismissals.contains(&echo.texts()) {
+                by_match_day.entry(echo.match_day()).or_default().push(echo);
+            }
+        }
+
+        UnplacedEchoes { by_match_day }
+    }
+
+    pub fn match_days(&self) -> Vec<Day> {
+        self.by_match_day.keys().copied().collect()
+    }
+
+    // Takes out those that quote these pages, as they stand now, each with its place.
+    pub fn place(&mut self, older_pages: &HashMap<Day, Document>) -> Vec<ListedEcho> {
+        let mut placed = Vec::new();
+        for (day, older_page) in older_pages {
+            let quoting = self.by_match_day.remove(day).unwrap_or_default();
+            placed.extend(quoting.into_iter().filter_map(|echo| ListedEcho::new(echo, older_page)));
+        }
+
+        placed
+    }
 }
 
 // The pages of a journal that have echoes to show, the newest first, and how many pages of it hold writing.
@@ -204,27 +242,13 @@ pub struct EchoList {
 }
 
 impl EchoList {
-    // `older_pages` are those the echoes reach back to, as they stand now.
-    pub fn new(
-        standing: Vec<StandingEcho>,
-        dismissals: &HashSet<Dismissal>,
-        older_pages: &HashMap<Day, Document>,
-        written_count: usize,
-    ) -> EchoList {
+    // Echoes in one list, those of the newest pages. Whoever has more asks for the older ones by their days.
+    pub const MOST_ECHOES: usize = 5_000;
+
+    pub fn new(listed: Vec<ListedEcho>, written_count: usize) -> EchoList {
         let mut by_day: BTreeMap<Reverse<Day>, Vec<ListedEcho>> = BTreeMap::new();
-
-        for echo in standing {
-            if dismissals.contains(&echo.texts()) {
-                continue;
-            }
-            let Some(older_page) = older_pages.get(&echo.match_day()) else {
-                continue;
-            };
-
-            let day = echo.day();
-            if let Some(listed) = ListedEcho::new(echo, older_page) {
-                by_day.entry(Reverse(day)).or_default().push(listed);
-            }
+        for listed in listed {
+            by_day.entry(Reverse(listed.echo.day())).or_default().push(listed);
         }
 
         let pages = by_day.into_iter().map(|(Reverse(day), echoes)| ListedPage::new(day, echoes));
@@ -236,6 +260,10 @@ impl EchoList {
 
     pub fn pages(&self) -> &[ListedPage] {
         &self.pages
+    }
+
+    pub fn into_pages(self) -> Vec<ListedPage> {
+        self.pages
     }
 
     pub fn written_count(&self) -> usize {
@@ -278,13 +306,21 @@ mod tests {
         echoes.collect()
     }
 
-    fn pages(bodies: &[(&str, &str)]) -> HashMap<Day, Document> {
-        let pages = bodies.iter().map(|(day, body)| {
+    // The list over older pages of these bodies, which are read one after another.
+    fn list(
+        standing: Vec<StandingEcho>,
+        dismissals: &HashSet<Dismissal>,
+        bodies: &[(&str, &str)],
+    ) -> EchoList {
+        let mut unplaced = UnplacedEchoes::new(standing, dismissals);
+        let mut listed = Vec::new();
+        for (day, body) in bodies {
             let document = Document::new(body.to_string(), Source::Typed);
-            (Day::new(day).unwrap(), document)
-        });
+            let older_pages = HashMap::from([(Day::new(day).unwrap(), document)]);
+            listed.extend(unplaced.place(&older_pages));
+        }
 
-        pages.collect()
+        EchoList::new(listed, bodies.len() + 1)
     }
 
     #[test]
@@ -294,9 +330,9 @@ mod tests {
             echo("2026-10-01", "last task", "2026-01-01", 0, "big task"),
             echo("2026-10-01", "last task", "2026-09-01", 0, "small task"),
         ];
-        let older = pages(&[("2026-01-01", "big task"), ("2026-09-01", "small task")]);
+        let bodies = [("2026-01-01", "big task"), ("2026-09-01", "small task")];
 
-        let list = EchoList::new(standing, &HashSet::new(), &older, 3);
+        let list = list(standing, &HashSet::new(), &bodies);
 
         assert_eq!(
             told(&list),
@@ -321,8 +357,7 @@ mod tests {
             )];
             let bodies = ["ab ab, ab ab ab ab", "so ab ab", "ab, ab"];
             bodies.map(|body| {
-                let older = pages(&[("2026-01-01", body)]);
-                let list = EchoList::new(standing.clone(), &HashSet::new(), &older, 2);
+                let list = list(standing.clone(), &HashSet::new(), &[("2026-01-01", body)]);
                 list.pages().first().map(|page| page.echoes()[0].occurrence())
             })
         };
@@ -341,11 +376,11 @@ mod tests {
             echo("2026-10-01", "last task", "2026-02-01", 0, "small task"),
             echo("2026-10-01", "last task", "2026-03-01", 0, "red task"),
         ];
-        let older = pages(&[("2026-01-01", "big task"), ("2026-02-01", "small task")]);
+        let bodies = [("2026-01-01", "big task"), ("2026-02-01", "small task")];
         let hash = |text: &str| Identity::new(text).hash();
         let dismissals = HashSet::from([Dismissal::new(hash("last  task"), hash("big task"))]);
 
-        let list = EchoList::new(standing, &dismissals, &older, 3);
+        let list = list(standing, &dismissals, &bodies);
 
         assert_eq!(told(&list), ["2026-10-01 -> 2026-02-01 small task Some(0)"]);
     }

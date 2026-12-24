@@ -8,7 +8,7 @@ use echoes::ids::{AccountId, Version};
 use echoes::owed_work::Backlog;
 use echoes::ports::EchoPageRepository;
 use echoes::versions::{EmbedVersion, JudgeVersion, PipelineVersions, SegmentVersion};
-use echoes::work::{RecentJudgements, Work};
+use echoes::work::{RecentJudgements, UnansweredCalls, Work};
 use pages::clock::EpochMillis;
 use pages::day::Day;
 use pages::document::Source;
@@ -115,21 +115,25 @@ impl<H: PgHandle> EchoPageRepository<H> for PgEchoTables {
         handle: &mut H,
         now: EpochMillis,
     ) -> Result<Vec<Backlog>, StoreFault> {
-        let found: Vec<(String, i64, i64)> = sqlx::query_as(
-            "select account, count(*), min(ready_at) from journal.echo_pages
-             where ready_at <= $1 group by account order by account",
+        let found: Vec<(String, i64, Option<i64>, Option<i64>)> = sqlx::query_as(
+            "select account, count(*) filter (where ready_at <= $1), min(ready_at) filter (where ready_at <= $1),
+               min(unanswered_since)
+             from journal.echo_pages
+             where ready_at is not null and (ready_at <= $1 or unanswered_since is not null)
+             group by account order by account",
         )
         .bind(now.millis().cast_signed())
         .fetch_all(handle.connection())
         .await
         .map_err(store_fault)?;
 
-        let backlogs = found.iter().map(|(account, ready_count, oldest_ready_at)| {
-            let oldest_ready_at = EpochMillis::new(oldest_ready_at.cast_unsigned());
+        let time = |millis: &i64| EpochMillis::new(millis.cast_unsigned());
+        let backlogs = found.iter().map(|(account, ready_count, ready_since, unanswered_since)| {
             Backlog::new(
                 AccountId::new(account),
                 *ready_count as usize,
-                oldest_ready_at,
+                ready_since.as_ref().map(time),
+                unanswered_since.as_ref().map(time),
             )
         });
         Ok(backlogs.collect())
@@ -212,9 +216,9 @@ impl PgEchoTables {
             "insert into journal.echo_pages (
                account, day, has_writing, source, body_hash, saved_at, cut_body_hash, cut_segment, cut_embed,
                state, ready_at, cause, opened_bytes, work, derived_segment, derived_embed, derived_judge,
-               judged_at, attempts, unanswered, version)
-             select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, 1
-             where $21 = 0 or exists (select from journal.echo_pages where account = $1 and day = $2)
+               judged_at, attempts, unanswered, unanswered_since, version)
+             select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, 1
+             where $22 = 0 or exists (select from journal.echo_pages where account = $1 and day = $2)
              on conflict (account, day) do update set
                has_writing = excluded.has_writing, source = excluded.source, body_hash = excluded.body_hash,
                saved_at = excluded.saved_at, cut_body_hash = excluded.cut_body_hash,
@@ -223,8 +227,8 @@ impl PgEchoTables {
                work = excluded.work, derived_segment = excluded.derived_segment,
                derived_embed = excluded.derived_embed, derived_judge = excluded.derived_judge,
                judged_at = excluded.judged_at, attempts = excluded.attempts, unanswered = excluded.unanswered,
-               version = echo_pages.version + 1
-             where echo_pages.version = $21",
+               unanswered_since = excluded.unanswered_since, version = echo_pages.version + 1
+             where echo_pages.version = $22",
         )
         .bind(row.account)
         .bind(row.day)
@@ -246,6 +250,7 @@ impl PgEchoTables {
         .bind(row.judged_at)
         .bind(row.attempts)
         .bind(row.unanswered)
+        .bind(row.unanswered_since)
         .bind(row.version)
         .execute(handle.connection())
         .await
@@ -295,6 +300,7 @@ pub struct EchoPageRow {
     judged_at: Vec<i64>,
     attempts: i32,
     unanswered: i32,
+    unanswered_since: Option<i64>,
     version: i64,
 }
 
@@ -323,7 +329,8 @@ impl EchoPageRow {
             derived_judge: page.derived().map(|versions| versions.judge().as_str().to_owned()),
             judged_at: judged_at.collect(),
             attempts: page.attempts().cast_signed(),
-            unanswered: page.unanswered().cast_signed(),
+            unanswered: page.unanswered().count().cast_signed(),
+            unanswered_since: page.unanswered().since().map(|since| since.millis().cast_signed()),
             version: page.version().value().cast_signed(),
         }
     }
@@ -377,7 +384,12 @@ impl EchoPageRow {
                 &format!("{:?}", self.owed),
             ));
         };
-        let judged_at = self.judged_at.iter().map(|time| EpochMillis::new(time.cast_unsigned()));
+        let time = |millis: i64| EpochMillis::new(millis.cast_unsigned());
+        let judged_at = self.judged_at.iter().copied().map(time);
+        let unanswered = UnansweredCalls::new(
+            self.unanswered.cast_unsigned(),
+            self.unanswered_since.map(time),
+        );
 
         let page = EchoPage::held(
             AccountId::new(&self.account),
@@ -391,7 +403,7 @@ impl EchoPageRow {
             derived,
             RecentJudgements::new(judged_at.collect()),
             self.attempts.cast_unsigned(),
-            self.unanswered.cast_unsigned(),
+            unanswered,
         ))
     }
 }
@@ -421,6 +433,7 @@ impl FromRow<'_, PgRow> for EchoPageRow {
             judged_at: row.try_get("judged_at")?,
             attempts: row.try_get("attempts")?,
             unanswered: row.try_get("unanswered")?,
+            unanswered_since: row.try_get("unanswered_since")?,
             version: row.try_get("version")?,
         })
     }

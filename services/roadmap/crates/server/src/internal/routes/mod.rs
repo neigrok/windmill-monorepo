@@ -251,7 +251,7 @@ mod tests {
                     400,
                     json!({
                         "code": "invalid",
-                        "error": "the body is not the JSON object the door takes: EOF while parsing an object at line 1 column 1",
+                        "error": "the body ends early, at line 1 column 1",
                     })
                 ),
                 Answered::new(

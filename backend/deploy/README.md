@@ -142,7 +142,7 @@ there before dispatching again.
 | `ANALYTICS_TIME_ZONE` | Optional: the owner's time zone as Postgres names it (`Europe/Berlin`, no abbreviation such as `CET`), in which the reader's functions count days and the analytics service makes its daily report at 09:00; empty provisions no reader and makes no report ([below](#the-reader-of-the-backends-database)) |
 | `ANALYTICS_TELEGRAM_TOKEN`, `ANALYTICS_TELEGRAM_CHAT_ID`, `ANALYTICS_TELEGRAM_OWNER_ID` | Optional, all three or none: the analytics service's bot token, the chat its alerts go to and the owner's Telegram user id; none leaves it sending nothing, and a set with one unset or malformed renders all three empty with a warning ([below](#the-analytics-service); [how to find each](../../services/analytics/RUNBOOK.md#connect-it-to-telegram)) |
 | `ROADMAP_DB_PASSWORD`, `ROADMAP_PLATFORM_SECRET`, `ROADMAP_INTERNAL_SECRET`, and the same three of `GYM_` and `JOURNAL_` | Each 64 lowercase hex characters and a value of its own: the product's database role's password, the bearer of the server's internal doors and the bearer of the service's own. The deploy refuses any other set ([below](#the-product-services)) |
-| `JOURNAL_ADMIN_TOKEN` | Optional: what the owner sends beside their session to have a page's echoes explained; empty closes that door ([the journal service's runbook](../../services/journal/RUNBOOK.md#why-a-page-has-its-echoes)) |
+| `JOURNAL_ADMIN_TOKEN` | Optional: 64 lowercase hex characters, what the owner sends beside their session to have a page's echoes explained; empty closes that door, and the deploy refuses any other ([the journal service's runbook](../../services/journal/RUNBOOK.md#why-a-page-has-its-echoes)) |
 | `APPLE_TEAM_ID` | The ten-character Apple team identifier, which the web build writes into the iPhone app's association file ([below](#frontend)) |
 | `ACME_EMAIL` | Let's Encrypt contact address |
 
@@ -557,7 +557,8 @@ of its own, unlike any other product's too:
 
 `product_settings.py` reads them from the rendered `.env`, in the workflow before anything reaches the host and in
 `deploy-production.sh` before anything there changes. One unset, malformed or like another refuses the whole deploy with
-a line for each fault, `FAIL product services: …`, which names the variables and never a value.
+a line for each fault, `FAIL product services: …`, which names the variables and never a value. A `JOURNAL_ADMIN_TOKEN`
+that is set and malformed is refused with them.
 
 **A deploy** pins `<product>-<sha>` as it pins the AI service ([What a deploy replaces](#what-a-deploy-replaces)), and
 refuses before anything changes when there is no image to pin. Once every other unit has had its turn, and only when

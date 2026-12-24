@@ -22,7 +22,7 @@ impl OwedMeasure for MeasureOwedWork<PgStore, PgEchoTables> {
     }
 }
 
-// Tells every hour what Echoes owes, and reports work that nothing keeps waiting and nobody did for a day.
+// Tells every hour what Echoes owes, and reports where a day of it came to nothing, not taken up or without an answer.
 pub struct OwedWatch<M> {
     owed: M,
 }
@@ -52,17 +52,25 @@ impl<M: OwedMeasure + 'static> Worker for OwedWatch<M> {
                 Ok(owed) => {
                     let ready = owed.ready_count();
                     let oldest_wait_ms = owed.oldest_wait_millis();
+                    let unanswered_ms = owed.unanswered_millis();
                     let neglected = owed.neglected_count();
                     if neglected == 0 {
-                        tracing::info!(operation, outcome = "ok", ready, oldest_wait_ms);
+                        tracing::info!(
+                            operation,
+                            outcome = "ok",
+                            ready,
+                            oldest_wait_ms,
+                            unanswered_ms
+                        );
                     } else {
                         tracing::error!(
                             operation,
                             outcome = "neglected",
                             ready,
                             oldest_wait_ms,
+                            unanswered_ms,
                             neglected,
-                            "pages are ready and nobody derived their echoes for a day"
+                            "pages are owed their echoes and none were derived for a day"
                         );
                     }
                 }
@@ -113,14 +121,17 @@ mod tests {
         let answer = EchoesAnswer::new(true, EpochMillis::new(1));
         let account = EchoAccount::first(john.clone()).hear(answer).unwrap();
         let accounts = HashMap::from([(john.clone(), account)]);
-        let owed_after = |waited: u64| {
-            let backlog = Backlog::new(john.clone(), 3, EpochMillis::new(100 * day));
-            OwedWork::new(&[backlog], &accounts, EpochMillis::new(100 * day + waited))
+        let since = EpochMillis::new(100 * day);
+        let owed_after = |waited: u64, ready_since, unanswered_since| {
+            let backlog = Backlog::new(john.clone(), 3, ready_since, unanswered_since);
+            let now = EpochMillis::new(100 * day + waited);
+            OwedWork::new(&[backlog], &accounts, EpochMillis::new(day), now)
         };
         let outage = AdapterReport::new("postgres", "Big outage");
         let measures = VecDeque::from([
-            Ok(owed_after(1_000)),
-            Ok(owed_after(2 * day)),
+            Ok(owed_after(1_000, Some(since), Some(since))),
+            Ok(owed_after(2 * day, Some(since), None)),
+            Ok(owed_after(2 * day, None, Some(since))),
             Err(ActionFailure::Store(StoreFault::Transient(
                 TransientCause::Connection(outage),
             ))),
@@ -129,7 +140,7 @@ mod tests {
         let mut watch = OwedWatch::new(FakeMeasure(Mutex::new(measures)));
         let stop = CancellationToken::new();
         let mut rests = Vec::new();
-        for _ in 0..3 {
+        for _ in 0..4 {
             rests.push(watch.pass(&stop).await.as_secs());
         }
 
@@ -139,15 +150,18 @@ mod tests {
             line.as_object_mut().unwrap().remove("timestamp");
             line
         });
-        assert_eq!(rests, [3_600; 3]);
+        assert_eq!(rests, [3_600; 4]);
         assert_eq!(
             lines.collect::<Vec<_>>(),
             [
                 json!({"level": "INFO", "operation": "journal.echo.owed", "outcome": "ok",
-                    "ready": 3, "oldest_wait_ms": 1_000}),
+                    "ready": 3, "oldest_wait_ms": 1_000, "unanswered_ms": 1_000}),
                 json!({"level": "ERROR", "operation": "journal.echo.owed", "outcome": "neglected",
-                    "ready": 3, "oldest_wait_ms": 2 * day, "neglected": 1,
-                    "message": "pages are ready and nobody derived their echoes for a day"}),
+                    "ready": 3, "oldest_wait_ms": 2 * day, "unanswered_ms": 0, "neglected": 1,
+                    "message": "pages are owed their echoes and none were derived for a day"}),
+                json!({"level": "ERROR", "operation": "journal.echo.owed", "outcome": "neglected",
+                    "ready": 3, "oldest_wait_ms": 0, "unanswered_ms": 2 * day, "neglected": 1,
+                    "message": "pages are owed their echoes and none were derived for a day"}),
                 json!({"level": "WARN", "operation": "journal.echo.owed", "outcome": "transient",
                     "error": "transient connection failure (postgres: Big outage)"}),
             ]

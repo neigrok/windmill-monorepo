@@ -35,6 +35,7 @@ where
         let now = EpochMillis::new(self.clock.now().get());
         let mut read = self.store.read().await?;
         let backlogs = self.tables.find_backlogs(&mut read, now).await?;
+        let paid_at = self.tables.find_paid_at(&mut read).await?;
 
         let mut accounts = HashMap::new();
         for backlog in &backlogs {
@@ -42,6 +43,6 @@ where
             accounts.extend(account.map(|account| (account.account().clone(), account)));
         }
 
-        Ok(OwedWork::new(&backlogs, &accounts, now))
+        Ok(OwedWork::new(&backlogs, &accounts, paid_at, now))
     }
 }

@@ -42,14 +42,14 @@ It depends on `pages` and `sha2`. Its first half makes a page's echoes, each fil
 
 Its second half decides what is owed, when, and for whom:
 
-- **Work** (`work.rs`): what a claim is for, and the judgements of the last day, which bound a page as they do an
-  account.
+- **Work** (`work.rs`): what a claim is for, the judgements of the last day, which bound a page as they do an account, and
+  a page's calls without an answer: how many in a row, and since when it waits for one.
 - **Echo page** (`echo_page.rs`): due, claimed, settled or resting. A claim is known by its end, so a page that was
   saved meanwhile takes no late answer. The quiet after a save grows with the day's judgements, so the last falls
   after the writing. The wait after a call without an answer grows too, from 6 hours to a week. A page without writing
   is owed nothing.
-- **Echo account** (`echo_account.rs`): the person's answer, until when the account is held back, and what it has
-  spent. A part of each day's judgements is kept for pages saved in it.
+- **Echo account** (`echo_account.rs`): the person's answer, until when the account is held back, when a paid call for it
+  was last answered, and what it has spent. A part of each day's judgements is kept for pages saved in it.
 - **Answers** (`answers.rs`): every way a call can fail, whether it was paid for, and how long the worker pauses.
 - **Page cut** (`page_cut.rs`): a claimed page's passages and what they were cut from, and whether that cut was paid for: a
   body of one passage at most is its own.
@@ -61,8 +61,9 @@ Its second half decides what is owed, when, and for whom:
 - **Signals** (`signals.rs`): what the reader did with an echo. One waved away is a `Dismissal` of its two texts.
 - **Standing** (`standing.rs`): the echoes a page has, and `EchoList`, those a reader is shown: not one waved away, not one
   whose older page no longer says it, and with the occurrence that is meant where the passage lies where it was cut.
-- **Owed work** (`owed_work.rs`): how much is owed to those who said yes, and for how many of them nothing was done in a day
-  though nothing kept it waiting.
+  `UnplacedEchoes` are placed as their older pages come, a few at a time.
+- **Owed work** (`owed_work.rs`): how much is owed to those who said yes, and for how many of them nothing was derived in a
+  day though nothing of theirs kept it waiting: no page was taken up, or a page waits for an answer that no call got.
 - **Batch** (`batch.rs`): all that one step or one admission stores, whole or not at all. `Sweep` is a change to more
   pages than it names: `EchoBatch::locks` says which pages the writer has to hold, and `saved_pages` what it saves of them.
 - **Ports** (`ports.rs`): what the models and the storage implement. The tables are read by a port each and written by
@@ -139,6 +140,9 @@ What journal adds to the host that every product's service starts by, composed i
 
 - **Public routes** (`public/routes/`, one file each): the list of echoes, the four signals and the owner's explanation,
   behind the shell's admission of an app. `errors.rs` gives each refusal its status and code.
+- **Echo lists** (`public/echo_lists.rs`): the lists pass the shell's `HeavyReads` one at a time and share its room by
+  account. A list is of a whole journal, its newest 5,000 echoes at most, and holds one of the three connections that hello,
+  the person's answer, `/health` and the workers need too.
 - **Internal door** (`internal/routes/answer_echoes.rs`): the person's answer about Echoes. The accounts' and credentials'
   doors are the shell's.
 - **Echoes' worker** (`echoes_worker.rs`): a `Worker` whose pass is `DeriveEchoes`. It tells each derivation once and rests

@@ -26,6 +26,7 @@ impl<H: PgHandle> EchoRepository<H> for PgEchoTables {
         handle: &mut H,
         account: &AccountId,
         days: RangeInclusive<Day>,
+        limit: usize,
     ) -> Result<Vec<StandingEcho>, StoreFault> {
         let found: Vec<StandingEchoRow> = sqlx::query_as(
             "select echo.*,
@@ -39,11 +40,12 @@ impl<H: PgHandle> EchoRepository<H> for PgEchoTables {
              join journal.spans own on own.account = echo.account and own.id = trigger_span
              join journal.spans matched on matched.account = echo.account and matched.id = match_span
              where echo.account = $1 and own.day between $2 and $3
-             order by trigger_span, match_span",
+             order by own.day desc, trigger_span, match_span limit $4",
         )
         .bind(account.as_str())
         .bind(days.start().text())
         .bind(days.end().text())
+        .bind(limit as i64)
         .fetch_all(handle.connection())
         .await
         .map_err(store_fault)?;

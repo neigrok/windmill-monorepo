@@ -53,7 +53,7 @@ docker build --build-context sync=packages/sync --build-context service=packages
 | `JOURNAL_INTERNAL_SECRET` | required | the shared secret this service's internal doors take from the C++ backend |
 | `JOURNAL_AI_SERVICE_URL` | required | the AI service's public listener, such as `http://ai:8084`, which cuts pages and judges them |
 | `JOURNAL_EMBEDDER_URL` | required | Windmill's embedder, such as `http://embedder:8081`, which places passages |
-| `JOURNAL_ADMIN_TOKEN` | none | what the owner sends beside their session to have a page explained. Without it the door is closed to everyone |
+| `JOURNAL_ADMIN_TOKEN` | none | what the owner sends beside their session to have a page explained. Without it the door is closed to everyone. The deploy takes 64 lowercase hex characters alone |
 | `SENTRY_DSN`, `SENTRY_RELEASE`, `SENTRY_ENVIRONMENT` | none | where errors are reported; the image sets the release |
 
 A variable the service cannot start by stops it before it listens: one line on stderr,
@@ -75,11 +75,15 @@ sum, in MiB:
 | an answer each worker makes, 68 each, for 2 (`JOURNAL_ENGINE_CONNECTIONS`) | 136 |
 | buffers of 1 024 connections, 128 KiB each | 128 |
 | the page that Echoes compares with the account's newest 20 000 passages | 70 |
-| **the most** | **469** |
+| the list of echoes that is read, 5 000 at most (`EchoList::MOST_ECHOES`) and 4 older pages at a time | 23 |
+| lists that are sent and not yet taken (`EchoLists::HELD`) | 12 |
+| **the most** | **504** |
 | `mem_limit` | 512 |
 
 `backend/test/deploy/deploy_production_test.py` holds the table to the compose file and the library's limits. One page is
 compared at a time, whoever asks, and its passages are let go before the curator is asked, so its share is never there twice.
+One list is read at a time too, whoever asks: the next waits 10 s at most, then is told `503`, and so is an account whose lists
+fill its part of the room, 3 MiB and 4 lists.
 
 Measured on 2026-12-24 on a Mac by the process's physical footprint, with the settings deployed and an unoptimised build,
 each page compared with 20 000 passages of 384 numbers; the container was not measured yet:
@@ -90,6 +94,10 @@ each page compared with 20 000 passages of 384 numbers; the container was not me
 | 6 pulls of 64 MiB at once, three times over (one scope named 64 times), each read as it comes: all answered | 12 MiB | 75 MiB |
 | a page of 10 passages judged | 8 MiB | 45 MiB |
 | a page of 100 | 14 MiB | 50 MiB |
+| a list of 5 000 echoes of 200 letters, from 500 pages of 10 KB or of 128 KiB | 14 to 20 MiB | 23 MiB |
+| a list of 5 000 echoes of 456 letters, about 80 words, the answer 2.6 MiB | 16 MiB | 21 MiB |
+| the same from 50 pages of 1 MiB, the longest there are | 22 MiB | 28 MiB |
+| 900 connections that ask for that list and read nothing: 3 answered, the rest told `503` | 31 MiB | 31 MiB |
 | together: 1 000 heads of 60 kB that never end, 4 accounts' 12 pulls of 64 MiB that wait 6 s to be read (3 answered, 9 told `503`), and a page of 1 000 passages compared | 130 MiB, the heads and the page still there | 224 MiB |
 
 They were taken with `MallocLargeCache=0`. Without it the Mac's allocator keeps large pieces that the service gave back, and
@@ -98,6 +106,11 @@ the same pulls showed anything from 190 to 1 126 MiB. The image's allocator, gli
 The choice among the passages took under 2 s for the page of 100 and 12 s for that of 1 000, reading them included, with that
 one crate optimised. It runs on a thread of its own: of a listing asked every few milliseconds meanwhile the median took 3 to
 5 ms and the longest under 140, as long beside the page of 10 as beside that of 1 000.
+
+The lists were measured with the crates that read them optimised, which took more memory than without. One person asked for
+those 5 000 echoes 6 and 20 at a time without a pause, from pages of 10 KB and of 128 KiB: every hello, answer about Echoes,
+`/health`, pull and push beside them was answered, the slowest in 0.15 s. Another person's list waits behind four of theirs
+at most. The list that quotes pages of 1 MiB, a hundred times each, takes 30 to 40 s, and other lists are told `503` meanwhile.
 
 **On the host** the AI service, roadmap's, gym's and this one, all at their limits at once, are 678 MiB more than it has, and
 it has no swap ([roadmap's runbook](../roadmap/RUNBOOK.md#memory) has the sum). At rest this service takes about what
@@ -127,17 +140,27 @@ answer came. A `refused` line at `ERROR` is titled in Sentry by one of three nam
 `journal.echo.pass_refused`, `journal.echo.unexpected_answer`. What each code does to the page is the table in
 [journal-service.md §7.4](../../docs/foundation/journal-service.md#74-the-calls-and-the-persons-answer).
 
-**`echoes_watch`** leaves a `journal.echo.owed` line every hour: how many pages are `ready` and the `oldest_wait_ms`. It is an
-`ERROR` with `outcome=neglected` while an account that nothing holds back had a page ready for a day and nobody served it.
-After a downtime of a day the first such line says so too, and is true. A page that waits for a limit is not neglected.
+**`echoes_watch`** leaves a `journal.echo.owed` line every hour: how many pages are `ready`, the `oldest_wait_ms`, and
+`unanswered_ms`, for how long a page has waited for an answer that no paid call got, whoever's. It is an `ERROR` with
+`outcome=neglected` while an account that nothing holds back had nothing derived for a day, and the two times say why:
+
+- **a day of `oldest_wait_ms`:** pages are ready and nobody takes them up. The embedder is away (`no_embedder` above), or the
+  service was. After a downtime of a day the first line says so too, and is true.
+- **a day of `unanswered_ms`:** calls are made and none is answered. The AI service is away, busy or loses its results: the
+  `code` of the `refused` lines says which. Look at `JOURNAL_AI_SERVICE_URL` first where a deploy came before it.
+
+It is told every hour until a paid call is answered. A page that waits for a limit is not neglected, unless calls that nobody
+answered are what reached it.
 
 Nothing has to be done after an outage of the embedder or the AI service: pages stay due, wait longer each time, and are
 served once it answers. To see what an account's pages wait for:
 
 ```sql
-select state, cause, count(*), min(to_timestamp(ready_at / 1000)) from journal.echo_pages
-where account = '<account>' group by 1, 2;
-select is_on, to_timestamp(held_until / 1000) as held_until, cardinality(judged_at) as judged, cuts
+select state, cause, count(*), min(to_timestamp(ready_at / 1000)) as ready_at,
+  min(to_timestamp(unanswered_since / 1000)) as unanswered_since
+from journal.echo_pages where account = '<account>' group by 1, 2;
+select is_on, to_timestamp(held_until / 1000) as held_until, to_timestamp(paid_at / 1000) as paid_at,
+  cardinality(judged_at) as judged, cuts
 from journal.echo_accounts where account = '<account>';
 ```
 

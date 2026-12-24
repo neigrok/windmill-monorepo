@@ -93,7 +93,7 @@ impl<'p> Worker<'p> {
         let curation = self.curation(&account, day, &[0.75; 10]).await;
         let held = self.tables.find_account(&mut *connection, &account).await.unwrap().unwrap();
         let page = self.tables.find_page(&mut *connection, &account, day).await.unwrap().unwrap();
-        let judged = claim.reloaded(held, page).judge(curation, &self.versions, now);
+        let judged = claim.reloaded(held, page).judge(curation, true, &self.versions, now);
         self.write(&judged.unwrap()).await;
     }
 
@@ -120,7 +120,8 @@ impl<'p> Worker<'p> {
         let account = AccountId::new(account);
         let day = Day::new(day).unwrap();
         let mut connection = self.pool.acquire().await.unwrap();
-        let echoes = self.tables.find_echoes(&mut *connection, &account, day..=day).await.unwrap();
+        let echoes =
+            self.tables.find_echoes(&mut *connection, &account, day..=day, 10).await.unwrap();
 
         let mut batch = EchoBatch::new();
         for echo in echoes {

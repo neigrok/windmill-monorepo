@@ -37,10 +37,10 @@ use crate::errors::StartError;
 use crate::internal;
 use crate::internal::routes::AccountDoors;
 use crate::product::Product;
-use crate::public::answer::AddressRoom;
 use crate::public::app_admission::AppAdmission;
 use crate::public::body::BodyReader;
 use crate::public::cors::{Cors, McpPolicy};
+use crate::public::heavy_reads::HeavyReads;
 use crate::public::layer::PublicLayer;
 use crate::public::mcp::admission::McpAdmission;
 use crate::public::mcp::protected_resource::ProtectedResource;
@@ -274,15 +274,21 @@ where
         )
     }
 
-    // A room apart for what is answered to whoever asks: `held` in all, and one address's part of it and requests.
-    pub fn address_room(
+    // Where a request's own address is read, for a route that asks for nobody.
+    pub fn addresses(&self) -> &AddressSource {
+        &self.addresses
+    }
+
+    // A line of its own for a product's heavy reads, and a room apart from the sync doors': `held` in all, and one client's part of it and requests.
+    pub fn heavy_reads(
         &self,
+        at_once: usize,
         held: ByteCount,
-        address_held: ByteCount,
-        address_requests: usize,
-    ) -> AddressRoom {
-        let room = self.apps.beside(held, address_held, address_requests);
-        AddressRoom::new(Arc::new(room), self.addresses.clone())
+        client_held: ByteCount,
+        client_requests: usize,
+    ) -> HeavyReads {
+        let room = self.apps.beside(held, client_held, client_requests);
+        HeavyReads::new(Arc::new(room), at_once)
     }
 
     // The product's tools at its MCP path in one line, with the document that says who issues its tokens and its origin policy.

@@ -80,8 +80,8 @@ async fn a_backlog_is_cut_and_then_judged_from_its_newest_page_back() {
             journals.services.asked(),
             ["cut 2", "cut 2", "judge 2026-05-01 1", "judge 2026-03-01 1"]
         );
-        // The page of one sentence was cut without the segmenter.
-        assert_eq!(journals.accounts().await, ["John on 3 judged 2 cut"]);
+        // The page of one sentence was cut without the segmenter, and with nothing older to echo no curator was asked.
+        assert_eq!(journals.accounts().await, ["John on 2 judged 2 cut"]);
         assert_eq!(
             journals.pages().await,
             [

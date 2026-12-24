@@ -32,6 +32,7 @@ use crate::echoes_worker::EchoesWorker;
 use crate::errors::StartError;
 use crate::internal;
 use crate::owed_watch::OwedWatch;
+use crate::public::echo_lists::EchoLists;
 use crate::public::routes;
 use crate::public::routes::EchoRoutes;
 
@@ -84,7 +85,15 @@ impl Service {
         let public = routes::router(EchoRoutes::new(
             host.app_admission(),
             config.admin_token().cloned(),
-            ListEchoes::new(Arc::clone(&store), Arc::clone(&stored_pages), tables),
+            EchoLists::new(
+                host.heavy_reads(
+                    EchoLists::AT_ONCE,
+                    EchoLists::HELD,
+                    EchoLists::ACCOUNT_HELD,
+                    EchoLists::ACCOUNT_REQUESTS,
+                ),
+                ListEchoes::new(Arc::clone(&store), Arc::clone(&stored_pages), tables),
+            ),
             SignalEchoes::new(Arc::clone(&store), tables),
             ExplainPage::new(Arc::clone(&store), tables, Arc::clone(&compare)),
         ));

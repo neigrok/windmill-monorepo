@@ -9,7 +9,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use actions::explain_page::ExplainPage;
-use actions::list_echoes::ListEchoes;
 use actions::signal_echoes::SignalEchoes;
 use axum::Router;
 use axum::http::HeaderMap;
@@ -23,9 +22,11 @@ use service_shell::public::rest::RestRoute;
 use service_shell::settings::Secret;
 use storage::echo_tables::PgEchoTables;
 use sync_postgres::store::PgStore;
+use sync_server::client::Client;
 
 use crate::errors::ApiError;
 use crate::product::JOURNAL;
+use crate::public::echo_lists::EchoLists;
 
 // The REST the apps read Echoes by, served beside the sync doors.
 pub fn router(echoes: EchoRoutes) -> Router {
@@ -58,7 +59,7 @@ pub fn router(echoes: EchoRoutes) -> Router {
 pub struct EchoRoutes {
     admission: AppAdmission<HostCredentials>,
     admin_token: Option<Secret>,
-    list: ListEchoes<PgStore, PgEchoTables>,
+    lists: EchoLists,
     signal: SignalEchoes<PgStore, PgEchoTables>,
     explain: ExplainPage<PgStore, PgEchoTables>,
 }
@@ -67,14 +68,14 @@ impl EchoRoutes {
     pub fn new(
         admission: AppAdmission<HostCredentials>,
         admin_token: Option<Secret>,
-        list: ListEchoes<PgStore, PgEchoTables>,
+        lists: EchoLists,
         signal: SignalEchoes<PgStore, PgEchoTables>,
         explain: ExplainPage<PgStore, PgEchoTables>,
     ) -> Self {
         Self {
             admission,
             admin_token,
-            list,
+            lists,
             signal,
             explain,
         }
@@ -97,8 +98,8 @@ impl EchoRoutes {
         token.zip(presented).is_some_and(|(token, presented)| token.admits(presented))
     }
 
-    pub fn list(&self) -> &ListEchoes<PgStore, PgEchoTables> {
-        &self.list
+    pub fn lists(&self) -> &EchoLists {
+        &self.lists
     }
 
     pub fn signal(&self) -> &SignalEchoes<PgStore, PgEchoTables> {
@@ -113,12 +114,18 @@ impl EchoRoutes {
 // Whose journal a request reads, and whether its person is the owner of Windmill.
 pub struct Reader {
     account: AccountId,
+    client: Client,
     is_owner: bool,
 }
 
 impl Reader {
     pub fn account(&self) -> &AccountId {
         &self.account
+    }
+
+    // As the doors' rooms count what it asks for.
+    pub fn client(&self) -> &Client {
+        &self.client
     }
 
     pub fn is_owner(&self) -> bool {
@@ -130,6 +137,7 @@ impl From<Admitted> for Reader {
     fn from(admitted: Admitted) -> Self {
         Self {
             account: AccountId::new(admitted.account().as_str()),
+            client: Client::Account(admitted.account().clone()),
             is_owner: admitted.is_owner(),
         }
     }

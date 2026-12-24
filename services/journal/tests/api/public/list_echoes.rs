@@ -2,6 +2,7 @@ use reqwest::Method;
 use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, Connection, PgConnection};
 use sync_core::clock::EpochMs;
+use tokio::task::JoinSet;
 
 use crate::played_services::PlayedServices;
 use crate::support::{Served, answered, clock, with_database};
@@ -147,6 +148,8 @@ async fn each_account_is_listed_its_own_echoes_between_the_days_it_asks_for() {
                 "/journal/v1/echoes/2026-10-01/soon/dismiss",
             ))
             .await,
+            answered(served.signed_in("John", Method::POST, "/journal/v1/echoes/%ff/dismiss"))
+                .await,
             answered(served.public(Method::POST, "/journal/v1/echoes/2026-10-01/dismiss")).await,
         ];
         assert_eq!(
@@ -158,12 +161,63 @@ async fn each_account_is_listed_its_own_echoes_between_the_days_it_asks_for() {
                 ),
                 (400, json!({"code": "invalid", "error": "bad date"})),
                 (400, json!({"code": "invalid", "error": "bad date"})),
+                (400, json!({"code": "invalid", "error": "bad date"})),
                 (
                     401,
                     json!({"code": "unauthenticated", "error": "sign in to dismiss an echo"})
                 ),
             ]
         );
+
+        served.stop().await;
+    })
+    .await;
+}
+
+// A list is held inside its read by a lock on the table of echoes, and the next ones wait behind it.
+#[tokio::test]
+async fn one_list_is_read_at_a_time_and_whoever_asks_for_no_list_is_served_beside_them() {
+    with_database("lists_in_line", async |database_url| {
+        let (_services, played) = PlayedServices::serve().await;
+        let served = Served::new(database_url, &played, &clock()).await;
+        served.answer_echoes("John", true, 1).await;
+        let mut database = PgConnection::connect(database_url).await.unwrap();
+        let mut held = database.begin().await.unwrap();
+        sqlx::query("lock table journal.echoes in access exclusive mode")
+            .execute(&mut *held)
+            .await
+            .unwrap();
+
+        let mut lists = JoinSet::new();
+        for account in ["John", "John", "John", "John", "John", "Jane"] {
+            lists.spawn(answered(served.signed_in(account, Method::GET, "/journal/v1/echoes")));
+        }
+        let past_an_accounts_part = lists.join_next().await.unwrap().unwrap();
+
+        let hello = served.signed_in("Jane", Method::GET, "/journal/v1/sync/hello");
+        let hello = answered(hello.header("sync-schema", "17")).await.0;
+        served.answer_echoes("Jane", false, 1).await;
+        let health = answered(served.internal(Method::GET, "/health")).await.0;
+        let reading: i64 = sqlx::query_scalar(
+            "select count(*) from pg_locks join pg_class on pg_class.oid = relation
+             where relname = 'echoes' and not granted",
+        )
+        .fetch_one(&mut *held)
+        .await
+        .unwrap();
+        held.rollback().await.unwrap();
+
+        let answers = lists.join_all().await;
+        let statuses: Vec<u16> = answers.into_iter().map(|(status, _)| status).collect();
+        assert_eq!(
+            past_an_accounts_part,
+            (
+                503,
+                json!({"code": "busy", "error": "the journal service is busy for now: send the request again shortly"})
+            )
+        );
+        assert_eq!((hello, health, reading), (200, 200, 1));
+        assert_eq!(statuses, [200; 5]);
 
         served.stop().await;
     })

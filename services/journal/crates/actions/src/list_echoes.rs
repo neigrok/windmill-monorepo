@@ -1,11 +1,10 @@
-use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use binding::stored_pages::StoredPages;
 use echoes::ids::AccountId;
 use echoes::ports::{DismissalRepository, EchoPageRepository, EchoRepository};
-use echoes::standing::{EchoList, StandingEcho};
+use echoes::standing::{EchoList, UnplacedEchoes};
 use pages::day::Day;
 use sync_server::errors::StoreFault;
 use sync_server::ports::store::Store;
@@ -26,6 +25,9 @@ where
         + DismissalRepository<S::Read, Fault = StoreFault>
         + EchoPageRepository<S::Read, Fault = StoreFault>,
 {
+    // Pages in memory at once: each is read whole, up to 1 MiB, for the few words of it that are quoted.
+    pub const PAGES_AT_ONCE: usize = 4;
+
     pub fn new(store: Arc<S>, stored_pages: Arc<StoredPages>, tables: T) -> ListEchoes<S, T> {
         ListEchoes {
             store,
@@ -40,21 +42,20 @@ where
         days: RangeInclusive<Day>,
     ) -> Result<EchoList, ActionFailure> {
         let mut read = self.store.read().await?;
-        let standing = self.tables.find_echoes(&mut read, account, days).await?;
+        let most = EchoList::MOST_ECHOES;
+        let standing = self.tables.find_echoes(&mut read, account, days, most).await?;
         let written_count = self.tables.count_written(&mut read, account).await?;
 
         let triggers: Vec<_> = standing.iter().map(|echo| echo.texts().trigger()).collect();
         let dismissals = self.tables.find_dismissals(&mut read, account, &triggers).await?;
 
-        let match_days: BTreeSet<Day> = standing.iter().map(StandingEcho::match_day).collect();
-        let match_days: Vec<Day> = match_days.into_iter().collect();
-        let older_pages = self.stored_pages.find_documents(&mut read, account, &match_days).await?;
+        let mut unplaced = UnplacedEchoes::new(standing, &dismissals);
+        let mut listed = Vec::new();
+        for days in unplaced.match_days().chunks(Self::PAGES_AT_ONCE) {
+            let older_pages = self.stored_pages.find_documents(&mut read, account, days).await?;
+            listed.extend(unplaced.place(&older_pages));
+        }
 
-        Ok(EchoList::new(
-            standing,
-            &dismissals,
-            &older_pages,
-            written_count,
-        ))
+        Ok(EchoList::new(listed, written_count))
     }
 }

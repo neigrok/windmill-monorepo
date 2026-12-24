@@ -14,12 +14,14 @@ use sync_server::errors::{
     AdapterReport, BindingError, CredentialsFault, EngineRefusal, FenceError, PutAccountError,
     StoreFault, TransientCause,
 };
+use tokio::task::JoinError;
 
 use crate::credentials::credential::McpKind;
 use crate::credentials::platform::PlatformCredentials;
 use crate::credentials::platform_client::PlatformClient;
 use crate::failure::{BodyFault, Failure};
 use crate::internal::doors::InternalDoor;
+use crate::line::NoPlace;
 use crate::product::Product;
 use crate::running::Listener;
 use crate::settings::ListenAddress;
@@ -434,6 +436,55 @@ impl fmt::Display for Unturned {
 
 impl Error for Unturned {}
 
+// Why what `HeavyReads` serves has no answer: no share of its room, no place in its line, or a read that ended short.
+#[derive(Debug)]
+pub enum UnservedRead {
+    NoRoom(ShareRefusal),
+    NoPlace(NoPlace),
+    Ended,
+}
+
+impl fmt::Display for UnservedRead {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoRoom(refusal) => write!(formatter, "{refusal}"),
+            Self::NoPlace(no_place) => write!(formatter, "{no_place}"),
+            Self::Ended => formatter.write_str("the read ended before its answer"),
+        }
+    }
+}
+
+impl Error for UnservedRead {}
+
+impl From<ShareRefusal> for UnservedRead {
+    fn from(refusal: ShareRefusal) -> Self {
+        Self::NoRoom(refusal)
+    }
+}
+
+impl From<NoPlace> for UnservedRead {
+    fn from(no_place: NoPlace) -> Self {
+        Self::NoPlace(no_place)
+    }
+}
+
+// A task ends short only by a panic, or with the service. What panicked may quote what was read.
+impl From<JoinError> for UnservedRead {
+    fn from(_: JoinError) -> Self {
+        Self::Ended
+    }
+}
+
+// A panic has its ERROR line already.
+impl From<UnservedRead> for Failure {
+    fn from(unserved: UnservedRead) -> Self {
+        match unserved {
+            UnservedRead::NoRoom(_) | UnservedRead::NoPlace(_) => Self::busy(&unserved),
+            UnservedRead::Ended => Self::reported(&unserved),
+        }
+    }
+}
+
 // Why a name was not kept: the threads were full, no store keeps the name, the account is fenced or erased, or a fault.
 #[derive(Debug)]
 pub enum PutAccountFailure {
@@ -576,12 +627,7 @@ impl fmt::Display for InternalError {
             ),
             Self::AccountId(error) => write!(formatter, "the request names no account: {error}"),
             Self::Unread(unread) => write!(formatter, "{unread}"),
-            Self::Body(error) => {
-                write!(
-                    formatter,
-                    "the body is not the JSON object the door takes: {error}"
-                )
-            }
+            Self::Body(error) => write!(formatter, "{}", BodyFault::new(error)),
             Self::NameOrder(order) => write!(
                 formatter,
                 "the name's order {order} is outside 1 to 2^53 - 1, the orders a name is sent with"
@@ -637,13 +683,8 @@ impl From<InternalError> for Failure {
                 &error,
                 "the request names no account".to_owned(),
             ),
-            InternalError::Body(unread) => Self::refused_quoting(
-                StatusCode::BAD_REQUEST,
-                "invalid",
-                &error,
-                BodyFault::new(unread).to_string(),
-            ),
-            InternalError::NameOrder(_)
+            InternalError::Body(_)
+            | InternalError::NameOrder(_)
             | InternalError::FenceOrder(_)
             | InternalError::Put(PutAccountFailure::Name(_)) => {
                 Self::refused(StatusCode::BAD_REQUEST, "invalid", &error)

@@ -56,6 +56,7 @@ impl Met {
             "an answer refused after a no",
             "a page cut alone",
             "a page placed alone",
+            "a free derivation",
             "a page declined",
             "a page at rest",
             "a page at its limit",
@@ -84,6 +85,7 @@ struct Worker {
     claimed_at: EpochMillis,
     // How often the page had been saved or claimed by then, its own claim among them.
     moves: usize,
+    is_cut_paid: bool,
     asked: Option<Asked>,
 }
 
@@ -558,6 +560,7 @@ impl World {
             claim,
             claimed_at: self.now,
             moves: *moves,
+            is_cut_paid: false,
             asked: None,
         });
     }
@@ -581,6 +584,15 @@ impl World {
 
         self.busiest_day = self.busiest_day.max(in_all);
         self.judgements.entry(key.clone()).or_default().push(self.now);
+    }
+
+    // A derivation for which nobody was asked cost nothing, and is no judgement of its day.
+    fn uncount_free(&mut self, key: &(AccountId, Day), is_paid: bool, claimed_at: EpochMillis) {
+        if !is_paid {
+            self.met.count("a free derivation");
+            let times = self.judgements.get_mut(key).unwrap();
+            times.retain(|time| *time != claimed_at);
+        }
     }
 
     fn reopen_outdated(&mut self) {
@@ -752,6 +764,7 @@ impl World {
         if claim.work() == Work::Derive {
             self.workers.push(Worker {
                 claim,
+                is_cut_paid: cut.is_paid(),
                 asked: None,
                 ..worker
             });
@@ -770,17 +783,22 @@ impl World {
         let curation = Curation::new(&selection, question.as_ref(), &verdicts);
 
         // First with the rows it asked with. Where one has moved the batch is refused whole, and it decides again.
-        let stale = worker.claim.clone().judge(curation.clone(), &self.versions, self.now);
+        let is_paid = worker.is_cut_paid;
+        let is_asked = question.is_some();
+        let versions = &self.versions;
+        let stale = worker.claim.clone().judge(curation.clone(), is_paid, versions, self.now);
         if stale.is_ok_and(|batch| self.store.write(&batch)) {
+            self.uncount_free(key, is_asked || is_paid, worker.claimed_at);
             self.end_judged(key, &body);
             return;
         }
 
         self.met.count("a stale write refused");
         let claim = self.reloaded(worker.claim, key);
-        match claim.judge(curation, &self.versions, self.now) {
+        match claim.judge(curation, is_paid, &self.versions, self.now) {
             Ok(batch) => {
                 assert!(self.store.write(&batch));
+                self.uncount_free(key, is_asked || is_paid, worker.claimed_at);
                 self.end_judged(key, &body);
             }
             Err(error) => self.refused_late(key, error, worker.moves, worker.claimed_at),

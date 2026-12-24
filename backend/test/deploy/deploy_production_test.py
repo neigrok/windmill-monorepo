@@ -751,6 +751,21 @@ class DeployProductionTest(unittest.TestCase):
                 self.assert_refused_before_any_change(None, "".join("FAIL product services: " + fault + "\n" for fault in faults),
                                                       [["compose", "version"]])
 
+    def test_journal_s_admin_token_is_a_token_or_unset_and_any_other_refuses_before_any_change(self):
+        fault = ("FAIL product services: JOURNAL_ADMIN_TOKEN must be empty or 64 lowercase hex characters"
+                 " (openssl rand -hex 32)\n")
+        for token, refusal in (("PRIVATE$token", fault), ("A" * 64, fault), ("", ""), ("a" * 64, "")):
+            with self.subTest(token=token):
+                self.upload_candidate()
+                with (self.work / "rendered.env").open("a") as rendered:
+                    rendered.write(f"JOURNAL_ADMIN_TOKEN={token}\n")
+                self.state(commands=[])
+                if refusal:
+                    self.assert_refused_before_any_change(None, refusal, [["compose", "version"]])
+                    continue
+                result = self.deploy()
+                self.assertEqual((result.returncode, result.stderr), (0, ""))
+
     def test_a_roadmap_service_whose_image_cannot_be_pinned_refuses_before_any_change_and_one_running_is_kept(self):
         self.state(roadmapImageMissing=True)
         self.assert_preflight_refusal("no roadmap service image could be pulled for this commit, and none runs here to keep")
@@ -2067,19 +2082,23 @@ esac
         opened = int(re.search(r"const OPEN: usize = ([0-9_]+);", connections)[1])
         self.assertEqual((answer, opened), (68, 1024))
 
-        links = (root / "services/gym/crates/server/src/public/shared_reads.rs").read_text()
-        linked = int(re.search(r"pub const HELD: ByteCount = ByteCount::new\((\d+) \* 1024 \* 1024\);", links)[1])
+        # The room each of them keeps beside the doors: gym for its links' answers, journal for its lists of echoes.
+        rooms = {product: int(re.search(r"pub const HELD: ByteCount = ByteCount::new\((\d+) \* 1024 \* 1024\);",
+                                        (root / f"services/{product}/crates/server/src/public" / source).read_text())[1])
+                 for product, source in (("gym", "shared_reads.rs"), ("journal", "echo_lists.rs"))}
+        self.assertEqual(rooms, {"gym": 16, "journal": 12})
 
-        # At rest, and 128 KiB of buffers a connection, as measured (each service's RUNBOOK.md, "Memory"). Beside the doors
-        # gym holds what its links' answers may, and journal the page that Echoes compares.
+        # At rest, and 128 KiB of buffers a connection, as measured (each service's RUNBOOK.md, "Memory"). Journal holds the
+        # page that Echoes compares too, 70, and the list of echoes that is read, 23.
         settings = {}
-        for product, at_rest, beside in (("roadmap", 7, 0), ("gym", 25, linked), ("journal", 7, 70)):
+        for product, at_rest, beside in (("roadmap", 7, 0), ("gym", 25, rooms["gym"]),
+                                         ("journal", 7, 70 + 23 + rooms["journal"])):
             container = re.split(r"\n  (?! )", compose.split(f"\n  {product}:\n", 1)[1], maxsplit=1)[0]
             workers = int(re.search(product.upper() + r'_ENGINE_CONNECTIONS: "(\d+)"', container)[1])
             held = int(re.search(product.upper() + r'_DOORS_HELD_MIB: "(\d+)"', container)[1])
             limit = int(re.search(r"mem_limit: (\d+)m", container)[1])
             settings[product] = (workers, held, at_rest + held + beside + workers * answer + opened * 128 // 1024, limit)
-        self.assertEqual(settings, {"roadmap": (4, 256, 663, 768), "gym": (2, 96, 401, 512), "journal": (2, 128, 469, 512)})
+        self.assertEqual(settings, {"roadmap": (4, 256, 663, 768), "gym": (2, 96, 401, 512), "journal": (2, 128, 504, 512)})
 
     def test_no_workflow_reads_an_address_or_an_account_list_from_a_plain_variable(self):
         workflows = sorted((SCRIPT.parents[2] / ".github/workflows").glob("*.yml"))

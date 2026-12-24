@@ -33,6 +33,13 @@ impl EchoAccountRepository<MemoryProductStorage<JournalSection>> for MemoryTable
     ) -> Result<Vec<EchoAccount>, StoreFault> {
         Ok(vec![])
     }
+
+    async fn find_paid_at(
+        &self,
+        _handle: &mut MemoryProductStorage<JournalSection>,
+    ) -> Result<EpochMillis, StoreFault> {
+        Ok(EpochMillis::new(0))
+    }
 }
 
 impl BatchWriter<MemoryProductStorage<JournalSection>> for MemoryTables {
