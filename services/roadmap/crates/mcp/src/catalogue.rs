@@ -1455,8 +1455,8 @@ mod tests {
         let bytes = WireText::length(&entries);
 
         assert!(
-            bytes <= 32 * 1024,
-            "roadmap's list of tools is {bytes} bytes, and the agents' gateway counts 32 KiB for it: raise its \
+            bytes <= 64 * 1024,
+            "roadmap's list of tools is {bytes} bytes, and the agents' gateway counts 64 KiB for it: raise its \
              EXCHANGE_HELD and the sum in services/agents-gateway/ARCHITECTURE.md, and cut nothing from the list"
         );
     }

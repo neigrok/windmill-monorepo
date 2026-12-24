@@ -600,6 +600,10 @@ services:
       core:
         soft: 0
         hard: 0
+      # A connection of an agent's and two to the services: Docker's own 1,024 would be too few.
+      nofile:
+        soft: 4096
+        hard: 4096
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:

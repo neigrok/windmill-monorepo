@@ -246,6 +246,49 @@ async fn a_service_that_stays_down_leaves_the_other_and_a_lost_answer_is_not_ask
 }
 
 #[tokio::test]
+async fn a_list_too_long_to_read_is_asked_for_once_left_out_and_reported() {
+    fn long_garden(message: &Value) -> Response {
+        let garden_dig = json!({"name": "garden_dig", "description": "x".repeat(300_000)});
+        json!({"id": message["id"], "result": {"tools": [garden_dig]}}).to_string().into_response()
+    }
+    let captured = CapturedLines::new();
+    let _installed = captured.install();
+    let garden = ProductService::start(long_garden).await;
+    let orchard = ProductService::start(orchard).await;
+    let gateway = ServedGateway::start(garden.address(), orchard.address(), Waits::new()).await;
+
+    let list = json!({"id": 1, "method": "tools/list"});
+    let listed = gateway.message(&list).header("cf-connecting-ip", "192.0.2.10").send().await;
+    let listed: Value = listed.unwrap().json().await.unwrap();
+
+    assert_eq!(
+        listed["result"],
+        json!({"tools": [{"name": "orchard_pick"}]})
+    );
+    assert_eq!(garden.heard().len(), 1);
+    assert_eq!(
+        told(&captured),
+        [
+            json!({
+                "level": "ERROR",
+                "message": "a service has no answer for the gateway",
+                "operation": "gateway.mcp.relay",
+                "method": "tools/list",
+                "product": "garden",
+                "outcome": "unreadable",
+            }),
+            json!({
+                "level": "INFO",
+                "message": "a message is answered at the gateway",
+                "operation": "gateway.mcp",
+                "method": "tools/list",
+                "outcome": "ok",
+            }),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_message_the_protocol_does_not_let_through_reaches_no_service() {
     let garden = ProductService::start(garden).await;
     let orchard = ProductService::start(orchard).await;
@@ -331,7 +374,7 @@ async fn an_address_has_fifty_small_calls_at_once_and_a_quarter_of_the_room_unti
 
     let long_note = "x".repeat(1_000_000);
     let mut unread = Vec::new();
-    for _ in 0..29 {
+    for _ in 0..28 {
         unread.push(call("192.0.2.20", &long_note).await.unwrap());
     }
     let past = call("192.0.2.20", &long_note).await.unwrap();
@@ -350,7 +393,7 @@ async fn an_address_has_fifty_small_calls_at_once_and_a_quarter_of_the_room_unti
     timeout(Duration::from_secs(10), served_again).await.unwrap();
 
     assert_eq!(small, [200; 50]);
-    assert_eq!(taken, [200; 29]);
+    assert_eq!(taken, [200; 28]);
     assert_eq!(
         (past_status, again.to_str().unwrap()),
         (StatusCode::SERVICE_UNAVAILABLE, "1")

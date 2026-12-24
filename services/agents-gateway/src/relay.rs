@@ -1,22 +1,22 @@
 use std::time::Duration;
 
-use axum::body::{Body, Bytes, to_bytes};
+use axum::body::{Body, Bytes};
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, HOST, RETRY_AFTER};
 use axum::http::{HeaderValue, Request, Response as Answer, StatusCode};
 use axum::response::Response;
-use http_body_util::BodyExt;
+use http_body_util::{BodyExt, LengthLimitError, Limited};
 use hyper::body::Incoming;
 use hyper::client::conn::http1::Builder;
 use hyper_util::rt::TokioIo;
 use serde_json::json;
 use sync_core::limits::ByteCount;
-use tokio::net::TcpStream;
 use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 
 use crate::errors::{Lost, Refused, Unanswered};
 use crate::joined::Told;
 use crate::message::Asked;
 use crate::products::Product;
+use crate::sockets::Sockets;
 use crate::waits::Waits;
 
 // One exchange with an agent, as the services are asked for it: the bearer it came with, and when its answer is given up.
@@ -105,9 +105,14 @@ impl Relay {
                     && answer.status() != StatusCode::SERVICE_UNAVAILABLE
                 {
                     let status = answer.status();
-                    let most = Self::MOST_TOLD.get();
-                    if let Ok(body) = to_bytes(Body::new(answer.into_body()), most).await {
-                        return (status, body);
+                    let told = Limited::new(answer.into_body(), Self::MOST_TOLD.get());
+                    match told.collect().await {
+                        Ok(body) => return (status, body.to_bytes()),
+                        // It would be as long asked again, so it tells nothing.
+                        Err(error) if error.is::<LengthLimitError>() => {
+                            return (status, Bytes::new());
+                        }
+                        Err(_) => {}
                     }
                 }
                 sleep(again).await;
@@ -135,7 +140,7 @@ impl Relay {
         exchange: &Exchange,
         body: &Bytes,
     ) -> Result<Answer<Incoming>, Lost> {
-        let connecting = TcpStream::connect(product.authority());
+        let connecting = Sockets::connect(product.authority());
         let Ok(Ok(stream)) = timeout(Self::CONNECT, connecting).await else {
             return Err(Lost::NotReached);
         };

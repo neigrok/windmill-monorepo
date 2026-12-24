@@ -54,19 +54,38 @@ was passed on can be told to nobody any more: its client sees the connection end
 | | |
 |---|---|
 | the exchanges under way | 128 MiB, one address's at most 32: many people share a client's address |
-| what an exchange counts | its body's length and 128 KiB |
+| what an exchange counts | its body's length and 160 KiB |
 | exchanges of one address | 256, a quarter of the connections |
 | connections | 1 024, the library's |
 | a request's head | 16 KiB read without its end, then `431` |
+| what the kernel holds of a connection | 16 KiB each way, which Linux doubles |
+| descriptors | 4 096, in compose: one for a connection, and two more while a list is asked for |
 
-**An exchange asks for its room once,** before its body is read, and gives it back with the last byte of its answer. Past
-the bounds it is answered `503` with `Retry-After`, and no service has heard of it. Nothing is asked for later, so no call
-that ran is refused for want of room.
+**An exchange asks for its room once,** before its body is read, and gives it back with the last byte of its answer.
+Past the bounds it is answered `503` with `Retry-After`, and no service has heard of it. Nothing is asked for later, so
+no call that ran is refused for want of room.
 
-**The 128 KiB do whatever an answer's length,** by the way the relay is built. It reads a service through a buffer of 16
-KiB, and reads no further while the agent does not. So a few such pieces of an answer wait here, and the rest at its
-service, counted in its account's share. The services' lists are read whole: together they are some 65 KiB, held twice as
-they are joined. So one address has some 250 small calls under way at once, or 29 with bodies of 1 MB.
+**The 160 KiB do whatever an answer's length,** by the way the relay is built. It reads a service through a buffer of 16
+KiB, and reads no further while the agent does not. So a few such pieces of an answer wait here, beside what the kernel
+holds of the connection to its service, and the rest waits there, counted in its account's share. One address has some 200
+small calls under way at once, or 28 with bodies of 1 MB.
+
+**The kernel's buffers count in the container's memory too.** Left to itself Linux lets a connection's grow to megabytes,
+and an answer that nobody reads fills two of them, the one it comes in by and the one it leaves by. So `sockets.rs` makes
+every connection of the gateway's with 16 KiB each way. Both ends of each are on one host, so a larger one is no faster.
+
+**The services' lists are read whole,** and it is they that take the 160 KiB:
+
+| | |
+|---|---|
+| roadmap's list, 40 142 bytes on 2026-12-25 | 64 KiB |
+| gym's list, 52 074 bytes | 64 KiB |
+| a buffer to read each through | 32 KiB |
+
+A test beside each list holds it to its 64 KiB, in the service's `crates/mcp/src/catalogue.rs`. A list that outgrows them
+raises `EXCHANGE_HELD`, as a third product does; nothing is cut from the list for it. While a thread joins the lists it
+holds them twice, which the room above the sum takes. A list past 256 KiB is not read to its end: its product is left out,
+and the report is `unreadable` at once.
 
 Reaching the container's `mem_limit` kills the process. The most it can take is a sum, in MiB:
 
@@ -74,13 +93,13 @@ Reaching the container's `mem_limit` kills the process. The most it can take is 
 |---|---|
 | at rest | 12 |
 | the exchanges | 128 |
-| 1 024 connections, 64 KiB each: their buffers, with a head in them | 64 |
+| 1 024 connections, 64 KiB each: a head, and what the kernel holds of it | 64 |
 | **the most** | **204** |
 | `mem_limit` | 256 |
 
 `backend/test/deploy/deploy_production_test.py` holds the sum to the sources and to compose, and
-`backend/test/deploy/product_compose_test.py` meets it in the container: 960 answers of 16 MB that nobody reads, then as
-many calls of 1 MB as there is room for, while another agent is answered.
+`backend/test/deploy/product_compose_test.py` meets it in the container: 800 answers of 16 MB that nobody reads beside 160
+heads that never end, then as many calls of 1 MB as there is room for, while another agent is answered.
 
 The library's `Connections` comes with an engine to stop. The gateway has no work for one, so its engine is one thread
 that sleeps.

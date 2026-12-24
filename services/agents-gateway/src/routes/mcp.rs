@@ -38,8 +38,8 @@ impl McpRoute {
     pub const PATH: &str = "/mcp";
     pub const VERSION: &str = "mcp-protocol-version";
 
-    // What an exchange takes beside its body: its way to a service and back, and what waits here of an answer its client has not read. Of one passed on that is a few pieces, however long it is.
-    pub const EXCHANGE_HELD: ByteCount = ByteCount::new(128 * 1024);
+    // What an exchange takes beside its body: the services' lists, each 64 KiB at most by a test beside it, and a buffer each is read through. An answer passed on takes less, a few pieces of it however long it is.
+    pub const EXCHANGE_HELD: ByteCount = ByteCount::new(160 * 1024);
 
     // How long the rest of a refused body is waited for: its client reads the refusal once it has sent it.
     pub const DISCARD: Duration = Duration::from_secs(5);

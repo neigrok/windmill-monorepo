@@ -22,6 +22,7 @@ use crate::relay::Relay;
 use crate::routes::health::Health;
 use crate::routes::mcp::McpRoute;
 use crate::routes::protected_resource::ProtectedResource;
+use crate::sockets::Sockets;
 
 // The gateway, started and bound.
 pub struct Service {
@@ -65,7 +66,7 @@ impl Service {
         let routes = edge.wrap(mcp.router().merge(metadata.router())).merge(Health::router());
 
         let address = config.address();
-        let listener = TcpListener::bind(address.as_str()).await;
+        let listener = Sockets::listen(address.as_str()).await;
         let listener = listener.map_err(|error| StartError::Bind {
             address: address.clone(),
             error,

@@ -66,15 +66,15 @@ class ComposeTest(unittest.TestCase):
         inspected = subprocess.run(["docker", "inspect", container], capture_output=True, text=True, timeout=60, check=True)
         return json.loads(inspected.stdout)[0]
 
-    def assert_holds_nothing_it_does_not_need(self, described, memory, web):
+    def assert_holds_nothing_it_does_not_need(self, described, memory, web, limits=()):
         host = described["HostConfig"]
         self.assertEqual({"ports": host["PortBindings"], "root": host["ReadonlyRootfs"], "dropped": host["CapDrop"],
                           "options": host["SecurityOpt"], "memory": host["Memory"] >> 20,
-                          "core": [(limit["Name"], limit["Soft"], limit["Hard"]) for limit in host["Ulimits"]],
+                          "limits": sorted((limit["Name"], limit["Soft"], limit["Hard"]) for limit in host["Ulimits"]),
                           "web": [(mount["Destination"], mount["RW"]) for mount in described["Mounts"]],
                           "user": described["Config"]["User"] in ("", "0", "root")},
                          {"ports": {}, "root": True, "dropped": ["ALL"], "options": ["no-new-privileges:true"],
-                          "memory": memory, "core": [("core", 0, 0)], "web": web, "user": False})
+                          "memory": memory, "limits": [("core", 0, 0), *limits], "web": web, "user": False})
 
 
 class ProductComposeTest(ComposeTest):
@@ -143,7 +143,7 @@ class AgentsGatewayComposeTest(ComposeTest):
         described = self.described()
         self.assertEqual({name.removeprefix(self.name + "_") for name in described["NetworkSettings"]["Networks"]},
                          {"default", "internal-doors"})
-        self.assert_holds_nothing_it_does_not_need(described, 256, [])
+        self.assert_holds_nothing_it_does_not_need(described, 256, [], [("nofile", 4096, 4096)])
 
     # Its bounds met at once (services/agents-gateway/ARCHITECTURE.md, "Bounds"). The peak has the kernel's buffers in it.
     def test_answers_that_nobody_reads_fill_neither_its_memory_nor_the_room_of_another_agent(self):
@@ -168,10 +168,14 @@ class AgentsGatewayComposeTest(ComposeTest):
         became += "\n" + self.compose("logs", "--tail", "20", GATEWAY).stdout + flood.stderr[-2000:]
 
         self.assertEqual((ends, flood.returncode), ([], 0), became)
-        self.assertEqual(json.loads(flood.stdout), {"short": {"answered": {"200": 960}, "another agent": "200"},
-                                                    "long": {"answered": {"200": 118, "503": 42}, "another agent": "200"}},
+        answers = json.loads(flood.stdout)
+        whole = answers.pop("whole")
+        print(f"an answer of 16 MB came whole in {whole:.2f} s")
+        self.assertEqual(answers, {"short": {"answered": {"200": 800}, "another agent": "200"},
+                                                    "long": {"answered": {"200": 115, "503": 45}, "another agent": "200"}},
                          became)
         self.assertLess(peak, 204, became)
+        self.assertLess(whole, 3)
 
 
 if __name__ == "__main__":
