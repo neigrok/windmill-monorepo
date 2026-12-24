@@ -41,12 +41,12 @@ sender's, the sign-in question's) is heard in one place (`hearHello`): stopped, 
 
 Each product's `registry.js` holds what its store speaks, its product's own registry
 (`packages/api-contract/<product>/sync/<product>.registry.json`), as the domain kit reads it; the session makes the
-engine's own of the same document. The deterministic
-core and replica rules import `packages/api-contract/sync/reference/core` and `client` directly.
-The shared modules use `TextEncoder`, canonical base64url and vendored synchronous SHA-256, with no
-dependencies. `core/encoding.js` exposes the shared encoding helpers to web consumers. IndexedDB, transport, leadership, session, telemetry
-and React bindings stay here. Reference server models and test oracles stay outside the shipping
-dependency graph.
+engine's own of the same document. The deterministic core and replica rules import
+`packages/api-contract/sync/reference/core` and `client` directly. The shared modules use `TextEncoder`, canonical
+base64url and vendored synchronous SHA-256, with no dependencies. They are this folder's alone: the kit and the products
+compute their own values in `domain-kit/core/`, and this folder hands on one name of the reference, `CommitError`
+(`test/domain-layering.test.js`). IndexedDB, transport, leadership, session, telemetry and React bindings stay here.
+Reference server models and test oracles stay outside the shipping dependency graph.
 
 ```js
 const engine = await BrowserSyncEngine.open({ registry, storeName: new StoreName('gym'), base: '/gym', endSession });

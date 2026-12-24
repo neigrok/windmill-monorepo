@@ -416,7 +416,7 @@ Both tests hold attack fixtures that must stay rejected; a new rule gets a fixtu
 
 | Where | What |
 |---|---|
-| `src/platform/domain-kit/` | the kit, one file per spec part: `values`, `time`, `entities`, `validation`, `rules`, `reading`, `plans`, `translation`, `actions`, `drafts`, `standardActions`, `refusals`, and `runner` — the one impure file, holding `ActionRunner` and `EngineReplica`, the port over `platform/sync/engine.js`; its `README.md` maps files to spec sections |
+| `src/platform/domain-kit/` | the kit: `core/`, the engine's values it computes for itself (canonical JSON, stamps, order keys, records, the registry), and one file per spec part: `values`, `time`, `entities`, `validation`, `rules`, `reading`, `plans`, `translation`, `actions`, `drafts`, `standardActions`, `refusals`, and `runner` — the one impure file, holding `ActionRunner` and `EngineReplica`, the port over `platform/sync/engine.js`; its `README.md` maps files to spec sections |
 | `test/platform/domain-kit/` | `probe.js` (the kit corpus README's probe declarations), `vectors.js` (`Contract`, `vectorViews`, `VectorReplica`, the JSON forms), `corpus.test.js` (the kit corpus), `runner.test.js` (the runner over the real engine on fake IndexedDB) |
 | `src/products/<p>/domain/` | a product's domain, one file per feature plus `<p>Rules.js` |
 | `test/products/<p>/domain/` | its corpus runner and harness tests; shared `ProductCorpus`, `RegistryCheck`, `RuleBookCheck`, `RuleBookParity` and the harness live under `test/platform/domain-kit/` |
@@ -482,18 +482,18 @@ loads, decides and translates runs synchronously inside it. Vectors run over `Ve
 every file under `src/platform/domain-kit/` and `src/products/*/domain/` with acorn (a parse failure, JSX included, is a
 finding) and checks:
 
-- **Imports.** A kit file imports the shared core by `../../../../packages/api-contract/sync/reference/core/<name>.js`,
-  the web's `../sync/core/encoding.js` and `content.js`, and `./<name>.js`. A domain file imports the shared core by
-  `../../../../../packages/api-contract/sync/reference/core/<name>.js`, `../../../platform/domain-kit/<name>.js`,
-  the web's `../../../platform/sync/core/encoding.js` and `content.js`, `../../../platform/sync/schema.js` and
-  `./<name>.js`. Static imports, `export … from` and `import('literal')` all count; a computed dynamic import, a bare
-  specifier (`react`, `@noble/hashes`), a `.jsx`, a `.json`, anything under `test/` or outside the shared core in
-  `packages/`, and a relative path that does not exist are findings.
+- **Imports.** A kit file imports `./<name>.js` and `./core/<name>.js`, and a file of `core/` only its neighbours there.
+  A domain file imports `../../../platform/domain-kit/<name>.js` and its `core/<name>.js`, its product's `../registry.js`
+  and `./<name>.js`. No file of `src/` outside `platform/sync/` names the sync reference
+  (`packages/api-contract/sync/reference/`), in a typedef either. Static imports, `export … from` and
+  `import('literal')` all count; a computed dynamic import, a bare specifier (`react`, `@noble/hashes`), a `.jsx`, a
+  `.json` but the product's own `limits.json` and `movements.json`, anything under `test/` or else in `packages/`, and a
+  relative path that does not exist are findings.
 - **Determinism.** No `Date`, `crypto`, `performance`, `setTimeout`, `setInterval`, `queueMicrotask`,
   `requestAnimationFrame`, `Promise`, `fetch`, `indexedDB`, `window`, `document`, `globalThis`, `navigator`, `self`,
   `localStorage`, `sessionStorage`, `console`, `Intl`, `eval`, `Function`, `localeCompare`, `toLocale*`, `Math.random`,
   `import.meta`, `async`, `await`; no `toFixed`, `toPrecision` or `Math.round` outside the kit's `values.js` (rounding is
-  the quantum's, from the engine's `core/values.js`); no identifier beginning `_` (a bare `_` passes). The exemption is
+  the quantum's); no identifier beginning `_` (a bare `_` passes). The exemption is
   exactly `runner.js: async, await, Promise`, asserted literally.
 - **Typed.** The first line is `// @ts-check`, so `check:domain` sees the file.
 

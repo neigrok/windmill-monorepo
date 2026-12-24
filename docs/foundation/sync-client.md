@@ -302,15 +302,20 @@ yes or no. They run in the host, inside the writer's transaction, before the one
   answers. Nothing tentative is written, so a refused act has nothing to roll back. A read through a segment
   that a local rule turns away answers that refusal, as the law's `stage` does.
 - **An id is a query too.** `recordId` takes the type, the scope, the act so far, the ids already given and
-  draws. It answers an id free in that view, among the spent ids and among those given. The host keeps the
-  ids it gave, in order. The kit asks it where today it looks through every record of the type. An opaque id
-  is `mint`'s.
+  draws. It answers an id free in that view, among the spent ids and among those given. Of the five the web's
+  door takes the type and the ids given alone, `recordId(type, taken)`: the scope and the act so far are bound
+  in the view that is asked, and the draws are the host's. The host keeps the ids it gave, in order. The kit
+  asks it where today it looks through every record of the type. An opaque id is `mint`'s.
+- **What a question counts is read, too.** A product words a sign-in's or a sign-out's question from what the
+  counted work writes. `countedWrites` takes the ids the question counts and answers for each entry, in the
+  order the device committed them, its gesture, its scopes and its records `{scope, t, id}`;
+  `anonymousRecords` answers the scopes and the records of the whole anon replica. No product reads an entry.
 - **Run again, not resumed.** A read outside the slice ends the function there, by a signal of the host's
   own that passes through the product's frames and no others. The host loads, and runs the function again
   from the start with the same moment and the same ids in the same order. So a product's function MUST be a
-  function of what it is lent (L-3), and reports nothing from inside. Today's are, but for gym's
-  `reportUnreadablePlans`, which step 11 of §12 moves out (Appendix T). A SQLite host loads inside the reader
-  and never runs a function twice.
+  function of what it is lent (L-3), and reports nothing from inside: gym reports a plan it cannot read from a
+  watcher of the scope, not from the reads that meet one (Appendix T has what those did). A SQLite host loads
+  inside the reader and never runs a function twice.
 - **Then one decision.** `commit` takes the gesture. `commitAct` takes the whole act: its request, every
   segment's gesture in order, and the ids given. The one hold, the flat local ids and the Undo plan are
   known only with the last segment (engine.md §7.1, §7.3), so one decision makes them and one batch writes
@@ -660,21 +665,25 @@ and their identity stay in the host.
 
 ### §6.3 The kit's values
 
-Today 58 files of `web/src` outside `platform/sync` import 15 modules of the reference, 12.8 KB
-compressed: the domain kit and the products' own code, for `jcs`, the registry's declarations, `rows`,
-`derive`, `values`, `stamp`, `fracindex`, `diff3` and a few more. Production code MUST NOT import the
-oracle, or the web keeps a second engine's parts that nothing but itself checks.
+Before step 11 of §12, 63 files of `web/src` outside `platform/sync` imported 15 modules of the reference,
+12.8 KB compressed: the domain kit and the products' own code, for `jcs`, the registry's declarations, `rows`,
+`derive`, `values`, `stamp`, `fracindex`, `diff3` and a few more. Three of the 63 named no reference, only a
+file of the engine's that re-exported it. Production code MUST NOT import the oracle, or the web keeps a second
+engine's parts that nothing but itself checks.
 
 **The kit owns its values.** What product code computes on a record without the store (a canonical
-comparison, a record's key, a rounded value, a seeded id, a text's three-way merge) is a JS module of
-the kit, `web/src/platform/domain-kit/values/`, with no import from the reference. It claims the corpus
-files of its functions (`jcs/values`, `stamp/*`, `derive/*`, `identity/seeded`, `fracindex/*`,
-`text/diff3`), as `sync_core` and the reference do. What product code asked the reference about the store goes
-to `read` instead (§3.6). A call into the module for each small value is the boundary of X-4.
+comparison, a record's key, a seeded id, a text's three-way merge, what a registry declares) is a layer of the
+kit, `web/src/platform/domain-kit/core/`: files under the reference's names that import only each other. The kit's
+own `values.js` rounds to a quantum and measures a text. The layer claims the corpus files of its functions
+(`jcs/values`, `stamp/*`, `identity/seeded`, `fracindex/*`, `text/diff3`), as `sync_core` and the reference do.
+What product code asked the reference about the store goes to `read` instead (§3.6). A call into the module for
+each small value is the boundary of X-4.
 
-`check-sync-browser.mjs` enforces it: the shipped bundle holds no file of
-`packages/api-contract/sync/reference`. The iPhone's kit names `SyncCore` in the same way, and the same
-rule answers it when that host is built.
+`web/test/domain-layering.test.js` enforces it in the source: no file outside `platform/sync` names the
+reference, a typedef's import counted, and `platform/sync` hands on one name of it, `CommitError`, which its own
+writes throw. From step 12 `check-sync-browser.mjs` enforces it in the bundle, which then holds no file of
+`packages/api-contract/sync/reference`. The iPhone's kit names `SyncCore` in the same way, and the same rule
+answers it when that host is built.
 
 ## §7 Types and how they cross
 
@@ -1138,7 +1147,7 @@ of 0.1 ms in Chromium and 1 ms in WebKit.
 | `"s"`, stripped, after `wasm-opt -Oz` | 377,516 | 172,649 | 144,317 |
 | the generated glue, with and without the host-values way | 16,946 and 12,467 | | 3,378 and 2,627 |
 | today's JS engine, one minified ES module (esbuild 0.21.5 from `web/src/platform/sync/engine.js`) | 236,175 | 76,041 | 65,655 |
-| the 15 reference modules that 58 files outside `platform/sync` import, bundled alone | 37,671 | | 12,754 |
+| the 15 reference modules that 63 files outside `platform/sync` imported, bundled alone | 37,671 | | 12,754 |
 
 In the five rows under the base a fault answers one fixed word, the merge is not exported, a copy of
 `sync_core` leaves out five of the loader's checks, and the last exports no constructor, so nothing reaches the

@@ -14,26 +14,22 @@ import { parse } from 'acorn';
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const KIT = path.join(WEB, 'src', 'platform', 'domain-kit');
 const PRODUCTS = path.join(WEB, 'src', 'products');
+const SYNC = path.join(WEB, 'src', 'platform', 'sync');
 const FIXTURES = path.join(WEB, 'test', 'fixtures', 'domain-layering');
 
 const NAME = '[\\w-]+';
-// A domain file `depth` folders below its product's `domain/` reaches the kit, the shared core, its product's
-// `registry.js` and its product's data (`packages/api-contract/<product>/`: its caps, `limits.json`, and its seed movements, `movements.json`)
-// through as many more `../`, and its own domain through at most that many, never above it.
+const REFERENCE = /sync\/reference\//;
+// The kit imports its own files and those of its `core/`, whose files import only their neighbours there. A domain file
+// `depth` folders below its product's `domain/` reaches the kit, its product's `registry.js` and its product's data
+// (`packages/api-contract/<product>/`: its caps, `limits.json`, and its seed movements, `movements.json`) through as many more
+// `../`, and its own domain through at most that many, never above it.
 const IMPORTS = {
-  // A file of the kit's `core/` imports only its neighbours there.
-  kit: (depth) => (depth > 0 ? [new RegExp(`^\\./${NAME}\\.js$`)] : [
-    new RegExp(`^(?:\\.\\./){4}packages/api-contract/sync/reference/core/${NAME}\\.js$`),
-    /^\.\.\/sync\/core\/(?:encoding|content)\.js$/,
-    new RegExp(`^\\./(?:core/)?${NAME}\\.js$`),
-  ]),
+  kit: (depth) => [new RegExp(depth === 0 ? `^\\./(?:core/)?${NAME}\\.js$` : `^\\./${NAME}\\.js$`)],
   domain: (depth, product) => {
     const up = `(?:\\.\\./){${depth}}`;
     const own = depth === 0 ? '\\./' : `(?:\\./|(?:\\.\\./){1,${depth}})`;
     return [
       new RegExp(`^${up}\\.\\./\\.\\./\\.\\./platform/domain-kit/(?:core/)?${NAME}\\.js$`),
-      new RegExp(`^${up}(?:\\.\\./){5}packages/api-contract/sync/reference/core/${NAME}\\.js$`),
-      new RegExp(`^${up}\\.\\./\\.\\./\\.\\./platform/sync/core/(?:encoding|content)\\.js$`),
       new RegExp(`^${up}\\.\\./registry\\.js$`),
       new RegExp(`^${up}(?:\\.\\./){5}packages/api-contract/${product}/(?:limits|movements)\\.json$`),
       new RegExp(`^${own}(?:${NAME}/)*${NAME}\\.js$`),
@@ -141,12 +137,12 @@ function finish(found, layer, name) {
     .map((finding) => `${finding.line}: ${finding.message}`);
 }
 
-function sourceFiles(directory) {
+function sourceFiles(directory, extensions = ['.js']) {
   if (!fs.existsSync(directory)) return [];
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(directory, entry.name);
-    if (entry.isDirectory()) return sourceFiles(full);
-    return path.extname(entry.name) === '.js' ? [full] : [];
+    if (entry.isDirectory()) return sourceFiles(full, extensions);
+    return extensions.includes(path.extname(entry.name)) ? [full] : [];
   });
 }
 
@@ -197,4 +193,31 @@ test('every kit and domain file has no finding', (t) => {
     .map(([file, found]) => `${path.relative(WEB, file)}: ${found.join('; ')}`);
   assert.deepEqual(faulted, []);
   t.diagnostic(`${kitFiles.length} kit files and ${domainFiles.length} domain files scanned, 0 findings`);
+});
+
+// The reference proves the engine and ships only inside today's (docs/foundation/sync-client.md §6.3): the app keeps its own
+// values in the kit and asks the engine the rest. The text is searched, so a typedef's import counts too.
+test('no file outside platform/sync names the sync reference', (t) => {
+  const files = sourceFiles(path.join(WEB, 'src'), ['.js', '.jsx']).filter((file) => !file.startsWith(SYNC + path.sep));
+  const naming = files.filter((file) => REFERENCE.test(fs.readFileSync(file, 'utf8')));
+  assert.deepEqual(naming.map((file) => path.relative(WEB, file)), []);
+  t.diagnostic(`${files.length} files read`);
+});
+
+// A name handed on would bring the reference to files that never name it.
+test("the engine's folder hands on one name of the reference, the error its own writes throw", () => {
+  const handedOn = sourceFiles(SYNC).flatMap((file) => {
+    const { body } = parse(fs.readFileSync(file, 'utf8'), { ecmaVersion: 'latest', sourceType: 'module' });
+    const fromReference = body.filter(({ source }) => source && REFERENCE.test(source.value));
+    const imported = new Set(fromReference.filter(({ type }) => type === 'ImportDeclaration')
+      .flatMap(({ specifiers }) => specifiers.map(({ local }) => local.name)));
+
+    const names = body.flatMap((node) => {
+      if (node.type === 'ExportAllDeclaration') return fromReference.includes(node) ? ['*'] : [];
+      if (node.type !== 'ExportNamedDeclaration') return [];
+      return node.specifiers.map(({ local }) => local.name).filter((name) => fromReference.includes(node) || (!node.source && imported.has(name)));
+    });
+    return names.map((name) => `${path.relative(SYNC, file)}: ${name}`);
+  });
+  assert.deepEqual(handedOn, ['engine.js: CommitError']);
 });
