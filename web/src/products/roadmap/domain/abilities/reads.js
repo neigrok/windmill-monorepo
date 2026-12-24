@@ -3,7 +3,7 @@
 // the roadmap the conversation is about (D-7, null for all of the person's), answering one page of what it read (§5.2)
 // or the refusal of the call. The roadmap a call names is checked first, then the rules of its input, then its cursor.
 
-import { compareText } from '../../../../platform/domain-kit/entities.js';
+import { compareText } from '../../../../platform/domain-kit/core/jcs.js';
 import { foldedCase, selectNodes } from '../reads.js';
 import { AbilityCodes, refusal } from './answers.js';
 import { Pages } from './pages.js';

@@ -60,12 +60,12 @@ export function latticeOf(record) {
 
 // The `n`th id a seed makes, `<seed>-<n>` (D-8): the same for the same seed, on any device.
 /**
- * @param {import('./registry.js').TypeDef} type
+ * @param {import('./registry.js').TypeDef | undefined} type
  * @param {string} seed
  * @param {number} n
  */
 export function seededId(type, seed, n) {
-  if (type.seeded === undefined || type.idPattern === undefined) throw new Error(`${type.type} does not seed ids`);
+  if (type?.seeded === undefined || type.idPattern === undefined) throw new Error(`${type?.type ?? 'an undeclared type'} does not seed ids`);
   const pattern = new RegExp(type.idPattern, 'u');
   if (seed.length > type.seeded.seedMax || !pattern.test(seed)) {
     throw new Error(`seed ${JSON.stringify(seed)} is not an id of at most ${type.seeded.seedMax} characters`);

@@ -3,7 +3,8 @@
 // gave the call (gym Coach G-7). A replay finds its record stored and answers as the first call did, creating nothing.
 
 import { Decision, decision } from '../../../../platform/domain-kit/actions.js';
-import { Id, sameJson } from '../../../../platform/domain-kit/entities.js';
+import { sameJson } from '../../../../platform/domain-kit/core/jcs.js';
+import { Id } from '../../../../platform/domain-kit/entities.js';
 import { Plan } from '../../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../../platform/domain-kit/refusals.js';
 import { Valid } from '../../../../platform/domain-kit/validation.js';

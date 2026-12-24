@@ -2,9 +2,8 @@
 // §8.2 translation: a plan becomes one engine gesture by the registry's identity classes, and §8.3's
 // rules fail it as a PlanError. Every collection built from a set is ordered by bytes.
 
-import { compareJcs, jcs } from '../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { recordKey } from '../../../../packages/api-contract/sync/reference/core/rows.js';
-import { compareText, uniqueInByteOrder } from './entities.js';
+import { compareJcs, compareText, jcs, uniqueInByteOrder } from './core/jcs.js';
+import { recordKey } from './core/records.js';
 import { PlanError } from './plans.js';
 
 /** @typedef {import('./values.js').Json} Json */

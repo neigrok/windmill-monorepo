@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
 import { Decision } from '../../platform/domain-kit/actions.js';
 import { ActDecision, scopedAct } from '../../platform/domain-kit/acts.js';
+import { sameJson } from '../../platform/domain-kit/core/jcs.js';
 import { Draft } from '../../platform/domain-kit/drafts.js';
-import { DecodeError, Fields, Id, sameJson } from '../../platform/domain-kit/entities.js';
+import { DecodeError, Fields, Id } from '../../platform/domain-kit/entities.js';
 import { Plan } from '../../platform/domain-kit/plans.js';
 import { Placement, Reader, Views } from '../../platform/domain-kit/reading.js';
 import { DomainNotice, Refused } from '../../platform/domain-kit/refusals.js';

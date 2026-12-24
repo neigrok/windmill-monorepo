@@ -1,12 +1,12 @@
 // @ts-check
 
 import { Decision } from '../../../platform/domain-kit/actions.js';
-import { EntityType, Fields, Id, compareText } from '../../../platform/domain-kit/entities.js';
+import { compareText, jcs } from '../../../platform/domain-kit/core/jcs.js';
+import { EntityType, Fields, Id } from '../../../platform/domain-kit/entities.js';
 import { Plan } from '../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../platform/domain-kit/refusals.js';
 import { Check, Valid } from '../../../platform/domain-kit/validation.js';
 import { Path, Violation } from '../../../platform/domain-kit/values.js';
-import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { ExerciseRules, GymRefusals } from './gymRules.js';
 import { SeedExercises } from './seedExercises.js';
 

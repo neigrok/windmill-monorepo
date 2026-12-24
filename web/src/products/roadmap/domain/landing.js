@@ -1,9 +1,9 @@
 // @ts-check
 
 import { ActDecision } from '../../../platform/domain-kit/acts.js';
+import { jcs } from '../../../platform/domain-kit/core/jcs.js';
 import { Plan } from '../../../platform/domain-kit/plans.js';
 import { DomainNotice } from '../../../platform/domain-kit/refusals.js';
-import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { FollowGraph } from './graph.js';
 import { LandingNote } from './records.js';
 import { landingFacts } from './reads.js';

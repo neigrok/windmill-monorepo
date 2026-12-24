@@ -4,7 +4,7 @@
 // `StandingRoadmaps` is what every ability reads of it: whether a call may read the roadmap it names, and each step,
 // completion and diagnostic of that roadmap as the room shows it. It also says what a turn opens with, its setting (D-8).
 
-import { compareText } from '../../../../platform/domain-kit/entities.js';
+import { compareText } from '../../../../platform/domain-kit/core/jcs.js';
 import { Reader, Views } from '../../../../platform/domain-kit/reading.js';
 import { precondition } from '../../../../platform/domain-kit/values.js';
 import limits from '../../../../../../packages/api-contract/roadmap/limits.json' with { type: 'json' };

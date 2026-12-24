@@ -1,7 +1,7 @@
 // Pure math for the angular-reorder gesture: siblings sweep an arc about a centre — the world origin under a ring
 // layout, their parent's seat under a bubble — and the cursor's angle about that centre picks the gap the dragged
 // node lands in. `angles` and `siblings` MUST be the siblings in sort order.
-import { between } from '../../../../../../packages/api-contract/sync/reference/core/fracindex.js';
+import { between } from '../../../../platform/domain-kit/core/fracindex.js';
 
 const TAU = Math.PI * 2;
 const ORIGIN = { x: 0, y: 0 };

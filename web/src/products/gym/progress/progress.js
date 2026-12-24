@@ -1,4 +1,5 @@
-import { Id, compareText } from '../../../platform/domain-kit/entities.js';
+import { compareText } from '../../../platform/domain-kit/core/jcs.js';
+import { Id } from '../../../platform/domain-kit/entities.js';
 import { Instant, LocalDay } from '../../../platform/domain-kit/time.js';
 import { Exercise } from '../domain/catalogue.js';
 import { GymEstimate, Session, TrainingSet } from '../domain/training.js';

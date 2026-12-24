@@ -2,7 +2,7 @@
 // compares every confirmed row of the scope and rebuilds its lists from the whole. Kept as the oracle the incremental
 // observation must match, snapshot for snapshot, over seeded traces (observation.test.js).
 
-import { compareBytes } from '../../../../src/platform/sync/core/encoding.js';
+import { compareBytes } from '../../../../../packages/api-contract/sync/reference/core/encoding.js';
 import { frozen } from '../../../../src/platform/sync/store.js';
 import { jcsBytes } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { recordKey } from '../../../../../packages/api-contract/sync/reference/core/rows.js';

@@ -1,6 +1,6 @@
 // @ts-check
 
-import { jcs } from '../../../../packages/api-contract/sync/reference/core/jcs.js';
+import { jcs } from './core/jcs.js';
 
 /** @typedef {{ path: string, reason: string }} SchemaFault */
 

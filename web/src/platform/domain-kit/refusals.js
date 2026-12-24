@@ -2,8 +2,7 @@
 // §12 refusals and notices: one refusal as the engine states it, the product's total mapping of it,
 // and an engine notice read as a domain event.
 
-import { jcs } from '../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { compareText } from './entities.js';
+import { compareText, jcs } from './core/jcs.js';
 
 /** @typedef {import('./values.js').Json} Json */
 /** @typedef {import('./values.js').Violation} Violation */

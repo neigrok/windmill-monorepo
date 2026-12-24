@@ -1,5 +1,5 @@
-import { compareBytes } from './core/encoding.js';
 import { frozen, sharedRows } from './store.js';
+import { compareBytes } from '../../../../packages/api-contract/sync/reference/core/encoding.js';
 import { jcsBytes } from '../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { recordKey } from '../../../../packages/api-contract/sync/reference/core/rows.js';
 import { undoOffers } from '../../../../packages/api-contract/sync/reference/client/hold.js';

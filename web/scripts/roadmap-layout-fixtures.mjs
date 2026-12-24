@@ -4,8 +4,8 @@
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { between } from '../../packages/api-contract/sync/reference/core/fracindex.js';
-import { Stamp } from '../../packages/api-contract/sync/reference/core/stamp.js';
+import { between } from '../src/platform/domain-kit/core/fracindex.js';
+import { Stamp } from '../src/platform/domain-kit/core/stamp.js';
 import { authoredOrder } from '../src/products/roadmap/domain/records.js';
 import { BubbleLayoutEngine } from '../src/products/roadmap/layout/BubbleLayoutEngine.js';
 import { PI, REDUCIBLE_BELOW, asin, atan, atan2, cos, hypot, sin } from '../src/products/roadmap/layout/arithmetic.js';

@@ -2,9 +2,9 @@
 // §7 reading: the two views a reader sees, repositories over them, capacity over `stored`, and the
 // placement a new member resolves against `stored`. `stored` decides; `drawn` draws (INV-9).
 
-import { compareJcs, jcs } from '../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { isVisible, recordKey } from '../../../../packages/api-contract/sync/reference/core/rows.js';
-import { Fields, compareText } from './entities.js';
+import { compareJcs, compareText, jcs } from './core/jcs.js';
+import { isVisible, recordKey } from './core/records.js';
+import { Fields } from './entities.js';
 import { Refused } from './refusals.js';
 import { precondition } from './values.js';
 

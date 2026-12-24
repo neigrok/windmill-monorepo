@@ -4,9 +4,9 @@
 // room's standing roadmap, the answer's text is written at most once a second, and the end keeps the facts of the turn's
 // calls and receipts (§9, INV-5).
 
-import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { HostRefused, HostUnavailable } from '../../../platform/agent/turn.js';
 import { JsonSchema } from '../../../platform/domain-kit/abilities.js';
+import { jcs } from '../../../platform/domain-kit/core/jcs.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { ActionRunner, EngineReplica } from '../../../platform/domain-kit/runner.js';
 import { ReplicaChanged } from '../../../platform/sync/engine.js';

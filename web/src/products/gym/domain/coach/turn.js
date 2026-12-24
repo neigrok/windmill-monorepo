@@ -3,13 +3,12 @@
 // round in flight, the end, the withdraw and the delete of a conversation; the mark that names the turn this browser is
 // running; and the pictures the browser keeps for it.
 
-import { lengthIn } from '../../../../../../packages/api-contract/sync/reference/core/values.js';
 import { Decision } from '../../../../platform/domain-kit/actions.js';
 import { DecodeError, Fields, Id } from '../../../../platform/domain-kit/entities.js';
 import { Plan } from '../../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../../platform/domain-kit/refusals.js';
 import { Valid } from '../../../../platform/domain-kit/validation.js';
-import { Path, TextSpec, Violation, precondition } from '../../../../platform/domain-kit/values.js';
+import { Path, TextSpec, Violation, lengthIn, precondition } from '../../../../platform/domain-kit/values.js';
 import { GymRefusals } from '../gymRules.js';
 import { AbilityCall, CoachMessage, CoachMessageValue, CoachRules, CoachThread, CoachThreadValue, CoachTurnBounds, MessageStates } from './conversation.js';
 

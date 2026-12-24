@@ -3,12 +3,12 @@
 // browser's replica as one gesture that re-checks the call's shape and bounds, commits the ability's writes and records
 // the call on the Coach message, or, when the call is refused, records the refusal alone.
 
-import { seededId } from '../../../../../../packages/api-contract/sync/reference/core/derive.js';
-import { jcsBytes } from '../../../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { sha256 } from '../../../../../../packages/api-contract/sync/reference/core/sha256.js';
 import { JsonSchema } from '../../../../platform/domain-kit/abilities.js';
 import { Decision, decision } from '../../../../platform/domain-kit/actions.js';
-import { DecodeError, Fields, Id, sameJson } from '../../../../platform/domain-kit/entities.js';
+import { jcsBytes, sameJson } from '../../../../platform/domain-kit/core/jcs.js';
+import { seededId } from '../../../../platform/domain-kit/core/records.js';
+import { sha256 } from '../../../../platform/domain-kit/core/sha256.js';
+import { DecodeError, Fields, Id } from '../../../../platform/domain-kit/entities.js';
 import { Plan } from '../../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../../platform/domain-kit/refusals.js';
 import { Valid } from '../../../../platform/domain-kit/validation.js';

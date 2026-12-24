@@ -1,8 +1,8 @@
-import { jcsBytes } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { lengthIn } from '../../../../../packages/api-contract/sync/reference/core/values.js';
 import { JsonSchema } from '../../../platform/domain-kit/abilities.js';
+import { jcsBytes } from '../../../platform/domain-kit/core/jcs.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { ActionRunner, EngineReplica } from '../../../platform/domain-kit/runner.js';
+import { lengthIn } from '../../../platform/domain-kit/values.js';
 import { ReplicaChanged } from '../../../platform/sync/engine.js';
 import { HostRefused, HostUnavailable } from '../../../platform/agent/turn.js';
 import { AbilityRefusals, CoachMessage, CoachRules, CoachThread, Conversation } from '../domain/coach/conversation.js';

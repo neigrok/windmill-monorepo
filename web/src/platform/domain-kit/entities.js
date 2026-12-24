@@ -6,8 +6,6 @@ import { compareJcs, jcs } from './core/jcs.js';
 import { Instant, LocalDay } from './time.js';
 import { Fault, precondition } from './values.js';
 
-export { compareText, sameJson, uniqueInByteOrder } from './core/jcs.js';
-
 /** @typedef {import('./core/jcs.js').Json} Json */
 /** @typedef {import('./core/records.js').RecordID} RecordID */
 /** @typedef {import('./core/records.js').RecordRef} RecordRef */

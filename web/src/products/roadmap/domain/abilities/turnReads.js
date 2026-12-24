@@ -5,7 +5,7 @@
 // write replaces whole: none is replaced that the turn has not read in full as it stands (§6, rule 9). What the turn wrote
 // itself is noted as read.
 
-import { sameJson } from '../../../../platform/domain-kit/entities.js';
+import { sameJson } from '../../../../platform/domain-kit/core/jcs.js';
 import { RoadmapKind } from '../kinds.js';
 import { StepMark } from '../progress.js';
 import { RoadmapScopes } from '../roadmapRules.js';

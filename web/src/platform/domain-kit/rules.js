@@ -2,7 +2,7 @@
 // §6.3 the rule book: a product's LOCAL and SERVER-DECIDED rules and its entities' facts, pinned byte
 // for byte across the kits by `packages/api-contract/<product>/domain/rules.json`.
 
-import { compareText } from './entities.js';
+import { compareText } from './core/jcs.js';
 
 /** @typedef {import('./values.js').Json} Json */
 /** @typedef {import('./values.js').ValueSpec} ValueSpec */

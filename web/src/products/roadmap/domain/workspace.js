@@ -1,8 +1,9 @@
 // @ts-check
 
 import { ActDecision } from '../../../platform/domain-kit/acts.js';
+import { sameJson } from '../../../platform/domain-kit/core/jcs.js';
 import { SaveDraft } from '../../../platform/domain-kit/drafts.js';
-import { EntityType, Id, sameJson } from '../../../platform/domain-kit/entities.js';
+import { EntityType, Id } from '../../../platform/domain-kit/entities.js';
 import { Plan, UndoRecipe } from '../../../platform/domain-kit/plans.js';
 import { Placement } from '../../../platform/domain-kit/reading.js';
 import { Check, Valid } from '../../../platform/domain-kit/validation.js';

@@ -1,4 +1,3 @@
-import { lengthIn } from '../../../../../packages/api-contract/sync/reference/core/values.js';
 import { AiClient } from '../../../platform/ai/client.js';
 import { HttpAiTransport } from '../../../platform/ai/wire.js';
 import { pageAiServices } from '../../../platform/ai-services/aiServices.js';
@@ -7,7 +6,7 @@ import { HostUnavailable, TurnRunner } from '../../../platform/agent/turn.js';
 import { browserRuntime, secureCallId } from '../../../platform/agent/runtime.js';
 import { Decision, decision } from '../../../platform/domain-kit/actions.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
-import { TextSpec } from '../../../platform/domain-kit/values.js';
+import { TextSpec, lengthIn } from '../../../platform/domain-kit/values.js';
 import { API_BASE } from '../../../shell/apiBase.js';
 import { CoachMessage, CoachRules } from '../domain/coach/conversation.js';
 import { CoachPictureRow, coachRowsAtSignOut, DeleteConversation, ForgetPicture, ForgetRunningTurn, ForgetUnclaimedPictures,

@@ -4,8 +4,8 @@
 // which the engine sends. A plan's legend of its own takes the genesis kinds' place, and the steps it brings done are
 // then marked, its owner's marks. Nothing here asks the server, and the engine keeps no Undo of a birth.
 
+import { jcs } from '../../../platform/domain-kit/core/jcs.js';
 import { ActionRunner, EngineReplica } from '../../../platform/domain-kit/runner.js';
-import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { Complete } from '../domain/progress.js';
 import { CreateRoadmap } from '../domain/roadmaps.js';
 import { GENESIS_KINDS } from '../domain/roadmapRules.js';

@@ -3,7 +3,7 @@
 // outcome a run answers; and the two pure steps of the pipeline the runner applies to every plan: the
 // gone check (§9.2 step 5) and the subject of an engine refusal (§12.1 rule 2).
 
-import { isVisible } from '../../../../packages/api-contract/sync/reference/core/rows.js';
+import { isVisible } from './core/records.js';
 import { Id } from './entities.js';
 import { Refused } from './refusals.js';
 import { recordIdOf } from './translation.js';

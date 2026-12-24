@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { CommitError, ReplicaChanged } from '../../../src/platform/sync/engine.js';
-import { hashText } from '../../../src/platform/sync/core/encoding.js';
+import { hashText } from '../../../../packages/api-contract/sync/reference/core/encoding.js';
 import { STORE_VERSION } from '../../../src/platform/sync/store.js';
 import { Cursor, bodyBytes } from '../../../../packages/api-contract/sync/reference/core/wire.js';
 import { CONSTANTS } from '../../../../packages/api-contract/sync/reference/core/constants.js';

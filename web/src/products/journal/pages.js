@@ -1,7 +1,7 @@
 // The journal's pages over the engine: the room's reads of them, and the writes its editor makes.
 
 import { ReplicaChanged } from '../../platform/sync/engine.js';
-import { recordKey } from '../../../../packages/api-contract/sync/reference/core/rows.js';
+import { recordKey } from '../../platform/domain-kit/core/records.js';
 import { ActionRunner, EngineReplica } from '../../platform/domain-kit/runner.js';
 import { LocalDay } from '../../platform/domain-kit/time.js';
 import { captureError } from '../../telemetry/sentry.js';

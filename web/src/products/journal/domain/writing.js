@@ -1,8 +1,8 @@
 // @ts-check
 // The journal's writes (engine A.3): a page saved over the one it was typed over, a page deleted, a first-run invitation retired.
 
-import { diff3 } from '../../../../../packages/api-contract/sync/reference/core/textmerge.js';
 import { Decision } from '../../../platform/domain-kit/actions.js';
+import { diff3 } from '../../../platform/domain-kit/core/textmerge.js';
 import { Fields, Id } from '../../../platform/domain-kit/entities.js';
 import { Plan } from '../../../platform/domain-kit/plans.js';
 import { Valid } from '../../../platform/domain-kit/validation.js';

@@ -31,7 +31,7 @@ const IMPORTS = {
     const up = `(?:\\.\\./){${depth}}`;
     const own = depth === 0 ? '\\./' : `(?:\\./|(?:\\.\\./){1,${depth}})`;
     return [
-      new RegExp(`^${up}\\.\\./\\.\\./\\.\\./platform/domain-kit/${NAME}\\.js$`),
+      new RegExp(`^${up}\\.\\./\\.\\./\\.\\./platform/domain-kit/(?:core/)?${NAME}\\.js$`),
       new RegExp(`^${up}(?:\\.\\./){5}packages/api-contract/sync/reference/core/${NAME}\\.js$`),
       new RegExp(`^${up}\\.\\./\\.\\./\\.\\./platform/sync/core/(?:encoding|content)\\.js$`),
       new RegExp(`^${up}\\.\\./registry\\.js$`),

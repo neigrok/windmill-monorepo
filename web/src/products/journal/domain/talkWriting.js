@@ -1,8 +1,9 @@
 // @ts-check
 
 import { Decision } from '../../../platform/domain-kit/actions.js';
+import { utf8 } from '../../../platform/domain-kit/core/jcs.js';
+import { hashText } from '../../../platform/domain-kit/core/sha256.js';
 import { Plan } from '../../../platform/domain-kit/plans.js';
-import { hashText, utf8 } from '../../../platform/sync/core/encoding.js';
 import { JOURNAL_SCOPE, PageDocument, PageRules } from './page.js';
 import { JournalRefusals } from './journalRules.js';
 import { HeldDay, PageEdit } from './writing.js';

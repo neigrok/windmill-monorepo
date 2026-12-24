@@ -3,7 +3,8 @@
 // from a draft (INV-14). Each edit and each save returns the next draft as a value.
 
 import { Decision } from './actions.js';
-import { Fields, sameJson, uniqueInByteOrder } from './entities.js';
+import { sameJson, uniqueInByteOrder } from './core/jcs.js';
+import { Fields } from './entities.js';
 import { Plan, UndoRecipe, UndoTarget } from './plans.js';
 import { Placement } from './reading.js';
 import { Refused } from './refusals.js';

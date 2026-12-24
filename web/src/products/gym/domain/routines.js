@@ -1,14 +1,14 @@
 // @ts-check
 
 import { Decision } from '../../../platform/domain-kit/actions.js';
+import { sameJson, uniqueInByteOrder } from '../../../platform/domain-kit/core/jcs.js';
 import { SaveDraft } from '../../../platform/domain-kit/drafts.js';
-import { EntityType, Fields, Id, sameJson, uniqueInByteOrder } from '../../../platform/domain-kit/entities.js';
+import { EntityType, Fields, Id } from '../../../platform/domain-kit/entities.js';
 import { Plan } from '../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../platform/domain-kit/refusals.js';
 import { Remove } from '../../../platform/domain-kit/standardActions.js';
 import { Check, Valid } from '../../../platform/domain-kit/validation.js';
 import { Path, Violation, precondition } from '../../../platform/domain-kit/values.js';
-import { setOwn } from '../../../../../packages/api-contract/sync/reference/core/maps.js';
 import { Catalogue, Exercise, ExerciseName, ExerciseNameValue, ExerciseValue, renamedAliases } from './catalogue.js';
 import { GymRefusals, RoutineRules } from './gymRules.js';
 import { SeedExercises } from './seedExercises.js';
@@ -259,7 +259,7 @@ export class SaveRoutinePlan {
     if (isNew) plan.create(valid);
     else if (changed.length) plan.update(valid, { fields: changed, from: base, guarded: true });
     let wrote = isNew || changed.length > 0;
-    const former = { ...loaded.formerNames };
+    let former = loaded.formerNames;
     const edits = this.movements.filter((edit) => current.entries.some((entry) => entry.exerciseId.equals(edit.current.id)))
       .sort((a, b) => Id.compare(a.current.id, b.current.id));
     precondition(edits.every((edit, index) => !edits.slice(0, index).some((previous) => edit.current.id.equals(previous.current.id))),
@@ -302,7 +302,7 @@ export class SaveRoutinePlan {
       const metadata = new ExerciseNameValue(new Id(next.id.record, ExerciseName), seed && renamed ? next.name : null, [],
         equipped ? next.equipment : null, next.equipment === 'dumbbell' && (equipped || counted) ? next.loadCount : null);
       if (renamed) {
-        setOwn(former, String(next.id.record), { name: next.name, aliases: [...renamedAliases(stored.name, next.name, stored.aliases)] });
+        former = { ...former, [String(next.id.record)]: { name: next.name, aliases: [...renamedAliases(stored.name, next.name, stored.aliases)] } };
         if (!seed) {
           const custom = new ExerciseValue(stored.id, next.name, stored.pattern, stored.equipment, stored.stepKg, stored.aliases, stored.loadCount);
           plan.update(new Valid(custom, loaded.moment, ['name']), { from: stored, guarded: true });
