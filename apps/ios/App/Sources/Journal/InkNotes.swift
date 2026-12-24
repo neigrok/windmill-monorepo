@@ -2,17 +2,15 @@ import SwiftUI
 import UIKit
 import CoreText
 
-// The first run's one note (J.7): *Just start typing*, handwritten over the lit caret with an arrow to it. The first tap
-// lifts it.
+// The first run's one note (J.7): *Just start typing*, handwritten over the lit caret with an arrow to it. The tap that
+// writes lifts it.
 struct InkNotes: View {
   let caret: CGRect
-  let visible: Bool
   @Environment(\.dynamicTypeSize) var typeSize
   @Environment(\.accessibilityReduceMotion) var reduceMotion
   @ScaledMetric(relativeTo: .body) var handSize = JournalType.handSize
   @State var reveal = 0.0
   @State var opacity = 0.0
-  @State var liftBlur = 0.0
 
   var body: some View {
     GeometryReader { geo in
@@ -26,19 +24,14 @@ struct InkNotes: View {
       // The note stands only where the whole of it fits between the top of the canvas and the caret.
       if !frame.isEmpty && frame.minY >= 8 && frame.maxY < caret.minY {
         ZStack(alignment: .topLeading) {
-          InkLabel(text: text, size: size, width: width, visible: visible).offset(x: origin.x, y: origin.y)
+          InkLabel(text: text, size: size, width: width).offset(x: origin.x, y: origin.y)
           arrow(from: CGPoint(x: origin.x + 17, y: origin.y + (large ? 86 : 33)), to: CGPoint(x: caret.minX - 5, y: caret.minY + min(22, caret.height / 2)))
             .trim(from: 0, to: reveal).stroke(JournalPalette.lamp, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
-        }.opacity(opacity).blur(radius: reduceMotion ? 0 : liftBlur)
+        }.opacity(opacity)
       }
     }.allowsHitTesting(false).accessibilityElement(children: .ignore).accessibilityHidden(true)
-      .task(id: visible) {
-        guard visible else {
-          withAnimation(.easeOut(duration: 0.36)) { opacity = 0; liftBlur = reduceMotion ? 0 : 3 }
-          return
-        }
+      .task {
         reveal = reduceMotion ? 1 : 0
-        liftBlur = 0
         withAnimation(.easeOut(duration: reduceMotion ? 0.2 : 0)) { opacity = 1 }
         guard !reduceMotion else { return }
         try? await Task.sleep(for: .milliseconds(200))
@@ -63,7 +56,6 @@ struct InkLabel: View {
   let text: String
   let size: CGFloat
   let width: CGFloat
-  let visible: Bool
   @Environment(\.accessibilityReduceMotion) var reduceMotion
   @Environment(\.colorScheme) var colorScheme
   @State var shown = false
@@ -97,8 +89,7 @@ struct InkLabel: View {
     }.frame(width: measured.width, height: measured.height)
   }
   var body: some View {
-    lettering.opacity(shown ? 1 : 0).task(id: visible) {
-        guard visible else { withAnimation(.easeOut(duration: 0.18)) { shown = false }; return }
+    lettering.opacity(shown ? 1 : 0).task {
         if !reduceMotion {
           try? await Task.sleep(for: .milliseconds(520))
           guard !Task.isCancelled else { return }
