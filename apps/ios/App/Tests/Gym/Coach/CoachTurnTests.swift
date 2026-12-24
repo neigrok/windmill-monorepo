@@ -138,7 +138,7 @@ import WindmillPlatform
       _ = gym.save(&routine)
     }
     let conversation = CoachConversation(gym: gym, store: cache)
-    await conversation.activate()
+    conversation.activate()
     return Phone(runtime: runtime, gym: gym, conversation: conversation, service: service, telemetry: telemetry, cache: cache, connectivity: connectivity,
                  transport: transport, installation: credentials)
   }
@@ -402,7 +402,7 @@ import WindmillPlatform
     try await settle("\(String(describing: try? waiting()))") { (try? waiting()).map { $0.pulled && $0.queued.isEmpty } == true }
     phone.gym.refresh()
     #expect(phone.gym.account == identity.account && !phone.gym.isAnonymous)
-    await phone.conversation.activate()
+    phone.conversation.activate()
   }
 
   // Conversations this phone cannot move at sign-in are told and stay owed: Coach opens on what the account has here, and the
@@ -421,7 +421,7 @@ import WindmillPlatform
     try kept.write(to: file)
     phone.runtime.gymBinding.settleConversations()
     let relaunched = CoachConversation(gym: phone.gym, store: phone.cache)
-    await relaunched.activate()
+    relaunched.activate()
     #expect(relaunched.saved.text == "Make it three days" && !FileManager.default.fileExists(atPath: file.path))
   }
 

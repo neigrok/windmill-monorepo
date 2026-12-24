@@ -74,9 +74,9 @@ struct CoachTab: View {
       }
       .sheet(item: $sources) { reading in CoachSourcesSheet(gym: gym, reading: reading) }
       .gymTabBar(hidden: composing)
-      .task(id: "\(coach.seat ?? ""):\(coach.owner ?? ""):\(handoff?.id.uuidString ?? "")") {
+      .task(id: "\(coach.owner ?? ""):\(handoff?.id.uuidString ?? "")") {
         if !CoachFixture.setup, !fixturePrepared { fixturePrepared = await CoachFixture.prepare(gym) }
-        await coach.activate(); CoachFixture.seedDraft(coach)
+        CoachFixture.seedDraft(coach)
         if let handoff, coach.begin(handoff, from: place) { self.handoff = nil; composing = !handoff.send }
         coach.noteOffline()
       }
@@ -103,7 +103,10 @@ struct CoachTab: View {
           } catch { if conversation.allowed { conversation.error = String(localized: "Choose a supported photo.") } }
         }
       }
-      .onAppear { gym.telemetry.event("gym_screen_viewed", properties: ["screen": "coach"]) }
+      .onAppear {
+        coach.follow()
+        gym.telemetry.event("gym_screen_viewed", properties: ["screen": "coach"])
+      }
   }
 
   // A room without a seat, while the account changes, keeps the question in the field (08.6); a deployment without Coach

@@ -302,7 +302,7 @@ import SyncTesting
     defer { try? FileManager.default.removeItem(at: cache.directory) }
     try FileManager.default.createDirectory(at: cache.directory, withIntermediateDirectories: true)
     try Data("corrupt".utf8).write(to: cache.file("coach-owner"))
-    let coach = CoachConversation(gym: gym, store: cache); await coach.activate()
+    let coach = CoachConversation(gym: gym, store: cache); coach.activate()
     #expect(!coach.draftReadable && !coach.canCompose && coach.error == "Your draft couldn’t be read.")
     try FileManager.default.removeItem(at: cache.file("coach-owner")); coach.reloadDraft()
     #expect(coach.draftReadable && coach.canCompose)
@@ -1307,7 +1307,7 @@ extension CoachTests {
   func connected() async throws -> (CoachConversation, SwitchedConnectivity) {
     let connectivity = SwitchedConnectivity(), runtime = try GymModelTests().runtime(connectivity: connectivity)
     let coach = CoachConversation(gym: GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime), store: store())
-    await coach.activate()
+    coach.activate()
     return (coach, connectivity)
   }
   func connection(_ online: Bool, _ coach: CoachConversation, _ connectivity: SwitchedConnectivity) async throws {

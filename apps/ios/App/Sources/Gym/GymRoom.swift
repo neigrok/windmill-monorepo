@@ -43,7 +43,7 @@ struct GymRoom: View {
       guard selected == .coach else { tab = selected; return }
       let previous = tab
       Task {
-        await coach.activate()
+        coach.activate()
         guard tab == previous, coachHandoff == nil else { return }
         _ = coach.fresh(door: "tab")
         coachPath = NavigationPath(); tab = .coach
@@ -116,12 +116,8 @@ struct GymRoom: View {
         UIAccessibility.post(notification: .announcement, argument: error)
       }
     }
-    .onChange(of: "\(gym.account ?? ""):\(gym.isAnonymous):\(gym.authPaused):\(gym.accountTransition):\(gym.coachUnavailable)", initial: true) { _, _ in
-      gym.workout.coachAvailable = gym.account != nil && !gym.isAnonymous && !gym.authPaused && !gym.accountTransition && !gym.coachUnavailable
-    }
-    // Runs again until the seat Coach holds is the one there is, however the account's changes arrive.
-    .task(id: "\(coach.seat ?? ""):\(coach.owner ?? ""):\(tab == .coach)") {
-      await coach.activate()
+    .onAppear { coach.follow() }
+    .task(id: "\(coach.owner ?? ""):\(tab == .coach)") {
       if tab == .coach { app.refreshSubscriptionIfNeeded() }
     }
     .onChange(of: gym.account) { _, account in setupBuilder = nil; if coachHandoff?.account != account { coachHandoff = nil } }

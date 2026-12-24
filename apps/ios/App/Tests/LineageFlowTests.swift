@@ -130,18 +130,18 @@ import Synchronization
     let local = Note(id: model.gym.runner.mint(Note.self), title: "Phone note", body: "Synthetic")
     #expect(model.gym.run(SaveNoteCall(local))?.receipt != nil)
     let coach = CoachConversation(gym: model.gym, store: drafts), phoneSeat = model.gym.seat
-    await coach.activate()
+    coach.activate()
     coach.edit("Make it three days")
 
     try await model.signIn(transport.identity(email: "coach@example.com"))
     #expect(model.sheet == .adoption && model.gym.seat == phoneSeat && coach.seat == phoneSeat.owner)
     await model.cancelSignIn()
-    await coach.activate()
+    coach.activate()
     #expect(model.account == nil && coach.allowed && coach.saved.text == "Make it three days")
 
     try await model.signIn(transport.identity(email: "coach@example.com"))
     await model.adopt(.discard, asked: model.pendingAdoptions)
-    await coach.activate()
+    coach.activate()
     #expect(model.account == "model-coach@example.com" && coach.allowed && !coach.saved.hasContent)
     #expect(try FileManager.default.contentsOfDirectory(atPath: drafts.directory.path).isEmpty)
     #expect(model.gym.seat == GymSeat(replica: try runtime.gymEngine.activeReplica(), isAnonymous: false, account: "model-coach@example.com"))
