@@ -151,7 +151,7 @@ import XCTest
     app.openRoadmapMenu("Learn to cook")
     app.buttons["All Roadmaps…"].tap()
     let rows = app.buttons.matching(identifier: "roadmap-listed")
-    XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-listed", "Learn to sail, 3 of 8 done")).firstMatch
+    XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-listed", "Learn to sail, 3 of 8 done")).first
       .waitForExistence(timeout: 30))
     XCTAssertEqual(Set((0..<rows.count).map { rows.element(boundBy: $0).label }), ["Learn to cook, 0 of 1 done", "Learn to sail, 3 of 8 done"])
     app.navigationBars.buttons.firstMatch.tap()
@@ -198,7 +198,7 @@ import XCTest
     let back = app.navigationBars.firstMatch.buttons.element(boundBy: 0)
     XCTAssertTrue(back.waitForHittable())
     back.tap()
-    let title = app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Learn to sail")).firstMatch
+    let title = app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Learn to sail")).first
     XCTAssertTrue(title.waitForExistence(timeout: 10) && app.roadmapStep("Tie a bowline").waitForExistence(timeout: 10))
     XCTAssertEqual(app.buttons["room-menu"].label, "Roadmap")
   }
@@ -225,7 +225,7 @@ import XCTest
     // The system's share sheet takes the address: its Copy hands it on, and the sheet goes.
     UIPasteboard.general.items = []
     app.buttons["roadmap-share-link"].tap()
-    let shareSheetCopy = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copy'")).firstMatch
+    let shareSheetCopy = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copy'")).first
     XCTAssertTrue(shareSheetCopy.waitForExistence(timeout: 30))
     shareSheetCopy.tap()
     XCTAssertTrue(shareSheetCopy.waitForNonExistence(timeout: 10))

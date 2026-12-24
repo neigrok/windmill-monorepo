@@ -1568,6 +1568,9 @@ begins. A failed preflight stops the bundle before an app launch. Launches with 
 run without UIKit animations: an open iOS 26 menu never lets them settle, so XCTest would wait out its idle timeout
 after every menu tap.
 
+A flow never uses `XCTExpectFailure`. Every flow class stops at its first failure (`continueAfterFailure = false`), and
+there an expected one ends the test on the spot too, while the log and so the result check count the test as passed.
+
 The Live Activity UI test waits for published Island content and presses SpringBoard's Activity
 container to expand it. To check its minimal layout too, `WM_ACTIVITY_RENDER_MEDIA` can point to a local
 audio page whose Play QA tone button changes to QA tone is playing after playback starts. Audio must
