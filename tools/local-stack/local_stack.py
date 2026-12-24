@@ -240,7 +240,7 @@ class LocalStack:
         internal = {product: secrets.token_hex(32) for product in PRODUCTS}
         self.start_server(owners, platform, internal)
         self.start_ai(providers or {})
-        # Echoes is off until a person asks for it, so journal never calls its embedder here.
+        # No embedder stands here: journal's worker says so each time it looks, and no page gets an echo.
         own = {"roadmap": {"WINDMILL_WEB_ROOT": str(shells)}, "gym": {},
                "journal": {"JOURNAL_AI_SERVICE_URL": "http://" + self.address("ai"), "JOURNAL_EMBEDDER_URL": "http://127.0.0.1:9"}}
         for product in PRODUCTS:

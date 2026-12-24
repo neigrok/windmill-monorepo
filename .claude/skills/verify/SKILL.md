@@ -13,7 +13,7 @@ description: Run the whole of Windmill locally (the C++ server, the roadmap, gym
 ```sh
 # 1. Build what changed; a stale program silently lacks newer wiring
 cmake -S backend -B backend/build && cmake --build backend/build --target windmill_server -j 8
-for service in roadmap gym journal ai; do cargo build --manifest-path services/$service/Cargo.toml --bin windmill-$service; done
+for service in roadmap gym journal ai; do (cd services/$service && cargo build --bin windmill-$service); done   # each on its own toolchain
 
 # 2. Run it, with the web app on vite (or `--web <the folder of a built one>`)
 python3 tools/local-stack/local_stack.py --scratch <empty folder> --web vite
