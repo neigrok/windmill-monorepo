@@ -173,10 +173,10 @@ impl McpExposure {
 
 #[cfg(test)]
 mod tests {
+    use service_process::environment::Variables;
     use std::collections::BTreeMap;
 
     use super::*;
-    use crate::settings::Variables;
 
     fn lines(headers: &HeaderMap) -> Vec<(&str, &str)> {
         headers.iter().map(|(name, value)| (name.as_str(), value.to_str().unwrap())).collect()

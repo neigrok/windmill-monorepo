@@ -8,6 +8,8 @@ use std::time::Duration;
 use axum::Router;
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
+use service_process::environment::ListenAddress;
+use service_process::telemetry::Telemetry;
 use sync_http::connections::Connections;
 use sync_postgres::claims::ServiceClaim;
 use sync_postgres::store::PgStore;
@@ -19,8 +21,6 @@ use tokio::time::{MissedTickBehavior, sleep};
 use tokio_util::sync::CancellationToken;
 
 use crate::errors::{RunError, ServiceError, StartError};
-use crate::settings::ListenAddress;
-use crate::telemetry::Telemetry;
 
 // One of a service's two listeners.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -273,13 +273,13 @@ mod tests {
     use axum::extract::Request;
     use axum::routing::post;
     use serde_json::{Value, json};
+    use service_process::telemetry::CapturedLines;
     use tokio::io::AsyncWriteExt;
     use tokio::net::TcpStream;
     use tokio::sync::mpsc;
     use tokio::time::{Instant, timeout};
 
     use super::*;
-    use crate::telemetry::CapturedLines;
 
     // What one of the worker's passes does.
     enum Step {

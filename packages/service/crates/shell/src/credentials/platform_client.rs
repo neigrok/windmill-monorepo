@@ -55,6 +55,7 @@ mod tests {
     use axum::http::StatusCode;
     use axum::http::Uri;
     use axum::http::header::LOCATION;
+    use service_process::environment::Variables;
     use sync_core::id::ReplicaId;
     use sync_server::ports::principal::{SessionId, SessionToken};
     use tokio::net::TcpListener;
@@ -64,7 +65,6 @@ mod tests {
     use crate::credentials::platform::PlatformCredentials;
     use crate::credentials::session_replicas::PlatformSessionReplicas;
     use crate::product::Product;
-    use crate::settings::Variables;
 
     // CI runs it beside a proxy where nobody listens too, and there no door may be out of reach.
     #[tokio::test]

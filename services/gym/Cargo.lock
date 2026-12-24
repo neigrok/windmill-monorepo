@@ -2098,6 +2098,7 @@ dependencies = [
  "rest",
  "serde",
  "serde_json",
+ "service_process",
  "service_shell",
  "sqlx",
  "storage",
@@ -2125,6 +2126,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "service_process"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "reqwest",
+ "sentry",
+ "sync_core",
+ "sync_server",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+]
+
+[[package]]
 name = "service_shell"
 version = "0.0.0"
 dependencies = [
@@ -2132,10 +2148,10 @@ dependencies = [
  "futures-util",
  "getrandom 0.3.4",
  "reqwest",
- "sentry",
  "serde",
  "serde_json",
  "service_mcp",
+ "service_process",
  "sha2",
  "sqlx",
  "subtle",
@@ -2146,7 +2162,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
- "tracing-subscriber",
  "url",
 ]
 

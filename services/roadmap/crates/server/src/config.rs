@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
+use service_process::environment::Variables;
 use service_shell::errors::ConfigError;
-use service_shell::settings::{McpConfig, Settings, Variables};
+use service_shell::settings::{McpConfig, Settings};
 
 use crate::product::ROADMAP;
 
@@ -42,7 +43,8 @@ mod tests {
     use std::os::unix::ffi::OsStringExt;
 
     use axum::http::HeaderValue;
-    use service_shell::settings::{ListenAddress, McpOrigins};
+    use service_process::environment::ListenAddress;
+    use service_shell::settings::McpOrigins;
     use sync_core::limits::ByteCount;
 
     use super::*;

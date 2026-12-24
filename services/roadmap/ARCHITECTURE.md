@@ -428,9 +428,9 @@ The REST routes' answers as the web and the iPhone parse them (roadmap-service.m
 
 The binary `windmill-roadmap` (`main.rs` only starts it) and the library it starts (§4, §8, §12). What every product's
 service has around its product, the credentials and their cache, the internal doors, the public layer, the settings, the
-telemetry, the start and the stop, is [`service_shell`](../../packages/service/ARCHITECTURE.md)'s, which builds every path,
-variable, operation and sentence from `ROADMAP` (`product.rs`: the name and the ports 8086 and 8087). This crate is what
-roadmap adds.
+start and the stop, is [`service_shell`](../../packages/service/ARCHITECTURE.md)'s, which builds every path, variable,
+operation and sentence from `ROADMAP` (`product.rs`: the name and the ports 8086 and 8087). The variables and the telemetry
+under it are `service_process`'s. This crate is what roadmap adds.
 
 - **Config** (`config.rs`): the environment read once: the shell's `Settings` and `McpConfig`, and `WINDMILL_WEB_ROOT`.
   The variables are in [RUNBOOK.md](RUNBOOK.md), and what production sets them to in its "Memory".
@@ -549,7 +549,7 @@ In the order of the design: the sign-up fork doors.
 | `actions` | `domain`, `binding`, `sync_server` |
 | `mcp` | `domain`, `actions`, `service_mcp` |
 | `rest` | `domain` |
-| `server` | every crate above, `service_shell`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
+| `server` | every crate above, `service_process`, `service_shell`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
 | `tools/copy` | `domain`, `binding`, `storage`, `sync_core`, `sync_server`, `sync_postgres` |
 
 `check-dependencies.sh` reads `cargo metadata` and fails, naming each offending edge, in two cases of edges:

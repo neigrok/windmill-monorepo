@@ -1,5 +1,6 @@
+use service_process::environment::Variables;
 use service_shell::errors::ConfigError;
-use service_shell::settings::{McpConfig, Settings, Variables};
+use service_shell::settings::{McpConfig, Settings};
 
 use crate::product::GYM;
 

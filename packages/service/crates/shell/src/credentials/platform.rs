@@ -189,10 +189,11 @@ mod tests {
     use axum::http::HeaderMap;
     use axum::routing::post;
     use serde_json::{Value, json};
+    use service_process::environment::Variables;
     use tokio::net::TcpListener;
 
     use super::*;
-    use crate::settings::{PlatformConfig, Variables};
+    use crate::settings::PlatformConfig;
 
     #[tokio::test]
     async fn the_door_resolves_each_kind_for_the_audiences_it_serves_or_fails_by_what_it_said() {

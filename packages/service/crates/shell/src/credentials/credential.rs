@@ -167,10 +167,10 @@ pub trait CredentialSource: Send + Sync {
 
 #[cfg(test)]
 mod tests {
+    use service_process::telemetry::{CapturedLines, Telemetry};
     use tracing::subscriber;
 
     use super::*;
-    use crate::telemetry::{CapturedLines, Telemetry};
 
     #[test]
     fn an_agents_name_reaches_the_caller_and_no_line_span_or_report_that_prints_who_calls() {

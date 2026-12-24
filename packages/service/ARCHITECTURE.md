@@ -8,7 +8,10 @@ layer, the settings, the telemetry, the start and the stop, and the MCP protocol
 ## Crates
 
 - **`service_mcp`**, the MCP protocol with no HTTP in it.
-- **`service_shell`**, the process around a product: two listeners over one engine.
+- **`service_process`**, what any process of ours has around it, whether or not it serves a product: the variables it is
+  started with, the lines and reports it leaves, and how often one address may ask of it. It knows no engine's work, no
+  store, no product and no door.
+- **`service_shell`**, the service around a product: two listeners over one engine.
 
 ## What a product writes to be served
 
@@ -68,13 +71,28 @@ error enum of its own with a `From` into it.
   `NAMED_BYTES` (1 KiB) unless the first alone is longer, how many more there are, and once for all the objects that take
   the same keys, what they take. The rows of a list are read in the order sent, the keys of one object by name.
 
+## `service_process`
+
+- **The environment** (`environment.rs`): `Variables`, the environment as the process was given it, and what is read of it
+  in every one: a `ListenAddress` (a host, by its IP or a name the listener resolves as it binds, and a port), a
+  `WebOrigin`, a count, a service's URL. A refused variable, one that is not UTF-8 among them, is a `VariableError`: named
+  with what it must hold, never with its value.
+- **Telemetry** (`telemetry.rs`): a JSON line on stdout for each event of our own crates from INFO up, errors to Sentry
+  where a DSN is set, and a panic one `ERROR` line by its worker's name and its location, never its message. Whose a line is
+  its file says: cargo keeps every crate it fetches under `Telemetry::FETCHED`, and no line of one is kept, nor one that
+  names no file. So a product lists no crate and none of its lines can be lost for want of a name. One filter over
+  the whole subscriber decides whose lines are kept, and no layer has a filter of its own: a layer's filter remembers a
+  question asked with no line after it, as sqlx asks after a slow statement, and drops the next `ERROR` for it. The feature
+  `testing` opens `CapturedLines` to a product's own tests.
+- **The limit on an address** (`rate_limit.rs`): `RateLimit`, 25 requests a second in bursts of 50 for each of the
+  library's `ClientAddress`es, and `RateLimited`, the `429` past it.
+
 ## `service_shell`
 
-- **Settings** (`settings.rs`): the environment read once into typed pieces: the two listeners' addresses (a
-  `ListenAddress`: a host, by its IP or a name the listener resolves as it binds, and a port), the internal doors'
+- **Settings** (`settings.rs`): the variables read once into typed pieces: the two listeners' addresses, the internal doors'
   `Secret`, which `admits` a presented one in constant time and prints nowhere, the `DatabaseConfig` with its two pools, the
   `AllowedOrigins`, the `PlatformConfig` and the `TelemetryConfig`. `McpConfig` is read apart, by a product that serves
-  MCP. A refused variable, one that is not UTF-8 among them, is named with what it must hold, never with its value.
+  MCP. A `ConfigError` is a `VariableError`, or a variable that holds no database's URL or too little room.
   `HeldRooms` is the one place that splits what exchanges may hold: a quarter for the agents of a product that has them
   (`AgentsRoom`), half of that for one account's, and the rest for the doors; a part for the doors under the longest answer
   is refused.
@@ -149,20 +167,17 @@ error enum of its own with a `From` into it.
   the internal doors. One fault is one ERROR line: where the engine told it with its cause, the route's own line is a WARN.
   What an app's body said is told to its sender alone: a line has a `BodyFault`, the kind of the fault and where the body
   stopped, and an internal door answers no more than that.
-- **Telemetry** (`telemetry.rs`): a JSON line on stdout for each event of our own crates from INFO up, errors to Sentry
-  where a DSN is set, and a panic one `ERROR` line by its worker's name and its location, never its message. Whose a line is
-  its file says: cargo keeps every crate it fetches under `Telemetry::FETCHED`, and no line of one is kept, nor one that
-  names no file. So a product lists no crate and none of its lines can be lost for want of a name. One filter over
-  the whole subscriber decides whose lines are kept, and no layer has a filter of its own: a layer's filter remembers a
-  question asked with no line after it, as sqlx asks after a slow statement, and drops the next `ERROR` for it. The feature
-  `testing` opens `CapturedLines` to a product's own tests.
 
 ## Dependency rule
 
 | Crate | May depend on |
 |---|---|
 | `service_mcp` | `sync_core`; outside both packages `getrandom`, `serde`, `serde_json` and `tracing` alone |
-| `service_shell` | `service_mcp`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
+| `service_process` | `sync_core`, `sync_server`; outside both packages `axum`, `reqwest`, `sentry`, `tokio`, `tracing`, `tracing-subscriber` and `url` alone |
+| `service_shell` | `service_mcp`, `service_process`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
+
+The list of `service_process` is what keeps it small: what needs PostgreSQL, the engine's threads or the platform belongs
+to `service_shell`, and what only one process has belongs to that process.
 
 `packages/sync` never depends on this package. `check-dependencies.sh` enforces the table, and fails at a line of `crates`
 that names a product or breaks the library's one-line comment rule. Dev-dependencies build tests only and are not counted.

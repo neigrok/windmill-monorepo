@@ -94,6 +94,7 @@ mod tests {
     use serde_json::Value;
     use service_mcp::endpoint::Endpoint;
     use service_mcp::tools::AgentName;
+    use service_process::telemetry::CapturedLines;
     use service_shell::credentials::credential::{
         Audience, Credential, CredentialId, CredentialSource, McpCredential, McpKind,
     };
@@ -101,7 +102,6 @@ mod tests {
     use service_shell::public::mcp::admission::McpAdmission;
     use service_shell::public::mcp::route::McpRoute;
     use service_shell::settings::McpOrigins;
-    use service_shell::telemetry::CapturedLines;
     use sync_core::id::{AccountId as EngineAccount, RecordId, RecordKey};
     use sync_core::json::Json;
     use sync_core::limits::ByteCount;

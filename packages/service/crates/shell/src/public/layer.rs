@@ -6,11 +6,11 @@ use axum::extract::{Request, State};
 use axum::http::Method;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
+use service_process::rate_limit::{RateLimit, RateLimited};
 use sync_http::head::{AddressSource, Peer};
 
 use crate::product::Product;
 use crate::public::cors::{Cors, Exposure};
-use crate::public::rate_limit::{RateLimit, RateLimited};
 
 // The service's own layer in front of every public route, the sync doors among them.
 pub struct PublicLayer {
@@ -85,12 +85,13 @@ mod tests {
     use axum::body::{Body, to_bytes};
     use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
     use axum::routing::{any, get};
+    use service_process::environment::Variables;
+    use service_process::telemetry::CapturedLines;
     use tower::ServiceExt;
 
     use super::*;
     use crate::public::cors::McpPolicy;
-    use crate::settings::{AllowedOrigins, McpOrigins, Variables};
-    use crate::telemetry::CapturedLines;
+    use crate::settings::{AllowedOrigins, McpOrigins};
 
     #[tokio::test]
     async fn the_layers_lines_name_no_address_origin_or_credential() {

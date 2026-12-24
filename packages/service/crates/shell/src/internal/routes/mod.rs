@@ -97,6 +97,7 @@ mod tests {
     use axum::http::header::AUTHORIZATION;
     use axum::http::{Method, Request, StatusCode};
     use serde_json::{Value, json};
+    use service_process::environment::Variables;
     use sqlx::postgres::PgPoolOptions;
     use sync_core::clock::EpochMs;
     use sync_core::id::{AccountId, AccountName};
@@ -116,7 +117,7 @@ mod tests {
     use crate::credentials::cache::CredentialCache;
     use crate::credentials::platform_client::PlatformClient;
     use crate::errors::{EngineFailure, FenceFailure, PutAccountFailure};
-    use crate::settings::{PlatformConfig, Variables};
+    use crate::settings::PlatformConfig;
 
     // Records each call, and fails one whose account names a failure; every other account succeeds.
     struct FakeAccounts {

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use sentry::integrations::tracing::{BreadcrumbLayer, ErrorLayer};
 use sentry::transports::ReqwestHttpTransportOptions;
+use sentry::types::Dsn;
 use sentry::{ClientInitGuard, ClientOptions, Transport, TransportFactory, TransportOptions};
 #[cfg(any(test, feature = "testing"))]
 use tracing::Dispatch;
@@ -20,7 +21,40 @@ use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::{Context, SubscriberExt};
 use tracing_subscriber::registry::LookupSpan;
 
-use crate::settings::TelemetryConfig;
+use crate::environment::{VariableError, Variables};
+
+// Where the process reports: Sentry, where a DSN is set, with the image's release and the deployment's name.
+pub struct TelemetryConfig {
+    dsn: Option<Dsn>,
+    release: Option<String>,
+    environment: Option<String>,
+}
+
+impl TelemetryConfig {
+    pub fn new(variables: &Variables) -> Result<Self, VariableError> {
+        let dsn = variables.optional("SENTRY_DSN")?.map(str::parse::<Dsn>).transpose();
+        let release = variables.optional("SENTRY_RELEASE")?;
+        let environment = variables.optional("SENTRY_ENVIRONMENT")?;
+
+        Ok(Self {
+            dsn: dsn.map_err(|_| VariableError::NotADsn("SENTRY_DSN".to_owned()))?,
+            release: release.map(str::to_owned),
+            environment: environment.map(str::to_owned),
+        })
+    }
+
+    pub fn dsn(&self) -> Option<&Dsn> {
+        self.dsn.as_ref()
+    }
+
+    pub fn release(&self) -> Option<&str> {
+        self.release.as_deref()
+    }
+
+    pub fn environment(&self) -> Option<&str> {
+        self.environment.as_deref()
+    }
+}
 
 // JSON lines on stdout and errors to Sentry, no person's words, credential or client address a field of either.
 pub struct Telemetry {

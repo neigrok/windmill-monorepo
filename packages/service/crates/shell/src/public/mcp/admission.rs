@@ -155,6 +155,7 @@ mod tests {
     use axum::body::to_bytes;
     use serde_json::Value;
     use service_mcp::tools::AgentName;
+    use service_process::telemetry::CapturedLines;
     use sync_core::clock::EpochMs;
     use sync_core::id::AccountId;
     use sync_server::errors::AdapterReport;
@@ -162,7 +163,6 @@ mod tests {
 
     use super::*;
     use crate::credentials::credential::{AppSession, CredentialId, McpKind};
-    use crate::telemetry::CapturedLines;
 
     // The platform as admission meets it: John's read key, his app session, an outage, and no one else.
     struct FakePlatform;

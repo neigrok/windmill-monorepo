@@ -298,6 +298,7 @@ mod tests {
         AgentName, Caller, Catalogue, CatalogueError, DeclaredTool, Effect, ServerCard, ToolAnswer,
         ToolRefusal,
     };
+    use service_process::telemetry::CapturedLines;
     use sync_core::id::AccountId;
     use sync_http::allowance::{Allowance, Share};
     use sync_http::connections::{ConnectionLimits, Connections};
@@ -315,7 +316,6 @@ mod tests {
     use crate::credentials::credential::{
         Audience, Credential, CredentialId, McpCredential, McpKind,
     };
-    use crate::telemetry::CapturedLines;
 
     // A read key of whoever its token names: `john-doe-key` is John Doe's, and any other token no one's.
     struct ReadKeys;

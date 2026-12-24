@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use service_shell::telemetry::CapturedLines;
+use service_process::telemetry::CapturedLines;
 use sqlx::{Connection, PgConnection};
 use sync_core::clock::EpochMs;
 use sync_memory::clock::MemoryClock;
