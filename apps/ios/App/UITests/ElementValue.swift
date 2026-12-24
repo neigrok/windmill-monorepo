@@ -2,12 +2,17 @@ import XCTest
 
 extension XCUIElement {
   // XCTest returns once it has sent the keys; the app may still be inserting them when the next tap lands.
-  // An empty field's value is its placeholder on iOS 18.
   func waitForValue(_ expected: String, timeout: TimeInterval = 10) -> Bool {
-    let held = expected.isEmpty ? NSPredicate(format: "value == '' OR (placeholderValue != nil AND value == placeholderValue)")
-      : NSPredicate(format: "value == %@", expected)
+    let held = expected.isEmpty ? NSPredicate { _, _ in self.holdsNothing } : NSPredicate(format: "value == %@", expected)
     let shown = XCTNSPredicateExpectation(predicate: held, object: self)
     return XCTWaiter.wait(for: [shown], timeout: timeout) == .completed
+  }
+
+  // Whether a field is empty; on iOS 18 its value is then its placeholder. Both come from one snapshot: each reading of an
+  // element holds the app, which on a slow Mac still has keys to take.
+  var holdsNothing: Bool {
+    guard let shot = try? snapshot(), let held = shot.value as? String else { return false }
+    return held.isEmpty || held == shot.placeholderValue
   }
 
   func waitForLabel(_ expected: String, timeout: TimeInterval = 10) -> Bool {
