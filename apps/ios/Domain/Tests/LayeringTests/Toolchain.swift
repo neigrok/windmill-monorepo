@@ -190,14 +190,30 @@ enum Shell {
 }
 
 enum Scratch {
-  static func withDirectory<T>(_ body: (URL) throws -> T) throws -> T {
-    let temporaryDirectory = ProcessInfo.processInfo.environment["TMPDIR"]
+  // The temporary folder, cleared at its first use of what a stopped run left: each folder is named after its run's process.
+  private static let temporaryDirectory: URL = {
+    let directory = ProcessInfo.processInfo.environment["TMPDIR"]
       .flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0, isDirectory: true) : nil }
       ?? FileManager.default.temporaryDirectory
-    let directory = temporaryDirectory.appending(path: "layering-\(UUID().uuidString)")
+    remove(in: directory) { name in
+      guard let run = name.firstMatch(of: /layering-(\d{1,5})-/), let process = pid_t(run.1) else { return false }
+      return kill(process, 0) != 0 && errno == ESRCH
+    }
+    return directory
+  }()
+
+  static func withDirectory<T>(_ body: (URL) throws -> T) throws -> T {
+    let name = "layering-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)"
+    let directory = temporaryDirectory.appending(path: name)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    // SwiftPM and Xcode lock what they keep in the folder by files beside it, each named by a whole path, and leave them.
+    defer { remove(in: temporaryDirectory) { $0.contains(name) } }
     return try body(directory)
+  }
+
+  private static func remove(in directory: URL, where isLeft: (String) -> Bool) {
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+    for name in names where isLeft(name) { try? FileManager.default.removeItem(at: directory.appending(path: name)) }
   }
 }
 

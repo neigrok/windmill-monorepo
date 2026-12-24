@@ -1909,8 +1909,17 @@ Before a dispatch, drive the app as it ships, on a Mac of ours, over the commit 
 a year of work and runs `ReleaseFlowTests` over a Release build: it signs in on a fresh install, writes a line on today's
 page, shows every room and a roadmap's Graph, ends the app and opens it again, signs out and signs in again. The verify
 skill's *The iPhone's Release build* gives its commands, and it takes about eleven minutes once the app and the backend are
-built. Dispatch only when it exits 0. A Debug run does not stand in for it: build 71 passed every Debug test and stopped at
-each sign-in, through a fault of the optimiser. The workflow itself runs the engine's and the domains' tests optimised.
+built. The app is built for it with this machine's addresses inside, and the drive refuses one that would go to production
+when iOS starts it without arguments. Dispatch only when it exits 0. A Debug run does not stand in for it: build 71 passed
+every Debug test and stopped at each sign-in, through a fault of the optimiser. The workflow itself runs the engine's and the
+domains' tests optimised.
+
+Drive the update too, since a phone keeps its store through one: the same drive with `--older` and the app of the newest
+build in TestFlight, built from that build's commit. That app fills its store through its own screens, most of it away from
+the server: a line in the journal, a chat with a photo and an unsent question in Gym's Coach, a question with a photo of
+about 4 MB in Roadmap's, an open workout, and another account's page kept at its sign-out. The commit to be uploaded is
+installed over it, and all of that must stand before the phone has a connection and past an end, and reach the server once.
+Both cases together take about half an hour.
 
 Check recent release runs for an existing upload and verify the intended commit is on remote `main`
 before dispatching. The workflow is manual and does not run on push:
