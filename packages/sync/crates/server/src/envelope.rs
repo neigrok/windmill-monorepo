@@ -1,11 +1,10 @@
 use std::str;
-use std::time::Duration;
 
 use sync_core::clock::EpochMs;
+use sync_core::codes::{ErrorCode, HttpStatus};
 use sync_core::declarations::registry::Registry;
 use sync_core::id::AccountId;
 use sync_core::jcs::{Canonical, ObjectWriter};
-use sync_core::limits::TRANSIENT_RETRY;
 use sync_core::number::Number;
 
 use crate::errors::{CredentialsFault, PushRequestError};
@@ -211,64 +210,6 @@ impl SentCredentials {
     }
 }
 
-// The closed list of error codes an endpoint answers in its envelope.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ErrorCode {
-    Malformed,
-    Unauthenticated,
-    AccountMismatch,
-    ReplicaForeign,
-    ReplicaForked,
-    Gap,
-    RequestTooLarge,
-    UpgradeRequired,
-    Unavailable,
-}
-
-impl ErrorCode {
-    pub fn status(self) -> HttpStatus {
-        match self {
-            Self::Malformed => HttpStatus(400),
-            Self::Unauthenticated => HttpStatus(401),
-            Self::AccountMismatch | Self::ReplicaForeign | Self::ReplicaForked | Self::Gap => {
-                HttpStatus(409)
-            }
-            Self::RequestTooLarge => HttpStatus(413),
-            Self::UpgradeRequired => HttpStatus(426),
-            Self::Unavailable => HttpStatus(503),
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Malformed => "malformed",
-            Self::Unauthenticated => "unauthenticated",
-            Self::AccountMismatch => "account-mismatch",
-            Self::ReplicaForeign => "replica-foreign",
-            Self::ReplicaForked => "replica-forked",
-            Self::Gap => "gap",
-            Self::RequestTooLarge => "request-too-large",
-            Self::UpgradeRequired => "upgrade-required",
-            Self::Unavailable => "unavailable",
-        }
-    }
-
-    // How long its client waits before it sends the request again; of the rest, none is sent again as is.
-    pub fn retry_after(self) -> Option<Duration> {
-        match self {
-            Self::Unavailable => Some(TRANSIENT_RETRY),
-            Self::Malformed
-            | Self::Unauthenticated
-            | Self::AccountMismatch
-            | Self::ReplicaForeign
-            | Self::ReplicaForked
-            | Self::Gap
-            | Self::RequestTooLarge
-            | Self::UpgradeRequired => None,
-        }
-    }
-}
-
 impl From<PushRequestError> for ErrorCode {
     fn from(error: PushRequestError) -> Self {
         match error {
@@ -281,18 +222,6 @@ impl From<PushRequestError> for ErrorCode {
             | PushRequestError::NotIntents
             | PushRequestError::NotAnIntent { .. } => Self::Malformed,
         }
-    }
-}
-
-// The HTTP status an answer carries.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HttpStatus(u16);
-
-impl HttpStatus {
-    pub const OK: Self = Self(200);
-
-    pub fn get(self) -> u16 {
-        self.0
     }
 }
 

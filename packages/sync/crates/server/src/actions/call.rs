@@ -1,3 +1,4 @@
+use sync_core::codes::RefusalCode;
 use sync_core::digest::PayloadDigest;
 use sync_core::id::{AccountId, GestureId, RequestId};
 use sync_core::jcs::ObjectWriter;
@@ -13,7 +14,7 @@ use crate::ports::inverse::Inverses;
 use crate::ports::product::{Commands, Elsewhere, Projection, Rules};
 use crate::ports::runtime::Runtime;
 use crate::ports::store::{Batch, RequestKey, RequestRepository, Store, WriteTransaction};
-use crate::refusal::{Refusal, RefusalCode};
+use crate::refusal::Refusal;
 
 impl<S, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt>
 where

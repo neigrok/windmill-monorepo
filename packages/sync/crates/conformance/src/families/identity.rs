@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use sync_core::codes::RefusalCode;
 use sync_core::id::SeededId;
 use sync_core::json::{Json, Object};
 use sync_core::number::Number;
@@ -7,7 +8,6 @@ use sync_core::record::{Born, LifeState};
 use sync_core::stamp::Stamp;
 use sync_server::admission::identity::{Op, Verdict};
 use sync_server::ports::product::{IdState, Stamped, WriteStamp};
-use sync_server::refusal::RefusalCode;
 
 use crate::corpus::CorpusFile;
 use crate::errors::CorpusError;

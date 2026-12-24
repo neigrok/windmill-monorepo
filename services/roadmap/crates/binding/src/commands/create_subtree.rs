@@ -6,6 +6,7 @@ use domain::branches::Branches;
 use domain::commands::create_subtree::Planting;
 use domain::ids::{ProposedId, StepId, TreeId};
 use domain::roadmap::Roadmap;
+use sync_core::codes::RefusalCode;
 use sync_core::id::{RecordId, ScopeKey};
 use sync_core::json::Json;
 use sync_core::row::Row;
@@ -13,7 +14,7 @@ use sync_server::errors::RuleError;
 use sync_server::ports::product::{
     CommandCall, CommandOutcome, Declared, Discovery, IdState, Locked, OwnScope, WriteEntry,
 };
-use sync_server::refusal::{Refusal, RefusalCode};
+use sync_server::refusal::Refusal;
 
 use crate::codec::{RecordCodec, RoadmapType};
 use crate::errors::WireRefusals;

@@ -137,12 +137,13 @@ mod tests {
     use domain::ids::{Entropy, IdSeed, TreeId};
     use domain::plans::fork::{ForkRead, ForkRequest, SourceHeads};
     use domain::plans::planned::Caller;
+    use sync_core::codes::RefusalCode;
     use sync_core::json::Json;
     use sync_http::allowance::Allowance;
     use sync_server::admission::result::{Admitted, IntentResult};
     use sync_server::errors::CallError;
     use sync_server::ports::call::CallAdmits;
-    use sync_server::refusal::{Refusal, RefusalCode};
+    use sync_server::refusal::Refusal;
     use sync_server::threads::{CallCeiling, EngineThreads};
     use tokio::sync::Semaphore;
 

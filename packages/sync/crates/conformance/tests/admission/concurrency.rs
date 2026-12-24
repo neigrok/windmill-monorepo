@@ -5,6 +5,7 @@ use std::thread;
 use std::time::Duration;
 
 use sync_core::clock::EpochMs;
+use sync_core::codes::RefusalCode;
 use sync_core::id::{AccountId, ReplicaId, ScopeKey, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
@@ -16,7 +17,7 @@ use sync_server::errors::{AdapterReport, CallError, StoreFault, TransientCause};
 use sync_server::ports::product::Origin;
 use sync_server::ports::publisher::Frame;
 use sync_server::ports::runtime::{Compute, Runtime};
-use sync_server::refusal::{Refusal, RefusalCode};
+use sync_server::refusal::Refusal;
 use sync_server::runtimes::TokioRuntime;
 use tokio::runtime::Builder;
 use tokio::task;

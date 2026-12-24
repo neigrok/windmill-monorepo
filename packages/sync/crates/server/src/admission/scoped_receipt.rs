@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use sync_core::codes::RefusalCode;
 use sync_core::id::{RecordKey, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
@@ -12,7 +13,7 @@ use crate::admission::apply::Applied;
 use crate::admission::bounds::Bounds;
 use crate::admission::working::{HeldRow, Working};
 use crate::ports::store::{RowAddress, ScopeHead, Stored};
-use crate::refusal::{Refusal, RefusalCode};
+use crate::refusal::Refusal;
 
 // A `scopedEffects` receipt, origin first; it names the caller's ids, so it goes into the result alone.
 pub struct ScopedReceipt {

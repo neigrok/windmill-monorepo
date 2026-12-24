@@ -17,20 +17,22 @@ use crate::stores::CorpusStore;
 pub enum Standing {
     Claimed(Runner),
     Served(StoreRunner),
-    Client,
+    Pending,
 }
 
 impl Standing {
+    // The roles whose files it may hold: a family that needs no store runs what the core holds, a client's rule included.
     pub fn roles(self) -> Vec<Role> {
         match self {
-            Self::Client => vec![Role::Client],
-            Self::Claimed(_) | Self::Served(_) => Role::server_side().to_vec(),
+            Self::Pending => vec![Role::Client],
+            Self::Served(_) => Role::server_side().to_vec(),
+            Self::Claimed(_) => vec![Role::All, Role::Server, Role::Client],
         }
     }
 }
 
 pub const LEDGER: Ledger = {
-    use Standing::{Claimed, Client, Served};
+    use Standing::{Claimed, Pending, Served};
     use StoreRunner::{Script, Vectors};
     use VectorFamily::{Admit, Death, Hello, Pull, Push, Requests};
 
@@ -53,14 +55,14 @@ pub const LEDGER: Ledger = {
         ("admit/server-stamps.json", Served(Vectors(Admit))),
         ("admit/shape.json", Served(Vectors(Admit))),
         ("admit/text.json", Served(Vectors(Admit))),
-        ("commit/acts.json", Client),
-        ("commit/deltas.json", Client),
-        ("commit/grouping.json", Client),
-        ("commit/guards.json", Client),
-        ("commit/ids.json", Client),
-        ("commit/retire.json", Client),
-        ("commit/supersede.json", Client),
-        ("commit/throws.json", Client),
+        ("commit/acts.json", Pending),
+        ("commit/deltas.json", Pending),
+        ("commit/grouping.json", Pending),
+        ("commit/guards.json", Pending),
+        ("commit/ids.json", Pending),
+        ("commit/retire.json", Pending),
+        ("commit/supersede.json", Pending),
+        ("commit/throws.json", Pending),
         ("constants.json", Claimed(Runner::Constants)),
         ("derive/bounded.json", Claimed(Runner::DeriveIds)),
         ("derive/slug.json", Claimed(Runner::DeriveIds)),
@@ -72,15 +74,15 @@ pub const LEDGER: Ledger = {
             Claimed(Runner::EnvelopeCredentials),
         ),
         ("envelope/versions.json", Claimed(Runner::EnvelopeVersions)),
-        // The server makes the key after a last one alone: `tests/corpus/order_keys.rs` claims those vectors.
-        ("fracindex/between.json", Client),
-        ("fracindex/drop.json", Client),
-        ("hlc/jump.json", Client),
+        // A client's files, claimed here because the core holds the order key and its rule.
+        ("fracindex/between.json", Claimed(Runner::FracindexBetween)),
+        ("fracindex/drop.json", Claimed(Runner::FracindexDrop)),
+        ("hlc/jump.json", Claimed(Runner::HlcJump)),
         ("hlc/observe.json", Claimed(Runner::Hlc)),
-        ("hlc/offset.json", Client),
+        ("hlc/offset.json", Claimed(Runner::HlcOffset)),
         ("hlc/tick.json", Claimed(Runner::Hlc)),
-        ("hold/release.json", Client),
-        ("hold/undo.json", Client),
+        ("hold/release.json", Pending),
+        ("hold/undo.json", Pending),
         ("identity/seeded.json", Claimed(Runner::IdentitySeeded)),
         ("identity/table.json", Claimed(Runner::IdentityTable)),
         ("jcs/values.json", Claimed(Runner::Jcs)),
@@ -90,15 +92,15 @@ pub const LEDGER: Ledger = {
         ("join/lww.json", Claimed(Runner::JoinLww)),
         ("join/ranked.json", Claimed(Runner::JoinRanked)),
         ("join/record.json", Claimed(Runner::JoinRecord)),
-        ("lineage/binding.json", Client),
-        ("lineage/session.json", Client),
-        ("lineage/signin.json", Client),
-        ("lineage/signout-session.json", Client),
-        ("lineage/signout.json", Client),
-        ("lineage/start.json", Client),
+        ("lineage/binding.json", Pending),
+        ("lineage/session.json", Pending),
+        ("lineage/signin.json", Pending),
+        ("lineage/signout-session.json", Pending),
+        ("lineage/signout.json", Pending),
+        ("lineage/start.json", Pending),
         ("live/death.json", Served(Vectors(Death))),
-        ("machine/intent.json", Client),
-        ("machine/replica.json", Client),
+        ("machine/intent.json", Claimed(Runner::MachineIntent)),
+        ("machine/replica.json", Claimed(Runner::MachineReplica)),
         ("machine/scope.json", Claimed(Runner::MachineScope)),
         ("protocol/hello.jsonl", Served(Script)),
         ("protocol/join.jsonl", Served(Script)),
@@ -108,19 +110,19 @@ pub const LEDGER: Ledger = {
         ("protocol/skew.jsonl", Served(Script)),
         ("protocol/whole.jsonl", Served(Script)),
         ("pull/hello.json", Served(Vectors(Hello))),
-        ("pull/pages.json", Client),
+        ("pull/pages.json", Pending),
         ("pull/serve.json", Served(Vectors(Pull))),
         ("push/response-bound.json", Served(Vectors(Push))),
         ("push/serve.json", Served(Vectors(Push))),
-        ("refs/traversal.json", Client),
-        ("refusal/base-unknown.json", Client),
-        ("refusal/fold.json", Client),
-        ("refusal/pull-faults.json", Client),
-        ("refusal/restamp.json", Client),
-        ("refusal/server-wait.json", Client),
-        ("refusal/transport.json", Client),
-        ("refusal/undecodable.json", Client),
-        ("refusal/upgrade.json", Client),
+        ("refs/traversal.json", Pending),
+        ("refusal/base-unknown.json", Pending),
+        ("refusal/fold.json", Pending),
+        ("refusal/pull-faults.json", Pending),
+        ("refusal/restamp.json", Pending),
+        ("refusal/server-wait.json", Pending),
+        ("refusal/transport.json", Pending),
+        ("refusal/undecodable.json", Pending),
+        ("refusal/upgrade.json", Pending),
         ("registry/ids.json", Claimed(Runner::RegistryIds)),
         (
             "registry/references.json",
@@ -133,15 +135,15 @@ pub const LEDGER: Ledger = {
         ("text/merge.json", Claimed(Runner::TextMerge)),
         ("text/script.json", Claimed(Runner::TextScript)),
         ("text/tokens.json", Claimed(Runner::TextTokens)),
-        ("undo/journal.json", Client),
-        ("undo/restore.json", Client),
-        ("view/declared.json", Client),
-        ("view/drawn.json", Client),
-        ("view/stored.json", Client),
-        ("write/map.json", Client),
-        ("write/push-answers.json", Client),
-        ("write/references.json", Client),
-        ("write/scoped-predictions.json", Client),
+        ("undo/journal.json", Pending),
+        ("undo/restore.json", Pending),
+        ("view/declared.json", Pending),
+        ("view/drawn.json", Pending),
+        ("view/stored.json", Pending),
+        ("write/map.json", Pending),
+        ("write/push-answers.json", Pending),
+        ("write/references.json", Pending),
+        ("write/scoped-predictions.json", Pending),
     ])
 };
 
@@ -157,6 +159,23 @@ impl Ledger {
     pub fn standing(&self, path: &CorpusPath) -> Option<Standing> {
         let entry = self.entries.iter().find(|(listed, _)| *listed == path.as_str());
         entry.map(|(_, standing)| *standing)
+    }
+
+    // Each file that still waits for the pull request that claims it, with how many vectors it holds: never a pass.
+    pub fn pending(&self, corpus: &Corpus) -> Result<Vec<(CorpusPath, usize)>, CorpusError> {
+        let mut pending = Vec::new();
+        for &(path, standing) in self.entries {
+            match standing {
+                Standing::Pending => {}
+                Standing::Claimed(_) | Standing::Served(_) => continue,
+            }
+
+            let path = CorpusPath::new(path);
+            let vectors = corpus.read(&path)?.vectors()?.len();
+            pending.push((path, vectors));
+        }
+
+        Ok(pending)
     }
 
     // Every file in its role and every family that needs no store run; one that needs a store is found out.
@@ -295,15 +314,17 @@ mod tests {
         let ledger = Ledger::new(&[
             ("shared/one.json", Standing::Claimed(Runner::Jcs)),
             ("shared/two.json", Standing::Served(StoreRunner::Script)),
-            ("shared/two.json", Standing::Client),
+            ("shared/two.json", Standing::Pending),
             ("shared/gone.json", Standing::Served(StoreRunner::Script)),
             ("devices/one.json", Standing::Served(StoreRunner::Script)),
-            ("served/one.json", Standing::Client),
-            ("loose/one.json", Standing::Client),
+            ("devices/two.json", Standing::Claimed(Runner::FracindexDrop)),
+            ("served/one.json", Standing::Pending),
+            ("loose/one.json", Standing::Pending),
         ]);
 
         let files = [
             "devices/one.json",
+            "devices/two.json",
             "loose/one.json",
             "served/one.json",
             "shared/new.json",

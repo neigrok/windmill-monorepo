@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use sync_core::codes::RefusalCode;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{RecordKey, ScopeKey, ScopePlace, TreeId};
 
@@ -9,7 +10,7 @@ use crate::admission::scopes::KnownScopes;
 use crate::admission::working::Working;
 use crate::ports::inverse::Evidence;
 use crate::ports::product::Declared;
-use crate::refusal::{Refusal, RefusalCode};
+use crate::refusal::Refusal;
 
 // How step 8 reaches a scope declared to it: as a target, or as a tree that is one only where it stands.
 enum Reach {

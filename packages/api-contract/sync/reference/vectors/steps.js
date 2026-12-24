@@ -56,9 +56,15 @@ function assertDistinctLocalIds(deviceJson, what) {
 
 // An input device must be one a client can reach: distinct local ids, no dead confirmed row (a dead row deletes),
 // no confirmed rows without their scope's cursor record, and every digest the sum of its rows. A scope holding a row
-// that does not decode (`lost`, engine.md §2.5) is one no client wrote, and is not checked.
+// that does not decode (`lost`, engine.md §2.5) is one no client wrote, and is not checked. A device that names its
+// active replica names the one §7.12 makes active: the bound replica, or else the anon one.
 export function assertReachable(deviceJson, lost = undecodableScopes(deviceJson)) {
   assertDistinctLocalIds(deviceJson, 'unreachable input');
+  if (deviceJson.active !== undefined) {
+    const inState = (state) => deviceJson.replicas.find((replica) => replica.meta.state === state);
+    const active = (inState('bound') ?? inState('anon'))?.meta.replica;
+    if (deviceJson.active !== active) throw new Error(`unreachable input: the active replica is ${deviceJson.active}, and the replicas' states make it ${active}`);
+  }
   for (const replica of deviceJson.replicas) {
     const where = (scope) => `${replica.meta.replica} ${scope}`;
     const decodes = ([scope]) => !lost.some((each) => each.replica === replica.meta.replica && each.scope === scope);

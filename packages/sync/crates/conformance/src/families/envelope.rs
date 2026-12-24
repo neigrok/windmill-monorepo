@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
+use sync_core::codes::ErrorCode;
 use sync_core::id::AccountId;
 use sync_core::jcs::ObjectWriter;
 use sync_core::json::Json;
@@ -8,7 +9,7 @@ use sync_core::number::Number;
 use sync_memory::clock::MemoryClock;
 use sync_memory::credentials::MemoryCredentials;
 use sync_memory::store::finished;
-use sync_server::envelope::{ErrorCode, Received, SentCredentials};
+use sync_server::envelope::{Received, SentCredentials};
 use sync_server::ports::principal::{Principal, Session, SessionId};
 
 use crate::corpus::{CorpusFile, Vector};

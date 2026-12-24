@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use axum::http::{HeaderName, HeaderValue};
 use sync_core::clock::EpochMs;
+use sync_core::codes::ErrorCode;
 use sync_core::id::AccountId;
 use sync_core::jcs::{Canonical, ObjectWriter};
 use sync_core::json::Json;
@@ -31,7 +32,7 @@ use sync_probe::binding::ProbeBinding;
 use sync_probe::memory::MemoryProbeTables;
 use sync_server::actions::open_live::{OpenLive, Upgrade};
 use sync_server::client::ClientAddress;
-use sync_server::envelope::{Answer, Envelope, ErrorCode, Received, SentCredentials};
+use sync_server::envelope::{Answer, Envelope, Received, SentCredentials};
 use sync_server::errors::{
     ActionFault, AdapterReport, CredentialsFault, StoreFault, TransientCause,
 };

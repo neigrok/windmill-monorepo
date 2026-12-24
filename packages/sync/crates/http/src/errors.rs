@@ -2,8 +2,8 @@ use std::error::Error;
 use std::fmt;
 
 use axum::http::StatusCode;
+use sync_core::codes::ErrorCode;
 use sync_core::limits::ByteCount;
-use sync_server::envelope::ErrorCode;
 use sync_server::errors::{ActionFault, CredentialsFault, EngineRefusal, Panic};
 
 use crate::line::Operation;

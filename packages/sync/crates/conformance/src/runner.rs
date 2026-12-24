@@ -22,6 +22,8 @@ pub enum Runner {
     StampCodec,
     StampOrder,
     Hlc,
+    HlcOffset,
+    HlcJump,
     DeriveIds,
     RegistryRefusals,
     RegistryIds,
@@ -41,9 +43,13 @@ pub enum Runner {
     TextMerge,
     IdentityTable,
     MachineScope,
+    MachineIntent,
+    MachineReplica,
     EnvelopeCredentials,
     EnvelopeBodies,
     EnvelopeVersions,
+    FracindexBetween,
+    FracindexDrop,
 }
 
 impl Runner {
@@ -54,6 +60,8 @@ impl Runner {
             Self::StampCodec => families::stamp::codec(file)?,
             Self::StampOrder => families::stamp::order(file)?,
             Self::Hlc => families::hlc::operations(file)?,
+            Self::HlcOffset => families::hlc::offsets(file)?,
+            Self::HlcJump => families::hlc::jumps(file)?,
             Self::DeriveIds => families::derive::ids(file)?,
             Self::RegistryRefusals => families::registry::refusals(file)?,
             Self::RegistryIds => families::registry::ids(file)?,
@@ -73,9 +81,13 @@ impl Runner {
             Self::TextMerge => families::text::merges(file)?,
             Self::IdentityTable => families::identity::table(file)?,
             Self::MachineScope => families::machine::scope_moves(file)?,
+            Self::MachineIntent => families::machine::intent_moves(file)?,
+            Self::MachineReplica => families::machine::replica_moves(file)?,
             Self::EnvelopeCredentials => families::envelope::credentials(file)?,
             Self::EnvelopeBodies => families::envelope::bodies(file)?,
             Self::EnvelopeVersions => families::envelope::versions(file)?,
+            Self::FracindexBetween => families::fracindex::between(file)?,
+            Self::FracindexDrop => families::fracindex::drops(file)?,
         };
 
         let answers = answers.into_iter().map(|(entry, json)| Answer::new(entry, json));

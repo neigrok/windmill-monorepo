@@ -4,7 +4,8 @@ The server half of the sync engine as a Rust library. Its design is
 [sync-server.md](../../docs/foundation/sync-server.md), its behaviour is
 [engine.md](../../docs/foundation/engine.md), and the golden corpus
 ([`packages/api-contract/sync/corpus`](../api-contract/sync/corpus/README.md)) is its proof. Each product's
-service links it (`services/roadmap`, `services/gym`).
+service links it (`services/roadmap`, `services/gym`). The client half grows beside it in `sync_replica`, whose
+design is [sync-client.md](../../docs/foundation/sync-client.md); no service links that crate.
 
 ## What exists
 
@@ -17,10 +18,18 @@ service links it (`services/roadmap`, `services/gym`).
     (`Object::compare_keys`), so encoding never sorts.
   - `number`: a finite `Number` that is never negative zero, its ECMAScript text through `ryu-js`, and
     the safe-integer check. A literal's errors (`LiteralError`) and a value's (`NumberError`) are
-    apart.
-  - `order_key`: `OrderKey`, a list's base-62 key (D-25), and `OrderKey::after`, the one that follows the last. A product
-    calls it to put a new record last; the server never inserts between two, so it has no `between`. The corpus file is a
-    client's, and `tests/corpus/order_keys.rs` claims its vectors whose upper end is open.
+    apart. `Number::count` and `Number::integer` hold a whole number that needs no check.
+  - `order_key`: `OrderKey`, a list's base-62 key (D-25), and the keys a list makes: `OrderKey::after`, the one that
+    follows the last, which a product calls to put a new record last; `OrderKey::before`, the one that precedes the first;
+    `OrderKey::between`, with either end open; and `OrderKey::dropped`, D-25's drop position over a list's members as
+    `stored` and as `drawn` hold them, each its own type (`StoredList`, `DrawnList`, of `ListMember`s) so that no
+    caller hands one for the other. The server never inserts between two; the last three are a client's, held here
+    because the key is. The corpus files are a client's too, and the ledger claims both whole (`fracindex`). Below the
+    smallest integer, which is no key, `before` answers a fraction of it. `OrderKey::placed` is the place a value of
+    an order field takes, which a record's lattices and a client's queued delta both ask.
+  - `codes`: engine.md §9.6's closed lists. `ErrorCode` with the `HttpStatus` it is answered with and the wait it names,
+    and `RefusalCode` with a `ProductCode`, checked against the registry's product codes (`ProductCodeError`). The server
+    writes them and a client matches on them, so a new code breaks both builds.
   - `jcs`: `Canonical`, the RFC 8785 text of a value, written into one caller-owned `String`. Only
     `Canonical::new`, `Canonical::parse`, `Canonical::proven`, which takes a stored text with the
     `RowHash` kept for it, and a top-level `ObjectWriter`'s `finish` make one. The writer
@@ -113,7 +122,8 @@ service links it (`services/roadmap`, `services/gym`).
     version the row held then. `SlotVersion::held` lists a record's versions, the fields its
     declaration no longer names included, and `changed` is what one write moved.
   - `delta`: D-12's `Delta`, a partial record of one declaration read through the same `Lattices`
-    reader, with a text field's `TextWrite {text, base}`. A delta names only declared fields.
+    reader, with a text field's `TextWrite {text, base}`. A delta names only declared fields. `Lattices::places` is
+    the place a record takes in each list of its type, an order field with the key it holds.
   - `row`: §9.1's `Row`, a record in its place (`id`, `seq`, `rc`, `ru`). `Row::decode` is the one
     place a registry meets a row, to find its declaration by `t`. Its `PageForm` is what a page
     carries, `Full` for an alive row and `Thin` for a dead one, and only a `Full` form has a hash.
@@ -357,7 +367,7 @@ service links it (`services/roadmap`, `services/gym`).
     `Received::envelope` checks the version (`check_version`: a safe JSON integer, at or above
     `minSchema`), then resolves `SentCredentials` (one `Bearer` b64token and one `wm_session` cookie,
     a value that is not UTF-8 resolving to no one) through the `Credentials` port, and answers an
-    `Envelope`, served or refused with an `ErrorCode`. `Answer` is an `HttpStatus` and a body written
+    `Envelope`, served or refused with the core's `ErrorCode`. `Answer` is an `HttpStatus` and a body written
     once in jcs order.
   - `access`: the one access rule. `Reader`, for any principal, anonymous included, and the `Access` it
     answers: readable, `gone` to a dead tree's owner, or `not-found`. A pull answers an `Access` as a
@@ -446,10 +456,11 @@ service links it (`services/roadmap`, `services/gym`).
     the texts an admission archived, the `RevisionPrune` its batch carries; `WeighedRevision` is a kept text as a
     budget weighs it, whose order is the one order, newest first; and `BudgetPrune::find_past` says what goes,
     which the memory store runs and PostgreSQL's statement answers as.
-  - `refusal`: `Refusal` and its `RefusalCode`, the closed list and a `ProductCode` checked against
-    the registry's product codes. `errors`: `StoreFault` (transient or fault, each class of §6.6 with
+  - `refusal`: `Refusal`, an intent's answer when a rule stops it: a `RefusalCode` of the core's closed list and its
+    detail. The codes are the core's (`sync_core::codes`) and have that one path: the server gives none of them
+    again. `errors`: `StoreFault` (transient or fault, each class of §6.6 with
     the adapter's `AdapterReport`), `Panic` (a caught panic, told as one and never by its message, and
-    `Panic::catch`, the one place that catches one), `PositionError`, `BindingError`, `ProductCodeError`,
+    `Panic::catch`, the one place that catches one), `PositionError`, `BindingError`,
     `CredentialsFault`, `SessionReplicaFault`, `RuleError`, the pull's `PullRequestError`, the push's
     `PushRequestError`, the live socket's `ClientFrameError`, `ResetCause` and
     `ActionFault` (a store or the sessions failing an endpoint, which its door answers `503`), and why
@@ -616,6 +627,43 @@ service links it (`services/roadmap`, `services/gym`).
     records and their overlays break of each other. `errors` holds `ImportRule`, a variant per check. None
     of them reads the store. `import_store` is the action: it claims the store, renews the epoch and writes what
     the checks let through, a slice at a time, in the caller's transaction.
+- **`sync_replica`** is the client half ([sync-client.md](../../docs/foundation/sync-client.md)), so far at rest:
+  what a device keeps (engine.md §2.5) and the port it keeps it through. It depends on `sync_core` alone.
+  - `store`: the port's own words. `key` holds `Handle`, the store's name for a replica, `Table`, named as the law
+    names its records, `Key` and its `KeyPart`s, `RowSet`, one generation of a scope's confirmed rows, `SearchKey`,
+    every way a body is looked for besides its key, and `Range`. `body` holds `Body`, a key with its canonical
+    text, and `Members`, which reads one strictly: a member its type does not name makes it a body that does not
+    decode (engine.md §2.5). `Members::open` passes such a member over, for what engine.md §7.8's Downgrades let a
+    newer build add to: a projection here, as `clock` reads a clock reading and an offset sample; the member is
+    not kept, so it goes when its record is next put. `selection` holds `Selection`: keys, a range of keys or a range
+    of search keys, walked in a `Direction` up to a limit. `slice` holds what one transaction loaded (`Slice` of
+    `Answered`, with each body it found by its key) and `SliceReader`, which tells a body from a key known absent
+    from one not loaded, and keeps every selection a run lacked so that one load brings them all. An answer that
+    stopped at its limit says nothing past its last body, and one with a limit of nothing says nothing. `batch`
+    holds `Stored`, every record a store holds of an entity as it now is, and `Batch`, a decision's writes in the
+    order they were made, each key put once where its last put stands: a put after a delete of its range stands
+    after it. A batch has one way out, `into_writes`, which takes the slice the decision read and leaves out a put
+    of a body the slice holds under the same key, unless a delete before it may take the record
+    (`Selection::may_find`). So no entity says that it need not be put, and a batch over no slice writes everything,
+    which is how a store keyed for another registry is put again (sync-client.md §6.1).
+  - `model`: one file per record of engine.md §2.5, each with one codec, its getters and `impl Stored`:
+    `device_meta`, `replica_meta` (with the replica machine of §8.2, matched over every event and state), `confirmed_row` (a row of
+    a type the registry does not declare is kept and hashed as it came, shown by no view and found by no place),
+    `cursor_rec` (with `Tally`, a row set's digest and capped counts, which one method moves), `scope_records`
+    (`SpentId`, `KnownScope`), `outbox_entry` (two bodies, its standing and its writing, both given to a batch
+    always, and the intent machine of §8.1), `intent` (`Intent`, `RecordDelta`, `Guard`, `Cmd`, `ScopedPrediction`:
+    each is read by the wire's shape and kept as it came, so a type, a field, a rank or a command that another
+    registry wrote is pushed as it was committed (engine.md §7.6), and each knows the records it names or refers to
+    as far as the registry declares them), `notice` and `device_row`. `device` holds
+    `Device`, a whole local database in the corpus's canonical form: it is read from that form, seeds a store through
+    one batch and is read back from the bodies alone. The proof and a host's suite use it; no person's path does.
+    This `Intent` is not `sync_server`'s: the server's is one admission's input, checked and never stored, and the
+    replica's is what a gesture wrote, kept under a local id until its answer as the bytes it was read from.
+  - `clock`: the server offset's samples and a clock reading's jump (engine.md §10.4).
+  - `errors`: `KeyError`, `BodyError` with its `BodyFault`, and `DeviceError`.
+
+  The Undo tables (`ReversibleAct`, `InverseRequest`, `CancellationReceipt`) and a body its type does not read are
+  the next step's, the rest of the tables; until then a test holds how many devices of the corpora wait for them.
 - **`sync_probe`** (test-only) binds the probe product: its registry, its `ProbeCommand`s, and its
   storage trait `ProbeTables` (`receipts`, `copies`, `branches`, `findings`) in `tables`, which `memory`
   implements for the memory store's `MemoryProductStorage` over `MemoryProbeTables`, the probe's part of the
@@ -633,8 +681,10 @@ service links it (`services/roadmap`, `services/gym`).
   `Send`.
 - **`sync_conformance`** (test-only) holds the corpus ledger and its runners. The ledger gives every
   corpus file one standing (sync-server.md §12.1):
-  - claimed by a runner of this crate;
-  - client, for a client-role file;
+  - claimed by a runner of this crate, whatever the file's role: `fracindex/` is a client's, and the core holds its
+    rule;
+  - pending, for a client-role file no runner of this crate runs yet: `Ledger::pending` lists them with their
+    vectors, and a test holds the figure, so a claim changes it in the same change (sync-client.md §9.1);
   - product, for a product's server rules, which that product's own server runs, never the library
     (S-2).
 
@@ -646,6 +696,16 @@ service links it (`services/roadmap`, `services/gym`).
   one. `ledger` holds the standings, reconciles them with the files and roles, and serves over a store
   every file that holds server states. `findings` holds `Finding`, `families` holds one runner per claimed
   family, and `errors` holds `CorpusError`.
+
+  `replica` holds the proof's side of the client half: `memory_store`'s `MemoryStore` is the store port in memory,
+  which orders a range of search keys by search key and then key, answers a record once and applies a batch's writes
+  in their order; `MemoryStore::slice` is everything it holds as one transaction would load it. The `replica` tests
+  need no database: every device of the three corpora is seeded through its entities, read back from its bodies and
+  compared with the corpus's form, every body is put again as the same bytes under the same search keys, a device
+  read and put again writes nothing, and each question of sync-client.md §6.1 is asked through the keys and by a
+  walk of the raw device, which for the queue is the law's walk of an entry's deltas, predictions and bound targets.
+  `refs/traversal.json` holds the types and ids an entry is keyed under; it stays pending until step 4 claims it with
+  its scopes.
 
   `scratch_database` holds `ScratchDatabase`, an empty database beside the one a variable names, for one test or
   one scenario: `lend` drops it once the test has passed or panicked. The library's are `sync_pg_test_*` beside
@@ -765,13 +825,14 @@ service links it (`services/roadmap`, `services/gym`).
 
 | Crate | State |
 |---|---|
-| `sync_core` | built: `json`, `number`, `order_key`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
+| `sync_core` | built: `json`, `number`, `order_key`, `codes`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
 | `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `hello`, `live`, `retention`, `erasure`, `fence`, `threads`, `revisions`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`, `erase_account`, `put_account`, `fence_account`, `release_fence`), `refusal`, `errors` |
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `account_fences`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
+| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `batch`), `model` (the records of engine.md §2.5 but the Undo tables, `intent`, `device`), `clock`, `errors`. No decision yet |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
-| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine` and `envelope` runners, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
+| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore`, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 
 ## Dependency rule
 

@@ -3,13 +3,14 @@ use std::ops::ControlFlow;
 use std::time::Duration;
 
 use sync_core::clock::EpochMs;
+use sync_core::codes::{ErrorCode, RefusalCode};
 use sync_core::id::{AccountId, ReplicaId};
 use sync_core::limits::{ByteCount, PUSH_MAX_BYTES, PUSH_MAX_INTENTS, PUSH_WORK};
 use sync_core::seq::IntentNumber;
 
 use crate::admission::widest_answer::NumberedResult;
 use crate::engine::Engine;
-use crate::envelope::{Answer, ErrorCode, Received};
+use crate::envelope::{Answer, Received};
 use crate::errors::{ActionFault, AdmitError, OpenError, Panic, StoreFault};
 use crate::ports::inverse::Inverses;
 use crate::ports::principal::{Credentials, Session, SessionReplicas};
@@ -20,7 +21,7 @@ use crate::ports::store::{
     Store, WriteTransaction,
 };
 use crate::push::{PushAnswer, PushIntent, PushRequest, Retry};
-use crate::refusal::{Refusal, RefusalCode};
+use crate::refusal::Refusal;
 
 // The bounds on a push, each its constant unless a corpus vector shrinks it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

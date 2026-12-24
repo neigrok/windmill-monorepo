@@ -885,30 +885,6 @@ impl fmt::Display for BindingError {
 
 impl Error for BindingError {}
 
-// A refusal code no product of the registry declares.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProductCodeError {
-    code: Box<str>,
-}
-
-impl ProductCodeError {
-    pub fn new(code: &str) -> Self {
-        Self { code: code.into() }
-    }
-}
-
-impl fmt::Display for ProductCodeError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "{:?} is no refusal code a product of the registry declares",
-            self.code
-        )
-    }
-}
-
-impl Error for ProductCodeError {}
-
 // Why a product's rule or command stopped: its refusal, or a read of the store that failed.
 #[derive(Debug, PartialEq)]
 pub enum RuleError {
@@ -1216,6 +1192,7 @@ impl Error for FenceError {}
 mod tests {
     use std::panic::panic_any;
 
+    use sync_core::codes::RefusalCode;
     use sync_core::cursor::{Cursor, CursorKey};
     use sync_core::declarations::registry::Registry;
     use sync_core::json::Json;
@@ -1225,7 +1202,6 @@ mod tests {
     use crate::live::frame::ClientFrame;
     use crate::pages::{PullRequest, Resume};
     use crate::push::PushRequest;
-    use crate::refusal::RefusalCode;
 
     #[test]
     fn a_call_names_the_fault_that_stopped_it_apart_from_the_one_that_kept_it_unrecorded() {
