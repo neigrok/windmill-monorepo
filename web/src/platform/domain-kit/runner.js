@@ -3,10 +3,9 @@
 // an action as one engine commit, opens and saves drafts, and binds the browser engine through
 // `EngineReplica`. The commit body stays synchronous; only the transaction's completion is awaited.
 
-import { mintId } from '../../../../packages/api-contract/sync/reference/core/derive.js';
-import { recordKey } from '../../../../packages/api-contract/sync/reference/core/rows.js';
 import { ActReader, ActIDSource, ActPrediction, ActDecision, scopedAct } from './acts.js';
 import { IDSource, Outcome, decision, firstGone, refusalSubject } from './actions.js';
+import { recordKey } from './core/records.js';
 import { Draft, SaveDraft, SaveResult } from './drafts.js';
 import { DecodeError, Id } from './entities.js';
 import { PlanError } from './plans.js';
@@ -114,7 +113,7 @@ function takenIn(drawn, type) {
 export class ActionRunner {
   /**
    * @param {Replica} replica
-   * @param {import('../../../../packages/api-contract/sync/reference/core/registry.js').Registry} registry
+   * @param {import('./core/registry.js').Registry} registry
    * @param {import('./time.js').Zone} zone
    */
   constructor(replica, registry, zone) {
@@ -670,11 +669,7 @@ export class EngineReplica {
    * @returns {RecordID}
    */
   mintId(type, taken) {
-    const definition = this.engine.registry.type(type);
-    precondition(definition?.mint !== undefined, `${type} mints no ids`);
-    let id = mintId(definition, this.engine.draw);
-    while (taken.has(id)) id = mintId(definition, this.engine.draw);
-    return id;
+    return this.engine.recordId(type, taken);
   }
 
   opaqueID() {

@@ -1,3 +1,4 @@
+import { Registry } from '../../../../packages/api-contract/sync/reference/core/registry.js';
 import { BrowserSyncEngine } from './engine.js';
 
 // A session's snapshot before its owner opens it: no engine, and no account the shell has settled. `signedIn` stays null
@@ -5,10 +6,10 @@ import { BrowserSyncEngine } from './engine.js';
 // account it settled, null while there is none.
 export const UNOPENED_SESSION = Object.freeze({ engine: null, ready: false, signedIn: null, account: null, online: true, error: false });
 
-// One `product`'s replica on the device, over the rails the product declares: its `registry`, the `storeName`
-// of its store, the `base` it syncs under, and the `pushedReplicaKey` under which `/v1/me` names the replica the account's
-// session last pushed for there. Its owner, the shell's auth provider, opens it with what it supplies: how a session ends,
-// and the product's preparation before networking starts.
+// One `product`'s replica on the device, over the rails the product declares: its `registry`, of whose document the engine
+// gets one of its own, the `storeName` of its store, the `base` it syncs under, and the `pushedReplicaKey` under which
+// `/v1/me` names the replica the account's session last pushed for there. Its owner, the shell's auth provider, opens it
+// with what it supplies: how a session ends, and the product's preparation before networking starts.
 export class SyncSession {
   constructor({ product, registry, storeName, base, pushedReplicaKey }) {
     Object.assign(this, { product, registry, storeName, base, pushedReplicaKey });
@@ -36,7 +37,8 @@ export class SyncSession {
   open(options) {
     if (this.opening) return this.opening;
     this.opening = (async () => {
-      const engine = await BrowserSyncEngine.open({ ...options, registry: this.registry, storeName: this.storeName, base: this.base });
+      const engine = await BrowserSyncEngine.open({ ...options, registry: new Registry(this.registry.document),
+        storeName: this.storeName, base: this.base });
       this.engine = engine;
       // A page in the back/forward cache stays ready: its rooms keep the replica and its observations as they stand, and
       // the engine holds their writes until it is restored. Only a restore that fails takes the rooms down.

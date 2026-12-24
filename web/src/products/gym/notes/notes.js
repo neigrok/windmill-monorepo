@@ -1,6 +1,6 @@
 import { failureReason } from '../errors.js';
 import { t } from '../i18n/entry/index.js';
-import { lengthIn } from '../../../../../packages/api-contract/sync/reference/core/values.js';
+import { lengthIn } from '../../../platform/domain-kit/values.js';
 import { NoteRules } from '../domain/notes.js';
 
 // The counters are chrome a short note does not need: each is drawn from the last fifth of its

@@ -2,12 +2,12 @@
 // §6.3 the rule book: a product's LOCAL and SERVER-DECIDED rules and its entities' facts, pinned byte
 // for byte across the kits by `packages/api-contract/<product>/domain/rules.json`.
 
-import { compareText } from './entities.js';
+import { compareText } from './core/jcs.js';
 
 /** @typedef {import('./values.js').Json} Json */
 /** @typedef {import('./values.js').ValueSpec} ValueSpec */
 /** @typedef {import('./entities.js').EntityType<any>} AnyEntityType */
-/** @typedef {import('../../../../packages/api-contract/sync/reference/core/registry.js').Registry} Registry */
+/** @typedef {import('./core/registry.js').Registry} Registry */
 
 export class Rule {
   /**
@@ -110,7 +110,7 @@ export class RuleBook {
     if (!definition) return [];
     /** @type {[boolean, string, string[]][]} */
     const standard = [
-      [definition.life === true, 'gone', ['unknown-record', 'record-dead']],
+      [definition.life, 'gone', ['unknown-record', 'record-dead']],
       [definition.identity === 'minted', 'taken', ['id-taken', 'id-spent']],
       [entity.savesGuarded === true, 'stale', ['stale']],
       [definition.cap !== undefined, 'cap', ['cap']],

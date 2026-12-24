@@ -10,6 +10,7 @@ import { push } from '../../../../packages/api-contract/sync/reference/server/pu
 import { Id } from '../../../src/platform/domain-kit/entities.js';
 import { Instant } from '../../../src/platform/domain-kit/time.js';
 import { registry } from '../../../src/products/gym/registry.js';
+import { gym as engineRegistry } from '../../platform/sync/registries.js';
 import { Catalogue, Exercise, RenameExercise } from '../../../src/products/gym/domain/catalogue.js';
 import { ChangePreferences, Preferences } from '../../../src/products/gym/domain/preferences.js';
 import { SeedExercises } from '../../../src/products/gym/domain/seedExercises.js';
@@ -40,6 +41,7 @@ import { Exercise } from '/src/products/gym/domain/catalogue.js';
 import { Routine } from '/src/products/gym/domain/routines.js';
 import { Session, TrainingSet, TrainingSetValue } from '/src/products/gym/domain/training.js';
 import { AppendSet, FinishSession, StartSession } from '/src/products/gym/domain/trainingActions.js';
+import { registry } from '/src/products/gym/registry.js';
 import { deviceReplicas } from '/src/shell/replicas.js';
 import '/src/styles/global.css';
 
@@ -63,7 +65,7 @@ window.saved = () => gymReplica.engine.readDeviceRows('gym')['rack:adoption'] ??
 // when \`finishedAt\` is given.
 window.logWorkout = async ({ id, routineId = null, startedAt, sets, finishedAt = null }) => {
   const engine = gymReplica.engine;
-  const runner = new ActionRunner(new EngineReplica(engine), engine.registry, deviceZone);
+  const runner = new ActionRunner(new EngineReplica(engine), registry, deviceZone);
   const session = new Id(id, Session);
   const started = await runner.run(StartSession({ id: session, routineId: routineId === null ? null : new Id(routineId, Routine), startedAt: new Instant(startedAt) }));
   if (started.kind !== 'committed') throw new Error('the start was ' + started.kind);
@@ -150,11 +152,11 @@ async function visit(t, phone, { signedIn, hash = '#/gym/routines', width = 1440
     const account = seat.signedIn ? 'A' : null;
     if (path === '/v1/me') return account ? json(200, { user: { id: 'A', name: 'Ann' }, session: 's1' }) : json(401, { error: 'sign in' });
     if (path === '/gym/v1/sync/hello') {
-      const answer = hello({ state: phone.world.server, registry, account, serverTime: Date.now() });
+      const answer = hello({ state: phone.world.server, registry: engineRegistry, account, serverTime: Date.now() });
       return json(answer.status, answer.body);
     }
     if (path === '/gym/v1/sync/push' || path === '/gym/v1/sync/pull') {
-      const out = (path.endsWith('push') ? push : pull)({ state: phone.world.server, registry, product: phone.world.product, account,
+      const out = (path.endsWith('push') ? push : pull)({ state: phone.world.server, registry: engineRegistry, product: phone.world.product, account,
         request: request.postDataJSON(), serverNow: Date.now() });
       phone.world.server = out.state;
       return json(out.response.status, out.response.body);

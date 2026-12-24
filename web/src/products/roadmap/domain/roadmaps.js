@@ -1,13 +1,14 @@
 // @ts-check
 
 import { ActDecision, ActPlan, ScopedPlan } from '../../../platform/domain-kit/acts.js';
-import { DecodeError, EntityType, Fields, Id, compareText } from '../../../platform/domain-kit/entities.js';
+import { compareText } from '../../../platform/domain-kit/core/jcs.js';
+import { recordKey } from '../../../platform/domain-kit/core/records.js';
+import { Stamp } from '../../../platform/domain-kit/core/stamp.js';
+import { DecodeError, EntityType, Fields, Id } from '../../../platform/domain-kit/entities.js';
 import { Plan, Prediction, UndoRecipe, UndoTarget } from '../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../platform/domain-kit/refusals.js';
 import { Check, Valid } from '../../../platform/domain-kit/validation.js';
 import { Path, Violation } from '../../../platform/domain-kit/values.js';
-import { recordKey } from '../../../../../packages/api-contract/sync/reference/core/rows.js';
-import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
 import { RoadmapKind, RoadmapKindValue } from './kinds.js';
 import { HeldRecord, Restore, RoadmapChecks, RoadmapLimits, RoadmapRefusals, RoadmapScopes, RoadmapSpecs, gone, restoring, writeIn } from './roadmapRules.js';
 import { RoadmapStep, StepsImport, readNote, readTree } from './steps.js';

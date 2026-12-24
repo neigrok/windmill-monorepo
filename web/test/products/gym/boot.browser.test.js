@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { hello } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { registry } from '../../../src/products/gym/registry.js';
+import { gym as registry } from '../../platform/sync/registries.js';
 import { beacon, withBrowserErrors } from '../roadmap/browserFixture.js';
 import { catalogImports } from '../../../scripts/catalogs.js';
 

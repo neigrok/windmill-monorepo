@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { journalRoutes } from '../../../src/products/journal/routes.js';
-import { registry } from '../../../src/products/journal/registry.js';
+import { journal as registry } from '../../platform/sync/registries.js';
 
 test('journal registers its one settings section, lazily, with its rail mark, its export and the browser\'s own copy', () => {
   const { section, icon, exports, signedOut } = journalRoutes.settingsSections;

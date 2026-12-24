@@ -1,11 +1,12 @@
 // @ts-check
 
 import { ActDecision, ActPlan, ScopedPlan } from '../../../platform/domain-kit/acts.js';
-import { EntityType, Fields, Id, compareText } from '../../../platform/domain-kit/entities.js';
+import { between, compareMembers, dropKey, isOrderKey } from '../../../platform/domain-kit/core/fracindex.js';
+import { compareText } from '../../../platform/domain-kit/core/jcs.js';
+import { EntityType, Fields, Id } from '../../../platform/domain-kit/entities.js';
 import { Plan, Prediction, UndoRecipe, UndoTarget } from '../../../platform/domain-kit/plans.js';
 import { Check, Valid } from '../../../platform/domain-kit/validation.js';
 import { Path, Violation } from '../../../platform/domain-kit/values.js';
-import { between, dropKey, isOrderKey } from '../../../../../packages/api-contract/sync/reference/core/fracindex.js';
 import { GENESIS_KINDS, HeldRecord, Restore, RoadmapChecks, RoadmapRefusals, RoadmapScopes, RoadmapSpecs, UNSET, full, gone, restoring, writeIn } from './roadmapRules.js';
 import { RoadmapStep } from './steps.js';
 
@@ -215,10 +216,10 @@ export class MoveKind {
     const kind = held.value;
     const members = present.filter((other) => String(other.id.record) !== this.kind && other.ord !== null && isOrderKey(other.ord))
       .map((other) => ({ id: String(other.id.record), key: /** @type {string} */ (other.ord) }))
-      .sort((a, b) => compareText(a.key, b.key) || compareText(a.id, b.id));
+      .sort(compareMembers);
     if (this.below !== null && !members.some((member) => member.id === this.below)) return gone(RoadmapKind.type, this.below);
-    const own = kind.ord !== null && isOrderKey(kind.ord) ? kind.ord : null;
-    const above = own === null ? undefined : members.filter((member) => member.key < own || (member.key === own && compareText(member.id, this.kind) < 0)).at(-1)?.id ?? null;
+    const own = kind.ord !== null && isOrderKey(kind.ord) ? { id: this.kind, key: kind.ord } : null;
+    const above = own === null ? undefined : members.filter((member) => compareMembers(member, own) < 0).at(-1)?.id ?? null;
     if (above === this.below) return ActDecision.unchanged(null);
     const ord = dropKey({ stored: members, drawn: members, moved: this.kind, above: this.below });
     return revived(this.tree, held, new Valid(kind.with({ ord }), moment, ['ord']));

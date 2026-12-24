@@ -8,7 +8,7 @@ import { BrowserSyncEngine, PushAnswer } from '../../../src/platform/sync/engine
 import { steadyTiming } from '../../../../packages/api-contract/sync/reference/core/clock.js';
 import { nextPush, onPushResponse } from '../../../../packages/api-contract/sync/reference/client/sender.js';
 import { onPullResponse, pullRequest } from '../../../../packages/api-contract/sync/reference/client/puller.js';
-import { registry } from '../../../src/products/gym/registry.js';
+import { gym as registry } from '../../platform/sync/registries.js';
 import { GymRefusal, isStoreFailure } from '../../../src/products/gym/errors.js';
 import * as gymRuntime from '../../../src/products/gym/gymRuntime.js';
 import { gymRoutes } from '../../../src/products/gym/routes.js';

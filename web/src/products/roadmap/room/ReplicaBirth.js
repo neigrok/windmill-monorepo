@@ -4,11 +4,12 @@
 // which the engine sends. A plan's legend of its own takes the genesis kinds' place, and the steps it brings done are
 // then marked, its owner's marks. Nothing here asks the server, and the engine keeps no Undo of a birth.
 
+import { jcs } from '../../../platform/domain-kit/core/jcs.js';
 import { ActionRunner, EngineReplica } from '../../../platform/domain-kit/runner.js';
-import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { Complete } from '../domain/progress.js';
 import { CreateRoadmap } from '../domain/roadmaps.js';
 import { GENESIS_KINDS } from '../domain/roadmapRules.js';
+import { registry } from '../registry.js';
 import { reportRoadmapFailure, reportUnexpectedFailure } from '../reportFailure.js';
 import { DEVICE_ZONE, standingEngine } from './ReplicaReading.js';
 import { importedStep } from './ReplicaSession.js';
@@ -57,7 +58,7 @@ export class ReplicaBirth {
     const { engine, unshown } = await standingEngine(this.session, new AbortController().signal, this.timers);
     if (!engine) throw new BirthFailure(unshown);
     const local = engine.getSnapshot().state !== 'bound';
-    const runner = new ActionRunner(new EngineReplica(engine), engine.registry, DEVICE_ZONE);
+    const runner = new ActionRunner(new EngineReplica(engine), registry, DEVICE_ZONE);
     const created = await runner.runAct(ReplicaBirth.creation(plan));
     if (created.kind !== 'committed') throw new BirthFailure('refused');
     const { tree } = created.result;

@@ -2,9 +2,9 @@ import prompt from '../../../../../packages/api-contract/roadmap/coach/prompt.md
 import firstContent from '../../../../../packages/api-contract/roadmap/coach/first-content.json' with { type: 'json' };
 import refusals from '../../../../../packages/api-contract/roadmap/coach/refusals.json' with { type: 'json' };
 import catalogFile from '../../../../../packages/api-contract/roadmap/catalog.json' with { type: 'json' };
-import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { lengthIn } from '../../../../../packages/api-contract/sync/reference/core/values.js';
 import { Catalog } from '../../../platform/domain-kit/abilities.js';
+import { jcs } from '../../../platform/domain-kit/core/jcs.js';
+import { lengthIn } from '../../../platform/domain-kit/values.js';
 import { CoachTurnBounds } from '../domain/conversation.js';
 
 // The words Coach's model reads in a turn: the contract's own files (packages/api-contract/roadmap/coach/README.md),

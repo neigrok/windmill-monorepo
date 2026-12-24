@@ -1,6 +1,7 @@
 // A browser of one account in Node: the web's sync engine and one product's domain over a store of its own, signed in with a
 // session's token. It asks the product's service itself: `service` is the address its routes stand under. `product` is what
-// the product's own code says of it: its `registry`, the `scope` its account's records stand in, and its `refusals`.
+// the product's own code says of it: its `registry`, the `scope` its account's records stand in, and its `refusals`. The
+// engine gets a registry of its own over the same document, as the site's session gives it.
 
 import { createRequire } from 'node:module';
 import { randomInt } from 'node:crypto';
@@ -10,6 +11,7 @@ import { HttpTransport } from '../../web/src/platform/sync/transport.js';
 import { ActionRunner, EngineReplica } from '../../web/src/platform/domain-kit/runner.js';
 import { FixedZone } from '../../web/src/platform/domain-kit/time.js';
 import { ActDecision } from '../../web/src/platform/domain-kit/acts.js';
+import { Registry } from '../../packages/api-contract/sync/reference/core/registry.js';
 import { FakeLocks, FakeTimers } from '../../web/test/platform/sync/fakes.js';
 import { signIn } from '../../web/test/platform/sync/signIn.js';
 
@@ -28,7 +30,7 @@ export class ProductBrowser {
       fetch: (url, options) => fetch(url, { ...options, signal: AbortSignal.timeout(10_000),
         headers: { ...options.headers, Authorization: `Bearer ${token}` } }) });
     const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange,
-      storeName: new StoreName('browser'), registry, transport, timers,
+      storeName: new StoreName('browser'), registry: new Registry(registry.document), transport, timers,
       draw: (bound) => randomInt(bound), now: () => timers.time, monotonic: () => timers.time,
       navigator: { onLine: true, locks: new FakeLocks() }, document: null, window: null,
       telemetry: { limit: 100, event() {}, failure() {} } });
@@ -36,14 +38,14 @@ export class ProductBrowser {
     await signIn(engine, account);
     await engine.start();
     engine.observe(product.scope);
-    return new ProductBrowser(engine, timers, product.refusals);
+    return new ProductBrowser(engine, timers, product);
   }
 
-  constructor(engine, timers, refusals) {
+  constructor(engine, timers, { registry, refusals }) {
     this.engine = engine;
     this.timers = timers;
     this.refusals = refusals;
-    this.runner = new ActionRunner(new EngineReplica(engine), engine.registry, new FixedZone(0));
+    this.runner = new ActionRunner(new EngineReplica(engine), registry, new FixedZone(0));
   }
 
   // Sends what the browser wrote and pulls what the service holds, until neither has more to do. The engine asks nothing of a

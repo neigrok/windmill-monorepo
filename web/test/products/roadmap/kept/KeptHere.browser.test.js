@@ -18,7 +18,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import '/src/styles/global.css';
 import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
-import { registry } from '/src/products/roadmap/registry.js';
+import { roadmap as registry } from '/test/platform/sync/registries.js';
 import { SyncReplicasContext } from '/src/platform/sync/react.js';
 import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
 import { StoreName } from '/src/platform/sync/store.js';
@@ -62,7 +62,7 @@ window.mountHere = () => createRoot(document.getElementById('fixture')).render(p
 window.mountList = (dismiss) => {
   const engine = window.engine;
   const notices = engine.observeNotices('roadmap').getSnapshot().notices;
-  const door = { registry: engine.registry, observe: (scope) => engine.observe(scope), dismissNotice: dismiss };
+  const door = { observe: (scope) => engine.observe(scope), dismissNotice: dismiss };
   createRoot(document.getElementById('fixture')).render(React.createElement(KeptList, { engine: door, notices, onClose: () => { window.closed = true; } }));
 };
 // Kept here with the account menu's rows it offers, each a button that opens what it offers.

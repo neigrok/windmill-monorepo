@@ -5,7 +5,7 @@ import { provideReplicas, renderHook, settle } from '../../gym/harness.mjs';
 import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
 import { emptyPage, savePage } from '../../../../src/products/journal/pages.js';
 import { PageDocument } from '../../../../src/products/journal/domain/page.js';
-import { registry } from '../../../../src/products/journal/registry.js';
+import { journal as registry } from '../../../platform/sync/registries.js';
 import { MeaningModel, useSearch } from '../../../../src/products/journal/search/useSearch.js';
 import { environment, heldReplicas } from '../../../platform/sync/fakes.js';
 import { JournalProduct } from '../../../../../packages/api-contract/sync/reference/journal/product.js';

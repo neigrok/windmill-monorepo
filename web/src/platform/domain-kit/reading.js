@@ -2,9 +2,9 @@
 // §7 reading: the two views a reader sees, repositories over them, capacity over `stored`, and the
 // placement a new member resolves against `stored`. `stored` decides; `drawn` draws (INV-9).
 
-import { compareJcs, jcs } from '../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { isVisible, recordKey } from '../../../../packages/api-contract/sync/reference/core/rows.js';
-import { Fields, compareText } from './entities.js';
+import { compareJcs, compareText, jcs } from './core/jcs.js';
+import { isVisible, recordKey } from './core/records.js';
+import { Fields } from './entities.js';
 import { Refused } from './refusals.js';
 import { precondition } from './values.js';
 
@@ -13,7 +13,7 @@ import { precondition } from './values.js';
 /** @typedef {import('./entities.js').RecordRef} RecordRef */
 /** @typedef {import('./entities.js').ViewRecord} ViewRecord */
 /** @typedef {import('./time.js').Moment} Moment */
-/** @typedef {import('../../../../packages/api-contract/sync/reference/core/registry.js').Registry} Registry */
+/** @typedef {import('./core/registry.js').Registry} Registry */
 /** @typedef {'drawn' | 'stored'} ViewMode */
 /** @typedef {{ records: ViewRecord[], references: Map<string, Map<string, ViewRecord[]>> }} ViewTypeIndex */
 /** @typedef {{ kind: 'top' } | { kind: 'bottom' } | { kind: 'below', id: RecordID }} Placement */
@@ -69,11 +69,10 @@ export class Views {
     for (const view of /** @type {const} */ (['drawn', 'stored'])) {
       for (const record of this[view].values()) {
         const definition = registry.type(record.t);
-        if (!isVisible(definition, record)) continue;
+        if (definition === undefined || !isVisible(definition, record)) continue;
         let index = this.#indexes[view].get(record.t);
         if (!index) {
-          index = { records: [], references: new Map(definition.fieldNames((/** @type {{ ref?: string }} */ field) => field.ref !== undefined)
-            .map((/** @type {string} */ name) => [name, new Map()])) };
+          index = { records: [], references: new Map(definition.fieldNames((field) => field.ref !== undefined).map((name) => [name, new Map()])) };
           this.#indexes[view].set(record.t, index);
         }
         index.records.push(record);
@@ -372,7 +371,7 @@ export class Capacity {
     precondition(definition?.cap !== undefined, `${type.type} has no cap`);
     this.type = type.type;
     this.used = stored.filter((record) => record.t === type.type && isVisible(definition, record)).length;
-    this.cap = /** @type {number} */ (definition.cap);
+    this.cap = definition.cap;
     Object.freeze(this);
   }
 

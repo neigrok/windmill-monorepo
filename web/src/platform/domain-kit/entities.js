@@ -2,31 +2,19 @@
 // §3 entities and records: the declaration an entity's records belong to, its typed id, and the lenient
 // reader of one record or one object inside it.
 
-import { compareJcs, jcs } from '../../../../packages/api-contract/sync/reference/core/jcs.js';
+import { compareJcs, jcs } from './core/jcs.js';
 import { Instant, LocalDay } from './time.js';
 import { Fault, precondition } from './values.js';
 
-/** @typedef {import('./values.js').Json} Json */
-/** @typedef {string | Json[]} RecordID */
-/** @typedef {{ t: string, id: RecordID }} RecordRef */
-/**
- * The engine's view record (engine §7.6): lattice registers `[value, stamp]`, texts as plain strings,
- * serials as numbers; a confirmed record also keeps its row's `seq`.
- * @typedef {{ t: string, id: RecordID, life?: [string, string], born?: string, f?: Record<string, [Json, string]>,
- *   x?: Record<string, string>, v?: Record<string, number>, seq?: number, rc?: number }} ViewRecord
- */
+/** @typedef {import('./core/jcs.js').Json} Json */
+/** @typedef {import('./core/records.js').RecordID} RecordID */
+/** @typedef {import('./core/records.js').RecordRef} RecordRef */
+/** @typedef {import('./core/records.js').ViewRecord} ViewRecord */
 /**
  * An entity value: its id, and when written, every client field as JSON.
  * @template E
  * @typedef {{ id: Id<E>, fields(): Record<string, Json> }} Writable
  */
-/**
- * A registry type as the kit reads it (ER-16): the engine's TypeDef with the members `Object.assign` gives it.
- * @typedef {import('../../../../packages/api-contract/sync/reference/core/registry.js').TypeDef & { identity: string, scope: string, life?: boolean, cap?: number,
- *   wholePut?: boolean, revivable?: boolean, singletonId?: RecordID, mint?: { prefix: string, alphabet: string, length: number },
- *   fields: Record<string, { kind: string, writer: string }> }} Definition
- */
-
 export class DecodeError extends Error {
   /**
    * @param {string} type
@@ -39,47 +27,6 @@ export class DecodeError extends Error {
     this.field = field;
     this.reason = reason;
   }
-}
-
-// Text in the order of its UTF-8 bytes, read without encoding: UTF-8 orders as code points do, so the texts compare
-// code point by code point, a lone surrogate reading as U+FFFD as the encoder writes it. As the encoder takes them, an
-// absent text reads as empty and any other value as its string.
-/**
- * @param {string} left
- * @param {string} right
- */
-export function compareText(left, right) {
-  const a = left === undefined ? '' : `${left}`;
-  const b = right === undefined ? '' : `${right}`;
-  const scalarAt = (/** @type {string} */ text, /** @type {number} */ index) => {
-    const point = text.codePointAt(index) ?? 0;
-    return point >= 0xd800 && point <= 0xdfff ? 0xfffd : point;
-  };
-  let i = 0;
-  let j = 0;
-  while (i < a.length && j < b.length) {
-    const x = scalarAt(a, i);
-    const y = scalarAt(b, j);
-    if (x !== y) return x < y ? -1 : 1;
-    i += x > 0xffff ? 2 : 1;
-    j += y > 0xffff ? 2 : 1;
-  }
-  return Number(i < a.length) - Number(j < b.length);
-}
-
-/** @param {Iterable<string>} names */
-export function uniqueInByteOrder(names) {
-  return [...new Set(names)].sort(compareText);
-}
-
-// JSON equality by JCS; an absent value equals only an absent value.
-/**
- * @param {Json | undefined} a
- * @param {Json | undefined} b
- */
-export function sameJson(a, b) {
-  if (a === undefined || b === undefined) return a === b;
-  return jcs(a) === jcs(b);
 }
 
 // An entity's declaration (§3.1): its registry type, optional fixed scope, decoder, and

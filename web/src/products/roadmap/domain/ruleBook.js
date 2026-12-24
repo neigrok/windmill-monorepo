@@ -9,7 +9,7 @@ import { StepMark, StepPointer } from './progress.js';
 import { StepLink, StepNote, Subtask } from './workspace.js';
 import { CoachMessage, CoachProposal, CoachThread, CoachWriteFate } from './conversation.js';
 
-/** @typedef {import('../../../../../packages/api-contract/sync/reference/core/registry.js').Registry} Registry */
+/** @typedef {import('../../../platform/domain-kit/core/registry.js').Registry} Registry */
 
 // The rule book of roadmap's records, over the registry that declares them: a surface composes roadmap's
 // registry before it loads, so the book takes it from the caller.

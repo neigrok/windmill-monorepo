@@ -6,7 +6,7 @@ import { register } from 'node:module';
 import React from 'react';
 import { hello } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
-import { registry } from '../../../src/products/gym/registry.js';
+import { gym as registry } from '../../platform/sync/registries.js';
 import { SyncReplicasContext } from '../../../src/platform/sync/react.js';
 import { goneIds, hiddenIds } from '../../../src/products/gym/withheld.js';
 import { environment, heldReplicas } from '../../platform/sync/fakes.js';

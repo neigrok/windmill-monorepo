@@ -6,7 +6,7 @@
 // step or kind the set touches, which is what a person counts as a change; each removal's cost; and the roadmap's counts
 // after.
 
-import { jcs } from '../../../../../../packages/api-contract/sync/reference/core/jcs.js';
+import { jcs } from '../../../../platform/domain-kit/core/jcs.js';
 import { touchedBy } from '../conversation.js';
 import { ProposalFold, givenBy, stepsNamed } from './proposals.js';
 import { RoadmapTree } from '../records.js';

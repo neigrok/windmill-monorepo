@@ -1,7 +1,8 @@
 // @ts-check
 
 import { Decision } from '../../../platform/domain-kit/actions.js';
-import { EntityType, Id, sameJson } from '../../../platform/domain-kit/entities.js';
+import { sameJson } from '../../../platform/domain-kit/core/jcs.js';
+import { EntityType, Id } from '../../../platform/domain-kit/entities.js';
 import { Plan, Prediction } from '../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../platform/domain-kit/refusals.js';
 import { Check, Valid } from '../../../platform/domain-kit/validation.js';

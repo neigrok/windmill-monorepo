@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONSTANTS } from '../../../../packages/api-contract/sync/reference/core/constants.js';
 import { ZERO_DIGEST } from '../../../../packages/api-contract/sync/reference/core/digest.js';
-import { Registry } from '../../../../packages/api-contract/sync/reference/core/registry.js';
+import { Registry } from '../../../src/platform/domain-kit/core/registry.js';
 import { Cursor } from '../../../../packages/api-contract/sync/reference/core/wire.js';
 import { epochChange } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
@@ -37,7 +37,7 @@ import { Contract, momentOf, probeRegistry, viewRecords } from './vectors.js';
 async function open(options = {}) {
   const env = environment();
   const engine = await BrowserSyncEngine.open({ ...env.options, ...options });
-  const runner = new ActionRunner(new EngineReplica(engine), env.options.registry, new FixedZone(0));
+  const runner = new ActionRunner(new EngineReplica(engine), probeRegistry, new FixedZone(0));
   return { env, engine, runner };
 }
 
@@ -166,7 +166,7 @@ test('a follower tab reads a scope nothing holds there as the device last stored
   const follower = await BrowserSyncEngine.open(env.options);
   await follower.start();
   for (let turn = 0; turn < 20; turn++) await tick();
-  const runner = new ActionRunner(new EngineReplica(follower), env.options.registry, new FixedZone(0));
+  const runner = new ActionRunner(new EngineReplica(follower), probeRegistry, new FixedZone(0));
   const labels = () => runner.read(PROBE_TREE, (read) => read.repository(Probe.tag).all('drawn').map((tag) => tag.fields().label));
   const pulled = async () => {
     for (let round = 0; round < 3; round++) { leader.kickPull(); await leader.pull(); }
@@ -207,7 +207,7 @@ test('reads of a scope nobody holds, on a started and signed-in engine, ask the 
   await leading(engine);
   /** @type {any} */ (env.transport).account = 'A';
   await signIn(engine, 'A');
-  const runner = new ActionRunner(new EngineReplica(engine), env.options.registry, new FixedZone(0));
+  const runner = new ActionRunner(new EngineReplica(engine), probeRegistry, new FixedZone(0));
   for (let turn = 0; turn < 20; turn++) await Promise.resolve();
   const before = { requests: env.requests.length, timers: [...env.timers.tasks.keys()], scopes: engine.scopes() };
   for (let read = 0; read < 5; read++) runner.read(PROBE_TREE, (reader) => reader.repository(Probe.tag).all('drawn'));
@@ -237,7 +237,7 @@ test('a device write commits with no record and is read back inside the next run
 test('a commit reads the current tab transaction, including confirmed values beneath predictions and scoped device metadata', async () => {
   const { env, engine, runner } = await open();
   const peer = await BrowserSyncEngine.open(env.options);
-  const peerRunner = new ActionRunner(new EngineReplica(peer), env.options.registry, new FixedZone(0));
+  const peerRunner = new ActionRunner(new EngineReplica(peer), probeRegistry, new FixedZone(0));
   const id = new Id('run00001', Probe.run);
   const command = probeCommand('probe.start', { id: id.record, label: 'Pending', startedAt: 1000, join: false });
   const confirmed = { t: 'run', id: id.record, life: ['alive', '1:0:srv'], born: '1:0:srv',
@@ -405,7 +405,7 @@ test('opaque ids are minted at the engine boundary and retained with the same de
 for (const phase of ['load', 'decide', 'refusal']) for (const operation of ['run', 'save']) for (const shared of [true, false]) {
   test(`a nested ${operation} in ${phase} on ${shared ? 'the same' : 'another'} runner cannot queue a write after the outer fault`, async () => {
     const { env, engine, runner } = await open();
-    const inner = shared ? runner : new ActionRunner(new EngineReplica(engine), env.options.registry, new FixedZone(0));
+    const inner = shared ? runner : new ActionRunner(new EngineReplica(engine), probeRegistry, new FixedZone(0));
     const draft = Draft.new(probeValue(Probe.card, runner.mint(Probe.card).record, { title: 'Nested' }), Placement.bottom);
     const write = action(PROBE_SCOPE, () => null, () => {
       const plan = new Plan();

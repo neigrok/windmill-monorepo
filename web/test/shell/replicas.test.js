@@ -24,8 +24,8 @@ test('each product syncs a store of its own with its own service, and roadmap ho
 test('each replica speaks its product\'s registry alone, its types and commands in the order the contract lists them', () => {
   const contracts = Object.fromEntries(PRODUCTS.map(({ id }) => [id, JSON.parse(readFileSync(new URL(`../../../packages/api-contract/${id}/sync/${id}.registry.json`, import.meta.url)))]));
 
-  const spoken = PRODUCTS.map(({ id, rails: { registry } }) => ({ id, registry: registry.name, products: Object.keys(registry.products), version: registry.version,
-    minVersion: registry.minVersion, types: [...registry.types.keys()], commands: [...registry.commands.keys()] }));
+  const spoken = PRODUCTS.map(({ id, rails: { registry } }) => ({ id, registry: registry.document.registry, products: Object.keys(registry.document.products), version: registry.version,
+    minVersion: registry.document.minVersion, types: [...registry.types.keys()], commands: [...registry.commands.keys()] }));
   assert.deepEqual(spoken, PRODUCTS.map(({ id }) => ({ id, registry: id, products: [id], version: contracts[id].version, minVersion: contracts[id].minVersion,
     types: contracts[id].types.map(({ type }) => type), commands: contracts[id].commands.map(({ name }) => name) })));
 });

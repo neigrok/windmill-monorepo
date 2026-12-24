@@ -12,6 +12,7 @@ import { ActionRunner, EngineReplica } from '../../../../src/platform/domain-kit
 import { FixedZone } from '../../../../src/platform/domain-kit/time.js';
 import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
 import { registry } from '../../../../src/products/roadmap/registry.js';
+import { roadmap as engineRegistry } from '../../../platform/sync/registries.js';
 import { RoadmapKind } from '../../../../src/products/roadmap/domain/kinds.js';
 import { StepMark } from '../../../../src/products/roadmap/domain/progress.js';
 import { Roadmap, RoadmapMeta } from '../../../../src/products/roadmap/domain/roadmaps.js';
@@ -31,9 +32,9 @@ async function browser(t) {
   const at = { wall: env.timers.time, mono: env.timers.time, boot: 'test' };
   env.transport.response = async (endpoint) => {
     if (endpoint !== 'hello') throw new Error('offline');
-    return { response: hello({ state: env.state, registry, account: 'A', serverTime: env.timers.time }), timing: { send: at, recv: at } };
+    return { response: hello({ state: env.state, registry: engineRegistry, account: 'A', serverTime: env.timers.time }), timing: { send: at, recv: at } };
   };
-  const engine = await BrowserSyncEngine.open({ ...env.options, registry, draw: (bound) => randomInt(bound) });
+  const engine = await BrowserSyncEngine.open({ ...env.options, registry: engineRegistry, draw: (bound) => randomInt(bound) });
   t.after(() => engine.close());
   const session = { getSnapshot: () => ({ engine, ready: true, online: true, error: false }), subscribe: () => () => {} };
   const runner = new ActionRunner(new EngineReplica(engine), registry, new FixedZone(0));

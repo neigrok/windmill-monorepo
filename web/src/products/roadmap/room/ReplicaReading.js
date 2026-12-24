@@ -15,6 +15,7 @@ import { ClearLanding, landingOf } from '../domain/landing.js';
 import { Roadmap, RoadmapMeta } from '../domain/roadmaps.js';
 import { RoadmapScopes } from '../domain/roadmapRules.js';
 import { HttpTreeRepository } from '../persistence/HttpTreeRepository.js';
+import { registry } from '../registry.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
 import { HeldRoadmap, ReplicaRoadmap } from './ReplicaRoadmap.js';
 import { OPENING_MARKS } from './openingMarks.js';
@@ -320,7 +321,7 @@ export class ReplicaReading {
   // The write door: the kit's runner over the engine, and the room's session over it, which takes the room's writes on
   // the open roadmap where it is the person's own (`mine`) and their roadmaps' names from any room.
   openWrites(mine) {
-    const runner = new ActionRunner(new EngineReplica(this.engine), this.engine.registry, DEVICE_ZONE);
+    const runner = new ActionRunner(new EngineReplica(this.engine), registry, DEVICE_ZONE);
     this.writes = new ReplicaSession({ treeId: this.treeId, runner, roadmap: () => this.roadmap(), say: this.say,
       settles: () => this.engine.getSnapshot().state === 'bound', onStatus: () => this.emitStatus() });
     this.ready = mine;
@@ -396,7 +397,7 @@ export class ReplicaReading {
     const listRead = list.firstPullComplete && list.loaded;
     if (this.last && this.last.listRead === listRead && this.last.held.length === held.length
       && this.last.held.every((roadmap, index) => roadmap === held[index])) return this.last.roadmap;
-    this.last = { listRead, held, roadmap: new ReplicaRoadmap(this.engine.registry, this.treeId, held, { listRead }) };
+    this.last = { listRead, held, roadmap: new ReplicaRoadmap(registry, this.treeId, held, { listRead }) };
     return this.last.roadmap;
   }
 

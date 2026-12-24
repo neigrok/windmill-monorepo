@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
-import { registry } from '../../../../src/products/roadmap/registry.js';
+import { roadmap as registry } from '../../../platform/sync/registries.js';
 import { environment, heldReplicas } from '../../../platform/sync/fakes.js';
 import { signIn } from '../../../platform/sync/signIn.js';
 import { browserWith, loadScreen, provideReplicas, renderHook, settle } from '../../gym/harness.mjs';

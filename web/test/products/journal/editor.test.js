@@ -4,7 +4,7 @@ import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
 import { PageEditor } from '../../../src/products/journal/editor.js';
 import { emptyPage, pagesOf, savePage, SCOPE } from '../../../src/products/journal/pages.js';
 import { PageDocument } from '../../../src/products/journal/domain/page.js';
-import { registry } from '../../../src/products/journal/registry.js';
+import { journal as registry } from '../../platform/sync/registries.js';
 import { environment, leading, tick, until } from '../../platform/sync/fakes.js';
 import { signIn } from '../../platform/sync/signIn.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';

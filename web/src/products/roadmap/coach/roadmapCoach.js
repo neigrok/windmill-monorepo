@@ -3,7 +3,6 @@
 // the AI service; it recovers or ends what a closed tab left running, ends what a sign-out cuts off, and keeps each direct
 // write's Undo while the room holds it. A screen reads its snapshot and the person's records; `coach/README.md` says how.
 
-import { lengthIn } from '../../../../../packages/api-contract/sync/reference/core/values.js';
 import { refusalOf, Witnessed } from '../../../platform/agent/access.js';
 import { preparePicture } from '../../../platform/agent/pictures.js';
 import { browserRuntime } from '../../../platform/agent/runtime.js';
@@ -14,7 +13,7 @@ import { HttpAiTransport } from '../../../platform/ai/wire.js';
 import { pageAiServices } from '../../../platform/ai-services/aiServices.js';
 import { ActDecision } from '../../../platform/domain-kit/acts.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
-import { TextSpec, precondition } from '../../../platform/domain-kit/values.js';
+import { TextSpec, lengthIn, precondition } from '../../../platform/domain-kit/values.js';
 import { API_BASE } from '../../../shell/apiBase.js';
 import { SettleApplying } from '../domain/apply.js';
 import { CoachMessage, CoachPictureRow, CoachThread, CoachTurnBounds, EndTurn, OpenTurn, SweepPictures } from '../domain/conversation.js';

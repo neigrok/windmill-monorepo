@@ -12,6 +12,7 @@ const fixture = `
   import { createRoot } from 'react-dom/client';
   import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
   import { registry } from '/src/products/journal/registry.js';
+  import { journal as engineRegistry } from '/test/platform/sync/registries.js';
   import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
   import { SyncReplicasContext } from '/src/platform/sync/react.js';
   import { StoreName } from '/src/platform/sync/store.js';
@@ -28,15 +29,15 @@ const fixture = `
   function hello(endpoint) {
     if (endpoint !== 'hello' || !window.helloAs) throw new Error('offline');
     const at = Date.now();
-    return { response: { status: 200, body: { serverTime: at, epoch: 'ep-1', as: window.helloAs, schema: registry.version,
-      minSchema: registry.minVersion, registry: registry.name, holdsRecords: { journal: false } } },
+    return { response: { status: 200, body: { serverTime: at, epoch: 'ep-1', as: window.helloAs, schema: engineRegistry.version,
+      minSchema: engineRegistry.minVersion, registry: engineRegistry.name, holdsRecords: { journal: false } } },
     timing: { send: { wall: at, mono: at, boot: 'test' }, recv: { wall: at, mono: at, boot: 'test' } } };
   }
   export async function open(name, { signedOut = false } = {}) {
     const storeName = new StoreName(name);
     replicas = new SyncReplicas([new SyncSession({ product: 'journal', registry, storeName, base: '' })]);
     window.replicas = replicas;
-    const options = { registry,
+    const options = { registry: engineRegistry,
       transport: { request: hello, openLive() { throw new Error('offline'); } },
       telemetry: { failure() {}, event() {} } };
     if (signedOut) {

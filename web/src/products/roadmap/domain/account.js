@@ -1,6 +1,6 @@
 // @ts-check
-import { compareText } from '../../../platform/domain-kit/entities.js';
-import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
+import { compareText } from '../../../platform/domain-kit/core/jcs.js';
+import { Stamp } from '../../../platform/domain-kit/core/stamp.js';
 import { RoadmapTree } from './records.js';
 import { components, FollowGraph } from './graph.js';
 

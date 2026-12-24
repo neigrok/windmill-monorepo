@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
 import { registry } from '../../../src/products/gym/registry.js';
+import { gym as engineRegistry } from '../../platform/sync/registries.js';
 import { environment, FakeTimers, heldReplicas, tick, until } from '../../platform/sync/fakes.js';
 import { signIn } from '../../platform/sync/signIn.js';
 import { DeviceSeat, SEAT_WILL_CHANGE_MS } from '../../../src/shell/auth/deviceSeat.js';
@@ -9,7 +10,7 @@ import { hello } from '../../../../packages/api-contract/sync/reference/server/p
 import { reidentify } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
 import { GymRefusal, isStoreFailure } from '../../../src/products/gym/errors.js';
 import { Note } from '../../../src/products/gym/domain/notes.js';
-import { createGymApi, gymLiveHint, signInWork } from '../../../src/products/gym/gymRuntime.js';
+import { createGymApi, gymLiveHint, signInWork, watchUnreadablePlans } from '../../../src/products/gym/gymRuntime.js';
 import { StatsProgress } from '../../../src/products/gym/domain/trainingReads.js';
 import { spellWeightsIn } from '../../../src/products/gym/units.js';
 import { confirmed } from './harness.mjs';
@@ -33,8 +34,8 @@ import { DEFAULT_NOW } from '../../platform/domain-kit/vectors.js';
 
 async function open(t) {
   const env = environment();
-  env.options.registry = registry;
-  env.transport.request = async () => ({ response: hello({ state: env.state, registry, account: 'A', serverTime: env.timers.time }), timing: {
+  env.options.registry = engineRegistry;
+  env.transport.request = async () => ({ response: hello({ state: env.state, registry: engineRegistry, account: 'A', serverTime: env.timers.time }), timing: {
     send: { wall: env.timers.time, mono: env.timers.time, boot: 'test' }, recv: { wall: env.timers.time, mono: env.timers.time, boot: 'test' },
   } });
   let engine = await BrowserSyncEngine.open(env.options);
@@ -101,8 +102,8 @@ test('before its first pull of gym’s scope the copy reads no last time, and on
 
 test('a sign-in that binds the anon replica in place refuses the signed-out API in words that ask no one to sign in, and its step says so', async (t) => {
   const env = environment();
-  env.options.registry = registry;
-  env.transport.request = async () => ({ response: hello({ state: env.state, registry, account: 'A', serverTime: env.timers.time }), timing: {
+  env.options.registry = engineRegistry;
+  env.transport.request = async () => ({ response: hello({ state: env.state, registry: engineRegistry, account: 'A', serverTime: env.timers.time }), timing: {
     send: { wall: env.timers.time, mono: env.timers.time, boot: 'test' }, recv: { wall: env.timers.time, mono: env.timers.time, boot: 'test' },
   } });
   const engine = await BrowserSyncEngine.open(env.options);
@@ -141,20 +142,23 @@ test('a re-identify keeps the API on the account’s replica, and a sign-out the
   assert.deepEqual(failures, []);
 });
 
-test('a malformed stored plan preserves the session and reports through the API failure boundary', async (t) => {
+test('a malformed stored plan preserves the session and is reported once for the page, whatever reads it', async (t) => {
   const { api, engine, failures, events } = await open(t);
+  watchUnreadablePlans(engine, { failure: (operation) => failures.push(operation) });
   const row = { t: 'session', id: 'sessionPrivate', seq: 1, born: '1000:0:srv', life: ['alive', '1000:0:srv'],
     f: { startedAt: [1000, '1000:0:srv'], finishedAt: [2000, '1000:0:srv'], plan: [{ routine: 42, entries: [] }, '1000:0:srv'] } };
   await engine.write(null, (device) => device.activeReplica.putConfirmed('self/gym', row), ['self/gym']);
   assert.deepEqual(await api.session(row.id), { session: { id: row.id, startedAt: 1000, finishedAt: 2000 }, sets: [] });
+  assert.deepEqual((await api.sessions()).map(({ id }) => id), [row.id]);
   assert.deepEqual(failures, ['projection']);
   assert.deepEqual(events, []);
   assert.deepEqual(engine.device.activeReplica.outbox, []);
   assert.deepEqual(engine.observe('self/gym').getSnapshot().stored[0].f.plan, row.f.plan);
 });
 
-test('unreadable frozen plans allow unrelated set fixes and held workout deletion, preserving their bytes', async (t) => {
+test('unreadable frozen plans allow unrelated set fixes and held workout deletion, preserving their bytes and reported once', async (t) => {
   const { api, engine, failures, events } = await open(t);
+  watchUnreadablePlans(engine, { failure: (operation) => failures.push(operation) });
   const malformed = { routine: 'PRIVATE_PLAN', entries: 'PRIVATE_BAD_ENTRIES' };
   const records = [
     confirmed('session', 'sessionValid', { startedAt: 100, finishedAt: 900 }),
@@ -173,8 +177,7 @@ test('unreadable frozen plans allow unrelated set fixes and held workout deletio
   ]);
   assert.equal(await api.undoDeath(gesture), true);
   assert.deepEqual(engine.observe('self/gym').getSnapshot().stored.find((row) => row.id === 'sessionBroken').f.plan, records[1].f.plan);
-  assert.ok(failures.length > 0);
-  assert.ok(failures.every((operation) => operation === 'projection'));
+  assert.deepEqual(failures, ['projection']);
   assert.deepEqual(events, [{ operation: 'set-correct', outcome: 'saved-local' }, { operation: 'delete', outcome: 'held' },
     { operation: 'delete', outcome: 'undone' }]);
 });
@@ -183,7 +186,7 @@ test('authoritative gym fields and independent routine creation snapshots surviv
   const opened = await open(t);
   const { api, engine, reopen } = opened;
   assert.equal(registry.version, 17);
-  assert.equal(registry.minVersion, 17);
+  assert.equal(registry.document.minVersion, 17);
   const receipt = { id: routine.id, name: 'Original lower', position: 0, revision: 1, entries: [{ position: 1, exerciseId: 'bench-press' }] };
   const rows = [
     { t: 'routine', id: routine.id, born: '1000:0:srv', life: ['alive', '1000:0:srv'], fields: { name: routine.name, position: routine.position, entries: routine.entries, revision: 7, createdEntries: 3 } },

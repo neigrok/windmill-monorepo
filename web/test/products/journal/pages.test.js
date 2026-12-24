@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { SyncSession } from '../../../src/platform/sync/session.js';
 import { StoreName } from '../../../src/platform/sync/store.js';
 import { corpus } from '../../../src/products/journal/pages.js';
-import { registry } from '../../../src/products/journal/registry.js';
+import { journal as registry } from '../../platform/sync/registries.js';
 import { heldReplicas } from '../../platform/sync/fakes.js';
 
 // The corpus is the replica's written pages, oldest first, read on the device: no request, and only for the account it holds.

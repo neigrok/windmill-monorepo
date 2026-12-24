@@ -176,11 +176,11 @@ class Browser {
     await this.crossing();
   }
 
-  transport(tab, { product, registry }) {
+  transport(tab, { product }) {
     return { openLive: () => ({ readyState: 0, send() {}, close() {} }), request: async (endpoint, request) => {
       tab.alive();
       await this.crossing();
-      const answer = this.services[product].answer(endpoint, request, { registry, account: this.live.get(this.cookie) ?? null, now: this.env.timers.time });
+      const answer = this.services[product].answer(endpoint, request, { account: this.live.get(this.cookie) ?? null, now: this.env.timers.time });
       await this.crossing();
       return answer;
     } };

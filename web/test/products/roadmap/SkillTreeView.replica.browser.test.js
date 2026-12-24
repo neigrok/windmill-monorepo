@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { build } from 'vite';
 import { CONSTANTS } from '../../../../packages/api-contract/sync/reference/core/constants.js';
-import { registry } from '../../../src/products/roadmap/registry.js';
+import { roadmap as registry } from '../../platform/sync/registries.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
@@ -76,7 +76,7 @@ const engine = await replicas.seat.open({ transport, appVersion: '1',
   telemetry: { event() {}, failure(operation) { window.syncFailures.push(operation); } } });
 window.engine = engine;
 // The domain's change of a step on this device's engine, as the room's save runs it.
-window.changeStep = async (tree, step, changes) => (await new ActionRunner(new EngineReplica(engine), engine.registry, new FixedZone(0))
+window.changeStep = async (tree, step, changes) => (await new ActionRunner(new EngineReplica(engine), registry, new FixedZone(0))
   .runAct(new ChangeStep(tree, step, changes))).kind;
 if (account && engine.device.activeReplica.meta.state !== 'bound') await signIn(engine, account);
 replicas.seat.publish({ signedIn: Boolean(account) });
@@ -97,7 +97,7 @@ if (params.has('seed')) {
 // The owner's subtrees: Choose a course's, its one step done, Read the wind's, of two steps with one of them done, and
 // Leave the dock's, of none.
 if (params.has('subtrees')) {
-  const runner = new ActionRunner(new EngineReplica(engine), engine.registry, new FixedZone(0));
+  const runner = new ActionRunner(new EngineReplica(engine), registry, new FixedZone(0));
   const made = async (act) => {
     const outcome = await runner.runAct(act);
     if (outcome.kind !== 'committed') throw new Error('a subtree was not planted');

@@ -1,11 +1,11 @@
 // @ts-check
 
 import { ActDecision, ActPlan, ScopedPlan } from '../../../platform/domain-kit/acts.js';
-import { Fields, sameJson } from '../../../platform/domain-kit/entities.js';
+import { sameJson } from '../../../platform/domain-kit/core/jcs.js';
+import { Fields } from '../../../platform/domain-kit/entities.js';
 import { Plan, UndoRecipe, UndoTarget } from '../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../platform/domain-kit/refusals.js';
 import { ChoiceSpec, CountSpec, TextSpec } from '../../../platform/domain-kit/values.js';
-import { CONSTANTS } from '../../../../../packages/api-contract/sync/reference/core/constants.js';
 
 /** @typedef {import('../../../platform/domain-kit/values.js').Json} Json */
 /** @typedef {import('../../../platform/domain-kit/values.js').Violation} Violation */
@@ -22,7 +22,8 @@ export const HUES = Object.freeze(['terracotta', 'olive', 'gold', 'brick', 'sky'
 
 export const RoadmapLimits = Object.freeze({
   importChunk: 500,
-  importChunkBytes: CONSTANTS.PUSH_MAX_BYTES / 2,
+  // Half of what one push carries (engine Appendix B, PUSH_MAX_BYTES), so a chunk always fits one.
+  importChunkBytes: 1_048_576,
   maxDepth: 8,
   // A question to Coach keeps gym's bound (roadmap-coach.md §8).
   questionBytes: 8_000,

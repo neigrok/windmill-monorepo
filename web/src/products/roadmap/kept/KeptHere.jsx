@@ -9,6 +9,7 @@ import { useAccountRowOffer } from '../../../shell/ProductSessions.jsx';
 import { useSyncEngine, useSyncNotices } from '../../../platform/sync/react.js';
 import { track } from '../../../telemetry/beacon.js';
 import { countBucket } from '../../../telemetry/countBucket.js';
+import { registry } from '../registry.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
 import { t } from '../i18n/index.js';
 import { keptChanges } from './KeptChanges.js';
@@ -25,7 +26,7 @@ export function KeptHere() {
   const { notices } = useSyncNotices('roadmap');
   const [opened, setOpened] = useState(0);
   const [open, setOpen] = useState(false);
-  const read = useMemo(() => engine ? keptChanges(notices, engine.registry) : NOTHING_KEPT, [engine, notices]);
+  const read = useMemo(() => engine ? keptChanges(notices, registry) : NOTHING_KEPT, [engine, notices]);
   const shown = listed(read.kept).length;
   const counted = useRef(shown);
   counted.current = shown;

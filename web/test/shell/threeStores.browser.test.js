@@ -4,16 +4,12 @@ import { json } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
-import { registry as gym } from '../../src/products/gym/registry.js';
-import { registry as journal } from '../../src/products/journal/registry.js';
-import { registry as roadmap } from '../../src/products/roadmap/registry.js';
 import { productServices } from './auth/productServices.js';
 
 // The app itself in Chromium, its three stores each syncing with its own service: the reference server of its product,
 // behind the addresses and the one session cookie the browser reaches them with.
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const registries = { roadmap, journal, gym };
 
 // The backend one browser test reaches: its sessions, and what each product's service holds.
 class Backend {
@@ -31,7 +27,7 @@ class Backend {
     if (product) {
       this.reached.add(product);
       const body = request.method === 'POST' ? await json(request) : undefined;
-      const answered = this.services[product].answer(endpoint, body, { registry: registries[product], account, now: Date.now() }).response;
+      const answered = this.services[product].answer(endpoint, body, { account, now: Date.now() }).response;
       return reply(answered.status, answered.body);
     }
 

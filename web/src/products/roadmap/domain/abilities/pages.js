@@ -2,8 +2,8 @@
 // Roadmap Coach §5.2: a read's answer in pages of at most 16,384 bytes of canonical text, an object too long for one sent
 // in parts, and the cursor that carries a reader from one page to the next.
 
-import { jcs, jcsBytes } from '../../../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { hashText } from '../../../../platform/sync/core/encoding.js';
+import { jcs, jcsBytes } from '../../../../platform/domain-kit/core/jcs.js';
+import { hashText } from '../../../../platform/domain-kit/core/sha256.js';
 import { AbilityCodes } from './answers.js';
 
 /** @typedef {import('../../../../platform/domain-kit/values.js').Json} Json */

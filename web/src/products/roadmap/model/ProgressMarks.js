@@ -4,7 +4,7 @@
 // Two clocks: `at` is the stamp and decides what wins; `markedAt` is when the mark was recorded,
 // the server's instant, and the only one that may be shown to a person.
 
-import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
+import { Stamp } from '../../../platform/domain-kit/core/stamp.js';
 
 const STATUSES = ['complete', 'none'];
 

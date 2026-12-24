@@ -4,9 +4,9 @@
 // it stands, what a step opens, what stands complete and when, the guides above a roadmap, which kind wears a hue, the
 // order of the person's list and what the device tells of its own changes are the domain's reads.
 
+import { Stamp } from '../../../platform/domain-kit/core/stamp.js';
 import { Reader, Views } from '../../../platform/domain-kit/reading.js';
 import { FixedZone, Instant, Moment } from '../../../platform/domain-kit/time.js';
-import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
 import { RoadmapAccount } from '../domain/account.js';
 import { LegendRead } from '../domain/reads.js';
 import { readRoadmap, roadmapIsRead } from '../domain/roadmaps.js';

@@ -11,9 +11,10 @@ import { StepMark, StepMarkValue, StepPointer, StepPointerValue } from '../../..
 import { StepLink, StepLinkValue, StepNote, StepNoteValue, Subtask, SubtaskValue } from '../../../../src/products/roadmap/domain/workspace.js';
 import { CoachMessage, CoachMessageValue, CoachProposal, CoachProposalValue, CoachThread, CoachThreadValue, CoachWriteFate, CoachPicture } from '../../../../src/products/roadmap/domain/conversation.js';
 import { Instant } from '../../../../src/platform/domain-kit/time.js';
-import { GENESIS_KINDS, RoadmapRefusals, SAFE_URL } from '../../../../src/products/roadmap/domain/roadmapRules.js';
+import { GENESIS_KINDS, RoadmapLimits, RoadmapRefusals, SAFE_URL } from '../../../../src/products/roadmap/domain/roadmapRules.js';
 import { DEFAULT_KINDS } from '../../../../../packages/api-contract/genesis.js';
 import { RegistryCheck, RuleBookCheck, RuleBookParity } from '../../../platform/domain-kit/checks.js';
+import { Contract } from '../../../platform/domain-kit/vectors.js';
 import { roadmapBook } from './vectors.js';
 
 const book = roadmapBook;
@@ -51,6 +52,11 @@ test('the rule book is the one pinned in rules.json', () => {
 test('every rule has its vector and every code maps to a roadmap refusal on both paths', () => {
   const actions = ['roadmaps', 'steps', 'kinds', 'progress', 'workspace', 'landing', 'conversation'].map((name) => `roadmap/domain/${name}-actions.json`);
   RuleBookCheck.check(book, RoadmapRefusals, 'roadmap/domain/values.json', actions);
+});
+
+test('an import chunk holds half the bytes of a push', () => {
+  const { PUSH_MAX_BYTES } = /** @type {{ PUSH_MAX_BYTES: number }} */ (Contract.json('sync/corpus/constants.json'));
+  assert.equal(RoadmapLimits.importChunkBytes, PUSH_MAX_BYTES / 2);
 });
 
 test("a new roadmap's genesis kinds are the server's", () => {

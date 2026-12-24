@@ -10,6 +10,7 @@ import { push } from '../../../../../packages/api-contract/sync/reference/server
 import { Draft } from '../../../../src/platform/domain-kit/drafts.js';
 import { Id } from '../../../../src/platform/domain-kit/entities.js';
 import { registry } from '../../../../src/products/gym/registry.js';
+import { gym as engineRegistry } from '../../../platform/sync/registries.js';
 import { Exercise } from '../../../../src/products/gym/domain/catalogue.js';
 import { GymRefusals } from '../../../../src/products/gym/domain/gymRules.js';
 import { ChangePreferences, Preferences, SaveRestSettings, restSettings } from '../../../../src/products/gym/domain/preferences.js';
@@ -130,12 +131,12 @@ async function visit(t, phone, { signedIn, width = 1440, height = 1000, pullsWai
     const account = signedIn ? 'A' : null;
     if (path === '/v1/me') return account ? json(200, { user: { id: 'A', name: 'Ann', email: 'ann@example.com' }, session: 's1' }) : json(401, { error: 'sign in' });
     if (path === '/gym/v1/sync/hello') {
-      const answer = hello({ state: phone.world.server, registry, account, serverTime: Date.now() });
+      const answer = hello({ state: phone.world.server, registry: engineRegistry, account, serverTime: Date.now() });
       return json(answer.status, answer.body);
     }
     if (path === '/gym/v1/sync/push' || path === '/gym/v1/sync/pull') {
       if (path.endsWith('pull')) await pullsWaitFor;
-      const out = (path.endsWith('push') ? push : pull)({ state: phone.world.server, registry, product: phone.world.product, account,
+      const out = (path.endsWith('push') ? push : pull)({ state: phone.world.server, registry: engineRegistry, product: phone.world.product, account,
         request: request.postDataJSON(), serverNow: Date.now() });
       phone.world.server = out.state;
       return json(out.response.status, out.response.body);

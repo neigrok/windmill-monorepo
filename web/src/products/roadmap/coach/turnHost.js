@@ -4,9 +4,9 @@
 // room's standing roadmap, the answer's text is written at most once a second, and the end keeps the facts of the turn's
 // calls and receipts (§9, INV-5).
 
-import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { HostRefused, HostUnavailable } from '../../../platform/agent/turn.js';
 import { JsonSchema } from '../../../platform/domain-kit/abilities.js';
+import { jcs } from '../../../platform/domain-kit/core/jcs.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { ActionRunner, EngineReplica } from '../../../platform/domain-kit/runner.js';
 import { ReplicaChanged } from '../../../platform/sync/engine.js';
@@ -18,6 +18,7 @@ import { Roadmap } from '../domain/roadmaps.js';
 import { RoadmapScopes } from '../domain/roadmapRules.js';
 import { BeginRound, CoachCall, CoachReceipt, ForgetRunningTurn, RecordWriteFate, RecoverMark, RunningMark, StreamTurnText, turnsStillWritten, writersOwn }
   from '../domain/turnRecords.js';
+import { registry } from '../registry.js';
 
 // The proposal's ability, which the tool host mints rather than runs.
 const PROPOSE = 'propose_roadmap_change';
@@ -42,7 +43,7 @@ export class SeatRecords {
     this.engine = engine;
     this.binding = binding;
     this.port = new EngineReplica(engine);
-    this.runner = new ActionRunner(this.port, engine.registry, zone);
+    this.runner = new ActionRunner(this.port, registry, zone);
   }
 
   onSeat() { if (this.engine.activeBinding() !== this.binding) throw new HostUnavailable('seat'); }

@@ -7,20 +7,34 @@ layer a product's feature domains are declared on, beside the Swift `DomainKit` 
 
 ## The layer rule
 
-A kit file imports the shared `packages/api-contract/sync/reference/core/<name>.js` by relative
-path, the web's `sync/core/encoding.js`, and kit files; a product domain
-(`src/products/<p>/domain/`, and its feature folders such as gym's `coach/`) imports the same core modules, the kit,
-its product's `registry.js` and its own domain, never above it. No clock, randomness, platform global, console, locale, rounding (the quantum's is
-`core/values.js`) or concurrency; `runner.js`, the one impure file, alone awaits the engine. Every
-file opts into `tsc --checkJs` with `// @ts-check`. `npm run check:domain` first runs
+A kit file imports kit files, and a file of `core/` only its neighbours there; a product domain
+(`src/products/<p>/domain/`, and its feature folders such as gym's `coach/`) imports the kit with its `core/`,
+its product's `registry.js` and its own domain, never above it. The sync reference
+(`packages/api-contract/sync/reference/`) is the engine's alone: no file of `web/src` outside `platform/sync` names
+it ([sync-client.md §6.3](../../../../docs/foundation/sync-client.md)). No clock, randomness, platform global,
+console, locale, rounding outside `values.js` or concurrency; `runner.js`, the one impure file, alone awaits the
+engine. Every file opts into `tsc --checkJs` with `// @ts-check`. `npm run check:domain` first runs
 `test/domain-layering.test.js`, which parses every file with acorn and enforces these rules with a
 fixture per rule, then type-checks the files using `tsconfig.domain.json`.
 
 ## Files
 
+`core/` holds what the kit and the product domains compute on a record without the engine. It bears the reference's
+file names and claims the shared corpus files of its functions (`test/platform/domain-kit/core.test.js`).
+
+| File | Engine | Holds |
+|---|---|---|
+| `core/jcs.js` | §3.2 | canonical JSON: `jcs`, `jcsBytes`, `utf8`, `sameJson`; the orders `compareText`, `compareJcs` and `uniqueInByteOrder` |
+| `core/sha256.js` | §3.2 | `sha256`, as lowercase hex, and `hashText`, the same over a text's UTF-8 |
+| `core/stamp.js` | D-1 | `Stamp`, the text a write is ordered by |
+| `core/fracindex.js` | D-25 | order keys: `between`, `isOrderKey`, `dropKey`, and `compareMembers`, a list's order |
+| `core/textmerge.js` | §6.11 | `diff3`, the merge of two edits of one text |
+| `core/records.js` | D-6, D-8, §7.6 | `recordKey`, `isVisible`, `latticeOf`, `seededId` |
+| `core/registry.js` | §2.4 | `Registry` and `TypeDef`, what a product's registry declares of its types, commands and scopes |
+
 | File | Spec | Holds |
 |---|---|---|
-| `values.js` | §4 | `Path`, `Violation`, `TextSpec`, `NumberSpec`, `ChoiceSpec`, `CountSpec`, `firstNul`; `Fault` and `precondition`, the kit's programming faults |
+| `values.js` | §4 | `Path`, `Violation`, `TextSpec`, `NumberSpec`, `ChoiceSpec`, `CountSpec`, `firstNul`, `lengthIn`; the quantum's rounding, `roundToQuantum` and `roundHalfAway`; `Fault` and `precondition`, the kit's programming faults |
 | `time.js` | §5 | `Instant`, `LocalDay`, `FixedZone`, `Moment` |
 | `entities.js` | §3 | `EntityType` (an entity's declaration and protocols), `Id`, `Fields`, `DecodeError` |
 | `validation.js` | §4.5 | `Check`, `Valid`, the only constructor of a validated entity, and `isValid`, its brand |
@@ -80,8 +94,8 @@ Fixed declarations keep their existing calls through the scope default. A draft 
 through edits, rebasing and saves; `runner.save(draft, refusals, scope)` rejects any different scope.
 Readers and plan translation check both the registry's scope kind and any fixed declaration.
 
-`new ActionRunner(new EngineReplica(engine), engine.registry, zone)`, where `engine` is the shell's
-`BrowserSyncEngine`. The runner mints the gesture id through `engine.newGestureId()` and passes it as
+`new ActionRunner(new EngineReplica(engine), registry, zone)`, where `engine` is the shell's
+`BrowserSyncEngine` and `registry` the product's own (`src/products/<p>/registry.js`). The runner mints the gesture id through `engine.newGestureId()` and passes it as
 `opts.gestureId`, so a `too-large` refusal names the notice the commit wrote and the runner dismisses it;
 a held removal's receipt reads `releaseAt` from the gesture's entry. Every receipt carries its act's `UndoHandle`
 (`receipt.undo`), the act id with the checks its plans named (`plan.undoCheckedBy`): `runner.undo(handle)` reads each check

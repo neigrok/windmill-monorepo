@@ -1,15 +1,14 @@
 // @ts-check
 
 import { ActDecision, ActPlan, ScopedPlan } from '../../../platform/domain-kit/acts.js';
-import { EntityType, Fields, Id, compareText } from '../../../platform/domain-kit/entities.js';
+import { between, compareMembers, dropKey, isOrderKey } from '../../../platform/domain-kit/core/fracindex.js';
+import { compareText, jcs, utf8 } from '../../../platform/domain-kit/core/jcs.js';
+import { latticeOf } from '../../../platform/domain-kit/core/records.js';
+import { EntityType, Fields, Id } from '../../../platform/domain-kit/entities.js';
 import { Plan, UndoRecipe } from '../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../platform/domain-kit/refusals.js';
 import { Check, Valid } from '../../../platform/domain-kit/validation.js';
 import { Path, Violation, precondition } from '../../../platform/domain-kit/values.js';
-import { utf8 } from '../../../platform/sync/core/encoding.js';
-import { between, dropKey, isOrderKey } from '../../../../../packages/api-contract/sync/reference/core/fracindex.js';
-import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { latticeOf } from '../../../../../packages/api-contract/sync/reference/core/rows.js';
 import { components, FollowGraph } from './graph.js';
 import { StepMark, StepMarkValue } from './progress.js';
 import { LandingNote, RoadmapTree } from './records.js';
@@ -562,9 +561,8 @@ export class MoveStep {
     if (!held.known) return gone(RoadmapStep.type, this.step);
     if (this.below !== null && !members.some((member) => member.id === this.below)) return gone(RoadmapStep.type, this.below);
     const step = held.value;
-    const own = step.ord !== null && isOrderKey(step.ord) ? step.ord : null;
-    const above = own === null ? null : [...members].filter((member) => member.key < own || (member.key === own && compareText(member.id, this.step) < 0))
-      .sort((a, b) => compareText(a.key, b.key) || compareText(a.id, b.id)).at(-1)?.id ?? null;
+    const own = step.ord !== null && isOrderKey(step.ord) ? { id: this.step, key: step.ord } : null;
+    const above = own === null ? null : members.filter((member) => compareMembers(member, own) < 0).sort(compareMembers).at(-1)?.id ?? null;
     if (own !== null && above === this.below) return ActDecision.unchanged(null);
     const ord = dropKey({ stored: members, drawn: members, moved: this.step, above: this.below });
     return revived(this.tree, held, new Valid(step.with({ ord }), moment, ['ord']), note);

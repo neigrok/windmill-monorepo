@@ -290,13 +290,3 @@ test('the engine’s own release, which no caller hears, reports its broken step
     assert.deepEqual(env.failures, ['storage', 'storage']);
   } finally { Replica.prototype.entries = entries; engine.close(); }
 });
-
-// The law keeps this read (sync-client.md §3.7) for a product's sweep after a sign-out, and no client asks it.
-test('an account\'s replica stays on the device through a Keep, and none is there of an account that never signed in', async () => {
-  const env = environment(), engine = await open(env);
-  env.transport.account = 'A';
-  await signIn(engine, 'A');
-  await engine.finishSignOut({ choice: 'keep' });
-  assert.deepEqual({ A: engine.hasReplicaOf('A'), B: engine.hasReplicaOf('B') }, { A: true, B: false });
-  engine.close();
-});

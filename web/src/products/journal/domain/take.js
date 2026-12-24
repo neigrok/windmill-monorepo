@@ -1,7 +1,7 @@
 // @ts-check
 
+import { utf8 } from '../../../platform/domain-kit/core/jcs.js';
 import { Instant, LocalDay } from '../../../platform/domain-kit/time.js';
-import { utf8 } from '../../../platform/sync/core/encoding.js';
 import { PageDocument } from './page.js';
 import { PAGE_MAX_BYTES, Passage, SaveSpoken, ShownPage, TalkMark, Words } from './talkWriting.js';
 

@@ -15,6 +15,7 @@ import { FixedZone } from '../../../src/platform/domain-kit/time.js';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
 import { ROADMAP_RAILS } from '../../../src/products/roadmap/rails.js';
 import { registry } from '../../../src/products/roadmap/registry.js';
+import { roadmap as engineRegistry } from '../../platform/sync/registries.js';
 import { CoachMessage, CoachPictureRow, CoachProposal, CoachThread, Conversation, EndTurn, MintProposal, OpenTurn, WithdrawTurn } from '../../../src/products/roadmap/domain/conversation.js';
 import { CreateRoadmap, CreateSubtree, DeleteRoadmap, WriteRoadmap } from '../../../src/products/roadmap/domain/roadmaps.js';
 import { ChangeStep } from '../../../src/products/roadmap/domain/steps.js';
@@ -36,11 +37,11 @@ async function device(t, { holdsRoadmaps }) {
   const at = { wall: env.timers.time, mono: env.timers.time, boot: 'test' };
   env.transport.response = async (endpoint) => {
     if (endpoint !== 'hello') throw new Error('offline');
-    const answer = hello({ state: env.state, registry, account: 'A', serverTime: env.timers.time });
+    const answer = hello({ state: env.state, registry: engineRegistry, account: 'A', serverTime: env.timers.time });
     answer.body.holdsRecords.roadmap = holdsRoadmaps;
     return { response: answer, timing: { send: at, recv: at } };
   };
-  const engine = await BrowserSyncEngine.open({ ...env.options, registry, draw: (bound) => randomInt(bound) });
+  const engine = await BrowserSyncEngine.open({ ...env.options, registry: engineRegistry, draw: (bound) => randomInt(bound) });
   t.after(() => engine.close());
   const runner = new ActionRunner(new EngineReplica(engine), registry, new FixedZone(0));
   const plant = async (title, steps = []) => {
@@ -273,7 +274,6 @@ const { ServerState } = await import('../../../../packages/api-contract/sync/ref
 const { pull, push } = await import('../../../../packages/api-contract/sync/reference/server/pull.js').then(async (pulling) => ({ ...pulling, ...await import('../../../../packages/api-contract/sync/reference/server/push.js') }));
 const { RoadmapProduct } = await import('../../../../packages/api-contract/sync/reference/roadmap/product.js');
 const { FakeChannels, FakeLocks } = await import('../../platform/sync/fakes.js');
-const { roadmapRegistry } = await import('./domain/vectors.js');
 const { RoadmapScopes } = await import('../../../src/products/roadmap/domain/roadmapRules.js');
 const { Roadmap, RoadmapMeta, SetVisibility } = await import('../../../src/products/roadmap/domain/roadmaps.js');
 const { Complete } = await import('../../../src/products/roadmap/domain/progress.js');
@@ -287,9 +287,9 @@ class Server {
   answer(endpoint, request, account, reading) {
     const now = Date.now();
     let response;
-    if (endpoint === 'hello') response = hello({ state: this.state, registry: roadmapRegistry, account, serverTime: now });
+    if (endpoint === 'hello') response = hello({ state: this.state, registry: engineRegistry, account, serverTime: now });
     else {
-      const out = (endpoint === 'push' ? push : pull)({ state: this.state, registry: roadmapRegistry, product: this.product, account, request, serverNow: now });
+      const out = (endpoint === 'push' ? push : pull)({ state: this.state, registry: engineRegistry, product: this.product, account, request, serverNow: now });
       this.state = out.state;
       response = out.response;
     }
@@ -327,7 +327,7 @@ async function tab(t, disk, server, account = null) {
     request: async (endpoint, request) => server.answer(endpoint, request, transport.account, () => engine.reading()),
     openLive: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
   };
-  const engine = await BrowserSyncEngine.open({ indexedDB: disk.engines, keyRange: IDBKeyRange, storeName: ROADMAP_RAILS.storeName, registry: roadmapRegistry, transport, timers: globalThis,
+  const engine = await BrowserSyncEngine.open({ indexedDB: disk.engines, keyRange: IDBKeyRange, storeName: ROADMAP_RAILS.storeName, registry: engineRegistry, transport, timers: globalThis,
     now: Date.now, monotonic: () => Math.floor(performance.now()), navigator: { onLine: true, locks: disk.locks, storage: { persist: async () => true } },
     document: null, window: null, leadership: { locks: disk.locks, channel: disk.channels.open }, telemetry: { event() {}, failure() {} } });
   t.after(() => engine.close());
@@ -336,7 +336,7 @@ async function tab(t, disk, server, account = null) {
   return engine;
 }
 
-const runnerOf = (engine) => new ActionRunner(new EngineReplica(engine), roadmapRegistry, new FixedZone(0));
+const runnerOf = (engine) => new ActionRunner(new EngineReplica(engine), registry, new FixedZone(0));
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function until(engine, seen, what) {
@@ -457,7 +457,7 @@ test('signed out, work on another’s public roadmap is named by its changes as 
     note: 'Choosing Discard removes this browser roadmap.', secret: false,
   });
   assert.equal((await signIn(engine, 'B', { decisions: { roadmap: 'discard' }, counted: { roadmap: due.counted } })).complete, true);
-  assert.deepEqual(engine.device.activeReplica.entries().filter((entry) => engine.registry.productOfRef(entry.scope) === 'roadmap').length, 0);
+  assert.deepEqual(engine.device.activeReplica.entries().filter((entry) => engineRegistry.productOfRef(entry.scope) === 'roadmap').length, 0);
 });
 
 // Coach's records, made signed out and taken through each answer to the account and a second browser of it.

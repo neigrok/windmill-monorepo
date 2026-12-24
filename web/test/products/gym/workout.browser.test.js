@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { GymProduct } from '../../../../packages/api-contract/sync/reference/gym/product.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { registry } from '../../../src/products/gym/registry.js';
+import { gym as registry } from '../../platform/sync/registries.js';
 import { SeedExercises } from '../../../src/products/gym/domain/seedExercises.js';
 import { withBrowserErrors } from '../roadmap/browserFixture.js';
 import { browserWith, ledger, loggable, steps, engineOpen, said } from './workoutFixture.mjs';

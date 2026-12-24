@@ -1,6 +1,6 @@
-import { compareText } from '../../../platform/domain-kit/entities.js';
+import { compareText } from '../../../platform/domain-kit/core/jcs.js';
 import { Instant, LocalDay } from '../../../platform/domain-kit/time.js';
-import { roundToQuantum } from '../../../../../packages/api-contract/sync/reference/core/values.js';
+import { roundToQuantum } from '../../../platform/domain-kit/values.js';
 import { Bodyweight, WeighInRules } from '../domain/bodyweight.js';
 import { closedOnItsOwn, groupByExercise, sameSet } from '../log.js';
 import { BODYWEIGHT_ONLY } from './history.js';

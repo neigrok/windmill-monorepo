@@ -166,17 +166,16 @@ test('Chromium: a page older than the store fails to open as store-version, sayi
     const page = await context.newPage();
     await page.goto(`${origin}/sync-test`);
 
-    const result = await page.evaluate(async ({ registryPath, referencePath }) => {
+    const result = await page.evaluate(async ({ registryPath }) => {
       const { SyncSession } = await import('/src/platform/sync/session.js');
       const { StoreName } = await import('/src/platform/sync/store.js');
-      const { Registry } = await import(`/@fs${referencePath}core/registry.js`);
-      const registry = new Registry(await (await fetch(`/@fs${registryPath}`)).json());
+      const declared = await (await fetch(`/@fs${registryPath}`)).json();
       const failures = [];
-      const session = new SyncSession({ product: 'probe', registry, storeName: new StoreName('stale-page'), base: '' });
+      const session = new SyncSession({ product: 'probe', registry: { document: declared }, storeName: new StoreName('stale-page'), base: '' });
       const refused = await session.open({ telemetry: { failure: (name) => failures.push(name), event() {} } }).then(() => 'opened', (error) => error.operation);
       const { error, ready } = session.getSnapshot();
       return { refused, error, ready, failures };
-    }, { registryPath, referencePath });
+    }, { registryPath });
 
     const kept = await newer.evaluate(async () => (await device()).activeReplica.entries().map((entry) => entry.intent.d[0].id));
     assert.deepEqual({ ...result, kept }, { refused: 'store-version', error: true, ready: false, failures: ['store-version'], kept: ['card0001'] });

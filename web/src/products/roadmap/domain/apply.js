@@ -8,12 +8,11 @@
 // rejected. An Undo of an applied proposal is the kit's, and `ProposalUndone` marks the record once it took something back.
 
 import { ActDecision, ActPlan, ScopedPlan } from '../../../platform/domain-kit/acts.js';
-import { Id, compareText } from '../../../platform/domain-kit/entities.js';
+import { compareText, jcs, utf8 } from '../../../platform/domain-kit/core/jcs.js';
+import { Id } from '../../../platform/domain-kit/entities.js';
 import { Plan, UndoRecipe } from '../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../platform/domain-kit/refusals.js';
 import { Valid } from '../../../platform/domain-kit/validation.js';
-import { utf8 } from '../../../platform/sync/core/encoding.js';
-import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { ProposalFold, baseMoved } from './abilities/proposals.js';
 import { StandingRoadmaps, readReached } from './abilities/standing.js';
 import { ApplyingRow, CoachProposal, pendingProposal } from './conversation.js';

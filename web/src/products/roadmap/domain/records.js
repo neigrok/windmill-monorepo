@@ -1,7 +1,6 @@
 // @ts-check
-import { compareText } from '../../../platform/domain-kit/entities.js';
-import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
+import { compareText, jcs } from '../../../platform/domain-kit/core/jcs.js';
+import { Stamp } from '../../../platform/domain-kit/core/stamp.js';
 import { HUES, RoadmapScopes } from './roadmapRules.js';
 
 /** @typedef {{id:string, present?:boolean, born?:string|null, rc?:number|null, ru?:number|null, label?:string, icon?:string, color?:string, ord?:string, status?:string, description?:string, links?:{url:string,label:string}[], branch?:string|null, branchStamp?:string|null}} StepInput */

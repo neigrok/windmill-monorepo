@@ -1,13 +1,13 @@
 // @ts-check
 
 import { Decision, decision } from '../../../platform/domain-kit/actions.js';
-import { DecodeError, Fields, Id, sameJson } from '../../../platform/domain-kit/entities.js';
+import { jcs, sameJson } from '../../../platform/domain-kit/core/jcs.js';
+import { Stamp } from '../../../platform/domain-kit/core/stamp.js';
+import { DecodeError, Fields, Id } from '../../../platform/domain-kit/entities.js';
 import { Plan, Prediction } from '../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../platform/domain-kit/refusals.js';
 import { Valid } from '../../../platform/domain-kit/validation.js';
 import { Path, Violation, precondition } from '../../../platform/domain-kit/values.js';
-import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
 import { GymRefusals } from './gymRules.js';
 import { Session, SessionRules, SetRules, TrainingSet } from './training.js';
 import { AppendSet, ImportedSet, ImportSession, TrainingState, startSessionCommand } from './trainingActions.js';

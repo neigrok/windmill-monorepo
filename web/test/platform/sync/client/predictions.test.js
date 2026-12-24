@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isVisible } from '../../../../../packages/api-contract/sync/reference/core/rows.js';
-import { registry } from '../../../../src/products/gym/registry.js';
+import { gym as registry } from '../registries.js';
 import { openEngine } from '../face.js';
 import { environment } from '../fakes.js';
 

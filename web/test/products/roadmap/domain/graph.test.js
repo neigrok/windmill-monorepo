@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { RoadmapTree } from '../../../../src/products/roadmap/domain/records.js';
 import { FollowGraph } from '../../../../src/products/roadmap/domain/graph.js';
 import { runRead } from './vectors.js';
-import { compareText } from '../../../../src/platform/domain-kit/entities.js';
+import { compareText } from '../../../../src/platform/domain-kit/core/jcs.js';
 
 function oracle(tree) {
   const nodes = tree.nodes.filter((node) => node.present);
