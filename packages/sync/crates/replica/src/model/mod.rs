@@ -9,6 +9,8 @@ pub mod inverse_request;
 pub mod notice;
 pub mod outbox_entry;
 pub mod replica_meta;
+pub mod replica_tables;
 pub mod reversible_act;
 pub mod scope_records;
 pub mod undo;
+pub mod unread;

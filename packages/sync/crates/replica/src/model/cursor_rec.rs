@@ -42,6 +42,11 @@ impl Tally {
         self.counts.get(type_name).copied().unwrap_or_default()
     }
 
+    // The tally of a row set no sum can be taken of, a row of it being one its type does not read: what its device states.
+    pub fn stating(self, digest: Digest) -> Self {
+        Self { digest, ..self }
+    }
+
     // The tally once a row is written over the one it replaces, or removed: the one place a digest and a count move.
     pub fn confirmed(
         self,
@@ -224,6 +229,27 @@ impl CursorRec {
             self.scope.clone(),
             self.current.generation,
         )
+    }
+
+    // The row set a boot stages the scope's rows in, until its swap.
+    pub fn staging_set(&self) -> Option<RowSet> {
+        let staging = self.staging.as_ref()?;
+        Some(RowSet::new(
+            self.handle.clone(),
+            self.scope.clone(),
+            staging.generation,
+        ))
+    }
+
+    // The law's name for the table a row under this key is kept in: `Staging` in the row set a boot stages, `ConfirmedRow` in any other.
+    pub fn rows_table(&self, row: &Key) -> &'static str {
+        let staged =
+            self.staging_set().is_some_and(|staging| row.parts().starts_with(&staging.parts()));
+        if staged {
+            return "Staging";
+        }
+
+        Table::ConfirmedRow.name()
     }
 
     // The members the law names, which a body and the law's form both hold.

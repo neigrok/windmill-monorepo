@@ -113,6 +113,14 @@ impl KeyPart {
     pub fn id(id: &RecordId) -> Self {
         Self::text(id.canonical().as_str())
     }
+
+    // The part as a canonical device names a member by it: a text as it is, a number in decimal.
+    pub fn name(&self) -> String {
+        match self {
+            Self::Number(number) => number.to_string(),
+            Self::Text(text) => text.to_string(),
+        }
+    }
 }
 
 // Where one body is kept: its table and the parts that name it there, composed by the entity it holds.

@@ -1,6 +1,6 @@
 use sync_core::declarations::registry::Registry;
 use sync_core::id::ScopeRef;
-use sync_core::jcs::Canonical;
+use sync_core::jcs::{Canonical, ObjectWriter};
 use sync_core::json::{Json, ObjectBuilder};
 
 use crate::errors::BodyError;
@@ -98,22 +98,21 @@ impl NoticeContent {
     }
 }
 
-// A refusal a person is told of, with what was refused. Its position keeps the order its replica's notices were written in.
+// What a notice tells where its type reads it. One it does not read hides only itself, and is kept as it came.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Notice {
-    handle: Handle,
-    position: u64,
-    id: Box<str>,
-    scope: ScopeRef,
-    code: Box<str>,
-    detail: Option<Json>,
-    content: NoticeContent,
-    at: u64,
-    dismissed: bool,
+enum Told {
+    Read {
+        scope: ScopeRef,
+        code: Box<str>,
+        detail: Option<Json>,
+        content: Box<NoticeContent>,
+        at: u64,
+        dismissed: bool,
+    },
+    Hidden(Canonical),
 }
 
-impl Notice {
-    const TABLE: Table = Table::Notice;
+impl Told {
     const LAW: [&str; 7] = [
         "id",
         "scope",
@@ -124,6 +123,43 @@ impl Notice {
         "dismissed",
     ];
 
+    // What the law's form of a notice tells under its id; a form its type does not read is hidden, and kept byte for byte.
+    fn new(registry: &Registry, id: &str, notice: &Json) -> Self {
+        let read = || {
+            let members = Members::new(Table::Notice, "notice", notice, &Self::LAW)?;
+            if members.text("id")? != id {
+                return Err(members.not_a("id", "the id its key names"));
+            }
+
+            Ok::<Self, BodyError>(Self::Read {
+                scope: members.scope("scope")?,
+                code: members.text("code")?.into(),
+                detail: members.get("detail").cloned(),
+                content: Box::new(NoticeContent::decode(
+                    registry,
+                    members.required("content")?,
+                )?),
+                at: members.count("at")?,
+                dismissed: members.mark("dismissed")?,
+            })
+        };
+
+        read().unwrap_or_else(|_| Self::Hidden(Canonical::new(notice)))
+    }
+}
+
+// A refusal a person is told of, with what was refused. Its position keeps the order its replica's notices were written in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Notice {
+    handle: Handle,
+    position: u64,
+    id: Box<str>,
+    told: Told,
+}
+
+impl Notice {
+    const TABLE: Table = Table::Notice;
+
     pub fn key(handle: &Handle, id: &str) -> Key {
         Key::new(
             Self::TABLE,
@@ -131,49 +167,30 @@ impl Notice {
         )
     }
 
-    // A notice from the law's form of it and its position among its replica's notices, which that form leaves out.
-    pub fn new(
-        handle: Handle,
-        position: u64,
-        registry: &Registry,
-        notice: &Json,
-    ) -> Result<Self, BodyError> {
-        let members = Members::new(Self::TABLE, "notice", notice, &Self::LAW)?;
+    // A notice from the law's form and its position among its replica's notices; a form that names no id is no notice, hidden or not.
+    pub fn new(handle: Handle, position: u64, registry: &Registry, notice: &Json) -> Option<Self> {
+        let id = notice.get("id").and_then(Json::as_str)?;
 
-        Self::read(handle, position, registry, &members)
-    }
-
-    pub fn decode(body: &Body, registry: &Registry) -> Result<Self, BodyError> {
-        let json = body.json()?;
-        let names = [&Self::LAW[..], &["position"]].concat();
-        let members = Members::new(Self::TABLE, "notice", &json, &names)?;
-
-        Self::read(
-            body.key().handle()?,
-            members.count("position")?,
-            registry,
-            &members,
-        )
-    }
-
-    fn read(
-        handle: Handle,
-        position: u64,
-        registry: &Registry,
-        members: &Members<'_>,
-    ) -> Result<Self, BodyError> {
-        let scope = ScopeRef::new(members.text("scope")?);
-
-        Ok(Self {
+        Some(Self {
             handle,
             position,
-            id: members.text("id")?.into(),
-            scope: scope.map_err(|_| members.not_a("scope", "a scope"))?,
-            code: members.text("code")?.into(),
-            detail: members.get("detail").cloned(),
-            content: NoticeContent::decode(registry, members.required("content")?)?,
-            at: members.count("at")?,
-            dismissed: members.mark("dismissed")?,
+            id: id.into(),
+            told: Told::new(registry, id, notice),
+        })
+    }
+
+    // A notice from its body: the law's form of it, and beside that the position a store keeps for it.
+    pub fn decode(body: &Body, registry: &Registry) -> Result<Self, BodyError> {
+        let json = body.json()?;
+        let members = Members::new(Self::TABLE, "body", &json, &["notice", "position"])?;
+
+        let id = body.key().text(1, "a notice's id")?;
+
+        Ok(Self {
+            handle: body.key().handle()?,
+            position: members.count("position")?,
+            id: id.into(),
+            told: Told::new(registry, id, members.required("notice")?),
         })
     }
 
@@ -185,33 +202,52 @@ impl Notice {
         self.position
     }
 
-    fn law(&self) -> ObjectBuilder {
-        let mut notice = ObjectBuilder::new()
-            .str("id", &self.id)
-            .str("scope", &self.scope.to_string())
-            .str("code", &self.code)
-            .json("content", self.content.to_json())
-            .count("at", self.at);
-        if let Some(detail) = &self.detail {
-            notice = notice.json("detail", detail.clone());
+    // Whether no read shows the notice: its type does not read what it holds.
+    pub fn is_hidden(&self) -> bool {
+        match &self.told {
+            Told::Read { .. } => false,
+            Told::Hidden(_) => true,
         }
-        if self.dismissed {
-            notice = notice.bool("dismissed", true);
-        }
-
-        notice
     }
 
+    // The law's form: what the notice tells, or what a hidden one holds as it came.
     pub fn canonical(&self) -> Canonical {
-        Canonical::new(&self.law().object())
+        match &self.told {
+            Told::Hidden(kept) => kept.clone(),
+            Told::Read {
+                scope,
+                code,
+                detail,
+                content,
+                at,
+                dismissed,
+            } => {
+                let mut notice = ObjectBuilder::new()
+                    .str("id", &self.id)
+                    .str("scope", &scope.to_string())
+                    .str("code", code)
+                    .json("content", content.to_json())
+                    .count("at", *at);
+                if let Some(detail) = detail {
+                    notice = notice.json("detail", detail.clone());
+                }
+                if *dismissed {
+                    notice = notice.bool("dismissed", true);
+                }
+
+                Canonical::new(&notice.object())
+            }
+        }
     }
 }
 
 impl Stored for Notice {
-    // A notice carries the gesture id its own id holds: `notice:<local id>`.
+    // A notice carries the gesture id its own id holds: `notice:<local id>`. The law's form stands whole beside its position.
     fn stored(&self) -> Vec<StoredRecord> {
-        let body = self.law().count("position", self.position).object();
-        let body = Body::new(Self::key(&self.handle, &self.id), Canonical::new(&body));
+        let mut body = ObjectWriter::new();
+        body.canonical("notice", &self.canonical());
+        body.count("position", self.position);
+        let body = Body::new(Self::key(&self.handle, &self.id), body.finish());
 
         let local_id = self.id.strip_prefix("notice:").and_then(LocalId::parse);
         let gesture = local_id.map(|local_id| SearchKey::gesture(local_id.gesture()));

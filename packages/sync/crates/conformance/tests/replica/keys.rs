@@ -41,11 +41,9 @@ fn a_list_and_the_member_next_above_an_anchor_are_found_by_their_places() {
         let order_fields: Vec<(&str, &str)> = order_fields.collect();
 
         for device in corpus.devices() {
-            let Ok(store) = device.seeded(registry) else {
-                continue;
-            };
+            let store = device.seeded(registry).unwrap();
 
-            for (handle, replica) in device.replicas() {
+            for (handle, replica) in device.read_replicas(registry) {
                 let confirmed = replica.get("confirmed").and_then(Json::as_object);
                 for (scope, rows) in confirmed.map(Object::members).unwrap_or_default() {
                     let row_set = RowSet::new(handle.clone(), ScopeRef::new(scope).unwrap(), 0);
@@ -104,7 +102,7 @@ fn a_list_and_the_member_next_above_an_anchor_are_found_by_their_places() {
         }
     }
 
-    assert_eq!(lists, 254);
+    assert_eq!(lists, 258);
 }
 
 #[test]
@@ -116,11 +114,9 @@ fn the_children_of_a_parent_are_found_by_the_parent_they_name() {
         let registry = corpus.registry();
 
         for device in corpus.devices() {
-            let Ok(store) = device.seeded(registry) else {
-                continue;
-            };
+            let store = device.seeded(registry).unwrap();
 
-            for (handle, replica) in device.replicas() {
+            for (handle, replica) in device.read_replicas(registry) {
                 let confirmed = replica.get("confirmed").and_then(Json::as_object);
                 for (scope, rows) in confirmed.map(Object::members).unwrap_or_default() {
                     let row_set = RowSet::new(handle.clone(), ScopeRef::new(scope).unwrap(), 0);
@@ -190,11 +186,9 @@ fn an_entry_is_found_by_every_record_it_names_and_by_no_record_it_does_not_hold(
     let corpora = CorpusDevices::all();
     for corpus in &corpora {
         for device in corpus.devices() {
-            let Ok(store) = device.seeded(corpus.registry()) else {
-                continue;
-            };
+            let store = device.seeded(corpus.registry()).unwrap();
 
-            for (handle, replica) in device.replicas() {
+            for (handle, replica) in device.read_replicas(corpus.registry()) {
                 let outbox = replica.get("outbox").and_then(Json::as_array).unwrap_or_default();
                 for entry in outbox {
                     let local_id = entry.get("localId").and_then(Json::as_str).unwrap();
@@ -279,8 +273,8 @@ fn an_entry_is_found_by_every_record_it_names_and_by_no_record_it_does_not_hold(
         }
     }
 
-    assert_eq!(names, 1056);
-    assert_eq!(touched, 1156);
+    assert_eq!(names, 1259);
+    assert_eq!(touched, 1392);
 }
 
 // The law's own vectors say what a record and a command refer to; here they hold the keys' types and ids, their scopes later.
@@ -351,11 +345,9 @@ fn the_entries_that_write_a_scope_are_found_by_it_whatever_they_name_there() {
     let corpora = CorpusDevices::all();
     for corpus in &corpora {
         for device in corpus.devices() {
-            let Ok(store) = device.seeded(corpus.registry()) else {
-                continue;
-            };
+            let store = device.seeded(corpus.registry()).unwrap();
 
-            for (handle, replica) in device.replicas() {
+            for (handle, replica) in device.read_replicas(corpus.registry()) {
                 let outbox = replica.get("outbox").and_then(Json::as_array).unwrap_or_default();
 
                 // An entry writes its own scope and each scope its command predicts in, with deltas or with none.
@@ -393,7 +385,7 @@ fn the_entries_that_write_a_scope_are_found_by_it_whatever_they_name_there() {
         }
     }
 
-    assert_eq!(scopes, 590);
+    assert_eq!(scopes, 694);
 }
 
 // The law draws an entry's own deltas, those its command predicts in its scope and those it predicts in another.
@@ -407,11 +399,9 @@ fn a_place_an_entry_writes_or_predicts_is_found_in_the_queue_of_its_list() {
         let registry = corpus.registry();
 
         for device in corpus.devices() {
-            let Ok(store) = device.seeded(registry) else {
-                continue;
-            };
+            let store = device.seeded(registry).unwrap();
 
-            for (handle, replica) in device.replicas() {
+            for (handle, replica) in device.read_replicas(registry) {
                 let outbox = replica.get("outbox").and_then(Json::as_array).unwrap_or_default();
                 for entry in outbox {
                     let local_id = entry.get("localId").and_then(Json::as_str).unwrap();
@@ -499,8 +489,8 @@ fn a_place_an_entry_writes_or_predicts_is_found_in_the_queue_of_its_list() {
         }
     }
 
-    assert_eq!(places, 53);
-    assert_eq!(predicted, 33);
+    assert_eq!(places, 56);
+    assert_eq!(predicted, 36);
 }
 
 #[test]
@@ -511,11 +501,9 @@ fn the_queue_is_found_by_state_in_commit_order_and_its_holds_by_their_deadlines(
     let corpora = CorpusDevices::all();
     for corpus in &corpora {
         for device in corpus.devices() {
-            let Ok(store) = device.seeded(corpus.registry()) else {
-                continue;
-            };
+            let store = device.seeded(corpus.registry()).unwrap();
 
-            for (handle, replica) in device.replicas() {
+            for (handle, replica) in device.read_replicas(corpus.registry()) {
                 let outbox = replica.get("outbox").and_then(Json::as_array).unwrap_or_default();
                 let count = |entry: &Json, member: &str| {
                     entry
@@ -575,8 +563,8 @@ fn the_queue_is_found_by_state_in_commit_order_and_its_holds_by_their_deadlines(
         }
     }
 
-    assert_eq!(queues, 524);
-    assert_eq!(deadlines, 44);
+    assert_eq!(queues, 601);
+    assert_eq!(deadlines, 45);
 }
 
 #[test]
@@ -586,9 +574,7 @@ fn a_gesture_id_is_found_taken_in_whichever_replica_holds_it_and_free_where_none
     let corpora = CorpusDevices::all();
     for corpus in &corpora {
         for device in corpus.devices() {
-            let Ok(store) = device.seeded(corpus.registry()) else {
-                continue;
-            };
+            let store = device.seeded(corpus.registry()).unwrap();
 
             let mut walked: BTreeMap<&str, BTreeSet<Key>> = BTreeMap::new();
             for (handle, replica) in device.replicas() {
@@ -614,24 +600,52 @@ fn a_gesture_id_is_found_taken_in_whichever_replica_holds_it_and_free_where_none
                         .or_default()
                         .insert(Key::new(Table::Notice, key.to_vec()));
                 }
+
+                // An Undo record is named by the first gesture id it took, and a request took a second for its inverse act.
+                let undo_tables = [
+                    ("journal", Table::ReversibleAct, &["actId"][..]),
+                    (
+                        "inverses",
+                        Table::InverseRequest,
+                        &["requestId", "inverseActId"][..],
+                    ),
+                    (
+                        "cancellations",
+                        Table::CancellationReceipt,
+                        &["inverseActId"][..],
+                    ),
+                ];
+                for (part, table, taken) in undo_tables {
+                    let records = replica.get(part).and_then(Json::as_array).unwrap_or_default();
+                    for record in records {
+                        let taken =
+                            taken.iter().map(|id| record.get(id).and_then(Json::as_str).unwrap());
+                        let taken: Vec<&str> = taken.collect();
+                        let key = [handle.as_str(), taken[0]].map(KeyPart::text);
+                        let key = Key::new(table, key.to_vec());
+
+                        for gesture in taken {
+                            walked.entry(gesture).or_default().insert(key.clone());
+                        }
+                    }
+                }
             }
 
+            let holding = [
+                Table::OutboxEntry,
+                Table::Notice,
+                Table::ReversibleAct,
+                Table::InverseRequest,
+                Table::CancellationReceipt,
+            ];
             for (gesture, holders) in &walked {
                 let gesture = GestureId::new(gesture);
-                let entries = store.load(&Selection::new(KeySet::gesture(
-                    Table::OutboxEntry,
-                    &gesture,
-                )));
-                let notices = store.load(&Selection::new(KeySet::gesture(Table::Notice, &gesture)));
-
-                let found =
-                    entries.bodies().iter().chain(notices.bodies()).map(|body| body.key().clone());
-                assert_eq!(
-                    &found.collect::<BTreeSet<Key>>(),
-                    holders,
-                    "{}",
-                    device.place()
-                );
+                let mut found = BTreeSet::new();
+                for table in holding {
+                    let held = store.load(&Selection::new(KeySet::gesture(table, &gesture)));
+                    found.extend(held.bodies().iter().map(|body| body.key().clone()));
+                }
+                assert_eq!(&found, holders, "{}", device.place());
 
                 gestures += 1;
             }
@@ -645,7 +659,69 @@ fn a_gesture_id_is_found_taken_in_whichever_replica_holds_it_and_free_where_none
         }
     }
 
-    assert_eq!(gestures, 888);
+    assert_eq!(gestures, 1350);
+}
+
+// A receipt moves the preimages of the records it names, so an act is found by each record a preimage of it read, in that scope.
+#[test]
+fn the_acts_that_read_a_record_before_they_wrote_it_are_found_by_that_record_in_its_scope() {
+    let mut records = 0;
+
+    let corpora = CorpusDevices::all();
+    for corpus in &corpora {
+        for device in corpus.devices() {
+            let store = device.seeded(corpus.registry()).unwrap();
+
+            for (handle, replica) in device.read_replicas(corpus.registry()) {
+                let journal = replica.get("journal").and_then(Json::as_array).unwrap_or_default();
+
+                let mut walked: BTreeMap<(&str, &str, Canonical), BTreeSet<&str>> = BTreeMap::new();
+                for act in journal {
+                    let act_id = act.get("actId").and_then(Json::as_str).unwrap();
+                    let sources = act.get("sourceEntries").and_then(Json::as_array).unwrap();
+                    let preimages = sources.iter().flat_map(|source| {
+                        source.get("preimages").and_then(Json::as_array).unwrap()
+                    });
+
+                    for preimage in preimages {
+                        let target = preimage.get("target").unwrap();
+                        let scope = target.get("scope").and_then(Json::as_str).unwrap();
+                        let type_name = target.get("t").and_then(Json::as_str).unwrap();
+                        let id = Canonical::new(target.get("id").unwrap());
+                        walked.entry((scope, type_name, id)).or_default().insert(act_id);
+                    }
+                }
+
+                for ((scope, type_name, id), act_ids) in &walked {
+                    let scope = ScopeRef::new(scope).unwrap();
+                    let id = RecordId::new(&Json::parse(id.as_str().as_bytes()).unwrap()).unwrap();
+                    let read_before =
+                        Selection::new(KeySet::preimages(&handle, &scope, type_name, &id));
+                    let found = store.load(&read_before);
+                    let found = found
+                        .bodies()
+                        .iter()
+                        .map(|body| body.key().text(1, "an act's id").unwrap());
+                    assert_eq!(
+                        &found.collect::<BTreeSet<&str>>(),
+                        act_ids,
+                        "{}",
+                        device.place()
+                    );
+
+                    records += 1;
+                }
+
+                let scope = ScopeRef::new("self/probe").unwrap();
+                let never_read = RecordId::named("a record no act read");
+                let read_before =
+                    Selection::new(KeySet::preimages(&handle, &scope, "card", &never_read));
+                assert_eq!(store.load(&read_before).bodies(), []);
+            }
+        }
+    }
+
+    assert_eq!(records, 112);
 }
 
 #[test]
@@ -660,11 +736,9 @@ fn the_count_under_a_cap_is_kept_as_a_walk_of_the_scope_counts_it_and_a_staging_
         let capped: Vec<&str> = capped.map(|type_decl| type_decl.name()).collect();
 
         for device in corpus.devices() {
-            let Ok(store) = device.seeded(registry) else {
-                continue;
-            };
+            let store = device.seeded(registry).unwrap();
 
-            for (handle, replica) in device.replicas() {
+            for (handle, replica) in device.read_replicas(registry) {
                 let cursors = replica.get("cursors").and_then(Json::as_object);
                 for (scope, _) in cursors.map(Object::members).unwrap_or_default() {
                     let key = CursorRec::key(&handle, &ScopeRef::new(scope).unwrap());
@@ -707,7 +781,7 @@ fn the_count_under_a_cap_is_kept_as_a_walk_of_the_scope_counts_it_and_a_staging_
         }
     }
 
-    assert_eq!(counted, 753);
+    assert_eq!(counted, 877);
     assert_eq!(staged, 1);
 }
 
@@ -719,6 +793,7 @@ fn a_scope_staged_whole_keeps_its_counts_with_its_staging_set_and_none_with_its_
     };
     let object = |members: BTreeMap<Box<str>, Json>| Json::Object(Object::new(members));
     let mut staged = 0;
+    let mut none_to_stage = 0;
 
     let corpora = CorpusDevices::all();
     for corpus in &corpora {
@@ -727,12 +802,15 @@ fn a_scope_staged_whole_keeps_its_counts_with_its_staging_set_and_none_with_its_
         let capped: Vec<&str> = capped.map(|type_decl| type_decl.name()).collect();
 
         for device in corpus.devices() {
-            if device.seeded(registry).is_err() {
+            // A row or a cursor its type does not read leaves a digest that no rows sum to: such a device is none to stage whole.
+            let unsummed = [Table::ConfirmedRow, Table::CursorRec];
+            if device.unread(registry).iter().any(|key| unsummed.contains(&key.table())) {
+                none_to_stage += 1;
                 continue;
             }
 
-            for (handle, replica) in device.replicas() {
-                let mut parts = members(replica);
+            for (handle, replica) in device.read_replicas(registry) {
+                let mut parts = members(&replica);
                 let Some(confirmed) = parts.remove("confirmed") else {
                     continue;
                 };
@@ -802,7 +880,8 @@ fn a_scope_staged_whole_keeps_its_counts_with_its_staging_set_and_none_with_its_
         }
     }
 
-    assert_eq!(staged, 753);
+    assert_eq!(staged, 873);
+    assert_eq!(none_to_stage, 4);
 }
 
 // A limit ends an answer where the walk stopped, so a stored key past that end is not loaded: it is never taken for absent.
@@ -814,9 +893,7 @@ fn a_stored_key_a_limited_walk_did_not_reach_is_not_loaded_from_either_end_of_an
     let corpora = CorpusDevices::all();
     for corpus in &corpora {
         for device in corpus.devices() {
-            let Ok(store) = device.seeded(corpus.registry()) else {
-                continue;
-            };
+            let store = device.seeded(corpus.registry()).unwrap();
 
             for (handle, _) in device.replicas() {
                 for table in Table::ALL {
@@ -852,8 +929,8 @@ fn a_stored_key_a_limited_walk_did_not_reach_is_not_loaded_from_either_end_of_an
         }
     }
 
-    assert_eq!(not_reached_upwards, 18718);
-    assert_eq!(not_reached_downwards, 18718);
+    assert_eq!(not_reached_upwards, 22603);
+    assert_eq!(not_reached_downwards, 22603);
 }
 
 // Two members at one place keep the order of their ids, and neither is above the other.

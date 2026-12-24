@@ -1,61 +1,69 @@
 use std::collections::BTreeMap;
 
-use sync_replica::errors::DeviceError;
+use sync_core::jcs::Canonical;
+use sync_core::json::{Json, Object};
 use sync_replica::model::device::Device;
+use sync_replica::model::replica_tables::ReplicaTables;
 
 use crate::corpus_devices::CorpusDevices;
 
 #[test]
 fn every_device_seeded_into_a_store_reads_back_from_its_bodies_as_itself() {
     let mut read_back = 0;
-    let mut differing: Vec<&str> = Vec::new();
-    let mut unseeded: BTreeMap<String, usize> = BTreeMap::new();
+    let mut unread: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut hidden = 0;
+    let mut named_active_by_no_state: Vec<&str> = Vec::new();
 
     let corpora = CorpusDevices::all();
     for corpus in &corpora {
         for device in corpus.devices() {
-            let store = match device.seeded(corpus.registry()) {
-                Ok(store) => store,
-                Err(error) => {
-                    let why = match &error {
-                        DeviceError::UndoTable { .. } => "holds an Undo table".to_string(),
-                        DeviceError::Body(body) => {
-                            format!("holds a {} that does not decode", body.table().name())
-                        }
-                        DeviceError::Shape { .. }
-                        | DeviceError::Active { .. }
-                        | DeviceError::Digest { .. }
-                        | DeviceError::RowsWithoutCursor { .. } => {
-                            format!("{}: {error}", device.place())
-                        }
-                    };
-                    *unseeded.entry(why).or_default() += 1;
-                    continue;
-                }
-            };
-
+            let store = device.seeded(corpus.registry()).unwrap();
             let read = Device::read(&store.bodies(), corpus.registry()).unwrap();
             read_back += 1;
-            if read.canonical() != device.canonical() {
-                differing.push(device.place());
+
+            for table in read.unread_tables() {
+                *unread.entry(table).or_default() += 1;
             }
+            let notices = read.replicas().iter().flat_map(ReplicaTables::notices);
+            hidden += notices.filter(|notice| notice.is_hidden()).count();
+
+            let as_the_corpus_has_it = device.canonical();
+            if read.canonical() == as_the_corpus_has_it {
+                continue;
+            }
+
+            // A meta its type does not read gives no state to name an active replica by, so the device reads back naming none.
+            let stated = Json::parse(as_the_corpus_has_it.as_str().as_bytes()).unwrap();
+            let members = stated.as_object().unwrap().members().iter().cloned();
+            let naming_none = members.filter(|(name, _)| &**name != "active").collect();
+            let naming_none = Canonical::new(&Json::Object(Object::new(naming_none)));
+            assert_eq!(read.canonical(), naming_none, "{}", device.place());
+            named_active_by_no_state.push(device.place());
         }
     }
 
-    assert_eq!(differing, [] as [&str; 0]);
-    assert_eq!(read_back, 1230);
+    assert_eq!(read_back, 1370);
 
-    // What this step cannot seed yet: the Undo tables and a body its type does not read are the next step's.
-    let unseeded: Vec<(&str, usize)> =
-        unseeded.iter().map(|(why, devices)| (why.as_str(), *devices)).collect();
-    let waiting = [
-        ("holds a ConfirmedRow that does not decode", 3),
-        ("holds a CursorRec that does not decode", 1),
-        ("holds a Notice that does not decode", 12),
-        ("holds a OutboxEntry that does not decode", 4),
-        ("holds a ReplicaMeta that does not decode", 2),
-        ("holds a SpentId that does not decode", 1),
-        ("holds an Undo table", 117),
+    // A body its type does not read is kept as stored under its table's name, and a boot's staged row under `Staging`.
+    let unread: Vec<(&str, usize)> = unread.into_iter().collect();
+    let kept_as_stored = [
+        ("ConfirmedRow", 2),
+        ("CursorRec", 1),
+        ("OutboxEntry", 4),
+        ("ReplicaMeta", 2),
+        ("ReversibleAct", 2),
+        ("SpentId", 1),
+        ("Staging", 1),
     ];
-    assert_eq!(unseeded, waiting);
+    assert_eq!(unread, kept_as_stored);
+    assert_eq!(hidden, 24);
+
+    let a_meta_that_does_not_decode = "sync/refusal/undecodable.json · a replica's meta that does not decode stops the engine too";
+    assert_eq!(
+        named_active_by_no_state,
+        [
+            format!("{a_meta_that_does_not_decode} · input"),
+            format!("{a_meta_that_does_not_decode} · expect"),
+        ]
+    );
 }

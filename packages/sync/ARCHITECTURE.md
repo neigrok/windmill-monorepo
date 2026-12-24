@@ -662,7 +662,9 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     always, and the intent machine of §8.1), `intent` (`Intent`, `RecordDelta`, `Guard`, `Cmd`, `ScopedPrediction`:
     each is read by the wire's shape and kept as it came, so a type, a field, a rank or a command that another
     registry wrote is pushed as it was committed (engine.md §7.6), and each knows the records it names or refers to
-    as far as the registry declares them), `notice` and `device_row`.
+    as far as the registry declares them), `notice` (the law's form beside the position its store keeps for it; a
+    form its type does not read hides only itself, engine.md §7.6, so it is a notice still, kept as it came) and
+    `device_row`.
     The Undo tables are `reversible_act` (an act, its source entries and their preimages, written values and
     attempts), `inverse_request` (a request, its slots with their `SlotRecipe` and `SlotOutcome`s, and its
     `InverseResult`, read as the engine API answers it) and `cancellation_receipt` (with its `RedoUnit`s). `undo`
@@ -670,16 +672,18 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     `UndoRecipe` and `JournaledRow`. A level engine.md §7.8 lets a newer build add to is read open, and a shape the
     wire or the engine API carries strictly. Each is found by every gesture id it took, and an act by each record
     a preimage of it read, in that record's scope.
-    `device` holds `Device`, a whole local database in the corpus's canonical form: it is read from that form,
-    seeds a store through one batch and is read back from the bodies alone. The proof and a host's suite use it;
-    no person's path does.
+    `unread` holds `Unread`: a body its type does not read with the fault that says why, never guessed at,
+    repaired or deleted alone (engine.md §2.5), which a put writes again as the bytes it was stored as.
+    `replica_tables` holds `ReplicaTables`, one replica's records with its unread bodies in one list beside them,
+    and `device` holds `Device`, a whole local database in the corpus's canonical form: it is read from that form,
+    seeds a store through one batch and is read back from the bodies alone. Neither reading refuses a record its
+    type does not read; a key its table does not write is the one fault that ends it. `unread_tables` names each
+    such body's table as the law does: a row's is `Staging` where its scope's cursor record names its row set as a
+    boot's staging (`CursorRec::rows_table`). The proof and a host's suite use `Device`; no person's path does.
     This `Intent` is not `sync_server`'s: the server's is one admission's input, checked and never stored, and the
     replica's is what a gesture wrote, kept under a local id until its answer as the bytes it was read from.
   - `clock`: the server offset's samples and a clock reading's jump (engine.md §10.4).
   - `errors`: `KeyError`, `BodyError` with its `BodyFault`, and `DeviceError`.
-
-  `Device` does not read the Undo tables yet, nor a body its type does not read: both are the next change's, and
-  until then a test holds how many devices of the corpora wait for it.
 - **`sync_probe`** (test-only) binds the probe product: its registry, its `ProbeCommand`s, and its
   storage trait `ProbeTables` (`receipts`, `copies`, `branches`, `findings`) in `tables`, which `memory`
   implements for the memory store's `MemoryProductStorage` over `MemoryProbeTables`, the probe's part of the
@@ -849,7 +853,7 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `account_fences`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
-| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `batch`), `model` (the records of engine.md §2.5, `intent`, `device`), `clock`, `errors`. No decision yet |
+| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. No decision yet |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
 | `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore`, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 
