@@ -187,7 +187,8 @@ struct LifecycleTests {
   // its `holdsRecords` (and the step's device clock as `serverTime`, so the offset sample moves no stamp), and completes
   // with its decisions when it names any, answering the question it pins: the last session's when that session counted
   // what the step's `counted` names, else the question as it stands. A sign-out step asks, offline so its flush sends
-  // nothing, and finishes with its choice, on the last session when that session counted what the step pins. A question
+  // nothing, and finishes with its choice, on the last session when that session counted what the step pins, else on one that
+  // did, as an older question would. A question
   // the engine asks again (`signInChanged`, `signOutChanged`) is answered as the engine's next session asks it. A commit
   // step commits through the engine, and a discard step discards the dormant replica it names. The engine's hello takes
   // an offset sample, which the corpus's step does not, so each replica's offset fields are compared apart; the rest of
@@ -250,9 +251,15 @@ struct LifecycleTests {
       case "signOut":
         let pinned = try step["counted"].map { try $0.asArray().map { try $0.asString() } }
         var session = try await pinned != nil && signOut?.parts[0].counted == pinned ? signOut! : replicas.signOut()
+        if let pinned, session.parts[0].counted != pinned {
+          let older = SignOut(complete: false, ready: 0, sent: 0, counted: pinned)
+          session = JoinedSignOut(account: session.account, parts: [SignOutSession(engine: engine, account: session.account, hold: session.parts[0].hold,
+                                                                                   counted: older)], replicas: replicas)
+        }
         signOut = session
         let asked = { (session: JoinedSignOut) in
-          SignOut(complete: false, ready: session.ready, sent: session.sent, counted: session.parts[0].counted)
+          SignOut(complete: false, ready: session.ready, sent: session.sent, pending: session.pending, refused: session.refused,
+                  counted: session.parts[0].counted)
         }
         guard let choice = try step["choice"].map({ SignOutChoice(rawValue: try $0.asString())! }) else {
           returns.append(ClientSteps.json(asked(session)))
@@ -278,6 +285,8 @@ struct LifecycleTests {
         let replica = try step.member("replica").asString()
         #expect(try engine.discardDormant(account: #require(try store.read { try $0.replica(replica)?.meta.account })))
         returns.append(.null)
+      case "dismiss":
+        returns.append(.bool(try engine.dismissNotice(step.member("id").asString())))
       case "notices":
         let unread = try store.read { try $0.device() }.activeReplica.unreadNotices.count
         returns.append(["notices": .array(try engine.currentNotices(step.member("product").asString()).map(\.storedJSON)), "unread": JSON(Int64(unread))])
@@ -664,6 +673,32 @@ struct LifecycleTests {
     #expect(try rig.engine.read(scope) { try $0.device("talkTake") } == take)
     let request = try #require(rig.store.number(at: rig.clock.nowMs()).value)
     #expect(request.intents.first?.deltas.map(\.key) == [RecordKey("page", RecordID("2026-10-01"))])
+  }
+
+  // A refused save has left the outbox, and its words stand in its notice alone. The question counts it until the person
+  // dismisses it, so a Discard deletes none it did not count, and Keep leaves it for the account.
+  @Test(arguments: [SignOutChoice.keep, .discard])
+  func aRefusedSaveIsUnsentWorkUntilThePersonDismissesIt(_ choice: SignOutChoice) async throws {
+    let rig = try Rig(account: "A")
+    for (n, title) in [(Int64(1), "First"), (2, "Second")] {
+      try rig.commit(Gesture(changes: [Rig.card("card000\(n)", title)], gestureId: "g\(n)"))
+      rig.transport.willAnswerPush(200, Rig.ok(lastN: n, [Rig.refused(n, "too-large")]))
+      #expect(await rig.engine.sender.step() == .again)
+    }
+    rig.connectivity.set(online: false)
+
+    let asked = try await rig.replicas.signOut()
+    #expect((asked.ready, asked.sent, asked.pending, asked.refused, asked.unsent) == (0, 0, 0, 2, 2))
+    #expect(try rig.engine.dismissNotice("notice:g1/0"))
+    await #expect(throws: EngineError.signOutChanged(ready: 0, sent: 0, refused: 1)) { try await asked.finish(.discard) }
+
+    let askedAgain = try await rig.replicas.signOut()
+    #expect(askedAgain.unsent == 1)
+    try await askedAgain.finish(choice)
+
+    #expect(try rig.engine.dormantReplicas() == (choice == .keep ? [DormantReplica(account: "A", ready: 0, sent: 0, refused: 1)] : []))
+    await rig.engine.settle()
+    #expect(await MainActor.run { rig.engine.status.keptWork } == (choice == .keep))
   }
 
   @Test func discardPinsTheValueOfPendingWorkBeyondTheOutbox() async throws {

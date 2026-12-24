@@ -7,7 +7,7 @@ import re
 # The skips a lane may hold, each with its one reason: a fixture the lane does not run.
 EXPECTED_SKIPS = {
     ("GymIntegrationFlowTests", "testFiniteLoadsKeepTheirValueOnThePadAndSyncBeyondTheOldLimitIncludingZero"):
-        "requires the isolated schema10 load fixture",
+        "requires tools/gym-e2e/drive_stack.py",
     ("GymIntegrationFlowTests", "testAConnectedToolsProposalAppliesFromItsRoutinesRow"):
         "requires the isolated proposal fixture",
     ("GymIntegrationFlowTests", "testAConnectedToolsRemovalAsksThenRemovesItsRoutine"):

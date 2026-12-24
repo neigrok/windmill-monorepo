@@ -39,6 +39,7 @@ import WindmillPlatform
   @ObservationIgnored var messagesView: RecordsView?
   @ObservationIgnored var threadsView: RecordsView?
   @ObservationIgnored var allMessagesView: RecordsView?
+  @ObservationIgnored private var follows = false
 
   init(gym: GymModel, store: CoachDraftStore = CoachDraftStore()) {
     self.gym = gym; self.store = store
@@ -48,17 +49,16 @@ import WindmillPlatform
   var anonymous: Bool { gym.isAnonymous }
   var seat: String? {
     guard !gym.accountTransition, !gym.authPaused else { return nil }
-    if !gym.isAnonymous { return gym.account }
-    return try? gym.runner.read(Gym.scope) { "anonymous:" + $0.replica }
+    return gym.seat.owner
   }
   var available: Bool { seat != nil }
   var allowed: Bool { available && owner == seat }
   // The replica this phone writes: a running Coach message of another's is answering on another device (Coach §4.5).
-  var replica: String? { try? gym.runner.read(Gym.scope) { $0.replica } }
+  var replica: String? { gym.seat.replica }
   var thread: ID<CoachThread>? { saved.conversation.map { ID(RecordID($0)) } }
   var refusal: CoachTurnRefusal? { coach?.refusal }
   // A refusal the composer stays closed on, at the log's moment.
-  var closed: Bool { refusal?.closes(at: gym.dates.moment.now.ms) ?? false }
+  var closed: Bool { coach?.closed(at: gym.dates.moment.now.ms) ?? false }
   var canCompose: Bool { allowed && draftReadable && !closed }
   // How far the draft runs past the question bound (Coach §4.1), in bytes; the composer refuses it as it is typed.
   var tooLongBy: Int { max(0, saved.text.utf8.count - textLimit) }
@@ -108,9 +108,25 @@ import WindmillPlatform
 
   // MARK: - The owner and its archive
 
+  // The screen that shows the conversation has it follow its seat, as it appears: it turns to the seat before the call
+  // returns, and from then on by itself, a turn after what the seat is read from changes, so changes that come together
+  // end in one turn to the last. SwiftUI makes one with every room it draws and keeps the first: the others never follow.
+  func follow() {
+    guard !follows else { return }
+    follows = true
+    turnWithSeat()
+  }
+
+  private func turnWithSeat() {
+    withObservationTracking { _ = seat } onChange: { [weak self] in
+      Task { @MainActor [weak self] in self?.turnWithSeat() }
+    }
+    activate()
+  }
+
   // The seat's own conversation and draft; while the account changes there is no seat, and the draft on screen stays
   // where it is (board 08.6) until the next seat's own replaces it.
-  func activate() async {
+  func activate() {
     let next = seat
     if next != owner {
       owner = next; error = nil; sending = false

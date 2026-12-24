@@ -58,6 +58,8 @@ final class GymModel {
   var proposalStamps: [ID<Proposal>: ProposalStamps] = [:]
   var personalCounts: [String: Int] = [:]
   var workoutHidden = false
+  // The forms standing open over the room's screens, whether they hold words no one has saved or not.
+  let forms = OpenForms()
   // The workouts whose `gym.finish` the log holds unanswered.
   var queuedFinishes: Set<ID<Session>> = []
   // The workouts Finish ended here that the log has not settled: their refusals are told, a discard's are not.
@@ -65,9 +67,7 @@ final class GymModel {
   var coachUnavailable = false
   // Whether the app is on screen, as the app says: a receipt counts as seen only while it is.
   var sceneActive = true
-  var isAnonymous = true
-  var account: String?
-  var authPaused = false
+  var seat = GymSeat()
   var accountChanging = false { didSet { accountTransitionChanged() } }
   var replicaChanging = false { didSet { accountTransitionChanged() } }
   var refusal: GymRefusal?
@@ -81,7 +81,9 @@ final class GymModel {
   var adoptionWorkouts: [SignedOutWorkout] = []
   @ObservationIgnored var observationTask: Task<Void, Never>?
   @ObservationIgnored var clockTask: Task<Void, Never>?
+  // The log's records and the room's refusals, which the room follows while it is started.
   @ObservationIgnored var scopeViews: [RecordsView] = []
+  @ObservationIgnored var noticesView: NoticesView?
   @ObservationIgnored var observationGeneration = 0
   @ObservationIgnored var readThrough: UInt64?
   @ObservationIgnored var adoptionReadThrough: UInt64?
@@ -129,6 +131,9 @@ final class GymModel {
     refresh()
   }
 
+  var isAnonymous: Bool { seat.isAnonymous }
+  var account: String? { seat.account }
+  var authPaused: Bool { seat.authPaused }
   var sessions: [Session] { log?.drawnSessions ?? [] }
   var sets: [TrainingSet] { log?.sets ?? [] }
   var openSession: Session? { log?.open }
@@ -196,6 +201,7 @@ final class GymModel {
         [try runtime.gymEngine.records(Gym.scope, type, .drawn), try runtime.gymEngine.records(Gym.scope, type, .stored)]
       }
     } catch { failRead(error); return }
+    noticesView = runtime.gymEngine.notices("gym")
     observationGeneration += 1
     followRecords(observationGeneration)
     followStatus(observationGeneration)
@@ -205,9 +211,9 @@ final class GymModel {
       for await event in events {
         guard let self, !Task.isCancelled else { return }
         switch event {
-        case .activeReplicaChanged: self.refresh()
+        case .activeReplicaChanged: self.readChange()
         case .ended: if self.awaitsLog { self.readChange() }
-        case .digestMismatch, .pushMalformed, .orphanOriginGone, .inverseSettled, .adoptionGaveUp, .compositionCleared: break
+        case .digestMismatch, .pushMalformed, .orphanOriginGone, .inverseSettled, .adoptionGaveUp, .registryCleared: break
         }
       }
     }
@@ -215,18 +221,17 @@ final class GymModel {
       while !Task.isCancelled {
         try? await Task.sleep(for: .seconds(60))
         guard let self, !Task.isCancelled else { return }
-        self.turnMinute()
+        self.turnClock()
       }
     }
     readChange()
   }
 
-  // The log's records and the room's refusals.
   func followRecords(_ generation: Int) {
-    guard observationGeneration == generation, let runtime else { return }
+    guard observationGeneration == generation else { return }
     withObservationTracking {
       for view in scopeViews { _ = view.state }
-      _ = runtime.gymEngine.notices("gym").notices
+      _ = noticesView?.notices
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in
         guard let self, self.observationGeneration == generation else { return }
@@ -269,9 +274,10 @@ final class GymModel {
   }
 
   // Day labels, record windows and a stale workout's close move with the clock, never faster than a minute, over the records
-  // the last read brought. A new day moves the bodyweight's window too, and a workout that goes stale closes what waits on
-  // it, so the log is read again for them, as it is after a read that failed.
-  func turnMinute() {
+  // the last read brought. It turns each minute, and as the app or the room comes to the front, where it also asks for the
+  // open workout's card, which the system takes only from an app on screen. A new day moves the bodyweight's window too, and
+  // a workout that goes stale closes what waits on it, so the log is read again for them, as it is after a read that failed.
+  func turnClock() {
     guard !readFailed, let log, let moment = try? runner.moment() else { refresh(); return }
     let next = TrainingLog(sessions: log.sessions, sets: log.sets, moment: moment, firstPullComplete: log.firstPullComplete, catalogue: log.catalogue)
     guard moment.today == log.moment.today, next.open?.id == log.open?.id else { refresh(); return }
@@ -281,7 +287,7 @@ final class GymModel {
   }
 
   func stop() {
-    observationGeneration += 1; scopeViews = []
+    observationGeneration += 1; scopeViews = []; noticesView = nil
     observationTask?.cancel(); observationTask = nil; clockTask?.cancel(); clockTask = nil; rest.cancel()
   }
 
@@ -289,7 +295,7 @@ final class GymModel {
     readThrough = runtime?.gymEngine.lastChange
     defer { existingWorkoutActivity?.schedule() }
     let wasReadFailed = readFailed
-    let previousAccount = account, previousAnonymous = isAnonymous
+    let previousSeat = seat
     do {
       // The saved workouts are parsed, and the ones the account took dropped, once per change, not per refresh.
       if runtime == nil || adoptionReadThrough != readThrough {
@@ -306,19 +312,19 @@ final class GymModel {
       publish(\.catalogue, read.log.catalogue); publish(\.routines, read.routines); publish(\.notes, read.notes)
       publish(\.bodyweight, read.bodyweight); publish(\.preferences, read.preferences)
       publish(\.restSettings, read.restSettings)
-      publish(\.isAnonymous, read.isAnonymous); publish(\.personalCounts, read.counts); publish(\.workoutHidden, read.workoutHidden)
+      publish(\.personalCounts, read.counts); publish(\.workoutHidden, read.workoutHidden)
       publish(\.queuedFinishes, read.queuedFinishes)
       if read.planUnreadable { report("gym_read", UnreadablePlan()) }
       updateCoachProposals(read.proposals)
       if let runtime {
         // The active replica's meta and notices, with no entry read.
-        let replica = try runtime.storageRead { tx in
+        let replica = try runtime.storageRead(of: runtime.gymEngine) { tx in
           try tx.replica(tx.activeReplica(), entries: .init(), notices: true, journal: .unread)
         }
         guard let replica else { throw StoreError.noDevice }
-        publish(\.account, replica.meta.state == .bound ? replica.meta.account : nil)
-        publish(\.authPaused, replica.meta.authPaused)
-        publish(\.recoveryNotices, replica.notices.filter { $0.scope == Gym.scope }.map { DomainNotice<GymRefusal>($0, registry: SyncSchema.registry) })
+        publish(\.seat, GymSeat(replica: replica.meta.replica, isAnonymous: replica.meta.state == .anon,
+                               account: replica.meta.state == .bound ? replica.meta.account : nil, authPaused: replica.meta.authPaused))
+        publish(\.recoveryNotices, replica.notices.filter { $0.scope == Gym.scope }.map { DomainNotice<GymRefusal>($0, registry: Gym.registry) })
         phoneFinishes.follow(read.log, queued: read.queuedFinishes, removed: read.removedFinishes, notices: recoveryNotices)
         let incoming = recoveryNotices.filter { notice in
           !notice.notice.isDismissed && !phoneFinishes.answers(notice, in: read.log) && !adoptionWorkouts.contains { $0.owns(notice) }
@@ -327,9 +333,11 @@ final class GymModel {
           refusal = latest.refusal; error = message(latest.refusal)
         }
         publish(\.notices, incoming)
+      } else {
+        publish(\.seat, GymSeat(replica: read.replica, isAnonymous: read.isAnonymous, account: account, authPaused: authPaused))
       }
       recordAnsweredRecoveries()
-      if previousAccount != account || previousAnonymous != isAnonymous { publish(\.coachUnavailable, false) }
+      if previousSeat.owner != seat.owner { publish(\.coachUnavailable, false) }
       publish(\.readFailed, false)
       if wasReadFailed, errorCause == .unreadable { error = nil }
     } catch {
@@ -421,6 +429,20 @@ final class GymModel {
     catch { self.error = String(localized: "Gym could not keep pending changes. Try again."); report("gym_flush", error) }
   }
 
+  // Asks for the log again, since what this phone pulled before may lack what was written since, and returns once it has come
+  // whole and is read; false where the wait was called off first.
+  func pullLog() async -> Bool {
+    guard let engine = runtime?.gymEngine else { return false }
+
+    engine.foreground()
+    while !engine.pulledSinceStart(Gym.scope) {
+      do { try await Task.sleep(for: .milliseconds(200)) } catch { return false }
+    }
+
+    readChange()
+    return true
+  }
+
   // A refresh sets what it read only where it changed, so an engine event or the clock that changes nothing redraws
   // nothing: a screen redrawn under an open menu rebuilds the menu and drops the tap on it.
   func publish<Value: Equatable>(_ keyPath: ReferenceWritableKeyPath<GymModel, Value>, _ value: Value) {
@@ -484,12 +506,12 @@ final class GymModel {
     guard let runtime, let baseURL = runtime.settings.baseURL,
           let account = try runtime.account(), !runtime.gymEngine.status.authPaused,
           let token = runtime.gymEngine.tokens.token(for: account) else { throw AppFailure(message: String(localized: "Sign in to use this part of Gym.")) }
-    guard path.hasPrefix("/v1/gym/"), !path.contains(".."),
+    guard path.hasPrefix("/gym/v1/"), !path.contains(".."),
           let url = URL(string: path, relativeTo: baseURL)?.absoluteURL,
           url.host == baseURL.host, url.scheme == baseURL.scheme, url.port == baseURL.port else { throw AppFailure(message: String(localized: "Gym could not open this request.")) }
     var request = URLRequest(url: url)
     request.httpMethod = method; request.httpBody = body
-    request.setValue(String(SyncSchema.version), forHTTPHeaderField: "Sync-Schema")
+    request.setValue(String(Gym.registry.version), forHTTPHeaderField: "Sync-Schema")
     request.setValue("Bearer \(token.value)", forHTTPHeaderField: "Authorization")
     if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
     let id = UUID(), task = Task { try await NativeAuth.data(for: request, session: session) }
@@ -510,8 +532,9 @@ final class GymModel {
       guard (200..<300).contains(response.statusCode) else {
         kind = "http"
         let refusal = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        let code = refusal["code"] as? String ?? ""
         expectedRefusal = ExpectedStatuses.contains(response.statusCode) ||
-          (response.statusCode == 503 && AiAllowance.refusalCodes.contains(refusal["code"] as? String ?? ""))
+          (response.statusCode == 503 && (code == "busy" || AiAllowance.refusalCodes.contains(code)))
         let message = refusal["error"] as? String ?? String(localized: "Gym could not complete this request. Try again.")
         let detail = refusal["detail"] as? String ?? ""
         throw GymRESTFailure(status: response.statusCode, body: data, message: message + (detail.isEmpty ? "" : ". " + detail))
@@ -526,7 +549,7 @@ final class GymModel {
       }
       let elapsed = started.duration(to: .now).components
       let ms = elapsed.seconds * 1_000 + elapsed.attoseconds / 1_000_000_000_000_000
-      var properties = ["method": method, "route": "/v1/gym", "operation": "gym_rest", "failure_kind": kind]
+      var properties = ["method": method, "route": "/gym/v1", "operation": "gym_rest", "failure_kind": kind]
       if let status { properties["status"] = String(status) }
       telemetry.event("api_request_failed", properties: properties, durationMs: ms)
       if kind != "offline", !expectedRefusal { telemetry.failure("gym_rest", kind: kind, properties: properties, durationMs: ms) }

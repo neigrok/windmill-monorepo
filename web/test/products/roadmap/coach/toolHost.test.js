@@ -17,6 +17,7 @@ import { RoadmapToolHost, WriteReceipt } from '../../../../src/products/roadmap/
 import { readStanding } from '../../../../src/products/roadmap/domain/abilities/standing.js';
 import { CreateRoadmap } from '../../../../src/products/roadmap/domain/roadmaps.js';
 import { RoadmapScopes } from '../../../../src/products/roadmap/domain/roadmapRules.js';
+import { ChangeStep } from '../../../../src/products/roadmap/domain/steps.js';
 import { SkillTree } from '../../../../src/products/roadmap/model/SkillTree.js';
 import { HeldRoadmap } from '../../../../src/products/roadmap/room/ReplicaRoadmap.js';
 import { ReplicaReading } from '../../../../src/products/roadmap/room/ReplicaReading.js';
@@ -413,7 +414,7 @@ test('a turn proposes through its host: what its reads saw is checked against th
   const tools = host(true);
 
   await tools.run('get_nodes', { treeId, nodeIds: ['c'] });
-  assert.deepEqual(tools.seen.map(({ t, id }) => [t, id]), [['node', 'c'], ['edge', ['a', 'c']], ['edge', ['b', 'c']]]);
+  assert.deepEqual(tools.reads.seen.map(({ t, id }) => [t, id]), [['node', 'c'], ['edge', ['a', 'c']], ['edge', ['b', 'c']]]);
   standing = { ...given, stamps: given.stamps.map((record) => (record.t === 'node' && record.id === 'c' ? { ...record, f: { ...record.f, label: '9000:0:r_aaaaaaaaaaaa' } } : record)) };
   assert.deepEqual(await tools.propose(rename('Sail with a coach'), { thread: 'thread1', message: 'message1' }),
     { answer: { refused: { code: 'roadmap-changed', id: 'c', at: 0 } } });
@@ -439,6 +440,41 @@ test('a proposal over a field the turn wrote itself folds: what the turn wrote i
     assert.ok(wrote.receipt !== null);
     const proposed = await tools.propose({ treeId: tree, changes: [{ op: 'rename', nodeId: steps.sail, label: 'Sail with a coach' }] }, { thread: 'thread1', message: 'message1' });
     assert.deepEqual({ answer: Object.keys(proposed.answer), minted: minted.length }, { answer: ['result'], minted: 1 });
+    room.reading.close();
+  } finally {
+    a.close();
+  }
+});
+
+test('a write replaces a step\'s web links or description only once the turn has read them in full, or wrote them itself', async () => {
+  const { a, tree, steps } = await sailing();
+  try {
+    const crew = { url: 'https://example.org/crew', label: 'Find crew' };
+    const tides = { url: 'https://example.org/tides', label: 'Tides' };
+    const long = 'я'.repeat(16_000);
+    committed(await a.runner.runAct(new ChangeStep(tree, steps.sail, { links: [crew] })));
+    committed(await a.runner.runAct(new ChangeStep(tree, steps.knot, { description: long })));
+    const room = await openRoom(a, tree);
+    const { tools } = coachOver(room, tree, { records: { mint: async () => true } });
+    const write = async (nodeId, fields) => (await tools.run('update_node', { treeId: tree, nodeId, ...fields })).answer;
+    const read = async (nodeId, fields, cursor) => (await tools.run('get_nodes', { treeId: tree, nodeIds: [nodeId], fields, ...(cursor ? { cursor } : {}) })).answer.result;
+
+    const unread = await write(steps.sail, { links: [tides] });
+    const proposed = await tools.propose({ treeId: tree, changes: [{ op: 'describe', nodeId: steps.sail, links: [tides] }] }, { thread: 'thread1', message: 'message1' });
+    await read(steps.sail, ['links']);
+    const added = await write(steps.sail, { links: [crew, tides] });
+    const again = await write(steps.sail, { links: [tides] });
+    assert.deepEqual({ unread, proposed: proposed.answer, added, again, links: drawn(room.reading)['Sail with an instructor'].links }, {
+      unread: { refused: { code: 'not-read', id: steps.sail } }, proposed: { refused: { code: 'not-read', id: steps.sail, at: 0 } },
+      added: { result: {} }, again: { result: {} }, links: [tides],
+    });
+
+    const first = await read(steps.knot, ['description']);
+    const half = await write(steps.knot, { description: `${long.slice(1)}.` });
+    const rest = await read(steps.knot, ['description'], first.nextCursor);
+    const whole = await write(steps.knot, { description: `${long.slice(1)}.` });
+    assert.deepEqual({ parts: [first, rest].map(({ steps: [{ part, parts }] }) => [part, parts]), more: rest.nextCursor, half, whole },
+      { parts: [[1, 2], [2, 2]], more: undefined, half: { refused: { code: 'not-read', id: steps.knot } }, whole: { result: {} } });
     room.reading.close();
   } finally {
     a.close();

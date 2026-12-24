@@ -30,8 +30,11 @@ struct AbilityWritesTests {
      ("connect", ["treeId": .string(tree), "nodeId": .string(step), "prerequisiteId": "a"])]
   }
 
+  // Each call's answer, in a turn that has read the words of `sailing`'s step `b`.
   static func answers(_ standing: StandingRoadmaps, _ calls: [(String, JSON)], about: String? = "t_0000000000000001") -> [JSON] {
-    calls.map { RoadmapAbilities.answer($0.0, $0.1, over: standing, about: about, ids: { "k1x9q2m7p4z8w3r5" }).form }
+    let reads = TurnReads(words: [StepWords(tree: "t_0000000000000001", step: "b", description: "Round the post.",
+                                            links: [["url": "https://example.org/bowline", "label": "Knots"]])])
+    return calls.map { RoadmapAbilities.answer($0.0, $0.1, over: standing, about: about, reads: reads, ids: { "k1x9q2m7p4z8w3r5" }).form }
   }
 
   static func refused(_ code: String, _ id: String? = nil) -> JSON {

@@ -28,7 +28,7 @@ import SyncSchema
 
   // The request names the signed-in id; the account closes, its other sessions end, and this phone holds none of it.
   @Test func deletingClosesTheAccountEndsItsSessionsAndLeavesNothingOnThePhone() async throws {
-    let server = JournalModelTransport(), recorder = TelemetryRecorder()
+    let server = ModelBackend(), recorder = TelemetryRecorder()
     let identity = server.identity(email: "leaving@example.com"), elsewhere = server.identity(email: "leaving@example.com")
     let model = try LineageFlowTests().fixture(server, telemetry: recorder)
     defer { model.gym.stop() }
@@ -44,7 +44,7 @@ import SyncSchema
     #expect(model.account == nil && model.welcome && model.accountEmail.isEmpty && model.discardOwed == nil)
     #expect(model.preferences.string(forKey: GymModel.keepReceipt) == "first-workout")
     #expect(server.state.withLock { $0.closedAccounts[identity.account] != nil && $0.sessions[elsewhere.token.value] == nil })
-    #expect(try model.runner.read(Journal.scope) { try $0.repository(Page.self).all(in: .drawn).isEmpty })
+    #expect(try model.journal.runner.read(Journal.scope) { try $0.repository(Page.self).all(in: .drawn).isEmpty })
     #expect(!FileManager.default.fileExists(atPath: drafts.file(identity.account).path))
     #expect(recorder.entries.withLock { $0.filter { $0.name == "account_delete" }.map(\.properties) } == [["state": "shown"], ["outcome": "ok"]])
   }
@@ -52,7 +52,7 @@ import SyncSchema
   // Sign in again closed while Apple attaches, then the account deleted in the same You: the phone is signed out with nothing
   // of that sign-in left, so the email door goes back to no one's return and signs the next person in.
   @Test func deletingAnAccountThatSignedInAgainLeavesNothingOfThatSignIn() async throws {
-    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server)
     defer { model.gym.stop() }
     let identity = server.identity(email: "leaving@example.com")
     try await model.signIn(identity)
@@ -91,7 +91,7 @@ import SyncSchema
   // The account's change ends the Roadmap room's band, and once the account is deleted the room keeps nothing of it:
   // neither the ids of the notices it told nor, in memory, a roadmap's name.
   @Test func deletingTheAccountLeavesNothingInTheRoadmapRoom() async throws {
-    let server = JournalModelTransport()
+    let server = ModelBackend()
     let identity = server.identity(email: "roadmap-leaving@example.com")
     let model = try LineageFlowTests().fixture(server)
     defer { model.gym.stop() }
@@ -112,7 +112,7 @@ import SyncSchema
   }
 
   @Test func aFailedDeleteKeepsTheAccountAndAsksToTryAgain() async throws {
-    let server = JournalModelTransport(), recorder = TelemetryRecorder()
+    let server = ModelBackend(), recorder = TelemetryRecorder()
     let identity = server.identity(email: "staying@example.com")
     let model = try LineageFlowTests().fixture(server, telemetry: recorder)
     defer { model.gym.stop() }
@@ -130,12 +130,12 @@ import SyncSchema
 
   // Every door is held while the account is deleted, so the discard finds what the sign-out counted and lands.
   @Test func everyDoorWaitsWhileTheAccountIsDeleted() async throws {
-    let server = JournalModelTransport(), recorder = TelemetryRecorder()
+    let server = ModelBackend(), recorder = TelemetryRecorder()
     let identity = server.identity(email: "busy@example.com")
     let model = try LineageFlowTests().fixture(server, telemetry: recorder)
     defer { model.gym.stop() }
     try await model.signIn(identity)
-    var routine = Draft(new: Routine(id: model.runner.mint(Routine.self), name: "Full body A", entries: [RoutineEntry(exerciseId: ID("back-squat"))]))
+    var routine = Draft(new: Routine(id: model.gym.runner.mint(Routine.self), name: "Full body A", entries: [RoutineEntry(exerciseId: ID("back-squat"))]))
     _ = model.gym.save(&routine)
     await model.runtime?.replicas.start()
     server.state.withLock { $0.closeHeldSeconds = 0.2 }
@@ -146,7 +146,7 @@ import SyncSchema
       while writing.on {
         if model.deletion == .deleting {
           tried += 1
-          let id = model.runner.mint(Session.self)
+          let id = model.gym.runner.mint(Session.self)
           if model.gym.run(StartSession(id: id, startedAt: Instant(Date()))) != nil { taken += 1 }
           model.perform(.start(routine.current.id, name: "Full body A"))
           model.journal.type("Written while the account goes.")
@@ -162,13 +162,13 @@ import SyncSchema
     guard case .deleted = model.deletion else { Issue.record("not deleted: \(String(describing: model.deletion))"); return }
     #expect(tried > 0 && taken == 0)
     #expect(try model.runtime?.account() == nil && model.account == nil)
-    #expect(try model.runner.read(Gym.scope) { try $0.repository(Session.self).all(in: .drawn).isEmpty && $0.repository(Routine.self).all(in: .drawn).isEmpty })
+    #expect(try model.gym.runner.read(Gym.scope) { try $0.repository(Session.self).all(in: .drawn).isEmpty && $0.repository(Routine.self).all(in: .drawn).isEmpty })
     #expect(recorder.entries.withLock { $0.filter { $0.name == "account_delete" || $0.name == "client_error" }.map(\.properties) } == [["state": "shown"], ["outcome": "ok"]])
   }
 
   // After the close the phone owes its discard: a failed one holds the rooms, tells Sentry, and Try again lands it.
   @Test func aDiscardThatFailsAfterTheCloseIsOwedUntilTryAgainLandsIt() async throws {
-    let fault = GymStoreFault(), recorder = TelemetryRecorder(), server = JournalModelTransport()
+    let fault = GymStoreFault(), recorder = TelemetryRecorder(), server = ModelBackend()
     let model = try LineageFlowTests().fixture(server, crashPoints: CrashPoints { point in
       if fault.point.withLock({ $0 == point }) { throw AppFailure(message: "private-fault-marker") }
     }, telemetry: recorder)
@@ -187,14 +187,14 @@ import SyncSchema
     await model.deleteAccount()
     guard case .deleted = model.deletion else { Issue.record("not deleted: \(String(describing: model.deletion))"); return }
     #expect(model.account == nil && OwedDiscard(model.preferences) == nil && !model.gym.accountTransition)
-    #expect(try model.runner.read(Journal.scope) { try $0.repository(Page.self).all(in: .drawn).isEmpty })
+    #expect(try model.journal.runner.read(Journal.scope) { try $0.repository(Page.self).all(in: .drawn).isEmpty })
     #expect(recorder.entries.withLock { $0.filter { $0.name == "account_delete" || $0.name == "client_error" }.map(\.properties) } == [
       ["state": "shown"], ["operation": "account_delete", "failure_kind": "unexpected"], ["outcome": "failed"], ["outcome": "ok"]])
   }
 
   // A discard still owed when the app closed lands at the next launch, before any room opens.
   @Test func aDiscardOwedAtLaunchLandsBeforeAnyRoomOpens() async throws {
-    let fault = GymStoreFault(), server = JournalModelTransport()
+    let fault = GymStoreFault(), server = ModelBackend()
     let model = try LineageFlowTests().fixture(server, crashPoints: CrashPoints { point in
       if fault.point.withLock({ $0 == point }) { throw AppFailure(message: "private-fault-marker") }
     })
@@ -206,7 +206,7 @@ import SyncSchema
     await model.deleteAccount()
     fault.point.withLock { $0 = nil }
     let runtime = try #require(model.runtime)
-    let relaunched = try AppModel(runner: runtime.runner, preferences: model.preferences, runtime: runtime)
+    let relaunched = try AppModel(runtime: runtime, preferences: model.preferences)
     let owed = try #require(relaunched.discardOwed)
     #expect(relaunched.account == identity.account && relaunched.editorReadOnly && relaunched.gym.accountTransition)
     #expect(await relaunched.discard(owed))
@@ -216,7 +216,7 @@ import SyncSchema
 
   // A 401 once the person confirmed means the session is gone, perhaps with the account: the phone lets it go too.
   @Test func aLostAnswerThenTryAgainSignsThePhoneOut() async throws {
-    let server = JournalModelTransport(), recorder = TelemetryRecorder()
+    let server = ModelBackend(), recorder = TelemetryRecorder()
     let identity = server.identity(email: "lost@example.com")
     let model = try LineageFlowTests().fixture(server, telemetry: recorder)
     defer { model.gym.stop() }
@@ -228,12 +228,12 @@ import SyncSchema
     await model.deleteAccount()
     #expect(model.deletion == nil && model.account == nil && model.welcome && model.discardOwed == nil)
     #expect(try model.runtime?.account() == nil)
-    #expect(try model.runner.read(Journal.scope) { try $0.repository(Page.self).all(in: .drawn).isEmpty })
+    #expect(try model.journal.runner.read(Journal.scope) { try $0.repository(Page.self).all(in: .drawn).isEmpty })
     #expect(recorder.entries.withLock { $0.filter { $0.name == "account_delete" || $0.name == "client_error" }.map(\.properties) } == [["state": "shown"], ["outcome": "failed"]])
   }
 
   @Test func aDeleteWhileAnotherAccountChangeRunsSaysItCouldNot() async throws {
-    let server = JournalModelTransport(), recorder = TelemetryRecorder()
+    let server = ModelBackend(), recorder = TelemetryRecorder()
     let identity = server.identity(email: "busy-elsewhere@example.com")
     let model = try LineageFlowTests().fixture(server, telemetry: recorder)
     defer { model.gym.stop() }
@@ -247,7 +247,7 @@ import SyncSchema
 
   // A room that cannot save first stops the delete before the server hears of it, and Sentry hears why.
   @Test func aRoomThatCannotSaveStopsTheDeleteBeforeTheServer() async throws {
-    let server = JournalModelTransport(), recorder = TelemetryRecorder()
+    let server = ModelBackend(), recorder = TelemetryRecorder()
     let identity = server.identity(email: "unsaved@example.com")
     let model = try LineageFlowTests().fixture(server, telemetry: recorder)
     defer { model.gym.stop() }

@@ -12,21 +12,22 @@ import SyncTesting
 import WindmillPlatform
 @testable import Windmill
 
-// The model server as a phone reaches it with its pulls held while the gate is shut: every other request is answered at
-// once and the live socket never opens, so a page another device wrote reaches the phone only by a pull the test lets go.
-nonisolated final class HeldPulls: SyncTransport {
-  let server: JournalModelTransport
+// The model services as a phone reaches them with one's pulls held while the gate is shut: every other request is answered
+// at once and the live socket never opens, so what another device wrote reaches the phone only by a pull the test lets go.
+nonisolated final class HeldPulls: StagedServices {
+  let base: ModelBackend
+  let held: String
   let gate = RecoveryGate()
 
-  init(_ server: JournalModelTransport) { self.server = server }
-
-  func hello(token: SessionToken?) async -> Reply<HelloResponse> { await server.hello(token: token) }
-  func push(_ request: PushRequest, token: SessionToken) async -> Reply<PushResponse> { await server.push(request, token: token) }
-  func pull(_ request: PullRequest, token: SessionToken?) async -> Reply<PullResponse> {
-    guard await gate.wait() else { return .unreachable }
-    return await server.pull(request, token: token)
+  init(_ base: ModelBackend, of held: String = "journal") {
+    self.base = base
+    self.held = held
   }
-  func openLive(token: SessionToken) async -> Reply<any LiveConnection> { .unreachable }
+
+  func pull(_ product: String, _ request: PullRequest, token: SessionToken?) async -> Reply<PullResponse> {
+    if product == held { guard await gate.wait() else { return .unreachable } }
+    return await base.service(product).pull(request, token: token)
+  }
 }
 
 // §5.1 step 1 and §5.6 on a phone launched again over the copy it stored, after another device of the account wrote
@@ -46,11 +47,11 @@ nonisolated final class HeldPulls: SyncTransport {
     let telemetry: TelemetryLog
 
     // Today's page and the mark as the phone's store holds them.
-    func stored() throws -> HeldPage { try runtime.runner.read(Journal.scope) { try HeldPage($0) } }
+    func stored() throws -> HeldPage { try runtime.journalRunner.read(Journal.scope) { try HeldPage($0) } }
 
     func close() {
       driver.end()
-      try? runtime.journalEngine.tokens.delete(for: account)
+      try? runtime.replicas.tokens.delete(for: account)
     }
   }
 
@@ -59,19 +60,19 @@ nonisolated final class HeldPulls: SyncTransport {
   // copy and keychain, its pulls held; a quick open's standing is kept where `quick`.
   func relaunched(marked: Bool = false, quick: Bool = false) async throws -> Phone {
     let directory = URL.temporaryDirectory.appending(path: UUID().uuidString), keychain = "works.windmill.talk-pull-tests.\(UUID())"
-    let server = JournalModelTransport(), identity = server.identity(email: "talk-pull@example.com")
+    let server = ModelBackend(), identity = server.identity(email: "talk-pull@example.com")
     let today = try await firstLaunch(over: directory, keychain: keychain, server: server, identity: identity, marked: marked)
     try await Self.laptopWrites(today, to: server, as: identity)
     let pulls = HeldPulls(server)
     await pulls.gate.setBlocked()
-    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"], bundle: .tests), directory: directory, service: keychain, transports: GivenTransports(shared: pulls),
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"], bundle: .tests), directory: directory, service: keychain, transports: pulls,
                                  connectivity: SwitchedConnectivity())
     await runtime.journalEngine.start()
     try await Self.eventually("the phone asks for the journal") { await pulls.gate.waiting }
     let telemetry = TelemetryLog(), talk = TalkTelemetry(telemetry), clock = AiSystemClock(), engine = runtime.journalEngine
     let service = PlayedTalkService(allowance: try Contract.wire().member("allowances").member("one_subscription"))
     let client = ServiceAiClient(transport: service, clock: clock, diagnostics: talk,
-                                 credentials: { seat in AiCredentials(session: runtime.journalEngine.tokens.token(for: seat.key)?.value) },
+                                 credentials: { seat in AiCredentials(session: runtime.replicas.tokens.token(for: seat.key)?.value) },
                                  connection: { engine.status.online })
     let microphone = TestMicrophone(), subscription = PlayedSubscription(), room = PlayedRoom()
     let standings = TalkStandingPreferences(UserDefaults(suiteName: UUID().uuidString)!)
@@ -80,7 +81,7 @@ nonisolated final class HeldPulls: SyncTransport {
                             subscription: subscription, client: client, microphone: microphone, telemetry: talk, standings: standings,
                             services: .answered(on: [.talk]), clock: clock)
     let driver = try TalkDriver(
-      runner: runtime.runner, access: access,
+      runner: runtime.journalRunner, access: access,
       capture: MicrophoneCapture(microphone: microphone, foreground: PlayedForeground(), telemetry: talk, sleep: PlayedTicks().sleep),
       room: room, backgroundTime: BackgroundActivity(time: PlayedBackgroundTime()), keepAwake: { _ in }, clock: clock,
       mint: { "BBBBBBBBBBBBBBBBBBBBBB" })
@@ -91,27 +92,27 @@ nonisolated final class HeldPulls: SyncTransport {
   // The phone's first launch, stopped once it has pulled the journal whole and, where `marked`, pushed a take's page with
   // its mark stored: offline, then let go until its store closes, so nothing of it reaches the copy again. Answers its
   // today.
-  func firstLaunch(over directory: URL, keychain: String, server: JournalModelTransport, identity: AuthIdentity,
+  func firstLaunch(over directory: URL, keychain: String, server: ModelBackend, identity: AuthIdentity,
                    marked: Bool) async throws -> LocalDay {
     weak var store: Store?
     let today: LocalDay
     do {
       let network = SwitchedConnectivity()
       let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"], bundle: .tests), directory: directory, service: keychain,
-                                   transports: GivenTransports(shared: HeldPulls(server)), connectivity: network)
-      _ = try await runtime.journalEngine.signIn(account: identity.account, token: identity.token)
+                                   transports: HeldPulls(server), connectivity: network)
+      _ = try await runtime.replicas.signIn(account: identity.account, token: identity.token)
       await runtime.journalEngine.start()
       try await Self.eventually("the first launch pulls the journal whole") { runtime.journalEngine.pulledSinceStart(Journal.scope) }
 
-      let moment = try runtime.runner.moment()
+      let moment = try runtime.journalRunner.moment()
       if marked {
         let page = "Up early.\n\nWalked to"
         let mark = TalkMark(day: moment.today.text, bytesBefore: 9, pageDigest: TalkMark.digest(of: page),
                             sessions: [TalkMark.Session(callId: "AAAAAAAAAAAAAAAAAAAAAA", bytesSaved: 9, heardAt: moment.now.ms)])
-        _ = try runtime.runner.run(SaveSpoken(day: moment.today, body: page, source: "spoken", mark: mark))
+        _ = try runtime.journalRunner.run(SaveSpoken(day: moment.today, body: page, source: "spoken", mark: mark))
         let row = RecordKey("page", RecordID(moment.today.text))
         try await Self.eventually("the take's page reaches the server") {
-          server.state.withLock { $0.server.state.rows.values.contains { $0[row] != nil } }
+          server.state.withLock { $0.journal.state.rows.values.contains { $0[row] != nil } }
         }
       }
 
@@ -123,17 +124,15 @@ nonisolated final class HeldPulls: SyncTransport {
     return today
   }
 
-  // Another device of the account writes today's page: its push of the journal's save, stamped now, which the server
-  // applies.
-  static func laptopWrites(_ day: LocalDay, to server: JournalModelTransport, as identity: AuthIdentity) async throws {
-    let stamp = try ContentClock.next(now: Int64(Date().timeIntervalSince1970 * 1_000) + 1, actor: "laptop")
-    let save = try SavePageCommand(day: day, document: PageDocument(body: "Written on the laptop."), stamp: stamp)
-    let command = Command(name: SavePageCommand.name, args: .object(JSON.Object(uniqueKeysWithValues: save.args.map { ($0.key, $0.value) })))
-    let push = PushRequest(replica: "rp_00000000000000000000000000000002", account: identity.account, ackThrough: 0,
-                           intents: [Intent(n: 1, scope: Journal.scope, command: command)])
-    let reply = await server.push(push, token: identity.token)
-    let applied = if case .answered(.ok(let response)) = reply, case .ok? = response.results.first?.verdict { true } else { false }
-    try #require(applied, "the other device's save is applied")
+  // Another device of the account reads the journal and writes today's page.
+  static func laptopWrites(_ day: LocalDay, to server: ModelBackend, as identity: AuthIdentity) async throws {
+    let laptop = try AppRuntime.inMemory(server, drivesLoops: true)
+    _ = try await laptop.replicas.signIn(account: identity.account, token: identity.token)
+    await laptop.replicas.start()
+    try await eventually("the laptop reads the journal") { laptop.journalEngine.pulledSinceStart(Journal.scope) }
+
+    try laptop.journalRunner.write(body: "Written on the laptop.", on: day)
+    try await laptop.sendAll()
   }
 
   // Waits, within ten seconds, until `condition` holds.

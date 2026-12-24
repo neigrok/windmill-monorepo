@@ -73,16 +73,10 @@ nonisolated final class AiServicesWireProtocol: URLProtocol, @unchecked Sendable
 
   // The door of a phone signed in, whose server answers with `replies` in turn.
   func rig(_ replies: [AiServicesWireProtocol.Reply]) async throws -> Rig {
-    let server = JournalModelTransport()
-    let store = try Store.inMemory(registry: SyncSchema.registry, deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios, drivesLoops: false), store: store,
-                                transport: server, tokens: InMemoryTokenStore(), forkGuard: InMemoryForkGuardStore(), clock: .system,
-                                random: SeededRandomSource(seed: 17), connectivity: SwitchedConnectivity())
-    let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://answers.invalid"], bundle: .tests),
-                             engine: engine, auth: NativeAuth(baseURL: nil, fake: server), runner: runner, revocations: InMemoryTokenStore())
+    let server = ModelBackend()
+    let runtime = try AppRuntime.inMemory(server, server: "https://answers.invalid", auth: NativeAuth(baseURL: nil, fake: server))
     let identity = server.identity(email: "ai-services-door@example.com")
-    _ = try await engine.signIn(account: identity.account, token: identity.token)
+    _ = try await runtime.replicas.signIn(account: identity.account, token: identity.token)
 
     AiServicesWireProtocol.state.withLock { $0 = AiServicesWireProtocol.State(replies: replies) }
     let configuration = URLSessionConfiguration.ephemeral

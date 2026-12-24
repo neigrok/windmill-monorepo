@@ -27,7 +27,7 @@ import XCTest
   func listening(_ app: XCUIApplication) {
     app.buttons["talk"].tap()
     XCTAssertTrue(app.buttons["talk-stop"].waitForExistence(timeout: 10))
-    XCTAssertTrue(app.descendants(matching: .any)["talk-line"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.talkLine.waitForExistence(timeout: 5))
     XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.settled, timeout: 15),
                   "The page holds \((app.textViews["journal-editor"].value as? String)?.count ?? 0) characters")
   }
@@ -35,7 +35,7 @@ import XCTest
   // A take the person stopped, over: its line has left the bar, Talk is there to press again, and nothing offers to take the
   // words back.
   func ended(_ app: XCUIApplication) {
-    XCTAssertTrue(app.descendants(matching: .any)["talk-line"].waitForNonExistence(timeout: 20))
+    XCTAssertTrue(app.talkLine.waitForNonExistence(timeout: 20))
     XCTAssertTrue(app.buttons["talk"].waitForHittable(timeout: 5))
     XCTAssertFalse(app.buttons["talk-undo"].exists || app.buttons["Undo"].exists, "A take ends with no Undo")
   }
@@ -46,7 +46,7 @@ import XCTest
   // VoiceOver's label, never drawn (R-19).
   func testAPressWritesTheWordsOnTodaysPageAndStopKeepsThemForTypingAfter() {
     let app = launch("finishing")
-    let editor = app.textViews["journal-editor"], line = app.descendants(matching: .any)["talk-line"]
+    let editor = app.textViews["journal-editor"], line = app.talkLine
     listening(app)
     XCTAssertEqual(line.label, "Listening")
     XCTAssertFalse(app.buttons["room-menu"].exists, "During a take only its line and Stop stand")
@@ -113,7 +113,7 @@ import XCTest
     XCTAssertTrue(editor.waitForValue(Self.taken, timeout: 45),
                   "The page holds \((editor.value as? String)?.count ?? 0) characters once the take is recovered")
     XCTAssertFalse(app.buttons["talk-stop"].exists, "No take runs after the relaunch")
-    XCTAssertFalse(app.descendants(matching: .any)["talk-line"].exists)
+    XCTAssertFalse(app.talkLine.exists)
     XCTAssertFalse(band(app).exists, "A recovery says nothing")
   }
 
@@ -140,7 +140,7 @@ import XCTest
     XCTAssertTrue(band(app).waitForExistence(timeout: 10))
     XCTAssertTrue(band(app).staticTexts["Talk needs a connection. Typing works offline."].exists)
     XCTAssertEqual(app.buttons["talk-band-action"].label, "Dismiss")
-    XCTAssertFalse(app.buttons["talk-stop"].exists || app.descendants(matching: .any)["talk-line"].exists, "The microphone never opened")
+    XCTAssertFalse(app.buttons["talk-stop"].exists || app.talkLine.exists, "The microphone never opened")
     app.buttons["talk-band-action"].tap()
     XCTAssertTrue(band(app).waitForNonExistence(timeout: 5))
     app.buttons["talk"].tap()
@@ -201,7 +201,7 @@ import XCTest
     let editor = app.textViews["journal-editor"]
     XCTAssertTrue(editor.waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["talk"].waitForExistence(timeout: 10), "Talk stands at rest: the take ended when the room was left")
-    XCTAssertFalse(app.buttons["talk-stop"].exists || app.descendants(matching: .any)["talk-line"].exists)
+    XCTAssertFalse(app.buttons["talk-stop"].exists || app.talkLine.exists)
     XCTAssertTrue(editor.waitForValue(Self.taken, timeout: 20), "The page holds \((editor.value as? String)?.count ?? 0) characters")
     XCTAssertFalse(band(app).exists, "Leaving the room takes Talk's answer with it")
     XCTAssertTrue(app.buttons["write-today"].wait(for: \.isEnabled, toEqual: true, timeout: 5))

@@ -159,6 +159,71 @@ struct JournalDomainTests {
     #expect(try Self.documents([phone, phone.device()]).first == [PageDocument(body: "Third. Second. Account words. Refused.")])
   }
 
+  // The person typed on while the first save was on its way, so the second, typed over it, draws the words the account refused:
+  // a save of the page as it shows then writes none of them, with an answer beside them or alone.
+  @Test func aSaveOfWordsTheDeviceDrawsAlreadyLeavesThoseARefusedSaveHeldToTheNextOne() throws {
+    let phone = Self.phone()
+    phone.sync()
+    phone.server.refuse(next: 1, code: .tooLarge, detail: nil)
+    let first = PageDocument(body: "Morning.")
+    _ = try phone.runner.run(SavePage(day: Self.day, document: first, typedOver: PageDocument()))
+    phone.sync()
+    _ = try phone.runner.run(SavePage(day: Self.day, document: PageDocument(body: "Morning. Evening."), typedOver: first))
+    let shown = try Self.room(phone).page(on: Self.day)
+    #expect(shown.document.body == "Morning. Evening." && shown.refusals.count == 1)
+
+    let drawn = { try phone.runner.read(Journal.scope) { try PageDocument.drawn($0, on: Self.day) } }
+    let asItStands = PageEdit(shown.document, typedOver: shown.typedOver)
+    let answered = PageEdit(PageDocument(body: shown.document.body, mood: 4), typedOver: shown.typedOver)
+    #expect(try asItStands.isDrawn(in: drawn()) && answered.isDrawn(in: drawn()))
+    guard case .unchanged = try phone.runner.run(SavePage(day: Self.day, document: asItStands.document, typedOver: asItStands.typedOver)),
+          case .committed = try phone.runner.run(SavePage(day: Self.day, document: answered.document, typedOver: answered.typedOver)) else {
+      Issue.record("The page as it stands was written, or its answer was not")
+      return
+    }
+    phone.sync()
+    #expect(try drawn() == PageDocument(body: "Evening.", mood: 4))
+    #expect(try Self.room(phone).page(on: Self.day).document == PageDocument(body: "Evening.\n\nMorning.", mood: 4))
+
+    let next = PageEdit(PageDocument(body: "Morning. Evening. Night.", mood: 4), typedOver: shown.typedOver)
+    #expect(try !next.isDrawn(in: drawn()))
+    _ = try phone.runner.run(SavePage(day: Self.day, document: next.document, typedOver: next.typedOver))
+    phone.sync()
+    #expect(try drawn() == PageDocument(body: "Morning. Evening. Night.", mood: 4))
+  }
+
+  // Taking a refused save's words away is a change the device does not draw already; an edit of answers alone changes no words.
+  @Test func anEditOfNoWordsAndOneThatChangesThemAreNotDrawnAlready() {
+    let page = PageDocument(body: "Morning.", mood: 3)
+    let refused = PageDocument(body: "Morning. Evening.", mood: 3)
+    #expect(!PageEdit(page, typedOver: page).isDrawn(in: page))
+    #expect(!PageEdit(PageDocument(body: "Morning.", mood: 4), typedOver: page).isDrawn(in: page))
+    #expect(!PageEdit(refused, typedOver: page).isDrawn(in: page))
+    #expect(PageEdit(refused, typedOver: page).isDrawn(in: PageDocument(body: "Morning. Evening.")))
+    #expect(!PageEdit(PageDocument(body: "Caf\u{E9}"), typedOver: PageDocument()).isDrawn(in: PageDocument(body: "Cafe\u{301}")))
+  }
+
+  // R-16: a delete made on one phone takes the words it saw, and those another phone wrote stand, whichever came first.
+  @Test(arguments: [true, false]) func aDeleteTakesOnlyTheWordsItSaw(deletedFirst: Bool) throws {
+    let phone = Self.phone(), other = phone.device()
+    let page = PageDocument(body: "Morning.")
+    _ = try phone.runner.run(SavePage(day: Self.day, document: page, typedOver: PageDocument()))
+    phone.sync()
+
+    let write = { _ = try other.runner.run(SavePage(day: Self.day, document: PageDocument(body: "Morning. Evening."), typedOver: page)) }
+    if !deletedFirst {
+      try write()
+      phone.advance(ms: 1_000)
+    }
+    _ = try phone.runner.run(DeletePage(day: Self.day))
+    if deletedFirst {
+      phone.advance(ms: 1_000)
+      try write()
+    }
+    phone.sync()
+    #expect(try Self.documents([phone]) == [[PageDocument(body: "Evening.")]])
+  }
+
   // A text write names the text it was typed over, or that text's version where it was the account's own.
   @Test func theWordsAndAnswersOfARefusedSaveStandInThePageThatCameAfterIt() throws {
     let page = PageDocument(body: "Account words.", mood: 3)

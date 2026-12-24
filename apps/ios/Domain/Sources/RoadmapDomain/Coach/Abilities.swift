@@ -2,8 +2,8 @@ import DomainKit
 import SyncCore
 
 // Roadmap Coach §4, §6.1: the abilities of catalog `roadmap/1` that run on the device's copy, each a pure function of the
-// standing roadmap (D-2), the call's input and the roadmap the conversation is about (D-7, none for all of the person's),
-// and what each answers: what it read, the room's acts a direct write is carried out as with what it answers, or the
+// standing roadmap (D-2), the call's input, the roadmap the conversation is about (D-7, none for all of the person's) and
+// what the turn has read (§5), and what each answers: what it read, the room's acts a direct write is carried out as with what it answers, or the
 // refusal of the call. Every ability answers in this form, the vectors' `expect`; the one that proposes answers in its own
 // (`ProposalAnswer`).
 
@@ -28,6 +28,8 @@ public struct CoachRefusal: Error, Equatable, Sendable {
     case hueTaken = "hue-taken"
     case roadmapChanged = "roadmap-changed"
     case noChange = "no-change"
+    // §6 rule 9: a write that would replace words of a step the turn has not read in full.
+    case notRead = "not-read"
     // §6.2: a draft_step call whose form has closed.
     case noDraft = "no-draft"
     // The gate's, which the tool host keeps for a proposal (§8): a turn proposes once about each roadmap.
@@ -102,11 +104,12 @@ public enum AbilityResponse: Sendable {
 }
 
 // An ability of the catalog that runs on the copy: its input, decoded from a call, and what it answers, or the refusal it
-// throws. A direct write draws a new step's id from `ids`, the tool host's source of new ids, once the call is taken.
+// throws. A direct write is held to what the turn has read, `reads`, and draws a new step's id from `ids`, the tool host's
+// source of new ids, once the call is taken.
 protocol RoadmapAbility: Sendable {
   static var name: String { get }
   init(_ input: JSON) throws
-  func answer(over standing: StandingRoadmaps, about: String?, ids: () -> String) throws(CoachRefusal) -> AbilityResponse
+  func answer(over standing: StandingRoadmaps, about: String?, reads: TurnReads, ids: () -> String) throws(CoachRefusal) -> AbilityResponse
 }
 
 public enum RoadmapAbilities {
@@ -118,12 +121,14 @@ public enum RoadmapAbilities {
   // The names of the abilities that run on the copy, in the catalog's order.
   public static var names: [String] { runs.map { $0.name } }
 
-  // What the ability `name` answers of `input`: an input it cannot read is malformed.
-  public static func answer(_ name: String, _ input: JSON, over standing: StandingRoadmaps, about: String?, ids: () -> String) -> AbilityResponse {
+  // What the ability `name` answers of `input`, in a turn that has read `reads`, nothing by default: an input it cannot read
+  // is malformed.
+  public static func answer(_ name: String, _ input: JSON, over standing: StandingRoadmaps, about: String?, reads: TurnReads = TurnReads(),
+                            ids: () -> String) -> AbilityResponse {
     guard let ability = runs.first(where: { $0.name.utf8.elementsEqual(name.utf8) }) else { preconditionFailure("no ability \(name) runs on the copy") }
     let call: any RoadmapAbility
     do { call = try ability.init(input) } catch { return .refused(CoachRefusal(.invalidInput)) }
-    do throws(CoachRefusal) { return try call.answer(over: standing, about: about, ids: ids) } catch { return .refused(error) }
+    do throws(CoachRefusal) { return try call.answer(over: standing, about: about, reads: reads, ids: ids) } catch { return .refused(error) }
   }
 }
 

@@ -325,15 +325,14 @@ extension Contract {
            mark: TalkMark? = nil, callIds: [String] = ["AAAAAAAAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBBBBBBBB", "CCCCCCCCCCCCCCCCCCCCCC",
                                                        "DDDDDDDDDDDDDDDDDDDDDD"], recoversEndedTakes: Bool = true,
            preferences: UserDefaults = UserDefaults(suiteName: UUID().uuidString)!, services: AiServicesModel = .answered(on: [.talk])) throws -> Rig {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: start, rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                               deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    // A phone that has read its journal: on a day it has not read, a page written is a claim (engine A.3).
+    let engine = SteppedEngine(registry: Journal.registry, startMs: start, rules: JournalServerRules())
+    // A phone that has read its journal, as a press waits for.
     engine.sync()
 
     let replica = InterleavedReplica(engine.replica)
     let zone = PlayedZone(offsetSeconds)
-    let runner = ActionRunner(replica: replica, registry: SyncSchema.registry, zone: zone)
-    let inspect = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: zone)
+    let runner = ActionRunner(replica: replica, registry: Journal.registry, zone: zone)
+    let inspect = ActionRunner(replica: engine.replica, registry: Journal.registry, zone: zone)
     if page != nil || mark != nil {
       _ = try runner.run(SaveSpoken(day: try runner.moment().today, body: page?.body, source: page?.source ?? "typed", mark: mark))
     }
@@ -1302,7 +1301,7 @@ extension Contract {
     let typed = "Up early.\n\nWalked to the shop."
     let other = rig.inspect
     let day = rig.today
-    rig.replica.hand.withLock { $0 = { _ = try? other.run(SaveWords(day: day, body: typed)) } }
+    rig.replica.hand.withLock { $0 = { try? other.write(body: typed, on: day) } }
     try await rig.fed(2) {
       rig.service.results.give(.json(try Contract.last("completed", "Walked to the river."), status: 200), to: "AAAAAAAAAAAAAAAAAAAAAA")
     }
@@ -2016,7 +2015,7 @@ extension Contract {
     try await rig.fed { rig.driver.end() }
     try await rig.say(socket, try Contract.last("completed", "Walked to the river."))
 
-    _ = try rig.inspect.run(SaveWords(day: rig.today, body: String(repeating: "z", count: JournalRules.body.max - 2), retiring: []))
+    try rig.inspect.write(body: String(repeating: "z", count: JournalRules.body.max - 2), on: rig.today)
     rig.replica.failing.withLock { $0 = 1 }
     await rig.driver.press()?.value
     #expect(rig.driver.refusal == .busy && rig.driver.ended?.end.cause == .person)
@@ -2230,7 +2229,7 @@ extension Contract {
   @Test func aPageTypedOnBeforeTheAnswerIsNotWritten() async throws {
     let rig = try marked()
     try await rig.fed { rig.driver.recover() }
-    _ = try rig.inspect.run(SaveWords(day: rig.today, body: "Up early.\n\nWalked to the shop."))
+    try rig.inspect.write(body: "Up early.\n\nWalked to the shop.", on: rig.today)
     try await Self.answer(rig, "Walked to the river.")
     Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the shop.", "the typing, whole")
     #expect(try rig.stored().mark == nil && rig.room.pagesRead == 0)
@@ -2310,7 +2309,7 @@ extension Contract {
     let page = "Up early.\n\nWalked to the river.\n\nTea"
     _ = try rig.inspect.run(SaveSpoken(day: rig.today, body: page, source: "spoken", mark: TalkMark(
       day: "2026-10-01", bytesBefore: 31, pageDigest: TalkMark.digest(of: page),
-      sessions: [TalkMark.Session(callId: "BBBBBBBBBBBBBBBBBBBBBB", bytesSaved: 3, heardAt: rig.now)])))
+      sessions: [TalkMark.Session(callId: "BBBBBBBBBBBBBBBBBBBBBB", bytesSaved: 3, heardAt: rig.now)]), typedOver: try rig.page() ?? PageDocument()))
     rig.room.paused = true
     rig.driver.recover()
     #expect(rig.driver.phase == .recovered && !rig.telemetry.all.contains { if case .event("journal_talk_recovery_waiting", _) = $0 { true } else { false } })
@@ -2543,6 +2542,9 @@ extension Contract {
     // The instant of the step the store refused, whose word the next step gives, and the story's wake that word set, which
     // the driver's falls so much sooner, until it has passed.
     var refusedAt: Int64?, sooner: (story: Int64, early: Int64)?
+    // How the words of the page another device changed came. A take's save that says the same as its last leaves it standing
+    // (engine A.3), where the story, which keeps one page and no registers, says the take's.
+    var sourceElsewhere: String?
     var expected: [String] = []
     for (index, step) in steps.enumerated() {
       let place = Comment(rawValue: "\(name) step \(index + 1)")
@@ -2558,7 +2560,8 @@ extension Contract {
       if let unsaved {
         let page = try unsaved.member("page"), mark = try unsaved.member("mark")
         let saved = SaveSpoken(day: rig.today, body: page.isNull ? "" : try page.member("body").asString(),
-                               source: page.isNull ? "typed" : try page.member("source").asString(), mark: mark.isNull ? nil : try TalkMark(json: mark))
+                               source: page.isNull ? "typed" : try page.member("source").asString(), mark: mark.isNull ? nil : try TalkMark(json: mark),
+                               typedOver: try rig.page() ?? PageDocument())
         let other = rig.inspect
         rig.replica.hand.withLock { $0 = { _ = try? other.run(saved) } }
         rig.replica.refusing.withLock { $0 = true }
@@ -2620,9 +2623,10 @@ extension Contract {
         rig.zone.offset.withLock { $0 = offset }
         rig.driver.timeChanged()
       case "changed":
-        let mark = try rig.stored().mark
+        let mark = try rig.stored().mark, source = value.isNull ? "typed" : try value.member("source").asString()
         _ = try rig.runner.run(SaveSpoken(day: rig.today, body: value.isNull ? "" : try value.member("body").asString(),
-                                          source: value.isNull ? "typed" : try value.member("source").asString(), mark: mark))
+                                          source: source, mark: mark, typedOver: try rig.page() ?? PageDocument()))
+        sourceElsewhere = source
       default: throw ContractError("\(place): no input \(kind)")
       }
       // Each order carried out. A step the store refuses gives its orders at that step or at the store's word after it,
@@ -2654,8 +2658,9 @@ extension Contract {
       guard unsaved == nil else { continue }
       // A page that holds no text is no page, and the journal saves one as an empty document.
       let held = try rig.stored(), drawn = try rig.page(), expectedSaved = try out.member("saved")
-      let saved = try expectedSaved.isNull || !Passage.holdsText(expectedSaved.member("body").asString()) ? drawn?.hasText != true
-        : drawn.map { ["body": .string($0.body), "source": .string($0.source)] } == expectedSaved
+      let saved = try expectedSaved.isNull || !Passage.holdsText(expectedSaved.member("body").asString()) ? drawn?.isWritten != true
+        : drawn.map { .string($0.body) } == expectedSaved.member("body")
+          && [try expectedSaved.member("source").asString(), sourceElsewhere].contains(drawn?.source)
       if kind == "press" { takeDay = rig.today }
       if ran && rig.today != takeDay { leftItsDay = true }
       // A recovery shows the page it is given, which on a device is today's, the new day's once the day has turned.

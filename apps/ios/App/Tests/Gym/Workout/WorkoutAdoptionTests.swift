@@ -178,25 +178,25 @@ struct FinishAheadOfSets: Action {
   }
 
   @Test func refusedImportIsReviewedInspectedFixedAndRetriedAgainstTheAccount() async throws {
-    let server = JournalModelTransport(), remote = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), remote = try LineageFlowTests().fixture(server)
     let identity = server.identity(email: "refused-import-recovery@example.com")
     try await remote.signIn(identity)
-    let now = try remote.runner.moment().now.ms
+    let now = try remote.gym.runner.moment().now.ms
     let onTheLog = finished("account-finished", exercise: ID("bench-press"), from: now - 40_000, to: now - 37_000, sets: [1_000])
-    #expect(try remote.runner.run(onTheLog.importAction).receipt != nil)
+    #expect(try remote.gym.runner.run(onTheLog.importAction).receipt != nil)
     await remote.runtime?.gymEngine.start()
     try await AppModelTests().workoutSettled(remote, onTheLog.session.id)
 
     let recorder = TelemetryRecorder()
     let local = try LineageFlowTests().fixture(server, seed: 23, telemetry: recorder)
     let crossing = ID<Session>("phone-finished")
-    #expect(try local.runner.run(StartSession(id: crossing, startedAt: Instant(ms: now - 39_000))).receipt != nil)
+    #expect(try local.gym.runner.run(StartSession(id: crossing, startedAt: Instant(ms: now - 39_000))).receipt != nil)
     let sets = (0..<2).map { index in
-      TrainingSet(id: local.runner.mint(TrainingSet.self), sessionId: crossing, exerciseId: ID("bench-press"), weightKg: Double(60 + index), reps: 8,
+      TrainingSet(id: local.gym.runner.mint(TrainingSet.self), sessionId: crossing, exerciseId: ID("bench-press"), weightKg: Double(60 + index), reps: 8,
                   note: "Private set \(index)", completedAt: Instant(ms: now - 39_000 + Int64(index + 1) * 1_000))
     }
-    for set in sets { #expect(try local.runner.run(AppendSet(set)).receipt != nil) }
-    #expect(try local.runner.run(FinishSession(id: crossing, finishedAt: Instant(ms: now - 36_000))).receipt != nil)
+    for set in sets { #expect(try local.gym.runner.run(AppendSet(set)).receipt != nil) }
+    #expect(try local.gym.runner.run(FinishSession(id: crossing, finishedAt: Instant(ms: now - 36_000))).receipt != nil)
     try await local.signIn(server.identity(email: identity.email))
     #expect(local.pendingAdoptions.map(\.product) == ["gym"])
     await local.adopt(.add, asked: local.pendingAdoptions)
@@ -221,7 +221,8 @@ struct FinishAheadOfSets: Action {
     #expect(await WorkoutStateTests.until { local.refresh(); return local.gym.adoptionWorkouts.isEmpty })
     let moved = try #require(local.gym.sessions.first { $0.id == crossing })
     #expect(moved.startedAt == fix.startedAt && moved.finishedAt == fix.finishedAt && moved.closedBy == "finish")
-    #expect(local.gym.sets.filter { $0.sessionId == crossing }.map { ($0.id, $0.completedAt, $0.note) }.elementsEqual(
+    let retried = local.gym.sets.filter { $0.sessionId == crossing }.sorted { $0.completedAt < $1.completedAt }
+    #expect(retried.map { ($0.id, $0.completedAt, $0.note) }.elementsEqual(
       [(sets[0].id, Instant(ms: now - 29_000), "Private set 0"), (sets[1].id, Instant(ms: now - 28_000), "Private set 1")], by: ==))
     #expect(local.gym.sessions.contains { $0.id == onTheLog.session.id } && local.gym.notices.isEmpty)
     #expect(try local.runtime!.gymEngine.store.read { try $0.device().activeReplica.notices.allSatisfy(\.isDismissed) })
@@ -234,19 +235,19 @@ struct FinishAheadOfSets: Action {
   }
 
   @Test func aSavedWorkoutsRefusalIsItsRowsNotTheRoomsAndARetryAnswersIt() async throws {
-    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server)
     try await model.signIn(server.identity(email: "recovery-notices@example.com"))
     let runtime = try #require(model.runtime), gym = model.gym
     await runtime.gymEngine.start()
     #expect(await WorkoutStateTests.until { model.refresh(); return gym.log?.firstPullComplete == true })
     let now = try gym.runner.moment().now.ms
     var routine = Draft(new: Routine(id: gym.runner.mint(Routine.self), name: "Private routine", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
-    server.state.withLock { $0.server.refuse(code: .invalid) }
+    server.state.withLock { $0.gym.refuse(code: .invalid) }
     guard case .saved = gym.save(&routine) else { Issue.record("the routine is saved on the phone"); return }
     await runtime.gymEngine.flushOnLeave()
     let copy = finished("refused-on-the-phone", exercise: ID("bench-press"), from: now - 90_000, to: now - 80_000, sets: [1_000])
     #expect(gym.run(SaveSignedOutWorkouts(workouts: [copy]))?.receipt != nil)
-    server.state.withLock { $0.server.refuse(code: Gym.Codes.unknownExercise) }
+    server.state.withLock { $0.gym.refuse(code: Gym.Codes.unknownExercise) }
     #expect(gym.keepAdoptedWorkout(copy.session.id))
     await runtime.gymEngine.flushOnLeave()
     #expect(await WorkoutStateTests.until { model.refresh(); return gym.recoveryNotices.count == 2 })
@@ -268,7 +269,7 @@ struct FinishAheadOfSets: Action {
   }
 
   @Test func aRecoveryCommitThatFailsReportsUnderItsOwnOperationAndKeepsTheCopy() async throws {
-    let server = JournalModelTransport(), fault = GymStoreFault(), recorder = TelemetryRecorder()
+    let server = ModelBackend(), fault = GymStoreFault(), recorder = TelemetryRecorder()
     let model = try LineageFlowTests().fixture(server, crashPoints: CrashPoints { point in
       if fault.point.withLock({ $0 == point }) { throw AppFailure(message: "private recovery failure detail") }
     }, telemetry: recorder)
@@ -298,7 +299,7 @@ struct FinishAheadOfSets: Action {
   }
 
   @Test func liveActivityOffersCannotCrossConflictingAdoptionOrKeepImports() async throws {
-    let server = JournalModelTransport(), remote = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), remote = try LineageFlowTests().fixture(server)
     let identity = server.identity(email: "activity-conflict-adoption@example.com")
     try await remote.signIn(identity)
     let accountWorkout = try #require(remote.gym.startWorkout(following: ID("bench-press")))
@@ -319,7 +320,7 @@ struct FinishAheadOfSets: Action {
     #expect(Set(expected.map { $0.id.description }) == [finishedOffer.setID, openOffer.setID])
     try await local.signIn(server.identity(email: identity.email))
     #expect(local.pendingAdoptions.map(\.product) == ["gym"])
-    #expect(try local.runner.read(Gym.scope) { try $0.commands().filter {
+    #expect(try local.gym.runner.read(Gym.scope) { try $0.commands().filter {
       $0.command.name == Gym.Commands.importSession && $0.command.args["id"] == finished.json
     }.count } == 1)
     #expect(local.gym.workout.activityOffer() == nil && !local.gym.workout.logActivityOffer(openOffer))
@@ -328,7 +329,7 @@ struct FinishAheadOfSets: Action {
     try await AppModelTests().workoutSettled(local, finished)
     #expect(await WorkoutStateTests.until {
       local.refresh()
-      return (try? local.runner.read(Gym.scope) { read in
+      return (try? local.gym.runner.read(Gym.scope) { read in
         for set in expected where set.sessionId == finished {
           guard let row = try read.confirmed(TrainingSet.self, set.id), row.isVisible else { return false }
           let imported = try TrainingSet(Fields(row))
@@ -347,7 +348,7 @@ struct FinishAheadOfSets: Action {
     #expect(!local.runtime!.gymEngine.status.online)
     local.gym.keepAdoptedWorkout(open)
     local.gym.keepAdoptedWorkout(open)
-    #expect(try local.runner.read(Gym.scope) { try $0.commands().filter { $0.command.name == Gym.Commands.importSession && $0.command.args["id"] == open.json }.count } == 1)
+    #expect(try local.gym.runner.read(Gym.scope) { try $0.commands().filter { $0.command.name == Gym.Commands.importSession && $0.command.args["id"] == open.json }.count } == 1)
     #expect(!local.gym.workout.logActivityOffer(openOffer) && local.gym.openSession?.id == accountWorkout)
     connectivity.set(online: true)
     local.runtime!.gymEngine.foreground()
@@ -471,7 +472,7 @@ struct FinishAheadOfSets: Action {
   // A copy kept for a stranded set owns the gestures recovery queued, not every later write on its records: a refused
   // edit of a set that landed reaches the room's band.
   @Test func aSavedCopyOwnsOnlyRecoverysGestures() async throws {
-    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server)
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server)
     try await model.signIn(server.identity(email: "recovery-owns@example.com"))
     let runtime = try #require(model.runtime), gym = model.gym
     await runtime.gymEngine.start()
@@ -481,7 +482,7 @@ struct FinishAheadOfSets: Action {
     #expect(gym.run(StartSession(id: id, startedAt: Instant(ms: now - 60_000)))?.receipt != nil)
     await runtime.gymEngine.flushOnLeave()
     let stranded = TrainingSet(id: ID("owned-stranded"), sessionId: id, exerciseId: bench, weightKg: 60, reps: 5, completedAt: Instant(ms: now - 50_000))
-    server.state.withLock { $0.server.refuse(code: Gym.Codes.sessionFinished) }
+    server.state.withLock { $0.gym.refuse(code: Gym.Codes.sessionFinished) }
     #expect(gym.run(AppendSet(stranded))?.receipt != nil)
     await runtime.gymEngine.flushOnLeave()
     let landed = TrainingSet(id: ID("owned-landed"), sessionId: id, exerciseId: bench, weightKg: 60, reps: 5, completedAt: Instant(ms: now - 40_000))
@@ -493,7 +494,7 @@ struct FinishAheadOfSets: Action {
     #expect(gym.workoutsToReview.map { "\($0.id) \($0.reason.rawValue) \($0.strandedSets.map(\.id.description))" } == ["owned-session session-finished [\"owned-stranded\"]"] && gym.notices.isEmpty)
     let current = try #require(gym.sets.first { $0.id == landed.id })
     var edited = current; edited.weightKg = 70
-    server.state.withLock { $0.server.refuse(code: .invalid) }
+    server.state.withLock { $0.gym.refuse(code: .invalid) }
     #expect(gym.run(CorrectSet(edited, original: current))?.receipt != nil)
     await runtime.gymEngine.flushOnLeave()
     #expect(await WorkoutStateTests.until { model.refresh(); return gym.recoveryNotices.count == 2 })
@@ -504,10 +505,10 @@ struct FinishAheadOfSets: Action {
 
   // The saved workouts are parsed and reconciled once per engine change, not on every refresh.
   @Test func savedWorkoutsAreReadOncePerChange() async throws {
-    let fault = WorkoutFaultTransport(), runtime = try WorkoutStateTests.faultRuntime(fault), engine = runtime.gymEngine
-    let identity = fault.model.identity(email: "recovery-read-once@example.com")
-    #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
-    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
+    let fault = WorkoutFaultTransport(), runtime = try WorkoutStateTests.faultRuntime(fault)
+    let identity = fault.base.identity(email: "recovery-read-once@example.com")
+    #expect(try await runtime.replicas.signIn(account: identity.account, token: identity.token).isComplete)
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime)
     let copy = finished("read-once", exercise: WorkoutStateTests().first, from: 1_000_000, to: 2_000_000, sets: [1_000])
     #expect(gym.run(SaveSignedOutWorkouts(workouts: [copy]))?.receipt != nil)
     #expect(gym.adoptionWorkouts == [copy])

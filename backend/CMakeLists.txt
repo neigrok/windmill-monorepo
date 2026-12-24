@@ -259,9 +259,16 @@ add_test(NAME deploy COMMAND ${CMAKE_COMMAND} -DCADDYFILE=${CMAKE_SOURCE_DIR}/de
 add_test(NAME deploy_stop_grace COMMAND ${CMAKE_COMMAND} -DCOMPOSE=${CMAKE_SOURCE_DIR}/deploy/docker-compose.yml
                                         -DSTOP=${CMAKE_SOURCE_DIR}/platform/application/ProcessStop.h
                                         -P ${CMAKE_SOURCE_DIR}/test/deploy/server_stop_grace_covers_the_stop_budget.cmake)
-# deploy-production.sh against a modeled Docker host: promotion, the kept database password, Caddy's proof and refusals.
-add_test(NAME deploy_production COMMAND ${Python3_EXECUTABLE}
-  ${CMAKE_SOURCE_DIR}/test/deploy/deploy_production_test.py DeployProductionTest)
+# deploy-production.sh against a modeled Docker host, a class of cases at a time so they run side by side: promotion, the
+# kept database password, Caddy's proof and refusals, then each service beside the backend.
+add_test(NAME deploy_backend COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/deploy/deploy_production_test.py DeployBackendTest)
+add_test(NAME deploy_ai COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/deploy/deploy_production_test.py DeployAiTest)
+add_test(NAME deploy_analytics COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/deploy/deploy_production_test.py DeployAnalyticsTest)
+add_test(NAME deploy_products COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/deploy/deploy_production_test.py DeployProductsTest)
 
 # The real server told to stop, under WM_PG_TEST: its exit code, the deadline it exits by, and what it took after the
 # signal (deploy/README.md, "What a deploy does to the running server").

@@ -13,10 +13,10 @@ import SyncTesting
 @Suite(.serialized) @MainActor struct StepEditorTests {
   // A phone's engine in step mode on the model server, the runner roadmap's actions take, and what the phone remembers.
   func phone(account: String? = "acct-1") -> (engine: SteppedEngine, runner: ActionRunner, memory: UserDefaults, suite: String) {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: account,
-                               rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let engine = SteppedEngine(registry: Roadmap.registry, startMs: 1_790_424_000_000, account: account,
+                               rules: RoadmapServerRules())
     let suite = "step-editor-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
+    return (engine, ActionRunner(replica: engine.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -97,7 +97,7 @@ import SyncTesting
   func otherPhone(of engine: SteppedEngine) -> (engine: SteppedEngine, runner: ActionRunner) {
     let other = engine.device()
     engine.sync()
-    return (other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false))
+    return (other, ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false))
   }
 
   // The words an editor holds: its name, its description, its note and the line being written.
@@ -344,6 +344,89 @@ import SyncTesting
             == ["Tied with my eyes closed.", "Ask about the cleat hitch.", "Buy a short rope"])
     #expect(model.keptDrafts(of: sail.tree)?.drafts.isEmpty == true)
     #expect(told(telemetry).filter { $0.contains("step=resume") } == ["roadmap_step_edit door=page step=resume", "roadmap_board_create door=page step=resume"])
+  }
+
+  // A read of what the phone keeps of a step that failed is no empty page. Left alone, the page lets go of nothing; typed on,
+  // it writes nothing until a read answers, and then the kept words stand in every field the person left alone, before the
+  // check that writes them. A delete asked while it fails says that words may go.
+  @Test func aReadThatFailedLosesNoWordsKeptOfAStep() async throws {
+    let (engine, _, memory, suite) = phone(account: nil)
+    defer { memory.removePersistentDomain(forName: suite) }
+    let replica = RoadmapCoachTests.FaultyReplica(engine.replica)
+    let runner = ActionRunner(replica: replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    let sail = try learnToSail(on: engine, runner)
+    let model = room(engine, runner, memory)
+    model.roomOpened()
+    await shows(model, board: ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
+                               "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
+    let tie = try row("Tie a bowline", in: model)
+    let kept = { model.keptDrafts(of: sail.tree)?.drafts.map { [$0.held.fields.description, $0.held.note] } }
+    model.path = [.step(tie.id, by: .card)]
+    let typing = try #require(model.editor(of: tie.id))
+    typing.description = "Tied with my eyes closed."
+    typing.note = "Ask about the cleat hitch."
+    model.path = []
+
+    replica.failsAfter.withLock { $0 = 0 }
+    model.path = [.step(tie.id, by: .card)]
+    #expect(words(model.editor(of: tie.id)) == ["Tie a bowline", tie.step.description, "", ""])
+    replica.failsAfter.withLock { $0 = 0 }
+    model.path = []
+    #expect(kept() == [["Tied with my eyes closed.", "Ask about the cleat hitch."]])
+
+    replica.failsAfter.withLock { $0 = 0 }
+    model.path = [.step(tie.id, by: .card)]
+    let editor = try #require(model.editor(of: tie.id))
+    editor.description = "Tied behind my back."
+    replica.failsAfter.withLock { $0 = 0 }
+    editor.confirm()
+    #expect(editor.unsaved == .words && words(editor) == ["Tie a bowline", "Tied behind my back.", "", ""])
+    #expect(kept() == [["Tied with my eyes closed.", "Ask about the cleat hitch."]])
+
+    editor.confirm()
+    #expect(editor.unsaved == .words && words(editor) == ["Tie a bowline", "Tied behind my back.", "Ask about the cleat hitch.", ""])
+    editor.confirm()
+    #expect(editor.unsaved == nil && kept() == [])
+    for _ in 0..<100 where model.shown?.page(of: tie.id)?.workspace.note == nil {
+      await engine.settleViews()
+      model.observe()
+    }
+    let page = try #require(model.shown?.page(of: tie.id))
+    #expect([page.row.step.description, page.workspace.note?.text] == ["Tied behind my back.", "Ask about the cleat hitch."])
+
+    replica.failsAfter.withLock { $0 = 0 }
+    #expect(DeleteQuestion.message(model.belongings(of: try row("Read the wind", in: model)), openers: nil) == "Your unsaved words go too. You can’t undo this.")
+    #expect(DeleteQuestion.message(model.belongings(of: try row("Read the wind", in: model)), openers: nil) == "You can’t undo this.")
+  }
+
+  // New Step opened while its kept draft cannot be read begins another step, and both are kept.
+  @Test func aNewStepBegunWhileTheKeptOneCannotBeReadIsKeptBesideIt() async throws {
+    let (engine, _, memory, suite) = phone(account: nil)
+    defer { memory.removePersistentDomain(forName: suite) }
+    let replica = RoadmapCoachTests.FaultyReplica(engine.replica)
+    let runner = ActionRunner(replica: replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    let sail = try learnToSail(on: engine, runner)
+    let model = room(engine, runner, memory)
+    model.roomOpened()
+    await shows(model, board: ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
+                               "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
+    model.newStep(from: .foot)
+    try #require(model.creating).name = "Reefing basics"
+    model.putStepAway()
+
+    // The room reads first whether the roadmap takes one more step.
+    replica.failsAfter.withLock { $0 = 1 }
+    model.newStep(from: .foot)
+    #expect(words(model.creating) == ["", "", "", ""])
+    try #require(model.creating).name = "Splice a rope"
+    model.putStepAway()
+    #expect(model.keptDrafts(of: sail.tree)?.drafts.map(\.held.fields.label).sorted() == ["Reefing basics", "Splice a rope"])
+
+    model.newStep(from: .foot)
+    let first = try #require(model.creating)
+    first.discard()
+    model.newStep(from: .foot)
+    #expect(Set([first.name, try #require(model.creating).name]) == ["Reefing basics", "Splice a rope"])
   }
 
   // Roadmap · iOS S.9, S.10, S.13 and S.16: the cross and Back let a name or a line go at once and ask where a description or
@@ -605,7 +688,7 @@ import SyncTesting
   // Words being typed as the phone signs in to an account that takes its roadmaps along go with them: the step's page holds
   // them, and what is typed after is kept in the account's row.
   @Test func wordsBeingTypedGoAlongWithTheirRoadmapAtASignIn() async throws {
-    let server = JournalModelTransport()
+    let server = ModelBackend()
     let app = try LineageFlowTests().fixture(server)
     defer { app.gym.stop() }
     let model = try #require(app.roadmap)
@@ -855,7 +938,7 @@ import SyncTesting
   // Words typed before a sign-out are their account's: they count among the work it has not taken, another account that signs
   // in finds none of them, and once their own is back they stand on the step, never listed as lost while its roadmaps come.
   @Test func wordsKeptThroughASignOutComeBackWithTheirAccountAlone() async throws {
-    let server = JournalModelTransport()
+    let server = ModelBackend()
     let app = try LineageFlowTests().fixture(server)
     defer { app.gym.stop() }
     let model = try #require(app.roadmap)

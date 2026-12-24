@@ -17,7 +17,8 @@ spec names `journal.talk`. `allowance(for:seat:)` reads the allowance under a us
 `liveResult(callId:use:seat:)` reads a live session's last message, answering it or that the session
 is still open, gone or unknown. `forgetPass()` drops the kept pass alone, so the next request fetches
 one stating the plan the account holds now, as after a purchase; open live sessions, requests in
-flight and the allowance last seen are kept.
+flight and the allowance last seen are kept. The client drops one itself once the allowance or a
+shared pool answers under it that it is spent.
 
 `openLive(callId:use:seat:livenessMs:)` upgrades `/v1/calls/{callId}/transcription` to `wm-live.v1`
 on the pinned origin, with the pass as `Authorization`. URLSession gives a refused upgrade's status

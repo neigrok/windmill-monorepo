@@ -2,7 +2,6 @@ import struct Agent.AiFailure
 import Foundation
 import Sentry
 import JournalDomain
-import RoadmapSchema
 import SyncCore
 import SyncEngine
 import SyncIOS
@@ -71,6 +70,7 @@ nonisolated enum TelemetryPrivacy {
     "subscription_restore_started", "subscription_restore_completed", "subscription_manage_opened",
     "ai_consent_shown", "ai_consent_answered", "ai_consent_changed", "ai_consent_dropped"
   ]
+  static let registries = [Roadmap.registry, Gym.registry, Journal.registry]
   static let labels: [String: Set<String>] = [
     "room": ["journal", "gym", "roadmap"],
     "page": ["windmill", "roadmap", "journal", "gym"],
@@ -80,10 +80,10 @@ nonisolated enum TelemetryPrivacy {
     "action": ["rename", "equipment", "drafts_rejected", "save_routines", "sign_in", "shown", "screenshot", "describe", "goal", "just_log", "build_manually", "open_routine", "routines_saved", "keep_routines", "photo_selected", "photo_removed", "create", "update", "share", "apply", "reject", "open_gym", "open_journal", "open_roadmap", "dismiss_ink", "write", "done_writing", "keep", "close", "email", "back", "change_email", "resend", "add", "discard", "cancel", "sign_out", "use_account", "create_account", "remove_apple", "retry", "inspect", "fix", "open", "connect", "manage", "hide", "select", "menu", "stage", "new_chat", "view_answer", "open_conversation", "delete_conversation", "retarget", "add_set", "remove_set", "swap", "add_movement", "remove_movement", "rest", "land", "complete", "reset", "delete",
                "subtaskAdd", "subtaskToggle", "subtaskRename", "subtaskDelete", "linkAdd", "linkRename", "linkDelete", "noteSave", "noteDelete",
                "openInGraph", "copyLink"],
-    "outcome": ["empty", "signed_out", "unauthenticated", "busy", "answered", "capped", "fresh", "absent", "offline", "stalled", "decided", "refused", "ok", "completed", "failed", "cancelled", "signed_in", "paused", "anonymous", "linked", "started", "saved", "not-offered", "seat-required", "invalid-input", "invalid-arguments", "load-floor", "load-bound", "result-too-large", "coach-turn-volume", "pending", "unavailable", "settled", "released", "adopted", "read", "left", "cleared", "own", "readable", "unreadable", "copied", "roadmap-unavailable", "unknown-roadmap", "overtaken", "roadmap-not-ready", "not-owner", "out-of-scope", "over-limit", "unknown-step", "closes-cycle", "takes-every-start", "unknown-kind", "address-not-allowed", "opens-roadmap", "step-locked", "hue-taken", "roadmap-changed", "no-change", "no-draft", "product-refused", "stopped", "one-proposal", "one-note", "unknown", "undone", "skipped", "copy_behind",
+    "outcome": ["empty", "signed_out", "unauthenticated", "busy", "answered", "capped", "fresh", "absent", "offline", "stalled", "decided", "refused", "ok", "completed", "failed", "cancelled", "signed_in", "paused", "anonymous", "linked", "started", "saved", "not-offered", "seat-required", "invalid-input", "invalid-arguments", "load-floor", "load-bound", "result-too-large", "coach-turn-volume", "pending", "unavailable", "settled", "released", "adopted", "read", "left", "cleared", "own", "readable", "unreadable", "copied", "roadmap-unavailable", "unknown-roadmap", "overtaken", "roadmap-not-ready", "not-owner", "out-of-scope", "over-limit", "unknown-step", "closes-cycle", "takes-every-start", "unknown-kind", "address-not-allowed", "opens-roadmap", "step-locked", "hue-taken", "roadmap-changed", "no-change", "not-read", "no-draft", "product-refused", "stopped", "one-proposal", "one-note", "unknown", "undone", "skipped", "copy_behind",
                 // A restore whose purchase the service took that turns on no Windmill One for the account.
                 "not_entitled"],
-    "reason": ["invalid", "too_large", "claim_conflict", "session-open", "session-overlap", "id-taken", "bad-instant", "too-many-sets", "invalid-set", "unknown-exercise", "session-finished", "unsent", "other", "last_root", "closed", "forked", "copy_late", "replaced", "refused", "device", "account-changed", "empty", "denied", "roadmapDeleted", "capFilled", "accessEnded", "noteTooLong", "stepDeleted", "offline", "allowanceUsed", "capacityUsed", "busy", "signIn", "update", "switchedOff", "didNotAnswer", "unloaded", "unsupported",
+    "reason": ["invalid", "too_large", "session-open", "session-overlap", "id-taken", "bad-instant", "too-many-sets", "invalid-set", "unknown-exercise", "session-finished", "unsent", "other", "last_root", "closed", "forked", "copy_late", "replaced", "refused", "device", "account-changed", "empty", "denied", "roadmapDeleted", "capFilled", "accessEnded", "noteTooLong", "stepDeleted", "offline", "allowanceUsed", "capacityUsed", "busy", "signIn", "update", "switchedOff", "didNotAnswer", "unloaded", "unsupported",
                // A save of Talk's that its digest guards, which found the page changed between its read and its save.
                "page_changed",
                // Why Talk could not start (journal-talk.md §4), beside offline, allowanceUsed and busy above.
@@ -129,18 +129,18 @@ nonisolated enum TelemetryPrivacy {
     "source": ["library", "camera", "file"],
     "target": ["workout", "routine", "none", "roadmap", "step", "root", "subtree"],
     "name": ["list_routines", "list_exercises", "list_sessions", "get_session", "get_sessions", "last_time", "get_last_times", "get_stats", "get_record", "list_notes", "list_bodyweight", "get_preferences", "create_routine", "create_exercise", "save_note", "share_session", "share_log", "propose_routine_change", "propose_routine_removal", "propose_workout_change", "revoke_share", "true", "false", "get_tree", "get_nodes", "find_nodes", "get_progress", "get_diagnostics", "list_trees", "set_progress", "update_node", "create_node", "connect", "propose_roadmap_change", "unoffered"],
-    "code": Set(["already-decided", "gone", "debt_outstanding", "coach-turn-volume", "transport", "decode", "storage", "refusal", "other", "invalid_network", "roadmap-unavailable", "unknown-roadmap", "roadmap-not-ready", "not-owner", "out-of-scope", "over-limit", "unknown-step", "closes-cycle", "takes-every-start", "unknown-kind", "address-not-allowed", "opens-roadmap", "step-locked", "hue-taken", "roadmap-changed", "no-change", "no-draft", "product-refused", "one-proposal", "one-note", "unknown", "not-offered", "invalid-input", "seat-required", "not-writable", "bound_to_another_account", "invalid_transaction", "subscriptions_unavailable", "unauthorized", "timeout", "tls"])
+    "code": Set(["already-decided", "gone", "debt_outstanding", "coach-turn-volume", "transport", "decode", "storage", "refusal", "other", "invalid_network", "roadmap-unavailable", "unknown-roadmap", "roadmap-not-ready", "not-owner", "out-of-scope", "over-limit", "unknown-step", "closes-cycle", "takes-every-start", "unknown-kind", "address-not-allowed", "opens-roadmap", "step-locked", "hue-taken", "roadmap-changed", "no-change", "not-read", "no-draft", "product-refused", "one-proposal", "one-note", "unknown", "not-offered", "invalid-input", "seat-required", "not-writable", "bound_to_another_account", "invalid_transaction", "subscriptions_unavailable", "unauthorized", "timeout", "tls"])
       // The codes the Coach engine ends a turn with.
       .union(AiFailure.codes)
-      // A notice's refusal code: the engine's, and each product's its registry declares (roadmap's rails declare the same).
-      .union(RefusalCode.engine.map(\.text)).union(SyncSchema.registry.products.flatMap(\.codes).map(\.text))
+      // A notice's refusal code: the engine's, and each product's its registry declares.
+      .union(RefusalCode.engine.map(\.text)).union(registries.flatMap(\.products).flatMap(\.codes).map(\.text))
       // What a roadmap Coach turn's own record refused its write with, where roadmap has a kind for it (`RoadmapRefusal.label`).
       .union(["invalid", "taken", "tooLarge", "full", "roadmapGone", "unreachable", "notARoot", "stepOpensARoadmap", "depthLimit"])
       // The wire codes a Talk refusal names.
       .union(TalkRefusal.codes),
     "surface": ["activity", "control", "shortcut", "document", "board", "history"],
-    // The rails whose replica reported (`RailsTelemetry`): absent from the shared replica's reports.
-    "rails": [RoadmapSchema.registry.name],
+    // The product whose store reported (`ProductTelemetry`).
+    "product": Set(registries.map(\.name)),
     // Whether a set logged outside the app completed its movement's plan and moved the rack on to the next movement.
     "moved_on": ["true", "false"],
     "intent": ["start_workout", "open_workout"],
@@ -233,21 +233,23 @@ nonisolated enum TelemetryPrivacy {
     // Why an Undo of an act skipped operations when it settled (`sync_inverse`): the engine's closed list, never a code
     // beyond it.
     "skip_reason": Set(InverseSkipReason.allCases.map(\.rawValue)),
-    "route": ["/v1/ai", "/v1/auth", "/v1/me", "/v1/sync", "/v1/events", "/v1/gym", "/v1/journal", "/v1/trees", "/v1/subscription",
-              "/v1/allowance", "/v1/calls"],
+    "route": ["/v1/ai", "/v1/auth", "/v1/me", "/v1/sync", "/v1/events", "/gym/v1", "/journal/v1", "/v1/trees", "/v1/subscription",
+              "/v1/allowance", "/v1/calls", "/v1/oauth", "/v1/mcp-keys"],
     "failure_kind": Set(["offline", "timeout", "transport", "http", "decode", "encode", "storage", "unloaded", "refusal", "keychain", "flush", "unexpected", "admission", "digest_reset", "doubt_exhausted", "overflow", "rejected", "tls", "sqlite", "digest_mismatch", "malformed", "unexpected_admission", "backoff_exhausted", "fallback", "unsaved", "unseated", "budget", "marks", "host", "wire", "code", "storekit", "unverified",
                          // The AI client's pass door: a 5xx no service refusal explains, and credentials this phone could not read.
                          "proxy-5xx", "credentials",
                          // The sync engine's refusal of an orphan, a joined scope's pull, and a workout proposal not reissued.
                          "orphan_origin_gone", "pull_fault", "refused",
-                         // Why a hello stopped a store, as engine §2.4 Product rails words it.
-                         "composition-missing", "composition-mismatch"])
+                         // A product that held up an account change past its time (`sync_seat_change`).
+                         "overrun",
+                         // Why a hello stopped a store, as engine §2.4 One registry a product words it.
+                         "registry-missing", "registry-mismatch"])
       // What failed in Talk's microphone capture (`journal-talk-capture`).
       .union(CaptureFailure.Kind.allCases.map(\.rawValue)),
-    "operation": ["ai_installation", "gym_coach_turn", "gym_activity_request", "gym_activity_update", "gym_control_update", "gym_read", "gym_action", "gym_flush", "gym_rest", "gym_import_fix", "gym_import_keep", "gym_import_retry", "gym_import_discard", "auth_request_code", "auth_verify_code", "auth_apple", "auth_apple_create", "auth_methods", "auth_apple_remove", "auth_logout", "auth_restore", "app_open", "journal_read", "journal_save", "journal_draft", "journal_delete", "journal_choice", "journal_echoes", "roadmap_read", "roadmap_write", "roadmap_layout", "roadmap_canvas", "roadmap_progress", "roadmap_fork", "roadmap_export", "roadmap_subscribe", "auth_sign_in", "auth_sign_out", "auth_adopt", "account_delete", "telemetry_storage", "telemetry_delivery", "telemetry_overflow", "telemetry_rejected", "sync_hello", "sync_push", "sync_pull", "sync_live", "sync_live_send", "sync_live_receive", "sync_digest", "sync_admission", "sync_doubt", "storage_open", "storage_read", "storage_write", "storage_prepare", "storage_fork_guard", "keychain_read", "keychain_save", "keychain_delete", "keychain_accounts", "roadmap_plant", "roadmap_file", "roadmap_landing", "roadmap_kept", "agent-host", "ai-call", "ai-pass", "roadmap-coach-turn", "roadmap-coach-apply", "journal-talk-capture", "subscription_read", "journal-talk-access", "ai-live",
+    "operation": ["ai_installation", "gym_coach_turn", "gym_activity_request", "gym_activity_update", "gym_control_update", "gym_read", "gym_action", "gym_flush", "gym_rest", "gym_import_fix", "gym_import_keep", "gym_import_retry", "gym_import_discard", "auth_request_code", "auth_verify_code", "auth_apple", "auth_apple_create", "auth_methods", "auth_apple_remove", "auth_logout", "auth_restore", "app_open", "journal_read", "journal_save", "journal_delete", "journal_choice", "journal_echoes", "roadmap_read", "roadmap_write", "roadmap_layout", "roadmap_canvas", "roadmap_progress", "roadmap_fork", "roadmap_export", "roadmap_subscribe", "auth_sign_in", "auth_sign_out", "auth_adopt", "account_delete", "account_connections", "telemetry_storage", "telemetry_delivery", "telemetry_overflow", "telemetry_rejected", "sync_hello", "sync_push", "sync_pull", "sync_live", "sync_live_send", "sync_live_receive", "sync_digest", "sync_admission", "sync_doubt", "storage_open", "storage_read", "storage_write", "storage_prepare", "storage_fork_guard", "keychain_read", "keychain_save", "keychain_delete", "keychain_accounts", "roadmap_plant", "roadmap_file", "roadmap_landing", "roadmap_kept", "agent-host", "ai-call", "ai-pass", "roadmap-coach-turn", "roadmap-coach-apply", "journal-talk-capture", "subscription_read", "journal-talk-access", "ai-live",
                   "journal-talk-save", "journal-talk-read", "journal-talk-send", "journal-talk-recover", "journal-talk-hand-back",
                   "subscription.storekit", "subscription.read", "subscription.claim", "gym_reissue_workout_proposal", "roadmap-coach-photo",
-                  "roadmap-coach-read", "sync_joined", "sync_kept_work", "sync_refusal", "sync_composition",
+                  "roadmap-coach-read", "sync_joined", "sync_kept_work", "sync_refusal", "sync_registry", "sync_seat_change", "storage_delete",
                   "ai_services_read", "ai_services_write", "ai_services_store", "ai_consent_answer"],
   ]
 
@@ -263,8 +265,8 @@ nonisolated enum TelemetryPrivacy {
     for (key, value) in input {
       if labels[key]?.contains(value) == true { result[key] = .label(value) }
       if key == "status", let status = Int(value), (100...599).contains(status) { result[key] = .label(String(status)) }
-      // The composition a hello named as it stopped a store (`sync_composition`): a composition's name alone, bounded.
-      if key == "served", value.utf8.count <= 64, (try? StoreName(rails: value)) != nil { result[key] = .label(value) }
+      // The registry a hello named as it stopped a store (`sync_registry`): a registry's name alone, bounded.
+      if key == "served", value.utf8.count <= 64, (try? StoreName(value)) != nil { result[key] = .label(value) }
       if counts.contains(key), let count = Int64(value) { result[key] = .number(min(max(0, count), 10_000_000)) }
     }
     if let durationMs { result["duration_ms"] = .number(min(max(0, durationMs), 86_400_000)) }
@@ -458,25 +460,17 @@ nonisolated final class AppTelemetry: Telemetry, Sendable {
   }
 }
 
-// A rails replica's telemetry: every event and failure its engine, transport, storage and tokens report carries the
-// rails' name, so its store's reports stand apart from the shared store's, which go out as they always have.
-nonisolated struct RailsTelemetry: Telemetry {
+// One product's telemetry: every event and failure its store, engine and transport report names the product, so a fault is
+// told apart from the same fault of the others.
+nonisolated struct ProductTelemetry: Telemetry {
   let sink: any Telemetry
-  let rails: String
+  let product: String
 
   func event(_ name: String, properties: [String: String], durationMs: Int64?) {
-    sink.event(name, properties: properties.merging(["rails": rails]) { reported, _ in reported }, durationMs: durationMs)
+    sink.event(name, properties: properties.merging(["product": product]) { reported, _ in reported }, durationMs: durationMs)
   }
 
   func failure(_ operation: String, kind: String, properties: [String: String], durationMs: Int64?) {
-    sink.failure(operation, kind: kind, properties: properties.merging(["rails": rails]) { reported, _ in reported }, durationMs: durationMs)
-  }
-}
-
-extension StoreName {
-  // The telemetry this store's replica reports through: the shared store's the app's own, a rails store's naming its rails.
-  nonisolated func telemetry(_ sink: any Telemetry) -> any Telemetry {
-    guard self != .shared else { return sink }
-    return RailsTelemetry(sink: sink, rails: description)
+    sink.failure(operation, kind: kind, properties: properties.merging(["product": product]) { reported, _ in reported }, durationMs: durationMs)
   }
 }

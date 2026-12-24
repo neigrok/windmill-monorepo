@@ -69,24 +69,17 @@ nonisolated final class JournalEchoWireProtocol: URLProtocol, @unchecked Sendabl
   struct Fixture {
     let rest: JournalEchoREST
     let runtime: AppRuntime
-    let server: JournalModelTransport
+    let server: ModelBackend
     let network: SwitchedConnectivity
     let telemetry: TelemetryRecorder
   }
 
-  func fixture(_ reply: JournalEchoWireProtocol.Reply, signedIn: Bool = true, deadline: TimeInterval = 15) async throws -> Fixture {
-    let server = JournalModelTransport(), tokens = InMemoryTokenStore(), network = SwitchedConnectivity()
-    let store = try Store.inMemory(registry: SyncSchema.registry, deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios, drivesLoops: false), store: store,
-                                transport: server, tokens: tokens, forkGuard: InMemoryForkGuardStore(), clock: .system,
-                                random: SeededRandomSource(seed: 17), connectivity: network)
-    let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://echoes.invalid"], bundle: .tests),
-                             engine: engine, auth: NativeAuth(baseURL: nil, fake: server), runner: runner,
-                             revocations: InMemoryTokenStore())
+  func fixture(_ reply: JournalEchoWireProtocol.Reply, signedIn: Bool = true, deadline: TimeInterval = 30) async throws -> Fixture {
+    let server = ModelBackend(), network = SwitchedConnectivity()
+    let runtime = try AppRuntime.inMemory(server, server: "https://echoes.invalid", auth: NativeAuth(baseURL: nil, fake: server), connectivity: network)
     if signedIn {
       let identity = server.identity(email: "echo-rest@example.com")
-      _ = try await engine.signIn(account: identity.account, token: identity.token)
+      _ = try await runtime.replicas.signIn(account: identity.account, token: identity.token)
     }
     JournalEchoWireProtocol.state.withLock { $0 = JournalEchoWireProtocol.State(reply: reply) }
     let configuration = URLSessionConfiguration.ephemeral
@@ -117,17 +110,17 @@ nonisolated final class JournalEchoWireProtocol: URLProtocol, @unchecked Sendabl
     ])], pagesWritten: 12, floorWaived: false, firstEchoEver: true))
     let request = try #require(JournalEchoWireProtocol.state.withLock { $0.requests.first })
     let account = try #require(try fixture.runtime.account())
-    let token = try #require(fixture.runtime.journalEngine.tokens.token(for: account))
-    #expect(request.url?.absoluteString == "https://echoes.invalid/v1/journal/echoes?from=0001-01-01&to=2026-10-08")
+    let token = try #require(fixture.runtime.replicas.tokens.token(for: account))
+    #expect(request.url?.absoluteString == "https://echoes.invalid/journal/v1/echoes?from=0001-01-01&to=2026-10-08")
     #expect(request.httpMethod == "GET" && request.httpBody == nil)
     #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer \(token.value)")
     #expect(request.value(forHTTPHeaderField: "Accept") == "application/json")
     #expect(request.value(forHTTPHeaderField: "Cache-Control") == "no-store")
     #expect(request.value(forHTTPHeaderField: "Cookie") == nil && !request.httpShouldHandleCookies)
-    #expect(request.cachePolicy == .reloadIgnoringLocalAndRemoteCacheData && request.timeoutInterval == 15)
+    #expect(request.cachePolicy == .reloadIgnoringLocalAndRemoteCacheData && request.timeoutInterval == 30)
     let configuration = fixture.rest.session.configuration
     #expect(configuration.urlCache == nil && configuration.httpCookieStorage == nil && !configuration.httpShouldSetCookies)
-    #expect(configuration.timeoutIntervalForRequest == 15 && configuration.timeoutIntervalForResource == 15 && !configuration.waitsForConnectivity)
+    #expect(configuration.timeoutIntervalForRequest == 30 && configuration.timeoutIntervalForResource == 30 && !configuration.waitsForConnectivity)
     #expect(fixture.telemetry.entries.withLock { $0.isEmpty })
   }
 
@@ -148,8 +141,8 @@ nonisolated final class JournalEchoWireProtocol: URLProtocol, @unchecked Sendabl
     try await fixture.rest.signal(.dismiss, triggerDay: "2026-10-08", matchDay: nil)
     let requests = JournalEchoWireProtocol.state.withLock { $0.requests }
     #expect(requests.map { $0.url?.path } == [
-      "/v1/journal/echoes/2026-10-08/2026-09-01/opened", "/v1/journal/echoes/2026-10-08/2026-09-01/useful",
-      "/v1/journal/echoes/2026-10-08/2026-09-01/dismiss", "/v1/journal/echoes/2026-10-08/dismiss"
+      "/journal/v1/echoes/2026-10-08/2026-09-01/opened", "/journal/v1/echoes/2026-10-08/2026-09-01/useful",
+      "/journal/v1/echoes/2026-10-08/2026-09-01/dismiss", "/journal/v1/echoes/2026-10-08/dismiss"
     ])
     #expect(requests.allSatisfy { $0.httpMethod == "POST" && $0.httpBody == nil && $0.httpBodyStream == nil })
   }
@@ -172,7 +165,7 @@ nonisolated final class JournalEchoWireProtocol: URLProtocol, @unchecked Sendabl
     let fixture = try await fixture(.http(200, #"{"pages":[]}"#), signedIn: false)
     await #expect(throws: JournalEchoFailure.unavailable) { try await fixture.rest.list(through: "2026-10-08") }
     let identity = fixture.server.identity(email: "echo-rest@example.com")
-    _ = try await fixture.runtime.journalEngine.signIn(account: identity.account, token: identity.token)
+    _ = try await fixture.runtime.replicas.signIn(account: identity.account, token: identity.token)
     try fixture.server.revoke(identity.token)
     await fixture.runtime.journalEngine.start()
     for _ in 0..<100 where !fixture.runtime.journalEngine.status.authPaused { try await Task.sleep(for: .milliseconds(5)) }
@@ -189,7 +182,7 @@ nonisolated final class JournalEchoWireProtocol: URLProtocol, @unchecked Sendabl
     #expect(JournalEchoWireProtocol.state.withLock { $0.requests.isEmpty })
     let entries = fixture.telemetry.entries.withLock { $0 }
     #expect(entries.map(\.name) == ["api_request_failed"])
-    #expect(entries.map(\.properties) == [["operation": "journal_echoes", "route": "/v1/journal", "method": "GET", "failure_kind": "offline"]])
+    #expect(entries.map(\.properties) == [["operation": "journal_echoes", "route": "/journal/v1", "method": "GET", "failure_kind": "offline"]])
   }
 
   @Test(arguments: [URLError.Code.notConnectedToInternet, .networkConnectionLost, .timedOut, .secureConnectionFailed, .cancelled])
@@ -200,21 +193,30 @@ nonisolated final class JournalEchoWireProtocol: URLProtocol, @unchecked Sendabl
     let kind = [.notConnectedToInternet, .networkConnectionLost].contains(code) ? "offline" : code == .timedOut ? "timeout" : "tls"
     #expect(entries.map(\.name) == (code == .cancelled ? [] : kind == "offline" ? ["api_request_failed"] : ["api_request_failed", "client_error"]))
     if code != .cancelled {
-      #expect(entries.first?.properties == ["operation": "journal_echoes", "route": "/v1/journal", "method": "GET", "failure_kind": kind])
+      #expect(entries.first?.properties == ["operation": "journal_echoes", "route": "/journal/v1", "method": "GET", "failure_kind": kind])
     }
     #expect(!entries.contains { $0.properties.values.contains { $0.contains("private-marker") } })
   }
 
-  @Test(arguments: [400, 401, 403, 404, 409, 410, 422, 429, 408, 500, 503])
+  // As the service words it while other lists hold its one place.
+  @Test func aBusyServiceIsAMetricAndNoFault() async throws {
+    let fixture = try await fixture(.http(503, #"{"error":"the journal service is busy for now: send the request again shortly","code":"busy"}"#))
+    await #expect(throws: JournalEchoFailure.busy) { try await fixture.rest.list(through: "2026-10-08") }
+    let entries = fixture.telemetry.entries.withLock { $0 }
+    #expect(entries.map(\.name) == ["api_request_failed"])
+    #expect(entries.map(\.properties) == [["operation": "journal_echoes", "route": "/journal/v1", "method": "GET", "failure_kind": "http", "status": "503"]])
+  }
+
+  @Test(arguments: [400, 401, 403, 404, 409, 410, 422, 429, 408, 500])
   func HTTPRefusalsNeverConsumeOrReportTheResponseBody(status: Int) async throws {
     let fixture = try await fixture(.http(status, #"{"error":"private-marker","text":"private journal passage"}"#))
     await #expect(throws: JournalEchoFailure.http(status)) {
       try await fixture.rest.signal(.dismiss, triggerDay: "2026-10-08", matchDay: nil)
     }
     let entries = fixture.telemetry.entries.withLock { $0 }
-    let unexpected = [408, 500, 503].contains(status)
+    let unexpected = [408, 500].contains(status)
     #expect(entries.map(\.name) == (unexpected ? ["api_request_failed", "client_error"] : ["api_request_failed"]))
-    #expect(entries.first?.properties == ["operation": "journal_echoes", "route": "/v1/journal", "method": "POST", "failure_kind": "http", "status": String(status)])
+    #expect(entries.first?.properties == ["operation": "journal_echoes", "route": "/journal/v1", "method": "POST", "failure_kind": "http", "status": String(status)])
     #expect(!entries.contains { $0.properties.values.contains { $0.contains("private") || $0.contains("2026") } })
   }
 
@@ -225,7 +227,7 @@ nonisolated final class JournalEchoWireProtocol: URLProtocol, @unchecked Sendabl
     await #expect(throws: (any Error).self) { try await fixture.rest.list(through: "2026-10-08") }
     let entries = fixture.telemetry.entries.withLock { $0 }
     #expect(entries.map(\.name) == ["api_request_failed", "client_error"])
-    #expect(entries.first?.properties == ["operation": "journal_echoes", "route": "/v1/journal", "method": "GET", "failure_kind": "decode", "status": "200"])
+    #expect(entries.first?.properties == ["operation": "journal_echoes", "route": "/journal/v1", "method": "GET", "failure_kind": "decode", "status": "200"])
     #expect(entries.last?.properties == ["operation": "journal_echoes", "failure_kind": "decode"])
   }
 
@@ -236,7 +238,7 @@ nonisolated final class JournalEchoWireProtocol: URLProtocol, @unchecked Sendabl
     #expect(started.duration(to: .now) < .seconds(5))
     let entries = fixture.telemetry.entries.withLock { $0 }
     #expect(entries.map(\.name) == ["api_request_failed", "client_error"])
-    #expect(entries.first?.properties == ["operation": "journal_echoes", "route": "/v1/journal", "method": "GET", "failure_kind": "timeout"])
+    #expect(entries.first?.properties == ["operation": "journal_echoes", "route": "/journal/v1", "method": "GET", "failure_kind": "timeout"])
     await JournalEchoWireProtocol.firstStop()
     #expect(JournalEchoWireProtocol.state.withLock { $0.stopped } == 1)
   }
@@ -260,13 +262,13 @@ nonisolated final class JournalEchoWireProtocol: URLProtocol, @unchecked Sendabl
     let account = try #require(try fixture.runtime.account())
     switch change {
     case "account":
-      let signOut = try await fixture.runtime.journalEngine.signOut()
+      let signOut = try await fixture.runtime.replicas.signOut()
       _ = try await signOut.finish(.keep)
       let identity = fixture.server.identity(email: "other-echo-rest@example.com")
-      _ = try await fixture.runtime.journalEngine.signIn(account: identity.account, token: identity.token)
-    case "token": try fixture.runtime.journalEngine.tokens.save(SessionToken("replacement-token"), for: account)
+      _ = try await fixture.runtime.replicas.signIn(account: identity.account, token: identity.token)
+    case "token": try fixture.runtime.replicas.tokens.save(SessionToken("replacement-token"), for: account)
     case "paused":
-      try fixture.server.revoke(try #require(fixture.runtime.journalEngine.tokens.token(for: account)))
+      try fixture.server.revoke(try #require(fixture.runtime.replicas.tokens.token(for: account)))
       await fixture.runtime.journalEngine.start()
       for _ in 0..<100 where !fixture.runtime.journalEngine.status.authPaused { try await Task.sleep(for: .milliseconds(5)) }
       #expect(fixture.runtime.journalEngine.status.authPaused)

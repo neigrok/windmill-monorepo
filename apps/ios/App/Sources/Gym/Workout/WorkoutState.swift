@@ -369,7 +369,6 @@ struct LogWorkoutSet: Action {
     if rackEditing { _ = activityOffer() }
     activityChanged()
   }
-  var coachAvailable = false
   @ObservationIgnored var offerSession: Session?
   @ObservationIgnored var offerSets: [TrainingSet] = []
   @ObservationIgnored var drafts: [ID<Exercise>: Prefill] = [:]

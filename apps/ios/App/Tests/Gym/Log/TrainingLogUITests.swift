@@ -12,8 +12,8 @@ import SyncTesting
 
 @Suite(.serialized) @MainActor struct TrainingLogUITests {
   func fixture() -> (Harness, GymModel) {
-    let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let harness = Harness(holdRemovals: false, registry: Gym.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                          rules: GymServerRules())
     return (harness, GymModel(runner: harness.runner, aiServices: .answered(on: [])))
   }
   func session(_ gym: GymModel, daysAgo: Int, kg: Double = 60, reps: Int = 5) throws -> Session {
@@ -31,9 +31,9 @@ import SyncTesting
   }
 
   @Test func unreadablePlanReportsStaticFailureWhileFactsCorrectionsAndDiscardRemainAvailable() throws {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: nil,
-                               rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
-    let runner = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    let engine = SteppedEngine(registry: Gym.registry, startMs: 1_790_424_000_000, account: nil,
+                               rules: GymServerRules())
+    let runner = ActionRunner(replica: engine.replica, registry: Gym.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
     let id = ID<Session>(RecordID("sessionP2")), setID = ID<TrainingSet>(RecordID("set00001"))
     let plan: JSON = ["routine": "PRIVATE_FROZEN_PLAN", "entries": "broken"]
     let session = Session(id: id, startedAt: Instant(ms: 100), finishedAt: Instant(ms: 900), closedBy: "finish", unreadablePlan: plan)
@@ -140,8 +140,8 @@ import SyncTesting
 
   // Wednesday Mar 10, 2027: February trained in each of its four weeks is an annotation on its last day.
   @Test func aMonthMomentKeepsItsDateGroupAndIsNotAttachedToAWorkout() throws {
-    let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_804_680_000_000), account: nil,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let harness = Harness(holdRemovals: false, registry: Gym.registry, start: Instant(ms: 1_804_680_000_000), account: nil,
+                          rules: GymServerRules())
     let gym = GymModel(runner: harness.runner, aiServices: .answered(on: [])), zone = try #require(gym.log?.moment.zone)
     let read = {
       gym.logTimeline(limit: 30).map { month in
@@ -194,7 +194,7 @@ import SyncTesting
 
   @Test func failedRereadRetainsFinishedSetsAndSessionsForRetry() throws {
     let fault = GymStoreFault(), runtime = try GymModelTests().runtime(failing: fault)
-    let gym = GymModel(runner: runtime.runner, aiServices: .answered(on: []), runtime: runtime)
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime)
     let value = try session(gym, daysAgo: 1), saved = gym.log?.sets(session: value.id)
     let original = try #require(saved?.first)
     fault.point.withLock { $0 = .read }; gym.refresh()

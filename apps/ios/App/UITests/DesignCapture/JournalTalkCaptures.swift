@@ -17,7 +17,7 @@ final class JournalTalkCaptures: DesignCapture {
 
   // A take the person stopped, over: its line has gone and Talk is there to press again.
   func ended(_ app: XCUIApplication) {
-    XCTAssertTrue(app.descendants(matching: .any)["talk-line"].waitForNonExistence(timeout: 20))
+    XCTAssertTrue(app.talkLine.waitForNonExistence(timeout: 20))
     XCTAssertTrue(app.buttons["talk"].waitForHittable(timeout: 5))
   }
 
@@ -29,7 +29,7 @@ final class JournalTalkCaptures: DesignCapture {
       capture("journal-03T.01-talk-at-rest", look, app, settle: 1.5)
       app.buttons["talk"].tap()
       let listening = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH %@", "Listening"),
-                                                object: app.descendants(matching: .any)["talk-line"])
+                                                object: app.talkLine)
       XCTAssertEqual(XCTWaiter.wait(for: [listening], timeout: 15), .completed)
       capture("journal-03T.12-talk-listening", look, app, settle: 1.2)
       app.terminate()
@@ -51,7 +51,7 @@ final class JournalTalkCaptures: DesignCapture {
     captureBoard("journal-03T.53-talk-connecting") { look in
       let app = board("connecting", look)
       app.buttons["talk"].tap()
-      XCTAssertTrue(app.descendants(matching: .any)["talk-line"].waitForExistence(timeout: 10))
+      XCTAssertTrue(app.talkLine.waitForExistence(timeout: 10))
       return app
     }
   }
@@ -182,7 +182,7 @@ final class JournalTalkCaptures: DesignCapture {
     for look in Look.bothAtAX3 {
       let connecting = board("connecting", look)
       connecting.buttons["talk"].tap()
-      XCTAssertTrue(connecting.descendants(matching: .any)["talk-line"].waitForExistence(timeout: 10))
+      XCTAssertTrue(connecting.talkLine.waitForExistence(timeout: 10))
       capture("journal-03T.42-talk-connecting", look, connecting, settle: 1.0)
       connecting.terminate()
       let words = board("words", look)

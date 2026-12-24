@@ -21,7 +21,8 @@ nonisolated struct StreamedAnswer: Equatable, Sendable {
   private var settled = ""
   private var settledBlocks: [AnswerBlock.Kind] = []
 
-  mutating func update(_ text: String, growing: Bool, links: AnswerLinks = .none, at now: TimeInterval) {
+  // `now` is none where a conversation is opened: no words of it just arrived.
+  mutating func update(_ text: String, growing: Bool, links: AnswerLinks = .none, at now: TimeInterval?) {
     let shown = blocks
 
     if markdown.links != links {
@@ -34,15 +35,20 @@ nonisolated struct StreamedAnswer: Equatable, Sendable {
     wasStreamed = wasStreamed || growing
     blocks = read(growing ? Self.wholeWords(text) : text).enumerated().map { AnswerBlock(id: $0.offset, kind: $0.element) }
 
-    guard growing || !shown.isEmpty else { return }
+    guard let now, growing || !shown.isEmpty else {
+      arrivals = [:]
+      return
+    }
     arrivals = grownArrivals(from: shown, at: now)
   }
 
-  // The text without a last word still arriving, which might not fit the line it began on. A long one is shown as it comes.
+  // The text without a last word still arriving, which might not fit the line it began on, or a bracket that may open a link. A long
+  // word is shown as it comes, and a link once its label is whole.
   static func wholeWords(_ text: String) -> String {
-    let word = text.reversed().prefix { !$0.isWhitespace }.count
-    guard word < 24, let last = text.last, last.isLetter || last.isNumber else { return text }
-    return String(text.dropLast(word))
+    let start = text.lastIndex(where: \.isWhitespace).map { text.index(after: $0) } ?? text.startIndex
+    let word = text[start...]
+    guard word.count < 24, !word.contains("]("), let last = word.last, last.isLetter || last.isNumber || last == "[" else { return text }
+    return String(text[..<start])
   }
 
   // Reads the text, keeping the blocks before the last boundary the text proves.
@@ -84,7 +90,15 @@ nonisolated struct StreamedAnswer: Equatable, Sendable {
       let length = block.kind.length
       let shownLength = before.map { $0.isSameShape(as: block.kind) ? $0.length : 0 } ?? 0
 
-      var fading = shownLength == 0 ? [] : (arrivals[block.id] ?? []).filter { $0.isFading(at: now) && $0.offset < length }
+      let held = shownLength == 0 ? [] : arrivals[block.id] ?? []
+
+      // A block with nothing new keeps its arrivals till the last has faded, so it is drawn once more and not once for each.
+      if length == shownLength, held.contains(where: { $0.isFading(at: now) }) {
+        grown[block.id] = held
+        continue
+      }
+
+      var fading = held.filter { $0.isFading(at: now) && $0.offset < length }
       if length > shownLength { fading.append(TextArrival(offset: shownLength, time: now)) }
       if !fading.isEmpty { grown[block.id] = fading }
     }
@@ -101,6 +115,16 @@ extension AnswerBlock.Kind {
     case .code(let text): text.count
     case .table(_, let rows): 1 + rows.count
     case .divider: 1
+    }
+  }
+
+  nonisolated func gap(below previous: AnswerBlock.Kind) -> CGFloat {
+    switch (previous, self) {
+    case (_, .heading): TranscriptSpace.heading
+    case (.heading, _): RoomSpace.related
+    case (.item, .item): TranscriptSpace.item
+    case (.code, _), (.table, _), (_, .code), (_, .table): TranscriptSpace.band
+    case (.paragraph, _), (.item, _), (.quote, _), (.divider, _): TranscriptSpace.paragraph
     }
   }
 

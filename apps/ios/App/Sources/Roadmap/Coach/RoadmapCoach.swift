@@ -12,16 +12,17 @@ import WindmillPlatform
 // Roadmap Coach in the iPhone's room (roadmap-ios.md §8; Roadmap · iOS section 11): the chats the phone holds and which of
 // them a door opens (`CoachChat.swift`), the one turn that runs on the Coach engine for one of them, whichever screen stands,
 // the direct writes it makes with their receipts, History, and what the AI service lets this phone ask.
-@Observable @MainActor final class RoadmapCoach: RoadmapTurnHost.Listener {
+@Observable @MainActor final class RoadmapCoach: RoadmapTurnHost.Listener, CapFollowing {
   // What the AI service lets this phone ask, said in the band slot above the composer (11.19a to 11.21), each in the board's
   // words; the states no board draws in gym Coach's.
-  enum Notice: Equatable {
+  enum Notice: Equatable, CoachRefusing {
     case offline
-    case allowanceUsed(signedIn: Bool, renews: Instant?)
+    // A cap of the allowance, and whether that is Windmill One's own.
+    case allowanceUsed(signedIn: Bool, renews: Instant?, ofWindmillOne: Bool = false)
     // An allowance that refused a request with something of it left: earlier requests hold the rest until their cost is
     // confirmed, or the request needs more than is left.
-    case allowanceHeld(signedIn: Bool)
-    case allowanceShort(signedIn: Bool)
+    case allowanceHeld(signedIn: Bool, ofWindmillOne: Bool = false)
+    case allowanceShort(signedIn: Bool, ofWindmillOne: Bool = false)
     case capacityUsed
     case busy
     case signIn
@@ -38,12 +39,13 @@ import WindmillPlatform
     init(code: String?, allowance: AiAllowance?, signedIn: Bool) {
       switch Access.forFailure(AiFailure(source: .text, code: code)) {
       case .allowanceUsed:
+        let ofWindmillOne = allowance?.tier == "one"
         switch allowance?.shortfall {
-        case .held: self = .allowanceHeld(signedIn: signedIn)
-        case .tooLarge: self = .allowanceShort(signedIn: signedIn)
+        case .held: self = .allowanceHeld(signedIn: signedIn, ofWindmillOne: ofWindmillOne)
+        case .tooLarge: self = .allowanceShort(signedIn: signedIn, ofWindmillOne: ofWindmillOne)
         case .spent, nil:
           let renews = code.flatMap { allowance?.liftsAtMs(refused: $0) }.map(Instant.init(ms:))
-          self = .allowanceUsed(signedIn: signedIn, renews: renews)
+          self = .allowanceUsed(signedIn: signedIn, renews: renews, ofWindmillOne: ofWindmillOne)
         }
       case .capacityUsed: self = .capacityUsed
       case .busy: self = .busy
@@ -59,16 +61,16 @@ import WindmillPlatform
     var words: String {
       switch self {
       case .offline: String(localized: "Asking needs a connection.")
-      case .allowanceUsed(let signedIn, let renews):
+      case .allowanceUsed(let signedIn, let renews, _):
         if !signedIn { String(localized: "You have used all of your AI allowance. Sign in to continue.") }
         else if let renews {
           String(localized: "You have used all of your AI allowance. It renews on \(Date(timeIntervalSince1970: Double(renews.ms) / 1_000).formatted(.app().day().month(.wide))).",
                  comment: "Coach's notice when the allowance is spent, signed in: the day it renews")
         } else { String(localized: "You have used all of your AI allowance.") }
-      case .allowanceHeld(let signedIn):
+      case .allowanceHeld(let signedIn, _):
         Self.continued(String(localized: "Your earlier AI requests hold the rest of your AI allowance until their cost is confirmed, at most 10 minutes after each began."),
                        signedIn: signedIn)
-      case .allowanceShort(let signedIn):
+      case .allowanceShort(let signedIn, _):
         Self.continued(String(localized: "This request needs more AI capacity than your remaining allowance."), signedIn: signedIn)
       case .capacityUsed: String(localized: "Coach’s shared free AI capacity is unavailable for today. Signing in does not bypass this limit.")
       case .busy: String(localized: "You can ask again later.")
@@ -84,6 +86,22 @@ import WindmillPlatform
     // A refusal of the allowance said signed out goes on to say how to continue.
     static func continued(_ sentence: String, signedIn: Bool) -> String {
       signedIn ? sentence : "\(sentence) \(String(localized: "Sign in to continue."))"
+    }
+
+    // Whether the service is asked for the allowance again while this stands: what it says may have ended since.
+    var isAskedAgain: Bool {
+      switch self {
+      case .offline, .allowanceUsed, .allowanceHeld, .allowanceShort, .capacityUsed: true
+      case .busy, .signIn, .update, .switchedOff, .didNotAnswer, .photo, .photoUnloaded: false
+      }
+    }
+
+    var endsWithWindmillOne: Bool {
+      switch self {
+      case .allowanceUsed(_, _, let ofWindmillOne), .allowanceHeld(_, let ofWindmillOne), .allowanceShort(_, let ofWindmillOne): !ofWindmillOne
+      case .capacityUsed: true
+      case .offline, .busy, .signIn, .update, .switchedOff, .didNotAnswer, .photo, .photoUnloaded: false
+      }
     }
 
     var reason: String {
@@ -164,6 +182,8 @@ import WindmillPlatform
   // Whether Coach is turned on: while it is not, nothing leaves the phone, the allowance and the installation included.
   let services: AiServicesModel
   let freshness: @MainActor () -> SyncFreshness
+  // How far the account has come to Windmill One, which a cap is judged by.
+  let reach: @MainActor () -> WindmillOneReach
   weak var room: RoadmapModel?
 
   // The chats of the seat, by what each is about.
@@ -195,6 +215,8 @@ import WindmillPlatform
   @ObservationIgnored var owesForgetting = false
   // Each photo this phone keeps, decoded once, by its id; none for one it does not keep.
   @ObservationIgnored var images: [String: UIImage?] = [:]
+  // The photos whose read failed, which draw as unavailable until `readShown` has them asked for again.
+  private(set) var unreadPhotos: Set<String> = []
   // The kinds of failure a read of Coach's records has reported, once each while the room lives.
   @ObservationIgnored var readFailures: Set<String> = []
   // The question a turn took from its chat's field, and its photo, given back if the turn is withdrawn.
@@ -211,21 +233,27 @@ import WindmillPlatform
 
   init(runner: ActionRunner, engine: Engine, profile: CoachProfile, telemetry: any EventTelemetry, seat: @escaping @MainActor () throws -> Agent.Seat,
        installation: @escaping @MainActor () async throws -> Void, online: @escaping @MainActor () -> Bool, services: AiServicesModel,
-       freshness: @escaping @MainActor () -> SyncFreshness) {
+       freshness: @escaping @MainActor () -> SyncFreshness, reach: @escaping @MainActor () -> WindmillOneReach) {
     self.runner = runner; self.engine = engine; self.profile = profile; self.telemetry = telemetry; self.seat = seat
-    self.installation = installation; self.online = online; self.services = services; self.freshness = freshness
+    self.installation = installation; self.online = online; self.services = services; self.freshness = freshness; self.reach = reach
     engine.host.listener = self
+    followReach()
   }
 
   // MARK: - Asking
 
-  // Engine §7: before a question is sent, the allowance says whether one could be asked about it; while Coach is not turned
-  // on, it is not read.
+  // Engine §7: before a question is sent, the allowance says whether one could be asked about it, and once more where the
+  // chat says that none could; while Coach is not turned on, it is not read.
   func readAllowance(in chat: Chat) async {
-    guard services.answers.coach.isOn, let seat = try? seat(), chat.notice == nil || chat.notice == .offline else { return }
+    guard services.answers.coach.isOn, let seat = try? seat(), chat.notice?.isAskedAgain ?? true else { return }
     guard let profile = try? profile.profile(seat: seat.kind, about: chat.about.treeId, writes: writes(about: chat.about)) else { return }
     guard let allowance = try? await engine.client.allowance(profile: profile, seat: seat), let code = try? allowance.member("code").asString() else { return }
     chat.notice = code == "ok" ? nil : Notice(code: code, allowance: AiAllowance(service: allowance), signedIn: seat.kind == .bound)
+  }
+
+  // A cap that stands no more goes from the chats that say it.
+  func dropCaps(at come: WindmillOneReach) {
+    for chat in chats.values where chat.said?.stands(at: come) == false { chat.notice = nil }
   }
 
   // Send (11.2): the question leaves the field and a turn opens its records and runs. With no connection, a seat the phone
@@ -454,14 +482,20 @@ import WindmillPlatform
 
   // The photo a message sent from this phone, or a draft, keeps here, by its id; none on another device, which shows it
   // unavailable.
-  func kept(_ picture: String) -> CoachPictureRow? {
-    CoachPictureRow(id: picture, json: reported { try runner.read(CoachMessage.scope) { try $0.device(CoachPicture.rowKey(picture)) } } ?? nil)
+  func kept(_ picture: String) throws -> CoachPictureRow? {
+    CoachPictureRow(id: picture, json: try runner.read(CoachMessage.scope) { try $0.device(CoachPicture.rowKey(picture)) })
   }
 
-  // The photo a message sent from this phone keeps here, asked of the store once.
+  // The photo a message sent from this phone keeps here, asked of the store once, and again only where that read failed.
   func image(_ picture: CoachPicture) -> UIImage? {
     if let decoded = images[picture.id] { return decoded }
-    let decoded = kept(picture.id).flatMap { UIImage(data: $0.original) }
+    guard !unreadPhotos.contains(picture.id) else { return nil }
+    guard let row = reported({ try kept(picture.id) }) else {
+      unreadPhotos.insert(picture.id)
+      return nil
+    }
+
+    let decoded = row.flatMap { UIImage(data: $0.original) }
     images[picture.id] = .some(decoded)
     return decoded
   }
@@ -477,12 +511,20 @@ import WindmillPlatform
   // MARK: - Proposals
 
   // The proposals before the person, on the cards of the chats that stand and in the review, each read once until it or the
-  // roadmaps move. One whose chat closed stays as it was, for the page that goes, and is read again as it is next shown.
+  // roadmaps move. One whose chat closed stays as it was, for the page that goes, and is read again as it is next shown. One
+  // whose read failed stays as it was too, and is read again as the records or the roadmaps next move or a page is next shown,
+  // and so are a photo and a chat's kept draft whose read failed, and what was typed in a chat whose write did is kept.
   func readShown() {
+    if !unreadPhotos.isEmpty { unreadPhotos = [] }
+    for chat in chats.values {
+      takeKept(chat)
+      if chat.owesKeeping, chat.keeping == nil { keep(chat) }
+    }
     let carded = openChats.flatMap { $0.conversation?.proposals ?? [] }
     let reviewed = reviewing.flatMap { reviewing in reported { try records?.proposal(reviewing.proposal) } ?? nil }
     for shown in carded + [reviewed].compactMap({ $0 }) where folded[shown.proposal.id] != shown {
-      let read = read(shown)
+      guard let read = reported({ try read(shown) }) else { continue }
+
       folded[shown.proposal.id] = shown
       if read != proposals[shown.proposal.id] { proposals[shown.proposal.id] = read }
     }
@@ -491,22 +533,25 @@ import WindmillPlatform
   // The card and the review of one proposal over the standing roadmaps: its rows from the review where its changes fold, else
   // from the record without opening the copy, a roadmap still arriving or gone among them; none for a record that names no
   // roadmap.
-  func read(_ shown: Conversation.Shown) -> Proposal? {
+  func read(_ shown: Conversation.Shown) throws -> Proposal? {
     let record = shown.proposal
-    guard let treeId = record.treeId, let standing = reported({ try standing() }) else { return nil }
-    return shown.state == .applied && !record.undone ? applied(record, to: treeId, in: standing) : suggested(record, shown.state, of: treeId, over: standing)
+    guard let treeId = record.treeId else { return nil }
+
+    let standing = try standing()
+    return shown.state == .applied && !record.undone
+      ? try applied(record, to: treeId, in: standing) : try suggested(record, shown.state, of: treeId, over: standing)
   }
 
-  func suggested(_ record: CoachProposal, _ state: CoachProposalState, of treeId: String, over standing: StandingRoadmaps) -> Proposal {
+  func suggested(_ record: CoachProposal, _ state: CoachProposalState, of treeId: String, over standing: StandingRoadmaps) throws -> Proposal {
     let review = try? ProposalReview.over(standing, treeId: treeId, changes: record.changes).get()
     let rows = review?.rows ?? ProposalReview.recorded(standing, treeId: treeId, changes: record.changes)
     let deleted = review == nil ? ProposalReview.deleted(standing, treeId: treeId, changes: record.changes) : []
-    let words = review.flatMap { review in reported { try ReplacedWords(by: review.rows, of: treeId, over: standing, reading: runner) } }
+    let words = try review.map { try ReplacedWords(by: $0.rows, of: treeId, over: standing, reading: runner) }
     return Proposal(record: record, state: state, review: review, rows: rows, deleted: deleted, words: words)
   }
 
-  func applied(_ record: CoachProposal, to treeId: String, in standing: StandingRoadmaps) -> Proposal {
-    let words = reported { try runner.read(CoachProposal.scope) { try ReplacedWords(of: record.id, in: $0) } } ?? nil
+  func applied(_ record: CoachProposal, to treeId: String, in standing: StandingRoadmaps) throws -> Proposal {
+    let words = try runner.read(CoachProposal.scope) { try ReplacedWords(of: record.id, in: $0) }
     let (rows, review) = ProposalReview.applied(record.changes, to: treeId, over: words, in: standing)
     return Proposal(record: record, state: .applied, review: review, rows: rows, deleted: [], words: words)
   }
@@ -842,9 +887,9 @@ import WindmillPlatform
     keepChats()
   }
 
-  // The change has finished. One called off, refused or failed leaves the seat as it was, and the chats with it. A sign-in
-  // takes what is typed into the account, after the words the account already keeps there, whose photo stays where the chat
-  // holds none, and each chat begins anew. An account that left takes the chats and their pages with it.
+  // The change has finished. One called off, refused or failed leaves the seat as it was, and the chats with it. At a sign-in
+  // each chat begins anew with its row as the account now holds it: the engine joined what was typed signed out to the
+  // account's own words there, or deleted it with a Discard. An account that left takes the chats and their pages with it.
   func seatChangeFinished() {
     seatChanges = max(0, seatChanges - 1)
     guard seatChanges == 0 else { return }
@@ -858,11 +903,11 @@ import WindmillPlatform
 
     if before?.kind == .anon, now?.kind == .bound {
       for chat in chats.values {
-        (chat.seat, chat.thread, chat.ended, chat.notice) = (room?.sync.binding(), nil, nil, nil)
-        if let draft = keptDraft(about: chat.about) {
-          if draft.text != chat.field { chat.field = ChatDraft.joined(draft.text, chat.field) }
-          chat.picture = chat.picture ?? draft.picture.flatMap(kept)
-        }
+        // The row holds what it was given signed out, joined by the store to the account's own, so the chat takes it whole and
+        // brings only what the row was never given.
+        if !chat.owesKeeping { (chat.field, chat.picture) = ("", nil) }
+        (chat.seat, chat.awaitsKept) = (room?.sync.binding(), true)
+        (chat.thread, chat.ended, chat.notice) = (nil, nil, nil)
         keep(chat)
       }
     } else {
@@ -896,7 +941,8 @@ extension RoadmapCoach {
   // Debug launch plays or else the server's origin, under the account signed in or this phone's installation. A model-server
   // launch, whose server answers inside the app, and a build with no server origin ask a closed origin, so no fixture or unit
   // test reaches the AI service.
-  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, services: AiServicesModel) throws -> RoadmapCoach {
+  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, services: AiServicesModel,
+                   reach: @escaping @MainActor () -> WindmillOneReach) throws -> RoadmapCoach {
     let profile = try CoachProfile()
     let seat = { @MainActor () throws -> Agent.Seat in
       guard let account = try runtime.account() else { return Agent.Seat(kind: .anon, key: "installation") }
@@ -922,7 +968,8 @@ extension RoadmapCoach {
     let turn = Turn(host: host, client: client, telemetry: ports, runtime: CoachRuntime(clock: AiSystemClock(), lease: CoachBackgroundLease(), answers: services, expired: {}))
     let coach = RoadmapCoach(runner: runtime.roadmapRunner, engine: Engine(turn: turn, client: client, host: host), profile: profile, telemetry: telemetry,
                              seat: seat, installation: { if played == nil { _ = try await runtime.installation.credential() } }, online: { engine.status.online },
-                             services: services, freshness: { (try? engine.read(CoachThread.scope) { try $0.freshness() }) ?? SyncFreshness() })
+                             services: services, freshness: { (try? engine.read(CoachThread.scope) { try $0.freshness() }) ?? SyncFreshness() },
+                             reach: reach)
     runtime.roadmapBinding.coach = coach
     return coach
   }

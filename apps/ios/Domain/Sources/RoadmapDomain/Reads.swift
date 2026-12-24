@@ -91,33 +91,48 @@ public struct NodeFilter: Sendable {
   }
 }
 
+// How a search reads letter case, a text and the query alike, as bytes to match.
+public enum LetterCase: Sendable {
+  // ASCII letters alone in one case, as the server's own search reads them.
+  case ascii
+  // Roadmap Coach §5.1: every letter in one case, in any alphabet, as the web folds it: in upper case and then in lower case,
+  // each letter by Unicode's full mapping alone, wherever in a word it stands.
+  case folded
+
+  func bytes(_ text: String) -> [UInt8] {
+    switch self {
+    case .ascii: text.utf8.map { (0x41...0x5A).contains($0) ? $0 | 0x20 : $0 }
+    case .folded: Array(text.uppercased().lowercased().utf8)
+    }
+  }
+}
+
 extension RoadmapTree {
-  // Present steps by rank: an exact id, an id prefix, a label, an id, then a description holding the query, authored order within a rank.
-  public func selectNodes(_ filter: NodeFilter = NodeFilter()) -> [String] {
+  // Present steps by rank: an exact id, an id prefix, a label, an id, then a description holding the query, authored order within a
+  // rank. Nothing is trimmed, so a query finds only the bytes it holds, read in the case `reading` says.
+  public func selectNodes(_ filter: NodeFilter = NodeFilter(), reading letterCase: LetterCase = .ascii) -> [String] {
     var hue: String? = nil
     if let named = filter.kind {
       guard let kind = kinds.first(where: { $0.present && $0.id.utf8.elementsEqual(named.utf8) }) else { return [] }
       hue = kind.hue
     }
-    // ASCII letters fold and nothing is trimmed, so a query finds only the bytes it holds.
-    let folded = { (text: String) -> [UInt8] in text.utf8.map { (0x41...0x5A).contains($0) ? $0 | 0x20 : $0 } }
-    let needle = folded(filter.query)
+    let needle = letterCase.bytes(filter.query)
     var ranked: [(id: String, rank: Int)] = []
     for node in nodes where node.present {
       if let color = filter.color, !node.color.utf8.elementsEqual(color.utf8) { continue }
       if let hue, !node.color.utf8.elementsEqual(hue.utf8) { continue }
-      let id = folded(node.id)
+      let id = letterCase.bytes(node.id)
       if needle.isEmpty {
         ranked.append((node.id, 5))
       } else if id == needle {
         ranked.append((node.id, 0))
       } else if id.starts(with: needle) {
         ranked.append((node.id, 1))
-      } else if folded(node.label).holds(needle) {
+      } else if letterCase.bytes(node.label).holds(needle) {
         ranked.append((node.id, 2))
       } else if id.holds(needle) {
         ranked.append((node.id, 3))
-      } else if folded(node.description).holds(needle) {
+      } else if letterCase.bytes(node.description).holds(needle) {
         ranked.append((node.id, 4))
       }
     }

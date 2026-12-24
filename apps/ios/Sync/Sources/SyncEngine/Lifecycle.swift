@@ -60,14 +60,15 @@ extension SyncEngine {
     Dictionary(uniqueKeysWithValues: servedProducts.map { ($0, true) })
   }
 
-  // The bind, with the answers and the work each counted; then the store sends, boots its scopes and follows live. While
-  // it `asks`, work no answer counted binds nothing, and the answer is false; after it, that work joins the account whole,
-  // what was answered Discard with it.
-  func bind(as account: String, holdsRecords: [String: Bool], answers: [String: LineageAnswer], counted: [String: [String]],
-            asks: Bool) throws -> Bool {
+  // The bind, with the answers; then the store sends, boots its scopes and follows live. While it `asks`, work no answer
+  // counted binds nothing, and the answer is false; after it, that work joins the account whole, what was answered Discard
+  // with it.
+  func bind(as account: String, holdsRecords: [String: Bool], answers: [CountedAnswer], asks: Bool) throws -> Bool {
+    let decisions = Dictionary(uniqueKeysWithValues: answers.map { ($0.decision.product, $0.answer) })
+    let counted = Dictionary(uniqueKeysWithValues: answers.map { ($0.decision.product, $0.decision.counted) })
     let identities = core.identities
     let signIn = try core.write { store, _ in
-      try store.signIn(account: account, holdsRecords: holdsRecords, decisions: answers, counted: counted, identities: identities)
+      try store.signIn(account: account, holdsRecords: holdsRecords, decisions: decisions, counted: counted, identities: identities)
     }
     if !signIn.complete {
       guard !asks else { return false }
@@ -89,7 +90,7 @@ extension SyncEngine {
       for binding in core.bindings {
         try Task.checkCancellation()
         started.append(binding)
-        try await binding.seatWillChange()
+        try await prepare(binding)
       }
       try Task.checkCancellation()
       let value = try await change()
@@ -99,6 +100,28 @@ extension SyncEngine {
       for binding in started.reversed() { await binding.seatChangeFinished() }
       throw error
     }
+  }
+
+  // How long an account change waits for one product, as the web's `SEAT_WILL_CHANGE_MS`. The web's change then goes on
+  // without the product; the phone's fails, since gym saves its signed-out workout in that step.
+  static let seatWillChangeMs: Int64 = 5_000
+
+  // One product readied for the change. A product that has not ended by then fails the change as one that throws does, so
+  // none can hold up every account change of the phone, and what it was saving is not passed over.
+  func prepare(_ binding: any ProductBinding) async throws {
+    let ended = Wake()
+    let seen = ended.kicks
+    let ending = Task {
+      defer { ended.kick() }
+      try await binding.seatWillChange()
+    }
+    await ended.wait(past: seen, atMost: .milliseconds(Self.seatWillChangeMs), clock: core.clock.sleeper)
+    guard ended.kicks == seen else { return try await ending.value }
+
+    ending.cancel()
+    try Task.checkCancellation()
+    core.telemetry.failure("sync_seat_change", kind: "overrun")
+    throw EngineError.productNotReady(product: binding.product)
   }
 
   // §9.2 a hello as `account`: the products this store serves in which it holds records. One served as anonymous carries no
@@ -133,8 +156,9 @@ extension SyncEngine {
 
   // Signs the account out as far as the person's answer: every held entry is released, the sender flushes what is
   // unsent for at most SIGNOUT_FLUSH_MS and then holds the replica. The session counts what is still unsent, ready or
-  // sent (a sent entry may already have landed), plus pending product device work, for the confirmation; the person keeps it,
-  // discards it, or cancels and stays signed in. A later sign-out replaces this one.
+  // sent (a sent entry may already have landed), plus pending product device work and refused saves the person has not
+  // dismissed, for the confirmation; the person keeps it, discards it, or cancels and stays signed in. A later sign-out
+  // replaces this one.
   func signOut() async throws -> SignOutSession {
     guard let seat = try core.seat(), seat.state == .bound, let account = seat.account else { throw EngineError.notSignedIn }
     return try await changingSeat { [self] in
@@ -198,10 +222,11 @@ extension SyncEngine {
 
   // MARK: Dormant replicas
 
-  // What accounts left on this device at sign-out with Keep, each with its unsent entries and pending device work.
+  // What accounts left on this device at sign-out with Keep, each with its unsent entries, pending device work and refused
+  // saves.
   public func dormantReplicas() throws -> [DormantReplica] {
     try core.storageRead { [core] tx in try DormantWork.all(in: tx, store: core.store) }.map {
-      DormantReplica(account: $0.account, ready: $0.tally.ready, sent: $0.tally.sent, pending: $0.pending)
+      DormantReplica(account: $0.account, ready: $0.tally.ready, sent: $0.tally.sent, pending: $0.pending, refused: $0.refused)
     }
   }
 
@@ -213,20 +238,23 @@ extension SyncEngine {
 }
 
 // A replica a sign-out with Keep left on the device, and the work it keeps, read with no entry decoded: its outbox as the
-// state index counts it, in every state, and its products' pending device work, from its device rows alone.
+// state index counts it, in every state, its products' pending device work, from its device rows alone, and the refused
+// saves the person has not dismissed.
 struct DormantWork {
   let account: String
   let tally: OutboxTally
   let pending: Int
+  let refused: Int
 
-  var keepsWork: Bool { !tally.isEmpty || pending > 0 }
+  var keepsWork: Bool { !tally.isEmpty || pending > 0 || refused > 0 }
 
   // Every dormant replica's, in the store's order of replicas.
   static func all(in tx: StoreTransaction, store: Store) throws -> [DormantWork] {
     try tx.replicaIDs().compactMap { id in
       guard let meta = try tx.meta(of: id), meta.state == .dormant, let account = meta.account,
-            let rows = try tx.replica(id, entries: EntrySelection(), journal: .unread) else { return nil }
-      return DormantWork(account: account, tally: try tx.outboxTally(of: id), pending: store.pendingWork(in: rows).count)
+            let rows = try tx.replica(id, entries: EntrySelection(), notices: true, journal: .unread) else { return nil }
+      return DormantWork(account: account, tally: try tx.outboxTally(of: id), pending: store.pendingWork(in: rows).count,
+                         refused: rows.standingNotices.count)
     }
   }
 }
@@ -243,7 +271,8 @@ final class SignOutSession: Sendable {
   // Sent with no answer yet: each may already be in the account.
   let sent: Int
   let pending: Int
-  // The work identifiers and device-row value digests the confirmation pins for Discard.
+  let refused: Int
+  // The work identifiers, device-row value digests and notices the confirmation pins for Discard.
   let counted: [String]
   let hold: Int
   let engine: SyncEngine
@@ -256,6 +285,7 @@ final class SignOutSession: Sendable {
     ready = counted.ready
     sent = counted.sent
     pending = counted.pending
+    refused = counted.refused
     self.counted = counted.counted
   }
 
@@ -270,7 +300,7 @@ final class SignOutSession: Sendable {
     switch preview {
     case .finished: return
     case .notSignedIn: throw EngineError.notSignedIn
-    case .changed(let counted): throw EngineError.signOutChanged(ready: counted.ready, sent: counted.sent, pending: counted.pending)
+    case .changed(let counted): throw EngineError.signOutChanged(counted)
     }
   }
 
@@ -278,8 +308,8 @@ final class SignOutSession: Sendable {
   // leaves every unsent entry on this device, counted or not, with its durable product device rows dormant until the
   // account signs in here again; Discard deletes the replica and work the confirmation counted, and cannot recall an entry
   // the server already received. Either way acked entries resolve, the account's server caches leave the device, and the
-  // signed-out replica becomes active. Throws `signOutChanged` when unsent entries or pending device values differ from
-  // those a Discard counted (nothing changes), and `signOutEnded` once this sign-out finished, was cancelled or was
+  // signed-out replica becomes active. Throws `signOutChanged` when unsent entries, pending device values or refused
+  // saves differ from those a Discard counted (nothing changes), and `signOutEnded` once this sign-out finished, was cancelled or was
   // replaced.
   func finish(_ choice: SignOutChoice) async throws {
     guard state.withLock({ state in
@@ -303,7 +333,7 @@ final class SignOutSession: Sendable {
     }
     if case .changed(let counted) = finished {
       state.withLock { $0 = .open }
-      throw EngineError.signOutChanged(ready: counted.ready, sent: counted.sent, pending: counted.pending)
+      throw EngineError.signOutChanged(counted)
     }
     state.withLock { $0 = .ended }
     await engine.sender.endHold(hold)

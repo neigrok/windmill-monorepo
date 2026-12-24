@@ -126,24 +126,32 @@ public enum SignOutChoice: String, Sendable, Hashable {
   case keep, discard
 }
 
-// A sign-out's question, or its finish: ready and sent entries plus pending product device work. `counted` pins entry
-// local ids in commit order, followed by device-row keys and value digests. Acked entries are not unsent.
+// A sign-out's question, or its finish: ready and sent entries, pending product device work, and refused saves whose notice
+// the person has not dismissed, since their words stand nowhere else. `counted` pins entry local ids in commit order, then
+// device-row keys and value digests, then the notices' ids, sorted. Acked entries are not unsent.
 public struct SignOut: Sendable, Hashable {
   public let complete: Bool
   public let ready: Int
   public let sent: Int
   public let pending: Int
+  public let refused: Int
   public let counted: [String]
 
-  public init(complete: Bool, ready: Int, sent: Int, pending: Int = 0, counted: [String]) {
+  public init(complete: Bool, ready: Int, sent: Int, pending: Int = 0, refused: Int = 0, counted: [String]) {
     self.complete = complete
     self.ready = ready
     self.sent = sent
     self.pending = pending
+    self.refused = refused
     self.counted = counted
   }
 
-  public var unsent: Int { ready + sent + pending }
+  public var unsent: Int { ready + sent + pending + refused }
+
+  // The question finished: what it counted is what the answer covered.
+  var finished: SignOut {
+    SignOut(complete: true, ready: ready, sent: sent, pending: pending, refused: refused, counted: counted)
+  }
 }
 
 // The answer to one account's sign-out: finished; the active replica is no longer bound to the account; or a Discard
@@ -542,7 +550,7 @@ public struct ReplicaLifecycle: Sendable {
     let question = try countUnsent(&device)
     guard let choice, choice == .keep || counted.map({ sameCounted($0, question.counted) }) ?? true else { return question }
     try finishSignOut(&device, keeping: choice == .keep, identities: identities)
-    return SignOut(complete: true, ready: question.ready, sent: question.sent, pending: question.pending, counted: question.counted)
+    return question.finished
   }
 
   // Step 2, after the caller's bounded flush, for `account`'s sign-out: nil when the active replica is not bound to it.
@@ -569,19 +577,20 @@ public struct ReplicaLifecycle: Sendable {
 
     let question = try countUnsent(&device)
     if choice == .discard && !sameCounted(counted, question.counted) { return .changed(question) }
-    return .finished(SignOut(complete: true, ready: question.ready, sent: question.sent, pending: question.pending, counted: question.counted))
+    return .finished(question.finished)
   }
 
-  // The active replica, which is bound: holds released, and ready, sent and pending device work counted. Acked entries stay
+  // The active replica, which is bound: holds released, and what is ready, sent, pending and refused counted. Acked entries stay
   // until the sign-out finishes, since one cancelled leaves them to resolve by the pull that brings their rows.
   func countUnsent(_ device: inout LoadedDevice) throws -> SignOut {
     try device.modify(device.active) { replica -> SignOut in
       try hold.releaseAll(in: &replica)
       let unsent = replica.outbox.filter { $0.state == .ready || $0.state == .sent }
       let pending = pendingWork(in: replica)
+      let refused = replica.standingNotices
       return SignOut(
         complete: false, ready: unsent.filter { $0.state == .ready }.count, sent: unsent.filter { $0.state == .sent }.count,
-        pending: pending.count, counted: unsent.map(\.localId) + pending)
+        pending: pending.count, refused: refused.count, counted: unsent.map(\.localId) + pending + refused)
     }
   }
 

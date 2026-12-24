@@ -37,10 +37,10 @@ import UIKit
 @Suite(.serialized) @MainActor struct StepWorkspaceTests {
   // A phone's engine in step mode on the model server, the runner roadmap's actions take, and what the phone remembers.
   func phone(account: String? = "acct-1") -> (engine: SteppedEngine, runner: ActionRunner, memory: UserDefaults, suite: String) {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: account,
-                               rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let engine = SteppedEngine(registry: Roadmap.registry, startMs: 1_790_424_000_000, account: account,
+                               rules: RoadmapServerRules())
     let suite = "step-workspace-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
+    return (engine, ActionRunner(replica: engine.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -345,7 +345,7 @@ import UIKit
 
     let other = engine.device()
     engine.sync()
-    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
+    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
     elsewhere.roomOpened()
     await shows(elsewhere, "Read the wind", ["subtasks: ", "note: none", "links: "], on: other)
     try write(["Ask about the tide table", "https://rya.org.uk/telltales"], of: "Read the wind", in: elsewhere)

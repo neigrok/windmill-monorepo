@@ -18,13 +18,13 @@ import WindmillPlatform
 // asks nothing. The app builds the runtime: the test bundle links its own copy of the engine, whose changes no room of the
 // app observes.
 @Suite(.serialized) @MainActor struct RoomSwitchTests {
-  // The app running over its own engine and a server inside it, the store's reads counted: the journal's and the gym's
-  // together, and the roadmap's.
+  // The app running over its own stores and a server inside it, each store's reads counted.
   @MainActor final class Phone {
     let app: AppModel
     let runtime: AppRuntime
-    let server: JournalModelTransport
-    let rooms: ReadCountingReplica
+    let server: ModelBackend
+    let journal: ReadCountingReplica
+    let gym: ReadCountingReplica
     let roadmap: ReadCountingReplica
     private let service = "works.windmill.room-switch-tests.\(UUID())"
 
@@ -32,13 +32,15 @@ import WindmillPlatform
       runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"], bundle: .tests),
                                directory: URL.temporaryDirectory.appending(path: UUID().uuidString), service: service)
       server = try #require(runtime.auth.fake)
-      rooms = ReadCountingReplica(runtime.journalEngine)
+      journal = ReadCountingReplica(runtime.journalEngine)
+      gym = ReadCountingReplica(runtime.gymEngine)
       roadmap = ReadCountingReplica(runtime.roadmapEngine)
-      runtime.roadmapRunner = ActionRunner(replica: roadmap, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+      runtime.journalRunner = ActionRunner(replica: journal, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+      runtime.gymRunner = ActionRunner(replica: gym, registry: Gym.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+      runtime.roadmapRunner = ActionRunner(replica: roadmap, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
       let preferences = try #require(UserDefaults(suiteName: service))
       AiServicesModel.keep(answeredOn: AiFeature.allCases, in: preferences)
-      app = try AppModel(runner: ActionRunner(replica: rooms, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
-                         preferences: preferences, runtime: runtime)
+      app = try AppModel(runtime: runtime, preferences: preferences)
       app.openJournal()
     }
 
@@ -49,21 +51,30 @@ import WindmillPlatform
       try await quiet()
     }
 
-    // Every entry sent and answered, every scope read, and the rooms drawn over what came.
+    // Every entry sent, answered and read back, and the rooms drawn over what came. An answered entry stays in its store until
+    // a pull brings its record back, which is news to its room. The server here opens no live channel to bring it, so the pull
+    // is asked for as a return to the front asks, not left to the channel's next try, seconds later. Roadmap's store is not
+    // waited for: it follows a roadmap's scope only while its page is open.
     func quiet() async throws {
-      try await wait { runtime.unsentChanges == 0 && (app.account == nil || app.journal.room?.firstRunKnown == true) }
+      try await wait("every entry was answered") { runtime.unsentChanges == 0 }
+      runtime.replicas.foreground()
+      try await wait("the journal and the gym were read back") {
+        guard app.account != nil else { return true }
+        let engines = [runtime.journalEngine, runtime.gymEngine]
+        return try app.journal.room?.firstRunKnown == true && engines.allSatisfy { try $0.store.read { try $0.device().activeReplica.outbox.isEmpty } }
+      }
       try await Task.sleep(for: .milliseconds(1_000))
     }
 
     func wait(_ comment: Comment? = nil, for condition: () throws -> Bool) async throws {
-      for _ in 0..<500 {
+      for _ in 0..<1_500 {
         if try condition() { return }
         try await Task.sleep(for: .milliseconds(20))
       }
       Issue.record(comment ?? "The wait ran out")
     }
 
-    func forget() { rooms.forget(); roadmap.forget() }
+    func forget() { journal.forget(); gym.forget(); roadmap.forget() }
 
     func leave() {
       app.timerTask?.cancel(); app.observationTask?.cancel(); app.gym.stop()
@@ -90,7 +101,7 @@ import WindmillPlatform
         try await Task.sleep(for: .milliseconds(100))
         phone.forget()
         phone.app.switchRoom(to)
-        reads.append(phone.rooms.asked.reads + phone.roadmap.asked.reads)
+        reads.append(phone.journal.asked.reads + phone.gym.asked.reads + phone.roadmap.asked.reads)
       }
       return reads
     }
@@ -120,17 +131,17 @@ import WindmillPlatform
     phone.forget()
     phone.app.scenePhaseChanged(.active)
 
-    #expect(phone.rooms.asked.reads == 0 && phone.rooms.asked.commits == 0)
+    let asked = [phone.journal, phone.gym].map(\.asked)
+    #expect(asked.map(\.reads) == [0, 0] && asked.map(\.commits) == [0, 0], "\(asked)")
   }
 
-  // A message of Coach's in the Roadmap room, opened, streamed into, ended, sent and settled: the journal reads nothing. The
-  // gym's own following is left out, stopped.
+  // A message of Coach's in the Roadmap room, opened, streamed into, ended, sent and settled: the journal and the gym read
+  // nothing.
   @Test func aStreamedAnswerReadsNoOtherRoom() async throws {
     let phone = try Phone()
     defer { phone.leave() }
     phone.app.journal.type("A page on this phone."); phone.app.journal.done()
     try await phone.start(as: "answer@example.com")
-    phone.app.gym.stop()
     phone.forget()
 
     let runner = phone.runtime.roadmapRunner
@@ -144,7 +155,7 @@ import WindmillPlatform
     _ = try runner.runAct(RoadmapDomain.EndTurn(turn.coach, state: .completed, text: "Start with the first open step."))
     try await phone.quiet()
 
-    #expect(phone.rooms.asked.reads == 0)
+    #expect([phone.journal, phone.gym].map(\.asked.reads) == [0, 0], "\(phone.journal.asked), \(phone.gym.asked)")
   }
 
   // A page another device wrote reaches the journal while the gym stands, so it is there as the journal opens.
@@ -156,7 +167,7 @@ import WindmillPlatform
 
     let elsewhere = try LineageFlowTests().fixture(phone.server)
     try await elsewhere.signIn(phone.server.identity(email: "two-phones@example.com"))
-    _ = try elsewhere.runner.run(SavePage(day: elsewhere.journal.today, document: PageDocument(body: "Written elsewhere")))
+    try elsewhere.journal.runner.write(body: "Written elsewhere", on: elsewhere.journal.today)
     await elsewhere.runtime?.replicas.start()
     try await phone.wait("the other phone's page was sent") { elsewhere.runtime?.unsentChanges == 0 }
 
@@ -185,6 +196,48 @@ import WindmillPlatform
     #expect(app.journal.room?.days.map { "\($0.day.text) \($0.document.body)" } == ["\(evening.text) The evening before"])
   }
 
+  // The gym's clock stood still while the app was away: a workout left open past its four hours is closed at the return.
+  @Test func aReturnClosesAWorkoutGoneStale() throws {
+    let (harness, _) = GymModelTests().fixture(), app = try AppModel.overRooms(gym: harness.runner)
+    app.openJournal()
+    app.switchRoom(.gym)
+    let workout = try #require(app.gym.startWorkout(following: ID("bench-press")))
+
+    app.scenePhaseChanged(.background)
+    harness.advance(ms: SessionRules.staleAfterMs + 60_000)
+    app.scenePhaseChanged(.active)
+
+    #expect(app.gym.openSession == nil)
+    #expect(app.gym.sessions.map { "\($0.id) \($0.closedBy ?? "open")" } == ["\(workout) stale"])
+  }
+
+  @Test func aReturnTurnsTheGymsDay() throws {
+    let (harness, _) = GymModelTests().fixture(), app = try AppModel.overRooms(gym: harness.runner)
+    app.openJournal()
+    app.switchRoom(.gym)
+    let evening = try app.gym.runner.moment()
+    let saidThatEvening = app.gym.dates.day(evening.now)
+
+    app.scenePhaseChanged(.background)
+    harness.advance(ms: 86_400_000)
+    app.scenePhaseChanged(.active)
+
+    #expect([saidThatEvening, app.gym.dates.day(evening.now)] == ["Today", "Yesterday"])
+    #expect(app.gym.bodyweight?.today == evening.today.adding(days: 1))
+  }
+
+  @Test func aSwitchToTheGymTurnsItsDay() throws {
+    let (harness, _) = GymModelTests().fixture(), app = try AppModel.overRooms(gym: harness.runner)
+    app.openJournal()
+    let evening = try app.gym.runner.moment()
+
+    harness.advance(ms: 86_400_000)
+    app.switchRoom(.gym)
+
+    #expect(app.gym.dates.day(evening.now) == "Yesterday")
+    #expect(app.gym.bodyweight?.today == evening.today.adding(days: 1))
+  }
+
   // A gym whose last read failed is read again as it comes to the front, and as the app comes back.
   @Test func aGymThatCouldNotBeReadIsReadAgain() throws {
     let (_, app) = try JournalModelTests().fixture()
@@ -199,7 +252,8 @@ import WindmillPlatform
     #expect([failedAfterTheSwitch, app.gym.readFailed] == [false, false])
   }
 
-  // Keep is offered once as the first page is done, and once more as the journal is entered with it due.
+  // Keep's offer is told once as the first page is done, and once by the next launch as the journal is entered with it due:
+  // not by a launch that opens the gym.
   @Test func keepIsSaidOnDoneAndOnEntry() throws {
     let recorder = TelemetryRecorder(), suite = "keep-on-entry-\(UUID().uuidString)"
     let preferences = try #require(UserDefaults(suiteName: suite))
@@ -208,7 +262,7 @@ import WindmillPlatform
     let (harness, _) = try JournalModelTests().fixture()
     func offers() -> Int { recorder.entries.withLock { $0.filter { $0.name == "first_run_screen_viewed" && $0.properties["screen"] == "keep" }.count } }
 
-    let app = try AppModel(runner: harness.runner, preferences: preferences, telemetry: recorder)
+    let app = try AppModel.overRooms(journal: harness.runner, preferences: preferences, telemetry: recorder)
     app.openJournal()
     app.journal.editing = true
     app.journal.type("The first page")
@@ -218,48 +272,14 @@ import WindmillPlatform
     app.switchRoom(.gym)
     let inTheGym = offers()
 
-    let relaunched = try AppModel(runner: harness.runner, preferences: preferences, telemetry: recorder)
+    let relaunched = try AppModel.overRooms(journal: harness.runner, preferences: preferences, telemetry: recorder)
     let atLaunch = offers()
     relaunched.switchRoom(.journal)
     let onEntry = offers()
     relaunched.switchRoom(.gym); relaunched.switchRoom(.journal)
 
     let said: [Int] = [whileWriting, onDone, inTheGym, atLaunch, onEntry, offers()]
-    #expect(said == [0, 1, 1, 1, 2, 2])
-  }
-
-  // A claim the account took leaves once the account's journal has been read past it, though that touches no record: the
-  // news is only that an entry of the phone's ended.
-  @Test func aClaimLeavesWhenOnlyTheCursorMoves() async throws {
-    let phone = try Phone()
-    defer { phone.leave() }
-    try await phone.start(as: "claims@example.com")
-    phone.app.journal.type("The account's page"); phone.app.journal.done()
-    try await phone.quiet()
-
-    let day = phone.app.journal.editorDay
-    let checkpoint = try phone.runtime.runner.read(Journal.scope) { try $0.checkpoint() }
-    let epoch = try #require(checkpoint.epoch), read = try #require(checkpoint.cleanSeq)
-    func hold(_ claim: PendingClaim, answeredAt seq: Int64) throws {
-      var answered = claim
-      answered.result = ["seq": JSON(seq), "epoch": .string(epoch)]
-      _ = try phone.runtime.journalEngine.commit(Journal.scope, Gesture(changes: [], local: [DeviceWrite(key: claim.key, value: answered.json)]))
-    }
-    func claims() throws -> Int {
-      try phone.runtime.runner.read(Journal.scope) { try $0.devices(prefix: "pendingClaim:").members.count }
-    }
-    let claim = PendingClaim(day: day, claimId: "early-words", document: PageDocument(body: "The account's page"), retirements: [:])
-    try hold(claim, answeredAt: read + 1)
-    phone.app.journal.refresh()
-    let standing = try claims()
-
-    try hold(claim, answeredAt: read)
-    var routine = Draft(new: Routine(id: phone.app.runner.mint(Routine.self), name: "Evening", entries: [RoutineEntry(exerciseId: ID("back-squat"))]))
-    _ = phone.app.runner.save(&routine, SaveRoutine.self)
-    try await phone.wait("the claim left") { try claims() == 0 }
-
-    #expect(standing == 1)
-    #expect(phone.app.journal.document.body == "The account's page")
+    #expect(said == [0, 1, 1, 1, 2, 2], "while writing, on Done, in the gym, at launch, on entry, on a second entry: \(said)")
   }
 
   // The Windmill One sheet stands for an account whose session the server takes: a pause and a sign-out each close it.

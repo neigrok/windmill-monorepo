@@ -21,6 +21,13 @@ import { GymProfile } from './profile.js';
 import { GymTurn, GymTurnHost } from './turnHost.js';
 import { GymTurnTelemetry } from './turnTelemetry.js';
 
+// Whether a refusal keeps the field closed at `now`: an update or a sign-in does, and a cap until the day its allowance
+// names. Every other is said once, and the next question asks again.
+export function closesField(refusal, now) {
+  if (CAPS.has(refusal?.state)) return refusal.resetsAt !== null && now < refusal.resetsAt;
+  return ['update', 'sign-in'].includes(refusal?.state);
+}
+
 // The browser's gym Coach: one per page, never bound to a screen. It admits a question, records it, and runs the turn on
 // the Coach engine's `TurnRunner` with gym's host and profile, each model round a call to the AI service; it recovers or
 // ends what a closed tab left running, and ends what a sign-out cuts off. The room reads its snapshot.
@@ -127,6 +134,12 @@ export class CoachTurns {
       if (!(error instanceof HostUnavailable)) this.tells.sweepFailed(error);
     }
   }
+
+  // The person returns to Coach, its room opened or its page looked at again. A cap stands as long as the allowance that
+  // named it, which a purchase on another device replaces, so while one is said the allowance is read again.
+  returned = async () => {
+    if (CAPS.has(this.snapshot.refusal?.state)) await this.readAllowance();
+  };
 
   async readAllowance() {
     const seat = this.seatHeld;
@@ -359,6 +372,7 @@ export class CoachTurns {
 
 const OPENING = 'gym-opening';
 const SEAT_REFUSALS = new Set(['off', 'update', 'sign-in']);
+const CAPS = new Set(['allowance', 'capacity']);
 const EMPTY = Object.freeze({ draft: '', turn: null, stopping: false, refusal: null, fault: null, withdrawn: null, allowance: null, live: null,
   askingFirst: false });
 

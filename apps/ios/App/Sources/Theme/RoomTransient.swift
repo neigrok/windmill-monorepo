@@ -65,12 +65,15 @@ struct RoomTransient: View {
 // At accessibility sizes a band scrolls within a bounded height, so the controls beneath stay in reach; while its text
 // overflows, the band tells it so that a vertical drag scrolls rather than dismisses.
 struct BoundedBand: ViewModifier {
+  static let limit: CGFloat = 180
+
+  var limit = Self.limit
   @Environment(\.dynamicTypeSize) private var typeSize
   @State private var scrolls = false
 
   func body(content: Content) -> some View {
     if typeSize.isAccessibilitySize {
-      CappedHeight(limit: 180) {
+      CappedHeight(limit: limit) {
         ScrollView { content.environment(\.bandScrolls, scrolls) }.scrollBounceBehavior(.basedOnSize)
           .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height > $0.containerSize.height } action: { scrolls = $1 }
       }

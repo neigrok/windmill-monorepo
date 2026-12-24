@@ -3,10 +3,22 @@ import GymDomain
 import SyncAPI
 import SyncCore
 
+// Whose log the phone holds, one value set whole: its own while signed out, or an account's, whose session may be paused.
+nonisolated struct GymSeat: Equatable {
+  var replica: String?
+  var isAnonymous = true
+  var account: String?
+  var authPaused = false
+
+  // The name Coach keeps this seat's conversations under; none before the first read.
+  var owner: String? { isAnonymous ? replica.map { "anonymous:" + $0 } : account }
+}
+
 // The training log as one read finds it. Each type is listed once as the phone holds it and once as the room draws it, the
 // counts are taken from those lists, and the queue is read once. Only a proposal the lifter has not decided asks for more:
 // the domain's Apply rule loads what it judges it by, for a workout proposal its own workout and the movements again.
 nonisolated struct GymRead {
+  let replica: String
   let isAnonymous: Bool
   let log: TrainingLog
   let routines: [Routine]
@@ -31,6 +43,7 @@ nonisolated struct GymRead {
     let heldSessions = try read.repository(Session.self).all(in: .stored)
     let heldWeighIns = try read.repository(WeighIn.self).all(in: .stored)
 
+    replica = read.replica
     isAnonymous = read.isAnonymous
     self.log = log
     routines = Routine.ordered(try read.repository(Routine.self).all(in: .drawn))

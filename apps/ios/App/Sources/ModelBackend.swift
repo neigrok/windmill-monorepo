@@ -9,28 +9,35 @@ import enum SyncEngine.Reply
 import struct SyncModelServer.ModelServer
 import struct SyncModelServer.ServerState
 import struct SyncModelServer.AccountKey
-import struct SyncModelServer.ComposedServerRules
-import struct SyncModelServer.JournalServerRules
 import struct SyncModelServer.GymServerRules
+import struct SyncModelServer.JournalServerRules
+import struct SyncModelServer.RoadmapServerRules
 import enum SyncModelServer.Credential
 import SyncSchema
 
-nonisolated final class JournalModelTransport: SyncTransport, Sendable {
+// Windmill's backend played inside the app: the platform's sign-in doors, and the service of each product, one model
+// server over its registry, which its store syncs with as it would over HTTP. They share the sessions, the clock and the
+// faults a fixture or a test sets.
+nonisolated final class ModelBackend: ServiceTransports, Sendable {
   struct State: Sendable {
-    var server: ModelServer = {
-      var snapshot = ServerState(epoch: "journal-model-1")
+    var roadmap = ModelServer(registry: Roadmap.registry, rules: RoadmapServerRules(), state: ServerState(epoch: "model-roadmap-1"))
+    var gym: ModelServer = {
+      var tables = ServerState(epoch: "model-gym-1")
       var seeds = JSON.Object()
       for seed in SeedExercises.all {
         var fields = JSON.Object()
         for (name, value) in seed.fields { fields[name] = value }
         seeds[seed.id.description] = .object(fields)
       }
-      snapshot.product["seeds"] = .object(seeds)
-      return ModelServer(registry: SyncSchema.registry, rules: ComposedServerRules.windmill(registry: SyncSchema.registry), state: snapshot)
+      tables.product["seeds"] = .object(seeds)
+      return ModelServer(registry: Gym.registry, rules: GymServerRules(), state: tables)
     }()
+    var journal = ModelServer(registry: Journal.registry, rules: JournalServerRules(), state: ServerState(epoch: "model-journal-1"))
     var sessions: [String: String] = [:]
     var logoutOnline = true
     var authOnline = true
+    // The products whose services answer nothing.
+    var unreachable: Set<String> = []
     var helloOnline = true
     var failHelloAfterApple = false
     var helloFailuresRemaining = 0
@@ -54,8 +61,10 @@ nonisolated final class JournalModelTransport: SyncTransport, Sendable {
     var closedAccounts: [String: Int64] = [:]
     var closeHeldSeconds: Double?
     var closeOffline = false
-    // Signed-in pulls past this many are held without an answer, so a restore stops part-way; each answered one waits first.
+    // Each service holds its signed-in pulls past this many without an answer, so a restore stops part-way; each answered
+    // one waits first.
     var pullsAnsweredBeforeHold: Int?
+    var pullsAnswered: [String: Int] = [:]
     var pullDelaySeconds: Double?
     // The server's clock reads this long after the phone's. A fixture under the board's still clock steps it with its other
     // phone's, so both read the same time in every answer, by which that phone corrects its own clock, and what it writes
@@ -67,6 +76,8 @@ nonisolated final class JournalModelTransport: SyncTransport, Sendable {
     let email: String
     let expires: Date
   }
+  static let services: [(product: String, tables: WritableKeyPath<State, ModelServer> & Sendable)] =
+    [("roadmap", \.roadmap), ("gym", \.gym), ("journal", \.journal)]
   let state = Mutex(State())
   // The server's clock, the phone's own: a board's stands still, as the phone's does.
   let wall: any WallClock
@@ -75,18 +86,18 @@ nonisolated final class JournalModelTransport: SyncTransport, Sendable {
   func restore() throws {
     guard let snapshotURL else { throw AppFailure(message: "The model snapshot location is missing.") }
     let saved = try JSON(parsing: Array(Data(contentsOf: snapshotURL)))
-    let server = ModelServer(registry: SyncSchema.registry, rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                             state: try ServerState(json: saved.member("server")))
+    let tables = try saved.member("services").asArray().map(ServerState.init(json:))
     let sessions = try saved.member("sessions").asObject().members.map { (key: $0.key, value: try $0.value.asString()) }
     let emails = try saved.member("emails").asObject().members.map { (key: $0.key, value: try $0.value.asString()) }
     state.withLock { state in
-      state.server = server; state.sessions = Dictionary(uniqueKeysWithValues: sessions); state.emails = Dictionary(uniqueKeysWithValues: emails)
+      for (service, tables) in zip(Self.services, tables) { state[keyPath: service.tables].restore(tables) }
+      state.sessions = Dictionary(uniqueKeysWithValues: sessions); state.emails = Dictionary(uniqueKeysWithValues: emails)
     }
   }
   func persist(_ state: inout State) -> Bool {
     guard let snapshotURL else { return true }
     guard !state.persistenceFailed else { return false }
-    let saved: JSON = ["server": state.server.state.json,
+    let saved: JSON = ["services": .array(Self.services.map { state[keyPath: $0.tables].state.json }),
       "sessions": .object(JSON.Object(uniqueKeysWithValues: state.sessions.map { ($0.key, .string($0.value)) })),
       "emails": .object(JSON.Object(uniqueKeysWithValues: state.emails.map { ($0.key, .string($0.value)) }))]
     do { try Data(saved.jcs).write(to: snapshotURL, options: .atomic); return true }
@@ -134,15 +145,19 @@ nonisolated final class JournalModelTransport: SyncTransport, Sendable {
       if let token {
         guard let caller = state.sessions[token.value] else { throw AuthRefusal(code: "unauthorized", message: "Sign in again to resume backup.") }
         if let owner = state.appleDoors[subject], owner != caller {
-          let hasData = state.dataAccounts.contains(owner) || state.server.state.replicas.values.contains { $0.account == owner } || state.server.state.scopes.values.contains { $0.owner == owner }
+          let hasData = state.dataAccounts.contains(owner) || Self.services.map { state[keyPath: $0.tables].state }.contains { tables in
+            tables.replicas.values.contains { $0.account == owner } || tables.scopes.values.contains { $0.owner == owner }
+          }
           guard !hasData else { throw AuthRefusal.identityTaken }
           state.sessions = state.sessions.filter { $0.value != owner }
           state.emails = state.emails.filter { $0.value != owner }
           let subjects = state.appleDoors.filter { $0.value == owner }.map(\.key)
           for subject in subjects { state.appleDoors[subject] = nil; state.appleEmails[subject] = nil }
-          var emptied = state.server.state
-          emptied.accounts[AccountKey(owner)] = nil
-          state.server = ModelServer(registry: SyncSchema.registry, rules: ComposedServerRules.windmill(registry: SyncSchema.registry), state: emptied)
+          for service in Self.services {
+            var emptied = state[keyPath: service.tables].state
+            emptied.accounts[AccountKey(owner)] = nil
+            state[keyPath: service.tables].restore(emptied)
+          }
         }
         state.appleDoors[subject] = caller; state.appleEmails[subject] = email
         return .attached
@@ -232,49 +247,71 @@ nonisolated final class JournalModelTransport: SyncTransport, Sendable {
     guard let token else { return .absent }
     return state.sessions[token.value].map(Credential.account) ?? .unresolved
   }
-  func hello(token: SessionToken?) async -> Reply<HelloResponse> {
-    state.withLock { state in
-      if token != nil && !state.helloOnline { return .unreachable }
-      if token != nil && state.helloFailuresRemaining > 0 { state.helloFailuresRemaining -= 1; return .unreachable }
-      if token != nil && state.upgradeRequired { return Reply(status: 426, body: ["error": "upgrade-required"]) }
-      let c = credential(token, state)
-      let reply = state.server.hello(credential: c, at: now + state.laterMs)
-      guard persist(&state) else { return .unreachable }
-      return Reply(status: reply.status, body: reply.body)
-    }
+
+  func transport(for registry: Registry, telemetry: any Telemetry) -> any SyncTransport {
+    service(registry.name)
   }
-  func push(_ request: PushRequest, token: SessionToken) async -> Reply<PushResponse> {
-    if let seconds = state.withLock({ $0.pushesUnansweredAfter }) {
-      try? await Task.sleep(for: .seconds(seconds))
-      return .unreachable
-    }
-    return state.withLock { state in
-      if state.upgradeRequired { return Reply(status: 426, body: ["error": "upgrade-required"]) }
-      let c = credential(token, state)
-      let reply = state.server.push(request.json, credential: c, at: now + state.laterMs)
-      guard persist(&state) else { return .unreachable }
-      return Reply(status: reply.status, body: reply.body)
-    }
+
+  func service(_ product: String) -> Service {
+    guard let service = Self.services.first(where: { $0.product == product }) else { preconditionFailure("the model backend serves no \(product)") }
+    return Service(backend: self, product: product, tables: service.tables)
   }
-  func pull(_ request: PullRequest, token: SessionToken?) async -> Reply<PullResponse> {
-    let (held, delay) = state.withLock { state in
-      guard token != nil, let answered = state.pullsAnsweredBeforeHold else { return (false, nil as Double?) }
-      state.pullsAnsweredBeforeHold = max(0, answered - 1)
-      return (answered == 0, state.pullDelaySeconds)
+
+  // One product's service, as its store's transport.
+  struct Service: SyncTransport {
+    let backend: ModelBackend
+    let product: String
+    let tables: WritableKeyPath<State, ModelServer> & Sendable
+
+    func hello(token: SessionToken?) async -> Reply<HelloResponse> {
+      backend.state.withLock { state in
+        if state.unreachable.contains(product) || token != nil && !state.helloOnline { return .unreachable }
+        if token != nil && state.helloFailuresRemaining > 0 { state.helloFailuresRemaining -= 1; return .unreachable }
+        if token != nil && state.upgradeRequired { return Reply(status: 426, body: ["error": "upgrade-required"]) }
+        let credential = backend.credential(token, state)
+        let reply = state[keyPath: tables].hello(credential: credential, at: backend.now + state.laterMs)
+        guard backend.persist(&state) else { return .unreachable }
+        return Reply(status: reply.status, body: reply.body)
+      }
     }
-    if held {
-      try? await Task.sleep(for: .seconds(3_600))
-      return .unreachable
+
+    func push(_ request: PushRequest, token: SessionToken) async -> Reply<PushResponse> {
+      if let seconds = backend.state.withLock({ $0.pushesUnansweredAfter }) {
+        try? await Task.sleep(for: .seconds(seconds))
+        return .unreachable
+      }
+      return backend.state.withLock { state in
+        if state.unreachable.contains(product) { return .unreachable }
+        if state.upgradeRequired { return Reply(status: 426, body: ["error": "upgrade-required"]) }
+        let credential = backend.credential(token, state)
+        let reply = state[keyPath: tables].push(request.json, credential: credential, at: backend.now + state.laterMs)
+        guard backend.persist(&state) else { return .unreachable }
+        return Reply(status: reply.status, body: reply.body)
+      }
     }
-    if let delay { try? await Task.sleep(for: .seconds(delay)) }
-    return state.withLock { state in
-      if token != nil && state.upgradeRequired { return Reply(status: 426, body: ["error": "upgrade-required"]) }
-      let c = credential(token, state)
-      let reply = state.server.pull(request.json, credential: c, at: now + state.laterMs)
-      guard persist(&state) else { return .unreachable }
-      return Reply(status: reply.status, body: reply.body)
+
+    func pull(_ request: PullRequest, token: SessionToken?) async -> Reply<PullResponse> {
+      let (held, delay) = backend.state.withLock { state in
+        guard token != nil, let answered = state.pullsAnsweredBeforeHold else { return (false, nil as Double?) }
+        state.pullsAnswered[product, default: 0] += 1
+        return (state.pullsAnswered[product, default: 0] > answered, state.pullDelaySeconds)
+      }
+      if held {
+        try? await Task.sleep(for: .seconds(3_600))
+        return .unreachable
+      }
+      if let delay { try? await Task.sleep(for: .seconds(delay)) }
+      return backend.state.withLock { state in
+        if state.unreachable.contains(product) { return .unreachable }
+        if token != nil && state.upgradeRequired { return Reply(status: 426, body: ["error": "upgrade-required"]) }
+        let credential = backend.credential(token, state)
+        let reply = state[keyPath: tables].pull(request.json, credential: credential, at: backend.now + state.laterMs)
+        guard backend.persist(&state) else { return .unreachable }
+        return Reply(status: reply.status, body: reply.body)
+      }
     }
+
+    func openLive(token: SessionToken) async -> Reply<any LiveConnection> { .unreachable }
   }
-  func openLive(token: SessionToken) async -> Reply<any LiveConnection> { .unreachable }
 }
 #endif

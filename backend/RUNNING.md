@@ -555,7 +555,7 @@ doors are all it has, run the server on `:8088` and `cd ../web && npm run dev`: 
 
 ```sh
 cmake --build build -j8
-ctest --test-dir build --output-on-failure       # four C++ suites and eleven script checks
+ctest --test-dir build --output-on-failure       # four C++ suites and fourteen script checks
 ctest --test-dir build -V                        # …and their summary lines
 ```
 
@@ -566,9 +566,9 @@ linker would keep one copy of the inline code the two share. `log_sources` check
 `LOG_` line is one `privacySafeLogBody` keeps the lines of, and that it names no other: a line from a file it does not
 name reaches the log and Sentry Logs as `framework diagnostic suppressed`. `deploy` checks that the production
 Caddyfile forwards every credential line as received, `deploy_stop_grace` that the time the compose
-file gives the server to stop covers the server's own deadline and exit flush, `deploy_production` runs
-`deploy/deploy-production.sh` against a modeled Docker host, and
-`log_lifecycle` drives the log shutdown of a process that logs as the server does (`windmill_log_lifecycle_probe`) at
+file gives the server to stop covers the server's own deadline and exit flush, `deploy_backend`, `deploy_ai`,
+`deploy_analytics` and `deploy_products` run `deploy/deploy-production.sh` against a modeled Docker host
+(`test/deploy/modeled_host.py`), and `log_lifecycle` drives the log shutdown of a process that logs as the server does (`windmill_log_lifecycle_probe`) at
 stdin EOF, on a fatal signal and with a stalled stdout.
 `server_stop` runs only under `WM_PG_TEST`: it starts `windmill_server` on a free port over
 `DATABASE_URL` and tells it to stop — with a request still running, with a second one read behind one being served and with

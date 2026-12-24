@@ -73,14 +73,18 @@ export function emptyPage(day) {
   return { day, document, typedOver: document, refusals: [] };
 }
 
-// Saves what an editor holds of a day over the page it was typed over, and answers the document it saved, which the words
-// typed next are typed over. The refused saves it showed stop speaking once its own is kept.
+// Saves what an editor holds of a day over the page it was typed over, and answers the page the words typed next are typed
+// over: the document it saved. The refused saves it showed stop speaking once it is kept, unless the device drew its words
+// already and it wrote none of them: they speak on, and what is typed next is typed over the same page as this save.
 export async function savePage(engine, { day, document, typedOver, refusals = [] }, binding = engine.activeBinding()) {
   const runner = journalRunner(engine, binding);
   const save = new SavePage({ day: LocalDay.parse(day), document, typedOver });
+  const drawn = runner.read(SCOPE, (read) => PageDocument.drawn(read, save.day));
+
   const outcome = await runner.run(save);
   if (outcome.kind === 'refused') throw new LocalRefusal(outcome.refusal);
   if (refusals.length === 0) return save.edit.document;
+  if (save.edit.isDrawnIn(drawn)) return save.edit.typedOver;
 
   try { await runner.dismissNotices(SCOPE, refusals, () => true); }
   catch (error) { captureError('journal', 'journal-notice-cleanup', error?.stack ?? '', '/journal'); }

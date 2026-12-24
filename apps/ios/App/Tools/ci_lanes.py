@@ -37,7 +37,7 @@ FULL = {
         "JournalIntegrationFlowTests", "JournalTalkFlowTests", "JournalTalkIntegrationFlowTests", "JournalEchoFlowTests",
     ],
     "roadmap-shell": [
-        "ShellFlowTests", "OfflineFlowTests", "OnboardingFlowTests", "RoadmapFlowTests",
+        "ShellFlowTests", "AccountFlowTests", "OfflineFlowTests", "OnboardingFlowTests", "RoadmapFlowTests",
         "RoadmapNestedFlowTests", "RoadmapSharingFlowTests", "RoadmapProposalFlowTests", "RoadmapCoachFlowTests",
         "RoadmapLandingFlowTests", "RoadmapIntegrationFlowTests", "RoadmapCoachIntegrationFlowTests",
         "RoadmapSyncIntegrationFlowTests",

@@ -302,8 +302,8 @@ import SyncSchema
   func share(_ request: AbilityRequest, on turn: GymDomain.OpenTurn.Turn, lease: HostLease) async throws -> AbilityOutcome {
     let session = try request.input.member("sessionId").asString()
     var answered = AbilityOutcome.refused(.refused)
-    if SyncSchema.registry.type(Session.type)?.isScalarID(.string(session)) == true {
-      let path = "/v1/gym/sessions/\(session)/share"
+    if Gym.registry.type(Session.type)?.isScalarID(.string(session)) == true {
+      let path = "/gym/v1/sessions/\(session)/share"
       do {
         let result: JSON
         if request.name == "share_session" {

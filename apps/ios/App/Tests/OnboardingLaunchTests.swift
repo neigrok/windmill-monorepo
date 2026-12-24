@@ -14,10 +14,7 @@ import SyncAPI
 
 @Suite @MainActor struct OnboardingLaunchTests {
   func model() throws -> AppModel {
-    let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                          deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    return try AppModel(runner: harness.runner, preferences: UserDefaults(suiteName: UUID().uuidString)!)
+    try .overRooms()
   }
 
   // Each `OnboardingLaunch` below is one process's launch over the phone's preferences.
@@ -108,11 +105,11 @@ import SyncAPI
     }
     #expect([tokens.accounts(), revocations.accounts()] == [left == .session ? ["prior-account"] : [], left == .signedOutSession ? ["prior-session"] : []])
     let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"], bundle: .tests), directory: directory, service: service)
-    let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
+    let model = try AppModel(runtime: runtime, preferences: preferences)
     let launch = OnboardingLaunch(); launch.decide(preferences: model.preferences)
     #expect(launch.presenting && preferences.bool(forKey: OnboardingLaunch.presentedKey))
     #expect(try runtime.account() == nil)
-    #expect(runtime.replicas.primary.tokens.accounts().isEmpty)
+    #expect(runtime.replicas.tokens.accounts().isEmpty)
     #expect(model.account == nil && model.welcome)
   }
 
@@ -121,7 +118,7 @@ import SyncAPI
     let first = try model()
     first.openJournal()
     first.journal.type("A line already here."); #expect(first.journal.save())
-    let relaunched = try AppModel(runner: first.runner, preferences: first.preferences)
+    let relaunched = try AppModel.again(first)
     let launch = OnboardingLaunch(); launch.decide(preferences: relaunched.preferences)
     #expect(launch.presenting)
     #expect(!relaunched.welcome && relaunched.selectedRoom == .journal && relaunched.journal.room?.stance == .holding)

@@ -46,8 +46,9 @@ import XCTest
     XCTAssertTrue(code.waitForNonExistence(timeout: 15))
   }
 
-  // Full body B as Routines holds it, with the pulldowns Coach put in and no chin-ups.
-  func assertTheSwapStands(_ app: XCUIApplication) {
+  // Full body B as Routines holds it, with the pulldowns Coach put in and no chin-ups. Its sheet closes again: its Start lies
+  // over the tabs.
+  func assertTheSwapStands(_ app: XCUIApplication, capturedAs name: String) throws {
     app.tabBars.buttons["Routines"].tap()
     let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "routine-", "Full body B")).firstMatch
     XCTAssertTrue(routine.waitForHittable(timeout: 20)); routine.tap()
@@ -55,12 +56,15 @@ import XCTest
     let movement = { (name: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch }
     XCTAssertTrue(movement("Lat Pulldown").waitForExistence(timeout: 20))
     XCTAssertFalse(movement("Chin Up").exists)
+    try capture(app, name)
+    app.buttons["routine-close"].tap()
+    XCTAssertTrue(app.buttons["routine-start"].waitForNonExistence(timeout: 5))
   }
 
   // Signed out, Coach greets, creates routines from one question and proposes a change to one from the next, which applies on
   // this phone at once and asks for no account. Keep your routines signs in, the account takes the change, and the same
-  // conversation goes on. With WM_ANONYMOUS_COACH_SERVER it runs against that backend, the captures include History, and a
-  // second phone signed in to the account finds the routine changed.
+  // conversation goes on. With WM_ANONYMOUS_COACH_SERVER it runs against that backend, and a second phone signed in to the
+  // account finds the routine changed.
   func testSignedOutCoachCreatesRoutinesKeepsAndContinuesSignedIn() throws {
     let server = ProcessInfo.processInfo.environment["WM_ANONYMOUS_COACH_SERVER"]
     let address = "after-sign-in-" + UUID().uuidString.prefix(8).lowercased() + "@example.com"
@@ -82,9 +86,9 @@ import XCTest
     let created = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "coach-created-")).firstMatch
     XCTAssertTrue(created.waitForExistence(timeout: 60))
     XCTAssertTrue(app.buttons["coach-stop"].waitForNonExistence(timeout: 30))
-    let receipt = app.descendants(matching: .any)["coach-read"].firstMatch
-    XCTAssertTrue(receipt.waitForExistence(timeout: 10))
-    reveal(receipt, in: app); try capture(app, "anonymous-transcript")
+    let copy = app.buttons["coach-copy"].firstMatch
+    XCTAssertTrue(copy.waitForExistence(timeout: 10))
+    reveal(copy, in: app); try capture(app, "anonymous-transcript")
     reveal(created, in: app); try capture(app, "anonymous-created")
 
     question.tap(); question.typeText("Swap chin-ups for pulldowns")
@@ -98,16 +102,16 @@ import XCTest
     reveal(apply, in: app); apply.tap()
     XCTAssertTrue(proposal.waitForValue("Applied", timeout: 5), "Signed out, Apply waits on nothing")
     try capture(app, "anonymous-applied")
-    if server != nil {
-      app.buttons["coach-history"].tap()
-      XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
-      XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Build a short full body routine")).firstMatch.waitForExistence(timeout: 10))
-      try capture(app, "anonymous-history")
-      app.navigationBars["History"].buttons.element(boundBy: 0).tap()
-    }
-    assertTheSwapStands(app)
-    try capture(app, "anonymous-routine")
+    try assertTheSwapStands(app, capturedAs: "anonymous-routine")
+
+    // The Coach tab opens on a fresh chat, so the conversation is taken up again from History.
     app.tabBars.buttons["Coach"].tap()
+    app.buttons["coach-history"].tap()
+    let past = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Build a short full body routine")).firstMatch
+    XCTAssertTrue(past.waitForHittable(timeout: 10))
+    try capture(app, "anonymous-history")
+    past.tap()
+    XCTAssertTrue(app.navigationBars["History"].waitForNonExistence(timeout: 10))
 
     let keep = app.buttons["coach-keep-routines"]
     app.scrollBack(to: keep, in: app.coachTranscript)
@@ -116,6 +120,7 @@ import XCTest
     XCTAssertTrue(app.staticTexts["Keep your routines"].waitForExistence(timeout: 10))
     signIn(address, app)
     XCTAssertTrue(question.waitForExistence(timeout: 15))
+    XCTAssertTrue(proposal.waitForExistence(timeout: 15), "The adopted conversation stays")
     XCTAssertTrue(keep.waitForNonExistence(timeout: 15), "The account keeps the routines")
     question.tap(); question.typeText("How heavy should I start squats?")
     app.buttons["coach-send"].tap()
@@ -127,14 +132,14 @@ import XCTest
     app.scrollBack(to: proposal, in: app.coachTranscript)
     XCTAssertTrue(proposal.waitForValue("Applied", timeout: 30), "The account took the change")
     try capture(app, "anonymous-after-sign-in")
-    assertTheSwapStands(app)
+    try assertTheSwapStands(app, capturedAs: "anonymous-routine-in-the-account")
 
     guard server != nil else { return }
     let second = launch(server)
     second.openYou()
     signIn(address, second)
     if second.buttons["Close"].waitForExistence(timeout: 5) { second.buttons["Close"].tap() }
-    assertTheSwapStands(second)
+    try assertTheSwapStands(second, capturedAs: "anonymous-routine-on-a-second-phone")
   }
 
   func testSignedOutFreshChatKeepsDraftInLocalHistory() {

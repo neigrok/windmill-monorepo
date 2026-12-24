@@ -47,7 +47,7 @@ public struct PageDocument: Equatable, Sendable {
   }
 
   // The day's page as the device draws it: one without writing keeps its answers, and a day with no page is an empty one.
-  static func drawn(_ read: Reader, on day: LocalDay) throws -> PageDocument {
+  public static func drawn(_ read: Reader, on day: LocalDay) throws -> PageDocument {
     guard let record = try read.repository(Page.self).record(ID(day), in: .drawn) else { return PageDocument() }
     return try Page(Fields(record)).document
   }

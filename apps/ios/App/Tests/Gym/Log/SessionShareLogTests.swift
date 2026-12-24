@@ -138,17 +138,17 @@ import SyncModelServer
   }
 
   @Test func anonymousAndPausedAccountsAreRefusedBeforeNetworking() async {
-    let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let harness = Harness(holdRemovals: false, registry: Gym.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                          rules: GymServerRules())
     let gym = GymModel(runner: harness.runner, aiServices: .answered(on: [])), id = gym.runner.mint(Session.self)
     do { _ = try await gym.mintSessionShare(id); Issue.record("Expected account refusal") }
     catch { #expect((error as? AppFailure)?.message == "Sharing needs your account. Sign in first.") }
     do { try await gym.revokeSessionShare(id); Issue.record("Expected account refusal") }
     catch { #expect((error as? AppFailure)?.message == "Sharing needs your account. Sign in first.") }
     #expect(gym.sharingNeedsSignIn)
-    gym.isAnonymous = false; gym.account = "account"
+    gym.seat.isAnonymous = false; gym.seat.account = "account"
     #expect(!gym.sharingNeedsSignIn)
-    gym.authPaused = true
+    gym.seat.authPaused = true
     #expect(gym.sharingNeedsSignIn, "A paused account is offered the same sign-in door")
     do { _ = try await gym.mintSessionShare(id); Issue.record("Expected paused-account refusal") }
     catch { #expect((error as? AppFailure)?.message == "Sharing needs your account. Sign in first.") }
