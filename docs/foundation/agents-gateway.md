@@ -121,8 +121,8 @@ bearers that gym would take too. The browser's session, which every product's se
 - **D-16 `serverInfo.name` is `windmill`,** as before the switch. `instructions` are one sentence of the gateway's and
   then each service's text, in the order of the list. A service gives a caller who holds none of its grants no text.
 - **D-17 A service that is down does not take the other with it.** The gateway tries to reach a service for up to 10
-  s, for a list and a call alike, so that a deploy's restart is a wait and not a refusal (its length is to be
-  measured). They SHOULD NOT be shortened for a list: a client asks for its tools once, as it connects, so a product
+  s, for a list and a call alike, so that a deploy's restart is a wait and not a refusal (a service started by hand
+  answers after 0.2 s; how long a deploy takes to replace one is for 4 of §9 to measure). They SHOULD NOT be shortened for a list: a client asks for its tools once, as it connects, so a product
   missed then costs it those tools for the whole connection. After the 10 s:
   - a list has the other's tools. In `instructions`, which the model reads, the missing one's place says so: "Gym did
     not answer as you connected, so its tools may be missing. To have them, ask the person to reconnect Windmill."
@@ -155,7 +155,9 @@ bearers that gym would take too. The browser's session, which every product's se
 ## §7 Deploy
 
 - **Container:** `agents-gateway`, port 8092, on `default` for Caddy and on `internal-doors` for the services, 64 MiB:
-  32 for bodies, one address's at most a quarter of them, and the rest for connections. To be measured in the build.
+  32 for bodies, one address's at most a quarter of them, and the rest for connections. Measured in the build: the image
+  holds 3 at rest. A debug build holds 12 at rest and 28 at that quarter, and an answer of 16 MiB that waits to be read
+  adds about 1.
 - **Settings:** `AGENTS_GATEWAY_SERVICES`, `WINDMILL_API_URL`, `WINDMILL_MCP_ALLOWED_ORIGINS` (the services stop
   reading it) and Sentry's. No secret.
 - **Health:** `GET /health` answers while the process serves. It does not ask the services: one that is down would

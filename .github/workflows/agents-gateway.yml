@@ -1,0 +1,118 @@
+name: Agents gateway CI
+
+# The agents' gateway (services/agents-gateway), one address in front of every product's MCP: the dependency rule,
+# formatting, Clippy with warnings denied and the tests, against two made-up products. It builds against the crates
+# every product's service shares in packages/service and the sync-server library's listener in packages/sync. Then the
+# image, built and run once in front of no service: it is healthy, answers for itself, says who is down and stops
+# cleanly.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'services/agents-gateway/**'
+      - 'packages/sync/**'
+      - 'packages/service/**'
+      - '.github/workflows/agents-gateway.yml'
+      - '!services/agents-gateway/**/*.md'
+      - '!packages/sync/**/*.md'
+      - '!packages/service/**/*.md'
+  pull_request:
+    paths:
+      - 'services/agents-gateway/**'
+      - 'packages/sync/**'
+      - 'packages/service/**'
+      - '.github/workflows/agents-gateway.yml'
+      - '!services/agents-gateway/**/*.md'
+      - '!packages/sync/**/*.md'
+      - '!packages/service/**/*.md'
+  workflow_dispatch:
+  workflow_call:
+
+# A called workflow reads the caller's github context, so the group names the workflow that runs it: a caller's
+# call and a run of its own on the same push never share a group, and neither cancels the other.
+concurrency:
+  group: ${{ github.workflow }}-agents-gateway-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: services/agents-gateway
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      # With no argument, rustup installs the toolchain rust-toolchain.toml pins.
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: services/agents-gateway
+
+      # Reads cargo metadata only, so a broken rule fails here before anything compiles.
+      - name: The dependency rule
+        run: ./check-dependencies.sh
+
+      - name: Formatting
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Tests
+        run: cargo test --locked
+
+  # The image from services/agents-gateway/Dockerfile, started once with a service behind it that is not there.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build the image
+        uses: docker/build-push-action@v7
+        with:
+          context: services/agents-gateway
+          build-contexts: |
+            sync=packages/sync
+            service=packages/service
+          load: true
+          tags: windmill-agents-gateway:ci
+          build-args: SENTRY_RELEASE=${{ github.sha }}
+          cache-from: type=gha,scope=agents-gateway
+          cache-to: type=gha,scope=agents-gateway,mode=max
+
+      - name: Drive the container
+        run: |
+          docker run -d --name gateway --memory 64m -p 8092:8092 -e SENTRY_ENVIRONMENT=ci \
+            -e AGENTS_GATEWAY_SERVICES=garden=http://garden-internal:8081 \
+            -e WINDMILL_API_URL=https://windmill.works windmill-agents-gateway:ci
+          for _ in $(seq 1 30); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' gateway)" = healthy ] && break
+            sleep 1
+          done
+          test "$(docker inspect -f '{{.State.Health.Status}}' gateway)" = healthy
+          docker stats --no-stream --format 'at rest {{.MemUsage}}' gateway
+          sent() { curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8092/mcp "$@"; }
+          test "$(sent -d '{"id":1,"method":"ping"}')" = 401
+          test "$(sent -H 'Authorization: Bearer ci' -d '{"id":1,"method":"ping"}')" = 200
+          test "$(sent -H 'Authorization: Bearer ci' -d '{"id":1,"method":"tools/list"}')" = 503
+          curl -fsS http://127.0.0.1:8092/.well-known/oauth-protected-resource/mcp \
+            | grep -qF '"resource":"https://windmill.works/mcp"'
+          docker logs gateway | grep '"operation":"gateway.mcp.relay"' | grep '"outcome":"no-answer"'
+          docker stop gateway
+          test "$(docker inspect -f '{{.State.ExitCode}}' gateway)" = 0
+          docker logs gateway | grep '"message":"the gateway stopped"'

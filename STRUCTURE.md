@@ -42,6 +42,9 @@ packages/
                             address, and shell, the credentials, internal doors, public layer, settings, start and
                             stop
 services/
+  agents-gateway/           The one address of agents, /mcp, in front of every product's service: one Rust crate,
+                            the binary windmill-agents-gateway, which joins their lists and sends each call on;
+                            functional tests against two made-up products in tests/api
   embedder/                 HTTP sidecar for journal passage vectors
   ai/                       Rust workspace for AI admission, provider calls and allowance accounting:
                             domain, providers, storage, server; test-only pass signer
@@ -174,7 +177,8 @@ contents. Native acceptance and a same-key update check precede publication. See
   [Agents on the tree](docs/foundation/roadmap-agents.md), which lets agents take a roadmap's steps by themselves,
   is designed and not built.
   [One address for agents](docs/foundation/agents-gateway.md), `/mcp` in front of every product's tools in place of an
-  address for each, is designed and being built.
+  address for each, is being built; the gateway's [ARCHITECTURE.md](services/agents-gateway/ARCHITECTURE.md) says how it
+  is made.
   [The Coach engine](docs/foundation/coach-engine.md) supplies product-neutral device turn libraries
   and AI clients, with shared stories under `packages/api-contract/agent`.
   [Roadmap Coach](docs/foundation/roadmap-coach.md), the roadmap's Coach whose

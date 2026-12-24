@@ -13,6 +13,9 @@ layer, the settings, the telemetry, the start and the stop, and the MCP protocol
   store, no product and no door.
 - **`service_shell`**, the service around a product: two listeners over one engine.
 
+The first two serve the [agents' gateway](../../services/agents-gateway/ARCHITECTURE.md) as well, which has no engine, no
+store and no product.
+
 ## What a product writes to be served
 
 `crates/shell/tests/service` serves two made-up products this way: a garden with a route, an internal door, tools and a
