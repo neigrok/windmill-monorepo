@@ -334,8 +334,9 @@ The load vectors break one §2.4 reference rule each beside an admitted document
 
 `input: {a, b}` (keys or null for an open end) · `expect: {key}` or `{error: true}`: D-25 `between`. A
 key's digits are base 62 (`0-9A-Za-z`), its head fixes the integer part's length, and its fraction has
-no trailing `0`; equal or descending ends, and malformed keys, are errors. The `chain` vectors are one
-list growing by inserts at seeded places, in order.
+no trailing `0`; equal or descending ends, and malformed keys, are errors. The smallest integer part,
+`A` and 26 zeros, is no key: before a key of it, and before the integer key after it, the answer is a
+fraction of it. The `chain` vectors are one list growing by inserts at seeded places, in order.
 
 ### `fracindex/drop.json` — client
 

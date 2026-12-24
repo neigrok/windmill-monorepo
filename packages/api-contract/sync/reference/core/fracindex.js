@@ -94,7 +94,7 @@ export function between(a, b) {
     if (integer < b) return integer;
     const lower = stepInteger(integer, -1);
     if (lower === null) throw new OrderKeyError('cannot decrement any more');
-    return lower;
+    return lower === SMALLEST_INTEGER ? lower + midpoint('', null) : lower;
   }
   if (b === null) {
     const integer = integerPart(a);
