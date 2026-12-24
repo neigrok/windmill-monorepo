@@ -44,6 +44,17 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 6. An Android board that keeps the iPhone's number (*F.1 · Board at rest*) finds its pair without a table.
 7. The sign-in sheet has three doors, Google, Apple and email (SH-13), and Windmill One is sold in the first public
    version, so its screens (SH-72 to SH-91) are drawn like any other.
+8. **A swipe to the right does the row's good deed, a swipe to the left deletes**, in every room. What is already
+   written asks before it goes, and the button names what goes (*Delete Kind*). There is no Undo band.
+9. **A failure is said over the button that mends it.** A refusal is a Snackbar over the foot. "Couldn't be read" and
+   "nothing to show here" are one and the same State page in all rooms.
+10. **Width**: 560 dp of words with 16 dp on each side, so a column and a sheet are 592 dp at most, in the middle of a
+    wider window. A rail stands only where a phone has the bar at the foot. The Graph alone takes the whole window.
+    From a smallest width of 600 dp the words say *device* for *phone*.
+11. **Large text**: from a text scale of 1.3 a row puts everything but its symbol and name on lines of their own,
+    buttons stand under one another, and a bar's second line may take two lines. A count that does not fit stands
+    alone as its number.
+12. The sample phone speaks English (United States): "Nov 3", "6:20 PM".
 
 
 ## Shell
@@ -192,7 +203,7 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 | SH-92 | Long press on the launcher icon: Write tonight; Start the last routine, or Open workout | both | [22](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-2251), [Light](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=73-5253) | `QuickActions.swift` | **Android's way** | The system's app shortcuts. Draw their three small icons. |
 | SH-93 | Night three: the nudge offer, and the system's question | both | [18](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-2106), [19](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-2145) | not built | **Later** | The iPhone does not have it either. |
 | SH-94 | The app's language | both | — | — | **Android's way** | The system's own page for the app's language, where the phone has one; the phone's language where it has none. No row of ours. |
-| SH-95 | Wide windows: You and its pages, the introduction and Where to start? | both | — | — | **Android only** | Draw at 840 dp: a foldable open and a tablet. One column of at most 640 dp in the middle, as in every room; nothing is stretched, and nothing stands beside it. You has no tabs, so it has no rail. |
+| SH-95 | Wide windows: You and its pages, the introduction and Where to start? | both | — | — | **Android only** | Draw at 840 dp: a foldable open and a tablet. One column of at most 592 dp in the middle, as in every room; nothing is stretched, and nothing stands beside it. You has no tabs, so it has no rail. |
 | SH-96 | A new phone set up from the old one: signed in without a question | in | — | — | **Android only** | Google Play asks this of every app with an account from April 2027. Nothing of its own to draw: the first open lands on SH-21, and the introduction is skipped. |
 
 ## Roadmap
