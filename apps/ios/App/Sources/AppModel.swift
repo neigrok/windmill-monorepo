@@ -419,7 +419,7 @@ final class AppModel {
   }
 
   // Each room follows its own records, so the one that comes to the front stands as it was left, or as its news made it, and
-  // reads nothing: only a gym whose last read failed is read again.
+  // reads nothing. What the gym says of days and of an open workout stands by its clock too, which turns as it comes.
   func switchRoom(_ room: Room) {
     guard !editorReadOnly else { return }
     if selectedRoom == .journal { journal.liftInk() }
@@ -434,7 +434,7 @@ final class AppModel {
       journal.recordInvitations()
       journal.automaticallyShowInk()
     case .gym:
-      if gym.readFailed { gym.refresh() }
+      gym.turnClock()
     case .roadmap:
       break
     }
@@ -511,7 +511,8 @@ final class AppModel {
     }
   }
 
-  // The scene's phase: the journal draws a take's settled words alone while it is not active (journal-talk.md §5.3).
+  // The scene's phase: the journal draws a take's settled words alone while it is not active (journal-talk.md §5.3), and a
+  // return turns the gym's clock, which may have stood still while the app was away.
   func scenePhaseChanged(_ phase: ScenePhase) {
     journal.sceneActive = phase == .active
     gym.sceneActive = phase == .active
@@ -520,7 +521,7 @@ final class AppModel {
     case .background: background()
     case .active:
       readWhatIsDue()
-      if gym.readFailed { gym.refresh() }
+      gym.turnClock()
       journal.recoverTalk()
       Task { await aiServices.read() }
     @unknown default: if journal.dirty { _ = journal.preserveDraft() }
