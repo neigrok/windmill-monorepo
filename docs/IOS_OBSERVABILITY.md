@@ -81,7 +81,7 @@ the rows, and reports `sync_admission` as malformed, as a 400 answer does; a rec
 the phone. A pull's page chunk, a live frame's own transaction or a settling slice after either (engine §7.5) that fails
 reports `sync_pull` and no `storage_write`, with failure_kind sqlite, storage, unloaded or unexpected (any failure not of
 storage) and `pull_step`, which transaction it was: page_chunk, frame or settle; an unloaded one adds `unloaded_part`:
-rows, spent_ids, entries, notices or journal. Pages that fail a shared transaction and then each land alone report
+rows, spent_ids, entries, notices, device_rows or journal. Pages that fail a shared transaction and then each land alone report
 `sync_pull` once a process with `pull_step` page_pack and the shared transaction's failure kind: a failure of the pack's
 own, an engine bug. A transaction stuck failing reports once per stuck run: a failure like the
 one last reported for that transaction of that scope reports nothing until the transaction lands, and a different failure

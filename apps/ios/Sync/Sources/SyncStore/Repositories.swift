@@ -93,9 +93,10 @@ public struct StoreTransaction {
   }
 
   // One replica with the rows `reads` names and the outbox entries `entries` names; `notices` loads its notices too, and
-  // `journal` what it names of the journal, with the entries that names.
+  // `journal` what it names of the journal, with the entries that names. The device rows come whole, for a planner. One may
+  // hold a photo, so a read leaves them and asks for those it needs by key (`deviceRow`, `deviceRows(_:product:prefix:)`).
   public func replica(_ id: String, reads: [ScopeRef: RowSelection] = [:], entries selection: EntrySelection = .every,
-                      notices: Bool = false, journal readsJournal: JournalSelection = .whole) throws -> LoadedReplica? {
+                      notices: Bool = false, deviceRows: Bool = true, journal readsJournal: JournalSelection = .whole) throws -> LoadedReplica? {
     guard let (handle, meta, journaled) = try record(of: id) else { return nil }
     let answering: Set<RecordAddress>? = if case .answering(let records) = readsJournal, journaled, try !holdsRequests(handle) { records } else { nil }
     let journal = try answering == nil ? self.journal(of: handle, readsJournal, journaled: journaled) : .unread
@@ -138,7 +139,7 @@ public struct StoreTransaction {
       unreadCommitOrder: outbox.unreadCommitOrder, leftReadyUnread: outbox.leftReadyUnread,
       projectionTargets: entries.projectionTargets ? try projectionTargets(of: handle) : [], confirmed: confirmed,
       visibleBounds: visibleBounds, staging: staging, spent: spent, cursors: cursors.records, known: try known(of: handle),
-      notices: stored, deviceRows: try deviceRows(of: handle), journal: loadedJournal, wholeScopes: false,
+      notices: stored, deviceRows: deviceRows ? try self.deviceRows(of: handle) : nil, journal: loadedJournal, wholeScopes: false,
       isActive: try isActive(handle), unloadedReads: unloadedReads)
   }
 
@@ -704,6 +705,15 @@ public struct StoreTransaction {
     guard let handle = try handle(of: replica) else { throw StoreError.noReplica(replica) }
     return try Data.fetchOne(db, sql: "SELECT value FROM device_row WHERE replica = ? AND product = ? AND key = ?",
                              arguments: [handle.value, product, key]).map(Blob.json)
+  }
+
+  // The rows of `device/<product>` whose key begins with `prefix`: a range of the index, which ends where `prefix` is
+  // followed by U+10FFFF, the highest scalar there is.
+  public func deviceRows(_ replica: String, product: String, prefix: String) throws -> JSON.Object {
+    guard let handle = try handle(of: replica) else { throw StoreError.noReplica(replica) }
+    let rows = try GRDB.Row.fetchAll(db, sql: "SELECT key, value FROM device_row WHERE replica = ? AND product = ? AND key >= ? AND key < ?",
+                                     arguments: [handle.value, product, prefix, prefix + "\u{10FFFF}"])
+    return JSON.Object(uniqueKeysWithValues: try rows.map { ($0["key"], try Blob.json($0["value"])) })
   }
 
   func handle(of id: String) throws -> ReplicaHandle? {

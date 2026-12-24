@@ -208,7 +208,7 @@ nonisolated enum TelemetryPrivacy {
     "budget": ["first_frame", "frames"],
     // Of a pull that failed: the transaction it failed in, and the part a short read lacked (docs/IOS_OBSERVABILITY.md).
     "pull_step": ["page_chunk", "page_pack", "frame", "settle"],
-    "unloaded_part": ["rows", "spent_ids", "entries", "notices", "journal"],
+    "unloaded_part": ["rows", "spent_ids", "entries", "notices", "device_rows", "journal"],
     // What the room tells once of a change that met one made elsewhere (§6): the rule that told it, a step that now
     // follows something else or one brought back, and where it was told, the band or the step's page. The reason a change
     // set aside could not land is under `reason` above, a Copy that reached the pasteboard under `outcome`, and the code

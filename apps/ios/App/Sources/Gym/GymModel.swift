@@ -317,9 +317,9 @@ final class GymModel {
       if read.planUnreadable { report("gym_read", UnreadablePlan()) }
       updateCoachProposals(read.proposals)
       if let runtime {
-        // The active replica's meta and notices, with no entry read.
+        // The active replica's meta and notices, with no entry and no device row read.
         let replica = try runtime.storageRead(of: runtime.gymEngine) { tx in
-          try tx.replica(tx.activeReplica(), entries: .init(), notices: true, journal: .unread)
+          try tx.replica(tx.activeReplica(), entries: .init(), notices: true, deviceRows: false, journal: .unread)
         }
         guard let replica else { throw StoreError.noDevice }
         publish(\.seat, GymSeat(replica: replica.meta.replica, isAnonymous: replica.meta.state == .anon,

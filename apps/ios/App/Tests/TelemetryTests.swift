@@ -89,6 +89,9 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
       #expect(TelemetryPrivacy.properties(["pull_step": step, "unloaded_part": "spent_ids", "scope": "private-marker"]) ==
               ["pull_step": .label(step), "unloaded_part": .label("spent_ids")])
     }
+    for part in ["rows", "spent_ids", "entries", "notices", "device_rows", "journal"] {
+      #expect(TelemetryPrivacy.properties(["unloaded_part": part]) == ["unloaded_part": .label(part)])
+    }
     #expect(TelemetryPrivacy.properties(["pull_step": "private-marker", "unloaded_part": "private-marker"]).isEmpty)
   }
 

@@ -369,6 +369,47 @@ struct ReadersTests {
     #expect(try rig.engine.read(Rig.scope) { try $0.device("rack") } == nil)
   }
 
+  @Test func devicesReadsTheRowsWhoseKeysBeginWithThePrefix() throws {
+    let rig = try Rig()
+    let rows = [DeviceWrite(key: "picture:photo001", value: 1), DeviceWrite(key: "picture:photo002", value: 2), DeviceWrite(key: "rack", value: 3)]
+    try rig.commit(Gesture(changes: [], local: rows))
+    let read = try rig.engine.read(Rig.scope) { scope in try ["", "picture:", "picture:photo002", "q", "racks"].map { try scope.devices(prefix: $0) } }
+    #expect(read == [["picture:photo001": 1, "picture:photo002": 2, "rack": 3], ["picture:photo001": 1, "picture:photo002": 2],
+                     ["picture:photo002": 2], [:], [:]])
+  }
+
+  // A device row may hold a photo of some megabytes, and one that is no JSON fails whatever reads it here: a read of the
+  // scope, of its commands or of other device rows leaves it, and so do the views and the counts beside them. A commit's
+  // planner reads every device row, so it fails.
+  @Test @MainActor func aReadersLoadLeavesDeviceRowsUnread() async throws {
+    let rig = try Rig(account: "A")
+    let rows = [DeviceWrite(key: "rack", value: 1), DeviceWrite(key: "picture:photo001", value: 2)]
+    try rig.commit(Gesture(changes: [Rig.card("card0001", "One")], local: rows))
+    try rig.commit(Gesture(changes: [], command: Command(name: "probe.predictDay", args: [:])))
+    try rig.commit(Gesture(changes: [Rig.card("card0002", "Two")], hold: true, gestureId: "held"))
+    try await rig.store.writer.write { db in
+      try db.execute(sql: "UPDATE device_row SET value = x'7b' WHERE key = 'picture:photo001'")
+    }
+
+    let read = try rig.engine.read(Rig.scope) { scope in
+      (cards: try scope.drawn("card").map(\.id), firstPull: try scope.firstPullComplete(), cleanSeq: try scope.checkpoint().cleanSeq,
+       racks: try scope.devices(prefix: "rack"))
+    }
+    #expect(read == (["card0001", "card0002"], false, nil, ["rack": 1]))
+    let queued = try rig.engine.commit(Rig.scope) { context in (nil as Gesture?, try context.commands().map(\.command.name)) }
+    #expect(queued.value == ["probe.predictDay"])
+
+    let cards = try rig.engine.records(Rig.scope, "card")
+    let offers = rig.engine.undoOffers
+    let notices = rig.engine.notices("probe")
+    let status = rig.engine.status
+    await rig.engine.settle()
+    #expect((ObservationTests.listed(cards), offers.offers.map(\.id), notices.notices.map(\.id), status.ready)
+      == ("card0001 One, card0002 Two", ["held"], [], 2))
+
+    #expect(throws: CommitFailure.self) { try rig.commit(Gesture(changes: [Rig.card("card0003", "Three")])) }
+  }
+
   // §2.4, §9.1: a key pattern matches printable ASCII only, so a device key with a look-alike of a letter is never
   // written, and the look-alike reads no row.
   @Test func aDeviceKeyOutsideASCIIIsNeverWritten() throws {
@@ -451,7 +492,7 @@ struct ReadersTests {
       "SELECT id FROM row_set WHERE replica = 1 AND scope = 'self/probe' AND role = 'confirmed'",
       "SELECT type, id, born, seq FROM spent WHERE replica = 1 AND scope = 'self/probe'", touching,
       "SELECT local_id, commit_order FROM outbox WHERE replica = 1 ORDER BY commit_order DESC LIMIT 2",
-      "SELECT * FROM outbox WHERE local_id IN ('\(runs[0].standing)')", "SELECT scope, kind FROM known_scope WHERE replica = 1", "SELECT product, key, value FROM device_row WHERE replica = 1",
+      "SELECT * FROM outbox WHERE local_id IN ('\(runs[0].standing)')", "SELECT scope, kind FROM known_scope WHERE replica = 1",
       "SELECT active_replica FROM device WHERE id = 1",
     ]
     #expect(runs[0].statements[0] == byId)

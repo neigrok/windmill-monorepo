@@ -135,7 +135,7 @@ struct LoadedNotices: Sendable {
   let unread: Int
 
   init(_ tx: StoreTransaction, of product: String) throws {
-    let replica = try tx.replica(tx.activeReplica(), entries: EntrySelection(), notices: true, journal: .unread)
+    let replica = try tx.replica(tx.activeReplica(), entries: EntrySelection(), notices: true, deviceRows: false, journal: .unread)
     notices = replica?.notices(of: product) ?? []
     unread = replica?.unreadNotices.count ?? 0
   }
@@ -146,7 +146,7 @@ extension UndoOffer {
   // gestures that hold a held entry are read, every entry of each.
   static func standing(_ tx: StoreTransaction, deviceNow: Int64) throws -> [UndoOffer] {
     let active = try tx.activeReplica()
-    let outbox = try tx.replica(active, entries: EntrySelection(heldGestures: true), journal: .unread)?.heldGestures ?? []
+    let outbox = try tx.replica(active, entries: EntrySelection(heldGestures: true), deviceRows: false, journal: .unread)?.heldGestures ?? []
     var offers: [UndoOffer] = []
     for entry in outbox where !offers.contains(where: { $0.id.utf8.elementsEqual(entry.gestureId.utf8) }) {
       let gesture = outbox.filter { $0.gestureId.utf8.elementsEqual(entry.gestureId.utf8) }
@@ -170,7 +170,8 @@ struct StatusRead: Sendable {
     let failed = core.failedPushScopes.withLock { $0[Array(meta.replica.utf8)] ?? [:] }
     var failedPushes: [ScopeRef: Set<RecordKey>] = [:]
     var unansweredPushes: Set<ScopeRef> = []
-    let failing = failed.isEmpty ? nil : try tx.replica(device.active, entries: EntrySelection(scopes: Set(failed.keys)), journal: .unread)
+    let failing = failed.isEmpty ? nil
+      : try tx.replica(device.active, entries: EntrySelection(scopes: Set(failed.keys)), deviceRows: false, journal: .unread)
     for scope in failed.keys {
       for entry in failing?.entries(in: scope) ?? [] where entry.state == .ready || entry.state == .sent {
         guard let failure = failed[entry.scope] else { continue }

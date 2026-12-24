@@ -783,7 +783,7 @@ public struct LoadShort: Error, Hashable {
 
 // The parts of a replica an Action loads in part, by a static name.
 public enum LoadedPart: String, Sendable, Hashable {
-  case rows, spentIds, entries, notices, journal
+  case rows, spentIds, entries, notices, deviceRows, journal
 }
 
 // What planners read that their load left out, which is a loader bug. While its store transaction is open it records

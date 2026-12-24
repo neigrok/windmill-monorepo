@@ -300,16 +300,16 @@ final class TransactionReader: CommitContext {
 
   func devices(prefix: String) throws -> JSON.Object {
     try reading {
-      let replica = try load(RowSelection())
+      guard isOpen else { throw TransactionReader.ended }
       guard let product = registry.product(of: scope) else { return [:] }
-      return JSON.Object(uniqueKeysWithValues: (replica.deviceRows[product]?.members ?? []).filter { $0.key.hasPrefix(prefix) })
+      return try tx.deviceRows(meta.replica, product: product, prefix: prefix)
     }
   }
 
   func commands() throws -> [QueuedCommand] {
     try reading {
       guard isOpen else { throw TransactionReader.ended }
-      guard let replica = try tx.replica(meta.replica, entries: EntrySelection(scopes: [scope]), journal: .unread) else {
+      guard let replica = try tx.replica(meta.replica, entries: EntrySelection(scopes: [scope]), deviceRows: false, journal: .unread) else {
         throw StoreError.noReplica(meta.replica)
       }
       return replica.entries(in: scope).filter { $0.scope == scope }.compactMap { entry in
@@ -407,10 +407,10 @@ final class TransactionReader: CommitContext {
     return held
   }
 
-  // The rows `selection` names, with the entries that touch them, and nothing of the journal.
+  // The rows `selection` names, with the entries that touch them, and nothing of the device rows or the journal.
   func load(_ selection: RowSelection) throws -> LoadedReplica {
     guard isOpen else { throw TransactionReader.ended }
-    guard let replica = try tx.replica(meta.replica, reads: [scope: selection], entries: EntrySelection(), journal: .unread) else {
+    guard let replica = try tx.replica(meta.replica, reads: [scope: selection], entries: EntrySelection(), deviceRows: false, journal: .unread) else {
       throw StoreError.noReplica(meta.replica)
     }
     return replica

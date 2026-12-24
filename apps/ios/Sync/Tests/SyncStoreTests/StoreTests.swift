@@ -183,7 +183,7 @@ struct StoreTests {
 
   // A planner that reads or writes a part of the replica its load left out fails its transaction with that part, whether
   // it goes on to plan a write or throws: nothing it planned is written, and the next transaction commits.
-  @Test(arguments: ["row", "view", "row write", "spent ids", "entries", "notices", "journal"])
+  @Test(arguments: ["row", "view", "row write", "spent ids", "entries", "notices", "device rows", "journal"])
   func aPlannerReadingWhatItsLoadLeftOutFailsItsTransaction(_ read: String) throws {
     struct PlannerFault: Error {}
     let store = try Store.inMemory(registry: Self.probe)
@@ -193,7 +193,7 @@ struct StoreTests {
     let plan = { (shortRead: Bool, fault: Bool) throws -> Written<Void> in
       try store.write(.settle) { tx in
         var replica = try #require(try tx.replica("rp_1", reads: [Self.scope: RowSelection(keys: [RecordKey("card", "card0001")])],
-                                                  entries: EntrySelection(), journal: .unread))
+                                                  entries: EntrySelection(), deviceRows: false, journal: .unread))
         if shortRead {
           switch read {
           case "row": _ = replica.rows(Self.scope).row(unread)
@@ -202,6 +202,7 @@ struct StoreTests {
           case "spent ids": _ = replica.spentIDs(.tree("b_00000001"))
           case "entries": _ = replica.outbox
           case "notices": _ = replica.notices
+          case "device rows": _ = replica.deviceRows
           default: _ = replica.journal
           }
         }
@@ -215,6 +216,7 @@ struct StoreTests {
     case "spent ids": .spentIds
     case "entries": .entries
     case "notices": .notices
+    case "device rows": .deviceRows
     default: .journal
     }
     #expect(throws: StoreError.unloaded(part)) { try plan(true, false) }
