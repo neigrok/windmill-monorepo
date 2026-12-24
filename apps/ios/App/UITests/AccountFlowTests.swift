@@ -132,7 +132,7 @@ import XCTest
   }
 
   private func row(_ name: String, in app: XCUIApplication) -> XCUIElement {
-    app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+    app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", name)).first
   }
 
   private func open(_ room: String, in app: XCUIApplication) {

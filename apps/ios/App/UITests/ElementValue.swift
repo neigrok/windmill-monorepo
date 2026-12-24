@@ -71,6 +71,12 @@ extension XCUIElement {
   static let screen = XCUIApplication(bundleIdentifier: "com.apple.springboard").frame
 }
 
+extension XCUIElementQuery {
+  // The first element found, taken from one snapshot. `firstMatch` walks the tree on the app's main thread instead: over every
+  // element that is two to five seconds a look, in which the app does nothing else and a wait of five seconds ends unanswered.
+  var first: XCUIElement { element(boundBy: 0) }
+}
+
 extension XCUIApplication {
   // Coach's conversation in Gym.
   var coachTranscript: XCUIElement { collectionViews["coach-transcript"] }
@@ -171,7 +177,7 @@ extension XCUIApplication {
   // with it, or on a page leads with its colour and then the name; another row's reason may hold the name too.
   func roadmapStep(_ name: String) -> XCUIElement {
     descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND (label == %@ OR label BEGINSWITH %@ OR label CONTAINS %@)",
-                                                     "roadmap-step", name, name + ", ", ", " + name + ", ")).firstMatch
+                                                     "roadmap-step", name, name + ", ", ", " + name + ", ")).first
   }
 
   // The ring that leads an Up next step's row on the Board, by the step's name: its value says whether it is filled.
@@ -180,15 +186,13 @@ extension XCUIApplication {
   }
 
   // The header of a group on the Board, by the group's name in the domain. Done has one only once it is all that stands.
-  func roadmapGroup(_ name: String) -> XCUIElement { descendants(matching: .any).matching(identifier: "roadmap-group-" + name).firstMatch }
+  func roadmapGroup(_ name: String) -> XCUIElement { descendants(matching: .any).matching(identifier: "roadmap-group-" + name).first }
 
   // The line the room's foot tells once: what a sync changed, or why nothing was pasted.
-  var roadmapBand: XCUIElement { descendants(matching: .any).matching(identifier: "roadmap-band").firstMatch }
+  var roadmapBand: XCUIElement { descendants(matching: .any).matching(identifier: "roadmap-band").first }
 
-  // The Talk line, in the journal's bar or over it. iOS 18's bar gives the line's identifier to the view it stands the line in too,
-  // so it is the first of them, taken from one snapshot: `firstMatch` over every element walks the tree on the app's main thread,
-  // four seconds in which a take hears nothing the service says.
-  var talkLine: XCUIElement { descendants(matching: .any).matching(identifier: "talk-line").element(boundBy: 0) }
+  // The Talk line, in the journal's bar or over it. iOS 18's bar gives the line's identifier to the view it stands the line in too.
+  var talkLine: XCUIElement { descendants(matching: .any).matching(identifier: "talk-line").first }
 
   // The bar's one button, once it offers the view named: the Board or the Graph.
   func roadmapView(_ name: String) -> XCUIElement {
@@ -267,7 +271,7 @@ extension XCUIApplication {
   // first and says nothing.
   func stepField(_ identifier: String) -> XCUIElement {
     descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND NOT (elementType == %d AND label == '')",
-                                                     identifier, XCUIElement.ElementType.other.rawValue)).firstMatch
+                                                     identifier, XCUIElement.ElementType.other.rawValue)).first
   }
 
   // Words typed as the description of a step that has none, on its page: the page has a place for one only while the
@@ -368,7 +372,7 @@ extension XCUIApplication {
   func chooseFromWorkoutTitle(_ item: String, within seconds: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
     let bar = navigationBars.containing(.button, identifier: "workout-assembly").firstMatch
     XCTAssertTrue(bar.waitForExistence(timeout: seconds), "the workout's bar", file: file, line: line)
-    let name = bar.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", bar.identifier)).firstMatch
+    let name = bar.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", bar.identifier)).first
     XCTAssertTrue(tap({ name.tap() }, until: { buttons[item].waitForExistence(timeout: 3) }), "the workout's menu", file: file, line: line)
     buttons[item].tap()
   }
