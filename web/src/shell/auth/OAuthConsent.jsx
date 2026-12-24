@@ -8,7 +8,7 @@ import { track } from '../../telemetry/beacon.js';
 import { useAuth } from './AuthProvider.jsx';
 import { useSignInDoor } from './SignInDoor.jsx';
 import { fetchConsentClient, postDecision } from './OAuthClient.js';
-import { askingTool } from './askingTool.js';
+import { askingTool, returnRegistered } from './askingTool.js';
 import { rowsAsked, writtenScope } from './scopes.js';
 import { joinLabels, productName } from '../products.js';
 import { Group, Row } from '../settings/Section.jsx';
@@ -62,7 +62,7 @@ export function OAuthConsent() {
     fetchConsentClient(params.clientId)
       .then((client) => {
         if (cancelled) return;
-        if (!tool || !client.redirect_uris?.includes(params.redirectUri)) { setFailure('invalid_redirect_uri'); return; }
+        if (!tool || !returnRegistered(client.redirect_uris ?? [], params.redirectUri)) { setFailure('invalid_redirect_uri'); return; }
         setVerified(true);
       })
       .catch((err) => { if (!cancelled) setFailure(err.code ?? 'unreachable'); });
