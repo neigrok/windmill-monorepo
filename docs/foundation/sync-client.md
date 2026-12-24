@@ -330,7 +330,7 @@ The lists are closed enums. A request that is one corpus client step has that st
 | `decide`, for the sender and the puller | `push` and `pull`: each names the next request and answers its body, ready to send |
 | `decide`, steps a `next` names | a batch of push results, a hello heard, one chunk of a page with the rows it takes, one settling slice, a frame, `releaseJoined` |
 | `decide`, for the proof | `seedDevice`: a canonical device written through the batch, into an empty store only (§9) |
-| `read` | the queries of §3.6; `view` (drawn, stored), `notices`, `subscriptions`, `undoOffers`, `readInverseResult`, `anonCount`, `anonymousRecords`, `hasReplicaOf`, the sign-in questions and the sign-out counts, `freshness`, `pulledSinceStart`, `status`, `due`, `device` (the canonical device) |
+| `read` | the queries of §3.6; `view` (drawn, stored), `notices`, `subscriptions`, `undoOffers`, `readInverseResult`, `anonCount`, `anonymousRecords`, `countedWrites`, the sign-in questions and the sign-out counts, `freshness`, `pulledSinceStart`, `status`, `due`, `device` (the canonical device) |
 | `prepare` | a push, pull or hello answered (status and body), a live frame, the socket opened or closed, a transport failure with `liveHint`, a timer that fired, a step that did not commit, what another tab said (engine.md §7.8), what `due` answered, and what the page saw: visible, online, leaving, restored, leader or not |
 
 A decision names its own wakes: a commit its hold's deadline; a release, a numbering and a batch of results

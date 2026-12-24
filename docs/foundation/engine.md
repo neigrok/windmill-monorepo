@@ -3274,10 +3274,10 @@ one of every tree and overlay scope: their confirmed rows, `SpentId` rows, curso
 and staging. They are the readable trees a person opened signed out (§7.9), which nothing reconciles
 while the replica is not active, so they would otherwise stay with whoever is at the device next.
 
-The browser engine adds two reads for a product's sweep after a sign-out: `hasReplicaOf(account)`,
-whether a bound or dormant replica of the account remains (a Discard deleted it), and
-`anonymousRecords()`, the scopes the `anon` replica holds rows of or its entries write, and the
-records `{scope, t, id}` those entries write: what stays with whoever is at the browser next.
+The browser engine adds two reads for a product's words and sweeps around a sign-in and a sign-out.
+`countedWrites(localIds)` answers what each entry a question counts writes: its gesture, its scopes and its
+records `{scope, t, id}`. `anonymousRecords()` answers the scopes the `anon` replica holds rows of or its
+entries write, and the records those entries write: what stays with whoever is at the browser next.
 
 ### §7.11 Fork guard and re-identify
 

@@ -310,7 +310,7 @@ under, its own to keep it, another to move it there, or null to drop it. Rows mo
 that moves onto a key a row holds is merged into it by `mergeDeviceRow(product, key, kept, moved)`, which answers the row
 the two become and by default keeps the one there. A row dropped or merged takes its journaled rows with it, and every
 other journaled row follows its key. A key the product declares no row for fails the transaction as the hook's bug
-(`DeviceHookError`). A throw from any of these hooks, or that answer, rolls back the transaction, so nothing of that answer is recorded; the push goes again after a backoff, and the engine reports `hook` (engine.md §7.4). A sweep after a sign-out reads `hasReplicaOf(account)` and `anonymousRecords()` (the anon replica's scopes
+(`DeviceHookError`). A throw from any of these hooks, or that answer, rolls back the transaction, so nothing of that answer is recorded; the push goes again after a backoff, and the engine reports `hook` (engine.md §7.4). A sweep after a sign-out reads `anonymousRecords()` (the anon replica's scopes
 and the records its entries write) rather than the device's replicas (engine.md §2.5, §7.10).
 
 Command predictions may include local deaths and serial values; only the command arguments go on

@@ -778,11 +778,6 @@ export class BrowserSyncEngine {
     return id;
   }
 
-  // Whether the device keeps a replica of `account`, bound or dormant: a sign-out's Discard deletes it (engine.md §7.10).
-  hasReplicaOf(account) {
-    return this.device.replicas.some((replica) => replica.meta.account === account);
-  }
-
   armHolds() {
     this.timers.clearTimeout(this.holdTimer);
     if (this.closed || !this.device) return;
