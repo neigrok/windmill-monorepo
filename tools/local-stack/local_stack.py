@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-# The whole of Windmill on this machine, which a phone's or a browser's suite runs against (tools/web-e2e, tools/coach-e2e,
-# tools/roadmap-e2e, tools/talk-e2e): the C++ server signing passes with the published development key, the roadmap, gym and
-# journal services, the AI service with its provider on loopback, each on a throwaway database of its own on the Postgres
-# socket in /tmp, on the port PGPORT names or 5432; the web app where one is asked for; and in front of all of them the one
-# origin (origin.py). A stack starts only on ports no one holds, stops only the processes it started, drops and creates the
-# databases of its prefix, and removes them, its session file and its holds when it closes, on its own end or on TERM, INT,
+# The whole of Windmill on this machine, which a phone's or a browser's suite runs against (tools/web-e2e, tools/gym-e2e,
+# tools/roadmap-e2e, tools/coach-e2e, tools/talk-e2e): the C++ server signing passes with the published development key, the
+# roadmap, gym and journal services, the AI service with its provider on loopback, each on a throwaway database of its own on
+# the Postgres socket in /tmp, on the port PGPORT names or 5432; the web app where one is asked for; and in front of all of them
+# the one origin (origin.py). A stack starts only on ports no one holds, stops only the processes it started, drops and creates
+# the databases of its prefix, and removes them, its session file and its holds when it closes, on its own end or on TERM, INT,
 # HUP or ALRM; it never reads a provider credential and never calls a provider.
 import argparse
 import base64
@@ -34,8 +34,6 @@ STOP_WAIT = 6
 STOPPING = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGALRM)
 PG_PORT = os.environ.get("PGPORT", "5432")
 PRODUCTS = ("roadmap", "gym", "journal")
-# The uses the server signs passes for, as production lists them.
-USES = ("gym.coach", "journal.talk", "roadmap.coach")
 # What a stack listens on, in the order it takes the ports from its first: the origin, each program by its name in
 # production's compose and its internal listener, the web app, and what the stack plays, the mail provider, a suite's own
 # provider and its control, and an origin of the phone's alone where a suite breaks it. Nothing listens for `subscriptions`,
@@ -88,7 +86,10 @@ class Mail(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_POST(self):
-        self.server.stack.mailed(json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)))))
+        message = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        if message["to"] in self.server.stack.UNDELIVERABLE:
+            return self.answer(422, {"name": "validation_error"})
+        self.server.stack.mailed(message)
         self.answer(200, {"id": "local-" + secrets.token_hex(4)})
 
     def do_GET(self):
@@ -118,6 +119,10 @@ class Listener(http.server.ThreadingHTTPServer):
 
 class LocalStack:
     ORIGIN = Origin
+    # The uses the server signs passes for, as production lists them; with none it is a Windmill without AI.
+    USES = ("gym.coach", "journal.talk", "roadmap.coach")
+    # The addresses the mail provider turns away.
+    UNDELIVERABLE = ()
 
     # What every stack's script is run with.
     @staticmethod
@@ -146,8 +151,8 @@ class LocalStack:
         self.web = args.web
         self.processes, self.servers, self.databases = [], [], {}
         self.requests, self.leaks, self.removed, self.events, self.reports = [], [], [], [], []
-        # Every account signed in by the stack's rows, every pass signed and every installation issued through the origin,
-        # whose secrets no log may hold.
+        # Every account signed in by the stack's rows, every pass signed, and every credential: an installation's issued through
+        # the origin, and an agent's key where a suite is given one. No log may hold any of them.
         self.signed_in, self.passes, self.credentials = [], set(), set()
         # The link each address was last mailed, until a suite asks for it.
         self.links = {}
@@ -251,15 +256,16 @@ class LocalStack:
             products[product.upper() + "_INTERNAL_URL"] = "http://" + self.address(product + "-internal")
             products[product.upper() + "_INTERNAL_SECRET"] = internal[product]
             products[product.upper() + "_PLATFORM_SECRET"] = platform[product]
+        passes = {
+            "AI_INSTALLATIONS_ENABLED": "true", "AI_INSTALLATION_PROXY_MODE": "cloudflare", "AI_INSTALLATION_IP_HMAC_KEY": "k" * 40,
+            "AI_PASS_PRIVATE_SEED": self.vectors["privateSeed"], "AI_PASS_KID": self.vectors["kid"],
+            "AI_PASS_ENVIRONMENT": "development", "AI_PASS_MIN_VERSIONS": json.dumps({use: 1 for use in self.USES})} if self.USES else {}
         server = self.start_process([str(self.programs["server"])], {
             "PATH": os.environ["PATH"], "TZ": "UTC", "DATABASE_URL": database, "WINDMILL_HOST": "127.0.0.1",
             "PORT": str(self.ports["server"]), "WINDMILL_INTERNAL_ADDRESS": self.address("server-internal"),
             "WINDMILL_APP_URL": self.origin, "WINDMILL_API_URL": self.origin, "WINDMILL_OWNER_EMAILS": ",".join(owners),
             "RESEND_BASE_URL": "http://" + self.address("mail"), "RESEND_API_KEY": "local-fixture",
-            "RESEND_FROM": "Windmill <local@example.test>",
-            "AI_INSTALLATIONS_ENABLED": "true", "AI_INSTALLATION_PROXY_MODE": "cloudflare", "AI_INSTALLATION_IP_HMAC_KEY": "k" * 40,
-            "AI_PASS_PRIVATE_SEED": self.vectors["privateSeed"], "AI_PASS_KID": self.vectors["kid"],
-            "AI_PASS_ENVIRONMENT": "development", "AI_PASS_MIN_VERSIONS": json.dumps({use: 1 for use in USES}), **products},
+            "RESEND_FROM": "Windmill <local@example.test>", **passes, **products},
             "server", ROOT / "backend")
         self.wait_for(server, lambda: status(self.ports["server-internal"], "/health") == 200, 90, "the server")
 
@@ -349,7 +355,7 @@ class LocalStack:
             self.log("stack", "the suite ran past its time")
             return 124
 
-    # What no run may show: a credential of the server's sent toward the AI service, and a session, a pass or an installation's
+    # What no run may show: a credential of the server's sent toward the AI service, and a session, a pass or a
     # credential in any log or record under the scratch folder, a suite's own among them, each named by its kind alone.
     def exposed(self):
         logs = "".join(path.read_text(errors="replace") for path in sorted(self.scratch.rglob("*")) if path.suffix in (".log", ".json"))

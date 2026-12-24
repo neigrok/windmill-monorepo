@@ -18,6 +18,7 @@ from origin import Origin  # noqa: E402
 # The questions the suite asks, each the story the provider plays; any other is answered in words.
 ROUTINE, PROPOSAL, SHARE = "Make me a push day", "Make Push day heavier", "Share my last workout"
 STOP, LOST, SLOW, SPEND = "Take your time", "Lose the connection", "Answer slowly", "Use up my allowance"
+PICTURE = "What is in this picture?"
 # GymAnonymousCoachFlowTests, signed out, asks for three days at once, then for a change to the second.
 SETUP, SWAP = "Build a short full body routine for three days each week", "Swap chin-ups for pulldowns"
 # What a story reads before it acts, since a question carries nothing of the log: the routine to change, the newest workout.
@@ -26,11 +27,12 @@ READS = {PROPOSAL: ("list_routines", {"routineId": None}), SWAP: ("list_routines
 # What the lifter and the provider write in the stories, by kind, which no log but the suite's may hold: the questions, the
 # answers, and the names of the routines and the proposal's summary.
 WRITTEN = {
-    "question": [ROUTINE, PROPOSAL, SHARE, STOP, LOST, SLOW, SPEND, SETUP, SWAP],
+    "question": [ROUTINE, PROPOSAL, SHARE, STOP, LOST, SLOW, SPEND, PICTURE, SETUP, SWAP],
     "answer": ["Let me read your notes first.", "Start light, add five kilos a week, and rest two days.",
                "Rest is where you grow, so sleep well tonight.", "I see your picture: three days of full-body work.",
                "That was a long answer.", "Start with the empty bar and add five kilos a set.", "Push day is in your routines.",
-               "Apply it when you are ready.", "Your notes are empty.", "Three full-body days are in your routines.", "That did not work."],
+               "Apply it when you are ready.", "Your notes are empty.", "Three full-body days are in your routines.", "I see no picture.",
+               "That did not work."],
     "name": ["Push day", "Full body A", "Full body B", "Full body C", "Five kilos more.", "Pulldowns for chin-ups."],
 }
 
@@ -106,8 +108,9 @@ class Provider(http.server.BaseHTTPRequestHandler):
             return self.said(["Start ", "light, ", "add ", "five ", "kilos ", "a week, ", "and rest ", "two days."], 0.8)
         if question == SLOW:
             return self.said(["Rest ", "is ", "where ", "you ", "grow, ", "so sleep ", "well ", "tonight."], 2.5)
-        if picture:
-            return self.said(["I see your picture: three days of full-body work."])
+        if question == PICTURE:
+            self.server.stack.pictured.append(picture)
+            return self.said(["I see your picture: three days of full-body work." if picture else "I see no picture."])
         if question == SPEND:
             return self.said(["That was a long answer."])
         self.said(["Start with the empty bar and add five kilos a set."])
@@ -193,6 +196,8 @@ class GymStack(LocalStack):
         super().__init__(args)
         self.account = Account("gym-coach-" + secrets.token_hex(4) + "@example.com")
         self.cuts = 0
+        # Whether each question about a picture came with one.
+        self.pictured = []
         self.lock = threading.Lock()
 
     # The account holds no Windmill One, so its month is the free tier's.
@@ -225,18 +230,18 @@ class GymStack(LocalStack):
                 "emailLogged": self.account.email in products, "unreadableEnvelopes": self.unreadable,
                 "passesSigned": (self.scratch / "server.log").read_text(errors="replace").count("ai.pass.sign"),
                 "calls": sum(1 for request in self.requests if request.startswith("PUT /v1/calls/")),
-                "pictures": sum(1 for request in self.requests if request.startswith("PUT /v1/pictures/")),
+                "picturesPut": sum(1 for request in self.requests if request.startswith("PUT /v1/pictures/")), "pictured": self.pictured,
                 "shares": sum(1 for request in self.requests if request.startswith("POST /gym/v1/sessions/")),
                 "resultReads": sum(1 for request in self.requests if request.startswith("GET /v1/calls/") and request.endswith("/result")),
                 "reports": self.reports, "coachEvents": {name: names.count(name) for name in coach}}
 
     # The run fails on anything exposed, a credential the origin took off an upgrade among them, since the phone sends none
-    # to the AI service, on a story that did not run, and on any Sentry report: no case of the suite causes one, so each
-    # the phone sent, or one the stack could not read, is a failure the run found.
+    # to the AI service, on a story that did not run, on a question about a picture that came without one, and on any Sentry
+    # report: no case of the suite causes one, so each the phone sent, or one the stack could not read, is a failure the run found.
     @staticmethod
     def fails(evidence):
         exposed = evidence["leaks"] or evidence["removed"] or evidence["logged"] or evidence["writtenLogged"] or evidence["emailLogged"]
-        ran = evidence["passesSigned"] and evidence["pictures"] and evidence["shares"] and evidence["resultReads"]
+        ran = evidence["passesSigned"] and all(evidence["pictured"]) and evidence["shares"] and evidence["resultReads"]
         reported = evidence["reports"] or evidence["unreadableEnvelopes"]
         return bool(exposed or not ran or reported or evidence["coachEvents"].get("coach_turn", 0) == 0)
 

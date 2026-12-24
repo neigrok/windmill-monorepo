@@ -177,6 +177,15 @@ A suite is told the stack by variables, each prefixed `TEST_RUNNER_` for `xcodeb
 `JournalIntegrationFlowTests` reads the server from `WM_JOURNAL_E2E_SERVER` and a session file from `WM_JOURNAL_E2E_SESSION`: the
 origin and the session of the stack above.
 
+Gym's run on `python3 tools/gym-e2e/drive_stack.py --scratch <empty folder> --command-file <argv.json>`, the command written as the
+Roadmap room's below. Each case that reads the server has an account of its own in the file `WM_GYM_E2E_IDENTITIES` names, with the
+session file its launch signs in from (`session`) and the key it reads gym's MCP with (`key`): `signed`, whose log is empty; `adopt`
+and `conflict`, with the link the server mailed, `conflict` with a workout open; `proposal` and `removal`, with what an agent proposed
+(`WM_GYM_E2E_PROPOSAL`, `WM_GYM_E2E_REMOVAL`); and `loads`, with a routine a load (`WM_GYM_LOAD_CASES`). A case uses up what it is
+given, so a second run needs a fresh stack. The server has no AI, as the routine case expects, and its mail to
+`gym-mail-failure@example.com` fails, as the adopt case expects: that request's two `ERROR` lines are the only ones a clean run logs.
+`WorkoutActivityFlowTests` runs there too; Coach's own, `GymCoachIntegrationFlowTests` and `GymAnonymousCoachFlowTests`, on `gym_stack.py`.
+
 ### The iOS Roadmap room against the backend
 
 Three suites drive the room end to end (roadmap-ios.md §10) on `tools/roadmap-e2e/drive_stack.py`:

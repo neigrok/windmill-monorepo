@@ -111,5 +111,6 @@ the shares through the origin, the results read again, the Coach events and the 
 line a program logged at `ERROR`. The run fails where the phone sent a credential of the server's toward the AI service,
 one the origin took off an upgrade included, a log holds
 the session, a pass or a credential, a log other than the suite's holds a question, an answer or a name the stories wrote
-or the account's email, no pass was signed, the phone put no picture, shared nothing, read no cut round's result or told no
-`coach_turn`, or it sent any Sentry report or one the stack could not read: no story causes one.
+or the account's email, no pass was signed, a question about a picture came without one, the phone shared nothing, read no cut
+round's result or told no `coach_turn`, or it sent any Sentry report or one the stack could not read: no story causes one. A suite
+that asks about no picture, as one played by hand in a browser, owes none.
