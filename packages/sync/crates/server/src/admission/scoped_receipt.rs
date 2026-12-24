@@ -5,36 +5,17 @@ use sync_core::id::{RecordKey, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_core::number::Number;
-use sync_core::row::Row;
-use sync_core::seq::Seq;
-use sync_core::versions::SlotVersion;
+use sync_core::receipt::{EffectReceipt, RowReceipt};
 
 use crate::admission::apply::Applied;
 use crate::admission::bounds::Bounds;
 use crate::admission::working::{HeldRow, Working};
-use crate::ports::store::{RowAddress, ScopeHead, Stored};
+use crate::ports::store::{RowAddress, ScopeHead};
 use crate::refusal::Refusal;
 
 // A `scopedEffects` receipt, origin first; it names the caller's ids, so it goes into the result alone.
 pub struct ScopedReceipt {
     effects: Vec<EffectReceipt>,
-}
-
-// One scope's seq before and after, none while no scope stood, and the rows it changed by type and id.
-pub struct EffectReceipt {
-    scope: Box<str>,
-    before_seq: Option<Seq>,
-    seq: Option<Seq>,
-    rows: Vec<RowReceipt>,
-}
-
-// One changed row's seqs, and the version of every slot the admission changed.
-pub struct RowReceipt {
-    type_name: Box<str>,
-    id: Json,
-    before_row_seq: Option<Seq>,
-    row_seq: Seq,
-    slots: Vec<SlotVersion>,
 }
 
 impl ScopedReceipt {
@@ -53,7 +34,8 @@ impl ScopedReceipt {
             let after = change.after();
             let key = after.key();
             let address = RowAddress::new(change.scope().clone(), key.clone());
-            let receipt = RowReceipt::new(working.row(&address).map(HeldRow::stored), after);
+            let locked = working.row(&address).map(HeldRow::stored);
+            let receipt = RowReceipt::new(locked.map(|row| (row.seq(), row.record())), after);
             rows.entry(change.scope()).or_default().insert(key, receipt);
         }
 
@@ -62,12 +44,12 @@ impl ScopedReceipt {
             let applied = written.get(scope).or(locked);
             let was_absent = scope != origin && working.created().contains(scope);
             let before = if was_absent { None } else { locked.or(applied) };
-            EffectReceipt {
-                scope: scope.place().reference().to_string().into(),
-                before_seq: before.map(ScopeHead::seq),
-                seq: applied.map(ScopeHead::seq),
-                rows: rows.remove(scope).unwrap_or_default().into_values().collect(),
-            }
+            EffectReceipt::new(
+                scope.place().reference(),
+                before.map(ScopeHead::seq),
+                applied.map(ScopeHead::seq),
+                rows.remove(scope).unwrap_or_default().into_values().collect(),
+            )
         });
         Self {
             effects: effects.collect(),
@@ -96,55 +78,5 @@ impl ScopedReceipt {
             (Box::from("effects"), Json::Array(effects)),
         ]);
         Json::Object(Object::new(kit))
-    }
-}
-
-impl EffectReceipt {
-    pub fn to_json(&self) -> Json {
-        let seq_json = |seq: Option<Seq>| match seq {
-            Some(seq) => Json::Number(Number::count(seq.get())),
-            None => Json::Null,
-        };
-
-        let rows = self.rows.iter().map(RowReceipt::to_json).collect();
-        let members = BTreeMap::from([
-            (Box::from("scope"), Json::String(self.scope.clone())),
-            (Box::from("beforeSeq"), seq_json(self.before_seq)),
-            (Box::from("seq"), seq_json(self.seq)),
-            (Box::from("rows"), Json::Array(rows)),
-        ]);
-        Json::Object(Object::new(members))
-    }
-}
-
-impl RowReceipt {
-    // Against the row as locked: no slot for what it keeps, none for a serial, every slot when new.
-    pub fn new(before: Option<&Stored>, after: &Row) -> Self {
-        Self {
-            type_name: after.type_decl().name().into(),
-            id: after.id().to_json(),
-            before_row_seq: before.map(Stored::seq),
-            row_seq: after.seq(),
-            slots: SlotVersion::changed(before.map(Stored::record), after.record()),
-        }
-    }
-
-    pub fn to_json(&self) -> Json {
-        let before_row_seq = match self.before_row_seq {
-            Some(seq) => Json::Number(Number::count(seq.get())),
-            None => Json::Null,
-        };
-        let slots = self.slots.iter().map(SlotVersion::to_json).collect();
-        let members = BTreeMap::from([
-            (Box::from("t"), Json::String(self.type_name.clone())),
-            (Box::from("id"), self.id.clone()),
-            (Box::from("beforeRowSeq"), before_row_seq),
-            (
-                Box::from("rowSeq"),
-                Json::Number(Number::count(self.row_seq.get())),
-            ),
-            (Box::from("slots"), Json::Array(slots)),
-        ]);
-        Json::Object(Object::new(members))
     }
 }
