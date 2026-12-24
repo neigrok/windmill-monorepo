@@ -93,7 +93,7 @@ import SyncSchema
   @MainActor func readReview(_ gym: GymModel) {
     guard review == nil, !gym.isAnonymous, gym.historyKnown else { return }
     do {
-      let stated = try gym.runner.read(Gym.scope) { try TrainingHistory($0).review(session.id) }
+      let stated = CoachDocuments.stated(try gym.runner.read(Gym.scope) { try TrainingHistory($0).review(session.id) })
       guard !stated.isNull else { return }
       review = try JSONDecoder().decode(WorkoutReview.self, from: Data(stated.jcs))
     } catch is DecodingError { gym.telemetry.failure("gym_read", kind: "decode") }

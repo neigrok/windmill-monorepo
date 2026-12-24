@@ -44,13 +44,16 @@ public enum EngineError: Error, Equatable, CustomStringConvertible {
   case signInChanged
   // The sign-in was cancelled, completed, or replaced by another.
   case signInEnded
-  // The unsent entries or pending device values differ from those a Discard counted: ask again from `signOut()`.
-  case signOutChanged(ready: Int, sent: Int, pending: Int = 0)
+  // The unsent entries, pending device values or refused saves differ from those a Discard counted: ask again from
+  // `signOut()`.
+  case signOutChanged(ready: Int, sent: Int, pending: Int = 0, refused: Int = 0)
   // The sign-out finished, was cancelled, or another sign-out replaced it.
   case signOutEnded
   // The store of `registry` was signed in as the account after the sign-out began, so the sign-out does not reach it:
   // nothing changes, ask again from `signOut()`.
   case signOutMissed(registry: String)
+  // A product did not end in time what cannot outlive its seat, so the account change did not run.
+  case productNotReady(product: String)
 
   public var description: String {
     switch self {
@@ -63,10 +66,16 @@ public enum EngineError: Error, Equatable, CustomStringConvertible {
     case .decisionMissing(let product): "the signed-out decision for \(product) has no answer"
     case .signInChanged: "the work made signed out changed since the question was asked"
     case .signInEnded: "the sign-in was cancelled, completed or replaced"
-    case .signOutChanged(let ready, let sent, let pending): "\(ready + sent + pending) changes are unsent now, not the ones the confirmation counted"
+    case .signOutChanged(let ready, let sent, let pending, let refused):
+      "\(ready + sent + pending + refused) changes are unsent now, not the ones the confirmation counted"
     case .signOutEnded: "the sign-out finished, was cancelled or was replaced"
     case .signOutMissed(let registry): "\(registry) signed in after the sign-out began; sign out again"
+    case .productNotReady(let product): "\(product) did not get ready for the account change in time"
     }
+  }
+
+  static func signOutChanged(_ counted: SignOut) -> EngineError {
+    .signOutChanged(ready: counted.ready, sent: counted.sent, pending: counted.pending, refused: counted.refused)
   }
 
   // The service gave a sign-in no hello it could go on with, which holds back only a store with signed-out work (§7.10).
@@ -74,7 +83,7 @@ public enum EngineError: Error, Equatable, CustomStringConvertible {
     switch self {
     case .unreachable, .registryStopped: true
     case .notSignedIn, .signedIn, .unauthenticated, .upgradeRequired, .decisionMissing, .signInChanged, .signInEnded,
-         .signOutChanged, .signOutEnded, .signOutMissed: false
+         .signOutChanged, .signOutEnded, .signOutMissed, .productNotReady: false
     }
   }
 
@@ -82,9 +91,9 @@ public enum EngineError: Error, Equatable, CustomStringConvertible {
   public static func == (lhs: EngineError, rhs: EngineError) -> Bool {
     switch (lhs, rhs) {
     case (.signedIn(let a), .signedIn(let b)), (.decisionMissing(let a), .decisionMissing(let b)),
-         (.signOutMissed(let a), .signOutMissed(let b)):
+         (.signOutMissed(let a), .signOutMissed(let b)), (.productNotReady(let a), .productNotReady(let b)):
       a.utf8.elementsEqual(b.utf8)
-    case (.signOutChanged(let a, let b, let c), .signOutChanged(let d, let e, let f)): (a, b, c) == (d, e, f)
+    case (.signOutChanged(let a, let b, let c, let d), .signOutChanged(let e, let f, let g, let h)): (a, b, c, d) == (e, f, g, h)
     case (.registryStopped(let a), .registryStopped(let b)): a == b
     case (.notSignedIn, .notSignedIn), (.unauthenticated, .unauthenticated), (.unreachable, .unreachable),
          (.upgradeRequired, .upgradeRequired), (.signInChanged, .signInChanged), (.signInEnded, .signInEnded),
@@ -129,24 +138,28 @@ public enum ReplicasError: Error, Equatable, CustomStringConvertible {
 }
 
 // A replica an account left on this device at sign-out with Keep (§7.10): its unsent entries, which go on the account's
-// next sign-in here, and durable pending device work. A sent entry may already have landed.
+// next sign-in here, durable pending device work, and refused saves the person has not dismissed. A sent entry may already
+// have landed.
 public struct DormantReplica: Sendable, Hashable {
   public let account: String
   public let ready: Int
   public let sent: Int
   public let pending: Int
+  public let refused: Int
 
-  public init(account: String, ready: Int, sent: Int, pending: Int = 0) {
+  public init(account: String, ready: Int, sent: Int, pending: Int = 0, refused: Int = 0) {
     self.account = account
     self.ready = ready
     self.sent = sent
     self.pending = pending
+    self.refused = refused
   }
 
-  public var unsent: Int { ready + sent + pending }
+  public var unsent: Int { ready + sent + pending + refused }
 
   public static func == (lhs: DormantReplica, rhs: DormantReplica) -> Bool {
-    lhs.account.utf8.elementsEqual(rhs.account.utf8) && lhs.ready == rhs.ready && lhs.sent == rhs.sent && lhs.pending == rhs.pending
+    lhs.account.utf8.elementsEqual(rhs.account.utf8)
+      && (lhs.ready, lhs.sent, lhs.pending, lhs.refused) == (rhs.ready, rhs.sent, rhs.pending, rhs.refused)
   }
 
   public func hash(into hasher: inout Hasher) {
@@ -154,6 +167,7 @@ public struct DormantReplica: Sendable, Hashable {
     hasher.combine(ready)
     hasher.combine(sent)
     hasher.combine(pending)
+    hasher.combine(refused)
   }
 }
 

@@ -530,6 +530,75 @@ import XCTest
     swipeBack()
   }
 
+  // A door from outside never closes a changed form unasked: the workout's link over a weigh-in being typed asks first. Keep
+  // editing keeps the weight, the form's own Cancel is out of reach while the question stands, and the hidden workout rises
+  // once the weigh-in is discarded.
+  func testTheWorkoutsLinkAsksBeforeItClosesAWeighInBeingTyped() {
+    let app = launchHidingTheWorkout()
+    let log = app.tabBars.buttons["The log"]
+    XCTAssertTrue(log.waitForHittable(timeout: 10)); log.tap()
+    let weighIn = app.buttons["gym-weigh-in"]
+    XCTAssertTrue(weighIn.waitForHittable(timeout: 10)); weighIn.tap()
+    let weight = app.textFields["gym-weigh-in-weight"]
+    XCTAssertTrue(weight.waitForExistence(timeout: 5)); weight.typeText("82")
+    XCTAssertTrue(weight.waitForValue("82"))
+    let cancel = app.buttons["gym-weigh-in-cancel"].frame
+
+    let question = openTheWorkoutsLink(app)
+    XCTAssertTrue(question.buttons["Discard"].exists && question.buttons["Keep editing"].isHittable)
+    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: cancel.midX, dy: cancel.midY)).tap()
+    XCTAssertFalse(question.waitForNonExistence(timeout: 2), "A tap behind the question answers nothing")
+    question.buttons["Keep editing"].tap()
+    XCTAssertTrue(question.waitForNonExistence(timeout: 5) && weight.waitForValue("82"))
+    XCTAssertFalse(app.buttons["workout-log"].exists)
+
+    openTheWorkoutsLink(app).buttons["Discard"].tap()
+    XCTAssertTrue(app.buttons["workout-log"].waitForHittable(timeout: 10))
+    XCTAssertFalse(weight.exists)
+  }
+
+  // A movement's form opened and not changed goes first, and the question rises from the routine under it, whose words stand
+  // after Keep editing.
+  func testTheWorkoutsLinkAsksARoutineUnderAMovementNotChanged() {
+    let app = launchHidingTheWorkout()
+    let routines = app.tabBars.buttons["Routines"]
+    XCTAssertTrue(routines.waitForHittable(timeout: 10)); routines.tap()
+    XCTAssertTrue(app.buttons["new-routine"].waitForHittable(timeout: 10)); app.buttons["new-routine"].tap()
+    let name = app.textFields["routine-name"], movement = app.textFields["gym-movement-name"]
+    XCTAssertTrue(name.waitForExistence(timeout: 5)); name.tap(); name.typeText("Big day\n")
+    app.buttons["add-movement"].tap()
+    XCTAssertTrue(app.buttons["gym-movement-bench-press"].waitForHittable()); app.buttons["gym-movement-bench-press"].tap()
+    XCTAssertTrue(app.buttons["gym-movement-editor-commit"].waitForHittable()); app.buttons["gym-movement-editor-commit"].tap()
+    XCTAssertTrue(app.buttons["builder-movement-bench-press"].waitForHittable()); app.buttons["builder-movement-bench-press"].tap()
+    XCTAssertTrue(movement.waitForExistence(timeout: 10))
+
+    openTheWorkoutsLink(app).buttons["Keep editing"].tap()
+    XCTAssertTrue(name.waitForValue("Big day") && !movement.exists)
+    XCTAssertTrue(app.buttons["builder-movement-bench-press"].exists)
+
+    openTheWorkoutsLink(app).buttons["Discard"].tap()
+    XCTAssertTrue(app.buttons["workout-log"].waitForHittable(timeout: 10))
+    XCTAssertFalse(name.exists)
+  }
+
+  private func launchHidingTheWorkout() -> XCUIApplication {
+    let app = XCUIApplication()
+    app.launchArguments = ["-model-server", "-board", "workout-planned", "-onboarding-appearance", "dark"]
+    app.launch()
+    app.chooseFromWorkoutTitle("Hide Workout")
+    return app
+  }
+
+  // The Live Activity's link opened over the form in front, and the question it raises.
+  private func openTheWorkoutsLink(_ app: XCUIApplication) -> XCUIElement {
+    XCUIDevice.shared.system.open(URL(string: "windmill://workout")!)
+    let open = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
+    if open.waitForExistence(timeout: 3) { open.tap() }
+    let question = app.alerts["Discard Changes?"]
+    XCTAssertTrue(question.waitForExistence(timeout: 10))
+    return question
+  }
+
   // Fix set's load emptied and saved keeps the set's load: only a readable value replaces it.
   func testFixSetSavesTheOpeningLoadWhenTheFieldIsEmptied() {
     let app = launchTypingTheRack()

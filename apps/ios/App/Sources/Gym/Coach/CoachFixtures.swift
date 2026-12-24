@@ -79,6 +79,7 @@ enum CoachFixture {
       gym.refresh()
       return true
     }
+    guard !gym.accountTransition else { return false }
     do {
       gym.refresh()
       if gym.account == nil {
@@ -234,6 +235,7 @@ enum CoachFixture {
       case .signOutChanged: return "sign_out_changed"
       case .signOutEnded: return "sign_out_ended"
       case .signOutMissed: return "sign_out_missed"
+      case .productNotReady: return "product_not_ready"
       }
     }
     if let keychain = error as? KeychainError { return "keychain_\(keychain.status)" }

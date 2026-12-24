@@ -2542,6 +2542,9 @@ extension Contract {
     // The instant of the step the store refused, whose word the next step gives, and the story's wake that word set, which
     // the driver's falls so much sooner, until it has passed.
     var refusedAt: Int64?, sooner: (story: Int64, early: Int64)?
+    // How the words of the page another device changed came. A take's save that says the same as its last leaves it standing
+    // (engine A.3), where the story, which keeps one page and no registers, says the take's.
+    var sourceElsewhere: String?
     var expected: [String] = []
     for (index, step) in steps.enumerated() {
       let place = Comment(rawValue: "\(name) step \(index + 1)")
@@ -2620,10 +2623,10 @@ extension Contract {
         rig.zone.offset.withLock { $0 = offset }
         rig.driver.timeChanged()
       case "changed":
-        let mark = try rig.stored().mark
+        let mark = try rig.stored().mark, source = value.isNull ? "typed" : try value.member("source").asString()
         _ = try rig.runner.run(SaveSpoken(day: rig.today, body: value.isNull ? "" : try value.member("body").asString(),
-                                          source: value.isNull ? "typed" : try value.member("source").asString(), mark: mark,
-                                          typedOver: try rig.page() ?? PageDocument()))
+                                          source: source, mark: mark, typedOver: try rig.page() ?? PageDocument()))
+        sourceElsewhere = source
       default: throw ContractError("\(place): no input \(kind)")
       }
       // Each order carried out. A step the store refuses gives its orders at that step or at the store's word after it,
@@ -2656,7 +2659,8 @@ extension Contract {
       // A page that holds no text is no page, and the journal saves one as an empty document.
       let held = try rig.stored(), drawn = try rig.page(), expectedSaved = try out.member("saved")
       let saved = try expectedSaved.isNull || !Passage.holdsText(expectedSaved.member("body").asString()) ? drawn?.isWritten != true
-        : drawn.map { ["body": .string($0.body), "source": .string($0.source)] } == expectedSaved
+        : drawn.map { .string($0.body) } == expectedSaved.member("body")
+          && [try expectedSaved.member("source").asString(), sourceElsewhere].contains(drawn?.source)
       if kind == "press" { takeDay = rig.today }
       if ran && rig.today != takeDay { leftItsDay = true }
       // A recovery shows the page it is given, which on a device is today's, the new day's once the day has turned.

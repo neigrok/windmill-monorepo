@@ -162,11 +162,6 @@ enum TalkFixture {
   init(_ script: Script, model: AppModel, runtime: AppRuntime) throws {
     let service = PlayedTalkService(allowance: script.allowance), microphone = PlayedMicrophone(script.microphone), clock = SkippingClock()
     (self.script, self.service, self.microphone, self.clock) = (script, service, microphone, clock)
-    let day = model.journal.today
-    elsewhere = { body in
-      let page = try runtime.journalRunner.read(Journal.scope) { try PageDocument.drawn($0, on: day) }
-      _ = try runtime.journalRunner.run(SavePage(day: day, document: PageDocument(body: body), typedOver: page))
-    }
     let telemetry = TalkTelemetry(model.telemetry)
     let transport: any AiTransport = script.passRefusal.map { PassDoorRefusing(service, code: $0) } ?? service
     let online = script.online

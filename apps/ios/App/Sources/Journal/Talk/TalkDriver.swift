@@ -517,7 +517,7 @@ import WindmillPlatform
       committed.append(save)
     }
     // A recovery's own write of the page, made while it read, whatever part acts.
-    let rewrote = reading && committed.contains { $0.body != nil }
+    let rewrote = reading && committed.contains { $0.edit != nil }
     if rewrote { counted.written += 1 }
     for sending in step.send {
       guard let connection = current.flatMap({ doors[$0]?.connection }) else { continue }

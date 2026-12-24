@@ -89,7 +89,8 @@ final class AppModel {
   // Windmill One opened over a room, from Coach's Get Windmill One or Talk's press.
   var windmillOneOpen = false
   // The sign-out under way, and what its question counts: each act the account has not confirmed once, however many scopes
-  // it wrote (a roadmap made writes its entry and its steps apart), and each piece of device work.
+  // it wrote (a roadmap made writes its entry and its steps apart), each piece of device work, each refused save and each
+  // conversation holding a message typed to gym's Coach and not sent.
   var signOutSession: JoinedSignOut? {
     didSet {
       holdGym()
@@ -98,7 +99,8 @@ final class AppModel {
         return
       }
       let acts = try? signOutSession.unsentActs()
-      signOutChanges = (acts ?? signOutSession.ready + signOutSession.sent) + signOutSession.pending
+      signOutChanges = (acts ?? signOutSession.ready + signOutSession.sent) + signOutSession.pending + signOutSession.refused
+        + unsentToCoach(of: signOutSession.account)
     }
   }
   private(set) var signOutChanges = 0
@@ -131,6 +133,8 @@ final class AppModel {
   // and whether what keeps it waiting is watched.
   @ObservationIgnored var pendingDoor: Door?
   @ObservationIgnored var pendingDoorWatched = false
+  // The form the pending door asked last, which it asks once, so Keep editing stands.
+  @ObservationIgnored var pendingDoorAsked: AnyHashable?
 
   // A door outside the app onto the shell: the workout, from the Live Activity, a workout intent or Open workout; Routines,
   // from a workout intent; a Home Screen quick action; or a roadmap's address on the site the app claims (Roadmap on iOS §4).
@@ -211,13 +215,17 @@ final class AppModel {
     aiServices = AiServicesModel(door: door, preferences: preferences, account: try? runtime?.account(), clock: runtime?.wall ?? SystemClock(),
                                  telemetry: telemetry)
     journal = try JournalModel(runner: journalRunner, preferences: preferences, aiServices: aiServices, runtime: runtime, telemetry: telemetry)
-    gym = GymModel(runner: gymRunner, aiServices: aiServices, runtime: runtime, telemetry: telemetry, phone: preferences)
-    subscription = SubscriptionModel(
+    let subscription = SubscriptionModel(
       store: subscriptionStore ?? runtime?.subscriptionStore ?? NoopSubscriptionStore(),
       transport: subscriptionTransport ?? runtime?.subscriptionTransport ?? UnconfiguredSubscriptionTransport(),
       allowanceReader: runtime?.allowanceReader,
       telemetry: telemetry
     )
+    self.subscription = subscription
+    gym = GymModel(runner: gymRunner, aiServices: aiServices, runtime: runtime, telemetry: telemetry, phone: preferences,
+                   coach: { try GymCoach.make(gym: $0, runtime: $1, reach: { subscription.windmillOneReach }) })
+    runtime?.gymBinding.adoption = CoachAdoption(phone: preferences)
+    runtime?.gymBinding.settleConversations()
     roadmap = runtime.map { (runtime: AppRuntime) -> RoadmapModel in
       // The room holds roadmap's notices view and the engine's status, so both stay live and observed.
       let (engine, notices) = (runtime.roadmapEngine, runtime.roadmapEngine.notices("roadmap"))
@@ -231,7 +239,7 @@ final class AppModel {
     // Roadmap Coach in the room, in every build, signed in and signed out (roadmap-ios.md §8).
     if let roadmap, let runtime {
       do {
-        let coach = try RoadmapCoach.make(runtime: runtime, telemetry: telemetry, services: aiServices)
+        let coach = try RoadmapCoach.make(runtime: runtime, telemetry: telemetry, services: aiServices, reach: { subscription.windmillOneReach })
         coach.room = roadmap
         roadmap.coach = coach
         coach.start()
@@ -289,8 +297,10 @@ final class AppModel {
   func reportBoundary(_ operation: String, error: any Error) {
     guard Store.failureKind(error) == nil, !(error is KeychainError), !(error is CancellationError),
           (error as? EngineError) != .unreachable, (error as? EngineError) != .upgradeRequired else { return }
-    // A stopped store's hello filed the stop itself (`sync_registry`).
+    // The engine filed these itself: a stopped store's hello the stop (`sync_registry`), and an account change the product
+    // that held it up (`sync_seat_change`).
     if case .registryStopped? = error as? EngineError { return }
+    if case .productNotReady? = error as? EngineError { return }
     telemetry.failure(operation, kind: "unexpected")
   }
   func screenViewed(_ screen: String) { telemetry.event("first_run_screen_viewed", properties: ["screen": screen]) }
@@ -382,13 +392,15 @@ final class AppModel {
   var identityStatus: String? {
     if syncingPaused { return String(localized: "Syncing paused") }
     guard account != nil else { return phoneHoldings }
-    return runtime?.unsentChanges ?? 0 == 0 ? String(localized: "Backed up") : String(localized: "Not backed up yet")
+    // Words of today's page that no save has kept are in no store to be counted.
+    let everythingIsSent = runtime?.unsentChanges ?? 0 == 0 && !journal.dirty
+    return everythingIsSent ? String(localized: "Backed up") : String(localized: "Not backed up yet")
   }
 
   // One count for each room that holds something: 3 pages, 1 workout, 1 roadmap.
   var phoneHoldings: String? {
     let pages = journal.room?.days.filter { $0.document.isWritten }.count ?? 0
-    let roadmaps = (try? standingRoadmaps()) ?? 0
+    let roadmaps = roadmap?.rootCount ?? 0
     let counts = [
       pages == 0 ? nil : String(localized: "\(pages) pages", locale: .app, comment: "The written journal pages this phone holds, in You"),
       gym.phoneCount,
@@ -397,7 +409,7 @@ final class AppModel {
     return counts.isEmpty ? nil : counts.formatted(.list(type: .and, width: .narrow).locale(.app))
   }
 
-  // The roadmaps on this phone that stand on their own: the Roadmap room lists them only once it has been opened.
+  // The roadmaps on this phone that stand on their own: a sign-in decides by them, which waits for no view.
   func standingRoadmaps() throws -> Int {
     try runtime?.roadmapRunner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).all(in: .drawn).count { $0.parent == nil } } ?? 0
   }
@@ -412,7 +424,7 @@ final class AppModel {
   }
 
   // Each room follows its own records, so the one that comes to the front stands as it was left, or as its news made it, and
-  // reads nothing: only a gym whose last read failed is read again.
+  // reads nothing. What the gym says of days and of an open workout stands by its clock too, which turns as it comes.
   func switchRoom(_ room: Room) {
     guard !editorReadOnly else { return }
     if selectedRoom == .journal { journal.liftInk() }
@@ -427,7 +439,7 @@ final class AppModel {
       journal.recordInvitations()
       journal.automaticallyShowInk()
     case .gym:
-      if gym.readFailed { gym.refresh() }
+      gym.turnClock()
     case .roadmap:
       break
     }
@@ -476,9 +488,6 @@ final class AppModel {
   func poll() {
     polledThrough = runtime?.lastChanges
     journal.recoverTalk()
-    if runtime?.connectivity?.isOnline == false {
-      telemetry.event("api_request_failed", properties: ["operation": "sync_hello", "route": "/v1/sync", "method": "GET", "failure_kind": "offline"])
-    }
     do {
       // Set only when it changed, so a poll that changes nothing redraws nothing (GymModel.publish).
       if let runtime {
@@ -505,7 +514,8 @@ final class AppModel {
     }
   }
 
-  // The scene's phase: the journal draws a take's settled words alone while it is not active (journal-talk.md §5.3).
+  // The scene's phase: the journal draws a take's settled words alone while it is not active (journal-talk.md §5.3), and a
+  // return turns the gym's clock, which may have stood still while the app was away.
   func scenePhaseChanged(_ phase: ScenePhase) {
     journal.sceneActive = phase == .active
     gym.sceneActive = phase == .active
@@ -514,7 +524,7 @@ final class AppModel {
     case .background: background()
     case .active:
       readWhatIsDue()
-      if gym.readFailed { gym.refresh() }
+      gym.turnClock()
       journal.recoverTalk()
       Task { await aiServices.read() }
     @unknown default: keepTyping()
@@ -647,9 +657,6 @@ final class AppModel {
       guard restoring || (!accountTransition && !working && signOutSession == nil && discardOwed == nil) else { return }
       setSignInSession(resumed)
       if let resumed, !resumed.isComplete, pendingAdoptions.isEmpty { try await completeAdoption(resumed) }
-      if resumed?.isComplete != false, let active = try runtime.account(), active == preferences.string(forKey: "coachAdoptionAccount") {
-        try finishCoachAdoption(discard: preferences.bool(forKey: "coachAdoptionDiscard"))
-      }
       syncStarted = true
       recoveryDue = nil; recoveryDelayMs = Constants.backoffBaseMs
       refresh()
@@ -730,7 +737,7 @@ final class AppModel {
   // A door outside the app. It overtakes what an earlier link left waiting, here or in the Roadmap room, each told so, so
   // the latest door wins. The workout, Routines and a quick action open at once, their rooms showing what the phone holds
   // read-only while the account changes. A roadmap's link waits while the shell cannot follow it, an account changing or
-  // a sign-in's arrival (02c) on screen, and is followed as soon as it can.
+  // a sign-in's arrival (02c) on screen, and is followed as soon as it can. Any of them waits on a changed form it would close.
   func open(_ door: Door) {
     if let roadmap, let links = roadmap.links {
       if case .roadmapLink(let waiting)? = pendingDoor { links.tellOvertaken(ClaimedLink(waiting, on: links.sources.site), in: roadmap) }
@@ -738,6 +745,7 @@ final class AppModel {
     }
 
     pendingDoor = door
+    pendingDoorAsked = nil
     openPendingDoor()
   }
 
@@ -748,17 +756,45 @@ final class AppModel {
     }
   }
 
+  // The form a door asks first, in the room the person is in, while words no one has saved stand there. The journal saves
+  // its own.
+  var formToAsk: OpenForm? {
+    switch selectedRoom {
+    case .gym: gym.forms.toAsk
+    case .roadmap: roadmap?.formToAsk
+    case .journal: nil
+    }
+  }
+
+  // Whether a door leaves the forms in front of the person standing: it leads to the room they are in, and neither starts a
+  // workout nor raises the hidden one over them.
+  func leavesForms(_ door: Door) -> Bool {
+    switch door {
+    case .routines: selectedRoom == .gym
+    case .workout, .quickAction(.openWorkout): selectedRoom == .gym && !gym.workoutHidden
+    case .quickAction(.start): selectedRoom == .gym && !gym.workoutHidden && gym.openSession != nil
+    case .quickAction(.write): selectedRoom == .journal
+    case .roadmapLink: false
+    }
+  }
+
   // The pending door opens if it can; otherwise what keeps it waiting is watched, once however many doors wait on it, and
-  // it is asked again when that changes. A roadmap's link: what stands in front gives way, Where to start?, Windmill One
-  // and the shell's sheet as their Close closes them, and the room the person was in; the Roadmap room comes to the front
-  // and follows it.
+  // it is asked again when that changes. A changed form it would close is asked, once for each door, to let its words go;
+  // the form under it is asked next, and the door opens once every form's words are saved or discarded. A roadmap's link:
+  // what stands in front gives way, Where to start?, Windmill One and the shell's sheet as their Close closes them, and the
+  // room the person was in; the Roadmap room comes to the front and follows it.
   func openPendingDoor() {
     guard let door = pendingDoor else { return }
-    guard opensNow(door) else {
+    let opens = opensNow(door), form = leavesForms(door) ? nil : formToAsk
+    if opens, let form, form.id != pendingDoorAsked {
+      pendingDoorAsked = form.id
+      form.ask()
+    }
+    guard opens, form == nil else {
       guard !pendingDoorWatched else { return }
       pendingDoorWatched = true
       withObservationTracking {
-        _ = (editorReadOnly, restore?.opened)
+        _ = (editorReadOnly, restore?.opened, formToAsk?.id)
       } onChange: { [weak self] in
         Task { @MainActor [weak self] in
           self?.pendingDoorWatched = false
@@ -1041,7 +1077,7 @@ final class AppModel {
     } catch { reportBoundary("auth_sign_in", error: error); self.error = String(localized: "Couldn't cancel the sign-in. Try again."); return }
 
     pendingSignIn = nil; signInSession = nil; appleAuthorization = nil
-    preferences.removeObject(forKey: "coachAdoptionSource"); preferences.removeObject(forKey: "coachAdoptionAccount"); preferences.removeObject(forKey: "coachAdoptionDiscard")
+    runtime.gymBinding.adoption?.forget()
     restoringSignIn = false; signInDeferred = false; updateRequiredAtSignIn = false; error = nil
     preferences.removeObject(forKey: "pendingAuthMethod"); preferences.removeObject(forKey: "pendingAuthLinked")
     clearAdoptionAnswers()
@@ -1070,12 +1106,8 @@ final class AppModel {
     let changing = account == nil
     if changing { beforeAccountChange() }
     defer { if changing { journal.talkSeatSettled() } }
-    if gym.isAnonymous, let source = try? gym.runner.read(Gym.scope, { "anonymous:" + $0.replica }) {
-      if preferences.string(forKey: "coachAdoptionSource") != source || preferences.string(forKey: "coachAdoptionAccount") != identity.account {
-        preferences.set(false, forKey: "coachAdoptionDiscard")
-      }
-      preferences.set(source, forKey: "coachAdoptionSource")
-      preferences.set(identity.account, forKey: "coachAdoptionAccount")
+    if let source = try? gym.runner.read(Gym.scope, { $0.isAnonymous ? "anonymous:" + $0.replica : nil }) {
+      runtime.gymBinding.adoption?.owe(from: source, to: identity.account)
     }
     accountName = identity.name
     accountEmail = identity.email.nilIfEmpty ?? email
@@ -1088,7 +1120,6 @@ final class AppModel {
       setSignInSession(try await runtime.replicas.signIn(account: identity.account, token: identity.token))
       if !changing { await pauseCleared() }
       if let session = signInSession, !session.isComplete, pendingAdoptions.isEmpty { try await completeAdoption(session) }
-      if signInSession?.isComplete == true { try finishCoachAdoption(discard: preferences.bool(forKey: "coachAdoptionDiscard")) }
     }
     catch { reportBoundary("auth_sign_in", error: error); throw error }
     runtime.updateTelemetryIdentity()
@@ -1161,6 +1192,7 @@ final class AppModel {
       revocation = try runtime.prepareRevocation(account: session.account)
       choose(choice == .keep ? "keep" : "discard", screen: "you")
       _ = try await session.finish(choice)
+      if choice == .discard { discardUnsentToCoach(of: session.account) }
       runtime.updateTelemetryIdentity()
       telemetry.event("auth_signed_out", properties: ["outcome": "ok"])
       sheet = nil; forgetAccount(session.account)
@@ -1173,6 +1205,20 @@ final class AppModel {
       reportBoundary("auth_sign_out", error: error); if let revocation { try? runtime.revocations.delete(for: revocation) }
       await refuseSignOut(Self.signOutFailed)
     }
+  }
+
+  // The conversations holding a message typed to gym's Coach and not sent, which this phone alone keeps for the account. A
+  // file that cannot be read may hold one, so it counts as one.
+  func unsentToCoach(of account: String) -> Int {
+    do { return try CoachDraftStore().archive(account).unsent } catch {
+      reportBoundary("auth_sign_out", error: error)
+      return 1
+    }
+  }
+
+  // The seat has left, so a file that cannot be deleted holds up nothing: only its own account can open it.
+  func discardUnsentToCoach(of account: String) {
+    do { try CoachDraftStore().delete(account) } catch { reportBoundary("auth_sign_out", error: error) }
   }
 
   // The account has left this phone: none of it stays in the model or preferences, and Where to start? opens again.
@@ -1335,7 +1381,7 @@ final class AppModel {
       guard let room = Room(rawValue: work.product) else { continue }
       do { signedOutWork[room] = try signedOutWork(work, in: room) } catch { reportBoundary("auth_adopt", error: error) }
     }
-    if signedOutWork[.gym] == nil, let drafts = try? unsentToCoach(), drafts > 0 { signedOutWork[.gym] = SignedOutWork(unsaved: drafts) }
+    if signedOutWork[.gym] == nil, let drafts = try? saidToCoachSignedOut(), drafts > 0 { signedOutWork[.gym] = SignedOutWork(unsaved: drafts) }
     // Added or discarded, a page left blank and a roadmap made and deleted signed out change nothing the person sees, so
     // with no written page, or no roadmap standing, the work joins the account unasked, as the web's rooms answer it.
     for (room, type) in [(Room.journal, Page.type), (.roadmap, RoadmapEntry.type)] where adoptionAnswers[room.rawValue] == nil {
@@ -1345,7 +1391,8 @@ final class AppModel {
   }
 
   // A room's work made signed out, as the phone shows it: a page once it is written, a roadmap and a conversation while they
-  // stand, and what was typed and not saved, gym Coach's conversations kept on the phone alone among it.
+  // stand, and what was typed and not saved, gym Coach's conversations kept on the phone alone among it. Gym's own device
+  // work is the copies of workouts the question counts already.
   func signedOutWork(_ work: SignedOutDecision, in room: Room) throws -> SignedOutWork {
     var held = SignedOutWork(counts: work.counts, unsaved: work.pending)
     switch room {
@@ -1357,15 +1404,14 @@ final class AppModel {
         try $0.repository(RoadmapDomain.CoachThread.self).all(in: .drawn).count
       }
     case .gym:
-      held.unsaved += try unsentToCoach()
+      held.unsaved = try saidToCoachSignedOut()
     }
     return held
   }
 
   // The conversations with gym's Coach this phone alone keeps for the signed-out seat, which a Discard of gym deletes.
-  func unsentToCoach() throws -> Int {
-    guard let source = preferences.string(forKey: "coachAdoptionSource") else { return 0 }
-    return try CoachDraftStore().archive(source).entries.count
+  func saidToCoachSignedOut() throws -> Int {
+    try runtime?.gymBinding.adoption?.owed() ?? 0
   }
 
   func clearAdoptionAnswers() {
@@ -1382,20 +1428,10 @@ final class AppModel {
     adoptionAnswers = answers
   }
 
-  func finishCoachAdoption(discard: Bool) throws {
-    guard let source = preferences.string(forKey: "coachAdoptionSource"),
-          let account = preferences.string(forKey: "coachAdoptionAccount") else { return }
-    try CoachDraftStore().adopt(from: source, account: account, discard: discard)
-    preferences.removeObject(forKey: "coachAdoptionSource")
-    preferences.removeObject(forKey: "coachAdoptionAccount")
-    preferences.removeObject(forKey: "coachAdoptionDiscard")
-  }
-
   func completeAdoption(_ session: JoinedSignIn) async throws {
-    let discardGym = adoptionAnswers["gym"] == .discard
-    preferences.set(discardGym, forKey: "coachAdoptionDiscard")
+    // No answer for gym: it joined by the one given before, which stands, or has nothing to ask about.
+    if let answer = adoptionAnswers["gym"] { runtime?.gymBinding.adoption?.answer(discard: answer == .discard) }
     try await session.complete(adoptionAnswers)
-    try finishCoachAdoption(discard: discardGym)
     runtime?.updateTelemetryIdentity()
     journal.forgetPage()
     signInSession = nil; clearAdoptionAnswers(); sheet = signsInOverYou ? .you : nil; welcome = false; refresh()

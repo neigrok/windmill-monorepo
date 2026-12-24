@@ -119,7 +119,8 @@ struct GymRoom: View {
     .onChange(of: "\(gym.account ?? ""):\(gym.isAnonymous):\(gym.authPaused):\(gym.accountTransition):\(gym.coachUnavailable)", initial: true) { _, _ in
       gym.workout.coachAvailable = gym.account != nil && !gym.isAnonymous && !gym.authPaused && !gym.accountTransition && !gym.coachUnavailable
     }
-    .task(id: "\(gym.account ?? ""):\(gym.authPaused):\(gym.accountTransition):\(tab == .coach)") {
+    // Runs again until the seat Coach holds is the one there is, however the account's changes arrive.
+    .task(id: "\(coach.seat ?? ""):\(coach.owner ?? ""):\(tab == .coach)") {
       await coach.activate()
       if tab == .coach { app.refreshSubscriptionIfNeeded() }
     }
@@ -142,6 +143,8 @@ struct GymRoom: View {
     }
     // Every number in the room, its sheets and the workout's cover takes the system face's monospaced digits.
     .monospacedDigit()
+    // Its sheets and the cover's tell the room the words they hold.
+    .environment(gym.forms)
   }
 
   // A stack whose front screen hides the tab bar takes the accessory away with it.

@@ -27,7 +27,8 @@ test('the profile ships the contract\'s words and offers what the conversation i
   assert.deepEqual(values, { name: 'roadmap.coach', version: 1, system: [contract('prompt.md')],
     firstContent: { historyPrefix: '', contextPrefix: '', questionPrefix: '', emptyQuestion: 'Please help me with this photo.' },
     refusals: JSON.parse(contract('refusals.json')), groups: [], model: 'large', effort: 'medium', output: { maxTokens: 2_000, minTokens: 1_024 },
-    label: 'roadmap.coach.turn', limits: { modelCalls: 8, abilityCalls: 12, writes: 6 } });
+    label: 'roadmap.coach.turn', limits: { modelCalls: 12, abilityCalls: 20, writes: 6 } });
+  assert.match(contract('prompt.md'), new RegExp(`A question takes at most ${values.limits.modelCalls} replies from you, .* and ${values.limits.abilityCalls} tool calls\\.`), 'the prompt tells the model its limits');
   assert.deepEqual({ owner: tools.map((tool) => tool.name), counted: tools.filter((tool) => tool.countsAsWrite).map((tool) => tool.name),
     strict: [...new Set(tools.map((tool) => tool.strict))], reader: reader.tools.map((tool) => tool.name), every: every.tools.map((tool) => tool.name),
     effort: every.effort, everyOwned: profile.of({ seat: 'bound', about: null, writes: true }).tools.map((tool) => tool.name) },

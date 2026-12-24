@@ -306,6 +306,12 @@ public struct LoadedReplica: Sendable {
   // The stored notices the load could not decode, which no read shows and no write touches (engine.md §7.6).
   public var unreadNotices: [UnreadNotice] { storedNotices?.compactMap(\.unread) ?? [] }
 
+  // The ids of the notices the person has not dismissed, one that does not decode among them, sorted.
+  public var standingNotices: [String] {
+    unloadedReads.require(storedNotices != nil, .notices, "the notices of \(meta.replica) were counted but not loaded")
+    return (storedNotices ?? []).filter { !$0.isDismissed }.map(\.id).sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+  }
+
   // §7.6: one product's notices, but those dismissed (D-17); `unreadNotices` holds the ones no read can decode.
   public func notices(of product: String) -> [Notice] {
     notices.filter { !$0.isDismissed && $0.product.utf8.elementsEqual(product.utf8) }

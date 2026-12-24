@@ -111,6 +111,122 @@ import Synchronization
     #expect(model.journal.document.body == (add ? "Account\n\nLocal" : "Account"))
   }
 
+  // Coach's signed-out conversations go to the account inside gym's own seat change (engine.md §7.10): whoever reads the
+  // account the moment gym's seat has settled, with another store of the sign-in still to finish, finds them there, so the one
+  // on screen stays.
+  @Test func coachsConversationIsTheAccountsTheMomentGymsSeatSettles() async throws {
+    let server = ModelBackend(), drafts = CoachDraftStore(), last = SeatChangeProbe("roadmap")
+    let model = try fixture(server, seed: 101, bindings: [last]), identity = server.identity(email: "coach-moment@example.com")
+    let coach = CoachConversation(gym: model.gym)
+    await coach.activate()
+    let signedOut = try #require(coach.owner)
+    defer { for seat in [signedOut, identity.account] { try? drafts.delete(seat) } }
+    coach.edit("Make it three days")
+    let conversation = coach.saved.threadId
+
+    var readBetween = false
+    last.finishing = {
+      model.gym.refresh()
+      await coach.activate()
+      readBetween = coach.owner == identity.account
+    }
+    try await model.signIn(identity)
+    await coach.activate()
+    #expect(readBetween && coach.owner == identity.account)
+    #expect(coach.saved.threadId == conversation && coach.saved.text == "Make it three days")
+  }
+
+  // Coach's signed-out conversation is this phone's until the person answers what becomes of the gym's work: a cancelled
+  // sign-in leaves it where it was, and Discard takes it with that work. A Discard no store took is not kept for a later
+  // sign-in, which would take with it what was said since.
+  @Test func coachsConversationWaitsForTheAnswerAndGoesWithADiscard() async throws {
+    let server = ModelBackend(), drafts = CoachDraftStore(), existing = try fixture(server)
+    let identity = server.identity(email: "coach-answer@example.com")
+    try await existing.signIn(identity)
+    #expect(existing.gym.run(SaveNoteCall(Note(id: existing.gym.runner.mint(Note.self), title: "Account note", body: "Synthetic")))?.receipt != nil)
+    await existing.beginSignOut(); await existing.finishSignOut(.keep)
+
+    let inside = SeatChangeProbe("journal"), model = try fixture(server, seed: 102, bindings: [inside]), coach = CoachConversation(gym: model.gym)
+    #expect(model.gym.run(SaveNoteCall(Note(id: model.gym.runner.mint(Note.self), title: "Phone note", body: "Synthetic")))?.receipt != nil)
+    await coach.activate()
+    let signedOut = try #require(coach.owner)
+    defer { for seat in [signedOut, identity.account] { try? drafts.delete(seat) } }
+    coach.edit("Make it three days")
+
+    try await model.signIn(server.identity(email: identity.email))
+    #expect(model.sheet == .adoption && model.signedOutWork[.gym]?.unsaved == 1)
+    await coach.activate()
+    #expect(coach.owner == signedOut && coach.saved.text == "Make it three days", "The question leaves gym's seat where it was")
+
+    await model.cancelSignIn()
+    await coach.activate()
+    #expect(model.account == nil && coach.allowed && coach.saved.text == "Make it three days")
+
+    try await model.signIn(server.identity(email: identity.email))
+    inside.starting = { throw AppFailure(message: "Synthetic") }
+    await model.adopt(.discard, asked: model.pendingAdoptions)
+    await coach.activate()
+    #expect(model.account == nil && coach.owner == signedOut && coach.saved.text == "Make it three days")
+    #expect(!model.preferences.bool(forKey: CoachAdoption.discard))
+
+    inside.starting = nil
+    await model.adopt(.discard, asked: model.pendingAdoptions)
+    await coach.activate()
+    #expect(model.account == identity.account && coach.allowed && !coach.saved.hasContent)
+    #expect(try drafts.archive(signedOut).entries.isEmpty && drafts.archive(identity.account).entries.isEmpty)
+  }
+
+  // A sign-in cut short with gym's seat already changing lets that seat settle where it was, conversation and all, and the
+  // next one takes the conversation along.
+  @Test func aSignInCutShortLeavesCoachsConversationWhereItWas() async throws {
+    let server = ModelBackend(), drafts = CoachDraftStore(), inside = SeatChangeProbe("journal")
+    let model = try fixture(server, seed: 104, bindings: [inside]), coach = CoachConversation(gym: model.gym)
+    let identity = server.identity(email: "coach-cut-short@example.com")
+    await coach.activate()
+    let signedOut = try #require(coach.owner)
+    defer { for seat in [signedOut, identity.account] { try? drafts.delete(seat) } }
+    coach.edit("Make it three days")
+
+    inside.starting = { throw AppFailure(message: "Synthetic") }
+    await #expect(throws: (any Error).self) { try await model.signIn(identity) }
+    await coach.activate()
+    #expect(model.account == nil && !model.gym.accountTransition)
+    #expect(coach.owner == signedOut && coach.saved.text == "Make it three days")
+
+    inside.starting = nil
+    try await model.signIn(server.identity(email: identity.email))
+    await coach.activate()
+    #expect(coach.owner == identity.account && coach.saved.text == "Make it three days")
+  }
+
+  // A move the phone cannot make holds up neither the sign-in nor the seat: it is told and stays owed, Coach opens on what the
+  // account has here, and the next launch makes it before anyone reads the account, as it makes one a kill cut short.
+  @Test func conversationsThatCannotMoveAtSignInComeWithTheNextLaunch() async throws {
+    let server = ModelBackend(), drafts = CoachDraftStore(), tokens = InMemoryTokenStore(), telemetry = TelemetryRecorder()
+    let model = try fixture(server, tokens: tokens, seed: 103, telemetry: telemetry), coach = CoachConversation(gym: model.gym)
+    let identity = server.identity(email: "coach-owed@example.com")
+    await coach.activate()
+    let signedOut = try #require(coach.owner), file = drafts.file(signedOut)
+    defer { for seat in [signedOut, identity.account] { try? drafts.delete(seat) } }
+    coach.edit("Make it three days")
+    let kept = try Data(contentsOf: file)
+    try Data("{".utf8).write(to: file)
+
+    try await model.signIn(identity)
+    await coach.activate()
+    #expect(model.account == identity.account && !model.gym.accountTransition)
+    #expect(coach.owner == identity.account && coach.draftReadable && coach.saved.text.isEmpty)
+    #expect(telemetry.failures.withLock { $0.map(\.name) } == ["auth_adopt"])
+
+    try kept.write(to: file)
+    let runtime = try #require(model.runtime)
+    let again = try AppRuntime.inMemory(server, over: runtime.replicas.engines.map(\.store), modelServer: true, auth: runtime.auth, tokens: tokens, seed: 31)
+    let relaunched = try AppModel(runtime: again, preferences: model.preferences), reopened = CoachConversation(gym: relaunched.gym)
+    await reopened.activate()
+    #expect(reopened.owner == identity.account && reopened.saved.text == "Make it three days")
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+  }
+
   @Test(arguments: [false, true]) func unwrittenAnonymousWorkAdoptsSilentlyWithoutChangingAccountWriting(restoring: Bool) async throws {
     let transport = ModelBackend(), existing = try fixture(transport)
     let identity = transport.identity(email: "unwritten@example.com")
@@ -177,16 +293,21 @@ import Synchronization
   }
 
   @Test func keepSignOutPreservesPendingEditsOnlyForSameAccount() async throws {
-    let transport = ModelBackend(), model = try fixture(transport)
+    let transport = ModelBackend(), connectivity = SwitchedConnectivity(), model = try fixture(transport, connectivity: connectivity)
     let identity = transport.identity(email: "owner@example.com")
     model.journal.type("Frozen"); model.journal.save(); model.journal.done(); try await model.signIn(transport.identity(email: identity.account.replacingOccurrences(of: "model-", with: "")))
+    await model.resumeBackup(); try await AppScenario.backedUp(model)
+
+    connectivity.set(online: false)
     model.journal.type("Latest"); model.journal.save(); model.journal.done()
     await model.beginSignOut()
-    #expect((model.signOutSession?.pending ?? 0) > 0)
+    #expect(model.signOutSession?.unsent == 1)
     await model.finishSignOut(.keep)
     // Kept work is the engine's status, which reads the change off the main actor after the sign-out returns.
     for _ in 0..<100 where !model.keptWork { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.account == nil && model.journal.document.body.isEmpty && model.keptWork)
+
+    connectivity.set(online: true)
     try await model.signIn(transport.identity(email: "other@example.com"))
     #expect(model.journal.document.body.isEmpty)
     await model.beginSignOut(); await model.finishSignOut(.keep)
@@ -436,4 +557,16 @@ nonisolated final class DelayedJournalTransport: StagedServices {
     if !delayHello { await gate.wait() }
     return await base.service(product).push(request, token: token)
   }
+}
+
+// A room beside gym in a sign-in, to act at a moment of it. Journal's store starts its change after gym's, so what fails there
+// cuts the sign-in short inside gym's; roadmap's, the seat's own, finishes after gym's seat has settled.
+@MainActor final class SeatChangeProbe: ProductBinding {
+  nonisolated let product: String
+  var starting: (@MainActor () throws -> Void)?
+  var finishing: (@MainActor () async -> Void)?
+
+  init(_ product: String) { self.product = product }
+  func seatWillChange() async throws { try starting?() }
+  func seatChangeFinished() async { await finishing?() }
 }

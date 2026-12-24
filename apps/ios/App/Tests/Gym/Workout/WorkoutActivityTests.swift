@@ -149,7 +149,7 @@ import SyncTesting
   func activityPayloadMapsCorrectedTimestampsToDeviceWallClock(offset: Int64) throws {
     let clock = SimClock(wallMs: fixtures.start.ms), runtime = try WorkoutStateTests.faultRuntime(WorkoutFaultTransport(), clock: clock.engineClock)
     let reading = clock.reading()
-    _ = try runtime.gymEngine.store.hear(.ok(try HelloResponse(json: ["serverTime": JSON(integerLiteral: reading.wall + offset), "epoch": "e", "schema": 16, "minSchema": 16])), timing: .init(send: reading, recv: reading))
+    _ = try runtime.gymEngine.store.hear(.ok(try HelloResponse(json: ["serverTime": JSON(integerLiteral: reading.wall + offset), "epoch": "e", "registry": "gym", "schema": 16, "minSchema": 16])), timing: .init(send: reading, recv: reading))
     #expect(try runtime.storageRead(of: runtime.gymEngine) { try $0.device().activeReplica.meta.serverOffsetMs } == offset)
     let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime)
     #expect(gym.run(CreateExercise(Exercise(id: fixtures.first, name: "Workout squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)))?.receipt != nil)
@@ -205,7 +205,7 @@ import SyncTesting
   @Test func activityPayloadReprojectsDatesWhenTheServerCorrectionChanges() throws {
     let clock = SimClock(wallMs: fixtures.start.ms), runtime = try WorkoutStateTests.faultRuntime(WorkoutFaultTransport(), clock: clock.engineClock)
     let reading = clock.reading(), firstOffset: Int64 = 3_600_000
-    _ = try runtime.gymEngine.store.hear(.ok(try HelloResponse(json: ["serverTime": JSON(integerLiteral: reading.wall + firstOffset), "epoch": "e", "schema": 16, "minSchema": 16])), timing: .init(send: reading, recv: reading))
+    _ = try runtime.gymEngine.store.hear(.ok(try HelloResponse(json: ["serverTime": JSON(integerLiteral: reading.wall + firstOffset), "epoch": "e", "registry": "gym", "schema": 16, "minSchema": 16])), timing: .init(send: reading, recv: reading))
     let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime)
     #expect(gym.run(CreateExercise(Exercise(id: fixtures.first, name: "Workout squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)))?.receipt != nil)
     let workout = try fixtures.begin(gym), session = try #require(workout.session), controller = WorkoutActivityController(gym: gym)
@@ -214,7 +214,7 @@ import SyncTesting
     #expect(workout.logActivityOffer(offer))
     let retained = workout.sets, before = try controller.content(session: session, offer: workout.activityOffer())
     let corrected = clock.reading(), currentOffset: Int64 = -3_600_000
-    _ = try runtime.gymEngine.store.hear(.ok(try HelloResponse(json: ["serverTime": JSON(integerLiteral: corrected.wall + currentOffset), "epoch": "e", "schema": 16, "minSchema": 16])), timing: .init(send: corrected, recv: corrected))
+    _ = try runtime.gymEngine.store.hear(.ok(try HelloResponse(json: ["serverTime": JSON(integerLiteral: corrected.wall + currentOffset), "epoch": "e", "registry": "gym", "schema": 16, "minSchema": 16])), timing: .init(send: corrected, recv: corrected))
     #expect(try runtime.storageRead(of: runtime.gymEngine) { try $0.device().activeReplica.meta.serverOffsetMs } == currentOffset)
     let after = try controller.content(session: session, offer: before.state.offer)
     let shift = Double(firstOffset - currentOffset) / 1000
@@ -514,6 +514,26 @@ import SyncTesting
     #expect(try workout.activityRecord()?.sessionID == record.sessionID)
   }
 
+  // A workout begun while the app was out of sight, as a start from the icon's long press begins it, has no card: the return
+  // asks for one. The system may refuse a test's simulator a card, so what is pinned is the asking.
+  @Test func aReturnAsksForTheWorkoutsCard() async throws {
+    let app = try LineageFlowTests().fixture(ModelBackend()), gym = app.gym
+    gym.startWorkoutActivity()
+    let card = try #require(gym.existingWorkoutActivity)
+    let isIdle = { card.task == nil && !card.reconciling }
+
+    app.scenePhaseChanged(.background)
+    _ = try #require(gym.startWorkout(following: ID("bench-press")))
+    #expect(await WorkoutStateTests.until(isIdle))
+
+    app.scenePhaseChanged(.active)
+    let isAsked = card.task != nil
+
+    #expect(await WorkoutStateTests.until(isIdle))
+    await card.end()
+    #expect(isAsked)
+  }
+
   @Test func backupRestorationCannotEraseAnUnobservedSystemDismissal() async throws {
     let (_, gym) = try fixtures.fixture(), workout = try fixtures.begin(gym)
     var record = try #require(try workout.activityRecord())
@@ -529,7 +549,7 @@ import SyncTesting
     let fault = WorkoutFaultTransport(), owner = fault.base.identity(email: "activity-adoption@example.com")
     let accountRuntime = try GymModelTests().runtime(transport: fault.base)
     #expect(try await accountRuntime.replicas.signIn(account: owner.account, token: owner.token).isComplete)
-    let accountGym = GymModel(runner: accountRuntime.runner, aiServices: .answered(on: []), runtime: accountRuntime)
+    let accountGym = GymModel(runner: accountRuntime.gymRunner, aiServices: .answered(on: []), runtime: accountRuntime)
     #expect(accountGym.run(SaveNoteCall(Note(id: accountGym.runner.mint(Note.self), title: "Account note")))?.receipt != nil)
     await accountRuntime.gymEngine.flushOnLeave()
 
@@ -583,7 +603,7 @@ import SyncTesting
     #expect(!workout.logActivityOffer(stale) && workout.sets == original)
     workout.weightKg = 62.5; workout.reps = 9
     #expect(workout.flushRack())
-    let coldGym = GymModel(runner: local.runner, aiServices: .answered(on: []), runtime: local.runtime), cold = coldGym.workout
+    let coldGym = GymModel(runner: local.gym.runner, aiServices: .answered(on: []), runtime: local.runtime), cold = coldGym.workout
     #expect(cold.weightKg == 62.5 && cold.reps == 9)
     #expect(cold.activityOffer() == nil && !cold.logActivityOffer(stale))
     #expect(workout.logSet())

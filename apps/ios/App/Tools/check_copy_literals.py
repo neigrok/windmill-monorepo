@@ -16,7 +16,7 @@ SOURCE_ROOTS = ("Sources", "WorkoutActivityShared", "WorkoutActivityWidget")
 # The build setting string_catalogs.py builds with, so a string not yet in its catalog can reach the catalog.
 SYNC = "WM_STRING_CATALOG_SYNC"
 # Files that serve the simulator, never a person: launch fixtures, launch boards and scenarios, the model server's transport.
-DEV_FILES = re.compile(r"Fixtures?\.swift$|^Sources/Verification\.swift$|^Sources/JournalModelTransport\.swift$")
+DEV_FILES = re.compile(r"Fixtures?\.swift$|^Sources/Verification\.swift$|^Sources/ModelBackend\.swift$")
 SPECIFIER = re.compile(r"%(?:\d+\$)?(?:#@\w+@|[-+ 0#']*\d*(?:\.\d+)?(?:hh|h|ll|l|q|z|t|j)?[@dDiuUxXoOfFeEgGcCsSp])")
 INTEGER = re.compile(r"%(?:\d+\$)?(?:ll|l|q)?[dDiuU]")
 WORD = re.compile(r"[^\W\d_]{2}")

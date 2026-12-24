@@ -1,3 +1,4 @@
+import Dispatch
 import SyncAPI
 import SyncCore
 @testable import SyncEngine
@@ -191,6 +192,27 @@ struct ReplicasTests {
     #expect(try await phone.replicas.resumeSignIn() == nil)
   }
 
+  // An answer reaches the work its own question named and nothing else: a Discard for a product it did not ask about is no
+  // answer, so what comes there between two binds joins the account.
+  @Test func anAnswerForAProductTheQuestionDidNotNameDiscardsNothing() async throws {
+    let phone = try PhoneStores()
+    try phone.write(Work.gym(1))
+    phone.serve(["gym": .holding(true), "journal": .holding(true)])
+    let signIn = try await phone.replicas.signIn(account: "A", token: SessionToken("A1"))
+    #expect(signIn.decisions.map(\.product) == ["gym"])
+
+    let replicas = phone.replicas
+    phone.points.hook.withLock { hook in
+      hook = { store, point in
+        guard store == "gym", point == .afterCommit(.signInComplete) else { return }
+        try PhoneStores.write(Work.journal(1), over: replicas)
+      }
+    }
+    try await signIn.complete(["gym": .add, "journal": .discard])
+
+    #expect(try phone.standing() == ["roadmap A 0", "gym A 1", "journal A 1"])
+  }
+
   // MARK: Cancel
 
   @Test func aCancelLeavesEveryStoreAsItWas() async throws {
@@ -267,6 +289,56 @@ struct ReplicasTests {
     phone.serve(["gym": .holding(false), "journal": .holding(false)])
     #expect(try await phone.replicas.signIn(account: "B", token: SessionToken("B1")).isComplete)
     #expect(try phone.standing() == ["roadmap B 0", "gym B 0 kept A 1", "journal B 1"])
+  }
+
+  // The same Cancel cut short itself, by gym's store or by a death: the seat has let the sign-in go, so it never goes on,
+  // and gym leaves the account by a second Cancel, or as the phone starts again.
+  @Test(arguments: [false, true]) func aCancelCutShortNeverGoesOnAsASignIn(relaunches: Bool) async throws {
+    let phone = try PhoneStores()
+    for work in [Work.gym(1), Work.journal(1)] { try phone.write(work) }
+    phone.serve(["gym": .holding(true), "journal": .holding(false)])
+    let signIn = try await phone.replicas.signIn(account: "A", token: SessionToken("A1"))
+    phone.points.hook.withLock { hook in
+      hook = { store, point in
+        if store == "journal", point == .beforeCommit(.signInComplete) { throw RigError("the process died") }
+        if store == "gym", point == .beforeCommit(.signOutFinish) { throw RigError("the process died again") }
+      }
+    }
+    await #expect(throws: RigError.self) { try await signIn.complete(["gym": .add]) }
+    await #expect(throws: RigError.self) { try await phone.replicas.cancelSignIn(account: "A") }
+    #expect(try phone.standing() == ["roadmap - 0", "gym A 1", "journal - 1"])
+    #expect(phone.tokens.accounts() == [])
+
+    if relaunches {
+      try phone.relaunch()
+    } else {
+      phone.points.hook.withLock { $0 = nil }
+      #expect(try await phone.replicas.cancelSignIn(account: "A") == false)
+    }
+    #expect(try phone.standing() == ["roadmap - 0", "gym - 0 kept A 1", "journal - 1"])
+    #expect(try await phone.replicas.resumeSignIn() == nil)
+    #expect(try phone.standing() == ["roadmap - 0", "gym - 0 kept A 1", "journal - 1"])
+  }
+
+  // A product that never ends what it runs fails a change of account once its time is up, and the next one has its turn.
+  @Test(.timeLimit(.minutes(1))) func aProductThatNeverGetsReadyHoldsUpNoLaterChange() async throws {
+    let seats = SeatChanges(), stuck = Gate()
+    defer { stuck.open() }
+    let phone = try PhoneStores(bound: ["roadmap": "A", "gym": "A", "journal": "A"], bindings: ["gym": [seats]])
+    let signOut = try await phone.replicas.signOut()
+    seats.gate.withLock { $0 = stuck }
+
+    let finishing = Task { try await signOut.finish(.keep) }
+    await stuck.arrival()
+    await phone.gym.clock.asleep(until: SyncEngine.seatWillChangeMs)
+    phone.gym.clock.advance(ms: SyncEngine.seatWillChangeMs)
+    await #expect(throws: EngineError.productNotReady(product: "probe")) { try await finishing.value }
+    #expect(try phone.standing() == ["roadmap A 0", "gym A 0", "journal A 0"])
+    #expect(seats.finished == seats.count)
+
+    seats.gate.withLock { $0 = nil }
+    try await signOut.finish(.keep)
+    #expect(try phone.standing() == Self.signedOut)
   }
 
   // MARK: Another account, and the same one again
@@ -440,8 +512,59 @@ struct ReplicasTests {
     #expect(try phone.standing() == ["roadmap - 0", "gym - 0 kept A 2", "journal - 0"])
   }
 
-  // A store that fails after the seat left does not hold the rest back, and leaves with Keep before the next account
-  // change: nothing of the former account reaches the next one.
+  // A store whose write fails once after the seat left still leaves with the rest, and with Keep: what a Discard could not
+  // delete as it was counted waits for the account.
+  @Test func aStoreThatFailsOnceStillLeavesWithTheSignOut() async throws {
+    let phone = try PhoneStores(bound: ["roadmap": "A", "gym": "A", "journal": "A"])
+    for rig in phone.rigs { rig.connectivity.set(online: false) }
+    for work in [Work.gym(1), Work.journal(1)] { try phone.write(work) }
+    let signOut = try await phone.replicas.signOut()
+
+    let failures = Mutex(0)
+    phone.points.hook.withLock { hook in
+      hook = { store, point in
+        guard store == "gym", point == .beforeCommit(.signOutFinish) else { return }
+        let isFirst = failures.withLock { failures in
+          failures += 1
+          return failures == 1
+        }
+        if isFirst { throw RigError("gym's store failed") }
+      }
+    }
+    try await signOut.finish(.discard)
+
+    #expect(try phone.standing() == ["roadmap - 0", "gym - 0 kept A 1", "journal - 0"])
+  }
+
+  // A Cancel that comes while a finish runs waits its turn and changes nothing: every store leaves as the finish says.
+  @Test(.timeLimit(.minutes(1))) func aCancelWhileASignOutFinishesChangesNothingOfIt() async throws {
+    let phone = try PhoneStores(bound: ["roadmap": "A", "gym": "A", "journal": "A"])
+    for rig in phone.rigs { rig.connectivity.set(online: false) }
+    for work in [Work.gym(1), Work.journal(1)] { try phone.write(work) }
+    let signOut = try await phone.replicas.signOut()
+
+    let replicas = phone.replicas
+    let cancelling = Mutex<Task<Void, Never>?>(nil)
+    phone.points.hook.withLock { hook in
+      hook = { store, point in
+        guard store == "roadmap", point == .afterCommit(.signOutFinish) else { return }
+        cancelling.withLock { $0 = Task { await signOut.cancel() } }
+        let queued = DispatchSemaphore(value: 0)
+        Task {
+          await replicas.turns.queued(1)
+          queued.signal()
+        }
+        guard queued.wait(timeout: .now() + 5) == .success else { throw RigError("the Cancel did not wait its turn") }
+      }
+    }
+    try await signOut.finish(.discard)
+    await cancelling.withLock { $0 }?.value
+
+    #expect(try phone.standing() == Self.signedOut)
+  }
+
+  // A store that fails each time after the seat left does not hold the rest back, and leaves with Keep before the next
+  // account change: nothing of the former account reaches the next one.
   @Test func aSignOutCutShortIsFinishedBeforeTheNextSignIn() async throws {
     let phone = try PhoneStores(bound: ["roadmap": "A", "gym": "A", "journal": "A"])
     for rig in phone.rigs { rig.connectivity.set(online: false) }

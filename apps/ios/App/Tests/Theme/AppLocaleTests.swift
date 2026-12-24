@@ -1,5 +1,7 @@
 import Foundation
+import Synchronization
 import Testing
+import UIKit
 import DomainKit
 @testable import Windmill
 
@@ -29,6 +31,30 @@ import DomainKit
     #expect(Bundle.main.preferredLocalizations.first == picked)
     #expect(Locale.app.language.languageCode == Locale.Language(identifier: picked ?? "en").languageCode)
     #expect(Locale.app.numberingSystem == "latn")
+  }
+
+  @Test func theLocaleIsReadOnceUntilItCanHaveChanged() {
+    let center = NotificationCenter()
+    let phone = Mutex((region: "en_US", reads: 0))
+    let held = HeldLocale(read: {
+      phone.withLock { phone in
+        phone.reads += 1
+        return Locale(identifier: phone.region)
+      }
+    }, center: center)
+
+    let written = (0..<100).map { _ in held.locale.identifier }
+    #expect(Set(written) == ["en_US"])
+    #expect(phone.withLock { $0.reads } == 1)
+
+    phone.withLock { $0.region = "en_GB" }
+    center.post(name: NSLocale.currentLocaleDidChangeNotification, object: nil)
+    #expect(held.locale.identifier == "en_GB")
+
+    phone.withLock { $0.region = "en_AU" }
+    center.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+    #expect(held.locale.identifier == "en_AU")
+    #expect(phone.withLock { $0.reads } == 3)
   }
 
   @Test func aLanguageThePersonReadsKeepsTheirRegionAndHabits() {

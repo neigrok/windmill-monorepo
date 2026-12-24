@@ -307,7 +307,7 @@ That is CI's command (`.github/workflows/ios.yml`). A second checkout or worktre
 
 | Member | What it does |
 |---|---|
-| `Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))` | a phone; also `zone:` (default UTC) and `rules:`, a `ServerRules` double |
+| `Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))` | a phone over one product's registry; also `zone:` (default UTC) and `rules:`, a `ServerRules` double |
 | `a.device()` | another phone of the same account, server and clock |
 | `a.runner` | that phone's `ActionRunner`: `run`, `open`, `save`, `read`, `undo`, `moment()` |
 | `a.sync()` | **every** phone's sender and puller, to quiescence |

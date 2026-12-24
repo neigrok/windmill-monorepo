@@ -49,6 +49,12 @@ public struct PageEdit: Equatable, Sendable {
     return (keepsWords ? ["placeholder", "privacyLine", "firstPage"] : []) + (answers ? ["scales"] : [])
   }
 
+  // Whether `page`, the device's own, draws the words it changes already, byte for byte: a save then writes none of them, and
+  // those of a refused save among them stand in its notice alone.
+  public func isDrawn(in page: PageDocument) -> Bool {
+    changesWords && !document.changed(from: page).contains("body")
+  }
+
   // A page with this edit in it, whatever has come to it since: its words join by the engine's one text merge (engine §6.11),
   // and each register the edit writes takes the edit's value.
   public func joinedTo(_ page: PageDocument) -> PageDocument {

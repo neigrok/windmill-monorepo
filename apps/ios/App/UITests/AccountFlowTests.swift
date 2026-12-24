@@ -2,8 +2,8 @@ import XCTest
 
 // The phone's one account over its three rooms, each with a store and a service of its own (engine.md §7.10 One account
 // change over the iPhone's stores), against the services the launch plays inside the app: what was made signed out stands in
-// every room after a sign-in called off, joins the account by Add, and comes back whole after a sign-out. And what was typed
-// outlives the app ended just as it left the front.
+// every room after a sign-in set aside and given up, joins the account by Add, and comes back whole after a sign-out. And what
+// was typed outlives the app ended just as it left the front.
 @MainActor final class AccountFlowTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
 
@@ -17,20 +17,25 @@ import XCTest
     XCTAssertTrue(app.textViews["journal-editor"].waitForValue("A page on this phone."))
     app.buttons["done-writing"].tap()
 
-    let question = app.alerts["Add to your account?"], everything = "This phone has 1 routine, 1 journal page and 1 roadmap from before you signed in. "
-      + "Your account already has training, journal pages and roadmaps. Add them, or discard them from this phone."
+    // Too long to be asked for by its name, which XCTest bounds at 128 characters.
+    let question = app.alerts["Add to your account?"], everything = question.staticTexts.matching(NSPredicate(format: "label == %@",
+      "This phone has 1 routine, 1 journal page and 1 roadmap from before you signed in. "
+        + "Your account already has training, journal pages and roadmaps. Add them, or discard them from this phone.")).firstMatch
     app.openYou()
     signIn(app)
     XCTAssertTrue(question.waitForExistence(timeout: 60))
-    XCTAssertTrue(question.staticTexts[everything].exists)
+    XCTAssertTrue(everything.exists)
     question.buttons["Cancel sign-in"].tap()
     XCTAssertTrue(question.waitForNonExistence(timeout: 15))
     assertRooms(app, holdTheAccounts: false)
 
+    // The question's Cancel sets the sign-in aside, to be finished in You; the Cancel there gives it up.
     app.openYou()
+    XCTAssertTrue(app.buttons["auth-cancel"].waitForHittable(timeout: 10))
+    app.buttons["auth-cancel"].tap()
     signIn(app)
     XCTAssertTrue(question.waitForExistence(timeout: 60))
-    XCTAssertTrue(question.staticTexts[everything].exists, "The question after a Cancel names the same work")
+    XCTAssertTrue(everything.exists, "The question after a Cancel names the same work")
     question.buttons["Add"].tap()
     XCTAssertTrue(question.waitForNonExistence(timeout: 30))
     assertRooms(app, holdTheAccounts: true)
@@ -91,7 +96,8 @@ import XCTest
     app.buttons["email-sign-in"].tap()
     XCTAssertTrue(email.waitForExistence(timeout: 5))
     email.tap()
-    email.typeText("sam@example.com")
+    // A sign-in given up leaves its address in the field.
+    if email.value as? String != "sam@example.com" { email.typeText("sam@example.com") }
     XCTAssertTrue(email.waitForValue("sam@example.com"))
     app.buttons["Send code"].tap()
     XCTAssertTrue(code.waitForExistence(timeout: 10))

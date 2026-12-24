@@ -78,6 +78,8 @@ nonisolated class CountingReader: ScopeReader {
   func firstPullComplete() throws -> Bool { try source.firstPullComplete() }
   func freshness() throws -> SyncFreshness { try source.freshness() }
   func confirmed(_ type: String, _ id: RecordID) throws -> Record? { try counted { try source.confirmed(type, id) } }
+  func confirmedText(_ type: String, _ id: RecordID, _ field: String) throws -> TextState? { try counted { try source.confirmedText(type, id, field) } }
+  func unsentWrites(_ type: String, _ id: RecordID) throws -> [String] { try counted { try source.unsentWrites(type, id) } }
   func checkpoint() throws -> ScopeCheckpoint { try source.checkpoint() }
   func devices(prefix: String) throws -> JSON.Object { try counted { try source.devices(prefix: prefix) } }
 }

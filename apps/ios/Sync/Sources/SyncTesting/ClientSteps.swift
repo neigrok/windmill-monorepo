@@ -725,6 +725,7 @@ public enum ClientSteps {
       "counted": .array(signOut.counted.map { .string($0) }),
     ]
     if signOut.pending > 0 { result["pending"] = JSON(signOut.pending) }
+    if signOut.refused > 0 { result["refused"] = JSON(signOut.refused) }
     return .object(result)
   }
 }

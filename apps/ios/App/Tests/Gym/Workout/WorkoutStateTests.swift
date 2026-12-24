@@ -2151,13 +2151,15 @@ struct StorePastBound: Action {
 
 // Gym's service at fault, the others well. The server's refusals as it shapes them: a 426 names `upgrade-required`, which the engine reads before it stops.
 nonisolated final class WorkoutFaultTransport: StagedServices {
-  let base = ModelBackend()
+  let base: ModelBackend
   let failure = Mutex<Int?>(nil)
   let pushDelay = Mutex<Duration?>(nil)
   let pushRequests = Mutex(0)
   let pullFailure = Mutex<Int?>(nil)
   let pullDelay = Mutex<Duration?>(nil)
   let pullRequests = Mutex(0)
+  // The services' clock, the phone's own unless a test moves both.
+  init(clock: any WallClock = SystemClock()) { base = ModelBackend(wall: clock) }
   func push(_ product: String, _ request: PushRequest, token: SessionToken) async -> Reply<PushResponse> {
     guard product == "gym" else { return await base.service(product).push(request, token: token) }
     pushRequests.withLock { $0 += 1 }

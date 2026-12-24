@@ -333,7 +333,7 @@ import WindmillPlatform
     let relaunched = try JournalModel(runner: room.model.runner, preferences: room.model.preferences, aiServices: room.model.aiServices)
     #expect(relaunched.readFailed && relaunched.pageNeverRead && !relaunched.editorEditable && !relaunched.writable)
     relaunched.type("Home by six.")
-    relaunched.background()
+    relaunched.done()
     #expect(!relaunched.dirty)
     Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river.", "the page after a relaunch over the store still unreadable")
 
@@ -343,7 +343,7 @@ import WindmillPlatform
     Self.same(room.model.document.body, "Up early.\n\nWalked to the river.", "the editor's page once a read succeeded")
   }
 
-  // The day turns while the store stays unreadable after a take, and the app leaves the foreground: nothing is saved, so
+  // The day turns while the store stays unreadable after a take, and the writing is done: nothing is saved, so
   // no Try again stands under the room's line, and once a read succeeds the editor holds the new day's page, with no page
   // written for it.
   @Test func aDayThatTurnsWhileTheStoreStaysUnreadableWritesNoPage() async throws {
@@ -364,7 +364,7 @@ import WindmillPlatform
     let oldDay = room.model.editorDay
 
     room.rig.time.move(to: 1_790_856_000_000 + 13 * 3_600_000)
-    room.model.background()
+    room.model.done()
     room.model.refresh()
     #expect(!room.model.dirty && room.model.error == "Your words are saved. To write, close Windmill and open it again.")
 
@@ -662,7 +662,7 @@ import WindmillPlatform
     socket.say(try Contract.last("completed", "Walked to the river. Then soup."))
     try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
 
-    room.model.refresh()
+    room.rig.engine.sync(); room.model.refresh()
     let joined = "Slept well.\nUp early.\n\nWalked to the river. Then soup."
     Self.same(try room.rig.stored().text, joined, "the page the two made")
     Self.same(room.model.document.body, joined, "the editor's page once given back")

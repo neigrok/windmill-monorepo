@@ -10,6 +10,8 @@ import SyncSchema
   weak var gym: GymModel?
   // Coach, whose running turn ends before the seat it runs under is replaced (Coach engine §5).
   weak var coach: GymCoach?
+  // Coach's signed-out conversations, which go to the account with the replica that holds their messages.
+  var adoption: CoachAdoption?
   var changingGym: GymModel?
   var seatChanges = 0
   func seatWillChange() async throws {
@@ -32,8 +34,17 @@ import SyncSchema
     seatChanges -= 1
     guard seatChanges == 0 else { return }
     changingGym?.existingWorkoutActivity?.seatChanging = false
+    settleConversations()
     changingGym?.replicaChanging = false
     changingGym = nil
+  }
+
+  // Moves the conversations owed to the account this phone is bound to: while its seat is still changing, so Coach reads the
+  // account's only once they are there, and at launch, for a move the last one failed or never reached. A failure is
+  // reported and stays owed, and Coach opens on what the account has here.
+  func settleConversations() {
+    guard let gym = changingGym ?? gym, let engine = gym.runtime?.gymEngine else { return }
+    do { try adoption?.settle(for: engine.signedInAccount()) } catch { gym.report("auth_adopt", error) }
   }
 }
 
@@ -41,6 +52,10 @@ extension GymModel {
   func prepareWorkoutAdoption() throws {
     guard try runner.read(Gym.scope, { $0.isAnonymous }) else { return }
     let workouts = try runner.read(Gym.scope) { try $0.repository(Session.self).all(in: .drawn) }
+    // A copy an earlier sign-in saved of a workout deleted since goes with it, so a workout deleted signed out never comes back.
+    for copy in try runner.read(Gym.scope, { try SignedOutWorkout.read($0) }) where !workouts.contains(where: { $0.id == copy.session.id }) {
+      _ = try runner.run(DiscardSignedOutWorkout(copy.session.id))
+    }
     for workout in workouts {
       if let refusal = try runner.run(AdoptWorkout(workout.id, mode: .prepare)).refusal {
         throw AppFailure(message: String(localized: "Your signed-out workout is kept on this phone. \(message(refusal))"))

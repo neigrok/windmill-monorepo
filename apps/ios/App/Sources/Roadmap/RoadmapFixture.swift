@@ -1163,7 +1163,8 @@ enum RoadmapFixture {
   // minted as Coach's answer in `turn`.
   @discardableResult
   static func mint(_ changes: JSON, about tree: ID<RoadmapEntry>, in turn: RoadmapDomain.OpenTurn.Turn, by runner: ActionRunner) throws -> ID<CoachProposal> {
-    let answer = RoadmapProposals.answer(["treeId": .string(tree.description), "changes": changes], over: try StandingRoadmaps(reading: runner), about: tree.description) { mint in
+    let answer = RoadmapProposals.answer(["treeId": .string(tree.description), "changes": changes], over: try StandingRoadmaps(reading: runner), about: tree.description,
+                                          reads: nil) { mint in
       switch mint {
       case .coachProposal: runner.mint(CoachProposal.self).description
       case .node: runner.mint(RoadmapStep.self, in: tree.tree).description

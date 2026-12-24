@@ -199,7 +199,7 @@ import SyncTesting
   @Test func accountRenameMakesFormerNameSearchableBeforeAndAfterSync() async throws {
     let transport = ModelBackend()
     let runtime = try AppRuntime.inMemory(transport, drivesLoops: true), engine = runtime.gymEngine
-    defer { try? runtime.replicas.leave() }
+    defer { runtime.replicas.leave() }
     let identity = transport.identity(email: "movement-owner@example.com")
     _ = try await runtime.replicas.signIn(account: identity.account, token: identity.token)
     let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime)

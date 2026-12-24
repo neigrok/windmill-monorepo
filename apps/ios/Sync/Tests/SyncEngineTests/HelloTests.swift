@@ -110,6 +110,24 @@ struct HelloTests {
     #expect(try rig.outbox() == ["g1/0 acked 1"])
   }
 
+  // A hello refused under the token of the last session names no registry, so the store stays held. The account's new token
+  // asks again at once, not at the ladder's turn.
+  @Test func aStoreStillHeldAsksAgainAtOnceUnderTheAccountsNewToken() async throws {
+    let rig = try Rig(account: "A", isNamed: false)
+    rig.random.queue(raw: .max, count: 2)
+    rig.transport.willAnswerHello(401)
+    await rig.engine.start()
+    #expect(await rig.engine.prober.step() == .wait(ms: 1_000))
+
+    rig.tokens.save(SessionToken("token-2"), for: "A")
+    try rig.engine.reauthenticate()
+    rig.transport.willAnswerHello(200, Self.hello(registry: "probe"))
+
+    #expect(await rig.engine.prober.step() == .again)
+    #expect(await rig.engine.prober.step() == .idle)
+    #expect(rig.transport.calls == [.hello(token: SessionToken("token-1")), .hello(token: SessionToken("token-2"))])
+  }
+
   // A `200` that names the registry clears a stop even when its `minSchema` requires an upgrade, which then holds the
   // store as an upgrade does.
   @MainActor @Test func aHelloNamingTheRegistryClearsTheStopEvenAsItRequiresAnUpgrade() async throws {

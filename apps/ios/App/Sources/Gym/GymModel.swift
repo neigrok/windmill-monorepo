@@ -58,6 +58,8 @@ final class GymModel {
   var proposalStamps: [ID<Proposal>: ProposalStamps] = [:]
   var personalCounts: [String: Int] = [:]
   var workoutHidden = false
+  // The forms standing open over the room's screens, whether they hold words no one has saved or not.
+  let forms = OpenForms()
   // The workouts whose `gym.finish` the log holds unanswered.
   var queuedFinishes: Set<ID<Session>> = []
   // The workouts Finish ended here that the log has not settled: their refusals are told, a discard's are not.
@@ -81,7 +83,9 @@ final class GymModel {
   var adoptionWorkouts: [SignedOutWorkout] = []
   @ObservationIgnored var observationTask: Task<Void, Never>?
   @ObservationIgnored var clockTask: Task<Void, Never>?
+  // The log's records and the room's refusals, which the room follows while it is started.
   @ObservationIgnored var scopeViews: [RecordsView] = []
+  @ObservationIgnored var noticesView: NoticesView?
   @ObservationIgnored var observationGeneration = 0
   @ObservationIgnored var readThrough: UInt64?
   @ObservationIgnored var adoptionReadThrough: UInt64?
@@ -196,6 +200,7 @@ final class GymModel {
         [try runtime.gymEngine.records(Gym.scope, type, .drawn), try runtime.gymEngine.records(Gym.scope, type, .stored)]
       }
     } catch { failRead(error); return }
+    noticesView = runtime.gymEngine.notices("gym")
     observationGeneration += 1
     followRecords(observationGeneration)
     followStatus(observationGeneration)
@@ -215,18 +220,17 @@ final class GymModel {
       while !Task.isCancelled {
         try? await Task.sleep(for: .seconds(60))
         guard let self, !Task.isCancelled else { return }
-        self.turnMinute()
+        self.turnClock()
       }
     }
     readChange()
   }
 
-  // The log's records and the room's refusals.
   func followRecords(_ generation: Int) {
-    guard observationGeneration == generation, let runtime else { return }
+    guard observationGeneration == generation else { return }
     withObservationTracking {
       for view in scopeViews { _ = view.state }
-      _ = runtime.gymEngine.notices("gym").notices
+      _ = noticesView?.notices
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in
         guard let self, self.observationGeneration == generation else { return }
@@ -269,9 +273,10 @@ final class GymModel {
   }
 
   // Day labels, record windows and a stale workout's close move with the clock, never faster than a minute, over the records
-  // the last read brought. A new day moves the bodyweight's window too, and a workout that goes stale closes what waits on
-  // it, so the log is read again for them, as it is after a read that failed.
-  func turnMinute() {
+  // the last read brought. It turns each minute, and as the app or the room comes to the front, where it also asks for the
+  // open workout's card, which the system takes only from an app on screen. A new day moves the bodyweight's window too, and
+  // a workout that goes stale closes what waits on it, so the log is read again for them, as it is after a read that failed.
+  func turnClock() {
     guard !readFailed, let log, let moment = try? runner.moment() else { refresh(); return }
     let next = TrainingLog(sessions: log.sessions, sets: log.sets, moment: moment, firstPullComplete: log.firstPullComplete, catalogue: log.catalogue)
     guard moment.today == log.moment.today, next.open?.id == log.open?.id else { refresh(); return }
@@ -281,7 +286,7 @@ final class GymModel {
   }
 
   func stop() {
-    observationGeneration += 1; scopeViews = []
+    observationGeneration += 1; scopeViews = []; noticesView = nil
     observationTask?.cancel(); observationTask = nil; clockTask?.cancel(); clockTask = nil; rest.cancel()
   }
 
@@ -524,8 +529,9 @@ final class GymModel {
       guard (200..<300).contains(response.statusCode) else {
         kind = "http"
         let refusal = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        let code = refusal["code"] as? String ?? ""
         expectedRefusal = ExpectedStatuses.contains(response.statusCode) ||
-          (response.statusCode == 503 && AiAllowance.refusalCodes.contains(refusal["code"] as? String ?? ""))
+          (response.statusCode == 503 && (code == "busy" || AiAllowance.refusalCodes.contains(code)))
         let message = refusal["error"] as? String ?? String(localized: "Gym could not complete this request. Try again.")
         let detail = refusal["detail"] as? String ?? ""
         throw GymRESTFailure(status: response.statusCode, body: data, message: message + (detail.isEmpty ? "" : ". " + detail))

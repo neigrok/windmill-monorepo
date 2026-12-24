@@ -24,10 +24,10 @@ import WindmillPlatform
   }
 
   func runtime(failing: GymStoreFault = GymStoreFault(), telemetry: any Telemetry = NoopTelemetry(), transport: any ServiceTransports = ModelBackend(), drivesLoops: Bool = false,
-               connectivity: SwitchedConnectivity = SwitchedConnectivity(), installation: AiInstallation? = nil) throws -> AppRuntime {
+               connectivity: SwitchedConnectivity = SwitchedConnectivity(), installation: AiInstallation? = nil, gymBinding: GymBinding = GymBinding()) throws -> AppRuntime {
     try AppRuntime.inMemory(transport, drivesLoops: drivesLoops, connectivity: connectivity, crashPoints: CrashPoints { point in
       if failing.point.withLock({ $0 == point }) { throw AppFailure(message: "private injected storage detail") }
-    }, installation: installation, telemetry: telemetry)
+    }, gymBinding: gymBinding, installation: installation, telemetry: telemetry)
   }
 
   @Test func anonymousGymUsesEngineAndNeverPushes() throws {
@@ -293,6 +293,31 @@ import WindmillPlatform
     }
     #expect(GymWireProtocol.state.withLock { $0.requests.map(\.schema) } == [String(Gym.registry.version)])
     #expect(telemetry.entries.withLock { $0.filter { $0.properties["operation"] == "gym_rest" }.map(\.name) } == ["api_request_failed"])
+  }
+
+  // The service's sentence is in English, and it refused nothing: the sheet says in the person's language what stands.
+  @Test func aBusyServiceMakesOrEndsNoLinkInTheSheetsWordsAndIsNoIssue() async throws {
+    let telemetry = TelemetryRecorder(), body = #"{"code":"busy","error":"the gym service is busy for now: send the request again shortly"}"#
+    let (rest, runtime) = try await rest(.http(503, body), telemetry: telemetry)
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime, telemetry: telemetry, rest: rest)
+    let workout = gym.runner.mint(Session.self), link = SessionPublicLink(token: "public-token", expiresAt: 1_756_992_000_000)
+    let sharing = SessionShareModel(mint: { try await gym.mintSessionShare(workout) }, revoke: { try await gym.revokeSessionShare(workout) })
+
+    await sharing.getLink()?.value
+    #expect(sharing.state == .closed(note: "the log didn’t answer — the link wasn’t made"))
+
+    sharing.state = .live(link)
+    await sharing.revokeLink()?.value
+    #expect(sharing.state == .live(link, note: "the log didn’t answer — the link is still live"))
+
+    let told = telemetry.entries.withLock { $0.filter { $0.properties["operation"] == "gym_rest" || $0.properties["screen"] == "session_share" } }
+    #expect(told.map(\.name) == ["api_request_failed", "gym_action", "api_request_failed", "gym_action"])
+    #expect(told.compactMap { $0.properties["outcome"] } == ["failed", "failed"])
+
+    // A 503 without the service's word is an edge's, and is reported.
+    GymWireProtocol.state.withLock { $0 = GymWireProtocol.State(reply: .http(503, "Bad gateway")) }
+    await #expect(throws: GymRESTFailure.self) { try await rest.request("/gym/v1/sessions/\(workout)/share", method: "POST") }
+    #expect(telemetry.entries.withLock { $0.filter { $0.name == "client_error" }.count } == 1)
   }
 
   @Test func restReportsHTTP408AsUnexpected() async throws {

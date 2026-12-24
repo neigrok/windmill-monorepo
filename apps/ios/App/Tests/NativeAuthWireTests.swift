@@ -90,6 +90,7 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
 
   @Test func pastedLinkAndTokenUseNativeBearerDoorAndPreserveExpiryRefusal() async throws {
     let wire = auth(replies: [(200, #"{"user":{"id":"account","email":"sam@example.com"},"session":"native-secret"}"#), (410, #"{"code":"expired","error":"That link has expired","detail":"Links work once and last 15 minutes."}"#)])
+    #expect(try NativeAuth.linkToken(" https://windmill.works/#/auth?token=abc_123 ") == "abc_123")
     #expect(try NativeAuth.linkToken(" https://windmill.works/auth/verify?token=abc_123 ") == "abc_123")
     #expect(try NativeAuth.linkToken("abc-123") == "abc-123")
     #expect(throws: AppFailure.self) { try NativeAuth.linkToken("https://windmill.works/?email=private") }

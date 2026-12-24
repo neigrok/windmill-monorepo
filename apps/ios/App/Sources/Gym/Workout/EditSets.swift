@@ -43,6 +43,8 @@ import SyncCore
     RoutineEntry(exerciseId: exerciseId, sets: rows.isEmpty ? nil : rows.map(\.target), restSeconds: restSeconds)
   }
 
+  var changed: Bool { typedLoad != nil || !operations(at: 0).isEmpty }
+
   func toggle(_ row: Row) { open = open == row.id ? nil : row.id }
   // A new set copies the last target, and opens.
   func addSet() {
@@ -168,6 +170,7 @@ struct EditSetsSheet: View {
           })
         }
     }.modifier(GymPage()).presentationDetents([.large])
+      .holdsWords(draft.changed, discard: { dismiss() })
       .onChange(of: workout.sets.contains { $0.exerciseId == draft.exerciseId }) { _, logged in
         guard logged else { return }
         workout.message = WorkoutState.loggedNow(name)

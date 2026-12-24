@@ -40,19 +40,21 @@ extension GymRESTClient {
       return data
     } catch {
       if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
-      let failure = coachFailure(error, method: method)
+      let failure = connectionsFailure(error, at: path, method: method)
       telemetry.event("api_request_failed", properties: failure.properties)
-      if failure.reportable { telemetry.failure("gym_rest", kind: failure.properties["failure_kind"] ?? "transport", properties: failure.properties) }
+      if failure.reportable { telemetry.failure("account_connections", kind: failure.properties["failure_kind"] ?? "transport", properties: failure.properties) }
       throw error
     }
   }
 
-  // A Coach request's failure as its event says it, and whether it is unexpected enough to report.
-  nonisolated func coachFailure(_ error: any Error, method: String) -> (properties: [String: String], reportable: Bool) {
+  // A failed read of the account's connections as its event says it, and whether it is unexpected enough to report. The doors
+  // are the account's, though gym's screens read them, so the failure is told as the account's.
+  nonisolated func connectionsFailure(_ error: any Error, at path: String, method: String) -> (properties: [String: String], reportable: Bool) {
     let status = (error as? GymRESTFailure)?.status
     let offline = [.notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed].contains((error as? URLError)?.code)
     let kind = offline ? "offline" : (error as? URLError)?.code == .timedOut ? "timeout" : status != nil ? "http" : error is DecodingError ? "decode" : "transport"
-    var properties = ["operation": "gym_rest", "route": "/gym/v1", "method": method, "failure_kind": kind]
+    let route = path == "/v1/mcp-keys" ? "/v1/mcp-keys" : "/v1/oauth"
+    var properties = ["operation": "account_connections", "route": route, "method": method, "failure_kind": kind]
     if let status { properties["status"] = String(status) }
     return (properties, !offline && !ExpectedStatuses.contains(status))
   }

@@ -130,12 +130,18 @@ nonisolated enum SessionShareState: Equatable, Sendable {
     error is CancellationError || (error as? URLError)?.code == .cancelled
   }
 
+  // What a refusal says of itself. A service that failed or is busy (500 and above) refused nothing, and its words are not
+  // for the person.
+  static func refusal(_ error: any Error) -> String? {
+    if let error = error as? GymRESTFailure, error.status < 500 { return error.message }
+    return (error as? AppFailure)?.message
+  }
+
   static func message(_ error: any Error, revoking: Bool) -> String {
     if GymRESTClient.needsConnection(error) {
       return revoking ? String(localized: "Sharing needs a connection. The link is still live.") : String(localized: "Sharing needs a connection. The link wasn’t made.")
     }
-    if let error = error as? GymRESTFailure { return error.message }
-    if let error = error as? AppFailure { return error.message }
+    if let refusal = refusal(error) { return refusal }
     return revoking ? String(localized: "the log didn’t answer — the link is still live") : String(localized: "the log didn’t answer — the link wasn’t made")
   }
 }
@@ -173,7 +179,7 @@ extension GymModel {
       return share
     } catch {
       if !SessionShareModel.isCancellation(error) {
-        telemetry.event("gym_action", properties: ["screen": "session_share", "outcome": error is AppFailure || error is GymRESTFailure ? "refused" : "failed"])
+        telemetry.event("gym_action", properties: ["screen": "session_share", "outcome": SessionShareModel.refusal(error) == nil ? "failed" : "refused"])
       }
       throw error
     }
@@ -189,7 +195,7 @@ extension GymModel {
       telemetry.event("gym_action", properties: ["screen": "session_share", "outcome": "ok"])
     } catch {
       if !SessionShareModel.isCancellation(error) {
-        telemetry.event("gym_action", properties: ["screen": "session_share", "outcome": error is AppFailure || error is GymRESTFailure ? "refused" : "failed"])
+        telemetry.event("gym_action", properties: ["screen": "session_share", "outcome": SessionShareModel.refusal(error) == nil ? "failed" : "refused"])
       }
       throw error
     }

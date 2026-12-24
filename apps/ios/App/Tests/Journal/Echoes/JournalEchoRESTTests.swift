@@ -74,7 +74,7 @@ nonisolated final class JournalEchoWireProtocol: URLProtocol, @unchecked Sendabl
     let telemetry: TelemetryRecorder
   }
 
-  func fixture(_ reply: JournalEchoWireProtocol.Reply, signedIn: Bool = true, deadline: TimeInterval = 15) async throws -> Fixture {
+  func fixture(_ reply: JournalEchoWireProtocol.Reply, signedIn: Bool = true, deadline: TimeInterval = 30) async throws -> Fixture {
     let server = ModelBackend(), network = SwitchedConnectivity()
     let runtime = try AppRuntime.inMemory(server, server: "https://echoes.invalid", auth: NativeAuth(baseURL: nil, fake: server), connectivity: network)
     if signedIn {
@@ -117,10 +117,10 @@ nonisolated final class JournalEchoWireProtocol: URLProtocol, @unchecked Sendabl
     #expect(request.value(forHTTPHeaderField: "Accept") == "application/json")
     #expect(request.value(forHTTPHeaderField: "Cache-Control") == "no-store")
     #expect(request.value(forHTTPHeaderField: "Cookie") == nil && !request.httpShouldHandleCookies)
-    #expect(request.cachePolicy == .reloadIgnoringLocalAndRemoteCacheData && request.timeoutInterval == 15)
+    #expect(request.cachePolicy == .reloadIgnoringLocalAndRemoteCacheData && request.timeoutInterval == 30)
     let configuration = fixture.rest.session.configuration
     #expect(configuration.urlCache == nil && configuration.httpCookieStorage == nil && !configuration.httpShouldSetCookies)
-    #expect(configuration.timeoutIntervalForRequest == 15 && configuration.timeoutIntervalForResource == 15 && !configuration.waitsForConnectivity)
+    #expect(configuration.timeoutIntervalForRequest == 30 && configuration.timeoutIntervalForResource == 30 && !configuration.waitsForConnectivity)
     #expect(fixture.telemetry.entries.withLock { $0.isEmpty })
   }
 
@@ -198,14 +198,23 @@ nonisolated final class JournalEchoWireProtocol: URLProtocol, @unchecked Sendabl
     #expect(!entries.contains { $0.properties.values.contains { $0.contains("private-marker") } })
   }
 
-  @Test(arguments: [400, 401, 403, 404, 409, 410, 422, 429, 408, 500, 503])
+  // As the service words it while other lists hold its one place.
+  @Test func aBusyServiceIsAMetricAndNoFault() async throws {
+    let fixture = try await fixture(.http(503, #"{"error":"the journal service is busy for now: send the request again shortly","code":"busy"}"#))
+    await #expect(throws: JournalEchoFailure.busy) { try await fixture.rest.list(through: "2026-10-08") }
+    let entries = fixture.telemetry.entries.withLock { $0 }
+    #expect(entries.map(\.name) == ["api_request_failed"])
+    #expect(entries.map(\.properties) == [["operation": "journal_echoes", "route": "/journal/v1", "method": "GET", "failure_kind": "http", "status": "503"]])
+  }
+
+  @Test(arguments: [400, 401, 403, 404, 409, 410, 422, 429, 408, 500])
   func HTTPRefusalsNeverConsumeOrReportTheResponseBody(status: Int) async throws {
     let fixture = try await fixture(.http(status, #"{"error":"private-marker","text":"private journal passage"}"#))
     await #expect(throws: JournalEchoFailure.http(status)) {
       try await fixture.rest.signal(.dismiss, triggerDay: "2026-10-08", matchDay: nil)
     }
     let entries = fixture.telemetry.entries.withLock { $0 }
-    let unexpected = [408, 500, 503].contains(status)
+    let unexpected = [408, 500].contains(status)
     #expect(entries.map(\.name) == (unexpected ? ["api_request_failed", "client_error"] : ["api_request_failed"]))
     #expect(entries.first?.properties == ["operation": "journal_echoes", "route": "/journal/v1", "method": "POST", "failure_kind": "http", "status": String(status)])
     #expect(!entries.contains { $0.properties.values.contains { $0.contains("private") || $0.contains("2026") } })

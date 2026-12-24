@@ -55,6 +55,8 @@ import WindmillPlatform
     await model.adopt(.add, asked: model.pendingAdoptions)
     #expect(model.account == owner.account && model.sheet == nil && !model.editorReadOnly)
     #expect(model.gym.routines.contains { $0.id == localRoutine })
+    await model.resumeBackup()
+    #expect(model.syncStarted)
     try await AppScenario.backedUp(model)
     #expect(model.journal.document.body == "Account page\n\nLocal page")
   }
@@ -179,7 +181,7 @@ import WindmillPlatform
     #expect(captured.sets.map(\.fields) == expected.filter { $0.sessionId == open }.map(\.fields))
     for notice in local.gym.notices { local.gym.dismissNotice(notice.id) }
     local.gym.stop()
-    let reopened = try AppModel(runtime: local.runtime, preferences: local.preferences)
+    let reopened = try AppModel(runtime: #require(local.runtime), preferences: local.preferences)
     #expect(reopened.gym.adoptionWorkouts == [captured])
     connectivity.set(online: false)
     for _ in 0..<100 where reopened.runtime!.gymEngine.status.online { try await Task.sleep(for: .milliseconds(5)) }
@@ -239,7 +241,7 @@ import WindmillPlatform
   @Test func partialAnswerSurvivesModelRelaunchWithoutAskingJournalAgain() async throws {
     let (_, owner, model, localRoutine) = try await twoRooms()
     try model.saveAdoptionAnswers(["journal": .add], session: try #require(model.signInSession))
-    let restored = try AppModel(runtime: model.runtime, preferences: model.preferences)
+    let restored = try AppModel(runtime: #require(model.runtime), preferences: model.preferences)
     await restored.start()
     defer {
       restored.timerTask?.cancel(); restored.observationTask?.cancel(); restored.gym.stop()
@@ -346,8 +348,8 @@ import WindmillPlatform
   }
 
   // What is typed to Coach about no one roadmap is kept under one key, so the account's draft and the one typed signed out
-  // meet in it: the question counts the second, and Add keeps the words of both.
-  @Test func whatWasTypedToCoachSignedOutGoesOnUnderTheAccountsWordsOnAdd() async throws {
+  // meet in it. With no roadmap made signed out nothing is asked, as on the web, and the words of both are kept.
+  @Test func whatWasTypedToCoachSignedOutGoesOnUnderTheAccountsWords() async throws {
     let server = ModelBackend(), model = try LineageFlowTests().fixture(server), runner = try #require(model.runtime).roadmapRunner
     func type(_ words: String) throws {
       let kept = try runner.runAct(KeepChatDraft(ChatDraft(step: nil, text: words, picture: nil), in: nil, photo: nil))
@@ -367,8 +369,7 @@ import WindmillPlatform
 
     try type("Which knots first?")
     try await model.signIn(server.identity(email: "two-drafts@example.com"))
-    #expect(model.adoptionAlertMessage == "This phone has 1 unsaved change from before you signed in. Your account already has roadmaps. Add it, or discard it from this phone.")
-    await model.adopt(.add, asked: model.pendingAdoptions)
+    #expect(model.account != nil && model.sheet == nil)
     #expect(try typed() == "Which boat first?\n\nWhich knots first?")
   }
 
@@ -763,10 +764,10 @@ import WindmillPlatform
     await model.runtime?.replicas.start()
     for _ in 0..<200 where model.identityStatus != "Backed up" { try await Task.sleep(for: .milliseconds(20)) }
     #expect(model.identityStatus == "Backed up" && !model.syncingPaused)
-    let relaunched = try AppModel(runtime: model.runtime, preferences: model.preferences)
+    let relaunched = try AppModel(runtime: #require(model.runtime), preferences: model.preferences)
     #expect(relaunched.identityTitle == "Sam" && relaunched.accountEmail == "named@example.com")
     model.preferences.removeObject(forKey: "accountName:\(try #require(model.account))")
-    let unnamed = try AppModel(runtime: model.runtime, preferences: model.preferences)
+    let unnamed = try AppModel(runtime: #require(model.runtime), preferences: model.preferences)
     #expect(unnamed.identityTitle == "named@example.com")
     server.state.withLock { $0.sessions[identity.token.value] = nil }
     model.journal.type("Waiting on the sign-in"); model.journal.save(); model.journal.done()
@@ -776,8 +777,9 @@ import WindmillPlatform
   }
 
   // Signed out, You says in one line what this phone keeps, one count for each room that holds something; a phone that
-  // holds nothing is only not signed in.
-  @Test func signedOutYouSaysInOneLineWhatThisPhoneKeeps() throws {
+  // holds nothing is only not signed in. The Roadmap room follows its list from launch, unopened; the test bundle's copy of
+  // the engine notifies no observer in the app's, so its reads are asked for.
+  @Test func signedOutYouSaysInOneLineWhatThisPhoneKeeps() async throws {
     let model = try LineageFlowTests().fixture(ModelBackend())
     let identity = { [model.identityTitle, model.identityStatus] }
     #expect(identity() == ["Not signed in", nil])
@@ -785,8 +787,14 @@ import WindmillPlatform
     #expect(identity() == ["Only on this phone", "1 routine"])
     model.journal.type("A page"); model.journal.save(); model.journal.done(); model.refresh()
     #expect(identity() == ["Only on this phone", "1 page, 1 routine"])
+
+    let room = try #require(model.roadmap)
+    room.start()
     _ = try RoadmapFixture.plantLearnToSail(try #require(model.runtime).roadmapRunner)
-    #expect(model.roadmap?.roadmaps.isEmpty == true, "The Roadmap room has not been opened in this launch")
+    for _ in 0..<200 where room.rootCount == 0 {
+      try await Task.sleep(for: .milliseconds(10))
+      room.observe()
+    }
     #expect(identity() == ["Only on this phone", "1 page, 1 routine, 1 roadmap"])
   }
 
@@ -875,7 +883,7 @@ import WindmillPlatform
     model.updateAlertPresented()
     model.getUpdate(); model.updateOpened(true); model.noticeUpdateRequired()
     #expect(!model.updateAlert && !model.updateOpenFailed)
-    let relaunched = try AppModel(runtime: model.runtime, preferences: model.preferences, telemetry: recorder)
+    let relaunched = try AppModel(runtime: #require(model.runtime), preferences: model.preferences, telemetry: recorder)
     relaunched.noticeUpdateRequired()
     #expect(relaunched.updateAlert)
     relaunched.updateAlertPresented()
@@ -1056,6 +1064,159 @@ import WindmillPlatform
     #expect(telemetry.entries.withLock { $0.filter { $0.name == "roadmap_link_opened" }.map(\.properties) } == [
       ["address": "share", "target": "roadmap", "outcome": "overtaken"],
     ])
+  }
+
+  // A door outside the app never closes a changed form unasked: each form in front is asked once for each door, the one under
+  // it once that one has gone, and the door opens when none holds words. A question rises only from the form in front, so an
+  // unchanged one over changed words is asked to go first. A door that leaves the forms standing asks nothing: Routines from
+  // the gym, and the workout already in front.
+  @Test func aDoorAsksEachChangedFormOnceAndOpensWhenNoneHoldsWords() async throws {
+    let model = try LineageFlowTests().fixture(ModelBackend())
+    defer { model.gym.stop() }
+    let bigDay = try routine(model, name: "Big day")
+    model.switchRoom(.gym)
+    var asked: [String] = []
+    func hold(_ form: String, changed: Bool = true) {
+      model.gym.forms.stand(OpenForm(id: form, holdsWords: changed) { asked.append(form) })
+    }
+    func settle() async { for _ in 0..<100 { await Task.yield() } }
+
+    hold("routine"); hold("movement", changed: false)
+    model.open(.quickAction(.write))
+    await settle()
+    #expect(asked == ["movement"] && model.selectedRoom == .gym)
+
+    model.gym.forms.close("movement")
+    await settle()
+    #expect(asked == ["movement", "routine"] && model.selectedRoom == .gym)
+
+    model.open(.routines)
+    #expect(asked == ["movement", "routine"] && model.routinesRequested && model.pendingDoor == nil)
+
+    model.open(.quickAction(.start(bigDay, name: "Big day")))
+    await settle()
+    #expect(asked == ["movement", "routine", "routine"] && model.gym.openSession == nil)
+
+    model.gym.forms.close("routine")
+    await settle()
+    #expect(model.gym.openSession?.routineId == bigDay && model.pendingDoor == nil)
+
+    hold("set")
+    model.open(try #require(URL(string: "windmill://workout")))
+    #expect(asked == ["movement", "routine", "routine"] && model.pendingDoor == nil && model.selectedRoom == .gym)
+
+    model.open(.quickAction(.write))
+    #expect(asked == ["movement", "routine", "routine", "set"] && model.selectedRoom == .gym)
+    hold("set", changed: false)
+    await settle()
+    #expect(asked == ["movement", "routine", "routine", "set"] && model.selectedRoom == .journal)
+  }
+
+  // New Roadmap holding a name asks before a door closes it, as a guide does, and Keep Editing leaves the door waiting; with
+  // nothing typed the sheet is no form a door waits on.
+  @Test func aDoorAsksANewRoadmapThatHoldsAName() async throws {
+    let model = try LineageFlowTests().fixture(ModelBackend())
+    defer { model.gym.stop() }
+    let room = try #require(model.roadmap)
+    let links = try #require(room.links)
+    func settle() async { for _ in 0..<100 { await Task.yield() } }
+
+    model.switchRoom(.roadmap)
+    let blank = NewRoadmapDraft(in: room)
+    room.newRoadmap = blank
+    model.open(.quickAction(.write))
+    #expect(model.selectedRoom == .journal && !blank.asksDiscard)
+
+    model.switchRoom(.roadmap)
+    let named = NewRoadmapDraft(in: room)
+    named.name = "Big plan"
+    room.newRoadmap = named
+    let link = try #require(URL(string: "http://127.0.0.1:1/t/t_00000000000000aa"))
+    model.open(link)
+    #expect(named.asksDiscard && model.pendingDoor == .roadmapLink(link))
+
+    named.asksDiscard = false
+    await settle()
+    #expect(!named.asksDiscard && room.newRoadmap === named && model.pendingDoor == .roadmapLink(link))
+
+    named.discard()
+    for _ in 0..<300 where model.pendingDoor != nil || links.pending != nil {
+      try await Task.sleep(for: .milliseconds(10))
+      room.observe()
+    }
+    #expect(room.newRoadmap == nil && model.pendingDoor == nil && links.cover?.address == RoadmapAddress(tree: "t_00000000000000aa", step: nil))
+  }
+
+  // A workout trained signed out is asked about as the workout it is, never also as a change, and one deleted since an earlier
+  // sign-in saved it is not asked about (engine.md §7.10). Added, it waits on the phone until the account takes it: one piece
+  // of work beside the changes no service confirmed, in the sign-out's question and in the deletion's. Keep keeps it, and the
+  // account's next sign-in here sends it.
+  @Test func aWorkoutSavedForASignInIsCountedOnceAndWaitsForTheAccount() async throws {
+    let server = ModelBackend(), remote = try LineageFlowTests().fixture(server)
+    let identity = server.identity(email: "saved-workouts@example.com")
+    defer { remote.gym.stop() }
+    try await remote.signIn(identity)
+    _ = try routine(remote, name: "Account routine")
+    let account = try #require(remote.runtime)
+    await account.replicas.start()
+    for _ in 0..<500 where account.unsentChanges > 0 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(account.unsentChanges == 0)
+
+    let connectivity = SwitchedConnectivity()
+    let phone = try LineageFlowTests().fixture(server, seed: 21, connectivity: connectivity)
+    defer { phone.gym.stop() }
+    let now = try phone.gym.runner.moment().now.ms
+    let deleted = ID<Session>("deleted-workout-01"), kept = ID<Session>("kept-workout-01")
+    for (id, start) in [(deleted, now - 40_000), (kept, now - 20_000)] {
+      _ = try phone.gym.runner.run(StartSession(id: id, startedAt: Instant(ms: start)))
+      _ = try phone.gym.runner.run(AppendSet(TrainingSet(id: phone.gym.runner.mint(TrainingSet.self), sessionId: id, exerciseId: ID("bench-press"),
+                                                         weightKg: 60, reps: 8, note: "", completedAt: Instant(ms: start + 1_000))))
+      _ = try phone.gym.runner.run(FinishSession(id: id, finishedAt: Instant(ms: start + 3_000)))
+    }
+
+    try await phone.signIn(server.identity(email: identity.email))
+    #expect(phone.adoptionQuestion.phrase == "2 workouts")
+
+    await phone.cancelSignIn()
+    #expect(try phone.gym.runner.run(DiscardSession(deleted)).refusal == nil)
+    try await phone.signIn(server.identity(email: identity.email))
+    #expect(phone.adoptionQuestion.phrase == "1 workout")
+
+    connectivity.set(online: false)
+    await phone.adopt(.add, asked: phone.pendingAdoptions)
+    phone.refresh()
+    let runtime = try #require(phone.runtime)
+    #expect(phone.account == identity.account && phone.gym.adoptionWorkouts.map(\.session.id) == [kept])
+    #expect(phone.unsentChanges == runtime.unsentChanges + 1)
+
+    await phone.beginSignOut()
+    #expect(phone.signOutSession?.pending == 1)
+    await phone.finishSignOut(.keep)
+    #expect(phone.account == nil && phone.gym.sessions.isEmpty)
+
+    connectivity.set(online: true)
+    try await phone.signIn(server.identity(email: identity.email))
+    await runtime.replicas.start()
+    try await workoutSettled(phone, kept)
+    #expect(await WorkoutStateTests.until { phone.refresh(); return phone.gym.adoptionWorkouts.isEmpty })
+    #expect(phone.gym.sessions.map(\.id) == [kept])
+  }
+
+  // What was typed to gym's Coach and not sent stands in the account's file on the phone: the sign-out's question counts it,
+  // Keep leaves it to the account's next sign-in here, and Discard deletes it.
+  @Test(arguments: [SignOutChoice.keep, .discard])
+  func wordsNotSentToGymsCoachAreCountedAtSignOutAndKeptOrDiscarded(choice: SignOutChoice) async throws {
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server), owner = server.identity(email: "coach-words@example.com")
+    let drafts = CoachDraftStore()
+    defer { try? drafts.delete(owner.account) }
+    try await model.signIn(owner)
+    try drafts.write(CoachSaved(text: "How big a squat today?"), account: owner.account)
+
+    await model.beginSignOut()
+    #expect(model.signOutChanges == 1)
+    await model.finishSignOut(choice)
+    #expect(model.account == nil)
+    #expect(try drafts.archive(owner.account).unsent == (choice == .keep ? 1 : 0))
   }
 
   @Test func signOutKeepPreservesBothRoomsForTheirAccountOnly() async throws {

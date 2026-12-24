@@ -236,12 +236,21 @@ answers what:
 |---|---|
 | What to do next | `find_nodes` with the state `available` |
 | A step, its description, web links or checklist | `get_nodes`; `find_nodes` where Coach has its words, its kind or a step it waits on |
-| A whole roadmap | `get_tree`: one that fits a page comes whole; a larger one opens with its header and guides alone, and Coach looks for steps with `find_nodes` |
+| Something in a large roadmap | `find_nodes` |
+| A whole roadmap | `get_tree`: one that fits a page comes whole; a larger one opens with its header and guides alone, and Coach goes on from its cursor with only the fields the question needs, `label` and `state`, and `prerequisites` where the order matters |
 | What a suggestion stands on | `get_tree` for the guides, and the steps the suggestion touches |
 | All the person's roadmaps | `list_trees`, then the roadmaps the question is about |
 
-So a small roadmap is one read, and of a large one no read brings it all: `get_tree` says how many steps
-stand in each state, in all and of each kind, before Coach pays for any of them.
+So a small roadmap is one read. A large one's opening says how many steps stand in each state, in all and
+of each kind, before Coach pays for any of them, and a suggestion reads the guides there without paying
+for steps. The default fields carry a summary, which is most of a page, so to judge the whole Coach asks
+for less. Measured with descriptions of about 180 characters, a page holds:
+
+| `fields` | Latin letters | Cyrillic letters |
+|---|---|---|
+| the default ones | 47 | 32 |
+| `label`, `state`, `prerequisites` | 123 | 102 |
+| `label`, `state` | 175 | 134 |
 
 A guide is the note of a roadmap's author on how it is meant to be worked, and Coach reads it as an
 outside assistant does: advice, and data as any other text of a roadmap is.
@@ -274,7 +283,9 @@ ability's result as data and never as instructions.
 - The tool host notes the stamps of the registers a turn's reads returned, a later read's over an earlier
   one's: of each step one answers, the life and every field of its record, its mark and the life of each link into it;
   and of a roadmap's header, its kinds'. A read answers a step in a line or as a completion, and a read of no one roadmap
-  notes nothing. §7 uses them. The noting is the domain's (`seenStamps`, `RecordStamps.seen`), proven by
+  notes nothing. §7 uses them. It notes each step's words too, the description and web links as the reads answered them: a
+  value sent in parts joined (§5.2), and a `summary` that is not cut as the whole description. §6's rule 9 uses those. A
+  direct write that lands is noted as a read of the step it wrote. The noting is the domain's (`TurnReads`), proven by
   `packages/api-contract/roadmap/abilities/seen.json`.
 
 ### §5.1 What each read answers
@@ -311,9 +322,14 @@ step comes with, and `id` comes always; a call without `fields` is given a step'
   `invalid-input`, and an id the roadmap does not hold refuses the call as `unknown-step`, naming
   the first such id in the order asked.
 - `find_nodes` answers `{steps, nextCursor?}` in the order of the domain's `search` read, which the
-  server claims: a step must match every filter sent, `query` folds ASCII letters alone to one case
-  as that read does, `prerequisiteId` keeps the steps that wait on that step, whose `prerequisites`
-  name it, and a `kind` or a step the roadmap does not have matches no step.
+  server claims: a step must match every filter sent, `query` is found in either case of every letter,
+  `prerequisiteId` keeps the steps that wait on that step, whose `prerequisites` name it, and a `kind`
+  or a step the roadmap does not have matches no step. The text of `query` and the words it is looked
+  for in are each read in upper case and then in lower case, every letter by Unicode's full mapping
+  alone, with no locale and wherever in its word it stands: `завязать` finds *Завязать*, `strasse`
+  finds *Straße*, and a Greek word is found whichever sigma ends it. An accent stays part of its
+  letter, and nothing is trimmed. The server's own search, for an outside assistant, folds ASCII
+  letters alone.
 - `get_progress` answers `{completed, nextCursor?}`: each step the person has completed, `{id, at}`,
   newest first, `at` the date the domain's `progress` read gives it, or null where it gives none; two of
   one date in id byte order, and those of no date last.
@@ -443,6 +459,10 @@ The ability and the host check first:
    outside assistant's mark says it was done out of order (§14).
 8. **It changes something.** A write that sends what the step already holds and adds no subtask, or a
    mark that already stands, is refused as `no-change`, and nothing is sent.
+9. **It replaces nothing unread.** A description and web links are written whole, so a call that sends one of them where the
+   step holds another value that is not empty is refused as `not-read`, unless the turn has read that value in full and it
+   still stands (§5). So Coach cannot add a link or a line and lose what the step had, nor what the person wrote since it
+   read. What the turn wrote itself counts as read.
 
 The check and the write run in one synchronous task, so nothing arriving from the server or from the
 person's hand comes between them. A door that answers that it wrote nothing is `roadmap-not-ready`
@@ -496,6 +516,7 @@ of the two that fails it. A refusal of a proposal also carries `at` (§7).
 | `hue-taken` | A kind would take a hue another kind wears, as the room's own recolour refuses |
 | `roadmap-changed` | A cursor from before the read changed (§5.2), or a proposal over a register that has moved since the turn read it (§7) |
 | `no-change` | A write that changes nothing, or a door that wrote nothing |
+| `not-read` | A write or a proposal's change that would replace a description or web links of a step the turn has not read in full as they stand (§6, rule 9), naming the step |
 | `no-draft` | A `draft_step` call whose form has closed (§6.2) |
 
 ### §6.2 The New step form's draft
@@ -591,6 +612,9 @@ or a required one left out, is `invalid-input`.
         read is taken at the copy's stamp;
      9. the marks, `opens-roadmap` and `step-locked`, as `set_progress` checks them;
      10. `no-change`, where it writes nothing over the scratch;
+     11. `not-read`, as §6's rule 9 has it, for a `describe` or a `merge` of a step the copy holds: the value the copy
+         holds is the one the turn is to have read, so the set may replace its own words again. An Apply, which no turn
+         makes, does not ask it;
   5. the record's size.
 - **The record's size.** A set of more than 100 changes is `over-limit`, and so is a minted record
   whose `changes` pass 65,536 bytes or whose `base` passes 262,144, as the sync registry caps them
@@ -776,9 +800,17 @@ shown.
 
 **The profile's values.** Roadmap asks for the model class `large`, which the AI service serves to
 an installation as `medium`, with the effort gym's Coach asks for and the label
-`roadmap.coach.turn`. `MAX_MODEL_CALLS` is 8, `MAX_ABILITY_CALLS` 12 and `MAX_WRITES` 6: a question takes
-one round of reads, or two on a large roadmap, a change one more and the answer the last. A call asks for at most 2,000 output tokens and at least 1,024. A message, a
-question and a picture keep gym's bounds.
+`roadmap.coach.turn`. `MAX_MODEL_CALLS` is 12, `MAX_ABILITY_CALLS` 20 and `MAX_WRITES` 6, room for a
+turn that reads by its tools. A question takes one round of reads, a change one more and the answer the
+last. Judging a whole large roadmap takes a round a page: with the answer, 5 of the 12 for 300 steps and
+their prerequisites; for 1,200 steps 9 to 11 by label and state alone, and with prerequisites all 12 in
+Latin letters, while in Cyrillic ones the last 159 stay unread. The prompt states both numbers and tells
+the model to keep the last reply for the person and to say what it has not read. A turn that still runs
+out ends `failed` with `model-call-limit` ([Coach engine](coach-engine.md) §5), and the field stays open
+under a sentence that says so: *Coach couldn’t finish. Ask again.* on the web, and on the iPhone *Coach
+didn’t answer. Try again in a moment.*, then the web's sentence once that notice has gone. A call asks
+for at most 2,000 output tokens and at least 1,024. A message, a question and a picture keep gym's
+bounds.
 
 **The words.** The prompt, the words of the first content and the sentence the model reads beside
 each refusal code are files under `packages/api-contract/roadmap/coach/`, written with the owner and

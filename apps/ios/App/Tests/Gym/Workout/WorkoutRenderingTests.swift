@@ -230,7 +230,7 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
       let failedIdentity = fault.base.identity(email: "failed-push-capture@example.com")
       let failedAdmission = try await failedRuntime.replicas.signIn(account: failedIdentity.account, token: failedIdentity.token)
       XCTAssertTrue(failedAdmission.isComplete)
-      let failed = GymModel(runner: failedRuntime.runner, aiServices: .answered(on: []), runtime: failedRuntime); models.append(failed)
+      let failed = GymModel(runner: failedRuntime.gymRunner, aiServices: .answered(on: []), runtime: failedRuntime); models.append(failed)
       XCTAssertNotNil(failed.startWorkout(following: ID("back-squat")))
       failed.workout.logSet()
       fault.failure.withLock { $0 = 503 }

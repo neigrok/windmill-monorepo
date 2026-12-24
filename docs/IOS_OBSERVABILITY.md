@@ -55,7 +55,8 @@ in any replica) opens anyway and reports `storage_read` as decode with `reads_fa
 `200` naming another registry or none (engine §2.4 One registry a product), reports `sync_registry` with failure_kind
 registry-missing or registry-mismatch and, for a mismatch, `served`, the registry the server named (a registry's name
 alone, at most 64 characters, as the web bounds it), once as the stop begins, however many hellos keep it, until one that
-names the registry clears it; the status shows the stop meanwhile. The phone keeps one store a product, and every event and
+names the registry clears it; the status shows the stop meanwhile. A product that has not ended within 5 seconds what cannot
+outlive its seat fails the account change, and reports `sync_seat_change` with failure_kind overrun. The phone keeps one store a product, and every event and
 failure of a store, from its engine, transport and storage alike, carries `product`: roadmap, gym or journal. The one
 session's Keychain reads and writes belong to no product and carry none. An updated phone deletes the store an earlier build
 kept for every product, unread; a deletion that fails reports `storage_delete` as storage, and the next launch tries again. A
@@ -106,7 +107,7 @@ sink cannot delay commits/subscriptions or enter adaptive writer timing.
 HTTP owns transport reports; the engine's deadline uses the same invocation
 diagnostics to avoid a second report and retains the failure kind in pull/push outcome metrics.
 
-HTTP failures carry method, coarse route family (`/v1/ai`, `/v1/allowance`, `/v1/auth`, `/v1/calls`, `/v1/events`, `/gym/v1`, `/journal/v1`, `/v1/me`, `/v1/subscription`, `/v1/sync`, whichever product's, or `/v1/trees`), a static
+HTTP failures carry method, coarse route family (`/v1/ai`, `/v1/allowance`, `/v1/auth`, `/v1/calls`, `/v1/events`, `/gym/v1`, `/journal/v1`, `/v1/mcp-keys`, `/v1/me`, `/v1/oauth`, `/v1/subscription`, `/v1/sync`, whichever product's, or `/v1/trees`), a static
 operation, `failure_kind`, optional numeric status label and `duration_ms`. Duration uses a monotonic
 clock through response consumption and decoding. Sync outcomes also cover application of the reply
 to the local store. Expected statuses 400, 401, 403, 404, 409, 410, 422, 426 and 429 are product/API metrics,
@@ -117,7 +118,8 @@ has no pass door, so a gym Coach send meets a 404 at `POST /v1/ai/passes`: the t
 `gym_ask_outcome` carries `absent`, and the room states the unavailable stance with no composer and no retry. Gym
 Coach's rounds report through the Coach engine's ports (Coach engine libraries, below).
 Gym's REST doors and the AI installation door also take a 503 carrying an allowance refusal code
-(`AiAllowance.refusalCodes`) as an expected refusal; any other 503 there remains reportable. Requests through the AI
+(`AiAllowance.refusalCodes`) as an expected refusal, and Gym's take one carrying `busy`, the gym service's own for a moment
+it cannot serve; any other 503 there remains reportable. Requests through the AI
 client keep its rules instead (`AiDiagnostics`, below): a timeout is a lost connection, a metric, and an answer the
 client cannot read is filed; the Plan screen's allowance read also files an outage of either door (its row below says
 exactly what it tells). The typed allowance state retains partial creation receipts and the editable draft without
@@ -193,7 +195,7 @@ rules refuse, records `journal_save_refused` with its reason alone.
 | Roadmap room, New Roadmap's plan and its leaving | `roadmap_board_create` | step: read (a plan read back, with door: import or file), clear (*Clear* back to *Start from*, with the plan's door), unread (door: file, a chosen file the phone could not open, or with reason: too_large one past the 2,000,000 bytes it reads, or an importer that handed back none, each said in the footer, a file by its name, which no event carries), cancel (the sheet's *Cancel*, or the sheet sent away, with door: blank, or the door of the plan read back). The web's event and its words for a start; the web's own page tells no read, clear or unread |
 | Roadmap Board, Paste Steps | `roadmap_board_create` | door: paste; step: open (the read-back raised over the open roadmap, from the held + or from Roadmap Details, with view: board or graph), saved (*Add* wrote the steps, with view and count: 0, 1, 2-5, 6-20, 21+, the steps as a bucket), refused (*Add* the domain refused, with refusal: its kind, the read-back staying open and saying why), cancel (the read-back closed with nothing written), unread (nothing read back, with reason: empty for a clipboard that holds no text or a text that lands no step, denied for a paste the person did not allow), settings (*Settings* beside the foot's line of a paste not allowed). The web's event and its door for a paste; unread and settings are the iPhone's own. No text of the paste is sent |
 | Roadmap New Step | `roadmap_board_create` | step: open (New Step opened, with door: foot for the + at the room's foot, empty for *New Step* on a roadmap with no step, find for *New Step “…”* where Find matched nothing, and menu and page for *Add Next Step* in a Board row's long-press menu and in a step page's … menu, and view: board, or graph for the + under the Graph; a roadmap at the registry's cap opens nothing, says so on the control tapped and emits `roadmap_write_refused` instead), resume (it opened on words the phone kept, with its door), saved (*Create* wrote the step with what it requires and opens, with column: upNext or locked, the group it landed in), cancel (closed with no description typed, with its door) and discard (*Discard Step* answered, with its door). A sheet put away with its words kept, by a followed link or another account, emits none of these. The web's event and its steps; foot, menu and page are the iPhone's doors, and resume its own, and a step's doors are never blank, which names a roadmap's start |
-| Roadmap step page, editing in place | `roadmap_step_edit` | step: start (a field of the page took the keyboard), resume (the page opened on words the phone kept), cancel (the cross, or Back, let go of what was typed without a question), discard (*Discard Changes* answered); door: page, or menu for a step's Details raised from a Board row. The web's event of its editor, without its field, with resume the iPhone's own |
+| Roadmap step page, editing in place | `roadmap_step_edit` | step: start (a field of the page took the keyboard), resume (the page opened on words the phone kept, or took them once a read that had failed answered), cancel (the cross, or Back, let go of what was typed without a question), discard (*Discard Changes* answered); door: page, or menu for a step's Details raised from a Board row. The web's event of its editor, without its field, with resume the iPhone's own |
 | Roadmap step's Details | `roadmap_step_edit` | step: open (*Edit Details* in the page's … menu, door: page, or *Edit* in a Board row's long-press menu, door: menu, raised them) and close (their check, or sent away) |
 | Roadmap step, an edit saved | `roadmap_board_edit` | step: saved; name, description, kind, prerequisites, opens and links: true or false, whether that part of the step changed (prerequisites for what it requires, links for the links it shares). Emitted once each write is on the phone: the check's one gesture, or a pick in Details, which is written at once. The web's event, with opens and links added |
 | Roadmap room, deleting a roadmap | `roadmap_deletion` | step: ask (the question opened, with door: details for the last row of Roadmap Details and list for a row's swipe in All Roadmaps), confirm (answered *Delete Roadmap*), cancel (closed unanswered), delete (the delete is written and final, with the door and openers, read as the answer is given: some where a step of another roadmap opens it or a roadmap under it, none otherwise, unknown while the phone has yet to read a roadmap of the person's, when the question states no count). The web's event tells held and undo alone, and its openers label on `roadmap_sheet` (step: delete, door: switcher), so a dashboard joins its held with this one's delete |
@@ -278,12 +280,16 @@ rules refuse, records `journal_save_refused` with its reason alone.
 | Subscriptions, restore | `subscription_restore_started`, `subscription_restore_completed` | store: app_store; `subscription_restore_completed` carries outcome: ok, pending (its claim is waiting on the service or being tried again), empty (the App Store holds no Windmill One for this Apple Account), not_entitled (the service took the App Store's purchase, and it turns on no Windmill One for the account), refused, cancelled or failed (the App Store could not be reached, also a Sentry Issue under `subscription.storekit`) |
 
 Echoes reads and feedback stay REST and report failures under the static operation `journal_echoes`
-and coarse route `/journal/v1`. Expected HTTP refusals and offline/DNS/connect failures emit only
+and coarse route `/journal/v1`. Expected HTTP refusals, a busy service (`503`) and offline/DNS/connect failures emit only
 `api_request_failed`; cancellation is quiet. Timeouts, TLS, unexpected HTTP responses and decoding
 failures also reach Sentry. Offline, Echoes adds no cached echo, placeholder, spinner or error to the
 journal and never blocks writing. Product events contain no journal text, excerpts, connection
 reasons, dates, similarity scores, echo/page identifiers or counts. Echoes REST bodies and dynamic
 routes never enter telemetry. Echo events carry only common app metadata, and `journal_echo_ink` its action.
+
+The account's connections, which You and gym's Coach list (`GET /v1/oauth/grants`, `GET /v1/mcp-keys`), report failures
+under the static operation `account_connections` and the coarse route `/v1/oauth` or `/v1/mcp-keys`; an answer the phone
+cannot read reports as decode. No client, key name or scope is sent.
 
 The account's answers about AI services (`GET /v1/me/ai-services`, `PUT /v1/me/ai-services/{feature}`) report failures
 under the static operations `ai_services_read` and `ai_services_write` and the coarse route `/v1/me`. Offline, a session the
@@ -822,13 +828,13 @@ was asked to end where its withdrawal was; an end or a withdrawal the record ref
 cleared, and where the record refuses that too the mark lets go of the turn), a failure of the App's own wiring around a
 turn (a seat it cannot read, its records written or withdrawn before the engine runs, or a profile that cannot be built)
 reports `roadmap-coach-turn` (kind storage or unexpected; the profile with cause profile), a direct write whose journal could not be let go reports `roadmap_write` with write coachWrite, and
-History's delete that throws reports it with write coachDelete, and words typed to Coach that the phone could not keep, read or let go with write coachDraft. A proposal's decisions report
+History's delete that throws reports it with write coachDelete, and words typed to Coach that the phone could not keep or let go with write coachDraft. A proposal's decisions report
 `roadmap-coach-apply` (kind storage or unexpected) where the review's opening, Apply, its settling or Reject
 throws, and where Coach settles a row found applying as it starts; a refused Apply is an event, never an Issue. A photo
 the library, a file or the camera fails to hand over reports `roadmap-coach-photo` (kind unexpected); a view of Coach's
-records that fails, and a read for the conversation, History, a card, the review or a photo kept on the phone that throws, report
-`roadmap-coach-read` (kind storage or unexpected) once for each kind while the app lives; and the sweep of photo rows as
-Coach starts reports `roadmap-coach-turn` where it throws.
+records that fails, and a read for the conversation, History, a card, the review, or what was typed in a chat or a photo kept on
+the phone that throws, report `roadmap-coach-read` (kind storage or unexpected) once for each kind while the app lives; and
+the sweep of photo rows as Coach starts reports `roadmap-coach-turn` where it throws.
 A photo stays on the phone in its picture row and leaves it only as the model copy the AI service holds for the turn; a
 file that is no photo is a notice in the composer, never an Issue. History's delete asks once and is final, and tells no event: Roadmap Coach §13 names
 none. Journal Talk's check and its driver route `AiDiagnostics` through `TalkTelemetry` (`App/Sources/Journal/Talk/TalkAccess.swift`)

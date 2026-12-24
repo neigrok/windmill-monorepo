@@ -238,6 +238,19 @@ def check_projection(item, node, checklist, where):
     if 'label' in item and item['label'] != node['label']: refuse(where, f'`{item["id"]}`\'s label, which is not the step\'s')
     if 'summary' in item and item['summary'] != (node['description'][:160] + '…' if len(node['description']) > 160 else node['description']): refuse(where, f'`{item["id"]}`\'s summary, which is not its description cut after 160 characters')
 
+# A text as `find_nodes` reads it (§5.1): in upper case and then in lower case, each letter by its own mapping alone.
+def folded(text):
+    return ''.join(letter.lower() for letter in text.upper())
+
+# What `find_nodes` answers of a text (§5.1): each step found holds it in its id, label or description, in either case of
+# every letter, and where the text is all the call asks, and the answer whole, it leaves out no step that does.
+def check_found(page, tree, input, where):
+    if 'query' not in input: return
+    holding = {node['id'] for node in tree['nodes'] if node['present'] and any(folded(input['query']) in folded(node[field]) for field in ('id', 'label', 'description'))}
+    found = {step['id'] for step in page['steps']}
+    if found - holding: refuse(where, f'a step `{min(found - holding)}` that does not hold the text')
+    if holding - found and not set(input) - {'treeId', 'query', 'fields'} and 'nextCursor' not in page: refuse(where, f'no step `{min(holding - found)}`, which holds the text')
+
 # The room's actions, and the inputs the domain corpus gives each: the keys every case holds, and every key one holds.
 class Actions:
     def __init__(self, directory):
@@ -443,6 +456,7 @@ class Contract:
             if item['id'] not in nodes or not nodes[item['id']]['present']: refuse(where, f'a step `{item["id"]}` the roadmap does not hold')
             check_projection(item, nodes[item['id']], checklist_of(case['given'], tree['id'], item['id']), where)
         if ability['name'] == 'get_tree': self.check_opening(expect['result'], tree, case['call']['input'], where)
+        if ability['name'] == 'find_nodes': check_found(expect['result'], tree, case['call']['input'], where)
         if ability['name'] == 'get_progress': self.check_completions(expect['result']['completed'], where)
 
     # What opens get_tree's answer (§5.1): on the first page the roadmap's header, its steps counted by state and again for
@@ -486,7 +500,7 @@ class Contract:
 
     def check_given(self, case, where):
         drafts = self.ability(case['call']['name'])['agent'] == 'drafts' if isinstance(case.get('call'), dict) and case['call'].get('name') in [ability['name'] for ability in self.catalog['abilities']] else False
-        members(case['given'], {'trees', 'draft'} if drafts else {'trees'}, f'{where} · given', {'held', 'ids', 'subtasks', 'stamps', 'seen', 'proposed'})
+        members(case['given'], {'trees', 'draft'} if drafts else {'trees'}, f'{where} · given', {'held', 'ids', 'subtasks', 'stamps', 'seen', 'words', 'proposed'})
         if drafts and case['given']['draft'] is not None: self.check_draft_shape(case['given']['draft'], f'{where} · given.draft')
         proposed = case['given'].get('proposed', [])
         if not isinstance(proposed, list) or not all(isinstance(tree, str) for tree in proposed): refuse(where, '`proposed` that is not a list of roadmaps')
@@ -503,6 +517,7 @@ class Contract:
             members(tree, TREE, f'{where} · a given tree')
             for key, (required, optional) in [('nodes', NODE), ('edges', EDGE), ('kinds', KIND), ('marks', MARK), ('pointers', POINTER)]:
                 for item in tree[key]: members(item, required, f'{where} · {tree["id"]}.{key}', optional)
+        self.check_words(case['given'].get('words', []), trees, f'{where} · words')
         ids = [tree['id'] for tree in trees]
         if len(set(ids)) != len(ids): refuse(where, 'a roadmap given twice')
         if case['about'] is not None and case['about'] not in ids: refuse(where, f'`about` names `{case["about"]}`, a roadmap not given')
@@ -517,6 +532,26 @@ class Contract:
             if not any(node['id'] == item['step'] for node in trees[ids.index(item['tree'])]['nodes']): refuse(where, f'a subtask of `{item["step"]}`, a step its roadmap does not hold')
         minted = case['given'].get('ids', [])
         if not isinstance(minted, list) or not all(isinstance(id, str) and id for id in minted) or len(set(minted)) != len(minted): refuse(where, '`ids` that are not distinct ids')
+
+    # §5 The steps' words a turn has read, a step each: its description, its web links or both.
+    def check_words(self, words, trees, where):
+        if not isinstance(words, list): refuse(where, 'not a list')
+        for each in words:
+            members(each, {'tree', 'step'}, where, {'description', 'links'})
+            if not {'description', 'links'} & set(each): refuse(where, f'nothing read of `{each["step"]}`')
+            if not any(tree['id'] == each['tree'] and node['id'] == each['step'] for tree in trees for node in tree['nodes']): refuse(where, f'words of `{each["step"]}`, a step no given roadmap holds')
+        steps = [(each['tree'], each['step']) for each in words]
+        if len(set(steps)) != len(steps): refuse(where, 'a step twice')
+
+    # §6 rule 9: whether an `update_node`'s input or a proposal's change replaces a description or web links that a step of the
+    # given roadmap holds, not empty, and that the turn has not read as they stand.
+    def replaces_unread(self, case, change):
+        given, id = case['given'], change.get('nodeId')
+        step = next((node for tree in given['trees'] if tree['id'] == case['call']['input']['treeId'] for node in tree['nodes'] if node['id'] == id and node['present']), None)
+        read = next((each for each in given.get('words', []) if (each['tree'], each['step']) == (case['call']['input']['treeId'], id)), {})
+        sent = {key: change[key] for key in ('description', 'links') if key in change}
+        if 'links' in sent: sent['links'] = [{'url': link['url'].strip(), 'label': link.get('label', '')} for link in sent['links']]
+        return step is not None and any(step[key] and value != step[key] and read.get(key) != step[key] for key, value in sent.items())
 
     # Whether a value the call sends passes a cap of limits.json, which the ability must refuse as `over-limit`.
     def over_cap(self, ability, input):
@@ -605,6 +640,10 @@ class Contract:
         if code == 'over-limit' and not (self.over_cap(ability, input) or self.count_over(ability, case)): refuse(where, '`over-limit` for a call that passes no cap of limits.json')
         if code == 'roadmap-changed' and ability['agent'] == 'proposes' and not self.moved(given):
             refuse(where, '`roadmap-changed` where the turn saw every register at the copy\'s stamp')
+        if code == 'not-read':
+            sent = input['changes'] if ability['agent'] == 'proposes' else [input]
+            change = next(iter(sent[refusal.get('at', 0):]), {})
+            if refusal.get('id') != change.get('nodeId') or not self.replaces_unread(case, change): refuse(where, '`not-read` for a call that replaces no unread words of the step it names')
         if code == 'takes-every-start':
             change = input['changes'][refusal['at']] if isinstance(refusal.get('at'), int) and 0 <= refusal['at'] < len(input.get('changes', [])) else {}
             if change.get('op') != 'remove_step' or refusal.get('id') != change.get('nodeId'): refuse(where, '`takes-every-start` on no `remove_step` of the step it names')
@@ -672,6 +711,7 @@ class Contract:
             if write['action'] not in allowed: refuse(where, f'writes `{write["action"]}`, where §6 gives {ability["name"]} {sorted(allowed)}')
             required, keys = self.actions.shapes[write['action']]
             if not isinstance(write['input'], dict) or not required <= set(write['input']) <= keys: refuse(where, f'a `{write["action"]}` whose input is not of the shape the domain\'s cases give it')
+        if ability['name'] == 'update_node' and self.replaces_unread(case, case['call']['input']): refuse(where, 'words replaced that the turn has not read, which §6 refuses `not-read`')
         if ability['name'] == 'create_node' and (ids[:1] != [result['nodeId']] or writes[0]['input'].get('id') != result['nodeId'] or len(ids) != 1):
             refuse(where, 'a new step whose id is not the one id minted')
 
@@ -690,6 +730,8 @@ class Contract:
                     name(member) if key in NAMES or key == 'ref' else [name(each) for each in member] if key == 'prerequisites'
                     else [minted(part, None) for part in member] if key == 'parts' else member for key, member in change.items()}
         if expect['proposal']['changes'] != [minted(change, change['op']) for change in changes]: refuse(where, 'a record whose changes are not the call\'s with each ref under its minted id')
+        unread = next((at for at, change in enumerate(changes) if self.replaces_unread(case, change)), None)
+        if unread is not None: refuse(where, f'words replaced by change {unread} that the turn has not read, which §6 refuses `not-read`')
         removed = []
         for change in changes:
             if change['op'] in ('remove_step', 'split'): removed.append(name(change['nodeId']))
@@ -764,10 +806,17 @@ class Contract:
             self.check_given(case, where)
             members(case['call'], {'name', 'input'}, f'{where} · call')
             if case['call']['name'] not in reads: refuse(where, f'`{case["call"]["name"]}`, which is no read')
-            if not isinstance(case['expect'], dict) or sorted(case['expect']) != ['seen'] or not isinstance(case['expect']['seen'], list): refuse(where, 'an expectation that is not what a read saw')
+            if not isinstance(case['expect'], dict) or sorted(case['expect']) != ['seen', 'words'] or not isinstance(case['expect']['seen'], list): refuse(where, 'an expectation that is not what a read saw')
             held = [json.dumps(record, sort_keys=True) for record in case['given'].get('stamps', [])]
             for record in case['expect']['seen']:
                 if json.dumps(record, sort_keys=True) not in held: refuse(where, f'stamps of `{record.get("t")}` `{record.get("id")}` the copy does not hold')
+            self.check_words(case['expect']['words'], case['given']['trees'], f'{where} · words read')
+            before = {(each['tree'], each['step']): each for each in case['given'].get('words', [])}
+            stands = {(tree['id'], node['id']): node for tree in case['given']['trees'] for node in tree['nodes']}
+            for each in case['expect']['words']:
+                key = (each['tree'], each['step'])
+                for field in {'description', 'links'} & set(each):
+                    if each[field] not in (before.get(key, {}).get(field), stands[key][field]): refuse(where, f'a `{field}` of `{each["step"]}` that is neither what the step holds nor what the turn had read')
         return len(self.seen)
 
     # D-8 The setting: the roadmap a conversation is about, by its id and the title the device holds, and whether it is the

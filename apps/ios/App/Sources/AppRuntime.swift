@@ -320,10 +320,16 @@ final class AppRuntime {
   // Each store's last committed change: one that differs says a store moved.
   var lastChanges: [UInt64] { replicas.engines.map(\.lastChange) }
 
-  // What no service has confirmed yet, in every store: entries ready to send and sent without an answer.
+  // What no service has confirmed, in every store: entries ready to send and sent without an answer, and refused saves the
+  // person has not dismissed.
   var unsentChanges: Int {
-    replicas.engines.reduce(0) { unsent, engine in unsent + engine.status.ready + engine.status.sent }
+    let entries = replicas.engines.map { $0.status.ready + $0.status.sent }
+    let refused = refusals.map { $0.notices.count + $0.unread }
+    return (entries + refused).reduce(0, +)
   }
+
+  // Every product's notices, as its store holds them.
+  private lazy var refusals = replicas.engines.flatMap { engine in engine.servedProducts.map { engine.notices($0) } }
 
   // Work a sign-out with Keep left on this phone, in any store.
   var keptWork: Bool { replicas.engines.contains { $0.status.keptWork } }
@@ -383,9 +389,10 @@ final class AppRuntime {
   // What every product does to its own device rows as its engine applies the service's answers: gym's coach-import
   // receipts follow a joined routine or movement, and its Live Activity record a joined workout; each product's key for a
   // row keyed by a write map's joined id, in turn, until one drops it, and roadmap's two landing notes become one (engine
-  // §7.7); the result writes above; the work the person has not saved, the journal's, a step's being written and what was
-  // typed to Coach; the words an Apply of Coach's replaced, which end with the account's sign-out; and the drafts written
-  // signed out joined to the account's on Add (§7.10), the two under one key with the words of both.
+  // §7.7); the result writes above; the work no entry holds, which the account's questions count: a step's words being
+  // written, what was typed to Roadmap's Coach and the workouts saved for a sign-in; the words an Apply of Coach's replaced,
+  // which end with the account's sign-out; and what was made signed out joined to the account's on Add (§7.10), of two
+  // drafts under one key the words of both, of two sets of saved workouts every workout.
   nonisolated static let deviceHooks = DeviceHooks(
     rewriteValue: { product, key, value, type, from, to in
       WorkoutActivityRecord.rewriteDeviceValue(product, key, ImportCoachRoutineBatch.rewriteDeviceValue(product, key, value, type, from, to), type, from, to)
@@ -393,8 +400,12 @@ final class AppRuntime {
     renameKey: { product, key, type, from, to in
       [WorkoutWalk.renameDeviceKey, RoadmapEntry.renameDeviceKey].reduce(key) { kept, rename in kept.flatMap { rename(product, $0, type, from, to) } }
     },
-    mergeRow: RoadmapEntry.mergeDeviceRow, commandResultWrites: RoutineRemovalReceipt.resultWrites, pendingWork: RoadmapEntry.pendingWork,
-    endsWithSignOut: RoadmapEntry.endsWithSignOut, adoptRows: RoadmapEntry.adoptDeviceRows)
+    mergeRow: RoadmapEntry.mergeDeviceRow, commandResultWrites: RoutineRemovalReceipt.resultWrites,
+    pendingWork: { product, rows in RoadmapEntry.pendingWork(product, rows) + SignedOutWorkout.pendingWork(product, rows) },
+    endsWithSignOut: RoadmapEntry.endsWithSignOut,
+    adoptRows: { product, incoming, kept in
+      RoadmapEntry.adoptDeviceRows(product, incoming, kept) ?? SignedOutWorkout.adoptDeviceRows(product, incoming, kept)
+    })
 
   func prepareRevocation(account: String) throws -> String? {
     guard let token = replicas.tokens.token(for: account) else { return nil }
@@ -551,12 +562,14 @@ final class NativeAuth {
     }
   }
 
+  // The mailed link holds its token behind the `#`, in the address of the web's page.
   static func linkToken(_ input: String) throws -> String {
     let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
     let token: String
     if trimmed.contains("://") {
-      guard let link = URLComponents(string: trimmed), ["https", "http"].contains(link.scheme),
-            let value = link.queryItems?.first(where: { $0.name == "token" })?.value else {
+      let link = URLComponents(string: trimmed), page = link?.fragment.flatMap { URLComponents(string: $0) }
+      guard let link, ["https", "http"].contains(link.scheme),
+            let value = ((page?.queryItems ?? []) + (link.queryItems ?? [])).first(where: { $0.name == "token" })?.value else {
         throw AppFailure(message: String(localized: "Paste the full sign-in link or its token."))
       }
       token = value

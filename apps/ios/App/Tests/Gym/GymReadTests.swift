@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import DomainKit
 import DomainKitTesting
@@ -20,13 +21,33 @@ import SyncTesting
     let gym: GymModel
     let transport: WorkoutFaultTransport
     let connectivity: SwitchedConnectivity
+
+    func leave() {
+      gym.stop()
+      runtime.replicas.leave()
+      if let account = gym.account { try? runtime.gymEngine.tokens.delete(for: account) }
+    }
   }
 
-  // A phone launched signed out, its Gym following the store.
-  func phone(clock: EngineClock = .system) async throws -> Phone {
-    let transport = WorkoutFaultTransport(), connectivity = SwitchedConnectivity()
-    let runtime = try WorkoutStateTests.faultRuntime(transport, clock: clock, connectivity: connectivity, drivesLoops: true)
-    await runtime.gymEngine.start()
+  // What a test waits for the room to hold.
+  struct Room: Equatable {
+    var account: String?
+    var isPulled = true
+    var routines: [String] = []
+    var notes: [String] = []
+    var proposals: [ProposalStance] = []
+    var workoutProposals: [ProposalStance] = []
+    var error: String?
+  }
+
+  // A phone launched signed out, its Gym following the store. The app builds the runtime: the test bundle links its own copy
+  // of the engine, whose changes no room of the app observes. The server reads the phone's clock.
+  func phone(clock: any WallClock = SystemClock()) async throws -> Phone {
+    let transport = WorkoutFaultTransport(clock: clock), connectivity = SwitchedConnectivity()
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"], bundle: .tests), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
+                                 service: "works.windmill.gym-read-tests.\(UUID())", transports: transport,
+                                 connectivity: connectivity, wall: clock)
+    await runtime.replicas.start()
 
     let replica = ReadCountingReplica(runtime.gymEngine)
     let runner = ActionRunner(replica: replica, registry: Gym.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
@@ -37,9 +58,9 @@ import SyncTesting
   }
 
   func signedInPhone() async throws -> Phone {
-    let phone = try await phone(), identity = phone.transport.model.identity(email: "john.doe@example.com")
+    let phone = try await phone(), identity = phone.transport.base.identity(email: "john.doe@example.com")
     #expect(try await phone.runtime.replicas.signIn(account: identity.account, token: identity.token).isComplete)
-    #expect(await WorkoutStateTests.until { phone.gym.account == identity.account && phone.gym.log?.firstPullComplete == true })
+    await comes(to: Room(account: identity.account)) { room(phone.gym) }
     try await settle(phone)
     return phone
   }
@@ -50,14 +71,25 @@ import SyncTesting
     return routine
   }
 
+  func room(_ gym: GymModel) -> Room {
+    Room(account: gym.account, isPulled: gym.log?.firstPullComplete == true, routines: gym.routines.map(\.name), notes: gym.notes.map(\.title),
+         proposals: gym.proposals.map(gym.coachProposalStance), workoutProposals: gym.workoutProposals.map(gym.coachWorkoutProposalStance), error: gym.error)
+  }
+
+  // Waits for `held` to come to `expected`; one that never does fails with what it held instead.
+  func comes<Held: Equatable>(to expected: Held, sourceLocation: SourceLocation = #_sourceLocation, _ held: () -> Held) async {
+    _ = await WorkoutStateTests.until { held() == expected }
+    #expect(held() == expected, sourceLocation: sourceLocation)
+  }
+
   // The engine's views and the room follow a write in turns of the main actor after it.
   func turn() async throws { try await Task.sleep(for: .milliseconds(100)) }
 
   // Every write is sent and taken back, and the room has had its turn with what that changed.
-  func settle(_ phone: Phone) async throws {
+  func settle(_ phone: Phone, sourceLocation: SourceLocation = #_sourceLocation) async throws {
     let engine = phone.runtime.gymEngine
     await engine.flushOnLeave(); engine.foreground()
-    #expect(await WorkoutStateTests.until { (try? engine.store.read { try $0.device().activeReplica.outbox.isEmpty }) == true })
+    await comes(to: 0, sourceLocation: sourceLocation) { try? engine.store.read { try $0.device().activeReplica.outbox.count } }
     try await turn()
   }
 
@@ -65,16 +97,17 @@ import SyncTesting
 
   @Test func aStatusTickLeavesTheLogUnread() async throws {
     let phone = try await signedInPhone(), status = phone.runtime.gymEngine.status
+    defer { phone.leave() }
     phone.replica.forget()
 
     phone.connectivity.set(online: false)
-    #expect(await WorkoutStateTests.until { !status.online })
+    await comes(to: false) { status.online }
     // Coach's conversation is kept beside the log: a turn's messages wait and are sent, and are no news of a workout.
     #expect(try phone.runtime.gymRunner.run(GymDomain.OpenTurn(question: "Big question")).receipt != nil)
-    #expect(await WorkoutStateTests.until { status.ready > 0 })
+    await comes(to: true) { status.ready > 0 }
 
     phone.connectivity.set(online: true)
-    #expect(await WorkoutStateTests.until { status.online })
+    await comes(to: true) { status.online }
     try await settle(phone)
     #expect(phone.replica.asked == ReadCountingReplica.Counts())
   }
@@ -85,15 +118,16 @@ import SyncTesting
   @Test(arguments: [true, false])
   func aQueuedFinishWithNoPredictionLeavesTheQueue(taken: Bool) async throws {
     let phone = try await signedInPhone(), gym = phone.gym
+    defer { phone.leave() }
     let workout = try #require(gym.startWorkout(following: ID("bench-press")))
     try await settle(phone)
 
     phone.connectivity.set(online: false)
-    #expect(await WorkoutStateTests.until { !phone.runtime.gymEngine.status.online })
+    await comes(to: false) { phone.runtime.gymEngine.status.online }
     #expect(gym.run(WorkoutStateTests.UnpredictedFinish(id: workout))?.receipt != nil)
     #expect(gym.queuedFinishes == [workout] && gym.openSession?.id == workout)
 
-    if !taken { phone.transport.model.state.withLock { $0.server.refuse(code: Gym.Codes.sessionOpen) } }
+    if !taken { phone.transport.base.state.withLock { $0.gym.refuse(code: Gym.Codes.sessionOpen) } }
     phone.connectivity.set(online: true)
     try await settle(phone)
     #expect(gym.queuedFinishes.isEmpty)
@@ -103,11 +137,12 @@ import SyncTesting
   @Test(arguments: [true, false])
   func aRemovalReceiptSettles(taken: Bool) async throws {
     let phone = try await signedInPhone(), gym = phone.gym, routine = try bigRoutine(gym)
+    defer { phone.leave() }
     try await settle(phone)
     #expect(gym.run(ProposeRoutine(id: ID("big-removal"), routineId: routine.id, name: "", entries: [], summary: "Remove it.", removing: true))?.receipt != nil)
     try await settle(phone)
 
-    if !taken { phone.transport.model.state.withLock { $0.server.refuse(code: .invalid) } }
+    if !taken { phone.transport.base.state.withLock { $0.gym.refuse(code: .invalid) } }
     #expect(gym.coachDecideProposal(try #require(gym.proposals.first), apply: true))
     #expect(gym.coachRemovalReceipts.map(\.outcome) == [.pending] && gym.routines.isEmpty)
 
@@ -116,40 +151,80 @@ import SyncTesting
     #expect(gym.routines.map(\.name) == (taken ? [] : ["Big routine"]))
   }
 
+  // A finish written beside the room and refused changes no record, and the room does not know it waits: its notice alone
+  // brings the refusal.
+  @Test func aRefusalThatChangesNoRecordIsTold() async throws {
+    let phone = try await signedInPhone(), gym = phone.gym
+    defer { phone.leave() }
+    let workout = try #require(gym.startWorkout(following: ID("bench-press")))
+    try await settle(phone)
+
+    phone.connectivity.set(online: false)
+    await comes(to: false) { phone.runtime.gymEngine.status.online }
+    #expect(try phone.runtime.gymRunner.run(WorkoutStateTests.UnpredictedFinish(id: workout)).receipt != nil)
+    phone.transport.base.state.withLock { $0.gym.refuse(code: Gym.Codes.sessionOpen) }
+    phone.connectivity.set(online: true)
+
+    await comes(to: [workout.ref]) { gym.notices.map(\.subject) }
+    #expect(gym.openSession?.id == workout)
+  }
+
   @Test func signInAndSignOutAreRead() async throws {
     let phone = try await phone(), gym = phone.gym, replicas = phone.runtime.replicas
+    defer { phone.leave() }
     _ = try bigRoutine(gym)
     #expect(gym.isAnonymous && gym.account == nil)
 
-    let identity = phone.transport.model.identity(email: "john.doe@example.com")
+    let identity = phone.transport.base.identity(email: "john.doe@example.com")
     let signIn = try await replicas.signIn(account: identity.account, token: identity.token)
     if !signIn.isComplete { try await signIn.complete(["gym": .add]) }
-    #expect(await WorkoutStateTests.until { gym.account == identity.account && !gym.isAnonymous && gym.routines.map(\.name) == ["Big routine"] })
+    await comes(to: Room(account: identity.account, routines: ["Big routine"])) { room(gym) }
+    #expect(!gym.isAnonymous)
 
     _ = try await replicas.signOut().finish(.keep)
-    #expect(await WorkoutStateTests.until { gym.account == nil && gym.isAnonymous && gym.routines.isEmpty })
+    await comes(to: Room()) { room(gym) }
+    #expect(gym.isAnonymous)
   }
 
   // Signed out Coach's change and the edit that overtakes it are written beside the room, with no server to answer them.
   @Test func aChangeProposedSignedOutAndOvertakenIsRead() async throws {
     let phone = try await phone(), gym = phone.gym, runner = phone.runtime.gymRunner, routine = try bigRoutine(gym)
+    defer { phone.leave() }
 
     let change = ProposeRoutine(id: ID("big-change"), routineId: routine.id, name: "Bigger routine", entries: routine.current.entries, summary: "Rename it.")
     #expect(try runner.run(change).receipt != nil)
-    #expect(await WorkoutStateTests.until { gym.routineProposals.map(\.proposedName) == ["Bigger routine"] })
-    #expect(gym.proposals.map(gym.coachProposalStance) == [.open])
+    await comes(to: Room(routines: ["Big routine"], proposals: [.open])) { room(gym) }
 
     var edit = Draft(opening: try #require(gym.routines.first))
     edit.current.name = "Small routine"
     #expect(saved(runner.save(&edit, SaveDraft<Routine, GymRefusal>.self)))
-    #expect(await WorkoutStateTests.until { gym.proposals.map(gym.coachProposalStance) == [.outOfDate(.routineChanged)] })
+    await comes(to: Room(routines: ["Small routine"], proposals: [.outOfDate(.routineChanged)])) { room(gym) }
     #expect(!gym.coachDecideProposal(try #require(gym.proposals.first), apply: true) && gym.routines.map(\.name) == ["Small routine"])
+  }
+
+  // A turn of Coach's writes beside the room: each kind of card it makes stands with nobody asking the room to read.
+  @Test func whatCoachWritesIsRead() async throws {
+    let phone = try await phone(), gym = phone.gym, runner = phone.runtime.gymRunner, routine = try bigRoutine(gym)
+    defer { phone.leave() }
+    let workout = try #require(gym.startWorkout(routineId: routine.id))
+
+    #expect(try runner.run(SaveNoteCall(Note(id: ID("big-note"), title: "Big note"))).receipt != nil)
+    await comes(to: Room(routines: ["Big routine"], notes: ["Big note"])) { room(gym) }
+
+    let change = ProposeRoutine(id: ID("big-change"), routineId: routine.id, name: "Bigger routine", entries: routine.current.entries, summary: "Rename it.")
+    #expect(try runner.run(change).receipt != nil)
+    await comes(to: Room(routines: ["Big routine"], notes: ["Big note"], proposals: [.open])) { room(gym) }
+
+    let today = ProposeWorkout(id: ID("big-workout"), sessionId: workout, entries: [RoutineEntry(exerciseId: ID("back-squat"))], summary: "Squat today.")
+    #expect(try runner.run(today).receipt != nil)
+    await comes(to: Room(routines: ["Big routine"], notes: ["Big note"], proposals: [.open], workoutProposals: [.open])) { room(gym) }
   }
 
   // MARK: - What a read costs
 
   @Test func aRefreshListsEachTypeOnce() async throws {
     let phone = try await signedInPhone(), gym = phone.gym, routine = try bigRoutine(gym)
+    defer { phone.leave() }
     try await settle(phone)
     #expect(gym.run(ProposeRoutine(id: ID("big-change"), routineId: routine.id, name: "Bigger routine", entries: routine.current.entries, summary: "Rename it."))?.receipt != nil)
     try await settle(phone)
@@ -167,6 +242,7 @@ import SyncTesting
   // A change to a workout that still waits is judged by that workout's sets, not by every set of the log.
   @Test func aWaitingWorkoutChangeListsNoSetAgain() async throws {
     let phone = try await signedInPhone(), gym = phone.gym
+    defer { phone.leave() }
     let workout = try #require(gym.startWorkout(following: ID("bench-press")))
     try await settle(phone)
     let change = ProposeWorkout(id: ID("big-change"), sessionId: workout, entries: [RoutineEntry(exerciseId: ID("back-squat"))], summary: "Squat today.")
@@ -182,6 +258,7 @@ import SyncTesting
 
   @Test func routinesDrawWithoutTheStore() async throws {
     let phone = try await phone(), gym = phone.gym, routine = try bigRoutine(gym)
+    defer { phone.leave() }
     #expect(gym.run(ProposeRoutine(id: ID("big-change"), routineId: routine.id, name: "Bigger routine", entries: routine.current.entries, summary: "Rename it."))?.receipt != nil)
     #expect(gym.run(ProposeRoutine(id: ID("bigger-change"), routineId: routine.id, name: "Biggest routine", entries: routine.current.entries, summary: "Rename it."))?.receipt != nil)
     phone.replica.forget()
@@ -195,13 +272,14 @@ import SyncTesting
 
   @Test func aMinuteTurningReadsNothing() async throws {
     let clock = SimClock(wallMs: 1_790_424_000_000)
-    let phone = try await phone(clock: EngineClock(wall: clock, sleeper: clock)), gym = phone.gym
+    let phone = try await phone(clock: clock), gym = phone.gym
+    defer { phone.leave() }
     let workout = try #require(gym.startWorkout(following: ID("bench-press")))
     try await turn()
     phone.replica.forget()
 
     clock.advance(ms: 60_000)
-    gym.turnMinute()
+    gym.turnClock()
 
     #expect(phone.replica.asked == ReadCountingReplica.Counts(clockReads: 1))
     #expect(gym.dates.moment.now == Instant(ms: 1_790_424_060_000) && gym.openSession?.id == workout)
@@ -209,14 +287,15 @@ import SyncTesting
 
   @Test func aStaleWorkoutClosesOnTheMinute() async throws {
     let clock = SimClock(wallMs: 1_790_424_000_000)
-    let phone = try await phone(clock: EngineClock(wall: clock, sleeper: clock)), gym = phone.gym
+    let phone = try await phone(clock: clock), gym = phone.gym
+    defer { phone.leave() }
     let workout = try #require(gym.startWorkout(following: ID("bench-press")))
     let change = ProposeWorkout(id: ID("big-change"), sessionId: workout, entries: [RoutineEntry(exerciseId: ID("back-squat"))], summary: "Squat today.")
     #expect(gym.run(change)?.receipt != nil)
     #expect(gym.workoutProposals.map(gym.coachWorkoutProposalStance) == [.open])
 
     clock.advance(ms: SessionRules.staleAfterMs)
-    gym.turnMinute()
+    gym.turnClock()
 
     #expect(gym.openSession == nil && gym.sessions.map(\.closedBy) == ["stale"])
     #expect(gym.workoutProposals.map(gym.coachWorkoutProposalStance) == [.outOfDate(.workoutFinished)])
@@ -225,11 +304,12 @@ import SyncTesting
   // The bodyweight's days and its last day move with the date.
   @Test func aNewDayIsRead() async throws {
     let clock = SimClock(wallMs: 1_790_424_000_000)
-    let phone = try await phone(clock: EngineClock(wall: clock, sleeper: clock)), gym = phone.gym
+    let phone = try await phone(clock: clock), gym = phone.gym
+    defer { phone.leave() }
     let today = try #require(gym.bodyweight?.today)
 
     clock.advance(ms: 86_400_000)
-    gym.turnMinute()
+    gym.turnClock()
 
     #expect(gym.bodyweight?.today == today.adding(days: 1))
   }

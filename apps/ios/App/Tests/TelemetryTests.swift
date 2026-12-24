@@ -132,11 +132,12 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
     #expect(named.kinds.subtracting(TelemetryPrivacy.labels["failure_kind"] ?? []).sorted() == [])
     #expect(named.operations.isSuperset(of: ["gym_coach_turn", "ai-pass", "ai_installation", "gym_read", "sync_live_receive", "auth_restore",
                                              "gym_reissue_workout_proposal", "roadmap-coach-photo", "sync_joined", "sync_kept_work", "sync_refusal",
-                                             "sync_composition"]))
-    #expect(named.kinds.isSuperset(of: ["storage", "proxy-5xx", "credentials", "wire", "transport", "refused", "pull_fault", "orphan_origin_gone"]))
-    let stops = [HelloStop.compositionMissing(expected: "windmill"), .compositionMismatch(expected: "windmill", served: "roadmap")]
+                                             "sync_registry", "sync_seat_change"]))
+    #expect(named.kinds.isSuperset(of: ["storage", "proxy-5xx", "credentials", "wire", "transport", "refused", "pull_fault", "orphan_origin_gone",
+                                        "overrun"]))
+    let stops = [HelloStop.registryMissing(expected: "gym"), .registryMismatch(expected: "gym", served: "roadmap")]
     #expect(stops.map(\.reason).filter { TelemetryPrivacy.labels["failure_kind"]?.contains($0) != true } == [])
-    // The composition a stop names goes as a composition's name alone, bounded; anything else the server says stays.
+    // The registry a stop names goes as a registry's name alone, bounded; anything else the server says stays.
     let longest = "r" + String(repeating: "a", count: 63)
     #expect(TelemetryPrivacy.properties(["served": "roadmap"]) == ["served": .label("roadmap")])
     #expect(TelemetryPrivacy.properties(["served": longest]) == ["served": .label(longest)])

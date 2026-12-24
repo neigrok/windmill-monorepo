@@ -199,6 +199,20 @@ import WindmillPlatform
     try await waitUntil { fixture.service.signals.count == 1 }
   }
 
+  @Test func aBusyServiceLeavesTheEchoesAndTheOpenSheetWhereAFailedReadTakesThemAway() async {
+    let fixture = Fixture(); defer { fixture.close() }
+    await fixture.model.reload()
+    fixture.model.open(Self.today)
+
+    fixture.service.listError = JournalEchoFailure.busy
+    await fixture.model.reload()
+    #expect(fixture.model.pages == [Self.today: Self.response.pages[0]] && fixture.model.sheetDay == Self.today)
+
+    fixture.service.listError = JournalEchoFailure.http(500)
+    await fixture.model.reload()
+    #expect(fixture.model.pages.isEmpty && fixture.model.sheetDay == nil)
+  }
+
   @Test func missingOrBlankTriggerRetractsItsEchoWithoutSubstituteContent() async {
     let fixture = Fixture(); defer { fixture.close() }
     await fixture.model.reload()
@@ -286,7 +300,7 @@ import WindmillPlatform
     try await waitUntil { fixture.service.pendingSignals[0] != nil }
     #expect(fixture.model.pages.isEmpty && fixture.model.pendingDays == [Self.today])
     fixture.model.activate(JournalEchoAccess(account: nil, today: Self.today, available: false))
-    fixture.service.finishSignal(0, .failure(JournalEchoFailure.http(503))); await answering.value
+    fixture.service.finishSignal(0, .failure(JournalEchoFailure.busy)); await answering.value
     #expect(fixture.model.pages.isEmpty && fixture.model.pendingDays.isEmpty && fixture.model.sheetDay == nil)
     #expect(fixture.service.cancelledSignals == [0])
   }
@@ -320,7 +334,7 @@ import WindmillPlatform
     #expect(fixture.model.pages[Self.today]?.matches.map(\.useful) == [true, true])
     await fixture.model.answer(.useful, day: Self.today)
     #expect(fixture.service.signals == [.init(kind: .useful, trigger: Self.today, match: Self.recent.day)])
-    fixture.service.finishSignal(0, .failure(JournalEchoFailure.http(503))); await answering.value
+    fixture.service.finishSignal(0, .failure(JournalEchoFailure.busy)); await answering.value
     #expect(fixture.model.pages == [Self.today: Self.response.pages[0]] && fixture.model.pendingDays.isEmpty)
     await fixture.model.reload()
     #expect(fixture.service.signals.count == 1)
@@ -363,7 +377,7 @@ import WindmillPlatform
     let destination = fixture.model.destination
     try await waitUntil { fixture.service.pendingSignals[0] != nil }
     #expect(fixture.service.signals == [.init(kind: .opened, trigger: Self.today, match: Self.recent.day)])
-    fixture.service.finishSignal(0, .failure(JournalEchoFailure.http(503)))
+    fixture.service.finishSignal(0, .failure(JournalEchoFailure.busy))
     try await waitUntil { fixture.service.finishedSignals == [0] }
     #expect(fixture.model.destination == destination && fixture.model.hops == [Self.today, Self.recent.day])
   }

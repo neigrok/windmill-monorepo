@@ -993,6 +993,21 @@ public enum StoredNotice: Sendable, Hashable {
 
   public var read: Notice? { if case .read(let notice) = self { notice } else { nil } }
   public var unread: UnreadNotice? { if case .unread(let notice) = self { notice } else { nil } }
+
+  public var id: String {
+    switch self {
+    case .read(let notice): notice.id
+    case .unread(let notice): notice.id ?? ""
+    }
+  }
+
+  // D-17: hidden by the person, as its stored form says where it does not decode.
+  public var isDismissed: Bool {
+    switch self {
+    case .read(let notice): notice.isDismissed
+    case .unread(let notice): notice.stored?["dismissed"] == true
+    }
+  }
 }
 
 // MARK: - What planners are given

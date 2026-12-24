@@ -77,7 +77,7 @@ struct WindmillApp: App {
     .modifier(StoreKitMessagesModifier(enabled: !settings.automated))
     // Every view formats its numbers, dates and plurals in the app's language, not the phone's, and in its calendar.
     .environment(\.locale, locale).environment(\.calendar, locale.calendar)
-    .onReceive(NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)) { _ in locale = .app }
+    .onReceive(NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)) { _ in locale = .readApp() }
     .task(id: scenePhase) {
       guard scenePhase == .active, model == nil else { return }
       await Task.yield()

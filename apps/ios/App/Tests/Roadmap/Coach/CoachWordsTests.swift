@@ -29,7 +29,9 @@ import SyncCore
     #expect(roadmap.tools.map(\.name) == ["get_tree", "get_nodes", "find_nodes", "get_progress", "get_diagnostics", "set_progress", "update_node", "create_node", "connect",
                                          "propose_roadmap_change"])
     #expect(roadmap.tools.filter(\.countsAsWrite).map(\.name) == ["set_progress", "update_node", "create_node", "connect", "propose_roadmap_change"])
-    #expect([roadmap.modelCalls, roadmap.abilityCalls, roadmap.writes] == [8, 12, 6] && roadmap.groups.isEmpty)
+    #expect([roadmap.modelCalls, roadmap.abilityCalls, roadmap.writes] == [12, 20, 6] && roadmap.groups.isEmpty)
+    #expect(profile.prompt.contains("at most \(roadmap.modelCalls) replies from you") && profile.prompt.contains("and \(roadmap.abilityCalls) tool calls."),
+            "the prompt tells the model its limits")
     let every = try profile.profile(seat: .anon, about: nil, writes: false)
     #expect(every.tools.map(\.name) == ["get_tree", "get_nodes", "find_nodes", "get_progress", "get_diagnostics", "list_trees", "propose_roadmap_change"])
     #expect(every.refusal("closes-cycle") == JSON.object(["code": "closes-cycle", "message": .string(profile.refusals["closes-cycle"] ?? "")]).jcsText)

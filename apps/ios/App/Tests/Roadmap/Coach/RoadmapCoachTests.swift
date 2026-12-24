@@ -47,13 +47,14 @@ import WindmillPlatform
   }
 
   // The phone's replica, but for what a test has it do: refuse the writes `refuses` names, `stale`, as a sync engine refuses
-  // a write it cannot take; and fail the first read after a write `breaksReads` names has landed.
+  // a write it cannot take; fail the first read after a write `breaksReads` names has landed; and fail the read `failsAfter`
+  // that many more.
   nonisolated final class FaultyReplica: Replica {
     struct Broken: Error {}
     let base: any Replica
     let refuses = Mutex<@Sendable (SyncAPI.Gesture) -> Bool>({ _ in false })
     let breaksReads = Mutex<@Sendable (SyncAPI.Gesture) -> Bool>({ _ in false })
-    let broken = Mutex(false)
+    let failsAfter = Mutex<Int?>(nil)
 
     init(_ base: any Replica) { self.base = base }
 
@@ -73,7 +74,7 @@ import WindmillPlatform
           breaking = breaking || breaks(gesture)
           return gesture
         })
-        if breaking { broken.withLock { $0 = true } }
+        if breaking { failsAfter.withLock { $0 = 0 } }
         return committed
       } catch is Broken {
         return (.refused(segment: 0, code: .stale, detail: nil), prepared!)
@@ -81,7 +82,11 @@ import WindmillPlatform
     }
 
     func read<T>(_ scope: ScopeRef, _ body: (any ScopeReader) throws -> T) throws -> T {
-      if broken.withLock({ let was = $0; $0 = false; return was }) { throw Broken() }
+      let fails = failsAfter.withLock { left in
+        defer { left = left.flatMap { $0 == 0 ? nil : $0 - 1 } }
+        return left == 0
+      }
+      if fails { throw Broken() }
       return try base.read(scope, body)
     }
 
@@ -176,11 +181,12 @@ import WindmillPlatform
   }
 
   // A phone on the model server, signed in as `account` or signed out when nil, with *Learn to sail* open, two of its steps
-  // done, and Coach on the played service; `seat` reads the seat a turn runs under, the account's by default, and `textEvery`
-  // how often an answer's words are written.
+  // done, and Coach on the played service; `seat` reads the seat a turn runs under, the account's by default, `textEvery` how
+  // often an answer's words are written, and `reach` how far the account has come to Windmill One.
   func phone(account: String? = "acct-1", allowance: PlayedAiService.Allowance = .ok, online: Bool = true,
              seat read: (@MainActor () throws -> Agent.Seat)? = nil, installation: @escaping @MainActor () async throws -> Void = {},
-             textEvery: Duration = .zero, services: AiServicesModel = .answered(on: [.coach])) async throws -> Phone {
+             textEvery: Duration = .zero, services: AiServicesModel = .answered(on: [.coach]),
+             reach: @escaping @MainActor () -> WindmillOneReach = { .without }) async throws -> Phone {
     let engine = SteppedEngine(registry: Roadmap.registry, startMs: 1_790_424_000_000, seed: 1, account: account,
                                rules: RoadmapServerRules())
     let replica = FaultyReplica(engine.replica)
@@ -202,7 +208,7 @@ import WindmillPlatform
     let relay = Relay(client)
     let turn = Turn(host: host, client: relay, telemetry: ports, runtime: CoachRuntime(clock: AiSystemClock(), lease: NoLease(), answers: services, expired: {}))
     let coach = RoadmapCoach(runner: runner, engine: .init(turn: turn, client: client, host: host), profile: profile, telemetry: telemetry,
-                             seat: seat, installation: installation, online: { online }, services: services, freshness: { SyncFreshness() })
+                             seat: seat, installation: installation, online: { online }, services: services, freshness: { SyncFreshness() }, reach: reach)
     coach.room = room
     room.coach = coach
     let planted = try RoadmapFixture.plantLearnToSail(runner, done: ["choose", "parts"])
@@ -261,6 +267,25 @@ import WindmillPlatform
       phone.engine.sync()
       await land(phone)
     }
+  }
+
+  // Where two readings of one thing first differ, by the path to it, and what each says there; none where they agree.
+  func difference<Reading>(_ held: Reading, _ stored: Reading, at path: String = "") -> String? {
+    let (ours, theirs) = (parts(of: held), parts(of: stored))
+    if ours.isEmpty && theirs.isEmpty { return "\(held)" == "\(stored)" ? nil : "\(path): held \(held), stored \(stored)" }
+    for part in ours {
+      guard let other = theirs.first(where: { $0.name == part.name }) else { return "\(path)\(part.name): held \(part.value), stored nothing" }
+      if let found = difference(part.value, other.value, at: path + part.name) { return found }
+    }
+    return theirs.first { part in !ours.contains { $0.name == part.name } }.map { "\(path)\($0.name): held nothing, stored \($0.value)" }
+  }
+
+  // What a reading is made of, each part by its name: the members of an object by their keys, whichever order they stand in.
+  func parts(of reading: Any) -> [(name: String, value: Any)] {
+    if case .object(let members)? = reading as? JSON { return members.keys.sorted().map { (".\($0)", members[$0] ?? .null) } }
+    if case .array(let items)? = reading as? JSON { return parts(of: items) }
+    if reading is JSON { return [] }
+    return Mirror(reflecting: reading).children.enumerated().map { place, child in (child.label.map { ".\($0)" } ?? "[\(place)]", child.value) }
   }
 
   @Test func aQuestionsAnswerStreamsIntoItsChatAndItsRecordKeepsWhatCoachRead() async throws {
@@ -358,6 +383,8 @@ import WindmillPlatform
     let tree = phone.planted.tree, rig = step("rig", of: phone).id
     _ = try RoadmapFixture.plant(RoadmapFixture.others[0], opening: tree, by: phone.runner)
     _ = try phone.runner.runAct(AddSubtask(tree: tree, step: ID(RecordID(step("read", of: phone).id)), item: .init(label: "Watch the forecast")))
+    await settle(phone) { phone.room.roadmaps.count == 2 }
+
     let holding = ActionRunner(replica: phone.engine.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: true)
     _ = try holding.runAct(DeleteStep(tree: tree, step: ID(RecordID(rig))))
     await land(phone)
@@ -371,9 +398,11 @@ import WindmillPlatform
     }
     let room = try told(phone.coach), store = try told(phone.runner)
 
-    #expect(try phone.room.standingRoadmaps() != nil && room.answers == store.answers && room.stamps == store.stamps)
-    guard case .failure(let refusal) = room.answers.last else { throw AppFailure(message: "a step under a delete was marked") }
-    #expect(refusal.code == .roadmapNotReady, "the step waits on its Undo")
+    #expect(try phone.room.standingRoadmaps() != nil && phone.room.drawn?.roadmaps.count == 2, "the room answers for both roadmaps, not the store")
+    #expect(room.answers == store.answers, "\(difference(room.answers, store.answers) ?? "")")
+    #expect(room.stamps == store.stamps, "\(difference(room.stamps, store.stamps) ?? "")")
+    let refused = room.answers.last.flatMap { answer in if case .failure(let refusal) = answer { refusal } else { nil } }
+    #expect(refused?.code == .roadmapNotReady && refused?.id == rig, "a step under a delete waits on its Undo")
   }
 
   // A tool sees the turn's last write, though a view that landed for an earlier change comes between: a step made can be
@@ -383,7 +412,7 @@ import WindmillPlatform
     let tree = phone.planted.tree.description, read = step("read", of: phone).id, parts = step("parts", of: phone).id
     let host = RoadmapToolHost(runner: phone.runner, about: tree, standing: phone.coach)
 
-    let created = try host.run("create_node", ["treeId": .string(tree), "label": "Watch the tide", "kind": "learn"])
+    let created = try host.run("create_node", ["treeId": .string(tree), "label": "Watch the tide", "prerequisites": []])
     let tide = try created.answer.get().member("nodeId").asString()
     let linked = try host.run("connect", ["treeId": .string(tree), "nodeId": .string(tide), "prerequisiteId": .string(read)])
     _ = try phone.runner.runAct(ChangeStep(tree: phone.planted.tree, step: ID(RecordID(step("rig", of: phone).id)), changes: .init(label: "Rig her")))
@@ -392,9 +421,10 @@ import WindmillPlatform
     phone.room.observe()
     let shown = try host.run("get_nodes", ["treeId": .string(tree), "nodeIds": [.string(read), .string(tide)], "fields": ["label", "prerequisites"]])
 
-    #expect(linked.receipt != nil)
-    #expect(try shown.answer.get() == ["steps": [["id": .string(read), "label": "Read the sky", "prerequisites": [.string(parts)]],
-                                                ["id": .string(tide), "label": "Watch the tide", "prerequisites": [.string(read)]]]])
+    let told: JSON = ["steps": [["id": .string(read), "label": "Read the sky", "prerequisites": [.string(parts)]],
+                                ["id": .string(tide), "label": "Watch the tide", "prerequisites": [.string(read)]]]]
+    #expect(try linked.answer.get() == [:] && linked.receipt != nil)
+    #expect(try shown.answer.get() == told, "\(difference(shown.answer, .success(told)) ?? "")")
   }
 
   @Test func aCompletionCoachWritesIsItsReceiptAndTheStepIsDone() async throws {
@@ -709,8 +739,45 @@ import WindmillPlatform
 
     await phone.coach.send(in: phone.chat)
     phone.coach.chats = [:]
-    #expect(phone.chat.isBlank && phone.coach.kept(photo.id) == photo, "the question sent keeps its photo")
+    #expect(try phone.chat.isBlank && phone.coach.kept(photo.id) == photo, "the question sent keeps its photo")
     #expect(phone.coach.chat(about: read).field == "How do I start?")
+  }
+
+  // A read of what a chat keeps that failed is no empty chat: nothing is written over the words and the photo it keeps, and
+  // once a read answers they stand in the chat, before what was typed meanwhile.
+  @Test func aReadThatFailedAsAChatOpenedLosesNothingItKeeps() async throws {
+    let phone = try await phone()
+    phone.coach.ask(in: phone.room, from: .foot)
+    phone.chat.field = "Turn this into steps."
+    await phone.coach.attach(Self.photo(), from: .library, to: phone.chat)
+    let photo = try #require(phone.chat.picture)
+    phone.room.flush()
+
+    phone.coach.chats = [:]
+    phone.replica.failsAfter.withLock { $0 = 0 }
+    phone.chat.field = "Keep it short."
+    phone.replica.failsAfter.withLock { $0 = 0 }
+    phone.room.flush()
+    #expect(phone.chat.field == "Keep it short." && phone.chat.picture == nil)
+
+    phone.coach.followScreen()
+    #expect(phone.chat.field == "Turn this into steps. Keep it short." && phone.chat.picture == photo)
+    phone.coach.chats = [:]
+    #expect(phone.chat.field == "Turn this into steps. Keep it short." && phone.chat.picture == photo, "the phone's row holds both")
+  }
+
+  // What is typed in a chat and could not be written is kept as the chats are next read, with nothing more typed.
+  @Test func whatCouldNotBeKeptIsKeptAtTheNextMove() async throws {
+    let phone = try await phone()
+    phone.coach.ask(in: phone.room, from: .foot)
+    phone.chat.field = "What is this?"
+    phone.replica.refuses.withLock { $0 = { _ in true } }
+    phone.room.flush()
+    phone.replica.refuses.withLock { $0 = { _ in false } }
+
+    phone.coach.followScreen()
+    phone.coach.chats = [:]
+    #expect(phone.chat.field == "What is this?")
   }
 
   // F.30: the question a conversation's delete asks names the changes that still wait for an answer, and nothing else.
@@ -821,6 +888,46 @@ import WindmillPlatform
     #expect(phone.chat.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)))
   }
 
+  // How far the account has come to Windmill One, as the app's subscription reads it.
+  @Observable @MainActor final class Account {
+    var reach = WindmillOneReach.without
+  }
+
+  // A cap stands as long as the allowance that named it. Once the account holds Windmill One the notice goes, and the question
+  // the chat kept is asked and answered. A cap of Windmill One's own allowance stays as the account comes further, until the
+  // allowance, read again as the chat opens, has something left.
+  @Test func aCapStandsUntilTheAccountHoldsWindmillOne() async throws {
+    let account = Account()
+    let phone = try await phone(reach: { account.reach })
+    let spent = { (tier: String) -> JSON in
+      ["tier": .string(tier), "period": "calendar_month_utc", "limit": "0.5", "used": "0.5", "reserved": "0", "remaining": "0",
+       "resetsAt": 1_796_083_200_000, "budgetResetsAt": .null, "code": "subject_exhausted",
+       "capabilities": ["text": ["large": "medium", "medium": "medium", "small": "small"], "transcription": false]]
+    }
+    phone.coach.ask(in: phone.room, from: .foot)
+    phone.chat.field = "Should I add a night sail?"
+    phone.answering.refused = spent("free")
+    await phone.coach.send(in: phone.chat)
+    #expect(phone.chat.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)))
+
+    account.reach = .held
+    for _ in 0..<100 where phone.chat.notice != nil { await Task.yield() }
+    #expect(phone.chat.notice == nil && phone.chat.field == "Should I add a night sail?")
+
+    phone.answering.refused = nil
+    await phone.coach.send(in: phone.chat)
+    await land(phone)
+    #expect(phone.chat.conversation?.messages.map { $0.isCoach ? $0.state.rawValue : $0.text } == ["Should I add a night sail?", "completed"])
+
+    phone.answering.refused = spent("one")
+    await phone.coach.send("And a day sail?", in: phone.chat)
+    account.reach = .funded
+    for _ in 0..<100 { await Task.yield() }
+    #expect(phone.chat.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000), ofWindmillOne: true))
+    await phone.coach.readAllowance(in: phone.chat)
+    #expect(phone.chat.notice == nil)
+  }
+
   // An allowance earlier requests hold is not used up: the notice says what holds the request, in gym Coach's words since
   // no board draws it, and signed out goes on to say how to continue.
   @Test func anAllowanceEarlierRequestsHoldSaysWhatHoldsTheRequest() async throws {
@@ -879,6 +986,33 @@ import WindmillPlatform
     phone.chat.field = "And then?"
     await phone.coach.send(in: phone.chat)
     #expect(Set(try coachMessages(phone).map(\.state)) == [.failed, .completed], "the conversation takes the next question")
+  }
+
+  // A turn whose twelve replies all go to reads ends failed with what it read recorded: its chat says Coach didn't answer over
+  // an open field, then, once that notice has gone, that Coach couldn't finish; and the next question is answered.
+  @Test func aTurnWhoseRepliesRunOutInReadsSaysSoAndTheNextQuestionIsAnswered() async throws {
+    let phone = try await phone()
+    let read: JSON = ["toolCall": ["id": "c1", "name": "get_tree", "input": ["treeId": .string(phone.planted.tree.description)]]]
+    phone.relay.round = [AiEvent(id: 1, name: "ended", data: ["stop": "tool_calls", "message": ["role": "assistant", "parts": [read]]])]
+    phone.coach.ask(in: phone.room, from: .foot)
+    phone.chat.field = "Is my plan sound?"
+    await phone.coach.send(in: phone.chat)
+    let answer = try #require(try coachMessages(phone).first)
+    #expect(phone.relay.requests.count == 12)
+    #expect(answer.state == .failed && answer.text.isEmpty && answer.calls?.count == 12)
+    #expect(events(phone, "roadmap_coach_turn").map { [$0["state"], $0["code"]] } == [["failed", "model-call-limit"]])
+    #expect(phone.chat.notice?.words == "Coach didn’t answer. Try again in a moment." && phone.coach.running == nil)
+
+    phone.chat.notice = nil
+    await land(phone)
+    let page = CoachThreadView(coach: phone.coach, roadmap: phone.room, chat: phone.chat, reader: TranscriptReader())
+    #expect(page.rows(in: phone.chat.conversation).last == .piece(.ended(answer.id, .failed)))
+    #expect(CoachThreadView.ending(.failed) == "Coach couldn’t finish. Ask again.")
+
+    phone.relay.round = nil
+    phone.chat.field = "What’s next?"
+    await phone.coach.send(in: phone.chat)
+    #expect(Set(try coachMessages(phone).map(\.state)) == [.failed, .completed])
   }
 
   // An end the record refuses, and its failure after it: the mark lets go of the turn for another device's sweep to end, and
@@ -975,6 +1109,7 @@ import WindmillPlatform
     _ = try phone.runner.runAct(BeginRound(left.coach, callId: "AAAAAAAAAAAAAAAAAAAAAA", text: ""))
 
     await phone.coach.recover()
+    phone.coach.ask(in: phone.room, from: .foot)
     phone.chat.thread = filled.thread
 
     let thread = CoachThreadView(coach: phone.coach, roadmap: phone.room, chat: phone.chat, reader: TranscriptReader())
@@ -1041,7 +1176,8 @@ import WindmillPlatform
     let two = try read(short), forty = try read(long)
 
     #expect(two.messages == 2 && forty.messages == 40)
-    #expect(two.asked == forty.asked && two.asked == .init(reads: 1, loads: 5), "\(two.asked) \(forty.asked)")
+    let once = ReadCountingReplica.Counts(reads: 1, loads: 5, clockReads: 1)
+    #expect(two.asked == once && forty.asked == once, "\(two.asked) \(forty.asked)")
   }
 
   // A conversation about the open roadmap, of `turns` questions each answered.
@@ -1069,12 +1205,15 @@ import WindmillPlatform
     await settle(phone)
     let suggested = try #require(proposals(phone).last)
     _ = try phone.runner.runAct(ApplyProposal(suggested.record.id))
+    phone.coach.readApplying()
     _ = try phone.runner.runAct(DeleteConversation(gone))
     await land(phone)
 
     let thread = try #require(phone.chat.thread)
     let stored = try phone.runner.read(CoachThread.scope) { try (Conversation.read($0, thread: thread), CoachHistory.read($0, current: tree)) }
-    #expect(phone.chat.conversation == stored.0 && phone.coach.history(under: tree) == stored.1)
+    let history = phone.coach.history(under: tree)
+    #expect(phone.chat.conversation == stored.0, "\(difference(phone.chat.conversation, stored.0) ?? "")")
+    #expect(history == stored.1, "\(difference(history, stored.1) ?? "")")
     #expect(stored.0?.proposals.map(\.state) == [.replaced, .applied] && stored.1.current.map(\.thread.id) == [thread])
   }
 
@@ -1614,7 +1753,7 @@ import WindmillPlatform
     await land(phone)
     let question = try #require(phone.chat.conversation?.messages.first)
     #expect(question.pictures == [CoachPicture(id: picture.id, mediaType: picture.mediaType, localOnly: true)])
-    #expect(phone.coach.kept(question.pictures[0].id) == picture, "the photo is kept on this phone, in its row")
+    #expect(try phone.coach.kept(question.pictures[0].id) == picture, "the photo is kept on this phone, in its row")
     let card = try #require(proposals(phone).first)
     #expect(card.rows.map { ProposalWords.headline($0).0 } == ["Add Sail with an instructor", "Add Capsize drill", "Add Man overboard", "Add Heave to"])
     let answer = try #require(phone.chat.conversation?.messages.last)
@@ -1777,9 +1916,35 @@ import WindmillPlatform
     #expect(chat.thread == nil && chat.notice == nil && phone.coach.unseen == nil)
   }
 
-  // A sign-in into an account that keeps words and a photo of its own in the same chat: its words stand before those typed
-  // signed out, and its photo stays, where the chat signed out holds none.
-  @Test func aSignInPutsWhatTheAccountKeptBeforeWhatWasTypedAndKeepsItsPhoto() async throws {
+  // A sign-in leaves each chat its row as the engine left it: words of both seats in one the account had words in too, with
+  // the account's photo, and none in one whose words a Discard deleted. The chats write nothing there of their own.
+  @Test func aSignInLeavesEachChatWithWhatTheAccountHoldsOfIt() async throws {
+    let seat = Mutex(Agent.Seat(kind: .anon, key: "installation"))
+    let phone = try await phone(seat: { seat.withLock { $0 } })
+    let tree = phone.planted.tree, step = self.step("rig", of: phone).id
+    let joined = phone.chat, discarded = phone.coach.chat(about: RoadmapCoach.About(treeId: tree.description, step: step))
+    let typed = { try phone.runner.read(RoadmapEntry.scope) { try ChatDrafts(of: tree, in: $0).drafts.map { [$0.step ?? "", $0.text] } } }
+    await phone.coach.attach(Self.photo(), from: .library, to: joined)
+    let photo = try #require(joined.picture)
+    joined.picture = nil
+    joined.field = "Typed signed out."
+    discarded.field = "Typed and discarded."
+
+    await phone.coach.seatWillChange()
+    #expect(try typed().map { $0[1] }.sorted() == ["Typed and discarded.", "Typed signed out."])
+    _ = try phone.runner.runAct(KeepChatDraft(ChatDraft(step: nil, text: "Kept by the account.\n\nTyped signed out.", picture: photo.id), in: tree, photo: photo.json))
+    _ = try phone.runner.runAct(KeepChatDraft(ChatDraft(step: step, text: "", picture: nil), in: tree, photo: nil))
+    seat.withLock { $0 = Agent.Seat(kind: .bound, key: "acct-1") }
+    phone.coach.seatChangeFinished()
+
+    #expect(joined.field == "Kept by the account.\n\nTyped signed out." && joined.picture == photo && discarded.isBlank)
+    phone.coach.keepChats()
+    #expect(try typed() == [["", "Kept by the account.\n\nTyped signed out."]])
+  }
+
+  // The row holds the account's words joined to what was typed signed out. Where it cannot be read as the sign-in finishes, the
+  // chat writes nothing over it, and takes it once a read answers, before what was typed meanwhile.
+  @Test func aReadThatFailedAtASignInLosesNothingTheAccountKept() async throws {
     let seat = Mutex(Agent.Seat(kind: .anon, key: "installation"))
     let phone = try await phone(seat: { seat.withLock { $0 } })
     let chat = phone.chat
@@ -1789,13 +1954,19 @@ import WindmillPlatform
     chat.field = "And typed signed out."
 
     await phone.coach.seatWillChange()
-    _ = try phone.runner.runAct(KeepChatDraft(ChatDraft(step: nil, text: "Kept by the account.", picture: photo.id), in: phone.planted.tree, photo: photo.json))
+    _ = try phone.runner.runAct(KeepChatDraft(ChatDraft(step: nil, text: "Kept by the account.\n\nAnd typed signed out.", picture: photo.id), in: phone.planted.tree, photo: photo.json))
     seat.withLock { $0 = Agent.Seat(kind: .bound, key: "acct-1") }
+    phone.replica.failsAfter.withLock { $0 = 0 }
     phone.coach.seatChangeFinished()
+    #expect(chat.isBlank)
+    chat.field = "And typed since."
 
-    #expect(chat.field == "Kept by the account. And typed signed out." && chat.picture == photo)
+    phone.coach.followScreen()
+    let whole = "Kept by the account.\n\nAnd typed signed out. And typed since."
+    #expect(chat.field == whole && chat.picture == photo)
+    phone.room.flush()
     phone.coach.chats = [:]
-    #expect(phone.chat.field == "Kept by the account. And typed signed out." && phone.chat.picture == photo, "the account's row holds both")
+    #expect(phone.chat.field == whole && phone.chat.picture == photo, "the account's row holds it all")
   }
 
   // Sign-out takes the chats with the seat: their words, their photos, the conversations and the review open, and the page.
@@ -1842,9 +2013,40 @@ import WindmillPlatform
     let thread = try #require(phone.chat.thread)
     await land(phone)
     let picture = try #require(phone.chat.conversation?.messages.first?.pictures.first)
-    #expect(phone.coach.kept(picture.id) != nil)
+    #expect(try phone.coach.kept(picture.id) != nil)
     phone.coach.delete(thread)
-    #expect(phone.coach.kept(picture.id) == nil && phone.coach.image(picture) == nil)
+    #expect(try phone.coach.kept(picture.id) == nil && phone.coach.image(picture) == nil)
+  }
+
+  // A read of the phone's copy that failed is no answer. A question's photo is unavailable, asked for no more as it is drawn
+  // again, and a card stays as it was, until the records or the roadmaps next move or a page is next shown.
+  @Test func aReadThatFailedIsAskedAgainAtTheNextMove() async throws {
+    let phone = try await phone()
+    phone.coach.ask(in: phone.room, from: .foot)
+    await phone.coach.attach(Self.photo(), from: .library, to: phone.chat)
+    phone.chat.field = "Turn this into steps"
+    await phone.coach.send(in: phone.chat)
+    phone.engine.advance(ms: 60_000)
+    await phone.coach.send("Plan a supervised sail", in: phone.chat)
+    await land(phone)
+
+    let picture = try #require(phone.chat.conversation?.messages.first?.pictures.first)
+    phone.replica.failsAfter.withLock { $0 = 0 }
+    let drawn = [phone.coach.image(picture), phone.coach.image(picture)]
+    #expect(drawn == [nil, nil] && phone.coach.unreadPhotos == [picture.id])
+    phone.coach.followScreen()
+    #expect(phone.coach.image(picture) != nil && phone.coach.unreadPhotos.isEmpty)
+
+    let suggested = try #require(proposals(phone).last)
+    _ = try phone.runner.runAct(ApplyKeepingWords(suggested.record.id))
+    // The applying row is read, and the words the Apply replaced are not.
+    phone.replica.failsAfter.withLock { $0 = 1 }
+    phone.coach.readApplying()
+    let unread = try #require(proposals(phone).last)
+    #expect(unread == suggested, "\(difference(unread, suggested) ?? "")")
+    phone.coach.followScreen()
+    let applied = try #require(proposals(phone).last)
+    #expect(applied.state == .applied && applied.rows.flatMap { ProposalWords.passages($0, applied.words) }.map(\.label) == ["Before", "Now"])
   }
 
   // As Coach starts, the photo of a conversation deleted on another device, whose message left by a pull, leaves this phone,

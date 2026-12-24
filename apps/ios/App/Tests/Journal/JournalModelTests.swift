@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import SwiftUI
 import Testing
 import DomainKit
@@ -7,6 +8,7 @@ import JournalDomain
 import SyncAPI
 import SyncCore
 import SyncEngine
+import enum SyncEngine.Reply
 import SyncModelServer
 import SyncSchema
 import SyncTesting
@@ -348,20 +350,26 @@ import WindmillPlatform
     #expect(model.journal.save()); #expect(!model.journal.dirty)
   }
 
-  // A save whose store failed is reported once, by the engine as `storage_write`; the room files nothing more.
+  // A save whose store failed is reported once, by the engine as `storage_write`; the room files nothing more. The phone is
+  // the app's own over a file that refuses the write, as only the store's own error names a failure of the store.
   @Test func aSaveWhoseStoreFailedReportsOnceByTheEngine() async throws {
-    let fault = GymStoreFault(), recorder = TelemetryRecorder()
-    let model = try LineageFlowTests().fixture(ModelBackend(), crashPoints: CrashPoints { point in
-      if fault.point.withLock({ $0 == point }) { throw StoreError.corrupt("private injected storage detail") }
-    }, telemetry: recorder)
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString), recorder = TelemetryRecorder()
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"], bundle: .tests), telemetry: recorder, directory: directory,
+                                 service: "works.windmill.journal-tests.\(UUID())", transports: ModelBackend())
+    let model = try AppModel(runtime: runtime, preferences: UserDefaults(suiteName: UUID().uuidString)!, telemetry: recorder)
     defer { model.gym.stop() }
-    let failures = { recorder.entries.withLock { $0.filter { $0.name == "client_error" }.map(\.properties) } }
     model.journal.type("Still mine"); model.journal.saveTask?.cancel()
-    fault.point.withLock { $0 = .beforeCommit(.commit) }
+
+    var journal: OpaquePointer?
+    #expect(sqlite3_open(directory.appending(path: "journal/sync.sqlite").path, &journal) == SQLITE_OK)
+    #expect(sqlite3_exec(journal, "CREATE TRIGGER refuses BEFORE INSERT ON outbox BEGIN SELECT RAISE(ABORT, 'refused'); END", nil, nil, nil) == SQLITE_OK)
+    #expect(sqlite3_close(journal) == SQLITE_OK)
     #expect(!model.journal.save())
     #expect(model.journal.dirty && model.journal.document.body == "Still mine")
-    for _ in 0..<500 where !failures().contains(where: { $0["operation"] == "storage_write" }) { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(failures() == [["operation": "storage_write", "failure_kind": "storage"]])
+
+    let failures = { recorder.failures.withLock { $0.map { [$0.name, $0.properties["product"], $0.properties["failure_kind"]] } } }
+    #expect(await WorkoutStateTests.until { !failures().isEmpty })
+    #expect(failures() == [["storage_write", "journal", "sqlite"]])
   }
 
   // Ratings written elsewhere ride along untouched when the phone saves the page's words: one set mid-sentence arrives
@@ -494,7 +502,8 @@ import WindmillPlatform
     let recreated = try AppModel.again(model)
     #expect(recreated.journal.document.body == "Latest")
     #expect(!recreated.welcome)
-    let waiting = try model.journal.runner.read(Journal.scope) { try $0.unsentWrites(ID<Page>(model.journal.today)) }
+    let today = ID<Page>(model.journal.today)
+    let waiting = try model.journal.runner.read(Journal.scope) { try $0.unsentWrites(today) }
     #expect(waiting.count == 1)
   }
 
@@ -556,7 +565,7 @@ import WindmillPlatform
     let runtime = try #require(model.runtime)
     try await model.signIn(server.identity(email: "refused-words@example.com"))
     model.journal.type("Account words."); #expect(model.journal.save())
-    try await runtime.sendAll(); try await AppScenario.backedUp(model)
+    await runtime.replicas.start(); try await AppScenario.backedUp(model)
 
     server.state.withLock { $0.journal.refuse(code: .tooLarge) }
     model.journal.type("Account words. More."); #expect(model.journal.save())
@@ -570,6 +579,91 @@ import WindmillPlatform
     #expect(model.journal.error == nil && model.journal.room?.days.first?.backup != .refused)
     try await AppScenario.backedUp(model)
     #expect(model.journal.document.body == "Account words. Shorter." && model.journal.error == nil)
+  }
+
+  // The second save, typed over the first, waits as the account refuses the first, so the device draws the words of both. A
+  // letter typed and taken back saves the page as it stands, which writes none of them: the refusal goes on speaking, no words
+  // leave the page, and the next save carries them all. Taking refused words away ends their refusal.
+  @Test func refusedWordsTheDeviceStillDrawsOutliveASaveOfThePageAsItStands() async throws {
+    let server = ModelBackend(), pushes = JournalPushesInTurn(base: server)
+    let model = try LineageFlowTests().fixture(server, syncTransport: pushes)
+    defer { model.gym.stop() }
+    let runtime = try #require(model.runtime), journal = model.journal
+    func untilRefused() async throws {
+      for _ in 0..<500 where journal.room?.days.first?.backup != .refused {
+        try await Task.sleep(for: .milliseconds(10))
+        model.refresh()
+      }
+      #expect(journal.room?.days.first?.backup == .refused)
+    }
+    func words(_ page: PageDocument) -> Set<Substring> { Set(page.body.split(whereSeparator: \.isWhitespace)) }
+    func drawn() throws -> PageDocument { try journal.runner.read(Journal.scope) { try PageDocument.drawn($0, on: journal.editorDay) } }
+    try await model.signIn(server.identity(email: "refused-and-drawn@example.com"))
+    journal.type("Today."); #expect(journal.save())
+    await runtime.replicas.start(); try await AppScenario.backedUp(model)
+
+    pushes.hold()
+    server.state.withLock { $0.journal.refuse(code: .tooLarge) }
+    journal.type("Today. Morning."); #expect(journal.save())
+    try await pushes.untilWaiting()
+    journal.type("Today. Morning. Evening."); #expect(journal.save())
+    pushes.letOneThrough()
+    try await untilRefused()
+    #expect(journal.document.body == "Today. Morning. Evening.")
+
+    journal.type("Today. Morning. Evening."); #expect(journal.save())
+    #expect(journal.room?.days.first?.backup == .refused)
+    pushes.letAllThrough()
+    for _ in 0..<500 where try words(drawn()) != ["Today.", "Evening."] { try await Task.sleep(for: .milliseconds(10)) }
+    model.refresh()
+    #expect(try words(drawn()) == ["Today.", "Evening."])
+    #expect(words(journal.document) == ["Today.", "Morning.", "Evening."] && journal.room?.days.first?.backup == .refused)
+
+    journal.type("Today. Morning. Evening. Night."); #expect(journal.save())
+    try await AppScenario.backedUp(model)
+    #expect(journal.document.body == "Today. Morning. Evening. Night." && journal.error == nil)
+
+    server.state.withLock { $0.journal.refuse(code: .tooLarge) }
+    journal.type("Today. Morning. Evening. Night. Late."); #expect(journal.save())
+    try await untilRefused()
+    journal.type("Today. Morning. Evening. Night."); #expect(journal.save())
+    #expect(journal.room?.days.first?.backup == .backedUp && journal.error == nil)
+  }
+
+  // Words a save could not keep stay in the editor through another room, and nothing says meanwhile that they are kept: You does
+  // not say Backed up, and the line under them gives their own reason, though the account refuses an earlier page. A sign-out
+  // saves them first, and its question counts them beside the refused page, whose words stand in its notice alone.
+  @Test func wordsNoSaveCouldKeepOutliveTheRoomAndNothingCallsThemSaved() async throws {
+    let fault = GymStoreFault(), server = ModelBackend(), connectivity = SwitchedConnectivity()
+    let model = try LineageFlowTests().fixture(server, connectivity: connectivity, crashPoints: CrashPoints { point in
+      if fault.point.withLock({ $0 == point }) { throw AppFailure(message: "private-fault-marker") }
+    })
+    defer { model.gym.stop() }
+    let runtime = try #require(model.runtime)
+    try await model.signIn(server.identity(email: "unkept-words@example.com"))
+    // The first page's placeholder retires with the first letter, a change of its own that syncs.
+    model.journal.liftFirstRunNotes()
+    try await runtime.sendAll()
+
+    model.openJournal()
+    model.journal.type("Still mine")
+    fault.point.withLock { $0 = .beforeCommit(.commit) }
+    model.switchRoom(.gym)
+    model.journal.refresh()
+    model.switchRoom(.journal)
+    #expect(model.journal.document.body == "Still mine")
+    #expect(runtime.unsentChanges == 0 && model.identityStatus == "Not backed up yet")
+
+    fault.point.withLock { $0 = nil }
+    server.state.withLock { $0.journal.refuse(code: .tooLarge) }
+    try model.journal.runner.write(body: "An earlier page.", on: model.journal.today.adding(days: -1))
+    try await runtime.sendAll()
+    #expect(await WorkoutStateTests.until { model.refresh(); return model.journal.room?.days.map(\.backup) == [.refused] && runtime.unsentChanges == 1 })
+    #expect(model.journal.error == "Couldn't save on this phone. Your writing stays in the editor. Try again.")
+
+    connectivity.set(online: false)
+    await model.beginSignOut()
+    #expect(model.signOutSession?.unsent == 2 && model.signOutChanges == 2 && !model.journal.dirty)
   }
 
   // A page that came while the editor was open with nothing unsaved is the one the next words go on over; writing done, it stands.
@@ -627,8 +721,8 @@ import WindmillPlatform
   }
 
   // A phone signed in and not yet read: words written on today there join the page the account holds, once and account first,
-  // in whichever order they are saved and the page arrives. Words an input method still holds stay as they are until they
-  // are finished.
+  // in whichever order they are saved and the page arrives. The service joins them, so the phone draws its own words until it
+  // has answered. Words an input method still holds stay as they are until they are finished.
   @Test(arguments: ["saved, then read", "read, then saved", "saved while composed, then read", "read, then saved while composed"])
   func wordsOnADayThePhoneHasNotReadJoinTheAccountsPage(_ order: String) throws {
     let elsewhere = SteppedEngine(registry: Journal.registry, startMs: 1_790_424_000_000, account: "account-a",
@@ -658,7 +752,9 @@ import WindmillPlatform
       model.type("Early words, finished"); model.composing = false
       #expect(model.save())
     }
-    let joined = "Account words.\n\nEarly words" + (order.contains("composed") ? ", finished" : "")
+    let typed = "Early words" + (order.contains("composed") ? ", finished" : "")
+    let joined = "Account words.\n\n" + typed
+    elsewhere.sync(); model.refresh()
     #expect(model.document.body == joined)
 
     model.type(joined + ". More."); #expect(model.save())
@@ -819,6 +915,50 @@ extension ActionRunner {
   }
 
   func pages() throws -> [JournalRoom.Day] { try read(Journal.scope) { try JournalRoom($0, refused: []).days } }
+}
+
+// Journal's pushes wait at their service's door while a test holds them, and go on one at a time or all together.
+nonisolated final class JournalPushesInTurn: StagedServices {
+  struct Door {
+    var isHeld = false
+    var waiting = 0
+    var passes = 0
+  }
+
+  let base: ModelBackend
+  let door = Mutex(Door())
+
+  init(base: ModelBackend) { self.base = base }
+
+  func hold() { door.withLock { $0.isHeld = true } }
+  func letOneThrough() { door.withLock { $0.passes += 1 } }
+  func letAllThrough() { door.withLock { $0.isHeld = false } }
+
+  func untilWaiting() async throws {
+    for _ in 0..<500 where door.withLock({ $0.waiting == 0 }) { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(door.withLock { $0.waiting == 1 })
+  }
+
+  func push(_ product: String, _ request: PushRequest, token: SessionToken) async -> Reply<PushResponse> {
+    guard product == Journal.registry.name else { return await base.service(product).push(request, token: token) }
+
+    door.withLock { $0.waiting += 1 }
+    defer { door.withLock { $0.waiting -= 1 } }
+    while !passes() {
+      guard (try? await Task.sleep(for: .milliseconds(5))) != nil else { return .unreachable }
+    }
+    return await base.service(product).push(request, token: token)
+  }
+
+  func passes() -> Bool {
+    door.withLock { door in
+      guard door.isHeld else { return true }
+      guard door.passes > 0 else { return false }
+
+      door.passes -= 1
+      return true
+    }
+  }
 }
 
 nonisolated final class ChangingZone: Zone {

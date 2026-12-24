@@ -126,9 +126,10 @@ nonisolated final class HeldPulls: StagedServices {
 
   // Another device of the account reads the journal and writes today's page.
   static func laptopWrites(_ day: LocalDay, to server: ModelBackend, as identity: AuthIdentity) async throws {
-    let laptop = try AppRuntime.inMemory(server)
+    let laptop = try AppRuntime.inMemory(server, drivesLoops: true)
     _ = try await laptop.replicas.signIn(account: identity.account, token: identity.token)
-    try await laptop.sendAll()
+    await laptop.replicas.start()
+    try await eventually("the laptop reads the journal") { laptop.journalEngine.pulledSinceStart(Journal.scope) }
 
     try laptop.journalRunner.write(body: "Written on the laptop.", on: day)
     try await laptop.sendAll()

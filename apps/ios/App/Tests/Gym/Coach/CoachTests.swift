@@ -52,13 +52,22 @@ import SyncTesting
     return (gym, GymRESTClient(runtime: runtime, telemetry: telemetry, session: URLSession(configuration: config)), telemetry)
   }
 
-  @Test func transportTimeoutOfflineAndHTTPRefusalReportWithoutContent() async throws {
-    for reply in [CoachTestProtocol.Reply.failure(.timedOut), .failure(.notConnectedToInternet), .http(429, #"{"code":"ask-image-busy","error":"private server refusal"}"#)] {
+  // The doors are the account's, so a failure is told as the account's, whichever screen of gym's asked.
+  @Test func transportTimeoutOfflineAndHTTPRefusalReportAsTheAccountsWithoutContent() async throws {
+    let refused = CoachTestProtocol.Reply.http(429, #"{"code":"ask-image-busy","error":"private server refusal"}"#)
+    let failures: [(path: String, reply: CoachTestProtocol.Reply, told: [String: String])] = [
+      ("/v1/oauth/grants", .failure(.timedOut), ["route": "/v1/oauth", "failure_kind": "timeout"]),
+      ("/v1/mcp-keys", .failure(.notConnectedToInternet), ["route": "/v1/mcp-keys", "failure_kind": "offline"]),
+      ("/v1/oauth/grants", refused, ["route": "/v1/oauth", "failure_kind": "http", "status": "429"]),
+    ]
+    for (path, reply, told) in failures {
       let (_, rest, telemetry) = try await authed(reply)
-      do { _ = try await rest.coachRequest("/v1/oauth/grants"); Issue.record("Expected transport failure") }
+      do { _ = try await rest.coachRequest(path); Issue.record("Expected transport failure") }
       catch { if let failure = error as? GymRESTFailure { #expect(failure.message == "private server refusal") } }
       let entries = telemetry.entries.withLock { $0 }
-      #expect(entries.filter { $0.name == "api_request_failed" }.count == 1)
+      let failed = entries.filter { $0.name == "api_request_failed" }.map(\.properties)
+      #expect(failed == [told.merging(["operation": "account_connections", "method": "GET"]) { $1 }])
+      #expect(TelemetryPrivacy.properties(failed[0]).count == failed[0].count, "every label is one that may leave the phone")
       #expect(!entries.flatMap { $0.properties.values }.contains { $0.contains("private") })
       #expect(rest.tasks.isEmpty)
     }
@@ -106,7 +115,27 @@ import SyncTesting
     ])
     #expect(reading.line == "Read 2 workouts · 2 weeks")
     #expect(reading.latestStep == "Created a movement")
-    #expect(CoachReading(calls: [calls[0]], gym: gym).line == "Read nothing from your log")
+  }
+
+  // The receipt row says the workouts Coach read, or its movement history, or that it made something from no read at all. A
+  // read those words do not name leaves no row, the opening reads of an older turn over an empty log included, and so do
+  // words alone (08T.4).
+  @Test func theReceiptSaysNothingWasReadOnlyWhereCoachMadeSomethingAndNoReadRan() {
+    let (_, gym) = fixture()
+    func call(_ name: String, outcome: AbilityCall.Outcome = .ok, created: [RecordRef] = [], weeks: Int = 0) -> AbilityCall {
+      AbilityCall(callId: "call-" + name, name: name, input: nil, outcome: outcome, created: created, read: .counts(ReadTally(sets: 0, sessions: 0, weeks: weeks)))
+    }
+    let routine = call("create_routine", created: [RecordRef(type: Routine.type, id: "routine-a")])
+    let turns: [(calls: [AbilityCall], line: String?)] = [
+      ([call("list_notes"), call("get_stats", weeks: 2)], "Read your movement history"),
+      ([routine], "Read nothing from your log"),
+      ([call("list_notes", outcome: .refused(.refused)), routine], "Read nothing from your log"),
+      ([call("list_notes"), call("list_routines")], nil),
+      ([call("list_notes"), routine], nil),
+      ([call("list_sessions"), call("list_notes"), call("list_exercises"), call("list_routines")], nil),
+      ([], nil),
+    ]
+    #expect(turns.map { CoachReading(calls: $0.calls, gym: gym).line } == turns.map(\.line))
   }
 
   func settle(_ condition: () -> Bool) async throws {
@@ -500,7 +529,7 @@ import SyncTesting
     do {
       let reopened = try AppRuntime(settings: settings, directory: directory, service: service, transports: transport)
       await reopened.gymEngine.start()
-      let gym = GymModel(runner: reopened.runner, aiServices: .answered(on: []), runtime: reopened)
+      let gym = GymModel(runner: reopened.gymRunner, aiServices: .answered(on: []), runtime: reopened)
       gym.start()
       closedReopened = { [weak gym, weak runtime = reopened, weak engine = reopened.gymEngine, weak store = reopened.gymEngine.store] in
         gym == nil && runtime == nil && engine == nil && store == nil
@@ -510,14 +539,14 @@ import SyncTesting
       if !resolvedBeforeRelaunch {
         #expect(card.proposal?.state == "pending" && card.pending)
         #expect(gym.coachDecideProposal(proposal, apply: true))
-        #expect(try reopened.runner.read(Gym.scope) { try $0.commands().count } == 1)
+        #expect(try reopened.gymRunner.read(Gym.scope) { try $0.commands().count } == 1)
         transport.failure.withLock { $0 = nil }
         await reopened.gymEngine.flushOnLeave(); reopened.gymEngine.foreground()
       }
       try await settle {
         gym.refresh()
         return gym.coachRemovalReceipts.first?.outcome == (refused ? .refused : .applied) &&
-          (try? reopened.runner.read(Gym.scope) { try $0.commands().isEmpty }) == true
+          (try? reopened.gymRunner.read(Gym.scope) { try $0.commands().isEmpty }) == true
       }
       #expect(gym.routines.count == (refused ? 1 : 0))
       #expect(card.proposal?.state == (refused ? "pending" : "applied") && !card.pending)
@@ -1336,4 +1365,27 @@ extension CoachTests {
 @MainActor final class RemovalReceiptHost<Content: View>: UIHostingController<Content> {
   var appeared = false
   override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); appeared = true }
+}
+
+// The gym reads its new account and that the phone is no longer signed out one after the other. The Coach room takes the
+// account's seat once both stand, whichever it learned of last.
+extension CoachTests {
+  @Test func theRoomTakesTheAccountsSeatWhicheverPartOfTheChangeComesLast() async throws {
+    let (_, gym) = fixture(), coach = CoachConversation(gym: gym, store: store())
+    gym.isAnonymous = true
+    coach.owner = "earlier-account"
+
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.frame = scene.screen.bounds
+    window.rootViewController = UIHostingController(rootView: NavigationStack { CoachTab(gym: gym, coach: coach) })
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true; window.rootViewController = nil }
+    try await settle { coach.owner == nil }
+    #expect(gym.account == "coach-owner" && !coach.allowed)
+
+    gym.isAnonymous = false
+    try await settle { coach.allowed }
+    #expect(coach.owner == "coach-owner")
+  }
 }

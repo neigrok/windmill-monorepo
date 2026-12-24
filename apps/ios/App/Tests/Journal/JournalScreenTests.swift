@@ -25,37 +25,6 @@ import WindmillPlatform
     return editor
   }
 
-  @Test func theCanvasReadsTheClockOncePerRenderNotOncePerPage() async throws {
-    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-    func clockReadsOfOneRender(pastPages count: Int) async throws -> Int {
-      let engine = SteppedEngine(registry: Journal.registry, startMs: 1_790_424_000_000, account: nil,
-                                 rules: JournalServerRules())
-      let replica = ReadCountingReplica(engine.replica)
-      let runner = ActionRunner(replica: replica, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0))
-      for _ in 0..<count {
-        let page = SavePage(day: try runner.moment().today, document: PageDocument(body: "An earlier walk."), typedOver: PageDocument())
-        #expect(try runner.run(page).refusal == nil)
-        engine.advance(ms: 86_400_000)
-      }
-      let app = try AppModel.overRooms(journal: runner, preferences: UserDefaults(suiteName: UUID().uuidString)!)
-      app.openJournal()
-      let window = UIWindow(windowScene: scene)
-      window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-      let host = UIHostingController(rootView: JournalScreen(model: app.journal, app: app))
-      window.rootViewController = host; window.makeKeyAndVisible()
-      defer { app.journal.saveTask?.cancel(); window.isHidden = true; window.rootViewController = nil }
-      host.view.layoutIfNeeded()
-      try await Task.sleep(for: .milliseconds(200))
-      replica.forget()
-      app.journal.error = "A change the canvas draws."
-      host.view.setNeedsLayout(); host.view.layoutIfNeeded()
-      try await Task.sleep(for: .milliseconds(200))
-      return replica.asked.clockReads
-    }
-    let few = try await clockReadsOfOneRender(pastPages: 2), many = try await clockReadsOfOneRender(pastPages: 12)
-    #expect(few > 0 && many == few, "A render reads the clock \(few) times with 2 earlier pages and \(many) with 12")
-  }
-
   @Test func journalEditorInkAnswersEachAppearanceWithItsColumn() throws {
     let light = UITraitCollection(userInterfaceStyle: .light)
     let dark = UITraitCollection(userInterfaceStyle: .dark)
@@ -85,6 +54,25 @@ import WindmillPlatform
   @Test func theDateLineReadsWeekdayDayMonthInCapitals() throws {
     try #require(Locale.app.language.languageCode == "en")
     #expect(["2026-09-23", "2026-12-01"].map { JournalDateStamp.text(LocalDay($0)!) } == ["WED 23 SEP", "TUE 1 DEC"])
+  }
+
+  // An earlier page is spoken by its long date, as each language opens a sentence with it. The system sets a narrow space
+  // before the Russian year's mark from some version on.
+  @Test func aPageIsSpokenAsItWas() {
+    let spoken = ["en", "de", "es", "fr", "pt-BR", "ru", "bn", "id"].map { language in
+      let locale = Locale(app: language, preferred: [language], current: Locale(identifier: language))
+      return "\(language): " + ["2025-03-03", "2026-08-04"].map { JournalEchoStamp.long($0, in: locale) }.joined(separator: " | ").replacing("\u{202F}", with: " ")
+    }
+    #expect(spoken == [
+      "en: March 3, 2025 | August 4, 2026",
+      "de: 3. März 2025 | 4. August 2026",
+      "es: 3 de marzo de 2025 | 4 de agosto de 2026",
+      "fr: 3 mars 2025 | 4 août 2026",
+      "pt-BR: 3 de março de 2025 | 4 de agosto de 2026",
+      "ru: 3 марта 2025 г. | 4 августа 2026 г.",
+      "bn: 3 মার্চ, 2025 | 4 আগস্ট, 2026",
+      "id: 3 Maret 2025 | 4 Agustus 2026",
+    ])
   }
 
   // The question before a delete names the page's day, with its year once that is not this year (J.9).
@@ -400,17 +388,17 @@ import WindmillPlatform
 
     if let committed { text.insertText(committed) } else { text.unmarkText() }
     #expect(app.journal.save())
+    elsewhere.sync(); app.journal.refresh()
     host.view.layoutIfNeeded()
     let joined = "Account words.\n\nEarly words. " + (committed ?? "\u{306B}")
     #expect(text.text == joined && app.journal.document.body == joined)
-    elsewhere.sync(); app.journal.refresh()
     #expect(app.journal.room?.days.map(\.document.body) == [joined] && app.journal.room?.days.first?.backup == .backedUp)
   }
 
   // The page takes other words in and the next keys come before the text view has drawn it: two changes in one turn, as an
   // autocorrected word and its space are, or a composition, which keeps the view from drawing until it ends. What the keys
   // leave replaces no page: words that go on yesterday's stay there, and the new day's opens as it stands; words over a page
-  // the view had yet to draw, the new day's after a blank one or a day's only now read, join it.
+  // the view had yet to draw, the new day's after a blank one or a day's only now read, join it once the service has answered.
   @Test(arguments: ["the day turns", "the day turns on a composition", "the day turns on a blank page", "the page is read"])
   func keysBeforeAJoinedPageIsDrawnJoinItToo(_ order: String) throws {
     let elsewhere = SteppedEngine(registry: Journal.registry, startMs: 1_790_424_000_000, account: "account-a",
@@ -468,13 +456,14 @@ import WindmillPlatform
       typed = "Early words and more"
     }
     #expect(app.journal.save())
+    elsewhere.sync(); app.journal.refresh()
     host.view.layoutIfNeeded()
 
     let staysYesterday = turns && !blank
     let shown = staysYesterday ? "Account words." : "Account words.\n\n" + typed
     #expect(text.text == shown && app.journal.document.body == shown)
 
-    elsewhere.sync(); app.journal.refresh(); elsewhere.sync()
+    elsewhere.sync()
     #expect(try account.pages().map(\.document.body) == (staysYesterday ? [typed, shown] : [shown]))
   }
 

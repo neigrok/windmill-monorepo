@@ -603,8 +603,8 @@ public final class UndoOffers {
 // server requires, a server that serves another registry (§2.4 One registry a product), the network and whether the server
 // answers, the unsent entries (a sent one may already have landed), and an unfinished sign-in.
 // `unansweredPushes` are the scopes of `failedPushes` whose last push got no answer the engine could read. `keptWork`
-// says a replica left by a sign-out with Keep (§7.10) still holds an entry or pending device work, which goes when its
-// account signs in here again.
+// says a replica left by a sign-out with Keep (§7.10) still holds an entry, pending device work or a refused save, which
+// goes when its account signs in here again.
 @MainActor @Observable
 public final class SyncStatus {
   struct Snapshot: Sendable, Equatable {

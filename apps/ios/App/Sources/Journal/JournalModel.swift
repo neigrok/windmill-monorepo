@@ -244,7 +244,7 @@ final class JournalModel {
       if readFailed { error = nil; readFailed = false }
       if !typingUnsaved { takePage() }
       if talkHolds && !talkRuns { pageHold = nil }
-      if read.days.contains(where: { $0.backup == .refused }) {
+      if !saveFailed, read.days.contains(where: { $0.backup == .refused }) {
         say(String(localized: "Your writing is still on this phone. This page hasn't been backed up."))
       }
     } catch {
@@ -341,11 +341,14 @@ final class JournalModel {
   }
 
   // The document over the page it was typed over, on the day it was typed on. What it saved is what the next words are typed
-  // over, and the refused saves it held stop speaking.
+  // over, and the refused saves it showed stop speaking, unless the device drew its words already and it wrote none of them:
+  // they speak on, and the next words are typed over the same page as these.
   func write(reporting: Bool = true) -> Bool {
     saveTask?.cancel()
     let save = SavePage(day: editorDay, document: document, typedOver: typedOver)
+    let refusalsStand: Bool
     do {
+      refusalsStand = try !refusals.isEmpty && save.edit.isDrawn(in: runner.read(Journal.scope) { try PageDocument.drawn($0, on: save.day) })
       switch try runner.run(save) {
       case .committed, .unchanged:
         break
@@ -368,8 +371,10 @@ final class JournalModel {
       if editorDay == today { telemetry.event("journal_line_saved", properties: ["day_kind": "today"]) }
       if room?.state.firstPage == "pending" { firstKept = true }
     }
-    typedOver = save.edit.document
     dirty = false; error = nil
+    guard !refusalsStand else { return true }
+
+    typedOver = save.edit.document
     dismissRefusals(refusals)
     refusals = []
     return true
@@ -439,9 +444,10 @@ final class JournalModel {
     }
   }
 
+  // Keep's offer is told once for each time it falls due, where the journal stands to show it: never as the app is made.
   func recordInvitations() {
     if keepInvitationShown, room?.keepDue != true { keepInvitationShown = false }
-    guard !welcome, !editing, app == nil || app?.selectedRoom == .journal else { return }
+    guard let app, !app.welcome, app.selectedRoom == .journal, !editing else { return }
     if keepDue && !keepInvitationShown { keepInvitationShown = true; screenViewed("keep") }
   }
 

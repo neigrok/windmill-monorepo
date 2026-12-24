@@ -6,20 +6,23 @@ again after a file is added or removed, before any build or test run: the projec
 before a file existed builds and tests without that file, every test still passing.
 
 The default build connects to `https://windmill.works` and saves on the phone without an account.
-Configure `WM_SERVER_BASE_URL` with a local server origin, such as `http://127.0.0.1:8089`, or launch
-with `-server` followed by that URL. Every product's service stands under its own name on that one server, and the
-account, the subscription and AI under `/v1`; native authentication uses `/v1/auth`. See [the full local server recipe](../../../backend/RUNNING.md). Sessions come from the response body
-and are kept in Keychain; native authentication does not retain cookies.
+Configure `WM_SERVER_BASE_URL` with a local server origin, or launch with `-server` followed by one. Every product's
+service stands under its own name on that one server, and the account, the subscription and AI under `/v1`; native
+authentication uses `/v1/auth`. `tools/local-stack/local_stack.py` starts every service behind one origin: an app launched
+with `-server http://127.0.0.1:18600` signs in there with any address and the code `482913` (the verify skill, "The iPhone
+against the stack"). Sessions come from the response body and are kept in Keychain; native authentication does not retain
+cookies.
 
 The phone keeps one store a product, roadmap, gym and journal (engine §2.4 One registry a product), each with its own
 engine and service: roadmap's syncs through `<base>/roadmap/v1/sync`, gym's through `<base>/gym/v1/sync` and journal's
 through `<base>/journal/v1/sync`. A product's own requests go to its service too: gym's shares and Coach's under
-`/gym/v1`, journal's echoes and Talk's under `/journal/v1`, and a roadmap's forks and progress at the addresses the
+`/gym/v1`, journal's echoes under `/journal/v1`, and a roadmap's forks and progress at the addresses the
 roadmap service keeps. `AppRuntime` builds the three from the domains' registries over one `ServiceTransports`, HTTP or
 the in-app model of each service, and holds them as `SyncReplicas`: one session, one account change over all of them,
 roadmap's the seat that says whose phone it is. A room writes and reads through its own store's runner (`roadmapRunner`,
-`gymRunner`, `journalRunner`); the shell reads the account across all three: *Backed up*, kept work, a session refused,
-an update needed, while offline is the device's network path, which every store reads alike. A store that never joined
+`gymRunner`, `journalRunner`); the shell reads the account across all three: *Backed up*, which waits for every change
+no service has confirmed and every refused save the person has not dismissed, kept work, a session refused, an update
+needed, while offline is the device's network path, which every store reads alike. A store that never joined
 the account the seat holds, its service out of reach as the person signed in, joins once it answers, by the shell's one
 loop. The stores stand under `WindmillStores` in Application Support, a folder a product. A phone updated from a build
 of one store for every product signs in again: its folder, `WindmillSync`, is deleted unread at the launch, and a
@@ -65,12 +68,12 @@ On the `workout-inflight` boards, `-log-set-on-signal` logs a Pull-up set each t
 `-scenario <name> -report <absolute JSON path>` exercises anonymous writing, Keep, email sign-in,
 backup, session revocation, same-account reauthentication, sign-out Keep, and a second sign-in. A local
 server run supplies `-code-file <absolute path>` with development codes in its isolated database.
-Gym end-to-end tests use `-scenario gym-e2e` (signed in) or `gym-e2e-anonymous`; for Gym, `-code-file` names a JSON native session (`account`, `token`, `email`). The verify skill's iOS gym fixtures mint it with the accounts `GymIntegrationFlowTests` reads; against a backend, `TEST_RUNNER_WM_GYM_E2E_SENTRY` names the Sentry DSN those runs report to. These simulator-only fixtures use the real engine and native UI. `JournalIntegrationFlowTests` writes, waits offline and backs up against the same isolated backend when `WM_JOURNAL_E2E_SERVER` and `WM_JOURNAL_E2E_SESSION` name it and a signed-in session; without them it skips. `JournalTalkIntegrationFlowTests` runs five takes through the real pass door and AI service against `tools/talk-e2e/talk_stack.py` (a take that ends, one the allowance cuts, one whose cut connection goes on in a new session, one whose connection dies silently and one recovered after the app is ended), reading `WM_TALK_E2E_SERVER`, `WM_TALK_E2E_SESSION`, `WM_TALK_E2E_CONTROL` and `WM_TALK_E2E_SENTRY`, which its launches pass as `-sentry-dsn`; without them it skips. Its launches add `-talk-microphone played`, which in Debug simulator builds gives the driver `TalkDriver.make` composes the fixture's played microphone (`PlayedMicrophone`), saying a second of speech and pausing two, in place of the system's.
+Gym end-to-end tests use `-scenario gym-e2e` (signed in) or `gym-e2e-anonymous`; for Gym, `-code-file` names a JSON native session (`account`, `token`, `email`), as the local stack keeps one. Against the stack, `GymIntegrationFlowTests` reads the accounts, the loads, the proposal and the removal `tools/gym-e2e/drive_stack.py` prepared for it from the files `WM_GYM_E2E_IDENTITIES`, `WM_GYM_LOAD_CASES`, `WM_GYM_E2E_PROPOSAL` and `WM_GYM_E2E_REMOVAL` name, and what the server holds through gym's tools at `/gym/mcp`, and `TEST_RUNNER_WM_GYM_E2E_SENTRY` names the Sentry DSN those runs report to. These simulator-only fixtures use the real engine and native UI. `JournalIntegrationFlowTests` writes, waits offline and backs up against the stack when `WM_JOURNAL_E2E_SERVER` and `WM_JOURNAL_E2E_SESSION` name it and a signed-in session; without them it skips. `JournalTalkIntegrationFlowTests` runs five takes through the real pass door and AI service against `tools/talk-e2e/talk_stack.py` (a take that ends, one the allowance cuts, one whose cut connection goes on in a new session, one whose connection dies silently and one recovered after the app is ended), reading `WM_TALK_E2E_SERVER`, `WM_TALK_E2E_SESSION`, `WM_TALK_E2E_CONTROL` and `WM_TALK_E2E_SENTRY`, which its launches pass as `-sentry-dsn`; without them it skips. Its launches add `-talk-microphone played`, which in Debug simulator builds gives the driver `TalkDriver.make` composes the fixture's played microphone (`PlayedMicrophone`), saying a second of speech and pausing two, in place of the system's.
 Without `WM_GYM_E2E_SERVER`, conflicting-workout adoption uses `-scenario gym-e2e-conflict`.
 A separate client seeds the model server through real Gym actions; atomic snapshots
 preserve server rows and email sessions across explicit app relaunches. A simulator-only accessibility
-value exposes confirmed rows to the same assertions used by REST verification. Missing, corrupt or
-unwritable snapshots fail the fixture. With a backend configured, the test uses REST verification.
+value exposes confirmed rows to the same assertions the stack's runs use. Missing, corrupt or
+unwritable snapshots fail the fixture. Against the stack, the test reads those rows through gym's tools.
 The report pauses at `revoke-session` and `signed-out`; a local verifier performs the server step and
 writes that checkpoint name to `<report>.ready`. The signed-out checkpoint includes the credential
 for local replay verification; the final report contains no credential.
@@ -157,14 +160,17 @@ take `roadmapRunner`, which holds a removal for the engine's nine seconds. Write
 local until adoption. Occupied accounts ask one question naming every room's work by kind
 (`AdoptionQuestion`): workouts, routines, weigh-ins, movements, notes, journal pages, roadmaps and Coach's
 conversations, each room's other records as its changes, and what the account already holds of each room. The roadmaps
-and conversations named are those made signed out that still stand (`AppModel.roadmapsMadeSignedOut`,
-`conversationsMadeSignedOut`); with no roadmap standing, roadmap's work joins the account unasked, its conversations with
+and conversations named are those made signed out that still stand (`AppModel.signedOutWork(_:in:)`), and a workout is named
+as the workout it is, never also as the copy a sign-in saves of it; with no roadmap standing, roadmap's work joins the account unasked, its conversations with
 it, as the journal's does with no page written. One Add/Discard answers every room, persists against the exact counted work and
 completes together. Changed work asks again about the room that changed. Sign-in from signed out, sign-out and account
 deletion flush the rooms and then, past every check of the app's that could still refuse, the Roadmap room
 (`AppModel.beforeAccountChange()`): its open note is saved and its band leaves. The sign-out question counts every room's
 unconfirmed changes, each act once however many scopes it
-wrote (`AppModel.signOutChanges`, so a roadmap made is one change), and keeps dormant work only for its account. A
+wrote (`AppModel.signOutChanges`, so a roadmap made is one change), with the workouts trained signed out that the account has
+not taken (the one device row they wait in is one piece of work, as engine.md §7.10 counts it) and each conversation with
+gym's Coach holding a message not sent, whose file Discard deletes; it keeps dormant work only for its account. Deleting the
+account counts those workouts too. A
 finished sign-out also forgets which roadmap the room had open and each roadmap's view.
 
 Routine-removal reviews commit their proposal snapshot beside the Apply command in the replica's
@@ -668,8 +674,11 @@ the links the room follows (`RoadmapLinks`), or a reader's, with the read of one
 (`SharedRead`), whose acts all refuse at the model's write door. `WindmillApp` hands every URL the system gives it, by
 `onOpenURL` or as a browsing activity, to `AppModel.open(_:)`, once the model is made where the URL came first, which opens
 it as a door (`AppModel.Door`): a roadmap's link waits while the account changes, and any later door overtakes what an
-earlier link left waiting, in the shell or in the room (`RoadmapLinks.overtake(in:)`); a link that opens switches to the
-Roadmap room,
+earlier link left waiting, in the shell or in the room (`RoadmapLinks.overtake(in:)`). A door of any kind, a quick action and
+the Live Activity's among them, that would close a form holding words no one has saved asks the form, once for each door, to
+let them go, and opens once they are saved or discarded (`AppModel.openPendingDoor`): gym's forms by the alert *Discard
+Changes?*, New Roadmap by *Discard draft?* (`View.doorQuestion`), a guide by its Cancel's own question; an unchanged form
+closes at once. A link that opens switches to the Roadmap room,
 and `RoadmapLinks.follow(_:in:)` follows it (a `ClaimedLink` named by the domain's `RoadmapAddress`) once the room has
 read the phone's copy and the person's list has arrived, or no connection can bring it: their own roadmap opens on its
 Board, or with the page of the step it names pushed, and a subtree of theirs on the roadmap it stands in; an address
@@ -859,12 +868,18 @@ each type once as the phone holds it and once as the room draws it; only a propo
 domain judges it by. What a view shows of a proposal comes from the model and not from the store. Between `start()` and `stop()` the room is read when a record or a refusal of the log
 changes, when the account or its pause does, and, while a finish, a decision, a removal's receipt or a saved workout waits
 on the log (`awaitsLog`), when the log settles any entry. The connection, the pushes and another room's writes read
-nothing. Each minute moves the log's moment over the records already read; a new day and an open workout gone stale are
-read. The app constructs Gym's ActionRunner with immediate removals. Whole-workout and conversation deletes ask for confirmation;
+nothing. The clock turns each minute, as the app returns and as the room comes to the front (`turnClock()`): it moves the
+log's moment over the records already read and asks for the open workout's Live Activity; a new day and an open workout
+gone stale are read. The app constructs Gym's ActionRunner with immediate removals. Whole-workout and conversation deletes ask for confirmation;
 there is no Undo band or deletion delay. `flush()` keeps pending work before account transitions.
-What is typed and not saved is saved as the app leaves the front (`AppModel.scenePhaseChanged`), in the background time
-the runtime borrows for it, while Gym's live sync and REST work continue; nothing asks first, so a word typed a moment
-before the app is killed is on the phone.
+What is typed where nothing has to be saved by hand is kept as the app leaves the front (`AppModel.keepTyping()`), in the
+background time the runtime borrows for it, while Gym's live sync and REST work continue: the journal's page, the open
+workout's fields, a step's words and its note, and what is typed to Roadmap's Coach; gym's Coach writes its field down as it
+is typed. A form with its own Save keeps nothing until it is saved, and is gone if the system ends the app under it: a note
+for gym's Coach, a set, a routine, a movement, a weigh-in, a workout's planned sets, a saved workout's fix, a roadmap's guide
+and New Roadmap. A roadmap's name in Roadmap Details, and a kind's name and description, are written as their field is left.
+No door outside the app closes such a form unasked: each says whether it holds words (`OpenForms`, `View.holdsWords`,
+`RoadmapModel.formToAsk`), and the door waits on it (above, `AppModel.openPendingDoor`).
 Gym's `accountTransition` pauses training only while sign-out is open (`accountChanging`, set by the
 app) and while the engine changes the replica (`replicaChanging`, set by `GymBinding`). Pending
 sign-in, hello and adoption questions leave training available. `rest` is the authenticated
@@ -983,8 +998,10 @@ model copy, uploaded to the AI service, on every seat. Open and Start work befor
 once a routine is created. Keep uses existing account adoption; usage binds before the account's seat is
 used, independently of Add/Discard. A binding outage leaves authentication and manual Gym available.
 Local drafts and archived answers transfer to the account archive on Add or empty-account adoption and
-are removed on explicit Discard; the conversation records move with the replica. Work from a previous
-account/replica cannot publish into the active seat.
+are removed on explicit Discard; the conversation records move with the replica, and `GymBinding` moves
+the drafts and answers in that same seat change, so the conversation on screen goes on signed in. A move
+that fails is reported and made at the next launch; a Discard that no seat change took is given up. Work
+from a previous account/replica cannot publish into the active seat.
 
 The live workout's ledger is a card as tall as its rows, up to the room left 8 points above the rack,
 past which it scrolls; at accessibility sizes it takes the page's height. Movement paging dots and clocks
@@ -1030,7 +1047,9 @@ logs the set; a routine's targets change in the routine editor, through Coach's 
 Save to ‹routine›. A set logged before the clock passes the latest set completes 1 ms
 after it, so every surface draws sets in logged order. Before the engine changes the replica,
 `GymBinding` saves the rack's pending value, ends the Live Activity and snapshots each signed-out workout for recovery; a failed
-snapshot aborts the account change. `WorkoutActivityController` keeps the Live Activity's
+snapshot aborts the account change. The copies stand in the device row `rack:adoption` until the account holds the workout:
+gym's own work at a sign-in and a sign-out (`SignedOutWorkout.pendingWork`), joined workout by workout to those the account
+already waits on (`SignedOutWorkout.adoptDeviceRows`). `WorkoutActivityController` keeps the Live Activity's
 pre-minted offer and its dismissal in the device row `rack:liveactivity`, which a start the server joins to the workout
 already open takes to the joined session with its dismissal, dropping the offer and the Activity drawn for the id the start
 minted (`WorkoutActivityRecord.rewriteDeviceValue`); the widget's
@@ -1183,7 +1202,8 @@ text it held before it (`JournalBodyText.didType`): where that is not the page's
 came, the change is an edit of the words it shows, which join the page once. Words an input method still holds marked
 count as typing unsaved (`JournalModel.typingUnsaved`), though a save has taken them as they stood: the page waits until
 they are finished. A page the account refused stands in the editor with its words, the room says it is not backed up, and
-the next save carries them (`JournalRoom.Day.refusals`). A page over its limit is not saved, and the room says to shorten
+the next save carries them (`JournalRoom.Day.refusals`); a save of words the phone's own page draws already leaves them to
+the one after it (`PageEdit.isDrawn(in:)`), since the engine sends none of what it draws. A page over its limit is not saved, and the room says to shorten
 it: *This page is full. Shorten it to save what you typed.*
 An echo sheet up when an account sheet is asked for steps aside first (`AppModel.roomSheetUp`), since one
 presenter holds one sheet.
@@ -1286,9 +1306,10 @@ follows the server's 20-page floor and waiver, provenance and Useful state. The 
 line requires an explicit server flag; the current list route does not supply it.
 Reads poll every 15 seconds only while the room is active. All reads and verdicts use the existing
 REST echoes routes; writing continues through the sync engine. Offline, empty and failed reads
-show no echo surface. Requests are cancelled and old replies discarded across account or lifecycle
-changes. Verdict failures roll back without a retry queue; opened signals never delay source
-navigation. HTTP caching is disabled.
+show no echo surface; a busy service (`503`) takes nothing away, and the next poll asks again. A
+request ends after 30 seconds, since a list may wait ten for its turn at the service. Requests are
+cancelled and old replies discarded across account or lifecycle changes. Verdict failures roll back
+without a retry queue; opened signals never delay source navigation. HTTP caching is disabled.
 
 The `journal-echoes` board fixture uses real journal actions with a deterministic echoes service;
 `journal-echoes-first` carries the first-echo flag. `journal-echoes-AX3-RM` covers larger type and the
@@ -1658,7 +1679,7 @@ push and nightly run, so a string owed a translation fails in seconds. A new str
 
 `python3 Tools/check_copy_literals.py` fails on a literal a person could read that is no key of its bundle's catalog,
 matched with each interpolation as a placeholder, in `Sources/`, `WorkoutActivityShared/` and `WorkoutActivityWidget/`;
-the launch fixtures, `Verification.swift`, `JournalModelTransport.swift` and the lines inside `#if DEBUG` or
+the launch fixtures, `Verification.swift`, `ModelBackend.swift` and the lines inside `#if DEBUG` or
 `#if targetEnvironment(simulator)` stay out. It reads a literal as a name, not copy, when it is one lowercase word, an
 identifier, a path, a URL or a file; when it is handed to a call or a label that names — an identifier, a symbol, a
 telemetry event or property, a log line (`print`, `NSLog`, `os_log`, a `logger`'s calls), a key, a font's name, a date

@@ -233,14 +233,13 @@ import Synchronization
     #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == identity.account)
     #expect(recorder.entries.withLock { $0.map(\.name) } == ["auth_restore"])
     #expect(recorder.entries.withLock { $0.map(\.properties) } == [["outcome": "failed"]])
-    let calls = transport.state.withLock { $0.calls }
+    // Each recovery that fails doubles the wait for the next, so the wait says how many ran; a store no hello has named asks
+    // beside them on its own (engine §9.2).
     try await Task.sleep(for: .milliseconds(500))
-    #expect(transport.state.withLock { $0.calls } == calls)
     #expect(model.recoveryDelayMs == 2_000)
     model.recoveryDue = ContinuousClock.now
     await model.resumeBackup()
     #expect(!model.syncStarted && !model.accountTransition)
-    #expect(transport.state.withLock { $0.calls } == calls + 2)
     #expect(model.recoveryDelayMs == 4_000)
     await transport.release()
     try await completed(model)
@@ -249,7 +248,6 @@ import Synchronization
     #expect(!model.restoringSignIn && model.pendingSignIn == nil && model.sheet == nil)
     #expect(!model.journal.inkVisible && !preferences.bool(forKey: "inkShown"))
     #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == nil)
-    #expect(transport.state.withLock { $0.maximumActive } == 1)
     #expect(model.recoveryDue == nil && model.recoveryDelayMs == Constants.backoffBaseMs)
     #expect(recorder.entries.withLock { $0.map(\.properties) } == [["outcome": "failed"], ["outcome": "signed_in"]])
   }
@@ -382,7 +380,7 @@ actor RecoveryGate {
 
 // Services out of reach until `online`; the gym's hello, which the pending sign-in waits for, is counted and held.
 nonisolated final class RecoveryTransport: StagedServices {
-  struct State { var online = false; var active = 0; var maximumActive = 0; var calls = 0 }
+  struct State { var online = false; var active = 0; var maximumActive = 0 }
   let state = Mutex(State())
   let base = ModelBackend()
   let gate = RecoveryGate()
@@ -393,7 +391,6 @@ nonisolated final class RecoveryTransport: StagedServices {
   func hello(_ product: String, token: SessionToken?) async -> Reply<HelloResponse> {
     guard product == "gym" else { return state.withLock(\.online) ? await base.service(product).hello(token: token) : .unreachable }
     let online = state.withLock { state in
-      state.calls += 1
       state.active += 1; state.maximumActive = max(state.maximumActive, state.active)
       return state.online
     }

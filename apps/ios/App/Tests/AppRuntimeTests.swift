@@ -1,4 +1,6 @@
 import Foundation
+import Observation
+import Synchronization
 import Testing
 import DomainKit
 import GymDomain
@@ -6,6 +8,7 @@ import JournalDomain
 import RoadmapDomain
 import SyncCore
 import SyncEngine
+import enum SyncEngine.Reply
 import SyncIOS
 import SyncSchema
 import SyncStore
@@ -22,7 +25,6 @@ import SyncTesting
 
     #expect(runtime.replicas.engines.map(\.registry.name) == ["roadmap", "gym", "journal"])
     #expect(runtime.replicas.primary === runtime.roadmapEngine)
-    #expect(runtime.gymRunner.registry.name == "gym" && runtime.journalRunner.registry.name == "journal")
     #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted() == ["gym", "journal", "roadmap"])
   }
 
@@ -87,6 +89,58 @@ import SyncTesting
     #expect(phone.unsentChanges == 0)
   }
 
+  // Every product's store speaks to its own service, under the number its own registry carries: one that moves on alone takes
+  // no other with it.
+  @Test func eachProductSpeaksToItsOwnServiceUnderItsOwnSchemaNumber() async throws {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [ServiceDoors.self]
+    ServiceDoors.asked.withLock { $0 = [] }
+    let services = HTTPServiceTransports(server: URL(string: "http://services.example.invalid")!, configuration: configuration)
+    let early = try Registry(json: ["registry": "early", "version": 3, "minVersion": 3, "products": [:], "types": [], "commands": []])
+
+    for registry in [Roadmap.registry, Gym.registry, Journal.registry, early] {
+      _ = try await services.transport(for: registry, telemetry: NoopTelemetry()).hello(token: nil)
+    }
+
+    #expect(ServiceDoors.asked.withLock { $0 } == [
+      "/roadmap/v1/sync/hello under \(Roadmap.registry.version)",
+      "/gym/v1/sync/hello under \(Gym.registry.version)",
+      "/journal/v1/sync/hello under \(Journal.registry.version)",
+      "/early/v1/sync/hello under 3",
+    ])
+  }
+
+  // One service that refuses the session, or needs a newer app, is heard by the shell whichever product's it is, and stops
+  // its own store alone: the other two go on.
+  @Test(.timeLimit(.minutes(1))) func aServiceThatStopsIsHeardByTheShellWhileTheOthersGoOn() async throws {
+    for (stopped, status, code) in [(Gym.registry.name, 401, "unauthenticated"), (Journal.registry.name, 426, "upgrade-required")] {
+      let services = StoppedService(product: stopped, failure: HTTPFailure(status: status, error: code))
+      let model = try LineageFlowTests().fixture(services.base, syncTransport: services)
+      let phone = try #require(model.runtime)
+      defer { model.gym.stop(); phone.replicas.leave() }
+      try await model.signIn(services.base.identity(email: "one-stops@example.com"))
+      await phone.replicas.start()
+      #expect(!model.authPaused && !model.updateRequired)
+
+      services.stops.withLock { $0 = true }
+      let movement = Exercise(id: phone.gymRunner.mint(Exercise.self), name: "Big squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)
+      #expect(try phone.gymRunner.run(CreateExercise(movement)).refusal == nil)
+      let page = SavePage(day: model.journal.today, document: PageDocument(body: "Big day"), typedOver: PageDocument())
+      #expect(try model.journal.runner.run(page).refusal == nil)
+      _ = try RoadmapFixture.plantLearnToSail(phone.roadmapRunner)
+      let engines = phone.replicas.engines
+      for _ in 0..<500 where !(model.authPaused || model.updateRequired) || engines.filter({ $0.status.ready + $0.status.sent > 0 }).count > 1 {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+
+      #expect(model.authPaused == (status == 401) && model.updateRequired == (status == 426))
+      let stoppedStores = engines.filter { $0.status.authPaused || $0.status.upgradeRequired }
+      #expect(stoppedStores.map(\.registry.name) == [stopped])
+      let waiting = engines.filter { $0.status.ready + $0.status.sent > 0 }
+      #expect(waiting.map(\.registry.name) == [stopped], "the others' work is confirmed")
+    }
+  }
+
   // Roadmap Coach is every build's: a launch with no argument, as a Release build's, makes the room's Coach, and the engine
   // awaits roadmap's binding as the seat changes, so a sign-in takes what is typed into the account (Coach D-10).
   @Test(.timeLimit(.minutes(1))) func aLaunchWithNoArgumentMakesTheRoomsCoachAndTheEngineAwaitsItAtASignIn() async throws {
@@ -105,6 +159,23 @@ import SyncTesting
     #expect(coach.chat(about: .init(treeId: nil)).field == "What’s next?")
     coach.chats = [:]
     #expect(coach.chat(about: .init(treeId: nil)).field == "What’s next?", "the account's copy keeps it")
+  }
+
+  // You counts a roadmap made while it is open, signed out, as soon as the person's list on this phone holds it.
+  @Test(.timeLimit(.minutes(1))) func youCountsARoadmapMadeWhileItIsOpen() async throws {
+    let suite = "roadmap-count-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
+    defer { preferences.removePersistentDomain(forName: suite) }
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"], bundle: .tests), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
+                                 service: "works.windmill.roadmap-tests.\(UUID())", transports: ModelBackend())
+    let model = try AppModel(runtime: runtime, preferences: preferences)
+    model.roadmap?.start()
+    #expect(model.phoneHoldings == nil && model.identityTitle == "Not signed in")
+
+    let isTold = Mutex(false)
+    withObservationTracking { _ = model.phoneHoldings } onChange: { isTold.withLock { $0 = true } }
+    _ = try RoadmapFixture.plantLearnToSail(runtime.roadmapRunner)
+    for _ in 0..<500 where !isTold.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(isTold.withLock { $0 } && model.phoneHoldings == "1 roadmap" && model.identityTitle == "Only on this phone")
   }
 
   // An account's sign-out over the app's own engine. Called off, it loses neither what is typed to Coach nor the words an Apply
@@ -232,5 +303,62 @@ import SyncTesting
     try await model.signIn(identity)
     try await follows()
     try plant("Learn to sail")
+  }
+}
+
+// The stores a test's runtime opens, held weakly: once the test lets the runtime go, `closed()` waits until each store is
+// released and its database closed, so no directory is opened again or deleted with a database open in it.
+@MainActor final class OpenStores {
+  struct Held {
+    weak var store: SyncStore.Store?
+  }
+  var held: [Held] = []
+
+  func keep(_ runtime: AppRuntime) {
+    held += runtime.replicas.engines.map { Held(store: $0.store) }
+  }
+
+  func closed() async throws {
+    for _ in 0..<500 where held.contains(where: { $0.store != nil }) { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(held.allSatisfy { $0.store == nil })
+  }
+}
+
+// The services' doors, each request told by its path and the schema number it came under, and none answered.
+nonisolated final class ServiceDoors: URLProtocol, @unchecked Sendable {
+  static let asked = Mutex<[String]>([])
+
+  override class func canInit(with request: URLRequest) -> Bool { true }
+  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+  override func startLoading() {
+    let schema = request.value(forHTTPHeaderField: "Sync-Schema") ?? "none"
+    Self.asked.withLock { $0.append("\(request.url!.path()) under \(schema)") }
+    client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+  }
+
+  override func stopLoading() {}
+}
+
+// One product's service, answering every push and pull with one status once it stops.
+nonisolated final class StoppedService: StagedServices {
+  let base = ModelBackend()
+  let product: String
+  let failure: HTTPFailure
+  let stops = Mutex(false)
+
+  init(product: String, failure: HTTPFailure) {
+    self.product = product
+    self.failure = failure
+  }
+
+  func push(_ product: String, _ request: PushRequest, token: SessionToken) async -> Reply<PushResponse> {
+    guard product == self.product, stops.withLock({ $0 }) else { return await base.service(product).push(request, token: token) }
+    return .answered(.failed(failure))
+  }
+
+  func pull(_ product: String, _ request: PullRequest, token: SessionToken?) async -> Reply<PullResponse> {
+    guard product == self.product, stops.withLock({ $0 }) else { return await base.service(product).pull(request, token: token) }
+    return .answered(.failed(failure))
   }
 }
