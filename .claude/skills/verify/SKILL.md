@@ -17,6 +17,7 @@ A drive starts the same stack, runs one suite on it, says what the stack saw and
 |---|---|
 | `tools/web-e2e/web_stack.py` | the web in Chromium: made signed out, joined to an account, seen in a second browser |
 | `tools/talk-e2e/web_talk_stack.py` | the web's Talk in Chromium |
+| `tools/agents-e2e/agents_stack.py` | an agent that signs in for itself, by the official MCP client: allowed, renewed, disconnected, and with the server gone; first `npm ci --prefix tools/agents-e2e` |
 | `tools/local-stack/local_stack.py` | the iPhone's `JournalIntegrationFlowTests` |
 | `tools/gym-e2e/drive_stack.py` | the iPhone's `GymIntegrationFlowTests` and `WorkoutActivityFlowTests` |
 | `tools/roadmap-e2e/drive_stack.py` | the iPhone's `RoadmapIntegrationFlowTests`, `RoadmapSyncIntegrationFlowTests`, `RoadmapCoachIntegrationFlowTests` and `RoomsIntegrationFlowTests` |

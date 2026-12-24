@@ -242,15 +242,24 @@ must be public.
   rolled back to, it exits at start and restarts in a loop, and `/v1/calls/*` answers 502; dispatch
   with that commit or a newer one ([services/ai/RUNBOOK.md](../../services/ai/RUNBOOK.md)). Only the images go back: the run renders `.env` and ships `docker-compose.yml`, the Caddyfile and
   `deploy-production.sh` from the branch it is dispatched on (`main` only), and `migrate` applies the
-  selected image's own `db/schema.sql`. On a schema whose step `scopes_written_out` has run, a server from
-  before that step answers 500 to a personal key being made and to a connection that names no scope, and stores
-  neither, while a connection that names one works. Nothing refuses a commit too old for those files. One whose
+  selected image's own `db/schema.sql`. Nothing refuses a commit too old for those files. One whose
   server still held roadmap, gym and journal goes back to no product: Caddy sends the server none of their paths, and its
   `migrate` makes their old tables again.
+  One from before agents had one address (`accounts · one address for agents, and every scope written out by name`)
+  shuts them out: its products answer no `/mcp` on their internal listeners, and its server tells them of no token bound
+  to that address. It also meets tables that take no empty scope ("Migrations", below), so it answers `500` to every new
+  personal key and to a connection that names no scope, and stores neither; one that names a scope is made. What stands
+  stays as it was written out and is still renewed, and the next deploy of a newer commit lets agents in again.
 - **Migrations**: `db/schema.sql` is idempotent and re-applied on every deploy by the `migrate`
   one-shot, a plain `psql`. It leaves the tables roadmap, gym and journal kept in the backend's database: they go by
   `db/drop_old_products.sql`, which a person runs once, by hand, when the products' data has moved
   ([Drop the old products' tables](#drop-the-old-products-tables)).
+  The step `scopes_written_out` runs once, on the first deploy that carries it: a personal key, connection, code or token
+  with an empty scope is given roadmap and gym by name, and from then on none of the four tables takes an empty one
+  ([agents-gateway.md](../../docs/foundation/agents-gateway.md) D-9). The old server has stopped before it begins and the
+  new one starts once it is done. How many rows it wrote is a `NOTICE` reading `scopes: roadmap and gym written into …`
+  in the one-shot's log, on the host alone: `docker compose logs migrate`. A deploy prints no line of that log, whether
+  the schema applied or failed, since a run's output is public.
 - **Native Apple sign-in**: the identity-token exchange defaults off (`APPLE_NATIVE_ENABLED=0`);
   [AUTH.md](../AUTH.md) names its audience and app configuration.
 - **Backup**: the dispatch-only `gym-backup.yml` (Actions → Production backup) writes a custom-format dump of
@@ -657,6 +666,11 @@ gateway for 10 s trying to reach a product; neither sends a call twice that the 
 at once where every device answers the close of its live socket, and after 5 s where one is silent, as a phone that lost its
 network is, so its replacement answers within those 10 s. While the account server is replaced a product
 knows the bearers it saw in the last 30 s; with another, a list waits those 10 s and a call is answered `503`, to be sent again.
+An agent whose access token runs out in that moment, as one does each hour, waits too: Caddy goes on for 10 s trying to reach
+the account server for a renewal, a registration and the document that names its doors, and sends no renewal twice that a
+server has taken. One sent in the very moment the old server stops can still be refused, as is one that waited the 10 s in
+vain. The agent may then open the sign-in page for its person, but its renewal is not spent, and its next call renews it with
+nobody asked.
 
 ## The host's lock
 
@@ -726,7 +740,8 @@ the live ones to that commit's image ([Rollback](#day-to-day)).
 
 A deploy replaces the server's container when the backend changed, or a value the server reads did
 ([What a deploy replaces](#what-a-deploy-replaces)). While the old container stops and the new one
-starts, Caddy answers 502 to a request the server does not take. A deploy that ships a changed
+starts, Caddy answers 502 to a request the server does not take, but lets an agent's sign-in and renewal
+wait ([The agents' gateway](#the-agents-gateway)). A deploy that ships a changed
 Caddyfile also recreates Caddy, which refuses connections until it listens again. A rehearsal of such
 a deploy on a stand-in server, probing the edge every 0.2 s, saw about 2 s of 502 and then about 1 s
 of refused connections.

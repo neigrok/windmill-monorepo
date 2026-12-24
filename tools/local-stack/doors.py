@@ -9,15 +9,19 @@ ROOT = Path(__file__).resolve().parents[2]
 CADDYFILE = ROOT / "backend/deploy/Caddyfile"
 
 
-# One matcher with its handle: the program its paths go to, as compose names it, and the headers left behind on the way.
+# One matcher with its handle: the program its paths go to, as compose names it, the headers left behind on the way, and the
+# seconds a request waits for a program that takes no connection.
 class Door:
     TEXT = re.compile(r"@(\w+) path (?P<paths>.+)\n\s*handle @\1 \{\n\s*reverse_proxy (?P<program>[\w-]+):\d+(?P<rules>[^@]*?)\n\t\}")
     REMOVED = re.compile(r"header_up -(\S+)")
+    WAIT = re.compile(r"lb_try_duration (\d+)s")
 
     def __init__(self, text):
         self.program = text["program"]
         self.paths = text["paths"].lower().split()
         self.removed = {name.lower() for name in self.REMOVED.findall(text["rules"])}
+        wait = self.WAIT.search(text["rules"])
+        self.wait = int(wait[1]) if wait else 0
 
     # As Caddy matches a path: in any case, whole, or by all before a last `*`.
     def takes(self, path):
