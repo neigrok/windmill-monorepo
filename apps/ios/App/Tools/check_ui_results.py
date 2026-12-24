@@ -20,6 +20,7 @@ EXPECTED_SKIPS = {
         "requires tools/coach-e2e/room_stack.py",
     ("RoadmapCoachIntegrationFlowTests", "testAProposalMintedInABrowserAppliesOnThePhone"):
         "requires tools/coach-e2e/room_stack.py",
+    ("ReleaseFlowTests", "testAGrownAccountSignsInOpensAgainSignsOutAndSignsInAgain"): "requires tools/release-e2e/drive_stack.py",
     **{(suite, case): "requires tools/roadmap-e2e/drive_stack.py" for suite, case in (
         ("RoadmapIntegrationFlowTests", "testASharedLinkOpensOnACoverInTheAppSignedOut"),
         ("RoadmapIntegrationFlowTests", "testARoadmapMadePublicOnThePhoneOpensInABrowserSignedOut"),
