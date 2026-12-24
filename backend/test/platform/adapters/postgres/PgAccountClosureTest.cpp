@@ -29,7 +29,7 @@ struct ClosureDatabase {
   UnixMs now = 1700000000000;
   AccountClosure operation{"a2200000-0000-4000-8000-000000000001", std::string(64, 'a'), now};
   // The pair a refresh that is refused would have stored.
-  RefreshedPair next{"next-access", "next-refresh", 0, 0};
+  RefreshedPair next{"next-access", "next-refresh", "gym:read", 0, 0};
 
   ClosureDatabase() {
     PgLease connection{*pgTestPool()};
@@ -244,7 +244,7 @@ TEST(pg_account_closure_rejects_consumed_oauth_code_and_refresh_even_after_resto
   ClosureDatabase h;
   const auto code = h.oauth->takeCode("closure-code", h.now);
   REQUIRE(code.has_value());
-  const RefreshedPair late{"late-refresh", "late-refresh-refresh", h.now + 1000000, h.now + 2000000};
+  const RefreshedPair late{"late-refresh", "late-refresh-refresh", "gym:read", h.now + 1000000, h.now + 2000000};
   const StoredToken exchange{code->clientId, code->user, code->resource, code->scope,
                             h.now + 1000000, code->accountGeneration};
   CHECK_EQ(h.close(h.auth, h.operation, "closure-session", h.now).receipt, h.expected());

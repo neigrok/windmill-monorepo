@@ -59,8 +59,8 @@ struct HeldDigest {
   }
 };
 
-StoredToken consent(const UserId& user, UnixMs now) {
-  return StoredToken{"pg-oauth-consent-client", user, "https://mcp.example.com/mcp", "gym:read", now + 60'000, 0};
+StoredToken consent(const UserId& user, UnixMs now, const std::string& scope = "gym:read") {
+  return StoredToken{"pg-oauth-consent-client", user, "https://mcp.example.com/mcp", scope, now + 60'000, 0};
 }
 
 }
@@ -133,7 +133,7 @@ TEST(pg_oauth_a_refresh_racing_a_grant_revocation_leaves_no_pair_that_serves) {
                              now + 3'600'000, now));
 
   HeldDigest holder{"pg-oauth-consent-access-2", bo.id};
-  const RefreshedPair pair{"pg-oauth-consent-access-2", "pg-oauth-consent-refresh-2", now + 60'000, now + 3'600'000};
+  const RefreshedPair pair{"pg-oauth-consent-access-2", "pg-oauth-consent-refresh-2", "gym:read", now + 60'000, now + 3'600'000};
   auto refreshed = std::async(std::launch::async, [&] {
     return oauth->refresh("pg-oauth-consent-refresh-1", "pg-oauth-consent-client", pair, now);
   });
@@ -163,7 +163,7 @@ TEST(pg_oauth_a_refresh_and_an_account_close_on_one_account_never_deadlock) {
                              now + 3'600'000, now));
 
   HeldDigest holder{"pg-oauth-consent-access-2", bo.id};
-  const RefreshedPair pair{"pg-oauth-consent-access-2", "pg-oauth-consent-refresh-2", now + 60'000, now + 3'600'000};
+  const RefreshedPair pair{"pg-oauth-consent-access-2", "pg-oauth-consent-refresh-2", "gym:read", now + 60'000, now + 3'600'000};
   auto refreshed = std::async(std::launch::async, [&] {
     return oauth->refresh("pg-oauth-consent-refresh-1", "pg-oauth-consent-client", pair, now);
   });
@@ -204,9 +204,9 @@ TEST(pg_oauth_a_refresh_by_another_client_spends_the_token_so_the_rightful_clien
   REQUIRE(oauth->insertToken("pg-oauth-consent-access-1", "pg-oauth-consent-refresh-1", consent(ada.id, now),
                              now + 3'600'000, now));
 
-  const RefreshedPair stolen{"pg-oauth-consent-access-2", "pg-oauth-consent-refresh-2", now + 60'000, now + 3'600'000};
+  const RefreshedPair stolen{"pg-oauth-consent-access-2", "pg-oauth-consent-refresh-2", "gym:read", now + 60'000, now + 3'600'000};
   const RefreshRotation byAnother = oauth->refresh("pg-oauth-consent-refresh-1", "pg-oauth-consent-thief", stolen, now);
-  const RefreshedPair rightful{"pg-oauth-consent-access-3", "pg-oauth-consent-refresh-3", now + 60'000, now + 3'600'000};
+  const RefreshedPair rightful{"pg-oauth-consent-access-3", "pg-oauth-consent-refresh-3", "gym:read", now + 60'000, now + 3'600'000};
   const RefreshRotation byItsClient =
       oauth->refresh("pg-oauth-consent-refresh-1", "pg-oauth-consent-client", rightful, now + 1'000);
 
@@ -237,7 +237,7 @@ TEST(pg_oauth_a_listed_grant_holds_each_resource_its_unspent_tokens_are_bound_to
   REQUIRE(connect("roadmap", "both", ada.id, "https://mcp.example.com/roadmap/mcp", now));
   REQUIRE(connect("spent", "signed-out", ada.id, "https://mcp.example.com/gym/mcp", now - 1));
   REQUIRE(connect("other", "signed-out", bo.id, "https://mcp.example.com/roadmap/mcp", now));
-  const RefreshedPair pair{"pg-oauth-consent-roadmap-2", "pg-oauth-consent-roadmap-2-refresh", now + 60'000, now + 3'600'000};
+  const RefreshedPair pair{"pg-oauth-consent-roadmap-2", "pg-oauth-consent-roadmap-2-refresh", "gym:read", now + 60'000, now + 3'600'000};
   REQUIRE(oauth->refresh("pg-oauth-consent-roadmap-refresh", "both", pair, now).outcome == RefreshOutcome::rotated);
   REQUIRE(oauth->refresh("pg-oauth-consent-spent-refresh", "both", pair, now).outcome == RefreshOutcome::foreignClient);
 
@@ -248,5 +248,35 @@ TEST(pg_oauth_a_listed_grant_holds_each_resource_its_unspent_tokens_are_bound_to
     listed += "\n";
   }
   CHECK_EQ(listed, std::string("both: https://mcp.example.com/gym/mcp https://mcp.example.com/roadmap/mcp\nsigned-out:\n"));
+  fresh();
+}
+
+// A token is read by either digest with its own scope and its grant's, which the client's last sign-in set, and a refresh
+// stores the scope it is given.
+TEST(pg_oauth_a_token_is_read_with_its_grants_scope_and_refreshed_with_the_scope_it_carries_on) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
+  fresh();
+  auto oauth = std::make_shared<PgOAuthRepository>(pgTestPool());
+  PgAuthRepository repo{pgTestPool(), nullptr, {}, oauth};
+  const UnixMs now = wallMs();
+  const User ada = repo.createUser(Email{"pg-oauth-consent-ada@example.com"}, "Ada");
+  REQUIRE(oauth->insertToken("pg-oauth-consent-access-1", "pg-oauth-consent-refresh-1",
+                             consent(ada.id, now, "roadmap:read gym:read"), now + 3'600'000, now));
+  REQUIRE(oauth->insertToken("pg-oauth-consent-access-2", "pg-oauth-consent-refresh-2", consent(ada.id, now, "gym:read"),
+                             now + 3'600'000, now));
+
+  const auto scopes = [](const std::optional<ActingToken>& token) {
+    return token ? token->token.scope + " under " + token->grant.scope : "none";
+  };
+  CHECK_EQ(scopes(oauth->findAccessToken("pg-oauth-consent-access-1")), std::string("roadmap:read gym:read under gym:read"));
+  CHECK_EQ(scopes(oauth->findRefreshToken("pg-oauth-consent-refresh-1")), std::string("roadmap:read gym:read under gym:read"));
+  CHECK_EQ(scopes(oauth->findRefreshToken("pg-oauth-consent-access-1")), std::string("none"));
+
+  const RefreshedPair pair{"pg-oauth-consent-access-3", "pg-oauth-consent-refresh-3", "gym:read", now + 60'000, now + 3'600'000};
+  REQUIRE(oauth->refresh("pg-oauth-consent-refresh-1", "pg-oauth-consent-client", pair, now).outcome == RefreshOutcome::rotated);
+  CHECK_EQ(scopes(oauth->findAccessToken("pg-oauth-consent-access-3")), std::string("gym:read under gym:read"));
+
+  oauth->revokeGrant(ada.id, "pg-oauth-consent-client");
+  CHECK_EQ(scopes(oauth->findRefreshToken("pg-oauth-consent-refresh-3")), std::string("none"));
   fresh();
 }

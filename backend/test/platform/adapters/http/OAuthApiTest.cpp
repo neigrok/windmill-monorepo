@@ -294,6 +294,55 @@ TEST(oauth_a_valid_request_reaches_the_consent_screen_with_every_parameter_escap
                "&scope=roadmap%3Awrite&state=the+state+%26+more");
 }
 
+// The person is not asked to allow what no server answers to: RFC 6749 §4.1.2.1 sends the client the reason.
+TEST(oauth_a_request_for_no_scope_there_is_goes_back_to_the_client_and_its_consent_is_refused) {
+  Harness h;
+  const std::string clientId = h.registerClient();
+  h.signIn("s-live");
+  const std::string challenge = h.tokens.s256Challenge("v");
+
+  for (const std::string asked : {"openid offline_access", "journal:read", "roadmap:agent"}) {
+    const drogon::HttpResponsePtr response =
+        authorize(h, clientId, kRedirect, challenge, "S256", "code", kResource, asked);
+    CHECK_EQ(response->getStatusCode(), drogon::k302Found);
+    CHECK_EQ(location(response),
+             kRedirect + "?error=invalid_scope&error_description=a+scope+names+any+of+roadmap%3Aread+roadmap%3Awrite+"
+                         "roadmap%3Adelete+gym%3Aread+gym%3Awrite+gym%3Adelete&state=the+state+%26+more");
+
+    const drogon::HttpResponsePtr allowed =
+        decide(h, "s-live", decisionBody(clientId, kRedirect, challenge, true, kResource, asked));
+    CHECK_EQ(allowed->getStatusCode(), drogon::k400BadRequest);
+    CHECK_EQ(std::string(allowed->getBody()),
+             std::string(R"({"error":"invalid_scope","error_description":"a scope names any of roadmap:read roadmap:write )"
+                         R"(roadmap:delete gym:read gym:write gym:delete"})"));
+  }
+
+  CHECK(h.oauthRepo.codes.empty());
+}
+
+TEST(oauth_a_consent_whose_fields_are_not_what_they_must_be_is_refused_by_the_fields_name) {
+  Harness h;
+  const std::string clientId = h.registerClient();
+  h.signIn("s-live");
+  const std::string sound = decisionBody(clientId, kRedirect, h.tokens.s256Challenge("v"), true, kResource, "SCOPE");
+  const std::size_t at = sound.find("\"SCOPE\"");
+  REQUIRE(at != std::string::npos);
+
+  for (const std::string scope : {R"(["gym:read"])", "7", "null", R"({"a":1})", R"("gym:read\u0000 roadmap:delete")"}) {
+    const drogon::HttpResponsePtr response = decide(h, "s-live", std::string(sound).replace(at, 7, scope));
+    CHECK_EQ(response->getStatusCode(), drogon::k400BadRequest);
+    CHECK_EQ(std::string(response->getBody()),
+             std::string(R"({"error":"invalid_request","error_description":"scope must be a string with no NUL in it"})"));
+  }
+
+  const drogon::HttpResponsePtr unclear = decide(h, "s-live", R"({"client_id":")" + clientId + R"(","approve":"yes"})");
+  CHECK_EQ(unclear->getStatusCode(), drogon::k400BadRequest);
+  CHECK_EQ(std::string(unclear->getBody()),
+           std::string(R"({"error":"invalid_request","error_description":"approve must be true or false"})"));
+  CHECK_EQ(decide(h, "s-live", "[]")->getStatusCode(), drogon::k400BadRequest);
+  CHECK(h.oauthRepo.codes.empty());
+}
+
 // What the client left out stays out on its way to the consent screen, which then offers every product.
 TEST(oauth_a_request_that_names_no_resource_and_no_scope_reaches_the_consent_screen_naming_neither) {
   Harness h;
@@ -372,9 +421,9 @@ TEST(oauth_every_accepted_spelling_of_the_resource_is_stored_as_the_server_write
   CHECK_EQ(stored, std::vector<std::string>(4, kResource));
 }
 
-// A request need not come from the consent screen, so the server writes an empty scope out itself, and a scope that
-// names something is stored as it came.
-TEST(oauth_a_connection_allowed_with_an_empty_scope_is_given_every_scope_of_the_day_by_name) {
+// A request need not come from the consent screen, so the server writes an empty scope out itself and keeps of any other
+// the scopes of the day. The token's answer names what was granted, which may be less than was asked (RFC 6749 §5.1).
+TEST(oauth_a_connection_is_given_scopes_of_the_day_by_name_and_told_which) {
   Harness h;
   const std::string clientId = h.registerClient();
   h.signIn("s-live");
@@ -397,6 +446,8 @@ TEST(oauth_a_connection_allowed_with_an_empty_scope_is_given_every_scope_of_the_
 
   CHECK_EQ(connect(" \t")["scope"].asString(), everyScope);
   CHECK_EQ(connect("gym:read gym:write gym:delete")["scope"].asString(), std::string("gym:read gym:write gym:delete"));
+  CHECK_EQ(connect("gym:write journal:read openid gym:read gym:read")["scope"].asString(), std::string("gym:read gym:write"));
+  CHECK_EQ(h.oauthRepo.grants.begin()->second.scope, std::string("gym:read gym:write"));
 }
 
 TEST(oauth_the_consent_screen_reads_the_registered_client_and_never_a_supplied_one) {
@@ -509,7 +560,7 @@ TEST(oauth_an_approved_consent_yields_a_code_the_client_spends_once_for_that_acc
   // The scope the token actually carries, echoed at issue (RFC 6749 §5.1).
   CHECK_EQ(body["scope"].asString(), std::string("roadmap:write"));
 
-  const std::optional<AccessToken> used = h.oauth->useAccessToken(body["access_token"].asString());
+  const std::optional<ActingToken> used = h.oauth->useAccessToken(body["access_token"].asString());
   REQUIRE(used.has_value());
   CHECK_EQ(used->token.user, user);
   CHECK_EQ(used->token.scope, std::string("roadmap:write"));

@@ -81,12 +81,16 @@ agent ── Caddy ── agents-gateway ──┬── roadmap   (internal lis
 - **D-9 A stored scope names what it opens.** An empty scope meant everything, products to come included, so at one
   address the next product would open to every old connection unasked. The owner settled on 2026-12-24 that the scopes
   that stand are written out too, so an empty one opens nothing from the first deploy on.
-  - **From now on** the account server stores no empty scope. It writes out each product and level of that day as the
-    person allows a connection, and as a personal key is made. A renewal is no new grant: it copies the scope its token
-    has.
-  - **The rows that stand** with an empty scope, of keys, grants, codes and tokens, are given roadmap and gym by name,
-    all three levels, which is what they opened. `db/schema.sql` does it once (`scopes_written_out`), says how many rows
-    of each kind it wrote, and touches no other. A test adds a third product and finds it closed to what was written.
+  - **From now on** the account server stores the scopes of that day and nothing else: of what a connection asks for, the
+    words that are among them, each once, and all of them where it names none, as for a personal key. So neither an
+    unknown word nor silence opens a product that joins later. A request of which nothing is left, as `openid`, is
+    refused with `invalid_scope`, never given everything: at `/oauth/authorize` before the person is asked, and at the
+    consent's answer.
+  - **A token opens what both it and its grant name.** A tool signed in again for gym alone has gym alone in every token
+    it holds, as Settings says, and one signed in again for more widens none. A renewal carries the narrowed scope on.
+  - **The rows that stand** with an empty scope or one of blanks alone, of keys, grants, codes and tokens, are given
+    roadmap and gym by name, all three levels, which is what they opened. `db/schema.sql` does it once
+    (`scopes_written_out`), says how many rows of each kind it wrote, and touches no other. A test adds a third product and finds it closed to what was written.
   - **The order holds by the deploy and by the tables.** Compose stops the old server, applies the schema and only then
     starts the new one. The same step has the four tables refuse an empty scope, so an old server that still ran could
     not store one either.
@@ -94,7 +98,7 @@ agent ── Caddy ── agents-gateway ──┬── roadmap   (internal lis
 - **D-10 The person chooses the products.** Choosing one address was how a person gave an agent gym alone, and that
   must not be lost with it. The consent page has two switches, Roadmap and Gym, both on, each with one line on what it
   opens. There are no levels to choose. Allow sends the scopes of those left on, and needs one. A connection for gym
-  alone lists gym's 24 tools.
+  alone lists gym's 24 tools. The page opens only for a request that names a scope there is, or none (D-9).
 - **D-11 The gateway serves the discovery document,** `/.well-known/oauth-protected-resource/mcp`, and puts its
   address on every `401`, its own or a service's. The document names no scopes. Clients then ask for none and the page
   offers all; one that wants less finds the words in the account server's metadata.
@@ -107,11 +111,11 @@ bearers that gym would take too. The browser's session, which every product's se
 - **D-12 They work again, without signing in, and that is right.** They are bound to `https://windmill.works/mcp`, the
   very resource of D-8. Their access tokens lived an hour and are gone, but a refresh token lives 30 days, anew with
   each renewal, no step of the switch ended any, and `/oauth/token` renews it for the resource it has. They open what
-  the person once allowed: roadmap and gym by name (D-9), never journal, which had no MCP. Whether a client still keeps
+  both the token and its grant name (D-9): roadmap and gym, never journal, which had no MCP. Whether a client still keeps
   its token after the `404`s of these days is the client's affair.
-- Connections made since the switch, at the two addresses, open nothing any more, renewed or not: their resource names no
-  server, and `GET /v1/oauth/grants` lists them with no products. They are made again, and the old rows are revoked in
-  Settings. Personal keys are bound to no address and go on.
+- Connections made since the switch, at the two addresses, open nothing any more: their resource names no server, and
+  `GET /v1/oauth/grants` lists them with no products. Their renewal is refused with `invalid_grant`, so a client knows to
+  sign in again, and the old rows are revoked in Settings. Personal keys are bound to no address and go on.
 
 ## §5 The protocol
 
