@@ -436,10 +436,10 @@ test('Chromium: a change the copy holds out of date says why in one sentence, it
     const card = coach.getByRole('region', { name: 'This workout', exact: true });
     await card.getByRole('button', { name: 'Apply', exact: true }).waitFor();
     await page.waitForFunction(() => window.unsent() === 0);
-    // The phone logs a pull-up; this tab's Apply waits until the copy has heard of it, so its own rules refuse it.
-    const set = await phoneLogsPullUp(phone);
+    // This tab's Apply waits while the phone logs a pull-up and the copy hears of it, so its own rules refuse it.
     await page.evaluate(() => window.holdCommits());
     await card.getByRole('button', { name: 'Apply', exact: true }).click();
+    const set = await phoneLogsPullUp(phone);
     await page.evaluate(() => window.kick());
     await card.getByText('You logged Pull Up since this suggestion. Nothing was applied.', { exact: true }).waitFor();
     await page.evaluate(() => window.releaseCommits());

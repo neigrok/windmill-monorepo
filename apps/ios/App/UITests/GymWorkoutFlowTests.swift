@@ -505,7 +505,7 @@ import XCTest
     load.typeText("123")
     XCTAssertTrue(load.waitForValue("123"))
     app.buttons["workout-coach"].tap()
-    let title = app.descendants(matching: .any)["coach-waiting-set"].firstMatch
+    let title = app.descendants(matching: .any).matching(identifier: "coach-waiting-set").first
     XCTAssertTrue(title.waitForExistence(timeout: 10))
     XCTAssertTrue(title.label.hasPrefix("Set 3, current, "), title.label)
     app.leaveWorkoutCoach()

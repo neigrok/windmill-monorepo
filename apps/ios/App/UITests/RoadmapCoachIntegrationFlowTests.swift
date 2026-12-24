@@ -31,7 +31,7 @@ import XCTest
 
   // The receipt of a direct write in the conversation, by what it says.
   func receipt(_ words: String, in app: XCUIApplication) -> XCUIElement {
-    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-receipt", words)).firstMatch
+    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-receipt", words)).first
   }
 
   // The card of a proposal applied.
@@ -76,7 +76,7 @@ import XCTest
                                                                          "Plan a supervised sail")).firstMatch
     XCTAssertTrue(browsers.waitForHittable(timeout: 30), "the browser's conversation holding a proposal is in History")
     browsers.tap()
-    let card = app.descendants(matching: .any)["roadmap-coach-proposal"].firstMatch
+    let card = app.descendants(matching: .any).matching(identifier: "roadmap-coach-proposal").first
     XCTAssertTrue(card.waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["2 suggested changes"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["roadmap-coach-review"].firstMatch.waitForHittable())
@@ -121,7 +121,7 @@ import XCTest
                                                                          "Plan a supervised sail")).firstMatch
     XCTAssertTrue(browsers.waitForHittable(timeout: 30))
     browsers.tap()
-    let card = app.descendants(matching: .any)["roadmap-coach-proposal"].firstMatch
+    let card = app.descendants(matching: .any).matching(identifier: "roadmap-coach-proposal").first
     XCTAssertTrue(card.waitForExistence(timeout: 10) && app.staticTexts["2 suggested changes"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["roadmap-coach-review"].firstMatch.waitForHittable())
     app.buttons["roadmap-coach-review"].firstMatch.tap()
