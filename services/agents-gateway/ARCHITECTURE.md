@@ -47,9 +47,9 @@ which with the 10 s stays under the minute the library gives a connection for on
 | exchanges of one address | 256, a quarter of the connections |
 | connections | 1 024, the library's |
 
-Measured on 2026-12-24: the image holds 3 MiB at rest. A debug build on a Mac holds 12 at rest, 28 with one address's bodies at their
-bound, and 27 while twelve agents left answers of 16 MiB unread, since an answer is passed on as it is taken. The container
-has 64.
+Measured on 2026-12-24: the image holds 3 MiB at rest. A debug build on a Mac holds 12 at rest, 28 with one address's
+bodies at their bound, and 27 while twelve agents left answers of 16 MiB unread, since an answer is passed on as it is
+taken. The container has 64.
 
 The library's `Connections` comes with an engine to stop. The gateway has no work for one, so its engine is one thread
 that sleeps.
