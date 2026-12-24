@@ -1337,3 +1337,26 @@ extension CoachTests {
   var appeared = false
   override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); appeared = true }
 }
+
+// The gym reads its new account and that the phone is no longer signed out one after the other. The Coach room takes the
+// account's seat once both stand, whichever it learned of last.
+extension CoachTests {
+  @Test func theRoomTakesTheAccountsSeatWhicheverPartOfTheChangeComesLast() async throws {
+    let (_, gym) = fixture(), coach = CoachConversation(gym: gym, store: store())
+    gym.isAnonymous = true
+    coach.owner = "earlier-account"
+
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.frame = scene.screen.bounds
+    window.rootViewController = UIHostingController(rootView: NavigationStack { CoachTab(gym: gym, coach: coach) })
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true; window.rootViewController = nil }
+    try await settle { coach.owner == nil }
+    #expect(gym.account == "coach-owner" && !coach.allowed)
+
+    gym.isAnonymous = false
+    try await settle { coach.allowed }
+    #expect(coach.owner == "coach-owner")
+  }
+}
