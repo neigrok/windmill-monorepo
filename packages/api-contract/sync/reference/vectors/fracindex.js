@@ -32,6 +32,8 @@ const FIXED = [
   ['a character outside base 62 is not a key', 'a0!', null],
   ['a key shorter than its head demands is refused', 'a', null],
   ['the internal floor is not a key', `A${'0'.repeat(26)}`, null],
+  ['before the smallest integer key: a fraction of the floor', null, `A${'0'.repeat(25)}1`],
+  ['before a fraction of the floor', null, `A${'0'.repeat(26)}V`],
 ];
 
 // Keys a list grows by inserting at random places, starting empty: each insert is one vector.

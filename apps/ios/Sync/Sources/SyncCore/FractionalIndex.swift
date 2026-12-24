@@ -37,6 +37,10 @@ public struct FractionalKey: Sendable, Hashable, Comparable, CustomStringConvert
         return
       }
       guard let lower = FractionalKey.step(integer, by: -1) else { throw .exhausted }
+      if lower == FractionalKey.smallestInteger {
+        self.init(checked: lower + (try FractionalKey.midpoint([], nil)))
+        return
+      }
       self.init(checked: lower)
     case (let a?, nil):
       let integer = a.integerPart

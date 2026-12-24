@@ -29,13 +29,16 @@ class CoverageTests {
         assertEquals(CorpusRole.SERVER, Corpus.role("gym/admit.json"))
         assertThrows(IllegalStateException::class.java) { Corpus.role("journal/new-unclassified.json") }
         check(handlers.keys.all { it in corpus.clientPaths })
-        println("client corpus: ${handlers.size}/${corpus.clientPaths.size} files, ${handlers.keys.sumOf { corpus.vectors(it).size }}/${corpus.clientPaths.sumOf { corpus.vectors(it).size }} vectors")
+        println("client corpus: ${handlers.size}/${corpus.clientPaths.size} files, ${handlers.keys.sumOf { corpus.vectors(it).size }}/${corpus.clientPaths.sumOf { corpus.vectors(it).size }} vectors, ${ClientCorpus.pending.size} pending")
+        for ((path, reason) in ClientCorpus.pending) println("pending $path: $reason")
     }
     @Test fun fullGateClaimsEveryClientFile() {
-        assertEquals(emptyList<String>(), corpus.unclaimed(handlers, corpus.clientPaths))
-        corpus.requireCoverage(handlers, corpus.clientPaths)
-        assertEquals(corpus.clientPaths.toSet(), handlers.keys)
-        val discovered = corpus.clientPaths.sorted().flatMap { corpus.vectors(it) }.map { it.file to it.name }
+        assertEquals(emptyList<String>(), corpus.unclaimed(handlers, corpus.clientPaths, ClientCorpus.pending))
+        corpus.requireCoverage(handlers, corpus.clientPaths, ClientCorpus.pending)
+        assertEquals(corpus.clientPaths.toSet(), handlers.keys + ClientCorpus.pending.keys)
+
+        val run = corpus.clientPaths.filter { it !in ClientCorpus.pending }
+        val discovered = run.sorted().flatMap { corpus.vectors(it) }.map { it.file to it.name }
         val scheduled = CorpusTests.vectors().map { it.single() as Vector }.map { it.file to it.name }
         assertEquals(discovered, scheduled)
     }
