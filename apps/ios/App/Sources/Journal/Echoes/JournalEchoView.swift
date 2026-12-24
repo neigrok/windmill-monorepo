@@ -221,14 +221,10 @@ enum JournalEchoStamp {
     return whole + (target.timeIntervalSince(anchor) * 2 >= next.timeIntervalSince(anchor) ? 1 : 0)
   }
 
-  static func long(_ iso: String) -> String {
+  // The day as VoiceOver says it, opening a sentence: August 4, 2026.
+  static func long(_ iso: String, in locale: Locale = .app) -> String {
     guard let day = LocalDay(iso) else { return "" }
-    let calendar = Calendar(identifier: .gregorian)
-    guard let date = calendar.date(from: DateComponents(timeZone: TimeZone(secondsFromGMT: 0), year: day.year, month: day.month, day: day.day)) else { return "" }
-    let formatter = DateFormatter()
-    formatter.locale = .app; formatter.calendar = Locale.app.calendar; formatter.timeZone = TimeZone(secondsFromGMT: 0)
-    formatter.formattingContext = .beginningOfSentence
-    formatter.dateStyle = .long
-    return formatter.string(from: date)
+    return JournalDateStamp.noon(day).formatted(Date.FormatStyle(date: .long, time: .omitted, locale: locale, calendar: locale.calendar,
+                                                                 timeZone: .gmt, capitalizationContext: .beginningOfSentence))
   }
 }

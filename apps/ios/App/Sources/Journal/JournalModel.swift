@@ -457,9 +457,10 @@ final class JournalModel {
     }
   }
 
+  // Keep's offer is told once for each time it falls due, where the journal stands to show it: never as the app is made.
   func recordInvitations() {
     if keepInvitationShown, room?.keepDue != true { keepInvitationShown = false }
-    guard !welcome, !editing, app == nil || app?.selectedRoom == .journal else { return }
+    guard let app, !app.welcome, app.selectedRoom == .journal, !editing else { return }
     if keepDue && !keepInvitationShown { keepInvitationShown = true; screenViewed("keep") }
   }
 
