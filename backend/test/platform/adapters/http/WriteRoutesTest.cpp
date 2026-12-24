@@ -2,6 +2,9 @@
 #include "platform/adapters/http/JsonReply.h"
 #include "test/testing.h"
 
+#include <trantor/utils/Logger.h>
+
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -211,6 +214,22 @@ TEST(write_http_redirect_refusals_are_bounded_outcomes_without_urls_or_response_
                            "auth.google.callback"), std::string("google_failed"));
   CHECK_EQ(writeHttpOutcome(error(drogon::k503ServiceUnavailable, "PRIVATE", "temporarily_unavailable"),
                            "platform.POST.oauth.register"), std::string("temporarily_unavailable"));
+}
+
+TEST(write_http_a_refusal_in_plain_text_is_told_by_its_status_and_logs_no_error) {
+  std::string logged;
+  trantor::Logger::setOutputFunction(
+      [&logged](const char* message, std::uint64_t length) { logged.append(message, length); }, [] {});
+  const auto refused = drogon::HttpResponse::newHttpResponse();
+  refused->setStatusCode(drogon::k400BadRequest);
+  refused->setBody("a stranger's request");
+
+  const std::string outcome = writeHttpOutcome(refused, "oauth.authorize");
+
+  trantor::Logger::setOutputFunction(
+      [](const char* message, std::uint64_t length) { fwrite(message, 1, length, stdout); }, [] { fflush(stdout); });
+  CHECK_EQ(outcome, std::string("http_400"));
+  CHECK_EQ(logged, std::string(""));
 }
 
 TEST(write_http_early_refusals_share_the_registration_observation) {
