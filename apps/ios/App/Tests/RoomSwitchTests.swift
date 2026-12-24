@@ -49,14 +49,26 @@ import WindmillPlatform
       try await quiet()
     }
 
-    // Every entry sent and answered, every scope read, and the rooms drawn over what came.
+    // Every entry sent, answered and read back, and the rooms drawn over what came. An answered entry stays pending until a
+    // pull brings its record back, which is the journal's own news. The server here opens no live channel to bring it, so
+    // the pull is asked for as a return to the front asks, not left to the channel's next try, seconds later.
     func quiet() async throws {
-      try await wait { runtime.unsentChanges == 0 && (app.account == nil || app.journal.room?.firstRunKnown == true) }
+      try await wait("every entry was answered") { runtime.unsentChanges == 0 }
+      runtime.replicas.foreground()
+      try await wait("the journal was read back") { try app.account == nil || app.journal.room?.firstRunKnown == true && !journalPending() }
       try await Task.sleep(for: .milliseconds(1_000))
     }
 
+    // Read past the counted store.
+    private func journalPending() throws -> Bool {
+      try runtime.runner.read(Journal.scope) { read in
+        let records = try read.repository(Page.self).records(in: .drawn) + read.repository(JournalState.self).records(in: .drawn)
+        return records.contains(where: \.isPending)
+      }
+    }
+
     func wait(_ comment: Comment? = nil, for condition: () throws -> Bool) async throws {
-      for _ in 0..<500 {
+      for _ in 0..<1_500 {
         if try condition() { return }
         try await Task.sleep(for: .milliseconds(20))
       }
@@ -144,7 +156,7 @@ import WindmillPlatform
     _ = try runner.runAct(RoadmapDomain.EndTurn(turn.coach, state: .completed, text: "Start with the first open step."))
     try await phone.quiet()
 
-    #expect(phone.rooms.asked.reads == 0)
+    #expect(phone.rooms.asked.reads == 0, "\(phone.rooms.asked)")
   }
 
   // A page another device wrote reaches the journal while the gym stands, so it is there as the journal opens.
@@ -272,8 +284,8 @@ import WindmillPlatform
   }
 
   // A claim the account took leaves once the account's journal has been read past it, though that touches no record: the
-  // news is only that an entry of the phone's ended.
-  @Test func aClaimLeavesWhenOnlyTheCursorMoves() async throws {
+  // news is only that an entry of the phone's ended. Once a read has let a claim go, an entry that ends is no news here.
+  @Test(.timeLimit(.minutes(2))) func aClaimLeavesWhenOnlyTheCursorMoves() async throws {
     let phone = try Phone()
     defer { phone.leave() }
     try await phone.start(as: "claims@example.com")
@@ -301,8 +313,20 @@ import WindmillPlatform
     _ = phone.app.runner.save(&routine, SaveRoutine.self)
     try await phone.wait("the claim left") { try claims() == 0 }
 
-    #expect(standing == 1)
+    phone.app.gym.stop()
+    try hold(claim, answeredAt: read)
+    phone.app.journal.refresh()
+    let left = try claims()
+    phone.forget()
+    let events = phone.runtime.journalEngine.events()
+    guard case .committed = try phone.runtime.roadmapRunner.runAct(CreateRoadmap(title: "Night sailing")) else { throw AppFailure(message: "no roadmap") }
+    try await phone.quiet()
+    for await event in events { if case .ended = event { break } }
+    try await phone.quiet()
+
+    #expect(standing == 1 && left == 0)
     #expect(phone.app.journal.document.body == "The account's page")
+    #expect(phone.rooms.asked.reads == 0, "\(phone.rooms.asked)")
   }
 
   // The Windmill One sheet stands for an account whose session the server takes: a pause and a sign-out each close it.

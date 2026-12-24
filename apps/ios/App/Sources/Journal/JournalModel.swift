@@ -48,10 +48,9 @@ final class JournalModel {
   // The page what is typed stands over, where it is not the account's own: a claim's, or one the account has yet to join, as on
   // a day the first pull has not brought. A save hands it on, so its words join the account's page where that has come since.
   @ObservationIgnored private var typedOver: PageDocument?
-  // What the last read of the store found beside the room: that page for the editor's day, whether the account has yet to
-  // answer or cover a claim of this phone's, and whether a take's mark stands for Talk to recover.
+  // What the last read of the store found beside the room: that page for the editor's day, and whether a take's mark stands
+  // for Talk to recover.
   @ObservationIgnored private var claimed: PageDocument?
-  @ObservationIgnored private var awaitsClaim = false
   @ObservationIgnored private var markStands = false
   // The store's last change that read saw, none once a read failed.
   @ObservationIgnored private var readThrough: UInt64?
@@ -134,7 +133,7 @@ final class JournalModel {
       for await event in events {
         guard let self else { return }
         switch event {
-        case .ended: if awaitsClaim { readChange() }
+        case .ended: if room?.awaitsClaim == true { readChange() }
         case .digestMismatch, .pushMalformed, .orphanOriginGone, .activeReplicaChanged, .inverseSettled, .adoptionGaveUp, .compositionCleared: break
         }
       }
@@ -260,7 +259,6 @@ final class JournalModel {
       if room != value { room = value }
       readThrough = change
       claimed = held
-      awaitsClaim = !value.isAnonymous && claims.contains { $0.refusal == nil }
       markStands = mark.map { !$0.isNull } ?? false
       if !typingUnsaved { typedOver = claimed }
       let hasHistory = value.stance == .holding || !value.days.isEmpty || value.state.firstPage == "retired" || document.isWritten

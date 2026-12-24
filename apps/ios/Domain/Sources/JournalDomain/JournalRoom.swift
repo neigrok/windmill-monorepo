@@ -34,6 +34,8 @@ public struct JournalRoom: Sendable, Equatable {
   public let state: JournalState
   public let firstRunKnown: Bool
   public let isAnonymous: Bool
+  // The account has yet to answer or cover a claim of this phone's.
+  public let awaitsClaim: Bool
   // Keep is offered once the first page is kept; the phone asks no scales question before it.
   public var keepDue: Bool { isAnonymous && firstRunKnown && !days.isEmpty && state.firstPage == "retired" }
 
@@ -51,8 +53,10 @@ public struct JournalRoom: Sendable, Equatable {
       let backup: Backup = isAnonymous ? .savedHere : complete && !record.isPending ? .backedUp : .pending
       byDay[day] = Day(day: day, document: page.document, backup: backup)
     }
+    var claimWaits = false
     for (key, value) in try read.devices(prefix: "pendingClaim:").members where key != EditorDraft.key {
       let pending = try PendingClaim(json: value)
+      if pending.refusal == nil { claimWaits = true }
       if pending.latest.isWritten {
         byDay[pending.day] = Day(day: pending.day, document: pending.latest, backup: pending.refusal == nil ? .savedHere : .refused)
       } else { byDay[pending.day] = nil }
@@ -63,6 +67,7 @@ public struct JournalRoom: Sendable, Equatable {
       if retirements["scales"] == "retired" { state.scales = "retired" }
     }
     self.state = state
+    awaitsClaim = !isAnonymous && claimWaits
     days = byDay.values.sorted { $0.day < $1.day }
   }
 }
