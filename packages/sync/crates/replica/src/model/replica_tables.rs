@@ -18,9 +18,8 @@ use crate::model::replica_meta::ReplicaMeta;
 use crate::model::reversible_act::ReversibleAct;
 use crate::model::scope_records::{KnownScope, SpentId};
 use crate::model::unread::Unread;
-use crate::store::batch::Batch;
 use crate::store::body::Body;
-use crate::store::entity::Entity;
+use crate::store::entity::{Entity, Stored};
 use crate::store::key::{Handle, Key, KeyPart, RowSet, Table};
 
 // One replica's tables, as a store holds them: each record by itself, the rows of every row set together.
@@ -380,20 +379,23 @@ impl ReplicaTables {
         named.collect()
     }
 
-    // Every record of the replica, put as a decision would put it; a body its type does not read, as stored.
-    pub(crate) fn seed(&self, batch: &mut Batch) {
-        self.meta.iter().for_each(|meta| batch.put(meta));
-        self.cursors.iter().for_each(|cursor| batch.put(cursor));
-        self.confirmed.iter().for_each(|row| batch.put(row));
-        self.spent_ids.iter().for_each(|spent| batch.put(spent));
-        self.known.iter().for_each(|known| batch.put(known));
-        self.outbox.iter().for_each(|entry| batch.put(entry));
-        self.notices.iter().for_each(|notice| batch.put(notice));
-        self.device_rows.iter().for_each(|row| batch.put(row));
-        self.journal.iter().for_each(|act| batch.put(act));
-        self.inverses.iter().for_each(|request| batch.put(request));
-        self.cancellations.iter().for_each(|receipt| batch.put(receipt));
-        self.unread.iter().for_each(|kept| batch.put(kept));
+    // All the replica holds, each as what stores it, table by table; last each body its type does not read, as it came.
+    pub(crate) fn entities(&self) -> Vec<&dyn Stored> {
+        let mut entities: Vec<&dyn Stored> = Vec::new();
+        entities.extend(self.meta.iter().map(|meta| meta as &dyn Stored));
+        entities.extend(self.cursors.iter().map(|cursor| cursor as &dyn Stored));
+        entities.extend(self.confirmed.iter().map(|row| row as &dyn Stored));
+        entities.extend(self.spent_ids.iter().map(|spent| spent as &dyn Stored));
+        entities.extend(self.known.iter().map(|known| known as &dyn Stored));
+        entities.extend(self.outbox.iter().map(|entry| entry as &dyn Stored));
+        entities.extend(self.notices.iter().map(|notice| notice as &dyn Stored));
+        entities.extend(self.device_rows.iter().map(|row| row as &dyn Stored));
+        entities.extend(self.journal.iter().map(|act| act as &dyn Stored));
+        entities.extend(self.inverses.iter().map(|request| request as &dyn Stored));
+        entities.extend(self.cancellations.iter().map(|receipt| receipt as &dyn Stored));
+        entities.extend(self.unread.iter().map(|kept| kept as &dyn Stored));
+
+        entities
     }
 
     // One replica of the corpus's device: each table that holds something, as the README orders it.

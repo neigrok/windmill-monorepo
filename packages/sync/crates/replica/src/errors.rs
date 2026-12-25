@@ -207,6 +207,11 @@ pub enum DeviceError {
     RowsWithoutCursor {
         generation: u64,
     },
+    // A store holds one record under a key, so a device names each record once. This one stands under the key of one before it, by its place among the records of its table as a seed puts them: replica by replica, and in each those its type reads before those kept as they came.
+    NamedTwice {
+        table: Table,
+        place: usize,
+    },
 }
 
 impl DeviceError {
@@ -235,6 +240,11 @@ impl fmt::Display for DeviceError {
             Self::RowsWithoutCursor { generation } => write!(
                 formatter,
                 "a row set of generation {generation} holds rows that no cursor record names"
+            ),
+            Self::NamedTwice { table, place } => write!(
+                formatter,
+                "record {place} of the table `{}`, counted as a seed puts them, stands under the key of one before it",
+                table.name()
             ),
         }
     }

@@ -820,7 +820,10 @@ own, since Google Play gives a phone no older version than it has (android.md §
 is another thing: it refuses nobody.
 
 The canonical device (the corpus's `DeviceJson`) is the bodies, without search keys and counts, and with each
-entry's halves joined, so the corpus sees one entry.
+entry's halves joined, so the corpus sees one entry. It names each record once. A seed puts all a device holds
+and a store keeps one record under a key, so a device that names two under one key, whichever table's and
+whether or not its type reads them, is refused where it is read, by the table and the later one's place: a
+vector that named a record twice would otherwise be seeded as less than it says.
 
 ### §6.2 The web's observation
 

@@ -743,7 +743,9 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     `replica_tables` holds `ReplicaTables`, one replica's records with its unread bodies in one list beside them,
     and `device` holds `Device`, a whole local database in the corpus's canonical form: it is read from that form,
     seeds a store through the batch of a `seedDevice` and is read back from its records, each through
-    `Entity::read`, in one exhaustive `match` over the tables. Neither reading
+    `Entity::read`, in one exhaustive `match` over the tables. `Device::entities` is all it holds, each as what
+    stores it: `decode` holds that list to its keys, so two records under one key are `DeviceError::NamedTwice`
+    whichever tables they are of, and a seed puts the same list, so none is put that was not held. Neither reading
     refuses a record its type does not read, which `Unread::kept` keeps; a key its table does not write, or one
     that names another record than its body, is the one fault that ends it.
     `unread_tables` names each such body's table as the law does: a row's is `Staging` where its scope's cursor
