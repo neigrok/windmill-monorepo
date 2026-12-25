@@ -51,7 +51,8 @@ uses the system text styles. Native chrome is a structural drawing: SwiftUI owns
 9. **Light and dark are one design.** Every screen is reviewed in both; a room that defines only
    one appearance is unfinished.
 10. **Nothing floats on content.** Whatever floats — a bar, a band, the seat — keeps the system's
-   scroll edge, and at rest the content clears it.
+   scroll edge, and at rest the content clears it. A band that says words outside a button stands on
+   its page's own colour, and the rows fade into it.
 
 ## 2. Colour roles
 

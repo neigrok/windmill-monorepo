@@ -1725,9 +1725,6 @@ words centred beneath in balanced lines.
 - **iOS journal without mood and energy (owner, 2026-11-08).** The iOS room draws no scale rows, no
   invitation and no ratings on earlier pages; the stored values and sync keep them, and the web still draws
   all three.
-- **iOS echo answers' ground.** J.5 and J.6 draw *Useful* and *Not useful* straight on the sheet. The build seats them
-  on the band every sheet shares (`reachBand(onSurface: true)`), whose hard scroll edge draws a line and a lighter strip
-  behind them, so a long list never reads through the answers. Redraw them on the band, or rule a soft edge here.
 
 - **Mood and energy entry.** [Input alternatives](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=204-1159)
   compare quiet rails, a folded picker and a number ribbon. The folded picker is the recommendation,
