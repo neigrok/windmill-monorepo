@@ -204,7 +204,7 @@ import WindmillPlatform
 
   // A page nobody looks at costs nothing: of a year only the pages near the screen have a text view, wherever the reader stands,
   // and none is missing on the way. Ten of these short pages fill a screen, and the stack keeps some more on either side.
-  @Test func aYearMountsOnlyThePagesNearTheScreen() async throws {
+  @Test(.enabled(if: EarlierPages.mountsOnlyNearby)) func aYearMountsOnlyThePagesNearTheScreen() async throws {
     let bodies = (1...365).map { "Earlier page \($0)." + String(repeating: " A walk by the river.", count: $0 % 30) }
     let (app, _) = try journal(bodies)
     let canvas = try Canvas(app)
@@ -314,7 +314,7 @@ import WindmillPlatform
   }
 
   // A finger on the canvas has it: a way to a page far from the screen does not set out, nor once the finger has left.
-  @Test func aFingerOnTheCanvasEndsAnEchosWay() async throws {
+  @Test(.enabled(if: EarlierPages.mountsOnlyNearby)) func aFingerOnTheCanvasEndsAnEchosWay() async throws {
     let (canvas, matches) = try await echoes(over: Array(repeating: 10, count: 90), of: 20, then: 10)
     let echoes = canvas.app.journal.echoes, scroll = try canvas.scroll(), stands = scroll.contentOffset.y
     defer { canvas.close(); echoes.suspend() }
@@ -357,7 +357,7 @@ import WindmillPlatform
 
   // What another device wrote on an older day comes in above the page being read, which stays where the reader has it: today's at
   // the foot of the canvas, and an earlier one that fills the top of the screen, whether the new page is far above or the next one up.
-  @Test func anOlderPageThatComesInLeavesTheReaderInPlace() async throws {
+  @Test(.enabled(if: EarlierPages.mountsOnlyNearby)) func anOlderPageThatComesInLeavesTheReaderInPlace() async throws {
     let (app, _) = try journal((1...60).map { $0 == 30 ? "" : String(repeating: "Earlier page \($0). ", count: 1 + $0 % 40) })
     let canvas = try Canvas(app)
     defer { canvas.close() }

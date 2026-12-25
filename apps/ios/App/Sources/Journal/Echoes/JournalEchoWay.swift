@@ -2,22 +2,24 @@ import SwiftUI
 
 // The way an echo takes across the canvas, to its passage or to the page the trail goes back to.
 extension JournalScreen {
-  // Today's page and a mounted one are laid out, so the canvas glides there. A page far from the screen is not mounted, and the
-  // canvas only guesses the heights of the pages between, which can leave any single step beside it. So the canvas goes there at
+  // Today's page and a mounted one are laid out, so the canvas glides there. The lazy stack does not mount a page far from the
+  // screen and only guesses the heights of the pages between, which can leave any single step beside it. So the canvas goes there at
   // once, without motion, a step a frame: from page to page until this one is mounted, then to its place until three frames find
   // the canvas at rest. A finger on the canvas ends the way, and so do sixty steps.
   func follow(_ destination: JournalEchoDestination, by scroll: ScrollViewProxy) async throws {
     let frame = Duration.milliseconds(17), isToday = destination.day == model.editorDay.text
     let place = isToday ? Self.today : destination.text == nil ? Self.place(of: destination.day) : EarlierPage.passagePlace
 
-    // A mounted page answers within a frame or two.
-    for _ in 0..<3 where !isToday && echoLaidOut != destination { try await Task.sleep(for: frame) }
+    // A mounted page answers within a frame or two. Where every page is mounted the canvas waits for it, a second and more on a busy
+    // phone, and takes no step.
+    let patience = EarlierPages.mountsOnlyNearby ? 3 : 60
+    for _ in 0..<patience where !isToday && echoLaidOut != destination { try await Task.sleep(for: frame) }
     if isToday || echoLaidOut == destination {
       return bring(place, to: isToday ? .bottom : .center, by: scroll, .easeInOut(duration: 0.35)) { focus(destination) }
     }
 
     let pages = model.earlierPages.map { Self.place(of: $0.day.text) }
-    guard let page = pages.firstIndex(of: Self.place(of: destination.day)) else { return }
+    guard EarlierPages.mountsOnlyNearby, let page = pages.firstIndex(of: Self.place(of: destination.day)) else { return }
     var steps = PageSteps(to: page), rested = 0
     for _ in 0..<60 where rested < 3 {
       if canvas.phase == .tracking || canvas.phase == .interacting { return }

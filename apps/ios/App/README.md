@@ -1207,7 +1207,9 @@ out: today's, always, and an earlier one once it is mounted. An echo's way and t
 `JournalScreen.follow` (`JournalEchoWay.swift`), which glides there too, but reaches a page far from the screen without
 motion: the lazy stack does not know the heights of pages it has not mounted, so the canvas goes from the page nearest to
 the goal, a step a frame, until the goal is mounted and the canvas rests, a finger takes the canvas, or sixty steps are
-done. Words selected on an earlier page are let go once it is far from the screen. Holding an earlier page's date opens its menu (`JournalPageMenu`): Copy, and Delete Page, which asks
+done. The lazy stack stands from iOS 27 on (`EarlierPages.mountsOnlyNearby`); below it every page is mounted, so
+`follow` always glides. Words selected on an earlier page are let go once it is far from the screen. Holding an earlier
+page's date opens its menu (`JournalPageMenu`): Copy, and Delete Page, which asks
 once above the date, naming the day, and removes the page whole with no Undo (`DeletePage`); VoiceOver has both as the
 date's actions. A delete the phone's store does not take leaves the page and says so in the room's band. The body
 reserves at least three lines at the current text size. An empty, unfocused page shows a still lamp caret.
