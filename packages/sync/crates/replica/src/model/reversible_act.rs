@@ -1,3 +1,4 @@
+use sync_core::declarations::registry::Registry;
 use sync_core::id::{GestureId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
@@ -7,8 +8,8 @@ use sync_core::seq::Seq;
 use crate::errors::BodyError;
 use crate::model::outbox_entry::LocalId;
 use crate::model::undo::{JournaledRow, KeptRecord, Target, UndoRecipe};
-use crate::store::batch::{Stored, StoredRecord};
 use crate::store::body::{Body, Members};
+use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, SearchKey, Table};
 
 // What a slot read before an act changed it, with the seq of the row it was read over and the epoch that seq counts in.
@@ -190,10 +191,6 @@ impl ReversibleAct {
         Key::new(Self::TABLE, parts.to_vec())
     }
 
-    pub fn decode(body: &Body) -> Result<Self, BodyError> {
-        Self::new(body.key().handle()?, &body.json()?)
-    }
-
     // An act of a replica from the law's form of it, which is its body. A newer build's own members are passed over.
     pub fn new(handle: Handle, act: &Json) -> Result<Self, BodyError> {
         let members = Members::open(Self::TABLE, "act", act)?;
@@ -230,6 +227,17 @@ impl ReversibleAct {
         };
         let local = local.iter().map(JournaledRow::to_json).collect();
         Canonical::new(&act.json("local", Json::Array(local)).object())
+    }
+}
+
+impl Entity for ReversibleAct {
+    fn keys(&self) -> Vec<Key> {
+        vec![Self::key(&self.handle, &self.act_id)]
+    }
+
+    fn decode(bodies: &Bodies<'_>, _: &Registry) -> Result<Self, BodyError> {
+        let body = bodies.whole();
+        Self::new(body.key().handle()?, &body.json()?)
     }
 }
 

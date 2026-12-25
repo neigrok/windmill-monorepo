@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+use std::fmt;
 use std::iter;
 use std::mem;
 
@@ -19,8 +21,24 @@ use crate::store::selection::{Direction, KeySet, Selection};
 use crate::store::slice::{Answered, Slice};
 
 // A list of byte strings as it crosses the door, in one byte string: each frame behind its length, eight bytes, the greatest first.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Frames(Vec<u8>);
+
+// Frames carry bodies, which may hold a person's words: printed, they say how long each frame is, or how many bytes that are no frames.
+impl fmt::Debug for Frames {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut printed = formatter.debug_struct("Frames");
+        match self.frames() {
+            Ok(frames) => {
+                let sizes: Vec<usize> = frames.iter().map(|frame| frame.len()).collect();
+                printed.field("frames", &sizes)
+            }
+            Err(_) => printed.field("bytes", &self.0.len()),
+        };
+
+        printed.finish()
+    }
+}
 
 impl Frames {
     pub fn new(frames: &[Vec<u8>]) -> Self {
@@ -74,6 +92,17 @@ impl Door {
 
         let replica = Replica::new(registry);
         Ok(Self { replica })
+    }
+
+    // What a host makes its stores from, before its first call: the layout's version, and a store for each table, by its name.
+    pub fn stores() -> Frames {
+        let tables = Replica::tables().map(|table| Json::String(table.name().into()));
+        let members = ObjectBuilder::new()
+            .str("outcome", "stores")
+            .count("layout", Replica::layout())
+            .json("tables", Json::Array(tables.into()));
+
+        OutcomeFrames::new().finish(members)
     }
 
     // `Replica::decide` over frames. Frames that are no call are answered as that, and nothing is evaluated.
@@ -277,14 +306,19 @@ impl<'f> CallFrames<'f> {
             Self::object(frame, "a selection", Some(&written), &["by", "keys"])?;
             let keys = written.get("keys").and_then(Json::as_array);
 
-            let mut named = Vec::new();
+            let mut named = BTreeSet::new();
             for key in keys.ok_or(shape("keys", "a list"))? {
                 Self::object(frame, "keys", Some(key), &["parts", "table"])?;
                 let key = Key::new(
                     table(key.get("table"))?,
                     parts("keys.parts", key.get("parts"))?,
                 );
-                named.push(key);
+
+                // The frame is one this library wrote: its keys stand in their order, each once.
+                if named.last().is_some_and(|last| *last >= key) {
+                    return Err(shape("keys", "a set of keys in their order"));
+                }
+                named.insert(key);
             }
 
             return Ok(Selection::new(KeySet::keys(named)));
@@ -632,6 +666,29 @@ mod tests {
         assert_eq!(decided.bytes(), written);
     }
 
+    // The first thing a host asks, before it has a store to load from: the design's page on the door gives this answer.
+    #[test]
+    fn the_stores_a_host_makes_are_answered_before_any_call_and_held_to_the_byte() {
+        let stores = Door::stores();
+
+        let answered: Vec<u8> = [
+            &[0, 0, 0, 0, 0, 0, 0, 0xD1][..],
+            br#"{"layout":1,"outcome":"stores","tables":["DeviceMeta","ReplicaMeta","ConfirmedRow","SpentId","CursorRec","KnownScope","OutboxEntry","Notice","DeviceRow","ReversibleAct","InverseRequest","CancellationReceipt"]}"#,
+        ]
+        .concat();
+        assert_eq!(stores.bytes(), answered);
+    }
+
+    // Frames carry bodies, so whatever prints them says how long each is and nothing it holds.
+    #[test]
+    fn frames_printed_say_their_sizes_and_nothing_they_hold() {
+        let frames = Frames::new(&[b"{}".to_vec(), b"Dear diary".to_vec(), Vec::new()]);
+        let cut = Frames::packed(b"Dear diary".to_vec());
+
+        assert_eq!(format!("{frames:?}"), "Frames { frames: [2, 10, 0] }");
+        assert_eq!(format!("{cut:?}"), "Frames { bytes: 10 }");
+    }
+
     #[test]
     fn frames_come_back_as_they_were_packed_and_bytes_that_end_inside_one_are_no_frames() {
         let packed = Frames::new(&[b"first".to_vec(), Vec::new(), vec![0x00, 0xFF]]);
@@ -756,7 +813,33 @@ mod tests {
             r#"{"fault":"key","frame":2,"outcome":"unreadable"}"#
         );
 
-        // What was found for a selection: a record of another table, a key a second time, and a record past the limit.
+        // Keys named are a set as the door wrote it: each once, in their order.
+        let named = |keys: &str| format!(r#"{{"by":"keys","keys":[{keys}]}}"#);
+        let apple = r#"{"parts":["apple"],"table":"DeviceRow"}"#;
+        let banana = r#"{"parts":["banana"],"table":"DeviceRow"}"#;
+        assert_eq!(
+            seed(
+                r#"[{"found":[],"selection":1}]"#,
+                &[named(&format!("{apple},{banana}")).as_bytes()]
+            ),
+            seed("[]", &[])
+        );
+        assert_eq!(
+            seed(
+                r#"[{"found":[],"selection":1}]"#,
+                &[named(&format!("{banana},{apple}")).as_bytes()]
+            ),
+            r#"{"fault":"shape","frame":1,"outcome":"unreadable","place":"keys"}"#
+        );
+        assert_eq!(
+            seed(
+                r#"[{"found":[],"selection":1}]"#,
+                &[named(&format!("{apple},{apple}")).as_bytes()]
+            ),
+            r#"{"fault":"shape","frame":1,"outcome":"unreadable","place":"keys"}"#
+        );
+
+        // What was found for a selection: a record of another table, a key a second time, a record past the limit, and one out of its walk's order.
         let first_row =
             br#"{"by":"keyRange","direction":"ascending","limit":1,"table":"DeviceRow","within":[]}"#;
         let two_found = r#"[{"found":[{"body":3,"key":2},{"body":5,"key":4}],"selection":1}]"#;
@@ -779,6 +862,20 @@ mod tests {
                     &[0x09, 0x02, b'a', 0x00],
                     b"{}",
                     &[0x09, 0x02, b'b', 0x00],
+                    b"{}"
+                ]
+            ),
+            r#"{"fault":"stray","frame":4,"outcome":"unreadable"}"#
+        );
+        let all_rows = br#"{"by":"keyRange","table":"DeviceRow","within":[]}"#;
+        assert_eq!(
+            seed(
+                two_found,
+                &[
+                    all_rows,
+                    &[0x09, 0x02, b'b', 0x00],
+                    b"{}",
+                    &[0x09, 0x02, b'a', 0x00],
                     b"{}"
                 ]
             ),

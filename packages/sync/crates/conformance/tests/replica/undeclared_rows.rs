@@ -6,7 +6,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_replica::model::confirmed_row::ConfirmedRow;
 use sync_replica::model::cursor_rec::Tally;
-use sync_replica::store::batch::Stored;
+use sync_replica::store::entity::{Entity, Stored};
 use sync_replica::store::key::{Handle, RowSet, SearchKey, Table};
 use sync_replica::store::selection::{KeySet, Selection};
 
@@ -28,7 +28,7 @@ fn a_row_of_an_undeclared_type_is_kept_to_the_byte_counted_in_no_cap_and_found_o
     let [body] = found.bodies() else {
         panic!("the row set's range finds the one row it holds");
     };
-    let read_again = ConfirmedRow::decode(body, &registry).unwrap();
+    let read_again = ConfirmedRow::read(body, &[], &registry).unwrap();
     assert_eq!(body.bytes(), paged);
     assert_eq!(read_again.stored(), row.stored());
 

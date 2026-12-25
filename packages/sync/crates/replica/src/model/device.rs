@@ -12,6 +12,7 @@ use crate::model::replica_tables::ReplicaTables;
 use crate::model::unread::Unread;
 use crate::store::batch::Batch;
 use crate::store::body::Body;
+use crate::store::entity::Entity;
 use crate::store::key::{Handle, Table};
 
 // A whole local database in the corpus's canonical form, which the proof seeds a store from and reads one back into.
@@ -51,13 +52,14 @@ impl Device {
         };
         // The device names its active replica, and the law names it by a state: one a meta its type does not read never gives.
         let named = device.get("active").and_then(Json::as_str);
-        let by_state = decoded.active().map(ReplicaId::as_str);
+        let active = decoded.active();
         let every_state_reads = decoded.replicas.iter().all(|replica| replica.meta().is_some());
-        if every_state_reads && named != by_state {
-            return Err(DeviceError::Active {
-                named: named.unwrap_or_default().into(),
-                by_state: by_state.map(Box::from),
+        if every_state_reads && named != active.map(ReplicaId::as_str) {
+            let by_state = decoded.replicas.iter().position(|replica| {
+                let replica = replica.meta().map(ReplicaMeta::replica);
+                replica.is_some() && replica == active
             });
+            return Err(DeviceError::Active { by_state });
         }
 
         Ok(decoded)
@@ -75,10 +77,10 @@ impl Device {
                 continue;
             }
 
-            meta = match DeviceMeta::decode(body) {
+            meta = match DeviceMeta::read(body, &[], registry) {
                 Ok(meta) => Some(meta),
                 Err(error) => {
-                    unread.push(Unread::new(body.key().clone(), body.canonical()?, error));
+                    unread.push(Unread::kept(body, error)?);
                     None
                 }
             };

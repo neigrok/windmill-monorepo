@@ -20,6 +20,7 @@ use crate::model::scope_records::{KnownScope, SpentId};
 use crate::model::unread::Unread;
 use crate::store::batch::Batch;
 use crate::store::body::Body;
+use crate::store::entity::Entity;
 use crate::store::key::{Handle, Key, KeyPart, RowSet, Table};
 
 // One replica's tables, as a store holds them: each record by itself, the rows of every row set together.
@@ -70,7 +71,7 @@ impl ReplicaTables {
     pub fn decode(replica: &Json, registry: &Registry) -> Result<Self, DeviceError> {
         // A part of the replica that is absent is empty.
         fn members<'j>(
-            place: &str,
+            place: &'static str,
             part: Option<&'j Json>,
         ) -> Result<&'j [(Box<str>, Json)], DeviceError> {
             match part {
@@ -79,7 +80,10 @@ impl ReplicaTables {
                 None => Ok(&[]),
             }
         }
-        fn items<'j>(place: &str, part: Option<&'j Json>) -> Result<&'j [Json], DeviceError> {
+        fn items<'j>(
+            place: &'static str,
+            part: Option<&'j Json>,
+        ) -> Result<&'j [Json], DeviceError> {
             match part {
                 Some(Json::Array(items)) => Ok(items),
                 Some(_) => Err(DeviceError::shape(place, "a list")),
@@ -94,13 +98,14 @@ impl ReplicaTables {
             type_name.zip(id).ok_or(DeviceError::shape("a record's t and id", expected))
         }
         let shape = DeviceError::shape;
-        let scope =
-            |place: &str, text: &str| ScopeRef::new(text).map_err(|_| shape(place, "a scope"));
+        let scope = |place: &'static str, text: &str| {
+            ScopeRef::new(text).map_err(|_| shape(place, "a scope"))
+        };
 
         // A record its type does not read is kept as the device gives it, under the key the members that name it make.
         let kept =
             |key: Key, law: &Json, error: BodyError| Unread::new(key, Canonical::new(law), error);
-        let gesture = |record: &Json, member: &str| {
+        let gesture = |record: &Json, member: &'static str| {
             let id = record.get(member).and_then(Json::as_str);
             id.map(GestureId::new).ok_or_else(|| shape(member, "a gesture id"))
         };
@@ -144,7 +149,8 @@ impl ReplicaTables {
             }
         }
 
-        for (scope_text, law) in members("cursors", replica.get("cursors"))? {
+        let cursors = members("cursors", replica.get("cursors"))?;
+        for (cursor, (scope_text, law)) in cursors.iter().enumerate() {
             let staged_set = staged.iter().find(|(staged_scope, _)| staged_scope == scope_text);
             let sets = [
                 (Self::CURRENT, law.get("digest")),
@@ -170,11 +176,7 @@ impl ReplicaTables {
                 }
                 let summed = tally.digest().to_string();
                 if stated != Some(summed.as_str()) {
-                    return Err(DeviceError::Digest {
-                        scope: scope_text.clone(),
-                        stated: stated.unwrap_or_default().into(),
-                        summed: summed.into(),
-                    });
+                    return Err(DeviceError::Digest { cursor });
                 }
                 stated_tallies.push(Some(tally));
             }
@@ -186,9 +188,8 @@ impl ReplicaTables {
                 Ok(cursor) => tables.cursors.push(cursor),
                 // The scope's rows stay beside a record its type does not read; rows it staged would belong to nothing.
                 Err(_) if staged_set.is_some() => {
-                    return Err(DeviceError::RowsWithoutCursor {
-                        scope: scope_text.clone(),
-                    });
+                    let generation = Self::STAGING;
+                    return Err(DeviceError::RowsWithoutCursor { generation });
                 }
                 Err(error) => tables.unread.push(kept(CursorRec::key(&handle, &scope), law, error)),
             }
@@ -196,10 +197,9 @@ impl ReplicaTables {
         let orphaned = |(set, tally): &(&(String, u64), &Tally)| {
             **tally != Tally::new(tally.generation()) || unsummed.contains(*set)
         };
-        if let Some(((scope, _), _)) = tallies.iter().find(orphaned) {
-            return Err(DeviceError::RowsWithoutCursor {
-                scope: scope.as_str().into(),
-            });
+        if let Some(((_, generation), _)) = tallies.iter().find(orphaned) {
+            let generation = *generation;
+            return Err(DeviceError::RowsWithoutCursor { generation });
         }
 
         for (scope_text, spent) in members("spentIds", replica.get("spentIds"))? {
@@ -302,52 +302,45 @@ impl ReplicaTables {
         };
 
         for bodies in bodies.chunk_by(read_together) {
-            let [body, ..] = bodies else {
+            let [body, others @ ..] = bodies else {
                 continue;
             };
-            let read = match body.key().table() {
-                Table::ReplicaMeta => {
-                    ReplicaMeta::decode(body).map(|meta| tables.meta = Some(meta))
-                }
-                Table::ConfirmedRow => {
-                    ConfirmedRow::decode(body, registry).map(|row| tables.confirmed.push(row))
-                }
-                Table::SpentId => SpentId::decode(body).map(|spent| tables.spent_ids.push(spent)),
-                Table::CursorRec => {
-                    CursorRec::decode(body).map(|cursor| tables.cursors.push(cursor))
-                }
-                Table::KnownScope => KnownScope::decode(body).map(|known| tables.known.push(known)),
-                Table::OutboxEntry => {
-                    OutboxEntry::decode(bodies, registry).map(|entry| tables.outbox.push(entry))
-                }
-                Table::Notice => {
-                    Notice::decode(body, registry).map(|notice| tables.notices.push(notice))
-                }
-                Table::DeviceRow => DeviceRow::decode(body).map(|row| tables.device_rows.push(row)),
-                Table::ReversibleAct => {
-                    ReversibleAct::decode(body).map(|act| tables.journal.push(act))
-                }
-                Table::InverseRequest => {
-                    InverseRequest::decode(body).map(|request| tables.inverses.push(request))
-                }
-                Table::CancellationReceipt => CancellationReceipt::decode(body)
-                    .map(|receipt| tables.cancellations.push(receipt)),
-                // The device's one record stands under no replica's handle.
-                Table::DeviceMeta => {
-                    Err(KeyError::new(Table::DeviceMeta, 0, "a replica's handle").into())
-                }
-            };
+            // Every table is read here, each entity by the one way out of a store: a table added to the layout is listed, or this does not build.
+            let table = body.key().table();
+            let read =
+                match table {
+                    Table::ReplicaMeta => ReplicaMeta::read(body, others, registry)
+                        .map(|meta| tables.meta = Some(meta)),
+                    Table::ConfirmedRow => ConfirmedRow::read(body, others, registry)
+                        .map(|row| tables.confirmed.push(row)),
+                    Table::SpentId => SpentId::read(body, others, registry)
+                        .map(|spent| tables.spent_ids.push(spent)),
+                    Table::CursorRec => CursorRec::read(body, others, registry)
+                        .map(|cursor| tables.cursors.push(cursor)),
+                    Table::KnownScope => KnownScope::read(body, others, registry)
+                        .map(|known| tables.known.push(known)),
+                    Table::OutboxEntry => OutboxEntry::read(body, others, registry)
+                        .map(|entry| tables.outbox.push(entry)),
+                    Table::Notice => Notice::read(body, others, registry)
+                        .map(|notice| tables.notices.push(notice)),
+                    Table::DeviceRow => DeviceRow::read(body, others, registry)
+                        .map(|row| tables.device_rows.push(row)),
+                    Table::ReversibleAct => ReversibleAct::read(body, others, registry)
+                        .map(|act| tables.journal.push(act)),
+                    Table::InverseRequest => InverseRequest::read(body, others, registry)
+                        .map(|request| tables.inverses.push(request)),
+                    Table::CancellationReceipt => CancellationReceipt::read(body, others, registry)
+                        .map(|receipt| tables.cancellations.push(receipt)),
+                    // The device's one record stands under no replica's handle.
+                    Table::DeviceMeta => Err(KeyError::new(table, 0, "a replica's handle").into()),
+                };
 
-            // A key its table does not write is no store of this build; a body its type does not read is kept as stored, if it is canonical text.
+            // A key its table does not write, or one that names another record than its body, is no store of this build; a body its type does not read is kept as stored.
             let Err(error) = read else {
                 continue;
             };
-            if error.key_fault().is_some() {
-                return Err(error);
-            }
             for body in bodies {
-                let kept = Unread::new(body.key().clone(), body.canonical()?, error.clone());
-                tables.unread.push(kept);
+                tables.unread.push(Unread::kept(body, error.clone())?);
             }
         }
 

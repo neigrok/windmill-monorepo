@@ -1,3 +1,4 @@
+use sync_core::declarations::registry::Registry;
 use sync_core::id::{GestureId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
@@ -7,8 +8,8 @@ use crate::model::outbox_entry::LocalId;
 use crate::model::undo::{
     EvidenceSelection, KeptRecord, RecordAbsent, RecordAddress, Target, Values, VersionReference,
 };
-use crate::store::batch::{Stored, StoredRecord};
 use crate::store::body::{Body, Members};
+use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, SearchKey, Table};
 
 // How far a request or one of its slots has come: reserved, bound to what it sends, or answered.
@@ -484,10 +485,6 @@ impl InverseRequest {
         Key::new(Self::TABLE, parts.to_vec())
     }
 
-    pub fn decode(body: &Body) -> Result<Self, BodyError> {
-        Self::new(body.key().handle()?, &body.json()?)
-    }
-
     // A request of a replica from the law's form of it, which is its body. A newer build's own members are passed over.
     pub fn new(handle: Handle, request: &Json) -> Result<Self, BodyError> {
         let members = Members::open(Self::TABLE, "request", request)?;
@@ -538,6 +535,17 @@ impl InverseRequest {
         }
 
         Canonical::new(&request.object())
+    }
+}
+
+impl Entity for InverseRequest {
+    fn keys(&self) -> Vec<Key> {
+        vec![Self::key(&self.handle, &self.request_id)]
+    }
+
+    fn decode(bodies: &Bodies<'_>, _: &Registry) -> Result<Self, BodyError> {
+        let body = bodies.whole();
+        Self::new(body.key().handle()?, &body.json()?)
     }
 }
 

@@ -659,29 +659,49 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     as the key set a store is asked for and as a frame only this library reads, which comes back with what the
     store found, so a host that drops an answer is asked for it again. Frames the door cannot read are answered
     `unreadable`, with the frame's index and the `FrameFault`'s word, and nothing is evaluated: a record that came
-    back with a selection which could not have found it among them, as `stray` at the frame of its key.
+    back with a selection which could not have found it there among them, as `stray` at the frame of its key.
+    `Door::stores` answers what a host makes its stores from before its first call, the layout's version and each
+    table's name, from `Replica::layout` and `Replica::tables`. `Frames` printed by `Debug` say how long each
+    frame is and nothing a frame holds.
   - `store`: the port's own words. `key` holds `Handle`, the store's name for a replica, `Table`, named as the law
     names its records, `Key` and its `KeyPart`s, `RowSet`, one generation of a scope's confirmed rows, `SearchKey`,
     every way a body is looked for besides its key, and `Range`. A key is its bytes (sync-client.md §6.1): `Key::bytes`
     and `Key::read`, `SearchKey::bytes`, which begins with its record's table, and a range's `lower` and `upper`,
-    between which its keys' bytes lie; the order of the bytes is the order of the parts. `body` holds `Body`, a key
-    with the bytes stored under it, which `canonical` judges where a reading keeps them as they are, and `Members`,
+    between which its keys' bytes lie; the order of the bytes is the order of the parts. `Table::key_parts` says
+    what stands in each place of a table's keys, a `PartKind`, in one exhaustive `match`, and `Key::judge` holds a
+    key to it: each part of its kind, and none after the last. `body` holds `Body`, a key
+    with the bytes stored under it, printed by `Debug` as its key and its size, which `canonical` judges where a
+    reading keeps them as they are, and `Members`,
     which reads one strictly: a member its type does not name makes it a body that does not
     decode (engine.md §2.5). `Members::open` passes such a member over, for what engine.md §7.8's Downgrades let a
     newer build add to: a projection and the levels of an Undo record here, as `clock` reads a clock reading and
     an offset sample; the member is not kept, so it goes when its record is next put. `selection` holds `KeySet`, the records a decision names: keys,
-    a range of keys or a range of search keys. A delete takes a key set, whole. `Selection` is what a read asks: a
+    a range of keys or a range of search keys. Keys named are a `BTreeSet`, so none is named twice and asking after
+    one costs the logarithm of their number. A delete takes a key set, whole. `Selection` is what a read asks: a
     key set walked in a `Direction` up to a limit, which a delete has no way to write: one that stopped at a limit
     would take another record once a batch dropped an earlier put. `slice` holds what one transaction loaded (`Slice` of
     `Answered`, with each body it found by its key, to which `with` adds a round's answers) and `SliceReader`,
     which tells a body from a key known absent from one not loaded, and keeps every selection a run lacked so that
-    one load brings them all: `select_all` asks a whole level before it says that any of it is lacking. An answer
+    one load brings them all: `select_all` asks a whole level before it says that any of it is lacking, and the
+    keys lacked by name leave as one selection, last, however many they are. An answer
     that stopped at its limit says nothing past its last body, and one with a limit of nothing says nothing.
     `Answered::new` is the one way to an answer and fails with `AnswerError` on a record its selection could not
-    have found: a key that `KeySet::may_hold` denies (under a range of search keys only the table tells), a key a
-    second time, or a record past the limit. So a store's mistake, or two answers that changed places, never reads
-    as a row that is absent, for a host in Rust as at the door.
-    `batch` holds `Stored`, every record a store holds of an entity as it now is, and `Batch`, a decision's writes in the
+    have found: a key that `KeySet::may_hold` denies, under a range of keys a key that `Selection::walks` denies,
+    since it does not follow the one before it in the walk's direction, a key a second time, or a record past the
+    limit. So under keys named and a range of keys two answers that changed places, or a walk handed back against
+    its direction, are no answer, for a host in Rust as at the door. A walk of one record answered from its
+    range's other end is not told by a key, and under a range of search keys only the table, a repeat and the
+    limit are: there a store's mistake can read as a row that is absent, until an answer brings each record with
+    the search key it was met at (sync-client.md §6.1), and no call asks such a range with a limit before.
+    `entity` holds what a store keeps of an entity and the one way back: `StoredRecord`, a body with its search
+    keys; `Stored`, every record a store holds of an entity as it now is; and `Entity`, whose provided `read` takes
+    the body under an entity's key with the others where it is stored under two, holds each key to its table,
+    decodes, and holds the keys read against `keys`, the keys the decoded entity is written under, which costs no
+    body its encoding. A `decode` takes a
+    `Bodies`, which only `read` makes, so no entity is read from a body alone and a new one cannot be. A key its
+    table does not write, or one that names another record than its body, is a `KeyError`, the one fault that
+    ends a reading.
+    `batch` holds `StoreWrite` and `Batch`, a decision's writes in the
     order they were made, each key put once where its last put stands: a put after a delete of its range stands
     after it. A batch has one way out, `into_writes`, which takes the slice the decision read and leaves out a put
     of a body the slice holds under the same key, unless a delete before it may take the record
@@ -689,7 +709,7 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     one batch. So no entity says that it need not be put, and a batch over no slice writes everything, which is how
     a store keyed for another registry is put again (sync-client.md §6.1). `Batch` is the crate's own: `decide` makes
     one and takes its way out, and a host is handed `StoreWrite`s. Only an entity makes a `StoredRecord`.
-  - `model`: one file per record of engine.md §2.5, each with one codec, its getters and `impl Stored`:
+  - `model`: one file per record of engine.md §2.5, each with one codec, its getters, `impl Entity` and `impl Stored`:
     `device_meta`, `replica_meta` (with the replica machine of §8.2, matched over every event and state), `confirmed_row` (a row of
     a type the registry does not declare is kept and hashed as it came, shown by no view and found by no place),
     `cursor_rec` (with `Tally`, a row set's digest and capped counts, which one method moves), `scope_records`
@@ -698,8 +718,11 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     each is read by the wire's shape and kept as it came, so a type, a field, a rank or a command that another
     registry wrote is pushed as it was committed (engine.md §7.6), and each knows the records it names or refers to
     as far as the registry declares them), `notice` (the law's form beside the position its store keeps for it; a
-    form its type does not read hides only itself, engine.md §7.6, so it is a notice still, kept as it came) and
-    `device_row`.
+    form its type does not read hides only itself, engine.md §7.6, so it is a notice still, kept as it came; its
+    id is its form's, which its key is held to) and
+    `device_row`. An entry's local id is its intent's gesture id and an index (engine.md §2.5): one that names
+    another gesture is an entry its type does not read in the law's form, and a key that does not name its body's
+    record in a store.
     The Undo tables are `reversible_act` (an act, its source entries and their preimages, written values and
     attempts), `inverse_request` (a request, its slots with their `SlotRecipe` and `SlotOutcome`s, and its
     `InverseResult`, read as the engine API answers it) and `cancellation_receipt` (with its `RedoUnit`s). `undo`
@@ -711,8 +734,10 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     repaired or deleted alone (engine.md §2.5), which a put writes again as the bytes it was stored as.
     `replica_tables` holds `ReplicaTables`, one replica's records with its unread bodies in one list beside them,
     and `device` holds `Device`, a whole local database in the corpus's canonical form: it is read from that form,
-    seeds a store through the batch of a `seedDevice` and is read back from the bodies alone. Neither reading
-    refuses a record its type does not read; a key its table does not write is the one fault that ends it.
+    seeds a store through the batch of a `seedDevice` and is read back from its records, each through
+    `Entity::read`, in one exhaustive `match` over the tables. Neither reading
+    refuses a record its type does not read, which `Unread::kept` keeps; a key its table does not write, or one
+    that names another record than its body, is the one fault that ends it.
     `unread_tables` names each such body's table as the law does: a row's is `Staging` where its scope's cursor
     record names its row set as a boot's staging (`CursorRec::rows_table`). The proof and a host's suite use
     `Device`; no person's path does.
@@ -721,7 +746,9 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   - `clock`: the server offset's samples and a clock reading's jump (engine.md §10.4).
   - `errors`: `KeyError`, `KeyBytesError`, `BodyError` with its `BodyFault`, `DeviceError`, `Refusal`, why a
     request is turned away with nothing written, `AnswerError`, the record a store handed back that its selection
-    could not have found, and the door's `RegistryBytesError` and `FrameError` with its `FrameFault`.
+    could not have found, and the door's `RegistryBytesError` and `FrameError` with its `FrameFault`. Each prints
+    for a host's log: a table, a place by its position and this library's words, and no text it was handed
+    (sync-client.md §9.8). A `DeviceError` holds places only, so a device's own texts are not in it to print.
 - **`sync_probe`** (test-only) binds the probe product: its registry, its `ProbeCommand`s, and its
   storage trait `ProbeTables` (`receipts`, `copies`, `branches`, `findings`) in `tables`, which `memory`
   implements for the memory store's `MemoryProductStorage` over `MemoryProbeTables`, the probe's part of the
@@ -777,8 +804,11 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   entry's deltas, predictions and bound targets. Through the door, every device leaves in a store of bytes the
   records the calls themselves leave and reads back the same; over the corpora's keys the order of the bytes is
   the order of the keys, and a range's bounds find what its parts find; each of the 663 step vectors' devices is
-  seeded and read back by a host of each kind; a call cut at any byte or with a bit flipped is answered; and two
-  answers that changed places between their selections are `unreadable` at the first key that strayed.
+  seeded and read back by a host of each kind; a call cut at any byte or with a bit flipped is answered; two
+  answers that changed places between their selections, and a range handed back against its walk, are
+  `unreadable` at the first key that strayed; a record under a key its table does not write is `corrupt`
+  whatever its body says; and each body of the corpora's devices under the next key of its table is counted by
+  table and outcome, `corrupt` wherever the body names its record.
   Where the corpora are thin a case stands by itself: every pulled scope staged whole, for the counts a staging set
   keeps; every table walked to each limit from both ends, where a stored key the walk did not reach is not loaded
   and never absent; a command bound to another id than it was called with, found by both.

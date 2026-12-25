@@ -3,8 +3,8 @@ use sync_core::jcs::Canonical;
 
 use crate::errors::BodyError;
 use crate::model::outbox_entry::LocalId;
-use crate::store::batch::{Stored, StoredRecord};
 use crate::store::body::Body;
+use crate::store::entity::{Stored, StoredRecord};
 use crate::store::key::{Key, SearchKey, Table};
 
 // A body its type does not read, as stored: never guessed at, repaired or deleted alone. Its table's holder says what follows.
@@ -19,6 +19,16 @@ pub struct Unread {
 impl Unread {
     pub fn new(key: Key, text: Canonical, error: BodyError) -> Self {
         Self { key, text, error }
+    }
+
+    // What a body its type did not read is kept as: the bytes as stored, where they are canonical text. A fault of its key is no body of this build to keep.
+    pub fn kept(body: &Body, error: BodyError) -> Result<Self, BodyError> {
+        if error.key_fault().is_some() {
+            return Err(error);
+        }
+
+        let text = body.canonical()?;
+        Ok(Self::new(body.key().clone(), text, error))
     }
 
     pub fn key(&self) -> &Key {

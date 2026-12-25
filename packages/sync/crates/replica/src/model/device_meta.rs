@@ -1,10 +1,11 @@
+use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, ReplicaId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 
 use crate::errors::BodyError;
-use crate::store::batch::{Stored, StoredRecord};
 use crate::store::body::{Body, Members};
+use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Key, Table};
 
 // An open sign-out: flushing until its deadline, or waiting for the person's decision.
@@ -91,10 +92,6 @@ impl DeviceMeta {
 
     pub fn key() -> Key {
         Key::new(Self::TABLE, Vec::new())
-    }
-
-    pub fn decode(body: &Body) -> Result<Self, BodyError> {
-        Self::new(&body.json()?)
     }
 
     // The device's record from the law's form of it, which is its body.
@@ -238,6 +235,16 @@ impl DeviceMeta {
         }
 
         Canonical::new(&meta.object())
+    }
+}
+
+impl Entity for DeviceMeta {
+    fn keys(&self) -> Vec<Key> {
+        vec![Self::key()]
+    }
+
+    fn decode(bodies: &Bodies<'_>, _: &Registry) -> Result<Self, BodyError> {
+        Self::new(&bodies.whole().json()?)
     }
 }
 

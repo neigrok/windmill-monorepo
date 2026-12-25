@@ -1,11 +1,12 @@
+use sync_core::declarations::registry::Registry;
 use sync_core::id::{RecordId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::stamp::Stamp;
 
 use crate::errors::{BodyError, BodyFault};
-use crate::store::batch::{Stored, StoredRecord};
 use crate::store::body::{Body, Members};
+use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, Table};
 
 // A derived id that is spent in a scope: the birth it had, and the seq of the dead row it came from, if one was kept.
@@ -27,10 +28,6 @@ impl SpentId {
             Table::SpentId,
             [parts.as_slice(), &[KeyPart::id(id)]].concat(),
         )
-    }
-
-    pub fn decode(body: &Body) -> Result<Self, BodyError> {
-        Self::new(body.key().handle()?, body.key().scope(1)?, &body.json()?)
     }
 
     // A spent id of a scope, from the law's form of it, which is its body.
@@ -84,6 +81,22 @@ impl SpentId {
     }
 }
 
+impl Entity for SpentId {
+    fn keys(&self) -> Vec<Key> {
+        vec![Self::key(
+            &self.handle,
+            &self.scope,
+            &self.type_name,
+            &self.id,
+        )]
+    }
+
+    fn decode(bodies: &Bodies<'_>, _: &Registry) -> Result<Self, BodyError> {
+        let body = bodies.whole();
+        Self::new(body.key().handle()?, body.key().scope(1)?, &body.json()?)
+    }
+}
+
 impl Stored for SpentId {
     fn stored(&self) -> Vec<StoredRecord> {
         let key = Self::key(&self.handle, &self.scope, &self.type_name, &self.id);
@@ -125,10 +138,6 @@ impl KnownScope {
         Key::new(Table::KnownScope, parts.to_vec())
     }
 
-    pub fn decode(body: &Body) -> Result<Self, BodyError> {
-        Self::new(body.key().handle()?, body.key().scope(1)?, &body.json()?)
-    }
-
     // What a replica learned of a scope, from the law's name for it, which is its body.
     pub fn new(handle: Handle, scope: ScopeRef, kind: &Json) -> Result<Self, BodyError> {
         let named = |known: &KnownKind| kind.as_str() == Some(known.name());
@@ -158,6 +167,17 @@ impl KnownScope {
 
     pub fn canonical(&self) -> Canonical {
         Canonical::new(&Json::String(self.kind.name().into()))
+    }
+}
+
+impl Entity for KnownScope {
+    fn keys(&self) -> Vec<Key> {
+        vec![Self::key(&self.handle, &self.scope)]
+    }
+
+    fn decode(bodies: &Bodies<'_>, _: &Registry) -> Result<Self, BodyError> {
+        let body = bodies.whole();
+        Self::new(body.key().handle()?, body.key().scope(1)?, &body.json()?)
     }
 }
 

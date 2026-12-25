@@ -17,7 +17,7 @@ use sync_replica::model::confirmed_row::ConfirmedRow;
 use sync_replica::model::cursor_rec::CursorRec;
 use sync_replica::model::device::Device;
 use sync_replica::model::outbox_entry::{EntryState, OutboxEntry};
-use sync_replica::store::batch::{Stored, StoredRecord};
+use sync_replica::store::entity::{Entity, Stored, StoredRecord};
 use sync_replica::store::key::{Handle, Key, KeyPart, RowSet, SearchKey, Table};
 use sync_replica::store::selection::{Direction, KeySet, Selection};
 use sync_replica::store::slice::{Answered, Found, Slice, SliceReader};
@@ -767,8 +767,9 @@ fn the_count_under_a_cap_is_kept_as_a_walk_of_the_scope_counts_it_and_a_staging_
                 let cursors = replica.get("cursors").and_then(Json::as_object);
                 for (scope, _) in cursors.map(Object::members).unwrap_or_default() {
                     let key = CursorRec::key(&handle, &ScopeRef::new(scope).unwrap());
-                    let loaded = store.load(&Selection::new(KeySet::keys(vec![key]))).unwrap();
-                    let cursor = CursorRec::decode(&loaded.bodies()[0]).unwrap();
+                    let named = Selection::new(KeySet::keys(BTreeSet::from([key])));
+                    let loaded = store.load(&named).unwrap();
+                    let cursor = CursorRec::read(&loaded.bodies()[0], &[], registry).unwrap();
 
                     let confirmed =
                         replica.get("confirmed").and_then(|confirmed| confirmed.get(scope));
@@ -881,8 +882,9 @@ fn a_scope_staged_whole_keeps_its_counts_with_its_staging_set_and_none_with_its_
 
                 for (scope, staged_set) in &staging {
                     let key = CursorRec::key(&handle, &ScopeRef::new(scope).unwrap());
-                    let loaded = store.load(&Selection::new(KeySet::keys(vec![key]))).unwrap();
-                    let cursor = CursorRec::decode(&loaded.bodies()[0]).unwrap();
+                    let named = Selection::new(KeySet::keys(BTreeSet::from([key])));
+                    let loaded = store.load(&named).unwrap();
+                    let cursor = CursorRec::read(&loaded.bodies()[0], &[], registry).unwrap();
                     let rows = staged_set.get("rows").and_then(Json::as_array).unwrap();
 
                     for type_name in &capped {

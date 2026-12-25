@@ -11,6 +11,7 @@ use sync_conformance::replica::rounds::Rounds;
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_replica::door::{Door, Frames};
+use sync_replica::store::key::{Key, KeyPart, Table};
 
 use crate::corpus_devices::CorpusDevices;
 
@@ -81,6 +82,21 @@ fn crossed(
             call.load(selection, &store.load(&asked));
         }
     }
+}
+
+// What a `device` query answers over a store that holds these records and no others: frame 0 of its last outcome.
+fn read_of(door: &Door, records: Vec<(&str, ByteRecord)>) -> String {
+    let puts = records.into_iter().map(|(table, record)| ByteWrite::Put {
+        table: table.into(),
+        record,
+    });
+    let mut store = ByteStore::new();
+    store.apply(puts.collect());
+
+    let query = DoorCall::query("device", ObjectBuilder::new().object());
+    let read = crossed(door, Through::Read, &store, query);
+    let (_, answered) = read.last().unwrap();
+    String::from_utf8(answered.frames().unwrap()[0].to_vec()).unwrap()
 }
 
 // What an outcome says, as its host reads it: the word of its kind, and the fault's where the door could not read its call.
@@ -288,6 +304,174 @@ fn a_body_that_is_no_json_is_judged_by_what_decodes_it_and_never_at_the_door() {
     assert_eq!(
         last(&read),
         r#"{"outcome":"corrupt","table":"ReplicaMeta"}"#
+    );
+}
+
+// A host makes its stores from the door's first answer, before it has a store to load from: a seed's first evaluation then asks each of them for its first record, in that order.
+#[test]
+fn the_tables_a_seed_first_asks_are_the_stores_the_door_told_its_host_to_make() {
+    let stores = DoorOutcome::new(&Door::stores()).unwrap();
+    let made = stores.items("tables").unwrap().iter().map(|table| table.as_str().unwrap());
+
+    let door = probe_door();
+    let lacks = DoorOutcome::new(&door.decide(&seed_of(&probe_device()).frames())).unwrap();
+    let asked = lacks
+        .items("rows")
+        .unwrap()
+        .iter()
+        .map(|row| row.get("table").and_then(Json::as_str).unwrap());
+
+    assert_eq!(stores.text("outcome").unwrap(), "stores");
+    assert_eq!(made.collect::<Vec<&str>>(), asked.collect::<Vec<&str>>());
+}
+
+// A store no build of this layout wrote: the test composes the keys a host never builds, to hold the door to what it reads.
+#[test]
+fn a_record_under_a_key_its_table_does_not_write_is_corrupt_whatever_its_body_says() {
+    let door = probe_door();
+    let replica = "rp_00000000000000000000000000000001";
+    let record = |table: Table, parts: &[&str], body: &str| {
+        let key = Key::new(
+            table,
+            parts.iter().map(|part| KeyPart::text(part)).collect(),
+        );
+        (
+            table.name(),
+            ByteRecord::new(key.bytes(), body.as_bytes().to_vec(), Vec::new()),
+        )
+    };
+
+    let draft = record(Table::DeviceRow, &[replica, "probe", "draft"], r#""First""#);
+    let past_its_name = record(
+        Table::DeviceRow,
+        &[replica, "probe", "draft", "more"],
+        r#""Second""#,
+    );
+    let unread_meta = record(Table::ReplicaMeta, &[replica], "{}");
+    let unread_past_its_handle = record(Table::ReplicaMeta, &[replica, "x"], "{}");
+    let under_no_replica = record(Table::DeviceRow, &["probe", "draft", "more"], r#""Third""#);
+    let device_meta_named = record(Table::DeviceMeta, &["x"], "{}");
+
+    assert_eq!(
+        read_of(&door, vec![draft.clone()]),
+        r#"{"answer":1,"outcome":"answered"}"#
+    );
+    assert_eq!(
+        read_of(&door, vec![draft, past_its_name.clone()]),
+        r#"{"outcome":"corrupt","table":"DeviceRow"}"#
+    );
+    assert_eq!(
+        read_of(&door, vec![past_its_name]),
+        r#"{"outcome":"corrupt","table":"DeviceRow"}"#
+    );
+    assert_eq!(
+        read_of(&door, vec![unread_meta, unread_past_its_handle]),
+        r#"{"outcome":"corrupt","table":"ReplicaMeta"}"#
+    );
+    assert_eq!(
+        read_of(&door, vec![under_no_replica]),
+        r#"{"outcome":"corrupt","table":"DeviceRow"}"#
+    );
+    assert_eq!(
+        read_of(&door, vec![device_meta_named]),
+        r#"{"outcome":"corrupt","table":"DeviceMeta"}"#
+    );
+}
+
+// Each body of every corpus device in turn under the key of the next record of its table, which holds another body. Where a body names its record the reading is corrupt; the rest of the count is what a body does not say of its key.
+#[test]
+fn a_body_under_another_records_key_is_corrupt_wherever_the_body_names_its_record() {
+    let mut said: BTreeMap<(String, String), usize> = BTreeMap::new();
+
+    let corpora = CorpusDevices::all();
+    for corpus in &corpora {
+        for device in corpus.devices() {
+            let mut host = DoorHost::new(corpus.door());
+            host.seed_device(device.device()).unwrap();
+            let records = host.store().records();
+
+            for (at, (table, moved)) in records.iter().enumerate() {
+                // An entry is two records, its standing and its writing: a half goes under the next entry's key of that half, and is counted by it.
+                let key = Key::read(moved.key()).unwrap();
+                let (kind, next) = match key.table() == Table::OutboxEntry {
+                    true => (format!("{table}, a {}", key.parts()[2].name()), at + 2),
+                    false => (table.to_string(), at + 1),
+                };
+                let Some((next_table, under)) = records.get(next) else {
+                    continue;
+                };
+                if table != next_table || moved.body() == under.body() {
+                    continue;
+                }
+
+                let mut misplaced: Vec<(&str, ByteRecord)> =
+                    records.iter().map(|(table, record)| (*table, (*record).clone())).collect();
+                let search_keys = under.search_keys().to_vec();
+                misplaced[next].1 =
+                    ByteRecord::new(under.key().to_vec(), moved.body().to_vec(), search_keys);
+
+                let read = read_of(corpus.door(), misplaced);
+                let outcome = Json::parse(read.as_bytes()).unwrap();
+                let outcome = outcome.get("outcome").and_then(Json::as_str).unwrap().to_string();
+                *said.entry((kind, outcome)).or_default() += 1;
+            }
+        }
+    }
+
+    let said: Vec<(&str, &str, usize)> = said
+        .iter()
+        .map(|((kind, outcome), count)| (kind.as_str(), outcome.as_str(), *count))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("ConfirmedRow", "answered", 28),
+            ("ConfirmedRow", "corrupt", 2516),
+            ("CursorRec", "answered", 416),
+            ("DeviceRow", "answered", 43),
+            ("InverseRequest", "corrupt", 28),
+            ("Notice", "corrupt", 27),
+            ("OutboxEntry, a standing", "answered", 501),
+            ("OutboxEntry, a writing", "answered", 66),
+            ("OutboxEntry, a writing", "corrupt", 435),
+            ("ReplicaMeta", "answered", 39),
+            ("ReversibleAct", "corrupt", 94),
+            ("SpentId", "corrupt", 13),
+        ]
+    );
+}
+
+#[test]
+fn a_range_of_keys_handed_back_against_its_walk_is_no_call() {
+    let door = probe_door();
+    let mut host = DoorHost::new(&door);
+    host.seed_device(&probe_device()).unwrap();
+    let query = || DoorCall::query("device", ObjectBuilder::new().object());
+
+    let lacks = DoorOutcome::new(&door.read(&query().frames())).unwrap();
+    let rows = lacks.rows().unwrap();
+
+    // Row 6 asks for the queue, whose one entry is two records: its standing, then its writing.
+    let [standing, writing] = host.store().load(&rows[6].1)[..] else {
+        panic!("the probe's queue holds one entry");
+    };
+    let mut walked_back = query();
+    for (asked, (selection, set)) in rows.iter().enumerate() {
+        let mut found = host.store().load(set);
+        if asked == 6 {
+            found.reverse();
+        }
+        walked_back.load(selection, &found);
+    }
+    let handed_back = walked_back.frames();
+    let answered = door.read(&handed_back);
+
+    // The key that strayed is the standing's, met after the writing's.
+    assert_eq!(handed_back.frames().unwrap()[12], writing.key());
+    assert_eq!(handed_back.frames().unwrap()[14], standing.key());
+    assert_eq!(
+        String::from_utf8(answered.frames().unwrap()[0].to_vec()).unwrap(),
+        r#"{"fault":"stray","frame":14,"outcome":"unreadable"}"#
     );
 }
 

@@ -1,3 +1,4 @@
+use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, ReplicaId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
@@ -6,8 +7,8 @@ use sync_core::stamp::Stamp;
 
 use crate::clock::{ClockReading, OffsetSample, ServerOffset};
 use crate::errors::BodyError;
-use crate::store::batch::{Stored, StoredRecord};
 use crate::store::body::{Body, Members};
+use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, Table};
 
 // A replica's place in the lineage of its device.
@@ -147,10 +148,6 @@ impl ReplicaMeta {
         Key::new(Table::ReplicaMeta, vec![KeyPart::text(handle.as_str())])
     }
 
-    pub fn decode(body: &Body) -> Result<Self, BodyError> {
-        Self::new(body.key().handle()?, &body.json()?)
-    }
-
     // A replica's record under its handle, from the law's form of it, which is its body.
     pub fn new(handle: Handle, meta: &Json) -> Result<Self, BodyError> {
         let members = Members::new(Table::ReplicaMeta, "meta", meta, &Self::MEMBERS)?;
@@ -264,6 +261,17 @@ impl ReplicaMeta {
         }
 
         Canonical::new(&meta.object())
+    }
+}
+
+impl Entity for ReplicaMeta {
+    fn keys(&self) -> Vec<Key> {
+        vec![Self::key(&self.handle)]
+    }
+
+    fn decode(bodies: &Bodies<'_>, _: &Registry) -> Result<Self, BodyError> {
+        let body = bodies.whole();
+        Self::new(body.key().handle()?, &body.json()?)
     }
 }
 
