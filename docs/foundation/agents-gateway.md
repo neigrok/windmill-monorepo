@@ -5,10 +5,9 @@ reviews, code and roadmap nodes can cite them.
 
 ## §0 Status and scope
 
-**Status:** Designed and accepted on 2026-12-24, being built on the branch `agents/one-address` (§9). The owner asked
-that day for one address in place of `/roadmap/mcp` and `/gym/mcp`. This is the gateway that
-[roadmap-service.md](roadmap-service.md) R-7 waits for. The owner ruled on two things the same evening: the scopes that
-stand are migrated (D-9), and the agents on the tree keep an address of their own (§7).
+**Status:** Live since 2026-12-25. The owner asked on 2026-12-24 for one address in place of `/roadmap/mcp` and
+`/gym/mcp`; [roadmap-service.md](roadmap-service.md) R-7 records it. They ruled on two things the same evening: the
+scopes that stood were migrated (D-9), and the agents on the tree keep an address of their own (§7).
 
 **Scope:** An agent connects to `https://windmill.works/mcp`, signs in once and sees the tools of every product the
 person gave it. This document settles what answers there, what the services stop doing, and what the account server
@@ -211,19 +210,6 @@ again for their keys alone ([roadmap-agents.md](roadmap-agents.md) §7). Until t
 
 None outweighs signing in once.
 
-## §9 The build
+## §9 What is left
 
-Pull requests from `one-address/<part>` into one branch, `agents/one-address`, which goes to `main` whole, since a
-half of it closes the old doors or opens a new one to nothing. 0 comes first. The rest have this document as their
-contract and can be built side by side, 1 before 2.
-
-| | What | Size, in lines |
-|---|---|---|
-| 0 | The split: what the gateway shares with a product's service leaves `service_shell` for a crate of its own, `service_process`: the environment, the log and reports, the limit on an address. Moves only | about +150, −50 beside the moves |
-| 1 | `packages/service`, roadmap and gym: MCP on the internal listener; sessions, batches, CORS, origins and the discovery document go | about +400, −1 500 |
-| 2 | `services/agents-gateway`: the service, its tests against two made-up products, its workflow | about +1 500 |
-| 3 | The account server: one resource, any other refused, scopes written out as they are granted and in the rows that stand | about +250, −100 |
-| 4 | Deploy: compose, Caddyfile, the eighth unit, their tests; the local stack and the rig | about +350, −50 |
-| 5 | The web: Connect, the guide, the consent's switches, Settings, eight languages | about +400, −600 |
-
-Speaking MCP `2026-07-28` is a sixth, later, in the gateway alone.
+Speaking MCP `2026-07-28`, in the gateway alone.
