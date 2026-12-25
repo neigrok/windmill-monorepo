@@ -84,9 +84,9 @@ enum BoardFixture {
     if board.hasPrefix("05") { return }
     if board.hasPrefix("journal-empty-later") || board.hasPrefix("journal-history") {
       guard let runtime = model.runtime else { return }
-      let count = board.hasPrefix("journal-history") ? 12 : 1
+      let count = board.hasPrefix("journal-history-long") ? 90 : board.hasPrefix("journal-history") ? 12 : 1
       for offset in 1...count {
-        let save = SavePage(day: model.journal.today.adding(days: -offset), document: PageDocument(body: shortProse), typedOver: PageDocument())
+        let save = SavePage(day: model.journal.today.adding(days: -offset), document: PageDocument(body: Array(repeating: shortProse, count: board.hasPrefix("journal-history-long") ? 1 + offset % 7 : 1).joined(separator: " ")), typedOver: PageDocument())
         guard let saved = try? runtime.journalRunner(daysAgo: offset).run(save), saved.refusal == nil else {
           model.error = "Couldn't prepare the journal board."; return
         }
