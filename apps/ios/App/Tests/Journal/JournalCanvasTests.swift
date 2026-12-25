@@ -240,32 +240,93 @@ import WindmillPlatform
     return (match, today)
   }
 
-  // An echo leads to a page that is not mounted: it stands there with its passage in the middle of the screen, and the way back
-  // ends at the foot of today's page. Under Reduce Motion the canvas is there at once, at the same places.
-  @Test(arguments: [false, true]) func anEchoLeadsToAPageFarAwayAndBack(still: Bool) async throws {
-    let passage = "The long walk home helped me notice the evening."
-    let first = String(repeating: "We carried the boxes upstairs. ", count: 60) + passage + String(repeating: " Then it rained.", count: 60)
-    let (app, _) = try journal([first] + (2...365).map { String(repeating: "Earlier page \($0). ", count: 1 + $0 % 40) })
+  // A journal open at today, whose pages hold so many sentences each and a passage of their own in the middle. Today's page has an
+  // echo of the `first` of them, and that one of the `second`.
+  func echoes(over sentences: [Int], of first: Int, then second: Int, still: Bool = false) async throws -> (canvas: Canvas, matches: [JournalEchoMatch]) {
+    let line = "Then it rained for an hour."
+    let (app, _) = try journal(sentences.enumerated().map { number, count in
+      String(repeating: line + " ", count: count / 2) + "The passage of page \(number)." + String(repeating: " " + line, count: count - count / 2)
+    })
     app.account = "account-a"
     app.journal.type("The evening came slowly on the way home.")
     let canvas = try Canvas(app, still: still)
-    defer { canvas.close(); app.journal.echoes.suspend() }
     for _ in 0..<4 { try await canvas.settle() }
-    let (match, today) = try await echo(of: passage, in: app)
+
+    let today = app.journal.editorDay.text, days = app.journal.earlierPages.map(\.day.text)
+    let matches = [first, second].map { JournalEchoMatch(day: days[$0], text: "The passage of page \($0).") }
+    let service = JournalEchoServiceFake()
+    service.response = JournalEchoResponse(pages: [JournalEchoPage(day: today, matches: [matches[0]]), JournalEchoPage(day: days[first], matches: [matches[1]])])
+    let echoes = JournalEchoes(service: service, preferences: app.preferences)
+    app.journal.echoes = echoes
+    echoes.activate(JournalEchoAccess(account: app.account, today: today, available: true))
+    await echoes.reload()
     try await canvas.settle()
-    let scroll = try canvas.scroll()
-    #expect(!canvas.earlier.contains { $0.text == first }, "The passage's page is far from the screen")
+    return (canvas, matches)
+  }
 
-    #expect(app.journal.echoes.walk(from: today, to: match))
-    try await canvas.rest()
-    let line = try canvas.place(of: passage), middle = try canvas.middle()
-    #expect(abs(line.midY - middle) < line.height, "The passage stands at \(line.midY), the middle of the screen at \(middle)")
+  // Four ways, each to a page that is not on the screen as it sets out, with the echo's sheet sinking on the way: from today's
+  // foot to the first passage, on from there to the second, each in the middle of the screen, back to the first page as the trail
+  // goes, and back to today's foot.
+  func followEchoes(over sentences: [Int], to first: Int, then second: Int, still: Bool = false) async throws {
+    let (canvas, matches) = try await echoes(over: sentences, of: first, then: second, still: still)
+    let echoes = canvas.app.journal.echoes, today = canvas.app.journal.editorDay.text, scroll = try canvas.scroll()
+    defer { canvas.close(); echoes.suspend() }
+    func way(to page: String, _ setOut: () -> Void) async throws {
+      canvas.host.additionalSafeAreaInsets.bottom = 400
+      try await canvas.settle()
+      let shown = canvas.earlier.filter { $0.convert($0.bounds, to: canvas.window).intersects(canvas.window.bounds) }
+      #expect(!shown.contains { $0.text.contains(page) }, "\(page) It is not on the screen")
+      setOut()
+      canvas.host.additionalSafeAreaInsets.bottom = 140
+      try await canvas.rest()
+    }
 
-    app.journal.echoes.stand(on: today)
+    for (trigger, match) in zip([today, matches[0].day], matches) {
+      try await way(to: match.text) { echoes.walk(from: trigger, to: match) }
+      let line = try canvas.place(of: match.text), middle = try canvas.middle()
+      #expect(abs(line.midY - middle) < line.height, "\(match.text) It stands at \(line.midY), the middle of the screen at \(middle)")
+    }
+
+    try await way(to: matches[0].text) { echoes.stand(on: matches[0].day) }
+    let page = try #require(canvas.earlier.first { $0.text.contains(matches[0].text) }, "The first page is mounted")
+    let words = page.convert(page.bounds, to: canvas.window), middle = try canvas.middle()
+    #expect(abs(words.midY - middle) < 40, "The first page's middle stands at \(words.midY), the middle of the screen at \(middle)")
+
+    echoes.stand(on: today)
     try await canvas.rest()
     let foot = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
     #expect(canvas.pages.last?.text == "The evening came slowly on the way home.")
     #expect(abs(scroll.contentOffset.y - foot) < 1, "The canvas stands at \(scroll.contentOffset.y), its foot at \(foot)")
+  }
+
+  // Pages of a sentence and pages of several screens by turns, whose heights the canvas mostly guesses wrong before it mounts
+  // them, while something else holds the main thread for most of every frame.
+  @Test func echoesArriveAmongUnevenPagesOnASlowPhone() async throws {
+    let load = Film { Thread.sleep(forTimeInterval: 0.04); return [:] }
+    load.begin()
+    defer { load.frames.invalidate() }
+    try await followEchoes(over: (0..<60).map { $0 % 2 == 0 ? $0 * 53 % 300 : 1 }, to: 50, then: 18)
+  }
+
+  // Pages of 27,000 characters, some thirty screens each, among pages of a sentence or two, under Reduce Motion.
+  @Test func echoesArriveAmongPagesOfThirtyScreens() async throws {
+    try await followEchoes(over: (0..<120).map { $0 % 13 == 0 ? 1_000 : $0 % 4 }, to: 69, then: 6, still: true)
+  }
+
+  // A finger on the canvas has it: a way to a page far from the screen does not set out, nor once the finger has left.
+  @Test func aFingerOnTheCanvasEndsAnEchosWay() async throws {
+    let (canvas, matches) = try await echoes(over: Array(repeating: 10, count: 90), of: 20, then: 10)
+    let echoes = canvas.app.journal.echoes, scroll = try canvas.scroll(), stands = scroll.contentOffset.y
+    defer { canvas.close(); echoes.suspend() }
+
+    scroll.delegate?.scrollViewWillBeginDragging?(scroll)
+    echoes.walk(from: canvas.app.journal.editorDay.text, to: matches[0])
+    try await canvas.rest()
+    #expect(scroll.contentOffset.y == stands)
+
+    scroll.delegate?.scrollViewDidEndDragging?(scroll, willDecelerate: false)
+    try await canvas.rest()
+    #expect(scroll.contentOffset.y == stands)
   }
 
   // The passage stands just above the screen, on a page whose middle is far below it: the canvas goes up to the passage and never

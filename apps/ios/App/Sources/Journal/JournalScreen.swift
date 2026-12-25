@@ -21,8 +21,9 @@ struct JournalScreen: View {
   @State var selection = PageSelection()
   @State var echoHighlight: JournalEchoDestination?
   @State var echoDestination: JournalEchoDestination?
-  // The destination whose passage its page has laid out, or whose whole page is the place to go.
+  // The destination that its page, once mounted, has laid out, so that it has a place on the canvas.
   @State var echoLaidOut: JournalEchoDestination?
+  @State var canvas = CanvasStand()
   @State var echoNavigationAccount: String?
   @State var echoDetent = PresentationDetent.medium
   @State var echoSheetHeight: CGFloat = 0
@@ -96,6 +97,9 @@ struct JournalScreen: View {
             .id(Self.today)
         }.padding(.top, 50)
       }.accessibilityIdentifier("journal-canvas")
+        .onScrollGeometryChange(for: CGRect.self) { CGRect(origin: $0.contentOffset, size: $0.contentSize) } action: { canvas.place = $1 }
+        .onScrollTargetVisibilityChange(idType: String.self, threshold: 0) { canvas.shown = $0 }
+        .onScrollPhaseChange { canvas.phase = $1 }
         .defaultScrollAnchor(model.compactAccountSheet ? .top : .bottom)
         .defaultScrollAnchor(.bottom, for: .alignment)
         .contentMargins(.bottom, model.compactAccountSheet ? Self.compactSheetClearance : echoesVisible && model.echoes.sheetDay != nil ? echoSheetHeight : 0, for: .scrollContent)
@@ -109,20 +113,10 @@ struct JournalScreen: View {
           guard let destination = echoDestination, validEchoDestination(destination) else { echoHighlight = nil; return }
           focused = false
           echoHighlight = destination
-          if destination.text == nil {
-            echoLaidOut = destination
-          } else {
-            // The way to the page mounts it, and only then its passage is laid out and has a place, where the way goes on.
-            bring(Self.place(of: destination.day), to: .center, by: scroll, .easeInOut(duration: 0.35))
-          }
-        }.task(id: echoLaidOut) {
-          guard let destination = echoLaidOut, destination == echoDestination, validEchoDestination(destination) else { return }
-          let isToday = destination.day == currentDay.text
-          let place = isToday ? Self.today : destination.text == nil ? Self.place(of: destination.day) : EarlierPage.passagePlace
-          bring(place, to: isToday ? .bottom : .center, by: scroll, .easeInOut(duration: 0.35)) {
-            if echoDestination == destination && validEchoDestination(destination) { echoFocus = destination.day }
-          }
-          do { try await Task.sleep(for: .milliseconds(2600)) } catch { return }
+          do {
+            try await follow(destination, by: scroll)
+            try await Task.sleep(for: .milliseconds(2600))
+          } catch { return }
           echoHighlight = nil
         }
         .modifier(JournalBar(model: model, talkKey: $talkKey, still: reduceMotion, tapOnly: typeSize.isAccessibilitySize, writing: focused,
@@ -239,9 +233,8 @@ struct JournalScreen: View {
   static let today = "journal-today"
   static func place(of day: String) -> String { "journal-day-\(day)" }
 
-  // The one road to a place on the canvas. A page far from the screen is not mounted, but it has its place among the others, so
-  // the way to it mounts it; what stands inside it, as a passage does, has a place only from then on.
-  func bring(_ place: String, to edge: UnitPoint, by scroll: ScrollViewProxy, _ motion: Animation, then arrived: @escaping () -> Void = {}) {
+  // The one road to a place on the canvas, at once where it has no motion.
+  func bring(_ place: String, to edge: UnitPoint, by scroll: ScrollViewProxy, _ motion: Animation?, then arrived: @escaping () -> Void = {}) {
     withAnimation(reduceMotion ? nil : motion) { scroll.scrollTo(place, anchor: edge) } completion: { arrived() }
   }
 

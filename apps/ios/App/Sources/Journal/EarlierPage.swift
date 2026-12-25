@@ -25,7 +25,7 @@ struct EarlierPages: View {
                       laidOut: $laidOut, echoDetent: $echoDetent, echoFocus: echoFocus)
             .id(JournalScreen.place(of: page.day.text))
         }
-      }
+      }.scrollTargetLayout()
     }
   }
 }
@@ -42,7 +42,7 @@ struct EarlierPage: View {
   let destination: JournalEchoDestination?
   let still: Bool
   let selection: PageSelection
-  // The destination whose passage the page has laid out, so the canvas can scroll to it.
+  // The destination the page has laid out, its passage where the echo leads to one, so the canvas can go there.
   @Binding var laidOut: JournalEchoDestination?
   @Binding var echoDetent: PresentationDetent
   let echoFocus: AccessibilityFocusState<String?>.Binding
@@ -81,10 +81,10 @@ struct EarlierPage: View {
                            day: page.day.text, selection: selection)
       .accessibilityFocused(echoFocus, equals: page.day.text)
       .overlay(alignment: .topLeading) {
-        if let passage {
+        if destination != nil {
           GeometryReader { geo in
             VStack(spacing: 0) {
-              Color.clear.frame(height: JournalBodyText.passageOffset(in: text, range: passage, width: geo.size.width, fontSize: bodySize))
+              Color.clear.frame(height: passage.map { JournalBodyText.passageOffset(in: text, range: $0, width: geo.size.width, fontSize: bodySize) } ?? 0)
               Color.clear.frame(height: 1).id(Self.passagePlace)
                 .onGeometryChange(for: Bool.self) { $0.size.height > 0 } action: { ready in if ready { laidOut = destination } }
               Spacer(minLength: 0)
