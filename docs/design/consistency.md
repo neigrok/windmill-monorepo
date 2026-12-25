@@ -1814,7 +1814,8 @@ words centred beneath in balanced lines.
     Coach's room and History keep 08W.25's pills. A change that removes the routine is drawn as the iPhone draws it, which no
     web board draws: *Remove a routine* under the routine's name and never a count, one block with the routine struck out and how
     many movements go with it, and the design system's destructive Button, *Remove routine*, beside its Secondary Reject, in the
-    room too; History says *a removal*. The iPhone's *Last done* line is not on the web.
+    room too; History says *a removal*. The iPhone's *Last done* line is not on the web. The routines review has the same
+    button for a removal and leaves out its line about applying next time, as the iPhone's sheet does.
     A block lists only the lines that change, as WD7 draws, but an added movement keeps
     its three lines (Sets, Reps, Load) from the shared `ProposalDiff`, as WD7 now draws it. A load of zero reads *0 kg* on the card, as the shared vectors pin `ProposalDiff` and WD7.1 draws,
     where the workout's index says *bodyweight* for the same load (`gym.logbook.schemeBodyweight`); the owner kept *0 kg*
