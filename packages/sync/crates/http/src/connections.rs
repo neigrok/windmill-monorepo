@@ -21,6 +21,7 @@ use tokio_util::sync::CancellationToken;
 use crate::deadline::Deadline;
 use crate::head::Peer;
 use crate::live::sockets::LiveSockets;
+use crate::places::{ConnectionPlace, ConnectionPlaces};
 use crate::written::AnswerBody;
 
 // The bounds on connections, each its constant unless a listener, or a test, has another.
@@ -71,7 +72,7 @@ impl Default for ConnectionLimits {
     }
 }
 
-// A public listener's HTTP/1.1 connections, serving every route; an upgraded live socket leaves their count.
+// A public listener's HTTP/1.1 connections, serving every route; an upgraded live socket stays in its connection's place.
 pub struct Connections {
     engine: Arc<EngineThreads>,
     limits: ConnectionLimits,
@@ -107,10 +108,11 @@ impl Connections {
 
     // Serves until `stop`; then work under way has a few seconds, live sockets finish their text, and the rest is cut.
     pub async fn serve(self, listener: TcpListener, router: Router, stop: CancellationToken) {
+        let places = ConnectionPlaces::new(self.limits.open);
         let mut open: JoinSet<()> = JoinSet::new();
         let sockets = Arc::new(LiveSockets::new());
         loop {
-            // In this order, so a connection that has ended is never counted among the open ones.
+            // In this order, so that what has ended is let go of before the next one is taken in.
             let accepted = tokio::select! {
                 biased;
                 () = stop.cancelled() => break,
@@ -142,18 +144,20 @@ impl Connections {
             };
 
             // Closed at once, so the edge answers its client now rather than after a wait or a read of the request.
-            if open.len() >= self.limits.open {
+            let Some(place) = places.take() else {
                 tracing::warn!(
-                    open = open.len(),
+                    open = self.limits.open,
+                    sockets = sockets.running(),
                     "a connection is closed: as many are open as may be"
                 );
                 continue;
-            }
+            };
             let deadline = Arc::new(Deadline::new(self.limits.idle, self.limits.exchange));
             let connection = Connection {
                 router: TowerToHyperService::new(router.clone()),
                 peer: Peer::new(address.ip()),
                 sockets: Arc::clone(&sockets),
+                place,
                 deadline,
                 head: self.limits.head,
             };
@@ -196,11 +200,12 @@ impl Connections {
     }
 }
 
-// One connection, the router every request of it goes to, and where its socket runs once it is upgraded.
+// One connection in its place, the router every request of it goes to, and where its socket runs once it is upgraded.
 struct Connection {
     router: TowerToHyperService<Router>,
     peer: Peer,
     sockets: Arc<LiveSockets>,
+    place: ConnectionPlace,
     deadline: Arc<Deadline>,
     head: ByteCount,
 }
@@ -248,6 +253,7 @@ impl Service<Request<Incoming>> for Connection {
         let under_way = self.deadline.begin();
         request.extensions_mut().insert(self.peer);
         request.extensions_mut().insert(Arc::clone(&self.sockets));
+        request.extensions_mut().insert(self.place.clone());
         let answered = self.router.call(request);
 
         Box::pin(async move {

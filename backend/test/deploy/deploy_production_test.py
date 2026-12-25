@@ -1986,6 +1986,10 @@ esac
         internal = (root / "packages/service/crates/shell/src/running.rs").read_text()
         internal_head = int(re.search(r"const INTERNAL_HEAD: ByteCount = ByteCount::new\((\d+) \* 1024\);", internal)[1])
         self.assertEqual((answer, opened, lines, internal_head), (68, 512, 100, 16))
+        sockets = int(re.search(r"LIVE_SOCKETS: usize = ([0-9_]+);", limits)[1])
+        waiting, followed = (int(re.search(name + r": ByteCount = ByteCount::new\(([0-9_]+)\)", limits)[1]) // 1024 ** 2
+                             for name in ("LIVE_ROOM_BYTES", "LIVE_FOLLOWED_BYTES"))
+        self.assertEqual((sockets, waiting, followed), (128, 4, 4))
 
         # The most the kernel holds of a connection each way, in KiB. A buffer starts at the middle number, so it is no larger.
         containers = {name: re.split(r"\n  (?! )", compose.split(f"\n  {name}:\n", 1)[1], maxsplit=1)[0]
@@ -2000,9 +2004,11 @@ esac
                                         (root / f"services/{product}/crates/server/src/public" / source).read_text())[1])
                  for product, source in (("gym", "shared_reads.rs"), ("journal", "echo_lists.rs"))}
         self.assertEqual(rooms, {"gym": 16, "journal": 12})
-        # A whole log of up to 40 000 sets, as measured (gym's RUNBOOK.md, "Memory"), and how many are read at once.
+        # A whole log of up to 40 000 sets, as measured with the image's one arena (gym's RUNBOOK.md, "Memory"), and how many
+        # are read at once.
+        self.assertIn("\nENV MALLOC_ARENA_MAX=1\n", (root / "services/gym/Dockerfile").read_text())
         gym = (root / "services/gym/crates/server/src/service.rs").read_text()
-        logs = 52 * int(re.search(r"pub const LOGS_AT_ONCE: usize = (\d+);", gym)[1])
+        logs = 29 * int(re.search(r"pub const LOGS_AT_ONCE: usize = (\d+);", gym)[1])
 
         # The calls the agents' gateway has room for at once, which can all be one product's.
         gateway = (root / "services/agents-gateway/src/service.rs").read_text()
@@ -2012,19 +2018,21 @@ esac
         calls = held * 1024 // exchange
         self.assertEqual((held, exchange, calls), (128, 160, 819))
 
-        # At rest, and 170 KiB for a public connection and 120 for an internal one, as measured with those bounds (roadmap's
-        # RUNBOOK.md, "Memory"). Journal has no tools, and holds the page that Echoes compares, 70, and the list that is read, 23.
+        # At rest, and 170 KiB for a public connection, 120 for an internal one and 330 for a live socket, as measured with
+        # those bounds (roadmap's RUNBOOK.md, "Memory"). Journal has no tools, and holds the page that Echoes compares, 70, and
+        # the list that is read, 23.
         settings = {}
-        for product, at_rest, beside, agents in (("roadmap", 7, 0, calls), ("gym", 25, rooms["gym"] + logs, calls),
+        for product, at_rest, beside, agents in (("roadmap", 7, 0, calls), ("gym", 23, rooms["gym"] + logs, calls),
                                                  ("journal", 7, 70 + 23 + rooms["journal"], 0)):
             container = containers[product]
             workers = int(re.search(product.upper() + r'_ENGINE_CONNECTIONS: "(\d+)"', container)[1])
             doors = int(re.search(product.upper() + r'_DOORS_HELD_MIB: "(\d+)"', container)[1])
             limit = int(re.search(r"mem_limit: (\d+)m", container)[1])
-            most = at_rest + doors + beside + workers * answer + round((opened * 170 + agents * 120) / 1024)
+            connected = round(((opened - sockets) * 170 + sockets * 330 + agents * 120) / 1024)
+            most = at_rest + doors + beside + workers * answer + connected + waiting + followed
             self.assertLess(most, limit, product)
             settings[product] = (workers, doors, most, limit)
-        self.assertEqual(settings, {"roadmap": (4, 256, 716, 768), "gym": (2, 96, 506, 512), "journal": (2, 128, 461, 512)})
+        self.assertEqual(settings, {"roadmap": (4, 256, 744, 768), "gym": (2, 96, 509, 512), "journal": (2, 128, 489, 512)})
 
         # The agents' gateway holds what its exchanges take, and has lower bounds on a head and on what the kernel holds of a
         # connection, so less for one (its ARCHITECTURE.md, "Bounds").

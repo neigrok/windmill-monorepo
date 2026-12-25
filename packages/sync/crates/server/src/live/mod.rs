@@ -4,6 +4,7 @@ pub mod hub;
 pub mod inbox;
 pub mod metrics;
 pub mod outbox;
+pub mod room;
 mod roster;
 mod socket;
 pub mod subscriber;

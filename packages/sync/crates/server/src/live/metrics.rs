@@ -8,12 +8,15 @@ pub struct LiveMetrics {
     queued_frames: usize,
     queued_bytes: usize,
     longest_queue: usize,
+    held_bytes: usize,
     closes: BTreeMap<&'static str, u64>,
 }
 
 impl LiveMetrics {
-    pub fn new(closes: BTreeMap<&'static str, u64>) -> Self {
+    // `held_bytes` is what waits in all sockets together, a frame that many wait to send counted once.
+    pub fn new(closes: BTreeMap<&'static str, u64>, held_bytes: usize) -> Self {
         Self {
+            held_bytes,
             closes,
             ..Self::default()
         }
@@ -27,7 +30,7 @@ impl LiveMetrics {
             queued_frames: self.queued_frames + frames,
             queued_bytes: self.queued_bytes + bytes,
             longest_queue: self.longest_queue.max(frames),
-            closes: self.closes,
+            ..self
         }
     }
 
@@ -49,6 +52,10 @@ impl LiveMetrics {
 
     pub fn longest_queue(&self) -> usize {
         self.longest_queue
+    }
+
+    pub fn held_bytes(&self) -> usize {
+        self.held_bytes
     }
 
     pub fn closes(&self) -> &BTreeMap<&'static str, u64> {

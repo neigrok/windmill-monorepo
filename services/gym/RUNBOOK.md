@@ -66,18 +66,20 @@ and the container's `mem_limit`. The most they can take is a sum, in MiB:
 
 | | As deployed |
 |---|---|
-| at rest | 25 |
+| at rest | 23 |
 | held by the doors and by agents | 96 |
 | answers to links nobody has read yet | 16 |
 | an answer each worker makes, 68 each | 136, for 2 |
-| 512 public connections, 170 KiB each behind Caddy | 85 |
+| 384 of the 512 public connections, 170 KiB each behind Caddy | 64 |
+| the other 128 of them, live sockets of 330 KiB each, 4 MiB of what waits in them and 4 of the scopes they follow | 49 |
 | 819 internal ones, 120 KiB each behind the agents' gateway: the calls it has room for | 96 |
-| a whole log, up to 40 000 sets, one at a time | 52 |
-| **the most** | **506** |
+| a whole log, up to 40 000 sets, one at a time | 29 |
+| **the most** | **509** |
 | `mem_limit` | 512 |
 
 `backend/test/deploy/deploy_production_test.py` holds these to the compose file and the library's limits. What a connection
-takes was measured in [roadmap's container](../roadmap/RUNBOOK.md#memory).
+and a live socket take was measured in [roadmap's container](../roadmap/RUNBOOK.md#memory), which also says what it means
+when live sockets run out.
 
 **A whole log is read in its turn,** one at a time (`Service::LOGS_AT_ONCE`), so the sum counts one: by the statistics, a
 page of the log, workouts with their reviews, what a link opens, and the making of a snapshot. It holds each set as
@@ -94,16 +96,22 @@ container's highest memory: a new container for each number, and each workout of
 
 | Asked | 10 000 sets | 20 000 | 40 000 | 50 000 |
 |---|---|---|---|---|
-| nothing | 22 | 23 | 22 | 22 |
+| nothing | 23 | 22 | 22 | 23 |
 | the last times of eight movements | 25 | 25 | | 26 |
-| the statistics, a page of the log or a page of reviews, one alone | 28 to 29 | 32 to 33 | | 43 to 45 |
-| a snapshot made | 28 | 32 | | 43 |
-| a link's page of the log, or of the progress | 28 to 31 | 32 to 34 | | 44 to 50 |
-| four statistics at once, asking on and on | 35 | | | 72 |
-| two statistics, two pages, four readers of links and a snapshot at once, asking on and on | | | 74 | 84 |
+| the statistics, a page of the log or a page of reviews, one alone | 27 to 29 | 32 | 40 | 43 to 45 |
+| a snapshot made | 29 | 33 | 39 | 42 |
+| a link's page of the log, or of the progress | 29 to 30 | 34 to 35 | 44 | 49 to 50 |
+| the statistics, asking on and on | 29 | 34 | 43 | 48 |
+| two statistics, two pages, four readers of links and a snapshot at once, asking on and on | 35 | 40 | 51 | 57 |
 
-The last line is the row of the sum: 52 over the container at rest, for one log at a time. A read alone takes less, since
-each of glibc's two arenas keeps what a log took there. Another 10 000 sets take 10 more.
+The last line is the row of the sum: 29 over the container at rest, for one log at a time. Another 10 000 sets take 6 more.
+
+**glibc keeps to one arena** (`MALLOC_ARENA_MAX` in the image), where the other services have two. Each arena keeps what a
+log took in it, so a second one would hold a log's room twice.
+
+All of the sum at once but its live sockets, links' answers and full messages of agents took 354 MiB, measured the same way
+with the logs of 40 000 sets read on and on: 504 public connections, most of them with an answer nobody reads, 819 of agents
+and four accounts asking for the longest answer again and again.
 
 A tool counts the log it has read in one go, on one of the threads the service answers everyone from, one for each
 processor. That is a part of the read's whole time, which at 50 000 sets is 0.2 s for the statistics and 0.6 s for twenty
