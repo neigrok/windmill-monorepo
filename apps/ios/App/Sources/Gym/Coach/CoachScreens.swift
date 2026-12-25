@@ -191,10 +191,10 @@ struct NoteEditor: View {
               .focused($writing).accessibilityIdentifier("coach-note-text")
               .onChange(of: typed) { _, typed in draft.current.text = typed }
             if bytes > 500 {
-              Text("This note runs past 500 bytes. Shorten it to save.").font(.caption).foregroundStyle(GymPalette.alarm)
+              Text("This note is too long. Shorten it to save.").font(.caption).foregroundStyle(GymPalette.alarm)
                 .accessibilityIdentifier("coach-note-refusal")
             } else if bytes >= 400 {
-              Text("\(bytes) of 500 bytes").font(.caption).foregroundStyle(GymPalette.inkDim)
+              Text(GymReadout.length(bytes, of: 500)).font(.caption).foregroundStyle(GymPalette.inkDim)
             }
           }.listRowBackground(GymPalette.card)
           if !identity.isNew {

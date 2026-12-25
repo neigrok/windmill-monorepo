@@ -90,8 +90,8 @@ public final class SyncEngine: Replica {
     live = LiveChannel(core: core, transport: transport, puller: puller)
     sweeper = Sweeper(core: core)
     prober = Prober(core: core, transport: transport)
-    let (hub, changes) = (hub, core.publisher.changes)
-    loops.withLock { $0.tasks.append(Task { @MainActor in await hub.run(changes) }) }
+    let (hub, wakes) = (hub, core.changes.wakes)
+    loops.withLock { $0.tasks.append(Task { @MainActor in await hub.run(wakes) }) }
     connectivity.onChange { [weak core] _ in
       core?.connectivityGeneration.withLock { $0 &+= 1 }
       core?.wakes.kickAll()
@@ -103,6 +103,7 @@ public final class SyncEngine: Replica {
     loops.withLock { loops in
       for task in loops.tasks { task.cancel() }
     }
+    core.changes.finish()
     core.publisher.finish()
   }
 
@@ -362,8 +363,9 @@ public final class SyncEngine: Replica {
   @MainActor public var undoOffers: UndoOffers { hub.undoOffers }
   @MainActor public var status: SyncStatus { hub.status }
 
-  // The sequence of the last change committed to the store; a read begun after taking it sees that change.
-  public var lastChange: UInt64 { core.publisher.lastChange }
+  // Moves with every change of the store that a view may come to show. A room that takes it, then reads the store, and
+  // reads again whenever a view tells it of a change and this has moved, has read everything its views show.
+  public var lastChange: UInt64 { core.changes.lastChange }
 
   // §7.9 whether a pull asked since this engine started, the seat last changed and `foreground()` was last called brought
   // `scope` to its head: a copy stored before may hold what another device has changed since, which `firstPullComplete`
@@ -462,12 +464,12 @@ public final class SyncEngine: Replica {
 
   // What `notices(product)` and `undoOffers` show, read from the store now rather than through the main-actor views.
   public func currentNotices(_ product: String) throws -> [Notice] {
-    try core.storageRead { try ViewHub.loadNotices($0, of: product) }.notices
+    try core.storageRead { try LoadedNotices($0, of: product) }.notices
   }
 
   package func currentUndoOffers() throws -> [UndoOffer] {
     let deviceNow = core.clock.wall.nowMs()
-    return try core.storageRead { try ViewHub.loadOffers($0, deviceNow: deviceNow) }
+    return try core.storageRead { try UndoOffer.standing($0, deviceNow: deviceNow) }
   }
 
   package var identities: any IdentitySource & Sendable { core.identities }
@@ -509,6 +511,7 @@ final class EngineCore: Sendable {
   let telemetry: any Telemetry
   // The engine's own sync failures, a request's deadline and the live heartbeat, each filed once per outage.
   let diagnostics: TransportDiagnostics
+  let changes = ChangeLog()
   let publisher = Publisher()
   let wakes = Wakes()
   let pullWants = PullWants()
@@ -545,7 +548,7 @@ final class EngineCore: Sendable {
        telemetry: any Telemetry = NoopTelemetry(), writerObserver: WriterObserver? = nil) {
     self.config = config
     self.bindings = bindings
-    self.store = store
+    self.store = store.naming(to: changes)
     self.tokens = tokens
     self.clock = clock
     self.random = random
@@ -619,7 +622,7 @@ final class EngineCore: Sendable {
           var instance = Instance(actor: actor, deviceNow: clock.wall.nowMs(), appVersion: config.appVersion)
           let written = try action(store, &instance)
           actor = instance.actor
-          publisher.publish(written.change, written.events)
+          publisher.publish(written.events)
           return (written.value, written.change)
         }
       }
@@ -674,15 +677,19 @@ final class EngineCore: Sendable {
     change.firstPulls || change.replicas || touchesGoverningRecords(change)
   }
 
-  // Whether `scope`'s first pull is complete in `replica`, or the replica does not pull it (§7.9).
-  func firstPullComplete(_ tx: StoreTransaction, of scope: ScopeRef, in replica: String) throws -> Bool {
+  // Whether each first pull of `scopes` is complete in `replica`, or the replica does not pull the scope (§7.9): one load
+  // answers for them all.
+  func firstPulls(_ tx: StoreTransaction, of scopes: Set<ScopeRef>, in replica: String) throws -> [ScopeRef: Bool] {
     let lifecycle = ReplicaLifecycle(registry: registry)
     let subscriptions = subscriptions()
     guard let loaded = try tx.replica(replica, reads: lifecycle.reads(of: subscriptions), entries: EntrySelection(projectionTargets: true),
                                       journal: .unread) else {
       throw StoreError.noReplica(replica)
     }
-    return lifecycle.firstPullComplete(scope, in: loaded, subscribed: Set(try lifecycle.subscriptionSet(of: loaded, subscriptions)))
+    let subscribed = Set(try lifecycle.subscriptionSet(of: loaded, subscriptions))
+    return scopes.reduce(into: [:]) { complete, scope in
+      complete[scope] = lifecycle.firstPullComplete(scope, in: loaded, subscribed: subscribed)
+    }
   }
 
   // Deadlines abandon the request; a cancelled push can record a late reply until its deadline, while hello ends at once.
@@ -882,7 +889,7 @@ final class EngineCore: Sendable {
   func publish(_ changed: WritableKeyPath<StoreChange, Bool>) {
     var change = StoreChange()
     change[keyPath: changed] = true
-    publisher.publish(change, [])
+    changes.publish(change)
   }
 
   // How a push of the request's scopes ended, for the status: nil when it was taken, or changed so the next push differs.

@@ -93,7 +93,8 @@ import SyncSchema
   }
 
   // The account's change ends the Roadmap room's band, and once the account is deleted the room keeps nothing of it:
-  // neither the ids of the notices it told nor, in memory, a roadmap's name.
+  // neither the ids of the notices it told nor, in memory, a roadmap's name. The test bundle's copy of the engine notifies no
+  // observer in the app's, so each read is asked for.
   @Test func deletingTheAccountLeavesNothingInTheRoadmapRoom() async throws {
     let server = ModelBackend()
     let identity = server.identity(email: "roadmap-leaving@example.com")
@@ -104,7 +105,10 @@ import SyncSchema
     _ = try RoadmapFixture.plantLearnToSail(try #require(model.runtime).roadmapRunner)
     await model.runtime?.replicas.start()
     room.roomOpened()
-    for _ in 0..<800 where room.roadmaps.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<800 where room.roadmaps.isEmpty {
+      try await Task.sleep(for: .milliseconds(10))
+      room.observe()
+    }
     model.preferences.set(["notice:g1/0"], forKey: RoadmapModel.toldNotices)
     room.show(.noText)
     #expect(room.band == .noText && !room.landed.remembered.isEmpty)

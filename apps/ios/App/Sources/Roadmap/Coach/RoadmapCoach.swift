@@ -409,9 +409,9 @@ import WindmillPlatform
     live = (message, text)
   }
 
-  // An ability is called.
+  // An ability is called. One that has no line of its own, and one this app does not know, says none: Coach is thinking.
   func calling(_ ability: String) {
-    running?.line = Self.line(of: ability)
+    running?.line = RoadmapAbilityName(rawValue: ability).flatMap(Self.line)
   }
 
   // A direct write landed, and the engine keeps nothing more of the act.
@@ -419,20 +419,22 @@ import WindmillPlatform
     do { try tools?.forget(receipt) } catch { room?.report(error, write: "coachWrite") }
   }
 
-  // The step line a foot and the chat show while a turn runs: the catalog's phrase of what it does now, never the model's words.
-  static func line(of ability: String) -> String {
+  // The step line a foot and the chat show while a turn runs: what Coach does now in the app's words, never the model's. No
+  // turn of the iPhone fills the New step form's draft.
+  static func line(of ability: RoadmapAbilityName) -> String? {
     switch ability {
-    case "get_nodes": String(localized: "Reading some steps…")
-    case "find_nodes": String(localized: "Searching your roadmap…")
-    case "get_progress": String(localized: "Reading your progress…")
-    case "get_diagnostics": String(localized: "Checking your roadmap…")
-    case "list_trees": String(localized: "Reading your roadmaps…")
-    case "set_progress": String(localized: "Marking a step…")
-    case "update_node": String(localized: "Changing a step…")
-    case "create_node": String(localized: "Adding a step…")
-    case "connect": String(localized: "Linking two steps…")
-    case RoadmapProposals.name: String(localized: "Writing a proposal…")
-    default: String(localized: "Reading your roadmap…")
+    case .getTree: String(localized: "Reading your roadmap…")
+    case .getNodes: String(localized: "Reading some steps…")
+    case .findNodes: String(localized: "Searching your roadmap…")
+    case .getProgress: String(localized: "Reading your progress…")
+    case .getDiagnostics: String(localized: "Checking your roadmap…")
+    case .listTrees: String(localized: "Reading your roadmaps…")
+    case .setProgress: String(localized: "Marking a step…")
+    case .updateNode: String(localized: "Changing a step…")
+    case .createNode: String(localized: "Adding a step…")
+    case .connect: String(localized: "Linking two steps…")
+    case .proposeRoadmapChange: String(localized: "Writing a proposal…")
+    case .draftStep: nil
     }
   }
 

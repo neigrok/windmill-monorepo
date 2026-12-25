@@ -552,17 +552,25 @@ import Synchronization
 
 }
 
+// Holds every call that reaches it until the test releases them all.
 actor TransportGate {
-  var waiting = false
+  var waiters: [CheckedContinuation<Void, Never>] = []
   var released = false
-  var continuation: CheckedContinuation<Void, Never>?
+  var waiting: Bool { !waiters.isEmpty }
+
   func wait() async {
     guard !released else { return }
-    waiting = true
-    await withCheckedContinuation { continuation = $0 }
+
+    await withCheckedContinuation { waiters.append($0) }
   }
+
   func untilWaiting() async { while !waiting { await Task.yield() } }
-  func release() { released = true; continuation?.resume(); continuation = nil }
+
+  func release() {
+    released = true
+    for waiter in waiters { waiter.resume() }
+    waiters = []
+  }
 }
 
 nonisolated final class DelayedJournalTransport: StagedServices {

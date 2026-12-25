@@ -298,9 +298,9 @@ struct MadeMovementCard: View {
         .font(.headline)
       Divider().overlay(GymPalette.line)
       ChangeBlock(kind: .added, title: exercise.name, fields: [
-        ProposalDiff.Field(String(localized: "Name"), before: nil, after: exercise.name),
-        ProposalDiff.Field(String(localized: "Equipment"), before: nil, after: MovementEquipment(exercise).title),
-        ProposalDiff.Field(String(localized: "Step", comment: "A movement's load step"), before: nil, after: String(localized: "\(GymReadout.weight(exercise.stepKg)) kg")),
+        ChangeField(String(localized: "Name"), .new(exercise.name)),
+        ChangeField(String(localized: "Equipment"), .new(MovementEquipment(exercise).title)),
+        ChangeField(String(localized: "Step", comment: "A movement's load step"), .new(String(localized: "\(GymReadout.weight(exercise.stepKg)) kg"))),
       ]).padding(.vertical, 4)
     }.modifier(ChangeCard()).accessibilityElement(children: .combine).accessibilityIdentifier("coach-made-movement")
   }

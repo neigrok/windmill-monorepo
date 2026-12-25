@@ -16,6 +16,7 @@ public final class Store: Sendable {
   let planners: Planners
   // How an ACK restamps a later entry over this store's SQLite, settled at the open.
   public let restampWrite: RestampWrite
+  let changes: (any ChangeNaming)?
 
   // Classifies the boundary without exposing SQLite messages, SQL arguments, paths or corrupted column values.
   public static func failureKind(_ error: any Error) -> String? {
@@ -49,6 +50,7 @@ public final class Store: Sendable {
     self.registry = registry
     self.limits = limits
     self.crashPoints = crashPoints
+    changes = nil
     planners = Planners(registry: registry, limits: limits, deviceHooks: deviceHooks)
     self.restampWrite = try restampWrite ?? RestampWrite.allowed(bySQLite: writer.read { try String.fetchOne($0, sql: "SELECT sqlite_version()") ?? "" })
     try Schema.migrator().migrate(writer)
@@ -56,6 +58,22 @@ public final class Store: Sendable {
       let built = try Int.fetchOne(db, sql: "SELECT ref_index_version FROM device")
       if let built, built != registry.version { try BatchWriter(StoreTransaction(db: db, registry: registry)).rebuildDerivedColumns() }
     }
+  }
+
+  private init(_ store: Store, naming changes: any ChangeNaming) {
+    writer = store.writer
+    registry = store.registry
+    limits = store.limits
+    crashPoints = store.crashPoints
+    planners = store.planners
+    restampWrite = store.restampWrite
+    self.changes = changes
+  }
+
+  // This store over the same database, each commit through it told to `changes`: an engine's own, whose views read while
+  // it writes.
+  public func naming(to changes: any ChangeNaming) -> Store {
+    Store(self, naming: changes)
   }
 
   // One Action: load and plan inside the transaction, write the batch, and commit.
@@ -75,15 +93,21 @@ public final class Store: Sendable {
     }
   }
 
-  // A crash point before the commit rolls the transaction back; one after it stands for death between transactions.
-  func transaction<Value>(_ tx: TxName, _ body: (Database) throws -> Value) throws -> Value {
-    let value = try writer.write { db in
-      let value = try body(db)
+  // One transaction, its change named once nothing but the commit is left, and published or withdrawn as the commit ends,
+  // all while SQLite's one writer is held, so no two commits are named at once. A crash point before the commit rolls the
+  // transaction back; one after it stands for death between transactions.
+  func transaction<Value>(_ tx: TxName, _ body: (Database) throws -> Written<Value>) throws -> Written<Value> {
+    let written = try writer.write { db in
+      let written = try body(db)
+      if let changes {
+        changes.name(written.change)
+        db.afterNextTransaction(onCommit: { _ in changes.publishNamed() }, onRollback: { _ in changes.withdrawNamed() })
+      }
       try crashPoints.hit(.beforeCommit(tx))
-      return value
+      return written
     }
     try crashPoints.hit(.afterCommit(tx))
-    return value
+    return written
   }
 
   // A consistent snapshot. Its read point comes once the body has read, while the read still holds its connection.
@@ -96,12 +120,23 @@ public final class Store: Sendable {
     }
   }
 
+  // The device rows that hold unsaved work, for a load, and that work of a replica loaded with them.
+  public var pendingRows: DeviceRowSelection { planners.lifecycle.pendingRows }
   public func pendingWork(in replica: LoadedReplica) -> [String] { planners.lifecycle.pendingWork(in: replica) }
 
   // A connection setting as SQLite reports it.
   func pragma(_ name: String) throws -> String {
     try writer.read { db in try String.fetchOne(db, sql: "PRAGMA \(name)") ?? "" }
   }
+}
+
+// Told of each commit's change before any reader can find the commit in the store: named while the transaction is still
+// open, then published once it is committed, or withdrawn if it was rolled back. It is told holding SQLite's writer, so it
+// reads and writes no store.
+public protocol ChangeNaming: Sendable {
+  func name(_ change: StoreChange)
+  func publishNamed()
+  func withdrawNamed()
 }
 
 // How an ACK restamps a later queued entry (§2.5, §7.7). `inPlace` reads it at its receipt's records alone and patches

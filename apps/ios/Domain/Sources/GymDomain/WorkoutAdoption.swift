@@ -128,11 +128,9 @@ public struct SignedOutWorkout: Equatable, Sendable {
     return rows.isEmpty ? nil : .object(rows)
   }
 
-  // Engine §7.10: the device row a sign-in or a sign-out counts as gym's work, while it holds a saved workout.
-  public static let pendingWork: PendingDeviceWork = { product, rows in
-    guard product == "gym", case .object(let saved)? = rows[key], !saved.isEmpty else { return [] }
-    return [key]
-  }
+  // Engine §7.10: the device row a sign-in or a sign-out counts as gym's work. It stands only while it holds a saved
+  // workout (`saved`).
+  public static let pendingWork = DeviceRowSelection(keys: [DeviceRowKey("gym", key)])
 
   // Engine §7.10 Add: the workouts saved signed out join the account's, workout by workout, so neither seat's is lost, the
   // account's copy standing where both hold one; every other row is the account's where it holds one.

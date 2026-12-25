@@ -1,5 +1,9 @@
 import Dispatch
 import Foundation
+import class GRDB.Database
+import struct GRDB.DatabaseEvent
+import enum GRDB.DatabaseEventKind
+import protocol GRDB.TransactionObserver
 import Observation
 import SyncAPI
 import SyncCore
@@ -56,6 +60,18 @@ struct ObservationTests {
   // A view that lists nothing in the engine's seat as it stands.
   static func empty(on engine: SyncEngine, firstPullComplete: Bool = true) throws -> RecordsView.State {
     .loaded(RecordsView.Snapshot(seat: try seat(of: engine), records: [], firstPullComplete: firstPullComplete))
+  }
+
+  // A view in a line: its records' ids, each with its title if it has one.
+  static func listed(_ view: RecordsView) -> String {
+    switch view.state {
+    case .loading: return "loading"
+    case .failed: return "failed"
+    case .loaded(let snapshot):
+      let titles = Self.titles(view)
+      let records = snapshot.records.map { record in [record.id.description, titles[record.id.description]].compactMap(\.self).joined(separator: " ") }
+      return records.isEmpty ? "none" : records.joined(separator: ", ")
+    }
   }
 
   @Test func aRecordsViewShowsEachCommitOnceTheViewsSettle() async throws {
@@ -177,9 +193,9 @@ struct ObservationTests {
   }
 
   // A first load runs in a lane of its own: while one is held after its read, a view already loaded learns of a commit,
-  // the same list asked for again answers the loading view, and another list waits in the lane. The held load lands
-  // what it read, and the commit it missed is read in the turn after, so no first load ever shows less than a refresh
-  // that came before it. The store is a file, whose writes run beside its reads.
+  // the same list asked for again answers the loading view, and another list waits in the lane. Once released, the held
+  // load shows the commit it missed too, never the list it read without it. The store is a file, whose writes run beside
+  // its reads.
   @Test(.timeLimit(.minutes(3))) func aFirstLoadHoldsNoRefreshAndMissesNoChange() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: "views-\(UUID().uuidString)", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -194,12 +210,13 @@ struct ObservationTests {
     await rig.engine.settle()
     reads.holdNext()
     let first = try rig.engine.records(Shelves.scope, "item", where: "listId", is: "l_one")
+    let seen = Seen { "\(Self.listed(first)) | \(Self.listed(loaded))" }
     await reads.held()
     try rig.commit(Gesture(changes: [
       .create("item", id: .given("i_bbbb"), ["listId": "l_one", "name": "bread"]),
       .create("item", id: .given("i_yyyy"), ["listId": "l_two", "name": "yam"]),
     ]), in: Shelves.scope)
-    await rig.engine.hub.applied(through: rig.engine.core.publisher.published)
+    await rig.engine.hub.applied(through: rig.engine.core.changes.published)
     #expect(Self.ids(loaded) == ["i_yyyy", "i_zzzz"])
     #expect(try rig.engine.records(Shelves.scope, "item", where: "listId", is: "l_one") === first)
     let waiting = try rig.engine.records(Shelves.scope, "item", .stored)
@@ -207,13 +224,14 @@ struct ObservationTests {
     #expect(waiting.state == .loading)
     reads.release()
     await rig.engine.settle()
-    #expect(Self.ids(first) == ["i_aaaa", "i_bbbb"])
+    #expect(seen.lines == ["loading | i_zzzz", "loading | i_yyyy, i_zzzz", "i_aaaa, i_bbbb | i_yyyy, i_zzzz"])
     for view in [first, waiting, loaded] { #expect(view.state == .loaded(try Self.read(view, on: rig.engine))) }
   }
 
-  // Thirty views made at once on a file store, whose readers are five: the lane of first loads reads for one view at a
-  // time, and each view lands what its read lists.
-  @Test(.timeLimit(.minutes(3))) func manyFirstLoadsAtOnceTakeOneReaderAtATime() async throws {
+  // Thirty views made at once on a file store, whose readers are five: one read loads them all, and one more, the turn
+  // that shows them, finds what the store holds since. Nothing changes once they are asked for, so that turn comes only as
+  // their loads ask for it.
+  @Test(.timeLimit(.minutes(3))) func manyFirstLoadsAtOnceTakeOneRead() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: "views-\(UUID().uuidString)", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -228,9 +246,199 @@ struct ObservationTests {
     reads.restart()
     let views = try lists.map { try rig.engine.records(Shelves.scope, "item", where: "listId", is: $0) }
     await rig.engine.settle()
-    #expect(reads.counted == ReadPoint.Counted(reads: 30, mostAtOnce: 1))
+    #expect(reads.counted == ReadPoint.Counted(reads: 2, mostAtOnce: 1))
     for view in views { #expect(view.state == .loaded(try Self.read(view, on: rig.engine))) }
     #expect(views.map { Self.loaded($0)?.records.count } == Array(repeating: 1, count: 30))
+  }
+
+  // MARK: One moment
+
+  // The views a room makes together show their lists at once, never the first beside others still loading.
+  @Test func viewsMadeTogetherLandInOneTurn() async throws {
+    let rig = try Rig()
+    try rig.commit(Gesture(changes: [Rig.card("card0001", "One"), .put("day", "2026-01-01", present: true, ["score": 1])]))
+    let cards = try rig.engine.records(Rig.scope, "card")
+    let days = try rig.engine.records(Rig.scope, "day")
+
+    let seen = Seen { "\(Self.listed(cards)) | \(Self.listed(days))" }
+    await rig.engine.settle()
+
+    #expect(seen.lines == ["loading | loading", "card0001 One | 2026-01-01"])
+  }
+
+  // One commit of two types, held for Undo: both lists, the offer and the unsent count show it at once.
+  @Test func everythingOneChangeTouchedLandsInOneTurn() async throws {
+    let rig = try Rig()
+    let cards = try rig.engine.records(Rig.scope, "card")
+    let days = try rig.engine.records(Rig.scope, "day")
+    let offers = rig.engine.undoOffers
+    await rig.engine.settle()
+
+    let seen = Seen { "\(Self.listed(cards)) | \(Self.listed(days)) | \(offers.offers.map(\.id))" }
+    let changes = [Rig.card("card0001", "One"), .put("day", "2026-01-01", present: true, ["score": 1])]
+    try rig.commit(Gesture(changes: changes, hold: true, gestureId: "g1"))
+    await rig.engine.settle()
+
+    #expect(seen.lines == ["none | none | []", "card0001 One | 2026-01-01 | [\"g1\"]"])
+  }
+
+  // The first commit is published, and a second of both types is in the store and not published yet when the views read
+  // for the first: they show the second in both lists, and its publication then has nothing left to show.
+  @Test(.timeLimit(.minutes(1))) func aCommitTheReadFindsEarlyShowsInEveryViewAtOnce() async throws {
+    try await Self.holdingACommit { rig, commit in
+      let cards = try rig.engine.records(Rig.scope, "card")
+      let days = try rig.engine.records(Rig.scope, "day")
+      await rig.engine.settle()
+
+      let seen = Seen { "\(Self.listed(cards)) | \(Self.listed(days))" }
+      try rig.commit(Gesture(changes: [Rig.card("card0001", "One")]))
+      let first = rig.engine.core.changes.published
+      let second = Gesture(changes: [.update("card", "card0001", ["title": "Two"]), .put("day", "2026-01-01", present: true, ["score": 1])])
+      try commit.begin { [engine = rig.engine] in _ = try? engine.commit(Rig.scope, second) }
+      try commit.land()
+      await rig.engine.hub.applied(through: first)
+      #expect(seen.lines == ["none | none", "card0001 Two | 2026-01-01"])
+
+      try commit.publish()
+      await rig.engine.settle()
+      #expect(seen.lines == ["none | none", "card0001 Two | 2026-01-01"])
+    }
+  }
+
+  // The same second commit, named and not landed when the views read for the first: they show the first alone, and the
+  // second in both lists once it landed.
+  @Test(.timeLimit(.minutes(1))) func aCommitTheReadDoesNotFindYetShowsInNoView() async throws {
+    try await Self.holdingACommit { rig, commit in
+      let cards = try rig.engine.records(Rig.scope, "card")
+      let days = try rig.engine.records(Rig.scope, "day")
+      await rig.engine.settle()
+
+      let seen = Seen { "\(Self.listed(cards)) | \(Self.listed(days))" }
+      try rig.commit(Gesture(changes: [Rig.card("card0001", "One")]))
+      let first = rig.engine.core.changes.published
+      let second = Gesture(changes: [.update("card", "card0001", ["title": "Two"]), .put("day", "2026-01-01", present: true, ["score": 1])])
+      try commit.begin { [engine = rig.engine] in _ = try? engine.commit(Rig.scope, second) }
+      await rig.engine.hub.applied(through: first)
+      #expect(seen.lines == ["none | none", "card0001 One | none"])
+
+      try commit.land()
+      try commit.publish()
+      await rig.engine.settle()
+      #expect(seen.lines == ["none | none", "card0001 One | none", "card0001 Two | 2026-01-01"])
+    }
+  }
+
+  // A room that reads the store itself reads between the second commit's naming and its landing, and its view then shows
+  // that commit before the publication, which moves no view: told by its view, the room reads it too.
+  @Test(.timeLimit(.minutes(1))) func aRoomReadsTheCommitItsViewShowsBeforeThePublication() async throws {
+    try await Self.holdingACommit { rig, commit in
+      let cards = try rig.engine.records(Rig.scope, "card")
+      await rig.engine.settle()
+
+      try rig.commit(Gesture(changes: [Rig.card("card0001", "One")]))
+      let first = rig.engine.core.changes.published
+      try commit.begin { [engine = rig.engine] in
+        _ = try? engine.commit(Rig.scope, Gesture(changes: [.update("card", "card0001", ["title": "Two"])]))
+      }
+      let room = try Room(on: rig.engine, told: cards)
+      #expect(room.titles == ["One"])
+
+      try commit.land()
+      await rig.engine.hub.applied(through: first)
+      #expect(Self.listed(cards) == "card0001 Two")
+
+      try commit.publish()
+      await rig.engine.settle()
+      #expect(room.titles == ["Two"])
+    }
+  }
+
+  // The views look ahead at a commit that has not landed, and the room reads then, finding nothing of it: once the commit
+  // is published, and its view shows it, the room reads again.
+  @Test(.timeLimit(.minutes(1))) func aRoomThatReadBeforeACommitLandedReadsItOnceItIsPublished() async throws {
+    try await Self.holdingACommit { rig, commit in
+      let cards = try rig.engine.records(Rig.scope, "card")
+      await rig.engine.settle()
+
+      try rig.commit(Gesture(changes: [Rig.card("card0001", "One")]))
+      let first = rig.engine.core.changes.published
+      try commit.begin { [engine = rig.engine] in
+        _ = try? engine.commit(Rig.scope, Gesture(changes: [.update("card", "card0001", ["title": "Two"])]))
+      }
+      await rig.engine.hub.applied(through: first)
+      let room = try Room(on: rig.engine, told: cards)
+      #expect(room.titles == ["One"])
+
+      try commit.land()
+      try commit.publish()
+      await rig.engine.settle()
+      #expect(room.titles == ["Two"])
+    }
+  }
+
+  // A commit that fails after its change was named, as on a full disk: the change is withdrawn, no view reads for it, and
+  // the next commit shows as any other.
+  @Test func aCommitThatFailsOnceItsChangeIsNamedLeavesNothing() async throws {
+    let faults = StoreFaults()
+    let reads = ReadPoint()
+    let rig = try Rig(crashPoints: CrashPoints { point in
+      try faults.hit(point)
+      try reads.crashPoints.hit(point)
+    })
+    let cards = try rig.engine.records(Rig.scope, "card")
+    await rig.engine.settle()
+    reads.restart()
+
+    faults.failNextCommit()
+    #expect(throws: CommitFailure.self) { try rig.commit(Gesture(changes: [Rig.card("card0001", "One")])) }
+    #expect(rig.engine.core.changes.lookAhead() == StoreChange())
+    await rig.engine.settle()
+    #expect((Self.listed(cards), reads.counted.reads) == ("none", 0))
+
+    try rig.commit(Gesture(changes: [Rig.card("card0002", "Two")]))
+    await rig.engine.settle()
+    #expect((Self.listed(cards), reads.counted.reads) == ("card0002 Two", 1))
+  }
+
+  // One change of two types, one of which no longer reads: the other lands at once, the failed one keeps what it shows,
+  // and at the retry it shows all it missed.
+  @Test(.timeLimit(.minutes(1))) func aViewWhoseReadFailsHoldsBackNoOther() async throws {
+    let rig = try Rig(account: "A")
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([try Rig.cardRow("card0001", "One", seq: 1)], seq: 1)]))
+    #expect(await rig.engine.puller.step() == .pulled([PageReport(scope: Rig.scope, outcome: .applied)]))
+    let cards = try rig.engine.records(Rig.scope, "card")
+    let days = try rig.engine.records(Rig.scope, "day")
+    await rig.engine.settle()
+    let row = try await rig.store.writer.read { db in try Data.fetchOne(db, sql: "SELECT row FROM set_row WHERE type = 'card'") }
+    let store = { (row: Data?) throws in
+      try rig.store.writer.write { db in try db.execute(sql: "UPDATE set_row SET row = ? WHERE type = 'card'", arguments: [row]) }
+    }
+
+    let seen = Seen { "\(Self.listed(cards)) | \(Self.listed(days))" }
+    let changes: [Change] = [.update("card", "card0001", ["title": "Uno"]), .put("day", "2026-01-01", present: true, ["score": 1])]
+    try rig.commit(Gesture(changes: changes))
+    try store(Data([0x7b]))
+    await rig.engine.settle()
+    #expect(seen.lines == ["card0001 One | none", "card0001 One | 2026-01-01"])
+
+    try store(row)
+    let retry = try #require(rig.engine.hub.retry)
+    await rig.clock.asleep(until: rig.clock.reading().mono + ViewHub.retryMs[0])
+    rig.clock.advance(ms: ViewHub.retryMs[0])
+    await retry.value
+    await rig.engine.settle()
+    #expect(seen.lines == ["card0001 One | none", "card0001 One | 2026-01-01", "card0001 Uno | 2026-01-01"])
+  }
+
+  // Runs `test` on a rig over a file, whose reads run beside its writes, with the one commit it may hold there.
+  static func holdingACommit(_ test: (Rig, HeldCommit) async throws -> Void) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: "views-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let commit = HeldCommit()
+    let rig = try Rig(crashPoints: commit.crashPoints, path: directory.appending(path: "store.sqlite").path)
+    rig.store.writer.add(transactionObserver: commit, extent: .databaseLifetime)
+    try await test(rig, commit)
   }
 
   // A change reads only for the views it reaches: none for a commit of a type no view lists, nor for a status the views
@@ -407,22 +615,21 @@ struct ObservationTests {
     #expect(shown.updating([], to: [:]) == nil)
   }
 
-  // The views apply the store's changes one by one, and the store may already hold a later one: the pull that completed
-  // a scope's first pull, when the change being applied is another scope's. A first pull that moved is therefore never
-  // shown beside the records the view had: the view reads both in one read, whatever the change owed touched.
+  // A first pull that moved is never shown beside the records the view had: the view reads both in one read, whatever the
+  // change owed touched.
   @Test func aFirstPullThatMovedIsReadWithTheRecordsItCompletedOver() throws {
-    let view = try Rig().engine.records(Rig.scope, "card")
+    let key = try Rig().engine.records(Rig.scope, "card").key
     let unread = RecordsView.Snapshot(seat: RecordsView.Seat(replica: "rp_1", isAnonymous: false), records: [], firstPullComplete: false)
     var elsewhere = StoreChange()
     elsewhere.firstPulls = true
-    #expect(view.refresh(of: unread, owing: elsewhere, firstPullComplete: true) == .read(.whole(shown: unread)))
+    #expect(key.read(over: unread, owing: elsewhere, firstPullComplete: true) == .whole)
     var touching = elsewhere
     touching.records[Rig.scope] = [RecordKey("card", "card0001")]
-    #expect(view.refresh(of: unread, owing: touching, firstPullComplete: true) == .read(.whole(shown: unread)))
-    #expect(view.refresh(of: unread, owing: touching, firstPullComplete: false)
-      == .read(.records([RecordKey("card", "card0001")], shown: unread)))
-    #expect(view.refresh(of: unread, owing: elsewhere, firstPullComplete: false) == .none)
-    #expect(view.refresh(of: unread, owing: StoreChange(), firstPullComplete: nil) == .none)
+    #expect(key.read(over: unread, owing: touching, firstPullComplete: true) == .whole)
+    #expect(key.read(over: unread, owing: touching, firstPullComplete: false) == .records([RecordKey("card", "card0001")], over: unread))
+    #expect(key.read(over: unread, owing: elsewhere, firstPullComplete: false) == nil)
+    #expect(key.read(over: unread, owing: StoreChange(), firstPullComplete: nil) == nil)
+    #expect(key.read(over: nil, owing: StoreChange(), firstPullComplete: nil) == .whole)
   }
 
   // ER-12 and design §4.5: after every step of a random history, each view lists what the one-shot read of its list
@@ -496,6 +703,32 @@ struct ObservationTests {
     #expect(try rig.engine.dismissNotice("notice:g1/0"))
     await rig.engine.settle()
     #expect(notices.notices.isEmpty)
+  }
+
+  // A notices view let go while a turn's read of it is held, and asked for again after both notices are dismissed, is the
+  // one the turn reads for: it shows the held read and then the dismissal, never the dismissal first.
+  @Test(.timeLimit(.minutes(1))) func aNoticesViewAskedForAgainDuringATurnNeverGoesBackInTime() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: "views-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let reads = ReadPoint()
+    let rig = try Rig(limits: Limits(pushMaxBytes: 100), crashPoints: reads.crashPoints, path: directory.appending(path: "store.sqlite").path)
+    _ = try rig.engine.commit(Rig.scope, Gesture(changes: [Rig.card("card0001", "Too large")], gestureId: "g1"))
+    var notices: NoticesView? = rig.engine.notices("probe")
+    await rig.engine.settle()
+
+    reads.holdNext()
+    _ = try rig.engine.commit(Rig.scope, Gesture(changes: [Rig.card("card0002", "Too large")], gestureId: "g2"))
+    await reads.held()
+    withExtendedLifetime(notices) {}
+    notices = nil
+    for id in ["notice:g1/0", "notice:g2/0"] { #expect(try rig.engine.dismissNotice(id)) }
+    let again = rig.engine.notices("probe")
+    let seen = Seen { "\(again.notices.map(\.id))" }
+    reads.release()
+    await rig.engine.settle()
+
+    #expect(seen.lines == [#"["notice:g1/0"]"#, #"["notice:g1/0", "notice:g2/0"]"#, "[]"])
   }
 
   // engine.md §7.6: stored notices come from older builds and other devices. A notice row whose content does not decode hides
@@ -631,7 +864,7 @@ struct ObservationTests {
   // the kept work it showed while the connection it shows changes, and the failure reports once, however many reads meet it.
   @Test func aKeptReplicaThatCannotBeReadLeavesTheRestOfTheStatusToMoveOn() async throws {
     let recorder = TelemetryTests.Recorder()
-    let rig = try Rig(account: "A", deviceHooks: DeviceHooks(pendingWork: { product, rows in product == "probe" ? rows.members.map(\.key) : [] }),
+    let rig = try Rig(account: "A", deviceHooks: DeviceHooks(pendingWork: DeviceRowSelection(prefixes: [.every(of: "probe")])),
                       telemetry: recorder)
     let status = rig.engine.status
     rig.connectivity.set(online: false)
@@ -676,7 +909,7 @@ struct ObservationTests {
       }.start()
     }
     engine.core.publish(\.firstPulls)
-    await engine.hub.begins(engine.core.publisher.published)
+    await engine.hub.begins(engine.core.changes.published)
     release.signal()
     let again = try engine.records(last.scope, last.listing.type, last.listing.mode)
     await engine.settle()
@@ -1107,5 +1340,112 @@ final class ReadPoint: Sendable {
       released.wait()
     }
     if fail { throw Injected() }
+  }
+}
+
+// What a room would draw, a line for each time the main actor runs after something `line` reads changed. The views land
+// on the main actor, so two that land in one stretch of it make one line, and two that land apart make two.
+@MainActor
+final class Seen {
+  let line: () -> String
+  private(set) var lines: [String] = []
+
+  init(_ line: @escaping () -> String) {
+    self.line = line
+    look()
+  }
+
+  func look() {
+    let drawn = withObservationTracking(line) {
+      Task { @MainActor [weak self] in self?.look() }
+    }
+    if drawn != lines.last { lines.append(drawn) }
+  }
+}
+
+// A room that reads the store itself, as the gym's does: it takes the last change and reads, and reads again when its view
+// tells it of a change, unless it has read through the last one.
+@MainActor
+final class Room {
+  let engine: SyncEngine
+  let view: RecordsView
+  private(set) var titles: [String] = []
+  private var readThrough: UInt64 = 0
+
+  init(on engine: SyncEngine, told view: RecordsView) throws {
+    (self.engine, self.view) = (engine, view)
+    follow()
+    try read()
+  }
+
+  func follow() {
+    withObservationTracking { _ = view.state } onChange: {
+      Task { @MainActor [weak self] in
+        guard let self else { return }
+        follow()
+        if engine.lastChange != readThrough { try read() }
+      }
+    }
+  }
+
+  func read() throws {
+    readThrough = engine.lastChange
+    titles = try engine.read(view.scope) { try $0.drawn(view.type) }.compactMap { try $0.values["title"]?.asString() }
+  }
+}
+
+// One commit on a thread of its own, held twice: once its change is named and nothing but the commit is left, and once it
+// is in the store and its change not published. It observes the store before the store itself listens for the commit's
+// end, so it is told first. Each step holds the caller's thread too, so the views read between two steps only where the
+// test lets them.
+final class HeldCommit: TransactionObserver, Sendable {
+  let isHeld = Atomic(false)
+  let named = DispatchSemaphore(value: 0)
+  let lands = DispatchSemaphore(value: 0)
+  let landed = DispatchSemaphore(value: 0)
+  let publishes = DispatchSemaphore(value: 0)
+  let ended = DispatchSemaphore(value: 0)
+
+  var crashPoints: CrashPoints {
+    CrashPoints { [self] point in
+      guard point == .beforeCommit(.commit), isHeld.load(ordering: .relaxed) else { return }
+      named.signal()
+      try Self.wait(for: lands, "the commit was never let land")
+    }
+  }
+
+  // Runs `commit` until its change is named.
+  func begin(_ commit: @escaping @Sendable () -> Void) throws {
+    isHeld.store(true, ordering: .relaxed)
+    Thread { [ended] in
+      commit()
+      ended.signal()
+    }.start()
+    try Self.wait(for: named, "the commit was never named")
+  }
+
+  func land() throws {
+    lands.signal()
+    try Self.wait(for: landed, "the commit never landed")
+  }
+
+  // Its change is published, and the commit over.
+  func publish() throws {
+    publishes.signal()
+    try Self.wait(for: ended, "the commit never ended")
+  }
+
+  func observes(eventsOfKind eventKind: DatabaseEventKind) -> Bool { false }
+  func databaseDidChange(with event: DatabaseEvent) {}
+  func databaseDidRollback(_ db: Database) {}
+
+  func databaseDidCommit(_ db: Database) {
+    guard isHeld.exchange(false, ordering: .relaxed) else { return }
+    landed.signal()
+    _ = publishes.wait(timeout: .now() + 30)
+  }
+
+  static func wait(for step: DispatchSemaphore, _ failure: String) throws {
+    guard step.wait(timeout: .now() + 30) == .success else { throw RigError(failure) }
   }
 }

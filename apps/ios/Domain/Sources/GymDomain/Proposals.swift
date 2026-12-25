@@ -547,9 +547,9 @@ public struct RoutineRemovalReceipt: Equatable, Sendable {
       .sorted { $0.proposal.id < $1.proposal.id }
   }
 
-  public static let resultWrites: CommandResultDeviceWrites = { command, result, epoch, rows in
+  public static let resultWrites: CommandResultDeviceWrites = { command, result, epoch, row in
     guard command.name == Gym.Commands.applyProposal, let id = try? command.args.member("proposalId").asString(),
-          var receipts = try? rows[key]?.asObject(), var receipt = try? receipts[id]?.asObject() else { return [] }
+          var receipts = try? row(key)?.asObject(), var receipt = try? receipts[id]?.asObject() else { return [] }
     switch result.verdict {
     case .ok(let seq, _):
       receipt["status"] = "applied"; receipt["seq"] = JSON(seq); receipt["epoch"] = .string(epoch)

@@ -423,9 +423,23 @@ public struct PushPlanner: Sendable {
     try inverses.settle(entry, by: invalid, epoch: epoch, in: &replica)
   }
 
+  // What the product writes to its device rows for a command's result. A row its hook asks for that the load left out makes
+  // the load short, before this plan takes an id or an actor: it leaves nothing but its working copy, which goes with it.
   func writeCommandResult(_ entry: OutboxEntry, result: PushResult, epoch: String, in replica: inout LoadedReplica) throws {
     if let command = entry.intent.command, let product = registry.product(of: entry.scope) {
-      for write in hooks.commandResultWrites(command, result, epoch, replica.deviceRows[product] ?? [:]) {
+      let rows = replica.deviceRows
+      var isShort = false
+      let writes = hooks.commandResultWrites(command, result, epoch) { key in
+        let asked = DeviceRowKey(product, key)
+        guard rows.covers(asked) else {
+          isShort = true
+          return nil
+        }
+        return rows.row(asked)
+      }
+      guard !isShort else { throw LoadShort() }
+
+      for write in writes {
         guard registry.product(product)?.device.contains(where: { $0.keyPattern.matches(write.key) }) == true else {
           throw CommitFailure.malformed("a command result wrote an undeclared device row")
         }
@@ -1012,16 +1026,17 @@ public struct PushPlanner: Sendable {
   // finds the row it takes back (§7.3 Device rows). First each value, through `hooks.rewriteValue`; then each key, through
   // `hooks.renameKey`: rows move in the order of their old keys, and a row that moves onto a key a row holds is merged into
   // it through `hooks.mergeRow`. A row dropped or merged takes its journaled rows with it, and every other journaled row
-  // follows its key. A key the product declares no row for is malformed.
+  // follows its key. A key the product declares no row for is malformed. Any row may name the id, so it reads them all.
   func rewriteDeviceRows(of commandId: String, type: String, from: RecordID, to: RecordID, in replica: inout LoadedReplica) throws {
     guard let scope = replica.entry(commandId)?.scope, let product = registry.product(of: scope) else { return }
-    for (key, value) in replica.deviceRows[product]?.members ?? [] {
+    try replica.requireEveryDeviceRow()
+    for (key, value) in replica.deviceRows.rows(of: product).members {
       let rewritten = hooks.rewriteValue(product, key, value, type, from, to)
       if rewritten != value { replica.apply(.putDeviceRow(product: product, key: key, rewritten)) }
     }
     let journaledKeys = (replica.journal.acts.flatMap(\.local) + replica.journal.cancellations.flatMap(\.local))
       .filter { $0.product.isSameID(as: product) }.map(\.key)
-    let rows = replica.deviceRows[product] ?? [:]
+    let rows = replica.deviceRows.rows(of: product)
     var renamed: [String: String?] = [:]
     for key in Set(rows.members.map(\.key) + journaledKeys) {
       let next = hooks.renameKey(product, key, type, from, to)
@@ -1035,7 +1050,7 @@ public struct PushPlanner: Sendable {
     var lost: Set<String> = []
     for move in moves {
       guard let next = renamed[move.key] ?? nil else { lost.insert(move.key); continue }
-      guard let kept = replica.deviceRows[product]?[next] else {
+      guard let kept = replica.deviceRows.row(DeviceRowKey(product, next)) else {
         replica.apply(.putDeviceRow(product: product, key: next, move.value))
         continue
       }

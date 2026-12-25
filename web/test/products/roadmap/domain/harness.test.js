@@ -10,7 +10,7 @@ import { ChangeStep, CreateStep, DeleteStep, RoadmapStep } from '../../../../src
 import { RoadmapScopes } from '../../../../src/products/roadmap/domain/roadmapRules.js';
 import { mergeDeviceRow, renameDeviceKey } from '../../../../src/products/roadmap/domain/records.js';
 import { Harness } from '../../../platform/domain-kit/harness.js';
-import { roadmapRegistry } from './vectors.js';
+import { roadmapRegistry, runAction } from './vectors.js';
 import { RoadmapProduct } from '../../../../../packages/api-contract/sync/reference/roadmap/product.js';
 
 /** @param {import('../../../../src/platform/domain-kit/acts.js').ActOutcome<any, any>} outcome */
@@ -421,4 +421,19 @@ test('§6 deleting a roadmap lets go of the note of it at once', async () => {
   } finally {
     a.close();
   }
+});
+
+// Two devices apart can each give a kind the same key, and the legend draws the older first.
+test('a kind dropped past another of its key moves, and one dropped where the legend draws it writes nothing', () => {
+  const kind = (/** @type {string} */ id, /** @type {string} */ born) => ({ t: 'kind', id, seq: 1, born, life: ['alive', born],
+    f: { hue: ['olive', born], label: [id, born], ord: ['a1', born] } });
+  const drawn = [kind('knots', '2000:0:r_aaaaaaaaaaaa'), kind('sailing', '1000:0:r_aaaaaaaaaaaa')];
+  const drop = (/** @type {string} */ dropped, /** @type {string | null} */ below) => {
+    const { decision } = /** @type {any} */ (runAction(/** @type {any} */ ({ name: 'a drop', input: { action: 'MoveKind',
+      input: { tree: 't_0000000000000001', kind: dropped, below }, scopes: { 'tree/t_0000000000000001': { drawn } }, now: 1800000000000, offsetSeconds: 0 }, expect: {} })));
+    return decision.unchanged ? 'nothing' : decision.write.segments[0].gesture.changes.map((/** @type {any} */ change) => `${change.id} ${change.f.ord}`).join();
+  };
+
+  assert.deepEqual({ sailingBelowKnots: drop('sailing', 'knots'), knotsOnTop: drop('knots', null), sailingOnTop: drop('sailing', null), knotsBelowSailing: drop('knots', 'sailing') },
+    { sailingBelowKnots: 'sailing a2', knotsOnTop: 'knots a0', sailingOnTop: 'nothing', knotsBelowSailing: 'nothing' });
 });

@@ -1,6 +1,7 @@
 import SyncCore
 
-// The kit's `Catalog.<product>`: every ability of the product's Coach catalog as Swift data, from the contract's catalog file.
+// The kit's `Catalog.<product>`: every ability of the product's Coach catalog as Swift data, from the contract's catalog file,
+// and `<Product>AbilityName`, their names as an enum.
 struct CatalogSource: GeneratedSource {
   // Gym's turns speak `catalog/3`, the catalog written to the provider's strict mode (gym Coach on the AI service §3). The
   // iPhone's Notes opens signed out, so its Coach saves a note there too (gym Coach Appendix C).
@@ -59,7 +60,17 @@ struct CatalogSource: GeneratedSource {
     if let name = opensSignedOut.first(where: { !opened.contains($0) }) {
       throw GenerationError(description: "\(name) opens signed out on the iPhone, and \(contractFile) keeps no such ability for an account")
     }
-    return text + "  ]\n}\n"
+    text += "  ]\n}\n"
+
+    let type = product.prefix(1).uppercased() + product.dropFirst() + "AbilityName"
+    text += "\n// The catalog's abilities by name. What the app says of each is a switch over them, so a new ability needs its words.\n"
+    text += "public enum \(type): String, CaseIterable, Sendable {\n"
+    for name in names {
+      let words = name.split(separator: "_")
+      let word = words.dropFirst().reduce(String(words[0])) { $0 + $1.prefix(1).uppercased() + $1.dropFirst() }
+      text += "  case \(word) = \(SwiftLiteral.string(name))\n"
+    }
+    return text + "}\n"
   }
 
   struct Entry {

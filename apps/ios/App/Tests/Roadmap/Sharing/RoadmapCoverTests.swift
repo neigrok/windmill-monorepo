@@ -577,8 +577,14 @@ import SyncTesting
       "done: Name the boat parts", "done: Choose a sailing course",
     ])
     #expect(cover.room.path == [.step(wind, by: .link)])
-    #expect(cover.shared == URL(string: "https://windmill.works/t/\(sail.tree)"))
     #expect(phone.followed == [sail.tree.tree])
+
+    // Share hands the roadmap's own address to the system's sheet, whatever step the link named, and is told once that is up.
+    cover.share()
+    #expect(cover.sharing?.url == URL(string: "https://windmill.works/t/\(sail.tree)"))
+    #expect(told(telemetry, ["roadmap_verb"]) == [])
+    cover.sharingShown()
+    #expect(told(telemetry, ["roadmap_verb"]) == ["roadmap_verb role=reader step=link verb=share"])
 
     // Every act of the reader's room refuses at the model, the controls the boards leave out aside.
     let row = try #require(cover.room.shown?.step(wind))

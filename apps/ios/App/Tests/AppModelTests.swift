@@ -935,7 +935,8 @@ import WindmillPlatform
   }
 
   // Signing out, the Roadmap room keeps nothing of the account: neither the ids of the notices it told nor, in memory, a
-  // roadmap's name or a change set aside.
+  // roadmap's name or a change set aside. The test bundle's copy of the engine notifies no observer in the app's, so each
+  // read is asked for.
   @Test func signOutLeavesTheRoadmapRoomNothingOfTheAccount() async throws {
     let server = ModelBackend(), model = try LineageFlowTests().fixture(server)
     defer { model.gym.stop() }
@@ -944,7 +945,10 @@ import WindmillPlatform
     _ = try RoadmapFixture.plantLearnToSail(try #require(model.runtime).roadmapRunner)
     await model.runtime?.replicas.start()
     room.roomOpened()
-    for _ in 0..<800 where room.roadmaps.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<800 where room.roadmaps.isEmpty {
+      try await Task.sleep(for: .milliseconds(10))
+      room.observe()
+    }
     model.preferences.set(["notice:g1/0"], forKey: RoadmapModel.toldNotices)
     room.landed.listOpen = true
     #expect(!room.landed.remembered.isEmpty)
@@ -977,18 +981,26 @@ import WindmillPlatform
 
   // Roadmap on iOS §4: a roadmap's address the system hands the app while the account is changing waits for the change to
   // end. Then You, standing over the journal, closes, the Roadmap room comes to the front, and the step's page opens on the
-  // roadmap the address names, not on the one the room last showed.
+  // roadmap the address names, not on the one the room last showed. The app builds the runtime, so the room comes to its
+  // list as in the app: told by its views, with no read asked for.
   @Test func aRoadmapLinkWaitsOutAnAccountChangeThenClosesYouAndOpensItsStepInTheRoadmapRoom() async throws {
-    let server = ModelBackend(), model = try LineageFlowTests().fixture(server)
-    defer { model.gym.stop() }
-    try await model.signIn(server.identity(email: "roadmap-link@example.com"))
-    let runner = try #require(model.runtime).roadmapRunner
-    let sail = try RoadmapFixture.plantLearnToSail(runner)
-    let reefing = try RoadmapFixture.plantLearnToSail(runner, titled: "Reefing course")
+    let service = "works.windmill.roadmap-link-tests.\(UUID())", preferences = try #require(UserDefaults(suiteName: service))
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server", "-server", "http://127.0.0.1:1"], bundle: .tests),
+                                 directory: URL.temporaryDirectory.appending(path: UUID().uuidString), service: service)
+    let identity = try #require(runtime.auth.fake).identity(email: "roadmap-link@example.com")
+    let model = try AppModel(runtime: runtime, preferences: preferences)
+    defer {
+      model.gym.stop(); runtime.replicas.leave()
+      try? KeychainTokenStore(service: service).delete(for: identity.account)
+      preferences.removePersistentDomain(forName: service)
+    }
+    try await model.signIn(identity)
+    let sail = try RoadmapFixture.plantLearnToSail(runtime.roadmapRunner)
+    let reefing = try RoadmapFixture.plantLearnToSail(runtime.roadmapRunner, titled: "Reefing course")
     let wind = try #require(sail.steps.first { $0.key == "read" }?.id.description)
-    model.preferences.set(reefing.tree.description, forKey: RoadmapModel.lastOpen)
+    preferences.set(reefing.tree.description, forKey: RoadmapModel.lastOpen)
 
-    await model.runtime?.replicas.start()
+    await runtime.replicas.start()
     let room = try #require(model.roadmap)
     room.roomOpened()
     for _ in 0..<800 where !room.listArrived || room.shown == nil { try await Task.sleep(for: .milliseconds(10)) }
