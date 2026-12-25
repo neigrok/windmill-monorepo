@@ -493,7 +493,9 @@ SH-52). Google Play asks for a way to delete in the app and one on the web [S13]
     door keeps 2,000 bytes today, so step 27 gives a report a larger bound of its own; signed out it works the same.
 - **D-22 It tells us what fails, and never what a person wrote.** Sentry for Kotlin and for native code, with Rust's
   symbols and the shrinker's map kept with each upload; Android's own record of why the last process ended (a crash, a
-  freeze, too much memory) read at the next start and reported once. Events go through `POST /v1/events` as `android`,
+  freeze, too much memory) read at the next start and reported once. A report carries no id of the installation and
+  none of the device's state that Sentry's library adds by itself (battery, storage, boot time): the privacy page
+  names neither, and a test reads a caught report for them. Events go through `POST /v1/events` as `android`,
   queued in `phone.db`. Rust's reports are a closed list of names, codes and counts. Every step of §12 ships with its
   events and its failures; there is no later step for telemetry. An `ANDROID_OBSERVABILITY` page beside the iPhone's
   lists them.
