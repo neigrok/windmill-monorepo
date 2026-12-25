@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { DeleteStep } from '../../../../src/products/roadmap/domain/steps.js';
-import { TREE, hostTest, landed, openHost, pulled, startRoadmapHost } from '../skillTreeViewHost.js';
+import { TREE, acts, hostTest, landed, openHost, pulled, startRoadmapHost } from '../skillTreeViewHost.js';
 
 startRoadmapHost();
 
@@ -127,9 +127,9 @@ hostTest('return to a deleted step keeps recovery copyable and cannot save', asy
     await page.evaluate(() => { history.pushState({}, '', '/draft-destination'); history.pushState({}, '', '/transient'); history.back(); });
     await page.getByRole('button', { name: 'View draft', exact: true }).click();
     // Another device of the owner's deletes the step while the draft waits, and this browser's copy hears of it.
-    await device.run(new DeleteStep(TREE, 'wind'));
+    await acts(device, new DeleteStep(TREE, 'wind'));
     await page.evaluate((tree) => window.engine.subscribe(`tree/${tree}`), TREE);
-    await pulled(page, (tree) => !window.engine.device.activeReplica.confirmedRows(`tree/${tree}`)
+    await pulled(page, (tree) => !window.engine.observe(`tree/${tree}`).getSnapshot().stored
       .some((row) => row.t === 'node' && row.id === 'wind' && row.life?.[0] === 'alive'), TREE);
     await page.getByRole('button', { name: 'Return to step', exact: true }).click();
     await page.getByText('Editing is unavailable. Copy your draft or discard it.', { exact: true }).waitFor();

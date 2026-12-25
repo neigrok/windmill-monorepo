@@ -17,23 +17,15 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
-import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { between } from '../../../../packages/api-contract/sync/reference/core/fracindex.js';
-import { CONSTANTS } from '../../../../packages/api-contract/sync/reference/core/constants.js';
-import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
-import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { RoadmapProduct } from '../../../../packages/api-contract/sync/reference/roadmap/product.js';
-import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
-import { StoreName } from '../../../src/platform/sync/store.js';
-import { ActionRunner, EngineReplica } from '../../../src/platform/domain-kit/runner.js';
-import { FixedZone } from '../../../src/platform/domain-kit/time.js';
 import { CreateSubtree } from '../../../src/products/roadmap/domain/roadmaps.js';
-import { FakeLocks } from '../../platform/sync/fakes.js';
+import { RoadmapScopes } from '../../../src/products/roadmap/domain/roadmapRules.js';
+import { Harness } from '../../platform/domain-kit/harness.js';
+import { FakeTransport } from '../../platform/sync/fakes.js';
 import { roadmap as engineRegistry } from '../../platform/sync/registries.js';
-import { signIn } from '../../platform/sync/signIn.js';
-import { roadmapRegistry } from './domain/vectors.js';
-import { beacon } from './browserFixture.js';
+import { roadmapRegistry as registry } from './domain/vectors.js';
+import { answerSync, beacon } from './browserFixture.js';
 import { BUILD_TARGET, catalogImports } from '../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -42,8 +34,6 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 export const TREE = 't_5a11000000000001';
 const ROOT = 't_5a11000000000000';
 const OTHER = 't_0e5f000000000001';
-const OWNER = 'u_fixture';
-const ELSEWHERE = 'u_owner';
 const treeData = {
   title: 'Learn to sail', kinds: [], nodes: [
     { id: 'course', label: 'Choose a course', color: 'terracotta', prerequisites: [], status: 'complete' },
@@ -94,81 +84,11 @@ function planted(tree, { title, kinds = [], nodes, guide = '', visibility = 'pub
   ];
 }
 
-// One page's server: the reference model server under roadmap's binding, holding nothing as the page opens.
-class FixtureServer {
-  constructor() {
-    this.state = ServerState.empty({ epoch: 'ep-host', accounts: { [OWNER]: { name: 'Ada' }, [ELSEWHERE]: { name: 'Owner' } } });
-    this.product = new RoadmapProduct();
-  }
-
-  answer(endpoint, request, account) {
-    if (endpoint === 'hello') return hello({ state: this.state, registry: engineRegistry, account, serverTime: Date.now() });
-    const out = (endpoint === 'push' ? push : pull)({ state: this.state, registry: engineRegistry, product: this.product, account, request, serverNow: Date.now(), limits: CONSTANTS });
-    this.state = out.state;
-    return out.response;
-  }
-}
-
-// Another device of an account, with no screen: the browser engine on a store of its own over the page's server, and the
-// domain's acts on it, as a room runs them.
-class Device {
-  static async open(server, account) {
-    const transport = {
-      request: async (endpoint, request) => ({ response: server.answer(endpoint, request, account), timing: { send: engine.reading(), recv: engine.reading() } }),
-      openLive: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
-    };
-    const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, storeName: new StoreName(`device-${randomUUID()}`), registry: engineRegistry,
-      transport, timers: globalThis, now: Date.now, monotonic: () => Math.floor(performance.now()),
-      navigator: { onLine: true, locks: new FakeLocks(), storage: { persist: async () => true } }, document: null, window: null,
-      telemetry: { event() {}, failure(operation) { console.warn(`the other device's engine failed: ${operation}`); } } });
-    await signIn(engine, account);
-    await engine.start();
-    return new Device(engine);
-  }
-
-  constructor(engine) {
-    this.engine = engine;
-    this.runner = new ActionRunner(new EngineReplica(engine), roadmapRegistry, new FixedZone(0));
-  }
-
-  // The engine's changes, scope by scope, sent.
-  async commit(changes) {
-    for (const [scope, ops] of changes) await this.engine.commit(scope, ops, { atomic: true });
-    await this.sent();
-  }
-
-  // One of the domain's acts, which must commit, sent; its result.
-  async run(act) {
-    const outcome = await this.runner.runAct(act);
-    if (outcome.kind !== 'committed') throw new Error(`the other device refused ${act.constructor.name}: ${JSON.stringify(outcome.refusal ?? outcome.kind)}`);
-    // A deletion is held for its Undo; this device lets it go at once.
-    for (const segment of outcome.receipt?.segments ?? []) for (const localId of segment.localIds ?? []) await this.engine.release(localId);
-    await this.sent();
-    return outcome.result;
-  }
-
-  // Every write of the device's reached the server.
-  async sent() {
-    for (let turn = 0; turn < 200 && this.engine.device.activeReplica.outbox.some((entry) => entry.state !== 'acked'); turn += 1) {
-      this.engine.kick();
-      await this.engine.send();
-      await new Promise((settle) => setTimeout(settle, 10));
-    }
-    if (this.engine.device.activeReplica.outbox.some((entry) => entry.state !== 'acked')) throw new Error('the other device\'s writes never reached the server');
-  }
-
-  close() { this.engine.close(); }
-}
-
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { registry } from '/src/products/roadmap/registry.js';
-import { HttpTransport } from '/src/platform/sync/transport.js';
 import { SyncReplicasContext } from '/src/platform/sync/react.js';
-import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
-import { StoreName } from '/src/platform/sync/store.js';
-import { signIn } from '/test/platform/sync/signIn.js';
+import { openReplicas } from '/test/products/roadmap/pageReplicas.js';
 import { BoardQuery } from '/src/products/roadmap/board/Board.js';
 import { LABELS } from '/src/products/roadmap/copy.js';
 import { SkillTreeView } from '/src/products/roadmap/SkillTreeView.jsx';
@@ -198,7 +118,7 @@ if (params.has('crashBoard') || params.has('runtimeBoardCrash')) {
 if (params.has('displayCrash')) {
   Object.defineProperty(LABELS, 'sort', { get() { throw new Error('Fixture Display failure'); } });
 }
-Object.assign(window, { events: [], issues: [], syncFailures: [], ceremonies: [], revealed: [], revealFrames: [], cameraCalls: [], copied: [] });
+Object.assign(window, { events: [], issues: [], ceremonies: [], revealed: [], revealFrames: [], cameraCalls: [], copied: [] });
 Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
   writeText: async (text) => {
     if (params.has('clipboardRefused')) throw new DOMException('Fixture clipboard refusal', 'NotAllowedError');
@@ -214,27 +134,9 @@ if (params.has('crash')) {
     }
   };
 }
-// The device's connection, cut at any moment by connect(false), as the browser tells it: the engine hears the browser go
-// offline and stops its sync, and the transport answers nothing while it is cut.
-let online = true;
-Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online });
-window.connect = (state) => {
-  online = state;
-  window.dispatchEvent(new Event(state ? 'online' : 'offline'));
-};
 window.roomStatus = getRoomStatus;
-const boot = crypto.randomUUID();
-const transport = new HttpTransport({ schema: registry.version, base: '/roadmap', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
-  socket: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
-  fetch: (url, options) => (online ? fetch(url, { ...options, headers: { ...options.headers, 'x-fixture-page': page, 'x-fixture-account': account ?? '' } })
-    : Promise.reject(new TypeError('Failed to fetch'))) });
-const replicas = new SyncReplicas([new SyncSession({ product: 'roadmap', registry, storeName: new StoreName('roadmap'), base: '/roadmap' })]);
-const engine = await replicas.seat.open({ transport, appVersion: '1',
-  telemetry: { event() {}, failure(operation) { window.syncFailures.push(operation); } } });
-window.engine = engine;
-if (account && engine.device.activeReplica.meta.state !== 'bound') await signIn(engine, account);
-replicas.seat.publish({ signedIn: Boolean(account) });
-for (const [scope, ops] of deviceSeed) await engine.commit(scope, ops, { atomic: true });
+const replicas = await openReplicas({ account, headers: { 'x-fixture-page': page } });
+for (const [scope, ops] of deviceSeed) await window.engine.commit(scope, ops, { atomic: true });
 const props = { treeId: tree, demo: params.has('demo'), replica: true };
 const content = params.has('shell')
   ? React.createElement(Shell, { location: { pathname: '/app', hash: location.hash, search: location.search }, neutral: { Component: SkillTreeView, props } })
@@ -245,7 +147,7 @@ function DraftNavigationHost() {
   return content;
 }
 const scope = new DocumentDataScope({ invalidate: () => stepDraftSession(document, { create: false })?.invalidate() });
-scope.reconcile([engine]);
+scope.reconcile([window.engine]);
 window.draftScope = scope;
 window.draftStore = stepDraftSession(document);
 window.fixtureNavigate = navigate;
@@ -331,7 +233,7 @@ const auth = `
 import { useSyncExternalStore } from 'react';
 const params = new URLSearchParams(location.search);
 const signedIn = params.get('auth') === 'signed-in' || (!params.has('auth') && params.get('role') === 'owner');
-const account = { id: 'u_fixture' };
+const account = { id: 'A' };
 const user = { name: 'Ada' };
 const refresh = async () => null;
 // The seat as the shell tells it: \`lapsed\` where the session ended while the device still holds the account's copy.
@@ -416,7 +318,7 @@ export let origin;
 let server, ready;
 const browsers = new Map();
 const servers = new Map(); // page → its server
-const devices = new Set(); // every other device a page opened, closed with the host
+const phones = new Set(); // every other device a page opened, closed with the host
 let firstPage = true;
 
 export function startRoadmapHost({ browserTypes = { chromium }, realScene = false } = {}) {
@@ -426,23 +328,10 @@ export function startRoadmapHost({ browserTypes = { chromium }, realScene = fals
     server = createServer(async (request, response) => {
       const url = new URL(request.url, 'http://localhost');
       if (url.pathname.startsWith('/roadmap/v1/sync/')) {
-        let text = '';
-        for await (const chunk of request) text += chunk;
         const held = servers.get(request.headers['x-fixture-page']);
-        if (!held) {
-          response.statusCode = 404;
-          response.end();
-          return;
-        }
-        try {
-          const answer = held.answer(url.pathname.slice('/roadmap/v1/sync/'.length), text ? JSON.parse(text) : null, request.headers['x-fixture-account'] || null);
-          response.writeHead(answer.status, { 'Content-Type': 'application/json' });
-          response.end(JSON.stringify(answer.body));
-        } catch (error) {
-          console.warn('the model server failed an answer', error);
-          response.writeHead(500, { 'Content-Type': 'application/json' });
-          response.end('{}');
-        }
+        if (held) return answerSync(held, request, response);
+        response.statusCode = 404;
+        response.end();
         return;
       }
       if (url.pathname === '/roadmap-host-test' || url.pathname.startsWith('/t/')) {
@@ -470,7 +359,7 @@ export function startRoadmapHost({ browserTypes = { chromium }, realScene = fals
   after(async () => {
     try { await ready; } finally {
       for (const browser of browsers.values()) await browser.close();
-      for (const device of devices) device.close();
+      for (const phone of phones) phone.close();
       server?.close();
     }
   });
@@ -528,11 +417,11 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
 
   // Learn to sail, planted where whoever the page is would find it, on a server of the page's own.
   const pageId = randomUUID();
-  const held = new FixtureServer();
+  const held = new FakeTransport({ registry: engineRegistry, product: new RoadmapProduct(), now: Date.now });
   servers.set(pageId, held);
   page.on('close', () => servers.delete(pageId));
   const signedIn = auth === 'signed-in' || (!auth && role === 'owner');
-  const account = signedIn ? OWNER : null;
+  const account = signedIn ? 'A' : null;
   // `ghost` is the roadmap's owner with nobody signed in, whose roadmap lives in the browser's own copy.
   const owns = role !== 'reader' && !demo;
   const data = sailing({ milestone, single, large, empty, legend, described, allDone, broad, coached, sixKinds, longTitle });
@@ -540,17 +429,18 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
   const elsewhere = owns && !emptyAccount ? others(manyTrees).flatMap(([id, roadmap]) => planted(id, roadmap)) : [];
   const theirs = [...(loadFailure ? [] : sail), ...elsewhere];
   let deviceSeed = [];
-  const device = await Device.open(held, owns ? OWNER : ELSEWHERE);
+  const phone = await Harness.open({ registry, product: held.product, scope: RoadmapScopes.account, server: held, start: Date.now() });
+  phones.add(phone);
+  const device = owns ? phone : await phone.device('B');
   let tree = TREE;
   if (subtree) {
     // Learn to sail as the subtree the step Learn to sail of the owner's Sailing owns.
-    await device.commit(planted(ROOT, { title: 'Sailing', nodes: [{ id: 'sail', label: 'Learn to sail', prerequisites: [] }] }));
-    tree = (await device.run(new CreateSubtree(ROOT, 'sail'))).subtree;
-    await device.commit(planted(tree, data, { listed: false, root: false }));
+    await plants(device, planted(ROOT, { title: 'Sailing', nodes: [{ id: 'sail', label: 'Learn to sail', prerequisites: [] }] }));
+    tree = (await acts(device, new CreateSubtree(ROOT, 'sail'))).subtree;
+    await plants(device, planted(tree, data, { listed: false, root: false }));
   } else if (owns && !signedIn) deviceSeed = theirs;
-  else await device.commit(theirs);
+  else await plants(device, theirs);
   if (workspace && owns) deviceSeed = [...deviceSeed, ...workspaceChanges(workspace)];
-  devices.add(device);
   await page.addInitScript((fixture) => { window.hostFixture = fixture; }, { page: pageId, account, tree, deviceSeed });
 
   const errors = [];
@@ -641,7 +531,7 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
     if (elsewhere.length > 0 && signedIn) {
       const ids = others(manyTrees).map(([id]) => id);
       await page.evaluate((trees) => Promise.all(trees.map((id) => window.engine.subscribe(`tree/${id}`))), ids);
-      await pulled(page, (trees) => trees.every((id) => window.engine.device.activeReplica.confirmedRows(`tree/${id}`).length > 0), ids);
+      await pulled(page, (trees) => trees.every((id) => window.engine.pulledSinceStart(`tree/${id}`)), ids);
     }
     return { page, errors, requests, device };
   }
@@ -656,6 +546,24 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
     await page.clock.pauseAt(new Date('2026-11-03T12:00:00Z'));
   }
   return { page, errors, requests, device };
+}
+
+// `device` sends the engine's changes, scope by scope.
+async function plants(device, changes) {
+  for (const [scope, ops] of changes) await device.engine.commit(scope, ops, { atomic: true });
+  await device.sync();
+}
+
+// `device` does one of the domain's acts, which must commit, lets go at once of what it holds for an Undo, and sends it; its
+// result.
+export async function acts(device, act) {
+  await device.advance(Date.now() - device.now);
+  await device.hear();
+  const outcome = await device.runner.runAct(act);
+  assert.equal(outcome.kind, 'committed');
+  await device.leave();
+  await device.sync();
+  return outcome.result;
 }
 
 // A workspace a test gives as `{ step: { subtasks: [{ label, done }], links: [{ url, title }], note } }`, as the owner's
@@ -691,7 +599,7 @@ export async function landed(page, read, expected, arg) {
 export async function pulled(page, seen, arg) {
   for (let turn = 0; turn < 100; turn += 1) {
     if (await page.evaluate(seen, arg)) return;
-    await page.evaluate(() => { window.engine.kickPull(); });
+    await page.evaluate(() => window.hear());
     await new Promise((settle) => setTimeout(settle, 50));
   }
   throw new Error('the page never pulled what another device wrote');

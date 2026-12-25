@@ -6,7 +6,6 @@ import { replaceRow } from '../../../../packages/api-contract/sync/reference/cor
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
-import { SyncReplicas, SyncSession } from '../../../src/platform/sync/session.js';
 import { StoreName } from '../../../src/platform/sync/store.js';
 import { freshDevice, readClosure, readDevice, readRowsAtRest, seedDevice } from './device.js';
 import { FakeStorage, Hold } from './storage.js';
@@ -311,14 +310,4 @@ export function environment({ transport } = {}) {
     requests: transport.requests, sockets: transport.sockets,
     fresh, device: () => readDevice(stored()), closure: () => readClosure(stored()), rowsAtRest: () => readRowsAtRest(stored()), seed: (device) => seedDevice(stored(), device),
     get persisted() { return persisted; }, get state() { return transport.state; }, set state(value) { transport.state = value; } };
-}
-
-// The device's replicas as an opened page holds them, for what reaches a product's replica through them: the one session of
-// `engine`'s product, published as `snapshot` says over a ready one.
-export function heldReplicas(engine, snapshot = {}) {
-  const [product] = Object.keys(engine.registry.products);
-  const session = new SyncSession({ product, registry: engine.registry, storeName: new StoreName(product), base: '' });
-  session.engine = engine;
-  session.publish({ engine, ready: true, ...snapshot });
-  return new SyncReplicas([session]);
 }

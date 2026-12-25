@@ -1,7 +1,6 @@
 // @ts-check
 
 import assert from 'node:assert/strict';
-import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { CONSTANTS } from '../../../../packages/api-contract/sync/reference/core/constants.js';
 import { Registry } from '../../../../packages/api-contract/sync/reference/core/registry.js';
 import { ActionRunner, EngineReplica } from '../../../src/platform/domain-kit/runner.js';
@@ -31,9 +30,9 @@ export class Harness {
 
   // A phone of account A, or with `anonymous` one signed out, whose replica sends nothing. `deviceHooks` are the products'
   // write map hooks every phone's engine takes, by their engine option names (`rewriteDeviceValue`, `renameDeviceKey`,
-  // `mergeDeviceRow`, engine.md §7.7).
-  /** @param {{ registry: import('../../../src/platform/domain-kit/core/registry.js').Registry, product: any, scope: string, start?: number, zone?: import('../../../src/platform/domain-kit/time.js').Zone, anonymous?: boolean, deviceHooks?: Record<string, (...args: any[]) => any> }} options */
-  static async open({ registry, product, scope, start = DEFAULT_NOW, zone = new FixedZone(0), anonymous = false, deviceHooks = {} }) {
+  // `mergeDeviceRow`, engine.md §7.7). `server` is the server the phones sync with, where the test holds it for a page too.
+  /** @param {{ registry: import('../../../src/platform/domain-kit/core/registry.js').Registry, product: any, scope: string, server?: any, start?: number, zone?: import('../../../src/platform/domain-kit/time.js').Zone, anonymous?: boolean, deviceHooks?: Record<string, (...args: any[]) => any> }} options */
+  static async open({ registry, product, scope, server, start = DEFAULT_NOW, zone = new FixedZone(0), anonymous = false, deviceHooks = {} }) {
     const engineRegistry = new Registry(registry.document);
     let seed = 1, actors = 0, replicas = 0;
     // §14.2's seeded ids: a fixed linear congruential sequence, so a second mint of a type draws another id.
@@ -44,10 +43,9 @@ export class Harness {
     const engineOptions = { registry: engineRegistry, draw, newActor: () => `r_${String(++actors).padStart(12, '0')}`,
       newReplicaId: () => `rp_${String(++replicas).padStart(32, '0')}`, ...deviceHooks };
 
-    const env = environment();
+    const env = environment({ transport: server });
     env.timers.time = start;
-    Object.assign(env.transport, { registry: engineRegistry, product,
-      state: ServerState.empty({ epoch: 'ep-domain', accounts: { A: { name: 'A' }, B: { name: 'B' } } }) });
+    Object.assign(env.transport, { registry: engineRegistry, product });
     return Harness.phone({ registry, scope, scopes: new Set([scope]), phones: [], zone, engineOptions }, env, anonymous ? null : 'A');
   }
 

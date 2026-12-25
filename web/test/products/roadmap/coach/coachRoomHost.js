@@ -2,7 +2,7 @@
 // roadmap's own route table inside the Shell's frame, the real browser engine syncing with the JavaScript reference
 // server under roadmap's binding, and a played AI service. The roadmap is the boards' fixture, Learn to sail: eight
 // steps, three of them done.
-//   /room?account=u_owner|u_reader   who is signed in; none is the signed-out browser
+//   /room?account=A|B   who is signed in; none is the signed-out browser
 //   &seed       plants Learn to sail in the engine's replica as the page opens (an account's syncs before the room mounts)
 //   &theme=dark|light  &offline
 //   &coach=unasked  leaves Coach as a browser that never answered its ask holds it; else Coach is on, as this browser's
@@ -20,14 +20,11 @@ import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { build } from 'vite';
-import { CONSTANTS } from '../../../../../packages/api-contract/sync/reference/core/constants.js';
-import { roadmap as registry } from '../../../platform/sync/registries.js';
-import { ServerState } from '../../../../../packages/api-contract/sync/reference/server/state.js';
-import { hello, pull } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
-import { push } from '../../../../../packages/api-contract/sync/reference/server/push.js';
 import { RoadmapProduct } from '../../../../../packages/api-contract/sync/reference/roadmap/product.js';
 import { ended, okAllowance } from '../../../platform/agent/playedAi.js';
-import { beacon, learnToSailNodes } from '../browserFixture.js';
+import { FakeTransport } from '../../../platform/sync/fakes.js';
+import { roadmap as registry } from '../../../platform/sync/registries.js';
+import { answerSync, beacon, learnToSailNodes } from '../browserFixture.js';
 import { scene } from '../skillTreeViewHost.js';
 import { catalogImports } from '../../../../scripts/catalogs.js';
 
@@ -44,12 +41,8 @@ const DESCRIPTIONS = { course: 'Book a beginner course with time on the water.',
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { registry } from '/src/products/roadmap/registry.js';
-import { HttpTransport } from '/src/platform/sync/transport.js';
 import { SyncReplicasContext } from '/src/platform/sync/react.js';
-import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
-import { StoreName } from '/src/platform/sync/store.js';
-import { signIn } from '/test/platform/sync/signIn.js';
+import { openReplicas } from '/test/products/roadmap/pageReplicas.js';
 import { roadmapRoutes } from '/src/products/roadmap/routes.js';
 import { roadmapCoachOf } from '/src/products/roadmap/coach/roadmapCoach.js';
 import { pageAiServices, StoredCopyOut } from '/src/platform/ai-services/aiServices.js';
@@ -72,32 +65,17 @@ const theme = params.get('theme') ?? 'dark';
 document.documentElement.dataset.theme = theme;
 document.documentElement.dataset.brand = 'roadmap';
 const tree = ${JSON.stringify(TREE)};
-Object.assign(window, { events: [], issues: [], syncFailures: [], signIns: 0, aiRounds: [], aiAsked: [] });
-let online = !params.has('offline');
-Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online });
-window.connect = (state) => {
-  online = state;
-  window.dispatchEvent(new Event(state ? 'online' : 'offline'));
-};
+Object.assign(window, { events: [], issues: [], signIns: 0, aiRounds: [], aiAsked: [] });
 // The page's answers are this browser's: no account is signed in to them, so a question asks or goes on at once.
 if (params.get('coach') !== 'unasked') {
   const { copy } = DeviceCopy.empty().answered('coach', 'on', Date.now(), null);
   localStorage.setItem('windmill:ai-services', JSON.stringify(new StoredCopyOut(copy)));
 }
 pageAiServices(API_BASE).signedInAs(null);
-const boot = crypto.randomUUID();
-const transport = new HttpTransport({ schema: registry.version, base: '/roadmap', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
-  socket: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
-  fetch: (url, options) => (online ? fetch(url, { ...options, headers: { ...options.headers, 'x-fixture-account': account ?? '' } })
-    : Promise.reject(new TypeError('Failed to fetch'))) });
-const replicas = new SyncReplicas([new SyncSession({ product: 'roadmap', registry, storeName: new StoreName('roadmap'), base: '/roadmap' })]);
-const engine = await replicas.seat.open({ transport, appVersion: '1',
-  telemetry: { event() {}, failure(operation) { window.syncFailures.push(operation); } } });
-window.engine = engine;
+const replicas = await openReplicas({ account, online: !params.has('offline') });
+const { engine } = window;
 // The page's Coach, for a test to ask of it what no screen starts and to put it in a state no played round reaches.
 window.pageCoach = () => roadmapCoachOf(engine);
-if (account && engine.device.activeReplica.meta.state !== 'bound') await signIn(engine, account);
-replicas.seat.publish({ signedIn: Boolean(account) });
 if (params.has('seed')) {
   const steps = ${JSON.stringify(learnToSailNodes.map((step, at) => ({ ...step, description: DESCRIPTIONS[step.id], ord: `a${at}` })))};
   await engine.commit('self/roadmap', [{ op: 'create', t: 'tree', id: tree }]);
@@ -108,10 +86,7 @@ if (params.has('seed')) {
     ...steps.flatMap(({ id, prerequisites }) => prerequisites.map((from) => ({ op: 'put', t: 'edge', id: [from, id] }))),
   ], { atomic: true });
   await engine.commit('self/overlay/' + tree, ${JSON.stringify(DONE)}.map((id) => ({ op: 'write', t: 'progress', id, f: { mark: { status: 'complete', outOfOrder: false } } })));
-  for (let turn = 0; account && (engine.device.activeReplica.outbox.some((entry) => entry.state !== 'acked') || !engine.device.activeReplica.confirmedRows('tree/' + tree).length); turn++) {
-    if (turn === 400) throw new Error('the seed never settled');
-    await new Promise((settle) => setTimeout(settle, 50));
-  }
+  if (account) await window.sent('tree/' + tree);
 }
 const scope = new DocumentDataScope({ invalidate: () => stepDraftSession(document, { create: false })?.invalidate() });
 scope.reconcile([engine]);
@@ -236,25 +211,12 @@ export async function startCoachRoom({ realScene = false } = {}) {
       rollupOptions: { input: '/coach-room-entry.js', output: { entryFileNames: 'host-entry.js' } } } });
   const files = new Map(output.map((file) => ['/' + file.fileName, file.type === 'chunk' ? file.code : file.source]));
   const stylesheet = [...files.keys()].find((path) => path.endsWith('.css'));
-  const product = new RoadmapProduct();
-  const host = { state: null, aiDoors: [] };
-  const rows = (part) => Object.entries(host.state.rows).filter(([key]) => key.includes(part)).flatMap(([, held]) => Object.values(held));
+  const host = { server: null, aiDoors: [] };
+  const rows = (part) => Object.entries(host.server.state.rows).filter(([key]) => key.includes(part)).flatMap(([, held]) => Object.values(held));
   const http = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
     const json = (status, body) => { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(body)); };
-    if (url.pathname.startsWith('/roadmap/v1/sync/')) {
-      const account = request.headers['x-fixture-account'] || null;
-      const endpoint = url.pathname.slice('/roadmap/v1/sync/'.length);
-      let text = '';
-      for await (const chunk of request) text += chunk;
-      if (endpoint === 'hello') {
-        const answer = hello({ state: host.state, registry, account, serverTime: Date.now() });
-        return json(answer.status, answer.body);
-      }
-      const out = (endpoint === 'push' ? push : pull)({ state: host.state, registry, product, account, request: JSON.parse(text), serverNow: Date.now(), limits: CONSTANTS });
-      host.state = out.state;
-      return json(out.response.status, out.response.body);
-    }
+    if (url.pathname.startsWith('/roadmap/v1/sync/')) return answerSync(host.server, request, response);
     // No page of the host asks the AI service or the pass door: the service is played.
     if (url.pathname.startsWith('/v1/ai/')) {
       host.aiDoors.push(url.pathname);
@@ -286,7 +248,7 @@ export async function startCoachRoom({ realScene = false } = {}) {
     serverRows: (part) => rows(part),
     // A server that holds nothing, as each test begins.
     reset() {
-      host.state = ServerState.empty({ epoch: 'ep-coach', accounts: { u_owner: { name: 'Owner' }, u_reader: { name: 'Reader' } } });
+      host.server = new FakeTransport({ registry, product: new RoadmapProduct(), now: Date.now });
       host.aiDoors = [];
     },
     // A context of the test's on a server that holds nothing, with the owner's room open in it, the roadmap planted.
@@ -294,7 +256,7 @@ export async function startCoachRoom({ realScene = false } = {}) {
       room.reset();
       const context = await browser.newContext(options);
       t.after(() => context.close());
-      return room.open(context, { account: 'u_owner', seed: true, ...open });
+      return room.open(context, { account: 'A', seed: true, ...open });
     },
     // The room in a context of its own, once its roadmap shows; every page error and console error is kept in `failures`.
     async open(context, { account = '', address = `#/app/${TREE}`, seed = false, theme = 'dark', offline = false, coach = 'on' } = {}) {

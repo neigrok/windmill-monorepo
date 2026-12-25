@@ -337,7 +337,7 @@ test('a reader\'s head carries Coach\'s ✦ before Share and Fork, named and key
   const context = await room.browser.newContext(DESK);
   t.after(() => context.close());
   const doors = (page) => page.locator('.wm-head').evaluate((head) => [...head.querySelectorAll('[data-room-action]')].map((control) => control.dataset.roomAction));
-  const page = await room.open(context, { account: 'u_reader', address: `#/t/${TREE}` });
+  const page = await room.open(context, { account: 'B', address: `#/t/${TREE}` });
   await page.locator('.st-roadmap-progress').waitFor();
   const summon = page.locator('.wm-head [data-room-action="coach"]');
   await summon.waitFor();
