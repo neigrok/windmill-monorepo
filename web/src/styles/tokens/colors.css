@@ -89,6 +89,7 @@
   --color-warning: var(--accent-gold-500);
   --color-warning-bg: var(--accent-gold-50);
   --color-danger: var(--accent-brick-500);
+  --color-danger-hover: var(--accent-brick-600);   /* 7.74:1 under --text-on-accent */
   --color-danger-bg: var(--accent-brick-50);
   --color-info: var(--accent-sky-500);
   --color-info-bg: var(--accent-sky-50);
@@ -213,6 +214,7 @@
   --color-warning: var(--accent-gold-400);
   --color-warning-bg: rgba(217, 176, 76, 0.15);
   --color-danger: var(--accent-brick-400);
+  --color-danger-hover: var(--accent-brick-200);   /* 10.05:1 under --text-on-accent; a darker step loses the dark ink */
   --color-danger-bg: rgba(191, 106, 80, 0.16);
   --color-info: var(--accent-sky-400);
   --color-info-bg: rgba(127, 160, 174, 0.15);
