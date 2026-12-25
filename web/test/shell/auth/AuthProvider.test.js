@@ -7,6 +7,7 @@ import { roadmapRoutes } from '../../../src/products/roadmap/routes.js';
 import { journalRoutes } from '../../../src/products/journal/routes.js';
 import { gymRoutes } from '../../../src/products/gym/routes.js';
 import { ANONYMOUS_OWNER, LAPSED_SESSION, SYNC_STATUS } from '../../../src/products/roadmap/copy.js';
+import { CONSTANTS } from '../../../../packages/api-contract/sync/reference/core/constants.js';
 import { elementsOf, loadScreen, renderHook, textOf } from '../../products/gym/harness.mjs';
 import { environment, tick, until } from '../../platform/sync/fakes.js';
 import { signIn } from '../../platform/sync/signIn.js';
@@ -835,6 +836,69 @@ test('a sign-out cut short after the seat\'s store is finished once its closed t
   assert.deepEqual(outcomes, [{ ...signedOut, owed: false }, { ...signedOut, owed: true }]);
 });
 
+test('a page that signs in while another tab still ends the session of a sign-out cut short is signed in as soon as that end lands', async (t) => {
+  const state = await account(t);
+  const { session } = state.server;
+  const gym = await state.otherTab('gym');
+  for (const engine of [...state.replicas.sessions.map(({ engine }) => engine), gym]) await engine.start();
+  await state.engine.finishSignOut({ choice: 'keep', deviceCleanup: true });
+
+  // While the page ends the journal's session the other tab signs the gym out, whose own end is on its way until it `lands`.
+  let finished, lands;
+  const landed = new Promise((resolve) => { lands = resolve; });
+  state.server.answers[`DELETE /v1/sessions/${session}`] = async () => {
+    if (finished) await landed;
+    else {
+      finished = gym.finishSignOut({ choice: 'keep', deviceCleanup: true });
+      await until(() => gym.owedSession() === session);
+    }
+    return reply(204);
+  };
+
+  state.server.signsIn({ id: 'A', name: 'Ada' });
+  const arrived = state.server.session;
+  await state.auth().signIn({ id: 'A', name: 'Ada' });
+  const meanwhile = { status: state.auth().status, held: state.held() };
+
+  lands();
+  await finished;
+  await until(() => state.auth().status === 'signed-in');
+
+  assert.deepEqual({ meanwhile, held: state.held(), alerts: state.alerts(), session: state.server.session }, {
+    meanwhile: { status: 'ghost', held: ['anon, 0 unsent', 'anon, 0 unsent', 'anon, 0 unsent'] },
+    held: ['bound A, 1 unsent', 'bound A, 0 unsent', 'bound A, 0 unsent'], alerts: [], session: arrived,
+  });
+});
+
+test('a page whose read of the account comes back to a sign-out another tab began meanwhile reads again as soon as that sign-out goes', async (t) => {
+  const state = await account(t);
+  let answers;
+  const answered = new Promise((resolve) => { answers = resolve; });
+  const { user, session } = state.server;
+  state.server.answers['GET /v1/me'] = async () => {
+    await answered;
+    return reply(200, { user, session });
+  };
+  await state.reload();
+  const gym = await state.otherTab('gym');
+  for (const engine of [...state.replicas.sessions.map(({ engine }) => engine), gym]) await engine.start();
+
+  const begun = gym.beginSignOut();
+  const { timers } = state.env;
+  const flushEnd = timers.time + CONSTANTS.SIGNOUT_FLUSH_MS;
+  await until(() => [...timers.tasks.values()].some(({ at }) => at === flushEnd));
+  timers.advance(CONSTANTS.SIGNOUT_FLUSH_MS);
+  await begun;
+  await until(() => state.engineOf('gym').signingOut);
+  answers();
+  for (let turn = 0; turn < 20; turn += 1) await tick();
+  const meanwhile = state.auth().status;
+  await gym.cancelSignOut();
+  await until(() => state.auth().status === 'signed-in');
+
+  assert.deepEqual({ meanwhile, held: state.held() }, { meanwhile: 'loading', held: ['bound A, 1 unsent', 'bound A, 0 unsent', 'bound A, 0 unsent'] });
+});
+
 test('the refused-device line stands in the shell until a surface that says it holds it, and comes back when that surface goes', async (t) => {
   const state = await account(t);
   state.replicas.seat.publish({ ready: false, error: true });
@@ -1353,7 +1417,7 @@ test('a Cancel beside a seat bound before its sign-in settles the seat as lapsed
   });
 });
 
-test('a Cancel whose session\'s end is lost settles a seat bound before as lapsed at every read, until the end lands', async (t) => {
+test('a Cancel whose session\'s end is lost settles a seat bound before as lapsed at every read, until the end lands, and the read that lands it is the only one it brings', async (t) => {
   const state = await account(t, { asks: true });
   const { session } = state.server;
   const settled = () => ({ held: state.held(), owed: state.engineOf('gym').owedSession(), status: state.auth().status, lapsed: state.auth().lapsed, forgotten: state.forgotten });
@@ -1364,10 +1428,13 @@ test('a Cancel whose session\'s end is lost settles a seat bound before as lapse
   await state.auth().refresh();
   const read = settled();
   delete state.server.answers[`DELETE /v1/sessions/${session}`];
+  state.server.asked.length = 0;
+  await state.auth().refresh();
   await state.auth().refresh();
 
   const lapsed = { held: ['bound A, 1 unsent', 'anon, 0 unsent', 'anon, 1 unsent'], owed: session, status: 'ghost', lapsed: true, forgotten: [] };
   assert.deepEqual([cancelled, read, settled(), state.server.session], [lapsed, lapsed, { ...lapsed, owed: null }, null]);
+  assert.equal(state.server.asked.filter((request) => request === 'GET /v1/me').length, 2);
 });
 
 test('an Add that a newer sign-in in another tab overtakes binds nothing: the page reads the account again at once and asks for that sign-in, with no failure', async (t) => {
