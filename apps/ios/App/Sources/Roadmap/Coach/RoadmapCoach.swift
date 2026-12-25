@@ -7,12 +7,14 @@ import RoadmapDomain
 import SyncAPI
 import SyncCore
 import SyncEngine
+import SyncObservation
 import WindmillPlatform
 
 // Roadmap Coach in the iPhone's room (roadmap-ios.md §8; Roadmap · iOS section 11): the chats the phone holds and which of
 // them a door opens (`CoachChat.swift`), the one turn that runs on the Coach engine for one of them, whichever screen stands,
 // the direct writes it makes with their receipts, History, and what the AI service lets this phone ask.
 @Observable @MainActor final class RoadmapCoach: RoadmapTurnHost.Listener, CapFollowing {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   // What the AI service lets this phone ask, said in the band slot above the composer (11.19a to 11.21), each in the board's
   // words; the states no board draws in gym Coach's.
   enum Notice: Equatable, CoachRefusing {

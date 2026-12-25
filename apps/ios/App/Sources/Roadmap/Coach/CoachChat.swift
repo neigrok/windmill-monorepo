@@ -4,6 +4,7 @@ import DomainKit
 import RoadmapDomain
 import SyncAPI
 import SyncCore
+import SyncObservation
 
 // The chats this phone holds while Coach lives, and which of them a door opens (Roadmap · iOS F.11, F.14, F.16, F.17). A chat
 // and a turn belong to no screen: the page shows one while it stands on the room's stack, and what is typed in it, and the
@@ -22,6 +23,7 @@ extension RoadmapCoach {
   // question; the draft, its words and the photo it holds (11.16b); how its last turn ended, until the person sees that; why
   // it could not ask or take a photo; and what the person who opened it came to do, until its page has.
   @Observable @MainActor final class Chat {
+    @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
     // To ask, with the keyboard, or to read, at the answer.
     enum Purpose {
       case ask, read

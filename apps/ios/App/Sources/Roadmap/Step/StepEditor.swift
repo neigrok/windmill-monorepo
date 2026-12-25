@@ -4,6 +4,7 @@ import DomainKit
 import RoadmapDomain
 import SyncAPI
 import SyncCore
+import SyncObservation
 
 // What a person writes of one step (Roadmap · iOS S.9 to S.16): the words edited where they stand on its page, what its
 // Details set, and everything New Step holds before Create. It stands over the domain's one draft (`StepDraft`), which knows
@@ -12,6 +13,7 @@ import SyncCore
 // go that stand nowhere else, and carries each act out.
 @Observable @MainActor
 final class StepEditor: Identifiable {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   // The gesture that raised New Step or Details, or opened the page, as the events name it: the foot's +, New Step on a
   // roadmap with no step, or on a Find that matched nothing, a Board row's long-press menu, or the step's page.
   enum Door: String {

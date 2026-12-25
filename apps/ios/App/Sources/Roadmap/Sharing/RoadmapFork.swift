@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SyncEngine
+import SyncObservation
 
 // Fork (Roadmap on iOS §3; Roadmap · iOS 07.7, 09.7, 09.9a, 09.9b): the server copies a root someone shared, every step with
 // its progress cleared, into the person's own list, where the copy arrives by sync. It needs a connection and a session the
@@ -10,6 +11,7 @@ import SyncEngine
 // request a fork: asked again after an answer that was lost, the server answers the same copy.
 @Observable @MainActor
 final class RoadmapFork {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   // At rest; asked of the server and waiting for its copy, which whoever holds the fork ends; tapped with no connection; or
   // come to nothing.
   enum State: Equatable {

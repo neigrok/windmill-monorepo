@@ -3,6 +3,7 @@ import Observation
 import DomainKit
 import JournalDomain
 import SyncEngine
+import SyncObservation
 
 nonisolated struct JournalEchoAccess: Equatable {
   let account: String?
@@ -30,6 +31,7 @@ extension JournalEchoMatch {
 }
 
 @Observable @MainActor final class JournalEchoes {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   let service: any JournalEchoServing
   let telemetry: any Telemetry
   let preferences: UserDefaults

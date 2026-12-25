@@ -4,6 +4,7 @@ import DomainKit
 import GymDomain
 import SyncCore
 import SyncEngine
+import SyncObservation
 import SyncSchema
 import WindmillPlatform
 
@@ -11,6 +12,7 @@ import WindmillPlatform
 // the one turn the phone runs through Coach. One instance serves the room; History opens another conversation
 // into it, and a fresh canvas keeps the previous one in the archive.
 @Observable @MainActor final class CoachConversation {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   // Where the room stands: the Coach tab, or the open workout's own stack. An ask to turn Coach on stands over one of them.
   enum Place {
     case tab, workout

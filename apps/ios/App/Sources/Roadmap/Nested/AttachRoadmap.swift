@@ -5,6 +5,7 @@ import DomainKit
 import RoadmapDomain
 import SyncCore
 import SyncEngine
+import SyncObservation
 
 // Attach a Roadmap (Roadmap · iOS 07.6 to 07.7b, 07.12a, 07.12b, 14.1 to 14.4), pushed by the Roadmap row of a step's
 // Details or of New Step, and by Choose Roadmap at the foot of a page whose roadmap cannot be found: the person's own
@@ -299,6 +300,7 @@ extension AttachRoadmap {
 // ends signed in. The copy arrives by sync and heads the person's roadmaps.
 @Observable @MainActor
 final class PastedRoadmap {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   enum State: Equatable {
     case reading, readable(String?), unreadable, needsConnection
   }

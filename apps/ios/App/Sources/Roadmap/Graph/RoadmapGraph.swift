@@ -5,6 +5,7 @@ import UIKit
 import RoadmapDomain
 import RoadmapLayout
 import SyncEngine
+import SyncObservation
 
 // The Graph of the open roadmap (Roadmap · iOS 04.1 to 04.4, F.2 to F.4): its picture, laid out off the main actor as the
 // phone's copy reads; the camera a person moves, which also glides to a step and to the whole roadmap; and the captions
@@ -13,6 +14,7 @@ import SyncEngine
 // glide is given are measured, and a miss is reported once a launch.
 @Observable @MainActor
 final class RoadmapGraph {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   // What the Graph measures of itself against §5's budget, in milliseconds, each on a roadmap of this many steps.
   enum Measure: Equatable, Sendable {
     // From the tap that made the Graph the room's view to the first frame that draws its picture, and the layout's
