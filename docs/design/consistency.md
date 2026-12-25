@@ -466,7 +466,7 @@ and Android disagree.
   the workout's top bar trails *Hide workout* (`ui/LoggerScreen.kt:477-479`), no units control
   remains, and Coach's top bar holds History and the account seat (`CoachHead`, `coach/CoachAccess.kt`).
 - **9s · Notes' lines (owner ruling, 2026-10-22; Android build).** Both phones head Notes with *Any
-  agent you connect can read these too.* only: no subtitle and no *Top note wins.* (iOS 09.1; Android
+  agent you connect to Gym can read these too.* only: no subtitle and no *Top note wins.* (iOS 09.1; Android
   09.1 `1254:39045`). Android's task 26 implementation uses that single line and removes both
   obsolete strings from `ui/NotesScreen.kt` and `presentation/Notes.kt`.
 - **9t · Connected log with a connection.** Android source (`ConnectedLogScreen.kt`) follows the

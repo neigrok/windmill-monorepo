@@ -130,14 +130,34 @@ import WindmillPlatform
     return (server, owner, local, localRoutine)
   }
 
-  func workoutSettled(_ model: AppModel, _ id: ID<Session>) async throws {
+  // A workout stands confirmed on the phone and none of the phone's changes waits.
+  func workoutSettled(_ model: AppModel, _ id: ID<Session>, line: Int = #line) async throws {
+    let engine = try #require(model.runtime).gymEngine, began = ContinuousClock.now
+    var confirmed = false
     for _ in 0..<1_000 {
-      let settled = try model.gym.runner.read(Gym.scope) { try $0.confirmed(Session.self, id) != nil }
-      let pending = try model.runtime!.gymEngine.store.read { try !$0.device().activeReplica.outbox.isEmpty }
-      if settled && !pending { model.refresh(); return }
+      confirmed = try model.gym.runner.read(Gym.scope) { try $0.confirmed(Session.self, id) != nil }
+      let pending = try engine.store.read { try !$0.device().activeReplica.outbox.isEmpty }
+      if confirmed && !pending { model.refresh(); return }
       try await Task.sleep(for: .milliseconds(10))
     }
-    throw AppFailure(message: "Gym writes did not settle")
+    let waited = ContinuousClock.now - began, standing = try standing(engine, in: Gym.scope)
+    throw AppFailure(message: "Gym writes did not settle in \(waited), asked for at line \(line): confirmed \(confirmed), \(standing)")
+  }
+
+  // What a phone still sends and how its engine stands, for the error of a wait that ran out. An answered change whose result
+  // lies past what its scope was read up to waits for a pull, and one with no result for its push.
+  func standing(_ engine: SyncEngine, in scope: ScopeRef) throws -> String {
+    let (outbox, readUpTo) = try engine.store.read { tx in
+      let replica = try tx.device().activeReplica
+      return (replica.outbox, replica.cursors[scope]?.cleanSeq)
+    }
+    let changes = outbox.map { entry in
+      let name = entry.intent.command?.name ?? "\(entry.intent.deltas.count) deltas"
+      return "\(name) \(entry.state), result \(entry.resultSeq.map(String.init) ?? "none")"
+    }
+    let status = engine.status
+    return "changes \(changes), scope read up to \(readUpTo.map(String.init) ?? "nothing"), online \(status.online), "
+      + "unreachable \(status.unreachable), paused \(status.authPaused), stopped \(status.upgradeRequired || status.registryStop != nil)"
   }
 
   @Test func adoptingFinishedAndOpenWorkoutsNeverLosesSetsOrJoinsAnotherDevice() async throws {
@@ -296,15 +316,17 @@ import WindmillPlatform
 
   // A roadmap stands confirmed on the phone once the server holds it, and the server has acknowledged every change the
   // phone sent.
-  func roadmapSettled(_ model: AppModel, _ tree: ID<RoadmapEntry>) async throws {
-    let runtime = try #require(model.runtime)
+  func roadmapSettled(_ model: AppModel, _ tree: ID<RoadmapEntry>, line: Int = #line) async throws {
+    let runtime = try #require(model.runtime), began = ContinuousClock.now
+    var confirmed = false
     for _ in 0..<1_000 {
-      let confirmed = try runtime.roadmapRunner.read(RoadmapEntry.scope) { try $0.confirmed(RoadmapEntry.self, tree) != nil }
+      confirmed = try runtime.roadmapRunner.read(RoadmapEntry.scope) { try $0.confirmed(RoadmapEntry.self, tree) != nil }
       let pending = try runtime.roadmapEngine.store.read { try $0.device().activeReplica.outbox.contains { $0.state != .acked } }
       if confirmed && !pending { return }
       try await Task.sleep(for: .milliseconds(10))
     }
-    throw AppFailure(message: "The roadmap did not settle")
+    let waited = ContinuousClock.now - began, standing = try standing(runtime.roadmapEngine, in: RoadmapEntry.scope)
+    throw AppFailure(message: "The roadmap did not settle in \(waited), asked for at line \(line): confirmed \(confirmed), \(standing)")
   }
 
   func roadmaps(_ model: AppModel) throws -> Set<ID<RoadmapEntry>> {

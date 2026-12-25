@@ -121,7 +121,7 @@
   "gym.runtime.workoutOverlap": "T’as déjà une séance dans ton carnet à cette heure-là.",
   "gym.notes.title": "Notes",
   "gym.notes.headLine": "ce que t’écris pour Coach",
-  "gym.notes.honestyLine": "Les IA que tu connectes peuvent les lire aussi.",
+  "gym.notes.honestyLine": "Les IA que tu connectes à Muscu peuvent les lire aussi.",
   "gym.notes.precedence": "C’est la note du haut qui gagne.",
   "gym.notes.add": "Ajouter une note",
   "gym.notes.full": "T’as 10 notes sur 10. Supprimes-en une pour en mettre une autre.",

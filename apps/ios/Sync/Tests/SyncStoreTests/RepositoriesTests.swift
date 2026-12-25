@@ -8,9 +8,9 @@ import Testing
 // The store's queries answer by bytes, as SQLite compares text: an index row whose target is a canonically equivalent
 // look-alike ("\u{E9}" and "e\u{301}") of the value its row holds is another line than the one the row expects.
 
-struct RepositoriesTests {
+@Suite(.overBothForms) struct RepositoriesTests {
   @Test func theRefIndexTellsALookAlikeTargetFromTheOneItsRowNames() throws {
-    let store = try Store.inMemory(registry: try Corpus.probeRegistry())
+    let store = try StoreMaker.inMemory(registry: try Corpus.probeRegistry())
     let replica = try store.firstLaunch(identities: try QueuedIdentities(["ids": ["rp_1"]])).value
     let stamp = try Stamp("5:0:r_aaaaaaaaaaaa")
     let lap = Row(key: RecordKey("lap", "lap00001"),
@@ -41,7 +41,7 @@ struct RepositoriesTests {
     var bound = ReplicaMeta(replica: "rp_1", state: .bound, account: "A")
     bound.serverEpoch = "ep-1"
     let outbox = [entry("h/0", .held, 1), entry("g/0", .ready, 2), entry("g/1", .ready, 3), entry("s/0", .sent, 4), entry("a/0", .acked, 5)]
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
       LoadedReplica(meta: bound, outbox: outbox.map(IndexedEntry.init), wholeScopes: true), LoadedReplica(meta: ReplicaMeta(replica: "rp_2", state: .anon), wholeScopes: true),
     ]), registry: try Corpus.probeRegistry())
     let taken = try TransactionsTests.readsRecorded(by: store)

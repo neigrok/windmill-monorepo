@@ -121,7 +121,7 @@
   "gym.runtime.workoutOverlap": "Zu der Zeit steht schon ein Training in deinem Log.",
   "gym.notes.title": "Notizen",
   "gym.notes.headLine": "was du für Coach aufschreibst",
-  "gym.notes.honestyLine": "Auch jeder Agent, den du verbindest, kann die lesen.",
+  "gym.notes.honestyLine": "Auch jeder Agent, den du mit Training verbindest, kann die lesen.",
   "gym.notes.precedence": "Die oberste Notiz zählt.",
   "gym.notes.add": "Notiz schreiben",
   "gym.notes.full": "10 von 10 Notizen. Lösch eine, dann passt wieder eine rein.",

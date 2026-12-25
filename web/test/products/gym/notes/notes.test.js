@@ -39,7 +39,7 @@ test('a title is counted in the code points the store counts, from the last fift
 
 test('the head is one surprising fact and one line saying whose words these are, and nothing else', () => {
   assert.equal(NOTES_TITLE, 'Notes');
-  assert.equal(HONESTY_LINE, 'Any agent you connect can read these too.');
+  assert.equal(HONESTY_LINE, 'Any agent you connect to Gym can read these too.');
   assert.equal(HEAD_LINE, 'what you write for Coach');
   assert.equal(HEAD_LINE.includes('about you'), false);
 });
