@@ -123,7 +123,7 @@ impl<'s> Asked<'s> {
         Ok(())
     }
 
-    // The heads of the trees that say who reads these scopes; none is read for a product's alone.
+    // The heads of the trees that say who reads these scopes, in its turn; none is read for a product's alone.
     async fn find_trees<S: Store>(&self, store: &S) -> Result<Vec<ScopeHead>, StoreFault> {
         let targets = self.scopes.iter().filter_map(|(_, target)| target.as_ref());
         let mut tree_keys: Vec<ScopeKey> = targets.filter_map(Target::tree).cloned().collect();
@@ -133,6 +133,7 @@ impl<'s> Asked<'s> {
         if tree_keys.is_empty() {
             return Ok(Vec::new());
         }
+        let _turn = self.subscriber.hub.read_turn().await;
         store.read().await?.find_scopes(&tree_keys).await
     }
 }

@@ -64,6 +64,7 @@ impl Ending {
                 | CloseReason::SessionExpired { .. }
                 | CloseReason::AccountErased => CloseCode::Policy,
                 CloseReason::SlowReader { .. }
+                | CloseReason::NoRoom { .. }
                 | CloseReason::TooManyRequests { .. }
                 | CloseReason::TooManySubscriptions { .. }
                 | CloseReason::Unavailable => CloseCode::Again,
@@ -245,6 +246,10 @@ mod tests {
                 frames: 257,
                 bytes: 3_341,
             }),
+            Ending::Closed(CloseReason::NoRoom {
+                held: 8_388_609,
+                max: 8_388_608,
+            }),
             Ending::Closed(CloseReason::TooManyRequests {
                 bytes: 1_048_577,
                 max: 1_048_576,
@@ -283,6 +288,7 @@ mod tests {
                 ("session-expired", Some(1008)),
                 ("account-erased", Some(1008)),
                 ("slow-reader", Some(1013)),
+                ("no-room", Some(1013)),
                 ("too-many-requests", Some(1013)),
                 ("too-many-subscriptions", Some(1013)),
                 ("unavailable", Some(1013)),

@@ -1,4 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
+
+use sync_server::live::frame::{LiveFrame, LiveRequest};
 
 // What each socket is to be sent, as plain lists walked whole; a scope named by its server key, an account by id.
 
@@ -42,9 +45,17 @@ pub(crate) enum Event {
     },
 }
 
+// A text that waits, with what it takes of the room: a change, by its number, once for all who wait to hear it.
+#[derive(Clone, Debug, PartialEq)]
+struct Waiting {
+    text: String,
+    bytes: usize,
+    number: Option<u64>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Standing {
-    Asking(Option<String>),
+    Asking(Option<Waiting>),
     Following,
 }
 
@@ -53,6 +64,18 @@ enum Standing {
 pub(crate) enum Request {
     Sub(Vec<(String, Option<String>)>),
     Unsub(Vec<(String, Option<String>)>),
+}
+
+impl Request {
+    fn bytes(&self) -> usize {
+        let named = |scopes: &[(String, Option<String>)]| -> Vec<Arc<str>> {
+            scopes.iter().map(|(reference, _)| reference.as_str().into()).collect()
+        };
+        match self {
+            Self::Sub(scopes) => LiveRequest::Sub(named(scopes)).size(),
+            Self::Unsub(scopes) => LiveRequest::Unsub(named(scopes)).size(),
+        }
+    }
 }
 
 // A `sub` in progress: what it asks, then what of it began, then the trees its snapshot read beside.
@@ -66,14 +89,16 @@ enum Sub {
 // One socket, with how many frames it was ever given, and had been as it last began to follow each scope.
 #[derive(Debug)]
 pub(crate) struct ModelSocket {
+    place: usize,
     account: Option<&'static str>,
     sessions: Vec<usize>,
     expires_at: Option<u64>,
     closed: Option<&'static str>,
     scopes: BTreeMap<String, Standing>,
     requests: VecDeque<Request>,
+    under_way: usize,
     sub: Option<Sub>,
-    queue: VecDeque<String>,
+    queue: VecDeque<Waiting>,
     queued: u64,
     began: BTreeMap<String, u64>,
 }
@@ -82,13 +107,32 @@ pub(crate) struct Model {
     known: BTreeMap<String, Tree>,
     pub(crate) sockets: BTreeMap<usize, ModelSocket>,
     pub(crate) closes: BTreeMap<&'static str, u64>,
+    entered: usize,
     max_queue: usize,
     max_scopes: usize,
+    max_room: usize,
 }
 
 impl ModelSocket {
     pub(crate) fn is_open(&self) -> bool {
         self.closed.is_none()
+    }
+
+    // The frames it holds: those that wait to be sent, and those kept until a `sub` lets it in.
+    fn frames(&self) -> impl Iterator<Item = &Waiting> {
+        let missed = self.scopes.values().filter_map(|standing| match standing {
+            Standing::Asking(missed) => missed.as_ref(),
+            Standing::Following => None,
+        });
+        self.queue.iter().chain(missed)
+    }
+
+    fn requested(&self) -> usize {
+        self.under_way + self.requests.iter().map(Request::bytes).sum::<usize>()
+    }
+
+    fn waiting(&self) -> usize {
+        self.requested() + self.frames().map(|frame| frame.bytes).sum::<usize>()
     }
 
     fn reference(&self, scope: &str) -> String {
@@ -105,36 +149,48 @@ impl ModelSocket {
         self.account.map_or("null".into(), |account| format!("{account:?}"))
     }
 
-    fn ended(&self, op: &str, reference: &str) -> String {
-        format!(
+    fn ended(&self, op: &str, reference: &str) -> Waiting {
+        let text = format!(
             r#"{{"as":{},"op":"{op}","scope":{reference:?}}}"#,
             self.served()
-        )
+        );
+        Waiting {
+            text,
+            bytes: LiveFrame::Pong.size() + reference.len(),
+            number: None,
+        }
     }
 
-    fn change(&self, scope: &str, seq: u64, number: u64) -> String {
+    // Written once for every account, so without its `as`.
+    fn change(&self, scope: &str, seq: u64, number: u64) -> Waiting {
         let rows = if number.is_multiple_of(5) {
             String::new()
         } else {
             format!(r#""rows":[{{"n":{number}}}],"#)
         };
-        format!(
-            r#"{{"as":{},"digest":"{}","epoch":"Epoch one","op":"change",{rows}"scope":"{}","seq":{seq}}}"#,
-            self.served(),
+        let members = format!(
+            r#""digest":"{}","epoch":"Epoch one","op":"change",{rows}"scope":"{}","seq":{seq}}}"#,
             "0".repeat(64),
             self.reference(scope)
-        )
+        );
+        Waiting {
+            bytes: LiveFrame::Pong.size() + "{".len() + members.len(),
+            text: format!(r#"{{"as":{},{members}"#, self.served()),
+            number: Some(number),
+        }
     }
 }
 
 impl Model {
-    pub(crate) fn new(max_queue: usize, max_scopes: usize) -> Self {
+    pub(crate) fn new(max_queue: usize, max_scopes: usize, max_room: usize) -> Self {
         Self {
             known: BTreeMap::new(),
             sockets: BTreeMap::new(),
             closes: BTreeMap::new(),
+            entered: 0,
             max_queue,
             max_scopes,
+            max_room,
         }
     }
 
@@ -145,13 +201,16 @@ impl Model {
         sessions: Vec<usize>,
         expires_at: Option<u64>,
     ) {
+        self.entered += 1;
         let socket = ModelSocket {
+            place: self.entered,
             account,
             sessions,
             expires_at,
             closed: None,
             scopes: BTreeMap::new(),
             requests: VecDeque::new(),
+            under_way: 0,
             sub: None,
             queue: VecDeque::new(),
             queued: 0,
@@ -177,6 +236,47 @@ impl Model {
         })
     }
 
+    // What waits in all sockets together: each change once, all else for each socket.
+    pub(crate) fn held_bytes(&self) -> usize {
+        let mut changes = BTreeMap::new();
+        let mut held = 0;
+        for socket in self.sockets.values() {
+            held += socket.requested();
+            for frame in socket.frames() {
+                match frame.number {
+                    Some(number) => {
+                        changes.insert(number, frame.bytes);
+                    }
+                    None => held += frame.bytes,
+                }
+            }
+        }
+        held + changes.values().sum::<usize>()
+    }
+
+    // While more waits than may, the client whose sockets hold the most loses its fullest, the newest of equals.
+    fn make_room(&mut self) {
+        while self.held_bytes() > self.max_room {
+            let mut by_client: BTreeMap<Option<&str>, usize> = BTreeMap::new();
+            for socket in self.sockets.values() {
+                *by_client.entry(socket.account).or_default() += socket.waiting();
+            }
+
+            let fullest = self.sockets.iter().max_by_key(|(_, socket)| {
+                (by_client[&socket.account], socket.waiting(), socket.place)
+            });
+            let fullest = *fullest.unwrap().0;
+            self.close(fullest, "no-room");
+        }
+    }
+
+    // The sockets in the order they opened, as the hub goes through a scope's followers.
+    fn by_place(&self) -> Vec<usize> {
+        let mut ids: Vec<usize> = self.sockets.keys().copied().collect();
+        ids.sort_by_key(|id| self.sockets[id].place);
+        ids
+    }
+
     pub(crate) fn close(&mut self, id: usize, reason: &'static str) {
         let socket = self.sockets.get_mut(&id).unwrap();
         if socket.closed.is_some() {
@@ -186,6 +286,7 @@ impl Model {
         socket.closed = Some(reason);
         socket.scopes.clear();
         socket.requests.clear();
+        socket.under_way = 0;
         socket.queue.clear();
         *self.closes.entry(reason).or_default() += 1;
     }
@@ -199,7 +300,12 @@ impl Model {
         }
     }
 
-    fn push(&mut self, id: usize, text: String) {
+    fn push(&mut self, id: usize, frame: Waiting) {
+        self.queue(id, frame);
+        self.make_room();
+    }
+
+    fn queue(&mut self, id: usize, frame: Waiting) {
         let socket = self.sockets.get_mut(&id).unwrap();
         if socket.closed.is_some() {
             return;
@@ -209,12 +315,17 @@ impl Model {
             return;
         }
 
-        socket.queue.push_back(text);
+        socket.queue.push_back(frame);
         socket.queued += 1;
     }
 
     pub(crate) fn pong(&mut self, id: usize) {
-        self.push(id, r#"{"op":"pong"}"#.into());
+        let pong = Waiting {
+            text: r#"{"op":"pong"}"#.into(),
+            bytes: LiveFrame::Pong.size(),
+            number: None,
+        };
+        self.push(id, pong);
     }
 
     pub(crate) fn request(&mut self, id: usize, request: Request) {
@@ -222,6 +333,7 @@ impl Model {
         if socket.is_open() {
             socket.requests.push_back(request);
         }
+        self.make_room();
     }
 
     // Whether a socket has anything to carry out, its own end among it.
@@ -237,11 +349,15 @@ impl Model {
             let socket = self.sockets.get_mut(&id).unwrap();
             match socket.sub.take() {
                 None if !socket.is_open() => return false,
-                None => match socket.requests.pop_front() {
-                    None => return true,
-                    Some(Request::Sub(scopes)) => socket.sub = Some(Sub::Waiting(scopes)),
-                    Some(Request::Unsub(scopes)) => self.unsubscribe(id, &scopes),
-                },
+                None => {
+                    let next = socket.requests.pop_front();
+                    socket.under_way = next.as_ref().map_or(0, Request::bytes);
+                    match next {
+                        None => return true,
+                        Some(Request::Sub(scopes)) => socket.sub = Some(Sub::Waiting(scopes)),
+                        Some(Request::Unsub(scopes)) => self.unsubscribe(id, &scopes),
+                    }
+                }
                 Some(Sub::Waiting(scopes))
                     if !socket.queue.is_empty()
                         && socket.queue.len() + scopes.len() > max_queue =>
@@ -335,7 +451,7 @@ impl Model {
             };
             if let Standing::Asking(Some(missed)) = std::mem::replace(standing, Standing::Following)
             {
-                self.push(id, missed);
+                self.queue(id, missed);
             }
         }
     }
@@ -382,8 +498,7 @@ impl Model {
     // A follower hears what it could read then by the newest tree, an owner a last time; one mid-`sub` keeps it.
     fn change(&mut self, scope: &str, seq: u64, committed: Option<&Tree>, number: u64) {
         let tree = tree_key(scope).map(|key| self.known.get(&key).cloned());
-        let ids: Vec<usize> = self.sockets.keys().copied().collect();
-        for id in ids {
+        for id in self.by_place() {
             let socket = self.sockets.get_mut(&id).unwrap();
             if !committed.is_none_or(|tree| tree.reads(socket.account)) {
                 continue;
@@ -398,19 +513,19 @@ impl Model {
                         tree.reads(socket.account) || socket.account == Some(tree.owner)
                     });
                     if hears {
-                        self.push(id, text);
+                        self.queue(id, text);
                     }
                 }
                 None => {}
             }
         }
+        self.make_room();
     }
 
     // A dead scope answers its followers as a pull would; a dead tree leaves its other overlays silent.
     fn die(&mut self, scope: &str) {
         let tree = self.known.get(&tree_key(scope).unwrap()).cloned().unwrap();
-        let ids: Vec<usize> = self.sockets.keys().copied().collect();
-        for id in ids {
+        for id in self.by_place() {
             let socket = self.sockets.get_mut(&id).unwrap();
             if socket.scopes.get(scope) == Some(&Standing::Following) {
                 socket.scopes.remove(scope);
@@ -442,22 +557,18 @@ impl Model {
             return;
         }
 
-        let ids: Vec<usize> = self.sockets.keys().copied().collect();
-        for id in ids {
-            let socket = self.sockets.get_mut(&id).unwrap();
-            if socket.account == Some(tree.owner) {
-                continue;
-            }
-            let closed: Vec<String> = socket
-                .scopes
-                .iter()
-                .filter(|(scope, standing)| {
-                    tree_key(scope).as_deref() == Some(key) && **standing == Standing::Following
-                })
-                .map(|(scope, _)| scope.clone())
-                .collect();
-            for scope in closed {
+        let followed = self.sockets.values().flat_map(|socket| socket.scopes.keys());
+        let governed: BTreeSet<String> =
+            followed.filter(|scope| tree_key(scope).as_deref() == Some(key)).cloned().collect();
+        for scope in governed {
+            for id in self.by_place() {
                 let socket = self.sockets.get_mut(&id).unwrap();
+                if socket.account == Some(tree.owner)
+                    || socket.scopes.get(&scope) != Some(&Standing::Following)
+                {
+                    continue;
+                }
+
                 socket.scopes.remove(&scope);
                 let text = socket.ended("not-found", &socket.reference(&scope));
                 self.push(id, text);
@@ -472,7 +583,8 @@ impl Model {
         }
 
         let socket = self.sockets.get_mut(&id).unwrap();
-        (socket.queue.drain(..).collect(), socket.closed)
+        let sent = socket.queue.drain(..).map(|frame| frame.text).collect();
+        (sent, socket.closed)
     }
 
     // How many frames the socket was sent before it last began to follow the scope.

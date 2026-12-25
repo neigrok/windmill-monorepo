@@ -1,11 +1,11 @@
-use std::collections::{BTreeMap, HashMap};
-use std::mem;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use sync_core::id::{ScopeKey, ScopePlace};
 
 use crate::access::{Access, Reader};
 use crate::live::frame::LiveFrame;
+use crate::live::room::{HeldFrame, LiveRoom};
 use crate::live::socket::{Socket, SocketId};
 use crate::ports::store::ScopeHead;
 
@@ -13,7 +13,7 @@ use crate::ports::store::ScopeHead;
 pub struct Audience {
     scope: ScopeKey,
     reads: Reads,
-    followers: BTreeMap<ScopeKey, HashMap<SocketId, Follower>>,
+    followers: BTreeMap<ScopeKey, BTreeMap<SocketId, Follower>>,
 }
 
 // A product scope is its account's alone; a tree and its overlays read as its newest head says, none before a `sub`.
@@ -27,9 +27,9 @@ struct Follower {
     standing: Standing,
 }
 
-// A follower mid-`sub` hears nothing but keeps the newest change it could read; its seq then says if it missed one.
+// A follower mid-`sub` hears nothing: its socket keeps the newest change it could read, whose seq says if it missed one.
 enum Standing {
-    Asking(Option<LiveFrame>),
+    Asking,
     Following,
 }
 
@@ -69,7 +69,7 @@ impl Audience {
     pub fn ask(&mut self, scope: &ScopeKey, socket: &Arc<Socket>) {
         let follower = Follower {
             socket: Arc::clone(socket),
-            standing: Standing::Asking(None),
+            standing: Standing::Asking,
         };
         self.followers.entry(scope.clone()).or_default().insert(socket.id(), follower);
     }
@@ -97,12 +97,8 @@ impl Audience {
         let Some(follower) = followers.and_then(|followers| followers.get_mut(&socket.id())) else {
             return;
         };
-        match mem::replace(&mut follower.standing, Standing::Following) {
-            Standing::Asking(Some(missed)) => {
-                socket.push(missed);
-            }
-            Standing::Asking(None) | Standing::Following => {}
-        }
+        follower.standing = Standing::Following;
+        socket.let_in(scope);
     }
 
     // Keeps the tree's newest head: a death is final, else the later seq; one closing it ends its strangers' follows.
@@ -129,26 +125,26 @@ impl Audience {
     }
 
     // Nobody hears a change unreadable then or now, but a dying tree's owner, to whom that last one goes alone.
-    pub fn change(&mut self, head: &ScopeHead, change: &LiveFrame) {
+    pub fn change(&mut self, head: &ScopeHead, change: LiveFrame, room: &Arc<LiveRoom>) {
         self.learn(head);
         let Some(followers) = self.followers.get_mut(head.key()) else {
             return;
         };
 
         let reads = &self.reads;
+        let change = Arc::new(HeldFrame::new(change, Arc::clone(room)));
         followers.retain(|_, follower| {
             let reader = follower.socket.reader();
             if !reader.reads(head) {
                 return true;
             }
 
-            match &mut follower.standing {
-                Standing::Asking(missed) => {
-                    *missed = Some(change.clone());
-                    true
-                }
+            match follower.standing {
+                Standing::Asking => follower.socket.miss(head.key(), Arc::clone(&change)),
                 Standing::Following => match reads.access(reader) {
-                    Access::Readable(()) | Access::Gone => follower.socket.push(change.clone()),
+                    Access::Readable(()) | Access::Gone => {
+                        follower.socket.queue(Arc::clone(&change))
+                    }
                     Access::NotFound => true,
                 },
             }
@@ -167,7 +163,7 @@ impl Audience {
 
         self.followers.retain(|overlay, followers| {
             followers.retain(|_, follower| match follower.standing {
-                Standing::Asking(_) => true,
+                Standing::Asking => true,
                 Standing::Following => {
                     follower.socket.unfollow(overlay);
                     false
@@ -198,7 +194,7 @@ impl Audience {
         let reference: Arc<str> = scope.place().reference().to_string().into();
         followers.retain(|_, follower| {
             let ended = match follower.standing {
-                Standing::Asking(_) => return true,
+                Standing::Asking => return true,
                 Standing::Following => {
                     LiveFrame::ended(reads.access(follower.socket.reader()), &reference)
                 }
@@ -250,14 +246,14 @@ mod tests {
         let reference: Arc<str> = "tree/b_00000001".into();
         audience.decide(tree.key(), &reference, Some(&head(3, true)), &socket);
 
-        let changes = [(2, false), (4, true)].map(|(seq, open)| {
-            let head = head(seq, open);
-            let change = LiveFrame::change(&head, &Epoch::new("Epoch one").unwrap(), None);
-            audience.change(&head, &change);
-            change
-        });
+        let epoch = Epoch::new("Epoch one").unwrap();
+        let change = |head: &ScopeHead| LiveFrame::change(head, &epoch, None);
+        for head in [head(2, false), head(4, true)] {
+            audience.change(&head, change(&head), roster.room());
+        }
 
-        let heard = [(); 2].map(|()| socket.take(EpochMs::ZERO));
-        assert_eq!(heard, [Ok(Some(changes[1].clone())), Ok(None)]);
+        let heard = socket.take(EpochMs::ZERO).unwrap().unwrap();
+        assert_eq!(*heard.frame(), change(&head(4, true)));
+        assert!(socket.take(EpochMs::ZERO).unwrap().is_none());
     }
 }

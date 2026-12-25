@@ -77,12 +77,13 @@ sum, in MiB:
 | the page that Echoes compares with the account's newest 20 000 passages | 70 |
 | the list of echoes that is read, 5 000 at most (`EchoList::MOST_ECHOES`) and 4 older pages at a time | 23 |
 | lists that are sent and not yet taken (`EchoLists::HELD`) | 12 |
-| **the most** | **461** |
+| 128 live sockets, 330 KiB each, and 8 MiB of what waits in them | 49 |
+| **the most** | **510** |
 | `mem_limit` | 512 |
 
 `backend/test/deploy/deploy_production_test.py` holds the table to the compose file and the library's limits. What a
-connection takes was measured in [roadmap's container](../roadmap/RUNBOOK.md#memory), as the container bounds what the
-kernel holds of it alike; journal has no tools, so its internal connections are a few. One page is compared at a time,
+connection and a live socket take was measured in [roadmap's container](../roadmap/RUNBOOK.md#memory), which also says
+what it means when live sockets run out, as the container bounds what the kernel holds of them alike; journal has no tools, so its internal connections are a few. One page is compared at a time,
 whoever asks, and its passages are let go before the curator is asked, so its share is never there twice. One list is
 read at a time too, whoever asks: the next waits 10 s at most, then is told `503`, and so is an account whose lists fill
 its part of the room, 3 MiB and 4 lists.

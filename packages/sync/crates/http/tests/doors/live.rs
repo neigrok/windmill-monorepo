@@ -101,18 +101,18 @@ async fn an_upgrade_is_refused_by_an_answer_before_any_socket_opens_and_each_fau
 }
 
 #[tokio::test]
-async fn a_client_past_its_32_sockets_and_anonymous_ones_past_their_share_are_refused_while_others_open()
+async fn a_client_past_its_8_sockets_and_anonymous_ones_past_their_share_are_refused_while_others_open()
  {
-    let live = LiveLimits::new().with_sockets(40).with_client_sockets(32, 4);
+    let live = LiveLimits::new().with_sockets(40).with_client_sockets(8, 4);
     let server = Server::start_live(1, ConnectionLimits::new(), live).await;
     let john = [("Authorization", "Bearer John-Doe")];
     let jane = [("Authorization", "Bearer Jane-Doe")];
 
     let mut open = Vec::new();
-    for _ in 0..32 {
+    for _ in 0..8 {
         open.push(server.open_live("192.0.2.10", &john).await);
     }
-    let thirty_third = server.ask(&upgrade("Authorization: Bearer John-Doe\r\n")).await;
+    let ninth = server.ask(&upgrade("Authorization: Bearer John-Doe\r\n")).await;
     open.push(server.open_live("192.0.2.10", &jane).await);
 
     for network in 1..=4 {
@@ -122,13 +122,13 @@ async fn a_client_past_its_32_sockets_and_anonymous_ones_past_their_share_are_re
     open.push(server.open_live("2001:db8:5::1", &jane).await);
 
     assert_eq!(
-        [thirty_third, fifth_anonymous],
+        [ninth, fifth_anonymous],
         [
             r#"503 {"as":"John Doe","epoch":"Epoch one","error":"unavailable","retryAfterMs":1000,"serverTime":1000}"#,
             r#"503 {"as":null,"epoch":"Epoch one","error":"unavailable","retryAfterMs":1000,"serverTime":1000}"#,
         ]
     );
-    assert_eq!(server.hub.metrics().sockets(), 38);
+    assert_eq!(server.hub.metrics().sockets(), 14);
 }
 
 #[tokio::test]

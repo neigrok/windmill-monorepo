@@ -1936,6 +1936,9 @@ esac
         internal = (root / "packages/service/crates/shell/src/running.rs").read_text()
         internal_head = int(re.search(r"const INTERNAL_HEAD: ByteCount = ByteCount::new\((\d+) \* 1024\);", internal)[1])
         self.assertEqual((answer, opened, lines, internal_head), (68, 512, 100, 16))
+        sockets = int(re.search(r"LIVE_SOCKETS: usize = ([0-9_]+);", limits)[1])
+        live_room = int(re.search(r"LIVE_ROOM_BYTES: ByteCount = ByteCount::new\(([0-9_]+)\)", limits)[1]) // 1024 ** 2
+        self.assertEqual((sockets, live_room), (128, 8))
 
         # The most the kernel holds of a connection each way, in KiB. A buffer starts at the middle number, so it is no larger.
         containers = {name: re.split(r"\n  (?! )", compose.split(f"\n  {name}:\n", 1)[1], maxsplit=1)[0]
@@ -1959,8 +1962,9 @@ esac
         calls = held * 1024 // exchange
         self.assertEqual((held, exchange, calls), (128, 160, 819))
 
-        # At rest, and 170 KiB for a public connection and 120 for an internal one, as measured with those bounds (roadmap's
-        # RUNBOOK.md, "Memory"). Journal has no tools, and holds the page that Echoes compares, 70, and the list that is read, 23.
+        # At rest, and 170 KiB for a public connection, 120 for an internal one and 330 for a live socket, as measured with
+        # those bounds (roadmap's RUNBOOK.md, "Memory"). Journal has no tools, and holds the page that Echoes compares, 70, and
+        # the list that is read, 23.
         settings = {}
         for product, at_rest, beside, agents in (("roadmap", 7, 0, calls), ("gym", 25, rooms["gym"], calls),
                                                  ("journal", 7, 70 + 23 + rooms["journal"], 0)):
@@ -1968,10 +1972,11 @@ esac
             workers = int(re.search(product.upper() + r'_ENGINE_CONNECTIONS: "(\d+)"', container)[1])
             doors = int(re.search(product.upper() + r'_DOORS_HELD_MIB: "(\d+)"', container)[1])
             limit = int(re.search(r"mem_limit: (\d+)m", container)[1])
-            most = at_rest + doors + beside + workers * answer + round((opened * 170 + agents * 120) / 1024)
+            connected = round((opened * 170 + agents * 120 + sockets * 330) / 1024)
+            most = at_rest + doors + beside + workers * answer + connected + live_room
             self.assertLess(most, limit, product)
             settings[product] = (workers, doors, most, limit)
-        self.assertEqual(settings, {"roadmap": (4, 256, 716, 768), "gym": (2, 96, 454, 512), "journal": (2, 128, 461, 512)})
+        self.assertEqual(settings, {"roadmap": (4, 256, 765, 768), "gym": (2, 96, 503, 512), "journal": (2, 128, 510, 512)})
 
         # The agents' gateway holds what its exchanges take, and has lower bounds on a head and on what the kernel holds of a
         # connection, so less for one (its ARCHITECTURE.md, "Bounds").
