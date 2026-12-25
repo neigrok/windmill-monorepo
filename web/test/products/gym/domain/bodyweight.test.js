@@ -31,12 +31,12 @@ const fields = (phone) => phone.drawn(WeighIn).map((value) => ({ id: value.id.re
 test('a weigh-in storage failure keeps its draft, writes nothing durable and can be retried', async (t) => {
   const a = await open(t);
   const editing = draft(a, 82.456);
-  const before = (await a.engine.store.read()).device.toJSON();
+  const before = (await a.env.device()).toJSON();
   a.failNextCommit();
   const failed = await a.runner.save(editing, GymRefusals);
   assert.equal(failed.result.kind, 'failed');
   assert.equal(failed.draft, editing);
-  assert.deepEqual((await a.engine.store.read()).device.toJSON(), before);
+  assert.deepEqual((await a.env.device()).toJSON(), before);
   assert.deepEqual(a.drawn(WeighIn), []);
   assert.deepEqual(a.env.failures, ['storage']);
   const saved = await a.runner.save(failed.draft, GymRefusals);
@@ -54,7 +54,7 @@ test('a local violation retains the draft and emits no engine intent or storage 
   const result = await a.runner.save(editing, GymRefusals);
   assert.deepEqual(result.result.kind === 'refused' && refusalForm(result.result.refusal), { invalid: { rule: 'weighin.day', path: 'id', reason: 'custom', custom: 'future' } });
   assert.equal(result.draft, editing);
-  assert.deepEqual(a.engine.device.activeReplica.entries(), []);
+  assert.deepEqual((await a.env.device()).activeReplica.entries(), []);
   assert.deepEqual(a.env.failures, []);
 });
 
@@ -121,8 +121,8 @@ for (const reverse of [false, true]) test(`competing whole-day saves converge as
   await b.runner.save(draft(b, 82), GymRefusals);
   const first = reverse ? b : a;
   const second = reverse ? a : b;
-  assert.equal(await first.senderStep(), true);
-  assert.equal(await second.senderStep(), true);
+  assert.equal(await first.send(), true);
+  assert.equal(await second.send(), true);
   await a.sync();
   const expected = [{ id: '2027-01-15', kg: 82, recordedAt: DEFAULT_NOW + 1_000 }];
   assert.deepEqual(fields(a), expected);
@@ -176,9 +176,10 @@ test('a server refusal restores the saved record and retains the refused values 
   await a.sync();
   const check = product.check.bind(product);
   let refuse = true;
-  product.check = (...args) => {
-    if (refuse) { refuse = false; throw new Refusal('bad-instant'); }
-    return check(...args);
+  // The server admits changes of its own before a pull, and checks those too.
+  product.check = (context, changes) => {
+    if (refuse && changes.length) { refuse = false; throw new Refusal('bad-instant'); }
+    return check(context, changes);
   };
   await a.advance(1_000);
   await a.runner.save(draft(a, 82), GymRefusals);

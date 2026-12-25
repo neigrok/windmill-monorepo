@@ -32,7 +32,7 @@ async function openRoom(a, treeId) {
 }
 
 // Each act the engine still journals for an Undo the room's stacks may ask.
-const journaled = (a) => a.engine.device.activeReplica.journal.filter((act) => act.retained).length;
+const journaled = async (a) => (await a.env.device()).activeReplica.journal.filter((act) => act.retained).length;
 
 async function sailing() {
   const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
@@ -49,7 +49,7 @@ test('the owner’s marks, a roadmap’s name, its guide and its visibility land
   const { a, tree, subtree, steps } = await sailing();
   try {
     const { reading, session, said } = await openRoom(a, tree);
-    const before = journaled(a);
+    const before = await journaled(a);
     session.markProgress([steps.wind, steps.dock], 'complete');
     assert.equal(session.renameTree('  Learn to sail fast '), true);
     assert.equal(session.setGuide('Go slowly'), true);
@@ -69,7 +69,7 @@ test('the owner’s marks, a roadmap’s name, its guide and its visibility land
     await until(() => reading.roadmap().seed.nodes.find((step) => step.id === steps.solo).label === 'Sail alone', 1000);
     assert.equal(await session.renameRoadmap(tree, 'Learn to sail'), true);
     await until(() => shown().title === 'Learn to sail', 1000);
-    assert.deepEqual({ journaled: journaled(a) - before, said }, { journaled: 0, said: [] });
+    assert.deepEqual({ journaled: await journaled(a) - before, said }, { journaled: 0, said: [] });
     inside.reading.close();
     reading.close();
   } finally {
@@ -81,7 +81,7 @@ test('a step’s workspace is written through its door: subtasks and links by th
   const { a, tree, steps } = await sailing();
   try {
     const { reading, session } = await openRoom(a, tree);
-    const before = journaled(a);
+    const before = await journaled(a);
     const door = session.workspace;
     const workspace = () => reading.roadmap().workspace[steps.wind] ?? { subtasks: [], note: '', links: [] };
     door.addSubtask(steps.wind, '  Check the forecast ');
@@ -106,7 +106,7 @@ test('a step’s workspace is written through its door: subtasks and links by th
     door.deleteSubtask(steps.wind, forecast.id);
     door.deleteLink(steps.wind, workspace().links[0].id);
     await until(() => workspace().subtasks.length === 0 && workspace().links.length === 1, 1000);
-    assert.equal(journaled(a) - before, 0);
+    assert.equal(await journaled(a) - before, 0);
     reading.close();
   } finally {
     a.close();
@@ -188,7 +188,7 @@ test('a gesture is the domain’s acts under one receipt: a step made under the 
 test('the keyboard walks a stack of gestures: a held delete cancelled in place, an edit undone and redone, and a new gesture drops what Redo held', async () => {
   const { a, steps, reading, session, told, shown } = await gestures();
   try {
-    const before = journaled(a);
+    const before = await journaled(a);
     await session.dispatch({ kind: 'EditNode', id: steps.solo, label: 'Sail alone', addPrerequisites: [steps.dock] }).act;
     await session.dispatch({ kind: 'BulkDelete', nodeIds: [steps.dock], edges: [] }).act;
     assert.deepEqual(shown(), { 'Read the wind': [], 'Sail alone': ['Read the wind'] });
@@ -214,7 +214,7 @@ test('the keyboard walks a stack of gestures: a held delete cancelled in place, 
       told: { said: [], statuses: 4, events: ['undo', 'undo', 'redo', 'undo'].map((action) => ['roadmap_undo', { action, outcome: 'applied' }]) },
     });
     session.close();
-    await until(() => journaled(a) === before, 1000);
+    await until(async () => await journaled(a) === before, 1000);
   } finally {
     reading.close();
     a.close();
@@ -241,7 +241,7 @@ test('INV-1: the room’s edit of a step another device deleted, which the devic
       for (let turn = 0; turn < 20 && !seen(); turn++) await a.sync();
       return seen();
     };
-    const asked = () => until(() => a.engine.device.activeReplica.entries().some((/** @type {any} */ entry) => entry.state === 'ready'), 1000);
+    const asked = () => until(async () => (await a.env.device()).activeReplica.entries().some((/** @type {any} */ entry) => entry.state === 'ready'), 1000);
     session.undo();
     await asked();
     const undone = await synced(() => dock(a).length === 0 && dock(b).length === 0);
@@ -477,7 +477,7 @@ test('a roadmap’s deletion is held nine seconds: hidden from the person’s li
     const lists = [];
     await page.followRoadmaps({ signal: new AbortController().signal, onList: (list) => lists.push(list.map((row) => row.title)), onUnread: () => assert.fail('the copy stood') });
     const held = await page.writes.deleteRoadmap(tree);
-    assert.deepEqual({ treeId: held.treeId, holding: held.remainingAt(a.world.now), listed: page.list().map((row) => row.title) },
+    assert.deepEqual({ treeId: held.treeId, holding: held.remainingAt(a.now), listed: page.list().map((row) => row.title) },
       { treeId: tree, holding: CONSTANTS.HOLD_MS, listed: ['Learn to knot'] });
     assert.equal(await page.writes.undeleteRoadmap(held), true);
     await until(() => page.list().length === 2, 1000);
@@ -509,13 +509,13 @@ test('a room whose roadmap stops standing while it is open keeps its last pictur
 test('a gesture the domain refuses is decided before anything is written; one it takes says it landed, with its acts’ results', async () => {
   const { a, steps, reading, session, told, reports, shown } = await gestures();
   try {
-    const before = journaled(a);
+    const before = await journaled(a);
     assert.equal(session.dispatch({ kind: 'CreateNode', id: 'f0c1e9d0-1111-4c5e-8000-000000000002', label: 'x'.repeat(201), prerequisites: [] }), null);
     assert.equal(session.markProgress([steps.solo], 'complete'), false);
     const pasted = session.dispatch({ kind: 'ImportSubgraph', nodes: [{ id: 'knots', label: 'Knots' }], edges: [{ from: steps.dock, to: 'knots' }], kinds: [] });
     const [imported] = await pasted.landed;
     assert.deepEqual({ shown: shown(), minted: /^[0-9a-z]{16}$/.test(imported.knots), present: reading.roadmap().seed.nodes.some((step) => step.id === imported.knots),
-      told, reports, journaled: journaled(a) - before }, {
+      told, reports, journaled: await journaled(a) - before }, {
       shown: { 'Read the wind': [], 'Leave the dock': ['Read the wind'], 'Sail solo': [], Knots: ['Leave the dock'] },
       minted: true, present: true,
       told: { said: [], events: [['roadmap_write_refused', { write: 'CreateNode', refusal: 'invalid' }], ['roadmap_write_refused', { write: 'mark', refusal: 'invalid' }]], statuses: 0 },

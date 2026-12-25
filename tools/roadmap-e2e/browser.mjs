@@ -29,7 +29,7 @@ const browser = await RoadmapBrowser.open({ service: process.env.WM_STACK_ROADMA
 // An act run as the browser runs it and its tab then closed: a held delete goes as the closing tab lets it go, at once.
 const run = async (act) => {
   const outcome = await browser.runner.runAct(act);
-  if (outcome.kind === 'committed') await browser.engine.leave();
+  if (outcome.kind === 'committed') await browser.leaves();
   return outcome;
 };
 

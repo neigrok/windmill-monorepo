@@ -7,7 +7,7 @@ import { gym as engineRegistry } from '../../platform/sync/registries.js';
 import { Session } from '../../../src/products/gym/domain/training.js';
 import { TrainingHistory } from '../../../src/products/gym/domain/trainingHistory.js';
 import { useTrainingLog } from '../../../src/products/gym/useTrainingLog.js';
-import { heldReplicas } from '../../platform/sync/fakes.js';
+import { heldReplicas } from '../../platform/sync/face.js';
 import { browserWith, provideReplicas, renderHook } from './harness.mjs';
 
 const stamp = '1000:0:r_aaaaaaaaaaaa';
@@ -19,7 +19,7 @@ function log(t, rows = []) {
   const engine = { registry: engineRegistry, physNow: () => Date.now(),
     readMetadata: () => ({ firstPullComplete: records.firstPullComplete, binding: '["bound","A"]' }), activeBinding: () => '["bound","A"]',
     observe: () => observation, getSnapshot: () => ({ state: 'bound', account: 'A', binding: '["bound","A"]' }), observeEngine: () => () => {} };
-  provideReplicas(t, heldReplicas(engine, { signedIn: true, account: 'A' }));
+  provideReplicas(t, heldReplicas('gym', engine, { signedIn: true, account: 'A' }));
   const view = renderHook(t, () => useTrainingLog());
   return { view, update: (change) => { records = { ...records, ...change }; view.redraw(); }, engine };
 }

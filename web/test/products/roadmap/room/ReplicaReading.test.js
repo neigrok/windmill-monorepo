@@ -1,21 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { CONSTANTS } from '../../../../../packages/api-contract/sync/reference/core/constants.js';
-import { steadyTiming } from '../../../../../packages/api-contract/sync/reference/core/clock.js';
-import { onPullResponse, pullRequest } from '../../../../../packages/api-contract/sync/reference/client/puller.js';
 import { RoadmapProduct } from '../../../../../packages/api-contract/sync/reference/roadmap/product.js';
-import { hello, pull } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
-import { push } from '../../../../../packages/api-contract/sync/reference/server/push.js';
-import { ServerState } from '../../../../../packages/api-contract/sync/reference/server/state.js';
 import { Harness } from '../../../platform/domain-kit/harness.js';
-import { FakeChannels, FakeLocks, FakeTimers, until } from '../../../platform/sync/fakes.js';
-import { roadmap as engineRegistry } from '../../../platform/sync/registries.js';
-import { signIn } from '../../../platform/sync/signIn.js';
+import { FakeTimers, until } from '../../../platform/sync/fakes.js';
 import { roadmapRegistry } from '../domain/vectors.js';
-import { ActionRunner, EngineReplica } from '../../../../src/platform/domain-kit/runner.js';
-import { FixedZone } from '../../../../src/platform/domain-kit/time.js';
-import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
 import { CreateRoadmap, CreateSubtree, DeleteRoadmap, SetVisibility, WriteRoadmap } from '../../../../src/products/roadmap/domain/roadmaps.js';
 import { ChangeStep, CreateStep, DeleteStep } from '../../../../src/products/roadmap/domain/steps.js';
 import { Complete, SetPointer } from '../../../../src/products/roadmap/domain/progress.js';
@@ -24,7 +13,6 @@ import { RoadmapScopes } from '../../../../src/products/roadmap/domain/roadmapRu
 import { FIRST_COPY_MS, ReplicaReading } from '../../../../src/products/roadmap/room/ReplicaReading.js';
 import { Opening } from '../../../../src/products/roadmap/model/Opening.js';
 import { stagedMarks } from '../../../../src/products/roadmap/demo/demoStage.js';
-import { ROADMAP_RAILS } from '../../../../src/products/roadmap/rails.js';
 
 const committed = (outcome) => {
   assert.equal(outcome.kind, 'committed', JSON.stringify(outcome));
@@ -98,11 +86,10 @@ test('the room follows each change the replica draws: a step deleted elsewhere i
     await until(() => followed.length >= 2);
     assert.deepEqual(followed.at(-2), ['tree', [[steps.solo, [steps.wind]], [steps.wind, []]]]);
 
-    a.world.now += 60_000;
-    a.env.timers.time = a.world.now;
+    await a.advance(60_000);
     committed(await a.runner.runAct(Complete(tree, steps.wind)));
     await until(() => followed.at(-1)[1].length === 1);
-    assert.deepEqual(followed.at(-1), ['marks', [steps.wind], { [steps.wind]: a.world.now }]);
+    assert.deepEqual(followed.at(-1), ['marks', [steps.wind], { [steps.wind]: a.now }]);
     assert.deepEqual(reading.statusSnapshot(), { phase: 'live', online: true, structurePending: 0, progressPending: 1, structureInFlight: 0,
       progressInFlight: 0, receiptVersion: 0 });
     reading.close();
@@ -135,7 +122,7 @@ test('the device tells its own changes once: a new step that follows past a step
     committed(await b.runner.runAct(new DeleteStep(tree, steps.wind)));
     committed(await b.runner.runAct(new DeleteStep(tree, steps.dock)));
     await a.advance(CONSTANTS.HOLD_MS);
-    await b.senderStep();
+    await b.send();
     const reef = committed(await a.runner.runAct(new CreateStep(tree, { label: 'Reef the sail' }, [steps.wind])));
     await a.sync();
     committed(await a.runner.runAct(new ChangeStep(tree, steps.dock, { description: 'Cast off the lines' })));
@@ -304,29 +291,28 @@ test('the room subscribes the roadmap it opens and drops it on leaving; with no 
   const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
   try {
     await a.sync();
-    a.engine.setOnline(false);
+    a.env.connect(false);
     const snapshot = { engine: a.engine, ready: true, online: false, error: false };
     const told = [];
     const track = (name, props) => told.push([name, props]);
     const offline = new ReplicaReading({ treeId: 't_00000000000000aa', timers: a.env.timers, track,
       session: { getSnapshot: () => snapshot, subscribe: () => () => {} }, repository: { loadActivity: async () => [] } });
     assert.equal(await offline.read({ signal: new AbortController().signal }), null);
-    assert.equal(a.engine.openScopes.has('tree/t_00000000000000aa'), true);
+    a.env.connect(true);
+    assert.equal((await a.hear()).includes('tree/t_00000000000000aa'), true);
     offline.close();
-    await until(() => !a.engine.openScopes.has('tree/t_00000000000000aa'));
+    assert.deepEqual(await a.hear(), [RoadmapScopes.account]);
 
-    a.engine.setOnline(true);
+    a.env.transport.on('pull', () => null);
     snapshot.online = true;
     const waiting = new ReplicaReading({ treeId: 't_00000000000000ab', timers: a.env.timers, track,
       session: { getSnapshot: () => snapshot, subscribe: () => () => {} }, repository: { loadActivity: async () => [] } });
     let answered = 'pending';
     waiting.read({ signal: new AbortController().signal }).then((read) => { answered = read; });
-    await until(() => a.engine.openScopes.has('tree/t_00000000000000ab'));
-    a.env.timers.advance(FIRST_COPY_MS - 1);
-    await until(() => true);
+    await a.pass();
+    await a.pass(FIRST_COPY_MS - 1);
     assert.equal(answered, 'pending');
-    a.env.timers.advance(1);
-    await until(() => answered !== 'pending');
+    await a.pass(1);
     assert.equal(answered, null);
     waiting.close();
     assert.deepEqual(told, [['roadmap_load', { outcome: 'unanswered' }], ['roadmap_load', { outcome: 'unanswered' }]]);
@@ -335,11 +321,12 @@ test('the room subscribes the roadmap it opens and drops it on leaving; with no 
   }
 });
 
-// A second device of the owner's, which holds nothing of the roadmap `a` planted, reading it as the room does, and the
-// server answering its pulls a row a page, as it pages a large roadmap, for the scopes `scopes` names alone, each answer
-// `waited` ms after the one before.
-async function freshDevice(a, tree) {
+// A second device of the owner's, which holds nothing of the roadmap `a` planted, reading it as the room does. The server
+// sends it a row of each scope in an answer, as it pages a large roadmap, and `answers` answers each pull of its.
+async function freshDevice(a, tree, answers) {
   const b = await a.device();
+  Object.assign(b.env.transport, { limits: { ...CONSTANTS, PULL_PAGE_BYTES: 1 } });
+  b.env.transport.on('pull', (serve) => answers(b, serve));
   const snapshot = { engine: b.engine, ready: true, online: true, error: false };
   const told = [];
   const reading = new ReplicaReading({ treeId: tree, timers: b.env.timers, track: (name, props) => told.push([name, props]),
@@ -347,28 +334,18 @@ async function freshDevice(a, tree) {
     repository: { loadProgress: async () => assert.fail('an owner reads their own marks'), loadActivity: async () => [] } });
   const opened = { answer: 'pending' };
   reading.read({ signal: new AbortController().signal }).then((read) => { opened.answer = read; });
-  await until(() => b.engine.openScopes.has(RoadmapScopes.tree(tree)));
-  const page = async (scopes, waited = 0) => {
-    b.env.timers.advance(waited);
-    const asked = pullRequest(b.engine.device.activeReplica, engineRegistry, b.engine.scopes());
-    const request = { ...asked, scopes: asked.scopes.filter(({ scope }) => scopes.includes(scope)) };
-    const out = pull({ state: a.server, registry: engineRegistry, product: new RoadmapProduct(), account: 'A', request, serverNow: a.world.now,
-      limits: { ...CONSTANTS, PULL_PAGE_BYTES: 1 } });
-    await b.engine.write(null, (device, context) => onPullResponse(device.activeReplica, context, request, out.response, steadyTiming(a.world.now, a.world.now)),
-      b.engine.scopes());
-    await until(() => true);
-    return out.response.body.pages.some((each) => each.more);
-  };
-  return { b, snapshot, told, reading, opened, page };
+  return { b, snapshot, told, reading, opened };
 }
 
-// The owner's roadmap of six steps, three of them marked complete, as the server holds it.
+// The owner's roadmap of six steps as the server holds it, three of them marked complete, and more rows in their overlay than
+// in the roadmap, so the overlay's last comes after the roadmap's.
 async function plantedRoadmap(a) {
   const { tree } = committed(await a.runner.runAct(new CreateRoadmap('Learn to sail')));
   const labels = ['Read the wind', 'Leave the dock', 'Tie a bowline', 'Come about', 'Reef the main', 'Sail solo'];
   const steps = [];
   for (const label of labels) steps.push(committed(await a.runner.runAct(new CreateStep(tree, { label }, []))));
   for (const step of steps.slice(0, 3)) committed(await a.runner.runAct(Complete(tree, step)));
+  for (let index = 0; index < 12; index += 1) committed(await a.runner.runAct(AddSubtask(tree, steps[3], `Small task ${index}`)));
   for (const scope of [RoadmapScopes.tree(tree), RoadmapScopes.overlay(tree)]) a.observe(scope);
   await a.sync();
   return { tree, labels, done: steps.slice(0, 3) };
@@ -378,38 +355,35 @@ test('a device that holds none of a roadmap opens it once it holds the server’
   const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
   try {
     const { tree, labels, done } = await plantedRoadmap(a);
-    const { b, snapshot, told, reading, opened, page } = await freshDevice(a, tree);
+    const isWhole = (phone, scope) => phone.published(scope).firstPullComplete;
     const seen = [];
-    for (let more = true; more;) {
-      more = await page([RoadmapScopes.account, RoadmapScopes.tree(tree)]);
-      seen.push(opened.answer === 'pending' ? 'pending' : opened.answer?.seed.nodes.length ?? null);
-    }
-    assert.deepEqual({ seen: [...new Set(seen)], told }, { seen: ['pending'], told: [] }, 'no page of the tree scope opens the room, nor its last while the owner’s marks are unread');
-    while (await page([RoadmapScopes.overlay(tree)]));
-    await until(() => opened.answer !== 'pending');
+    const { b, snapshot, told, reading, opened } = await freshDevice(a, tree, (phone, serve) => {
+      seen.push({ tree: isWhole(phone, RoadmapScopes.tree(tree)), overlay: isWhole(phone, RoadmapScopes.overlay(tree)), room: opened.answer === 'pending' ? 'pending' : 'open' });
+      return serve();
+    });
+    await b.pass();
+    assert.deepEqual({ rooms: [...new Set(seen.map(({ room }) => room))], treeFirst: seen.some((each) => each.tree && !each.overlay) }, { rooms: ['pending'], treeFirst: true },
+      'no page of the tree scope opens the room, nor its last while the owner’s marks are unread');
     assert.deepEqual({ steps: opened.answer.seed.nodes.map((step) => step.label).sort(), done: [...opened.answer.overlay.completed].sort(), told },
       { steps: [...labels].sort(), done: [...done].sort(), told: [] }, 'the room opens on every step and every mark');
     reading.close();
 
-    const { tree: own } = committed(await b.runner.runAct(new CreateRoadmap('Learn to row', { steps: [{ key: 'grip', label: 'Grip the oars' }], links: [] })));
+    const { tree: own, steps: { grip } } = committed(await b.runner.runAct(new CreateRoadmap('Learn to row', { steps: [{ key: 'grip', label: 'Grip the oars' }], links: [] })));
     const made = new ReplicaReading({ treeId: own, timers: b.env.timers, session: { getSnapshot: () => snapshot, subscribe: () => () => {} },
       repository: { loadActivity: async () => [] } });
     assert.deepEqual((await made.read({ signal: new AbortController().signal })).seed.nodes.map((step) => step.label), ['Grip the oars'],
       'a roadmap the device made, of which the server has sent nothing, opens from the device at once');
     made.close();
 
-    while (await b.senderStep());
-    while (await page([RoadmapScopes.account, RoadmapScopes.tree(own)]));
-    const booted = (scope) => {
-      const hold = b.engine.observe(scope);
-      const { firstPullComplete } = hold.getSnapshot();
-      hold.release();
-      return firstPullComplete;
-    };
+    for (let index = 0; index < 12; index += 1) committed(await b.runner.runAct(AddSubtask(own, grip, `Small task ${index}`)));
+    b.env.transport.on('pull', () => ({ response: { status: 503, body: { retryAfterMs: 0 } }, timing: {} }));
+    await b.send();
+    b.env.transport.on('pull', (serve) => (isWhole(b, RoadmapScopes.tree(own)) ? null : serve()));
+    await b.hear();
     const between = new ReplicaReading({ treeId: own, timers: b.env.timers, session: { getSnapshot: () => snapshot, subscribe: () => () => {} },
       repository: { loadActivity: async () => [] } });
     const steps = (await between.read({ signal: new AbortController().signal })).seed.nodes.map((step) => step.label);
-    assert.deepEqual({ tree: booted(RoadmapScopes.tree(own)), overlay: booted(RoadmapScopes.overlay(own)), state: between.roadmap().state, steps },
+    assert.deepEqual({ tree: isWhole(b, RoadmapScopes.tree(own)), overlay: isWhole(b, RoadmapScopes.overlay(own)), state: between.roadmap().state, steps },
       { tree: true, overlay: false, state: 'open', steps: ['Grip the oars'] },
       'it stays read while the server’s rows of its tree land before its overlay’s: the device notes it made it');
     between.close();
@@ -422,9 +396,11 @@ test('a room waits on a pull that keeps answering past the bound, and opens on t
   const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
   try {
     const { tree, labels } = await plantedRoadmap(a);
-    const { told, reading, opened, page } = await freshDevice(a, tree);
-    while (await page([RoadmapScopes.account, RoadmapScopes.tree(tree), RoadmapScopes.overlay(tree)], FIRST_COPY_MS - 1));
-    await until(() => opened.answer !== 'pending');
+    const { b, told, reading, opened } = await freshDevice(a, tree, (phone, serve) => {
+      phone.env.timers.advance(FIRST_COPY_MS - 1);
+      return serve();
+    });
+    await b.pass();
     assert.deepEqual({ steps: opened.answer?.seed.nodes.map((step) => step.label).sort(), told }, { steps: [...labels].sort(), told: [] });
     reading.close();
   } finally {
@@ -488,7 +464,7 @@ test('a reader’s roadmap the device holds whole opens from its copy with no co
     const { tree } = committed(await a.runner.runAct(new CreateRoadmap('Learn to sail', { steps: [{ key: 'wind', label: 'Read the wind' }], links: [] })));
     for (const scope of [RoadmapScopes.tree(tree), RoadmapScopes.overlay(tree)]) a.observe(scope);
     await a.sync();
-    a.engine.setOnline(false);
+    a.env.connect(false);
     // The engine as a reader's browser holds it: someone else's roadmap, pulled whole on an earlier visit, in no list of theirs.
     let taken = null;
     const nothing = { drawn: [], stored: [], pending: [], outbox: { held: 0, ready: 0, sent: 0, acked: 0 }, loaded: true, firstPullComplete: true };
@@ -536,7 +512,7 @@ test('a room that leaves while the engine takes its roadmap’s subscription lea
       reading.close();
       assert.equal(await read, null);
       await until(() => true);
-      followed[turns] = a.engine.openScopes.has(RoadmapScopes.tree(tree));
+      followed[turns] = (await a.hear()).includes(RoadmapScopes.tree(tree));
     }
     assert.deepEqual(followed, { 0: false, 1: false, 2: false, 3: false, 4: false, 6: false, 10: false });
   } finally {
@@ -549,43 +525,35 @@ test('a reader who leaves a subtree while the roadmap above it is being subscrib
   try {
     const { tree, steps } = committed(await a.runner.runAct(new CreateRoadmap('My year', { steps: [{ key: 'sail', label: 'Learn to sail' }], links: [] })));
     const { subtree } = committed(await a.runner.runAct(new CreateSubtree(tree, steps.sail)));
-    for (const id of [tree, subtree]) for (const scope of [RoadmapScopes.tree(id), RoadmapScopes.overlay(id)]) a.observe(scope);
+    committed(await a.runner.runAct(new SetVisibility(tree, 'public')));
     await a.sync();
-    // A stranger's browser: no roadmap of theirs in the list, so the subtree is read with the roadmap above it, which it
-    // holds nothing of until the engine answers its subscription, once `above` lets it; the engine holds the roadmap
-    // open from the moment it is asked.
+    // A stranger's browser reads the subtree with the roadmap above it, whose subscription the engine takes as it is asked,
+    // and answers once `above` lets it.
+    const b = await a.device('B');
     let above = null;
-    let taken = false;
-    const nothing = { drawn: [], stored: [], pending: [], outbox: { held: 0, ready: 0, sent: 0, acked: 0 }, loaded: true, firstPullComplete: true };
-    const seen = (scope, shown) => {
-      const hold = a.engine.observe(scope);
-      return { subscribe: (listener) => hold.subscribe(listener), getSnapshot: () => (shown() ? hold.getSnapshot() : nothing), release: () => hold.release() };
-    };
-    const engine = Object.create(a.engine, {
-      observe: { value: (scope) => {
-        if (scope === RoadmapScopes.account) return seen(scope, () => false);
-        if (scope === RoadmapScopes.tree(tree)) return seen(scope, () => taken);
-        return a.engine.observe(scope);
-      } },
+    const engine = Object.create(b.engine, {
       subscribe: { value: (scope) => {
-        if (scope !== RoadmapScopes.tree(tree)) return a.engine.subscribe(scope);
-        const answer = a.engine.subscribe(scope);
-        return new Promise((resolve) => { above = () => answer.then((said) => { taken = true; resolve(said); }); });
+        const answer = b.engine.subscribe(scope);
+        if (scope !== RoadmapScopes.tree(tree)) return answer;
+        return new Promise((resolve) => { above = () => answer.then(resolve); });
       } },
     });
     const snapshot = { engine, ready: true, online: true, error: false };
-    const reading = new ReplicaReading({ treeId: subtree, timers: a.env.timers, session: { getSnapshot: () => snapshot, subscribe: () => () => {} },
+    const reading = new ReplicaReading({ treeId: subtree, timers: b.env.timers, session: { getSnapshot: () => snapshot, subscribe: () => () => {} },
       repository: { loadProgress: async () => assert.fail('the subtree is never shown'), loadActivity: async () => [] } });
     const leaving = new AbortController();
     const read = reading.read({ signal: leaving.signal });
+    await b.pass();
     await until(() => above !== null);
+    const followed = await b.hear();
     leaving.abort();
     reading.close();
     assert.equal(await read, null);
     await above();
-    await until(() => true);
-    assert.deepEqual({ above: a.engine.openScopes.has(RoadmapScopes.tree(tree)), subtree: a.engine.openScopes.has(RoadmapScopes.tree(subtree)) },
-      { above: false, subtree: false });
+    const left = await b.hear();
+    const both = [RoadmapScopes.tree(tree), RoadmapScopes.tree(subtree)];
+    assert.deepEqual({ followed: both.filter((scope) => followed.includes(scope)), left: both.filter((scope) => left.includes(scope)) },
+      { followed: both, left: [] });
   } finally {
     a.close();
   }
@@ -593,60 +561,34 @@ test('a reader who leaves a subtree while the roadmap above it is being subscrib
 
 // Two readings of one address at once, as the tree picker reads one while the room holds it: each holds the roadmap's
 // subscription, so the one that leaves first takes only its own.
-test('two readings of a roadmap someone else owns hold it each: the first to leave leaves the other following it, and the last lets it go', async (t) => {
-  let state = ServerState.empty({ epoch: 'ep-readers', accounts: { A: { name: 'A' }, B: { name: 'B' } } });
-  const product = new RoadmapProduct();
-  const tab = async (account) => {
-    const transport = {
-      request: async (endpoint, request) => {
-        const timing = { send: engine.reading(), recv: engine.reading() };
-        if (endpoint === 'hello') return { response: hello({ state, registry: engineRegistry, account, serverTime: Date.now() }), timing };
-        const out = (endpoint === 'push' ? push : pull)({ state, registry: engineRegistry, product, account, request, serverNow: Date.now() });
-        state = out.state;
-        return { response: out.response, timing };
-      },
-      openLive: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
-    };
-    const locks = new FakeLocks();
-    const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, storeName: ROADMAP_RAILS.storeName, registry: engineRegistry, transport, timers: globalThis,
-      now: Date.now, monotonic: () => Math.floor(performance.now()), navigator: { onLine: true, locks, storage: { persist: async () => true } },
-      document: null, window: null, leadership: { locks, channel: new FakeChannels().open }, telemetry: { event() {}, failure() {} } });
-    t.after(() => engine.close());
-    assert.equal((await signIn(engine, account)).complete, true);
-    await engine.start();
-    return engine;
-  };
-  // Whether `seen` came within five seconds, each engine pulling and sending as it waits.
-  const settled = async (engines, seen) => {
-    for (let turn = 0; turn < 250 && !seen(); turn += 1) {
-      for (const engine of engines) {
-        engine.kick();
-        engine.kickPull();
-      }
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    return seen();
-  };
-  const owner = await tab('A');
-  const runner = new ActionRunner(new EngineReplica(owner), roadmapRegistry, new FixedZone(0));
-  const { tree } = committed(await runner.runAct(new CreateRoadmap('Learn to sail', { steps: [{ key: 'wind', label: 'Read the wind' }], links: [] })));
-  committed(await runner.runAct(new SetVisibility(tree, 'public')));
-  assert.ok(await settled([owner], () => owner.device.activeReplica.outbox.every((entry) => entry.state === 'acked')), 'the owner’s roadmap reaches the server');
-  const stranger = await tab('B');
-  const snapshot = { engine: stranger, ready: true, online: true, error: false };
-  const address = () => new ReplicaReading({ treeId: tree, session: { getSnapshot: () => snapshot, subscribe: () => () => {} },
-    repository: { loadProgress: async () => assert.fail('an address reads no marks'), loadActivity: async () => assert.fail('an address reads no activity') } });
-  const first = address(), second = address();
-  const cards = await Promise.all([first.readCard(), second.readCard()]);
-  first.close();
-  committed(await runner.runAct(new WriteRoadmap(tree, { title: 'Learn to sail far' })));
-  const title = () => (second.roadmap().state === 'open' ? second.roadmap().seed.title : second.roadmap().state);
-  await settled([owner, stranger], () => title() === 'Learn to sail far');
-  const afterFirstClosed = { followed: stranger.scopes().includes(RoadmapScopes.tree(tree)), title: title() };
-  second.close();
-  const card = { id: tree, title: 'Learn to sail', author: null, steps: 1, mine: false };
-  assert.deepEqual({ cards, afterFirstClosed, letGo: await settled([stranger], () => !stranger.scopes().includes(RoadmapScopes.tree(tree))) },
-    { cards: [card, card], afterFirstClosed: { followed: true, title: 'Learn to sail far' }, letGo: true });
+test('two readings of a roadmap someone else owns hold it each: the first to leave leaves the other following it, and the last lets it go', async () => {
+  const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
+  try {
+    const { tree } = committed(await a.runner.runAct(new CreateRoadmap('Learn to sail', { steps: [{ key: 'wind', label: 'Read the wind' }], links: [] })));
+    committed(await a.runner.runAct(new SetVisibility(tree, 'public')));
+    await a.sync();
+    const stranger = await a.device('B');
+    const snapshot = { engine: stranger.engine, ready: true, online: true, error: false };
+    const address = () => new ReplicaReading({ treeId: tree, timers: stranger.env.timers, session: { getSnapshot: () => snapshot, subscribe: () => () => {} },
+      repository: { loadProgress: async () => assert.fail('an address reads no marks'), loadActivity: async () => assert.fail('an address reads no activity') } });
+    const first = address(), second = address();
+    const reads = Promise.all([first.readCard(), second.readCard()]);
+    await stranger.pass();
+    const cards = await reads;
+    first.close();
+
+    committed(await a.runner.runAct(new WriteRoadmap(tree, { title: 'Learn to sail far' })));
+    await a.send();
+    const followed = (await stranger.hear()).includes(RoadmapScopes.tree(tree));
+    const afterFirstClosed = { followed, title: second.roadmap().seed?.title };
+    second.close();
+    const afterSecondClosed = { followed: (await stranger.hear()).includes(RoadmapScopes.tree(tree)) };
+    const card = { id: tree, title: 'Learn to sail', author: null, steps: 1, mine: false };
+    assert.deepEqual({ cards, afterFirstClosed, afterSecondClosed },
+      { cards: [card, card], afterFirstClosed: { followed: true, title: 'Learn to sail far' }, afterSecondClosed: { followed: false } });
+  } finally {
+    a.close();
+  }
 });
 
 test('a browser whose copy could not open, as one that keeps nothing, is told at once that the roadmap cannot be shown; one whose copy does not open within the bound, after it', async () => {
@@ -969,7 +911,12 @@ test('the tree picker reads an address from the device’s copy, its own subscri
     const gone = committed(await a.runner.runAct(new CreateRoadmap('Learn to row', { steps: [], links: [] })));
     for (const id of [tree, subtree, gone.tree]) for (const scope of [RoadmapScopes.tree(id), RoadmapScopes.overlay(id)]) a.observe(scope);
     await a.sync();
-    const snapshot = { engine: a.engine, ready: true, online: true, error: false };
+    const held = [];
+    const engine = Object.create(a.engine, {
+      subscribe: { value: (scope) => { held.push(scope); return a.engine.subscribe(scope); } },
+      unsubscribe: { value: (scope) => { held.splice(held.indexOf(scope), 1); return a.engine.unsubscribe(scope); } },
+    });
+    const snapshot = { engine, ready: true, online: true, error: false };
     const told = [];
     const address = (treeId) => new ReplicaReading({ treeId, timers: a.env.timers, track: (name, props) => told.push([name, props]),
       session: { getSnapshot: () => snapshot, subscribe: () => () => {} },
@@ -977,8 +924,9 @@ test('the tree picker reads an address from the device’s copy, its own subscri
 
     const inside = address(subtree);
     assert.deepEqual(await inside.readCard(), { id: subtree, title: 'Learn to sail', author: null, steps: 2, mine: true });
+    assert.equal(held.includes(RoadmapScopes.tree(subtree)), true);
     inside.close();
-    await until(() => !a.engine.openScopes.has(RoadmapScopes.tree(subtree)));
+    assert.deepEqual(held, []);
 
     const { DeleteRoadmap } = await import('../../../../src/products/roadmap/domain/roadmaps.js');
     committed(await a.runner.runAct(new DeleteRoadmap(gone.tree)));
@@ -988,7 +936,7 @@ test('the tree picker reads an address from the device’s copy, its own subscri
     assert.equal(await nowhere.readCard(), null);
     nowhere.close();
 
-    a.engine.setOnline(false);
+    a.env.connect(false);
     snapshot.online = false;
     const unanswered = address('t_00000000000000ab');
     await assert.rejects(unanswered.readCard(), (error) => error.status === 0);
@@ -1076,17 +1024,14 @@ test('a room asks the server for its roadmap’s activity only where the server 
     a.close();
   }
 
-  const locks = new FakeLocks();
-  const offline = { request: async () => { throw Object.assign(new TypeError('the server does not answer'), { kind: 'network' }); },
-    openLive: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }) };
-  const browser = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, storeName: ROADMAP_RAILS.storeName, registry: engineRegistry, transport: offline, timers: globalThis,
-    now: Date.now, monotonic: () => Math.floor(performance.now()), navigator: { onLine: true, locks, storage: { persist: async () => true } },
-    document: null, window: null, leadership: { locks, channel: new FakeChannels().open }, telemetry: { event() {}, failure() {} } });
-  t.after(() => browser.close());
-  await browser.start();
-  const runner = new ActionRunner(new EngineReplica(browser), roadmapRegistry, new FixedZone(0));
-  const { tree } = committed(await runner.runAct(new CreateRoadmap('Learn to swim', { steps: [{ key: 'float', label: 'Float' }], links: [] })));
-  const signedOut = await activity(browser, tree);
+  const browser = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account, anonymous: true });
+  let signedOut;
+  try {
+    const { tree } = committed(await browser.runner.runAct(new CreateRoadmap('Learn to swim', { steps: [{ key: 'float', label: 'Float' }], links: [] })));
+    signedOut = await activity(browser.engine, tree);
+  } finally {
+    browser.close();
+  }
 
   assert.deepEqual({ unsent, account, signedOut }, {
     unsent: { state: 'bound', mine: true, asked: [], reports: [] },

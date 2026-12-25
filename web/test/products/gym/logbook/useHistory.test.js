@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { useHistory, useHistoryDates } from '../../../../src/products/gym/logbook/useHistory.js';
 import { gym as registry } from '../../../platform/sync/registries.js';
-import { heldReplicas } from '../../../platform/sync/fakes.js';
+import { heldReplicas } from '../../../platform/sync/face.js';
 import { provideReplicas, renderHook, settle } from '../harness.mjs';
 
 
@@ -61,7 +61,7 @@ test('local history reacts to sync while a token-scoped REST reader keeps its ex
   const observation = { subscribe: () => () => {}, getSnapshot: () => records, release() {} };
   const replica = Object.freeze({ state: 'anon', account: null, binding: 'anon' });
   const engine = { registry, observe: () => observation, observeEngine: () => () => {}, getSnapshot: () => replica, activeBinding: () => replica.binding };
-  provideReplicas(t, heldReplicas(engine, { signedIn: false }));
+  provideReplicas(t, heldReplicas('gym', engine, { signedIn: false }));
   const calls = [];
   const api = { ready: true, live: true, history: async (query) => { calls.push(query); return { sessions: [{ id: String(calls.length) }], next: null }; } };
   let publicReads = 0;
@@ -85,7 +85,7 @@ test('a sync refresh preserves every loaded row past the projection page limit',
   const observation = { subscribe: () => () => {}, getSnapshot: () => records, release() {} };
   const replica = Object.freeze({ state: 'anon', account: null, binding: 'anon' });
   const engine = { registry, observe: () => observation, observeEngine: () => () => {}, getSnapshot: () => replica, activeBinding: () => replica.binding };
-  provideReplicas(t, heldReplicas(engine, { signedIn: false }));
+  provideReplicas(t, heldReplicas('gym', engine, { signedIn: false }));
   let rows = Array.from({ length: 320 }, (_, index) => ({ id: `workout-${index}`, startedAt: 320 - index }));
   const calls = [];
   const api = { ready: true, live: true, history: async (query) => {
@@ -113,7 +113,7 @@ test('a refresh whose continuation stalls fails while retaining the loaded histo
   const observation = { subscribe: () => () => {}, getSnapshot: () => records, release() {} };
   const replica = Object.freeze({ state: 'anon', account: null, binding: 'anon' });
   const engine = { registry, observe: () => observation, observeEngine: () => () => {}, getSnapshot: () => replica, activeBinding: () => replica.binding };
-  provideReplicas(t, heldReplicas(engine, { signedIn: false }));
+  provideReplicas(t, heldReplicas('gym', engine, { signedIn: false }));
   const rows = Array.from({ length: 250 }, (_, index) => ({ id: String(index) }));
   let refresh = false;
   let calls = 0;

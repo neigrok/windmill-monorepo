@@ -5,8 +5,6 @@
 
 export async function signIn(engine, account, { decisions, counted, pushedReplica = null } = {}) {
   if (engine.owedSession() !== null) await engine.endOwedSession();
-  // The suites outside this folder sign in with no connection too, where no end can be sent.
-  if (engine.owedSession() !== null) await engine.write(null, (device) => { device.meta.session.state = 'ended'; });
 
   const sessionId = `ses_${crypto.randomUUID()}`;
   await engine.hearSession({ id: sessionId, account, pushedReplica });

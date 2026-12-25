@@ -22,7 +22,6 @@ const { conversationView, historyRows } = await import('../../../../src/products
 const { createGymApi } = await import('../../../../src/products/gym/gymRuntime.js');
 const { SeedExercises } = await import('../../../../src/products/gym/domain/seedExercises.js');
 const { Proposal, ProposeRoutine } = await import('../../../../src/products/gym/domain/proposals.js');
-const { BrowserSyncEngine } = await import('../../../../src/platform/sync/engine.js');
 const { closesField, CoachTurns, coachSeatWillChange } = await import('../../../../src/products/gym/coach/coachTurns.js');
 const { AiClient } = await import('../../../../src/platform/ai/client.js');
 const { GymTurn } = await import('../../../../src/products/gym/coach/turnHost.js');
@@ -31,14 +30,16 @@ const { AiServices } = await import('../../../../src/platform/ai-services/aiServ
 const { GymProfile } = await import('../../../../src/products/gym/coach/profile.js');
 const { GymTurnTelemetry } = await import('../../../../src/products/gym/coach/turnTelemetry.js');
 const { Harness } = await import('../../../platform/domain-kit/harness.js');
+const { openEngine } = await import('../../../platform/sync/face.js');
 const { ended, okAllowance: ok, playedAi, runtime } = await import('../../../platform/agent/playedAi.js');
 
-async function room(t, ai, { anonymous = false, ...options } = {}) {
+// `met` is the phone's engine as Coach meets it.
+async function room(t, ai, { anonymous = false, met = (engine) => engine, ...options } = {}) {
   const phone = await Harness.open({ registry, product: new GymProduct(), scope: CoachMessage.scope, anonymous });
   t.after(() => phone.close());
   const told = { events: [], reports: [] };
   const profile = new GymProfile();
-  const turns = new CoachTurns({ engine: phone.engine, ai, aiServices: { ask: async () => true, asksAt: () => null }, runtime: runtime(), profile,
+  const turns = new CoachTurns({ engine: met(phone.engine), ai, aiServices: { ask: async () => true, asksAt: () => null }, runtime: runtime(), profile,
     appBaseUrl: 'https://windmill.works', online: () => true, now: () => 0, textEvery: 0,
     telemetry: new GymTurnTelemetry({ catalog: profile.catalog, event: (name, props) => told.events.push([name, props]), report: (...args) => told.reports.push(args) }),
     ...options });
@@ -360,12 +361,12 @@ test('an end the record refuses, and its failed after it, lets go of the turn: i
 });
 
 test('the sweep of the messages reports a store that fails it once a kind of failure, not once a minute', async (t) => {
-  const { phone, turns, told } = await room(t, playedAi([]));
-  const failing = (name) => () => { throw Object.assign(new Error('the store went away'), { name }); };
-  phone.engine.readMetadata = failing('InvalidStateError');
+  let name = 'InvalidStateError';
+  const failing = { value: () => { throw Object.assign(new Error('the store went away'), { name }); } };
+  const { turns, told } = await room(t, playedAi([]), { met: (engine) => Object.create(engine, { readMetadata: failing }) });
   await turns.sweepMessages();
   await turns.sweepMessages();
-  phone.engine.readMetadata = failing('UnknownError');
+  name = 'UnknownError';
   await turns.sweepMessages();
   assert.deepEqual(reported(told), [['InvalidStateError', 'gym-coach-turn', { failure_kind: 'storage' }], ['UnknownError', 'gym-coach-turn', { failure_kind: 'storage' }]]);
   assert.ok(!JSON.stringify(told.reports).includes('the store went away'));
@@ -454,7 +455,12 @@ test('Coach over an open workout proposes a change to it, the browser\'s copy ap
 
   const failures = [];
   const told = [];
-  const api = createGymApi(phone.engine, { event() {}, failure: (operation) => failures.push(operation), coached: (name, props) => told.push([name, props]) });
+  let broken = null;
+  const engine = Object.create(phone.engine, { commit: { value: async (...change) => {
+    if (broken) throw broken;
+    return phone.engine.commit(...change);
+  } } });
+  const api = createGymApi(engine, { event() {}, failure: (operation) => failures.push(operation), coached: (name, props) => told.push([name, props]) });
   const outcome = (action, answer) => ['gym_proposal_outcome', { screen: 'coach', target: 'workout', action, ...answer }];
   const answered = async () => { await phone.sync(); await new Promise((resolve) => setImmediate(resolve)); };
   await api.applyWorkoutProposal(id);
@@ -482,7 +488,7 @@ test('Coach over an open workout proposes a change to it, the browser\'s copy ap
   await phone.advance(60_000);
   const logged = new TrainingSetValue(new Id('setPullUp0000001', TrainingSet), session, new Id('pull-up', Exercise), 0, 8, new Instant(other.runner.moment().now.ms));
   assert.equal((await other.runner.run(AppendSet(logged))).kind, 'committed');
-  assert.equal(await other.senderStep(), true, 'the log holds the other device\'s pull-up');
+  assert.equal(await other.send(), true, 'the log holds the other device\'s pull-up');
   told.length = 0;
   await api.applyWorkoutProposal(later);
   assert.deepEqual(told, []);
@@ -494,8 +500,7 @@ test('Coach over an open workout proposes a change to it, the browser\'s copy ap
   assert.deepEqual(failures, [], 'out of date is a refusal, never a failure');
 
   // A store that breaks under a decision is a failure: it throws, is told failed, and goes to Sentry under its static name.
-  const broken = new Error('the store broke');
-  t.mock.method(phone.engine, 'commit', async () => { throw broken; });
+  broken = new Error('the store broke');
   await assert.rejects(api.dismissWorkoutProposal(later), (error) => error === broken);
   assert.deepEqual([failures, told.at(-1)], [['workout-proposal-dismiss'], outcome('reject', { outcome: 'failed' })]);
 });
@@ -515,7 +520,7 @@ test('a change to a workout another device finished before the change reached th
   await phone.sync();
   await phone.advance(60_000);
   assert.equal((await other.runner.run(FinishSession({ id: session, finishedAt: new Instant(other.runner.moment().now.ms) }))).kind, 'committed');
-  assert.equal(await other.senderStep(), true, 'the log holds the finish before this browser hears of it');
+  assert.equal(await other.send(), true, 'the log holds the finish before this browser hears of it');
   const turn = await turns.send({ question: 'Lighter bench?' });
   await settle(turns);
   const id = String(coachOf(phone, turn).calls.find((call) => call.name === 'propose_workout_change').created[0].id);
@@ -538,7 +543,7 @@ test('a routine\'s decision the log has not answered in 15 s is told stalled onc
     entries: [new RoutineEntry(new Id('pull-up', Exercise), [new SetTarget(8, 10)], 120), new RoutineEntry(new Id('face-pull', Exercise), [new SetTarget(15, 15)])] }))).kind, 'committed');
   await phone.sync();
   const told = { one: [], two: [] };
-  const second = await BrowserSyncEngine.open(phone.options);
+  const second = await openEngine(phone.env.tab().options);
   t.after(() => second.close());
   second.observe(Proposal.scope);
   const one = createGymApi(phone.engine, { event() {}, failure() {}, coached: (name, props) => told.one.push(props) });
@@ -756,16 +761,17 @@ test('a browser signed out forgets a mark naming a message its copy no longer ho
 });
 
 test('a device whose sync is live ends another device\'s turn no write reached for thirty minutes, and one that is not ends none', async (t) => {
-  const { phone, turns } = await room(t, playedAi([]));
+  let freshness = null;
+  const { phone, turns } = await room(t, playedAi([]), { met: (engine) => Object.create(engine, { freshness: { value: () => freshness } }) });
   const other = await phone.device();
   const opened = await other.runner.run(new OpenTurn({ question: 'Left running?' }));
   await other.sync();
   const turn = opened.result;
   const changedAt = phone.runner.read(CoachMessage.scope, (read) => read.confirmed(CoachMessage, turn.coach)).ru;
-  phone.engine.freshness = () => ({ syncLive: false, serverNow: changedAt + 1_800_000 });
+  freshness = { syncLive: false, serverNow: changedAt + 1_800_000 };
   await turns.sweepMessages();
   assert.equal(coachOf(phone, turn).state, 'running');
-  phone.engine.freshness = () => ({ syncLive: true, serverNow: changedAt + 1_800_000 });
+  freshness = { syncLive: true, serverNow: changedAt + 1_800_000 };
   await turns.sweepMessages();
   assert.equal(coachOf(phone, turn).state, 'interrupted');
 });

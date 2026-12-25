@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
 import { gym as registry } from '../../../platform/sync/registries.js';
 import { KG, LB, spellWeightsIn, weightUnit } from '../../../../src/products/gym/units.js';
 import { createGymApi } from '../../../../src/products/gym/gymRuntime.js';
-import { environment, heldReplicas, until } from '../../../platform/sync/fakes.js';
+import { heldReplicas, openEngine } from '../../../platform/sync/face.js';
+import { environment, until } from '../../../platform/sync/fakes.js';
 import { browserWith, confirmed, elementsOf, gymAccount, loadScreen, provideReplicas, renderHook, settle, textOf } from '../harness.mjs';
 
 // Gym's section as Settings draws it over `engine` for the seat `auth` is: each row's label, purpose and what it says of its
@@ -66,14 +66,14 @@ test('a fresh copy reads Off and sound on, and a default chosen writes the rest 
   assert.deepEqual([select().value, select().options.map((option) => option.label)],
     ['off', ['Off', '0:30', '1:00', '1:30', '2:00', '2:30', '3:00', '4:00', '5:00']]);
   await choose('90');
-  assert.deepEqual(gym.owed(), ['ready write prefs prefs restSeconds']);
+  assert.deepEqual(await gym.owed(), ['ready write prefs prefs restSeconds']);
   assert.deepEqual(await stored(), { units: 'kg', restSeconds: 90, restSound: true, confirmHaptic: true, confirmSound: false });
   assert.equal(select().value, '90');
   assert.deepEqual(words()[1], 'Default rest · For movements on Default · Saved');
   await new Promise((resolve) => setTimeout(resolve, 1700));
   assert.deepEqual(words()[1], 'Default rest · For movements on Default');
   await choose('off');
-  assert.deepEqual(gym.owed(), ['ready write prefs prefs restSeconds', 'ready write prefs prefs restSeconds']);
+  assert.deepEqual(await gym.owed(), ['ready write prefs prefs restSeconds', 'ready write prefs prefs restSeconds']);
   assert.equal((await stored()).restSeconds, undefined, 'Off is no default rest');
 });
 
@@ -82,7 +82,7 @@ test('Rest sound writes the sound alone and says Saved under its own row', async
   const { gym, words, toggle, sound, stored } = await section(t, { units: 'lb', restSeconds: 120, confirmSound: true });
   t.after(() => spellWeightsIn(KG));
   await sound(false);
-  assert.deepEqual(gym.owed(), ['ready write prefs prefs restSound']);
+  assert.deepEqual(await gym.owed(), ['ready write prefs prefs restSound']);
   assert.deepEqual(await stored(), { units: 'lb', restSeconds: 120, restSound: false, confirmHaptic: true, confirmSound: true });
   assert.equal(toggle().checked, false);
   assert.deepEqual(words(), ['Units · A backfill, a correction, a routine target — typed in kg.', 'Default rest · For movements on Default',
@@ -168,16 +168,10 @@ test('while a signed-in copy’s first pull runs, the section draws nothing and 
   t.after(() => spellWeightsIn(KG));
   browserWith();
   spellWeightsIn(LB);
-  const gym = await gymAccount(t, []);
-  await gym.engine.write(null, (device) => {
-    device.activeReplica.cursors['self/gym'] = { ...device.activeReplica.cursorOf('self/gym'), booted: false };
-  }, ['self/gym']);
+  const gym = await gymAccount(t, [confirmed('prefs', 'prefs', { units: 'lb', restSeconds: 120 })], { arrived: 0 });
   const { screen, words } = await drawn(t, gym.engine);
   assert.deepEqual([screen.tree, weightUnit()], [null, 'lb']);
-  await gym.engine.write(null, (device) => {
-    device.activeReplica.putConfirmed('self/gym', { ...confirmed('prefs', 'prefs', { units: 'lb', restSeconds: 120 }), seq: 1 });
-    device.activeReplica.cursors['self/gym'] = { ...device.activeReplica.cursorOf('self/gym'), booted: true };
-  }, ['self/gym']);
+  await gym.endFirstPull();
   await settle();
   assert.deepEqual([words(), weightUnit()], [['Units · A backfill, a correction, a routine target — typed in kg.', 'Default rest · For movements on Default',
     'Rest sound · A tone and a buzz when rest is up', 'Notes · what you write for Coach'], 'lb']);
@@ -187,16 +181,17 @@ test('signed out, the section runs on the browser’s own copy and leaves the ac
   browserWith();
   const env = environment();
   env.options.registry = registry;
-  const engine = await BrowserSyncEngine.open(env.options);
+  const engine = await openEngine(env.options);
   t.after(() => engine.close());
-  provideReplicas(t, heldReplicas(engine, { signedIn: false }));
+  provideReplicas(t, heldReplicas('gym', engine, { signedIn: false }));
   assert.equal(engine.getSnapshot().state, 'anon');
   const { words, choose, stored } = await drawn(t, engine, { status: 'ghost', user: null });
   assert.deepEqual(words(), ['Units', 'Default rest · For movements on Default', 'Rest sound · A tone and a buzz when rest is up']);
   await choose('300');
-  await until(() => engine.device.activeReplica.entries().length === 1);
+  const queued = async () => (await env.device()).activeReplica.entries();
+  await until(async () => (await queued()).length === 1);
   assert.equal((await stored()).restSeconds, 300);
-  assert.deepEqual(engine.device.activeReplica.entries().map(({ intent }) => intent.d.map(({ t: type, f }) => [type, Object.keys(f)])),
+  assert.deepEqual((await queued()).map(({ intent }) => intent.d.map(({ t: type, f }) => [type, Object.keys(f)])),
     [[['prefs', ['restSeconds']]]]);
 });
 
@@ -205,10 +200,10 @@ test('another tab’s sign-out leaves the section empty until the shell catches 
   browserWith();
   const { gym, screen, select } = await section(t, { units: 'lb' });
   assert.equal(select().value, 'off');
-  gym.engine.setOnline(false);
+  gym.env.connect(false);
   await gym.engine.beginSignOut();
   assert.equal((await gym.engine.finishSignOut({ choice: 'keep' })).complete, true);
   await settle();
   assert.deepEqual([gym.engine.getSnapshot().state, screen.tree], ['anon', null]);
-  assert.deepEqual(gym.engine.device.activeReplica.outbox, []);
+  assert.deepEqual(await gym.owed(), []);
 });

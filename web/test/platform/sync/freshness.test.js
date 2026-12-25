@@ -12,7 +12,7 @@ test('two replicas with skewed clocks expose the same server age only on their a
       const env = environment();
       env.timers.time = 2_000_000;
       env.options.now = () => env.timers.time + skew;
-      for (const endpoint of ['hello', 'pull', 'push']) env.transport.on(endpoint, async (serve) => {
+      env.transport.onEvery(async (serve) => {
         const answer = await serve();
         for (const time of [answer.timing.send, answer.timing.recv]) time.wall += skew;
         return answer;

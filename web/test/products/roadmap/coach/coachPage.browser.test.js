@@ -60,7 +60,7 @@ test('below 744 Coach is a page pushed at the room\'s address plus /coach, from 
 test('a link to a Coach page about a step opens the page over its room, and its Back leaves the address for the step it is about', async (t) => {
   const first = await room.ownersRoom(t, PHONE);
   await first.close();
-  const page = await room.open(first.context(), { account: 'u_owner', address: `#/app/${TREE}/coach?step=wind` });
+  const page = await room.open(first.context(), { account: 'A', address: `#/app/${TREE}/coach?step=wind` });
   const coachPage = page.locator('.st-coach--page');
   await coachPage.waitFor();
   const linked = { scope: await coachPage.locator('.st-coach-scope').innerText(), questions: await coachPage.locator('.st-coach-suggestion').allInnerTexts(),

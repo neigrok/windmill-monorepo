@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { gym as registry } from '../../platform/sync/registries.js';
 import { useTrainingLog } from '../../../src/products/gym/useTrainingLog.js';
 import { createGymApi } from '../../../src/products/gym/gymRuntime.js';
-import { heldReplicas } from '../../platform/sync/fakes.js';
+import { Refusal } from '../../../../packages/api-contract/sync/reference/server/admit.js';
+import { heldReplicas } from '../../platform/sync/face.js';
 import { browserWith, confirmed, gymAccount, provideReplicas, renderHook, settle } from './harness.mjs';
 
 const stamp = '1000:0:r_aaaaaaaaaaaa';
@@ -15,7 +16,7 @@ function log(t, rows = []) {
   const engine = { registry, physNow: () => Date.now(),
     readMetadata: () => ({ firstPullComplete: records.firstPullComplete, binding: '["bound","A"]' }), activeBinding: () => '["bound","A"]',
     observe: () => observation, getSnapshot: () => ({ state: 'bound', account: 'A', binding: '["bound","A"]' }), observeEngine: () => () => {} };
-  provideReplicas(t, heldReplicas(engine, { signedIn: true, account: 'A' }));
+  provideReplicas(t, heldReplicas('gym', engine, { signedIn: true, account: 'A' }));
   const view = renderHook(t, () => useTrainingLog());
   return { view, update: (change) => { records = { ...records, ...change }; view.redraw(); }, engine };
 }
@@ -62,10 +63,10 @@ test('a held delete is offered from the engine’s own offer, and Undo hands its
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_800_000_000_000 });
   browserWith();
   const { engine, owed } = await gymAccount(t, [confirmed('note', 'note000001', { title: 'Kept', body: '', ord: 'a0' })]);
-  const view = renderHook(t, () => useTrainingLog(), { live: true });
   const undone = [];
-  const undo = engine.undo.bind(engine);
+  const { undo } = engine;
   t.mock.method(engine, 'undo', (gesture) => { undone.push(gesture); return undo(gesture); });
+  const view = renderHook(t, () => useTrainingLog(), { live: true });
   view.log.holdDelete({ kind: 'note', id: 'note000001' });
   await settle();
   const gestureId = engine.observe('self/gym').getSnapshot().undoOffers[0].id;
@@ -74,7 +75,7 @@ test('a held delete is offered from the engine’s own offer, and Undo hands its
   assert.equal(view.log.transient.action.label, 'Undo');
   await view.log.transient.action.run();
   assert.deepEqual(undone, [gestureId]);
-  assert.deepEqual(owed(), []);
+  assert.deepEqual(await owed(), []);
   assert.deepEqual(view.log.held, []);
   assert.equal(view.log.transient, null);
 });
@@ -182,8 +183,8 @@ test('a memoized live session closes at its idle deadline without a replica upda
 
 test('a refused workout offers its retained editable draft from anywhere in the log', async (t) => {
   browserWith();
-  const { engine } = await gymAccount(t);
-  const api = createGymApi(engine);
+  const gym = await gymAccount(t);
+  const api = createGymApi(gym.engine);
   const key = 'backfill:free';
   const input = { id: 'sessionRecovery', startedAt: 100, finishedAt: 900,
     sets: [{ id: 'setRecovery', exerciseId: 'bench-press', weightKg: 60, reps: 5, completedAt: 850 }] };
@@ -191,12 +192,8 @@ test('a refused workout offers its retained editable draft from anywhere in the 
   await api.importSession(input, { draftKey: key, draft });
   const view = renderHook(t, () => useTrainingLog(), { live: true });
   window.location.hash = '#/gym/log';
-  await engine.write(null, (device) => {
-    const replica = device.activeReplica;
-    const [entry] = replica.entries('self/gym');
-    replica.outbox = [];
-    replica.notices.push({ id: `notice:${entry.localId}`, scope: 'self/gym', code: 'invalid', content: { cmd: entry.intent.cmd }, at: 1000 });
-  });
+  gym.env.transport.product.importSession = () => { throw new Refusal('invalid'); };
+  await gym.sync();
   await settle();
   assert.equal(view.log.transient.text, 'The log couldn’t accept this workout. Check its date, times and sets, then try again. Your draft is here.');
   assert.equal(view.log.transient.action.label, 'Review workout');

@@ -9,6 +9,9 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
+import { RoadmapProduct } from '../../../../../packages/api-contract/sync/reference/roadmap/product.js';
+import { FakeTransport } from '../../../platform/sync/fakes.js';
+import { roadmap as registry } from '../../../platform/sync/registries.js';
 import { beacon } from '../browserFixture.js';
 import { catalogImports } from '../../../../scripts/catalogs.js';
 
@@ -17,50 +20,49 @@ const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import '/src/styles/global.css';
-import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
-import { roadmap as registry } from '/test/platform/sync/registries.js';
 import { SyncReplicasContext } from '/src/platform/sync/react.js';
-import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
 import { StoreName } from '/src/platform/sync/store.js';
-import { signIn } from '/test/platform/sync/signIn.js';
+import { freshDevice, seedDevice } from '/test/platform/sync/device.js';
+import { heldReplicas } from '/test/platform/sync/face.js';
+import { openCopy } from '/test/platform/sync/page.js';
 import { KeptHere } from '/src/products/roadmap/kept/KeptHere.jsx';
 import { KeptList } from '/src/products/roadmap/kept/KeptList.jsx';
 import { useOfferedAccountRows } from '/src/shell/ProductSessions.jsx';
 
 const stamp = '1000:0:r_aaaaaaaaaaaa';
-const reading = () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot: 'kept' });
-const hello = { status: 200, body: { serverTime: Date.now(), epoch: 'ep-1', as: 'A', registry: registry.name, schema: registry.version, minSchema: registry.minVersion,
-  holdsRecords: { roadmap: false }, holdings: {} } };
-const transport = {
-  request: async (endpoint) => {
-    if (endpoint !== 'hello') throw new Error('offline');
-    return { response: hello, timing: { send: reading(), recv: reading() } };
-  },
-  openLive() { throw new Error('offline'); },
-};
 window.events = [];
 window.issues = [];
-// The account's engine, bound and never started, so nothing but the page writes to it, held by the page's one replica.
-const replicas = new SyncReplicas([new SyncSession({ product: 'roadmap', registry, storeName: new StoreName('roadmap'), base: '' })]);
-window.engineReady = (async () => {
-  const engine = await BrowserSyncEngine.open({ storeName: new StoreName('kept-test'), registry, transport, telemetry: { event() {}, failure() {} } });
-  if (engine.device.activeReplica.meta.state !== 'bound') await signIn(engine, 'A');
-  replicas.seat.engine = engine;
-  replicas.seat.publish({ engine, ready: true, signedIn: true });
-  window.engine = engine;
-})();
+let replicas;
+// The account's copy in this browser, off line, with the \`notices\` an earlier visit left in it where this is its first page.
+window.openKept = async (notices) => {
+  const storeName = new StoreName('kept-test');
+  if (notices) {
+    const device = freshDevice('rp_' + '1'.repeat(32), { state: 'bound', account: 'A', serverEpoch: 'ep-1' });
+    device.activeReplica.notices.push(...notices.map(([n, code]) => notice(n, code)));
+    await seedDevice({ indexedDB, keyRange: IDBKeyRange, storeName }, device);
+  }
+
+  window.copy = await openCopy({ product: 'roadmap', storeName });
+  window.engine = copy.engine;
+  await engine.start();
+  replicas = heldReplicas('roadmap', engine, { signedIn: true });
+};
 const provided = (element) => React.createElement(SyncReplicasContext.Provider, { value: replicas }, element);
-window.notice = (n, code = 'scope-dead') => ({ id: 'notice:g' + n + '/0', scope: 'tree/t_0000000000000001', code,
-  content: { d: [{ t: 'node', id: 'n' + n, f: { label: ['Step ' + n, stamp], description: ['Words of step ' + n, stamp] } }] }, at: 1800000000000 });
-window.keep = (notices) => window.engine.write(null, (device) => { device.activeReplica.notices.push(...notices); });
+const tree = 'tree/t_0000000000000001';
+const words = (n) => ({ label: 'Step ' + n, description: 'Words of step ' + n });
+const notice = (n, code = 'scope-dead') => ({ id: 'notice:g' + n + '/0', scope: tree, code, at: 1800000000000,
+  content: { d: [{ t: 'node', id: 'n' + n, f: Object.fromEntries(Object.entries(words(n)).map(([name, value]) => [name, [value, stamp]])) }] } });
+// One more change, which its roadmap's service refuses.
+window.refused = async (n) => {
+  await engine.commit(tree, [{ op: 'create', t: 'node', id: 'n' + n, f: words(n) }]);
+  copy.connect(true);
+};
 // A write that changes nothing roadmap's notices hold.
-window.unrelated = (n) => window.engine.write(null, (device) => {
-  device.activeReplica.deviceRows('roadmap')['landing:t_0000000000000009'] = { nodes: ['u' + n], edges: [], revived: [], names: [] };
-});
+window.unrelated = (n) => engine.commit('self/roadmap', [],
+  { local: { 'landing:t_0000000000000009': { nodes: ['u' + n], edges: [], revived: [], names: [] } } });
 window.mountHere = () => createRoot(document.getElementById('fixture')).render(provided(React.createElement(KeptHere)));
 // The list over the engine, its Discard answered by \`dismiss\`.
 window.mountList = (dismiss) => {
-  const engine = window.engine;
   const notices = engine.observeNotices('roadmap').getSnapshot().notices;
   const door = { observe: (scope) => engine.observe(scope), dismissNotices: dismiss };
   createRoot(document.getElementById('fixture')).render(React.createElement(KeptList, { engine: door, notices, onClose: () => { window.closed = true; } }));
@@ -111,6 +113,10 @@ async function withContext({ refused = false, width = 1280 }, run) {
   await start();
   const context = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: 'reduce' });
   if (refused) await context.addInitScript(() => Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new DOMException('denied', 'SecurityError'); } }));
+  const backend = new FakeTransport({ registry, product: new RoadmapProduct(), now: () => Date.now() });
+  backend.account = 'A';
+  await context.exposeFunction('serve', (endpoint, request) => backend.serve(endpoint, request));
+
   const page = await context.newPage();
   const failures = [];
   page.on('pageerror', (error) => failures.push(error.message));
@@ -122,10 +128,11 @@ async function withContext({ refused = false, width = 1280 }, run) {
   }
 }
 
-async function open(page) {
+// Opens the page over the browser's copy, which holds the notices `kept`, each a number and its code, where this is its first page.
+async function open(page, kept = null) {
   await page.goto(`${origin}/kept-test`);
   await page.waitForFunction(() => window.entryReady, null, { timeout: 30_000 });
-  await page.evaluate(() => window.engineReady);
+  await page.evaluate((kept) => window.openKept(kept), kept);
 }
 
 // What the page told: each change that cannot land told to the intake, and each failure reported, by its tags.
@@ -145,14 +152,13 @@ async function unrelatedWrites(page, count) {
 
 test('with storage refused, each change that cannot land is told once a page load, however often the engine writes, and a new one once', async () => {
   await withContext({ refused: true }, async (page) => {
-    await open(page);
-    await page.evaluate(() => window.keep([1, 2, 3].map((n) => window.notice(n)).concat([window.notice(4, 'invalid'), window.notice(5, 'Odd code!')])));
+    await open(page, [[1], [2], [3], [4, 'invalid'], [5, 'Odd code!']]);
     await page.evaluate(() => window.mountHere());
     await page.waitForFunction(() => window.events.length === 3, null, { timeout: 10_000 });
     await unrelatedWrites(page, 10);
     assert.deepEqual(await said(page), { told: 3, reported: [['roadmap-kept-unexpected', 'invalid'], ['roadmap-kept-unexpected', 'other']] },
       'unrelated writes tell nothing again, and a code no refusal spells is reported as other');
-    await page.evaluate(() => window.keep([window.notice(6)]));
+    await page.evaluate(() => window.refused(6));
     await page.waitForFunction(() => window.events.length === 4, null, { timeout: 10_000 });
     await unrelatedWrites(page, 5);
     assert.deepEqual((await said(page)).told, 4, 'a new change is told once');
@@ -168,8 +174,7 @@ test('with storage refused, each change that cannot land is told once a page loa
 
 test('with storage kept, more than two hundred changes are each told once on this browser: unrelated writes and reloads tell none', async () => {
   await withContext({}, async (page) => {
-    await open(page);
-    await page.evaluate(() => window.keep(Array.from({ length: 250 }, (_, n) => window.notice(n + 1)).concat([window.notice(900, 'invalid')])));
+    await open(page, [...Array.from({ length: 250 }, (_, n) => [n + 1]), [900, 'invalid']]);
     await page.evaluate(() => window.mountHere());
     await page.waitForFunction(() => window.events.length === 250, null, { timeout: 10_000 });
     await unrelatedWrites(page, 5);
@@ -180,7 +185,7 @@ test('with storage kept, more than two hundred changes are each told once on thi
     await page.evaluate(() => window.mountHere());
     await unrelatedWrites(page, 5);
     assert.deepEqual(await said(page), { told: 0, reported: [] }, 'a reload tells nothing again');
-    await page.evaluate(() => window.keep([window.notice(251)]));
+    await page.evaluate(() => window.refused(251));
     await page.waitForFunction(() => window.events.length === 1, null, { timeout: 10_000 });
 
     await open(page);
@@ -194,8 +199,7 @@ test('with storage kept, more than two hundred changes are each told once on thi
 for (const [answer, reported, discarded] of [['not held', [], []], ['throws', [['roadmap-kept-discard', null]], []]]) {
   test(`a kept change's Discard the engine answers ${answer === 'not held' ? 'with a notice it no longer holds closes the change quietly' : 'by throwing reports once, under the list\'s own name, and keeps the change'}`, async () => {
     await withContext({ width: 390 }, async (page) => {
-      await open(page);
-      await page.evaluate(() => window.keep([window.notice(1)]));
+      await open(page, [[1]]);
       await page.evaluate((answer) => window.mountList(answer === 'not held' ? async () => false : async () => { throw new Error('the store did not commit'); }), answer);
       await page.locator('.st-kept-row').click();
       await page.getByRole('button', { name: 'Discard', exact: true }).click();
@@ -212,8 +216,7 @@ for (const [answer, reported, discarded] of [['not held', [], []], ['throws', [[
 
 test('on a phone, Discard asks in a sheet and takes one change alone, and the last one closes the list and leaves the account menu', async () => {
   await withContext({ width: 390 }, async (page) => {
-    await open(page);
-    await page.evaluate(() => window.keep([window.notice(1), window.notice(2)]));
+    await open(page, [[1], [2]]);
     await page.evaluate(() => window.mountMenu());
     await page.locator('.menu-row').click();
     await page.locator('.st-kept-row').filter({ hasText: 'Step 1' }).click();
@@ -243,8 +246,7 @@ test('on a phone, Discard asks in a sheet and takes one change alone, and the la
 
 test('a Discard question whose change leaves the list meanwhile goes with it, and is never asked of the change that takes its place', async () => {
   await withContext({ width: 1440 }, async (page) => {
-    await open(page);
-    await page.evaluate(() => window.keep([window.notice(1), window.notice(2)]));
+    await open(page, [[1], [2]]);
     await page.evaluate(() => window.mountMenu());
     await page.locator('.menu-row').click();
     await page.locator('.st-kept-actions').getByRole('button', { name: 'Discard', exact: true }).click();

@@ -30,6 +30,19 @@ export async function formReturned(page, title = 'New step') {
   assert.equal(await page.getByRole('dialog', { name: title, exact: true }).count(), 1);
 }
 
+// Answers what a page's engine asks (`pageReplicas.js`) from `server`, the reference server the test holds (`FakeTransport`), as
+// the account the request names.
+export async function answerSync(server, request, response) {
+  const endpoint = new URL(request.url, 'http://localhost').pathname.split('/').at(-1);
+  let text = '';
+  for await (const chunk of request) text += chunk;
+
+  server.account = request.headers['x-fixture-account'] || null;
+  const { response: answer } = await server.request(endpoint, text ? JSON.parse(text) : null);
+  response.writeHead(answer.status, { 'Content-Type': 'application/json' });
+  response.end(JSON.stringify(answer.body));
+}
+
 const pageFailures = new WeakMap();
 
 // The browser writes every 4xx to its console, and the account's read answers 401 wherever no one is signed in.

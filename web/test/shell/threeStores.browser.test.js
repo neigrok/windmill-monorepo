@@ -14,7 +14,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 // The backend one browser test reaches: its sessions, and what each product's service holds.
 class Backend {
   constructor() {
-    Object.assign(this, { services: productServices(), sessions: new Map(), begun: 0, reached: new Set() });
+    Object.assign(this, { services: productServices(Date.now), sessions: new Map(), begun: 0, reached: new Set() });
   }
 
   async answer(request, response) {
@@ -27,7 +27,9 @@ class Backend {
     if (product) {
       this.reached.add(product);
       const body = request.method === 'POST' ? await json(request) : undefined;
-      const answered = this.services[product].answer(endpoint, body, { account, now: Date.now() }).response;
+      const service = this.services[product];
+      service.account = account;
+      const { response: answered } = await service.request(endpoint, body);
       return reply(answered.status, answered.body);
     }
 
@@ -89,21 +91,18 @@ class Visitor {
     return visitor;
   }
 
-  // Each store holds its account, or no one, as `state`, and has nothing left to send where `sent`.
-  async settled(state, { sent = false } = {}) {
-    await this.page.waitForFunction(({ state, sent }) => window.wmSyncReplicas?.sessions.every(({ engine }) => {
-      const replica = engine?.device?.activeReplica;
-      return replica?.meta.state === state && (!sent || replica.entries().every((entry) => entry.state === 'acked'));
-    }), { state, sent });
-  }
-
-  // Every store holds its account's `records`, `{ [product]: { records } }`. A store has nothing left to send before the rows
-  // its account answered with are pulled.
-  async holds(account) {
-    await this.page.waitForFunction((account) => window.wmSyncReplicas.sessions.every(({ product, engine }) => {
-      const held = new Set(engine.device.activeReplica.confirmedRows(`self/${product}`).map(({ id }) => id));
-      return account[product].records.every((id) => held.has(id));
-    }), account);
+  // Each store holds its account, or no one, as `state`, has nothing left to send where `sent`, and holds its account's `records`,
+  // `{ [product]: ids }`: a store has nothing left to send before the rows its account answered with are pulled.
+  async settled(state, { sent = false, records = {} } = {}) {
+    await this.page.waitForFunction(() => window.wmSyncReplicas?.sessions.every(({ engine }) => engine));
+    await this.page.evaluate(async ({ state, sent, records }) => {
+      const { deviceOnce } = await import('/test/platform/sync/page.js');
+      await Promise.all(window.wmSyncReplicas.sessions.map(({ product, storeName }) => deviceOnce(storeName, ({ activeReplica }) => {
+        const held = new Set(activeReplica.confirmedRows(`self/${product}`).map(({ id }) => id));
+        return activeReplica.meta.state === state && (!sent || activeReplica.outbox.every((entry) => entry.state === 'acked'))
+          && (records[product] ?? []).every((id) => held.has(id));
+      })));
+    }, { state, sent, records });
   }
 
   commit(product, operations) {
@@ -121,13 +120,18 @@ class Visitor {
 
   // What each store holds: whose it is, what waits to be sent, and the records its account sent it.
   stores() {
-    return this.page.evaluate(() => Object.fromEntries(window.wmSyncReplicas.sessions.map(({ product, engine }) => {
-      const replica = engine.device.activeReplica;
-      const { state, account } = replica.meta;
-      const records = replica.confirmedRows(`self/${product}`).filter(({ t }) => ['tree', 'weighin', 'journalState'].includes(t));
-      return [product, { held: account ? `${state} ${account}` : state, unsent: replica.outbox.filter((entry) => entry.state !== 'acked').length,
-        records: records.map(({ id }) => id).sort() }];
-    })));
+    return this.page.evaluate(async () => {
+      const { readDevice } = await import('/test/platform/sync/device.js');
+      const stores = {};
+      for (const { product, storeName } of window.wmSyncReplicas.sessions) {
+        const { activeReplica } = await readDevice({ indexedDB, keyRange: IDBKeyRange, storeName });
+        const { state, account } = activeReplica.meta;
+        const records = activeReplica.confirmedRows(`self/${product}`).filter(({ t }) => ['tree', 'weighin', 'journalState'].includes(t));
+        stores[product] = { held: account ? `${state} ${account}` : state, unsent: activeReplica.outbox.filter((entry) => entry.state !== 'acked').length,
+          records: records.map(({ id }) => id).sort() };
+      }
+      return stores;
+    });
   }
 }
 
@@ -136,10 +140,11 @@ test('Chromium: one sign-in, its Cancel and a sign-out reach all three stores, e
   backend = new Backend();
   const weighIn = (day) => [{ op: 'put', t: 'weighin', id: day, f: { kg: 80, recordedAt: Date.UTC(2026, 0, 1, 8) } }];
   const tree = (id) => [{ op: 'create', t: 'tree', id }];
+  const records = { roadmap: ['t_0000000000000001', 't_00000000000000aa'], journal: ['journalState'], gym: ['2026-01-01', '2026-01-02'] };
   const account = {
-    roadmap: { held: 'bound A', unsent: 0, records: ['t_0000000000000001', 't_00000000000000aa'] },
-    journal: { held: 'bound A', unsent: 0, records: ['journalState'] },
-    gym: { held: 'bound A', unsent: 0, records: ['2026-01-01', '2026-01-02'] },
+    roadmap: { held: 'bound A', unsent: 0, records: records.roadmap },
+    journal: { held: 'bound A', unsent: 0, records: records.journal },
+    gym: { held: 'bound A', unsent: 0, records: records.gym },
   };
 
   const elsewhere = await Visitor.arrives(t);
@@ -163,13 +168,11 @@ test('Chromium: one sign-in, its Cancel and a sign-out reach all three stores, e
   await visitor.answers('Add');
   await visitor.settled('bound', { sent: true });
   await visitor.page.reload();
-  await visitor.settled('bound', { sent: true });
-  await visitor.holds(account);
+  await visitor.settled('bound', { sent: true, records });
   const added = await visitor.stores();
 
   await elsewhere.page.reload();
-  await elsewhere.settled('bound');
-  await elsewhere.holds(account);
+  await elsewhere.settled('bound', { records });
   const synced = await elsewhere.stores();
 
   await visitor.page.getByRole('button', { name: 'Account — John Doe', exact: true }).click();

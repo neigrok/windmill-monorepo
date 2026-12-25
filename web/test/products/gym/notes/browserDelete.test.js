@@ -3,76 +3,37 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
-import { hello } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
-import { ServerState } from '../../../../../packages/api-contract/sync/reference/server/state.js';
-import { gym as registry } from '../../../platform/sync/registries.js';
 import { catalogImports } from '../../../../scripts/catalogs.js';
+import { confirmed, gymServer } from '../harness.mjs';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const now = Date.parse('2027-01-15T12:00:00Z');
-const response = hello({ state: ServerState.empty({ epoch: 'notes-delete', accounts: { A: { name: 'A' } } }),
-  registry, account: 'A', serverTime: now });
 const titles = Array.from({ length: 10 }, (_, index) => `Note ${index}`);
+const notes = titles.map((title, index) => confirmed('note', `note00000${index}`, { title, body: '', ord: `a${index}`, updatedAt: now }));
 const entry = `
 import React from 'react';
-import { createRoot } from 'react-dom/client';
-import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
-import { gym as registry } from '/test/platform/sync/registries.js';
-import { SyncReplicasContext } from '/src/platform/sync/react.js';
-import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
-import { StoreName } from '/src/platform/sync/store.js';
-import { signIn } from '/test/platform/sync/signIn.js';
+import { openRoom } from '/test/products/gym/roomPage.js';
 import { useTrainingLog } from '/src/products/gym/useTrainingLog.js';
 import { Notes } from '/src/products/gym/notes/Notes.jsx';
 import { Transient } from '/src/products/gym/GymApp.jsx';
 
-// The page's replicas, gym's alone, whose engine the room opens itself.
-const seat = new SyncSession({ product: 'gym', registry, storeName: new StoreName('gym'), base: '' });
-const replicas = new SyncReplicas([seat]);
-
-window.openRoom = async ({ response, now, seed }) => {
-  const timing = { send: { wall: now, mono: now, boot: 'notes' }, recv: { wall: now, mono: now, boot: 'notes' } };
-  window.failures = [];
-  window.engine = await BrowserSyncEngine.open({ storeName: new StoreName('notes-delete'), registry,
-    now: () => now, monotonic: () => now, document: null, window: null,
-    navigator: { onLine: false, locks: navigator.locks, storage: navigator.storage },
-    transport: { request: async () => ({ response, timing }) },
-    telemetry: { failure: (operation) => failures.push(operation), event() {} } });
-  if (seed) {
-    await signIn(engine, 'A');
-    await engine.write(null, (device) => {
-      const stamp = '1:0:srv';
-      for (let index = 0; index < 10; index++) {
-        device.activeReplica.putConfirmed('self/gym', { t: 'note', id: 'note00000' + index,
-          seq: index + 1, life: ['alive', stamp], born: stamp,
-          f: { title: ['Note ' + index, stamp], body: ['', stamp], ord: ['a' + index, stamp], updatedAt: [now, stamp] } });
-      }
-      device.activeReplica.cursors['self/gym'] = { ...device.activeReplica.cursorOf('self/gym'), booted: true };
-    }, ['self/gym']);
-  }
-  engine.observe('self/gym');
-  await engine.start();
-  seat.publish({ engine, ready: true, signedIn: true, online: false, error: false });
-  function Room() {
-    const log = useTrainingLog();
-    return React.createElement(React.Fragment, null,
-      React.createElement(Notes, { log }), React.createElement(Transient, { transient: log.transient }));
-  }
-  window.reactRoot = createRoot(document.getElementById('root'));
-  reactRoot.render(React.createElement(SyncReplicasContext.Provider, { value: replicas }, React.createElement(Room)));
-};
+function Room() {
+  const log = useTrainingLog();
+  return React.createElement(React.Fragment, null,
+    React.createElement(Notes, { log }), React.createElement(Transient, { transient: log.transient }));
+}
+window.failures = [];
+window.openNotes = () => openRoom({ name: 'notes-delete',
+  telemetry: { failure: (operation) => failures.push(operation), event() {} } }, React.createElement(Room));
 window.stallDelete = (fail) => {
-  const commit = engine.commit.bind(engine);
+  const { commit } = engine;
   engine.commit = async (...args) => {
     engine.commit = commit;
     await new Promise((resolve) => { window.releaseDelete = resolve; });
-    if (fail) {
-      const transact = engine.store.transact.bind(engine.store);
-      engine.store.transact = () => {
-        engine.store.transact = transact;
-        return Promise.reject(new DOMException('storage refused', 'QuotaExceededError'));
-      };
-    }
+    if (fail) copy.storage.on('commit', () => {
+      copy.storage.on('commit', null);
+      throw new DOMException('storage refused', 'QuotaExceededError');
+    });
     return commit(...args);
   };
 };
@@ -101,13 +62,21 @@ after(async () => {
   try { await ready; } finally { await browser?.close(); await server?.close(); }
 });
 
-async function open(context, errors, seed = true) {
+// A browser whose server holds the ten notes of A.
+async function browserHoldingNotes() {
+  const context = await browser.newContext();
+  const backend = gymServer({ now: () => now, rows: notes });
+  await context.exposeFunction('serve', (endpoint, request) => backend.serve(endpoint, request));
+  return context;
+}
+
+async function open(context, errors) {
   const page = await context.newPage();
   page.on('pageerror', (error) => errors.push(error.message));
   await page.clock.setFixedTime(new Date(now));
   await page.goto(`${origin}/notes-delete-test`);
   await page.waitForFunction(() => window.entryReady);
-  await page.evaluate((options) => openRoom(options), { response, now, seed });
+  await page.evaluate(() => openNotes());
   await page.getByRole('button', { name: 'Note 7', exact: true }).waitFor();
   return page;
 }
@@ -131,7 +100,7 @@ async function assertHidden(page) {
 
 for (const beforeCommit of [true, false]) test(`Chromium: a pending note deletion hides immediately and Undo ${beforeCommit ? 'before' : 'after'} commit restores its place`, async () => {
   await ready;
-  const context = await browser.newContext();
+  const context = await browserHoldingNotes();
   const errors = [];
   try {
     const page = await open(context, errors);
@@ -149,7 +118,7 @@ for (const beforeCommit of [true, false]) test(`Chromium: a pending note deletio
     await page.getByRole('button', { name: 'Note 7', exact: true }).waitFor();
     assert.deepEqual(await page.locator('.gym-note-row .gym-note-title').allTextContents(), titles);
     assert.equal(await page.getByRole('button', { name: 'Undo', exact: true }).count(), 0);
-    assert.equal(await page.evaluate(() => engine.device.activeReplica.outbox.length), 0);
+    assert.equal(await page.evaluate(async () => (await copy.device()).activeReplica.outbox.length), 0);
     await page.getByRole('button', { name: 'Note 7', exact: true }).click();
     assert.equal(await page.getByRole('textbox', { name: 'Note title', exact: true }).inputValue(), 'Note 7');
     assert.deepEqual(errors, []);
@@ -158,7 +127,7 @@ for (const beforeCommit of [true, false]) test(`Chromium: a pending note deletio
 
 test('Chromium: a pending note deletion restores its row and reports when storage fails', async () => {
   await ready;
-  const context = await browser.newContext();
+  const context = await browserHoldingNotes();
   const errors = [];
   try {
     const page = await open(context, errors);
@@ -168,7 +137,7 @@ test('Chromium: a pending note deletion restores its row and reports when storag
     await page.getByRole('button', { name: 'Note 7', exact: true }).waitFor();
     assert.deepEqual(await page.locator('.gym-note-row .gym-note-title').allTextContents(), titles);
     assert.equal(await page.locator('.gym-toast-slot').textContent(), 'That note wasn’t deleted — this device couldn’t store it.');
-    assert.deepEqual(await page.evaluate(() => ({ failures, outbox: engine.device.activeReplica.outbox })),
+    assert.deepEqual(await page.evaluate(async () => ({ failures, outbox: (await copy.device()).activeReplica.outbox })),
       { failures: ['storage'], outbox: [] });
     await page.getByRole('button', { name: 'Note 7', exact: true }).click();
     assert.equal(await page.getByRole('textbox', { name: 'Note title', exact: true }).inputValue(), 'Note 7');
@@ -178,11 +147,11 @@ test('Chromium: a pending note deletion restores its row and reports when storag
 
 test('Chromium: a held deletion in another tab closes an open note editor and Undo restores the row', async () => {
   await ready;
-  const context = await browser.newContext();
+  const context = await browserHoldingNotes();
   const errors = [];
   try {
     const deleting = await open(context, errors);
-    const editing = await open(context, errors, false);
+    const editing = await open(context, errors);
     await editing.getByRole('button', { name: 'Note 7', exact: true }).click();
     await editing.getByRole('textbox', { name: 'Note body', exact: true }).fill('Unsaved edit');
     await deleting.getByRole('button', { name: 'Note 7', exact: true }).click();

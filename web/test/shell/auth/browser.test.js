@@ -34,8 +34,10 @@ const ready = (async () => {
         import { verifyToken } from '/src/shell/auth/AuthClient.js';
         import { DangerSection } from '/src/shell/settings/DangerSection.jsx';
         import { deviceReplicas } from '/src/shell/replicas.js';
-        import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
+        import { readClosure, readDevice } from '/test/platform/sync/device.js';
+        import { openEngine, standIn } from '/test/platform/sync/face.js';
         import * as registries from '/test/platform/sync/registries.js';
+        import { FakeStorage } from '/test/platform/sync/storage.js';
         import { registerRoomStatus, useRoomStatus } from '/src/shell/roomStatus.js';
         import { Shell } from '/src/shell/chrome/Shell.jsx';
         import { SignInDoorProvider } from '/src/shell/auth/SignInDoor.jsx';
@@ -83,8 +85,10 @@ const ready = (async () => {
             auth.status === 'signed-in' && React.createElement(React.Fragment, null,
               React.createElement('button', { type: 'button', onClick: () => auth.signOut() }, 'Sign out'), React.createElement(DangerSection)));
         }
-        // Mounts the provider over the browser's three stores, each product's engine started, \`engine\` being the seat's. Their
-        // services answer 426 where they \`upgrade\`, else hello alone.
+        const reading = () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot: 'page' });
+        // Mounts the provider over the browser's three stores, each product's engine started. \`engine\` is the seat's, over
+        // \`storage\`, \`device\` what its store holds and \`closure\` the closed account it notes. Their services answer 426 where they
+        // \`upgrade\`, else hello alone.
         window.mountAuth = async ({ upgrade = true, room = false } = {}) => {
           window.syncFailures = [];
           window.replicas = deviceReplicas();
@@ -94,20 +98,26 @@ const ready = (async () => {
             const hello = () => ({ status: 200, body: { serverTime: Date.now(), epoch: 'test', as: 'A', registry: registry.name,
               schema: registry.version, minSchema: registry.minVersion, holdsRecords: { [product]: false } } });
             const answer = (endpoint) => (upgrade ? { status: 426, body: {} } : endpoint === 'hello' ? hello() : { status: 503, body: {} });
-            const options = { registry, limits: { SIGNOUT_FLUSH_MS: 30 },
-              transport: { request: async (endpoint) => ({ response: answer(endpoint), timing: { send: session.engine.reading(), recv: session.engine.reading() } }),
+            const storage = new FakeStorage(indexedDB);
+            let endSession;
+            const options = { registry, indexedDB: storage, limits: { SIGNOUT_FLUSH_MS: 30 },
+              transport: { request: async (endpoint) => ({ response: answer(endpoint), timing: { send: reading(), recv: reading() } }),
                 openLive() { throw new Error('offline'); } },
+              endSession: (id) => endSession(id),
               telemetry: { failure(operation) { syncFailures.push(operation); }, event() {} } };
             if (room === 'live') await session.open(options);
             else {
-              session.engine = await BrowserSyncEngine.open({ ...options, storeName });
+              session.engine = standIn(await openEngine({ ...options, storeName }), ['recordAccountClosure']);
               await session.engine.start();
             }
             session.opening = Promise.resolve(session.engine);
-            session.open = ({ endSession }) => { session.engine.endSession = endSession; return session.opening; };
+            session.open = (given) => { endSession = given.endSession; return session.opening; };
             session.publish({ engine: session.engine, ready: true, online: room !== true });
+            if (session === replicas.seat) {
+              const stored = { indexedDB, keyRange: IDBKeyRange, storeName };
+              Object.assign(window, { engine: session.engine, storage, device: () => readDevice(stored), closure: () => readClosure(stored) });
+            }
           }
-          window.engine = replicas.seat.engine;
           window.app = createRoot(document.getElementById('root'));
           app.render(React.createElement(AuthProvider, { replicas }, React.createElement(AuthView, { room })));
         };
@@ -139,9 +149,13 @@ async function open(context) {
 async function pending(page) {
   return page.evaluate(async () => {
     await engine.commit('self/roadmap', [{ op: 'create', t: 'tree', id: 't_0000000000000001' }]);
-    return { gestureId: engine.device.activeReplica.outbox[0].gestureId, device: (await engine.store.read()).device.toJSON() };
+    const held = await device();
+    return { gestureId: held.activeReplica.outbox[0].gestureId, device: held.toJSON() };
   });
 }
+
+// The seat's store takes no write until `storage.on('readwrite', null)`.
+const refuseWrites = (page) => page.evaluate(() => storage.on('readwrite', () => { throw new DOMException('storage refused', 'QuotaExceededError'); }));
 
 test('Chromium: a 426 shows the update state; a verified latest-shell reload retains pending local work', async () => {
   await ready;
@@ -160,16 +174,16 @@ test('Chromium: a 426 shows the update state; a verified latest-shell reload ret
     await page.getByRole('button', { name: 'Fetching update…' }).waitFor();
     assert.equal(page.url(), `${origin}/auth-test`);
     assert.deepEqual(await page.evaluate(() => shellRequests), [{ type: 'refresh-shell' }]);
-    assert.deepEqual(await page.evaluate(async () => (await engine.store.read()).device.toJSON()), before.device);
+    assert.deepEqual(await page.evaluate(async () => (await device()).toJSON()), before.device);
     const navigation = page.waitForNavigation({ waitUntil: 'domcontentloaded' });
     await page.evaluate(() => replyToShell.postMessage({ ok: true }));
     await navigation;
     await page.waitForFunction(() => typeof mountAuth === 'function');
     await page.evaluate(() => mountAuth());
     await page.getByRole('alert').filter({ hasText: 'Update required.' }).waitFor();
-    const retained = await page.evaluate(async () => (await engine.store.read()).device.toJSON());
+    const retained = await page.evaluate(async () => (await device()).toJSON());
     assert.deepEqual(retained, before.device);
-    assert.equal(await page.evaluate(() => engine.device.activeReplica.outbox[0].gestureId), before.gestureId);
+    assert.equal(await page.evaluate(async () => (await device()).activeReplica.outbox[0].gestureId), before.gestureId);
   } finally { await context.close(); }
 });
 
@@ -211,7 +225,7 @@ test('Chromium: signing this browser out waits for Keep/Discard; Cancel and stor
     const context = await browser.newContext();
     try {
       const { page, state } = await settings(context);
-      const replica = await page.evaluate(() => engine.device.activeReplica.id);
+      const replica = await page.evaluate(() => engine.getSnapshot().replica);
       await page.getByRole('button', { name: 'Sign out', exact: true }).click();
       const dialog = page.getByRole('dialog').filter({ hasText: 'Keep unsent changes?' });
       await dialog.waitFor();
@@ -226,25 +240,20 @@ test('Chromium: signing this browser out waits for Keep/Discard; Cancel and stor
       assert.deepEqual(state.requests.filter((request) => !request.startsWith('GET')), []);
       await page.getByRole('button', { name: 'Sign out', exact: true }).click();
       await dialog.waitFor();
-      await page.evaluate(() => {
-        const transact = engine.store.transact.bind(engine.store);
-        engine.store.transact = (...args) => window.refuseStorage
-          ? Promise.reject(new DOMException('storage refused', 'QuotaExceededError')) : transact(...args);
-        window.refuseStorage = true;
-      });
+      await refuseWrites(page);
       await dialog.getByRole('button', { name: choice, exact: true }).click();
       await dialog.getByRole('alert').waitFor();
       assert.equal(page.url(), `${origin}/auth-test#/settings`);
       assert.equal(state.signedIn, true);
-      assert.equal(await page.evaluate(() => engine.device.activeReplica.id), replica);
-      await page.evaluate(() => { window.refuseStorage = false; });
+      assert.equal(await page.evaluate(() => engine.getSnapshot().replica), replica);
+      await page.evaluate(() => storage.on('readwrite', null));
       await dialog.getByRole('button', { name: choice, exact: true }).click();
       await page.waitForFunction(() => document.getElementById('auth-state').textContent === 'ghost');
       assert.equal(page.url(), `${origin}/auth-test#/settings`);
       assert.equal(state.signedIn, false);
       assert.deepEqual(state.requests.filter((request) => !request.startsWith('GET')), ['DELETE /v1/sessions/this', 'DELETE /v1/sessions/this', 'DELETE /v1/sessions/this']);
-      assert.deepEqual(await page.evaluate((replica) => {
-        const retained = engine.device.replicas.find((each) => each.id === replica);
+      assert.deepEqual(await page.evaluate(async (replica) => {
+        const retained = (await device()).replicas.find((each) => each.id === replica);
         return retained ? { state: retained.meta.state, entries: retained.outbox.length } : null;
       }, replica), choice === 'Keep' ? { state: 'dormant', entries: 1 } : null);
     } finally { await context.close(); }
@@ -505,66 +514,57 @@ test('Chromium: account closure discards without asking; failed server and local
   const context = await browser.newContext();
   try {
     const { page, state } = await settings(context);
-    const replica = await page.evaluate(() => engine.device.activeReplica.id);
+    const replica = await page.evaluate(() => engine.getSnapshot().replica);
     await page.getByRole('button', { name: 'Close account', exact: true }).click();
     await page.getByPlaceholder('ada@example.test').fill('ada@example.test');
     state.sessionId = null;
     await page.getByRole('alertdialog').getByRole('button', { name: 'Close account', exact: true }).click();
     await page.getByText('Couldn’t finish closing your account on this device. Try again.').waitFor();
     assert.deepEqual(state.requests.filter((request) => request.startsWith('DELETE')), []);
-    assert.equal(await page.evaluate(() => engine.device.activeReplica.id), replica);
+    assert.equal(await page.evaluate(() => engine.getSnapshot().replica), replica);
     state.sessionId = 'this';
+    // The store takes nothing more from the write that would note the closure on.
     await page.evaluate(() => {
-      window.failMarker = true;
-      const transact = engine.store.transact.bind(engine.store);
-      engine.store.transact = (change, options) => {
-        if (window.storageBlocked) return Promise.reject(new DOMException('storage refused', 'QuotaExceededError'));
-        return transact((device) => {
-          const answer = change(device);
-          if (window.failMarker && device.meta.closingAccount) {
-            window.storageBlocked = true;
-            throw new DOMException('storage refused', 'QuotaExceededError');
-          }
-          return answer;
-        }, options);
+      const { recordAccountClosure } = engine;
+      engine.recordAccountClosure = (...closure) => {
+        storage.on('readwrite', () => { throw new DOMException('storage refused', 'QuotaExceededError'); });
+        return recordAccountClosure(...closure);
       };
+      window.notesClosure = () => { engine.recordAccountClosure = recordAccountClosure; storage.on('readwrite', null); };
     });
     await page.getByRole('alertdialog').getByRole('button', { name: 'Close account', exact: true }).click();
     await page.getByText('Couldn’t finish closing your account on this device. Try again.').waitFor();
     assert.equal(page.url(), `${origin}/auth-test#/settings`);
     assert.deepEqual(state.requests.filter((request) => request.startsWith('DELETE')), []);
-    assert.equal(await page.evaluate(() => !!engine.releaseSignOut), true);
-    await page.evaluate(() => { window.failMarker = false; window.storageBlocked = false; });
+    assert.equal(await page.evaluate(() => engine.signOutHolder()), 'here');
+    await page.evaluate(() => notesClosure());
     state.closeStatus = 503;
     await page.getByRole('alertdialog').getByRole('button', { name: 'Close account', exact: true }).click();
     await page.getByText('Couldn’t finish closing your account on this device. Try again.').waitFor();
     assert.equal(page.url(), `${origin}/auth-test#/settings`);
     assert.equal(state.signedIn, true);
-    assert.equal(await page.evaluate(() => engine.device.activeReplica.id), replica);
+    assert.equal(await page.evaluate(() => engine.getSnapshot().replica), replica);
     assert.equal(await page.evaluate(() => engine.signingOut), false);
     state.closeStatus = 200;
-    state.beforeClose = () => page.evaluate(async () => {
-      await engine.commit('self/roadmap', [{ op: 'create', t: 'tree', id: 't_0000000000000002' }]);
-      const transact = engine.store.transact.bind(engine.store);
-      engine.store.transact = (...args) => window.refuseStorage
-        ? Promise.reject(new DOMException('storage refused', 'QuotaExceededError')) : transact(...args);
-      window.refuseStorage = true;
-    });
+    state.beforeClose = async () => {
+      await page.evaluate(() => engine.commit('self/roadmap', [{ op: 'create', t: 'tree', id: 't_0000000000000002' }]));
+      await refuseWrites(page);
+    };
     await page.getByRole('alertdialog').getByRole('button', { name: 'Close account', exact: true }).click();
     await page.getByText('Couldn’t finish closing your account on this device. Try again.').waitFor();
     assert.equal(state.signedIn, false);
     assert.equal(page.url(), `${origin}/auth-test#/settings`);
     assert.equal(await page.getByRole('dialog').count(), 0);
-    assert.equal(await page.evaluate(() => engine.device.activeReplica.id), replica);
-    assert.equal(await page.evaluate(() => engine.device.activeReplica.outbox.length), 2);
+    assert.equal(await page.evaluate(() => engine.getSnapshot().replica), replica);
+    assert.equal(await page.evaluate(async () => (await device()).activeReplica.outbox.length), 2);
     await page.evaluate(() => auth.refresh().catch(() => {}));
     assert.deepEqual(state.requests.filter((request) => request.startsWith('DELETE')), ['DELETE /v1/me', 'DELETE /v1/me']);
-    await page.evaluate(() => { window.refuseStorage = false; });
+    await page.evaluate(() => storage.on('readwrite', null));
     await page.getByRole('alertdialog').getByRole('button', { name: 'Close account', exact: true }).click();
     await page.waitForURL(`${origin}/auth-test#/`);
     assert.equal(await page.locator('#auth-state').textContent(), 'ghost');
     assert.equal(await page.getByRole('dialog').count(), 0);
-    assert.equal(await page.evaluate((replica) => engine.device.replicas.some((each) => each.id === replica), replica), false);
+    assert.equal(await page.evaluate(async (replica) => (await device()).replicas.some((each) => each.id === replica), replica), false);
     assert.deepEqual(state.requests.filter((request) => request.startsWith('DELETE')), ['DELETE /v1/me', 'DELETE /v1/me', 'DELETE /v1/sessions/this', 'DELETE /v1/sessions/this', 'DELETE /v1/sessions/this']);
   } finally { await context.close(); }
 });
@@ -574,8 +574,11 @@ test('Chromium: closure names the confirmed account and a mismatch keeps its pen
   const context = await browser.newContext();
   try {
     const { page, state } = await settings(context);
-    await page.waitForFunction(() => engine.device.activeReplica.meta.pushRetryAt);
-    const replica = await page.evaluate(() => engine.device.activeReplica.toJSON());
+    const replica = await page.evaluate(async () => {
+      const { deviceOnce } = await import('/test/platform/sync/page.js');
+      const { activeReplica } = await deviceOnce(replicas.seat.storeName, (held) => held.activeReplica.meta.pushRetryAt);
+      return activeReplica.toJSON();
+    });
     state.closeStatus = 409;
     await page.getByRole('button', { name: 'Close account', exact: true }).click();
     await page.getByPlaceholder('ada@example.test').fill('ada@example.test');
@@ -584,7 +587,7 @@ test('Chromium: closure names the confirmed account and a mismatch keeps its pen
     assert.deepEqual(state.closures, [{ account: 'A' }]);
     assert.equal(state.signedIn, true);
     assert.equal(page.url(), `${origin}/auth-test#/settings`);
-    const retained = await page.evaluate(() => engine.device.activeReplica.toJSON());
+    const retained = await page.evaluate(async () => (await device()).activeReplica.toJSON());
     // A fresh hello samples the clock; the bounded flush can schedule another send.
     delete replica.meta.pushRetryAt; delete retained.meta.pushRetryAt;
     delete replica.meta.clockReading; delete retained.meta.clockReading;
@@ -593,7 +596,7 @@ test('Chromium: closure names the confirmed account and a mismatch keeps its pen
     delete replica.meta.offsetSamples; delete retained.meta.offsetSamples;
     delete replica.meta.serverOffsetMs; delete retained.meta.serverOffsetMs;
     assert.deepEqual(retained, replica);
-    assert.equal(await page.evaluate(() => engine.device.meta.closingAccount), undefined);
+    assert.equal(await page.evaluate(() => closure()), null);
     assert.equal(await page.evaluate(() => engine.signingOut), false);
   } finally { await context.close(); }
 });
@@ -641,18 +644,16 @@ test('Chromium: closure survives reload after failed local discard or a lost res
     const context = await browser.newContext();
     try {
       const { page, state } = await settings(context);
-      const replica = await page.evaluate(() => engine.device.activeReplica.id);
-      if (failure === 'storage') state.beforeClose = () => page.evaluate(() => {
-        engine.store.transact = () => Promise.reject(new DOMException('storage refused', 'QuotaExceededError'));
-      });
+      const replica = await page.evaluate(() => engine.getSnapshot().replica);
+      if (failure === 'storage') state.beforeClose = () => refuseWrites(page);
       else state.closeResponseLost = true;
       await page.getByRole('button', { name: 'Close account', exact: true }).click();
       await page.getByPlaceholder('ada@example.test').fill('ada@example.test');
       await page.getByRole('alertdialog').getByRole('button', { name: 'Close account', exact: true }).click();
       await page.getByText('Couldn’t finish closing your account on this device. Try again.').waitFor();
       assert.equal(state.signedIn, false);
-      assert.deepEqual(await page.evaluate(() => engine.device.meta.closingAccount), { account: 'A', sessionId: 'this' });
-      assert.equal(await page.evaluate(() => engine.device.activeReplica.id), replica);
+      assert.deepEqual(await page.evaluate(() => closure()), { account: 'A', sessionId: 'this' });
+      assert.equal(await page.evaluate(() => engine.getSnapshot().replica), replica);
       if (failure !== 'storage') { state.userId = failure.endsWith('A') ? 'A' : 'B'; state.sessionId = 'fresh'; state.signedIn = true; }
       await page.reload();
       await page.waitForFunction(() => typeof mountAuth === 'function');
@@ -660,8 +661,8 @@ test('Chromium: closure survives reload after failed local discard or a lost res
       // Whoever the browser holds once the closure is finished: no one, or the account that signed in since.
       await page.waitForFunction((status) => document.getElementById('auth-state').textContent === status, failure === 'storage' ? 'ghost' : 'signed-in');
       assert.equal(await page.getByRole('dialog').count(), 0);
-      assert.equal(await page.evaluate((replica) => engine.device.replicas.some((each) => each.id === replica), replica), false);
-      assert.equal(await page.evaluate(() => engine.device.meta.closingAccount), undefined);
+      assert.equal(await page.evaluate(async (replica) => (await device()).replicas.some((each) => each.id === replica), replica), false);
+      assert.equal(await page.evaluate(() => closure()), null);
       assert.deepEqual(state.requests.filter((request) => request.startsWith('DELETE')), ['DELETE /v1/me', 'DELETE /v1/sessions/this', 'DELETE /v1/sessions/this', 'DELETE /v1/sessions/this']);
       assert.equal(state.signedIn, failure !== 'storage');
     } finally { await context.close(); }
@@ -673,29 +674,26 @@ test('Chromium: a freshly verified session undoes account closure while discardi
   const context = await browser.newContext();
   try {
     const { page, state } = await settings(context);
-    const replica = await page.evaluate(() => engine.device.activeReplica.id);
-    state.beforeClose = () => page.evaluate(() => {
-      window.refuseStorage = true;
-      const transact = engine.store.transact.bind(engine.store);
-      engine.store.transact = (...args) => window.refuseStorage
-        ? Promise.reject(new DOMException('storage refused', 'QuotaExceededError')) : transact(...args);
-    });
+    const replica = await page.evaluate(() => engine.getSnapshot().replica);
+    state.beforeClose = () => refuseWrites(page);
     await page.getByRole('button', { name: 'Close account', exact: true }).click();
     await page.getByPlaceholder('ada@example.test').fill('ada@example.test');
     await page.getByRole('alertdialog').getByRole('button', { name: 'Close account', exact: true }).click();
     await page.getByText('Couldn’t finish closing your account on this device. Try again.').waitFor();
     state.signedIn = true; state.sessionId = 'fresh';
     await page.evaluate(async () => {
-      window.refuseStorage = false;
+      storage.on('readwrite', null);
       await auth.signIn({ id: 'A', name: 'Ada', email: 'ada@example.test' });
     });
     assert.equal(await page.locator('#auth-state').textContent(), 'signed-in');
     assert.equal(state.signedIn, true);
     assert.deepEqual(state.requests.filter((request) => !request.startsWith('GET')), ['DELETE /v1/me', 'DELETE /v1/sessions/this', 'DELETE /v1/sessions/this', 'DELETE /v1/sessions/this']);
-    assert.equal(await page.evaluate((replica) => engine.device.replicas.some((each) => each.id === replica), replica), false);
-    assert.deepEqual(await page.evaluate(() => ({ account: engine.device.activeReplica.meta.account,
-      entries: engine.device.activeReplica.outbox.length, closing: engine.device.meta.closingAccount,
-      session: engine.device.meta.session.id })), { account: 'A', entries: 0, closing: undefined, session: 'fresh' });
+    assert.equal(await page.evaluate(async (replica) => (await device()).replicas.some((each) => each.id === replica), replica), false);
+    const held = await page.evaluate(async () => {
+      const { activeReplica, meta } = await device();
+      return { account: activeReplica.meta.account, entries: activeReplica.outbox.length, closing: await closure(), session: meta.session.id };
+    });
+    assert.deepEqual(held, { account: 'A', entries: 0, closing: null, session: 'fresh' });
   } finally { await context.close(); }
 });
 
@@ -722,7 +720,7 @@ test('Chromium: refused, stalled and broken shell updates keep the room and dura
       await page.getByText('Couldn’t fetch the update. Your work is still here. Try again when connected.').waitFor();
       assert.equal(await page.getByRole('button', { name: 'Reload latest version' }).isEnabled(), true);
       assert.equal(page.url(), `${origin}/auth-test`);
-      assert.deepEqual(await page.evaluate(async () => (await engine.store.read()).device.toJSON()), before.device);
+      assert.deepEqual(await page.evaluate(async () => (await device()).toJSON()), before.device);
     }
     await context.route(`${origin}/`, (route) => route.fulfill({ status: 503, body: 'unavailable' }));
     await page.evaluate(() => { Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: undefined }); });
@@ -730,7 +728,7 @@ test('Chromium: refused, stalled and broken shell updates keep the room and dura
     await page.getByText('Couldn’t fetch the update. Your work is still here. Try again when connected.').waitFor();
     assert.equal(await page.getByRole('button', { name: 'Reload latest version' }).isEnabled(), true);
     assert.equal(page.url(), `${origin}/auth-test`);
-    assert.deepEqual(await page.evaluate(async () => (await engine.store.read()).device.toJSON()), before.device);
+    assert.deepEqual(await page.evaluate(async () => (await device()).toJSON()), before.device);
 
     // The update is there, and the person stays on a page with words not saved.
     await context.unroute(`${origin}/`);
@@ -773,7 +771,7 @@ test('Chromium: a persisted restore refreshes the account; focus and delayed aut
     // The restored page's read finds the session gone, and the one under the cookie lock finds it still so: the seat lapses,
     // its replica paused with the work it holds.
     assert.equal(refreshes, 3);
-    const retained = await page.evaluate(async () => (await engine.store.read()).device.toJSON());
+    const retained = await page.evaluate(async () => (await device()).toJSON());
     const paused = structuredClone(before.device);
     paused.replicas.find(({ meta }) => meta.state === 'bound').meta.authPaused = true;
     assert.deepEqual(retained, paused);

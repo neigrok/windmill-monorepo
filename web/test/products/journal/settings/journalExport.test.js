@@ -1,17 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
 import { buildJournalArchive, exportedPages, journalMarkdown } from '../../../../src/products/journal/settings/journalExport.js';
 import { emptyPage, savePage, SCOPE } from '../../../../src/products/journal/pages.js';
 import { PageDocument } from '../../../../src/products/journal/domain/page.js';
-import { journal as registry } from '../../../platform/sync/registries.js';
-import { environment, leading, tick } from '../../../platform/sync/fakes.js';
-import { signIn } from '../../../platform/sync/signIn.js';
-import { JournalProduct } from '../../../../../packages/api-contract/sync/reference/journal/product.js';
-import { ServerState } from '../../../../../packages/api-contract/sync/reference/server/state.js';
-import { hello, pull } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
-import { push } from '../../../../../packages/api-contract/sync/reference/server/push.js';
+import { standIn } from '../../../platform/sync/face.js';
+import { tick } from '../../../platform/sync/fakes.js';
+import { downloads, openJournal } from '../harness.mjs';
 
 test('journalMarkdown — one document, a page after the other, scales as the fractions they are', () => {
   const markdown = journalMarkdown([
@@ -41,36 +36,12 @@ test('journalMarkdown — an account with nothing in it is an honest empty docum
 
 const day = '2026-09-27';
 const page = (body) => ({ ...emptyPage(day), document: new PageDocument({ body, mood: 3 }) });
+
+// The journal's browser, signed out, from which the export asks the network for nothing.
 async function browser(t) {
-  const env = environment();
-  env.timers.time = Date.parse(`${day}T12:00:00Z`);
-  let state = ServerState.empty({ epoch: 'ep-1', accounts: { A: {}, B: {} } });
-  env.options.registry = registry;
-  env.transport.request = async (endpoint, request) => {
-    const at = env.timers.time;
-    let response;
-    if (endpoint === 'hello') response = hello({ state, registry, account: env.transport.account, serverTime: at });
-    else {
-      const result = (endpoint === 'push' ? push : pull)({ state, registry, product: new JournalProduct(),
-        account: env.transport.account, request, serverNow: at });
-      state = result.state; response = result.response;
-    }
-    return { response, timing: { send: { wall: at, mono: at, boot: 'test' }, recv: { wall: at, mono: at, boot: 'test' } } };
-  };
-  const engine = await BrowserSyncEngine.open(env.options);
-  await engine.start();
-  t.after(() => engine.close());
+  const phone = await openJournal(t, { day });
   t.mock.method(globalThis, 'fetch', (url) => assert.fail(`the export asked the network for ${url}`));
-  return { env, engine };
-}
-function downloads(t) {
-  const files = [];
-  t.mock.method(URL, 'createObjectURL', (blob) => { files.push(blob); return 'blob:journal'; });
-  t.mock.method(URL, 'revokeObjectURL', () => {});
-  const previous = globalThis.document;
-  globalThis.document = { createElement: () => ({ click() {}, remove() {} }), body: { appendChild() {} } };
-  t.after(() => { globalThis.document = previous; });
-  return files;
+  return phone;
 }
 
 // What the export tells: its events and its Sentry reports, each as the arguments it was handed.
@@ -146,31 +117,26 @@ test('pages the replica cannot hand fail the export at its first step, and an ex
 });
 
 test('an export started for one account fails when another signs in before its first pull ends', async (t) => {
-  const { env, engine } = await browser(t);
-  env.transport.account = 'B';
-  await signIn(engine, 'B');
-  await leading(engine);
+  const phone = await browser(t);
+  const { engine } = phone;
+  await phone.signIn('B');
   await savePage(engine, page('kept by B'));
-  for (let i = 0; i < 4; i++) { await engine.send(); await engine.pull(); }
-  await engine.finishSignOut({ choice: 'discard' });
-  env.transport.account = 'A';
-  await signIn(engine, 'A');
+  await phone.sync();
+
+  await phone.switchAccount('A', { choice: 'discard' });
   const exported = exportedPages(engine, 60_000).then((pages) => pages.map(({ body }) => body), (error) => error.reason);
-  await engine.finishSignOut({ choice: 'discard' });
-  env.transport.account = 'B';
-  await signIn(engine, 'B');
-  await leading(engine);
-  for (let i = 0; i < 4; i++) { await engine.send(); await engine.pull(); }
-  assert.equal(engine.observe(SCOPE).getSnapshot().firstPullComplete, true);
+  await phone.switchAccount('B', { choice: 'discard' });
+  await phone.sync();
+  assert.equal(phone.published(SCOPE).firstPullComplete, true);
   assert.equal(await exported, 'replica_changed');
 });
 
 test('the export lets go of the journal it watched, whichever way it ends', async (t) => {
-  const { env, engine } = await browser(t);
+  const phone = await browser(t);
+  const engine = standIn(phone.engine, ['observe']);
   const holds = [];
-  const observe = engine.observe.bind(engine);
   t.mock.method(engine, 'observe', (scope) => {
-    const hold = observe(scope);
+    const hold = phone.engine.observe(scope);
     const watched = { scope, released: false, listening: 0 };
     holds.push(watched);
     return {
@@ -180,10 +146,10 @@ test('the export lets go of the journal it watched, whichever way it ends', asyn
     };
   });
   assert.deepEqual(await exportedPages(engine), []);
-  env.transport.account = 'A';
-  await signIn(engine, 'A');
+  await phone.signIn('A');
   await assert.rejects(exportedPages(engine, 20), { reason: 'first_pull_timeout' });
   const changed = exportedPages(engine, 60_000).then(() => 'resolved', (error) => error.reason);
+  phone.env.connect(false);
   await engine.finishSignOut({ choice: 'discard' });
   assert.equal(await changed, 'replica_changed');
   const watching = holds.filter(({ released, listening }) => !released || listening > 0);
@@ -191,32 +157,30 @@ test('the export lets go of the journal it watched, whichever way it ends', asyn
 });
 
 test('a bound replica exports the account\'s pages once its first pull of the journal ends, asking the backend for none', async (t) => {
-  const { env, engine } = await browser(t);
-  env.transport.account = 'A';
-  await signIn(engine, 'A');
-  await leading(engine);
+  const phone = await browser(t);
+  const { engine } = phone;
+  await phone.signIn('A');
   await savePage(engine, page('kept by the account'));
-  for (let i = 0; i < 4; i++) { await engine.send(); await engine.pull(); }
-  await engine.finishSignOut({ choice: 'discard' });
-  await signIn(engine, 'A');
-  assert.equal(engine.observe(SCOPE).getSnapshot().firstPullComplete, false);
+  await phone.sync();
+  await phone.switchAccount('A', { choice: 'discard' });
+  assert.equal(phone.published(SCOPE).firstPullComplete, false);
+
   const files = downloads(t);
   let settled = false;
   const { told, ...seams } = telemetry();
   const archive = buildJournalArchive(engine, 'signed_in', seams).finally(() => { settled = true; });
   for (let i = 0; i < 20; i++) await tick();
   assert.equal(settled, false, 'the export waits for the first pull');
-  await leading(engine);
-  await engine.pull();
+  await phone.hear();
   assert.deepEqual(await archive, { count: 1, file: 'windmill-journal.md' });
   assert.deepEqual(told, { events: [['journal_export', { outcome: 'ok', seat: 'signed_in' }]], reports: [] });
   assert.equal(await files[0].text(), '# Windmill journal\n\n## 2026-09-27\n\n_mood 3/10_\n\nkept by the account\n');
 });
 
 test('a first pull that never ends fails the export rather than writing a partial file', async (t) => {
-  const { env, engine } = await browser(t);
-  env.transport.account = 'A';
-  await signIn(engine, 'A');
+  const phone = await browser(t);
+  const { engine } = phone;
+  await phone.signIn('A');
   await assert.rejects(exportedPages(engine, 20), { reason: 'first_pull_timeout' });
   await assert.rejects(exportedPages(null), { reason: 'no_replica' });
 });

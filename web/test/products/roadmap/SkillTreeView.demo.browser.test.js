@@ -11,14 +11,12 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { build } from 'vite';
 import { between } from '../../../../packages/api-contract/sync/reference/core/fracindex.js';
-import { roadmap as registry } from '../../platform/sync/registries.js';
-import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
-import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { RoadmapProduct } from '../../../../packages/api-contract/sync/reference/roadmap/product.js';
 import { DEMO_COPY } from '../../../src/products/roadmap/copy.js';
 import { DEMO_TREE_ID } from '../../../src/products/roadmap/demo/demoStage.js';
-import { beacon, boardColumns } from './browserFixture.js';
+import { FakeTransport } from '../../platform/sync/fakes.js';
+import { roadmap as registry } from '../../platform/sync/registries.js';
+import { answerSync, beacon, boardColumns } from './browserFixture.js';
 import { scene } from './skillTreeViewHost.js';
 import { catalogImports } from '../../../scripts/catalogs.js';
 
@@ -54,12 +52,8 @@ const DEMO_STEPS = STEPS.map(([id, label, icon, color, prerequisites], index) =>
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { registry } from '/src/products/roadmap/registry.js';
-import { HttpTransport } from '/src/platform/sync/transport.js';
 import { SyncReplicasContext } from '/src/platform/sync/react.js';
-import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
-import { StoreName } from '/src/platform/sync/store.js';
-import { signIn } from '/test/platform/sync/signIn.js';
+import { openReplicas } from '/test/products/roadmap/pageReplicas.js';
 import { roadmapRoutes } from '/src/products/roadmap/routes.js';
 import { readNavigation, subscribeNavigation } from '/src/shell/navigation.js';
 import { ProductSessions } from '/src/shell/ProductSessions.jsx';
@@ -69,16 +63,9 @@ import '/src/styles/global.css';
 const params = new URLSearchParams(location.search);
 const account = params.get('account');
 const demo = ${JSON.stringify(DEMO_TREE_ID)};
-Object.assign(window, { events: [], issues: [], syncFailures: [], ceremonies: [], revealed: [], revealFrames: [], cameraCalls: [] });
-const boot = crypto.randomUUID();
-const transport = new HttpTransport({ schema: registry.version, base: '/roadmap', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
-  socket: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
-  fetch: (url, options) => fetch(url, { ...options, headers: { ...options.headers, 'x-fixture-account': account ?? '' } }) });
-const replicas = new SyncReplicas([new SyncSession({ product: 'roadmap', registry, storeName: new StoreName('roadmap'), base: '/roadmap' })]);
-const engine = await replicas.seat.open({ transport, appVersion: '1',
-  telemetry: { event() {}, failure(operation) { window.syncFailures.push(operation); } } });
-if (account && engine.device.activeReplica.meta.state !== 'bound') await signIn(engine, account);
-replicas.seat.publish({ signedIn: Boolean(account) });
+Object.assign(window, { events: [], issues: [], ceremonies: [], revealed: [], revealFrames: [], cameraCalls: [] });
+const replicas = await openReplicas({ account });
+const { engine } = window;
 // The house account's demo, as the move leaves it: a public roadmap of its list, its steps and links, and one mark of the
 // account's own that the demo never shows.
 if (params.has('seed')) {
@@ -90,10 +77,7 @@ if (params.has('seed')) {
     ...${JSON.stringify(DEMO_STEPS)}.flatMap(({ id, prerequisites }) => prerequisites.map((from) => ({ op: 'put', t: 'edge', id: [from, id] }))),
   ], { atomic: true });
   await engine.commit('self/overlay/' + demo, [{ op: 'write', t: 'progress', id: 'tacking', f: { mark: { status: 'complete', outOfOrder: true } } }]);
-  for (let turn = 0; engine.device.activeReplica.outbox.some((entry) => entry.state !== 'acked'); turn++) {
-    if (turn === 200) throw new Error('the demo never settled');
-    await new Promise((settle) => setTimeout(settle, 50));
-  }
+  await window.sent();
   window.seeded = true;
 } else {
   const scope = new DocumentDataScope({ invalidate: () => stepDraftSession(document, { create: false })?.invalidate() });
@@ -145,10 +129,9 @@ async function bundle() {
 const RETIRED = [/^\/v1\/socket$/, /^\/v1\/trees$/, /^\/v1\/trees\/[^/]+$/, /^\/v1\/trees\/[^/]+\/(guides|diagnostics|subtree)$/];
 const retired = (pathname) => RETIRED.some((route) => route.test(pathname));
 
-// The reference server's roadmap records.
-let state = null;
-const serverRows = (part) => Object.entries(state.rows).filter(([key]) => key.includes(part)).flatMap(([, rows]) => Object.values(rows));
-const product = new RoadmapProduct();
+// The reference server, which holds the house account's demo.
+let model = null;
+const serverRows = (part) => Object.entries(model.state.rows).filter(([key]) => key.includes(part)).flatMap(([, rows]) => Object.values(rows));
 // How long the server takes to answer the owner's progress, as a slow network's first open of the demo waits on it.
 let progressAfterMs = 0;
 
@@ -159,24 +142,11 @@ function serve(files) {
   return createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
     const json = (status, body) => { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(body)); };
-    if (url.pathname.startsWith('/roadmap/v1/sync/')) {
-      const account = request.headers['x-fixture-account'] || null;
-      const endpoint = url.pathname.slice('/roadmap/v1/sync/'.length);
-      let text = '';
-      for await (const chunk of request) text += chunk;
-      const serverNow = Date.now();
-      if (endpoint === 'hello') {
-        const answer = hello({ state, registry, account, serverTime: serverNow });
-        return json(answer.status, answer.body);
-      }
-      const out = (endpoint === 'push' ? push : pull)({ state, registry, product, account, request: JSON.parse(text), serverNow });
-      state = out.state;
-      return json(out.response.status, out.response.body);
-    }
+    if (url.pathname.startsWith('/roadmap/v1/sync/')) return answerSync(model, request, response);
     if (retired(url.pathname)) return json(410, { error: 'This version of the app can no longer save; update it.', code: 'client-update-required' });
     if (url.pathname === `/v1/trees/${DEMO_TREE_ID}/progress`) {
       await new Promise((settle) => setTimeout(settle, progressAfterMs));
-      const marks = serverRows(`acct:u_house/overlay/${DEMO_TREE_ID}`).filter((row) => row.t === 'progress')
+      const marks = serverRows(`acct:A/overlay/${DEMO_TREE_ID}`).filter((row) => row.t === 'progress')
         .map((row) => ({ node: row.id, status: row.f.mark[0].status, at: `${Date.now()}:0:srv` }));
       return json(200, { marks, subtrees: [] });
     }
@@ -217,11 +187,11 @@ async function newContext() {
 
 // The house account plants the demo on the engine's server, through a browser's engine, as the move leaves it.
 async function plantDemo() {
-  state = ServerState.empty({ epoch: 'ep-demo', accounts: { u_house: { name: 'Windmill' }, u_reader: { name: 'Reader' } } });
+  model = new FakeTransport({ registry, product: new RoadmapProduct(), now: Date.now });
   const context = await newContext();
   try {
     const page = await context.newPage();
-    await page.goto(`${origin}/room?account=u_house&seed=1`);
+    await page.goto(`${origin}/room?account=A&seed=1`);
     await page.waitForFunction(() => window.seeded === true, null, { timeout: 30000 });
   } finally {
     await context.close();
@@ -287,7 +257,7 @@ const EVENTS = [
   'roadmap_board_step_open {"surface":"document","column":"done","door":"card"}',
 ];
 
-for (const account of [null, 'u_reader']) {
+for (const account of [null, 'B']) {
   test(`${account ? 'signed in' : 'signed out'}, the demo opens, reads and plays on the engine's copy of the house account's roadmap, and asks nothing of a retired route`, async () => {
     await plantDemo();
     const engine = await visitDemo({ account });

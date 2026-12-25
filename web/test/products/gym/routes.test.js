@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { gymRoutes } from '../../../src/products/gym/routes.js';
 import { gymLandingHead } from '../../../src/products/gym/marketing/landingHead.js';
 import { SITE_ORIGIN } from '../../../src/shell/marketing/siteIdentity.js';
-import { signIn } from '../../platform/sync/signIn.js';
+import { GymPhone } from './harness.mjs';
 
 const GYM = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/products/gym');
 
@@ -165,20 +165,18 @@ test('a sign-in joining the account\'s dormant replica merges the saved workouts
 });
 
 test('on the engine, a browser\'s saved workouts join the account beside those its dormant replica keeps', async (t) => {
-  const { BrowserSyncEngine } = await import('../../../src/platform/sync/engine.js');
-  const { environment } = await import('../../platform/sync/fakes.js');
-  const env = environment();
-  const { pendingDeviceWork, adoptDeviceRows } = gymRoutes.sync;
+  const { phone } = await GymPhone.open(t);
+  const { engine, env } = phone;
+  const keep = (id) => engine.commit('self/gym', [], { local: { 'rack:adoption': { [id]: { session: { id }, sets: [] } } } });
+  await keep('accountCopy');
+
   // No connection, so the sign-out decides at once with nothing to flush.
-  const engine = await BrowserSyncEngine.open({ ...env.options, navigator: { ...env.options.navigator, onLine: false }, pendingDeviceWork, adoptDeviceRows });
-  t.after(() => engine.close());
-  const keep = (copies) => engine.write(null, (device) => { device.activeReplica.device.gym = { ...device.activeReplica.device.gym, 'rack:adoption': copies }; });
-  env.transport.account = 'A';
-  assert.equal((await signIn(engine, 'A')).complete, true);
-  await keep({ accountCopy: { session: { id: 'accountCopy' }, sets: [] } });
+  env.connect(false);
   await engine.beginSignOut();
   assert.equal((await engine.finishSignOut({ choice: 'keep' })).complete, true);
-  await keep({ browserCopy: { session: { id: 'browserCopy' }, sets: [] } });
-  assert.equal((await signIn(engine, 'A')).complete, true);
+  env.connect(true);
+
+  await keep('browserCopy');
+  await phone.signIn('A');
   assert.deepEqual(Object.keys(engine.readDeviceRows('gym')['rack:adoption']).sort(), ['accountCopy', 'browserCopy']);
 });

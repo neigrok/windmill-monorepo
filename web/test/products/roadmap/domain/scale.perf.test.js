@@ -8,10 +8,9 @@ import { landingOf } from '../../../../src/products/roadmap/domain/landing.js';
 import { ChangeStep } from '../../../../src/products/roadmap/domain/steps.js';
 import { ActionRunner, EngineReplica } from '../../../../src/platform/domain-kit/runner.js';
 import { FixedZone } from '../../../../src/platform/domain-kit/time.js';
-import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
+import { openEngine } from '../../../platform/sync/face.js';
 import { environment } from '../../../platform/sync/fakes.js';
 import { roadmap as engineRegistry } from '../../../platform/sync/registries.js';
-import { signIn } from '../../../platform/sync/signIn.js';
 import { roadmapRegistry } from './vectors.js';
 
 const id = (index) => `n${String(index).padStart(5, '0')}`;
@@ -100,24 +99,26 @@ test('Disconnected retained tombstones do not allocate reachability rows', () =>
 // for: the reconciliation metadata of a 10,000-step roadmap costs what a small one does. A read, the landing read and one
 // change are reported.
 test('A 10,000-step roadmap on the device\'s engine: its read metadata copies no confirmed row a reader does not ask for', async (t) => {
-  const engine = await BrowserSyncEngine.open({ ...environment().options, registry: engineRegistry });
+  const tree = 't_00000000000000aa';
+  const scope = `tree/${tree}`;
+  const stamp = '1000:0:r_aaaaaaaaaaaa';
+  const env = environment();
+  const device = env.fresh({ state: 'bound', account: 'A', serverEpoch: 'ep-1' });
+  const replica = device.activeReplica;
+  replica.putConfirmed('self/roadmap', { t: 'tree', id: tree, seq: 1, born: stamp, life: ['alive', stamp], f: {} });
+  for (let index = 0; index < 10000; index++) {
+    replica.putConfirmed(scope, { t: 'node', id: id(index), seq: index + 1, born: stamp, life: ['alive', stamp],
+      f: { label: [`Step ${index}`, stamp], ord: ['a0', stamp], description: [`What step ${index} is about`, stamp] } });
+  }
+  let seq = 10001;
+  for (let index = 0; index < 10000; index++) {
+    for (const gap of [1, 2]) if (index >= gap) replica.putConfirmed(scope, { t: 'edge', id: [id(index - gap), id(index)], seq: seq++, life: ['alive', stamp] });
+  }
+  assert.equal(replica.confirmedRows(scope).length, 29997);
+  await env.seed(device);
+
+  const engine = await openEngine({ ...env.options, registry: engineRegistry });
   try {
-    await signIn(engine, 'A');
-    const tree = 't_00000000000000aa';
-    const scope = `tree/${tree}`;
-    const stamp = '1000:0:r_aaaaaaaaaaaa';
-    await engine.write(null, (/** @type {any} */ device) => {
-      const replica = device.activeReplica;
-      replica.putConfirmed('self/roadmap', { t: 'tree', id: tree, seq: 1, born: stamp, life: ['alive', stamp], f: {} });
-      for (let index = 0; index < 10000; index++) {
-        replica.putConfirmed(scope, { t: 'node', id: id(index), seq: index + 1, born: stamp, life: ['alive', stamp],
-          f: { label: [`Step ${index}`, stamp], ord: ['a0', stamp], description: [`What step ${index} is about`, stamp] } });
-      }
-      let seq = 10001;
-      for (let index = 0; index < 10000; index++) {
-        for (const gap of [1, 2]) if (index >= gap) replica.putConfirmed(scope, { t: 'edge', id: [id(index - gap), id(index)], seq: seq++, life: ['alive', stamp] });
-      }
-    }, ['self/roadmap', scope]);
     const hold = engine.observe(scope);
     const runner = new ActionRunner(new EngineReplica(engine), roadmapRegistry, new FixedZone(0));
     const median = async (/** @type {(run: number) => unknown} */ body) => {
@@ -129,7 +130,6 @@ test('A 10,000-step roadmap on the device\'s engine: its read metadata copies no
       }
       return timings.sort((a, b) => a - b)[3] ?? 0;
     };
-    assert.equal(engine.device.activeReplica.confirmedRows(scope).length, 29997);
     assert.deepEqual(engine.readMetadata(scope).confirmed.get(JSON.stringify(['node', id(7)]))?.f?.label, ['Step 7', stamp]);
     const metadata = await median(() => engine.readMetadata(scope));
     const read = await median(() => new EngineReplica(engine).read(scope));

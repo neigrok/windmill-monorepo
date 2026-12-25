@@ -54,7 +54,7 @@ test('a stale routine keeps its draft and Keep mine rebases only the touched fie
     stale: { subject: created.id.ref, path: 'predicted' },
   });
   assert.equal(stale.draft, mine);
-  assert.deepEqual(a.engine.device.activeReplica.entries(), []);
+  assert.deepEqual((await a.env.device()).activeReplica.entries(), []);
   const latest = a.runner.open(Routine, created.id);
   assert.ok(latest);
   const rebased = stale.draft.rebased(latest.current);
@@ -77,12 +77,12 @@ test('a stale routine keeps its draft and Keep mine rebases only the touched fie
 test('a failed routine save retains the draft and retry commits the same record', async (t) => {
   const a = await open(t);
   const editing = draft().edit((value) => renamed(value, ' Lower A '));
-  const before = (await a.engine.store.read()).device.toJSON();
+  const before = (await a.env.device()).toJSON();
   a.failNextCommit();
   const failed = await a.runner.save(editing, GymRefusals);
   assert.equal(failed.result.kind, 'failed');
   assert.equal(failed.draft, editing);
-  assert.deepEqual((await a.engine.store.read()).device.toJSON(), before);
+  assert.deepEqual((await a.env.device()).toJSON(), before);
   assert.deepEqual(fields(a), []);
   assert.deepEqual(a.env.failures, ['storage']);
   const saved = await a.runner.save(failed.draft, GymRefusals);
@@ -103,16 +103,16 @@ test('a routine plan retries one atomic catalogue and targets save after storage
   const base = new RoutineValue(new Id('routine1', Routine));
   const current = new RoutineValue(base.id, ' Push ', 0, [new RoutineEntry(custom.id, [new SetTarget(8, 16)])]);
   const action = new SaveRoutinePlan(base, current, true, [{ base: null, current: custom }]);
-  const before = (await a.engine.store.read()).device.toJSON();
+  const before = (await a.env.device()).toJSON();
   a.failNextCommit();
   await assert.rejects(a.runner.run(action));
-  assert.deepEqual((await a.engine.store.read()).device.toJSON(), before);
+  assert.deepEqual((await a.env.device()).toJSON(), before);
   assert.deepEqual(a.env.failures, ['storage']);
   assert.deepEqual([a.drawn(Routine), a.drawn(Exercise), a.drawn(ExerciseName)], [[], [], []]);
   const saved = await a.runner.run(action);
   assert.equal(saved.kind, 'committed');
   assert.equal(saved.kind === 'committed' && saved.result.equals(base.id), true);
-  assert.equal(a.engine.device.activeReplica.entries().length, 1);
+  assert.equal((await a.env.device()).activeReplica.entries().length, 1);
   await a.restart();
   await a.sync();
   for (const phone of [a, b]) {
@@ -171,16 +171,16 @@ test('successive routine edits preserve local former names and count while no-op
   const catalogue = a.runner.read(Exercise.scope, (read) => new Catalogue(read));
   assert.deepEqual(catalogue.find(custom.id), new ExerciseValue(custom.id, 'Next press', 'press', 'dumbbell', 2, ['First press', 'Single press'], 1));
   assert.deepEqual(catalogue.find(seed.id), new ExerciseValue(seed.id, 'My press', seed.pattern, seed.equipment, seed.stepKg, ['Bench Press'], 1));
-  const beforeNoOp = (await a.engine.store.read()).device.toJSON();
+  const beforeNoOp = (await a.env.device()).toJSON();
   assert.deepEqual(await a.runner.run(new SaveRoutinePlan(base, base, false, [{ base: next, current: next }])),
     { kind: 'unchanged', result: base.id });
-  assert.deepEqual((await a.engine.store.read()).device.toJSON(), beforeNoOp);
+  assert.deepEqual((await a.env.device()).toJSON(), beforeNoOp);
   const removed = await a.runner.run(DeleteRoutine(base.id));
   assert.equal(removed.kind, 'committed');
-  const beforeRefusal = (await a.engine.store.read()).device.toJSON();
+  const beforeRefusal = (await a.env.device()).toJSON();
   const refused = await a.runner.run(new SaveRoutinePlan(base, base, false, [{ base: next, current: custom }]));
   assert.deepEqual(refused.kind === 'refused' && refusalForm(refused.refusal), { gone: { subject: base.id.ref, path: 'predicted' } });
-  assert.deepEqual((await a.engine.store.read()).device.toJSON(), beforeRefusal);
+  assert.deepEqual((await a.env.device()).toJSON(), beforeRefusal);
   if (removed.kind === 'committed') assert.equal(await a.runner.cancelHeld(removed.receipt.gestureId), true);
   assert.deepEqual(fields(a), [{ id: 'routine1', ...base.fields() }]);
 });

@@ -51,10 +51,10 @@ test('a fix under a barbell’s load floor keeps the stored load and names it, w
 
   assert.deepEqual(await fix('set0000001', { weightKg: -10 }), { refusal: 'Enter 0 or more, or cancel to keep 100' });
   await settle();
-  assert.deepEqual(gym.owed(), [], 'the refused load is never written');
+  assert.deepEqual(await gym.owed(), [], 'the refused load is never written');
   assert.equal(await fix('set0000002', { weightKg: -10 }), null);
   await settle();
-  assert.deepEqual(gym.owed(), ['ready update set set0000002 weightKg']);
+  assert.deepEqual(await gym.owed(), ['ready update set set0000002 weightKg']);
 });
 
 test('a fix that sends nothing writes nothing, and a fix writes only what it sends', async (t) => {
@@ -65,16 +65,15 @@ test('a fix that sends nothing writes nothing, and a fix writes only what it sen
   const { band, row, cell } = room.cellOf('set0000001');
   assert.equal(await room.table().editor.fix(band, row, cell, {}), null);
   await settle();
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
   assert.equal(await room.table().editor.fix(band, row, cell, { reps: 6, note: 'paused' }), null);
   await settle();
-  assert.deepEqual(gym.owed(), ['ready update set set0000001 note reps']);
+  assert.deepEqual(await gym.owed(), ['ready update set set0000001 note reps']);
 });
 
 test('the log waits for the initial pull before claiming an empty or unmatched history', async (t) => {
   browserWith();
-  const { engine } = await gymAccount(t, [confirmed('note', 'note000001', { title: 'Note', body: '', ord: 'a', updatedAt: 0 })]);
-  await engine.write(null, (device) => { device.activeReplica.cursors['self/gym'].booted = false; }, ['self/gym']);
+  const gym = await gymAccount(t, [confirmed('note', 'note000001', { title: 'Note', body: '', ord: 'a', updatedAt: 0 })], { arrived: 0 });
   const { LogList } = await loadScreen('products/gym/Log.jsx');
   const log = roomLog({ catalog: [{ id: 'chin', name: 'Chin-up' }] });
   const drawn = (props) => { const screen = LogList({ log, ...props }); return screen.type(screen.props); };
@@ -90,7 +89,7 @@ test('the log waits for the initial pull before claiming an empty or unmatched h
   assert.deepEqual(findByClass(view.tree.empty, 'gym-first-pull').map(textOf), ['Getting your log…']);
   assert.equal(notice(view.tree.selected), null);
 
-  await engine.write(null, (device) => { device.activeReplica.cursors['self/gym'].booted = true; }, ['self/gym']);
+  await gym.endFirstPull();
   await settle();
   assert.deepEqual(said(view.tree.empty), ['No workouts yet.Log one from Routines, or add a past one.']);
   assert.deepEqual(elementsOf(view.tree.empty).filter((each) => each.type?.name === 'Button').map((each) => [each.props.children, each.props.href]),
@@ -101,14 +100,14 @@ test('the log waits for the initial pull before claiming an empty or unmatched h
 
 test('the log draws arrived sessions without claiming totals before the initial pull, and a log that holds every page simply ends', async (t) => {
   browserWith();
-  const { engine } = await gymAccount(t, sessionWithASet());
-  await engine.write(null, (device) => { device.activeReplica.cursors['self/gym'].booted = false; }, ['self/gym']);
+  const workout = sessionWithASet();
+  const gym = await gymAccount(t, [...workout, confirmed('note', 'note000001', { title: 'Note', body: '', ord: 'a', updatedAt: 0 })], { arrived: workout.length });
   const room = await logInARoom(t);
   assert.deepEqual(room.table().bands.map((band) => band.sessionId), ['session0001']);
   assert.equal(room.table().foot.state, null);
   assert.deepEqual(findByClass(room.screen(), 'gym-log-count'), [], 'no totals over a history this browser does not hold yet');
 
-  await engine.write(null, (device) => { device.activeReplica.cursors['self/gym'].booted = true; }, ['self/gym']);
+  await gym.endFirstPull();
   await settle();
   room.view.redraw();
   assert.equal(room.table().foot.state, null);
@@ -135,7 +134,7 @@ test('a removed set stays in its row struck through while its window holds it, a
   removeTheFirstSet(room);
   await settle();
   room.view.redraw();
-  assert.deepEqual(gym.owed(), ['held delete set set0000001'], 'held on the device at once, and not sent');
+  assert.deepEqual(await gym.owed(), ['held delete set set0000001'], 'held on the device at once, and not sent');
   assert.equal(room.transient().text, '100 × 5 is out of the log.');
   assert.equal(room.transient().action.label, 'Undo');
   assert.equal(room.table().editor.held('set0000001'), true);
@@ -144,7 +143,7 @@ test('a removed set stays in its row struck through while its window holds it, a
   t.mock.timers.tick(UNDO_MS);
   await settle();
   room.view.redraw();
-  assert.deepEqual(gym.owed(), ['ready delete set set0000001'], 'released for sending as the window closes');
+  assert.deepEqual(await gym.owed(), ['ready delete set set0000001'], 'released for sending as the window closes');
   assert.equal(room.transient(), null);
   assert.equal(room.cellOf('set0000001'), null, 'the row closes up once the hold settles');
 });
@@ -163,7 +162,7 @@ test('Undo inside the window takes the delete off the device, and the set is bac
   assert.deepEqual(room.cellOf('set0000001').cell, { setId: 'set0000001', weightKg: 100, reps: 5, hasNote: false, same: false });
   t.mock.timers.tick(UNDO_MS * 2);
   await settle();
-  assert.deepEqual(gym.owed(), [], 'a delete taken back never happened');
+  assert.deepEqual(await gym.owed(), [], 'a delete taken back never happened');
 });
 
 test('a delete the browser cannot keep says the set is still in the log, and leaves the set as it was', async (t) => {
@@ -177,7 +176,7 @@ test('a delete the browser cannot keep says the set is still in the log, and lea
   assert.equal(room.transient().text, 'That set is still in the log — this device couldn’t store it.');
   assert.equal(room.transient().action, null, 'nothing is left to undo');
   assert.equal(room.table().editor.held('set0000001'), false);
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
 });
 
 test('a workout’s day menu offers its share only to an account the shell has settled, and its edits only to a replica that can send them', async (t) => {
@@ -233,7 +232,7 @@ test('a set removed and then a set added to the same workout: Undo still brings 
   assert.deepEqual(room.cellOf(added.setId).cell, { setId: added.setId, weightKg: 105, reps: 3, hasNote: false, same: false });
   t.mock.timers.tick(UNDO_MS * 2);
   await settle();
-  assert.equal(gym.owed().some((line) => line.includes('delete set set0000001')), false, 'the removed set was never deleted');
+  assert.equal((await gym.owed()).some((line) => line.includes('delete set set0000001')), false, 'the removed set was never deleted');
 });
 
 test('a workout’s correction saved while one of its sets is held keeps that set for its Undo', async (t) => {

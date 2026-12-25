@@ -165,7 +165,7 @@ test('signed out, the browser\'s copy sends nothing, so no server ever settles a
   finish();
   await settle(coach);
   const conversation = coach.records().read(RoadmapScopes.account, (read) => Conversation.read(read, added.thread));
-  assert.deepEqual({ before, after: labels().includes('Read a tide table'), markUndone, done: done(a, tree, steps.knot), seat: a.engine.device.activeReplica.meta.state,
+  assert.deepEqual({ before, after: labels().includes('Read a tide table'), markUndone, done: done(a, tree, steps.knot), seat: a.engine.getSnapshot().state,
     fates: conversation.fates.map((fate) => [fate.messageId.equals(added.coach) ? 'added' : 'marked', fate.receipt, fate.fate]).sort(),
     undoneTold: told.events.filter(([name]) => name === 'roadmap_coach_write_undone').map(([, props]) => props) }, {
     before: true, after: false, markUndone: 'undone', done: false, seat: 'anon',
@@ -365,14 +365,14 @@ test('Stop ends a turn stopped before its next call; a turn whose page went away
   const other = await a.device();
   const far = committed(await other.runner.runAct(new OpenTurn({ about: { treeId: null }, question: 'Left running?' })));
   await other.sync();
-  const changedAt = a.runner.read(RoadmapScopes.account, (read) => read.confirmed(CoachMessage, new Id(far.coach, CoachMessage))).ru;
-  a.engine.freshness = () => ({ syncLive: true, serverNow: changedAt + 1_800_000 - 1 });
+  await a.advance(1_800_000 - 1);
+  await a.live();
   await next.coach.endStale();
   const early = state(far.coach);
-  a.engine.freshness = () => ({ syncLive: false, serverNow: changedAt + 1_800_000 });
+  await a.advance(1);
   await next.coach.endStale();
   const unsynced = state(far.coach);
-  a.engine.freshness = () => ({ syncLive: true, serverNow: changedAt + 1_800_000 });
+  await a.live();
   await next.coach.endStale();
   assert.deepEqual([early, unsynced, state(far.coach)], ['running', 'running', 'interrupted']);
 });
@@ -381,13 +381,13 @@ test('Stop ends a turn stopped before its next call; a turn whose page went away
 async function signOut(a, coach, read) {
   await coachSignOutBegins(a.engine, coach);
   const begun = read();
-  a.engine.online = false;
+  a.env.connect(false);
   await a.engine.beginSignOut();
   const forget = coachRowsToForget(a.engine);
   return { begun, forget, result: await a.engine.finishSignOut({ choice: 'keep', forgetDeviceRows: { roadmap: forget } }) };
 }
 
-const deviceRows = (a) => a.engine.device.replicas.flatMap((replica) => Object.keys(replica.device.roadmap ?? {})).filter((key) => /^(runningTurn|picture):/.test(key));
+const deviceRows = async (a) => (await a.env.device()).replicas.flatMap((replica) => Object.keys(replica.device.roadmap ?? {})).filter((key) => /^(runningTurn|picture):/.test(key));
 
 test('a sign-out ends the running turn interrupted while the account\'s replica still takes the write, and its finish takes the mark and the picture rows with the seat', async (t) => {
   const { a, tree } = await sailing(t);
@@ -406,13 +406,13 @@ test('a sign-out ends the running turn interrupted while the account\'s replica 
   const turn = await coach.send({ question: 'What knot is this?', picture: { original: copy, model: copy }, about: { treeId: tree } });
   while (messageOf(a, turn.coach).text === '') await new Promise((resolve) => setTimeout(resolve, 5));
   await a.sync();
-  const before = deviceRows(a);
+  const before = await deviceRows(a);
   const seat = a.engine.activeBinding();
   const { begun, forget, result } = await signOut(a, coach, () => ({ state: messageOf(a, turn.coach).state, text: messageOf(a, turn.coach).text,
     marks: a.runner.read(RoadmapScopes.account, coachRowsAtSignOutOf), seat: a.engine.activeBinding() }));
   finish();
   await settle(coach);
-  assert.deepEqual({ before: before.map((key) => key.split(':')[0]).sort(), begun, forget: forget.map((key) => key.split(':')[0]), complete: result.complete, after: deviceRows(a),
+  assert.deepEqual({ before: before.map((key) => key.split(':')[0]).sort(), begun, forget: forget.map((key) => key.split(':')[0]), complete: result.complete, after: await deviceRows(a),
     snapshot: coach.getSnapshot(), moved: a.engine.activeBinding() !== seat, told: told.events.map(([name, props]) => [name, props.state]) }, {
     before: ['picture', 'runningTurn'], begun: { state: 'interrupted', text: 'That is a ', marks: [], seat }, forget: ['picture'], complete: true, after: [],
     snapshot: { draft: '', turn: null, stopping: false, calling: null, refusal: null, fault: null, withdrawn: null, allowance: null, live: null, writes: [], askingFirst: false, seat: a.engine.activeBinding() }, moved: true,

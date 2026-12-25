@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { ChangeStep } from '../../../../src/products/roadmap/domain/steps.js';
-import { TREE, hostTest, landed, openHost, pulled, startRoadmapHost } from '../skillTreeViewHost.js';
+import { TREE, acts, hostTest, landed, openHost, pulled, startRoadmapHost } from '../skillTreeViewHost.js';
 
 startRoadmapHost();
 
@@ -253,7 +253,7 @@ hostTest('one conflict event describes each newly displayed peer value', async (
   const { page, errors, device } = await openHost({ width: 390, shell: true });
   // Another device of the owner's changes the step's description, and this page pulls it.
   const peer = async (description) => {
-    await device.run(new ChangeStep(TREE, 'wind', { description }));
+    await acts(device, new ChangeStep(TREE, 'wind', { description }));
     await pulled(page, (wanted) => window.session.treeData().nodes.find((node) => node.id === 'wind').description === wanted, description);
   };
   try {
@@ -343,7 +343,7 @@ hostTest('an anonymous device owner saves a field to the roadmap the browser kee
     await input.press('Enter');
     await page.getByRole('article', { name: 'Read local gusts', exact: true }).waitFor();
     assert.deepEqual(await page.evaluate(() => ({ label: window.session.treeData().nodes.find((node) => node.id === 'wind').label,
-      bound: window.engine.device.activeReplica.meta.state, slot: window.draftStore.getSnapshot() })), { label: 'Read local gusts', bound: 'anon', slot: null });
+      bound: window.engine.getSnapshot().state, slot: window.draftStore.getSnapshot() })), { label: 'Read local gusts', bound: 'anon', slot: null });
     assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_step_edit').map(({ props }) => props)),
       [{ step: 'open', field: 'label' }, { step: 'saved', field: 'label' }]);
     assert.deepEqual(await page.evaluate(() => window.issues), []);

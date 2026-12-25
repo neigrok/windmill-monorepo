@@ -21,7 +21,7 @@ const { GymTurnTelemetry } = await import('../../../../src/products/gym/coach/tu
 const { gymRoutes } = await import('../../../../src/products/gym/routes.js');
 const { Harness } = await import('../../../platform/domain-kit/harness.js');
 const { ended, runtime } = await import('../../../platform/agent/playedAi.js');
-const { reidentify } = await import('../../../../../packages/api-contract/sync/reference/client/lifecycle.js');
+const { ServerState } = await import('../../../../../packages/api-contract/sync/reference/server/state.js');
 
 const allowance = (code, remaining) => ({ tier: 'free', period: 'calendar_month_utc', limit: '1', used: '0', reserved: '0', remaining,
   resetsAt: 1790000000000, budgetResetsAt: null, code, capabilities: { text: { large: 'large', medium: 'medium', small: 'small' }, transcription: false } });
@@ -49,7 +49,7 @@ const outcomes = (told) => told.events.filter(([name]) => name.startsWith('gym_a
 // The shell's sign-out on this page, as AuthProvider runs it: the products' begin, the engine's, the rows the finish takes.
 async function signOut(harness, choice = 'keep') {
   await gymRoutes.sync.signOutBegins(harness.engine);
-  harness.engine.online = false;
+  harness.env.connect(false);
   await harness.engine.beginSignOut();
   const forget = await gymRoutes.sync.signOutForgets(harness.engine);
   return harness.engine.finishSignOut({ choice, forgetDeviceRows: forget ? { gym: forget } : {} });
@@ -119,17 +119,16 @@ test('R358-2: a second tab whose Coach starts as the first tab sends never ends 
   const asked = [];
   const ai = { connected: () => true, clearPass() {}, allowance: async () => ({ failure: {} }),
     text: async ({ onText }) => { asked.push(1); await onText('Hi.'); return ended('completed', [{ text: 'Hi.' }]); } };
-  const tabA = coach(harness.engine, ai, { runtime: tab() }).turns;
   const tabB = coach(harness.engine, ai, { runtime: tab() }).turns;
   // Tab B's room opens in the moment between tab A's open landing in the store and tab A taking the turn's lock.
-  const commit = harness.engine.commit.bind(harness.engine);
   let fired = false;
-  harness.engine.commit = async (...args) => {
-    const answer = await commit(...args);
+  const beforeTheLock = Object.create(harness.engine, { commit: { value: async (...change) => {
+    const answer = await harness.engine.commit(...change);
     const marked = harness.runner.read(CoachMessage.scope, (read) => Mark.read(read).turnId);
     if (!fired && marked !== null) { fired = true; tabB.start(); }
     return answer;
-  };
+  } } });
+  const tabA = coach(beforeTheLock, ai, { runtime: tab() }).turns;
   const turn = await tabA.send({ question: 'Plan my week.' });
   assert.ok(turn);
   while (tabA.running || tabB.running) await (tabA.running ?? tabB.running).done;
@@ -147,11 +146,11 @@ test('R358-3: a sign-out the person cancels keeps the only copy of every picture
   await harness.sync();
   const key = `picture:${harness.drawn(CoachMessage).find((message) => message.id.equals(turn.lifter)).pictures[0].id}`;
   await coachSeatWillChange(harness.engine);
-  harness.engine.online = false;
+  harness.env.connect(false);
   await harness.engine.beginSignOut();
   assert.deepEqual(coachRowsToForget(harness.engine), [key], 'the finish would take it');
   await harness.engine.cancelSignOut();
-  assert.equal(harness.engine.device.activeReplica.meta.state, 'bound', 'still signed in');
+  assert.equal((await harness.env.device()).activeReplica.meta.state, 'bound', 'still signed in');
   assert.ok(harness.runner.read(CoachMessage.scope, (read) => read.device(key)), 'the picture stays');
 });
 
@@ -248,30 +247,26 @@ test('the Share door that never answers lets the turn go on as refused, within i
 test('a re-identify keeps Coach\'s seat, which is the binding: the field\'s words stay, and the seat\'s writes land', async (t) => {
   const harness = await phone(t);
   const { engine } = harness;
+  await harness.sync();
   const { turns } = coach(engine, { connected: () => true, clearPass() {}, allowance: async () => ({ failure: {} }) });
   turns.setDraft('half a question');
-  const before = { seat: turns.getSnapshot().seat, replica: engine.activeReplica() };
-  await engine.write(null, (device, ctx) => reidentify(device.activeReplica, ctx));
+  const before = { seat: turns.getSnapshot().seat, replica: engine.getSnapshot().replica };
+  harness.env.state = ServerState.empty({ epoch: 'ep-restored', accounts: { A: { name: 'A' } } });
+  await harness.hear();
   const landed = await turns.host.runnerOn(before.seat).run({ scope: CoachMessage.scope, refusals: GymRefusals, load: () => null,
     decide: () => Decision.unchanged(null) }).then(() => 'landed', (error) => (error instanceof HostUnavailable ? `unavailable:${error.reason}` : error.name));
-  assert.deepEqual({ reidentified: engine.activeReplica() !== before.replica, seat: turns.getSnapshot().seat === before.seat, draft: turns.draft(), landed },
+  assert.deepEqual({ reidentified: engine.getSnapshot().replica !== before.replica, seat: turns.getSnapshot().seat === before.seat, draft: turns.draft(), landed },
     { reidentified: true, seat: true, draft: 'half a question', landed: 'landed' });
 });
 
-test('a turn\'s write the engine held while the seat moved ends the turn as the seat\'s, never as a fault of the host', async (t) => {
+test('a turn\'s write begun before this page heard its seat had moved ends the turn as the seat\'s, never as a fault of the host', async (t) => {
   const harness = await phone(t);
   const { engine } = harness;
   const host = new GymTurnHost({ engine, zone: new FixedZone(0) });
-  const write = engine.write.bind(engine);
-  let release;
-  const slow = new Promise((resolve) => { release = resolve; });
-  t.mock.method(engine, 'write', async (operation, ...rest) => {
-    if (operation === 'sync-commit') await slow;
-    return write(operation, ...rest);
-  });
-  const held = host.runnerOn(engine.activeBinding()).run({ scope: CoachMessage.scope, refusals: GymRefusals, load: () => null,
+  const { working, committed } = await harness.env.heldAt((device) => device.activeReplica.meta.state === 'anon', () => signOut(harness));
+  const written = host.runnerOn(engine.activeBinding()).run({ scope: CoachMessage.scope, refusals: GymRefusals, load: () => null,
     decide: () => Decision.unchanged(null) }).then(() => 'landed', (error) => (error instanceof HostUnavailable ? `unavailable:${error.reason}` : error.name));
-  assert.equal((await signOut(harness)).complete, true);
-  release();
-  assert.equal(await held, 'unavailable:seat');
+  assert.equal(await written, 'unavailable:seat');
+  committed.release();
+  assert.equal((await working).complete, true);
 });

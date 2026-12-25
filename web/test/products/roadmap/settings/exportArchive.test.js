@@ -203,8 +203,7 @@ test('Settings and the head export a roadmap with a subtree, kinds, marks, links
     steps: [{ key: 'bowline', label: 'Tie a bowline' }], links: [] })));
   for (const scope of [RoadmapScopes.tree(knot), RoadmapScopes.overlay(knot)]) a.observe(scope);
   await a.sync();
-  a.world.now += 60_000;
-  a.env.timers.time = a.world.now;
+  await a.advance(60_000);
   const { tree: sail } = committed(await a.runner.runAct(new CreateRoadmap('Learn to sail')));
   committed(await a.runner.runAct(new CreateKind(sail, { hue: 'sky', label: 'Practice', description: 'Time on the water' })));
   committed(await a.runner.runAct(new CreateStep(sail, { label: 'Choose a course', links: [{ url: 'https://example.com/syllabus', label: 'Syllabus' }] }, [], 'course')));
@@ -277,9 +276,9 @@ test('with no connection, Settings’ export reads every roadmap the device’s 
     await a.sync();
     const b = await a.device();
     committed(await b.runner.runAct(new CreateRoadmap('Learn to row', { steps: [{ key: 'grip', label: 'Grip the oars' }], links: [] })));
-    while (await b.senderStep());
-    while (await a.pullerStep());
-    a.engine.setOnline(false);
+    await b.send();
+    await a.hear();
+    a.env.connect(false);
     const zips = [];
     const session = { getSnapshot: () => ({ engine: a.engine, ready: true, online: false, error: false }), subscribe: () => () => {} };
     assert.deepEqual(await buildExportArchive(() => readReplicaRoadmaps({ session, timers: a.env.timers }), (zip) => zips.push(zip)), { count: 1, total: 2 });

@@ -1,10 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { GymProduct } from '../../../../packages/api-contract/sync/reference/gym/product.js';
-import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
-import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { gym as registry } from '../../platform/sync/registries.js';
-import { SeedExercises } from '../../../src/products/gym/domain/seedExercises.js';
 import { withBrowserErrors } from '../roadmap/browserFixture.js';
 import { browserWith, ledger, loggable, steps, engineOpen, said } from './workoutFixture.mjs';
 
@@ -143,7 +138,7 @@ test('Chromium: a plan edit another tab made stale is refused, its draft kept, a
 });
 
 test('Chromium: a set logged with no connection is kept through a reload and sent when there is one', async (t) => {
-  const { context, tab } = await browserWith(t);
+  const { context, tab, backend } = await browserWith(t);
   await context.route('**/gym/v1/sync/push', (route) => route.abort('internetdisconnected'));
   const page = await tab();
   await page.getByRole('button', { name: 'Empty workout', exact: true }).click();
@@ -160,18 +155,15 @@ test('Chromium: a set logged with no connection is kept through a reload and sen
   await again.waitForFunction(() => document.querySelectorAll('.gym-live-row.is-logged').length === 1);
   assert.deepEqual(await ledger(again), ['20 × 5']);
 
-  // The connection returns: the reference server, which knows the seed movements, takes what the browser kept.
-  let state = ServerState.empty({ epoch: 'gym-live', accounts: { A: { name: 'A' } } });
-  state.product.seeds = Object.fromEntries(SeedExercises.all.map((seed) => [String(seed.id.record), seed.fields()]));
+  // The connection returns, and the server takes what the browser kept.
   const answered = [];
   await context.unroute('**/gym/v1/sync/push');
-  await context.route('**/gym/v1/sync/push', (route) => {
+  await context.route('**/gym/v1/sync/push', async (route) => {
     const request = JSON.parse(route.request().postData() ?? '{}');
-    const out = push({ state, registry, product: new GymProduct(), account: 'A', request, serverNow: Date.now() });
-    state = out.state;
+    const { response } = await backend.serve('push', request);
     const intent = (request.intents ?? []).find((each) => JSON.stringify(each).includes(set));
-    if (intent) answered.push(out.response.body.results?.find((result) => result.n === intent.n) ?? null);
-    return route.fulfill({ status: out.response.status, contentType: 'application/json', body: JSON.stringify(out.response.body) });
+    if (intent) answered.push(response.body.results?.find((result) => result.n === intent.n) ?? null);
+    return route.fulfill({ status: response.status, contentType: 'application/json', body: JSON.stringify(response.body) });
   });
   await again.evaluate(() => window.dispatchEvent(new Event('online')));
   const deadline = Date.now() + 30000;

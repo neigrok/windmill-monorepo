@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { journalRoutes } from '../../../src/products/journal/routes.js';
-import { journal as registry } from '../../platform/sync/registries.js';
 
 test('journal registers its one settings section, lazily, with its rail mark, its export and the browser\'s own copy', () => {
   const { section, icon, exports, signedOut } = journalRoutes.settingsSections;
@@ -36,7 +35,7 @@ test('a journal without a written page joins an account unasked, one with writin
   const written = { t: 'page', id: '2026-10-02', x: { body: 'Kept words' }, f: {} };
   const asked = (drawn) => {
     const snapshot = { drawn, stored: drawn, notices: [], loaded: true, firstPullComplete: true };
-    const engine = { registry, activeReplica: () => 'replica', activeBinding: () => 'binding',
+    const engine = { activeBinding: () => 'binding',
       readMetadata: () => ({ devices: {}, confirmed: new Map(), firstPullComplete: true, commands: [],
         actor: 'writer', isAnonymous: true, checkpoint: { epoch: null, cleanSeq: null } }),
       observe: () => ({ getSnapshot: () => snapshot, release() {} }), getSnapshot: () => ({ state: 'anon', account: null }),

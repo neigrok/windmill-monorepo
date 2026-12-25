@@ -8,7 +8,7 @@ import test from 'node:test';
 import { Registry } from '../../../src/platform/domain-kit/core/registry.js';
 import { jcs } from '../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { ActDecision, ActPlan, ScopedPlan } from '../../../src/platform/domain-kit/acts.js';
-import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
+import { openEngine } from '../sync/face.js';
 import { environment } from '../sync/fakes.js';
 import { Decision, IDSource, decision, refusalSubject } from '../../../src/platform/domain-kit/actions.js';
 import { Draft, SaveDraft } from '../../../src/platform/domain-kit/drafts.js';
@@ -211,7 +211,7 @@ async function pipelineVector(input) {
 async function actVector(input) {
   const env = environment();
   let draws = 0;
-  const engine = await BrowserSyncEngine.open({ ...env.options, draw: (/** @type {number} */ bound) => Math.floor(draws++ / 16) % bound });
+  const engine = await openEngine({ ...env.options, draw: (/** @type {number} */ bound) => Math.floor(draws++ / 16) % bound });
   try {
     const runner = new ActionRunner(new EngineReplica(engine), probeRegistry, momentOf(input).zone);
     if (input.mint) {

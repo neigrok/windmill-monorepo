@@ -3,60 +3,21 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
-import { hello } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
-import { ServerState } from '../../../../../packages/api-contract/sync/reference/server/state.js';
-import { gym as registry } from '../../../platform/sync/registries.js';
 import { catalogImports } from '../../../../scripts/catalogs.js';
+import { confirmed, gymServer } from '../harness.mjs';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const now = Date.parse('2027-01-15T12:00:00Z');
-const response = hello({ state: ServerState.empty({ epoch: 'bodyweight-units', accounts: { A: { name: 'A' } } }),
-  registry, account: 'A', serverTime: now });
 const entry = `
 import React from 'react';
-import { createRoot } from 'react-dom/client';
-import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
-import { gym as registry } from '/test/platform/sync/registries.js';
-import { SyncReplicasContext } from '/src/platform/sync/react.js';
-import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
-import { StoreName } from '/src/platform/sync/store.js';
-import { signIn } from '/test/platform/sync/signIn.js';
+import { openRoom } from '/test/products/gym/roomPage.js';
 import { useTrainingLog } from '/src/products/gym/useTrainingLog.js';
 import { LogList } from '/src/products/gym/Log.jsx';
 import { GymSettingsSection } from '/src/products/gym/settings/GymSettingsSection.jsx';
 
-// The page's replicas, gym's alone, whose engine the room opens itself.
-const seat = new SyncSession({ product: 'gym', registry, storeName: new StoreName('gym'), base: '' });
-const replicas = new SyncReplicas([seat]);
-
-window.openRoom = async ({ response, now, seed, settings }) => {
-  const timing = { send: { wall: now, mono: now, boot: 'units' }, recv: { wall: now, mono: now, boot: 'units' } };
-  window.engine = await BrowserSyncEngine.open({ storeName: new StoreName('bodyweight-units'), registry,
-    now: () => now, monotonic: () => now, document: null, window: null,
-    navigator: { onLine: false, locks: navigator.locks, storage: navigator.storage },
-    transport: { request: async () => ({ response, timing }) },
-    telemetry: { failure() {}, event() {} } });
-  if (seed) {
-    await signIn(engine, 'A');
-    await engine.write(null, (device) => {
-      const stamp = '1:0:srv';
-      device.activeReplica.putConfirmed('self/gym', { t: 'prefs', id: 'prefs', seq: 1, f: { units: ['kg', stamp] } });
-      device.activeReplica.putConfirmed('self/gym', { t: 'weighin', id: '2027-01-15', seq: 2,
-        life: ['alive', stamp], born: stamp, f: { kg: [80, stamp], recordedAt: [now, stamp] } });
-      device.activeReplica.cursors['self/gym'] = { ...device.activeReplica.cursorOf('self/gym'), booted: true };
-    }, ['self/gym']);
-  }
-  engine.observe('self/gym');
-  await engine.start();
-  seat.publish({ engine, ready: true, signedIn: true, online: false, error: false });
-  function Room() { return React.createElement(LogList, { log: useTrainingLog(), hash: '#/gym/log?only=bodyweight' }); }
-  window.reactRoot = createRoot(document.getElementById('root'));
-  reactRoot.render(React.createElement(SyncReplicasContext.Provider, { value: replicas },
-    settings ? React.createElement(GymSettingsSection, { id: 'gym', title: 'Gym' }) : React.createElement(Room)));
-};
-window.incomingUnits = (units) => engine.write(null, (device) => {
-  device.activeReplica.putConfirmed('self/gym', { t: 'prefs', id: 'prefs', seq: 3, f: { units: [units, '2:0:srv'] } });
-}, ['self/gym']);
+function Room() { return React.createElement(LogList, { log: useTrainingLog(), hash: '#/gym/log?only=bodyweight' }); }
+window.openUnits = ({ settings }) => openRoom({ name: 'bodyweight-units' },
+  settings ? React.createElement(GymSettingsSection, { id: 'gym', title: 'Gym' }) : React.createElement(Room));
 window.entryReady = true;
 `;
 // The shell's account, A signed in, which the settings section asks for the page's seat.
@@ -90,13 +51,21 @@ after(async () => {
   try { await ready; } finally { await browser?.close(); await server?.close(); }
 });
 
-async function open(context, errors, { seed = true, settings = false } = {}) {
+// A browser whose server holds A's kilograms and a weigh-in in them.
+async function browserInKilograms() {
+  const context = await browser.newContext({ timezoneId: 'UTC' });
+  const backend = gymServer({ now: () => now, rows: [confirmed('prefs', 'prefs', { units: 'kg' }), confirmed('weighin', '2027-01-15', { kg: 80, recordedAt: now })] });
+  await context.exposeFunction('serve', (endpoint, request) => backend.serve(endpoint, request));
+  return { context, backend };
+}
+
+async function open(context, errors, { settings = false } = {}) {
   const page = await context.newPage();
   page.on('pageerror', (error) => errors.push(error.message));
   await page.clock.setFixedTime(new Date(now));
   await page.goto(`${origin}/bodyweight-units-test`);
   await page.waitForFunction(() => window.entryReady);
-  await page.evaluate((options) => openRoom(options), { response, now, seed, settings });
+  await page.evaluate((options) => openUnits(options), { settings });
   if (settings) await page.getByRole('radiogroup', { name: 'Weight units' }).waitFor();
   else {
     await page.getByRole('button', { name: '80 kg · 15 Jan', exact: true }).click();
@@ -121,11 +90,13 @@ async function assertPounds(page) {
 
 test('Chromium: incoming units update the bodyweight chart and open correction field together', async () => {
   await ready;
-  const context = await browser.newContext({ timezoneId: 'UTC' });
+  const { context, backend } = await browserInKilograms();
   const errors = [];
   try {
     const page = await open(context, errors);
-    await page.evaluate(() => incomingUnits('lb'));
+
+    backend.takes('A', 'gym', [confirmed('prefs', 'prefs', { units: 'lb' })]);
+    await page.evaluate(() => copy.connect(true));
     await assertPounds(page);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
@@ -133,11 +104,11 @@ test('Chromium: incoming units update the bodyweight chart and open correction f
 
 test('Chromium: offline settings in another tab update the chart and open correction field live', async () => {
   await ready;
-  const context = await browser.newContext({ timezoneId: 'UTC' });
+  const { context } = await browserInKilograms();
   const errors = [];
   try {
     const chart = await open(context, errors);
-    const settings = await open(context, errors, { seed: false, settings: true });
+    const settings = await open(context, errors, { settings: true });
     await context.setOffline(true);
     await settings.getByRole('radio', { name: 'lb', exact: true }).click();
     await chart.waitForFunction(() => engine.observe('self/gym').getSnapshot().drawn

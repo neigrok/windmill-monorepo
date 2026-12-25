@@ -1,29 +1,21 @@
-// What an earlier visit of `account`'s left in this browser, written by a page of it: every product's store of `replicas`
-// signed in to the account, whoever held it signed out with Keep, and `rows` all that `product`'s copy holds of it.
-
-import { BrowserSyncEngine } from '../../src/platform/sync/engine.js';
-import * as registries from '../platform/sync/registries.js';
+import { openCopy, pulled } from '../platform/sync/page.js';
 import { signIn } from '../platform/sync/signIn.js';
 
-export async function leaveVisit(replicas, { account, product, rows }) {
+// Leaves in this browser what an earlier visit of `account`'s would, from a page of it: every product's store of `replicas` signed
+// in to the account, whoever held it signed out with Keep, and in `product`'s copy all that the test's server holds
+// (`window.serve`).
+export async function leaveVisit(replicas, { account, product }) {
   for (const session of replicas.sessions) {
-    const engine = await BrowserSyncEngine.open({ registry: registries[session.product], storeName: session.storeName, document: null, window: null,
-      navigator: { onLine: false, locks: navigator.locks, storage: navigator.storage },
-      transport: { request() { throw new Error('a visit asks no service'); } }, telemetry: { failure() {}, event() {} } });
+    const copy = await openCopy({ product: session.product, storeName: session.storeName, online: true });
+    const { engine } = copy;
 
-    if (engine.device.activeReplica.meta.state === 'bound') {
+    if (engine.getSnapshot().state === 'bound') {
       await engine.beginSignOut();
       await engine.finishSignOut({ choice: 'keep' });
     }
     await signIn(engine, account);
 
-    if (session.product === product) {
-      const scope = `self/${product}`;
-      await engine.write(null, (device) => {
-        rows.forEach((row, index) => device.activeReplica.putConfirmed(scope, { ...row, seq: index + 1 }));
-        device.activeReplica.cursors[scope] = { ...device.activeReplica.cursorOf(scope), booted: true };
-      }, [scope]);
-    }
+    if (session.product === product) await pulled(copy, `self/${product}`);
     engine.close();
   }
 }
