@@ -400,6 +400,60 @@ import WindmillPlatform
     #expect(try canvas.scroll().contentSize.height == height)
   }
 
+  // A page that turns read-only while somebody writes on it loses its keyboard. A text view resigns as it is made read-only, and
+  // inside SwiftUI's update that can stop the app for good: so the update leaves the page its keyboard, and the turn after it takes it.
+  // A key between the two writes nothing. The page may be written again as soon as what held it is over.
+  @Test(arguments: ["a press of Talk", "an account step"]) func aPageHeldWhileSomebodyWritesLosesItsKeyboardAfterTheUpdate(_ holder: String) async throws {
+    let room = try JournalModelTalkTests().room(inApp: true)
+    let app = try #require(room.app), canvas = try Canvas(app)
+    defer { canvas.close() }
+    try await canvas.settle()
+    _ = try await canvas.write { [:] }
+    let page = try #require(canvas.pages.last)
+    #expect(page.isFirstResponder && page.isEditable)
+
+    if holder == "an account step" { app.working = true } else { room.model.touchTalk() }
+    canvas.host.view.layoutIfNeeded()
+    #expect(!room.model.editorEditable && page.isFirstResponder, "The update leaves the page its keyboard")
+    page.insertText(" A late key.")
+    try await canvas.settle()
+    #expect(!page.isFirstResponder && !page.isEditable && page.text == "Up early.\n")
+    #expect(room.model.document.body == "Up early.\n" && !room.model.dirty)
+
+    if holder == "an account step" { app.working = false } else { room.model.liftTalkFinger(); room.model.stopTalk() }
+    try await TalkDriverTests.waitUntil("The page is given back") { room.model.editorEditable }
+    try await canvas.settle()
+    #expect(page.isEditable && page.text == "Up early.\n")
+  }
+
+  // A take begun under words an input method still holds: they stay as they stand, and the take's words come onto the page below them.
+  @Test func aTakeBegunUnderMarkedWordsKeepsThemAndDrawsItsOwn() async throws {
+    let room = try JournalModelTalkTests().room(inApp: true)
+    let canvas = try Canvas(try #require(room.app))
+    defer { canvas.close() }
+    try await canvas.settle()
+    _ = try await canvas.write { [:] }
+    let page = try #require(canvas.pages.last)
+    page.setMarkedText("\u{306B}\u{307B}", selectedRange: NSRange(location: 2, length: 0))
+    #expect(page.markedTextRange != nil)
+
+    room.model.touchTalk()
+    try await TalkDriverTests.waitUntil { room.rig.service.upgrades.waiters(for: JournalModelTalkTests.first) == 1 }
+    let socket = room.rig.service.open(JournalModelTalkTests.first)
+    socket.say(try Contract.started(JournalModelTalkTests.first))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .listening }
+    try await canvas.settle()
+    #expect(page.markedTextRange == nil && page.text == "Up early.\n\u{306B}\u{307B}")
+    #expect(!room.model.dirty, "The end of the marks is no typing")
+
+    socket.say(try Contract.turn(1, "Walked to the river."))
+    let words = "Up early.\n\u{306B}\u{307B}\n\nWalked to the river."
+    try await TalkDriverTests.waitUntil { room.model.drawnToday.text == words }
+    try await canvas.settle()
+    #expect(page.text == words && !room.model.dirty)
+    #expect(try room.rig.stored().text == words)
+  }
+
   // The glass of a pressed button settles while the keyboard comes, which can stop the app for good as well: Write goes as writing
   // begins, long before the keyboard's own bar stands. From the second frame on the bar shows as it stays, Talk alone with its glass
   // drawn in around it. Write comes back with the end of the writing, and the page's foot stands where it stood.

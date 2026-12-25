@@ -115,25 +115,22 @@ struct JournalBodyText: UIViewRepresentable {
   }
 
   func updateUIView(_ editor: JournalEditorView, context: Context) {
-    let view = editor.textView
+    let view = editor.textView, writing = editable && focused
     context.coordinator.parent = self
-    view.isEditable = editable
+    // A text view closed to typing or to touches resigns first responder at once, and inside this update its keyboard's leaving
+    // loops SwiftUI's graph, at times for good. So a page that is no longer written on closes after the deferred resign.
+    if writing || !view.isFirstResponder { setInput(of: editor) }
     view.inkVisible = inkVisible
-    // Unfocused taps belong to the page, before keyboard layout moves the text view.
-    // Disabling the first responder resigns it inside this update and loops SwiftUI's focus graph; the deferred resign does it.
-    let interactive = focused || !editable
-    if interactive || !view.isFirstResponder { editor.isUserInteractionEnabled = interactive }
     view.accessibilityLabel = day.map { String(localized: "\(JournalEchoStamp.long($0)), read only", comment: "An earlier journal page, spoken: August 4, 2026, read only") }
       ?? (editable || talkHolds ? String(localized: "Today's page") : nil)
     view.accessibilityIdentifier = day.map { "journal-body-\($0)" } ?? (editable || talkHolds ? "journal-editor" : nil)
     view.savedText = unsettled.isEmpty ? nil : savedText
-    context.coordinator.updateText(view, text: text, styling: Coordinator.Styling(fontSize: fontSize, unsettled: unsettled, underlined: underlinesUnsettled),
-                                   fades: settlesWithFade)
+    context.coordinator.updateText(view, text: text, styling: styling, fades: settlesWithFade)
     context.coordinator.updateHighlight(view, range: highlightedRange)
     editor.litPassage = litPassage
     let appending = context.coordinator.appendRequest != appendRequest
     context.coordinator.appendRequest = appendRequest
-    guard editable && focused ? (!view.isFirstResponder || appending) : view.isFirstResponder else { return }
+    guard writing ? (!view.isFirstResponder || appending) : view.isFirstResponder else { return }
     // UIKit's responder change calls back into SwiftUI's focus graph, so it waits until this update has finished.
     let coordinator = context.coordinator
     DispatchQueue.main.async {
@@ -141,9 +138,24 @@ struct JournalBodyText: UIViewRepresentable {
         view.becomeFirstResponder()
         view.selectedRange = NSRange(location: view.textStorage.length, length: 0)
       } else if view.isFirstResponder { view.resignFirstResponder() }
-      editor.isUserInteractionEnabled = coordinator.parent.focused || !coordinator.parent.editable
+      let page = coordinator.parent
+      page.setInput(of: editor)
+      guard !page.editable else { return }
+      // A page that takes no typing shows the room's words, not those an input method still holds marked, which kept the update's
+      // away, nor a key that came after the update.
+      view.unmarkText()
+      coordinator.updateText(view, text: page.text, styling: page.styling, fades: page.settlesWithFade)
     }
   }
+
+  // The page takes typing while it may be written, and touches while it is written or only read. Any other touch on it is the
+  // canvas's, before the keyboard's layout moves the text view.
+  func setInput(of editor: JournalEditorView) {
+    editor.textView.isEditable = editable
+    editor.isUserInteractionEnabled = focused || !editable
+  }
+
+  var styling: Coordinator.Styling { Coordinator.Styling(fontSize: fontSize, unsettled: unsettled, underlined: underlinesUnsettled) }
 
   func makeCoordinator() -> Coordinator { Coordinator(self) }
 

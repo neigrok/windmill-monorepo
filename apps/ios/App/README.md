@@ -1232,7 +1232,9 @@ its place in the text, so no save goes over a page that is not on the screen. Th
 text it held before it (`JournalBodyText.didType`): where that is not the page's, as before it has drawn a page that
 came, the change is an edit of the words it shows, which join the page once. Words an input method still holds marked
 count as typing unsaved (`JournalModel.typingUnsaved`), though a save has taken them as they stood: the page waits until
-they are finished. A page the account refused stands in the editor with its words, the room says it is not backed up, and
+they are finished. A page that turns read-only while it is written on keeps its keyboard through SwiftUI's update and
+resigns in the turn after it (`JournalBodyText.updateUIView`), since inside the update the keyboard's leaving can loop
+SwiftUI's graph for good. A page the account refused stands in the editor with its words, the room says it is not backed up, and
 the next save carries them (`JournalRoom.Day.refusals`); a save of words the phone's own page draws already leaves them to
 the one after it (`PageEdit.isDrawn(in:)`), since the engine sends none of what it draws. A page over its limit is not saved, and the room says to shorten
 it: *This page is full. Shorten it to save what you typed.*
