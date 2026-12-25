@@ -149,19 +149,24 @@ class AgentsGatewayComposeTest(ComposeTest):
         self.assert_holds_nothing_it_does_not_need(described, 256, [], 4096, ["4096 32768 32768", "4096 16384 32768"])
 
     # Its bounds met at once (services/agents-gateway/ARCHITECTURE.md, "Bounds"). A peak has the kernel's buffers in it, and is
-    # the highest since the container started. The short round's bound holds the relay to its own buffer: without it 192 MiB.
+    # the highest since the container started. The short round's bound holds the relay to its own buffer: 156 MiB at most
+    # with it, 177 at least without, on 4 processors and on 11.
     def test_answers_that_nobody_reads_fill_neither_its_memory_nor_the_room_of_another_agent(self):
         self.write_project({}, {})
         self.compose("up", "-d", "--no-deps", "--wait", GATEWAY)
 
-        for length, answered, most in (("short", {"200": 800}, 175), ("long", {"200": 115, "503": 45}, 220)):
+        for length, answered, most in (("short", {"200": 800}, 165), ("long", {"200": 115, "503": 45}, 220)):
             with self.subTest(length):
                 began = time.time()
                 flood = subprocess.run(["docker", "run", "--rm", "--network", f"{self.name}_internal-doors", "--network-alias",
                                         "roadmap-internal", "-v", f"{UNREAD_ANSWERS}:/unread_answers.py:ro", "python:3.12-slim",
                                         "python3", "/unread_answers.py", f"{GATEWAY}:8092", "8087", length],
                                        capture_output=True, text=True, timeout=180)
-                peak = int(self.compose("exec", "-T", GATEWAY, "cat", "/sys/fs/cgroup/memory.peak").stdout) / 1024 ** 2
+                peak, *stat = self.compose("exec", "-T", GATEWAY, "cat", "/sys/fs/cgroup/memory.peak",
+                                           "/sys/fs/cgroup/memory.stat").stdout.splitlines()
+                # The binary's own file counts here only where no container read it before, so it is taken off.
+                file = dict(line.split() for line in stat)["file"]
+                peak = (int(peak) - int(file)) / 1024 ** 2
                 described = self.described()
                 # A container killed for its memory says `oom` and `die 137`, and starts again.
                 ends = subprocess.run(["docker", "events", "--since", f"{began:.3f}", "--until", f"{time.time():.3f}", "--filter",

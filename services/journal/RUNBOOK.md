@@ -73,7 +73,7 @@ sum, in MiB:
 | at rest | 7 |
 | held by the doors (`JOURNAL_DOORS_HELD_MIB`) | 128 |
 | an answer each worker makes, 68 each, for 2 (`JOURNAL_ENGINE_CONNECTIONS`) | 136 |
-| 512 public connections, 170 KiB each | 85 |
+| 512 public connections, 170 KiB each behind Caddy | 85 |
 | the page that Echoes compares with the account's newest 20 000 passages | 70 |
 | the list of echoes that is read, 5 000 at most (`EchoList::MOST_ECHOES`) and 4 older pages at a time | 23 |
 | lists that are sent and not yet taken (`EchoLists::HELD`) | 12 |

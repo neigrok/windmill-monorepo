@@ -1532,6 +1532,9 @@ gives to `EngineThreads::run`.
       for `Connections::IDLE`.
     - It limits how many connections one network has, or takes a whole body in before it connects. Otherwise 32
       addresses with no session, each with 16 slow bodies, take every connection for `REQUEST_TIMEOUT`.
+
+    It also sends one request at a time on a connection, and no head beyond some 20 KB: what a connection weighs (§11)
+    rests on that.
 - **Push** (§6.2). It reads `serverNow` once and admits each intent in turn, each in its own
   transaction.
   - **Binding.** The replica is bound in a transaction of its own, whose answer says whether this push
@@ -2342,10 +2345,10 @@ stored results.
   half: `Allowance::CLIENT_HELD` each, for the answers engine.md bounds.
 - **A body as it grows.** Room is asked for what has just been read of it, so at most one body's growth is
   unheld for each exchange that reads.
-- **The connections.** Each takes up to 170 KiB beside its answer's share, as measured: a head of 64 KiB as read and
-  parsed, and 68 KiB that the kernel holds of an answer nobody reads. The kernel's part is that small only where the
-  deployment bounds it. A container's `tcp_rmem` and `tcp_wmem` do, for every connection it has; 64 KiB each way is no
-  slower between two containers of one host.
+- **The connections.** Behind such an edge as §8.1 describes, each takes up to 170 KiB beside its answer's share, as
+  measured: a head as read and parsed, and 68 KiB that the kernel holds of an answer nobody reads. The kernel's part is
+  that small only where the deployment bounds it. A container's `tcp_rmem` and `tcp_wmem` do, for every connection it
+  has; 64 KiB each way is no slower between two containers of one host.
 
 A service leaves room for all three. Measured on Linux with 8 workers, 256 MiB for the doors and the probe's
 engine over PostgreSQL, the process's resident memory, before a client's turns and the check of each answer

@@ -70,8 +70,8 @@ and the container's `mem_limit`. The most they can take is a sum, in MiB:
 | held by the doors and by agents | 96 |
 | answers to links nobody has read yet | 16 |
 | an answer each worker makes, 68 each | 136, for 2 |
-| 512 public connections, 170 KiB each | 85 |
-| 819 internal ones, 120 KiB each: the calls the agents' gateway has room for | 96 |
+| 512 public connections, 170 KiB each behind Caddy | 85 |
+| 819 internal ones, 120 KiB each behind the agents' gateway: the calls it has room for | 96 |
 | **the most** | **454** |
 | `mem_limit` | 512 |
 

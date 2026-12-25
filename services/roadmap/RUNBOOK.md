@@ -76,8 +76,8 @@ So four numbers in [docker-compose.yml](../../backend/deploy/docker-compose.yml)
 | held by the doors: three quarters of the setting | 192 | 192 |
 | held by agents, their messages and then their answers: the other quarter | 64 | 64 |
 | an answer each worker makes, 68 each | 272, for 4 | 544, for 8 |
-| 512 public connections, 170 KiB each | 85 | 85 |
-| 819 internal ones, 120 KiB each: the calls the agents' gateway has room for | 96 | 96 |
+| 512 public connections, 170 KiB each behind Caddy | 85 | 85 |
+| 819 internal ones, 120 KiB each behind the agents' gateway: the calls it has room for | 96 | 96 |
 | **the most** | **716** | **988** |
 | `mem_limit` | 768 | over 1 024 |
 
