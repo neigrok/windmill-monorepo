@@ -634,7 +634,7 @@ mod tests {
     fn loaded(held: &OutboxEntry) -> Slice {
         let whole_queue = Selection::new(KeySet::replica(Table::OutboxEntry, &held.handle));
         let halves = held.stored().into_iter().map(|record| record.body().clone());
-        Slice::new(vec![Answered::new(whole_queue, halves.collect())])
+        Slice::new(vec![Answered::new(whole_queue, halves.collect()).unwrap()])
     }
 
     // An entry's halves change apart: where it stands at each step, what it wrote only when the law rewrites it.

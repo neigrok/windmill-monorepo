@@ -1,0 +1,802 @@
+use std::iter;
+use std::mem;
+
+use sync_core::declarations::registry::Registry;
+use sync_core::jcs::Canonical;
+use sync_core::json::{Json, Object, ObjectBuilder};
+use sync_core::number::Number;
+
+use crate::call::{Call, Query, Request};
+use crate::decisions::seed_device::SeedDevice;
+use crate::errors::{FrameError, FrameFault, RegistryBytesError};
+use crate::model::device::Device;
+use crate::outcome::{Answer, Decision, Reading};
+use crate::replica::Replica;
+use crate::store::batch::StoreWrite;
+use crate::store::body::Body;
+use crate::store::key::{Key, KeyPart, Range, Table};
+use crate::store::selection::{Direction, KeySet, Selection};
+use crate::store::slice::{Answered, Slice};
+
+// A list of byte strings as it crosses the door, in one byte string: each frame behind its length, eight bytes, the greatest first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Frames(Vec<u8>);
+
+impl Frames {
+    pub fn new(frames: &[Vec<u8>]) -> Self {
+        let mut packed = Vec::new();
+        for frame in frames {
+            packed.extend((frame.len() as u64).to_be_bytes());
+            packed.extend(frame);
+        }
+
+        Self(packed)
+    }
+
+    // Bytes as a host hands them over, which nothing has read yet: `frames` finds what they hold.
+    pub fn packed(bytes: Vec<u8>) -> Self {
+        Self(bytes)
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.0
+    }
+
+    // Each frame, in order. A length is held against the bytes that are left, and nothing is taken or kept by its number.
+    pub fn frames(&self) -> Result<Vec<&[u8]>, FrameError> {
+        let mut frames = Vec::new();
+        let mut rest = self.0.as_slice();
+
+        while !rest.is_empty() {
+            let cut = || FrameError::new(frames.len(), FrameFault::Cut);
+            let (length, counted) = rest.split_first_chunk::<8>().ok_or_else(cut)?;
+            let length = usize::try_from(u64::from_be_bytes(*length)).ok();
+            let counted = length.and_then(|length| counted.split_at_checked(length));
+            let (frame, after) = counted.ok_or_else(cut)?;
+
+            frames.push(frame);
+            rest = after;
+        }
+
+        Ok(frames)
+    }
+}
+
+// The replica's calls as bytes, for a host in another language. It keeps nothing between two calls: each carries its slice whole.
+pub struct Door {
+    replica: Replica,
+}
+
+impl Door {
+    pub fn new(registry: &[u8]) -> Result<Self, RegistryBytesError> {
+        let document = Json::parse(registry).map_err(RegistryBytesError::NotJson)?;
+        let registry = Registry::load(&document).map_err(RegistryBytesError::Refused)?;
+
+        let replica = Replica::new(registry);
+        Ok(Self { replica })
+    }
+
+    // `Replica::decide` over frames. Frames that are no call are answered as that, and nothing is evaluated.
+    pub fn decide(&self, call: &Frames) -> Frames {
+        let outcome = self.decision(call);
+        outcome.unwrap_or_else(|error| OutcomeFrames::unreadable(&error))
+    }
+
+    // `Replica::read` over frames, answered the same way.
+    pub fn read(&self, query: &Frames) -> Frames {
+        let outcome = self.reading(query);
+        outcome.unwrap_or_else(|error| OutcomeFrames::unreadable(&error))
+    }
+
+    // The way through `decide`: the call read whole, evaluated once, its decision written. It ends at the first frame it cannot read.
+    fn decision(&self, call: &Frames) -> Result<Frames, FrameError> {
+        let shape = |place, expected| FrameError::new(0, FrameFault::shape(place, expected));
+        let mut frames = CallFrames::new(call)?;
+        let directory = frames.directory("request")?;
+
+        let args = directory.get("args").and_then(Json::as_object);
+        let args = args.ok_or(shape("args", "an object"))?;
+        let request = match directory.get("request").and_then(Json::as_str) {
+            Some(SeedDevice::NAME) => {
+                let device = match args.members() {
+                    [(name, device)] if &**name == "device" => device,
+                    _ => return Err(shape("args", "a device and nothing else")),
+                };
+                let device = Device::decode(device, self.replica.registry());
+                let device =
+                    device.map_err(|error| FrameError::new(0, FrameFault::Device(error)))?;
+                Request::SeedDevice(SeedDevice::new(device))
+            }
+            Some(_) | None => return Err(shape("request", "a request the door carries")),
+        };
+
+        let loaded = frames.slice(&directory)?;
+        frames.finish()?;
+
+        let decision = self.replica.decide(&Call::new(request), loaded);
+
+        let mut outcome = OutcomeFrames::new();
+        let members = match decision {
+            Decision::Decided(decided) => {
+                let writes = outcome.writes(decided.writes());
+                ObjectBuilder::new().str("outcome", "decided").json("writes", writes)
+            }
+            // The slice a `Lacks` gives back is dropped: its host keeps the frames it was read from.
+            Decision::Lacks(lacks, _) => {
+                let rows = outcome.rows(lacks.rows());
+                ObjectBuilder::new().str("outcome", "lacks").json("rows", rows)
+            }
+            Decision::Refused(refusal) => {
+                ObjectBuilder::new().str("outcome", "refused").str("code", refusal.code())
+            }
+        };
+        Ok(outcome.finish(members))
+    }
+
+    // The way through `read`, as through `decide`. A reading writes nothing, so its outcome names no write.
+    fn reading(&self, query: &Frames) -> Result<Frames, FrameError> {
+        let shape = |place, expected| FrameError::new(0, FrameFault::shape(place, expected));
+        let mut frames = CallFrames::new(query)?;
+        let directory = frames.directory("query")?;
+
+        let asked = directory.get("query").and_then(Json::as_str).and_then(Query::named);
+        let asked = asked.ok_or(shape("query", "a query the door carries"))?;
+        let args = directory.get("args").and_then(Json::as_object);
+        let args = args.ok_or(shape("args", "an object"))?;
+        match asked {
+            Query::Device => {
+                if !args.members().is_empty() {
+                    return Err(shape("args", "an object of no member"));
+                }
+            }
+        }
+
+        let loaded = frames.slice(&directory)?;
+        frames.finish()?;
+
+        let reading = self.replica.read(&asked, &loaded);
+
+        let mut outcome = OutcomeFrames::new();
+        let members = match reading {
+            // An answer is a frame of its own, canonical JSON, which a host parses where it wants an object.
+            Reading::Answered(Answer::Device(device)) => {
+                let answer = outcome.add(device.canonical().into_string().into_bytes());
+                ObjectBuilder::new().str("outcome", "answered").json("answer", answer)
+            }
+            Reading::Lacks(lacks) => {
+                let rows = outcome.rows(lacks.rows());
+                ObjectBuilder::new().str("outcome", "lacks").json("rows", rows)
+            }
+            Reading::Corrupt(error) => {
+                ObjectBuilder::new().str("outcome", "corrupt").str("table", error.table().name())
+            }
+        };
+        Ok(outcome.finish(members))
+    }
+}
+
+// A call's frames while the door reads them: each frame after frame 0 is given out once, to the member of frame 0 that names it.
+struct CallFrames<'f> {
+    frames: Vec<&'f [u8]>,
+    named: Vec<bool>,
+}
+
+impl<'f> CallFrames<'f> {
+    fn new(call: &'f Frames) -> Result<Self, FrameError> {
+        let frames = call.frames()?;
+
+        // Frame 0 is named by standing first, so a member that names it names it twice.
+        let named = (0..frames.len()).map(|index| index == 0).collect();
+        Ok(Self { frames, named })
+    }
+
+    // Frame 0: what is asked for under `asked`, with its `args` and the `slice` loaded for it, and no other member.
+    fn directory(&self, asked: &'static str) -> Result<Json, FrameError> {
+        let first = self.frames.first().ok_or(FrameError::new(0, FrameFault::Missing))?;
+        let directory = Json::parse(first);
+        let directory =
+            directory.map_err(|error| FrameError::new(0, FrameFault::NotJson(error)))?;
+
+        Self::object(0, "frame 0", Some(&directory), &["args", asked, "slice"])?;
+        Ok(directory)
+    }
+
+    // An object that holds no member but these. The door is as strict as the wire: a member it does not read is a mistake, never passed over.
+    fn object<'j>(
+        frame: usize,
+        place: &'static str,
+        value: Option<&'j Json>,
+        names: &[&str],
+    ) -> Result<&'j Object, FrameError> {
+        let read =
+            |object: &&Object| object.members().iter().all(|(name, _)| names.contains(&&**name));
+        let object = value.and_then(Json::as_object).filter(read);
+
+        let expected = "an object of the members the door reads there";
+        object.ok_or(FrameError::new(frame, FrameFault::shape(place, expected)))
+    }
+
+    // The frame a member names by its index, and that index. A frame is given out once.
+    fn take(
+        &mut self,
+        place: &'static str,
+        index: Option<&Json>,
+    ) -> Result<(usize, &'f [u8]), FrameError> {
+        let index = index.and_then(Json::as_number).and_then(Number::safe_count);
+        let index = index.and_then(|index| usize::try_from(index).ok());
+        let index = index.ok_or(FrameError::new(
+            0,
+            FrameFault::shape(place, "a frame's index"),
+        ))?;
+
+        let missing = FrameError::new(index, FrameFault::Missing);
+        let (Some(frame), Some(named)) = (self.frames.get(index), self.named.get_mut(index)) else {
+            return Err(missing);
+        };
+        if mem::replace(named, true) {
+            return Err(FrameError::new(index, FrameFault::NamedTwice));
+        }
+
+        Ok((index, frame))
+    }
+
+    // A selection from the frame a `Lacks` gave it as. No host reads that frame, and the door reads only what `OutcomeFrames::selection` writes.
+    fn selection(&mut self, index: Option<&Json>) -> Result<Selection, FrameError> {
+        let (frame, bytes) = self.take("slice.selection", index)?;
+        let shape = |place, expected| FrameError::new(frame, FrameFault::shape(place, expected));
+        let written = Json::parse(bytes);
+        let written =
+            written.map_err(|error| FrameError::new(frame, FrameFault::NotJson(error)))?;
+
+        // A text part is a string, and a number part its digits under `number`: a JSON number holds no more than 53 bits.
+        let part = |part: &Json| match part {
+            Json::String(text) => Some(KeyPart::Text(text.clone())),
+            Json::Object(number) => {
+                let [(name, digits)] = number.members() else {
+                    return None;
+                };
+                let digits = digits.as_str().filter(|_| &**name == "number")?;
+                let number =
+                    digits.parse::<u64>().ok().filter(|number| number.to_string() == digits);
+                number.map(KeyPart::Number)
+            }
+            Json::Null | Json::Bool(_) | Json::Number(_) | Json::Array(_) => None,
+        };
+        let parts = |place: &'static str, parts: Option<&Json>| {
+            let parts = parts.and_then(Json::as_array);
+            let parts = parts.and_then(|parts| parts.iter().map(part).collect::<Option<Vec<_>>>());
+            parts.ok_or(shape(place, "a list of a key's parts"))
+        };
+        let table = |table: Option<&Json>| {
+            let table = table.and_then(Json::as_str).and_then(Table::named);
+            table.ok_or(shape("table", "a table's name"))
+        };
+
+        let by = written.get("by").and_then(Json::as_str);
+        if by == Some("keys") {
+            Self::object(frame, "a selection", Some(&written), &["by", "keys"])?;
+            let keys = written.get("keys").and_then(Json::as_array);
+
+            let mut named = Vec::new();
+            for key in keys.ok_or(shape("keys", "a list"))? {
+                Self::object(frame, "keys", Some(key), &["parts", "table"])?;
+                let key = Key::new(
+                    table(key.get("table"))?,
+                    parts("keys.parts", key.get("parts"))?,
+                );
+                named.push(key);
+            }
+
+            return Ok(Selection::new(KeySet::keys(named)));
+        }
+
+        let members = [
+            "after",
+            "by",
+            "direction",
+            "limit",
+            "table",
+            "through",
+            "within",
+        ];
+        Self::object(frame, "a selection", Some(&written), &members)?;
+        let table = table(written.get("table"))?;
+        let range = Range::new(parts("within", written.get("within"))?);
+        let range = match written.get("after") {
+            Some(after) => range.with_after(parts("after", Some(after))?),
+            None => range,
+        };
+        let range = match written.get("through") {
+            Some(through) => range.with_through(parts("through", Some(through))?),
+            None => range,
+        };
+        let key_set = match by {
+            Some("keyRange") => KeySet::KeyRange { table, range },
+            Some("searchRange") => KeySet::SearchRange { table, range },
+            Some(_) | None => return Err(shape("by", "keys, keyRange or searchRange")),
+        };
+
+        // A range that is walked has its direction and its limit, and one asked whole has neither.
+        match (written.get("direction"), written.get("limit")) {
+            (None, None) => Ok(Selection::new(key_set)),
+            (Some(direction), Some(limit)) => {
+                let direction = direction.as_str().and_then(Direction::named);
+                let direction = direction.ok_or(shape("direction", "ascending or descending"))?;
+                let limit = limit.as_number().and_then(Number::safe_count);
+                let limit = limit.and_then(|limit| usize::try_from(limit).ok());
+                let limit = limit.ok_or(shape("limit", "a whole number"))?;
+
+                Ok(Selection::first(key_set, limit, direction))
+            }
+            (Some(_), None) | (None, Some(_)) => {
+                Err(shape("limit", "there with a direction, or neither of them"))
+            }
+        }
+    }
+
+    // The slice a call carries: each answered selection by its frame, with the key and the body of every record found for it, each a frame.
+    fn slice(&mut self, directory: &Json) -> Result<Slice, FrameError> {
+        let shape = |place, expected| FrameError::new(0, FrameFault::shape(place, expected));
+        let answers = directory.get("slice").and_then(Json::as_array);
+
+        let mut answered = Vec::new();
+        for answer in answers.ok_or(shape("slice", "a list"))? {
+            Self::object(0, "slice", Some(answer), &["found", "selection"])?;
+            let selection = self.selection(answer.get("selection"))?;
+            let found = answer.get("found").and_then(Json::as_array);
+
+            let mut key_frames = Vec::new();
+            let mut bodies = Vec::new();
+            for record in found.ok_or(shape("slice.found", "a list"))? {
+                Self::object(0, "slice.found", Some(record), &["body", "key"])?;
+                let (frame, key) = self.take("slice.found.key", record.get("key"))?;
+                let key = Key::read(key);
+                let key = key.map_err(|error| FrameError::new(frame, FrameFault::Key(error)))?;
+                let (_, body) = self.take("slice.found.body", record.get("body"))?;
+
+                // A body is not read here: the decision that first decodes it judges its bytes.
+                key_frames.push(frame);
+                bodies.push(Body::stored(key, body));
+            }
+
+            // A record its selection could not have found is the fault of the frame that holds its key.
+            let answer = Answered::new(selection, bodies).map_err(|error| {
+                let frame = key_frames.get(error.position()).copied().unwrap_or_default();
+                FrameError::new(frame, FrameFault::Stray)
+            })?;
+            answered.push(answer);
+        }
+
+        Ok(Slice::new(answered))
+    }
+
+    // Every frame was named: one that nothing names is a host's mistake, and the door passes over none.
+    fn finish(self) -> Result<(), FrameError> {
+        match self.named.iter().position(|named| !named) {
+            Some(unnamed) => Err(FrameError::new(unnamed, FrameFault::Unnamed)),
+            None => Ok(()),
+        }
+    }
+}
+
+// An outcome's frames while the door writes them: each frame after frame 0 gets its index as it is added, and frame 0 is written last.
+struct OutcomeFrames {
+    named: Vec<Vec<u8>>,
+}
+
+impl OutcomeFrames {
+    fn new() -> Self {
+        Self { named: Vec::new() }
+    }
+
+    // A frame of its own, and the index frame 0 names it by.
+    fn add(&mut self, frame: Vec<u8>) -> Json {
+        self.named.push(frame);
+        Json::Number(Number::count(self.named.len() as u64))
+    }
+
+    // A key set in a store's terms: the name of each table, and each key or bound as a frame, which a host hands to its store unread.
+    fn key_set(&mut self, key_set: &KeySet) -> ObjectBuilder {
+        match key_set {
+            KeySet::Keys(keys) => {
+                let mut named = Vec::new();
+                for key in keys {
+                    let frame = self.add(key.bytes());
+                    let key =
+                        ObjectBuilder::new().json("key", frame).str("table", key.table().name());
+                    named.push(key.object());
+                }
+
+                ObjectBuilder::new().str("by", "keys").json("keys", Json::Array(named.into()))
+            }
+            KeySet::KeyRange { table, range } => {
+                let lower = self.add(range.lower(*table));
+                let upper = self.add(range.upper(*table));
+                let bounds = ObjectBuilder::new().json("lower", lower).json("upper", upper);
+                bounds.str("by", "keyRange").str("table", table.name())
+            }
+            KeySet::SearchRange { table, range } => {
+                let lower = self.add(range.lower(*table));
+                let upper = self.add(range.upper(*table));
+                let bounds = ObjectBuilder::new().json("lower", lower).json("upper", upper);
+                bounds.str("by", "searchRange").str("table", table.name())
+            }
+        }
+    }
+
+    // A selection as a frame only this library reads: its key set by its parts, as `CallFrames::selection` reads it back.
+    fn selection(selection: &Selection) -> Vec<u8> {
+        let part = |part: &KeyPart| match part {
+            KeyPart::Number(number) => {
+                ObjectBuilder::new().str("number", &number.to_string()).object()
+            }
+            KeyPart::Text(text) => Json::String(text.clone()),
+        };
+        let parts = |parts: &[KeyPart]| Json::Array(parts.iter().map(part).collect());
+
+        let by = match selection.key_set() {
+            KeySet::Keys(_) => "keys",
+            KeySet::KeyRange { .. } => "keyRange",
+            KeySet::SearchRange { .. } => "searchRange",
+        };
+        let written = match selection.key_set() {
+            KeySet::Keys(keys) => {
+                let keys = keys.iter().map(|key| {
+                    let parts = parts(key.parts());
+                    ObjectBuilder::new()
+                        .json("parts", parts)
+                        .str("table", key.table().name())
+                        .object()
+                });
+                ObjectBuilder::new().json("keys", Json::Array(keys.collect()))
+            }
+            KeySet::KeyRange { table, range } | KeySet::SearchRange { table, range } => {
+                let written = ObjectBuilder::new().str("table", table.name());
+                let written = written.json("within", parts(range.within()));
+                let written = match range.after() {
+                    Some(after) => written.json("after", parts(after)),
+                    None => written,
+                };
+                let written = match range.through() {
+                    Some(through) => written.json("through", parts(through)),
+                    None => written,
+                };
+
+                // A range that is walked has its direction and its limit, and one asked whole has neither.
+                match selection.limit() {
+                    Some(limit) => {
+                        let direction = selection.direction().name();
+                        written.str("direction", direction).count("limit", limit as u64)
+                    }
+                    None => written,
+                }
+            }
+        };
+
+        Canonical::new(&written.str("by", by).object()).into_string().into_bytes()
+    }
+
+    // What an evaluation lacks, each selection twice: in a store's terms, and as the frame that comes back with what the store found for it.
+    fn rows(&mut self, rows: &[Selection]) -> Json {
+        let mut written = Vec::new();
+        for selection in rows {
+            let frame = self.add(Self::selection(selection));
+            let row = self.key_set(selection.key_set()).json("selection", frame);
+
+            // Only a range is walked: one way, and no further than its limit where it has one.
+            let row = match selection.key_set() {
+                KeySet::Keys(_) => row,
+                KeySet::KeyRange { .. } | KeySet::SearchRange { .. } => {
+                    let row = row.str("direction", selection.direction().name());
+                    match selection.limit() {
+                        Some(limit) => row.count("limit", limit as u64),
+                        None => row,
+                    }
+                }
+            };
+
+            written.push(row.object());
+        }
+
+        Json::Array(written.into())
+    }
+
+    // A decision's writes in their order. A put is its key, its body and each of its search keys, a frame each; a delete is a key set.
+    fn writes(&mut self, writes: &[StoreWrite]) -> Json {
+        let mut written = Vec::new();
+        for write in writes {
+            let write = match write {
+                StoreWrite::Put(record) => {
+                    let table = record.body().key().table();
+                    let key = self.add(record.body().key().bytes());
+                    let body = self.add(record.body().bytes().to_vec());
+                    let mut search_keys = Vec::new();
+                    for search_key in record.search_keys() {
+                        search_keys.push(self.add(search_key.bytes(table)));
+                    }
+
+                    let put = ObjectBuilder::new().json("key", key).json("body", body);
+                    let put = put.json("searchKeys", Json::Array(search_keys.into()));
+                    put.str("table", table.name()).str("write", "put")
+                }
+                StoreWrite::Delete(key_set) => self.key_set(key_set).str("write", "delete"),
+            };
+
+            written.push(write.object());
+        }
+
+        Json::Array(written.into())
+    }
+
+    // The outcome's frames: frame 0 as canonical JSON, then every frame it names, in the order they were added.
+    fn finish(self, members: ObjectBuilder) -> Frames {
+        let directory = Canonical::new(&members.object()).into_string().into_bytes();
+        let frames: Vec<Vec<u8>> = iter::once(directory).chain(self.named).collect();
+
+        Frames::new(&frames)
+    }
+
+    // What the door answers frames it cannot read: the frame at fault and the fault's word, and nothing of what the frame held.
+    fn unreadable(error: &FrameError) -> Frames {
+        let fault = error.fault();
+        let members = ObjectBuilder::new().str("outcome", "unreadable").str("fault", fault.code());
+        let members = members.count("frame", error.frame() as u64);
+        let members = match fault.place() {
+            Some(place) => members.str("place", place),
+            None => members,
+        };
+
+        Self::new().finish(members)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn probe_door() -> Door {
+        let registry = include_bytes!("../../../../api-contract/sync/probe.registry.json");
+        Door::new(registry).unwrap()
+    }
+
+    // An outcome's frame 0 as text: what a host reads of it.
+    fn said(outcome: &Frames) -> String {
+        String::from_utf8(outcome.frames().unwrap()[0].to_vec()).unwrap()
+    }
+
+    // The example of the design's page on frames: a device of no replica, seeded into a store that holds nothing, in two calls.
+    #[test]
+    fn an_empty_device_is_seeded_into_an_empty_store_in_two_calls_each_held_to_the_byte() {
+        let door = probe_door();
+
+        let call: Vec<u8> = [
+            &[0, 0, 0, 0, 0, 0, 0, 0x45][..],
+            br#"{"args":{"device":{"replicas":[]}},"request":"seedDevice","slice":[]}"#,
+        ]
+        .concat();
+        let lacks = door.decide(&Frames::packed(call));
+
+        // It lacks the first record of each table: a row of frame 0 and three frames for each, the selection and its two bounds.
+        let tables = [
+            "DeviceMeta",
+            "ReplicaMeta",
+            "ConfirmedRow",
+            "SpentId",
+            "CursorRec",
+            "KnownScope",
+            "OutboxEntry",
+            "Notice",
+            "DeviceRow",
+            "ReversibleAct",
+            "InverseRequest",
+            "CancellationReceipt",
+        ];
+        let rows = tables.iter().enumerate().map(|(row, table)| {
+            let selection = 3 * row + 1;
+            let lower = selection + 1;
+            let upper = selection + 2;
+            format!(
+                r#"{{"by":"keyRange","direction":"ascending","limit":1,"lower":{lower},"selection":{selection},"table":"{table}","upper":{upper}}}"#
+            )
+        });
+        let rows = rows.collect::<Vec<String>>().join(",");
+        let selection =
+            br#"{"by":"keyRange","direction":"ascending","limit":1,"table":"DeviceMeta","within":[]}"#;
+        let lacked = lacks.frames().unwrap();
+        assert_eq!(
+            said(&lacks),
+            format!(r#"{{"outcome":"lacks","rows":[{rows}]}}"#)
+        );
+        assert_eq!(lacked.len(), 37);
+        assert_eq!(lacked[1..4], [&selection[..], &[0x01], &[0x01, 0xFF]]);
+        assert_eq!(lacked[35..37], [&[0x0C][..], &[0x0C, 0xFF]]);
+
+        // The store holds nothing, so each selection comes back as the frame it was given as, with nothing found.
+        let answers: Vec<String> =
+            (1..=12).map(|answer| format!(r#"{{"found":[],"selection":{answer}}}"#)).collect();
+        let answers = answers.join(",");
+        let again = format!(
+            r#"{{"args":{{"device":{{"replicas":[]}}}},"request":"seedDevice","slice":[{answers}]}}"#
+        );
+        let selections = (0..12).map(|row| lacked[1 + 3 * row].to_vec());
+        let again: Vec<Vec<u8>> = iter::once(again.into_bytes()).chain(selections).collect();
+        let decided = door.decide(&Frames::new(&again));
+
+        let written: Vec<u8> = [
+            &[0, 0, 0, 0, 0, 0, 0, 0x66][..],
+            br#"{"outcome":"decided","writes":[{"body":2,"key":1,"searchKeys":[],"table":"DeviceMeta","write":"put"}]}"#,
+            &[0, 0, 0, 0, 0, 0, 0, 0x01, 0x01],
+            &[0, 0, 0, 0, 0, 0, 0, 0x02, b'{', b'}'],
+        ]
+        .concat();
+        assert_eq!(decided.bytes(), written);
+    }
+
+    #[test]
+    fn frames_come_back_as_they_were_packed_and_bytes_that_end_inside_one_are_no_frames() {
+        let packed = Frames::new(&[b"first".to_vec(), Vec::new(), vec![0x00, 0xFF]]);
+        let written: Vec<u8> = [
+            &[0, 0, 0, 0, 0, 0, 0, 5, b'f', b'i', b'r', b's', b't'][..],
+            &[0, 0, 0, 0, 0, 0, 0, 0],
+            &[0, 0, 0, 0, 0, 0, 0, 2, 0x00, 0xFF],
+        ]
+        .concat();
+        assert_eq!(packed.bytes(), written);
+        assert_eq!(
+            packed.frames().unwrap(),
+            [&b"first"[..], &[], &[0x00, 0xFF]]
+        );
+        assert_eq!(Frames::new(&[]).frames().unwrap(), Vec::<&[u8]>::new());
+
+        // The fault stands at the frame the bytes end in: inside its length, or before the bytes that length counts.
+        let cut = |kept: usize| Frames::packed(written[..kept].to_vec());
+        let longer_than_any_memory = Frames::packed([&[0xFF; 8][..], b"frame"].concat());
+        assert_eq!(cut(7).frames(), Err(FrameError::new(0, FrameFault::Cut)));
+        assert_eq!(cut(12).frames(), Err(FrameError::new(0, FrameFault::Cut)));
+        assert_eq!(cut(13).frames().unwrap(), [b"first"]);
+        assert_eq!(cut(20).frames(), Err(FrameError::new(1, FrameFault::Cut)));
+        assert_eq!(cut(30).frames(), Err(FrameError::new(2, FrameFault::Cut)));
+        assert_eq!(
+            longer_than_any_memory.frames(),
+            Err(FrameError::new(0, FrameFault::Cut))
+        );
+    }
+
+    #[test]
+    fn frames_that_are_no_call_are_answered_by_the_frame_and_the_word_of_its_fault() {
+        let door = probe_door();
+        let seed = |slice: &str, named: &[&[u8]]| {
+            let call = format!(
+                r#"{{"args":{{"device":{{"replicas":[]}}}},"request":"seedDevice","slice":{slice}}}"#
+            );
+            let named = named.iter().map(|frame| frame.to_vec());
+            let frames: Vec<Vec<u8>> = iter::once(call.into_bytes()).chain(named).collect();
+            said(&door.decide(&Frames::new(&frames)))
+        };
+        let first = |call: &str| said(&door.decide(&Frames::new(&[call.as_bytes().to_vec()])));
+        let whole_table = br#"{"by":"keyRange","table":"DeviceMeta","within":[]}"#;
+
+        // Frame 0 itself: not there, not JSON, or not the members the door reads.
+        assert_eq!(
+            said(&door.decide(&Frames::new(&[]))),
+            r#"{"fault":"missing","frame":0,"outcome":"unreadable"}"#
+        );
+        assert_eq!(
+            said(&door.decide(&Frames::packed(vec![0, 0, 0]))),
+            r#"{"fault":"cut","frame":0,"outcome":"unreadable"}"#
+        );
+        assert_eq!(
+            first("seed the device"),
+            r#"{"fault":"json","frame":0,"outcome":"unreadable"}"#
+        );
+        assert_eq!(
+            first(r#"{"args":{},"request":"seedDevice","slice":[],"store":"main"}"#),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"frame 0"}"#
+        );
+        assert_eq!(
+            first(r#"{"args":{},"request":"dropDevice","slice":[]}"#),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"request"}"#
+        );
+        assert_eq!(
+            first(r#"{"args":{"device":{"replicas":{}}},"request":"seedDevice","slice":[]}"#),
+            r#"{"fault":"device","frame":0,"outcome":"unreadable"}"#
+        );
+        assert_eq!(
+            said(&door.read(&Frames::new(&[
+                br#"{"args":{"replica":"rp_1"},"query":"device","slice":[]}"#.to_vec()
+            ]))),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
+        );
+
+        // The frames frame 0 names: each is there, and named once.
+        assert_eq!(
+            seed(r#"[{"found":[],"selection":4}]"#, &[whole_table]),
+            r#"{"fault":"missing","frame":4,"outcome":"unreadable"}"#
+        );
+        assert_eq!(
+            seed(r#"[{"found":[],"selection":-1}]"#, &[whole_table]),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"slice.selection"}"#
+        );
+        assert_eq!(
+            seed(
+                r#"[{"found":[{"body":1,"key":2}],"selection":1}]"#,
+                &[whole_table, &[0x01]]
+            ),
+            r#"{"fault":"named-twice","frame":1,"outcome":"unreadable"}"#
+        );
+        assert_eq!(
+            seed(r#"[{"found":[],"selection":0}]"#, &[]),
+            r#"{"fault":"named-twice","frame":0,"outcome":"unreadable"}"#
+        );
+        assert_eq!(
+            seed(r#"[{"found":[],"selection":1}]"#, &[whole_table, b"{}"]),
+            r#"{"fault":"unnamed","frame":2,"outcome":"unreadable"}"#
+        );
+
+        // What a named frame holds: a selection as the door wrote it, and a key as its bytes.
+        assert_eq!(
+            seed(
+                r#"[{"found":[],"selection":1}]"#,
+                &[br#"{"by":"keyRange","limit":1,"table":"DeviceMeta","within":[]}"#]
+            ),
+            r#"{"fault":"shape","frame":1,"outcome":"unreadable","place":"limit"}"#
+        );
+        assert_eq!(
+            seed(
+                r#"[{"found":[],"selection":1}]"#,
+                &[br#"{"by":"keyRange","table":"DeviceMeta","within":[{"number":"01"}]}"#]
+            ),
+            r#"{"fault":"shape","frame":1,"outcome":"unreadable","place":"within"}"#
+        );
+        assert_eq!(
+            seed(
+                r#"[{"found":[{"body":3,"key":2}],"selection":1}]"#,
+                &[whole_table, &[0x0D], b"{}"]
+            ),
+            r#"{"fault":"key","frame":2,"outcome":"unreadable"}"#
+        );
+
+        // What was found for a selection: a record of another table, a key a second time, and a record past the limit.
+        let first_row =
+            br#"{"by":"keyRange","direction":"ascending","limit":1,"table":"DeviceRow","within":[]}"#;
+        let two_found = r#"[{"found":[{"body":3,"key":2},{"body":5,"key":4}],"selection":1}]"#;
+        assert_eq!(
+            seed(
+                r#"[{"found":[{"body":3,"key":2}],"selection":1}]"#,
+                &[whole_table, &[0x02], b"{}"]
+            ),
+            r#"{"fault":"stray","frame":2,"outcome":"unreadable"}"#
+        );
+        assert_eq!(
+            seed(two_found, &[whole_table, &[0x01], b"{}", &[0x01], b"{}"]),
+            r#"{"fault":"stray","frame":4,"outcome":"unreadable"}"#
+        );
+        assert_eq!(
+            seed(
+                two_found,
+                &[
+                    first_row,
+                    &[0x09, 0x02, b'a', 0x00],
+                    b"{}",
+                    &[0x09, 0x02, b'b', 0x00],
+                    b"{}"
+                ]
+            ),
+            r#"{"fault":"stray","frame":4,"outcome":"unreadable"}"#
+        );
+    }
+
+    #[test]
+    fn a_door_opens_on_a_registrys_bytes_and_says_why_it_does_not_on_others() {
+        let not_json = Door::new(b"registry").err().map(|error| error.to_string());
+        let no_registry = Door::new(br#"{"products":[]}"#).err().map(|error| error.to_string());
+
+        assert_eq!(
+            (not_json.as_deref(), no_registry.as_deref()),
+            (
+                Some("the registry is not JSON: expected a value at byte 0"),
+                Some("the registry is refused: registry: registry is required")
+            )
+        );
+    }
+}

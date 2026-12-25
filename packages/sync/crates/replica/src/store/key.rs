@@ -1,7 +1,9 @@
+use std::iter;
+
 use sync_core::id::{GestureId, RecordId, ReplicaId, ScopeRef};
 use sync_core::order_key::OrderKey;
 
-use crate::errors::KeyError;
+use crate::errors::{KeyBytesError, KeyError};
 
 // The store's own name for a replica: the id it was created with, which a re-identify leaves alone.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -80,6 +82,32 @@ impl Table {
         }
     }
 
+    // The byte a table's keys and search keys begin with in a store. Stored keys hold it, so a table keeps its number for good.
+    pub fn number(self) -> u8 {
+        match self {
+            Self::DeviceMeta => 1,
+            Self::ReplicaMeta => 2,
+            Self::ConfirmedRow => 3,
+            Self::SpentId => 4,
+            Self::CursorRec => 5,
+            Self::KnownScope => 6,
+            Self::OutboxEntry => 7,
+            Self::Notice => 8,
+            Self::DeviceRow => 9,
+            Self::ReversibleAct => 10,
+            Self::InverseRequest => 11,
+            Self::CancellationReceipt => 12,
+        }
+    }
+
+    pub fn numbered(number: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|table| table.number() == number)
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|table| table.name() == name)
+    }
+
     pub fn holder(self) -> Holder {
         match self {
             Self::ConfirmedRow | Self::SpentId | Self::CursorRec | Self::KnownScope => {
@@ -105,8 +133,34 @@ pub enum KeyPart {
 }
 
 impl KeyPart {
+    // The byte a part's kind is written as, a number's below a text's.
+    pub const NUMBER: u8 = 0x01;
+    pub const TEXT: u8 = 0x02;
+    // The byte no part begins with and no text holds: written after a key's bytes, it orders past every key they begin.
+    pub const PAST: u8 = 0xFF;
+
     pub fn text(text: &str) -> Self {
         Self::Text(text.into())
+    }
+
+    // The part as a store orders it: its kind, then a number as eight bytes, the greatest first, or a text as its UTF-8 bytes.
+    pub fn bytes(&self) -> Vec<u8> {
+        match self {
+            Self::Number(number) => iter::once(Self::NUMBER).chain(number.to_be_bytes()).collect(),
+            Self::Text(text) => {
+                let mut bytes = vec![Self::TEXT];
+                for byte in text.bytes() {
+                    bytes.push(byte);
+                    // A zero byte ends the text, so one the text holds is followed by the byte that follows no end.
+                    if byte == 0 {
+                        bytes.push(Self::PAST);
+                    }
+                }
+
+                bytes.push(0);
+                bytes
+            }
+        }
     }
 
     // An id as keys hold it: its canonical text, so that ids order in a key as rows order.
@@ -135,12 +189,65 @@ impl Key {
         Self { table, parts }
     }
 
+    // A key from the bytes a store hands back. Only what `bytes` writes is one, since no host builds a key.
+    pub fn read(bytes: &[u8]) -> Result<Self, KeyBytesError> {
+        let numbered = bytes.first().and_then(|number| Table::numbered(*number));
+        let table = numbered.ok_or(KeyBytesError::new(0))?;
+
+        let mut parts = Vec::new();
+        let mut at = 1;
+        while let Some(kind) = bytes.get(at) {
+            let rest = &bytes[at + 1..];
+
+            if *kind == KeyPart::NUMBER {
+                let eight = rest.first_chunk::<8>().ok_or(KeyBytesError::new(at))?;
+                parts.push(KeyPart::Number(u64::from_be_bytes(*eight)));
+                at += 1 + eight.len();
+                continue;
+            }
+
+            if *kind != KeyPart::TEXT {
+                return Err(KeyBytesError::new(at));
+            }
+
+            // The text runs to the first zero byte that the byte after it does not make part of the text.
+            let mut text = Vec::new();
+            let mut read = 0;
+            loop {
+                match (rest.get(read), rest.get(read + 1)) {
+                    (Some(0), Some(&KeyPart::PAST)) => {
+                        text.push(0);
+                        read += 2;
+                    }
+                    (Some(0), _) => break,
+                    (Some(byte), _) => {
+                        text.push(*byte);
+                        read += 1;
+                    }
+                    (None, _) => return Err(KeyBytesError::new(at)),
+                }
+            }
+
+            let text = String::from_utf8(text).map_err(|_| KeyBytesError::new(at))?;
+            parts.push(KeyPart::Text(text.into()));
+            at += 1 + read + 1;
+        }
+
+        Ok(Self { table, parts })
+    }
+
     pub fn table(&self) -> Table {
         self.table
     }
 
     pub fn parts(&self) -> &[KeyPart] {
         &self.parts
+    }
+
+    // The key as a store holds and orders it: its table's number, then each part. The order of two keys is the order of their bytes.
+    pub fn bytes(&self) -> Vec<u8> {
+        let parts = self.parts.iter().flat_map(KeyPart::bytes);
+        iter::once(self.table.number()).chain(parts).collect()
     }
 
     pub fn text(&self, part: usize, names: &'static str) -> Result<&str, KeyError> {
@@ -319,6 +426,12 @@ impl SearchKey {
     pub fn parts(&self) -> &[KeyPart] {
         &self.0
     }
+
+    // The search key as a store's index holds and orders it, under the number of the table whose record it finds.
+    pub fn bytes(&self, table: Table) -> Vec<u8> {
+        let parts = self.0.iter().flat_map(KeyPart::bytes);
+        iter::once(table.number()).chain(parts).collect()
+    }
 }
 
 // A run of keys or of search keys: each that begins with `within`, its next parts after `after` and up to `through`.
@@ -338,18 +451,30 @@ impl Range {
         }
     }
 
-    pub fn after(self, after: Vec<KeyPart>) -> Self {
+    pub fn with_after(self, after: Vec<KeyPart>) -> Self {
         Self {
             after: Some(after),
             ..self
         }
     }
 
-    pub fn through(self, through: Vec<KeyPart>) -> Self {
+    pub fn with_through(self, through: Vec<KeyPart>) -> Self {
         Self {
             through: Some(through),
             ..self
         }
+    }
+
+    pub fn within(&self) -> &[KeyPart] {
+        &self.within
+    }
+
+    pub fn after(&self) -> Option<&[KeyPart]> {
+        self.after.as_deref()
+    }
+
+    pub fn through(&self) -> Option<&[KeyPart]> {
+        self.through.as_deref()
     }
 
     pub fn holds(&self, parts: &[KeyPart]) -> bool {
@@ -362,5 +487,215 @@ impl Range {
         let up_to_through =
             self.through.as_deref().is_none_or(|through| leading(through) <= through);
         past_after && up_to_through
+    }
+
+    // The least bytes a key of the range may have, among a table's keys or its search keys. Past `after`, they order past every key it begins.
+    pub fn lower(&self, table: Table) -> Vec<u8> {
+        let after = self.after.iter().flatten();
+        let parts = self.within.iter().chain(after).flat_map(KeyPart::bytes);
+        let past = self.after.iter().map(|_| KeyPart::PAST);
+        iter::once(table.number()).chain(parts).chain(past).collect()
+    }
+
+    // The bytes every key of the range orders below, and no other key that orders at or above `lower`.
+    pub fn upper(&self, table: Table) -> Vec<u8> {
+        let through = self.through.iter().flatten();
+        let parts = self.within.iter().chain(through).flat_map(KeyPart::bytes);
+        iter::once(table.number()).chain(parts).chain(iter::once(KeyPart::PAST)).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Parts chosen to break an order of bytes: an empty text, texts that begin one another, zero bytes, the ends of each UTF-8 length.
+    fn breaking_parts() -> Vec<KeyPart> {
+        let texts = [
+            "",
+            "\0",
+            "\0\0",
+            "\0a",
+            "\u{1}",
+            "a",
+            "a\0",
+            "a\0b",
+            "a\u{1}",
+            "ab",
+            "b",
+            "\u{7f}",
+            "\u{80}",
+            "\u{e9}",
+            "\u{ff}",
+            "\u{7ff}",
+            "\u{800}",
+            "\u{ffff}",
+            "\u{10000}",
+            "\u{10ffff}",
+        ];
+        let numbers = [0, 1, 255, 256, u64::MAX - 1, u64::MAX];
+
+        let numbers = numbers.into_iter().map(KeyPart::Number);
+        numbers.chain(texts.into_iter().map(KeyPart::text)).collect()
+    }
+
+    // Every key of no part, of one and of two of the breaking parts, in two tables that stand side by side.
+    fn breaking_keys() -> Vec<Key> {
+        let parts = breaking_parts();
+        let of_one = parts.iter().map(|part| vec![part.clone()]);
+        let of_two = parts
+            .iter()
+            .flat_map(|first| parts.iter().map(move |second| vec![first.clone(), second.clone()]));
+        let lists: Vec<Vec<KeyPart>> = iter::once(Vec::new()).chain(of_one).chain(of_two).collect();
+
+        let tables = [Table::DeviceRow, Table::ReversibleAct];
+        let keys = tables
+            .iter()
+            .flat_map(|table| lists.iter().map(move |parts| Key::new(*table, parts.clone())));
+        keys.collect()
+    }
+
+    #[test]
+    fn a_key_is_its_tables_number_and_each_part_under_its_kind_and_reads_back_as_itself() {
+        let parts = vec![
+            KeyPart::text("rp"),
+            KeyPart::text(""),
+            KeyPart::Number(258),
+            KeyPart::text("a\0b"),
+        ];
+        let key = Key::new(Table::DeviceRow, parts);
+
+        let bytes = key.bytes();
+
+        #[rustfmt::skip]
+        let written = [
+            0x09,
+            0x02, b'r', b'p', 0x00,
+            0x02, 0x00,
+            0x01, 0, 0, 0, 0, 0, 0, 0x01, 0x02,
+            0x02, b'a', 0x00, 0xFF, b'b', 0x00,
+        ];
+        assert_eq!(bytes, written);
+        assert_eq!(Key::read(&bytes), Ok(key));
+        assert_eq!(
+            Table::ALL.map(Table::number),
+            [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        );
+    }
+
+    #[test]
+    fn the_order_of_two_keys_is_the_order_of_their_bytes_over_parts_chosen_to_break_it() {
+        let keys = breaking_keys();
+        let written: Vec<Vec<u8>> = keys.iter().map(Key::bytes).collect();
+
+        let mut out_of_order = Vec::new();
+        let mut begun_otherwise = Vec::new();
+        for (key, bytes) in keys.iter().zip(&written) {
+            for (other, other_bytes) in keys.iter().zip(&written) {
+                if key.cmp(other) != bytes.cmp(other_bytes) {
+                    out_of_order.push((key, other));
+                }
+
+                // A key begins another where its bytes begin the other's and a part follows them: `PAST` there is a zero byte inside a text.
+                let begins = key.table() == other.table() && other.parts().starts_with(key.parts());
+                let followed = other_bytes.strip_prefix(bytes.as_slice());
+                if begins != followed.is_some_and(|rest| rest.first() != Some(&KeyPart::PAST)) {
+                    begun_otherwise.push((key, other));
+                }
+            }
+        }
+
+        assert_eq!(keys.len(), 1406);
+        assert_eq!(out_of_order, []);
+        assert_eq!(begun_otherwise, []);
+    }
+
+    #[test]
+    fn every_key_reads_back_from_its_bytes_and_a_search_key_is_written_as_the_key_of_its_parts() {
+        let keys = breaking_keys();
+
+        let read_otherwise = keys.iter().filter(|key| Key::read(&key.bytes()).as_ref() != Ok(*key));
+        assert_eq!(read_otherwise.collect::<Vec<_>>(), [] as [&Key; 0]);
+
+        let gesture = SearchKey::gesture(&GestureId::new("g_0001"));
+        let as_a_key = Key::new(Table::Notice, gesture.parts().to_vec());
+        assert_eq!(gesture.bytes(Table::Notice), as_a_key.bytes());
+    }
+
+    #[test]
+    fn a_ranges_two_bounds_hold_the_keys_its_parts_hold_and_no_other() {
+        let keys = breaking_keys();
+        let written: Vec<Vec<u8>> = keys.iter().map(Key::bytes).collect();
+        let table = Table::DeviceRow;
+
+        let parts = breaking_parts();
+        let withins = [
+            Vec::new(),
+            vec![KeyPart::text("")],
+            vec![KeyPart::text("a")],
+            vec![KeyPart::text("a\0")],
+            vec![KeyPart::Number(u64::MAX)],
+        ];
+        let bounds: Vec<Option<Vec<KeyPart>>> = iter::once(None)
+            .chain(iter::once(Some(Vec::new())))
+            .chain(parts.iter().map(|part| Some(vec![part.clone()])))
+            .collect();
+
+        let mut ranges = 0;
+        let mut held_otherwise = Vec::new();
+        for within in &withins {
+            for after in &bounds {
+                for through in &bounds {
+                    let range = Range::new(within.clone());
+                    let range = match after {
+                        Some(after) => range.with_after(after.clone()),
+                        None => range,
+                    };
+                    let range = match through {
+                        Some(through) => range.with_through(through.clone()),
+                        None => range,
+                    };
+                    ranges += 1;
+
+                    let lower = range.lower(table);
+                    let upper = range.upper(table);
+                    for (key, bytes) in keys.iter().zip(&written) {
+                        let held = key.table() == table && range.holds(key.parts());
+                        let between = lower <= *bytes && *bytes < upper;
+                        if held != between {
+                            held_otherwise.push((range.clone(), key));
+                        }
+                    }
+                }
+            }
+        }
+
+        assert_eq!(ranges, 3920);
+        assert_eq!(held_otherwise, []);
+    }
+
+    #[test]
+    fn bytes_that_no_key_is_written_as_are_refused_where_they_stop_being_a_key() {
+        let cut_number = [0x09, 0x01, 0, 0, 0, 0, 0, 0, 0];
+        let text_never_ended = [0x09, 0x02, b'a'];
+        let zero_byte_never_ended = [0x09, 0x02, b'a', 0x00, 0xFF];
+        let text_not_utf8 = [0x09, 0x02, 0xC3, 0x00];
+        let second_part_of_no_kind = [0x09, 0x02, b'a', 0x00, 0x03];
+
+        assert_eq!(Key::read(&[]), Err(KeyBytesError::new(0)));
+        assert_eq!(Key::read(&[0x00]), Err(KeyBytesError::new(0)));
+        assert_eq!(Key::read(&[0x0D]), Err(KeyBytesError::new(0)));
+        assert_eq!(Key::read(&[0x09, 0xFF]), Err(KeyBytesError::new(1)));
+        assert_eq!(Key::read(&cut_number), Err(KeyBytesError::new(1)));
+        assert_eq!(Key::read(&text_never_ended), Err(KeyBytesError::new(1)));
+        assert_eq!(
+            Key::read(&zero_byte_never_ended),
+            Err(KeyBytesError::new(1))
+        );
+        assert_eq!(Key::read(&text_not_utf8), Err(KeyBytesError::new(1)));
+        assert_eq!(
+            Key::read(&second_part_of_no_kind),
+            Err(KeyBytesError::new(4))
+        );
     }
 }

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 use std::path::Path;
 
 use sync_conformance::corpus::Corpus;
@@ -8,6 +9,7 @@ use sync_core::declarations::registry::Registry;
 use sync_core::id::{GestureId, RecordId, ReplicaId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
+use sync_replica::door::Door;
 use sync_replica::model::cancellation_receipt::CancellationReceipt;
 use sync_replica::model::confirmed_row::ConfirmedRow;
 use sync_replica::model::cursor_rec::CursorRec;
@@ -31,6 +33,19 @@ pub struct CorpusDevice {
 impl CorpusDevice {
     pub fn place(&self) -> &str {
         &self.place
+    }
+
+    // The device as its vector gives it.
+    pub fn device(&self) -> &Json {
+        &self.device
+    }
+
+    // The device as it reads back where no state names an active replica: the corpus's form without its `active`.
+    pub fn naming_none(&self) -> Canonical {
+        let stated = Json::parse(self.canonical().as_str().as_bytes()).unwrap();
+        let members = stated.as_object().unwrap().members().iter().cloned();
+        let naming_none = members.filter(|(name, _)| &**name != "active").collect();
+        Canonical::new(&Json::Object(Object::new(naming_none)))
     }
 
     // The device as the corpus's README orders and trims it: replicas by id, records by type and id, Undo records by theirs, no empty part.
@@ -135,7 +150,7 @@ impl CorpusDevice {
     pub fn unread(&self, registry: &Registry) -> BTreeSet<Key> {
         let device = Device::decode(&self.device, registry).unwrap();
         let unread = device.replicas().iter().flat_map(ReplicaTables::unread);
-        unread.map(|kept| kept.body().key().clone()).collect()
+        unread.map(|kept| kept.key().clone()).collect()
     }
 
     // Each replica as `replicas` gives it, less the records a seeded store keeps unread: a walk of search keys passes over those.
@@ -247,9 +262,10 @@ impl CorpusDevice {
     }
 }
 
-// Every device of one corpus, with the replica its vectors run under.
+// Every device of one corpus, with the replica its vectors run under and the door to a replica of the same registry.
 pub struct CorpusDevices {
     replica: Replica,
+    door: Door,
     devices: Vec<CorpusDevice>,
 }
 
@@ -264,7 +280,9 @@ impl CorpusDevices {
 
         let devices = corpora.map(|(folder, registry)| {
             let root = Path::new(CONTRACT).join(folder);
-            let registry = load_registry(&root.join(format!("{registry}.registry.json"))).unwrap();
+            let registry_file = root.join(format!("{registry}.registry.json"));
+            let registry = load_registry(&registry_file).unwrap();
+            let door = Door::new(&fs::read(&registry_file).unwrap()).unwrap();
             let corpus = Corpus::new(root.join("corpus"));
 
             let mut devices = Vec::new();
@@ -296,13 +314,21 @@ impl CorpusDevices {
             }
 
             let replica = Replica::new(registry);
-            Self { replica, devices }
+            Self {
+                replica,
+                door,
+                devices,
+            }
         });
         devices.into()
     }
 
     pub fn replica(&self) -> &Replica {
         &self.replica
+    }
+
+    pub fn door(&self) -> &Door {
+        &self.door
     }
 
     pub fn registry(&self) -> &Registry {

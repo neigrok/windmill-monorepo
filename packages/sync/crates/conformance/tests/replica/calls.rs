@@ -1,7 +1,8 @@
 use sync_conformance::errors::HostError;
 use sync_conformance::probe::load_probe_registry;
-use sync_conformance::replica::memory_host::{MemoryHost, Rounds};
+use sync_conformance::replica::memory_host::MemoryHost;
 use sync_conformance::replica::memory_store::MemoryStore;
+use sync_conformance::replica::rounds::Rounds;
 use sync_core::json::Json;
 use sync_replica::call::{Call, Request};
 use sync_replica::decisions::seed_device::SeedDevice;
@@ -34,7 +35,7 @@ fn a_decision_lacks_what_it_reads_gives_its_slice_back_and_decides_over_the_answ
     assert_eq!(lacks.rows().len(), Table::ALL.len());
     assert_eq!(read, Slice::default());
 
-    let answered = lacks.rows().iter().map(|selection| store.load(selection));
+    let answered = lacks.rows().iter().map(|selection| store.load(selection).unwrap());
     let loaded = read.with(answered.collect());
     let decision = replica.decide(&call, loaded.clone());
     let Decision::Decided(decided) = &decision else {
@@ -51,7 +52,7 @@ fn a_decision_lacks_what_it_reads_gives_its_slice_back_and_decides_over_the_answ
 
     // The same call over the same slice answers the same, and so it does over a slice that holds more than it reads.
     let whole_tables = Table::ALL.map(|table| Selection::new(KeySet::table(table)));
-    let more = whole_tables.iter().map(|selection| store.load(selection));
+    let more = whole_tables.iter().map(|selection| store.load(selection).unwrap());
     let again = replica.decide(&call, loaded.clone());
     let over_more = replica.decide(&call, loaded.with(more.collect()));
     assert_eq!(again, decision);
@@ -100,12 +101,12 @@ fn a_round_that_loaded_nothing_is_asked_the_same_again_and_ends_its_transaction(
     let Decision::Lacks(first, read) = replica.decide(&call, Slice::default()) else {
         panic!("nothing is loaded, so the first evaluation lacks");
     };
-    let opened = rounds.open(&first);
+    let opened = rounds.open(first.rows());
 
     let Decision::Lacks(again, _) = replica.decide(&call, read) else {
         panic!("the slice came back as it went, so the evaluation lacks as before");
     };
-    let nothing_new = rounds.open(&again);
+    let nothing_new = rounds.open(again.rows());
 
     assert_eq!(opened, Ok(()));
     assert_eq!(again, first);

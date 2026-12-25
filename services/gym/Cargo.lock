@@ -2425,6 +2425,7 @@ dependencies = [
  "sync_memory",
  "sync_postgres",
  "sync_probe",
+ "sync_replica",
  "sync_server",
  "tokio",
 ]
@@ -2486,6 +2487,13 @@ dependencies = [
  "sync_memory",
  "sync_postgres",
  "sync_server",
+]
+
+[[package]]
+name = "sync_replica"
+version = "0.0.0"
+dependencies = [
+ "sync_core",
 ]
 
 [[package]]

@@ -98,9 +98,8 @@ impl ReplicaTables {
             |place: &str, text: &str| ScopeRef::new(text).map_err(|_| shape(place, "a scope"));
 
         // A record its type does not read is kept as the device gives it, under the key the members that name it make.
-        let kept = |key: Key, law: &Json, error: BodyError| {
-            Unread::new(Body::new(key, Canonical::new(law)), error)
-        };
+        let kept =
+            |key: Key, law: &Json, error: BodyError| Unread::new(key, Canonical::new(law), error);
         let gesture = |record: &Json, member: &str| {
             let id = record.get(member).and_then(Json::as_str);
             id.map(GestureId::new).ok_or_else(|| shape(member, "a gesture id"))
@@ -339,15 +338,17 @@ impl ReplicaTables {
                 }
             };
 
-            // A key its table does not write is no store of this build; a body its type does not read is kept as stored.
+            // A key its table does not write is no store of this build; a body its type does not read is kept as stored, if it is canonical text.
             let Err(error) = read else {
                 continue;
             };
             if error.key_fault().is_some() {
                 return Err(error);
             }
-            let kept = bodies.iter().map(|body| Unread::new(body.clone(), error.clone()));
-            tables.unread.extend(kept);
+            for body in bodies {
+                let kept = Unread::new(body.key().clone(), body.canonical()?, error.clone());
+                tables.unread.push(kept);
+            }
         }
 
         Ok(tables)
@@ -372,7 +373,7 @@ impl ReplicaTables {
     // The law's name for the table of each body its type does not read: a staged row's is the one its scope's cursor gives it.
     pub fn unread_tables(&self) -> Vec<&'static str> {
         let named = self.unread.iter().map(|kept| {
-            let key = kept.body().key();
+            let key = kept.key();
             if kept.table() != Table::ConfirmedRow {
                 return kept.table().name();
             }
@@ -410,7 +411,7 @@ impl ReplicaTables {
         // One table's records in the order of their keys, which is the corpus's: each in the law's form, or as stored where unread.
         let by_key = |table: Table, read: Vec<(Key, Canonical)>| -> BTreeMap<Key, Canonical> {
             let unread = self.unread.iter().filter(|kept| kept.table() == table);
-            let unread = unread.map(|kept| (kept.body().key().clone(), kept.body().text().clone()));
+            let unread = unread.map(|kept| (kept.key().clone(), kept.text().clone()));
             read.into_iter().chain(unread).collect()
         };
         // A table kept by scope names each scope after the replica's handle.

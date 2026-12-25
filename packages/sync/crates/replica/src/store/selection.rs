@@ -9,6 +9,21 @@ pub enum Direction {
     Descending,
 }
 
+impl Direction {
+    pub const ALL: [Self; 2] = [Self::Ascending, Self::Descending];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Ascending => "ascending",
+            Self::Descending => "descending",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|direction| direction.name() == name)
+    }
+}
+
 // The records a decision names, each whole: by their keys, by a range of keys or by a range of search keys.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KeySet {
@@ -50,7 +65,7 @@ impl KeySet {
     pub fn list(table: Table, list: SearchKey, above: Option<&OrderKey>) -> Self {
         let range = Range::new(list.parts().to_vec());
         let range = match above {
-            Some(anchor) => range.after(vec![KeyPart::text(anchor.as_str())]),
+            Some(anchor) => range.with_after(vec![KeyPart::text(anchor.as_str())]),
             None => range,
         };
         Self::SearchRange { table, range }
@@ -83,7 +98,7 @@ impl KeySet {
     // The held entries whose deadline has come.
     pub fn due(handle: &Handle, now: u64) -> Self {
         let holds = SearchKey::holds(handle);
-        let range = Range::new(holds.parts().to_vec()).through(vec![KeyPart::Number(now)]);
+        let range = Range::new(holds.parts().to_vec()).with_through(vec![KeyPart::Number(now)]);
         Self::SearchRange {
             table: Table::OutboxEntry,
             range,
@@ -101,14 +116,22 @@ impl KeySet {
         Self::search_range(Table::ReversibleAct, preimage)
     }
 
-    // Whether a record of this key and these search keys is one it names.
-    pub fn may_find(&self, key: &Key, search_keys: &[SearchKey]) -> bool {
+    // Whether a record under this key may be one it names, as far as a key tells: a range of search keys names by what a body holds, so there only the table tells.
+    pub fn may_hold(&self, key: &Key) -> bool {
         match self {
             Self::Keys(keys) => keys.contains(key),
             Self::KeyRange { table, range } => *table == key.table() && range.holds(key.parts()),
-            Self::SearchRange { table, range } => {
+            Self::SearchRange { table, .. } => *table == key.table(),
+        }
+    }
+
+    // Whether a record of this key and these search keys is one it names.
+    pub fn may_find(&self, key: &Key, search_keys: &[SearchKey]) -> bool {
+        match self {
+            Self::Keys(_) | Self::KeyRange { .. } => self.may_hold(key),
+            Self::SearchRange { range, .. } => {
                 let mut held = search_keys.iter();
-                *table == key.table() && held.any(|search_key| range.holds(search_key.parts()))
+                self.may_hold(key) && held.any(|search_key| range.holds(search_key.parts()))
             }
         }
     }

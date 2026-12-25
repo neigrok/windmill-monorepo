@@ -257,7 +257,10 @@ decide(call) {
 - **A slice that lacks a row.** A slice is a list of *answered selections*: what was asked, and what was
   found. A read inside an answered selection that finds nothing is an absent row, and the decision goes
   on. A read outside every answered selection is a lack. The type that reads the slice has no method
-  that answers for a key nobody loaded, so "not loaded" cannot be taken for "not there".
+  that answers for a key nobody loaded, so "not loaded" cannot be taken for "not there". An answer holds only
+  what its selection could have found: a record whose key it does not hold, a key a second time or a record
+  past its limit makes it no answer, at `Answered::new` for a host in Rust and at the door for another (§7.2),
+  so answers that changed places between two selections are never read as a row that is absent.
 - **Evaluated again, not resumed.** After the host loads, `decide` runs from the start over the larger
   slice. By C-3 it reaches the same point with the same ids and draws, because they are in the call. A
   product is asked each question once: its answers ride in the call too.
@@ -627,14 +630,17 @@ text part orders by its UTF-8 bytes in every store, as the law orders ids. A lim
 record in every host.
 
 **A key is its bytes.** `sync_replica` gives every key and search key one encoding whose bytewise order is that
-order: the table's number; then for each part its kind, a number's below a text's; a number as eight bytes, the
-greatest first; a text as its UTF-8 bytes, with a zero byte written `00 FF` and the part ended by `00`. So a key
-orders before every longer key it begins, and a range is two byte strings. A host stores the bytes and compares
-nothing else. IndexedDB orders a binary key by its bytes, which ends its other order for a string past the basic
-plane, where it compares UTF-16 code units; SQLite orders a `BLOB` the same way. No host encodes or reads a key,
-so there is one implementation and nothing for a second to agree with: unit tests pin the bytes, and over every
-device of the corpora the order of the bytes is the order of the keys (§9.3). The encoding lives in
-`sync_replica`, since no code of the server names a store's key (§5.2).
+order: the table's number, one byte; then for each part its kind, `01` for a number and `02` for a text; a number as
+eight bytes, the greatest first; a text as its UTF-8 bytes, with a zero byte written `00 FF` and the part ended by
+`00`. A search key begins with the number of its record's table, so one side table holds every table's. No part
+begins with `FF` and no text holds it, so a key orders before every longer key it begins, and a range is two byte
+strings: the least bytes a key of it may have, and the bytes its last keys begin with followed by `FF`, which every
+key of it orders below. A host stores the bytes and compares nothing else. IndexedDB orders a binary key by its
+bytes, which ends its other order for a string past the basic plane, where it compares UTF-16 code units; SQLite
+orders a `BLOB` the same way. No host encodes or reads a key, so there is one implementation and nothing for a
+second to agree with: unit tests pin the bytes over parts chosen to break the order, and over every device of the
+corpora the order of the bytes is the order of the keys, and a range's two bounds find in a store of bytes what its
+parts find (§9.3). The encoding lives in `sync_replica`, since no code of the server names a store's key (§5.2).
 
 **Search keys.** A decision that looked for a record by anything but its key would read its scope, and the
 roadmap's registry lets a tree hold 10,000 nodes and 20,000 edges: in Chromium, loading a scope of that size
@@ -820,13 +826,63 @@ only `Json` a decision touches is a field's value, which is JSON by law. Ids, ke
 On the web the host's side is typed by a handwritten `replica.d.ts` beside the module's loader, one type
 for each request, query and answer, checked against the corpus, which uses every one.
 
-### §7.2 Carriage: frames of canonical JSON bytes
+### §7.2 Carriage: frames
 
-A call's argument and its answer are each a list of byte strings, *frames*. Frame 0 is the call (or the
-outcome) as canonical JSON: the request and its arguments, and a directory of the slice (each answered
-selection and the keys found). Every further frame is one body, in the directory's order. A host packs
-and unpacks frames with two small functions and looks inside frame 0 only. A key crosses as its bytes (§6.1),
-and a range as two of them, so a host hands each to its store unread; how the frames carry them is step 3c's.
+A call and its outcome are each a list of byte strings, *frames*, and each list crosses as one byte string: every
+frame behind its length, eight bytes, the greatest first. There is no count, no magic and no version, since a door
+and its host are built together (§9.9).
+
+**Frame 0 is JSON, and it names every other frame once, by its index.** A call's is read strictly, as a wire
+record is: its members in any order, and none the door does not read. An outcome's is canonical. A host looks
+inside frame 0 only. Every other frame is a key, a bound, a body, a selection or an answer, which a host stores,
+compares bytewise or hands back, and never builds or reads.
+
+| Frame 0 of | Members |
+|---|---|
+| a call | `request` (for `decide`) or `query` (for `read`): its name. `args`: its arguments (§3.3). `slice`: each answered selection, `{"selection": s, "found": [{"key": k, "body": b}]}` |
+| `decided` | `writes`, in order: a put, `{"write": "put", "table", "key": k, "body": b, "searchKeys": [k]}`, or a key set with `"write": "delete"` |
+| `lacks` | `rows`: each a key set with `"selection": s`, and for a range its `direction` and, where it has one, its `limit` |
+| `refused` | `code` (§8) |
+| `corrupt` | `table` (§8) |
+| `answered` | `answer`: a frame of canonical JSON, which a host parses where it wants an object |
+| `unreadable` | `frame`, the `fault`'s word, one of `cut`, `missing`, `named-twice`, `unnamed`, `json`, `shape`, `key`, `stray` and `device`, and, for a fault of shape, its `place` (§8) |
+
+A *key set* is in the store's terms (§6.1): `{"by": "keys", "keys": [{"table", "key": k}]}`, or
+`{"by": "keyRange", "table", "lower": k, "upper": k}`, or the same with `"by": "searchRange"` over the search keys.
+A table is its name, and every `k`, `b` and `s` is the index of a frame.
+
+**The door keeps nothing between two calls.** A `Lacks` gives each selection twice: as the key set its host asks
+the store for, and as a frame only Rust reads, the selection by its parts. The host hands that frame back with
+what the store found, beside every answer of the rounds before, in any order. A selection that comes back
+without its answer is lacked again, so a host that drops one ends where a round names nothing new (§3.5).
+What comes back with a selection is held against it: a record that it could not have found (a key outside its
+keys or its range, under a range of search keys a key of another table, a key a second time, a record past its
+limit) is `unreadable` as `stray`, at the frame of that record's key.
+
+```text
+decide ←  00 00 00 00 00 00 00 45
+          {"args":{"device":{"replicas":[]}},"request":"seedDevice","slice":[]}
+
+       →  frame 0   {"outcome":"lacks","rows":[{"by":"keyRange","direction":"ascending","limit":1,
+                     "lower":2,"selection":1,"table":"DeviceMeta","upper":3}, … one for each table]}
+          frame 1   {"by":"keyRange","direction":"ascending","limit":1,"table":"DeviceMeta","within":[]}
+          frame 2   01                      the least bytes of a key of table 1
+          frame 3   01 FF                   the bytes past every key of table 1
+          … 37 frames in all, three for each of the twelve tables
+
+decide ←  frame 0   {"args":{"device":{"replicas":[]}},"request":"seedDevice","slice":[
+                     {"found":[],"selection":1}, … ,{"found":[],"selection":12}]}
+          frames 1–12, the twelve selections as they came
+
+       →  00 00 00 00 00 00 00 66
+          {"outcome":"decided","writes":[{"body":2,"key":1,"searchKeys":[],"table":"DeviceMeta","write":"put"}]}
+          00 00 00 00 00 00 00 01   01
+          00 00 00 00 00 00 00 02   7B 7D
+```
+
+That is a device of no replica, seeded into a store that holds nothing: the first evaluation lacks the first
+record of each table, the store finds none, and the second writes the device's one record, `{}` under the key
+`01`. A unit test of `door.rs` holds the first call, what it lacks and the last outcome to the byte.
 
 - A body is the canonical JSON (RFC 8785) of its entity, as bytes. A confirmed row's body carries its
   hash, so a digest subtracts without hashing again, as sync-server.md R-3 has it for the server.
@@ -846,6 +902,17 @@ Against the reference on objects in memory, a join through the door is about sev
 hash about twice as fast. Neither matters to a decision, which crosses the door once a round with a handful of
 records; it rules out X-4.
 
+**Measured once, natively:** an optimised build on an Apple-silicon laptop, the median of 301 calls. The web's
+figures come with step 9. A round carries its call whole, arguments and slice, so a call of two rounds is read twice:
+the seed below reads its 11 KB of arguments in the first round too, which takes 0.25 ms to say what it lacks.
+
+| One call | In: frames, bytes | Out: frames, bytes | Time |
+|---|---|---|---|
+| The seed of the largest corpus device (23 records, 12 KB of keys and bodies), its second round | 13, 12.8 KB | 79, 16.2 KB | 0.61 ms |
+| That device read back, the round that carries its bodies | 59, 14.1 KB | 2, 11.4 KB | 0.53 ms |
+| A read over twelve answered selections with seven records, the median corpus device: what a commit's usual slice is taken to be until step 4 has a commit | 27, 2.9 KB | 2, 1.3 KB | 0.07 ms |
+| A `lacks` of twelve rows, answered to a call of no slice | 1, 47 B | 37, 2.2 KB | 0.03 ms |
+
 ## §8 Failure
 
 No panic takes a page down, and nothing a person wrote leaves through a failure.
@@ -859,6 +926,7 @@ No panic takes a page down, and nothing a person wrote leaves through a failure.
 | The module traps (a panic compiles to an abort, which a host sees as `RuntimeError: unreachable`) | Nothing: it is gone. | The one wrapper that calls the module catches it, discards the module and builds a fresh one (about 1 ms). The turn fails as a transaction that did not commit: a gesture answers an error, the sender and the puller back off as for a hook that failed (engine.md §7.4). | `sync-replica`, a new operation, with the request's kind and the trap's stack, which holds function indices and no value. |
 | A call panics in a host of the same process (a phone's, §5.4) | Nothing: the stack unwound. `Replica` is immutable, so it is as good as before. | Its one entry catches the panic. The transaction ends with its connection and nothing was adopted, so the instance stays the host's as it was, as after a trap. The turn fails as a transaction that did not commit. Whether the host opens its store again, and what a second panic stops, are its own (android.md D-13). | `sync-replica`, with the request's kind and the panic's file and line. Never its message: C-8 cannot promise what a standard library's message quotes. |
 | A `Lacks` names nothing new | — | As for a trap, but keeps the module. | `sync-replica`, with the request's kind. |
+| The door cannot read a call's frames: the bytes end inside one, frame 0 is not the members it reads, a frame is named twice or by nothing, a key is no key, a selection is not one it wrote, a record came back with a selection that could not have found it | Answers `unreadable` with the frame's index and the fault's word, of a closed list (§7.2). Evaluates nothing. | As for a `Lacks` that names nothing new: the host's own code packed those frames. | `sync-replica`, with the request's kind, the frame's index and the fault's word. |
 | A decision passes `ROUNDS_ALARM` | — | Goes on. | `sync-replica`, once, with the kind and the count. |
 | A product's hook or function throws | — | Aborts the transaction, as engine.md §7.4 says for a hook that throws. | `sync-hook`, as today. |
 | The transaction does not commit (quota, a closed database) | — | Nothing was adopted. The host's handling of storage failures is unchanged. | `sync-storage`, as today. |
@@ -901,7 +969,7 @@ build. The corpus has 100 files:
 |---|---|---|
 | all (30) | `constants.json`, `stamp/{order,codec}`, `hlc/{tick,observe}`, `jcs/values`, `join/{lww,ranked,fww,life,born,record}`, `derive/{slug,bounded}`, `identity/seeded`, `digest/{row,scope}`, `registry/{refusals,ids,references}`, `text/{tokens,script,diff3}` | Claimed once, by `sync_core`, which both halves link. Nothing new to claim. |
 | | `protocol/{hello,push,pull,live,join,skew,whole}.jsonl` | The server runner's today. The replica adds the client runner (§9.2). |
-| client (41) | `hlc/{offset,jump}`, `fracindex/{between,drop}`, `machine/{intent,replica}`, `view/{drawn,stored,declared}`, `commit/{acts,deltas,grouping,guards,ids,retire,supersede,throws}`, `hold/{release,undo}`, `undo/{journal,restore}`, `refusal/{base-unknown,fold,pull-faults,restamp,transport,server-wait,upgrade,undecodable}`, `write/{map,references,scoped-predictions,push-answers}`, `refs/traversal`, `lineage/{signin,signout,start,signout-session,session,binding}`, `pull/pages` | Claimed, every vector: `fracindex/*` by `sync_core`'s `order_key`, where the type lives; the rest by `sync_replica`. 31 of these files hold the 664 vectors of client steps, run by the client-step runner. |
+| client (41) | `hlc/{offset,jump}`, `fracindex/{between,drop}`, `machine/{intent,replica}`, `view/{drawn,stored,declared}`, `commit/{acts,deltas,grouping,guards,ids,retire,supersede,throws}`, `hold/{release,undo}`, `undo/{journal,restore}`, `refusal/{base-unknown,fold,pull-faults,restamp,transport,server-wait,upgrade,undecodable}`, `write/{map,references,scoped-predictions,push-answers}`, `refs/traversal`, `lineage/{signin,signout,start,signout-session,session,binding}`, `pull/pages` | Claimed, every vector: `fracindex/*` by `sync_core`'s `order_key`, where the type lives; the rest by `sync_replica`. 31 of these files hold the 663 vectors of client steps, run by the client-step runner. |
 | server (29) | `admit/*` (18), `identity/table`, `text/merge`, `envelope/{credentials,bodies,versions}`, `push/{serve,response-bound}`, `pull/{serve,hello}`, `live/death`, `machine/scope` | The server's. Not the replica's. |
 
 Each product's corpus runs with that product's registry and no product code. Roadmap's and journal's
@@ -927,8 +995,13 @@ engine.md §11.2's properties that are a client's, and the boundary's own:
 - a decision is deterministic: the same call and slice answer the same bytes;
 - a decision evaluated over a larger slice than it needs answers the same writes;
 - every body round-trips through its entity to the same bytes;
-- the order of two keys is the order of their bytes, and a key's bytes begin every longer key that it begins
-  (§6.1);
+- the order of two keys is the order of their bytes, a key's bytes begin every longer key that it begins, and a
+  range's two bounds hold the keys its parts hold and no other (§6.1);
+- the door answers every byte string: a call cut at any byte or with a bit flipped is answered with an outcome a
+  host can read, and nothing is taken or kept by a number read from a frame (§7.2, §8);
+- what the door leaves in a store of bytes is what the calls themselves leave, a host that hands its answers
+  back in another order is answered the same, and one that hands the records of one selection back under
+  another is answered `unreadable`;
 - the device is read back from the stored bodies after every step, never from an entity in memory, so a part
   of an entry that changed and was not put is a wrong device;
 - after every vector and every step of the fuzz, each question of §6.1 has one answer, found through the keys
@@ -1021,8 +1094,8 @@ After the swap `corpus.test.js` runs the client corpus through the built module 
 ### §9.8 Privacy
 
 A canary run: the replay fuzz with a marker string in every field value, every note and every id a
-person could type. No event, no refusal, no `Corrupt` and no frame 0 of an outcome outside its `answer`
-may contain the marker. It is a test of C-8 and runs with the fuzz.
+person could type. No event, no refusal, no `Corrupt` and no frame 0 of an outcome may contain the marker: an
+answer is a frame of its own (§7.2). It is a test of C-8 and runs with the fuzz.
 
 ### §9.9 The built module
 
@@ -1140,7 +1213,7 @@ claimed and nothing is skipped in silence.
 | 2b | **A core move: one receipt.** `EffectReceipt` and its row receipt into `sync_core`, beside `Slot` and `SlotVersion`: the server's admission writes it and the replica reads it, one type for one wire shape. | The server's suite, unchanged. | 3a |
 | 3b | **The rest of the tables.** The Undo tables of engine.md §2.5 with their search keys, `EffectReceipt` as the core has it, and a body its type does not read, kept as stored under its table's name. | 3a's properties over every device of the corpora, nothing left out: all 1,370 are seeded and read back, 13 bodies kept as stored under seven of the law's table names and 24 notices hidden; by hand, the kinds of a slot's recipe, of a reference and of a result that the corpora do not hold, with `retained: false`, and a newer build's member at each level engine.md §7.8 opens and inside a shape it does not. | 2b |
 | 3c | **The replica's calls and their door.** The five calls over the library's own types (§3.2), and the door as their byte form, with a key as its bytes (§6.1); the instance, the views, a notice's reading, its scope's product with it, and `dismiss`, the subscription set, the door's codec, `seedDevice` and `device`, the in-memory host, and the frame of the client-step runner, which takes its host (§9): it seeds each vector's device and reads it back, and runs no step. | `view/{drawn,stored}`; every device of the 663 step vectors seeded and read back through the door; over every device of the corpora the order of a key's bytes is the order of the keys. | 3b |
-| 4 | **Commit, holds and Undo.** With the client-step runner's table of steps, and the law's vector for a rank that a registry does not declare in a queued delta (L-8). | 202 of the 663 step vectors; `refs/traversal`, which replaces 3a's bound from both sides on the records a delta refers to; over the corpus, a change of an entry's state alone puts one of its two records and a change of its writing alone the other. | 3c |
+| 4 | **Commit, holds and Undo.** With the client-step runner's table of steps, and the law's vector for a rank that a registry does not declare in a queued delta (L-8). Its `commit` is the first request a product makes, so it settles what the door answers an argument that does not parse: until then that is `unreadable` (§7.2), and §8 names a malformed request among the refusals. | 202 of the 663 step vectors; `refs/traversal`, which replaces 3a's bound from both sides on the records a delta refers to; over the corpus, a change of an entry's state alone puts one of its two records and a change of its writing alone the other. | 3c |
 | 5 | **The lifecycle.** Engine start, told whether anybody is present (§3.7), with the store's mark of the registry its keys were made for and the putting again of §6.1; sign-in, sign-out and its phases, the session, re-identify, epoch change, the fork guard. The device row's search key by its kind, for this step's questions, the first to carry device rows, and for the reader of §3.6. | 283. A store keyed for another registry, older or newer, answers today's lists and caps once the start is done, and a start cut short begins again. No question carries a device row of a kind its hook did not name. | 4 |
 | 5b | **One account change over several stores.** The order of engine.md §7.10 as one pure function in `sync_replica`: from where each store stands, and the order its host names, which is the browser's, the iPhone's or Android's, which store takes which request next. The law's vectors for it, which the reference generates (L-7). | A change cut short after each store goes on from where the stores stand, in each of the three orders. | 5 |
 | 6 | **The sender and recovery.** Numbering, results, the settling of what the cursor already covers, refusal, fold, the write map, restamp, the sender's part of the instance. | 473. | 5 |

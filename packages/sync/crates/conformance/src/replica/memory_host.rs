@@ -1,55 +1,21 @@
 use std::collections::BTreeMap;
 
+use sync_core::jcs::Canonical;
+use sync_core::json::Json;
 use sync_replica::call::{Call, Query, Request};
 use sync_replica::decisions::seed_device::SeedDevice;
+use sync_replica::errors::AnswerError;
 use sync_replica::model::device::Device;
-use sync_replica::outcome::{Answer, Decided, Decision, Lacks, Reading};
+use sync_replica::outcome::{Answer, Decided, Decision, Reading};
 use sync_replica::replica::Replica;
-use sync_replica::store::selection::Selection;
-use sync_replica::store::slice::Slice;
+use sync_replica::store::slice::{Answered, Slice};
 
 use crate::errors::HostError;
+use crate::replica::client_steps::{StepHost, StepHosts};
 use crate::replica::memory_store::MemoryStore;
+use crate::replica::rounds::Rounds;
 
-// The rounds of one transaction: every selection it was asked for, so that a round which asks for nothing new ends it.
-pub struct Rounds {
-    call: &'static str,
-    asked: Vec<Selection>,
-    count: usize,
-}
-
-impl Rounds {
-    pub fn new(call: &'static str) -> Self {
-        Self {
-            call,
-            asked: Vec::new(),
-            count: 0,
-        }
-    }
-
-    // The round a `Lacks` opens. One that names nothing no earlier round was asked for would be loaded and asked again for ever.
-    pub fn open(&mut self, lacks: &Lacks) -> Result<(), HostError> {
-        self.count += 1;
-
-        let new: Vec<&Selection> =
-            lacks.rows().iter().filter(|selection| !self.asked.contains(selection)).collect();
-        if new.is_empty() {
-            return Err(HostError::NothingNew {
-                call: self.call,
-                round: self.count,
-            });
-        }
-
-        self.asked.extend(new.into_iter().cloned());
-        Ok(())
-    }
-
-    pub fn count(&self) -> usize {
-        self.count
-    }
-}
-
-// The replica's host in memory, for the proof: one store, and the loop every host runs for a call.
+// A host in memory that makes the replica's calls themselves, as a phone's does: one store, and the loop every host runs for a call.
 pub struct MemoryHost<'r> {
     replica: &'r Replica,
     store: MemoryStore,
@@ -84,9 +50,10 @@ impl<'r> MemoryHost<'r> {
             match self.replica.decide(call, loaded) {
                 Decision::Decided(decided) => break decided,
                 Decision::Lacks(lacks, read) => {
-                    rounds.open(&lacks)?;
+                    rounds.open(lacks.rows())?;
                     let answered = lacks.rows().iter().map(|selection| self.store.load(selection));
-                    loaded = read.with(answered.collect());
+                    let answered: Result<Vec<Answered>, AnswerError> = answered.collect();
+                    loaded = read.with(answered.map_err(HostError::Answer)?);
                 }
                 Decision::Refused(refusal) => return Err(HostError::Refused(refusal)),
             }
@@ -107,9 +74,10 @@ impl<'r> MemoryHost<'r> {
             match self.replica.read(query, &loaded) {
                 Reading::Answered(answer) => return Ok(answer),
                 Reading::Lacks(lacks) => {
-                    rounds.open(&lacks)?;
+                    rounds.open(lacks.rows())?;
                     let answered = lacks.rows().iter().map(|selection| self.store.load(selection));
-                    loaded = loaded.with(answered.collect());
+                    let answered: Result<Vec<Answered>, AnswerError> = answered.collect();
+                    loaded = loaded.with(answered.map_err(HostError::Answer)?);
                 }
                 Reading::Corrupt(error) => return Err(HostError::Corrupt(error)),
             }
@@ -128,5 +96,24 @@ impl<'r> MemoryHost<'r> {
         match self.read(&Query::Device)? {
             Answer::Device(device) => Ok(*device),
         }
+    }
+}
+
+impl StepHost for MemoryHost<'_> {
+    fn seed_device(&mut self, device: &Json) -> Result<(), HostError> {
+        let device = Device::decode(device, self.replica.registry()).map_err(HostError::Device)?;
+        self.seed(device)
+    }
+
+    fn read_device(&self) -> Result<Canonical, HostError> {
+        let device = self.device()?;
+        Ok(device.canonical())
+    }
+}
+
+// Each vector's host makes the replica's calls themselves.
+impl StepHosts for Replica {
+    fn open(&self) -> Box<dyn StepHost + '_> {
+        Box::new(MemoryHost::new(self))
     }
 }

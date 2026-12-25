@@ -1,6 +1,7 @@
 pub mod call;
 pub mod clock;
 pub mod decisions;
+pub mod door;
 pub mod errors;
 pub mod model;
 pub mod outcome;

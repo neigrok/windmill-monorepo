@@ -12,6 +12,8 @@ pub struct SeedDevice {
 }
 
 impl SeedDevice {
+    pub const NAME: &'static str = "seedDevice";
+
     pub fn new(device: Device) -> Self {
         Self { device }
     }

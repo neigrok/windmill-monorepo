@@ -1,5 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use crate::errors::AnswerError;
 use crate::store::body::Body;
 use crate::store::key::Key;
 use crate::store::selection::{Direction, KeySet, Selection};
@@ -12,8 +13,19 @@ pub struct Answered {
 }
 
 impl Answered {
-    pub fn new(selection: Selection, bodies: Vec<Body>) -> Self {
-        Self { selection, bodies }
+    // What a store found for a selection. A record the selection could not have found makes it no answer: a key it does not hold, a key a second time, or one past its limit.
+    pub fn new(selection: Selection, bodies: Vec<Body>) -> Result<Self, AnswerError> {
+        let mut found = BTreeSet::new();
+        let stray = bodies.iter().enumerate().position(|(position, body)| {
+            let past_its_limit = selection.limit().is_some_and(|limit| position >= limit);
+            let held = selection.key_set().may_hold(body.key());
+            past_its_limit || !held || !found.insert(body.key())
+        });
+
+        match stray {
+            Some(position) => Err(AnswerError::new(position)),
+            None => Ok(Self { selection, bodies }),
+        }
     }
 
     pub fn bodies(&self) -> &[Body] {
@@ -190,6 +202,77 @@ mod tests {
         Body::new(key, Canonical::new(&Json::String(name.into())))
     }
 
+    // A slice of one answer.
+    fn loaded(selection: Selection, bodies: Vec<Body>) -> Slice {
+        Slice::new(vec![Answered::new(selection, bodies).unwrap()])
+    }
+
+    #[test]
+    fn what_a_selection_could_not_have_found_is_no_answer_of_it() {
+        let apple = device_row("apple");
+        let cherry = device_row("cherry");
+        let of_another_product = Body::new(
+            Key::new(
+                Table::DeviceRow,
+                ["replica", "other", "apple"].map(KeyPart::text).to_vec(),
+            ),
+            Canonical::new(&Json::String("apple".into())),
+        );
+        let of_another_table = Body::new(
+            Key::new(Table::Notice, vec![KeyPart::text("replica")]),
+            Canonical::new(&Json::String("notice".into())),
+        );
+
+        let named = KeySet::keys(vec![apple.key().clone()]);
+        let under_probe = Range::new(["replica", "probe"].map(KeyPart::text).to_vec());
+        let probe_rows = KeySet::key_range(Table::DeviceRow, under_probe);
+        let gesture = SearchKey::gesture(&sync_core::id::GestureId::new("g_0001"));
+        let of_gesture = KeySet::search_range(Table::DeviceRow, gesture);
+        let stray = |selection: Selection, found: &[&Body]| {
+            let found = found.iter().map(|body| (*body).clone());
+            Answered::new(selection, found.collect()).err()
+        };
+
+        // A key the selection does not hold: none of its keys, outside its range, or of another table.
+        assert_eq!(
+            stray(Selection::new(named), &[&apple, &cherry]),
+            Some(AnswerError::new(1))
+        );
+        assert_eq!(
+            stray(
+                Selection::new(probe_rows.clone()),
+                &[&apple, &of_another_product]
+            ),
+            Some(AnswerError::new(1))
+        );
+        assert_eq!(
+            stray(Selection::new(of_gesture.clone()), &[&of_another_table]),
+            Some(AnswerError::new(0))
+        );
+
+        // A range of search keys finds a record by what its body holds, so any record of its table may be one of its.
+        assert_eq!(
+            stray(
+                Selection::new(of_gesture),
+                &[&cherry, &of_another_product, &apple]
+            ),
+            None
+        );
+
+        // A key a second time, and a record past the limit.
+        let first_one = Selection::first(probe_rows.clone(), 1, Direction::Ascending);
+        let first_none = Selection::first(probe_rows.clone(), 0, Direction::Ascending);
+        assert_eq!(
+            stray(Selection::new(probe_rows), &[&apple, &cherry, &apple]),
+            Some(AnswerError::new(2))
+        );
+        assert_eq!(
+            stray(first_one, &[&apple, &cherry]),
+            Some(AnswerError::new(1))
+        );
+        assert_eq!(stray(first_none, &[&apple]), Some(AnswerError::new(0)));
+    }
+
     #[test]
     fn a_key_asked_by_name_is_absent_and_a_key_never_asked_is_not_loaded() {
         let stored = device_row("stored");
@@ -197,10 +280,7 @@ mod tests {
         let never_asked = device_row("never asked");
 
         let asked = KeySet::keys(vec![stored.key().clone(), asked_and_missing.key().clone()]);
-        let slice = Slice::new(vec![Answered::new(
-            Selection::new(asked),
-            vec![stored.clone()],
-        )]);
+        let slice = loaded(Selection::new(asked), vec![stored.clone()]);
         let mut reader = SliceReader::new(&slice);
 
         assert_eq!(reader.find(stored.key()), Found::Body(&stored));
@@ -222,10 +302,7 @@ mod tests {
         let probe_rows = KeySet::key_range(Table::DeviceRow, under_probe);
 
         let first_two = Selection::first(probe_rows, 2, Direction::Ascending);
-        let slice = Slice::new(vec![Answered::new(
-            first_two,
-            vec![apple.clone(), cherry.clone()],
-        )]);
+        let slice = loaded(first_two, vec![apple.clone(), cherry.clone()]);
         let mut reader = SliceReader::new(&slice);
 
         assert_eq!(reader.find(cherry.key()), Found::Body(&cherry));
@@ -241,10 +318,7 @@ mod tests {
         let probe_rows = KeySet::key_range(Table::DeviceRow, under_probe);
 
         let last_two = Selection::first(probe_rows, 2, Direction::Descending);
-        let slice = Slice::new(vec![Answered::new(
-            last_two,
-            vec![damson.clone(), cherry.clone()],
-        )]);
+        let slice = loaded(last_two, vec![damson.clone(), cherry.clone()]);
         let mut reader = SliceReader::new(&slice);
 
         assert_eq!(reader.find(cherry.key()), Found::Body(&cherry));
@@ -261,7 +335,7 @@ mod tests {
         let first_none = Selection::first(probe_rows.clone(), 0, Direction::Ascending);
         let first_one = Selection::first(probe_rows, 1, Direction::Ascending);
 
-        let slice = Slice::new(vec![Answered::new(first_none.clone(), Vec::new())]);
+        let slice = loaded(first_none.clone(), Vec::new());
         let mut reader = SliceReader::new(&slice);
 
         assert_eq!(reader.find(device_row("apple").key()), Found::Lacking);
@@ -281,7 +355,7 @@ mod tests {
 
         let probe_rows = KeySet::key_range(Table::DeviceRow, under_probe);
         let first_two = Selection::first(probe_rows, 2, Direction::Ascending);
-        let slice = Slice::new(vec![Answered::new(first_two, vec![apple])]);
+        let slice = loaded(first_two, vec![apple]);
         let mut reader = SliceReader::new(&slice);
 
         assert_eq!(reader.find(device_row("damson").key()), Found::Absent);
@@ -297,10 +371,7 @@ mod tests {
         let of_gesture = KeySet::search_range(Table::DeviceRow, gesture);
         let whole = Selection::new(of_gesture.clone());
         let first_two = Selection::first(of_gesture.clone(), 2, Direction::Ascending);
-        let slice = Slice::new(vec![Answered::new(
-            first_two.clone(),
-            vec![apple.clone(), cherry.clone()],
-        )]);
+        let slice = loaded(first_two.clone(), vec![apple.clone(), cherry.clone()]);
         let mut reader = SliceReader::new(&slice);
 
         let first_one = Selection::first(of_gesture.clone(), 1, Direction::Ascending);
@@ -323,7 +394,7 @@ mod tests {
             SearchKey::gesture(&sync_core::id::GestureId::new("g_0002")),
         ));
 
-        let slice = Slice::new(vec![Answered::new(asked.clone(), Vec::new())]);
+        let slice = loaded(asked.clone(), Vec::new());
         let mut reader = SliceReader::new(&slice);
 
         assert_eq!(reader.select(&asked), Some(&[][..]));
@@ -363,10 +434,7 @@ mod tests {
         ));
         let notices = Selection::new(KeySet::table(Table::Notice));
         let acts = Selection::new(KeySet::table(Table::ReversibleAct));
-        let slice = Slice::new(vec![Answered::new(
-            probe_rows.clone(),
-            vec![stored.clone()],
-        )]);
+        let slice = loaded(probe_rows.clone(), vec![stored.clone()]);
 
         let mut lacking = SliceReader::new(&slice);
         let level = [notices.clone(), probe_rows.clone(), acts.clone()];

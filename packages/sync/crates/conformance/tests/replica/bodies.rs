@@ -58,8 +58,9 @@ fn every_body_read_by_its_entity_is_put_again_as_the_same_bytes_under_the_same_s
                 // A body its type does not read is put again as stored, found by the gesture its key names and by nothing else.
                 read += usize::from(again.is_ok());
                 kept_unread += usize::from(again.is_err());
-                let again: Vec<StoredRecord> =
-                    again.unwrap_or_else(|error| Unread::new(body.clone(), error).stored());
+                let again: Vec<StoredRecord> = again.unwrap_or_else(|error| {
+                    Unread::new(body.key().clone(), body.canonical().unwrap(), error).stored()
+                });
                 if again != [record.clone()] {
                     changed.push(format!("{} · {:?}", device.place(), body.key()));
                 }
@@ -79,7 +80,9 @@ fn every_body_read_by_its_entity_is_put_again_as_the_same_bytes_under_the_same_s
                 read += if again.is_ok() { bodies.len() } else { 0 };
                 kept_unread += if again.is_err() { bodies.len() } else { 0 };
                 let again: Vec<StoredRecord> = again.unwrap_or_else(|error| {
-                    let kept = bodies.iter().map(|body| Unread::new(body.clone(), error.clone()));
+                    let kept = bodies.iter().map(|body| {
+                        Unread::new(body.key().clone(), body.canonical().unwrap(), error.clone())
+                    });
                     kept.flat_map(|kept| kept.stored()).collect()
                 });
                 if again != halves {

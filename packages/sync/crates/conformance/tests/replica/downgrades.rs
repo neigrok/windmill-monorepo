@@ -36,7 +36,8 @@ fn a_newer_builds_member_is_passed_over_where_downgrades_allow_it_and_gone_at_th
         .iter()
         .map(|body| {
             let text = body
-                .text()
+                .canonical()
+                .unwrap()
                 .as_str()
                 .replace(
                     r#""boot":"first boot""#,
@@ -84,7 +85,8 @@ fn a_newer_builds_member_anywhere_else_makes_a_body_its_type_does_not_read_which
         .bodies()
         .iter()
         .map(|body| {
-            let text = body.text().as_str().replace(r#""nextN":1"#, r#""later":true,"nextN":1"#);
+            let own = body.canonical().unwrap();
+            let text = own.as_str().replace(r#""nextN":1"#, r#""later":true,"nextN":1"#);
             let json = Json::parse(text.as_bytes()).unwrap();
             Body::new(body.key().clone(), Canonical::new(&json))
         })
@@ -147,7 +149,7 @@ fn an_undo_record_passes_over_a_newer_builds_member_at_its_open_levels_and_is_ke
 
     let by_a_newer_build = |changes: &[(&str, &str)]| -> Vec<Body> {
         let bodies = store.bodies().into_iter().map(|body| {
-            let mut text = body.text().as_str().to_string();
+            let mut text = body.canonical().unwrap().into_string();
             for (own, newer) in changes {
                 text = text.replace(own, newer);
             }
@@ -193,7 +195,9 @@ fn an_undo_record_passes_over_a_newer_builds_member_at_its_open_levels_and_is_ke
             r#""later":true,"localId":"g4/0","originScope""#,
         ),
     ]);
-    let added = at_each_open_level.iter().map(|body| body.text().as_str().matches("later").count());
+    let added = at_each_open_level
+        .iter()
+        .map(|body| body.canonical().unwrap().as_str().matches("later").count());
     assert_eq!(added.collect::<Vec<usize>>(), [0, 0, 6, 2, 3]);
 
     let read = Device::read(&at_each_open_level, registry).unwrap();

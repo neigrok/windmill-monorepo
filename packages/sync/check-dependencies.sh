@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Fails, naming each offending crate, edge or comment, unless the crates keep the dependency rule in ARCHITECTURE.md.
+# Fails, naming each offending crate, edge, comment or lock file, unless the crates keep the dependency rule in
+# ARCHITECTURE.md and every workspace that stands on this one still locks it as it is.
 set -euo pipefail
 
 # The crates of the designs' tables, the server's and the client's, one per line.
@@ -144,7 +145,26 @@ if [[ -z "$rust_sources" ]]; then
 fi
 xargs awk -v place='the library' -f check-comments.awk <<<"$rust_sources" >&2 || broken=1
 
+# A workspace that stands on this one locks its crates, so a crate or an edge added here leaves its lock file behind,
+# and every cargo command its own checks run with --locked then fails. Cargo says whether each still holds: offline,
+# unless the caller lets it fetch what a machine lacks with CARGO_NET_OFFLINE=false, as the workflow does.
+repository="$(cd ../.. && pwd)"
+dependents=0
+for lock in ../*/Cargo.lock ../../services/*/Cargo.lock; do
+  [[ -e "$lock" && ! "$lock" -ef Cargo.lock ]] || continue
+  grep -qx 'name = "sync_core"' "$lock" || continue
+  dependents=$((dependents + 1))
+
+  workspace="$(cd "$(dirname "$lock")" && pwd)"
+  place="${workspace#"$repository"/}"
+  if ! refusal="$(cd "$workspace" && CARGO_NET_OFFLINE="${CARGO_NET_OFFLINE:-true}" cargo metadata --locked --format-version 1 2>&1 >/dev/null)"; then
+    echo "$refusal" >&2
+    echo "check-dependencies.sh: cargo does not take $place/Cargo.lock as it stands, and says why above. A lock file to update is renewed by \`cargo metadata --offline\` in $place and goes with the change that left it behind; a crate this machine lacks is fetched by running this script with CARGO_NET_OFFLINE=false" >&2
+    broken=1
+  fi
+done
+
 if (( broken )); then
   exit 1
 fi
-echo "check-dependencies.sh: the dependency rule and the one-line comments hold"
+echo "check-dependencies.sh: the dependency rule and the one-line comments hold, and $dependents workspaces that stand on this one lock it as it is"

@@ -84,8 +84,12 @@ jobs:
         with:
           workspaces: packages/sync
 
-      # Reads cargo metadata only, so a broken rule fails here before anything compiles.
+      # Reads cargo metadata only, so a broken rule fails here before anything compiles. It asks cargo of each
+      # workspace that stands on this one whether its lock file still holds, and this runner has the library's
+      # crates alone, so cargo may fetch theirs.
       - name: The dependency rule
+        env:
+          CARGO_NET_OFFLINE: "false"
         run: ./check-dependencies.sh
 
       - name: Formatting

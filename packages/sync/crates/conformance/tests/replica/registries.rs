@@ -73,15 +73,17 @@ fn a_body_kept_under_an_older_registry_and_put_again_under_todays_gets_todays_ke
         SearchKey::queued_list(&handle, &scope, "card", "ord"),
         None,
     ));
-    assert_eq!(kept.load(&confirmed_list).bodies(), []);
-    assert_eq!(kept.load(&queued_list).bodies(), []);
+    assert_eq!(kept.load(&confirmed_list).unwrap().bodies(), []);
+    assert_eq!(kept.load(&queued_list).unwrap().bodies(), []);
     assert_eq!(kept_tally.count("card"), 0);
 
-    let rows = kept.load(&Selection::new(KeySet::row_set(&row_set)));
-    let halves = kept.load(&Selection::new(KeySet::replica(
-        Table::OutboxEntry,
-        &handle,
-    )));
+    let rows = kept.load(&Selection::new(KeySet::row_set(&row_set))).unwrap();
+    let halves = kept
+        .load(&Selection::new(KeySet::replica(
+            Table::OutboxEntry,
+            &handle,
+        )))
+        .unwrap();
     let read_row = ConfirmedRow::decode(&rows.bodies()[0], &todays).unwrap();
     let read_entry = OutboxEntry::decode(halves.bodies(), &todays).unwrap();
     let todays_tally = Tally::new(0).confirmed(None, Some(&read_row));
@@ -91,8 +93,8 @@ fn a_body_kept_under_an_older_registry_and_put_again_under_todays_gets_todays_ke
     assert_eq!(put_again.bodies(), kept.bodies());
     assert_ne!(put_again.records(), kept.records());
 
-    let listed = put_again.load(&confirmed_list);
-    let queued = put_again.load(&queued_list);
+    let listed = put_again.load(&confirmed_list).unwrap();
+    let queued = put_again.load(&queued_list).unwrap();
     assert_eq!(listed.bodies(), rows.bodies());
     assert_eq!(queued.bodies(), &halves.bodies()[1..]);
     assert_eq!(todays_tally.count("card"), 1);

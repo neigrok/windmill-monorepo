@@ -117,7 +117,9 @@ mod tests {
     fn loaded(held: &DeviceRow) -> Slice {
         let every_device_row = Selection::new(KeySet::replica(Table::DeviceRow, held.handle()));
         let bodies = held.stored().into_iter().map(|record| record.body().clone());
-        Slice::new(vec![Answered::new(every_device_row, bodies.collect())])
+        Slice::new(vec![
+            Answered::new(every_device_row, bodies.collect()).unwrap(),
+        ])
     }
 
     #[test]
