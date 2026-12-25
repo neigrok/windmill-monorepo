@@ -245,7 +245,7 @@ final class AppModel {
       let sync = RoadmapModel.Sync(online: { engine.status.reachable }, notices: { notices.notices }, dismiss: { try engine.dismissNotice($0) },
                                    binding: { _ = engine.status.account; return engine.activeBinding() })
       return RoadmapModel(records: RoadmapFixture.records(runtime), runner: runtime.roadmapRunner, phone: preferences, telemetry: telemetry,
-                          wait: RoadmapFixture.wait(), graph: RoadmapFixture.graph(telemetry: telemetry), boardFrames: RoadmapFixture.boardFrames(),
+                          wait: RoadmapFixture.wait(), graph: RoadmapFixture.graph(reports: GraphReports(telemetry)), boardFrames: RoadmapFixture.boardFrames(),
                           role: .owner(RoadmapLinks(sources: RoadmapFixture.sources(runtime, telemetry: telemetry))), sync: sync,
                           clipboard: RoadmapFixture.clipboard(), handedFile: RoadmapFixture.chosenFile, exportFile: RoadmapFixture.exportFile)
     }

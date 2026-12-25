@@ -31,7 +31,7 @@ import SyncTesting
   // The room's model over the engine's views, with a Graph on an iPhone 17's canvas under the room's bars and Reduce
   // Motion on, so a step brought into view stands there at once. Neither a band's time nor a caption's ends.
   func room(_ engine: SteppedEngine, _ runner: ActionRunner, _ memory: UserDefaults, telemetry: any Telemetry = NoopTelemetry()) -> RoadmapModel {
-    let graph = RoadmapGraph(telemetry: telemetry, wait: { _ in try await Task.sleep(for: .seconds(3_600)) }, reducesMotion: { true })
+    let graph = RoadmapGraph(reports: GraphReports(telemetry), wait: { _ in try await Task.sleep(for: .seconds(3_600)) }, reducesMotion: { true })
     graph.resize(Viewport(width: 402, height: 874), under: Insets(top: 158, bottom: 140))
     return RoadmapModel(records: { scope, type in try engine.records(scope, type, .drawn, visibleOnly: false) }, runner: runner, phone: memory,
                         telemetry: telemetry, wait: { _ in try await Task.sleep(for: .seconds(3_600)) }, graph: graph)

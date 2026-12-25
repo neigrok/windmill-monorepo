@@ -43,7 +43,7 @@ import SyncStore
 // roadmap-sync-offline, a step made with no connection (10.1); roadmap-sync-landed, one that lands following past a step
 // deleted elsewhere (10.2, 10.3); roadmap-sync-came-back, a step an edit brought back (10.4); and roadmap-sync-set-aside,
 // two changes to a roadmap deleted elsewhere (10.5a to 10.5c). A launch can also name where the Graph's measures go and
-// past how many steps in view a pinch holds its picture (`graph(telemetry:)`), where the Board's go (`boardFrames()`),
+// past how many steps in view a pinch holds its picture (`graph(reports:)`), where the Board's go (`boardFrames()`),
 // how long a band and a completed row stand (`wait()`), text the app copies itself before Paste Steps reads it
 // (`clipboard()`), and the file New Roadmap's A File is handed in place of the system's importer (`chosenFile()`).
 enum RoadmapFixture {
@@ -73,7 +73,7 @@ enum RoadmapFixture {
   // The Graph the room holds, and a proposal's review its own. A simulator launch has them append their measures to the
   // file `-graph-measures` names, one JSON line each, and hold a pinch's picture past the steps in view `-graph-crowd`
   // counts.
-  static func graph(telemetry: any Telemetry) -> RoadmapGraph {
+  static func graph(reports: GraphReports) -> RoadmapGraph {
     #if DEBUG && targetEnvironment(simulator)
     let arguments = ProcessInfo.processInfo.arguments
     let asked = { (name: String) -> String? in
@@ -97,9 +97,9 @@ enum RoadmapFixture {
         try? handle.close()
       }
     }
-    return RoadmapGraph(telemetry: telemetry, measured: measured, crowd: asked("-graph-crowd").flatMap { Int($0) } ?? GraphDrawing.crowd)
+    return RoadmapGraph(reports: reports, measured: measured, crowd: asked("-graph-crowd").flatMap { Int($0) } ?? GraphDrawing.crowd)
     #else
-    return RoadmapGraph(telemetry: telemetry)
+    return RoadmapGraph(reports: reports)
     #endif
   }
 

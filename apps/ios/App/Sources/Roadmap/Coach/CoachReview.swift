@@ -3,7 +3,6 @@ import DomainKit
 import RoadmapDomain
 import RoadmapLayout
 import SyncCore
-import SyncEngine
 
 // A proposal in the conversation and its review (Roadmap · iOS 11.9 to 11.15, 11.24, F.33, F.34): the card in the thread,
 // which never applies, and the one review sheet, with the Graph drawing the changes, Changes one segment away, and Reject and
@@ -226,12 +225,13 @@ struct ReviewGraph: View {
   let review: ProposalReview?
   let treeId: String
   let roadmap: RoadmapModel
-  @State private var graph = RoadmapFixture.graph(telemetry: NoopTelemetry())
+  @State private var graph: RoadmapGraph
 
   init(review: ProposalReview?, of treeId: String, roadmap: RoadmapModel) {
     self.review = review
     self.treeId = treeId
     self.roadmap = roadmap
+    graph = RoadmapFixture.graph(reports: roadmap.graph.reports)
   }
 
   var body: some View {
