@@ -75,7 +75,9 @@ import XCTest
     XCTAssertTrue(app.buttons["workout-log"].waitForExistence(timeout: 10)); app.buttons["workout-log"].tap()
     XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workout-set-")).first.waitForExistence(timeout: 10))
 
-    // Coach over the workout answers as the tab does, its title the set that waits, and Back finds the rack.
+    // Coach over the workout answers as the tab does, its title the set that waits, and Back finds the rack with the load that was
+    // being typed as Coach opened.
+    app.typeLoad("62.5")
     let coach = app.buttons["workout-coach"]
     XCTAssertTrue(coach.waitForHittable(timeout: 10)); coach.tap()
     XCTAssertTrue(app.descendants(matching: .any)["coach-waiting-set"].waitForExistence(timeout: 10))
@@ -83,6 +85,7 @@ import XCTest
     XCTAssertTrue(said("Start with the empty bar", app).waitForExistence(timeout: 60), "a turn asked during the workout is answered")
     answered(app)
     app.leaveWorkoutCoach()
+    XCTAssertTrue(app.textFields["workout-load"].waitForValue("62.5"))
 
     XCTAssertTrue(app.buttons["workout-finish"].waitForHittable(timeout: 10)); app.buttons["workout-finish"].tap()
     XCTAssertTrue(app.buttons["workout-done"].waitForExistence(timeout: 15)); app.buttons["workout-done"].tap()

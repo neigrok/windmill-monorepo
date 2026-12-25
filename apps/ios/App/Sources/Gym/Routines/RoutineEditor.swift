@@ -8,13 +8,16 @@ import SyncCore
 // and the movement form stacked over both. Nothing is written until Save, one atomic write.
 @Observable @MainActor
 final class RoutineEditingSession: Identifiable {
+  enum Page: Hashable { case picker }
   let id: DomainKit.ID<Routine>
   let account: String?
   let anonymous: Bool
   // A refusal answers an attempt — a Save, or leaving a name the owner changed — and the next edit clears it. A refused
   // name is the name field's; any other refusal is the band's.
   var draft: Draft<Routine> { didSet { if draft.current != oldValue.current { refusal = nil; nameRefusal = nil } } }
-  var picking = false
+  // The pages over the plan, pushed as values: a push by a flag, from a field being typed in, can draw its page over and over
+  // while the app stands still. That takes a real keyboard on a busy machine, so no unit test guards it; the counts are in #950.
+  var path: [Page] = []
   var form: MovementFormDraft? { didSet { if form != oldValue { refusal = nil } } }
   var movements: [DomainKit.ID<Exercise>: RoutineMovementChange] = [:]
   var saved = false
@@ -42,7 +45,7 @@ final class RoutineEditingSession: Identifiable {
     movements[id]?.current ?? gym.catalogue.find(id)
   }
 
-  func pickMovement() { form = nil; picking = true }
+  func pickMovement() { form = nil; path = [.picker] }
 
   // A movement made here takes the search as its name and opens on the form over the picker.
   func createMovement(named query: String, gym: GymModel) {
@@ -74,7 +77,7 @@ final class RoutineEditingSession: Identifiable {
       draft.current.entries.append(form.planned)
     }
     movements[form.id] = RoutineMovementChange(base: form.base, current: form.exercise)
-    self.form = nil; picking = false
+    self.form = nil; path = []
     gym.telemetry.event("gym_action", properties: ["screen": "routine_movement_editor", "action": "stage", "outcome": "ok"])
     return true
   }
@@ -139,19 +142,22 @@ struct RoutineEditor: View {
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
-    NavigationStack {
+    NavigationStack(path: $editing.path) {
       plan
         .navigationTitle(editing.draft.isNew ? "New Routine" : "Edit routine").navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("routine-builder")
         .sheetCommit("Save", identifier: "save-routine", disabled: gym.accountTransition || !editing.isDirty, style: .word,
                      dismiss: cancel, commit: save)
         .reachBand { GymTransient(gym: gym, message: editing.refusal, errorIdentifier: "routine-refusal") }
-        .navigationDestination(isPresented: $editing.picking) {
-          MovementPicker(gym: gym, purpose: .routine, selected: Set(editing.draft.current.entries.map(\.exerciseId)),
-                         onCreate: { editing.createMovement(named: $0, gym: gym) },
-                         onCancel: { editing.picking = false; gym.telemetry.event("gym_action", properties: ["screen": "routine_movement", "action": "cancel", "outcome": "ok"]) },
-                         onSelect: { editing.editMovement($0.exerciseId, gym: gym) })
-            .navigationBarBackButtonHidden()
+        .navigationDestination(for: RoutineEditingSession.Page.self) { page in
+          switch page {
+          case .picker:
+            MovementPicker(gym: gym, purpose: .routine, selected: Set(editing.draft.current.entries.map(\.exerciseId)),
+                           onCreate: { editing.createMovement(named: $0, gym: gym) },
+                           onCancel: { editing.path = []; gym.telemetry.event("gym_action", properties: ["screen": "routine_movement", "action": "cancel", "outcome": "ok"]) },
+                           onSelect: { editing.editMovement($0.exerciseId, gym: gym) })
+              .navigationBarBackButtonHidden()
+          }
         }
         // The plan appears again each time the picker pops off it, so its first appearance is the visit.
         .onAppear {
@@ -159,7 +165,6 @@ struct RoutineEditor: View {
           editing.appeared = true; nameFocused = editing.draft.isNew
           gym.telemetry.event("gym_screen_viewed", properties: ["screen": "routine_editor"])
         }
-        .onChange(of: editing.picking) { _, _ in nameFocused = false }
         .onChange(of: nameFocused) { _, focused in if !focused { editing.leaveName() } }
         .sensoryFeedback(.selection, trigger: editing.draft.current.entries.map(\.exerciseId))
         .sensoryFeedback(.success, trigger: editing.saved)

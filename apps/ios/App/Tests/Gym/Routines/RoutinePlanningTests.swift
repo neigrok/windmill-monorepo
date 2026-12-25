@@ -154,7 +154,7 @@ import UIKit
     let editing = RoutineEditingSession(gym: gym, routine: nil)
     editing.draft.current.name = "Push"
     editing.pickMovement()
-    #expect(editing.picking)
+    #expect(editing.path == [.picker])
     editing.createMovement(named: " Single press ", gym: gym)
     let created = try #require(editing.form?.id)
     #expect(editing.form?.name == "Single press")
@@ -163,7 +163,7 @@ import UIKit
     editing.form?.targets.retargetAll { $0.reps = 10; $0.weightKg = 16 }
     editing.form?.restSeconds = 90
     #expect(editing.stageMovement(gym))
-    #expect(!editing.picking && editing.form == nil)
+    #expect(editing.path.isEmpty && editing.form == nil)
     #expect(gym.catalogue.find(created) == nil && gym.routines.isEmpty)
     editing.editMovement(created, gym: gym)
     #expect(editing.form?.base == nil)
@@ -513,7 +513,7 @@ import UIKit
     editing.createMovement(named: "Made here", gym: gym); try await reach(5, sheetShown: true, pushed: 1)
     // The made movement opens on its focused name, and its Cancel lets go of the field before it closes; so does this.
     window.endEditing(true); editing.cancelMovement(); try await reach(5, sheetShown: false, pushed: 1)
-    editing.picking = false; try await reach(5, sheetShown: false, pushed: 0)
+    editing.path = []; try await reach(5, sheetShown: false, pushed: 0)
     #expect(screens() == ["routine_editor", "routine_movement_editor", "routine_movement_editor", "routine_movement", "routine_movement_editor"])
   }
 
