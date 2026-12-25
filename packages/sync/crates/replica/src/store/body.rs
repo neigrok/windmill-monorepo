@@ -6,29 +6,57 @@ use sync_core::receipt::EffectReceipt;
 use crate::errors::{BodyError, BodyFault};
 use crate::store::key::{Key, Table};
 
-// A stored body under its key, as a store hands it over and takes it back: canonical JSON, one text for one record.
+// A stored body under its key, as a store hands it over and takes it back: bytes, the canonical JSON of its entity where one wrote them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Body {
     key: Key,
-    text: Canonical,
+    bytes: Box<[u8]>,
 }
 
 impl Body {
+    // The body an entity writes: its canonical text.
     pub fn new(key: Key, text: Canonical) -> Self {
-        Self { key, text }
+        let bytes = text.into_string().into_bytes().into();
+        Self { key, bytes }
+    }
+
+    // A body as a store hands it back: bytes nothing has read, which the entity that decodes them first judges.
+    pub fn stored(key: Key, bytes: &[u8]) -> Self {
+        let bytes = bytes.into();
+        Self { key, bytes }
     }
 
     pub fn key(&self) -> &Key {
         &self.key
     }
 
-    pub fn text(&self) -> &Canonical {
-        &self.text
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
     }
 
     pub fn json(&self) -> Result<Json, BodyError> {
-        let parsed = Json::parse(self.text.as_str().as_bytes());
+        let parsed = Json::parse(&self.bytes);
         parsed.map_err(|error| BodyError::new(self.key.table(), BodyFault::Json(error)))
+    }
+
+    // The canonical text an entity wrote the body as. Other bytes, JSON or not, are a body that does not decode.
+    pub fn canonical(&self) -> Result<Canonical, BodyError> {
+        let text = Canonical::new(&self.json()?);
+
+        let written = text.as_str().as_bytes();
+        if written != &*self.bytes {
+            let at = written
+                .iter()
+                .zip(&*self.bytes)
+                .take_while(|(ours, theirs)| ours == theirs)
+                .count();
+            return Err(BodyError::new(
+                self.key.table(),
+                BodyFault::NotCanonical { at },
+            ));
+        }
+
+        Ok(text)
     }
 }
 
@@ -203,5 +231,31 @@ impl<'j> Members<'j> {
             }
             None => Ok(None),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stored_body_is_canonical_text_only_as_the_bytes_an_entity_writes() {
+        let key = Key::new(Table::DeviceMeta, Vec::new());
+        let written = Body::stored(key.clone(), br#"{"a":1,"b":[true,null]}"#);
+        let spaced = Body::stored(key.clone(), br#"{"a":1, "b":[true,null]}"#);
+        let turned = Body::stored(key, br#"{"b":[true,null],"a":1}"#);
+
+        let not_canonical = |at| {
+            Err(BodyError::new(
+                Table::DeviceMeta,
+                BodyFault::NotCanonical { at },
+            ))
+        };
+        assert_eq!(
+            written.canonical().map(Canonical::into_string),
+            Ok(r#"{"a":1,"b":[true,null]}"#.to_string())
+        );
+        assert_eq!(spaced.canonical(), not_canonical(7));
+        assert_eq!(turned.canonical(), not_canonical(2));
     }
 }

@@ -30,8 +30,7 @@ impl Device {
         let meta = match device.get("meta").map(|law| (law, DeviceMeta::new(law))) {
             Some((_, Ok(meta))) => Some(meta),
             Some((law, Err(error))) => {
-                let body = Body::new(DeviceMeta::key(), Canonical::new(law));
-                unread.push(Unread::new(body, error));
+                unread.push(Unread::new(DeviceMeta::key(), Canonical::new(law), error));
                 None
             }
             None => Some(DeviceMeta::default()),
@@ -64,7 +63,7 @@ impl Device {
         Ok(decoded)
     }
 
-    // A device from the bodies a store holds, and from nothing else: one its type does not read is kept as stored.
+    // A device from the bodies a store holds, and from nothing else: one its type does not read is kept as stored, where it is canonical text.
     pub fn read(bodies: &[Body], registry: &Registry) -> Result<Self, BodyError> {
         let mut meta = Some(DeviceMeta::default());
         let mut unread = Vec::new();
@@ -79,7 +78,7 @@ impl Device {
             meta = match DeviceMeta::decode(body) {
                 Ok(meta) => Some(meta),
                 Err(error) => {
-                    unread.push(Unread::new(body.clone(), error));
+                    unread.push(Unread::new(body.key().clone(), body.canonical()?, error));
                     None
                 }
             };
@@ -134,7 +133,7 @@ impl Device {
         match (&self.meta, self.unread.first()) {
             (Some(meta), _) if !meta.is_empty() => device.canonical("meta", &meta.canonical()),
             (Some(_), _) | (None, None) => {}
-            (None, Some(kept)) => device.canonical("meta", kept.body().text()),
+            (None, Some(kept)) => device.canonical("meta", kept.text()),
         }
 
         // By the id each replica now has, and by its handle where no meta of it reads.

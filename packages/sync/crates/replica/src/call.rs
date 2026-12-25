@@ -9,7 +9,7 @@ pub enum Request {
 impl Request {
     pub fn name(&self) -> &'static str {
         match self {
-            Self::SeedDevice(_) => "seedDevice",
+            Self::SeedDevice(_) => SeedDevice::NAME,
         }
     }
 }
@@ -38,9 +38,15 @@ pub enum Query {
 }
 
 impl Query {
+    pub const ALL: [Self; 1] = [Self::Device];
+
     pub fn name(&self) -> &'static str {
         match self {
             Self::Device => "device",
         }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|query| query.name() == name)
     }
 }

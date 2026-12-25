@@ -1,7 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use sync_core::jcs::Canonical;
-use sync_core::json::{Json, Object};
 use sync_replica::model::replica_tables::ReplicaTables;
 
 use crate::corpus_devices::CorpusDevices;
@@ -34,11 +32,7 @@ fn every_device_seeded_through_decide_reads_back_through_read_as_itself() {
             }
 
             // A meta its type does not read gives no state to name an active replica by, so the device reads back naming none.
-            let stated = Json::parse(as_the_corpus_has_it.as_str().as_bytes()).unwrap();
-            let members = stated.as_object().unwrap().members().iter().cloned();
-            let naming_none = members.filter(|(name, _)| &**name != "active").collect();
-            let naming_none = Canonical::new(&Json::Object(Object::new(naming_none)));
-            assert_eq!(read.canonical(), naming_none, "{}", device.place());
+            assert_eq!(read.canonical(), device.naming_none(), "{}", device.place());
             named_active_by_no_state.push(device.place());
         }
     }

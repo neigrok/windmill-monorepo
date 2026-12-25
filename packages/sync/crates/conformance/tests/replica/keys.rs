@@ -66,11 +66,13 @@ fn a_list_and_the_member_next_above_an_anchor_are_found_by_their_places() {
                         };
 
                         let list = SearchKey::list(&row_set, type_name, field);
-                        let whole = store.load(&Selection::new(KeySet::list(
-                            Table::ConfirmedRow,
-                            list.clone(),
-                            None,
-                        )));
+                        let whole = store
+                            .load(&Selection::new(KeySet::list(
+                                Table::ConfirmedRow,
+                                list.clone(),
+                                None,
+                            )))
+                            .unwrap();
                         let found =
                             whole.bodies().iter().map(|body| body.key().text(4, "an id").unwrap());
                         let walked_ids = walked.iter().map(|(_, id)| id.as_str());
@@ -83,7 +85,8 @@ fn a_list_and_the_member_next_above_an_anchor_are_found_by_their_places() {
 
                         let anchor = OrderKey::new(top_place).unwrap();
                         let above = KeySet::list(Table::ConfirmedRow, list, Some(&anchor));
-                        let next = store.load(&Selection::first(above, 1, Direction::Ascending));
+                        let next =
+                            store.load(&Selection::first(above, 1, Direction::Ascending)).unwrap();
                         let found =
                             next.bodies().iter().map(|body| body.key().text(4, "an id").unwrap());
                         let walked_next = walked
@@ -152,11 +155,13 @@ fn the_children_of_a_parent_are_found_by_the_parent_they_name() {
                         for (parent, mut children) in walked.into_values() {
                             children.sort();
 
-                            let found = store.load(&Selection::new(KeySet::children(
-                                &row_set,
-                                type_decl.name(),
-                                &parent,
-                            )));
+                            let found = store
+                                .load(&Selection::new(KeySet::children(
+                                    &row_set,
+                                    type_decl.name(),
+                                    &parent,
+                                )))
+                                .unwrap();
                             let found = found
                                 .bodies()
                                 .iter()
@@ -229,8 +234,9 @@ fn an_entry_is_found_by_every_record_it_names_and_by_no_record_it_does_not_hold(
                         let type_name = type_name.and_then(Json::as_str).unwrap();
                         let id = RecordId::new(id.unwrap()).unwrap();
 
-                        let found =
-                            store.load(&Selection::new(KeySet::touching(&handle, type_name, &id)));
+                        let found = store
+                            .load(&Selection::new(KeySet::touching(&handle, type_name, &id)))
+                            .unwrap();
                         let found: Vec<&Key> =
                             found.bodies().iter().map(|body| body.key()).collect();
                         assert!(found.contains(&&writing), "{} · {local_id}", device.place());
@@ -373,8 +379,9 @@ fn the_entries_that_write_a_scope_are_found_by_it_whatever_they_name_there() {
 
                 for (scope, local_ids) in &walked {
                     let scope = ScopeRef::new(scope).unwrap();
-                    let found =
-                        store.load(&Selection::new(KeySet::touching_scope(&handle, &scope)));
+                    let found = store
+                        .load(&Selection::new(KeySet::touching_scope(&handle, &scope)))
+                        .unwrap();
                     let found =
                         found.bodies().iter().map(|body| body.key().text(1, "a local id").unwrap());
                     assert_eq!(
@@ -455,17 +462,21 @@ fn a_place_an_entry_writes_or_predicts_is_found_in_the_queue_of_its_list() {
                     for (scope, type_name, field, place, by_prediction) in &walked {
                         let scope_ref = ScopeRef::new(scope).unwrap();
                         let list = SearchKey::queued_list(&handle, &scope_ref, type_name, field);
-                        let whole = store.load(&Selection::new(KeySet::list(
-                            Table::OutboxEntry,
-                            list.clone(),
-                            None,
-                        )));
+                        let whole = store
+                            .load(&Selection::new(KeySet::list(
+                                Table::OutboxEntry,
+                                list.clone(),
+                                None,
+                            )))
+                            .unwrap();
                         let anchor = OrderKey::new(place).unwrap();
-                        let above = store.load(&Selection::new(KeySet::list(
-                            Table::OutboxEntry,
-                            list,
-                            Some(&anchor),
-                        )));
+                        let above = store
+                            .load(&Selection::new(KeySet::list(
+                                Table::OutboxEntry,
+                                list,
+                                Some(&anchor),
+                            )))
+                            .unwrap();
 
                         let holds_entry = |answered: &Answered| {
                             let mut local_ids = answered
@@ -533,8 +544,9 @@ fn the_queue_is_found_by_state_in_commit_order_and_its_holds_by_their_deadlines(
                         .collect();
                     walked.sort();
 
-                    let found =
-                        store.load(&Selection::new(KeySet::standing(&handle, state.name())));
+                    let found = store
+                        .load(&Selection::new(KeySet::standing(&handle, state.name())))
+                        .unwrap();
                     let found =
                         found.bodies().iter().map(|body| body.key().text(1, "a local id").unwrap());
                     let walked_ids = walked.iter().map(|(_, local_id)| local_id.as_str());
@@ -552,7 +564,7 @@ fn the_queue_is_found_by_state_in_commit_order_and_its_holds_by_their_deadlines(
                     .map(|entry| (count(entry, "releaseAt"), local_id(entry)))
                     .collect();
                 for (now, _) in &held {
-                    let found = store.load(&Selection::new(KeySet::due(&handle, *now)));
+                    let found = store.load(&Selection::new(KeySet::due(&handle, *now))).unwrap();
                     let found =
                         found.bodies().iter().map(|body| body.key().text(1, "a local id").unwrap());
                     let walked_due = held.iter().filter(|(release_at, _)| release_at <= now);
@@ -650,7 +662,8 @@ fn a_gesture_id_is_found_taken_in_whichever_replica_holds_it_and_free_where_none
                 let gesture = GestureId::new(gesture);
                 let mut found = BTreeSet::new();
                 for table in holding {
-                    let held = store.load(&Selection::new(KeySet::gesture(table, &gesture)));
+                    let held =
+                        store.load(&Selection::new(KeySet::gesture(table, &gesture))).unwrap();
                     found.extend(held.bodies().iter().map(|body| body.key().clone()));
                 }
                 assert_eq!(&found, holders, "{}", device.place());
@@ -659,10 +672,12 @@ fn a_gesture_id_is_found_taken_in_whichever_replica_holds_it_and_free_where_none
             }
 
             let never_taken = GestureId::new("a gesture no device holds");
-            let entries = store.load(&Selection::new(KeySet::gesture(
-                Table::OutboxEntry,
-                &never_taken,
-            )));
+            let entries = store
+                .load(&Selection::new(KeySet::gesture(
+                    Table::OutboxEntry,
+                    &never_taken,
+                )))
+                .unwrap();
             assert_eq!(entries.bodies(), []);
         }
     }
@@ -706,7 +721,7 @@ fn the_acts_that_read_a_record_before_they_wrote_it_are_found_by_that_record_in_
                     let id = RecordId::new(&Json::parse(id.as_str().as_bytes()).unwrap()).unwrap();
                     let read_before =
                         Selection::new(KeySet::preimages(&handle, &scope, type_name, &id));
-                    let found = store.load(&read_before);
+                    let found = store.load(&read_before).unwrap();
                     let found = found
                         .bodies()
                         .iter()
@@ -725,7 +740,7 @@ fn the_acts_that_read_a_record_before_they_wrote_it_are_found_by_that_record_in_
                 let never_read = RecordId::named("a record no act read");
                 let read_before =
                     Selection::new(KeySet::preimages(&handle, &scope, "card", &never_read));
-                assert_eq!(store.load(&read_before).bodies(), []);
+                assert_eq!(store.load(&read_before).unwrap().bodies(), []);
             }
         }
     }
@@ -752,7 +767,7 @@ fn the_count_under_a_cap_is_kept_as_a_walk_of_the_scope_counts_it_and_a_staging_
                 let cursors = replica.get("cursors").and_then(Json::as_object);
                 for (scope, _) in cursors.map(Object::members).unwrap_or_default() {
                     let key = CursorRec::key(&handle, &ScopeRef::new(scope).unwrap());
-                    let loaded = store.load(&Selection::new(KeySet::keys(vec![key])));
+                    let loaded = store.load(&Selection::new(KeySet::keys(vec![key]))).unwrap();
                     let cursor = CursorRec::decode(&loaded.bodies()[0]).unwrap();
 
                     let confirmed =
@@ -866,7 +881,7 @@ fn a_scope_staged_whole_keeps_its_counts_with_its_staging_set_and_none_with_its_
 
                 for (scope, staged_set) in &staging {
                     let key = CursorRec::key(&handle, &ScopeRef::new(scope).unwrap());
-                    let loaded = store.load(&Selection::new(KeySet::keys(vec![key])));
+                    let loaded = store.load(&Selection::new(KeySet::keys(vec![key]))).unwrap();
                     let cursor = CursorRec::decode(&loaded.bodies()[0]).unwrap();
                     let rows = staged_set.get("rows").and_then(Json::as_array).unwrap();
 
@@ -909,12 +924,12 @@ fn a_stored_key_a_limited_walk_did_not_reach_is_not_loaded_from_either_end_of_an
             for (handle, _) in device.replicas() {
                 for table in Table::ALL {
                     let of_replica = KeySet::replica(table, &handle);
-                    let whole = store.load(&Selection::new(of_replica.clone()));
+                    let whole = store.load(&Selection::new(of_replica.clone())).unwrap();
 
                     for limit in 0..whole.bodies().len() {
                         for direction in [Direction::Ascending, Direction::Descending] {
                             let limited = Selection::first(of_replica.clone(), limit, direction);
-                            let slice = Slice::new(vec![store.load(&limited)]);
+                            let slice = Slice::new(vec![store.load(&limited).unwrap()]);
                             let mut reader = SliceReader::new(&slice);
 
                             let mut reached = 0;
@@ -973,7 +988,7 @@ fn members_at_one_place_are_listed_by_their_ids_and_the_next_above_them_is_the_n
 
     let list = SearchKey::list(&row_set, "card", "ord");
     let ids = |selection: Selection| {
-        let found = store.load(&selection);
+        let found = store.load(&selection).unwrap();
         let ids =
             found.bodies().iter().map(|body| body.key().text(4, "an id").unwrap().to_string());
         ids.collect::<Vec<String>>()
@@ -1020,7 +1035,7 @@ fn a_command_called_with_one_id_and_bound_to_another_is_found_by_both() {
 
     let halves_found = |id: &str| {
         let id = RecordId::new(&Json::String(id.into())).unwrap();
-        let found = store.load(&Selection::new(KeySet::touching(&handle, "run", &id)));
+        let found = store.load(&Selection::new(KeySet::touching(&handle, "run", &id))).unwrap();
         let halves = found.bodies().iter().map(|body| body.key().text(2, "a half").unwrap());
         halves.map(String::from).collect::<Vec<String>>()
     };

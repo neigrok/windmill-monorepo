@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use sync_replica::errors::AnswerError;
 use sync_replica::store::batch::{StoreWrite, StoredRecord};
 use sync_replica::store::body::Body;
 use sync_replica::store::key::Key;
@@ -50,8 +51,8 @@ impl MemoryStore {
         }
     }
 
-    // A selection's bodies in its order. A range of search keys answers a record once, at the first of its keys met.
-    pub fn load(&self, selection: &Selection) -> Answered {
+    // A selection's bodies in its order, as the answer they are. A range of search keys answers a record once, at the first of its keys met.
+    pub fn load(&self, selection: &Selection) -> Result<Answered, AnswerError> {
         let mut met = self.met(selection.key_set());
         if selection.direction() == Direction::Descending {
             met.reverse();

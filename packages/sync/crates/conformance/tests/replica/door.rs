@@ -1,0 +1,395 @@
+use std::collections::BTreeMap;
+use std::fs;
+
+use sync_conformance::differential::generator::Draws;
+use sync_conformance::errors::HostError;
+use sync_conformance::probe::PROBE_REGISTRY;
+use sync_conformance::replica::byte_store::{ByteRecord, ByteStore, ByteWrite};
+use sync_conformance::replica::client_steps::StepHost;
+use sync_conformance::replica::door_host::{DoorCall, DoorHost, DoorOutcome};
+use sync_conformance::replica::rounds::Rounds;
+use sync_core::jcs::Canonical;
+use sync_core::json::{Json, ObjectBuilder};
+use sync_replica::door::{Door, Frames};
+
+use crate::corpus_devices::CorpusDevices;
+
+// The door from its host's side: frames packed and handed over, frame 0 read, every key and body passed on unread.
+
+fn probe_door() -> Door {
+    Door::new(&fs::read(PROBE_REGISTRY).unwrap()).unwrap()
+}
+
+// A bound replica with its meta, a draft and one entry of its queue: records of four tables, the entry's found by search keys.
+fn probe_device() -> Json {
+    let device = br#"{"active":"rp_00000000000000000000000000000001","replicas":[{
+        "meta":{"replica":"rp_00000000000000000000000000000001","state":"bound","account":"John Doe","nextN":2,
+                "hlc":{"ms":2000,"counter":0},"hlcHigh":"2000:0:r_aaaaaaaaaaaa","admittedHigh":"0:0:",
+                "serverOffsetMs":100,"offsetSamples":[{"offset":100,"rtt":20}],
+                "clockReading":{"wall":3000,"mono":1000,"boot":"first boot"},
+                "serverEpoch":"ep-1","ackThrough":0,"authPaused":false},
+        "device":{"probe":{"draft":"First draft"}},
+        "outbox":[{"localId":"g1/0","gestureId":"g1","lineage":"John Doe","scope":"self/probe","state":"sent",
+                   "commitOrder":1,"releaseAt":0,"stamp":"2000:0:r_aaaaaaaaaaaa","n":1,
+                   "digest":"562c21bf7410c7b983e230b69fc927db6b9877b602e4a3bc09b3c990df04de36",
+                   "intent":{"scope":"self/probe","cmd":{"name":"probe.capture","args":{}},"gestureId":"g1","n":1},
+                   "predictions":[{"scope":"self/probe","d":[],"resultSeq":10}]}]}]}"#;
+    Json::parse(device).unwrap()
+}
+
+fn seed_of(device: &Json) -> DoorCall {
+    DoorCall::request(
+        "seedDevice",
+        ObjectBuilder::new().json("device", device.clone()).object(),
+    )
+}
+
+// Which of the door's two calls a list of frames is for.
+#[derive(Clone, Copy)]
+enum Through {
+    Decide,
+    Read,
+}
+
+impl Through {
+    fn cross(self, door: &Door, call: &Frames) -> Frames {
+        match self {
+            Self::Decide => door.decide(call),
+            Self::Read => door.read(call),
+        }
+    }
+}
+
+// One transaction by hand, as `DoorHost` runs it and without its writes: each call that crossed, and what the door answered it.
+fn crossed(
+    door: &Door,
+    through: Through,
+    store: &ByteStore,
+    mut call: DoorCall,
+) -> Vec<(Frames, Frames)> {
+    let mut crossed = Vec::new();
+    loop {
+        let frames = call.frames();
+        let answered = through.cross(door, &frames);
+        crossed.push((frames, answered.clone()));
+
+        let outcome = DoorOutcome::new(&answered).unwrap();
+        if outcome.text("outcome") != Ok("lacks") {
+            return crossed;
+        }
+        for (selection, asked) in outcome.rows().unwrap() {
+            call.load(selection, &store.load(&asked));
+        }
+    }
+}
+
+// What an outcome says, as its host reads it: the word of its kind, and the fault's where the door could not read its call.
+fn said(answered: &Frames) -> String {
+    let frames = answered.frames().unwrap();
+    let directory = Canonical::parse(frames[0]).unwrap();
+    let directory = Json::parse(directory.as_str().as_bytes()).unwrap();
+
+    let outcome = directory.get("outcome").and_then(Json::as_str).unwrap();
+    match directory.get("fault").and_then(Json::as_str) {
+        Some(fault) => format!("{outcome}: {fault}"),
+        None => outcome.to_string(),
+    }
+}
+
+#[test]
+fn every_corpus_device_seeded_and_read_back_through_the_door_is_what_the_calls_themselves_leave() {
+    let mut seeded = 0;
+    let mut records = 0;
+    let mut most_rounds = BTreeMap::new();
+
+    let corpora = CorpusDevices::all();
+    for corpus in &corpora {
+        for device in corpus.devices() {
+            let by_calls = device.seeded(corpus.replica());
+            let mut through_the_door = DoorHost::new(corpus.door());
+            through_the_door.seed_device(device.device()).unwrap();
+
+            // The same records under the same bytes, whichever form of the call wrote them.
+            let written = by_calls.store().records();
+            let written = written.iter().map(|record| {
+                let key = record.body().key();
+                let table = key.table();
+                let search_keys =
+                    record.search_keys().iter().map(|search_key| search_key.bytes(table));
+                (
+                    table.name(),
+                    ByteRecord::new(
+                        key.bytes(),
+                        record.body().bytes().to_vec(),
+                        search_keys.collect(),
+                    ),
+                )
+            });
+            let mut written: Vec<(&str, ByteRecord)> = written.collect();
+            written
+                .sort_by(|(a_table, a), (b_table, b)| (a_table, a.key()).cmp(&(b_table, b.key())));
+            let held = through_the_door.store().records();
+            let held: Vec<(&str, ByteRecord)> =
+                held.into_iter().map(|(table, record)| (table, record.clone())).collect();
+            assert_eq!(held, written, "{}", device.place());
+
+            let read_back = through_the_door.read_device().unwrap();
+            assert_eq!(
+                read_back,
+                by_calls.device().unwrap().canonical(),
+                "{}",
+                device.place()
+            );
+
+            seeded += 1;
+            records += held.len();
+            most_rounds
+                .extend(through_the_door.most_rounds().iter().map(|(call, most)| (*call, *most)));
+        }
+    }
+
+    assert_eq!(seeded, 1370);
+    assert_eq!(records, 10537);
+    assert_eq!(most_rounds, BTreeMap::from([("seedDevice", 1)]));
+}
+
+#[test]
+fn a_second_seed_through_the_door_is_refused_by_its_code_and_leaves_the_store_as_it_was() {
+    let door = probe_door();
+    let mut host = DoorHost::new(&door);
+    host.seed_device(&probe_device()).unwrap();
+    let seeded: Vec<ByteRecord> =
+        host.store().records().into_iter().map(|(_, record)| record.clone()).collect();
+
+    let second = host.seed_device(&Json::parse(br#"{"replicas":[]}"#).unwrap());
+
+    let left: Vec<ByteRecord> =
+        host.store().records().into_iter().map(|(_, record)| record.clone()).collect();
+    assert_eq!(
+        second,
+        Err(HostError::DoorRefused {
+            code: "store-not-empty".into()
+        })
+    );
+    assert_eq!(left, seeded);
+    assert_eq!(seeded.len(), 5);
+}
+
+#[test]
+fn answers_handed_back_in_another_order_read_the_same_and_an_answer_left_out_is_asked_for_again() {
+    let door = probe_door();
+    let device = probe_device();
+    let mut host = DoorHost::new(&door);
+    host.seed_device(&device).unwrap();
+    let query = || DoorCall::query("device", ObjectBuilder::new().object());
+
+    let lacks = DoorOutcome::new(&door.read(&query().frames())).unwrap();
+    let rows = lacks.rows().unwrap();
+
+    let mut in_order = query();
+    let mut turned_round = query();
+    let mut one_left_out = query();
+    for (selection, asked) in &rows {
+        in_order.load(selection, &host.store().load(asked));
+    }
+    for (selection, asked) in rows.iter().rev() {
+        turned_round.load(selection, &host.store().load(asked));
+    }
+    for (selection, asked) in &rows[1..] {
+        one_left_out.load(selection, &host.store().load(asked));
+    }
+
+    let answered = door.read(&in_order.frames());
+    assert_eq!(said(&answered), "answered");
+    assert_eq!(door.read(&turned_round.frames()), answered);
+
+    // The selection that came back with no answer is lacked again, alone, and a host's rounds end there.
+    let again = DoorOutcome::new(&door.read(&one_left_out.frames())).unwrap();
+    let lacked: Vec<Vec<u8>> = rows.iter().map(|(selection, _)| selection.to_vec()).collect();
+    let lacked_again: Vec<Vec<u8>> =
+        again.rows().unwrap().iter().map(|(selection, _)| selection.to_vec()).collect();
+    assert_eq!(lacked.len(), 12);
+    assert_eq!(lacked_again, [lacked[0].clone()]);
+
+    let mut rounds = Rounds::new("device");
+    assert_eq!(rounds.open(&lacked), Ok(()));
+    assert_eq!(
+        rounds.open(&lacked_again),
+        Err(HostError::NothingNew {
+            call: "device",
+            round: 2
+        })
+    );
+}
+
+#[test]
+fn records_handed_back_under_another_selection_than_found_them_are_no_call() {
+    let door = probe_door();
+    let mut host = DoorHost::new(&door);
+    host.seed_device(&probe_device()).unwrap();
+    let query = || DoorCall::query("device", ObjectBuilder::new().object());
+
+    let lacks = DoorOutcome::new(&door.read(&query().frames())).unwrap();
+    let rows = lacks.rows().unwrap();
+
+    // Two answers change places, as a host that loads side by side may hand them back: row 1 asks for the replica's meta, row 8 for its device rows.
+    let mut changed_places = query();
+    for (asked, (selection, _)) in rows.iter().enumerate() {
+        let found_for = match asked {
+            1 => 8,
+            8 => 1,
+            same => same,
+        };
+        let (_, found) = &rows[found_for];
+        changed_places.load(selection, &host.store().load(found));
+    }
+    let answered = door.read(&changed_places.frames());
+
+    // Frame 5 holds the first key that strayed: the device row's, behind the device's own record and the selection of the replica's meta.
+    assert_eq!(
+        String::from_utf8(answered.frames().unwrap()[0].to_vec()).unwrap(),
+        r#"{"fault":"stray","frame":5,"outcome":"unreadable"}"#
+    );
+}
+
+#[test]
+fn a_body_that_is_no_json_is_judged_by_what_decodes_it_and_never_at_the_door() {
+    let door = probe_door();
+    let device = probe_device();
+    let mut host = DoorHost::new(&door);
+    host.seed_device(&device).unwrap();
+
+    let as_damaged = host.store().records().into_iter().map(|(table, record)| {
+        let body = match table {
+            "ReplicaMeta" => b"no json".to_vec(),
+            _ => record.body().to_vec(),
+        };
+        ByteWrite::Put {
+            table: table.into(),
+            record: ByteRecord::new(record.key().to_vec(), body, record.search_keys().to_vec()),
+        }
+    });
+    let mut damaged = ByteStore::new();
+    damaged.apply(as_damaged.collect());
+
+    // A seed asks only whether each table holds a record, so the damaged body crosses in its slice and is never read.
+    let seeded_again = crossed(&door, Through::Decide, &damaged, seed_of(&device));
+    let query = DoorCall::query("device", ObjectBuilder::new().object());
+    let read = crossed(&door, Through::Read, &damaged, query);
+
+    let last = |crossed: &[(Frames, Frames)]| {
+        let (_, answered) = crossed.last().unwrap();
+        String::from_utf8(answered.frames().unwrap()[0].to_vec()).unwrap()
+    };
+    assert_eq!(
+        last(&seeded_again),
+        r#"{"code":"store-not-empty","outcome":"refused"}"#
+    );
+    assert_eq!(
+        last(&read),
+        r#"{"outcome":"corrupt","table":"ReplicaMeta"}"#
+    );
+}
+
+#[test]
+fn a_call_cut_anywhere_or_with_a_bit_flipped_is_answered_and_bytes_that_were_never_frames_are_too()
+{
+    let door = probe_door();
+    let device = probe_device();
+    let nothing = ByteStore::new();
+    let mut host = DoorHost::new(&door);
+    host.seed_device(&device).unwrap();
+    let query = DoorCall::query("device", ObjectBuilder::new().object());
+
+    // Real frames: a seed into a store that holds nothing, the device read back, and a seed the store refuses, each in its two rounds.
+    let seeded = crossed(&door, Through::Decide, &nothing, seed_of(&device));
+    let read = crossed(&door, Through::Read, host.store(), query);
+    let refused = crossed(&door, Through::Decide, host.store(), seed_of(&device));
+    let decides = seeded.iter().chain(&refused).map(|(call, _)| (Through::Decide, call));
+    let reads = read.iter().map(|(call, _)| (Through::Read, call));
+    let calls: Vec<(Through, &Frames)> = decides.chain(reads).collect();
+    let whole: Vec<String> =
+        calls.iter().map(|(through, call)| said(&through.cross(&door, call))).collect();
+    assert_eq!(
+        whole,
+        ["lacks", "decided", "lacks", "refused", "lacks", "answered"]
+    );
+
+    // A call that ends early is never taken for a shorter one: the door says where its frames stop.
+    let mut cut_calls: BTreeMap<String, usize> = BTreeMap::new();
+    for (through, call) in &calls {
+        for kept in 0..call.bytes().len() {
+            let cut = Frames::packed(call.bytes()[..kept].to_vec());
+            *cut_calls.entry(said(&through.cross(&door, &cut))).or_default() += 1;
+        }
+    }
+
+    // Every bit of every byte, one at a time: whatever the door then reads, it answers, and an answer is frames a host can read.
+    let mut flipped_calls: BTreeMap<String, usize> = BTreeMap::new();
+    for (through, call) in &calls {
+        for at in 0..call.bytes().len() * 8 {
+            let mut flipped = call.bytes().to_vec();
+            flipped[at / 8] ^= 1 << (at % 8);
+            *flipped_calls
+                .entry(said(&through.cross(&door, &Frames::packed(flipped))))
+                .or_default() += 1;
+        }
+    }
+
+    // Three bits at once, drawn by a seed, and bytes that were never frames at all.
+    let mut draws = Draws::new(1);
+    let mut thrice_flipped: BTreeMap<String, usize> = BTreeMap::new();
+    for (through, call) in calls.iter().cycle().take(6000) {
+        let mut flipped = call.bytes().to_vec();
+        for _ in 0..3 {
+            let at = draws.below(flipped.len() as u64 * 8) as usize;
+            flipped[at / 8] ^= 1 << (at % 8);
+        }
+        *thrice_flipped
+            .entry(said(&through.cross(&door, &Frames::packed(flipped))))
+            .or_default() += 1;
+    }
+
+    let mut never_frames: BTreeMap<String, usize> = BTreeMap::new();
+    for _ in 0..2000 {
+        let length = draws.below(64);
+        let bytes: Vec<u8> = (0..length).map(|_| draws.below(256) as u8).collect();
+        let outcome = door.decide(&Frames::packed(bytes));
+        *never_frames.entry(said(&outcome)).or_default() += 1;
+    }
+
+    let tally = |counted: &[(&str, usize)]| -> BTreeMap<String, usize> {
+        counted.iter().map(|(said, count)| (said.to_string(), *count)).collect()
+    };
+    assert_eq!(
+        cut_calls,
+        tally(&[("unreadable: cut", 9670), ("unreadable: missing", 60)])
+    );
+    assert_eq!(
+        never_frames,
+        tally(&[("unreadable: cut", 1974), ("unreadable: missing", 26)])
+    );
+
+    // A flipped bit leaves a call the door still reads, or one it says it cannot: each is answered in the door's own words.
+    let said_of_flipped: Vec<&str> = flipped_calls.keys().map(String::as_str).collect();
+    let said_of_thrice_flipped: Vec<&str> = thrice_flipped.keys().map(String::as_str).collect();
+    let the_doors_words = [
+        "answered",
+        "corrupt",
+        "decided",
+        "lacks",
+        "refused",
+        "unreadable: cut",
+        "unreadable: device",
+        "unreadable: json",
+        "unreadable: key",
+        "unreadable: missing",
+        "unreadable: named-twice",
+        "unreadable: shape",
+        "unreadable: stray",
+    ];
+    assert_eq!(said_of_flipped, the_doors_words);
+    assert_eq!(said_of_thrice_flipped, the_doors_words);
+    assert_eq!(flipped_calls.values().sum::<usize>(), 9730 * 8);
+    assert_eq!(thrice_flipped.values().sum::<usize>(), 6000);
+}

@@ -634,7 +634,7 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     the checks let through, a slice at a time, in the caller's transaction.
 - **`sync_replica`** is the client half ([sync-client.md](../../docs/foundation/sync-client.md)): what a device
   keeps (engine.md §2.5), the port it keeps it through, and so far two of the calls a host makes, each with one
-  request. It depends on `sync_core` alone.
+  request, with the door that carries them as bytes. It depends on `sync_core` alone.
   - `replica` holds `Replica`, one product's registry and nothing that changes while its store is open, with the
     calls as methods over the library's own types. `decide` takes a `Call` and the slice loaded for it, by value:
     it owns the slice for one evaluation, gives it back beside a `Lacks`, and spends it with the writes it held
@@ -650,10 +650,23 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     `SliceReader` and a `Batch`. `seed_device` holds `SeedDevice`, the proof's way to a given state: it asks every
     table for its first record at once, is `Refused` with the first table that answered one, and otherwise puts the
     whole device.
+  - `door` holds the calls as bytes, for a host in another language (sync-client.md §7.2). `Frames` is a list of
+    byte strings in one: each frame behind its length, eight bytes, the greatest first; `frames` reads them and
+    takes nothing by a number it read. `Door` is opened on a registry's bytes and keeps nothing between two calls:
+    `decide` and `read` each take a call's frames and answer an outcome's, always. Frame 0 is JSON and names every
+    other frame once by its index: a call's is read strictly, an outcome's is canonical. A key, a bound and a body
+    are each a frame a host hands on unread, and a body is not decoded at the door. A `Lacks` gives each selection
+    as the key set a store is asked for and as a frame only this library reads, which comes back with what the
+    store found, so a host that drops an answer is asked for it again. Frames the door cannot read are answered
+    `unreadable`, with the frame's index and the `FrameFault`'s word, and nothing is evaluated: a record that came
+    back with a selection which could not have found it among them, as `stray` at the frame of its key.
   - `store`: the port's own words. `key` holds `Handle`, the store's name for a replica, `Table`, named as the law
     names its records, `Key` and its `KeyPart`s, `RowSet`, one generation of a scope's confirmed rows, `SearchKey`,
-    every way a body is looked for besides its key, and `Range`. `body` holds `Body`, a key with its canonical
-    text, and `Members`, which reads one strictly: a member its type does not name makes it a body that does not
+    every way a body is looked for besides its key, and `Range`. A key is its bytes (sync-client.md §6.1): `Key::bytes`
+    and `Key::read`, `SearchKey::bytes`, which begins with its record's table, and a range's `lower` and `upper`,
+    between which its keys' bytes lie; the order of the bytes is the order of the parts. `body` holds `Body`, a key
+    with the bytes stored under it, which `canonical` judges where a reading keeps them as they are, and `Members`,
+    which reads one strictly: a member its type does not name makes it a body that does not
     decode (engine.md §2.5). `Members::open` passes such a member over, for what engine.md §7.8's Downgrades let a
     newer build add to: a projection and the levels of an Undo record here, as `clock` reads a clock reading and
     an offset sample; the member is not kept, so it goes when its record is next put. `selection` holds `KeySet`, the records a decision names: keys,
@@ -664,6 +677,10 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     which tells a body from a key known absent from one not loaded, and keeps every selection a run lacked so that
     one load brings them all: `select_all` asks a whole level before it says that any of it is lacking. An answer
     that stopped at its limit says nothing past its last body, and one with a limit of nothing says nothing.
+    `Answered::new` is the one way to an answer and fails with `AnswerError` on a record its selection could not
+    have found: a key that `KeySet::may_hold` denies (under a range of search keys only the table tells), a key a
+    second time, or a record past the limit. So a store's mistake, or two answers that changed places, never reads
+    as a row that is absent, for a host in Rust as at the door.
     `batch` holds `Stored`, every record a store holds of an entity as it now is, and `Batch`, a decision's writes in the
     order they were made, each key put once where its last put stands: a put after a delete of its range stands
     after it. A batch has one way out, `into_writes`, which takes the slice the decision read and leaves out a put
@@ -702,8 +719,9 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     This `Intent` is not `sync_server`'s: the server's is one admission's input, checked and never stored, and the
     replica's is what a gesture wrote, kept under a local id until its answer as the bytes it was read from.
   - `clock`: the server offset's samples and a clock reading's jump (engine.md §10.4).
-  - `errors`: `KeyError`, `BodyError` with its `BodyFault`, `DeviceError`, and `Refusal`, why a request is turned
-    away with nothing written.
+  - `errors`: `KeyError`, `KeyBytesError`, `BodyError` with its `BodyFault`, `DeviceError`, `Refusal`, why a
+    request is turned away with nothing written, `AnswerError`, the record a store handed back that its selection
+    could not have found, and the door's `RegistryBytesError` and `FrameError` with its `FrameFault`.
 - **`sync_probe`** (test-only) binds the probe product: its registry, its `ProbeCommand`s, and its
   storage trait `ProbeTables` (`receipts`, `copies`, `branches`, `findings`) in `tables`, which `memory`
   implements for the memory store's `MemoryProductStorage` over `MemoryProbeTables`, the probe's part of the
@@ -742,14 +760,25 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   writes in their order; `MemoryStore::holding` is a store as a test finds it, for a case that asks its keys and
   makes no decision. `memory_host`'s `MemoryHost` is the host: one store and the loop of sync-client.md §3.5 over
   the library's own calls. It evaluates a decision again over what each `Lacks` names and applies its writes whole
-  or not at all, reads by the same loop, and keeps the most rounds each kind of request took. `Rounds` is the rule
-  that bounds the loop: a `Lacks` that names nothing its transaction was not asked for before ends it as
-  `HostError::NothingNew`, whether the replica asked again or the host loaded nothing. The `replica` tests
+  or not at all, reads by the same loop, and keeps the most rounds each kind of request took. `rounds`' `Rounds` is
+  the rule that bounds the loop, over a selection in whichever form its host holds one: a `Lacks` that names
+  nothing its transaction was not asked for before ends it as `HostError::NothingNew`, whether the replica asked
+  again or the host loaded nothing. `byte_store`'s `ByteStore` is the store port as a host of the door keeps it:
+  a table for each name, ordered by the bytes of its keys, which builds and reads no key. `door_host` holds the
+  host of the door, as the web's will be: `DoorCall` packs a call and each round's answers, `DoorOutcome` reads
+  frame 0 and nothing else, and `DoorHost` runs the same loop over a `ByteStore`. `client_steps` holds the frame of
+  the client-step runner: its port `StepHost` (seed a vector's device, read it back), `StepHosts`, which opens a
+  host for each vector and which `Replica` and `Door` implement, and `StepRunner`, which so far seeds each
+  vector's device and runs no step. The `replica` tests
   need no database: every device of the three corpora is seeded through `decide`, in one round, read back through
   `read` and compared with the corpus's form, every body is put again as the same bytes under the same search keys,
   a device read back and seeded into a second store leaves the same records, and each question of sync-client.md
   §6.1 is asked through the keys and by a walk of the raw device, which for the queue is the law's walk of an
-  entry's deltas, predictions and bound targets.
+  entry's deltas, predictions and bound targets. Through the door, every device leaves in a store of bytes the
+  records the calls themselves leave and reads back the same; over the corpora's keys the order of the bytes is
+  the order of the keys, and a range's bounds find what its parts find; each of the 663 step vectors' devices is
+  seeded and read back by a host of each kind; a call cut at any byte or with a bit flipped is answered; and two
+  answers that changed places between their selections are `unreadable` at the first key that strayed.
   Where the corpora are thin a case stands by itself: every pulled scope staged whole, for the counts a staging set
   keeps; every table walked to each limit from both ends, where a stored key the walk did not reach is not loaded
   and never absent; a command bound to another id than it was called with, found by both.
@@ -879,9 +908,9 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `account_fences`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
-| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide` and `read`, `call`, `outcome`, and of `decisions` `seed_device`; the one query is `device`. No door yet |
+| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide` and `read`, `call`, `outcome`, and of `decisions` `seed_device`; the one query is `device`; `door`, their byte form |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
-| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore` and `MemoryHost`, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
+| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore` and `MemoryHost`, the door's `ByteStore` and `DoorHost`, the client-step runner's frame, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 
 ## Dependency rule
 
@@ -898,6 +927,10 @@ by a path or a `use`, across lines and nested braces, a glob included. It also f
 cannot be read whole or holds no `.rs` file. A product crate outside the workspace, as roadmap's is, runs the same
 file from its service's script (sync-server.md §5.3). Last, `check-comments.awk` fails at the file and line of a
 comment in `crates` that goes past one line, a doc comment or a `§` cite; the roadmap service runs the same file.
+Past the workspace, it asks cargo (`cargo metadata --locked`, offline unless `CARGO_NET_OFFLINE=false`) of every
+workspace of the repository whose lock file names `sync_core`, the services' and `packages/service`'s, whether
+that lock file still holds: a crate or an edge added here leaves each behind, and the script names the one to
+renew.
 Dev-dependencies count for none of them: `sync_postgres`'s tests run the memory store beside it, to
 answer as it does, and count their trips through `sync_conformance`'s relay. `sync_server`'s own tests run over the memory store and the probe; the engine
 over either store is `sync_conformance`'s to test, as it already depends on every store.

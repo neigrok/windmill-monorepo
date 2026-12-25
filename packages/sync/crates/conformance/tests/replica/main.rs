@@ -2,9 +2,12 @@
 
 mod bodies;
 mod calls;
+mod client_steps;
 mod corpus_devices;
 mod devices;
+mod door;
 mod downgrades;
+mod key_bytes;
 mod keys;
 mod pending;
 mod registries;

@@ -10,7 +10,7 @@ use sync_core::errors::{
 };
 use sync_postgres::errors::MigrateError;
 use sync_probe::errors::ProbeError;
-use sync_replica::errors::{BodyError, Refusal};
+use sync_replica::errors::{AnswerError, BodyError, DeviceError, Refusal};
 use sync_server::errors::{ActionFault, BindingError, EpochError, StoreFault};
 
 use crate::latency::rounds::{Absence, Role};
@@ -94,6 +94,11 @@ pub enum CorpusError {
         open: u32,
         idle: usize,
         waited: Duration,
+    },
+    HostFailed {
+        path: CorpusPath,
+        vector: EntryName,
+        error: HostError,
     },
 }
 
@@ -227,6 +232,18 @@ impl fmt::Display for CorpusError {
                     "{idle} of {open} connections are idle after {waited:?}: some work still holds the others"
                 )
             }
+            Self::HostFailed {
+                path,
+                vector,
+                error,
+            } => {
+                write!(
+                    formatter,
+                    "{}: vector {:?}: its host failed: {error}",
+                    path.as_str(),
+                    vector.as_str()
+                )
+            }
         }
     }
 }
@@ -326,13 +343,24 @@ impl fmt::Display for ServerFault {
 
 impl Error for ServerFault {}
 
-// Why the replica's host in memory ended a call with nothing written and nothing answered.
-#[derive(Debug, PartialEq)]
+// Why a host of the replica ended a call with nothing written and nothing answered.
+#[derive(Clone, Debug, PartialEq)]
 pub enum HostError {
     Refused(Refusal),
     Corrupt(BodyError),
     // A `Lacks` that names nothing its transaction was not asked before: the replica's bug or the host's own, and never a wait.
     NothingNew { call: &'static str, round: usize },
+    // The store handed back a record its selection could not have found: the store's bug, and never a decision's to read past.
+    Answer(AnswerError),
+    // The device a vector gives is not one a store can hold.
+    Device(DeviceError),
+    // What a host of the door is answered, in the door's words: no more of a refusal than its code, nor of a corrupt store than its table.
+    DoorRefused { code: String },
+    DoorCorrupt { table: String },
+    // The door could not read the frames its host handed it: the frame, and the word of its fault.
+    DoorUnreadable { frame: usize, fault: String },
+    // The host could not read the frames the door answered, at this place of them.
+    OutcomeUnread { place: &'static str },
 }
 
 impl fmt::Display for HostError {
@@ -344,6 +372,21 @@ impl fmt::Display for HostError {
                 formatter,
                 "round {round} of `{call}` lacks nothing that its transaction was not asked for before"
             ),
+            Self::Answer(error) => write!(formatter, "the store answered wrongly: {error}"),
+            Self::Device(error) => {
+                write!(formatter, "the device is not one a store holds: {error}")
+            }
+            Self::DoorRefused { code } => write!(formatter, "the door refused: {code}"),
+            Self::DoorCorrupt { table } => {
+                write!(formatter, "the door found the store corrupt in {table}")
+            }
+            Self::DoorUnreadable { frame, fault } => write!(
+                formatter,
+                "the door could not read frame {frame} of its call: {fault}"
+            ),
+            Self::OutcomeUnread { place } => {
+                write!(formatter, "the door's outcome cannot be read at `{place}`")
+            }
         }
     }
 }
