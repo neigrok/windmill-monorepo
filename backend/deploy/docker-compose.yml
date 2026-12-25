@@ -485,6 +485,8 @@ services:
       ROADMAP_PLATFORM_SECRET: ${ROADMAP_PLATFORM_SECRET:-}
       # The app's origin, as the server reads it, so both answer the same browsers.
       WINDMILL_APP_URL: https://${DOMAIN_APP}
+      # For a rollback alone: an image from before agents had one address does not start without it, and a newer one reads none.
+      WINDMILL_API_URL: https://${DOMAIN_APP}
       WINDMILL_WEB_ROOT: /srv/windmill-web
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
@@ -530,6 +532,8 @@ services:
       GYM_PLATFORM_SECRET: ${GYM_PLATFORM_SECRET:-}
       # The app's origin, as the server reads it, so both answer the same browsers.
       WINDMILL_APP_URL: https://${DOMAIN_APP}
+      # For a rollback alone: an image from before agents had one address does not start without it, and a newer one reads none.
+      WINDMILL_API_URL: https://${DOMAIN_APP}
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
     networks:

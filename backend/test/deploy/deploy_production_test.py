@@ -1894,6 +1894,9 @@ esac
 
         self.assertEqual(services["server"]["environment"]["WINDMILL_INTERNAL_ADDRESS"], "server-internal:8081")
         self.assertEqual(services["roadmap"]["environment"]["WINDMILL_WEB_ROOT"], "/srv/windmill-web")
+        # Both read it before agents had one address, and an image from then, which a rollback runs under this file, needs it.
+        self.assertEqual({product: services[product]["environment"].get("WINDMILL_API_URL") for product in ports},
+                         {"roadmap": "https://app.localhost", "gym": "https://app.localhost", "journal": None})
         self.assertEqual({key: services["journal"]["environment"][key] for key in ("JOURNAL_AI_SERVICE_URL", "JOURNAL_EMBEDDER_URL")},
                          {"JOURNAL_AI_SERVICE_URL": "http://ai:8084", "JOURNAL_EMBEDDER_URL": "http://embedder:8081"})
         self.assertEqual({product: [(volume["target"], volume["read_only"]) for volume in services[product].get("volumes", [])]
