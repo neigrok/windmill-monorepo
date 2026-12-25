@@ -89,6 +89,9 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
       #expect(TelemetryPrivacy.properties(["pull_step": step, "unloaded_part": "spent_ids", "scope": "private-marker"]) ==
               ["pull_step": .label(step), "unloaded_part": .label("spent_ids")])
     }
+    for part in ["rows", "spent_ids", "entries", "notices", "device_rows", "journal"] {
+      #expect(TelemetryPrivacy.properties(["unloaded_part": part]) == ["unloaded_part": .label(part)])
+    }
     #expect(TelemetryPrivacy.properties(["pull_step": "private-marker", "unloaded_part": "private-marker"]).isEmpty)
   }
 
@@ -301,6 +304,8 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
       #expect(TelemetryPrivacy.properties(["verb": "share", "step": step, "url": "https://windmill.works/t/t_0000000000000001"]) ==
               ["verb": .label("share"), "step": .label(step)])
     }
+    #expect(TelemetryPrivacy.properties(["verb": "share", "step": "link", "role": "reader"]) ==
+            ["verb": .label("share"), "step": .label("link"), "role": .label("reader")])
     for step in ["link", "copy"] {
       for sent in ["now", "later"] {
         #expect(TelemetryPrivacy.properties(["verb": "share", "step": step, "sent": sent]) == ["verb": .label("share"), "step": .label(step), "sent": .label(sent)])

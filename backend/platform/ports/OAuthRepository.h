@@ -38,22 +38,31 @@ struct StoredToken {
   std::uint64_t accountGeneration = 0;
 };
 
-// An access token as it acts: the token as issued, the name its client registered, and the id of its grant, the consent
-// it acts under, which outlives every rotation of the grant's tokens. A client that gave no name, or whose row is gone,
-// has the empty one. No id for a token no consent row stands behind, as one issued before they were kept.
-struct AccessToken {
+// The consent a token acts under. Its id outlives every rotation of the grant's tokens, and its scope is the one the
+// person allowed last, which a later sign-in of the same client may have made another than the token's.
+struct StandingGrant {
+  std::string id;
+  std::string scope;
+};
+
+// A token as it acts: as issued, with the name its client registered and its grant. A client that gave no name, or whose
+// row is gone, has the empty one.
+struct ActingToken {
   StoredToken token;
   std::string clientName;
-  std::optional<std::string> grantId;
+  StandingGrant grant;
 };
 
 // `unknown`: never a refresh token here, its window has closed, or its grant is revoked. `reused`: already spent, and
-// the grant it names is the one to revoke. `foreignClient`: spent by a client it was not issued to, which gets no pair.
+// the grant it names is the one to revoke. `foreignClient`: presented by a client it was not issued to, live or spent,
+// which changes nothing and reads as no reuse: whoever holds the token can name its own client too, so spending it would
+// end a healthy sign-in and stop nobody.
 enum class RefreshOutcome { rotated, unknown, reused, foreignClient };
-// The pair a refresh minted to take the presented token's place.
+// The pair a refresh minted to take the presented token's place, and the scope it carries on.
 struct RefreshedPair {
   std::string accessDigest;
   std::string refreshDigest;
+  std::string scope;
   UnixMs accessExpiresAt = 0;
   UnixMs refreshExpiresAt = 0;
 };
@@ -96,11 +105,13 @@ struct OAuthRepository {
   // and not yet forgotten is given anew: its tokens go, and the grant is a new one.
   virtual bool insertToken(const std::string& accessDigest, const std::string& refreshDigest,
                            const StoredToken& token, UnixMs refreshExpiresAt, UnixMs grantAt) = 0;
-  // The one read of an access token, for every door that accepts one: nullopt once its account has closed or its OAuth
-  // generation was raised. Expiry and audience are the caller's to judge.
-  virtual std::optional<AccessToken> findAccessToken(const std::string& accessDigest) = 0;
-  // A refresh, in one transaction that holds the account and the token's grant: spends the presented token (if
-  // unexpired and unspent) and, for the client it was issued to, stores `pair` in its place. A revoked grant refreshes
+  // The one read of a token, by either digest: nullopt once its account has closed, its OAuth generation was raised or its
+  // grant was revoked, and for one no grant stands behind. Expiry, audience and scope are the caller's to judge, and
+  // whether a refresh token is spent is `refresh`'s.
+  virtual std::optional<ActingToken> findAccessToken(const std::string& accessDigest) = 0;
+  virtual std::optional<ActingToken> findRefreshToken(const std::string& refreshDigest) = 0;
+  // A refresh by the client the token was issued to, in one transaction that holds the account and the token's grant:
+  // spends the presented token (if unexpired and unspent) and stores `pair` in its place. A revoked grant refreshes
   // nothing, so a revocation either comes first and the refresh finds the grant revoked, or comes after and ends the new
   // pair with the grant's other tokens. A spent token leaves a tombstone so reuse stays distinguishable from an invalid
   // string; it lives as long as the refresh token would have (OAuthPolicy::spentRefreshTombstoneMs).

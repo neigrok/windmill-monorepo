@@ -1,6 +1,7 @@
 name: Backend CI/CD
 
-# The backend, embedder, subscriptions, AI, analytics, roadmap, gym and journal images share one package and commit identity.
+# The backend, embedder, subscriptions, AI, analytics, roadmap, gym, journal and agents' gateway images share one package and
+# commit identity.
 # Each Rust service runs its own reusable CI workflow; every check gates all published images.
 
 on:
@@ -15,6 +16,7 @@ on:
       - 'services/roadmap/**'
       - 'services/gym/**'
       - 'services/journal/**'
+      - 'services/agents-gateway/**'
       - 'packages/sync/**'
       - 'packages/service/**'
       - 'packages/api-contract/ai/**'
@@ -33,6 +35,7 @@ on:
       - '.github/workflows/roadmap.yml'
       - '.github/workflows/gym.yml'
       - '.github/workflows/journal.yml'
+      - '.github/workflows/agents-gateway.yml'
       - '!backend/**/*.md'
       - '!services/embedder/**/*.md'
       - '!services/subscriptions/**/*.md'
@@ -42,6 +45,7 @@ on:
       - 'services/roadmap/crates/mcp/src/quickstart.md'
       - '!services/gym/**/*.md'
       - '!services/journal/**/*.md'
+      - '!services/agents-gateway/**/*.md'
       - '!packages/sync/**/*.md'
       - '!packages/service/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
@@ -55,6 +59,7 @@ on:
       - 'services/roadmap/**'
       - 'services/gym/**'
       - 'services/journal/**'
+      - 'services/agents-gateway/**'
       - 'packages/sync/**'
       - 'packages/service/**'
       - 'packages/api-contract/ai/**'
@@ -74,6 +79,7 @@ on:
       - '.github/workflows/roadmap.yml'
       - '.github/workflows/gym.yml'
       - '.github/workflows/journal.yml'
+      - '.github/workflows/agents-gateway.yml'
       - '!backend/**/*.md'
       - '!services/embedder/**/*.md'
       - '!services/subscriptions/**/*.md'
@@ -83,6 +89,7 @@ on:
       - 'services/roadmap/crates/mcp/src/quickstart.md'
       - '!services/gym/**/*.md'
       - '!services/journal/**/*.md'
+      - '!services/agents-gateway/**/*.md'
       - '!packages/sync/**/*.md'
       - '!packages/service/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
@@ -347,8 +354,11 @@ jobs:
   journal:
     uses: ./.github/workflows/journal.yml
 
+  agents-gateway:
+    uses: ./.github/workflows/agents-gateway.yml
+
   build-and-push:
-    needs: [check, test, postgres, period-grants-on-windmill-ai, schema, subscriptions-db, subscriptions, ai, analytics, roadmap, gym, journal]
+    needs: [check, test, postgres, period-grants-on-windmill-ai, schema, subscriptions-db, subscriptions, ai, analytics, roadmap, gym, journal, agents-gateway]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -461,3 +471,16 @@ jobs:
             ${{ env.IMAGE }}:journal-latest
           cache-from: type=gha,scope=journal
           cache-to: type=gha,mode=max,scope=journal
+      - uses: docker/build-push-action@v7
+        with:
+          context: services/agents-gateway
+          build-contexts: |
+            sync=packages/sync
+            service=packages/service
+          build-args: SENTRY_RELEASE=${{ github.sha }}
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:agents-gateway-${{ github.sha }}
+            ${{ env.IMAGE }}:agents-gateway-latest
+          cache-from: type=gha,scope=agents-gateway
+          cache-to: type=gha,mode=max,scope=agents-gateway

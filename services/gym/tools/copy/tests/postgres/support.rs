@@ -7,7 +7,8 @@ use binding::binding::{GymBinding, GymTables};
 use copy::copy::CopyGym;
 use copy::report::CopyReport;
 use copy::source::SourceDatabase;
-use domain::reads::history::HistoryFilter;
+use domain::reads::history::{HistoryFilter, HistoryWorkout};
+use domain::reads::shared_workout::SharedWorkout;
 use domain::share::ShareToken;
 use domain::time::Period;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -63,7 +64,7 @@ impl CopyDatabases {
         lines
     }
 
-    // What the service answers whoever has a link the source gave, workout by workout with what it moved.
+    // What the service answers whoever has a link the source gave, workout by workout.
     pub async fn opened_links(&self) -> Vec<String> {
         let binding = GymBinding::new().unwrap();
         let tables = GymTables::new(PgWorkouts::new(), PgSets::new(), (), ());
@@ -99,29 +100,53 @@ impl CopyDatabases {
         let mut opened = Vec::new();
         for (id, token, is_log) in sent {
             let token = ShareToken::sent(&token).unwrap();
-            let whole = HistoryFilter::new(Period::WHOLE);
-            let workouts = match is_log {
+            let lines: Option<Vec<String>> = match is_log {
                 true => {
-                    let log = shared_log.run(&token, whole).await.unwrap();
-                    log.map(|log| log.history().workouts().to_vec())
+                    let whole = HistoryFilter::new(Period::WHOLE);
+                    let shared = shared_log.run(&token, whole).await.unwrap();
+                    shared.map(|log| log.history().workouts().iter().map(Self::logged).collect())
                 }
-                false => shared_workout.run(&token).await.unwrap().map(|workout| vec![workout]),
+                false => {
+                    let shared = shared_workout.run(&token).await.unwrap();
+                    shared.map(|workout| vec![Self::shared(&workout)])
+                }
             };
-            let Some(workouts) = workouts else {
-                opened.push(format!("{id} opens nothing"));
-                continue;
-            };
-            opened.extend(workouts.iter().map(|workout| {
-                let names: BTreeSet<&str> =
-                    workout.movements().map(|movement| movement.name()).collect();
-                let names: Vec<&str> = names.into_iter().collect();
-                let named = workout.workout().shown_name().unwrap_or("no routine");
-                let moved = workout.totals(None).tonnage_kg().unwrap();
-                format!("{id} opens {named} [{}] {moved} kg", names.join(", "))
-            }));
+
+            match lines {
+                Some(lines) => {
+                    opened.extend(lines.iter().map(|line| format!("{id} opens {line}")));
+                }
+                None => opened.push(format!("{id} opens nothing")),
+            }
         }
         store.pool().close().await;
         opened
+    }
+
+    // A workout of a shared log: its name, its movements' and what it moved.
+    pub fn logged(workout: &HistoryWorkout) -> String {
+        let named = workout.workout().shown_name().unwrap_or("no routine");
+        let names: BTreeSet<&str> = workout.movements().map(|movement| movement.name()).collect();
+        let names: Vec<&str> = names.into_iter().collect();
+        let moved = workout.totals(None).tonnage_kg().unwrap();
+
+        format!("{named} [{}] {moved} kg", names.join(", "))
+    }
+
+    // A workout shared alone: its name, its movements' and how many of its sets have a note.
+    pub fn shared(shared: &SharedWorkout) -> String {
+        let named = shared.workout().shown_name().unwrap_or("no routine");
+        let sets = shared.sets();
+        let names: BTreeSet<&str> =
+            sets.iter().filter_map(|noted| shared.movement_name(noted.set().movement())).collect();
+        let names: Vec<&str> = names.into_iter().collect();
+        let noted = sets.iter().filter(|noted| !noted.note().is_empty()).count();
+
+        format!(
+            "{named} [{}] {} sets, {noted} with a note",
+            names.join(", "),
+            sets.len()
+        )
     }
 
     // How many rows the target's tables hold of what a copy writes.

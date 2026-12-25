@@ -14,19 +14,17 @@ use crate::credentials::credential::{
 };
 use crate::credentials::platform_client::PlatformClient;
 use crate::errors::PlatformError;
-use crate::product::Product;
 
 // The C++ backend's credentials through its resolve door; no report names a token.
 pub struct PlatformCredentials {
-    product: Product,
     platform: Arc<PlatformClient>,
 }
 
 impl PlatformCredentials {
     pub const DOOR: &str = "POST /internal/credentials/resolve";
 
-    pub fn new(product: Product, platform: Arc<PlatformClient>) -> Self {
-        Self { product, platform }
+    pub fn new(platform: Arc<PlatformClient>) -> Self {
+        Self { platform }
     }
 
     pub async fn resolve_token(
@@ -70,14 +68,10 @@ impl PlatformCredentials {
                 let session = AppSession::try_from(session)?;
                 Ok(Some(Credential::Session(session)))
             }
-            (ResolutionIn::McpKey(_), Audience::App) => Err(PlatformError::Foreign {
-                kind: McpKind::Key,
-                product: self.product,
-            }),
-            (ResolutionIn::OAuthToken(_), Audience::App) => Err(PlatformError::Foreign {
-                kind: McpKind::OAuthToken,
-                product: self.product,
-            }),
+            (ResolutionIn::McpKey(_), Audience::App) => Err(PlatformError::Foreign(McpKind::Key)),
+            (ResolutionIn::OAuthToken(_), Audience::App) => {
+                Err(PlatformError::Foreign(McpKind::OAuthToken))
+            }
             (ResolutionIn::McpKey(key), Audience::Mcp) => {
                 let key = key.credential(McpKind::Key)?;
                 Ok(Some(Credential::Mcp(key)))
@@ -189,10 +183,12 @@ mod tests {
     use axum::http::HeaderMap;
     use axum::routing::post;
     use serde_json::{Value, json};
+    use service_process::environment::Variables;
     use tokio::net::TcpListener;
 
     use super::*;
-    use crate::settings::{PlatformConfig, Variables};
+    use crate::product::Product;
+    use crate::settings::PlatformConfig;
 
     #[tokio::test]
     async fn the_door_resolves_each_kind_for_the_audiences_it_serves_or_fails_by_what_it_said() {
@@ -309,7 +305,7 @@ mod tests {
             ]);
             let config = PlatformConfig::new(garden, &Variables::new(variables)).unwrap();
             let platform = PlatformClient::new(&config).unwrap();
-            PlatformCredentials::new(garden, Arc::new(platform))
+            PlatformCredentials::new(Arc::new(platform))
         };
         let credentials = platform(format!("http://{address}"), "Big secret");
         let strangers = platform(format!("http://{address}"), "Wrong secret");
@@ -374,10 +370,7 @@ mod tests {
                 Ok(Some(john_key)),
                 Ok(None),
                 Ok(Some(john_oauth)),
-                Err(PlatformError::Foreign {
-                    kind: McpKind::Key,
-                    product: garden,
-                }),
+                Err(PlatformError::Foreign(McpKind::Key)),
                 Err(PlatformError::Unavailable(StatusCode::SERVICE_UNAVAILABLE)),
                 Err(PlatformError::Misshapen),
                 Err(PlatformError::Misshapen),
@@ -409,10 +402,7 @@ mod tests {
             PlatformError::Unavailable(StatusCode::BAD_GATEWAY),
             PlatformError::Refused(StatusCode::NOT_FOUND),
             PlatformError::Misshapen,
-            PlatformError::Foreign {
-                kind: McpKind::OAuthToken,
-                product: Product::new("garden", 9000, 9001),
-            },
+            PlatformError::Foreign(McpKind::OAuthToken),
         ];
 
         let faults = errors.map(|error| CredentialsFault::from(error).to_string());
@@ -433,7 +423,7 @@ mod tests {
                 "fault: the sessions did not resolve a token (platform: POST /internal/credentials/resolve \
                  answered a body that is no resolution)",
                 "fault: the sessions did not resolve a token (platform: POST /internal/credentials/resolve \
-                 answered the app's audience an OAuth token, which only /garden/mcp takes)",
+                 answered the app's audience an OAuth token, which only MCP takes)",
             ]
         );
     }

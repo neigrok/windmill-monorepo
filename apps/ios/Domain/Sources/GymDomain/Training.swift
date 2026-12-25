@@ -139,20 +139,20 @@ public enum SetRules {
                               .local("set.identity", subject: TrainingSet.type), .local("set.setNumber", subject: TrainingSet.type)]
 
   // The load a write enters for a set, rounded to the cent, or nil where it leaves the set at the movement and load it was
-  // recorded with: a recorded fact the load rules never refuse.
-  public static func enteredLoad(_ entered: TrainingSet, recorded: [TrainingSet], at path: Path) throws(Violation) -> Double? {
+  // recorded with, `recorded` being the set the log holds under its id: a recorded fact the load rules never refuse.
+  public static func enteredLoad(_ entered: TrainingSet, recorded: TrainingSet?, at path: Path) throws(Violation) -> Double? {
     let load: Double = try weightKg.apply(entered.weightKg, at: path)
-    return recorded.contains(where: { $0.id == entered.id && $0.exerciseId == entered.exerciseId && $0.weightKg == load }) ? nil : load
+    return recorded?.exerciseId == entered.exerciseId && recorded?.weightKg == load ? nil : load
   }
 
   // A load a write enters lies within the bound, whoever enters it: a replay of recorded facts included.
-  public static func bounded(_ entered: TrainingSet, recorded: [TrainingSet], at path: Path) throws(Violation) {
+  public static func bounded(_ entered: TrainingSet, recorded: TrainingSet?, at path: Path) throws(Violation) {
     guard let load = try enteredLoad(entered, recorded: recorded, at: path) else { return }
     try LoadBound.held(load, rule: loadBound, at: path)
   }
 
   // A load a person enters now meets its movement's floor; a movement the catalogue lacks is the log's to refuse.
-  public static func floored(_ entered: TrainingSet, recorded: [TrainingSet], catalogue: Catalogue, at path: Path) throws(Violation) {
+  public static func floored(_ entered: TrainingSet, recorded: TrainingSet?, catalogue: Catalogue, at path: Path) throws(Violation) {
     guard let load = try enteredLoad(entered, recorded: recorded, at: path) else { return }
     try catalogue.find(entered.exerciseId)?.floored(load, rule: loadFloor, at: path)
   }
@@ -229,19 +229,33 @@ public struct TrainingLog: Sendable {
   public let moment: Moment
   public let firstPullComplete: Bool
   public let catalogue: Catalogue
+  // Every workout as it stands at the moment, newest first.
+  public let drawnSessions: [Session]
+  // Each workout's sets in the order they were lifted, sorted out once for every reader.
+  private let lifted: [ID<Session>: [TrainingSet]]
 
   public init(sessions: [Session], sets: [TrainingSet], moment: Moment, firstPullComplete: Bool = true, catalogue: Catalogue) {
+    let ids = Set(sessions.map(\.id))
+    let lifted = Dictionary(grouping: sets.filter { ids.contains($0.sessionId) }, by: \.sessionId).mapValues { sets in
+      sets.sorted { $0.completedAt == $1.completedAt ? $0.id < $1.id : $0.completedAt < $1.completedAt }
+    }
+    self.init(sessions: sessions, sets: sets, lifted: lifted, moment: moment, firstPullComplete: firstPullComplete, catalogue: catalogue)
+  }
+  private init(sessions: [Session], sets: [TrainingSet], lifted: [ID<Session>: [TrainingSet]], moment: Moment, firstPullComplete: Bool, catalogue: Catalogue) {
     self.catalogue = catalogue
     self.sessions = sessions; self.sets = sets; self.moment = moment; self.firstPullComplete = firstPullComplete
+    self.lifted = lifted
+    drawnSessions = sessions.map { SessionRules.drawn($0, sets: lifted[$0.id] ?? [], now: moment.now) }.sorted {
+      $0.startedAt == $1.startedAt ? $0.id < $1.id : $0.startedAt > $1.startedAt
+    }
   }
   public init(_ read: Reader) throws {
     self.init(sessions: try read.repository(Session.self).all(in: .drawn), sets: try read.repository(TrainingSet.self).all(in: .drawn),
               moment: read.moment, firstPullComplete: try read.firstPullComplete(), catalogue: try Catalogue(read))
   }
-  public var drawnSessions: [Session] {
-    sessions.map { SessionRules.drawn($0, sets: sets, now: moment.now) }.sorted {
-      $0.startedAt == $1.startedAt ? $0.id < $1.id : $0.startedAt > $1.startedAt
-    }
+  // The same records at another moment, where a workout may have gone stale.
+  public func at(_ moment: Moment) -> TrainingLog {
+    TrainingLog(sessions: sessions, sets: sets, lifted: lifted, moment: moment, firstPullComplete: firstPullComplete, catalogue: catalogue)
   }
   public var open: Session? { drawnSessions.first { $0.isOpen } }
   public var liveHint: Bool { open != nil }
@@ -253,10 +267,7 @@ public struct TrainingLog: Sendable {
     return sessions == other.sessions && sets == other.sets && catalogue == other.catalogue && firstPullComplete == other.firstPullComplete
       && minute(moment) == minute(other.moment) && drawnSessions == other.drawnSessions
   }
-  public func sets(session: ID<Session>) -> [TrainingSet] {
-    guard sessions.contains(where: { $0.id == session }) else { return [] }
-    return sets.filter { $0.sessionId == session }.sorted { $0.completedAt == $1.completedAt ? $0.id < $1.id : $0.completedAt < $1.completedAt }
-  }
+  public func sets(session: ID<Session>) -> [TrainingSet] { lifted[session] ?? [] }
   public func volumeKg(session: ID<Session>) -> Double? {
     GymVolume.of(sets(session: session), catalogue: catalogue)
   }

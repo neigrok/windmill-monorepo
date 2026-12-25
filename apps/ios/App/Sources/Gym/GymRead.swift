@@ -27,7 +27,7 @@ nonisolated struct GymRead {
   let preferences: GymPreferences
   let restSettings: RestSettings
   let proposals: CoachProposalsRead
-  // How many records of each type the phone holds.
+  // How many records of each type the phone holds. A set is one of its workout's, which is counted.
   let counts: [String: Int]
   // The workouts whose `gym.finish` the log holds unanswered, and those of them this phone has removed since.
   let queuedFinishes: Set<ID<Session>>
@@ -55,7 +55,7 @@ nonisolated struct GymRead {
     proposals = try CoachProposalsRead(read, queue: queue)
 
     func held<E: Entity>(_ type: E.Type) throws -> Int { try read.repository(type).records(in: .stored).count(where: \.isVisible) }
-    counts = [Session.type: heldSessions.count, WeighIn.type: heldWeighIns.count, TrainingSet.type: try held(TrainingSet.self),
+    counts = [Session.type: heldSessions.count, WeighIn.type: heldWeighIns.count,
               Routine.type: try held(Routine.self), Note.type: try held(Note.self), Exercise.type: try held(Exercise.self),
               ExerciseName.type: try held(ExerciseName.self), Proposal.type: try held(Proposal.self),
               GymPreferences.type: try held(GymPreferences.self)]

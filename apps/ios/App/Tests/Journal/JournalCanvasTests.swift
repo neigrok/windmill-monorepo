@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import Testing
 import DomainKit
+import DomainKitTesting
 import JournalDomain
 import SyncAPI
 import SyncCore
@@ -23,6 +24,18 @@ import WindmillPlatform
       let shown = layer.presentation() ?? layer
       opacity = shown.opacity; position = shown.position; size = shown.bounds.size
     }
+  }
+
+  // What `look` sees: a picture as writing begins, and one at every frame drawn from there, however busy the machine.
+  @MainActor final class Film: NSObject {
+    let look: () -> [CALayer: Look]
+    var pictures: [[CALayer: Look]] = []
+    lazy var frames = CADisplayLink(target: self, selector: #selector(take))
+
+    init(_ look: @escaping () -> [CALayer: Look]) { self.look = look }
+
+    func begin() { take(); frames.add(to: .main, forMode: .common) }
+    @objc func take() { pictures.append(look()) }
   }
 
   @MainActor final class Canvas {
@@ -54,6 +67,14 @@ import WindmillPlatform
       }
       return Dictionary(uniqueKeysWithValues: drawn(in: host.view.layer).map { ($0, Look($0)) })
     }
+    // The bar's buttons and the glass around them, which stand below the page's `foot`.
+    func bar(below foot: CGFloat) -> [CALayer: Look] {
+      drawn.filter { layer, _ in
+        let place = layer.convert(layer.bounds, to: window.layer)
+        return place.minY > foot && place.width < window.bounds.width / 2
+      }
+    }
+    func controls(below foot: CGFloat) -> [UIView] { descendants(host.view).filter { $0 is UIControl && top(of: $0) > foot } }
     var earlier: [JournalTextView] { pages.filter { $0.accessibilityIdentifier?.hasPrefix("journal-body-") == true } }
 
     func top(of page: UIView) -> CGFloat { page.convert(page.bounds, to: window).minY }
@@ -67,6 +88,22 @@ import WindmillPlatform
     func settle() async throws {
       host.view.setNeedsLayout(); host.view.layoutIfNeeded()
       try await Task.sleep(for: .milliseconds(300))
+    }
+
+    // Writing begins, on a film that ends well after the bar and the page have changed for it.
+    func write(_ look: @escaping () -> [CALayer: Look]) async throws -> [[CALayer: Look]] {
+      let film = Film(look)
+      let beginning = NotificationCenter.default.addObserver(forName: UITextView.textDidBeginEditingNotification, object: nil, queue: nil) { _ in
+        MainActor.assumeIsolated { film.begin() }
+      }
+      defer { NotificationCenter.default.removeObserver(beginning); film.frames.invalidate() }
+      app.journal.editing = true
+      for _ in 0..<1_000 where film.pictures.count < 40 { try await Task.sleep(for: .milliseconds(10)) }
+      try #require(film.pictures.count >= 40)
+
+      let pictures = film.pictures
+      for _ in 0..<4 { try await settle() }
+      return pictures
     }
 
     func close() { app.journal.saveTask?.cancel(); window.isHidden = true; window.rootViewController = nil }
@@ -134,24 +171,57 @@ import WindmillPlatform
     for _ in 0..<4 { try await canvas.settle() }
     let before = canvas.drawn, height = try canvas.scroll().contentSize.height
 
-    nonisolated(unsafe) var pictures: [[CALayer: Look]] = []
-    let beginning = NotificationCenter.default.addObserver(forName: UITextView.textDidBeginEditingNotification, object: nil, queue: nil) { _ in
-      MainActor.assumeIsolated { pictures.append(canvas.drawn) }
-    }
-    defer { NotificationCenter.default.removeObserver(beginning) }
-    app.journal.editing = true
-    for _ in 0..<300 where pictures.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-    try #require(!pictures.isEmpty)
-    for _ in 0..<120 {
-      try await Task.sleep(for: .milliseconds(4))
-      pictures.append(canvas.drawn)
-    }
-
-    for _ in 0..<4 { try await canvas.settle() }
+    let pictures = try await canvas.write { canvas.drawn }
     let settled = canvas.drawn, going = before.filter { settled[$0.key] == nil }
     #expect(!going.isEmpty, "The menu, the note, the caret and the prompt stood on the screen")
     let partWay = pictures.filter { picture in going.contains { layer, look in (picture[layer] ?? look) != look } }
     #expect(partWay.isEmpty, "\(partWay.count) of \(pictures.count) pictures show one of them part-way")
     #expect(try canvas.scroll().contentSize.height == height)
+  }
+
+  // The glass of a pressed button settles while the keyboard comes, which can stop the app for good as well: Write goes as writing
+  // begins, long before the keyboard's own bar stands. From the second frame on the bar shows as it stays, Talk alone with its glass
+  // drawn in around it. Write comes back with the end of the writing, and the page's foot stands where it stood.
+  @available(iOS 26, *) @Test func writingLeavesTalkAloneInTheBarAtOnce() async throws {
+    let room = try JournalModelTalkTests().room(inApp: true)
+    let canvas = try Canvas(try #require(room.app))
+    defer { canvas.close() }
+    for _ in 0..<4 { try await canvas.settle() }
+    let inset = try canvas.scroll().adjustedContentInset.bottom, foot = canvas.window.bounds.height - inset
+    let before = canvas.bar(below: foot)
+    #expect(!canvas.controls(below: foot).isEmpty, "Write stands in the bar")
+
+    let pictures = try await canvas.write { canvas.bar(below: foot) }
+    let settled = canvas.bar(below: foot)
+    #expect(canvas.controls(below: foot).isEmpty, "Write is gone")
+    #expect(!settled.isEmpty && settled != before, "Talk stands, in a glass of its own")
+    let late = pictures.indices.filter { pictures[$0] != settled }
+    #expect(late.allSatisfy { $0 < 2 }, "Pictures \(late) of \(pictures.count) show the bar otherwise than it stays")
+
+    room.model.editing = false
+    for _ in 0..<4 { try await canvas.settle() }
+    #expect(!canvas.controls(below: foot).isEmpty, "Write is back")
+    #expect(try canvas.scroll().adjustedContentInset.bottom == inset)
+  }
+
+  // A take ends the writing, and Write comes back to the bar under a finger that still holds Talk. The key under it is the same one
+  // all along: one drawn anew lets the finger go, and its take would run on by itself.
+  @Test func aHoldOnTalkWhileSomebodyWritesStaysAHold() async throws {
+    let room = try JournalModelTalkTests().room(inApp: true)
+    let canvas = try Canvas(try #require(room.app))
+    defer { canvas.close() }
+    for _ in 0..<4 { try await canvas.settle() }
+    _ = try await canvas.write { [:] }
+    #expect(canvas.pages.last?.isFirstResponder == true)
+
+    room.model.touchTalk()
+    try await TalkDriverTests.waitUntil { room.rig.service.upgrades.waiters(for: JournalModelTalkTests.first) == 1 }
+    room.rig.service.open(JournalModelTalkTests.first).say(try Contract.started(JournalModelTalkTests.first))
+    try await TalkDriverTests.waitUntil("The finger stays on Talk") { room.driver.phase == .listening && room.driver.pressed == .hold }
+    for _ in 0..<4 { try await canvas.settle() }
+    #expect(canvas.pages.last?.isFirstResponder == false && room.model.finger != nil && !room.model.stopShown)
+
+    room.model.liftTalkFinger()
+    #expect(room.driver.phase == .ending)
   }
 }

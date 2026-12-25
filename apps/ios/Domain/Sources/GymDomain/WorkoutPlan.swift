@@ -3,41 +3,21 @@ import SyncAPI
 import SyncCore
 import SyncSchema
 
-// The open workout as an edit of its plan finds it: the session as stored and whether it is in sight, its sets, the
-// movements a set alive in either view locks (a set the lifter just deleted locks its movement until the delete lands),
-// the catalogue that names movements, and the moment.
-public struct OpenWorkout: Sendable {
-  public let id: ID<Session>
-  public let session: Session?
-  public let visible: Bool
-  public let sets: [TrainingSet]
-  public let logged: Set<ID<Exercise>>
-  public let catalogue: Catalogue
-  public let moment: Moment
-
-  public init(_ read: Reader, id: ID<Session>) throws {
-    let sessions = read.repository(Session.self), sets = read.repository(TrainingSet.self)
-    let stored = try sets.children(of: id, via: "sessionId", in: .stored)
-    let drawn = try sets.children(of: id, via: "sessionId", in: .drawn)
-    self.id = id
-    session = try sessions.find(id, in: .stored)
-    visible = try sessions.find(id, in: .drawn) != nil
-    self.sets = stored
-    logged = Set((drawn + stored).map(\.exerciseId))
-    catalogue = try Catalogue(read)
-    self.moment = read.moment
-  }
+// A workout as an edit of its plan finds it.
+extension FoundWorkout {
+  // The movements a set alive in either view locks: a set the lifter just deleted locks its movement until the delete lands.
+  public var logged: Set<ID<Exercise>> { Set((drawnSets + sets).map(\.exerciseId)) }
 
   // Closed by its finish, or drawn closed by the stale rule four hours past its last set.
   public var isClosed: Bool {
-    guard let session else { return false }
-    return !SessionRules.drawn(session, sets: sets, now: moment.now).isOpen
+    guard let stored else { return false }
+    return !SessionRules.drawn(stored, sets: sets, now: moment.now).isOpen
   }
 
   // The plan an edit may change, or what refuses the edit: a workout out of sight is gone, a closed one is finished
   // (refused about `subject`), and one started with no plan has none to change.
   public func plan(refusing subject: RecordRef) throws(GymRefusal) -> WorkoutPlan {
-    guard let session, visible else { throw GymRefusal(Refused(.unknownRecord, subject: id.ref, path: .predicted)) }
+    guard let session = standing else { throw GymRefusal(Refused(.unknownRecord, subject: id.ref, path: .predicted)) }
     if isClosed { throw GymRefusal(Refused(Gym.Codes.sessionFinished, subject: subject, path: .predicted)) }
     do throws(Violation) {
       return WorkoutPlan(session: session, plan: try WorkoutPlanRules.plan(of: session), logged: logged)
@@ -198,9 +178,9 @@ public struct ReviseWorkoutPlan: Action {
     self.operations = operations
   }
 
-  public func load(_ read: Reader) throws -> OpenWorkout { try OpenWorkout(read, id: sessionId) }
+  public func load(_ read: Reader) throws -> FoundWorkout { try FoundWorkout(read, id: sessionId) }
 
-  public func decide(_ loaded: OpenWorkout, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+  public func decide(_ loaded: FoundWorkout, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
     var session: Session
     do throws(GymRefusal) {
       let workout = try loaded.plan(refusing: sessionId.ref)

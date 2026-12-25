@@ -28,9 +28,9 @@ use crate::config::Config;
 use crate::engine_calls::EngineCalls;
 use crate::errors::StartError;
 use crate::internal;
+use crate::internal::mcp::served_tools;
 use crate::internal::signup_forks::ActionForks;
 use crate::listing_worker::{ListingWorker, PgListingPass};
-use crate::public::mcp::served_tools;
 use crate::public::pages;
 use crate::public::pages::routes::PageRoutes;
 use crate::public::pages::shell::WebRoot;
@@ -130,7 +130,7 @@ impl Service {
         let tools = served_tools(&host, &codec, app_origin)?;
         let pass = PgListingPass::new(store, codec, Arc::clone(host.clock()));
         let running = host
-            .with_mcp(config.mcp(), tools, Self::TOOLS_AT_ONCE)?
+            .with_mcp(tools, Self::TOOLS_AT_ONCE)?
             .with_worker(ListingWorker::new(pass, Self::LISTING_REST))
             .listen(public, internal)
             .await?;

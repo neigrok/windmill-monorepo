@@ -374,7 +374,8 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     a value that is not UTF-8 resolving to no one) through the `Credentials` port, and answers an
     `Envelope`, served or refused with the core's `ErrorCode`. `Answer` is an `HttpStatus` and a body written
     once in jcs order.
-  - `access`: the one access rule. `Reader`, for any principal, anonymous included, and the `Access` it
+  - `access`: the one access rule. `Reader`, for any principal, anonymous included, the `Readership` it judges, which
+    is what of a tree's head says who reads it, and the `Access` it
     answers: readable, `gone` to a dead tree's owner, or `not-found`. A pull answers an `Access` as a
     page kind, and admission through `Access::admitted` as a `Refusal` (`scope-dead`, `not-found`). It alone
     makes `Readable`, a tree the reader reads, and `Writable`, a scope he may write, and outside this crate a
@@ -407,16 +408,19 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   - `live`: sync-server.md §8.2's hub. `hub` is its one door: `LiveHub` publishes into the audiences,
     registers and revokes sockets and reports `LiveMetrics`, within `LiveLimits`, which a test shrinks;
     `Registered` is a socket whose credentials are yet to be proven again. `audience` (private) holds who
-    follows a tree and its overlays, or a product scope, the newest head of the tree, and every access
-    decision over them; `roster` (private) the open sockets, by session each one whose connection may still
-    be polled, how many each `Client` holds and anonymous ones together, and the closes by reason; `socket`
-    (private) one socket's scopes, waiting requests, queue, silence, end and the one lock every poll of its
-    connection takes. `inbox`, `subscriber` and `outbox` are a socket's three parts for its door: what its
+    follows a tree and its overlays, or a product scope, the seq and `Readership` of the tree's newest head, and
+    every access decision over them; `roster` (private) the open sockets, by session each one whose connection may
+    still be polled, the place each connection of a `Client` takes until it is gone, the closes by reason, and which
+    socket is closed when they hold or follow more than they may together; `room` counts what waits: a `RoomShare`
+    for a socket's requests and one for a `HeldFrame`, whoever waits to send it; `socket` (private) one socket's
+    scopes and what they weigh, waiting requests, queue, silence, end and the one lock every poll of its connection
+    takes. `inbox`, `subscriber` and `outbox` are a socket's three parts for its door: what its
     client sends, which never waits, what it asks, carried out in order, and what it is sent until a
     `CloseReason`. `Inbox::while_open` and `Outbox::while_open` run a read and a write of the connection under
     that lock for as long as the socket is open.
     `frame` writes and reads the texts: `LiveFrame`, whose change is shared by every socket that hears it,
     and `ClientFrame`, a `ping` or a `LiveRequest`.
+  - `failure_window`: whether a failure that repeats while its cause lasts is told now, once a window.
   - `actions`: one file per endpoint, and `call` for the server's own writes (sync-server.md §9.1). `pull`
     reads the epoch in a snapshot of its own, checks the envelope, then per scope reads access in one
     snapshot, runs `beforePull` with none open, logging a refused or failed run, and reads the head and the
@@ -522,7 +526,8 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   to bind and decodes a row read back: every port call is one statement taking all its keys as
   arrays, a keyed read answering each key once, and each table's part of a `Batch` is one `unnest`
   statement in the commit. A keyed statement takes each key's scope id by a scalar subquery of
-  `sync.scopes`, never a join, so the planner probes each table by the whole key. The rows statement
+  `sync.scopes`, never a join, so the planner probes each table by the whole key, and a row found or
+  locked by its key is one ordered probe of the primary key. The rows statement
   also keeps `sync.row_serials`, each `RowWrite`'s peer serials under the sha256 of their
   `serialNext` JCS, in a data-modifying CTE, so `find_max_serials` is one probe of
   `row_serials_groups` per group, and writes each row's `parent` (the `RowWrite`'s), which
@@ -971,7 +976,7 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
 | Crate | State |
 |---|---|
 | `sync_core` | built: `json`, `number`, `order_key`, `codes`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `seq`, `record`, `versions`, `receipt`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
-| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `hello`, `live`, `retention`, `erasure`, `fence`, `threads`, `revisions`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`, `erase_account`, `put_account`, `fence_account`, `release_fence`), `refusal`, `errors` |
+| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `hello`, `live`, `failure_window`, `retention`, `erasure`, `fence`, `threads`, `revisions`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`, `erase_account`, `put_account`, `fence_account`, `release_fence`), `refusal`, `errors` |
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `account_fences`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |

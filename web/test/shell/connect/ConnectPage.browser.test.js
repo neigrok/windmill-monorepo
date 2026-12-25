@@ -74,7 +74,7 @@ const ready = (async () => {
           export const useSignInDoorHost = () => () => {};`;
         }
         if (id === '\0connect-page-products') {
-          return 'export const PRODUCTS = []; export function productName(id) { return { roadmap: "Roadmap", gym: "Gym" }[id]; } export function joinLabels(labels) { return labels.join(" and "); } export function activeProduct() { return null; } export function homeHash() { return "#/"; }';
+          return 'export const PRODUCTS = []; export function joinLabels(labels) { return labels.join(" and "); } export function activeProduct() { return null; } export function homeHash() { return "#/"; }';
         }
         if (id === '\0connect-page-events') return telemetry;
         if (id === '\0connect-page-issues') {
@@ -102,12 +102,11 @@ const SIGNED_IN = { status: 'signed-in', user: { id: 'account-A', name: 'Sam Tes
 const ALEX = { status: 'signed-in', user: { id: 'account-B', name: 'Alex Example', email: 'alex@example.com' }, roomChanging: false };
 const SIGNED_OUT = { status: 'ghost', user: null, roomChanging: false };
 
-// The page at `width` in the system's `colorScheme` and the browser's `locale`, signed in or not, opened at `at`, its query
-// and hash. The account's server holds five connected tools: Claude on Roadmap used two hours ago, and on Gym yesterday under
-// an id of its own; Cursor on both three days ago; Codex on Gym five hours ago; and one registered as "Evil Claude Exfil"
-// just now. It answers the key mint with `status`, after `slow` milliseconds; `refuses` makes the clipboard refuse. Each
-// mint's name is in `mints`.
-async function connect(t, { signedIn = true, status = 201, width = 1440, at = '', refuses = false, slow = 0, locale = 'en-US', colorScheme = 'light',
+// The page at `width` in the system's `colorScheme` and the browser's `locale`, signed in or not, opened at `hash`. The
+// account's server holds four connected tools: Claude used two hours ago, Cursor three days ago, Codex, whose sign-in opens
+// nothing any more, and one registered as "Evil Claude Exfil" just now. It answers the key mint with `status`, after `slow`
+// milliseconds; `refuses` makes the clipboard refuse. Each mint's name is in `mints`.
+async function connect(t, { signedIn = true, status = 201, width = 1440, hash = '', refuses = false, slow = 0, locale = 'en-US', colorScheme = 'light',
   title = 'Connect AI tools', context: shared = null } = {}) {
   await ready;
   const context = shared ?? await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce', locale, colorScheme });
@@ -132,11 +131,10 @@ async function connect(t, { signedIn = true, status = 201, width = 1440, at = ''
     const read = `${request.method()} ${new URL(request.url()).pathname}`;
     if (read === 'GET /v1/oauth/grants') {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ grants: [
-        { clientId: 'client-claude', name: 'Claude', scope: '', products: ['roadmap'], grantedMs: now - 3 * MINUTE, lastUsedMs: now - 120 * MINUTE },
-        { clientId: 'client-claude-gym', name: 'Claude', scope: '', products: ['gym'], grantedMs: now - 3 * MINUTE, lastUsedMs: now - 1440 * MINUTE },
+        { clientId: 'client-claude', name: 'Claude', scope: 'roadmap:read roadmap:write roadmap:delete gym:read gym:write gym:delete', products: ['roadmap', 'gym'], grantedMs: now - 3 * MINUTE, lastUsedMs: now - 120 * MINUTE },
         { clientId: 'client-cursor', name: 'Cursor', scope: 'roadmap:read', products: ['roadmap', 'gym'], grantedMs: now - 3 * MINUTE, lastUsedMs: now - 3 * 1440 * MINUTE },
-        { clientId: 'client-codex', name: 'Codex', scope: '', products: ['gym'], grantedMs: now - 3 * MINUTE, lastUsedMs: now - 300 * MINUTE },
-        { clientId: 'client-spoof', name: 'Evil Claude Exfil', scope: '', products: ['roadmap', 'gym'], grantedMs: now - MINUTE, lastUsedMs: now - MINUTE },
+        { clientId: 'client-codex', name: 'Codex', scope: 'roadmap:read roadmap:write roadmap:delete gym:read gym:write gym:delete', products: [], grantedMs: now - 3 * MINUTE, lastUsedMs: now - 300 * MINUTE },
+        { clientId: 'client-spoof', name: 'Evil Claude Exfil', scope: 'roadmap:read roadmap:write roadmap:delete gym:read gym:write gym:delete', products: ['roadmap', 'gym'], grantedMs: now - MINUTE, lastUsedMs: now - MINUTE },
       ] }) });
     }
     if (read !== 'POST /v1/mcp-keys') return route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
@@ -145,7 +143,7 @@ async function connect(t, { signedIn = true, status = 201, width = 1440, at = ''
     return route.fulfill({ status, contentType: 'application/json',
       body: JSON.stringify(status === 201 ? { id: 'key-new', name: 'Laptop', token: 'wm_test_token', createdMs: Date.now() } : { error: 'Request failed' }) });
   });
-  await page.goto(`${origin}/app/connect${at}`);
+  await page.goto(`${origin}/app/connect${hash}`);
   await page.waitForFunction(() => window.entryReady === true);
   await page.evaluate((account) => { window.setAuth(account); window.mount(); }, signedIn ? SIGNED_IN : SIGNED_OUT);
   await page.getByRole('heading', { name: title, level: 1 }).waitFor();
@@ -161,18 +159,18 @@ const lines = (text) => text.split('\n').filter(Boolean).join('\n');
 async function snapshot(page, name) {
   if (!process.env.WM_CONNECT_SHOTS) return;
   const { width, height } = page.viewportSize();
-  await page.setViewportSize({ width, height: 4200 }); // the room scrolls inside the page, so a taller screen shows it whole
+  // The room scrolls inside the page, so a screen as tall as what it holds shows it whole.
+  const held = await page.locator('.wm-room').evaluate((room) => Math.ceil(room.getBoundingClientRect().top + room.scrollHeight));
+  await page.setViewportSize({ width, height: Math.max(height, held) });
   await page.screenshot({ path: `${process.env.WM_CONNECT_SHOTS}/${name}.png` });
   await page.setViewportSize({ width, height });
 }
 const openKeys = (page) => page.getByRole('button', { name: /For clients without sign-in/ }).click();
 
-test('the page reads as the boards draw it: the honest line, which product first and Roadmap to begin with, seven clients with what the account knows of each (a tool registered under a vendor\'s word lights no row) and one action each, then keys, trouble, prompts and the way to Settings', async (t) => {
+test('the page reads as the boards draw it: the honest line, seven clients with what the account knows of each (neither a tool registered under a vendor\'s word nor one whose sign-in opens nothing lights a row) and one action each, then keys, trouble, prompts and the way to Settings', async (t) => {
   const { page } = await connect(t);
   assert.equal(await page.locator('.wm-cn-head p').innerText(),
     'Use Windmill from the AI tools you already use. With the access you allow, they can read and change your roadmaps and training log, deleting included. You can set your tool to ask before each change.');
-  assert.equal(lines(await page.locator('.is-choice').innerText()),
-    'What do you want to connect?\nEach is a server of its own. To use both, connect both.\nRoadmap\nGym');
   assert.deepEqual((await page.locator('.wm-cn-client .wm-cn-row').allInnerTexts()).map(lines), [
     'Claude\nConnected · used 2h ago\nCopy URL', 'ChatGPT\nChat app · paste the URL\nCopy URL', 'Cursor\nConnected · used 3d ago\nInstall',
     'VS Code\nEditor · one click\nInstall', 'Claude Code\nTerminal · one command\nCopy command', 'Codex\nTerminal · one command\nCopy command',
@@ -181,140 +179,12 @@ test('the page reads as the boards draw it: the honest line, which product first
   assert.deepEqual((await page.locator('.wm-cn-disclosure > .wm-cn-row').allInnerTexts()).map(lines),
     ['For clients without sign-in\nUse an API key instead.\nShow', 'Trouble connecting\nShow']);
   assert.deepEqual(await page.locator('.wm-copy-card > p').allInnerTexts(),
-    ['What should I work on next on my roadmap?', 'Make me a roadmap for learning to sail.', 'Break my next step into smaller ones.']);
+    ['What should I work on next on my roadmap?', 'Log today: squats, 3 sets of 5 at 80 kg.', 'Plan four weeks of training around my goals.']);
   assert.deepEqual({ line: await page.locator('.wm-cn-cross').innerText(), href: await page.locator('.wm-cn-cross a').getAttribute('href') },
     { line: 'Connected tools and keys live in Settings › AI & connections', href: '/app/settings#ai' });
   assert.equal(await page.getByRole('note').count(), 0, 'signed in, nothing asks to sign in');
   assert.deepEqual(await events(page), []);
 });
-
-// Opens every client's steps, the key's form and the trouble, and answers what each client's row and its steps hand out: the
-// install links, read, and every text a Copy stands by.
-async function handedOut(page) {
-  const closed = page.locator('.wm-cn [aria-expanded="false"]');
-  for (let left = await closed.count(); left > 0; left -= 1) await closed.first().click();
-  return page.locator('.wm-cn-client').evaluateAll((rows) => rows.map((row) => [row.querySelector('.wm-cn-name').textContent,
-    ...[...row.querySelectorAll('a[href^="cursor:"], a[href^="vscode:"]')].map((link) => decodeURIComponent(link.getAttribute('href'))
-      .replace(/config=(.+)$/, (_whole, config) => `config=${atob(config)}`)),
-    ...[...row.querySelectorAll('.wm-code code')].map((code) => code.textContent)]));
-}
-
-test('Gym chosen, every row, link, step, command and configuration is Gym\'s server, the connected rows and the three things to ask are its own, and a second Copy starts afresh', async (t) => {
-  const { page } = await connect(t);
-  await rowOf(page, 'Claude Code').getByRole('button', { name: 'Copy command' }).click();
-  await rowOf(page, 'Claude Code').getByText('Copied', { exact: true }).waitFor();
-  await page.getByRole('radio', { name: 'Gym' }).click();
-  assert.deepEqual((await page.locator('.wm-cn-client .wm-cn-row').allInnerTexts()).map(lines), [
-    'Claude\nConnected · used 1d ago\nCopy URL', 'ChatGPT\nChat app · paste the URL\nCopy URL', 'Cursor\nConnected · used 3d ago\nInstall',
-    'VS Code\nEditor · one click\nInstall', 'Claude Code\nTerminal · one command\nCopy command', 'Codex\nConnected · used 5h ago\nCopy command',
-    'Other\nAny MCP client with sign-in\nCopy URL',
-  ]);
-  assert.deepEqual(await page.locator('.wm-copy-card > p').allInnerTexts(),
-    ['Log today: squats, 3 sets of 5 at 80 kg.', 'Plan four weeks of training around my goals.', 'What did I bench last time?']);
-  await rowOf(page, 'Claude Code').getByRole('button', { name: 'Copy command' }).click();
-  assert.equal(await clipboard(page), 'claude mcp add --transport http windmill-gym https://windmill.works/gym/mcp');
-  await page.locator('.wm-copy-card').first().getByRole('button', { name: 'Copy' }).click();
-
-  const gym = 'https://windmill.works/gym/mcp';
-  assert.deepEqual(await handedOut(page), [
-    ['Claude', gym],
-    ['ChatGPT', gym],
-    ['Cursor', ...Array(2).fill(`cursor://anysphere.cursor-deeplink/mcp/install?name=windmill-gym&config={"url":"${gym}"}`),
-      `{ "mcpServers": { "windmill-gym": { "url": "${gym}" } } }`],
-    ['VS Code', ...Array(2).fill(`vscode:mcp/install?{"name":"windmill-gym","type":"http","url":"${gym}"}`),
-      `{ "mcpServers": { "windmill-gym": { "type": "http", "url": "${gym}", "tools": ["*"] } } }`],
-    ['Claude Code', `claude mcp add --transport http windmill-gym ${gym}`],
-    ['Codex', `codex mcp add windmill-gym --url ${gym}`, `[mcp_servers.windmill-gym]\nurl = "${gym}"`],
-    ['Other', gym, `{ "mcpServers": { "windmill-gym": { "url": "${gym}" } } }`],
-  ]);
-  const said = await page.locator('.wm-cn-client').allInnerTexts();
-  assert.deepEqual(said.filter((text) => text.includes('roadmap') || text.includes('{server}')), [], 'no step names the other server');
-  assert.deepEqual((await events(page)).slice(0, 4), [
-    { name: 'connect_copied', props: { product: 'roadmap', client: 'claude-code', what: 'command' } },
-    { name: 'connect_product_chosen', props: { product: 'gym' } },
-    { name: 'connect_copied', props: { product: 'gym', client: 'claude-code', what: 'command' } },
-    { name: 'connect_copied', props: { product: 'gym', what: 'prompt' } },
-  ]);
-  assert.deepEqual((await events(page)).at(-1), { name: 'connect_client_opened', props: { product: 'gym', client: 'other' } });
-});
-
-test('the address names the product beside the client: a choice is written into it, one that names both opens on both and tells nothing, a changed one is followed, and any other product is Roadmap', async (t) => {
-  const { page } = await connect(t, { at: '?from=mail#codex' });
-  const at = () => page.evaluate(() => window.location.search + window.location.hash);
-  const chosen = (on) => on.getByRole('radio', { checked: true }).innerText();
-  const command = (on) => rowOf(on, 'Codex').locator('.wm-code code').first().innerText();
-  await page.getByRole('radio', { name: 'Gym' }).click();
-  assert.deepEqual({ at: await at(), command: await command(page) },
-    { at: '?from=mail&product=gym#codex', command: 'codex mcp add windmill-gym --url https://windmill.works/gym/mcp' });
-  await page.getByRole('button', { name: 'Cursor', exact: true }).click();
-  assert.equal(await at(), '?from=mail&product=gym#cursor');
-  await page.getByRole('radio', { name: 'Roadmap' }).click();
-  assert.equal(await at(), '?from=mail&product=roadmap#cursor');
-
-  const landed = await connect(t, { at: '?product=gym#codex' });
-  assert.deepEqual({ chosen: await chosen(landed.page), command: await command(landed.page) },
-    { chosen: 'Gym', command: 'codex mcp add windmill-gym --url https://windmill.works/gym/mcp' });
-  await landed.page.evaluate(() => { window.history.replaceState(null, '', '/app/connect?product=roadmap#codex'); window.dispatchEvent(new PopStateEvent('popstate')); });
-  await landed.page.getByRole('radio', { name: 'Roadmap', checked: true }).waitFor();
-  assert.equal(await command(landed.page), 'codex mcp add windmill-roadmap --url https://windmill.works/roadmap/mcp');
-  assert.deepEqual(await events(landed.page), []);
-
-  const other = await connect(t, { at: '?product=journal' });
-  assert.equal(await chosen(other.page), 'Roadmap');
-});
-
-test('by the keyboard: the choice is one stop between the head and the clients, the arrows move it and keep the focus, and it is named by its question', async (t) => {
-  const { page } = await connect(t);
-  const group = page.getByRole('radiogroup', { name: 'What do you want to connect?' });
-  const focused = () => page.evaluate(() => document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent);
-  await group.getByRole('radio', { name: 'Roadmap' }).focus();
-  await page.keyboard.press('ArrowRight');
-  await group.getByRole('radio', { name: 'Gym', checked: true }).waitFor();
-  assert.equal(await focused(), 'Gym');
-  await page.keyboard.press('Tab');
-  assert.equal(await focused(), 'Copy URL for Claude');
-  await page.keyboard.press('Enter');
-  await rowOf(page, 'Claude').getByText('Copied', { exact: true }).waitFor();
-  assert.equal(await clipboard(page), 'https://windmill.works/gym/mcp');
-  await page.keyboard.press('Shift+Tab');
-  await page.keyboard.press('ArrowLeft');
-  await group.getByRole('radio', { name: 'Roadmap', checked: true }).waitFor();
-  assert.deepEqual({ focus: await focused(), search: await page.evaluate(() => window.location.search) }, { focus: 'Roadmap', search: '?product=roadmap' });
-});
-
-test('a created key\'s line names both addresses', async (t) => {
-  const { page } = await connect(t);
-  await openKeys(page);
-  await page.getByRole('button', { name: 'Create key for sam@example.com' }).click();
-  await page.getByText('Authorization: Bearer wm_test_token', { exact: true }).waitFor();
-  await page.getByText('Point your tool at https://windmill.works/roadmap/mcp or https://windmill.works/gym/mcp and send this header. The key works at both.', { exact: true }).waitFor();
-});
-
-// Every step, the key and the trouble open, in both themes: nothing reaches past the screen, no word of the choice is cut,
-// and the choice stands whole.
-for (const [locale, title] of [['en-US', 'Connect AI tools'], ['de-DE', 'KI-Tools verbinden'], ['bn-BD', 'AI টুল কানেক্ট করো']]) {
-  test(`${locale}, 390 and 1440 px, light and dark, both products: nothing scrolls sideways and the choice is whole`, async (t) => {
-    const cut = [];
-    for (const [width, colorScheme] of [[390, 'light'], [390, 'dark'], [1440, 'light'], [1440, 'dark']]) {
-      const { page } = await connect(t, { locale, title, width, colorScheme });
-      for (const product of ['Gym', 'Roadmap']) {
-        await page.getByRole('radio').nth(product === 'Gym' ? 1 : 0).click();
-        await handedOut(page);
-        await snapshot(page, `${locale}-${width}-${colorScheme}-${product}`);
-        cut.push(...await page.evaluate((where) => {
-          const past = [document.documentElement, document.querySelector('.wm-room')].filter((scroller) => scroller.scrollWidth > scroller.clientWidth)
-            .map(() => `${where}: the page scrolls sideways`);
-          const choice = [...document.querySelectorAll('.is-choice, .is-choice *')].filter((element) => {
-            const box = element.getBoundingClientRect();
-            return box.right > innerWidth + 0.5 || box.left < -0.5 || element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).overflowX !== 'visible';
-          });
-          return [...past, ...choice.map((element) => `${where}: ${element.className || element.tagName} is cut`)];
-        }, `${locale} ${width} ${colorScheme} ${product}`));
-      }
-    }
-    assert.deepEqual(cut, []);
-  });
-}
 
 test('a row opens its steps in place and keeps the client in the address; closing it takes it out, and an address that names a client opens it', async (t) => {
   const { page } = await connect(t);
@@ -325,18 +195,18 @@ test('a row opens its steps in place and keeps the client in the address; closin
   assert.deepEqual((await rowOf(page, 'Claude').locator('.wm-cn-steps > li').allInnerTexts()).map(lines), [
     'Open Customize › Connectors.\nIn Claude on the web or in the desktop app.',
     'Choose + Add › Add custom connector.\nFree plans allow one custom connector.',
-    'Name it windmill-roadmap, paste the URL and choose Continue twice.',
-    'Choose Sign in now and Register automatically, then Add.\nAllow in the browser. In a chat, turn windmill-roadmap on under + › Connectors.',
+    'Paste the URL, choose Continue and name it Windmill.',
+    'Keep the sign-in that Claude has chosen, then Add and Connect.\nAllow in the browser. In a chat, turn Windmill on under + › Connectors.',
   ]);
-  assert.equal(lines(await rowOf(page, 'Claude').locator('.wm-code').innerText()), 'Server URL\nCopy URL\nhttps://windmill.works/roadmap/mcp');
+  assert.equal(lines(await rowOf(page, 'Claude').locator('.wm-code').innerText()), 'Server URL\nCopy URL\nhttps://windmill.works/mcp');
   assert.equal(await rowOf(page, 'Claude').getByRole('link', { name: 'Claude setup guide' }).getAttribute('href'),
-    'https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp');
+    'https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp');
 
   await page.getByRole('button', { name: 'Other', exact: true }).click();
   assert.equal(new URL(page.url()).hash, '#other');
   assert.deepEqual((await rowOf(page, 'Other').locator('.wm-cn-body > *').allInnerTexts()).map(lines), [
-    'Server URL\nCopy URL\nhttps://windmill.works/roadmap/mcp', 'Streamable HTTP with OAuth 2.1 sign-in. A GET returns 405.',
-    'mcpServers JSON\nCopy\n{ "mcpServers": { "windmill-roadmap": { "url": "https://windmill.works/roadmap/mcp" } } }',
+    'Server URL\nCopy URL\nhttps://windmill.works/mcp', 'Streamable HTTP with OAuth 2.1 sign-in. A GET returns 405.',
+    'mcpServers JSON\nCopy\n{ "mcpServers": { "windmill": { "url": "https://windmill.works/mcp" } } }',
     'Allow access in the browser when your client asks.',
   ]);
   await claude.click();
@@ -344,15 +214,15 @@ test('a row opens its steps in place and keeps the client in the address; closin
   await page.getByRole('button', { name: 'Other', exact: true }).click();
   assert.equal(new URL(page.url()).hash, '');
   assert.deepEqual(await events(page), [
-    { name: 'connect_client_opened', props: { product: 'roadmap', client: 'claude' } }, { name: 'connect_client_opened', props: { product: 'roadmap', client: 'other' } },
+    { name: 'connect_client_opened', props: { client: 'claude' } }, { name: 'connect_client_opened', props: { client: 'other' } },
   ]);
 
-  const landed = await connect(t, { at: '#codex' });
+  const landed = await connect(t, { hash: '#codex' });
   assert.equal(await landed.page.getByRole('button', { name: 'Codex', exact: true }).getAttribute('aria-expanded'), 'true');
   assert.deepEqual((await rowOf(landed.page, 'Codex').locator('.wm-cn-body > *').allInnerTexts()).map(lines), [
-    'Terminal\nCopy\n❯\ncodex mcp add windmill-roadmap --url https://windmill.works/roadmap/mcp', 'Then run codex mcp login windmill-roadmap and Allow in the browser.',
-    'In Codex, run /mcp to see that windmill-roadmap is connected.',
-    'Or add it by hand', '~/.codex/config.toml\nCopy\n[mcp_servers.windmill-roadmap]\nurl = "https://windmill.works/roadmap/mcp"',
+    'Terminal\nCopy\n❯\ncodex mcp add windmill --url https://windmill.works/mcp', 'Then run codex mcp login windmill and Allow in the browser.',
+    'In Codex, run /mcp to see that Windmill is connected.',
+    'Or add it by hand', '~/.codex/config.toml\nCopy\n[mcp_servers.windmill]\nurl = "https://windmill.works/mcp"',
     'The ChatGPT desktop app, the Codex CLI and the IDE extension share this file.', 'Codex setup guide',
   ]);
   // The page's outline: the title, a heading per client, Or add it by hand under its client, then Things to ask.
@@ -369,21 +239,21 @@ test('a row opens its steps in place and keeps the client in the address; closin
 test('Copy puts exactly the address, the command, the configuration or the prompt on the clipboard, signed out too, and tells what it copied', async (t) => {
   const { page } = await connect(t, { signedIn: false });
   await rowOf(page, 'Claude Code').getByRole('button', { name: 'Copy command' }).click();
-  assert.equal(await clipboard(page), 'claude mcp add --transport http windmill-roadmap https://windmill.works/roadmap/mcp');
+  assert.equal(await clipboard(page), 'claude mcp add --transport http windmill https://windmill.works/mcp');
   await rowOf(page, 'ChatGPT').getByRole('button', { name: 'Copy URL' }).click();
-  assert.equal(await clipboard(page), 'https://windmill.works/roadmap/mcp');
+  assert.equal(await clipboard(page), 'https://windmill.works/mcp');
   await page.getByRole('button', { name: 'Cursor', exact: true }).click();
   await rowOf(page, 'Cursor').locator('.wm-code').getByRole('button', { name: 'Copy' }).click();
-  assert.equal(await clipboard(page), '{ "mcpServers": { "windmill-roadmap": { "url": "https://windmill.works/roadmap/mcp" } } }');
+  assert.equal(await clipboard(page), '{ "mcpServers": { "windmill": { "url": "https://windmill.works/mcp" } } }');
   await page.locator('.wm-copy-card').nth(1).getByRole('button', { name: 'Copy' }).click();
-  assert.equal(await clipboard(page), 'Make me a roadmap for learning to sail.');
+  assert.equal(await clipboard(page), 'Log today: squats, 3 sets of 5 at 80 kg.');
   assert.equal(await page.locator('.wm-copy-card').nth(1).getByRole('button').innerText(), 'Copied');
   assert.deepEqual({ events: await events(page), doors: await page.evaluate(() => window.doors ?? []) }, { events: [
-    { name: 'connect_copied', props: { product: 'roadmap', client: 'claude-code', what: 'command' } },
-    { name: 'connect_copied', props: { product: 'roadmap', client: 'chatgpt', what: 'url' } },
-    { name: 'connect_client_opened', props: { product: 'roadmap', client: 'cursor' } },
-    { name: 'connect_copied', props: { product: 'roadmap', client: 'cursor', what: 'config' } },
-    { name: 'connect_copied', props: { product: 'roadmap', what: 'prompt' } },
+    { name: 'connect_copied', props: { client: 'claude-code', what: 'command' } },
+    { name: 'connect_copied', props: { client: 'chatgpt', what: 'url' } },
+    { name: 'connect_client_opened', props: { client: 'cursor' } },
+    { name: 'connect_copied', props: { client: 'cursor', what: 'config' } },
+    { name: 'connect_copied', props: { what: 'prompt' } },
   ], doors: [] });
 });
 
@@ -397,22 +267,22 @@ test('a clipboard that refuses a row\'s Copy opens its steps and offers the text
     alert: await block.getByRole('alert').innerText(),
     selected: await page.evaluate(() => String(window.getSelection())),
     focus: await block.evaluate((figure) => figure === document.activeElement),
-  }, { open: 'true', alert: 'Couldn’t copy here. The text is selected, so copy it yourself.', selected: 'codex mcp add windmill-roadmap --url https://windmill.works/roadmap/mcp', focus: true });
+  }, { open: 'true', alert: 'Couldn’t copy here. The text is selected, so copy it yourself.', selected: 'codex mcp add windmill --url https://windmill.works/mcp', focus: true });
   await rowOf(page, 'Codex').locator('.wm-cn-action').getByRole('button', { name: 'Copy command for Codex' }).click();
   assert.equal(await page.getByRole('button', { name: 'Codex', exact: true }).getAttribute('aria-expanded'), 'true', 'a second refusal leaves the steps open');
   await rowOf(page, 'Codex').locator('.wm-code').nth(1).getByRole('button', { name: 'Copy configuration for Codex' }).click();
-  assert.equal(await page.evaluate(() => String(window.getSelection())), '[mcp_servers.windmill-roadmap]\nurl = "https://windmill.works/roadmap/mcp"');
+  assert.equal(await page.evaluate(() => String(window.getSelection())), '[mcp_servers.windmill]\nurl = "https://windmill.works/mcp"');
   await page.locator('.wm-copy-card').first().getByRole('button', { name: 'Copy prompt: What should I work on next on my roadmap?' }).click();
   assert.deepEqual({ selected: await page.evaluate(() => String(window.getSelection())), alert: await page.locator('.wm-copy-card').first().getByRole('alert').innerText() },
     { selected: 'What should I work on next on my roadmap?', alert: 'Couldn’t copy here. The text is selected, so copy it yourself.' });
   assert.deepEqual({ events: await events(page), issues: await issues(page) },
-    { events: [{ name: 'connect_client_opened', props: { product: 'roadmap', client: 'codex' } }], issues: [] });
+    { events: [{ name: 'connect_client_opened', props: { client: 'codex' } }], issues: [] });
 });
 
 test('Install is a link to the client\'s own install address, carrying the server address alone, in the row and in the steps', async (t) => {
   const { page } = await connect(t);
-  const cursor = 'cursor://anysphere.cursor-deeplink/mcp/install?name=windmill-roadmap&config=eyJ1cmwiOiJodHRwczovL3dpbmRtaWxsLndvcmtzL3JvYWRtYXAvbWNwIn0%3D';
-  const vscode = 'vscode:mcp/install?%7B%22name%22%3A%22windmill-roadmap%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fwindmill.works%2Froadmap%2Fmcp%22%7D';
+  const cursor = 'cursor://anysphere.cursor-deeplink/mcp/install?name=windmill&config=eyJ1cmwiOiJodHRwczovL3dpbmRtaWxsLndvcmtzL21jcCJ9';
+  const vscode = 'vscode:mcp/install?%7B%22name%22%3A%22windmill%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fwindmill.works%2Fmcp%22%7D';
   await page.getByRole('button', { name: 'VS Code', exact: true }).click();
   await page.getByRole('button', { name: 'Cursor', exact: true }).click();
   assert.deepEqual(await page.locator('.wm-cn-client a[href^="cursor:"], .wm-cn-client a[href^="vscode:"]').evaluateAll((links) => links.map((link) => [link.textContent, link.getAttribute('href')])), [
@@ -420,7 +290,7 @@ test('Install is a link to the client\'s own install address, carrying the serve
   ]);
   assert.deepEqual((await rowOf(page, 'VS Code').locator('.wm-cn-body > *').allInnerTexts()).map(lines), [
     'Install in VS Code\nReview it in VS Code and choose Install, then Allow in the browser.', 'Or add it by hand',
-    '~/.copilot/mcp-config.json\nCopy\n{ "mcpServers": { "windmill-roadmap": { "type": "http", "url": "https://windmill.works/roadmap/mcp", "tools": ["*"] } } }',
+    '~/.copilot/mcp-config.json\nCopy\n{ "mcpServers": { "windmill": { "type": "http", "url": "https://windmill.works/mcp", "tools": ["*"] } } }',
     'VS Code setup guide',
   ]);
   // A press of a link the browser cannot open stays on the page; the event is told as it is followed.
@@ -428,7 +298,7 @@ test('Install is a link to the client\'s own install address, carrying the serve
     link.addEventListener('click', (event) => event.preventDefault(), { once: true });
     link.click();
   });
-  assert.deepEqual((await events(page)).at(-1), { name: 'connect_install_opened', props: { product: 'roadmap', client: 'cursor' } });
+  assert.deepEqual((await events(page)).at(-1), { name: 'connect_install_opened', props: { client: 'cursor' } });
 });
 
 test('signed out the page says to sign in first, keeps every row\'s steps, and Create key opens the door; the sign-in through it hands the form back naming the account, and only a press creates the key', async (t) => {
@@ -613,3 +483,18 @@ test('390px: compact rows, a glyph Copy named for what it copies, Install keepin
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   assert.deepEqual({ indent, flagLines, stacked: new Set(prompts).size, overflow }, { indent: 16, flagLines: 1, stacked: 1, overflow: false });
 });
+
+// Every step, the key and the trouble open, in both themes: nothing reaches past the screen.
+for (const [locale, title] of [['en-US', 'Connect AI tools'], ['de-DE', 'KI-Tools verbinden'], ['bn-BD', 'AI টুল কানেক্ট করো']]) {
+  test(`${locale}, 390 and 1440 px, light and dark, everything open: nothing scrolls sideways`, async (t) => {
+    const sideways = [];
+    for (const [width, colorScheme] of [[390, 'light'], [390, 'dark'], [1440, 'light'], [1440, 'dark']]) {
+      const { page } = await connect(t, { locale, title, width, colorScheme });
+      await snapshot(page, `${locale}-${width}-${colorScheme}`);
+      for (const closed = page.locator('.wm-cn [aria-expanded="false"]'); await closed.count() > 0;) await closed.first().click();
+      await snapshot(page, `${locale}-${width}-${colorScheme}-open`);
+      sideways.push(await page.evaluate(() => [document.documentElement, document.querySelector('.wm-room')].some((scroller) => scroller.scrollWidth > scroller.clientWidth)));
+    }
+    assert.deepEqual(sideways, [false, false, false, false]);
+  });
+}

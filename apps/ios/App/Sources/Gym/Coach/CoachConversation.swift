@@ -17,9 +17,32 @@ import WindmillPlatform
   }
 
   let gym: GymModel
-  let store: CoachDraftStore
   var owner: String?
-  var saved = CoachSaved()
+  // The words in the field, observed apart from the rest of the conversation: a letter redraws the field and Send, and the
+  // conversation above them stands.
+  private(set) var words = "" {
+    didSet {
+      let over = max(0, words.utf8.count - textLimit)
+      if over != tooLongBy { tooLongBy = over }
+    }
+  }
+  private var rest = CoachSaved()
+  // The conversation on screen whole, as the archive keeps it.
+  var saved: CoachSaved {
+    var whole = rest
+    whole.text = words
+    return whole
+  }
+  // What the room draws of it beside its words.
+  var threadId: String { rest.threadId }
+  var attachment: CoachAttachment? { rest.photo }
+  var phoneDrafts: [CoachPhoneDraft] { rest.phoneDrafts ?? [] }
+  var onboarding: [CoachOnboardingRecord] { rest.onboarding ?? [] }
+  var rejectedDrafts: [String] { rest.rejectedDrafts ?? [] }
+  // The draft's photo as its file holds it; none beside a photo the draft names is one this phone no longer has.
+  private(set) var photo: Data?
+  // The conversation on screen as the archive holds it.
+  @ObservationIgnored private var kept = CoachSaved()
   var error: String?
   var draftReadable = true
   // A question on its way to its record, drawn at its place in the conversation until the record is there.
@@ -41,10 +64,9 @@ import WindmillPlatform
   @ObservationIgnored var allMessagesView: RecordsView?
   @ObservationIgnored private var follows = false
 
-  init(gym: GymModel, store: CoachDraftStore = CoachDraftStore()) {
-    self.gym = gym; self.store = store
-  }
+  init(gym: GymModel) { self.gym = gym }
 
+  var archives: CoachArchives { gym.coachArchives }
   var coach: GymCoach? { gym.coach }
   var anonymous: Bool { gym.isAnonymous }
   var seat: String? {
@@ -55,13 +77,13 @@ import WindmillPlatform
   var allowed: Bool { available && owner == seat }
   // The replica this phone writes: a running Coach message of another's is answering on another device (Coach §4.5).
   var replica: String? { gym.seat.replica }
-  var thread: ID<CoachThread>? { saved.conversation.map { ID(RecordID($0)) } }
+  var thread: ID<CoachThread>? { rest.conversation.map { ID(RecordID($0)) } }
   var refusal: CoachTurnRefusal? { coach?.refusal }
   // A refusal the composer stays closed on, at the log's moment.
   var closed: Bool { coach?.closed(at: gym.dates.moment.now.ms) ?? false }
   var canCompose: Bool { allowed && draftReadable && !closed }
   // How far the draft runs past the question bound (Coach §4.1), in bytes; the composer refuses it as it is typed.
-  var tooLongBy: Int { max(0, saved.text.utf8.count - textLimit) }
+  private(set) var tooLongBy = 0
   // The turn in flight is this conversation's, or another's, which the band names.
   var asking: Bool { sending || (thread != nil && coach?.running?.turn.thread == thread) }
   var answeringElsewhere: Bool { coach?.running != nil && !asking }
@@ -92,9 +114,11 @@ import WindmillPlatform
   }
   // The first-run greeting stands until Coach accepts a first message; it steps aside while one is on its way.
   var showsGreeting: Bool {
-    !asking && saved.acceptedFirstMessage != true && messages.isEmpty && !(saved.onboarding ?? []).contains { $0.response?.status == "completed" }
+    !asking && rest.acceptedFirstMessage != true && messages.isEmpty && !onboarding.contains { $0.response?.status == "completed" }
   }
   var hasConversation: Bool { saved.hasContent }
+  // What the archive has yet to hold: words whose write failed, or the first ones a handoff gave the field.
+  var unkept: CoachSaved? { saved.hasContent && saved != kept ? saved : nil }
   // The Coach message whose calls proposed it, as the room scrolls to its card; none when no answer here did.
   func proposalTurn(_ id: String) -> AnyHashable? {
     messages.first { message in message.calls.contains { call in call.outcome == .ok && call.created.contains { $0.id.description == id } } }?.id.description
@@ -132,8 +156,8 @@ import WindmillPlatform
       owner = next; error = nil; sending = false
       turnedTo()
       guard let next else { observe(); return }
-      saved = CoachSaved(); draftReadable = true
-      do { saved = try store.read(next) }
+      hold(CoachSaved()); draftReadable = true
+      do { hold(try archives.read(next)) }
       catch { draftReadable = false; self.error = CoachCopy.unreadableDraft; gym.report("gym_read", error) }
     }
     observe()
@@ -155,14 +179,31 @@ import WindmillPlatform
     } catch { gym.report("gym_read", error) }
   }
 
-  @discardableResult func keep(_ next: CoachSaved, failure: String) -> Bool {
+  // The conversation on screen is `next`, as the archive gave it or took it.
+  private func hold(_ next: CoachSaved) {
+    if next.photo != rest.photo {
+      do { photo = if let owner, let attachment = next.photo { try archives.photo(attachment.id, account: owner) } else { nil } }
+      catch { photo = nil; gym.report("gym_read", error) }
+    }
+    show(next); kept = next
+  }
+
+  private func show(_ next: CoachSaved) {
+    var beside = next
+    beside.text = ""
+    if beside != rest { rest = beside }
+    if next.text != words { words = next.text }
+  }
+
+  // `photo` is the one the draft names since this change.
+  @discardableResult func keep(_ next: CoachSaved, photo: Data? = nil, replacing previous: String? = nil, failure: String) -> Bool {
     guard let owner, allowed else { return false }
-    do { try store.write(next, account: owner); saved = next; return true }
+    do { try archives.write(next, photo: photo, account: owner, replacing: previous); hold(next); return true }
     catch { self.error = failure; gym.report("gym_action", error); return false }
   }
   func reloadDraft() {
     guard let owner, allowed else { return }
-    do { saved = try store.read(owner); draftReadable = true; error = nil; observe() }
+    do { hold(try archives.read(owner)); draftReadable = true; error = nil; observe() }
     catch { self.error = CoachCopy.unreadableDraft; gym.report("gym_read", error) }
   }
 
@@ -171,25 +212,25 @@ import WindmillPlatform
   func edit(_ text: String) {
     guard text != saved.text else { return }
     var next = saved; next.text = text
-    if !keep(next, failure: String(localized: "Your draft couldn’t be saved. Try again.")) { saved.text = text }
+    if !keep(next, failure: String(localized: "Your draft couldn’t be saved. Try again.")) { words = text }
   }
   func addPhoto(_ data: Data) throws {
     let (attachment, bytes) = try CoachPhotoPreparation.prepare(data)
-    var next = saved; next.photo = attachment; next.photoData = bytes
-    if keep(next, failure: String(localized: "Your draft couldn’t be saved. Try again.")) { gym.telemetry.event("gym_setup_step", properties: ["screen": "coach", "action": "photo_selected"]) }
+    var next = saved; next.photo = attachment
+    if keep(next, photo: bytes, failure: String(localized: "Your draft couldn’t be saved. Try again.")) { gym.telemetry.event("gym_setup_step", properties: ["screen": "coach", "action": "photo_selected"]) }
   }
   func removePhoto() {
-    var next = saved; next.photo = nil; next.photoData = nil
+    var next = saved; next.photo = nil
     if keep(next, failure: String(localized: "Your draft couldn’t be saved. Try again.")) { gym.telemetry.event("gym_setup_step", properties: ["screen": "coach", "action": "photo_removed"]) }
   }
   // A draft an earlier version kept takes the field, and what the field held is kept in its place.
   func continueDraft(_ index: Int) {
     guard let drafts = saved.phoneDrafts, drafts.indices.contains(index) else { return }
     let draft = drafts[index]
-    let previous = CoachPhoneDraft(text: saved.text, photo: saved.photo, photoData: saved.photoData, setupChoice: saved.setupChoice)
+    let previous = CoachPhoneDraft(text: saved.text, photo: saved.photo, setupChoice: saved.setupChoice)
 
     var next = saved
-    next.text = draft.text; next.photo = draft.photo; next.photoData = draft.photoData; next.setupChoice = draft.setupChoice
+    next.text = draft.text; next.photo = draft.photo; next.setupChoice = draft.setupChoice
     next.phoneDrafts?.remove(at: index)
     if !previous.text.isEmpty || previous.photo != nil { next.phoneDrafts?.append(previous) }
     keep(next, failure: String(localized: "Your draft couldn’t be opened. Try again."))
@@ -216,8 +257,9 @@ import WindmillPlatform
   func send(from place: Place) {
     guard allowed, draftReadable, !asking, !answeringElsewhere, let coach, tooLongBy == 0, CoachCopy.sendable(saved.text, photo: saved.photo != nil) else { return }
     if closed { return }
+    guard saved.photo == nil || self.photo != nil else { error = CoachPhotoPreparation.unavailable; return }
     let question = saved.text.trimmingCharacters(in: .whitespacesAndNewlines)
-    let photo = saved.photo.flatMap { attachment in saved.photoData.map { (attachment, $0) } }
+    let photo = saved.photo.flatMap { attachment in self.photo.map { (attachment, $0) } }
 
     // A read of the account's answers in flight may still change Coach's: the send holds still until it lands, then goes on as pressed.
     if gym.aiServices.readInFlight {
@@ -237,8 +279,8 @@ import WindmillPlatform
       return
     }
     let picture: CoachPictureRow?
-    do { picture = try saved.photo.flatMap { photo in try saved.photoData.map { try CoachPhotoPreparation.modelCopy(of: $0, attachment: photo) } } }
-    catch { self.error = (error as? AppFailure)?.message ?? String(localized: "That photo is unavailable. Remove it and choose it again."); return }
+    do { picture = try photo.map { try CoachPhotoPreparation.modelCopy(of: $1, attachment: $0) } }
+    catch { self.error = (error as? AppFailure)?.message ?? CoachPhotoPreparation.unavailable; return }
     let owner = owner, before = saved.threadId
     sending = true; error = nil
     asked = Pending(place: messages.count, text: question, photo: photo)
@@ -282,26 +324,22 @@ import WindmillPlatform
   // conversation the turn had opened for them is gone with it.
   func restore(_ turn: OpenTurn.Turn, question: String, photo: (CoachAttachment, Data)?) {
     asked = nil
-    guard let owner, saved.conversation == turn.thread.description else { return }
+    guard saved.conversation == turn.thread.description else { return }
     var next = saved
-    next.text = question; next.photo = photo?.0; next.photoData = photo?.1
+    next.text = question; next.photo = photo?.0
     let stands = (try? gym.runner.read(Gym.scope) { try $0.repository(CoachThread.self).find(turn.thread, in: .drawn) != nil }) ?? false
-    if !stands {
-      next.conversation = nil; next.threadId = UUID().uuidString
-      try? store.remove(saved.threadId, account: owner)
-    }
-    keep(next, failure: String(localized: "Your message couldn’t be saved. Try again."))
+    if !stands { next.conversation = nil; next.threadId = UUID().uuidString }
+    keep(next, photo: photo?.1, replacing: saved.threadId, failure: String(localized: "Your message couldn’t be saved. Try again."))
     observe()
   }
 
   // The turn's thread becomes this conversation's, under the engine's id; the field clears, since the question is a message now.
   func adopt(_ turn: OpenTurn.Turn, from previous: String) {
-    guard saved.threadId == previous, let owner else { return }
+    guard saved.threadId == previous else { return }
     var next = saved
     next.conversation = turn.thread.description; next.threadId = turn.thread.description
-    next.text = ""; next.photo = nil; next.photoData = nil; next.acceptedFirstMessage = true
-    if previous != next.threadId { try? store.remove(previous, account: owner) }
-    keep(next, failure: String(localized: "Your message couldn’t be saved. Try again."))
+    next.text = ""; next.photo = nil; next.acceptedFirstMessage = true
+    keep(next, replacing: previous, failure: String(localized: "Your message couldn’t be saved. Try again."))
     observe()
   }
 
@@ -312,26 +350,29 @@ import WindmillPlatform
 
   // MARK: - Conversations
 
-  @discardableResult func preserveCurrent() -> Bool {
-    guard allowed, draftReadable else { return false }
-    guard saved.hasContent else { return true }
-    return keep(saved, failure: String(localized: "Your conversation couldn’t be kept. Try again."))
-  }
-
   // A fresh canvas: the conversation on screen stays in the archive, and the next one starts with the owner's marks alone.
+  // One the archive already holds is only left, and what it keeps is neither read nor written for that.
   @discardableResult func fresh(door: String = "new_chat", seed: String = "") -> Bool {
-    guard preserveCurrent(), let owner else {
+    guard allowed, draftReadable, let owner else {
       gym.telemetry.event("gym_action", properties: ["screen": "coach", "action": "new_chat", "door": door, "outcome": "failed"])
       return false
     }
-    var next = saved.carried; next.text = seed
-    do { try store.deselect(account: owner) } catch {
-      self.error = String(localized: "Your new conversation couldn’t be opened. Try again.")
+    let unkept = unkept
+    do {
+      try archives.change(owner) { archive in
+        if let unkept { archive.keep(unkept) }
+        archive.select(nil)
+      }
+    } catch {
+      self.error = unkept == nil ? String(localized: "Your new conversation couldn’t be opened. Try again.")
+        : String(localized: "Your conversation couldn’t be kept. Try again.")
       gym.report("gym_action", error)
       gym.telemetry.event("gym_action", properties: ["screen": "coach", "action": "new_chat", "door": door, "outcome": "failed"])
       return false
     }
-    saved = next
+
+    hold(saved.carried)
+    words = seed
     turnedTo()
     if !closed { error = nil }
     observe()
@@ -347,14 +388,15 @@ import WindmillPlatform
 
   // History's door: the archived conversation of that id, or the engine thread with nothing of this phone's beside it.
   @discardableResult func open(_ id: String) -> Bool {
-    guard preserveCurrent(), let owner else { return false }
+    guard allowed, draftReadable, let owner else { return false }
+    let unkept = unkept
     do {
-      let archive = try store.archive(owner)
-      var next = archive.entries.contains(where: { $0.id == id }) ? archive.conversation(id) : saved.carried
-      next.threadId = id
-      if try holds(id) { next.conversation = id }
-      try store.open(next, account: owner)
-      saved = next; error = nil
+      let heldByEngine = try holds(id)
+      let opened = try archives.change(owner) { archive in
+        if let unkept { archive.keep(unkept) }
+        return archive.open(id, heldByEngine: heldByEngine)
+      }
+      hold(opened); error = nil
       turnedTo()
       observe()
       gym.telemetry.event("gym_action", properties: ["screen": "history", "action": "open_conversation", "outcome": "ok"])
@@ -393,12 +435,12 @@ import WindmillPlatform
     }
     do {
       if saved.threadId == id {
-        var next = saved.carried; next.text = saved.text; next.photo = saved.photo; next.photoData = saved.photoData
-        try store.remove(id, account: owner, replacement: next)
-        saved = next
+        var next = saved.carried; next.text = saved.text; next.photo = saved.photo
+        try archives.write(next, account: owner, replacing: id)
+        hold(next)
         turnedTo()
         observe()
-      } else { try store.remove(id, account: owner) }
+      } else { try archives.change(owner) { $0.remove(id) } }
     } catch {
       self.error = String(localized: "Your deleted conversation couldn’t be cleared. Try again.")
       gym.report("gym_action", error)

@@ -2,8 +2,9 @@ use std::net;
 use std::thread;
 use std::time::Duration;
 
-use sync_core::limits::{PUSH_MAX_BYTES, REQUEST_TIMEOUT};
+use sync_core::limits::{ByteCount, PUSH_MAX_BYTES, REQUEST_TIMEOUT};
 use sync_http::connections::ConnectionLimits;
+use sync_server::live::hub::LiveLimits;
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
 use tokio::task::JoinSet;
@@ -61,6 +62,38 @@ async fn an_answer_past_the_clients_bound_is_served_to_a_client_that_holds_nothi
     }
 
     assert_eq!(lengths, [(200, 71_303_168), (200, 71_303_169)]);
+}
+
+// Doors of 72 MiB, the smallest deployed: the longest answer takes 68 of them.
+#[tokio::test]
+async fn a_second_phone_beside_the_longest_answer_is_told_to_ask_again_and_then_has_its_own_whole()
+{
+    let held = ByteCount::new(72 * 1024 * 1024);
+    let limits = ConnectionLimits::new();
+    let server = Server::start_holding(1, limits, LiveLimits::new(), held).await;
+    let mut john = server.connect().await;
+    john.send(&pull("John-Doe", "71303157")).await;
+    john.stream.readable().await.unwrap();
+
+    let mut one_page = server.connect().await;
+    one_page.send(&pull("Jane-Doe", "1000000")).await;
+    let one_page = one_page.read_length().await;
+    let whole_log = pull("Jane-Doe", "6000000");
+    let told = server.ask(&whole_log).await;
+
+    let longest = john.read_length().await;
+    let mut again = server.connect().await;
+    again.send(&whole_log).await;
+    let again = again.read_length().await;
+
+    assert_eq!(
+        told,
+        r#"503 {"epoch":"Epoch one","error":"unavailable","retryAfterMs":1000,"serverTime":1000}"#
+    );
+    assert_eq!(
+        [one_page, longest, again],
+        [(200, 1_000_011), (200, 71_303_168), (200, 6_000_011)]
+    );
 }
 
 #[tokio::test]
@@ -184,6 +217,7 @@ async fn an_answer_no_one_takes_is_held_until_its_deadline_and_then_given_back()
     assert_eq!(
         server.log.lines(),
         [
+            "WARN a client has no room for one more request operation=pull refusal=its client would hold 72048595 bytes of the 71303168 it may",
             "INFO a sync request ended operation=pull outcome=client-held status=503 addressed=true received=1 sent=81",
             "INFO a sync request ended operation=pull outcome=ok status=200 addressed=true received=1 sent=16",
             &untaken,
@@ -216,6 +250,7 @@ async fn a_client_with_no_room_has_nothing_begun_and_no_body_kept() {
     assert_eq!(
         server.log.lines(),
         [
+            "WARN a client has no room for one more request operation=push refusal=its client would hold 72048595 bytes of the 71303168 it may",
             "INFO a sync request ended operation=push outcome=client-held status=503 addressed=true received=4 sent=81",
             "INFO a sync request ended operation=pull outcome=client-held status=503 addressed=true received=7 sent=81",
             "INFO a sync request ended operation=push outcome=client-held status=503 addressed=true received=400000 sent=81",
@@ -251,11 +286,21 @@ async fn bodies_that_wait_fill_the_doors_and_each_one_past_them_is_taken_in_and_
 
     let mut lines = server.log.lines();
     lines.dedup();
+    let told = lines.remove(0);
     let greeted = server.ask(&hello("")).await;
 
     let unavailable =
         r#"503 {"epoch":"Epoch one","error":"unavailable","retryAfterMs":1000,"serverTime":1000}"#;
     assert_eq!(refused, [unavailable]);
+    let (told, bound) = told.split_once("would hold").unwrap();
+    let (_asked, bound) = bound.split_once(" of the ").unwrap();
+    assert_eq!(
+        (told, bound),
+        (
+            "ERROR the service has no room for one more request operation=push refusal=the doors ",
+            "100000000 they may"
+        )
+    );
     assert_eq!(
         lines,
         [

@@ -1277,6 +1277,7 @@ mod tests {
     use crate::tools::update_tree::UpdateTree;
     use domain::addresses::AppOrigin;
     use service_mcp::arguments::Arguments;
+    use service_mcp::wire::WireText;
 
     // Each path where a value breaks the schema subset the output schemas use.
     fn violations(schema: &Value, value: &Value, path: &str) -> Vec<String> {
@@ -1445,6 +1446,19 @@ mod tests {
         let owner = Caller::new(AccountId::new("john-doe"), &[Grant::Read]);
 
         TreeRead::new(account(), &owner, home, TreeSeq::new(7)).unwrap().with_own_marks(marks())
+    }
+
+    #[test]
+    fn the_list_fits_what_the_agents_gateway_counts_for_it() {
+        let entries: Vec<Value> = Tool::all().into_iter().map(Tool::declaration).collect();
+
+        let bytes = WireText::length(&entries);
+
+        assert!(
+            bytes <= 64 * 1024,
+            "roadmap's list of tools is {bytes} bytes, and the agents' gateway counts 64 KiB for it: raise its \
+             EXCHANGE_HELD and the sum in services/agents-gateway/ARCHITECTURE.md, and cut nothing from the list"
+        );
     }
 
     #[test]

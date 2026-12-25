@@ -230,7 +230,7 @@ struct WorkoutReceipt: View {
     }.listSectionSpacing(RoomSpace.panel).contentMargins(.top, RoomSpace.minimumTarget, for: .scrollContent)
       .disabled(gym.accountTransition)
       .modifier(GymPage())
-      .reachBand(onSurface: true) { band }
+      .reachBand(edge: .page(GymPalette.canvas)) { band }
       .presentationDetents([.large]).presentationDragIndicator(.hidden)
       .onAppear { gym.telemetry.event("gym_screen_viewed", properties: ["screen": "receipt"]) }
       .onChange(of: gym.historyKnown, initial: true) { receipt.readReview(gym) }

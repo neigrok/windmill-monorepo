@@ -67,6 +67,8 @@ std::string redirectCode(const std::string& location) {
 }
 
 std::string responseCode(const drogon::HttpResponsePtr& response, const WriteRoutePolicy& policy) {
+  // Asked for the JSON of an answer that has none, Drogon logs an ERROR.
+  if (response->contentType() != drogon::CT_APPLICATION_JSON) return {};
   std::shared_ptr<Json::Value> body;
   try { body = response->getJsonObject(); }
   catch (const std::exception&) { return {}; }

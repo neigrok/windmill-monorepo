@@ -117,6 +117,28 @@ impl<H: PgHandle> WorkoutTable<H> for PgWorkouts {
         found.iter().map(|id| Self::stored_id(id)).collect()
     }
 
+    async fn find_finished(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        workouts: &[WorkoutId],
+    ) -> Result<Vec<WorkoutId>, StoreFault> {
+        let workouts: Vec<&str> = workouts.iter().map(|id| id.as_str()).collect();
+
+        let found: Vec<String> = sqlx::query_scalar(
+            "select id from gym.sessions
+             where account = $1 and id = any($2::text[]) and finished_at is not null
+             order by started_at desc, id desc",
+        )
+        .bind(account.as_str())
+        .bind(workouts)
+        .fetch_all(handle.connection())
+        .await
+        .map_err(store_fault)?;
+
+        found.iter().map(|id| Self::stored_id(id)).collect()
+    }
+
     async fn find_all(
         &self,
         handle: &mut H,

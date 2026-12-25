@@ -69,8 +69,11 @@ a:hover {
 
    What this kills, everywhere and unconditionally: looping motion (every animation runs exactly
    once, so no breath, shimmer or pulse is left running under a reader who asked for stillness) and
-   transitions (0.001ms rather than 0s so `transitionend` still fires and JS waiting on it never
-   hangs).
+   transitions (0s, so a change lands at once and no `transitionend` follows: nothing may wait for
+   one). It has to be 0s. `transition-property` starts as `all`, so any longer time, however short,
+   gives a transition to every property of every element, authored or not: what comes back from
+   `visibility: hidden` can then refuse the focus for a frame, and WebKit now and then leaves an
+   element on the value it started from.
 
    What this deliberately does NOT kill: the duration of a finite animation. The old rule clamped
    `animation-duration` to 0.001ms on `*` with `!important`, which no author could out-rank — a
@@ -91,7 +94,7 @@ a:hover {
   *::before,
   *::after {
     animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
+    transition-duration: 0s !important;
   }
 }
 

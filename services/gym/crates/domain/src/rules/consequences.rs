@@ -190,7 +190,7 @@ impl<'a> Consequences<'a> {
                 let changes = log_set(set, maker, workout, self.rows.movements())?;
 
                 // The engine's serial writes the number; a movement that has none left is refused here.
-                self.numbers.numbered(set)?;
+                self.numbers.land(set)?;
                 Ok(changes)
             }
             Write::Changed { stored, joined } => {

@@ -753,3 +753,19 @@ extension Catalog {
       ]),
   ]
 }
+
+// The catalog's abilities by name. What the app says of each is a switch over them, so a new ability needs its words.
+public enum RoadmapAbilityName: String, CaseIterable, Sendable {
+  case getTree = "get_tree"
+  case getNodes = "get_nodes"
+  case findNodes = "find_nodes"
+  case getProgress = "get_progress"
+  case getDiagnostics = "get_diagnostics"
+  case listTrees = "list_trees"
+  case setProgress = "set_progress"
+  case updateNode = "update_node"
+  case createNode = "create_node"
+  case connect = "connect"
+  case proposeRoadmapChange = "propose_roadmap_change"
+  case draftStep = "draft_step"
+}

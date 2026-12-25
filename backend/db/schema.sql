@@ -162,8 +162,8 @@ create table if not exists mcp_keys (
 create index if not exists mcp_keys_user on mcp_keys (user_id);
 create unique index if not exists mcp_keys_id on mcp_keys (id);
 
--- What the key's bearer may reach: space-delimited `<product>:<level>`. '' is account-wide.
-alter table mcp_keys add column if not exists scope text not null default '';
+-- What the key's bearer may reach: space-delimited `<product>:<level>`, never empty (below, scopes_written_out).
+alter table mcp_keys add column if not exists scope text not null;
 -- When the key was revoked while a product service is configured, as sessions.revoked_ms: gone to every reader, deleted once
 -- every service acknowledged the revocation.
 alter table mcp_keys add column if not exists revoked_ms bigint;
@@ -192,8 +192,8 @@ create table if not exists oauth_grants (
   primary key (user_id, client_id)
 );
 
--- The scope the human approved; '' is account-wide.
-alter table oauth_grants add column if not exists scope text not null default '';
+-- The scope the human approved, spelled as a key's.
+alter table oauth_grants add column if not exists scope text not null;
 -- The grant's own id, which credential resolution names an OAuth token by (roadmap-service.md §8.5): kept across every
 -- rotation of the grant's tokens, so one revocation names them all. A grant revoked and approved again is a new row.
 alter table oauth_grants add column if not exists id uuid not null default gen_random_uuid();
@@ -220,7 +220,7 @@ create table if not exists oauth_codes (
   redirect_uri   text not null,         -- must match the one the token request presents
   code_challenge text not null,         -- PKCE S256 challenge
   resource       text not null,         -- audience the eventual token is bound to
-  scope          text not null default '',
+  scope          text not null,
   expires_ms     bigint not null,
   created_at     timestamptz not null default now()
 );
@@ -235,7 +235,7 @@ create table if not exists oauth_tokens (
   client_id          text not null,
   user_id            uuid not null references users(id) on delete cascade,
   resource           text not null,     -- audience: the MCP server this token is valid for
-  scope              text not null default '',
+  scope              text not null,
   expires_ms         bigint not null,   -- access-token expiry
   refresh_expires_ms bigint,            -- refresh-token expiry
   created_at         timestamptz not null default now()
@@ -248,6 +248,45 @@ create index if not exists oauth_tokens_refresh on oauth_tokens (refresh_hash);
 -- expired to 0 until the retention sweep collects it, so replaying a spent refresh token is
 -- detectable and revokes the grant.
 alter table oauth_tokens add column if not exists rotated_ms bigint;
+
+-- Once: each row that stands with an empty scope names roadmap and gym, which it was given for, and from then on no table
+-- takes an empty one, whoever writes it (agents-gateway.md D-9). One of blanks alone names nothing, so it is empty too.
+-- The locks keep a row from landing between the two.
+do $$
+declare
+  roadmap_and_gym constant text := 'roadmap:read roadmap:write roadmap:delete gym:read gym:write gym:delete';
+  keys   integer;
+  grants integer;
+  codes  integer;
+  tokens integer;
+begin
+  if not exists (select 1 from schema_steps where step = 'scopes_written_out') then
+    lock table mcp_keys, oauth_grants, oauth_codes, oauth_tokens;
+
+    update mcp_keys set scope = roadmap_and_gym where scope !~ '[^ \t\n\v\f\r]';
+    get diagnostics keys = row_count;
+    update oauth_grants set scope = roadmap_and_gym where scope !~ '[^ \t\n\v\f\r]';
+    get diagnostics grants = row_count;
+    update oauth_codes set scope = roadmap_and_gym where scope !~ '[^ \t\n\v\f\r]';
+    get diagnostics codes = row_count;
+    update oauth_tokens set scope = roadmap_and_gym where scope !~ '[^ \t\n\v\f\r]';
+    get diagnostics tokens = row_count;
+
+    alter table mcp_keys alter column scope drop default,
+      add constraint mcp_keys_scope_named check (scope ~ '[^ \t\n\v\f\r]');
+    alter table oauth_grants alter column scope drop default,
+      add constraint oauth_grants_scope_named check (scope ~ '[^ \t\n\v\f\r]');
+    alter table oauth_codes alter column scope drop default,
+      add constraint oauth_codes_scope_named check (scope ~ '[^ \t\n\v\f\r]');
+    alter table oauth_tokens alter column scope drop default,
+      add constraint oauth_tokens_scope_named check (scope ~ '[^ \t\n\v\f\r]');
+
+    insert into schema_steps (step, ran_at_ms)
+      values ('scopes_written_out', (extract(epoch from clock_timestamp()) * 1000)::bigint);
+    raise notice 'scopes: roadmap and gym written into % keys, % grants, % codes and % tokens whose scope was empty',
+      keys, grants, codes, tokens;
+  end if;
+end $$;
 
 -- The order every owed name carries, drawn each time a name is owed and shared by every service it is owed to, so each
 -- keeps the latest name of an account whichever PUT lands last.

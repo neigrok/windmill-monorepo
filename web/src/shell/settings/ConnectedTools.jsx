@@ -1,22 +1,24 @@
 // The tools the account has let in through sign-in (OAuth grants), each by the name it registered with and marked as
 // Connect marks it (a plug for any tool Windmill does not know by that name): what each reaches and when it last used it,
-// Revoke behind one confirm, and the way to connect another on /app/connect. Each product is connected by itself, so a tool
-// connected to both stands twice, each row and its confirm naming the product. Revoking a tool never signs a device out.
+// Revoke behind one confirm, and the way to connect another on /app/connect. Revoking a tool never signs a device out.
 
 import React, { useEffect, useState } from 'react';
 import { Plug } from 'lucide-react';
 import { Button } from '../../design-system';
 import { track } from '../../telemetry/beacon.js';
 import { listGrants, revokeGrant } from '../auth/OAuthClient.js';
-import { summarizeScope } from '../auth/scopes.js';
+import { rowsOpened } from '../auth/scopes.js';
 import { knownClientOf } from '../connect/knownClients.js';
-import { joinLabels, productName } from '../products.js';
 import { ConfirmDialog } from './ConfirmDialog.jsx';
 import { AddRow, Group, GroupLabel, RetryButton, Row } from './Section.jsx';
 import { relativeTime } from './format.js';
 import { writeFailure } from './writeFailure.js';
 import { t } from '../i18n/settings/index.js';
+import { FORMAT_LOCALE } from '../../platform/i18n/index.js';
 
+const REACHED = { roadmap: t('shell.scopes.roadmap'), gym: t('shell.scopes.gym') };
+const LEVELS = { read: t('shell.scopes.read'), write: t('shell.scopes.write'), delete: t('shell.scopes.delete') };
+const LEVEL_LIST = new Intl.ListFormat(FORMAT_LOCALE, { type: 'unit', style: 'short' });
 
 export function ConnectedTools() {
   const [grants, setGrants] = useState(null); // null while loading
@@ -56,7 +58,7 @@ export function ConnectedTools() {
     } catch (error) {
       const outcome = writeFailure('account-tool-disconnect', error?.status);
       track('connected_tool_disconnect', { outcome });
-      setFailure(outcome === 'lapsed' ? t('shell.settings.lapsed') : t('shell.connectedTools.revokeFailed', { name: connectionName(grant, grants) }));
+      setFailure(outcome === 'lapsed' ? t('shell.settings.lapsed') : t('shell.connectedTools.revokeFailed', { name: grant.name }));
     } finally {
       setBusy(false);
     }
@@ -75,25 +77,18 @@ export function ConnectedTools() {
         </div>
       )}
       {grants?.length === 0 && <div className="wm-settings-block"><span className="wm-settings-line">{t('shell.connectedTools.empty')}</span></div>}
-      {grants?.map((grant) => {
-        const name = connectionName(grant, grants);
-        const scope = summarizeScope(grant.scope, grant.products);
-        return (
-          <Row key={grant.clientId} mark={knownClientOf(grant)?.mark ?? Plug} label={name}
-            description={grant.lastUsedMs
-              ? t('shell.connectedTools.meta', { scope, used: relativeTime(grant.lastUsedMs) })
-              : t('shell.connectedTools.metaUnused', { scope })}
-            control={<Button variant="ghost" size="sm" ariaLabel={t('shell.connectedTools.revokeNamed', { name })}
-              onClick={() => ask(grant)}>{t('shell.common.revoke')}</Button>} />
-        );
-      })}
+      {grants?.map((grant) => (
+        <Row key={grant.clientId} mark={knownClientOf(grant)?.mark ?? Plug} label={grant.name} description={standing(grant)}
+          control={<Button variant="ghost" size="sm" ariaLabel={t('shell.connectedTools.revokeNamed', { name: grant.name })}
+            onClick={() => ask(grant)}>{t('shell.common.revoke')}</Button>} />
+      ))}
       <AddRow href="/app/connect" label={t('shell.connectedTools.connect')} />
     </Group>
 
     {asking && (
-      <ConfirmDialog title={t('shell.connectedTools.confirmTitle', { name: connectionName(asking, grants) })} act={t('shell.common.revoke')}
+      <ConfirmDialog title={t('shell.connectedTools.confirmTitle', { name: asking.name })} act={t('shell.common.revoke')}
         busyAct={t('shell.common.revoking')} busy={busy} failure={failure} onConfirm={() => revoke(asking)} onCancel={cancel}>
-        <p>{t('shell.connectedTools.confirmBody', { name: connectionName(asking, grants) })}</p>
+        <p>{t('shell.connectedTools.confirmBody', { name: asking.name })}</p>
       </ConfirmDialog>
     )}
   </>;
@@ -101,11 +96,14 @@ export function ConnectedTools() {
 
 export default ConnectedTools;
 
-// What a connection is called: the name its tool registered with and, where a tool of the same name is connected to another
-// product, the product this one is connected to.
-function connectionName(grant, grants) {
-  const reached = grant.products.join();
-  const told = grants.some((other) => other.name === grant.name && other.products.join() !== reached);
-  if (!told || !reached) return grant.name;
-  return t('shell.connectedTools.nameWithProduct', { name: grant.name, product: joinLabels(grant.products.map(productName)) });
+// What a connection opens and when it was last used. One the server lists with no products, made at an address since closed,
+// opens nothing whatever its scope holds, and the line says that and what to do instead.
+function standing({ scope, products, lastUsedMs }) {
+  if (products.length === 0) return t('shell.connectedTools.noAccess');
+
+  const opened = rowsOpened(scope)
+    .map(({ product, levels }) => t('shell.scopes.summary', { product: REACHED[product], levels: LEVEL_LIST.format(levels.map((level) => LEVELS[level])) }))
+    .join(' · ');
+  if (!lastUsedMs) return t('shell.connectedTools.metaUnused', { scope: opened });
+  return t('shell.connectedTools.meta', { scope: opened, used: relativeTime(lastUsedMs) });
 }

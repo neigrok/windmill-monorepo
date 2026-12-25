@@ -57,7 +57,7 @@ use tracing::subscriber::{self, DefaultGuard};
 
 use crate::recorded::{Log, RecordedLines};
 
-// Actions doing what each request tells them by its token, body or header; `wait` and Held Doe hold until let go.
+// Actions doing what each request tells them by its token, body or header; `wait`, Held Doe and Late Doe hold until let go.
 struct ToldActions {
     began: UnboundedSender<String>,
     let_go: Arc<Semaphore>,
@@ -163,6 +163,10 @@ impl Actions for ToldActions {
         received: &Received<'_>,
         address: ClientAddress,
     ) -> Result<Upgrade, ActionFault> {
+        if received.headers().iter().any(|(_, value)| *value == b"Bearer Late-Doe") {
+            self.wait(received).await;
+        }
+
         let open_live = OpenLive::new(&self.store, &ToldSessions, &self.hub);
         open_live.run(received, address, self.server_now()).await
     }
@@ -227,6 +231,15 @@ impl Server {
     }
 
     async fn start_live(workers: usize, limits: ConnectionLimits, live: LiveLimits) -> Self {
+        Self::start_holding(workers, limits, live, ByteCount::new(100_000_000)).await
+    }
+
+    async fn start_holding(
+        workers: usize,
+        limits: ConnectionLimits,
+        live: LiveLimits,
+        held: ByteCount,
+    ) -> Self {
         let log = Arc::new(Log::default());
         let recorded = subscriber::set_default(RecordedLines::new(Arc::clone(&log)));
         let (told, began) = mpsc::unbounded_channel();
@@ -244,7 +257,7 @@ impl Server {
         let doors = Doors::new(
             actions,
             Arc::clone(&engine),
-            ByteCount::new(100_000_000),
+            held,
             AddressSource::Edge(HeaderName::from_static("cf-connecting-ip")),
             Origins::new(&[HeaderValue::from_static("https://windmill.works")]),
             Epoch::new("Epoch one").unwrap(),
@@ -324,6 +337,27 @@ impl Server {
         };
         let _in_time = timeout(Duration::from_secs(10), settles).await;
         self.running()
+    }
+
+    // How many more connections are taken in before one is closed at once, each of them gone again after it.
+    async fn free_places(&self) -> usize {
+        let at_start = self.running();
+        let request = hello("").replace("Connection: close\r\n", "");
+
+        let mut open = Vec::new();
+        loop {
+            let mut client = self.connect().await;
+            client.send(&request).await;
+            if client.stream.read_u8().await.is_err() {
+                break;
+            }
+            open.push(client);
+        }
+        let free = open.len();
+
+        drop(open);
+        self.settled(at_start).await;
+        free
     }
 
     async fn connect(&self) -> Client {

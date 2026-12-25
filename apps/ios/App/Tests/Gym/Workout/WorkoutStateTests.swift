@@ -1566,9 +1566,9 @@ struct StorePastBound: Action {
   struct UnpredictedFinish: Action {
     let id: ID<Session>
     var scope: ScopeRef { Gym.scope }
-    func load(_ read: Reader) throws -> TrainingState { try TrainingState(read) }
-    func decide(_ loaded: TrainingState, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
-      guard let session = loaded.session(id) else { return .refuse(.gone(id.ref, .predicted)) }
+    func load(_ read: Reader) throws -> FoundWorkout { try FoundWorkout(read, id: id) }
+    func decide(_ loaded: FoundWorkout, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+      guard let session = loaded.standing else { return .refuse(.gone(id.ref, .predicted)) }
       return .write(try Plan(running: FinishSessionCommand(id: id, finishedAt: SessionRules.finishAt(session, sets: loaded.sets, now: loaded.moment.now))))
     }
   }

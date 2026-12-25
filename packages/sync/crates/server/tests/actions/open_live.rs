@@ -5,6 +5,7 @@ use std::net::Ipv4Addr;
 use sync_core::clock::EpochMs;
 use sync_core::id::AccountId;
 use sync_core::json::Json;
+use sync_core::limits::ByteCount;
 use sync_memory::clock::MemoryClock;
 use sync_probe::binding::ProbeBinding;
 use sync_server::actions::open_live::{OpenLive, Upgrade};
@@ -172,13 +173,80 @@ fn an_upgrade_is_refused_to_an_ended_session_and_past_the_sockets_its_client_or_
             "open",
             "find_account_state",
             "close",
-            "INFO an upgrade is refused refusal=its client holds 1 live sockets, as many as one may",
+            "WARN a client has no place for one more live socket refusal=its client holds 1 live sockets, as many as one may sockets=1",
             "open",
             "find_epoch",
             "close",
-            "WARN an upgrade is refused refusal=the process holds 2 live sockets, as many as it may",
+            "ERROR live sockets have no place for one more refusal=the process holds 2 live sockets, as many as it may sockets=2",
             "open",
             "find_epoch",
+            "close",
+        ]
+    );
+}
+
+// John follows three scopes, and a stranger one more than there is room for: John loses his socket, not the stranger his.
+#[test]
+fn past_what_all_sockets_may_follow_the_client_that_follows_the_most_loses_its_socket() {
+    let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let log = Arc::new(Log::default());
+    let state = r#"{"epoch": "Epoch one", "clock": {"ms": 0, "counter": 0},
+        "accounts": {"John Doe": {"name": "John Doe"}},
+        "scopes": {
+          "tree:b_00000001": {"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {},
+            "digest": "00000000000000000000000000000000000000000000000000000000000000aa",
+            "governedBy": "acct:John Doe/probe#board#b_00000001"}},
+        "rows": {"tree:b_00000001": [{"t": "meta", "id": "meta", "f": {"visibility": ["public", "1000:0:srv"]},
+            "seq": 1, "rc": 1000, "ru": 1000}]}}"#;
+    let store = recorded_store(state, &registry, &log).unwrap();
+    let credentials = johns_phone().unwrap();
+    let now = EpochMs::new(1_000_000).unwrap();
+    let hub = LiveHub::new(Arc::new(MemoryClock::new(now)));
+    let hub =
+        Arc::new(hub.with_limits(LiveLimits::new().with_followed_bytes(ByteCount::new(1_500))));
+
+    let phone = [("Authorization", b"Bearer john-phone".as_slice())];
+    let johns = ["self/probe", "tree/b_00000001", "self/overlay/b_00000001"];
+    let mut ends = Vec::new();
+    let mut open = Vec::new();
+    for (headers, scopes) in [
+        (&phone[..], &johns[..]),
+        (&[][..], &["tree/b_00000001"][..]),
+    ] {
+        let received = Received::new(Some("6"), headers, &[]);
+        let nearby = ClientAddress::new(Ipv4Addr::new(192, 0, 2, 10).into());
+        let open_live = OpenLive::new(&store, &credentials, &hub);
+        let opened = log.record_run(open_live.run(&received, nearby, now));
+        let Ok(Upgrade::Open(mut inbox, subscriber, outbox)) = opened else {
+            panic!("John is signed in, and anyone is served anonymous");
+        };
+
+        inbox.receive(format!(r#"{{"op":"sub","scopes":{scopes:?}}}"#).as_bytes());
+        let subscriber = log.record_run(subscriber.carry_out_next(&store));
+        ends.push(hub.metrics().subscriptions());
+        open.push((inbox, subscriber, outbox));
+    }
+
+    let closed: Vec<Option<CloseReason>> =
+        open.iter_mut().map(|(_, _, outbox)| outbox.take().err()).collect();
+    let too_much = CloseReason::TooMuchFollowed {
+        held: 1_890,
+        max: 1_500,
+    };
+    assert_eq!(ends, [3, 1]);
+    assert_eq!(closed, [Some(too_much), None]);
+    assert_eq!(
+        log.events(),
+        [
+            "open",
+            "find_account_state",
+            "close",
+            "open",
+            "find_scopes",
+            "close",
+            "ERROR live sockets hold more than they may together reason=what all sockets follow took 1890 bytes, more than 1500, and its client's the most sockets=2",
+            "open",
+            "find_scopes",
             "close",
         ]
     );

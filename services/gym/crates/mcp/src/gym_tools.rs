@@ -48,7 +48,7 @@ impl<R, W> GymTools<R, W> {
         routines, review the user's goals, constraints and app history. Reuse known answers; get missing essentials \
         from the user before proposing or changing the plan. Make systematic changes tied to those goals and check \
         consistency across exercises, schedule, volume, progression and constraints. Existing-routine changes are \
-        proposals: tell the user they await Apply. Log supplied workout facts without coaching intake.\n\nRetry lost \
+        proposals: tell the user they await Apply. Log supplied workout facts without coaching intake. Retry lost \
         replies with the same ID and body. Loads are kg; times are epoch milliseconds. Each `read` tally covers its \
         reply; do not sum tallies across replies.";
 

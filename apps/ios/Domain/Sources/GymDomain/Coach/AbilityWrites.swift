@@ -142,7 +142,7 @@ public struct ProposeRoutineCall: Decider {
 public struct ProposeWorkoutCall: Decider {
   public struct Loaded {
     let stored: WorkoutProposal?
-    let workout: OpenWorkout
+    let workout: FoundWorkout
   }
 
   public let proposing: ProposeWorkout
@@ -158,7 +158,7 @@ public struct ProposeWorkoutCall: Decider {
   }
 
   public func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<AbilityAnswer, GymRefusal> {
-    let session = loaded.workout.session
+    let session = loaded.workout.stored
     let receipt = { (proposal: WorkoutProposal) in
       CoachDocuments.workoutProposal(proposal, base: session?.plan?.entries ?? [], planRevision: session?.planRevision)
     }

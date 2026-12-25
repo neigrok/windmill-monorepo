@@ -635,9 +635,9 @@ mod tests {
     use domain::errors::{Capacity, CopyId};
     use domain::ids::{AccountId as DomainAccount, RequestId, StepId};
     use serde_json::{Value, json};
+    use service_process::telemetry::CapturedLines;
     use service_shell::failure::Sender;
     use service_shell::internal::doors::InternalDoor;
-    use service_shell::telemetry::CapturedLines;
     use sync_server::errors::{AdapterReport, EngineRefusal, FaultCause, TransientCause};
 
     use super::*;

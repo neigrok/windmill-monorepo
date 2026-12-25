@@ -24,7 +24,7 @@ use sync_core::row::Row;
 use sync_core::seq::{FenceOrder, IntentNumber, NameOrder, Seq, Serial};
 use sync_core::stamp::ServerStamp;
 
-use crate::access::{Readable, Reader, Writable};
+use crate::access::{Readable, Reader, Readership, Writable};
 use crate::erasure::ClosedAccount;
 use crate::errors::{AdmitError, EpochError, FaultCause, OpenError, PositionError, StoreFault};
 use crate::ports::clock::ClockFloor;
@@ -667,13 +667,11 @@ impl ScopeState {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScopeHead {
     key: ScopeKey,
-    owner: AccountId,
+    readership: Readership,
     governor: Option<RowAddress>,
-    state: ScopeState,
     seq: Seq,
     counters: BTreeMap<TypeId, u64>,
     digest: Digest,
-    open: bool,
     clock_ms: u64,
 }
 
@@ -712,13 +710,11 @@ impl ScopeHead {
     fn created(key: ScopeKey, owner: AccountId, governor: Option<RowAddress>) -> Self {
         Self {
             key,
-            owner,
+            readership: Readership::new(owner),
             governor,
-            state: ScopeState::Alive,
             seq: Seq::ZERO,
             counters: BTreeMap::new(),
             digest: Digest::ZERO,
-            open: false,
             clock_ms: 0,
         }
     }
@@ -737,7 +733,10 @@ impl ScopeHead {
     }
 
     pub fn with_open(self, open: bool) -> Self {
-        Self { open, ..self }
+        Self {
+            readership: self.readership.with_open(open),
+            ..self
+        }
     }
 
     // A server stamp written here: the scope keeps the greatest ms, which the clock floor reads.
@@ -750,7 +749,10 @@ impl ScopeHead {
 
     // The state a store keeps, beside what it keeps of the scope's rows.
     pub fn with_state(self, state: ScopeState) -> Self {
-        Self { state, ..self }
+        Self {
+            readership: self.readership.with_state(state),
+            ..self
+        }
     }
 
     pub fn killed(self, at: EpochMs) -> Self {
@@ -759,13 +761,12 @@ impl ScopeHead {
 
     // A dead scope's head without rows, kept so its key is never created again; none for any other state.
     pub fn purged(self) -> Option<PurgedScope> {
-        match self.state {
+        match self.state() {
             ScopeState::Dead { at } => Some(PurgedScope {
                 head: Self {
-                    state: ScopeState::Purged { at },
                     counters: BTreeMap::new(),
                     digest: Digest::ZERO,
-                    ..self
+                    ..self.with_state(ScopeState::Purged { at })
                 },
                 end: PurgeEnd::Stays,
             }),
@@ -789,8 +790,13 @@ impl ScopeHead {
         &self.key
     }
 
+    // Who reads it, of a tree's head.
+    pub fn readership(&self) -> &Readership {
+        &self.readership
+    }
+
     pub fn owner(&self) -> &AccountId {
-        &self.owner
+        self.readership.owner()
     }
 
     // The record that governs a tree; an overlay is governed by the tree its key names.
@@ -799,7 +805,7 @@ impl ScopeHead {
     }
 
     pub fn state(&self) -> ScopeState {
-        self.state
+        self.readership.state()
     }
 
     pub fn is_tree(&self) -> bool {
@@ -810,10 +816,7 @@ impl ScopeHead {
     }
 
     pub fn is_alive(&self) -> bool {
-        match self.state {
-            ScopeState::Alive => true,
-            ScopeState::Dead { .. } | ScopeState::Purged { .. } => false,
-        }
+        self.readership.is_alive()
     }
 
     pub fn seq(&self) -> Seq {
@@ -822,7 +825,7 @@ impl ScopeHead {
 
     // Whether a later read finds the scope where this one did: a write bumps its seq, a death changes its state.
     pub fn stands_in(&self, later: &ScopeHead) -> bool {
-        self.seq == later.seq && self.state == later.state
+        self.seq == later.seq && self.state() == later.state()
     }
 
     // A capped type's alive records; a type the scope never held reads 0.
@@ -839,7 +842,7 @@ impl ScopeHead {
     }
 
     pub fn open(&self) -> bool {
-        self.open
+        self.readership.open()
     }
 
     pub fn clock_ms(&self) -> u64 {

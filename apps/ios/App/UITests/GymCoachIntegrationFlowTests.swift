@@ -6,8 +6,9 @@ import XCTest
 // service: a question answered, a routine its call writes on the phone, a change proposed to it and applied, a question
 // asked during a workout of that routine, the workout shared through the Share door, a picture, Stop, a round whose
 // stream the origin cuts and the phone reads again, an app ended in its last round that reads the answer back when it
-// opens again, and a month's allowance used up that gives the question back. The tests run in order of their names, the
-// allowance last, on one account, each in a conversation of its own.
+// opens again, an app ended as a question is typed that opens with it and its photo in the field, and a month's allowance
+// used up that gives the question back. The tests run in order of their names, the allowance last, on one account, each in a
+// conversation of its own.
 @MainActor final class GymCoachIntegrationFlowTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
 
@@ -134,6 +135,23 @@ import XCTest
     XCTAssertTrue(said("sleep well tonight.", again).waitForExistence(timeout: 90), "the turn read its last round back from the AI service")
     answered(again)
     XCTAssertFalse(again.staticTexts["coach-ending"].exists, "the answer is whole")
+  }
+
+  func testAnAppEndedAsAQuestionIsTypedKeepsItAndItsPhoto() throws {
+    let app = try launch(["-coach-draft-photo"])
+    XCTAssertTrue(app.buttons["Enlarge photo"].waitForExistence(timeout: 20))
+    let field = app.descendants(matching: .any)["coach-question"]
+    XCTAssertTrue(field.waitForHittable(timeout: 10)); field.tap(); field.typeText("What is this machine?")
+    XCTAssertTrue(field.waitForValue("What is this machine?"))
+    app.terminate()
+
+    let again = try launch(again: true)
+    let history = again.buttons["coach-history"]
+    XCTAssertTrue(history.waitForHittable(timeout: 10)); history.tap()
+    let row = again.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "What is this machine?")).first
+    XCTAssertTrue(row.waitForExistence(timeout: 10), "the draft waits in History"); row.tap()
+    XCTAssertTrue(again.descendants(matching: .any)["coach-question"].waitForValue("What is this machine?"), "every letter was kept as it was typed")
+    XCTAssertTrue(again.buttons["Enlarge photo"].waitForExistence(timeout: 10), "the photo beside it is still there to see")
   }
 
   func testTheAllowanceUsedUpGivesTheQuestionBack() throws {

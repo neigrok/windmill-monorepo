@@ -1,15 +1,23 @@
 # Automatic HTTPS via Let's Encrypt. Caddy proxies WebSockets transparently. No stream_timeout is
 # set, so an idle sync live socket stays open past LIVE_PING_MS + LIVE_PONG_MS (35 s, engine.md
-# §6.8); keep any timeout added here above that.
+# §6.8); keep any timeout added here above that. read_body below is no such timeout: it counts the
+# arrival of a request's body alone, never a socket, a stream or the wait for an answer.
 #
 # Single origin: the app and its own backend share $DOMAIN_APP —
-# the SPA is served statically, store and AI doors and each product's own paths go to their services'
-# public ports, and the rest of /v1, /oauth and the OAuth well-knowns are path-routed to
+# the SPA is served statically, store and AI doors, the agents' /mcp and each product's own paths go to
+# their services' public ports, and the rest of /v1, /oauth and the OAuth well-knowns are path-routed to
 # windmill_server. $DOMAIN_API is kept as a transitional alias while the deployed frontend build is
 # flipped to same-origin; retire it once nothing points at it.
 # test/deploy/caddyfile_routes_test.py drives this file against stand-ins for each upstream.
 {
 	email {$ACME_EMAIL}
+	# A body still arriving after this long is ended, however steadily it trickles. No honest upload meets it: the largest
+	# body a door takes is 8 MiB (windmill_server, a call to the AI service), which at 1 Mbit/s is 8 * 1.048576 * 8 = 67.1 s.
+	servers {
+		timeouts {
+			read_body 70s
+		}
+	}
 	# Runtime errors can contain requests too; remove the whole request before encoding every log.
 	log default {
 		format filter {
@@ -139,23 +147,44 @@
 	}
 }
 
-# Each product's own paths belong to its service, on both hosts: a product has its matcher and its handle here, and
-# nowhere else (docs/foundation/roadmap-service.md §8.1). Import it before the `handle` that sends windmill_server the
-# rest.
+# The agents' one address, and each product's own paths, which belong to its service, on both hosts: each has its matcher
+# and its handle here, and nowhere else (docs/foundation/roadmap-service.md §8.1). Import it before the `handle` that sends
+# windmill_server the rest.
 #
-# Cookie and Authorization pass untouched: the service reads the session cookie, and MCP's bearer, as windmill_server
-# does. Only its public listener is named; the internal one binds no network Caddy is on.
+# Agents reach every product through the gateway alone (docs/foundation/agents-gateway.md). While its container is replaced
+# Caddy goes on trying to connect to it, so an agent waits and is not refused; a request it has taken is never sent twice.
+# The same holds for the account server where an agent finds it, registers and each hour renews its access token: refused
+# there, it would ask its person to sign in, and its refresh token is good for one renewal.
+#
+# Cookie and Authorization pass untouched: a service reads the session cookie as windmill_server does, and the gateway
+# passes on MCP's bearer. Only a service's public listener is named; the internal one, which answers the gateway's /mcp,
+# binds no network Caddy is on.
 #
 # request_buffers holds a body until all of it is here, so a slow one costs Caddy memory and the service no
-# connection. It covers every body a route takes, 2 MiB at most; a longer one streams on past it to its refusal.
+# connection. It covers every body a route takes, 2 MiB at most; a longer one streams on past it to its refusal. On /mcp it
+# bears weight: the gateway has 1,024 connections and gives a body 10 s, so without it a few hundred slow ones would keep
+# every other agent out.
 (product_doors) {
-	@roadmap path /roadmap/v1/* /roadmap/mcp /.well-known/oauth-protected-resource/roadmap/mcp /v1/trees/* /v1/gallery /t/* /gallery /og/*
+	@agents path /mcp /.well-known/oauth-protected-resource/mcp
+	handle @agents {
+		reverse_proxy agents-gateway:8092 {
+			request_buffers 2100KiB
+			lb_try_duration 10s
+		}
+	}
+	@agents_sign_in path /oauth/token /oauth/register /.well-known/oauth-authorization-server /.well-known/oauth-authorization-server/* /.well-known/openid-configuration /.well-known/openid-configuration/*
+	handle @agents_sign_in {
+		reverse_proxy server:8080 {
+			lb_try_duration 10s
+		}
+	}
+	@roadmap path /roadmap/v1/* /v1/trees/* /v1/gallery /t/* /gallery /og/*
 	handle @roadmap {
 		reverse_proxy roadmap:8086 {
 			request_buffers 2100KiB
 		}
 	}
-	@gym path /gym/v1/* /gym/mcp /.well-known/oauth-protected-resource/gym/mcp
+	@gym path /gym/v1/*
 	handle @gym {
 		reverse_proxy gym:8088 {
 			request_buffers 2100KiB
@@ -186,9 +215,9 @@
 	import ai_doors
 	import product_doors
 
-	# The app's own backend: REST, the OAuth authorization-server endpoints and its discovery documents.
-	# Hash-routed SPA otherwise (try_files is a net).
-	@backend path /v1/* /oauth/* /.well-known/oauth-authorization-server /.well-known/oauth-authorization-server/* /.well-known/openid-configuration /.well-known/openid-configuration/*
+	# The app's own backend: REST, and the OAuth endpoint a person's browser opens. Hash-routed SPA otherwise (try_files is a
+	# net).
+	@backend path /v1/* /oauth/*
 	handle @backend {
 		reverse_proxy server:8080
 	}

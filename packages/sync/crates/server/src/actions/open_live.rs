@@ -5,7 +5,7 @@ use sync_core::codes::ErrorCode;
 
 use crate::client::{Client, ClientAddress};
 use crate::envelope::{Answer, Received, SentCredentials};
-use crate::errors::{ActionFault, LiveRefusal};
+use crate::errors::ActionFault;
 use crate::live::hub::LiveHub;
 use crate::live::inbox::Inbox;
 use crate::live::outbox::Outbox;
@@ -50,20 +50,10 @@ impl<'a, S: Store, C: Credentials> OpenLive<'a, S, C> {
 
         let served = principal.account().cloned();
         let client = Client::new(&principal, address);
-        let registered = match self.hub.register(principal, client) {
-            Ok(registered) => registered,
-            Err(refusal) => {
-                match refusal {
-                    LiveRefusal::Client { .. } => tracing::info!(%refusal, "an upgrade is refused"),
-                    LiveRefusal::Process { .. } | LiveRefusal::Anonymous { .. } => {
-                        tracing::warn!(%refusal, "an upgrade is refused");
-                    }
-                }
-                let epoch = self.store.read().await?.find_epoch().await?;
-                let answer =
-                    Answer::error(ErrorCode::Unavailable, served.as_ref(), &epoch, server_now);
-                return Ok(Upgrade::Refused(answer));
-            }
+        let Ok(registered) = self.hub.register(principal, client) else {
+            let epoch = self.store.read().await?.find_epoch().await?;
+            let answer = Answer::error(ErrorCode::Unavailable, served.as_ref(), &epoch, server_now);
+            return Ok(Upgrade::Refused(answer));
         };
 
         let sent = SentCredentials::new(received.headers());

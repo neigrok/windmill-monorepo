@@ -1,14 +1,14 @@
 use std::path::{Path, PathBuf};
 
+use service_process::environment::Variables;
 use service_shell::errors::ConfigError;
-use service_shell::settings::{McpConfig, Settings, Variables};
+use service_shell::settings::Settings;
 
 use crate::product::ROADMAP;
 
-// The environment read once as the service starts: what every service reads, its MCP's, and the web it serves pages from.
+// The environment read once as the service starts: what every service reads, and the web it serves pages from.
 pub struct Config {
     settings: Settings,
-    mcp: McpConfig,
     web_root: PathBuf,
 }
 
@@ -16,17 +16,12 @@ impl Config {
     pub fn new(variables: &Variables) -> Result<Self, ConfigError> {
         Ok(Self {
             settings: Settings::new(ROADMAP, variables)?,
-            mcp: McpConfig::new(variables)?,
             web_root: PathBuf::from(variables.required("WINDMILL_WEB_ROOT")?),
         })
     }
 
     pub fn settings(&self) -> &Settings {
         &self.settings
-    }
-
-    pub fn mcp(&self) -> &McpConfig {
-        &self.mcp
     }
 
     // The deployed web, mounted read-only, whose shells the pages serve.
@@ -41,8 +36,7 @@ mod tests {
     use std::ffi::{OsStr, OsString};
     use std::os::unix::ffi::OsStringExt;
 
-    use axum::http::HeaderValue;
-    use service_shell::settings::{ListenAddress, McpOrigins};
+    use service_process::environment::ListenAddress;
     use sync_core::limits::ByteCount;
 
     use super::*;
@@ -59,12 +53,10 @@ mod tests {
             ("ROADMAP_ENGINE_CONNECTIONS", "16"),
             ("ROADMAP_DOORS_HELD_MIB", "128"),
             ("WINDMILL_APP_URL", "https://windmill.works/"),
-            ("WINDMILL_API_URL", "https://api.windmill.works/"),
             (
                 "WINDMILL_ALLOWED_ORIGINS",
                 " https://beta.windmill.works/, ,http://localhost:5173",
             ),
-            ("WINDMILL_MCP_ALLOWED_ORIGINS", "https://claude.ai, "),
             ("ROADMAP_PLATFORM_URL", "http://server:8081"),
             ("ROADMAP_PLATFORM_SECRET", "Big secret"),
             ("ROADMAP_INTERNAL_SECRET", "Big internal secret"),
@@ -110,14 +102,7 @@ mod tests {
                 "http://localhost:5173"
             ]
         );
-        assert_eq!(
-            (settings.origins().app().as_str(), config.mcp().api_url()),
-            ("https://windmill.works", "https://api.windmill.works")
-        );
-        assert_eq!(
-            config.mcp().origins(),
-            &McpOrigins::Listed(vec![HeaderValue::from_static("https://claude.ai")])
-        );
+        assert_eq!(settings.origins().app().as_str(), "https://windmill.works");
         assert_eq!(settings.platform().url().as_str(), "http://server:8081/");
         assert_eq!(settings.platform().secret().expose(), "Big secret");
         assert_eq!(settings.internal_secret().expose(), "Big internal secret");
@@ -130,7 +115,6 @@ mod tests {
         let complete = [
             ("ROADMAP_DATABASE_URL", "postgresql://db/windmill_roadmap"),
             ("WINDMILL_APP_URL", "https://windmill.works"),
-            ("WINDMILL_API_URL", "https://api.windmill.works"),
             ("ROADMAP_PLATFORM_URL", "http://server:8081"),
             ("ROADMAP_PLATFORM_SECRET", "Big secret"),
             ("ROADMAP_INTERNAL_SECRET", "Big internal secret"),

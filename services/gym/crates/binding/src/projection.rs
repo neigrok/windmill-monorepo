@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use domain::ids::{SetId, WorkoutId};
-use domain::workout::LoggedSet;
+use domain::workout::{LoggedSet, NotedSet};
 use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{AccountId, ScopeKey, ScopePlace};
 use sync_core::row::Row;
@@ -10,7 +10,7 @@ use sync_server::ports::product::{Change, Committed, Projection, ResolvedPart};
 
 use crate::declarations::{Declarations, GymType};
 use crate::errors::CodecError;
-use crate::log_tables::{SetRow, SetTable, WorkoutRow, WorkoutTable};
+use crate::log_tables::{SetTable, WorkoutRow, WorkoutTable};
 use crate::receipts::{Receipt, ReceiptTable};
 use crate::records::{GymRecord, StoredRecord};
 use crate::share_tables::LogShareTable;
@@ -21,7 +21,7 @@ pub struct LogWrites {
     account: AccountId,
     workouts: Vec<WorkoutRow>,
     ended_workouts: Vec<WorkoutId>,
-    sets: Vec<SetRow>,
+    sets: Vec<LoggedSet>,
     ended_sets: Vec<SetId>,
     receipts: Vec<Receipt>,
 }
@@ -50,7 +50,7 @@ impl LogWrites {
         }
     }
 
-    pub fn add_set(&mut self, stored: Option<SetRow>, joined: Option<SetRow>) {
+    pub fn add_set(&mut self, stored: Option<LoggedSet>, joined: Option<LoggedSet>) {
         match (stored, joined) {
             (stored, Some(joined)) => {
                 if stored.as_ref() != Some(&joined) {
@@ -62,8 +62,8 @@ impl LogWrites {
         }
     }
 
-    pub fn add_receipt(&mut self, set: &LoggedSet) {
-        self.receipts.push(Receipt::set(set));
+    pub fn add_receipt(&mut self, noted: &NotedSet) {
+        self.receipts.push(Receipt::set(noted));
     }
 }
 
@@ -103,14 +103,14 @@ impl<W, S, C, G> GymProjection<W, S, C, G> {
                     writes.add_workout(stored, joined);
                 }
                 GymType::Set => {
-                    let stored = self.standing::<SetRow>(change, change.before())?;
-                    let joined = self.standing::<SetRow>(change, Some(change.after()))?;
+                    let stored = self.standing::<LoggedSet>(change, change.before())?;
+                    let joined = self.standing::<LoggedSet>(change, Some(change.after()))?;
                     writes.add_set(stored, joined);
 
                     if change.before().is_none() {
-                        let logged = self.standing::<LoggedSet>(change, Some(change.after()))?;
-                        if let Some(set) = logged {
-                            writes.add_receipt(&set);
+                        let logged = self.standing::<NotedSet>(change, Some(change.after()))?;
+                        if let Some(noted) = logged {
+                            writes.add_receipt(&noted);
                         }
                     }
                 }

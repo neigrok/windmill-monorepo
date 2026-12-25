@@ -374,10 +374,13 @@ struct ProposalsTests {
     case "ChangeBlocks":
       let routine = try input["routine"].map { try Routine(form: $0) }
       let each = try Set((input["each"]?.asArray() ?? []).map { ID<Exercise>(RecordID(try $0.asString())) })
-      let diff = ProposalDiff(try Proposal(form: input.member("proposal")), routine: routine, units: GymUnits(reading: try input["units"]?.asString()), each: each)
+      let units = GymUnits(reading: try input["units"]?.asString())
+      let diff = ProposalDiff(try Proposal(form: input.member("proposal")), routine: routine, each: each)
       result = ["unchanged": JSON(diff.unchanged), "blocks": .array(diff.blocks.map { block in
         ["kind": .string(block.kind.rawValue), "exerciseId": .of(block.exerciseId?.record.string), "fields": .array(block.fields.map { field in
-          ["label": .string(field.label), "before": .of(field.before), "after": .of(field.after), "state": .string(field.state.rawValue)]
+          let line = field.english(in: units)
+          let state = switch line.sides { case .changed: "changed"; case .same: "same"; case .new: "new"; case .gone: "gone" }
+          return ["label": .string(line.label), "before": .of(line.sides.before), "after": .of(line.sides.after), "state": .string(state)]
         })]
       })]
     case "Metadata":

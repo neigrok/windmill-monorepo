@@ -17,6 +17,7 @@ use sync_core::json::Json;
 use sync_core::number::Number;
 use sync_http::head::Peer;
 use sync_http::live::sockets::LiveSockets;
+use sync_http::places::ConnectionPlaces;
 use sync_memory::clock::MemoryClock;
 use sync_memory::credentials::MemoryCredentials;
 use sync_server::ports::principal::{Session, SessionId};
@@ -138,6 +139,7 @@ async fn open_valved_phone(
     let router = Served::doors(actions, "Epoch one", &engine);
     let router = router.layer(Extension(Peer::new([192, 0, 2, 10].into())));
     let router = router.layer(Extension(Arc::clone(sockets)));
+    let router = router.layer(Extension(ConnectionPlaces::new(1).take().unwrap()));
     let connection = hyper::server::conn::http1::Builder::new();
     let connection =
         connection.serve_connection(TokioIo::new(stream), TowerToHyperService::new(router));
@@ -252,6 +254,29 @@ async fn after_a_revocation_no_byte_of_a_text_begins_and_an_idle_socket_is_sent_
         })
         .collect();
     assert_eq!(heard, ["change 1", "change 2", "close 1008"]);
+}
+
+// The hub is held by each subscriber, which holds what its socket follows, and by nothing else that ends here.
+#[tokio::test]
+async fn a_closed_socket_follows_nothing_more_though_its_client_has_yet_to_answer_its_close() {
+    let state = br#"{"epoch": "Epoch one", "clock": {"ms": 0, "counter": 0},
+        "accounts": {"A": {"name": "John Doe"}}}"#;
+    let server = seeded(&Json::parse(state).unwrap()).await;
+
+    let lines: &[(&str, &[u8])] = &[("Authorization", b"Bearer John-Phone")];
+    let actions = LineActions::new(&server, EpochMs::ZERO, john_doe(), Cuts::new());
+    let mut phone = Served::http1(actions, "Epoch one").await.open_live(lines).await;
+    let following = r#"{"op":"sub","scopes":["self/probe","tree/b_ffffffff"]}"#;
+    phone.send(Message::text(following)).await.unwrap();
+    phone.next().await.unwrap().unwrap();
+    let held_open = Arc::strong_count(server.hub());
+
+    server.hub().revoke(&SessionId::new("s_phone"));
+    let closed = timeout(Duration::from_secs(1), phone.next()).await.unwrap().unwrap().unwrap();
+    let held_closed = Arc::strong_count(server.hub());
+
+    assert!(closed.is_close());
+    assert_eq!(held_open - held_closed, 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -68,7 +68,7 @@ On the `workout-inflight` boards, `-log-set-on-signal` logs a Pull-up set each t
 `-scenario <name> -report <absolute JSON path>` exercises anonymous writing, Keep, email sign-in,
 backup, session revocation, same-account reauthentication, sign-out Keep, and a second sign-in. A local
 server run supplies `-code-file <absolute path>` with development codes in its isolated database.
-Gym end-to-end tests use `-scenario gym-e2e` (signed in) or `gym-e2e-anonymous`; for Gym, `-code-file` names a JSON native session (`account`, `token`, `email`), as the local stack keeps one. Against the stack, `GymIntegrationFlowTests` reads the accounts, the loads, the proposal and the removal `tools/gym-e2e/drive_stack.py` prepared for it from the files `WM_GYM_E2E_IDENTITIES`, `WM_GYM_LOAD_CASES`, `WM_GYM_E2E_PROPOSAL` and `WM_GYM_E2E_REMOVAL` name, and what the server holds through gym's tools at `/gym/mcp`, and `TEST_RUNNER_WM_GYM_E2E_SENTRY` names the Sentry DSN those runs report to. These simulator-only fixtures use the real engine and native UI. `JournalIntegrationFlowTests` writes, waits offline and backs up against `tools/local-stack/local_stack.py`, reading `WM_STACK_ORIGIN` and `WM_STACK_SESSION`; without them it skips. `JournalTalkIntegrationFlowTests` runs five takes through the real pass door and AI service against `tools/talk-e2e/talk_stack.py` (a take that ends, one the allowance cuts, one whose cut connection goes on in a new session, one whose connection dies silently and one recovered after the app is ended), reading `WM_TALK_E2E_SERVER`, `WM_TALK_E2E_SESSION`, `WM_TALK_E2E_CONTROL` and `WM_TALK_E2E_SENTRY`, which its launches pass as `-sentry-dsn`; without them it skips. Its launches add `-talk-microphone played`, which in Debug simulator builds gives the driver `TalkDriver.make` composes the fixture's played microphone (`PlayedMicrophone`), saying a second of speech and pausing two, in place of the system's.
+Gym end-to-end tests use `-scenario gym-e2e` (signed in) or `gym-e2e-anonymous`; for Gym, `-code-file` names a JSON native session (`account`, `token`, `email`), as the local stack keeps one. Against the stack, `GymIntegrationFlowTests` reads the accounts, the loads, the proposal and the removal `tools/gym-e2e/drive_stack.py` prepared for it from the files `WM_GYM_E2E_IDENTITIES`, `WM_GYM_LOAD_CASES`, `WM_GYM_E2E_PROPOSAL` and `WM_GYM_E2E_REMOVAL` name, and what the server holds through gym's tools at `/mcp`, and `TEST_RUNNER_WM_GYM_E2E_SENTRY` names the Sentry DSN those runs report to. These simulator-only fixtures use the real engine and native UI. `JournalIntegrationFlowTests` writes, waits offline and backs up against `tools/local-stack/local_stack.py`, reading `WM_STACK_ORIGIN` and `WM_STACK_SESSION`; without them it skips. `JournalTalkIntegrationFlowTests` runs five takes through the real pass door and AI service against `tools/talk-e2e/talk_stack.py` (a take that ends, one the allowance cuts, one whose cut connection goes on in a new session, one whose connection dies silently and one recovered after the app is ended), reading `WM_TALK_E2E_SERVER`, `WM_TALK_E2E_SESSION`, `WM_TALK_E2E_CONTROL` and `WM_TALK_E2E_SENTRY`, which its launches pass as `-sentry-dsn`; without them it skips. Its launches add `-talk-microphone played`, which in Debug simulator builds gives the driver `TalkDriver.make` composes the fixture's played microphone (`PlayedMicrophone`), saying a second of speech and pausing two, in place of the system's.
 Without `WM_GYM_E2E_SERVER`, conflicting-workout adoption uses `-scenario gym-e2e-conflict`.
 A separate client seeds the model server through real Gym actions; atomic snapshots
 preserve server rows and email sessions across explicit app relaunches. A simulator-only accessibility
@@ -183,8 +183,9 @@ its receipt after showing the outcome, while the current model keeps the success
 
 The Gym UI contract is `Sources/Gym/GymModel.swift` plus `GymRoom.swift`. `GymRoom(gym:app:)` owns a
 native TabView (Routines · The log · Coach), independent NavigationStacks and full-screen
-`WorkoutScreen` while logging, finishing or showing its receipt. A hidden workout comes back from the tab bar's accessory
-on iOS 26 and from the Hidden row at the head of The log on iOS 18, both through `GymModel.openHiddenWorkout(from:)`. Each UI track owns its folder and root view:
+`WorkoutScreen` while logging, finishing or showing its receipt. A gym that holds anything opens on Routines; an empty one
+chooses its first tab before it draws one, so it opens on Coach's setup with no Routines on the way. A hidden workout
+comes back from the tab bar's accessory on iOS 26 and from the Hidden row at the head of The log on iOS 18, both through `GymModel.openHiddenWorkout(from:)`. Each UI track owns its folder and root view:
 `Routines/RoutinesTab.swift`, `Log/LogTab.swift`, `Coach/CoachTab.swift`, and
 `Workout/WorkoutScreen.swift`; `Recovery/` holds the signed-out workouts the account has not taken — the log's
 **On this phone** row and the list it opens, Inspect and Fix workout — with their model. Each root takes `gym: GymModel`; the room
@@ -625,6 +626,8 @@ accessibility sizes its symbol leads the step's name alone and the lines under t
 `Components/RoadmapChrome.swift` is the foot the room's other screens stand on (`roadmapFoot`: the band over the screen's
 own control), the band's words, the popover a control says a refusal in, a menu's item that takes something away
 (`DestructiveItem`), and a sheet's close (`SheetClose`): the system's close button on iOS 26, and before it *Done*, or *Close* on Coach's sheets.
+A menu's row that opens something is a plain button, and the screen under the menu opens it (`CoachComposer`,
+`RoadmapReaderShare`): a `PhotosPicker` or a `ShareLink` in a menu goes with the menu as it closes, and nothing opens.
 
 `Graph/` is the Graph, the room's one custom part (boards F.2 to F.4 and 04.1 to 04.4; [Roadmap on
 iOS](../../../docs/foundation/roadmap-ios.md)
@@ -738,7 +741,8 @@ before what public means, and private *The link keeps opening until the change r
 no roadmap is open, the sheet claims nothing of Windmill. *Share Link* and *Copy Link* tell whether the link opens now.
 Otherwise the footer is the one sentence true now, naming subtrees where a step owns one. While the roadmap is public,
 with a connection or without, *Share Link* hands its share address (`/t/<id>` on the site,
-`RoadmapCover.Sources.address(of:)`) to the system's share sheet and *Copy Link* puts it on the pasteboard. Export
+`RoadmapCover.Sources.address(of:)`) to the system's share sheet and *Copy Link* puts it on the pasteboard. A reader's
+*Share* (`RoadmapReaderShare.swift`) opens that same sheet over the cover. Export
 (`RoadmapExport.swift`, 09.3), in Roadmap Details, writes the open roadmap by
 the domain's `PlanFile(_:in:)`, the plan grammar's file of the phone's copy as the room shows it, and hands it to the
 system's `.fileExporter` as `RoadmapMarkdown`, named as the roadmap and typed `net.daringfireball.markdown`, the
@@ -869,7 +873,10 @@ refusal/error/readFailed, and the one unsent rule: signed out nothing is unsent;
 or a refused push holds it back. Use `run(_:)` for GymDomain actions, `save(_:)` for drafts,
 `dismissNotice(_:)`, and `refresh()`. `refresh()` reads the room as one `GymRead` (`Sources/Gym/GymRead.swift`), which lists
 each type once as the phone holds it and once as the room draws it; only a proposal not yet decided loads more, what the
-domain judges it by. What a view shows of a proposal comes from the model and not from the store. Between `start()` and `stop()` the room is read when a record or a refusal of the log
+domain judges it by. What a view shows of a proposal comes from the model and not from the store. An answer can be drawn
+a moment before the room has read the change it names (`proposal(named:in:)`): its card stays blank while the phone holds
+the proposal and the room has yet to read it, and says it is gone only once the phone holds none, by the one rule both
+list proposals by (`heldProposals`). Between `start()` and `stop()` the room is read when a record or a refusal of the log
 changes, when the account or its pause does, and, while a finish, a decision, a removal's receipt or a saved workout waits
 on the log (`awaitsLog`), when the log settles any entry. The connection, the pushes and another room's writes read
 nothing. The clock turns each minute, as the app returns and as the room comes to the front (`turnClock()`): it moves the
@@ -952,7 +959,13 @@ Coach runs, a running Coach message no write has reached for thirty minutes by t
 connection measures it, is ended interrupted (`InterruptStaleTurn`).
 Draft text and photos, the drafts a signed-out start left, the signed-out onboarding answers earlier
 versions kept and the acceptance marks live in an account- or replica-scoped Coach archive, out of
-backups. Deliberately entering the Coach tab opens a fresh canvas; History lists every conversation
+backups. One object holds the archives of every seat (`GymModel.coachArchives`, `CoachArchives`): each is read once and
+held, and the room, History, sign-in's move and account deletion all go through it. On the phone an archive is a file of
+words, a file that names the conversation on screen, and a file for each photo a draft names, so a letter writes the words
+alone and going from one conversation to another writes neither. The words are written as they are typed, before the
+field's next letter. A draft whose photo has no file, as one an earlier version kept among the words, draws it as
+unavailable, and Send asks to remove it.
+Deliberately entering the Coach tab opens a fresh canvas; History lists every conversation
 and draft. A fresh draft shows Answer in progress and View chat while a turn runs on another
 conversation. The archive applies adoption or deletion to all conversations for the captured owner.
 Coach keeps the full tab bar while scrolling; the composer has no backing panel. Programmatic end
@@ -1113,8 +1126,8 @@ the routine changed, and `TEST_RUNNER_WM_ANONYMOUS_COACH_SHOTS` for PNG captures
 the engine against an AI service the test scripts in the shapes of `packages/api-contract/ai/wire/fixtures.json`.
 `GymCoachIntegrationFlowTests` runs gym Coach against `tools/coach-e2e/gym_stack.py`, the AI service and a provider the
 stack plays: a question answered, calls that write on the phone, a proposal applied, a share, a picture, Stop, a cut
-round read again, an app ended in its last round and a month's allowance used up, its reports going to the stack's
-Sentry. Without the stack's variables it skips, as it does in CI's UI lanes (`check_ui_results.py`'s expected skips).
+round read again, an app ended in its last round, an app ended as a question is typed and a month's allowance used up,
+its reports going to the stack's Sentry. Without the stack's variables it skips, as it does in CI's UI lanes (`check_ui_results.py`'s expected skips).
 
 Debug simulator Coach launches add `-coach-fixture`: a signed-in account with a routine, a workout and notes, and an AI
 service played inside the app (`Coach/PlayedCoachService.swift`) whose first round of a turn asks the calls the phone's
@@ -1598,12 +1611,15 @@ the App Shortcut phrases alone stay in code and in English, since Siri's phrases
 `AppShortcuts.xcstrings`, which the app does not have. What the server sends stays as it comes. The gym draws its
 numbers and words — loads, schemes, units, *max*, *last*, *open*, *Free workout*, how long ago — through `GymReadout`
 (`Sources/Gym/Components/GymFormat.swift`), which reads in English exactly as GymDomain's `Readout`, the shared vectors'
-English, and in every other language as that language writes them; the other display strings the domains produce stay
-as they come. Each bundle has two catalogs: `Resources/Localizable.xcstrings` and `Resources/InfoPlist.xcstrings`
-for the app, `WorkoutActivityWidget/Localizable.xcstrings` and `WorkoutActivityWidget/InfoPlist.xcstrings` for the
-extension. `WorkoutActivityShared/` and `Sources/Theme/` compile into both bundles, so their strings stand in both
-catalogs. A key is its English text. An `InfoPlist.xcstrings` entry is kept by hand under the Info.plist key it
-localizes: the name under the icon, `CFBundleDisplayName`, and any `…UsageDescription` the app adds.
+English, and in every other language as that language writes them. A line of a proposal comes from the domain as values, and
+`ChangeField` words it; the English the shared vectors read of it is `package`, which the app cannot see. What Coach did
+with an ability is `GymAbilityName.words`, a switch over the names the catalog generates, so a new ability does not build
+until it has words; the catalog's phrase is the model's. The other display strings the domains produce stay as they come.
+Each bundle has two catalogs: `Resources/Localizable.xcstrings` and `Resources/InfoPlist.xcstrings` for the app,
+`WorkoutActivityWidget/Localizable.xcstrings` and `WorkoutActivityWidget/InfoPlist.xcstrings` for the extension.
+`WorkoutActivityShared/` and `Sources/Theme/` compile into both bundles, so their strings stand in both catalogs. A key
+is its English text. An `InfoPlist.xcstrings` entry is kept by hand under the Info.plist key it localizes: the name under
+the icon, `CFBundleDisplayName`, and any `…UsageDescription` the app adds.
 
 **The formatting locale.** `Locale.app` (`Sources/Theme/AppLocale.swift`) is the locale every number, date, time, list,
 duration and plural is written in: the app's language, with the phone's region, clock, first weekday, units and calendar
@@ -1919,7 +1935,8 @@ build in TestFlight, built from that build's commit. That app fills its store th
 the server: a line in the journal, a chat with a photo and an unsent question in Gym's Coach, a question with a photo of
 about 4 MB in Roadmap's, an open workout, and another account's page kept at its sign-out. The commit to be uploaded is
 installed over it, and all of that must stand before the phone has a connection and past an end, and reach the server once.
-Both cases together take about half an hour.
+A journal line is looked for on the page of the day it was written, so a drive may run past midnight. Both cases together
+take about half an hour.
 
 Check recent release runs for an existing upload and verify the intended commit is on remote `main`
 before dispatching. The workflow is manual and does not run on push:

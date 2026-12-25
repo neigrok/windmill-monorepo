@@ -155,9 +155,9 @@ struct PullerTests {
 
     let relaunched = try rig.relaunch()
     let told = Mutex(0)
-    relaunched.core.publisher.tap(changes: { change in
+    relaunched.core.changes.tap { change in
       if change.pulledWhole { told.withLock { $0 += 1 } }
-    })
+    }
     #expect(!relaunched.pulledSinceStart(Rig.scope))
 
     for _ in 0..<2 {

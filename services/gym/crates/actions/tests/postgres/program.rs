@@ -19,7 +19,7 @@ use domain::plan::{PlanEntry, SetTarget, Targets};
 use domain::proposal::{Door, ProposalSource};
 use domain::time::{Day, EpochMillis};
 use domain::values::{HeldLoad, Reps, TargetReps};
-use domain::workout::{LoggedSet, Span};
+use domain::workout::{LoggedSet, NotedSet, Span};
 
 use crate::support::{Gym, with_postgres};
 
@@ -87,7 +87,7 @@ async fn an_agent_adds_a_day_and_proposes_what_it_may_not_change() {
             set.workout().clone(),
             Span::new(set.completed_at(), ended_at),
             Some(push_day.clone()),
-            vec![set.clone()],
+            vec![NotedSet::new(set.clone(), String::new())],
         ))
         .await;
 

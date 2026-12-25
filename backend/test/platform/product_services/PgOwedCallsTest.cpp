@@ -91,10 +91,10 @@ TEST(pg_owed_calls_every_credential_end_marks_it_owes_its_revoke_and_deletes_it_
   for (const std::string digest : {"pg-owed-calls-out", "pg-owed-calls-one", "pg-owed-calls-other",
                                    "pg-owed-calls-kept"})
     repo.insertSession(digest, ada.id, now + 3'600'000, "", now);
-  const std::optional<std::string> key = keys->insert("pg-owed-calls-key", ada.id, "Big key", now, "pg-owed-calls-kept");
+  const std::optional<std::string> key = keys->insert("pg-owed-calls-key", ada.id, "Big key", "gym:read", now, "pg-owed-calls-kept");
   REQUIRE(key.has_value());
   REQUIRE(oauth->insertToken("pg-owed-calls-access", "pg-owed-calls-refresh",
-                             StoredToken{"pg-owed-calls-client", ada.id, "https://mcp.example.com/mcp", "", now + 60'000, 0},
+                             StoredToken{"pg-owed-calls-client", ada.id, "https://mcp.example.com/mcp", "gym:read", now + 60'000, 0},
                              now + 3'600'000, now));
   const std::map<std::string, std::string> names{
       {ada.id.str(), "ada"},
@@ -103,7 +103,7 @@ TEST(pg_owed_calls_every_credential_end_marks_it_owes_its_revoke_and_deletes_it_
       {sessionId(repo, "pg-owed-calls-other"), "other"},
       {sessionId(repo, "pg-owed-calls-kept"), "kept"},
       {*key, "key"},
-      {*oauth->findAccessToken("pg-owed-calls-access")->grantId, "grant"}};
+      {oauth->findAccessToken("pg-owed-calls-access")->grant.id, "grant"}};
 
   repo.deleteSession("pg-owed-calls-out");
   repo.revokeSession(ada.id, sessionId(repo, "pg-owed-calls-one"));
@@ -1261,18 +1261,18 @@ TEST(pg_owed_calls_a_refresh_racing_a_grant_revocation_leaves_no_pair_that_serve
   const UnixMs now = wallMs();
   const User ada = repo.createUser(Email{"pg-owed-calls-ada@example.com"}, "Ada");
   const User bo = repo.createUser(Email{"pg-owed-calls-bo@example.com"}, "Bo");
-  const StoredToken grant{"pg-owed-calls-client", ada.id, "https://mcp.example.com/mcp", "", now + 60'000, 0};
+  const StoredToken grant{"pg-owed-calls-client", ada.id, "https://mcp.example.com/mcp", "gym:read", now + 60'000, 0};
   REQUIRE(oauth->insertToken("pg-owed-calls-access-1", "pg-owed-calls-refresh-1", grant, now + 3'600'000, now));
-  const std::string grantId = *oauth->findAccessToken("pg-owed-calls-access-1")->grantId;
+  const std::string grantId = oauth->findAccessToken("pg-owed-calls-access-1")->grant.id;
 
   // Another transaction holds the primary key the refreshed pair takes, so the refresh stops at its INSERT holding the
   // grant's lock. The holder's row is Bo's, so it shares no lock of Ada's.
   pqxx::connection holder{std::getenv("DATABASE_URL")};
   pqxx::work held{holder};
-  held.exec("INSERT INTO oauth_tokens (token_hash, refresh_hash, client_id, user_id, resource, expires_ms) VALUES "
-            "('pg-owed-calls-access-2', 'pg-owed-calls-holder', 'pg-owed-calls-client', $1::uuid, 'r', 0)",
+  held.exec("INSERT INTO oauth_tokens (token_hash, refresh_hash, client_id, user_id, resource, scope, expires_ms) VALUES "
+            "('pg-owed-calls-access-2', 'pg-owed-calls-holder', 'pg-owed-calls-client', $1::uuid, 'r', 'gym:read', 0)",
             pqxx::params{bo.id.str()});
-  const RefreshedPair pair{"pg-owed-calls-access-2", "pg-owed-calls-refresh-2", now + 60'000, now + 3'600'000};
+  const RefreshedPair pair{"pg-owed-calls-access-2", "pg-owed-calls-refresh-2", "gym:read", now + 60'000, now + 3'600'000};
   auto refreshed = std::async(std::launch::async, [&] {
     return oauth->refresh("pg-owed-calls-refresh-1", "pg-owed-calls-client", pair, now);
   });
@@ -1283,7 +1283,7 @@ TEST(pg_owed_calls_a_refresh_racing_a_grant_revocation_leaves_no_pair_that_serve
   const RefreshRotation rotation = refreshed.get();
   revoked.get();
 
-  const RefreshedPair later{"pg-owed-calls-access-3", "pg-owed-calls-refresh-3", now + 60'000, now + 3'600'000};
+  const RefreshedPair later{"pg-owed-calls-access-3", "pg-owed-calls-refresh-3", "gym:read", now + 60'000, now + 3'600'000};
   CHECK(revocationWaited);
   CHECK(rotation.outcome == RefreshOutcome::rotated);
   CHECK(!oauth->findAccessToken("pg-owed-calls-access-2").has_value());
@@ -1410,10 +1410,10 @@ TEST(pg_owed_calls_with_the_switch_off_every_deletion_path_deletes_at_once_and_o
     const User& account = accounts.back();
     for (const std::string session : {"a", "b", "c", "d"})
       repo.insertSession("pg-owed-calls-" + name + "-" + session, account.id, now + 3'600'000, "", now);
-    REQUIRE(keys->insert("pg-owed-calls-" + name + "-key", account.id, "Big key", now,
+    REQUIRE(keys->insert("pg-owed-calls-" + name + "-key", account.id, "Big key", "gym:read", now,
                          "pg-owed-calls-" + name + "-a"));
     REQUIRE(oauth->insertToken("pg-owed-calls-" + name + "-access", "pg-owed-calls-" + name + "-refresh",
-                               StoredToken{"pg-owed-calls-client", account.id, "https://mcp.example.com/mcp", "",
+                               StoredToken{"pg-owed-calls-client", account.id, "https://mcp.example.com/mcp", "gym:read",
                                            now + 60'000, 0},
                                now + 3'600'000, now));
   }
@@ -1512,14 +1512,14 @@ TEST(pg_owed_calls_every_reader_of_a_marked_session_refuses_it) {
   repo.insertSession("pg-owed-calls-ended", ada.id, now + 3'600'000, "", now);
   const std::string ended = sessionId(repo, "pg-owed-calls-ended");
   const StoredCode code{"pg-owed-calls-client", ada.id, "https://client.example.com/cb", "challenge",
-                        "https://mcp.example.com/mcp", "", now + 60'000, 0};
+                        "https://mcp.example.com/mcp", "gym:read", now + 60'000, 0};
   REQUIRE(oauth->insertCode("pg-owed-calls-code-before", code, "pg-owed-calls-ended", now));
 
   repo.deleteSession("pg-owed-calls-ended");
 
   CHECK(!oauth->takeCode("pg-owed-calls-code-before", now).has_value());
   CHECK(!oauth->insertCode("pg-owed-calls-code-after", code, "pg-owed-calls-ended", now));
-  CHECK(!keys->insert("pg-owed-calls-key", ada.id, "Big key", now, "pg-owed-calls-ended").has_value());
+  CHECK(!keys->insert("pg-owed-calls-key", ada.id, "Big key", "gym:read", now, "pg-owed-calls-ended").has_value());
   CHECK(!repo.recordServiceReplica(ProductService::roadmap, ended, "rp_0123456789abcdef0123456789abcdef", now));
   const AccountCloseResult closed = repo.closeWithReceipt(
       ada.id, AccountClosure{"00000000-0000-4000-8000-0000000000aa", std::string(64, 'a'), now},
@@ -1559,7 +1559,7 @@ TEST(pg_owed_calls_a_consent_given_again_as_its_revocation_commits_serves_none_o
   PgAuthRepository repo{pgTestPool(), nullptr, {}, oauth, nullptr, gated};
   const UnixMs now = wallMs();
   const User ada = repo.createUser(Email{"pg-owed-calls-ada@example.com"}, "Ada");
-  const StoredToken grant{"pg-owed-calls-client", ada.id, "https://mcp.example.com/mcp", "", now + 60'000, 0};
+  const StoredToken grant{"pg-owed-calls-client", ada.id, "https://mcp.example.com/mcp", "gym:read", now + 60'000, 0};
   REQUIRE(oauth->insertToken("pg-owed-calls-access-1", "pg-owed-calls-refresh-1", grant, now + 3'600'000, now));
 
   pqxx::connection revoker{std::getenv("DATABASE_URL")};
@@ -1588,17 +1588,17 @@ TEST(pg_owed_calls_a_late_acknowledgement_of_a_revoked_grant_leaves_the_consent_
   PgAuthRepository repo{pgTestPool(), nullptr, {}, oauth, nullptr, gated};
   const UnixMs now = wallMs();
   const User ada = repo.createUser(Email{"pg-owed-calls-ada@example.com"}, "Ada");
-  const StoredToken consent{"pg-owed-calls-client", ada.id, "https://mcp.example.com/mcp", "", now + 60'000, 0};
+  const StoredToken consent{"pg-owed-calls-client", ada.id, "https://mcp.example.com/mcp", "gym:read", now + 60'000, 0};
   REQUIRE(oauth->insertToken("pg-owed-calls-access-1", "pg-owed-calls-refresh-1", consent, now + 3'600'000, now));
-  const std::string revokedGrant = *oauth->findAccessToken("pg-owed-calls-access-1")->grantId;
+  const std::string revokedGrant = oauth->findAccessToken("pg-owed-calls-access-1")->grant.id;
 
   oauth->revokeGrant(ada.id, "pg-owed-calls-client");
   REQUIRE(oauth->insertToken("pg-owed-calls-access-2", "pg-owed-calls-refresh-2", consent, now + 3'600'000,
                              now + 1'000));
-  const std::string givenAgain = *oauth->findAccessToken("pg-owed-calls-access-2")->grantId;
+  const std::string givenAgain = oauth->findAccessToken("pg-owed-calls-access-2")->grant.id;
   repo.credentialRevoked(revokedGrant);
 
-  const RefreshedPair later{"pg-owed-calls-access-3", "pg-owed-calls-refresh-3", now + 60'000, now + 3'600'000};
+  const RefreshedPair later{"pg-owed-calls-access-3", "pg-owed-calls-refresh-3", "gym:read", now + 60'000, now + 3'600'000};
   CHECK(givenAgain != revokedGrant);
   CHECK(!oauth->findAccessToken("pg-owed-calls-access-1").has_value());
   CHECK(oauth->findAccessToken("pg-owed-calls-access-2").has_value());
@@ -1656,7 +1656,7 @@ std::vector<std::string> everyWriterOfOneConsent(bool acknowledged, double secon
   };
   const auto fresh = [&](const std::string& role) { return "pg-owed-calls-" + role + "-" + std::to_string(counter++); };
   const auto consent = [&](UnixMs now) {
-    return StoredToken{"pg-owed-calls-client", ada, "https://mcp.example.com/mcp", "", now + 60'000, 0};
+    return StoredToken{"pg-owed-calls-client", ada, "https://mcp.example.com/mcp", "gym:read", now + 60'000, 0};
   };
 
   const auto exchanger = [&] {
@@ -1690,7 +1690,7 @@ std::vector<std::string> everyWriterOfOneConsent(bool acknowledged, double secon
       }
       try {
         const UnixMs now = wallMs();
-        const RefreshedPair pair{fresh("access"), fresh("refresh"), now + 60'000, now + 3'600'000};
+        const RefreshedPair pair{fresh("access"), fresh("refresh"), "gym:read", now + 60'000, now + 3'600'000};
         if (oauth.refresh(presented, "pg-owed-calls-client", pair, now).outcome == RefreshOutcome::rotated) {
           std::lock_guard lock{guard};
           refreshTokens.push_back(pair.refreshDigest);

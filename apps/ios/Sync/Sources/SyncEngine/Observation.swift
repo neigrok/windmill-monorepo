@@ -5,41 +5,28 @@ import SyncReplica
 import SyncStore
 import Synchronization
 
-// The observation pipeline (design §4.5): each committed transaction's `StoreChange` goes, in commit order, to one
-// main-actor loop that refreshes the live views from SQLite, and its events go to every subscriber. Every read of a
-// records view runs off the main actor, which only shows what the read made. A records view is loaded whole once it is
-// made, by a lane of first loads beside the loop, and again after a change that reaches its whole scope or the
-// replicas themselves; any other change reads only the records of its type the change touched.
+// The observation pipeline (design §4.5). What the store's commits changed waits in the `ChangeLog` for one main-actor
+// loop, whose every turn takes it all, reads what the live views owe in one transaction off the main actor, and shows it
+// all in one stretch of the main actor: after a turn the views show the store at one moment, but for a view whose read
+// fails. A records view is loaded whole once it is made, by a lane of first loads beside the loop, and again after a
+// change that reaches its whole scope or the replicas themselves; any other change reads only the records of its type the
+// change touched. The events of each commit go to every subscriber.
 
 // MARK: - Publishing
 
 final class Publisher: Sendable {
   struct State {
-    var sequence: UInt64 = 0
-    var lastChange: UInt64 = 0
     var nextSubscriber = 0
     var subscribers: [Int: AsyncStream<EngineEvent>.Continuation] = [:]
     var taps: [@Sendable (EngineEvent) -> Void] = []
-    var changeTaps: [@Sendable (StoreChange) -> Void] = []
   }
 
-  let changes: AsyncStream<(sequence: UInt64, change: StoreChange)>
-  let feed: AsyncStream<(sequence: UInt64, change: StoreChange)>.Continuation
   let state = Mutex(State())
 
-  init() {
-    (changes, feed) = AsyncStream.makeStream()
-  }
-
-  // Called inside the writer's turn, so changes and events keep commit order; an empty change is not sent.
-  func publish(_ change: StoreChange, _ events: [EngineEvent]) {
+  // Called inside the writer's turn, after the store published the change, so events keep commit order and a subscriber
+  // told of one finds its change published.
+  func publish(_ events: [EngineEvent]) {
     state.withLock { state in
-      if !change.isEmpty {
-        state.sequence += 1
-        state.lastChange = state.sequence
-        feed.yield((state.sequence, change))
-        for tap in state.changeTaps { tap(change) }
-      }
       for event in events {
         for subscriber in state.subscribers.values { subscriber.yield(event) }
         for tap in state.taps { tap(event) }
@@ -53,26 +40,6 @@ final class Publisher: Sendable {
     state.withLock { $0.taps.append(tap) }
   }
 
-  // Every change sent to the views from now on, handed over inside the writer's turn as events are.
-  func tap(changes tap: @escaping @Sendable (StoreChange) -> Void) {
-    state.withLock { $0.changeTaps.append(tap) }
-  }
-
-  // An empty change: the views take a turn with nothing new, in which each reads what it owes (after a first load landed,
-  // or at a retry).
-  func nudge() {
-    state.withLock { state in
-      state.sequence += 1
-      feed.yield((state.sequence, StoreChange()))
-    }
-  }
-
-  // The sequence of the last change sent to the views.
-  var published: UInt64 { state.withLock(\.sequence) }
-
-  // The sequence of the last committed change; a nudge never moves it.
-  var lastChange: UInt64 { state.withLock(\.lastChange) }
-
   func events() -> AsyncStream<EngineEvent> {
     let (stream, continuation) = AsyncStream<EngineEvent>.makeStream()
     let id = state.withLock { state in
@@ -85,7 +52,6 @@ final class Publisher: Sendable {
   }
 
   func finish() {
-    feed.finish()
     let subscribers = state.withLock { state in
       defer { state.subscribers = [:] }
       return Array(state.subscribers.values)
@@ -138,17 +104,18 @@ final class ViewHub {
     self.core = core
   }
 
-  // The one consumer of the published changes: each is applied whole before the next, so no view goes back in time.
-  func run(_ changes: AsyncStream<(sequence: UInt64, change: StoreChange)>) async {
-    for await (sequence, change) in changes {
-      begun = sequence
-      let begins = beginning.filter { $0.sequence <= sequence }
-      beginning.removeAll { $0.sequence <= sequence }
+  // The one reader of the change log for the views: each turn ends before the next begins, so no view goes back in time.
+  func run(_ wakes: AsyncStream<Void>) async {
+    for await _ in wakes {
+      let (through, change) = core.changes.take()
+      begun = through
+      let begins = beginning.filter { $0.sequence <= through }
+      beginning.removeAll { $0.sequence <= through }
       for waiter in begins { waiter.continuation.resume() }
       await apply(change)
-      applied = sequence
-      let settled = settling.filter { $0.through <= sequence }
-      settling.removeAll { $0.through <= sequence }
+      applied = through
+      let settled = settling.filter { $0.through <= through }
+      settling.removeAll { $0.through <= through }
       for waiter in settled { waiter.continuation.resume() }
     }
     for waiter in beginning { waiter.continuation.resume() }
@@ -178,35 +145,67 @@ final class ViewHub {
         await firstLoads.value
         continue
       }
-      let published = core.publisher.published
+      let published = core.changes.published
       guard applied < published else { return }
       await applied(through: published)
     }
   }
 
-  // The views are pruned of released ones before any load, so a view made again while a load is awaited stays live.
+  // One turn. Every records view owes `change` until a read of it lands: one not yet loaded owes it to its first load, and
+  // one waiting to retry a read to the retry. The others, and the notices, the Undo offers and the status, are read in one
+  // transaction if any of them may show something new, and what it read is shown at once. The views are pruned of released
+  // ones before the read, so a view made again while it is awaited stays live; and the turn holds the views it reads for,
+  // so one asked for again meanwhile is the same, not a newer one the turn would take back in time.
   func apply(_ change: StoreChange) async {
-    let everything = change.replicas
     liveRecords = liveRecords.filter { $0.value.view != nil }
     liveNotices = liveNotices.filter { $0.value.view != nil }
-    await refreshRecords(owing: change)
-    if everything || change.notices {
-      for entry in liveNotices.values {
-        guard let view = entry.view else { continue }
-        let product = view.product
-        if let loaded = try? await load({ tx in try Self.loadNotices(tx, of: product) }) { show(loaded, in: view) }
+    let views = liveRecords.values.compactMap(\.view)
+    for view in views { view.owed.merge(change) }
+
+    let reading = views.filter { $0.latest != nil && !$0.waitsForRetry }
+    let notices = liveNotices.values.compactMap(\.view)
+    let turn = ViewTurn(change: change, records: reading.map { $0.beginRead() }, notices: notices.map(\.product),
+                        hasOffers: offersView != nil, hasStatus: statusView != nil)
+    guard turn.isDue(in: core) else { return }
+
+    let read = await turn.read(core)
+    land(read, of: turn, in: reading, notices)
+  }
+
+  // What one read of the store made of a turn, landed in one stretch of the main actor. Once a read of a records view
+  // lands, a run of failed reads is over; the views whose reads failed go last, so the run they are in stays open.
+  func land(_ read: ViewTurn.Read, of turn: ViewTurn, in views: [RecordsView], _ notices: [NoticesView]) {
+    for (view, asked) in zip(views, turn.records) {
+      switch read.records[asked.key] {
+      case .success(let next)?:
+        view.land(next)
+        readsFailing = false
+      case .failure?: continue
+      case nil: view.land(nil)
       }
     }
-    if let offersView, everything || change.outbox {
-      let deviceNow = core.clock.wall.nowMs()
-      if let offers = try? await load({ tx in try Self.loadOffers(tx, deviceNow: deviceNow) }), offers != offersView.offers {
-        offersView.offers = offers
-      }
+    for view in notices {
+      if let loaded = landed(read.notices[Array(view.product.utf8)]) { show(loaded, in: view) }
     }
-    if let statusView, everything || change.outbox || change.status {
-      if let read = try? await load({ [core] tx in try Self.loadStatus(tx, core: core) }) {
-        statusView.apply(snapshot(read, keptWorkShown: statusView.keptWork))
-      }
+    if let offersView, let offers = landed(read.offers), offers != offersView.offers { offersView.offers = offers }
+    if let statusView, let status = landed(read.status) {
+      statusView.apply(snapshot(status, keptWorkShown: statusView.keptWork))
+    }
+
+    for (view, asked) in zip(views, turn.records) {
+      if case .failure(let error)? = read.records[asked.key] { fail(view, owing: asked.owed, error) }
+    }
+  }
+
+  // What a read of a notices view, the Undo offers or the status landed. One that failed reports it as the engine's storage
+  // read, and the view keeps what it shows until the next change.
+  func landed<Value>(_ read: Result<Value, any Error>?) -> Value? {
+    switch read {
+    case .success(let value)?: return value
+    case .failure(let error)?:
+      core.reportStorage(error, operation: "storage_read")
+      return nil
+    case nil: return nil
     }
   }
 
@@ -226,53 +225,24 @@ final class ViewHub {
     return snapshot
   }
 
-  // Every records view owes `change` until a read of it lands. One not yet loaded owes it to its first load, and one
-  // waiting to retry a read to the retry; any other reads now what may have changed of what it shows. A scope's first
-  // pull is read once in the turn, and only when the changes may have moved it.
-  func refreshRecords(owing change: StoreChange) async {
-    let views = liveRecords.values.compactMap(\.view)
-    for view in views { view.owed.merge(change) }
-    var firstPulls: [ScopeRef: Bool] = [:]
-    for view in views {
-      guard case .loaded(let shown) = view.state, !view.waitsForRetry else { continue }
-      let (key, owed) = (view.key, view.beginRead())
-      do {
-        if core.movesFirstPulls(owed), firstPulls[key.scope] == nil {
-          firstPulls[key.scope] = try await readView { [core] tx in try core.firstPullComplete(tx, of: key.scope, in: tx.activeReplica()) }
-        }
-        switch view.refresh(of: shown, owing: owed, firstPullComplete: firstPulls[key.scope]) {
-        case .none: view.land(nil)
-        case .read(let read): land(try await readView { [core] tx in try Self.loadRecords(tx, key, read, core: core) }, in: view)
-        }
-      } catch {
-        fail(view, owing: owed, error)
-      }
-    }
-  }
-
-  // The lane of first loads: one view at a time, in a task of its own, so no refresh waits behind a first load and the
-  // first loads take one of the store's readers at most. What is applied while a view loads stays owed, and is read in
-  // the turn its landing asks for.
+  // The lane of first loads, in a task of its own, so no refresh waits behind a first load and the first loads take one of
+  // the store's readers at most: every view waiting is loaded in one transaction, and the views asked for meanwhile in the
+  // next. What a view's first load read is shown by the turn it asks for, which reads what the view owes since and shows
+  // it beside the others.
   func loadFirst() {
     guard firstLoads == nil, liveRecords.values.contains(where: { $0.view?.awaitsFirstLoad == true }) else { return }
     firstLoads = Task { [weak self] in
-      while let hub = self, let view = hub.liveRecords.values.lazy.compactMap(\.view).first(where: \.awaitsFirstLoad) {
-        let (key, owed, core) = (view.key, view.beginRead(), hub.core)
-        do {
-          hub.land(try await hub.readView { tx in try Self.loadRecords(tx, key, .whole(shown: nil), core: core) }, in: view)
-        } catch {
-          hub.fail(view, owing: owed, error)
-        }
-        core.publisher.nudge()
+      while let hub = self {
+        let views = hub.liveRecords.values.compactMap(\.view).filter(\.awaitsFirstLoad)
+        guard !views.isEmpty else { break }
+
+        let turn = ViewTurn(firstLoads: views.map { $0.beginRead() })
+        let read = await turn.read(hub.core)
+        hub.land(read, of: turn, in: views, [])
+        hub.core.changes.nudge()
       }
       self?.firstLoads = nil
     }
-  }
-
-  // A read for `view` landed: the view shows what it read, unless it shows it already, and a run of failed reads is over.
-  func land(_ next: RecordsView.Snapshot?, in view: RecordsView) {
-    view.land(next)
-    readsFailing = false
   }
 
   // A read for `view` failed: it owes again what the read was to read, and waits for the retry, which is due after the
@@ -292,21 +262,21 @@ final class ViewHub {
       retry = nil
       for view in liveRecords.values.compactMap(\.view) { view.waitsForRetry = false }
       loadFirst()
-      core.publisher.nudge()
+      core.changes.nudge()
     }
   }
 
   var undoOffers: UndoOffers {
     if let offersView { return offersView }
     let deviceNow = core.clock.wall.nowMs()
-    let view = UndoOffers(offers: (try? core.storageRead { try Self.loadOffers($0, deviceNow: deviceNow) }) ?? [])
+    let view = UndoOffers(offers: (try? core.storageRead { try UndoOffer.standing($0, deviceNow: deviceNow) }) ?? [])
     offersView = view
     return view
   }
 
   var status: SyncStatus {
     if let statusView { return statusView }
-    let view = SyncStatus((try? core.storageRead { try Self.loadStatus($0, core: core) }).map { snapshot($0, keptWorkShown: false) })
+    let view = SyncStatus((try? core.storageRead { try StatusRead($0, core: core) }).map { snapshot($0, keptWorkShown: false) })
     statusView = view
     return view
   }
@@ -326,7 +296,7 @@ final class ViewHub {
   func notices(_ product: String) -> NoticesView {
     if let view = liveNotices[Array(product.utf8)]?.view { return view }
     let view = NoticesView(product: product, notices: [])
-    if let loaded = try? core.storageRead({ try Self.loadNotices($0, of: product) }) { show(loaded, in: view) }
+    if let loaded = try? core.storageRead({ try LoadedNotices($0, of: product) }) { show(loaded, in: view) }
     liveNotices[Array(product.utf8)] = Weak(view: view)
     return view
   }
@@ -342,97 +312,9 @@ final class ViewHub {
     reportedUnread = loaded.unread
   }
 
-  // MARK: Loads
-
-  // Every read of a records view runs on the concurrent executor, and its failure is the view's to report (`fail`); a
-  // notices view, the Undo offers and the status, each a small read, load on the main actor when first asked for, and
-  // one whose read fails reports it as the engine's storage read and keeps what it shows until the next change.
-  @concurrent nonisolated func readView<Value: Sendable>(_ read: @Sendable (StoreTransaction) throws -> Value) async throws -> Value {
-    try core.store.read(read)
-  }
-
-  @concurrent nonisolated func load<Value: Sendable>(_ read: @Sendable (StoreTransaction) throws -> Value) async throws -> Value {
-    try core.storageRead(read)
-  }
-
   // A failed read as a report names it, which carries no message: the store's own kinds, a row that is no JSON as decode.
   nonisolated static func failureKind(_ error: any Error) -> String {
     Store.failureKind(error) ?? (error is JSONError ? "decode" : "unexpected")
-  }
-
-  // What `read` makes of the view `key`: the snapshot to show, or nil when the view shows it already.
-  nonisolated static func loadRecords(_ tx: StoreTransaction, _ key: RecordsView.Key, _ read: RecordsView.Read,
-                                      core: EngineCore) throws -> RecordsView.Snapshot? {
-    let reader = try TransactionReader(tx, core: core, scope: key.scope, deviceNow: core.clock.wall.nowMs())
-    switch read {
-    case .whole(let shown):
-      let seat = RecordsView.Seat(replica: reader.replica, isAnonymous: reader.isAnonymous)
-      let loaded = RecordsView.Snapshot(seat: seat, records: try reader.records(key.listing), firstPullComplete: try reader.firstPullComplete())
-      return loaded == shown ? nil : loaded
-    case .records(let touched, let shown):
-      return shown.updating(touched, to: try reader.records(touched, in: key.listing))
-    }
-  }
-
-  // A product's notices in the active replica, and how many of its stored notices do not decode.
-  struct LoadedNotices: Sendable {
-    let notices: [Notice]
-    let unread: Int
-  }
-
-  nonisolated static func loadNotices(_ tx: StoreTransaction, of product: String) throws -> LoadedNotices {
-    let active = try tx.activeReplica()
-    let replica = try tx.replica(active, entries: EntrySelection(), notices: true, journal: .unread)
-    return LoadedNotices(notices: replica?.notices(of: product) ?? [], unread: replica?.unreadNotices.count ?? 0)
-  }
-
-  // §7.3: a held gesture is offered for Undo while every entry of it is held and `releaseAt` is still ahead. Only the
-  // gestures that hold a held entry are read, every entry of each.
-  nonisolated static func loadOffers(_ tx: StoreTransaction, deviceNow: Int64) throws -> [UndoOffer] {
-    let active = try tx.activeReplica()
-    let outbox = try tx.replica(active, entries: EntrySelection(heldGestures: true), journal: .unread)?.heldGestures ?? []
-    var offers: [UndoOffer] = []
-    for entry in outbox where !offers.contains(where: { $0.id.utf8.elementsEqual(entry.gestureId.utf8) }) {
-      let gesture = outbox.filter { $0.gestureId.utf8.elementsEqual(entry.gestureId.utf8) }
-      guard gesture.allSatisfy({ $0.state == .held }), entry.releaseAt > deviceNow else { continue }
-      offers.append(UndoOffer(id: entry.gestureId, scope: entry.scope, releaseAt: entry.releaseAt))
-    }
-    return offers
-  }
-
-  // The status as one read of the store finds it, and apart from it whether a replica a sign-out kept holds work, which
-  // reads each kept replica and may fail where the rest does not.
-  struct StatusRead: Sendable {
-    let snapshot: SyncStatus.Snapshot
-    let keptWork: Result<Bool, any Error>
-  }
-
-  // The active replica's counts come from the outbox's state index, and an entry is read only where its scope's last push
-  // failed.
-  nonisolated static func loadStatus(_ tx: StoreTransaction, core: EngineCore) throws -> StatusRead {
-    guard let device = try tx.deviceMeta(), let meta = try tx.meta(of: device.active) else { throw StoreError.noDevice }
-    let failed = core.failedPushScopes.withLock { $0[Array(meta.replica.utf8)] ?? [:] }
-    var failedPushes: [ScopeRef: Set<RecordKey>] = [:]
-    var unansweredPushes: Set<ScopeRef> = []
-    let failing = failed.isEmpty ? nil : try tx.replica(device.active, entries: EntrySelection(scopes: Set(failed.keys)), journal: .unread)
-    for scope in failed.keys {
-      for entry in failing?.entries(in: scope) ?? [] where entry.state == .ready || entry.state == .sent {
-        guard let failure = failed[entry.scope] else { continue }
-        for effect in entry.effects() {
-          failedPushes[effect.scope, default: []].formUnion(effect.deltas.map(\.key))
-          if failure == .unanswered { unansweredPushes.insert(effect.scope) }
-        }
-      }
-    }
-    let tally = try tx.outboxTally(of: device.active)
-    let snapshot = SyncStatus.Snapshot(
-      account: meta.state == .bound ? meta.account : nil, authPaused: meta.authPaused,
-      upgradeRequired: core.upgradeRequired, registryStop: core.registryStop, online: core.connectivity.isOnline,
-      unreachable: core.unreachable.load(ordering: .relaxed), pendingSignIn: device.meta.pendingSignIn,
-      ready: tally.ready, sent: tally.sent, failedPushes: failedPushes, unansweredPushes: unansweredPushes)
-    return StatusRead(snapshot: snapshot, keptWork: Result {
-      try tx.isolatingUnloadedReads { try DormantWork.all(in: $0, store: core.store) }.contains(where: \.keepsWork)
-    })
   }
 }
 
@@ -450,6 +332,17 @@ public final class RecordsView {
   struct Key: Hashable, Sendable {
     let scope: ScopeRef
     let listing: Listing
+
+    // What the changes `owed` ask of the view whose latest read is `latest`, nil before its first, `firstPullComplete`
+    // being its scope's first pull where they may have moved it: every record read again after a change to its whole
+    // scope or to the replicas, and when the first pull moved, so it is never shown beside records read before it; else
+    // the records of its type the changes touched; else nothing.
+    func read(over latest: Snapshot?, owing owed: StoreChange, firstPullComplete: Bool?) -> Read? {
+      guard let latest, !owed.replicas, !owed.scopes.contains(scope) else { return .whole }
+      if let firstPullComplete, firstPullComplete != latest.firstPullComplete { return .whole }
+      let touched: Set<RecordKey> = owed.records[scope]?.filter { $0.type.utf8.elementsEqual(listing.type.utf8) } ?? []
+      return touched.isEmpty ? nil : .records(touched, over: latest)
+    }
   }
 
   // A loaded view whose refresh fails keeps what it shows, and reads what it missed at the retry.
@@ -518,21 +411,17 @@ public final class RecordsView {
     }
   }
 
-  // A read a view needs: the records of its type some changes touched, the others and its scope's first pull kept as
-  // `shown` has them; or every record and the first pull in one read, to replace what it shows, nil before its first load.
+  // A read a view needs: every record and the first pull, or the records of its type some changes touched, the others and
+  // the first pull kept as its latest read has them.
   enum Read: Sendable, Equatable {
-    case records(Set<RecordKey>, shown: Snapshot)
-    case whole(shown: Snapshot?)
-  }
-
-  // What the changes a view owes ask of it: nothing, or a read.
-  enum Refresh: Sendable, Equatable {
-    case none
-    case read(Read)
+    case whole
+    case records(Set<RecordKey>, over: Snapshot)
   }
 
   let key: Key
   public private(set) var state = State.loading
+  // What the first load read, until the next turn shows it beside the other views.
+  @ObservationIgnored var arrived: Snapshot?
   // What was applied since the view's read in flight, or its last read, began: its next read reads it again.
   @ObservationIgnored var owed = StoreChange()
   // The view's reads that failed in a row; after one, it reads nothing until the hub's retry.
@@ -547,42 +436,39 @@ public final class RecordsView {
   public var type: String { key.listing.type }
   public var mode: ViewMode { key.listing.mode }
 
-  var awaitsFirstLoad: Bool {
-    if case .loaded = state { return false }
-    return !waitsForRetry
+  // What the view shows, or its first load read.
+  var latest: Snapshot? {
+    if case .loaded(let shown) = state { return shown }
+    return arrived
   }
 
-  // What the changes `owed` ask of the view showing `shown`, `firstPullComplete` being its scope's first pull read again
-  // in this turn: every record read again after a change to its whole scope or to the replicas, and when the first pull
-  // moved; else the records of its type the changes touched; else nothing. The store may hold more than the changes
-  // owed, among it the pull that moved the first pull, so the first pull is never shown beside records read before it:
-  // one read answers both.
-  func refresh(of shown: Snapshot, owing owed: StoreChange, firstPullComplete: Bool?) -> Refresh {
-    if owed.replicas || owed.scopes.contains(key.scope) { return .read(.whole(shown: shown)) }
-    if let firstPullComplete, firstPullComplete != shown.firstPullComplete { return .read(.whole(shown: shown)) }
-    let type = key.listing.type
-    let touched: Set<RecordKey> = owed.records[key.scope]?.filter { $0.type.utf8.elementsEqual(type.utf8) } ?? []
-    return touched.isEmpty ? .none : .read(.records(touched, shown: shown))
-  }
+  var awaitsFirstLoad: Bool { latest == nil && !waitsForRetry }
 
   // A read begins: it takes what the view owes, and the view owes afresh what is applied while it runs.
-  func beginRead() -> StoreChange {
+  func beginRead() -> ViewTurn.Records {
     defer { owed = StoreChange() }
-    return owed
+    return ViewTurn.Records(key: key, latest: latest, isArriving: arrived != nil, owed: owed)
   }
 
-  // A read for the view landed: `next` is shown, unless the view shows it already.
+  // A read for the view landed, `next` nil where its latest read stands. A first load waits for the turn that shows it
+  // beside the other views.
   func land(_ next: Snapshot?) {
-    if let next { state = .loaded(next) }
     failures = 0
+    guard latest != nil else {
+      arrived = next
+      return
+    }
+    if let next = next ?? arrived { state = .loaded(next) }
+    arrived = nil
   }
 
   // A read for the view failed: it owes again what the read was to read, and waits for the hub's retry; one with nothing
-  // loaded shows it failed.
+  // loaded shows it failed, and loads whole again.
   func fail(owing read: StoreChange) {
     var owing = read
     owing.merge(owed)
     owed = owing
+    arrived = nil
     failures += 1
     waitsForRetry = true
     if case .loading = state { state = .failed }

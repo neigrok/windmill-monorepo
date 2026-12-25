@@ -198,9 +198,17 @@ import WindmillPlatform
     #expect(!gym.readFailed && gym.notes.map(\.id) == [id] && gym.error == nil)
   }
 
+  // The app builds the runtime, so its views tell the room as in the app: the test bundle's copy of the engine notifies no
+  // observer in the app's.
   @Test func observesGymChangesFromTheSharedRuntime() async throws {
-    let runtime = try runtime(), gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime), id = runtime.gymRunner.mint(Note.self)
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"], bundle: .tests), directory: directory,
+                                 service: "works.windmill.gym-model-tests.\(UUID())", transports: ModelBackend())
+    let gym = GymModel(runner: runtime.gymRunner, aiServices: .answered(on: []), runtime: runtime)
     gym.start()
+
+    let id = runtime.gymRunner.mint(Note.self)
     _ = try runtime.gymRunner.run(SaveNoteCall(Note(id: id, title: "Observed")))
     for _ in 0..<100 where gym.notes.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
     #expect(gym.notes.map(\.id) == [id])

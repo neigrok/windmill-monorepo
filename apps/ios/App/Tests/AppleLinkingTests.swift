@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import UIKit
 import JournalDomain
@@ -248,6 +249,124 @@ import Synchronization
     #expect(attaches == 2 && model.sheet == .you && !model.signInPending && model.account == identity.account)
     await model.loadSignInMethods()
     #expect(model.signInMethods.map(\.kind) == ["email", "apple"])
+  }
+
+  // A sign-in that takes its time shows that it works, and leaves You as it stands.
+  @Test func aSignInThatTakesItsTimeShowsThatItWorksAndLeavesYouAsItStands() async throws {
+    let server = ModelBackend(), recorder = TelemetryRecorder()
+    let model = try LineageFlowTests().fixture(server, telemetry: recorder)
+    let identity = server.identity(email: "apple@example.com"), runtime = try #require(model.runtime)
+    model.sheet = .you
+
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.frame = scene.screen.bounds
+    window.rootViewController = UIHostingController(rootView: YouSheet(model: model))
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true; window.rootViewController = nil }
+
+    var answered = false
+    model.performAuthentication {
+      await model.authenticateApple { token in
+        for _ in 0..<500 where !answered { try await Task.sleep(for: .milliseconds(20)) }
+        return try runtime.auth.authorizeFakeApple(token: token)
+      }
+    }
+    for _ in 0..<200 where model.signInTry != .slow { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(model.signInTry == .slow)
+
+    answered = true
+    await model.authTask?.value
+    #expect(model.account == identity.account && model.signInTry == .none)
+    #expect(recorder.entries.withLock { $0.filter { $0.properties["screen"] == "auth_pending" }.count } == 0)
+  }
+
+  // Only a try to sign in shows that it works, or a slow resend would look like a code being checked, and a slow sign-out like a sign-in.
+  @Test func aSlowStepThatSignsNobodyInShowsNoSpinner() async throws {
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server)
+    try await model.signIn(server.identity(email: "sam@example.com"))
+    model.email = "sam@example.com"
+    let steps: [(name: String, sheet: AppModel.Sheet, step: @MainActor () async -> Void)] = [
+      ("a code sent again", .code, { await model.sendCode() }), ("a sign-out", .you, { await model.beginSignOut() }),
+    ]
+
+    for (name, sheet, step) in steps {
+      let held = Task { try? await Task.sleep(for: .seconds(10)) }
+      model.sheet = sheet
+      model.performAuthentication { await step(); await held.value }
+      try await Task.sleep(for: .seconds(1))
+      #expect(model.authTask != nil && model.signInTry == .none, "\(name)")
+      held.cancel()
+      await model.authTask?.value
+    }
+    #expect(model.codeSentAt != nil && model.signOutSession != nil)
+  }
+
+  // Making the account takes as long as a sign-in, and shows in the button that began it, after Apple's question and where no
+  // account answers at the email.
+  @Test func anAccountInTheMakingShowsInItsButton() async throws {
+    for sheet in [AppModel.Sheet.appleQuestion, .appleNoAccount] {
+      let transport = RecoveryTransport(), model = try LineageFlowTests().fixture(transport.base, syncTransport: transport)
+      let runtime = try #require(model.runtime)
+      await transport.hold()
+      model.sheet = .keep
+      await model.authenticateApple { token in try runtime.auth.authorizeFakeApple(token: token) }
+      #expect(model.sheet == .appleQuestion && model.appleTicket != nil)
+      model.sheet = sheet
+
+      let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+      let window = UIWindow(windowScene: scene)
+      window.frame = scene.screen.bounds
+      window.rootViewController = UIHostingController(rootView: SignInSheet(model: model))
+      window.makeKeyAndVisible()
+      defer { window.isHidden = true; window.rootViewController = nil }
+      func spinners(_ view: UIView) -> Int { (view is UIActivityIndicatorView ? 1 : 0) + view.subviews.map(spinners).reduce(0, +) }
+      window.layoutIfNeeded()
+      #expect(spinners(window) == 0)
+
+      model.performAuthentication { await model.createAppleAccount() }
+      for _ in 0..<200 where spinners(window) == 0 { try await Task.sleep(for: .milliseconds(20)) }
+      #expect(spinners(window) == 1 && model.sheet == sheet, "\(sheet)")
+
+      await transport.release()
+      await model.authTask?.value
+      #expect(model.account != nil && model.signInTry == .none)
+    }
+  }
+
+  // You says that a verified sign-in waits only once a try to finish it has ended short: here, as its steps are closed.
+  @Test func youSaysThatASignInWaitsOnceATryHasEndedShort() async throws {
+    let server = ModelBackend(), recorder = TelemetryRecorder()
+    let model = try LineageFlowTests().fixture(server, telemetry: recorder)
+    let identity = server.identity(email: "sam@example.com"), runtime = try #require(model.runtime)
+    try await model.signIn(identity)
+    try await runtime.auth.logout(token: identity.token); await runtime.replicas.start()
+    for _ in 0..<100 where !model.authPaused { try await Task.sleep(for: .milliseconds(20)) }
+    model.sheet = .you; model.signInAgain()
+
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.frame = scene.screen.bounds
+    window.rootViewController = UIHostingController(rootView: YouSheet(model: model))
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true; window.rootViewController = nil }
+    func waits() -> Int { recorder.entries.withLock { $0.filter { $0.properties["screen"] == "auth_pending" }.count } }
+
+    var attaching = false
+    await model.authenticateApple { token in
+      if token != nil { attaching = true; try await Task.sleep(for: .seconds(20)) }
+      return try runtime.auth.authorizeFakeApple(token: token)
+    }
+    await model.sendCode(); model.code = "482913"
+    model.performAuthentication { await model.verifyCode() }
+    for _ in 0..<200 where !attaching || model.signInTry != .slow { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(attaching && model.signInTry == .slow && model.signInPending && waits() == 0)
+    model.useEmail()
+    #expect(model.sheet == .code, "No other door opens until the verified sign-in is finished, as its steps would do nothing")
+
+    model.closeSignInAgain()
+    for _ in 0..<200 where waits() == 0 { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(waits() == 1)
   }
 
   @Test func pausedAccountSkipsQuestionWithItsAddressAndKeepsReplica() async throws {

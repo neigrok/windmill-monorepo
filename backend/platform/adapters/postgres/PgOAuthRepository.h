@@ -27,7 +27,8 @@ public:
   std::optional<StoredCode> takeCode(const std::string& codeDigest, UnixMs now) override;
   bool insertToken(const std::string& accessDigest, const std::string& refreshDigest,
                    const StoredToken& token, UnixMs refreshExpiresAt, UnixMs grantAt) override;
-  std::optional<AccessToken> findAccessToken(const std::string& accessDigest) override;
+  std::optional<ActingToken> findAccessToken(const std::string& accessDigest) override;
+  std::optional<ActingToken> findRefreshToken(const std::string& refreshDigest) override;
   RefreshRotation refresh(const std::string& refreshDigest, const std::string& clientId, const RefreshedPair& pair,
                           UnixMs now) override;
 

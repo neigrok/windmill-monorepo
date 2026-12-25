@@ -45,6 +45,29 @@ std::vector<std::string> parseArrayLiteral(const std::string& literal) {
   }
   return out;
 }
+
+// The token whose `digestColumn` holds `digest`.
+std::optional<ActingToken> actingToken(PgPool& pool, const std::string& digestColumn, const std::string& digest) {
+  PgLease conn{pool};
+  pqxx::work txn{*conn};
+  const pqxx::result rows = txn.exec_params(
+      "SELECT t.client_id, t.user_id::text, t.resource, t.scope, t.expires_ms, t.account_generation, "
+      "coalesce(c.client_name, '') AS client_name, g.id::text AS grant_id, g.scope AS grant_scope "
+      "FROM oauth_tokens t JOIN users u ON u.id = t.user_id "
+      "JOIN oauth_grants g ON g.user_id = t.user_id AND g.client_id = t.client_id "
+      "LEFT JOIN oauth_clients c ON c.client_id = t.client_id "
+      "WHERE t." + digestColumn + " = $1 AND u.deleted_at IS NULL AND u.oauth_generation = t.account_generation "
+      "AND g.revoked_ms IS NULL",
+      digest);
+  if (rows.empty()) return std::nullopt;
+  const auto& row = rows[0];
+  return ActingToken{StoredToken{row["client_id"].as<std::string>(), UserId{row["user_id"].as<std::string>()},
+                                 row["resource"].as<std::string>(), row["scope"].as<std::string>(),
+                                 static_cast<UnixMs>(row["expires_ms"].as<long long>()),
+                                 row["account_generation"].as<std::uint64_t>()},
+                     row["client_name"].as<std::string>(),
+                     StandingGrant{row["grant_id"].as<std::string>(), row["grant_scope"].as<std::string>()}};
+}
 }
 
 PgOAuthRepository::PgOAuthRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<ServiceOwing> owing)
@@ -157,25 +180,12 @@ bool PgOAuthRepository::insertToken(const std::string& accessDigest, const std::
   return true;
 }
 
-std::optional<AccessToken> PgOAuthRepository::findAccessToken(const std::string& accessDigest) {
-  PgLease conn{*pool_};
-  pqxx::work txn{*conn};
-  pqxx::result rows = txn.exec_params(
-      "SELECT t.client_id, t.user_id::text, t.resource, t.scope, t.expires_ms, t.account_generation, "
-      "coalesce(c.client_name, '') AS client_name, g.id::text AS grant_id "
-      "FROM oauth_tokens t JOIN users u ON u.id = t.user_id LEFT JOIN oauth_clients c ON c.client_id = t.client_id "
-      "LEFT JOIN oauth_grants g ON g.user_id = t.user_id AND g.client_id = t.client_id "
-      "WHERE t.token_hash = $1 AND u.deleted_at IS NULL AND u.oauth_generation = t.account_generation "
-      "AND g.revoked_ms IS NULL",
-      accessDigest);
-  if (rows.empty()) return std::nullopt;
-  const auto& row = rows[0];
-  return AccessToken{StoredToken{row["client_id"].as<std::string>(), UserId{row["user_id"].as<std::string>()},
-                                 row["resource"].as<std::string>(), row["scope"].as<std::string>(),
-                                 static_cast<UnixMs>(row["expires_ms"].as<long long>()),
-                                 row["account_generation"].as<std::uint64_t>()},
-                     row["client_name"].as<std::string>(),
-                     row["grant_id"].is_null() ? std::nullopt : std::optional(row["grant_id"].as<std::string>())};
+std::optional<ActingToken> PgOAuthRepository::findAccessToken(const std::string& accessDigest) {
+  return actingToken(*pool_, "token_hash", accessDigest);
+}
+
+std::optional<ActingToken> PgOAuthRepository::findRefreshToken(const std::string& refreshDigest) {
+  return actingToken(*pool_, "refresh_hash", refreshDigest);
 }
 
 RefreshRotation PgOAuthRepository::refresh(const std::string& refreshDigest, const std::string& clientId,
@@ -183,18 +193,20 @@ RefreshRotation PgOAuthRepository::refresh(const std::string& refreshDigest, con
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
 
-  // The account's row, then the token's grant, held before the token is spent: the order a close and a revocation take
-  // them in. A token no consent row stands behind, issued before they were kept, has no grant to hold.
   const pqxx::result presented =
       txn.exec_params("SELECT user_id::text, client_id FROM oauth_tokens WHERE refresh_hash = $1", refreshDigest);
   if (presented.empty()) return RefreshRotation{RefreshOutcome::unknown, std::nullopt};
   const std::string user = presented[0]["user_id"].as<std::string>();
   const std::string client = presented[0]["client_id"].as<std::string>();
+  if (client != clientId) return RefreshRotation{RefreshOutcome::foreignClient, std::nullopt};
+
+  // The account's row, then the token's grant, held before the token is spent: the order a close and a revocation take
+  // them in. A token no grant stands behind, issued before they were kept, is refreshed no more.
   txn.exec_params("SELECT 1 FROM users WHERE id = $1::uuid FOR UPDATE", user);
   const pqxx::result grant = txn.exec_params(
       "SELECT revoked_ms IS NULL AS live FROM oauth_grants WHERE user_id = $1::uuid AND client_id = $2 FOR UPDATE", user,
       client);
-  if (!grant.empty() && !grant[0]["live"].as<bool>()) return RefreshRotation{RefreshOutcome::unknown, std::nullopt};
+  if (grant.empty() || !grant[0]["live"].as<bool>()) return RefreshRotation{RefreshOutcome::unknown, std::nullopt};
 
   // The row is SPENT, not deleted: one UPDATE stamps rotated_ms and expires the access token that
   // shared the row, leaving a tombstone that makes a second presentation recognisable as reuse.
@@ -230,15 +242,11 @@ RefreshRotation PgOAuthRepository::refresh(const std::string& refreshDigest, con
   const StoredToken spent{row["client_id"].as<std::string>(), UserId{row["user_id"].as<std::string>()},
                           row["resource"].as<std::string>(), row["scope"].as<std::string>(), 0,
                           row["account_generation"].as<std::uint64_t>()};
-  if (spent.clientId != clientId) {
-    txn.commit();
-    return RefreshRotation{RefreshOutcome::foreignClient, spent, now};
-  }
 
   txn.exec_params(
       "INSERT INTO oauth_tokens (token_hash, refresh_hash, client_id, user_id, resource, scope, "
       "expires_ms, refresh_expires_ms, account_generation) VALUES ($1, $2, $3, $4::uuid, $5, $6, $7, $8, $9)",
-      pair.accessDigest, pair.refreshDigest, spent.clientId, spent.user.str(), spent.resource, spent.scope,
+      pair.accessDigest, pair.refreshDigest, spent.clientId, spent.user.str(), spent.resource, pair.scope,
       static_cast<long long>(pair.accessExpiresAt), static_cast<long long>(pair.refreshExpiresAt),
       spent.accountGeneration);
   txn.commit();
