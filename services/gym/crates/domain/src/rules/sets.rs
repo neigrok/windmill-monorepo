@@ -33,12 +33,12 @@ impl SetNumbers {
         SetNumber::after(highest.copied()).map_err(Refusal::SetNumberSpent)
     }
 
-    // The set as it lands, whose number the next one of its movement counts from.
-    pub fn numbered(&mut self, set: &LoggedSet) -> Result<LoggedSet, Refusal> {
+    // The number the set lands with, from which the next one of its movement counts.
+    pub fn land(&mut self, set: &LoggedSet) -> Result<SetNumber, Refusal> {
         let number = self.number(set)?;
 
         self.take(set, number);
-        Ok(set.clone().with_number(number))
+        Ok(number)
     }
 
     pub fn take(&mut self, set: &LoggedSet, number: SetNumber) {
@@ -241,15 +241,15 @@ mod tests {
     fn a_stored_set_keeps_an_old_load_and_its_instant() {
         let at = EpochMillis::new(1_800_000_060_000);
         let stored = set("set-0001", "squat", 2_500.0, at);
-        let noted = stored.clone().with_note("Easy".to_owned());
+        let same_load = stored.clone().with_reps(Reps::new(3).unwrap());
         let reloaded = set("set-0001", "squat", 2_600.0, at);
 
-        assert_eq!(correct_set(&stored, Some(&noted), false), Ok(()));
+        assert_eq!(correct_set(&stored, Some(&same_load), false), Ok(()));
         assert_eq!(correct_set(&stored, None, false), Ok(()));
 
         let refusals = [
             correct_set(&stored, Some(&reloaded), false).unwrap_err(),
-            correct_set(&stored, Some(&noted), true).unwrap_err(),
+            correct_set(&stored, Some(&same_load), true).unwrap_err(),
             correct_set(&stored, None, true).unwrap_err(),
         ];
         assert_eq!(refusals.each_ref().map(Refusal::code), ["invalid"; 3]);

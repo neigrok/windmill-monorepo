@@ -1,10 +1,12 @@
 use std::collections::BTreeMap;
 
-use binding::log_tables::{SetRow, SetTable};
+use binding::log_tables::SetTable;
 use domain::PRODUCT;
 use domain::ids::{MovementId, SetId, WorkoutId};
 use domain::time::EpochMillis;
 use domain::values::{HeldLoad, Reps, SetNumber};
+use domain::workout::LoggedSet;
+use futures_util::TryStreamExt;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 use sync_core::id::AccountId;
@@ -12,7 +14,7 @@ use sync_postgres::errors::{UnreadColumn, store_fault};
 use sync_postgres::store::PgHandle;
 use sync_server::errors::StoreFault;
 
-// `gym.sets`, keyed by the account and the set. A load travels as text, so a numeric keeps each digit it was given.
+// `gym.sets`, keyed by the account and the set. A load travels as text, so it keeps its digits. No set lacks a number.
 #[derive(Default)]
 pub struct PgSets;
 
@@ -21,7 +23,7 @@ impl PgSets {
         PgSets
     }
 
-    pub fn stored_row(row: &PgRow) -> Result<SetRow, StoreFault> {
+    pub fn stored_set(row: &PgRow) -> Result<LoggedSet, StoreFault> {
         let id: String = row.try_get("id").map_err(store_fault)?;
         let workout: String = row.try_get("session").map_err(store_fault)?;
         let movement: String = row.try_get("exercise").map_err(store_fault)?;
@@ -31,22 +33,22 @@ impl PgSets {
         let completed_at: i64 = row.try_get("completed_at").map_err(store_fault)?;
 
         let read_load = load.parse().ok().and_then(|kg| HeldLoad::new(kg).ok());
-        Ok(SetRow::new(
+        let set = LoggedSet::new(
             SetId::new(&id).map_err(|_| UnreadColumn::quoted(PRODUCT, "gym.sets.id", &id))?,
             WorkoutId::new(&workout)
                 .map_err(|_| UnreadColumn::quoted(PRODUCT, "gym.sets.session", &workout))?,
             MovementId::new(&movement)
                 .map_err(|_| UnreadColumn::quoted(PRODUCT, "gym.sets.exercise", &movement))?,
-            SetNumber::new(i64::from(number)).map_err(|_| {
-                UnreadColumn::quoted(PRODUCT, "gym.sets.number", &number.to_string())
-            })?,
             read_load
                 .ok_or_else(|| UnreadColumn::new(PRODUCT, "gym.sets.load_kg", load.as_bytes()))?,
             Reps::new(i64::from(reps)).map_err(|_| {
                 UnreadColumn::new(PRODUCT, "gym.sets.reps", reps.to_string().as_bytes())
             })?,
             EpochMillis::new(completed_at.cast_unsigned()),
-        ))
+        );
+        let number = SetNumber::new(i64::from(number))
+            .map_err(|_| UnreadColumn::quoted(PRODUCT, "gym.sets.number", &number.to_string()))?;
+        Ok(set.with_number(number))
     }
 }
 
@@ -56,7 +58,7 @@ impl<H: PgHandle> SetTable<H> for PgSets {
         handle: &mut H,
         account: &AccountId,
         workouts: &[WorkoutId],
-    ) -> Result<Vec<SetRow>, StoreFault> {
+    ) -> Result<Vec<LoggedSet>, StoreFault> {
         let workouts: Vec<&str> = workouts.iter().map(|id| id.as_str()).collect();
 
         let found = sqlx::query(
@@ -69,7 +71,7 @@ impl<H: PgHandle> SetTable<H> for PgSets {
         .await
         .map_err(store_fault)?;
 
-        found.iter().map(Self::stored_row).collect()
+        found.iter().map(Self::stored_set).collect()
     }
 
     async fn find_by_movements(
@@ -77,7 +79,7 @@ impl<H: PgHandle> SetTable<H> for PgSets {
         handle: &mut H,
         account: &AccountId,
         movements: &[MovementId],
-    ) -> Result<Vec<SetRow>, StoreFault> {
+    ) -> Result<Vec<LoggedSet>, StoreFault> {
         let movements: Vec<&str> = movements.iter().map(|id| id.as_str()).collect();
 
         let found = sqlx::query(
@@ -90,24 +92,27 @@ impl<H: PgHandle> SetTable<H> for PgSets {
         .await
         .map_err(store_fault)?;
 
-        found.iter().map(Self::stored_row).collect()
+        found.iter().map(Self::stored_set).collect()
     }
 
+    // Row by row, as a whole log is long: no more of it is held than the sets themselves.
     async fn find_all(
         &self,
         handle: &mut H,
         account: &AccountId,
-    ) -> Result<Vec<SetRow>, StoreFault> {
-        let found = sqlx::query(
+    ) -> Result<Vec<LoggedSet>, StoreFault> {
+        let mut found = sqlx::query(
             "select id, session, exercise, number, load_kg::text as load_kg, reps, completed_at
              from gym.sets where account = $1 order by id",
         )
         .bind(account.as_str())
-        .fetch_all(handle.connection())
-        .await
-        .map_err(store_fault)?;
+        .fetch(handle.connection());
 
-        found.iter().map(Self::stored_row).collect()
+        let mut sets = Vec::new();
+        while let Some(row) = found.try_next().await.map_err(store_fault)? {
+            sets.push(Self::stored_set(&row)?);
+        }
+        Ok(sets)
     }
 
     async fn count_by_movements(
@@ -145,20 +150,21 @@ impl<H: PgHandle> SetTable<H> for PgSets {
         &self,
         handle: &mut H,
         account: &AccountId,
-        rows: &[SetRow],
+        sets: &[LoggedSet],
     ) -> Result<(), StoreFault> {
-        if rows.is_empty() {
+        if sets.is_empty() {
             return Ok(());
         }
 
-        let ids: Vec<&str> = rows.iter().map(|row| row.id().as_str()).collect();
-        let workouts: Vec<&str> = rows.iter().map(|row| row.workout().as_str()).collect();
-        let movements: Vec<&str> = rows.iter().map(|row| row.movement().as_str()).collect();
-        let numbers: Vec<i64> = rows.iter().map(|row| i64::from(row.number().count())).collect();
-        let loads: Vec<String> = rows.iter().map(|row| row.load().kg().to_string()).collect();
-        let reps: Vec<i64> = rows.iter().map(|row| i64::from(row.reps().count())).collect();
+        let ids: Vec<&str> = sets.iter().map(|set| set.id().as_str()).collect();
+        let workouts: Vec<&str> = sets.iter().map(|set| set.workout().as_str()).collect();
+        let movements: Vec<&str> = sets.iter().map(|set| set.movement().as_str()).collect();
+        let numbers: Vec<Option<i64>> =
+            sets.iter().map(|set| set.number().map(|number| i64::from(number.count()))).collect();
+        let loads: Vec<String> = sets.iter().map(|set| set.load().kg().to_string()).collect();
+        let reps: Vec<i64> = sets.iter().map(|set| i64::from(set.reps().count())).collect();
         let completed: Vec<i64> =
-            rows.iter().map(|row| row.completed_at().millis().cast_signed()).collect();
+            sets.iter().map(|set| set.completed_at().millis().cast_signed()).collect();
 
         sqlx::query(
             "insert into gym.sets

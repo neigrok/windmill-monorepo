@@ -103,7 +103,7 @@ fn answer_history(input: &Value) -> Option<Value> {
         "stats" => Some(encode::statistics(&Statistics::new(log.workouts()))),
         "lastTime" => {
             let movement = decode::movement_id(named());
-            let last_time = LastTime::new(&movement, log.workouts());
+            let last_time = LastTime::new(&movement, log.noted_workouts());
             Some(encode::last_time(&movement, last_time.as_ref()))
         }
         "lastSets" => Some(encode::last_sets(&LastSet::all(log.workouts()))),
@@ -111,7 +111,7 @@ fn answer_history(input: &Value) -> Option<Value> {
             let movement = log.movement(named());
             let now = decode::instant(&input["now"]);
             let record = MovementRecord::new(movement, log.routines(), log.workouts(), now);
-            Some(encode::record(&record))
+            Some(encode::record(&record, &log))
         }
         "history" => {
             let asked = HistoryAsk::new(&input["input"]["args"][0]);

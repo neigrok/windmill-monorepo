@@ -21,7 +21,9 @@ It holds no I/O, reads no clock, zone or random source, names no register stamp,
   `plan.rs`): each with private fields, getters, and `with_*` methods for what may change. `LoggedWorkout` is a
   workout with every set logged into it, and the one place its last activity, a stale close and "over" are decided,
   so a pull and a read answer the same. Its sets stand in the order they were done, those of one instant by their
-  ids, and every read takes them so. `Span` is the time a workout took and holds the overlap rule. `Diff` is what a
+  ids, and every read takes them so. A `LoggedSet` is a set as the log counts it and has no note to ask for. What was
+  noted beside it is a `NotedSet`, which whoever logs a set sends and whoever is shown one reads, and a `NotedWorkout`
+  is a workout with those. `Span` is the time a workout took and holds the overlap rule. `Diff` is what a
   proposal changes line by line, built from two documents, and the one place its document and change count are read
   back. `Proposal<I>` is what a routine's proposal and a workout's share: its diff, its source, the revision it was
   made over and its state, with the one ladder from pending to applied, dismissed or superseded.
@@ -64,8 +66,10 @@ It holds no I/O, reads no clock, zone or random source, names no register stamp,
 - **Commands** (`commands/`): one file each over `CommandDesk`, which holds what they share: the rows, the two log
   lookups and the receipts. `dispatch.rs` names them all.
 - **Projection** (`log_tables.rs`, `projection.rs`): `gym.sessions` and `gym.sets`, a row for each alive workout and set,
-  written in the admission's own commit. A rule takes only ids from them and reads the rows again as the engine
-  holds them.
+  written in the admission's own commit, so in one snapshot or under the account's lock they say what the engine's rows
+  say. A rule takes only ids from them and reads the rows again as the engine holds them, because it judges the whole
+  record. A read of the log takes its sets themselves: a row of `gym.sets` is a `LoggedSet` whole, at a seventh of the
+  memory and without the engine's parsing. It has no note, so what shows one reads it from the engine's rows.
 - **Doors** (`door/`): what an action stands on. A `WriteAction` decides over a `HeldAccount`, the account as the admission
   holds it under its lock, and `DoorAdmits` hands the engine what it decided as the call's one intent, or none. A
   `ReadAccount` is the account in one snapshot. `share_tables.rs` is the ports of the two kinds of link: a workout's, and

@@ -5,14 +5,14 @@ use std::sync::Arc;
 use domain::ids::{MovementId, WorkoutId};
 use domain::movement::{Movements, Seeds};
 use domain::reads::history::PageCursor;
-use domain::workout::{LoggedSet, LoggedWorkout, Workout};
+use domain::workout::{LoggedSet, LoggedWorkout, NotedSet, NotedWorkout, Workout};
 use sync_core::id::{AccountId, RecordId};
 use sync_core::row::Row;
 use sync_server::errors::StoreFault;
 use sync_server::ports::store::ReadTransaction;
 
 use crate::declarations::Declarations;
-use crate::log_tables::{SetRow, SetTable, WorkoutTable};
+use crate::log_tables::{SetTable, WorkoutTable};
 use crate::records::{GymRecord, StoredRecord};
 
 // An account's gym as one snapshot holds it, dead records left out.
@@ -31,11 +31,11 @@ pub trait ReadAccount: Send {
     // The seeds, with what the person made of them and beside them.
     fn find_movements(&mut self) -> impl Future<Output = Result<Movements<'_>, StoreFault>> + Send;
 
-    // Workouts with all their sets, in the order they are asked for.
+    // Workouts with all their sets and what was noted of them, in the order they are asked for.
     fn find_workouts(
         &mut self,
         ids: &[WorkoutId],
-    ) -> impl Future<Output = Result<Vec<LoggedWorkout>, StoreFault>> + Send;
+    ) -> impl Future<Output = Result<Vec<NotedWorkout>, StoreFault>> + Send;
 
     // The newest workouts the cursor is after, newest first.
     fn find_page(
@@ -48,13 +48,13 @@ pub trait ReadAccount: Send {
     fn find_trained(
         &mut self,
         movements: &[MovementId],
-    ) -> impl Future<Output = Result<Vec<LoggedWorkout>, StoreFault>> + Send;
+    ) -> impl Future<Output = Result<Vec<NotedWorkout>, StoreFault>> + Send;
 
     // Every workout with all its sets.
     fn find_log(&mut self) -> impl Future<Output = Result<Vec<LoggedWorkout>, StoreFault>> + Send;
 }
 
-// What every read works with: the log's tables say which records, and the engine's rows what they are.
+// What every read works with: the log counts the sets of gym's own table, and all else is read as the engine holds it.
 pub struct ReadDesk<W, S> {
     declarations: Arc<Declarations>,
     seeds: Arc<Seeds>,
@@ -108,32 +108,36 @@ where
         Ok(records)
     }
 
+    // The workouts under these ids, in the ids' order.
+    pub async fn find_in_order(&mut self, ids: &[WorkoutId]) -> Result<Vec<Workout>, StoreFault> {
+        let named: Vec<&str> = ids.iter().map(WorkoutId::as_str).collect();
+        let found: Vec<Workout> = self.find_by_ids(&named).await?;
+
+        let mut workouts: BTreeMap<WorkoutId, Workout> =
+            found.into_iter().map(|workout| (workout.id().clone(), workout)).collect();
+        Ok(ids.iter().filter_map(|id| workouts.remove(id)).collect())
+    }
+
     // The workouts these sets were logged into, joined in memory: no table reads its neighbour's.
-    pub async fn find_logged(
+    pub async fn find_noted(
         &mut self,
         ids: &[WorkoutId],
-        set_rows: &[SetRow],
-    ) -> Result<Vec<LoggedWorkout>, StoreFault> {
-        let workout_ids: Vec<&str> = ids.iter().map(WorkoutId::as_str).collect();
-        let workouts: Vec<Workout> = self.find_by_ids(&workout_ids).await?;
-        let mut workouts: BTreeMap<WorkoutId, Workout> =
-            workouts.into_iter().map(|workout| (workout.id().clone(), workout)).collect();
+        logged: &[LoggedSet],
+    ) -> Result<Vec<NotedWorkout>, StoreFault> {
+        let workouts = self.find_in_order(ids).await?;
 
-        let set_ids: Vec<&str> = set_rows.iter().map(|set| set.id().as_str()).collect();
-        let found: Vec<LoggedSet> = self.find_by_ids(&set_ids).await?;
-        let mut sets: BTreeMap<WorkoutId, Vec<LoggedSet>> = BTreeMap::new();
-        for set in found {
-            sets.entry(set.workout().clone()).or_default().push(set);
+        let set_ids: Vec<&str> = logged.iter().map(|set| set.id().as_str()).collect();
+        let found: Vec<NotedSet> = self.find_by_ids(&set_ids).await?;
+        let mut sets: BTreeMap<WorkoutId, Vec<NotedSet>> = BTreeMap::new();
+        for noted in found {
+            sets.entry(noted.set().workout().clone()).or_default().push(noted);
         }
 
-        let logged = ids.iter().filter_map(|id| {
-            let workout = workouts.remove(id)?;
-            Some(LoggedWorkout::new(
-                workout,
-                sets.remove(id).unwrap_or_default(),
-            ))
+        let noted = workouts.into_iter().map(|workout| {
+            let own_sets = sets.remove(workout.id()).unwrap_or_default();
+            NotedWorkout::new(workout, own_sets)
         });
-        Ok(logged.collect())
+        Ok(noted.collect())
     }
 }
 
@@ -173,9 +177,9 @@ where
         Ok(Movements::new(&self.desk.seeds, own, overrides))
     }
 
-    async fn find_workouts(&mut self, ids: &[WorkoutId]) -> Result<Vec<LoggedWorkout>, StoreFault> {
-        let set_rows = self.desk.sets.find_by_workouts(self.read, &self.account, ids).await?;
-        self.find_logged(ids, &set_rows).await
+    async fn find_workouts(&mut self, ids: &[WorkoutId]) -> Result<Vec<NotedWorkout>, StoreFault> {
+        let logged = self.desk.sets.find_by_workouts(self.read, &self.account, ids).await?;
+        self.find_noted(ids, &logged).await
     }
 
     async fn find_page(
@@ -184,24 +188,26 @@ where
         count: usize,
     ) -> Result<Vec<LoggedWorkout>, StoreFault> {
         let ids = self.desk.workouts.find_page(self.read, &self.account, cursor, count).await?;
-        self.find_workouts(&ids).await
+        let workouts = self.find_in_order(&ids).await?;
+        let sets = self.desk.sets.find_by_workouts(self.read, &self.account, &ids).await?;
+
+        Ok(LoggedWorkout::all(workouts, sets))
     }
 
     async fn find_trained(
         &mut self,
         movements: &[MovementId],
-    ) -> Result<Vec<LoggedWorkout>, StoreFault> {
-        let set_rows =
-            self.desk.sets.find_by_movements(self.read, &self.account, movements).await?;
+    ) -> Result<Vec<NotedWorkout>, StoreFault> {
+        let logged = self.desk.sets.find_by_movements(self.read, &self.account, movements).await?;
 
-        let ids: BTreeSet<&WorkoutId> = set_rows.iter().map(SetRow::workout).collect();
+        let ids: BTreeSet<&WorkoutId> = logged.iter().map(LoggedSet::workout).collect();
         let ids: Vec<WorkoutId> = ids.into_iter().cloned().collect();
-        self.find_logged(&ids, &set_rows).await
+        self.find_noted(&ids, &logged).await
     }
 
     async fn find_log(&mut self) -> Result<Vec<LoggedWorkout>, StoreFault> {
         let workouts = self.find_all().await?;
-        let sets = self.find_all().await?;
+        let sets = self.desk.sets.find_all(self.read, &self.account).await?;
 
         Ok(LoggedWorkout::all(workouts, sets))
     }

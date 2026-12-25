@@ -5,7 +5,8 @@ use actions::read_shared_workout::ReadSharedWorkoutAction;
 use axum::http::HeaderMap;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, REFERRER_POLICY};
 use axum::response::{IntoResponse, Response};
-use domain::reads::history::{HistoryFilter, HistoryWorkout};
+use domain::reads::history::HistoryFilter;
+use domain::reads::shared_workout::SharedWorkout;
 use domain::share::ShareToken;
 use serde::Serialize;
 use service_shell::public::heavy_reads::{HeavyReads, ReadTurn};
@@ -59,7 +60,7 @@ impl SharedReads {
         peer: Peer,
         headers: &HeaderMap,
         token: ShareToken,
-    ) -> Result<(ReaderTurn, HistoryWorkout), ApiError> {
+    ) -> Result<(ReaderTurn, SharedWorkout), ApiError> {
         let action = Arc::clone(&self.read_workout);
         let read = async move { action.run(&token).await };
 

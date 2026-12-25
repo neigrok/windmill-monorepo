@@ -12,7 +12,9 @@ use domain::reads::history::{History, HistoryFilter, HistoryWorkout, PageCursor,
 use domain::routine::Routine;
 use domain::time::{EpochMillis, Period, Zone};
 use domain::values::{HeldLoad, Name, Reps, RestSeconds, SetNumber, TargetReps};
-use domain::workout::{ClosedBy, Finish, LoggedSet, LoggedWorkout, Workout};
+use domain::workout::{
+    ClosedBy, Finish, LoggedSet, LoggedWorkout, NotedSet, NotedWorkout, Workout,
+};
 use serde_json::Value;
 
 pub fn estimate(fact: &Value) -> Option<Estimate> {
@@ -36,6 +38,7 @@ pub struct Log {
     overrides: Vec<MovementOverride>,
     routines: Vec<Routine>,
     workouts: Vec<LoggedWorkout>,
+    noted_workouts: Vec<NotedWorkout>,
 }
 
 impl Log {
@@ -43,15 +46,16 @@ impl Log {
         let rows: Vec<Row> = records["drawn"].as_array().unwrap().iter().map(Row).collect();
         let of_type = |name: &'static str| rows.iter().filter(move |row| row.0["t"] == name);
 
-        let sets: Vec<LoggedSet> = of_type("set").map(Row::set).collect();
+        let sets: Vec<NotedSet> = of_type("set").map(Row::set).collect();
+        let noted_workouts: Vec<NotedWorkout> =
+            of_type("session").map(|row| NotedWorkout::new(row.workout(), sets.clone())).collect();
         Log {
             seeds: seeds(),
             own: of_type("exercise").map(Row::own_movement).collect(),
             overrides: of_type("exerciseName").map(Row::movement_override).collect(),
             routines: of_type("routine").map(Row::routine).collect(),
-            workouts: of_type("session")
-                .map(|row| LoggedWorkout::new(row.workout(), sets.clone()))
-                .collect(),
+            workouts: noted_workouts.iter().map(NotedWorkout::logged).collect(),
+            noted_workouts,
         }
     }
 
@@ -61,6 +65,15 @@ impl Log {
 
     pub fn workouts(&self) -> &[LoggedWorkout] {
         &self.workouts
+    }
+
+    pub fn noted_workouts(&self) -> &[NotedWorkout] {
+        &self.noted_workouts
+    }
+
+    pub fn noted_set(&self, set: &LoggedSet) -> &NotedSet {
+        let mut sets = self.noted_workouts.iter().flat_map(NotedWorkout::sets);
+        sets.find(|noted| noted.set() == set).unwrap()
     }
 
     pub fn workout(&self, id: &str) -> &LoggedWorkout {
@@ -179,7 +192,7 @@ impl Row<'_> {
         self.field(register).map(|value| value.as_str().unwrap())
     }
 
-    fn set(&self) -> LoggedSet {
+    fn set(&self) -> NotedSet {
         // Three cases name a set by fewer letters than a minted id has, and none of them answers with it.
         let set = LoggedSet::new(
             SetId::new(&format!("{:0<8}", self.id())).unwrap(),
@@ -188,12 +201,12 @@ impl Row<'_> {
             HeldLoad::new(self.field("weightKg").unwrap().as_f64().unwrap()).unwrap(),
             Reps::new(self.field("reps").unwrap().as_i64().unwrap()).unwrap(),
             instant(self.field("completedAt").unwrap()),
-        )
-        .with_note(self.text("note").unwrap_or_default().to_owned());
+        );
 
+        let noted = NotedSet::new(set, self.text("note").unwrap_or_default().to_owned());
         match self.0["v"]["setNumber"].as_i64() {
-            Some(number) => set.with_number(SetNumber::new(number).unwrap()),
-            None => set,
+            Some(number) => noted.with_number(SetNumber::new(number).unwrap()),
+            None => noted,
         }
     }
 

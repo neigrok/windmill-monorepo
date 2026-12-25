@@ -3,7 +3,7 @@ use std::sync::Arc;
 use domain::changes::{Change, Changes, NewWorkout, RoutineTaken, SetCorrection};
 use domain::proposal::{ProposalState, Settlement};
 use domain::values::Words;
-use domain::workout::{Finish, LoggedSet};
+use domain::workout::{Finish, NotedSet};
 use sync_core::id::{RecordId, ScopeKey};
 use sync_core::json::Json;
 use sync_core::record::LifeState;
@@ -162,7 +162,7 @@ impl ChangeDeltas {
                 vec![("routineId", Json::Null)],
             ),
 
-            Change::SetLogged(set) => self.set_logged(set),
+            Change::SetLogged(noted) => self.set_logged(noted),
             Change::SetCorrected(correction) => self.set_corrected(correction, rows),
             Change::SetEnded(set) => self.ended(GymType::Set, set.as_str(), rows),
 
@@ -297,7 +297,8 @@ impl ChangeDeltas {
     }
 
     // The engine numbers a set that comes without a number.
-    pub fn set_logged(&self, set: &LoggedSet) -> ServerDelta {
+    pub fn set_logged(&self, noted: &NotedSet) -> ServerDelta {
+        let set = noted.set();
         let delta = self.written(
             self.created(GymType::Set, set.id().as_str()),
             vec![
@@ -305,7 +306,7 @@ impl ChangeDeltas {
                 ("exerciseId", WireJson::text(set.movement().as_str())),
                 ("weightKg", WireJson::load(set.load())),
                 ("reps", WireJson::count(set.reps().count())),
-                ("note", WireJson::text(set.note())),
+                ("note", WireJson::text(noted.note())),
                 ("completedAt", WireJson::instant(set.completed_at())),
             ],
         );

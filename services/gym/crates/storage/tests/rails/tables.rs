@@ -8,7 +8,7 @@ use domain::ids::{MovementId, SetId, WorkoutId};
 use domain::reads::history::PageCursor;
 use domain::time::EpochMillis;
 use domain::values::{HeldLoad, Reps};
-use domain::workout::LoggedSet;
+use domain::workout::{LoggedSet, NotedSet};
 #[cfg(postgres_tests)]
 use storage::sets::PgSets;
 #[cfg(postgres_tests)]
@@ -187,7 +187,7 @@ async fn a_set_logged_leaves_a_receipt_that_answers_it_again_and_no_other() {
             Reps::new(reps).unwrap(),
             EpochMillis::new(1_700_000_300_000),
         );
-        receipt.answers(&Receipt::set(&set.with_note("Heavy day".to_owned())))
+        receipt.answers(&Receipt::set(&NotedSet::new(set, "Heavy day".to_owned())))
     };
     assert_eq!(edited.reps().count(), 6);
     assert_eq!([repeat(5), repeat(6)], [true, false]);

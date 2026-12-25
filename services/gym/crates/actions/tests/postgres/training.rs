@@ -12,7 +12,7 @@ use domain::commands::log_sets::{LogSets, LoggedBatch, SetOutcome};
 use domain::ids::{MovementId, RoutineId, SetId, WorkoutId};
 use domain::time::EpochMillis;
 use domain::values::{HeldLoad, Reps};
-use domain::workout::{LoggedSet, Span, Workout};
+use domain::workout::{LoggedSet, NotedSet, Span, Workout};
 use sqlx::{Connection, PgConnection};
 
 use crate::support::{Gym, with_postgres};
@@ -26,22 +26,23 @@ fn at(minute: u64) -> EpochMillis {
     EpochMillis::new(1_792_000_000_000 + minute * 60_000)
 }
 
-fn squat(id: &str, session: &str, kg: f64, minute: u64) -> LoggedSet {
-    LoggedSet::new(
+fn squat(id: &str, session: &str, kg: f64, minute: u64) -> NotedSet {
+    let set = LoggedSet::new(
         SetId::new(id).unwrap(),
         workout(session),
         MovementId::new("back-squat").unwrap(),
         HeldLoad::new(kg).unwrap(),
         Reps::new(5).unwrap(),
         at(minute),
-    )
+    );
+    NotedSet::new(set, "Easy".to_owned())
 }
 
 fn start(id: &str, minute: u64) -> StartWorkoutAction {
     StartWorkoutAction::new(workout(id), at(minute), None, true)
 }
 
-fn log(session: &str, sets: Vec<LoggedSet>) -> LogSetsAction {
+fn log(session: &str, sets: Vec<NotedSet>) -> LogSetsAction {
     LogSetsAction::new(LogSets::new(workout(session), sets))
 }
 
@@ -59,16 +60,17 @@ async fn listed(gym: &Gym<'_>) -> Vec<(String, usize, Option<EpochMillis>, bool)
 // Each set of a batch by its id, what became of it and the number it holds.
 fn outcomes(batch: &LoggedBatch) -> Vec<(&str, &'static str, Option<u32>)> {
     let outcomes = batch.sets().iter().map(|outcome| {
-        let number = outcome.set().and_then(LoggedSet::number).map(|number| number.count());
+        let number =
+            outcome.set().and_then(|noted| noted.set().number()).map(|number| number.count());
         (outcome.id().as_str(), outcome.name(), number)
     });
     outcomes.collect()
 }
 
-async fn stored(gym: &Gym<'_>, id: &str) -> (Workout, Vec<LoggedSet>) {
+async fn stored(gym: &Gym<'_>, id: &str) -> (Workout, Vec<NotedSet>) {
     let read = gym.read(&ReadWorkoutsAction::new(vec![workout(id)], false)).await;
-    let logged = read[0].workout();
-    (logged.workout().clone(), logged.sets().to_vec())
+    let whole = read[0].workout();
+    (whole.workout().clone(), whole.sets().to_vec())
 }
 
 #[tokio::test]
@@ -106,9 +108,9 @@ async fn a_workout_is_logged_once_however_often_it_is_sent() {
                 ("set-0002", "created", Some(2))
             ]
         );
-        let answered: Vec<LoggedSet> =
+        let answered: Vec<NotedSet> =
             logged.sets().iter().filter_map(SetOutcome::set).cloned().collect();
-        assert_eq!(answered[0].reps().count(), 6);
+        assert_eq!(answered[0].set().reps().count(), 6);
         assert_eq!(stored(&gym, "workout-1").await, (started, answered));
 
         // The number of a set that was deleted is not given again to a lower one.
@@ -128,7 +130,7 @@ async fn a_workout_is_logged_once_however_often_it_is_sent() {
                 (
                     "set-0003",
                     "created",
-                    sets[1].number().map(|number| number.count())
+                    sets[1].set().number().map(|number| number.count())
                 ),
             ]
         );

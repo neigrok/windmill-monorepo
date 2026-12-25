@@ -235,8 +235,12 @@ create index sets_by_exercise on gym.sets (account, exercise, completed_at desc)
   index that leads with the account needs `btree_gist`, which the migration creates in the schema `gym`. The extension is
   trusted, so no superuser is needed: the role that migrates MUST own its database or hold `create` on it, as a ledger's
   role made by `provision.sh` does.
-- **What is not here:** names, plans, notes and equipment. A page of the log takes its keys here and those from the
-  engine's rows in the same snapshot, so a rename needs no rewriting.
+- **What is not here:** names, plans, notes and equipment. A page of the log takes its keys and its sets here and those
+  from the engine's rows in the same snapshot, so a rename needs no rewriting.
+- **What a read may take from here:** a set, as the log counts it. The row was written in the commit of the admission
+  that logged, corrected or ended the set, and a read holds one snapshot, so it finds here what the engine's rows would
+  tell it. In the domain it is a `LoggedSet`, which has no note: whoever shows what was noted asks the engine's row for
+  it. A rule still decides on the engine's rows alone (§6.2), and the audit tells where the two differ.
 - **An audit** rebuilds both tables from `sync.rows` and compares. It also reads every alive record of every type and names
   each that gym does not read, by its type, its id and the register it lacks: the import takes such a row, and from then on
   every write that reads it would fail. It runs in the tests, after the copy, and by hand; the copy commits only where it
