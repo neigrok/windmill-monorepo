@@ -3,6 +3,36 @@ import DomainKit
 import JournalDomain
 import WindmillPlatform
 
+// The pages above today's, oldest first. Only those near the screen are mounted, so a journal of years opens as fast as a new one:
+// the stack that mounts them belongs to this view, for one around it would take the whole view for a single page.
+struct EarlierPages: View {
+  let model: JournalModel
+  let echoesVisible: Bool
+  // Where an echo led, while its light stands.
+  let destination: JournalEchoDestination?
+  let still: Bool
+  let selection: PageSelection
+  // The days whose pages are mounted.
+  @Binding var mounted: Set<String>
+  @Binding var laidOut: JournalEchoDestination?
+  @Binding var echoDetent: PresentationDetent
+  let echoFocus: AccessibilityFocusState<String?>.Binding
+
+  var body: some View {
+    if !model.earlierPages.isEmpty {
+      LazyVStack(alignment: .leading, spacing: JournalScreen.pageSpacing) {
+        ForEach(model.earlierPages, id: \.day) { page in
+          EarlierPage(model: model, page: page, today: model.editorDay, echoesVisible: echoesVisible,
+                      destination: destination?.day == page.day.text ? destination : nil, still: still, selection: selection,
+                      laidOut: $laidOut, echoDetent: $echoDetent, echoFocus: echoFocus)
+            .onAppear { mounted.insert(page.day.text) }.onDisappear { mounted.remove(page.day.text) }
+            .id(JournalScreen.place(of: page.day.text))
+        }
+      }
+    }
+  }
+}
+
 // An earlier page as the canvas draws it, read-only: its date, which holds the page's menu, its echo count, and its words.
 // It holds values and takes no closure, so a word typed on today's page draws no earlier page again. A tap on it writes
 // nothing and lets go of words selected on another page.
@@ -20,6 +50,7 @@ struct EarlierPage: View {
   @Binding var echoDetent: PresentationDetent
   let echoFocus: AccessibilityFocusState<String?>.Binding
   @ScaledMetric(relativeTo: .body) private var bodySize = JournalType.bodySize
+  static let passagePlace = "journal-echo-passage"
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
@@ -57,7 +88,7 @@ struct EarlierPage: View {
           GeometryReader { geo in
             VStack(spacing: 0) {
               Color.clear.frame(height: JournalBodyText.passageOffset(in: text, range: passage, width: geo.size.width, fontSize: bodySize))
-              Color.clear.frame(height: 1).id("journal-echo-passage")
+              Color.clear.frame(height: 1).id(Self.passagePlace)
                 .onGeometryChange(for: Bool.self) { $0.size.height > 0 } action: { ready in if ready { laidOut = destination } }
               Spacer(minLength: 0)
             }

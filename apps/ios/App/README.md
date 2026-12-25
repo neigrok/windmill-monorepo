@@ -1199,10 +1199,17 @@ version markers to keep older offline writing from returning.
 Native editing writes today's page only; past days are read-only. While today is on the screen, a tap on the canvas
 outside the earlier pages opens the keyboard with the caret at the end; with words selected on an earlier page the tap
 lets go of them instead (`JournalScreen.writeOnTheCanvas`, `PageSelection`), and once an earlier page fills the screen
-only Write writes. Holding an earlier page's date opens its menu (`JournalPageMenu`): Copy, and Delete Page, which asks
+only Write writes. The canvas is two views, one under the other (`JournalScreen.journal`): the earlier pages
+(`EarlierPages`), in a lazy stack of their own that mounts only those near the screen, and today's (`TodayPage`), always
+mounted, which alone reads what is written on it, so a letter draws today's page and no other.
+`JournalModel.earlierPages` changes only where an earlier page does. Every way to a page, an echo's, the trail's back,
+the sheet's and Write's, is `JournalScreen.bring`, which finds a page not mounted too; an echo's passage has its place
+once its page is mounted, so a far page is brought in first. Words selected on an earlier page are let go once it is far
+from the screen. Holding an earlier page's date opens its menu (`JournalPageMenu`): Copy, and Delete Page, which asks
 once above the date, naming the day, and removes the page whole with no Undo (`DeletePage`); VoiceOver has both as the
-date's actions. A delete the phone's store does not take leaves the page and says so in the room's band. The body reserves at least three lines at the current
-text size. An empty, unfocused page shows a still lamp caret. The iOS journal draws no mood or energy:
+date's actions. A delete the phone's store does not take leaves the page and says so in the room's band. The body
+reserves at least three lines at the current text size. An empty, unfocused page shows a still lamp caret.
+The iOS journal draws no mood or energy:
 no scale rows and no ratings on earlier pages; the stored values, the domain and sync keep them, and
 the Keep offer follows the first kept page. The room (`JournalScreen`, Journal · iOS 05) is one
 `NavigationStack` with no tab bar: Talk and Write stand at the trailing end of the system's bottom bar, in one glass
