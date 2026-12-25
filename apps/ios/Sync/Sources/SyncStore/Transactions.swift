@@ -109,8 +109,10 @@ extension Store {
           guard let request, !request.scopes.isEmpty else { return Written(value: (nil, prepared), events: [], change: StoreChange()) }
           if let id = request.gestureId, try tx.carries(gestureId: id) { throw CommitFailure.malformed("the act gesture id is taken") }
           let undoReads = UndoPlan.reads(of: request.undo, scopes: request.scopes)
+          let undoRows = try planners.commits.deviceRows(of: request.undo, scopes: request.scopes)
           let undoPlan = try planners.commits.undoPlan(
-            request.undo, scopes: request.scopes, in: try loaded(active, in: tx, reads: undoReads, entries: EntrySelection(), journal: .unread))
+            request.undo, scopes: request.scopes,
+            in: try loaded(active, in: tx, reads: undoReads, entries: EntrySelection(), deviceRows: undoRows, journal: .unread))
           let gestureId = try request.gestureId ?? identities.gestureID()
           var receipts: [ActSegmentReceipt] = []
           var retired: [String] = [], superseded: [String] = []
@@ -148,7 +150,7 @@ extension Store {
             }
           }
           if wrote, undoPlan != nil {
-            var replica = try loaded(active, in: tx, reads: undoReads, entries: EntrySelection())
+            var replica = try loaded(active, in: tx, reads: undoReads, entries: EntrySelection(), deviceRows: undoRows)
             try planners.commits.record(act: gestureId, plan: undoPlan, receipts: receipts, wroteRows: wroteRows, in: &replica)
             try BatchWriter(tx).apply(replica.batch)
             change.merge(replica.batch.change)
@@ -215,8 +217,10 @@ extension Store {
     try write(.inverse) { tx in
       let active = try tx.activeReplica()
       let identities = UniqueGestureIDs(identities, carries: tx.carries(gestureId:))
-      let reads = planners.inverses.reads(of: sourceActId, in: try loaded(active, in: tx))
-      var replica = try loaded(active, in: tx, reads: reads)
+      let journaled = try loaded(active, in: tx)
+      let reads = planners.inverses.reads(of: sourceActId, in: journaled)
+      let deviceRows = planners.inverses.deviceRows(of: sourceActId, replacing: slots, in: journaled)
+      var replica = try loaded(active, in: tx, reads: reads, deviceRows: deviceRows)
       let result = try planners.inverses.request(sourceActId, replacing: slots, in: &replica, as: instance, identities: identities)
       return Planned(result, replica.batch)
     }
@@ -239,9 +243,16 @@ extension Store {
     }
   }
 
-  // True iff every entry of the gesture was held, and so removed.
+  // True iff every entry of the gesture was held, and so removed. Its act's journal is read first, which names the device
+  // rows that go back.
   public func undo(_ gestureId: String) throws -> Written<Bool> {
-    try onActive(.undo) { replica in try planners.hold.undo(gestureId, in: &replica) }
+    try write(.undo) { tx in
+      let active = try tx.activeReplica()
+      let journaled = try loaded(active, in: tx, entries: EntrySelection())
+      var replica = try loaded(active, in: tx, deviceRows: planners.hold.deviceRows(undoing: gestureId, in: journaled))
+      let undone = try planners.hold.undo(gestureId, in: &replica)
+      return Planned(undone, replica.batch)
+    }
   }
 
   // One held entry released, read by its local id alone.
@@ -290,15 +301,16 @@ extension Store {
   // Numbering: the request to send, or nil. An entry refused as it is numbered may be an orphan, whose refusal folds
   // into its origin's stored notice, so the notices are loaded.
   // It reads what numbering selects, the sent, held and orphan entries and the ready ones a request can take, and the acts
-  // of those entries; a numbering that finds that short (`LoadShort`) plans again over every entry and the whole journal.
+  // of those entries; a numbering that finds that short (`LoadShort`) plans again over every entry, the whole journal and
+  // every device row, which a command's refusal may read.
   // An entry it reads whose stored row does not decode is corrupt.
   public func number(limit: Int? = nil, at deviceNow: Int64, replica expected: String? = nil, account: String? = nil, epoch: String? = nil) throws -> Written<PushRequest?> {
     try write(.number) { tx in
       let id = try tx.activeReplica()
-      let plan = { (entries: EntrySelection, journal: JournalSelection) throws -> Planned<PushRequest?> in
+      let plan = { (entries: EntrySelection, deviceRows: DeviceRowSelection, journal: JournalSelection) throws -> Planned<PushRequest?> in
         var replica: LoadedReplica
         do {
-          replica = try self.loaded(id, in: tx, entries: entries, notices: true, journal: journal)
+          replica = try self.loaded(id, in: tx, entries: entries, notices: true, deviceRows: deviceRows, journal: journal)
         } catch is JSONError {
           throw StoreError.corrupt("an outbox entry numbering reads")
         } catch is StampError {
@@ -310,9 +322,9 @@ extension Store {
         return Planned(try self.planners.pushes.number(&replica, limit: limit, at: deviceNow), replica.batch)
       }
       do {
-        return try plan(EntrySelection(numbering: limits.pushMaxIntents + Self.numberingSlack), .answering([]))
+        return try plan(EntrySelection(numbering: limits.pushMaxIntents + Self.numberingSlack), DeviceRowSelection(), .answering([]))
       } catch is LoadShort {
-        return try plan(.every, .whole)
+        return try plan(.every, .every, .whole)
       }
     }
   }
@@ -323,14 +335,15 @@ extension Store {
 
   // One step of a push answer, for the replica the request was numbered in; a replica gone since drops it. The
   // replica's id after the step, which a re-identify changes. It reads what the step names; a plan that finds that
-  // short (`LoadShort`) plans again over every entry and the whole journal.
+  // short (`LoadShort`) plans again over every entry, every device row and the whole journal.
   public func apply(_ step: PushStep, replica id: String, instance: inout Instance, timing: Timing,
                     identities: IdentitySource) throws -> Written<String?> {
     try write(step.transaction) { tx in
       guard let meta = try tx.meta(of: id) else { return Planned(nil, ReplicaBatch()) }
       let reads = try tx.joinedReads(of: id, step.joinedScopes(self.planners.pushes.registry))
-      let plan = { (entries: EntrySelection, journal: JournalSelection, instance: inout Instance) throws -> Planned<String?> in
-        guard var replica = try tx.replica(id, reads: reads, entries: entries, notices: step.readsNotices, journal: journal) else {
+      let plan = { (entries: EntrySelection, deviceRows: DeviceRowSelection, journal: JournalSelection,
+                    instance: inout Instance) throws -> Planned<String?> in
+        guard var replica = try tx.replica(id, reads: reads, entries: entries, notices: step.readsNotices, deviceRows: deviceRows, journal: journal) else {
           return Planned(nil, ReplicaBatch())
         }
         try self.planners.pushes.apply(step, to: &replica, instance: &instance, timing: timing, identities: identities)
@@ -338,11 +351,11 @@ extension Store {
       }
       var planning = instance
       do {
-        let planned = try plan(step.entries(of: meta), step.journal(of: meta), &planning)
+        let planned = try plan(step.entries(of: meta), DeviceRowSelection(), step.journal(of: meta), &planning)
         instance = planning
         return planned
       } catch is LoadShort {
-        return try plan(.every, .whole, &instance)
+        return try plan(.every, .every, .whole, &instance)
       }
     }
   }
@@ -518,7 +531,9 @@ extension Store {
 
   // What a sign-in asks of the signed-out work, one decision for each product of `holdsRecords`; it releases every held entry.
   public func signInWork(holdsRecords: [String: Bool]) throws -> Written<[SignedOutDecision]> {
-    try onDevice(.signInAsk) { device in try planners.lifecycle.signInWork(&device, holdsRecords: holdsRecords) }
+    try onDevice(.signInAsk, deviceRows: planners.lifecycle.pendingRows) { device in
+      try planners.lifecycle.signInWork(&device, holdsRecords: holdsRecords)
+    }
   }
 
   public func cancelSignIn(account: String) throws -> Written<String> {
@@ -526,10 +541,10 @@ extension Store {
   }
 
   // §7.10 the bind: complete when every due decision is answered, and each pin in `counted` still holds; else incomplete
-  // with nothing more changed.
+  // with nothing more changed. Signed-out device rows join the account's, so it reads them all.
   public func signIn(account: String, holdsRecords: [String: Bool], decisions: [String: LineageAnswer],
                      counted: [String: [String]], identities: IdentitySource) throws -> Written<SignIn> {
-    try onDevice(.signInComplete) { device in
+    try onDevice(.signInComplete, deviceRows: .every) { device in
       try planners.lifecycle.signIn(
         &device, account: account, holdsRecords: holdsRecords, decisions: decisions, counted: counted, identities: identities)
     }
@@ -537,27 +552,29 @@ extension Store {
 
   // The corpus's sign-out step: the question, and with a choice whose pin holds, the finish.
   public func signOut(choice: SignOutChoice?, counted: [String]?, identities: IdentitySource) throws -> Written<SignOut> {
-    try onDevice(choice == nil ? .signOutCount : .signOutFinish) { device in
+    try onDevice(choice == nil ? .signOutCount : .signOutFinish, deviceRows: planners.lifecycle.signOutRows) { device in
       try planners.lifecycle.signOut(&device, choice: choice, counted: counted, identities: identities)
     }
   }
 
   // After the bounded flush: the unsent entries counted; nil when the active replica is not bound to `account`.
   public func countUnsent(signingOut account: String) throws -> Written<SignOut?> {
-    try onDevice(.signOutCount) { device in try planners.lifecycle.countUnsent(&device, signingOut: account) }
+    try onDevice(.signOutCount, deviceRows: planners.lifecycle.pendingRows) { device in
+      try planners.lifecycle.countUnsent(&device, signingOut: account)
+    }
   }
 
   // What `finishSignOut` would answer now, planned in a read: nothing of it is written.
   public func previewSignOut(account: String, choice: SignOutChoice, counted: [String]) throws -> SignOutFinish {
     try read { transaction in
-      var device = try transaction.device(entries: .every)
+      var device = try transaction.device(deviceRows: planners.lifecycle.pendingRows)
       return try planners.lifecycle.previewSignOut(&device, account: account, choice: choice, counted: counted)
     }
   }
 
   // Keep or Discard of `account`'s unsent entries, the confirmation having counted `counted`.
   public func finishSignOut(account: String, choice: SignOutChoice, counted: [String], identities: IdentitySource) throws -> Written<SignOutFinish> {
-    try onDevice(.signOutFinish) { device in
+    try onDevice(.signOutFinish, deviceRows: planners.lifecycle.signOutRows) { device in
       try planners.lifecycle.finishSignOut(&device, account: account, choice: choice, counted: counted, identities: identities)
     }
   }
@@ -591,14 +608,15 @@ extension Store {
   // MARK: The Action shapes
 
   func loaded(_ id: String, in tx: StoreTransaction, reads: [ScopeRef: RowSelection] = [:], entries: EntrySelection = .every,
-              notices: Bool = false, journal: JournalSelection = .whole) throws -> LoadedReplica {
-    guard let replica = try tx.replica(id, reads: reads, entries: entries, notices: notices, journal: journal) else {
+              notices: Bool = false, deviceRows: DeviceRowSelection = DeviceRowSelection(),
+              journal: JournalSelection = .whole) throws -> LoadedReplica {
+    guard let replica = try tx.replica(id, reads: reads, entries: entries, notices: notices, deviceRows: deviceRows, journal: journal) else {
       throw StoreError.noReplica(id)
     }
     return replica
   }
 
-  // A planner over the active replica, which reads no rows: every entry and the whole journal, or what `entries` and
+  // A planner over the active replica, which reads no rows and no device rows: every entry and the whole journal, or what `entries` and
   // `journal` name; `notices` loads its notices.
   func onActive<Value>(_ tx: TxName, entries: EntrySelection = .every, notices: Bool = false, journal: JournalSelection = .whole,
                        _ plan: (inout LoadedReplica) throws -> Value) throws -> Written<Value> {
@@ -609,10 +627,12 @@ extension Store {
     }
   }
 
-  // A planner over every replica of the device, which reads no rows: every entry, or what `entries` names of each outbox.
-  func onDevice<Value>(_ tx: TxName, entries: EntrySelection = .every, _ plan: (inout LoadedDevice) throws -> Value) throws -> Written<Value> {
+  // A planner over every replica of the device, which reads no rows: every entry, or what `entries` names of each outbox,
+  // and what `deviceRows` names of each one's device rows.
+  func onDevice<Value>(_ tx: TxName, entries: EntrySelection = .every, deviceRows: DeviceRowSelection = DeviceRowSelection(),
+                       _ plan: (inout LoadedDevice) throws -> Value) throws -> Written<Value> {
     try write(tx) { transaction in
-      var device = try transaction.device(entries: entries)
+      var device = try transaction.device(entries: entries, deviceRows: deviceRows)
       let value = try plan(&device)
       return Planned(value, device.batch)
     }

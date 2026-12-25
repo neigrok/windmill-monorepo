@@ -644,9 +644,7 @@ struct LifecycleTests {
   func aSentWriteAndPendingDeviceWorkStayOnlyWhenSignOutKeepsWork(_ choice: SignOutChoice) async throws {
     let scope = Journal.scope
     let take: JSON = ["day": "2026-10-01", "bytesBefore": 0, "pageDigest": "9dd9da01856b9b41", "sessions": []]
-    let rig = try Rig(account: "A", registry: Journal.registry, deviceHooks: DeviceHooks(pendingWork: { _, rows in
-      rows.members.map(\.key).filter { $0 == "talkTake" }
-    }))
+    let rig = try Rig(account: "A", registry: Journal.registry, deviceHooks: DeviceHooks(pendingWork: DeviceRowSelection(keys: [DeviceRowKey("journal", "talkTake")])))
     let words = TextEdit(text: "First words.")
     _ = try rig.engine.commit(scope, Gesture(changes: [.write("page", RecordID("2026-10-01"), [:], texts: ["body": words])], gestureId: "g1"))
     _ = try #require(rig.store.number(at: rig.clock.nowMs()).value)
@@ -702,7 +700,7 @@ struct LifecycleTests {
   }
 
   @Test func discardPinsTheValueOfPendingWorkBeyondTheOutbox() async throws {
-    let rig = try Rig(account: "A", deviceHooks: DeviceHooks(pendingWork: { product, rows in product == "probe" ? rows.members.map(\.key) : [] }))
+    let rig = try Rig(account: "A", deviceHooks: DeviceHooks(pendingWork: DeviceRowSelection(prefixes: [.every(of: "probe")])))
     rig.connectivity.set(online: false)
     try rig.commit(Gesture(changes: [], local: [DeviceWrite(key: "rack", value: ["latest": "first"])]))
     let session = try await rig.replicas.signOut()
@@ -720,8 +718,8 @@ struct LifecycleTests {
   @Test func theRowsASignOutEndsGoOnlyAsItFinishesAndTheKeptWorkStays() async throws {
     let scope = ScopeRef.product("roadmap"), kept = "replaced:p000000000000001", work = "stepDrafts:t_0000000000000001"
     let rig = try Rig(account: "A", registry: Roadmap.registry, deviceHooks: DeviceHooks(
-      pendingWork: { _, rows in rows.members.map(\.key).filter { $0.hasPrefix("stepDrafts:") } },
-      endsWithSignOut: { _, rows in rows.members.map(\.key).filter { $0.hasPrefix("replaced:") } }))
+      pendingWork: DeviceRowSelection(prefixes: [DeviceRowKey("roadmap", "stepDrafts:")]),
+      endsWithSignOut: DeviceRowSelection(prefixes: [DeviceRowKey("roadmap", "replaced:")])))
     rig.connectivity.set(online: false)
     _ = try rig.engine.commit(scope, Gesture(changes: [], local: [DeviceWrite(key: kept, value: ["steps": []]), DeviceWrite(key: work, value: ["drafts": []])]))
     let held = { () throws -> [Bool] in try rig.engine.read(scope) { read in try [kept, work].map { try read.device($0) != nil } } }

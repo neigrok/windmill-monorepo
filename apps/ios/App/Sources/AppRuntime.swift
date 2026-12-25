@@ -401,8 +401,7 @@ final class AppRuntime {
       [WorkoutWalk.renameDeviceKey, RoadmapEntry.renameDeviceKey].reduce(key) { kept, rename in kept.flatMap { rename(product, $0, type, from, to) } }
     },
     mergeRow: RoadmapEntry.mergeDeviceRow, commandResultWrites: RoutineRemovalReceipt.resultWrites,
-    pendingWork: { product, rows in RoadmapEntry.pendingWork(product, rows) + SignedOutWorkout.pendingWork(product, rows) },
-    endsWithSignOut: RoadmapEntry.endsWithSignOut,
+    pendingWork: RoadmapEntry.pendingWork.union(SignedOutWorkout.pendingWork), endsWithSignOut: RoadmapEntry.endsWithSignOut,
     adoptRows: { product, incoming, kept in
       RoadmapEntry.adoptDeviceRows(product, incoming, kept) ?? SignedOutWorkout.adoptDeviceRows(product, incoming, kept)
     })

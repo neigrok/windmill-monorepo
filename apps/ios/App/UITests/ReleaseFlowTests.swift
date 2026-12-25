@@ -29,7 +29,8 @@ import XCTest
   // The older app is the one the drive is given (`--older`). It keeps another account's page, written away from the server and
   // left at its sign-out; and in the grown account a photo Coach has seen and, away again, a line on today's page, a question
   // with a photo in each Coach's field and an open workout of two sets. The app under test shows all of it before it has a
-  // connection, and past an end; with one, each thing reaches the server once.
+  // connection, and past an end; with one, each thing reaches the server once. A line stands on the page of the day it was
+  // written, which midnight may have made an earlier one by the time it is looked for.
   func testAnUpdateKeepsWhatTheOlderAppHeldAndSendsItOnce() throws {
     let told = try stackVariables("WM_RELEASE_SERVER", "WM_RELEASE_EMAIL", "WM_RELEASE_CODE", "WM_RELEASE_NEIGHBOUR", "WM_RELEASE_CONTROL",
                                   from: "tools/release-e2e/drive_stack.py --older")
@@ -46,7 +47,7 @@ import XCTest
     signIn(app, email: neighbour, code: code)
     openJournal(app)
     try drive.ask("away")
-    write(Held.besideLine, in: app)
+    let beside = write(Held.besideLine, in: app)
     signOut(app, "Keep")
     try drive.ask("back")
 
@@ -56,14 +57,14 @@ import XCTest
     assertBackedUp(app)
     let logged = try drive.count("\"sessionId\"", in: "gym", of: grown)
     try drive.ask("away")
-    fillAway(app)
+    let written = fillAway(app)
     app.terminate()
 
     XCTAssertGreaterThan(try drive.update(), 12, "three photos of about 4 MB lie on the phone")
     for _ in 0..<2 {
       app.launch()
       leaveWorkout(app)
-      assertAllStands(app)
+      assertAllStands(app, written)
       returnToWorkout(app)
       app.terminate()
     }
@@ -77,7 +78,7 @@ import XCTest
     app.terminate()
     app.launch()
     leaveWorkout(app)
-    assertSentStands(app, keptPhoto: keptPhoto)
+    assertSentStands(app, written, keptPhoto: keptPhoto)
     assertBackedUp(app)
     XCTAssertEqual(try drive.count(Held.line, in: "journal", of: grown), 1, "the line went up once")
     XCTAssertEqual(try drive.count("\"sessionId\"", in: "gym", of: grown), logged + 2, "each set went up once")
@@ -87,8 +88,7 @@ import XCTest
     signOut(app, "Sign out")
     signIn(app, email: neighbour, code: code)
     openJournal(app)
-    XCTAssertTrue(app.textViews["journal-editor"].wait(timeout: 30) { app.textViews["journal-editor"].words.contains(Held.besideLine) },
-                  "the other account's line waited beside the grown one")
+    assertStands(beside, app, "the other account's line waited beside the grown one")
     assertBackedUp(app)
     XCTAssertEqual(try drive.count(Held.besideLine, in: "journal", of: neighbour), 1, "the line kept beside went up once")
   }
@@ -167,8 +167,13 @@ import XCTest
     XCTAssertTrue(menu.waitForLabel(room, timeout: 30), room)
   }
 
+  // A line in the journal and the date over the page that took it, as the app shows it.
+  private struct Written {
+    let line: String, date: String
+  }
+
   // A tap into today's page itself, where the keyboard's coming once stopped the app.
-  private func write(_ line: String, in app: XCUIApplication) {
+  @discardableResult private func write(_ line: String, in app: XCUIApplication) -> Written {
     let page = app.textViews["journal-editor"]
     XCTAssertTrue(app.buttons["write-today"].waitForHittable(timeout: 60) && page.exists, "today's page stands")
     // A finger taps the page where it shows, between the bars. The page may be many screens high, and XCTest's own tap on it
@@ -178,8 +183,21 @@ import XCTest
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 30), "the keyboard comes")
     app.typeText(line)
     XCTAssertTrue(page.wait(timeout: 30) { page.words.contains(line) }, "the page takes the line")
+    let written = Written(line: line, date: app.staticTexts["journal-date"].label)
     app.buttons["done-writing"].tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 30), "the keyboard goes")
+    return written
+  }
+
+  // The page is found by the date it was written under: today's while that is still the day, and an earlier one after.
+  private func assertStands(_ written: Written, _ app: XCUIApplication, _ told: String) {
+    let today = app.staticTexts["journal-date"]
+    let earlier = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "journal-day-"))
+      .containing(NSPredicate(format: "label == %@", written.date))
+    XCTAssertTrue(app.wait(timeout: 30) {
+      let page = (try? today.snapshot())?.label == written.date ? app.textViews["journal-editor"] : earlier.textViews.firstMatch
+      return ((try? page.snapshot())?.value as? String)?.contains(written.line) == true
+    }, told + ", on the page of " + written.date)
   }
 
   // MARK: - The update
@@ -283,9 +301,9 @@ import XCTest
     photo.tap()
   }
 
-  private func fillAway(_ app: XCUIApplication) {
+  private func fillAway(_ app: XCUIApplication) -> Written {
     open("Journal", in: app)
-    write(Held.line, in: app)
+    let written = write(Held.line, in: app)
 
     openCoach(app)
     draftInGym(Held.gymQuestion, app)
@@ -314,6 +332,7 @@ import XCTest
       app.buttons["workout-log"].tap()
       XCTAssertTrue(app.loggedSet(set).waitForExistence(timeout: 10), "set \(set) is logged")
     }
+    return written
   }
 
   // The open workout stands in front, as the app was ended, with its two sets; it goes behind the room.
@@ -331,7 +350,7 @@ import XCTest
     XCTAssertTrue(app.buttons["workout-log"].waitForHittable(timeout: 30), "the workout is in front again")
   }
 
-  private func assertAllStands(_ app: XCUIApplication) {
+  private func assertAllStands(_ app: XCUIApplication, _ written: Written) {
     openChat(Held.gymQuestion, app)
     XCTAssertEqual(app.descendants(matching: .any)["coach-question"].words, Held.gymQuestion, "Gym's question waits in its field")
     XCTAssertTrue(app.buttons["Remove photo"].exists, "its photo has its place")
@@ -346,8 +365,7 @@ import XCTest
     app.closeRoadmapCoach()
 
     open("Journal", in: app)
-    let page = app.textViews["journal-editor"]
-    XCTAssertTrue(page.wait(timeout: 30) { page.words.contains(Held.line) }, "the line stands on today's page")
+    assertStands(written, app, "the line stands")
   }
 
   private func assertCoachSawThePhoto(_ app: XCUIApplication) {
@@ -378,7 +396,10 @@ import XCTest
     return kept
   }
 
-  private func assertSentStands(_ app: XCUIApplication, keptPhoto: Bool) {
+  private func assertSentStands(_ app: XCUIApplication, _ written: Written, keptPhoto: Bool) {
+    open("Journal", in: app)
+    assertStands(written, app, "the line stands")
+
     assertCoachSawThePhoto(app)
     openChat(Held.gymQuestion, app)
     XCTAssertTrue(answered(app) && app.buttons["Enlarge photo"].exists == keptPhoto, "Gym's question stands with its answer")
@@ -392,9 +413,5 @@ import XCTest
     XCTAssertTrue(answered(app), "with its answer")
     XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-question-photo"].exists && !app.images["Photo unavailable"].exists, "and its photo")
     app.closeRoadmapCoach()
-
-    open("Journal", in: app)
-    let page = app.textViews["journal-editor"]
-    XCTAssertTrue(page.wait(timeout: 30) { page.words.contains(Held.line) }, "the line stands on today's page")
   }
 }

@@ -836,7 +836,7 @@ extension ReplicaBatch {
       }
       writes += replica.journal.acts.map { .putAct($0) } + replica.journal.inverses.map { .putInverse($0) }
         + replica.journal.cancellations.map { .putCancellation($0) }
-      for (product, rows) in replica.deviceRows { writes += rows.members.map { .putDeviceRow(product: product, key: $0.key, $0.value) } }
+      for (product, rows) in replica.deviceRows.all { writes += rows.members.map { .putDeviceRow(product: product, key: $0.key, $0.value) } }
       return [.createReplica(replica.meta)] + writes.map { .replica(replica.id, $0) }
     }
     self.init(writes: writes + [.device(device.meta, active: device.active)])

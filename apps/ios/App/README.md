@@ -1925,7 +1925,8 @@ build in TestFlight, built from that build's commit. That app fills its store th
 the server: a line in the journal, a chat with a photo and an unsent question in Gym's Coach, a question with a photo of
 about 4 MB in Roadmap's, an open workout, and another account's page kept at its sign-out. The commit to be uploaded is
 installed over it, and all of that must stand before the phone has a connection and past an end, and reach the server once.
-Both cases together take about half an hour.
+A journal line is looked for on the page of the day it was written, so a drive may run past midnight. Both cases together
+take about half an hour.
 
 Check recent release runs for an existing upload and verify the intended commit is on remote `main`
 before dispatching. The workflow is manual and does not run on push:
