@@ -48,9 +48,9 @@ final class Plain {{}}
 
     def test_the_check_names_the_file_and_the_class(self):
         with TemporaryDirectory() as temporary:
-            source = Path(temporary).resolve()
+            source = Path(temporary).resolve() / "App"
             for root in check_observed_models.SOURCE_ROOTS:
-                (source / root).mkdir()
+                (source / root).resolve().mkdir(parents=True)
             model = source / "Sources/Model.swift"
             model.write_text("import Observation\n\n@Observable final class Model { var count = 0 }\n")
             with self.assertRaises(ValueError) as refused:

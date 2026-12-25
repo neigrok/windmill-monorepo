@@ -4,7 +4,7 @@ from pathlib import Path
 from swift_tokens import tokens
 
 
-SOURCE_ROOTS = ("Sources", "WorkoutActivityWidget", "WorkoutActivityShared")
+SOURCE_ROOTS = ("Sources", "WorkoutActivityWidget", "WorkoutActivityShared", "../Sync/Sources")
 LINE = "@ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()"
 REGISTRAR = [token.value for token in tokens(LINE)]
 
@@ -33,7 +33,7 @@ def violations(source):
 def check(source):
     failures = []
     for directory in SOURCE_ROOTS:
-        root = source / directory
+        root = (source / directory).resolve()
         if not root.is_dir():
             raise ValueError(f"Missing source directory: {root}")
         for path in sorted(root.rglob("*.swift")):

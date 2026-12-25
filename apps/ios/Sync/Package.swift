@@ -28,7 +28,7 @@ let package = Package(
     .executableTarget(name: "SyncSchemaGen", dependencies: ["SyncCore"]),
     .target(name: "SyncReplica", dependencies: ["SyncCore", "SyncAPI"]),
     .target(name: "SyncStore", dependencies: ["SyncCore", "SyncAPI", "SyncReplica", .product(name: "GRDB", package: "GRDB.swift")]),
-    .target(name: "SyncEngine", dependencies: ["SyncCore", "SyncAPI", "SyncReplica", "SyncStore"]),
+    .target(name: "SyncEngine", dependencies: ["SyncCore", "SyncObservation", "SyncAPI", "SyncReplica", "SyncStore"]),
     .target(name: "SyncIOS", dependencies: ["SyncEngine"]),
     .target(name: "SyncModelServer", dependencies: ["SyncCore"]),
     .target(name: "SyncTesting", dependencies: ["SyncCore", "SyncAPI", "SyncReplica", "SyncStore", "SyncEngine", "SyncModelServer"]),
