@@ -8,6 +8,7 @@ use crate::store::batch::Batch;
 use crate::store::key::Table;
 use crate::store::selection::{KeySet, Selection};
 use crate::store::slice::{Slice, SliceReader};
+use crate::views::view::View;
 
 // One product's replica: the registry it decides under, and nothing that changes while its store is open.
 pub struct Replica {
@@ -60,18 +61,30 @@ impl Replica {
     pub fn read(&self, query: &Query, loaded: &Slice) -> Reading {
         let mut reader = SliceReader::new(loaded);
 
-        match query {
+        // What the slice answers so far: nothing where the evaluation lacked a body, and the error of a body that does not decode.
+        let answered = match query {
             Query::Device => {
                 let tables = Table::ALL.map(|table| Selection::new(KeySet::table(table)));
-                let Some(tables) = reader.select_all(&tables) else {
-                    return Reading::Lacks(Lacks::new(reader.into_lacks()));
-                };
-
-                match Device::read(&tables.concat(), &self.registry) {
-                    Ok(device) => Reading::Answered(Answer::Device(Box::new(device))),
-                    Err(error) => Reading::Corrupt(error),
+                match reader.select_all(&tables) {
+                    Some(tables) => {
+                        let device = Device::read(&tables.concat(), &self.registry);
+                        device.map(|device| Some(Answer::Device(Box::new(device))))
+                    }
+                    None => Ok(None),
                 }
             }
+            Query::View { scope, kind } => {
+                let view = View::read(&mut reader, &self.registry, scope, *kind);
+                view.map(|view| view.map(Answer::View))
+            }
+        };
+
+        // A reading that lacked anything is run again over what it named, as a decision is: nothing is answered over a body it did not load.
+        let rows = reader.into_lacks();
+        match answered {
+            Err(error) => Reading::Corrupt(error),
+            Ok(Some(answer)) if rows.is_empty() => Reading::Answered(answer),
+            Ok(Some(_) | None) => Reading::Lacks(Lacks::new(rows)),
         }
     }
 }

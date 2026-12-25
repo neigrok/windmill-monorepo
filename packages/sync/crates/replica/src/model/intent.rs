@@ -1,15 +1,19 @@
 use std::iter;
+use std::sync::Arc;
 
 use sync_core::declarations::identity::{IdRule, Identity};
 use sync_core::declarations::leaves::{Found, Leaf, LeafBase};
 use sync_core::declarations::registry::Registry;
-use sync_core::delta::TextWrite;
+use sync_core::declarations::types::TypeDecl;
+use sync_core::delta::{Delta, TextWrite};
 use sync_core::errors::{RecordError, RecordFault};
 use sync_core::id::{GestureId, RecordId, ScopeRef, TypeId};
-use sync_core::json::{Json, ObjectBuilder};
+use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::order_key::OrderKey;
-use sync_core::record::{Born, Life, Part, Register};
+use sync_core::record::{Born, Lattices, Life, Part, Register};
+use sync_core::seq::Serial;
 use sync_core::stamp::Stamp;
+use sync_core::versions::{Slot, SlotVersion};
 
 use crate::errors::BodyError;
 use crate::store::body::Members;
@@ -179,6 +183,66 @@ impl RecordDelta {
     // The place it writes in each list of its type: an order field's name and the key it sets.
     pub fn places(&self) -> &[(Box<str>, OrderKey)] {
         &self.places
+    }
+
+    // What its type declares of it, which is all a view draws: a life, a born, a field, a text or a rank the type does not declare is left out. A part a receipt versions stands at the stamp the server accepted.
+    pub fn declared(&self, type_decl: &Arc<TypeDecl>, accepted: &[SlotVersion]) -> Delta {
+        let accepted_stamp = |slot: Slot, written: Stamp| match accepted
+            .iter()
+            .find(|version| version.slot() == slot)
+        {
+            Some(
+                SlotVersion::Born(stamp) | SlotVersion::Life(stamp) | SlotVersion::Field(_, stamp),
+            ) => *stamp,
+            Some(SlotVersion::Text(..)) | None => written,
+        };
+        let part = |part: Part| {
+            let members = self.written.get(part.name()).and_then(Json::as_object);
+            members.map(Object::members).unwrap_or_default()
+        };
+
+        let mut lattices = Lattices::new(type_decl);
+        if let Some(life) = self.written.get("life").and_then(|life| Life::decode(life).ok()) {
+            let life = Life::new(life.state(), accepted_stamp(Slot::Life, life.stamp()));
+            lattices = lattices.clone().with_life(life).unwrap_or(lattices);
+        }
+        if let Some(born) = self.written.get("born").and_then(|born| Born::decode(born).ok()) {
+            let born = Born::new(accepted_stamp(Slot::Born, born.stamp()));
+            lattices = lattices.clone().with_born(born).unwrap_or(lattices);
+        }
+        for (name, register) in part(Part::Registers) {
+            let Some(field) = type_decl.field(name) else {
+                continue;
+            };
+            let Ok(register) = Register::decode(register) else {
+                continue;
+            };
+
+            let stamp = accepted_stamp(Slot::Field(name.clone()), register.stamp());
+            let register = Register::new(register.value().clone(), stamp);
+            lattices = lattices.clone().with_register(field, register).unwrap_or(lattices);
+        }
+
+        let mut declared = Delta::new(lattices);
+        for (name, write) in part(Part::Texts) {
+            let Some(field) = type_decl.field(name) else {
+                continue;
+            };
+            let Ok(write) = TextWrite::decode(write) else {
+                continue;
+            };
+
+            declared = declared.clone().with_text(field, write).unwrap_or(declared);
+        }
+
+        declared
+    }
+
+    // The serials a command predicted for it, each under the name it was written by.
+    pub fn serials(&self) -> Vec<(&str, Serial)> {
+        let predicted = self.written.get(Part::Serials.name()).and_then(Json::as_object);
+        let predicted = predicted.map(Object::members).unwrap_or_default().iter();
+        predicted.filter_map(|(name, serial)| Some((&**name, Serial::parse(serial)?))).collect()
     }
 
     // The delta as it was committed, which is what a push carries.
@@ -397,6 +461,11 @@ impl ScopedPrediction {
 
     pub fn deltas(&self) -> &[RecordDelta] {
         &self.deltas
+    }
+
+    // Whether a cursor of its scope covers its answer, from when on the scope's confirmed rows say what it predicted.
+    pub fn covered(&self) -> bool {
+        self.covered
     }
 
     pub fn written(&self) -> ObjectBuilder {

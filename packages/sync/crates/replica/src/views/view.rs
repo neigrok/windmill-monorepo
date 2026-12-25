@@ -1,0 +1,504 @@
+use std::collections::BTreeMap;
+use std::slice;
+use std::sync::Arc;
+
+use sync_core::declarations::registry::Registry;
+use sync_core::declarations::types::TypeDecl;
+use sync_core::id::ScopeRef;
+use sync_core::jcs::{Canonical, ObjectWriter};
+use sync_core::join::Joined;
+use sync_core::json::{Json, ObjectBuilder};
+use sync_core::record::{Lattices, Part, Record, Text};
+use sync_core::seq::Seq;
+use sync_core::versions::SlotVersion;
+
+use crate::errors::BodyError;
+use crate::model::confirmed_row::{ConfirmedRow, Kept};
+use crate::model::cursor_rec::CursorRec;
+use crate::model::intent::{RecordDelta, RecordName};
+use crate::model::outbox_entry::{EntryState, OutboxEntry};
+use crate::model::replica_meta::ReplicaMeta;
+use crate::store::entity::Entity;
+use crate::store::key::Table;
+use crate::store::selection::{KeySet, Selection};
+use crate::store::slice::{Found, SliceReader};
+
+// Which of the law's two views of a scope: what is drawn, or what is stored, which leaves the held entries out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewKind {
+    Drawn,
+    Stored,
+}
+
+impl ViewKind {
+    // Whether an entry in a state is pending for the view: every entry that is not held, and for what is drawn a held one too.
+    pub fn takes(self, state: EntryState) -> bool {
+        match (self, state) {
+            (Self::Drawn, EntryState::Held) => true,
+            (Self::Stored, EntryState::Held) => false,
+            (
+                Self::Drawn | Self::Stored,
+                EntryState::Ready | EntryState::Sent | EntryState::Acked,
+            ) => true,
+        }
+    }
+}
+
+// What a view holds of one record: a record its type reads, or a row of a type the registry does not declare, as it came.
+#[derive(Clone, Debug, PartialEq)]
+enum Drawn {
+    Read(Box<Record>),
+    Unread(Json),
+}
+
+// One record of a view under its name: confirmed, joined with what is pending, and without its place in the scope.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ViewRecord {
+    name: RecordName,
+    drawn: Drawn,
+}
+
+impl ViewRecord {
+    // A confirmed row as a view starts from it.
+    pub fn new(row: &ConfirmedRow) -> Self {
+        let drawn = match row.kept() {
+            Kept::Read(row) => Drawn::Read(Box::new(row.record().clone())),
+            Kept::Unread { row, .. } => Drawn::Unread(row.clone()),
+        };
+
+        Self {
+            name: RecordName::new(row.type_name(), row.id().clone()),
+            drawn,
+        }
+    }
+
+    // A record no confirmed row holds, which what is pending alone draws.
+    pub fn unconfirmed(name: &RecordName, type_decl: &Arc<TypeDecl>) -> Self {
+        Self {
+            name: name.clone(),
+            drawn: Drawn::Read(Box::new(Record::new(Lattices::new(type_decl)))),
+        }
+    }
+
+    pub fn name(&self) -> &RecordName {
+        &self.name
+    }
+
+    // Whether the view shows the record. A row of a type the registry does not declare is kept and never shown.
+    pub fn is_visible(&self) -> bool {
+        match &self.drawn {
+            Drawn::Read(record) => record.is_visible(),
+            Drawn::Unread(_) => false,
+        }
+    }
+
+    // The record with a pending delta of its name joined in: the join of what its type declares, the delta's texts in place of those it held, and a command's serials over its own.
+    pub fn joined(self, delta: &RecordDelta, accepted: &[SlotVersion]) -> Self {
+        // A row kept as it came joins nothing: no delta is read under a type the registry does not declare.
+        let Drawn::Read(before) = &self.drawn else {
+            return self;
+        };
+        let type_decl = before.type_decl();
+
+        let declared = delta.declared(type_decl, accepted);
+        let Ok(joined) = Joined::new(before, &declared) else {
+            unreachable!("a delta read under a record's own type joins that record");
+        };
+        let mut after = joined.after();
+
+        // A pending text has no rev of its own yet: it stands under the rev of the head it replaces, which no view tells.
+        for (field, write) in declared.texts() {
+            let rev = after.text(field).map_or(Seq::ZERO, Text::rev);
+            let text = Text::new(write.text(), rev, false);
+            after = after.clone().with_text(field, text).unwrap_or(after);
+        }
+
+        for (name, serial) in delta.serials() {
+            let Some(field) = type_decl.field(name) else {
+                continue;
+            };
+            after = after.clone().with_serial(field, serial).unwrap_or(after);
+        }
+
+        Self {
+            drawn: Drawn::Read(Box::new(after)),
+            ..self
+        }
+    }
+
+    // The corpus's form of a view's record: its name and its parts as a row carries them, each text plain, and nothing of its place.
+    pub fn canonical(&self) -> Canonical {
+        let id = self.name.id();
+
+        match &self.drawn {
+            Drawn::Read(record) => {
+                let declared = record.texts().map(|(field, text)| (field.name(), text.text()));
+                let mut texts = declared.fold(ObjectBuilder::new(), |texts, (name, text)| {
+                    texts.str(name, text)
+                });
+                // A text under a name the type does not declare is kept as its head came, and is plain as the others are.
+                for (part, name) in record.undeclared_fields() {
+                    let head = record.undeclared(part, name).filter(|_| part == Part::Texts);
+                    let text = head.and_then(|head| head.get("text")).and_then(Json::as_str);
+                    if let Some(text) = text {
+                        texts = texts.str(name, text);
+                    }
+                }
+
+                let mut written = ObjectWriter::new();
+                record.write_born(&mut written);
+                record.write_part(Part::Registers, &mut written);
+                written.canonical("id", id.canonical());
+                record.write_life(&mut written);
+                written.str("t", self.name.type_name());
+                record.write_part(Part::Serials, &mut written);
+                if !texts.is_empty() {
+                    written.json("x", &texts.object());
+                }
+
+                written.finish()
+            }
+            Drawn::Unread(row) => {
+                let mut written = ObjectBuilder::new();
+                for member in ["born", "f", "id", "life", "t", "v"] {
+                    if let Some(value) = row.get(member) {
+                        written = written.json(member, value.clone());
+                    }
+                }
+                if let Some(heads) = row.get("x").and_then(Json::as_object) {
+                    let mut texts = ObjectBuilder::new();
+                    for (name, head) in heads.members() {
+                        if let Some(text) = head.get("text").and_then(Json::as_str) {
+                            texts = texts.str(name, text);
+                        }
+                    }
+                    written = written.json("x", texts.object());
+                }
+
+                Canonical::new(&written.object())
+            }
+        }
+    }
+}
+
+// A scope's records as one of the law's views folds them, in the order of their names.
+#[derive(Clone, Debug, PartialEq)]
+pub struct View {
+    records: Vec<ViewRecord>,
+}
+
+impl View {
+    // The law's fold: the scope's confirmed rows, joined in commit order with what each entry that is pending for the view draws there.
+    pub fn new(
+        registry: &Registry,
+        scope: &ScopeRef,
+        kind: ViewKind,
+        rows: &[ConfirmedRow],
+        entries: &[OutboxEntry],
+    ) -> Self {
+        let confirmed = rows.iter().map(ViewRecord::new);
+        let mut records: BTreeMap<RecordName, ViewRecord> =
+            confirmed.map(|record| (record.name.clone(), record)).collect();
+
+        let mut pending: Vec<&OutboxEntry> =
+            entries.iter().filter(|entry| kind.takes(entry.state())).collect();
+        pending.sort_by_key(|entry| entry.commit_order());
+
+        for (delta, accepted) in pending.iter().flat_map(|entry| entry.drawn(scope)) {
+            // A delta of a type the registry does not declare, which a write queued under another registry may be, draws nothing.
+            let name = delta.name();
+            let Some(type_decl) = registry.type_decl(name.type_name()) else {
+                continue;
+            };
+
+            let before = records.remove(name);
+            let before = before.unwrap_or_else(|| ViewRecord::unconfirmed(name, type_decl));
+            records.insert(name.clone(), before.joined(delta, accepted));
+        }
+
+        Self {
+            records: records.into_values().collect(),
+        }
+    }
+
+    // The view of a scope in the active replica, from what a slice holds; none where it lacks a body. Three levels: the replicas' metas, then the scope's cursor and the queue's writings for it, then its rows and each writing's standing.
+    pub(crate) fn read(
+        reader: &mut SliceReader<'_>,
+        registry: &Registry,
+        scope: &ScopeRef,
+        kind: ViewKind,
+    ) -> Result<Option<Self>, BodyError> {
+        let every_replica = Selection::new(KeySet::table(Table::ReplicaMeta));
+        let Some(metas) = reader.select(&every_replica) else {
+            return Ok(None);
+        };
+        let metas = metas.iter().map(|meta| ReplicaMeta::read(meta, &[], registry));
+        let metas = metas.collect::<Result<Vec<ReplicaMeta>, BodyError>>()?;
+        let metas: Vec<&ReplicaMeta> = metas.iter().collect();
+        // A store of no active replica holds nothing a view draws.
+        let Some(active) = ReplicaMeta::active(&metas) else {
+            return Ok(Some(Self {
+                records: Vec::new(),
+            }));
+        };
+        let handle = active.handle();
+
+        let cursor = reader.find(&CursorRec::key(handle, scope));
+        let writings = reader.select(&Selection::new(KeySet::touching_scope(handle, scope)));
+        // A scope without a cursor was never pulled: it holds no confirmed row, and what is queued for it is drawn over nothing.
+        let row_set = match cursor {
+            Found::Body(cursor) => Some(CursorRec::read(cursor, &[], registry)?.row_set()),
+            Found::Absent => None,
+            Found::Lacking => return Ok(None),
+        };
+        let Some(writings) = writings else {
+            return Ok(None);
+        };
+
+        let rows = match &row_set {
+            Some(row_set) => reader.select(&Selection::new(KeySet::row_set(row_set))),
+            None => Some(&[][..]),
+        };
+        // Every standing is asked before any is read, so one load brings them all.
+        let mut standings = Vec::new();
+        for writing in writings {
+            let [standing, _] = OutboxEntry::pair(writing.key())?;
+            standings.push(reader.find(&standing));
+        }
+        let Some(rows) = rows else {
+            return Ok(None);
+        };
+
+        let rows = rows.iter().map(|row| ConfirmedRow::read(row, &[], registry));
+        let rows = rows.collect::<Result<Vec<ConfirmedRow>, BodyError>>()?;
+        let mut entries = Vec::new();
+        for (writing, standing) in writings.iter().zip(standings) {
+            let entry = match standing {
+                Found::Body(standing) => {
+                    OutboxEntry::read(standing, slice::from_ref(writing), registry)?
+                }
+                // A writing whose standing the store does not hold is half an entry, which its reading says.
+                Found::Absent => OutboxEntry::read(writing, &[], registry)?,
+                Found::Lacking => return Ok(None),
+            };
+            entries.push(entry);
+        }
+
+        Ok(Some(Self::new(registry, scope, kind, &rows, &entries)))
+    }
+
+    pub fn records(&self) -> &[ViewRecord] {
+        &self.records
+    }
+
+    // The corpus's form: every record, and the name of each one the view shows.
+    pub fn canonical(&self) -> Canonical {
+        let mut view = ObjectWriter::new();
+
+        let mut records = view.array("records");
+        self.records.iter().for_each(|record| records.canonical(&record.canonical()));
+        drop(records);
+
+        let mut visible = view.array("visible");
+        for record in self.records.iter().filter(|record| record.is_visible()) {
+            let type_name = Json::String(record.name.type_name().into());
+            visible.json(&Json::Array(Box::new([
+                type_name,
+                record.name.id().to_json(),
+            ])));
+        }
+        drop(visible);
+
+        view.finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sync_core::id::ReplicaId;
+
+    use super::*;
+    use crate::store::key::{Handle, RowSet};
+
+    fn probe_registry() -> Registry {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        Registry::load(&Json::parse(document).unwrap()).unwrap()
+    }
+
+    // The corpus's view vectors queue no entry of scoped predictions, so this fold is held here.
+    #[test]
+    fn a_scoped_entry_draws_each_projection_no_cursor_covers_and_in_its_own_scope_what_it_wrote_as_the_server_accepted_it()
+     {
+        let registry = probe_registry();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+
+        let acked = |own_projection_covered: &str| {
+            let entry = format!(
+                r#"{{"localId":"g1/0","gestureId":"g1","lineage":"A","scope":"self/probe","state":"acked",
+                    "commitOrder":1,"releaseAt":0,"stamp":"5000:0:r_aaaaaaaaaaaa","n":1,
+                    "digest":"7a58e6bffafdd5527c11a456d1aaa5a10c82b60ba56a84f6504137e6e575704f",
+                    "resultSeq":2,"resultEpoch":"ep-1",
+                    "intent":{{"scope":"self/probe","gestureId":"g1","n":1,
+                               "cmd":{{"name":"probe.capture","args":{{}}}},
+                               "d":[{{"t":"card","id":"cardAAAA0001","born":"5000:0:r_aaaaaaaaaaaa",
+                                      "life":["alive","5000:0:r_aaaaaaaaaaaa"],
+                                      "f":{{"title":["Big task","5000:0:r_aaaaaaaaaaaa"],
+                                            "body":["Small print","5000:0:r_aaaaaaaaaaaa"]}}}}]}},
+                    "predictions":[
+                      {{"scope":"self/probe","resultSeq":2{own_projection_covered},
+                        "d":[{{"t":"board","id":"b_00000002","born":"6000:0:srv","life":["alive","6000:0:srv"]}}]}},
+                      {{"scope":"tree/b_00000001","resultSeq":6,"covered":true,
+                        "d":[{{"t":"meta","id":"meta","f":{{"title":["Old branch","6000:0:srv"]}}}}]}},
+                      {{"scope":"tree/b_00000002","resultSeq":1,
+                        "d":[{{"t":"meta","id":"meta","f":{{"title":["New branch","6000:0:srv"]}}}}]}}],
+                    "acceptedEffects":[
+                      {{"scope":"self/probe","beforeSeq":1,"seq":2,"rows":[
+                        {{"t":"card","id":"cardAAAA0001","beforeRowSeq":null,"rowSeq":2,"slots":[
+                          {{"slot":{{"kind":"born"}},"version":{{"kind":"stamp","stamp":"6000:0:srv"}}}},
+                          {{"slot":{{"kind":"life"}},"version":{{"kind":"stamp","stamp":"6000:0:srv"}}}},
+                          {{"slot":{{"kind":"field","name":"title"}},"version":{{"kind":"stamp","stamp":"6000:0:srv"}}}}]}}]}}]}}"#
+            );
+            OutboxEntry::new(
+                handle.clone(),
+                &registry,
+                &Json::parse(entry.as_bytes()).unwrap(),
+            )
+            .unwrap()
+        };
+        let drawn = |entry: &OutboxEntry, scope: &str| {
+            let scope = ScopeRef::new(scope).unwrap();
+            let view = View::new(
+                &registry,
+                &scope,
+                ViewKind::Drawn,
+                &[],
+                slice::from_ref(entry),
+            );
+            view.canonical().into_string()
+        };
+
+        let awaited = acked("");
+        assert_eq!(
+            drawn(&awaited, "self/probe"),
+            concat!(
+                r#"{"records":[{"born":"6000:0:srv","id":"b_00000002","life":["alive","6000:0:srv"],"t":"board"},"#,
+                r#"{"born":"6000:0:srv","f":{"body":["Small print","5000:0:r_aaaaaaaaaaaa"],"title":["Big task","6000:0:srv"]},"#,
+                r#""id":"cardAAAA0001","life":["alive","6000:0:srv"],"t":"card"}],"#,
+                r#""visible":[["board","b_00000002"],["card","cardAAAA0001"]]}"#
+            )
+        );
+        assert_eq!(
+            drawn(&awaited, "tree/b_00000001"),
+            r#"{"records":[],"visible":[]}"#
+        );
+        assert_eq!(
+            drawn(&awaited, "tree/b_00000002"),
+            r#"{"records":[{"f":{"title":["New branch","6000:0:srv"]},"id":"meta","t":"meta"}],"visible":[["meta","meta"]]}"#
+        );
+
+        // Once a cursor covers its own scope's projection, the entry draws nothing there, and each other projection as before.
+        let covered_at_home = acked(r#","covered":true"#);
+        assert_eq!(
+            drawn(&covered_at_home, "self/probe"),
+            r#"{"records":[],"visible":[]}"#
+        );
+        assert_eq!(
+            drawn(&covered_at_home, "tree/b_00000002"),
+            drawn(&awaited, "tree/b_00000002")
+        );
+    }
+
+    // A join does not care in which order its deltas come, and a text does: the store hands the queue back by its keys.
+    #[test]
+    fn the_pending_text_drawn_is_the_one_committed_last_in_whichever_order_the_store_hands_the_entries()
+     {
+        let registry = probe_registry();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let scope = ScopeRef::new("self/overlay/b_00000001").unwrap();
+
+        let confirmed = br#"{"t":"mark","id":"oak","f":{"done":[true,"1000:0:r_aaaaaaaaaaaa"]},
+            "x":{"memo":{"text":"Confirmed draft","rev":3,"merged":false}},"seq":3,"rc":3000,"ru":3000}"#;
+        let confirmed = ConfirmedRow::new(
+            RowSet::new(handle.clone(), scope.clone(), 0),
+            &registry,
+            &Json::parse(confirmed).unwrap(),
+        )
+        .unwrap();
+
+        let rewrite = |gesture: &str,
+                       commit_order: u64,
+                       text: &str,
+                       base: &str,
+                       base_text: &str| {
+            let entry = format!(
+                r#"{{"localId":"{gesture}/0","gestureId":"{gesture}","lineage":"A","scope":"self/overlay/b_00000001",
+                    "state":"ready","commitOrder":{commit_order},"releaseAt":0,"stamp":"5000:0:r_aaaaaaaaaaaa",
+                    "intent":{{"scope":"self/overlay/b_00000001","gestureId":"{gesture}",
+                               "d":[{{"t":"mark","id":"oak","x":{{"memo":{{"text":"{text}","base":{base}}}}}}}]}},
+                    "baseTexts":{{"[\"mark\",\"oak\",\"memo\"]":"{base_text}"}}}}"#
+            );
+            OutboxEntry::new(
+                handle.clone(),
+                &registry,
+                &Json::parse(entry.as_bytes()).unwrap(),
+            )
+            .unwrap()
+        };
+        let first = rewrite("g2", 1, "First draft", r#"{"rev":3}"#, "Confirmed draft");
+        let second = rewrite(
+            "g1",
+            2,
+            "Second draft",
+            r#"{"text":"First draft"}"#,
+            "First draft",
+        );
+
+        let by_key = [second.clone(), first.clone()];
+        let by_key = View::new(
+            &registry,
+            &scope,
+            ViewKind::Drawn,
+            slice::from_ref(&confirmed),
+            &by_key,
+        );
+        let as_committed = [first, second];
+        let as_committed = View::new(
+            &registry,
+            &scope,
+            ViewKind::Drawn,
+            &[confirmed],
+            &as_committed,
+        );
+
+        assert_eq!(
+            by_key.canonical().as_str(),
+            r#"{"records":[{"f":{"done":[true,"1000:0:r_aaaaaaaaaaaa"]},"id":"oak","t":"mark","x":{"memo":"Second draft"}}],"visible":[["mark","oak"]]}"#
+        );
+        assert_eq!(by_key, as_committed);
+    }
+
+    // A queue may hold a write committed under another registry: what this one does not declare of it is kept for the push and never drawn.
+    #[test]
+    fn a_pending_write_draws_of_itself_only_what_the_registry_declares() {
+        let registry = probe_registry();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let scope = ScopeRef::new("tree/b_00000001").unwrap();
+
+        let entry = br#"{"localId":"g1/0","gestureId":"g1","lineage":"A","scope":"tree/b_00000001","state":"ready",
+            "commitOrder":1,"releaseAt":0,"stamp":"5000:0:r_aaaaaaaaaaaa",
+            "intent":{"scope":"tree/b_00000001","gestureId":"g1","d":[
+              {"t":"ghost","id":"ghost0001","f":{"title":["Ghost","5000:0:r_aaaaaaaaaaaa"]}},
+              {"t":"meta","id":"meta","born":"5000:0:r_aaaaaaaaaaaa","life":["dead","5000:0:r_aaaaaaaaaaaa"],
+               "f":{"title":["Big tree","5000:0:r_aaaaaaaaaaaa"],"colour":["red","5000:0:r_aaaaaaaaaaaa"]},
+               "x":{"notes":{"text":"First draft","base":{"rev":0}}},
+               "v":{"no":3}}]}}"#;
+        let entry = OutboxEntry::new(handle, &registry, &Json::parse(entry).unwrap()).unwrap();
+
+        let view = View::new(&registry, &scope, ViewKind::Drawn, &[], &[entry]);
+
+        assert_eq!(
+            view.canonical().as_str(),
+            r#"{"records":[{"f":{"title":["Big tree","5000:0:r_aaaaaaaaaaaa"]},"id":"meta","t":"meta"}],"visible":[["meta","meta"]]}"#
+        );
+    }
+}

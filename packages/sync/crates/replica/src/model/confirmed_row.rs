@@ -12,13 +12,13 @@ use crate::store::key::{Key, KeyPart, RowSet, SearchKey, Table};
 
 // A row as the server gave it: read by the registry, or kept as it came under a type the registry does not declare.
 #[derive(Clone, Debug, PartialEq)]
-enum Kept {
+pub enum Kept {
     Read(Row),
     Unread {
         type_name: Box<str>,
         id: RecordId,
         alive: bool,
-        text: Canonical,
+        row: Json,
     },
 }
 
@@ -58,13 +58,17 @@ impl ConfirmedRow {
             type_name: type_name.into(),
             id: id.ok_or_else(|| not_a("id", "a record id"))?,
             alive: life.is_none_or(|state| state.as_str() == Some("alive")),
-            text: Canonical::new(row),
+            row: row.clone(),
         };
         Ok(Self { row_set, kept })
     }
 
     pub fn row_set(&self) -> &RowSet {
         &self.row_set
+    }
+
+    pub fn kept(&self) -> &Kept {
+        &self.kept
     }
 
     pub fn type_name(&self) -> &str {
@@ -81,7 +85,7 @@ impl ConfirmedRow {
         }
     }
 
-    // The row as the registry reads it; none of a type it does not declare, which no view shows.
+    // The row as the registry reads it; none of a type it does not declare.
     pub fn row(&self) -> Option<&Row> {
         match &self.kept {
             Kept::Read(row) => Some(row),
@@ -94,8 +98,8 @@ impl ConfirmedRow {
         match &self.kept {
             Kept::Read(row) => row.page_form().hash(),
             Kept::Unread {
-                alive: true, text, ..
-            } => Some(RowHash::new(text)),
+                alive: true, row, ..
+            } => Some(RowHash::new(&Canonical::new(row))),
             Kept::Unread { alive: false, .. } => None,
         }
     }
@@ -110,7 +114,7 @@ impl ConfirmedRow {
     pub fn canonical(&self) -> Canonical {
         match &self.kept {
             Kept::Read(row) => row.full_form(),
-            Kept::Unread { text, .. } => text.clone(),
+            Kept::Unread { row, .. } => Canonical::new(row),
         }
     }
 }

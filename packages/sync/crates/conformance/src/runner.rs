@@ -4,6 +4,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::tables::ProbeTables;
+use sync_replica::views::view::ViewKind;
 use sync_server::ports::store::Store;
 
 use crate::corpus::CorpusFile;
@@ -50,6 +51,8 @@ pub enum Runner {
     EnvelopeVersions,
     FracindexBetween,
     FracindexDrop,
+    ViewDrawn,
+    ViewStored,
 }
 
 impl Runner {
@@ -88,6 +91,8 @@ impl Runner {
             Self::EnvelopeVersions => families::envelope::versions(file)?,
             Self::FracindexBetween => families::fracindex::between(file)?,
             Self::FracindexDrop => families::fracindex::drops(file)?,
+            Self::ViewDrawn => families::view::views(file, ViewKind::Drawn)?,
+            Self::ViewStored => families::view::views(file, ViewKind::Stored)?,
         };
 
         let answers = answers.into_iter().map(|(entry, json)| Answer::new(entry, json));

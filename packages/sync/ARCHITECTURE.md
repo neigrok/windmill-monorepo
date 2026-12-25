@@ -633,14 +633,15 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     of them reads the store. `import_store` is the action: it claims the store, renews the epoch and writes what
     the checks let through, a slice at a time, in the caller's transaction.
 - **`sync_replica`** is the client half ([sync-client.md](../../docs/foundation/sync-client.md)): what a device
-  keeps (engine.md §2.5), the port it keeps it through, and so far two of the calls a host makes, each with one
-  request, with the door that carries them as bytes. It depends on `sync_core` alone.
+  keeps (engine.md §2.5), the port it keeps it through, and so far three of the calls a host makes, `decide` with
+  one request, `read` with two queries and `mint`, with the door that carries them as bytes. It depends on
+  `sync_core` alone.
   - `replica` holds `Replica`, one product's registry and nothing that changes while its store is open, with the
     calls as methods over the library's own types. `decide` takes a `Call` and the slice loaded for it, by value:
     it owns the slice for one evaluation, gives it back beside a `Lacks`, and spends it with the writes it held
     against it where it decides. `read` takes a `Query` and borrows its slice, since a read writes nothing. An
     evaluation that lacked anything is a `Lacks` whatever it went on to answer, so no decision is made over a body
-    it did not load.
+    it did not load, and no reading answered over one: every query ends in the one place that says so.
   - `call` holds what a host asks: `Call`, a `Request` with the arguments its decision may take, and `Query`,
     each a closed list named as the corpus names its steps. `outcome` holds what it is answered: `Decision`
     (`Decided` with its writes, `Lacks` with the slice it read, or `Refused`), `Lacks`, every selection of the
@@ -650,10 +651,26 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     `SliceReader` and a `Batch`. `seed_device` holds `SeedDevice`, the proof's way to a given state: it asks every
     table for its first record at once, is `Refused` with the first table that answered one, and otherwise puts the
     whole device.
+  - `views`: what `read` answers of a scope (engine.md §7.6). `view` holds `View`, `ViewRecord` and `ViewKind`,
+    drawn or stored. `View::new` is the law's fold and reads no store: the scope's confirmed rows, joined in commit
+    order with what each entry pending for the view draws there (`OutboxEntry::drawn`), by the core's own join. A
+    pending text stands in place of the confirmed one, and a command's predicted serials over the record's own.
+    A pending delta draws only what the registry declares of it (`RecordDelta::declared`), and one of a type it
+    does not declare draws nothing; a confirmed row of such a type is listed as it came and never shown. `View::read`
+    is its reading from a slice, in three levels: the replicas' metas, which name the active replica; the scope's
+    cursor and the queue's writings for the scope; the cursor's row set and each writing's standing. A store of no
+    active replica views nothing. `canonical` is the corpus's form: every record, each text plain and nothing of
+    its place, and the name of each one the view shows.
+  - `identity` holds the ids a host has minted for it, a closed list in `IdKind`: a replica id, an actor, a fork
+    guard and a gesture id. `IdKind::mint` makes one from random bytes and answers it as `Minted`, of its own
+    type. A symbol takes a byte by rejection, so each is as likely as another and a byte below its alphabet's
+    length is its own symbol, which is what the corpus's draws are. A record's id is none of these: its type says
+    how it is minted.
   - `door` holds the calls as bytes, for a host in another language (sync-client.md §7.2). `Frames` is a list of
     byte strings in one: each frame behind its length, eight bytes, the greatest first; `frames` reads them and
     takes nothing by a number it read. `Door` is opened on a registry's bytes and keeps nothing between two calls:
-    `decide` and `read` each take a call's frames and answer an outcome's, always. Frame 0 is JSON and names every
+    `decide` and `read` each take a call's frames and answer an outcome's, always, and so does `mint`, which asks
+    for no door: the kind by its name and the random bytes as a frame. Frame 0 is JSON and names every
     other frame once by its index: a call's is read strictly, an outcome's is canonical. A key, a bound and a body
     are each a frame a host hands on unread, and a body is not decoded at the door. A `Lacks` gives each selection
     as the key set a store is asked for and as a frame only this library reads, which comes back with what the
@@ -722,7 +739,9 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     a type the registry does not declare is kept and hashed as it came, shown by no view and found by no place),
     `cursor_rec` (with `Tally`, a row set's digest and capped counts, which one method moves), `scope_records`
     (`SpentId`, `KnownScope`), `outbox_entry` (two bodies, its standing and its writing, both given to a batch
-    always, and the intent machine of §8.1), `intent` (`Intent`, `RecordDelta`, `Guard`, `Cmd`, `ScopedPrediction`:
+    always, the intent machine of §8.1, and `drawn`, what it draws in a scope while it is pending: with scoped
+    predictions each projection no cursor covers yet, and before its own scope's what it wrote, at the versions
+    its receipt accepted), `intent` (`Intent`, `RecordDelta`, `Guard`, `Cmd`, `ScopedPrediction`:
     each is read by the wire's shape and kept as it came, so a type, a field, a rank or a command that another
     registry wrote is pushed as it was committed (engine.md §7.6), and each knows the records it names or refers to
     as far as the registry declares them), `notice` (the law's form beside the position its store keeps for it; a
@@ -743,7 +762,9 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     `replica_tables` holds `ReplicaTables`, one replica's records with its unread bodies in one list beside them,
     and `device` holds `Device`, a whole local database in the corpus's canonical form: it is read from that form,
     seeds a store through the batch of a `seedDevice` and is read back from its records, each through
-    `Entity::read`, in one exhaustive `match` over the tables. Neither reading
+    `Entity::read`, in one exhaustive `match` over the tables. `Device::entities` is all it holds, each as what
+    stores it: `decode` holds that list to its keys, so two records under one key are `DeviceError::NamedTwice`
+    whichever tables they are of, and a seed puts the same list, so none is put that was not held. Neither reading
     refuses a record its type does not read, which `Unread::kept` keeps; a key its table does not write, or one
     that names another record than its body, is the one fault that ends it.
     `unread_tables` names each such body's table as the law does: a row's is `Staging` where its scope's cursor
@@ -754,9 +775,10 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   - `clock`: the server offset's samples and a clock reading's jump (engine.md §10.4).
   - `errors`: `KeyError`, `KeyBytesError`, `BodyError` with its `BodyFault`, `DeviceError`, `Refusal`, why a
     request is turned away with nothing written, `AnswerError`, the record a store handed back that its selection
-    could not have found, and the door's `RegistryBytesError` and `FrameError` with its `FrameFault`. Each prints
-    for a host's log: a table, a place by its position and this library's words, and no text it was handed
-    (sync-client.md §9.8). A `DeviceError` holds places only, so a device's own texts are not in it to print.
+    could not have found, `EntropyError`, random bytes that ran out before an id was whole, and the door's
+    `RegistryBytesError` and `FrameError` with its `FrameFault`. Each prints for a host's log: a table, a place by
+    its position and this library's words, and no text it was handed (sync-client.md §9.8). A `DeviceError`
+    holds places only, so a device's own texts are not in it to print.
 - **`sync_probe`** (test-only) binds the probe product: its registry, its `ProbeCommand`s, and its
   storage trait `ProbeTables` (`receipts`, `copies`, `branches`, `findings`) in `tables`, which `memory`
   implements for the memory store's `MemoryProductStorage` over `MemoryProbeTables`, the probe's part of the
@@ -803,7 +825,7 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   each `ByteMet`, a record with the bytes of the search key it was met at under a range of those. `door_host` holds the
   host of the door, as the web's will be: `DoorCall` packs a call and each round's answers, `DoorOutcome` reads
   frame 0 and nothing else, and `DoorHost` runs the same loop over a `ByteStore`. `client_steps` holds the frame of
-  the client-step runner: its port `StepHost` (seed a vector's device, read it back), `StepHosts`, which opens a
+  the client-step runner: its port `StepHost` (seed a vector's device, read it back, view a scope), `StepHosts`, which opens a
   host for each vector and which `Replica` and `Door` implement, and `StepRunner`, which so far seeds each
   vector's device and runs no step. The `replica` tests
   need no database: every device of the three corpora is seeded through `decide`, in one round, read back through
@@ -818,7 +840,11 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   answers that changed places between their selections, and a range handed back against its walk, are
   `unreadable` at the first key that strayed; a record under a key its table does not write is `corrupt`
   whatever its body says; and each body of the corpora's devices under the next key of its table is counted by
-  table and outcome, `corrupt` wherever the body names its record.
+  table and outcome, `corrupt` wherever the body names its record. The ledger's `view` family runs
+  `view/drawn.json` and `view/stored.json` through the calls, each vector's replica seeded as the one replica of
+  a device, and counts a cap from the records the stored view shows; `views` then holds the door to the calls
+  over every scope a device of the corpora names, drawn and stored, a store that does not decode included, and a
+  view to its three rounds.
   Where the corpora are thin a case stands by itself: every pulled scope staged whole, for the counts a staging set
   keeps; every table walked to each limit from both ends, where a stored key the walk did not reach is not loaded
   and never absent; an entry that wrote two cards of one list, met at both places, where a limit of two is that
@@ -949,7 +975,7 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `account_fences`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
-| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `entity`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide` and `read`, `call`, `outcome`, and of `decisions` `seed_device`; the one query is `device`; `door`, their byte form |
+| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `entity`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide` and `read`, `call`, `outcome`, and of `decisions` `seed_device`; the queries are `device` and `view`, which `views` folds; `identity` with `mint`; `door`, their byte form |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
 | `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore` and `MemoryHost`, the door's `ByteStore` and `DoorHost`, the client-step runner's frame, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 

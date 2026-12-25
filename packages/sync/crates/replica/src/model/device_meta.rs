@@ -64,10 +64,24 @@ pub struct CleanupOwed {
     token: Box<str>,
 }
 
+// A random token for a whole local database, kept in it and outside every backup: a store that differs from its copy was restored or cloned.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForkGuard(Box<str>);
+
+impl ForkGuard {
+    pub fn new(text: &str) -> Self {
+        Self(text.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 // The one record of a local database: what holds for the device whichever replica is active.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DeviceMeta {
-    fork_guard: Option<Box<str>>,
+    fork_guard: Option<ForkGuard>,
     pending_sign_in: Option<AccountId>,
     sign_out: Option<SignOut>,
     upgrade_stop: Option<UpgradeStop>,
@@ -167,7 +181,7 @@ impl DeviceMeta {
         };
 
         Ok(Self {
-            fork_guard: members.optional_text("forkGuard")?.map(Box::from),
+            fork_guard: members.optional_text("forkGuard")?.map(ForkGuard::new),
             pending_sign_in: part("pendingSignIn", &["account"])?
                 .as_ref()
                 .map(account)
@@ -190,7 +204,7 @@ impl DeviceMeta {
         let mut meta = ObjectBuilder::new();
 
         if let Some(guard) = &self.fork_guard {
-            meta = meta.str("forkGuard", guard);
+            meta = meta.str("forkGuard", guard.as_str());
         }
         if let Some(pending) = &self.pending_sign_in {
             meta = meta.json("pendingSignIn", account(pending).object());

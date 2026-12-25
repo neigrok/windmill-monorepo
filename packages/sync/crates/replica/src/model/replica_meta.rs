@@ -216,6 +216,12 @@ impl ReplicaMeta {
         })
     }
 
+    // The active replica among a store's, as the law names it: the bound one while an account is signed in, and otherwise the anon one.
+    pub fn active<'m>(metas: &[&'m Self]) -> Option<&'m Self> {
+        let in_state = |state: ReplicaState| metas.iter().copied().find(|meta| meta.state == state);
+        in_state(ReplicaState::Bound).or_else(|| in_state(ReplicaState::Anon))
+    }
+
     pub fn handle(&self) -> &Handle {
         &self.handle
     }

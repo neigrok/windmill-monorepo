@@ -1,4 +1,7 @@
+use sync_core::id::ScopeRef;
+
 use crate::decisions::seed_device::SeedDevice;
+use crate::views::view::ViewKind;
 
 // What `decide` is asked for, of a closed list. A request that is one client step of the corpus has that step's name.
 #[derive(Debug)]
@@ -30,23 +33,23 @@ impl Call {
     }
 }
 
-// What `read` is asked for, of a closed list.
+// What `read` is asked for, of a closed list. A query that is one client step of the corpus has that step's name.
 #[derive(Debug)]
 pub enum Query {
     // The whole store as the corpus's canonical device.
     Device,
+    // A scope's records in the active replica, as drawn or as stored.
+    View { scope: ScopeRef, kind: ViewKind },
 }
 
 impl Query {
-    pub const ALL: [Self; 1] = [Self::Device];
+    pub const DEVICE: &'static str = "device";
+    pub const VIEW: &'static str = "view";
 
     pub fn name(&self) -> &'static str {
         match self {
-            Self::Device => "device",
+            Self::Device => Self::DEVICE,
+            Self::View { .. } => Self::VIEW,
         }
-    }
-
-    pub fn named(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|query| query.name() == name)
     }
 }

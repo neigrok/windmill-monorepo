@@ -23,3 +23,4 @@ pub mod sent;
 pub mod stamp;
 pub mod state;
 pub mod text;
+pub mod view;

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::declarations::registry::Registry;
 use sync_core::id::ReplicaId;
@@ -7,12 +7,12 @@ use sync_core::json::Json;
 
 use crate::errors::{BodyError, DeviceError};
 use crate::model::device_meta::DeviceMeta;
-use crate::model::replica_meta::{ReplicaMeta, ReplicaState};
+use crate::model::replica_meta::ReplicaMeta;
 use crate::model::replica_tables::ReplicaTables;
 use crate::model::unread::Unread;
 use crate::store::batch::Batch;
 use crate::store::body::Body;
-use crate::store::entity::Entity;
+use crate::store::entity::{Entity, Stored};
 use crate::store::key::{Handle, Table};
 
 // A whole local database in the corpus's canonical form, which the proof seeds a store from and reads one back into.
@@ -62,6 +62,25 @@ impl Device {
             return Err(DeviceError::Active { by_state });
         }
 
+        // A store holds one record under a key, and a seed puts all the device holds: two records under one key would be seeded as one.
+        let mut keys = BTreeSet::new();
+        let mut places: BTreeMap<Table, usize> = BTreeMap::new();
+        for entity in decoded.entities() {
+            let records = entity.stored();
+            let Some(first) = records.first() else {
+                continue;
+            };
+            let table = first.body().key().table();
+            let place = places.entry(table).or_default();
+
+            let mut record_keys = records.iter().map(|record| record.body().key());
+            if record_keys.any(|key| !keys.insert(key.clone())) {
+                let place = *place;
+                return Err(DeviceError::NamedTwice { table, place });
+            }
+            *place += 1;
+        }
+
         Ok(decoded)
     }
 
@@ -102,13 +121,11 @@ impl Device {
         &self.replicas
     }
 
-    // The active replica as the law names it: the bound one while an account is signed in, and otherwise the anon one.
+    // The active replica as the law names it, among those whose meta reads.
     pub fn active(&self) -> Option<&ReplicaId> {
-        let in_state = |state: ReplicaState| {
-            let mut metas = self.replicas.iter().filter_map(ReplicaTables::meta);
-            metas.find(|meta| meta.state() == state).map(ReplicaMeta::replica)
-        };
-        in_state(ReplicaState::Bound).or_else(|| in_state(ReplicaState::Anon))
+        let metas: Vec<&ReplicaMeta> =
+            self.replicas.iter().filter_map(ReplicaTables::meta).collect();
+        ReplicaMeta::active(&metas).map(ReplicaMeta::replica)
     }
 
     // The law's name for the table of each body the device holds that its type does not read.
@@ -118,11 +135,17 @@ impl Device {
         own.chain(of_replicas).collect()
     }
 
+    // All the device holds, each as what stores it and in the order a seed puts it; a body its type does not read, as it came. A device is held to its keys and seeded by this one list, so no record is put that was not held.
+    fn entities(&self) -> Vec<&dyn Stored> {
+        let meta = self.meta.iter().map(|meta| meta as &dyn Stored);
+        let unread = self.unread.iter().map(|kept| kept as &dyn Stored);
+        let of_replicas = self.replicas.iter().flat_map(ReplicaTables::entities);
+        meta.chain(unread).chain(of_replicas).collect()
+    }
+
     // Every record of the device, put as a decision would put it; a body its type does not read, as stored.
     pub(crate) fn seed(&self, batch: &mut Batch) {
-        self.meta.iter().for_each(|meta| batch.put(meta));
-        self.unread.iter().for_each(|kept| batch.put(kept));
-        self.replicas.iter().for_each(|replica| replica.seed(batch));
+        self.entities().into_iter().for_each(|entity| batch.put(entity));
     }
 
     // The corpus's form: the bodies without search keys and tallies, each entry's halves joined, absent parts left out.
@@ -149,5 +172,137 @@ impl Device {
         drop(written);
 
         device.finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sync_core::id::ScopeRef;
+
+    use super::*;
+    use crate::model::confirmed_row::ConfirmedRow;
+    use crate::model::cursor_rec::Tally;
+    use crate::store::key::RowSet;
+
+    fn probe_registry() -> Registry {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        Registry::load(&Json::parse(document).unwrap()).unwrap()
+    }
+
+    // A bound replica of the probe with these parts beside its meta, each written with the comma before it.
+    fn bound_replica(parts: &str) -> String {
+        format!(
+            r#"{{"meta":{{"replica":"rp_00000000000000000000000000000001","state":"bound","account":"John Doe",
+                         "nextN":2,"hlc":{{"ms":2000,"counter":0}},"hlcHigh":"2000:0:r_aaaaaaaaaaaa",
+                         "admittedHigh":"0:0:","serverOffsetMs":0,"offsetSamples":[],"serverEpoch":"ep-1",
+                         "ackThrough":0,"authPaused":false}}{parts}}}"#
+        )
+    }
+
+    // Why a device of these replicas, the bound one active, is not one a store can hold.
+    fn refusal(replicas: &[String]) -> Option<DeviceError> {
+        let device = format!(
+            r#"{{"active":"rp_00000000000000000000000000000001","replicas":[{}]}}"#,
+            replicas.join(",")
+        );
+        Device::decode(&Json::parse(device.as_bytes()).unwrap(), &probe_registry()).err()
+    }
+
+    // The reviewer's case: the first is put as its standing and its writing, the second kept whole under the writing's key, and under a key the last put stands.
+    #[test]
+    fn a_device_that_names_an_entry_of_its_queue_twice_is_refused_though_one_of_the_two_does_not_read()
+     {
+        let entry = |gesture: &str, stamp: &str| {
+            format!(
+                r#"{{"localId":"{gesture}/0","gestureId":"{gesture}","lineage":"John Doe","scope":"self/probe",
+                    "state":"ready","commitOrder":1,"releaseAt":0,"stamp":"{stamp}",
+                    "intent":{{"scope":"self/probe","gestureId":"{gesture}","d":[
+                      {{"t":"card","id":"cardAAAA0001","f":{{"title":["Big task","2000:0:r_aaaaaaaaaaaa"]}}}}]}}}}"#
+            )
+        };
+        let queued = |entries: [String; 3]| {
+            let outbox = format!(r#","outbox":[{}]"#, entries.join(","));
+            refusal(&[bound_replica(&outbox)])
+        };
+        let first = entry("g1", "2000:0:r_aaaaaaaaaaaa");
+        let second = entry("g2", "2000:0:r_aaaaaaaaaaaa");
+
+        // An entry with a stamp its type does not read is kept as it came, and is no fault of the device.
+        let each_once = queued([first.clone(), second.clone(), entry("g3", "never")]);
+        let first_twice = queued([first, second, entry("g1", "never")]);
+
+        assert_eq!(each_once, None);
+        assert_eq!(
+            first_twice,
+            Some(DeviceError::NamedTwice {
+                table: Table::OutboxEntry,
+                place: 2
+            })
+        );
+    }
+
+    // The cursor states the sum over both rows, as its tally would count them, and a store holds one of the two.
+    #[test]
+    fn a_device_that_names_a_row_twice_in_one_scope_is_refused_by_the_table_and_the_place_of_the_later()
+     {
+        let registry = probe_registry();
+        let card = |id: &str, title: &str| {
+            format!(
+                r#"{{"t":"card","id":"{id}","seq":1,"rc":1000,"ru":1000,"born":"1000:0:r_aaaaaaaaaaaa",
+                    "life":["alive","1000:0:r_aaaaaaaaaaaa"],"f":{{"title":["{title}","1000:0:r_aaaaaaaaaaaa"]}}}}"#
+            )
+        };
+        let confirmed = |rows: [String; 2]| {
+            let handle =
+                Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+            let row_set = RowSet::new(handle, ScopeRef::new("self/probe").unwrap(), 0);
+            let mut tally = Tally::new(0);
+            for row in &rows {
+                let row = Json::parse(row.as_bytes()).unwrap();
+                let row = ConfirmedRow::new(row_set.clone(), &registry, &row).unwrap();
+                tally = tally.confirmed(None, Some(&row));
+            }
+
+            let scope = format!(
+                r#","cursors":{{"self/probe":{{"cursor":null,"digest":"{}","booted":true}}}},
+                    "confirmed":{{"self/probe":[{}]}}"#,
+                tally.digest(),
+                rows.join(",")
+            );
+            refusal(&[bound_replica(&scope)])
+        };
+        let big_task = card("cardAAAA0001", "Big task");
+
+        let each_once = confirmed([big_task.clone(), card("cardAAAA0002", "Small task")]);
+        let big_task_twice = confirmed([big_task, card("cardAAAA0001", "Small task")]);
+
+        assert_eq!(each_once, None);
+        assert_eq!(
+            big_task_twice,
+            Some(DeviceError::NamedTwice {
+                table: Table::ConfirmedRow,
+                place: 1
+            })
+        );
+        assert_eq!(
+            big_task_twice.unwrap().to_string(),
+            "record 1 of the table `ConfirmedRow`, counted as a seed puts them, stands under the key of one before it"
+        );
+    }
+
+    // No list of one replica names its meta twice, so no check of one table or one replica would find this.
+    #[test]
+    fn a_device_that_names_a_replica_twice_is_refused_at_the_second_ones_meta() {
+        let once = refusal(&[bound_replica("")]);
+        let twice = refusal(&[bound_replica(""), bound_replica("")]);
+
+        assert_eq!(once, None);
+        assert_eq!(
+            twice,
+            Some(DeviceError::NamedTwice {
+                table: Table::ReplicaMeta,
+                place: 1
+            })
+        );
     }
 }

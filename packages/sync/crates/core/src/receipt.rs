@@ -42,6 +42,14 @@ impl EffectReceipt {
         })
     }
 
+    pub fn scope(&self) -> &ScopeRef {
+        &self.scope
+    }
+
+    pub fn rows(&self) -> &[RowReceipt] {
+        &self.rows
+    }
+
     pub fn to_json(&self) -> Json {
         let before_seq = self.before_seq.map_or(Json::Null, Seq::to_json);
         let seq = self.seq.map_or(Json::Null, Seq::to_json);
@@ -98,6 +106,18 @@ impl RowReceipt {
             row_seq: Seq::parse(members.get("rowSeq")?)?,
             slots: slots.collect::<Option<Vec<SlotVersion>>>()?,
         })
+    }
+
+    pub fn type_name(&self) -> &str {
+        &self.type_name
+    }
+
+    pub fn id(&self) -> &RecordId {
+        &self.id
+    }
+
+    pub fn slots(&self) -> &[SlotVersion] {
+        &self.slots
     }
 
     pub fn to_json(&self) -> Json {
