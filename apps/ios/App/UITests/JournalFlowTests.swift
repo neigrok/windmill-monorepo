@@ -93,8 +93,8 @@ import XCTest
     app.launchArguments = ["-model-server", "-board", "journal-history-tall",
                            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
     app.launch()
-    let editor = app.textViews["journal-editor"], write = app.buttons["write-today"], keyboard = app.keyboards.firstMatch
-    let scroll = app.scrollViews["journal-canvas"], middle = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    let write = app.buttons["write-today"], keyboard = app.keyboards.firstMatch
+    let middle = app.scrollViews["journal-canvas"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     XCTAssertTrue(write.waitForHittable(timeout: 20))
 
     middle.tap()
