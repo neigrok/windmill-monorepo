@@ -230,6 +230,15 @@ impl Server {
     }
 
     async fn start_live(workers: usize, limits: ConnectionLimits, live: LiveLimits) -> Self {
+        Self::start_holding(workers, limits, live, ByteCount::new(100_000_000)).await
+    }
+
+    async fn start_holding(
+        workers: usize,
+        limits: ConnectionLimits,
+        live: LiveLimits,
+        held: ByteCount,
+    ) -> Self {
         let log = Arc::new(Log::default());
         let recorded = subscriber::set_default(RecordedLines::new(Arc::clone(&log)));
         let (told, began) = mpsc::unbounded_channel();
@@ -247,7 +256,7 @@ impl Server {
         let doors = Doors::new(
             actions,
             Arc::clone(&engine),
-            ByteCount::new(100_000_000),
+            held,
             AddressSource::Edge(HeaderName::from_static("cf-connecting-ip")),
             Origins::new(&[HeaderValue::from_static("https://windmill.works")]),
             Epoch::new("Epoch one").unwrap(),
