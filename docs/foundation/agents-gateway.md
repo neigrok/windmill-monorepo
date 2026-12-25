@@ -177,7 +177,7 @@ bearers that gym would take too. The browser's session, which every product's se
 ## §7 Deploy
 
 - **Container:** `agents-gateway`, port 8092, on `default` for Caddy and on `internal-doors` for the services, 256 MiB:
-  128 for the exchanges under way, one address's at most a quarter of them, 64 for 1,024 connections and 12 at rest. The
+  128 for the exchanges under way, one address's at most a quarter of them, 80 for 1,024 connections and 12 at rest. The
   sum and what was measured are in its [ARCHITECTURE.md](../../services/agents-gateway/ARCHITECTURE.md), "Bounds".
 - **Settings:** `AGENTS_GATEWAY_SERVICES`, `WINDMILL_API_URL`, `WINDMILL_MCP_ALLOWED_ORIGINS` (the services stop
   reading it) and Sentry's. No secret.

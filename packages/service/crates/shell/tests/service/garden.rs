@@ -233,6 +233,15 @@ async fn a_second_product_is_served_whole_under_its_own_name() {
             )
         );
 
+        let long_head = "x".repeat(20_000);
+        let long_heads = [
+            answered(served.public(Method::GET, "/garden/v1/beds").header("x-plan", &long_head))
+                .await
+                .0,
+            answered(served.internal(Method::GET, "/health").header("x-plan", &long_head)).await.0,
+        ];
+        assert_eq!(long_heads, [200, 431]);
+
         watering.wait_for(|times| *times >= 3).await.unwrap();
         served.stop().await.unwrap();
         assert!(watering.has_changed().is_err(), "the worker is still held");

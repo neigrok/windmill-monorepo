@@ -10,13 +10,13 @@ use hyper::client::conn::http1::Builder;
 use hyper_util::rt::TokioIo;
 use serde_json::json;
 use sync_core::limits::ByteCount;
+use tokio::net::TcpStream;
 use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 
 use crate::errors::{Lost, Refused, Unanswered};
 use crate::joined::Told;
 use crate::message::Asked;
 use crate::products::Product;
-use crate::sockets::Sockets;
 use crate::waits::Waits;
 
 // One exchange with an agent, as the services are asked for it: the bearer it came with, and when its answer is given up.
@@ -140,7 +140,7 @@ impl Relay {
         exchange: &Exchange,
         body: &Bytes,
     ) -> Result<Answer<Incoming>, Lost> {
-        let connecting = Sockets::connect(product.authority());
+        let connecting = TcpStream::connect(product.authority());
         let Ok(Ok(stream)) = timeout(Self::CONNECT, connecting).await else {
             return Err(Lost::NotReached);
         };

@@ -22,7 +22,6 @@ use crate::relay::Relay;
 use crate::routes::health::Health;
 use crate::routes::mcp::McpRoute;
 use crate::routes::protected_resource::ProtectedResource;
-use crate::sockets::Sockets;
 
 // The gateway, started and bound.
 pub struct Service {
@@ -35,10 +34,13 @@ impl Service {
     // Where the edge names a request's client.
     pub const CLIENT_ADDRESS: &str = "cf-connecting-ip";
 
+    // More than the library gives a listener: the gateway's exchanges and heads are small, and an agent that is closed may not come back.
+    pub const OPEN: usize = 1_024;
+
     // What the exchanges under way hold. An address may have a quarter of it and of the connections: many people share a client's.
     pub const HELD: ByteCount = ByteCount::new(128 * 1024 * 1024);
     pub const ADDRESS_HELD: ByteCount = ByteCount::new(Self::HELD.get() / 4);
-    pub const ADDRESS_EXCHANGES: usize = Connections::OPEN / 4;
+    pub const ADDRESS_EXCHANGES: usize = Self::OPEN / 4;
 
     // The longest head of a request, and how much of its body or its answer is under way in the connection at once: an agent's head is a bearer and a few short lines.
     pub const HEAD: ByteCount = ByteCount::new(16 * 1024);
@@ -66,7 +68,7 @@ impl Service {
         let routes = edge.wrap(mcp.router().merge(metadata.router())).merge(Health::router());
 
         let address = config.address();
-        let listener = Sockets::listen(address.as_str()).await;
+        let listener = TcpListener::bind(address.as_str()).await;
         let listener = listener.map_err(|error| StartError::Bind {
             address: address.clone(),
             error,
@@ -106,7 +108,7 @@ impl Service {
     }
 
     pub async fn serve(self, stop: CancellationToken) {
-        let limits = ConnectionLimits::new().with_head(Self::HEAD);
+        let limits = ConnectionLimits::new().with_open(Self::OPEN).with_head(Self::HEAD);
         let connections = Connections::new(self.engine).with_limits(limits);
         connections.serve(self.listener, self.routes, stop).await;
     }

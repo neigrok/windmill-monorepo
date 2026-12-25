@@ -66,15 +66,17 @@ class ComposeTest(unittest.TestCase):
         inspected = subprocess.run(["docker", "inspect", container], capture_output=True, text=True, timeout=60, check=True)
         return json.loads(inspected.stdout)[0]
 
-    def assert_holds_nothing_it_does_not_need(self, described, memory, web, limits=()):
+    def assert_holds_nothing_it_does_not_need(self, described, memory, web, files, buffers):
         host = described["HostConfig"]
         self.assertEqual({"ports": host["PortBindings"], "root": host["ReadonlyRootfs"], "dropped": host["CapDrop"],
                           "options": host["SecurityOpt"], "memory": host["Memory"] >> 20,
                           "limits": sorted((limit["Name"], limit["Soft"], limit["Hard"]) for limit in host["Ulimits"]),
+                          "buffers": [host["Sysctls"][f"net.ipv4.tcp_{way}mem"] for way in "rw"],
                           "web": [(mount["Destination"], mount["RW"]) for mount in described["Mounts"]],
                           "user": described["Config"]["User"] in ("", "0", "root")},
                          {"ports": {}, "root": True, "dropped": ["ALL"], "options": ["no-new-privileges:true"],
-                          "memory": memory, "limits": [("core", 0, 0), *limits], "web": web, "user": False})
+                          "memory": memory, "limits": [("core", 0, 0), ("nofile", files, files)], "buffers": buffers,
+                          "web": web, "user": False})
 
 
 class ProductComposeTest(ComposeTest):
@@ -126,7 +128,8 @@ class ProductComposeTest(ComposeTest):
                           for path, options in ((footprint, ()), (footprint, bearer), ("/mcp", call))],
                          [401, 200, self.expected["mcp"]])
 
-        self.assert_holds_nothing_it_does_not_need(described, self.expected["memory"], self.expected["web"])
+        self.assert_holds_nothing_it_does_not_need(described, self.expected["memory"], self.expected["web"], 8192,
+                                                   ["4096 65536 65536", "4096 16384 65536"])
 
 
 class AgentsGatewayComposeTest(ComposeTest):
@@ -143,39 +146,45 @@ class AgentsGatewayComposeTest(ComposeTest):
         described = self.described()
         self.assertEqual({name.removeprefix(self.name + "_") for name in described["NetworkSettings"]["Networks"]},
                          {"default", "internal-doors"})
-        self.assert_holds_nothing_it_does_not_need(described, 256, [], [("nofile", 4096, 4096)])
+        self.assert_holds_nothing_it_does_not_need(described, 256, [], 4096, ["4096 32768 32768", "4096 16384 32768"])
 
-    # Its bounds met at once (services/agents-gateway/ARCHITECTURE.md, "Bounds"). The peak has the kernel's buffers in it.
+    # Its bounds met at once (services/agents-gateway/ARCHITECTURE.md, "Bounds"). A peak has the kernel's buffers in it, and is
+    # the highest since the container started. The short round's bound holds the relay to its own buffer: 156 MiB at most
+    # with it, 177 at least without, on 4 processors and on 11.
     def test_answers_that_nobody_reads_fill_neither_its_memory_nor_the_room_of_another_agent(self):
         self.write_project({}, {})
         self.compose("up", "-d", "--no-deps", "--wait", GATEWAY)
 
-        began = time.time()
-        flood = subprocess.run(["docker", "run", "--rm", "--network", f"{self.name}_internal-doors", "--network-alias",
-                                "roadmap-internal", "-v", f"{UNREAD_ANSWERS}:/unread_answers.py:ro", "python:3.12-slim",
-                                "python3", "/unread_answers.py", f"{GATEWAY}:8092", "8087"],
-                               capture_output=True, text=True, timeout=180)
-        peak = int(self.compose("exec", "-T", GATEWAY, "cat", "/sys/fs/cgroup/memory.peak").stdout) / 1024 ** 2
-        described = self.described()
-        # A container killed for its memory says `oom` and `die 137`, and starts again.
-        ends = subprocess.run(["docker", "events", "--since", f"{began:.3f}", "--until", f"{time.time():.3f}", "--filter",
-                               f"container={described['Id']}", "--filter", "event=oom", "--filter", "event=die", "--format",
-                               '{{.Action}} {{index .Actor.Attributes "exitCode"}}'],
-                              capture_output=True, text=True, timeout=60, check=True).stdout.split()
-        became = (f"the gateway's container held {peak:.0f} MiB at most since it started, and started again "
-                  f"{described['RestartCount']} times {ends}")
-        print(became)
-        became += "\n" + self.compose("logs", "--tail", "20", GATEWAY).stdout + flood.stderr[-2000:]
+        for length, answered, most in (("short", {"200": 800}, 165), ("long", {"200": 115, "503": 45}, 220)):
+            with self.subTest(length):
+                began = time.time()
+                flood = subprocess.run(["docker", "run", "--rm", "--network", f"{self.name}_internal-doors", "--network-alias",
+                                        "roadmap-internal", "-v", f"{UNREAD_ANSWERS}:/unread_answers.py:ro", "python:3.12-slim",
+                                        "python3", "/unread_answers.py", f"{GATEWAY}:8092", "8087", length],
+                                       capture_output=True, text=True, timeout=180)
+                peak, *stat = self.compose("exec", "-T", GATEWAY, "cat", "/sys/fs/cgroup/memory.peak",
+                                           "/sys/fs/cgroup/memory.stat").stdout.splitlines()
+                # The binary's own file counts here only where no container read it before, so it is taken off.
+                file = dict(line.split() for line in stat)["file"]
+                peak = (int(peak) - int(file)) / 1024 ** 2
+                described = self.described()
+                # A container killed for its memory says `oom` and `die 137`, and starts again.
+                ends = subprocess.run(["docker", "events", "--since", f"{began:.3f}", "--until", f"{time.time():.3f}", "--filter",
+                                       f"container={described['Id']}", "--filter", "event=oom", "--filter", "event=die", "--format",
+                                       '{{.Action}} {{index .Actor.Attributes "exitCode"}}'],
+                                      capture_output=True, text=True, timeout=60, check=True).stdout.split()
+                became = (f"{length} calls: the gateway's container held {peak:.0f} MiB at most since it started, and started "
+                          f"again {described['RestartCount']} times {ends}")
+                print(became)
+                became += "\n" + self.compose("logs", "--tail", "20", GATEWAY).stdout + flood.stderr[-2000:]
 
-        self.assertEqual((ends, flood.returncode), ([], 0), became)
-        answers = json.loads(flood.stdout)
-        whole = answers.pop("whole")
-        print(f"an answer of 16 MB came whole in {whole:.2f} s")
-        self.assertEqual(answers, {"short": {"answered": {"200": 800}, "another agent": "200"},
-                                                    "long": {"answered": {"200": 115, "503": 45}, "another agent": "200"}},
-                         became)
-        self.assertLess(peak, 204, became)
-        self.assertLess(whole, 3)
+                self.assertEqual((ends, flood.returncode), ([], 0), became)
+                answers = json.loads(flood.stdout)
+                whole = answers.pop("whole")
+                print(f"an answer of 16 MB came whole in {whole:.2f} s")
+                self.assertEqual(answers, {"answered": answered, "another agent": "200"}, became)
+                self.assertLess(peak, most, became)
+                self.assertLess(whole, 3)
 
 
 if __name__ == "__main__":

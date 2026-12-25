@@ -52,7 +52,7 @@ pub async fn live<A: Actions>(
     let answered = match opened {
         Ok((Upgrade::Open(inbox, subscriber, outbox), _share)) => {
             let actions = Arc::clone(doors.actions());
-            let subscribing = async move { actions.carry_out(subscriber).await };
+            let subscribing = Box::pin(async move { actions.carry_out(subscriber).await });
             sockets.run(LiveSocket::new(inbox, outbox), upgrade, subscribing);
             let switched = exchange.answer_bare(StatusCode::SWITCHING_PROTOCOLS, "upgraded");
             return handshake.accept(switched);

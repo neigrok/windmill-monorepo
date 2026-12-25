@@ -9,5 +9,4 @@ pub mod products;
 pub mod relay;
 pub mod routes;
 pub mod service;
-pub mod sockets;
 pub mod waits;

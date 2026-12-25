@@ -10,6 +10,7 @@ use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use service_process::environment::ListenAddress;
 use service_process::telemetry::Telemetry;
+use sync_core::limits::ByteCount;
 use sync_http::connections::{ConnectionLimits, Connections};
 use sync_postgres::claims::ServiceClaim;
 use sync_postgres::store::PgStore;
@@ -30,6 +31,9 @@ pub enum Listener {
 }
 
 impl Listener {
+    // The longest head the internal listener reads: those who ask there send a bearer and a few short lines.
+    pub const INTERNAL_HEAD: ByteCount = ByteCount::new(16 * 1024);
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Public => "public",
@@ -37,12 +41,14 @@ impl Listener {
         }
     }
 
-    // Both have the library's bounds, the minute an exchange has among them. The agents' gateway sends one internal listener as many calls at once as it has connections, and the platform asks there too, so none is closed for want of a place: a call that is may have run, for all its agent knows.
+    // Both have the library's bounds, the minute an exchange has among them. The agents' gateway may have 819 calls at one internal listener, and the platform asks there too, so none is closed for want of a place: a call that is may have run, for all its agent knows.
     pub fn connections(self, engine: Arc<EngineThreads>) -> Connections {
         let limits = ConnectionLimits::new();
         let limits = match self {
             Self::Public => limits,
-            Self::Internal => limits.with_open(2 * Connections::OPEN),
+            Self::Internal => {
+                limits.with_open(2 * Connections::OPEN).with_head(Self::INTERNAL_HEAD)
+            }
         };
         Connections::new(engine).with_limits(limits)
     }

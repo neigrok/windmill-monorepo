@@ -66,9 +66,9 @@ The service holds at most 13 connections: the two pools and the session of the s
 ## Memory
 
 Reaching the container's `mem_limit` kills the process, and `restart: unless-stopped` starts it again on the same store.
-So three numbers in [docker-compose.yml](../../backend/deploy/docker-compose.yml) are chosen together: the workers
-(`ROADMAP_ENGINE_CONNECTIONS`), what requests may hold (`ROADMAP_DOORS_HELD_MIB`) and the limit. The most they can
-take is a sum ([sync-server.md](../../docs/foundation/sync-server.md) §11), in MiB:
+So four numbers in [docker-compose.yml](../../backend/deploy/docker-compose.yml) are chosen together: the workers
+(`ROADMAP_ENGINE_CONNECTIONS`), what requests may hold (`ROADMAP_DOORS_HELD_MIB`), what the kernel holds of a connection
+(`sysctls`) and the limit. The most they can take is a sum ([sync-server.md](../../docs/foundation/sync-server.md) §11), in MiB:
 
 | | As deployed | The defaults |
 |---|---|---|
@@ -76,8 +76,9 @@ take is a sum ([sync-server.md](../../docs/foundation/sync-server.md) §11), in 
 | held by the doors: three quarters of the setting | 192 | 192 |
 | held by agents, their messages and then their answers: the other quarter | 64 | 64 |
 | an answer each worker makes, 68 each | 272, for 4 | 544, for 8 |
-| buffers of 1 024 connections, 128 KiB each | 128 | 128 |
-| **the most** | **663** | **935** |
+| 512 public connections, 170 KiB each behind Caddy | 85 | 85 |
+| 819 internal ones, 120 KiB each behind the agents' gateway: the calls it has room for | 96 | 96 |
+| **the most** | **716** | **988** |
 | `mem_limit` | 768 | over 1 024 |
 
 `backend/test/deploy/deploy_production_test.py` holds the deployed column to the compose file and the library's limits.
@@ -91,6 +92,15 @@ and with smaller ones, 2 workers and 128 MiB held in a limit of 512:
 | 4 accounts pulling 64 MiB each, three times | smaller | 201 MiB |
 | 1 000 heads of 60 KB that never end, an answer of 64 MiB no one reads, 6 accounts pulling 64 MiB twice | smaller | 279 MiB |
 | the same with 3 such answers no one reads | deployed | 537 MiB |
+
+Measured on 2026-12-25 the same way, with the sum's own bounds met at once: 512 public connections, each with a head of
+60 KB in 98 lines, whose unread answers fill the doors' room, and 819 agents' unread answers of 78 KB, which fill theirs.
+Then 8 accounts asked for 64 MiB four times each. The peak was 651 MiB. The next connection was closed as it was accepted,
+which Caddy answers `502` within 5 ms, and one was served again as soon as another had ended.
+
+What a connection takes beside its answer's share was measured with 500 to 800 of a kind at once: 165 KiB for a public one
+with such a head and an unread answer, 68 of them the kernel's; 112 KiB for an internal one with a head of 15 KB in 95
+lines, 44 of them the kernel's; 74 KiB for one that has sent 60 KB of a head without its end.
 
 A pull that finds no room is answered `503 unavailable` and asked again by the client.
 

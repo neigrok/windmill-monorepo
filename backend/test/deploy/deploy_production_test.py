@@ -1935,7 +1935,18 @@ esac
         answer = int(re.search(r"SCOPED_RESPONSE_MAX_BYTES: ByteCount = ByteCount::new\(([0-9_]+)\)", limits)[1]) // 1024 ** 2
         connections = (root / "packages/sync/crates/http/src/connections.rs").read_text()
         opened = int(re.search(r"const OPEN: usize = ([0-9_]+);", connections)[1])
-        self.assertEqual((answer, opened), (68, 1024))
+        lines = int(re.search(r"const HEAD_LINES: usize = ([0-9_]+);", connections)[1])
+        internal = (root / "packages/service/crates/shell/src/running.rs").read_text()
+        internal_head = int(re.search(r"const INTERNAL_HEAD: ByteCount = ByteCount::new\((\d+) \* 1024\);", internal)[1])
+        self.assertEqual((answer, opened, lines, internal_head), (68, 512, 100, 16))
+
+        # The most the kernel holds of a connection each way, in KiB. A buffer starts at the middle number, so it is no larger.
+        containers = {name: re.split(r"\n  (?! )", compose.split(f"\n  {name}:\n", 1)[1], maxsplit=1)[0]
+                      for name in ("roadmap", "gym", "journal", "agents-gateway")}
+        buffers = {name: [tuple(int(size) for size in sizes) for sizes in
+                          re.findall(r"net\.ipv4\.tcp_[rw]mem: (\d+) (\d+) (\d+)\n", container)] for name, container in containers.items()}
+        self.assertEqual(buffers, {**dict.fromkeys(("roadmap", "gym", "journal"), [(4096, 65536, 65536), (4096, 16384, 65536)]),
+                                   "agents-gateway": [(4096, 32768, 32768), (4096, 16384, 32768)]})
 
         # The room each of them keeps beside the doors: gym for its links' answers, journal for its lists of echoes.
         rooms = {product: int(re.search(r"pub const HELD: ByteCount = ByteCount::new\((\d+) \* 1024 \* 1024\);",
@@ -1943,37 +1954,45 @@ esac
                  for product, source in (("gym", "shared_reads.rs"), ("journal", "echo_lists.rs"))}
         self.assertEqual(rooms, {"gym": 16, "journal": 12})
 
-        # At rest, and 128 KiB of buffers a connection, as measured (each service's RUNBOOK.md, "Memory"). Journal holds the
-        # page that Echoes compares too, 70, and the list of echoes that is read, 23.
+        # The calls the agents' gateway has room for at once, which can all be one product's.
+        gateway = (root / "services/agents-gateway/src/service.rs").read_text()
+        held = int(re.search(r"const HELD: ByteCount = ByteCount::new\((\d+) \* 1024 \* 1024\);", gateway)[1])
+        exchange = int(re.search(r"const EXCHANGE_HELD: ByteCount = ByteCount::new\((\d+) \* 1024\);",
+                                 (root / "services/agents-gateway/src/routes/mcp.rs").read_text())[1])
+        calls = held * 1024 // exchange
+        self.assertEqual((held, exchange, calls), (128, 160, 819))
+
+        # At rest, and 170 KiB for a public connection and 120 for an internal one, as measured with those bounds (roadmap's
+        # RUNBOOK.md, "Memory"). Journal has no tools, and holds the page that Echoes compares, 70, and the list that is read, 23.
         settings = {}
-        for product, at_rest, beside in (("roadmap", 7, 0), ("gym", 25, rooms["gym"]),
-                                         ("journal", 7, 70 + 23 + rooms["journal"])):
-            container = re.split(r"\n  (?! )", compose.split(f"\n  {product}:\n", 1)[1], maxsplit=1)[0]
+        for product, at_rest, beside, agents in (("roadmap", 7, 0, calls), ("gym", 25, rooms["gym"], calls),
+                                                 ("journal", 7, 70 + 23 + rooms["journal"], 0)):
+            container = containers[product]
             workers = int(re.search(product.upper() + r'_ENGINE_CONNECTIONS: "(\d+)"', container)[1])
-            held = int(re.search(product.upper() + r'_DOORS_HELD_MIB: "(\d+)"', container)[1])
+            doors = int(re.search(product.upper() + r'_DOORS_HELD_MIB: "(\d+)"', container)[1])
             limit = int(re.search(r"mem_limit: (\d+)m", container)[1])
-            settings[product] = (workers, held, at_rest + held + beside + workers * answer + opened * 128 // 1024, limit)
-        self.assertEqual(settings, {"roadmap": (4, 256, 663, 768), "gym": (2, 96, 401, 512), "journal": (2, 128, 504, 512)})
+            most = at_rest + doors + beside + workers * answer + round((opened * 170 + agents * 120) / 1024)
+            self.assertLess(most, limit, product)
+            settings[product] = (workers, doors, most, limit)
+        self.assertEqual(settings, {"roadmap": (4, 256, 716, 768), "gym": (2, 96, 454, 512), "journal": (2, 128, 461, 512)})
 
         # The agents' gateway holds what its exchanges take, and has lower bounds on a head and on what the kernel holds of a
         # connection, so less for one (its ARCHITECTURE.md, "Bounds").
-        gateway = (root / "services/agents-gateway/src/service.rs").read_text()
-        held = int(re.search(r"const HELD: ByteCount = ByteCount::new\((\d+) \* 1024 \* 1024\);", gateway)[1])
+        opened = int(re.search(r"const OPEN: usize = ([0-9_]+);", gateway)[1])
         head = int(re.search(r"const HEAD: ByteCount = ByteCount::new\((\d+) \* 1024\);", gateway)[1])
-        sockets = (root / "services/agents-gateway/src/sockets.rs").read_text()
-        waiting = int(re.search(r"const HELD: u32 = (\d+) \* 1024;", sockets)[1])
-        container = re.split(r"\n  (?! )", compose.split("\n  agents-gateway:\n", 1)[1], maxsplit=1)[0]
-        limit = int(re.search(r"mem_limit: (\d+)m", container)[1])
+        limit = int(re.search(r"mem_limit: (\d+)m", containers["agents-gateway"])[1])
         # What it counts for an exchange is each product's list, by the bound of the list's own test, and a buffer to read it.
         lists = [int(re.search(r"bytes <= (\d+) \* 1024,", (root / f"services/{product}/crates/mcp/src/catalogue.rs").read_text())[1])
                  for product in ("roadmap", "gym")]
         piece = int(re.search(r"const PIECE: ByteCount = ByteCount::new\((\d+) \* 1024\);",
                               (root / "services/agents-gateway/src/relay.rs").read_text())[1])
-        exchange = int(re.search(r"const EXCHANGE_HELD: ByteCount = ByteCount::new\((\d+) \* 1024\);",
-                                 (root / "services/agents-gateway/src/routes/mcp.rs").read_text())[1])
         self.assertEqual((lists, piece, exchange), ([64, 64], 16, sum(lists) + len(lists) * piece))
-        # Of a connection: a head in a buffer that has grown past it, and what the kernel doubles.
-        self.assertEqual((head, waiting, 12 + held + opened * 2 * (head + waiting) // 1024, limit), (16, 16, 204, 256))
+        # Of a connection: a head in a buffer that has grown past it, its lines parsed, 160 bytes each at most, and what the
+        # kernel holds of an answer.
+        waiting = buffers["agents-gateway"][1][2] // 1024
+        most = 12 + held + opened * (2 * head + round(lines * 160 / 1024) + waiting) // 1024
+        self.assertEqual((opened, head, most, limit), (1024, 16, 220, 256))
+        self.assertLess(most, limit, "agents-gateway")
 
     def test_no_workflow_reads_an_address_or_an_account_list_from_a_plain_variable(self):
         workflows = sorted((SCRIPT.parents[2] / ".github/workflows").glob("*.yml"))

@@ -60,9 +60,9 @@ The service holds at most 13 connections: the two pools and the session of the s
 
 ## Memory
 
-Three numbers in [docker-compose.yml](../../backend/deploy/docker-compose.yml) are chosen together: the workers
-(`GYM_ENGINE_CONNECTIONS`), what requests may hold (`GYM_DOORS_HELD_MIB`) and the container's `mem_limit`. The most they
-can take is a sum, in MiB:
+Four numbers in [docker-compose.yml](../../backend/deploy/docker-compose.yml) are chosen together: the workers
+(`GYM_ENGINE_CONNECTIONS`), what requests may hold (`GYM_DOORS_HELD_MIB`), what the kernel holds of a connection (`sysctls`)
+and the container's `mem_limit`. The most they can take is a sum, in MiB:
 
 | | As deployed |
 |---|---|
@@ -70,14 +70,16 @@ can take is a sum, in MiB:
 | held by the doors and by agents | 96 |
 | answers to links nobody has read yet | 16 |
 | an answer each worker makes, 68 each | 136, for 2 |
-| buffers of 1 024 connections, 128 KiB each | 128 |
-| **the most** | **401** |
+| 512 public connections, 170 KiB each behind Caddy | 85 |
+| 819 internal ones, 120 KiB each behind the agents' gateway: the calls it has room for | 96 |
+| **the most** | **454** |
 | `mem_limit` | 512 |
 
-`backend/test/deploy/deploy_production_test.py` holds these to the compose file and the library's limits.
+`backend/test/deploy/deploy_production_test.py` holds these to the compose file and the library's limits. What a connection
+takes was measured in [roadmap's container](../roadmap/RUNBOOK.md#memory).
 
 **What a read of the log takes is not in the sum.** The statistics, the last times, a page of the log and a live link
-each load every set the account holds, about 3 KiB a set, and let it go once they have answered. The 111 MiB over are
+each load every set the account holds, about 3 KiB a set, and let it go once they have answered. The 58 MiB over are
 for these. So few work at once, whoever asks, and the next waits its turn for 10 s, then is told `busy`, having done
 nothing:
 - two tools (`Service::TOOLS_AT_ONCE`);
@@ -104,7 +106,7 @@ for each line and each workout of 25 sets with a note on each:
 
 **At 50 000 sets, some ten years of training, two tools and a link asked without a pause pass the limit.** Either alone
 stays within it. By these numbers that takes a log of some 36 000 sets with the rest of the sum nearly empty, and of some
-8 000 with all of it at its most. Docker then starts the service again on the same store, and a call it cut off is sent
+4 000 with all of it at its most. Docker then starts the service again on the same store, and a call it cut off is sent
 again. To end it, revoke the link.
 
 A tool that reads a whole log counts it in one go, and until it has, the service may answer no one else. That is most of the

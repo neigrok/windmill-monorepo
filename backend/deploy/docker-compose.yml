@@ -456,11 +456,15 @@ services:
     restart: unless-stopped
     # Its connections have 5 s to be answered, its database sessions and its reports about as long after that.
     stop_grace_period: 15s
-    # Room for the most it may hold with the two settings below, in MiB: 7 at rest, 256 held by the doors, 68 for an
-    # answer each of its 4 workers makes, 128 of connection buffers, 663 in all, and 105 over
-    # (services/roadmap/RUNBOOK.md, "Memory"). The three change together. Reaching the limit kills the process;
-    # restart: unless-stopped starts it again.
+    # Room for the most it may hold with the settings below, in MiB: 7 at rest, 256 held by the doors, 68 for an answer
+    # each of its 4 workers makes, 181 for its connections, 716 in all, and 52 over (services/roadmap/RUNBOOK.md,
+    # "Memory"). They change together. Reaching the limit kills the process; restart: unless-stopped starts it again.
     mem_limit: 768m
+    # What the kernel holds of a connection counts in the container's memory: at most 64 KiB each way, given as the least,
+    # the first and the most. Caddy, the database and the other services are on this host, so more would be no faster.
+    sysctls:
+      net.ipv4.tcp_rmem: 4096 65536 65536
+      net.ipv4.tcp_wmem: 4096 16384 65536
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,size=1m,mode=1777
@@ -468,6 +472,11 @@ services:
       core:
         soft: 0
         hard: 0
+      # Its two listeners' connections, 4,096 live sockets, the database's sessions and its files: Docker's own 1,024 would
+      # be too few.
+      nofile:
+        soft: 8192
+        hard: 8192
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     depends_on:
@@ -504,10 +513,14 @@ services:
     restart: unless-stopped
     # As long as roadmap's, for the same work at the end.
     stop_grace_period: 15s
-    # Room for the most it may hold with the two settings below, in MiB: 25 at rest, 96 held by the doors, 16 by
-    # answers to links, 68 for an answer each of its 2 workers makes, 128 of connection buffers, 401 in all, and 111 over
-    # for the logs agents and links read (services/gym/RUNBOOK.md, "Memory"). The three change together.
+    # Room for the most it may hold with the settings below, in MiB: 25 at rest, 96 held by the doors, 16 by answers to
+    # links, 68 for an answer each of its 2 workers makes, 181 for its connections, 454 in all, and 58 over for the logs
+    # agents and links read (services/gym/RUNBOOK.md, "Memory"). They change together.
     mem_limit: 512m
+    # As roadmap's.
+    sysctls:
+      net.ipv4.tcp_rmem: 4096 65536 65536
+      net.ipv4.tcp_wmem: 4096 16384 65536
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,size=1m,mode=1777
@@ -515,6 +528,10 @@ services:
       core:
         soft: 0
         hard: 0
+      # As roadmap's.
+      nofile:
+        soft: 8192
+        hard: 8192
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     depends_on:
@@ -550,9 +567,13 @@ services:
     # As roadmap's: 5 s for its connections and for a call of Echoes' under way, and about as long after that.
     stop_grace_period: 15s
     # Room for the most it may hold with the settings below, in MiB: 7 at rest, 128 held by the doors, 68 for an answer
-    # each of its 2 workers makes, 128 of connection buffers, 70 for the page that Echoes compares, 469 in all, and 43
-    # over (services/journal/RUNBOOK.md, "Memory"). They change together, as roadmap's do.
+    # each of its 2 workers makes, 85 for its connections, 105 for Echoes' pages and lists, 461 in all, and 51 over
+    # (services/journal/RUNBOOK.md, "Memory"). They change together, as roadmap's do.
     mem_limit: 512m
+    # As roadmap's.
+    sysctls:
+      net.ipv4.tcp_rmem: 4096 65536 65536
+      net.ipv4.tcp_wmem: 4096 16384 65536
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,size=1m,mode=1777
@@ -560,6 +581,10 @@ services:
       core:
         soft: 0
         hard: 0
+      # As roadmap's.
+      nofile:
+        soft: 8192
+        hard: 8192
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     depends_on:
@@ -596,9 +621,13 @@ services:
     restart: unless-stopped
     # As the products': 5 s for what is under way, and its reports after that.
     stop_grace_period: 15s
-    # In MiB: 12 at rest, 128 for the exchanges under way and 64 for its connections, so about 50 stay free
+    # In MiB: 12 at rest, 128 for the exchanges under way and 80 for its connections, so 36 stay free
     # (services/agents-gateway/ARCHITECTURE.md, "Bounds").
     mem_limit: 256m
+    # As roadmap's, and half as much: the gateway has a connection to a service beside each of an agent's.
+    sysctls:
+      net.ipv4.tcp_rmem: 4096 32768 32768
+      net.ipv4.tcp_wmem: 4096 16384 32768
     read_only: true
     ulimits:
       core:
