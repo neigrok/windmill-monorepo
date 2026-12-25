@@ -399,6 +399,35 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     XCTAssertEqual(cards.map(\.fit), Array(repeating: CardFit(height: .room, endsOnTheLastRow: true), count: 3))
   }
 
+  // Coach opens over a load being typed, whatever its text reads as: the field has let go of it by the time Coach stands, and going
+  // back finds the load on the rack and in the field.
+  func testCoachOpensOverALoadBeingTypedAndTheRackKeepsIt() async throws {
+    let (_, gym) = try fixture(), workout = gym.workout
+    let window = try host(WorkoutScreen(gym: gym), appearance: .dark)
+    defer { window.isHidden = true; window.rootViewController = nil }
+    try await waitUntil { views(window, UITextField.self).first?.text == "100" }
+    let field = try XCTUnwrap(views(window, UITextField.self).first)
+    let stack = try XCTUnwrap(window.rootViewController.map(controllers)?.compactMap { $0 as? UINavigationController }.first)
+
+    var kept = [String]()
+    for typed in ["82.5", "", "1e"] {
+      try await waitUntil { field.becomeFirstResponder() && workout.typingLoad }
+      field.selectAll(nil)
+      if typed.isEmpty { field.deleteBackward() }
+      for key in typed { field.insertText(String(key)) }
+
+      let coach = try XCTUnwrap(stack.topViewController?.navigationItem.leadingItemGroups.flatMap(\.barButtonItems).first { $0.title == "Coach" })
+      XCTAssertTrue(UIApplication.shared.sendAction(try XCTUnwrap(coach.action), to: coach.target, from: coach, for: nil))
+      try await waitUntil { stack.viewControllers.count == 2 && stack.transitionCoordinator == nil && !workout.typingLoad }
+
+      stack.popViewController(animated: false)
+      try await waitUntil { stack.viewControllers.count == 1 && !field.isFirstResponder }
+      kept.append("typed '\(typed)': rack \(workout.weightKg), field \(field.text ?? "-")")
+    }
+
+    XCTAssertEqual(kept, ["typed '82.5': rack 82.5, field 82.5", "typed '': rack 82.5, field 82.5", "typed '1e': rack 82.5, field 82.5"])
+  }
+
   // The screen reports the rest's end on time with another screen over the ledger's clock.
   func testARestEndsOnTimeUnderAScreenOverTheRack() async throws {
     let (harness, gym) = try fixture(restSeconds: 120)
