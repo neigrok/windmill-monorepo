@@ -1,5 +1,6 @@
 import SwiftUI
 import Observation
+import SyncObservation
 
 // A form with its own Save standing open, whether it holds words no one has saved, and how a door outside the app asks it to
 // go (`AppModel.openPendingDoor`): one that holds them asks the person, so none is closed unasked, and one that does not goes.
@@ -12,6 +13,7 @@ struct OpenForm {
 // The forms a room's screens stand open on, each over the one it rose from. A form whose draft its view holds tells here;
 // Roadmap's drafts are its models', which the room asks itself (`RoadmapModel.formToAsk`).
 @Observable final class OpenForms {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   private(set) var forms: [OpenForm] = []
 
   // The form in front, while it or one under it holds words: a question can rise only from the form in front, so an

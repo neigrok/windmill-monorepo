@@ -4,6 +4,7 @@ import DomainKit
 import RoadmapDomain
 import SyncCore
 import SyncEngine
+import SyncObservation
 
 // A roadmap's address on the site that the system handed the app (Roadmap on iOS §4, R-4): the roadmap and step it names,
 // and which of the two claimed forms it came in, which its event tells: the share's `/t/<id>`, or the app's `#/app/<id>`
@@ -48,6 +49,7 @@ struct ClaimedLink: Equatable {
 // waiting or yet to land (`overtake(in:)`).
 @Observable @MainActor
 final class RoadmapLinks {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   // A link waiting to be followed: whether it is told, as one a cover follows again after a sign-in was told already is
   // not; whether the form holding the person's words was asked to let them go, which it asks once, so Keep Editing
   // stands; and whether it has waited out the pull that may bring what it names.

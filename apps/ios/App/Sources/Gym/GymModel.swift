@@ -1,4 +1,5 @@
 import Foundation
+import SyncObservation
 import SyncSchema
 import Observation
 import DomainKit
@@ -31,6 +32,7 @@ enum MessageCause: CaseIterable {
 // The room's engine-backed model. An extension one track reads lives in that track's folder; a rule several read lives here.
 @Observable @MainActor
 final class GymModel {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   let runner: ActionRunner
   let runtime: AppRuntime?
   let telemetry: any Telemetry

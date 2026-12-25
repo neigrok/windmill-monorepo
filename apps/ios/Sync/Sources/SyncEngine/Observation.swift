@@ -1,6 +1,7 @@
 import Observation
 import SyncAPI
 import SyncCore
+import SyncObservation
 import SyncReplica
 import SyncStore
 import Synchronization
@@ -329,6 +330,7 @@ final class ViewHub {
 // views share when the change may have moved it.
 @MainActor @Observable
 public final class RecordsView {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   struct Key: Hashable, Sendable {
     let scope: ScopeRef
     let listing: Listing
@@ -479,6 +481,7 @@ public final class RecordsView {
 // were written.
 @MainActor @Observable
 public final class NoticesView {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   public let product: String
   public internal(set) var notices: [Notice]
   // How many of the active replica's stored notices this build cannot decode, which `notices` passes over (engine.md §7.6).
@@ -493,6 +496,7 @@ public final class NoticesView {
 // The held gestures Undo can still remove (§7.3), each until its `releaseAt` on the device clock.
 @MainActor @Observable
 public final class UndoOffers {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   public internal(set) var offers: [UndoOffer]
 
   init(offers: [UndoOffer]) {
@@ -508,6 +512,7 @@ public final class UndoOffers {
 // goes when its account signs in here again.
 @MainActor @Observable
 public final class SyncStatus {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   struct Snapshot: Sendable, Equatable {
     var account: String?
     var authPaused = false

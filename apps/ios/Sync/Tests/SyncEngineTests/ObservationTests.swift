@@ -789,6 +789,31 @@ struct ObservationTests {
     #expect(status.online == false)
   }
 
+  // A reader told of a change reads what is shown now, in a view, the offers and the status alike: SwiftUI may draw it right
+  // then, and not again.
+  @Test func aReaderToldOfAChangeReadsTheNewOne() async throws {
+    let rig = try Rig(account: "A")
+    let cards = try rig.engine.records(Rig.scope, "card"), offers = rig.engine.undoOffers, status = rig.engine.status
+    await rig.engine.settle()
+
+    let read = Mutex<Set<String>>([])
+    func follow(_ value: @escaping @MainActor @Sendable () -> String) {
+      withObservationTracking { _ = value() } onChange: {
+        let now = MainActor.assumeIsolated { value() }
+        read.withLock { _ = $0.insert(now) }
+      }
+    }
+    follow { "cards \(Self.titles(cards))" }
+    follow { "offers \(offers.offers.map(\.id))" }
+    follow { "unsent \(status.ready)" }
+
+    try rig.commit(Gesture(changes: [Rig.card("card0001", "One")], hold: true, gestureId: "g1"))
+    await rig.engine.settle()
+    try rig.commit(Gesture(changes: [Rig.card("card0002", "Two")]))
+    await rig.engine.settle()
+    #expect(read.withLock { $0 } == [#"cards ["card0001": "One"]"#, #"offers ["g1"]"#, "unsent 1"])
+  }
+
   // Whether the server answers, as the web engine's connection learns it: a request past its deadline or answered with a
   // 5xx leaves the network up and Windmill unreachable, and any answer the server makes itself, a refusal among them,
   // makes it reachable again.
