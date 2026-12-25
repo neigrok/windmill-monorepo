@@ -632,8 +632,24 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     records and their overlays break of each other. `errors` holds `ImportRule`, a variant per check. None
     of them reads the store. `import_store` is the action: it claims the store, renews the epoch and writes what
     the checks let through, a slice at a time, in the caller's transaction.
-- **`sync_replica`** is the client half ([sync-client.md](../../docs/foundation/sync-client.md)), so far at rest:
-  what a device keeps (engine.md §2.5) and the port it keeps it through. It depends on `sync_core` alone.
+- **`sync_replica`** is the client half ([sync-client.md](../../docs/foundation/sync-client.md)): what a device
+  keeps (engine.md §2.5), the port it keeps it through, and so far two of the calls a host makes, each with one
+  request. It depends on `sync_core` alone.
+  - `replica` holds `Replica`, one product's registry and nothing that changes while its store is open, with the
+    calls as methods over the library's own types. `decide` takes a `Call` and the slice loaded for it, by value:
+    it owns the slice for one evaluation, gives it back beside a `Lacks`, and spends it with the writes it held
+    against it where it decides. `read` takes a `Query` and borrows its slice, since a read writes nothing. An
+    evaluation that lacked anything is a `Lacks` whatever it went on to answer, so no decision is made over a body
+    it did not load.
+  - `call` holds what a host asks: `Call`, a `Request` with the arguments its decision may take, and `Query`,
+    each a closed list named as the corpus names its steps. `outcome` holds what it is answered: `Decision`
+    (`Decided` with its writes, `Lacks` with the slice it read, or `Refused`), `Lacks`, every selection of the
+    level an evaluation reached, and `Reading` (an `Answer`, a `Lacks`, or the `BodyError` of a store no reading
+    goes on past). Only the library makes a `Decided` or a `Lacks`.
+  - `decisions`: one file for each request, which holds the request's own type and its decision over a
+    `SliceReader` and a `Batch`. `seed_device` holds `SeedDevice`, the proof's way to a given state: it asks every
+    table for its first record at once, is `Refused` with the first table that answered one, and otherwise puts the
+    whole device.
   - `store`: the port's own words. `key` holds `Handle`, the store's name for a replica, `Table`, named as the law
     names its records, `Key` and its `KeyPart`s, `RowSet`, one generation of a scope's confirmed rows, `SearchKey`,
     every way a body is looked for besides its key, and `Range`. `body` holds `Body`, a key with its canonical
@@ -644,16 +660,18 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     a range of keys or a range of search keys. A delete takes a key set, whole. `Selection` is what a read asks: a
     key set walked in a `Direction` up to a limit, which a delete has no way to write: one that stopped at a limit
     would take another record once a batch dropped an earlier put. `slice` holds what one transaction loaded (`Slice` of
-    `Answered`, with each body it found by its key) and `SliceReader`, which tells a body from a key known absent
-    from one not loaded, and keeps every selection a run lacked so that one load brings them all. An answer that
-    stopped at its limit says nothing past its last body, and one with a limit of nothing says nothing. `batch`
-    holds `Stored`, every record a store holds of an entity as it now is, and `Batch`, a decision's writes in the
+    `Answered`, with each body it found by its key, to which `with` adds a round's answers) and `SliceReader`,
+    which tells a body from a key known absent from one not loaded, and keeps every selection a run lacked so that
+    one load brings them all: `select_all` asks a whole level before it says that any of it is lacking. An answer
+    that stopped at its limit says nothing past its last body, and one with a limit of nothing says nothing.
+    `batch` holds `Stored`, every record a store holds of an entity as it now is, and `Batch`, a decision's writes in the
     order they were made, each key put once where its last put stands: a put after a delete of its range stands
     after it. A batch has one way out, `into_writes`, which takes the slice the decision read and leaves out a put
     of a body the slice holds under the same key, unless a delete before it may take the record
     (`KeySet::may_find`). It takes the slice by value: a slice tells of the store before these writes, so it serves
     one batch. So no entity says that it need not be put, and a batch over no slice writes everything, which is how
-    a store keyed for another registry is put again (sync-client.md §6.1).
+    a store keyed for another registry is put again (sync-client.md §6.1). `Batch` is the crate's own: `decide` makes
+    one and takes its way out, and a host is handed `StoreWrite`s. Only an entity makes a `StoredRecord`.
   - `model`: one file per record of engine.md §2.5, each with one codec, its getters and `impl Stored`:
     `device_meta`, `replica_meta` (with the replica machine of §8.2, matched over every event and state), `confirmed_row` (a row of
     a type the registry does not declare is kept and hashed as it came, shown by no view and found by no place),
@@ -676,14 +694,16 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     repaired or deleted alone (engine.md §2.5), which a put writes again as the bytes it was stored as.
     `replica_tables` holds `ReplicaTables`, one replica's records with its unread bodies in one list beside them,
     and `device` holds `Device`, a whole local database in the corpus's canonical form: it is read from that form,
-    seeds a store through one batch and is read back from the bodies alone. Neither reading refuses a record its
-    type does not read; a key its table does not write is the one fault that ends it. `unread_tables` names each
-    such body's table as the law does: a row's is `Staging` where its scope's cursor record names its row set as a
-    boot's staging (`CursorRec::rows_table`). The proof and a host's suite use `Device`; no person's path does.
+    seeds a store through the batch of a `seedDevice` and is read back from the bodies alone. Neither reading
+    refuses a record its type does not read; a key its table does not write is the one fault that ends it.
+    `unread_tables` names each such body's table as the law does: a row's is `Staging` where its scope's cursor
+    record names its row set as a boot's staging (`CursorRec::rows_table`). The proof and a host's suite use
+    `Device`; no person's path does.
     This `Intent` is not `sync_server`'s: the server's is one admission's input, checked and never stored, and the
     replica's is what a gesture wrote, kept under a local id until its answer as the bytes it was read from.
   - `clock`: the server offset's samples and a clock reading's jump (engine.md §10.4).
-  - `errors`: `KeyError`, `BodyError` with its `BodyFault`, and `DeviceError`.
+  - `errors`: `KeyError`, `BodyError` with its `BodyFault`, `DeviceError`, and `Refusal`, why a request is turned
+    away with nothing written.
 - **`sync_probe`** (test-only) binds the probe product: its registry, its `ProbeCommand`s, and its
   storage trait `ProbeTables` (`receipts`, `copies`, `branches`, `findings`) in `tables`, which `memory`
   implements for the memory store's `MemoryProductStorage` over `MemoryProbeTables`, the probe's part of the
@@ -718,12 +738,18 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   family, and `errors` holds `CorpusError`.
 
   `replica` holds the proof's side of the client half: `memory_store`'s `MemoryStore` is the store port in memory,
-  which orders a range of search keys by search key and then key, answers a record once and applies a batch's writes
-  in their order; `MemoryStore::slice` is everything it holds as one transaction would load it. The `replica` tests
-  need no database: every device of the three corpora is seeded through its entities, read back from its bodies and
-  compared with the corpus's form, every body is put again as the same bytes under the same search keys, a device
-  read and put again writes nothing, and each question of sync-client.md §6.1 is asked through the keys and by a
-  walk of the raw device, which for the queue is the law's walk of an entry's deltas, predictions and bound targets.
+  which orders a range of search keys by search key and then key, answers a record once and applies a decision's
+  writes in their order; `MemoryStore::holding` is a store as a test finds it, for a case that asks its keys and
+  makes no decision. `memory_host`'s `MemoryHost` is the host: one store and the loop of sync-client.md §3.5 over
+  the library's own calls. It evaluates a decision again over what each `Lacks` names and applies its writes whole
+  or not at all, reads by the same loop, and keeps the most rounds each kind of request took. `Rounds` is the rule
+  that bounds the loop: a `Lacks` that names nothing its transaction was not asked for before ends it as
+  `HostError::NothingNew`, whether the replica asked again or the host loaded nothing. The `replica` tests
+  need no database: every device of the three corpora is seeded through `decide`, in one round, read back through
+  `read` and compared with the corpus's form, every body is put again as the same bytes under the same search keys,
+  a device read back and seeded into a second store leaves the same records, and each question of sync-client.md
+  §6.1 is asked through the keys and by a walk of the raw device, which for the queue is the law's walk of an
+  entry's deltas, predictions and bound targets.
   Where the corpora are thin a case stands by itself: every pulled scope staged whole, for the counts a staging set
   keeps; every table walked to each limit from both ends, where a stored key the walk did not reach is not loaded
   and never absent; a command bound to another id than it was called with, found by both.
@@ -853,9 +879,9 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `account_fences`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
-| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. No decision yet |
+| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide` and `read`, `call`, `outcome`, and of `decisions` `seed_device`; the one query is `device`. No door yet |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
-| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore`, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
+| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore` and `MemoryHost`, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 
 ## Dependency rule
 

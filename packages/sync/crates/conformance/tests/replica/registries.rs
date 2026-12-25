@@ -10,10 +10,9 @@ use sync_core::json::{Json, Object};
 use sync_replica::model::confirmed_row::ConfirmedRow;
 use sync_replica::model::cursor_rec::Tally;
 use sync_replica::model::outbox_entry::OutboxEntry;
-use sync_replica::store::batch::{Batch, StoreWrite};
+use sync_replica::store::batch::Stored;
 use sync_replica::store::key::{Handle, RowSet, SearchKey, Table};
 use sync_replica::store::selection::{KeySet, Selection};
-use sync_replica::store::slice::Slice;
 
 // A store is keyed for one registry. An update that adds a list and a cap finds what the older build kept once it is put again.
 #[test]
@@ -62,11 +61,7 @@ fn a_body_kept_under_an_older_registry_and_put_again_under_todays_gets_todays_ke
     let kept_row = ConfirmedRow::new(row_set.clone(), &older, &row.unwrap()).unwrap();
     let kept_entry = OutboxEntry::new(handle.clone(), &older, &entry.unwrap()).unwrap();
     let kept_tally = Tally::new(0).confirmed(None, Some(&kept_row));
-    let mut kept = Batch::new();
-    kept.put(&kept_row);
-    kept.put(&kept_entry);
-    let mut store = MemoryStore::new();
-    store.apply(&kept.into_writes(Slice::default()));
+    let kept = MemoryStore::holding([kept_row.stored(), kept_entry.stored()].concat());
 
     let confirmed_list = Selection::new(KeySet::list(
         Table::ConfirmedRow,
@@ -78,14 +73,12 @@ fn a_body_kept_under_an_older_registry_and_put_again_under_todays_gets_todays_ke
         SearchKey::queued_list(&handle, &scope, "card", "ord"),
         None,
     ));
-    let kept_bodies = store.bodies();
-    assert_eq!(store.load(&confirmed_list).bodies(), []);
-    assert_eq!(store.load(&queued_list).bodies(), []);
+    assert_eq!(kept.load(&confirmed_list).bodies(), []);
+    assert_eq!(kept.load(&queued_list).bodies(), []);
     assert_eq!(kept_tally.count("card"), 0);
 
-    let held = store.slice();
-    let rows = store.load(&Selection::new(KeySet::row_set(&row_set)));
-    let halves = store.load(&Selection::new(KeySet::replica(
+    let rows = kept.load(&Selection::new(KeySet::row_set(&row_set)));
+    let halves = kept.load(&Selection::new(KeySet::replica(
         Table::OutboxEntry,
         &handle,
     )));
@@ -94,19 +87,12 @@ fn a_body_kept_under_an_older_registry_and_put_again_under_todays_gets_todays_ke
     let todays_tally = Tally::new(0).confirmed(None, Some(&read_row));
 
     // The bodies are as the store holds them, so only the registry its keys were made for says that they must be put again.
-    let mut over_what_it_holds = Batch::new();
-    over_what_it_holds.put(&read_row);
-    over_what_it_holds.put(&read_entry);
-    assert_eq!(over_what_it_holds.into_writes(held), [] as [StoreWrite; 0]);
+    let put_again = MemoryStore::holding([read_row.stored(), read_entry.stored()].concat());
+    assert_eq!(put_again.bodies(), kept.bodies());
+    assert_ne!(put_again.records(), kept.records());
 
-    let mut put_again = Batch::new();
-    put_again.put(&read_row);
-    put_again.put(&read_entry);
-    store.apply(&put_again.into_writes(Slice::default()));
-
-    let listed = store.load(&confirmed_list);
-    let queued = store.load(&queued_list);
-    assert_eq!(store.bodies(), kept_bodies);
+    let listed = put_again.load(&confirmed_list);
+    let queued = put_again.load(&queued_list);
     assert_eq!(listed.bodies(), rows.bodies());
     assert_eq!(queued.bodies(), &halves.bodies()[1..]);
     assert_eq!(todays_tally.count("card"), 1);

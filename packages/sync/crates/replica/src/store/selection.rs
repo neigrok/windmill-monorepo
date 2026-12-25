@@ -31,6 +31,11 @@ impl KeySet {
         Self::SearchRange { table, range }
     }
 
+    // Every body of one table, whichever replica's: what a whole device is read by.
+    pub fn table(table: Table) -> Self {
+        Self::key_range(table, Range::new(Vec::new()))
+    }
+
     // Every row of a row set, which is what a scope's rows are deleted by.
     pub fn row_set(row_set: &RowSet) -> Self {
         Self::key_range(Table::ConfirmedRow, Range::new(row_set.parts()))
