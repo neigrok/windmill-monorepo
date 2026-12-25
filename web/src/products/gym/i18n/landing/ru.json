@@ -29,7 +29,7 @@
   "gym.landing.remembers.title": "Твоя цель или цифры с прошлого раза — {break}перед каждым подходом",
   "gym.landing.remembers.paragraph": "В каждом подходе уже стоит цель из твоего плана. Если её там нет — вес и повторы с прошлого раза. Так что сравнить можно ещё до того, как возьмёшься за вес.",
   "gym.landing.remembers.lockTitle": "На экране блокировки",
-  "gym.landing.remembers.lockText": "На iPhone — Live Activity. На Android — уведомление с кнопкой «Записать подход».",
+  "gym.landing.remembers.lockText": "На iPhone — Live Activity.",
   "gym.landing.remembers.receiptTitle": "Итоги тренировки",
   "gym.landing.remembers.receiptText": "Время, подходы, лучший примерный 1ПМ и все побитые рекорды.",
   "gym.landing.remembers.fixTitle": "Поправить подход",

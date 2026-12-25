@@ -29,7 +29,7 @@
   "gym.landing.remembers.title": "Your target, or last time’s numbers, {break}before every set",
   "gym.landing.remembers.paragraph": "Each set opens with your routine’s target. Where the routine sets none, it opens with last time’s set, so the comparison is in front of you before you lift.",
   "gym.landing.remembers.lockTitle": "On the lock screen",
-  "gym.landing.remembers.lockText": "A Live Activity on iPhone. On Android, a notification with Log set.",
+  "gym.landing.remembers.lockText": "A Live Activity on iPhone.",
   "gym.landing.remembers.receiptTitle": "The finish receipt",
   "gym.landing.remembers.receiptText": "Duration, sets, top estimated max and any record you passed.",
   "gym.landing.remembers.fixTitle": "Fix a set",

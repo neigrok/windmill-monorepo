@@ -29,7 +29,7 @@
   "gym.landing.remembers.title": "Sua meta, ou os números da última vez, {break}antes de cada série",
   "gym.landing.remembers.paragraph": "Cada série abre com a meta da sua ficha. Se a ficha não tem meta, abre com a série da última vez. Antes de levantar o peso, você já sabe com o que comparar.",
   "gym.landing.remembers.lockTitle": "Na tela bloqueada",
-  "gym.landing.remembers.lockText": "No iPhone, uma Atividade ao Vivo. No Android, uma notificação com o botão Anotar série.",
+  "gym.landing.remembers.lockText": "No iPhone, uma Atividade ao Vivo.",
   "gym.landing.remembers.receiptTitle": "O resumo do final",
   "gym.landing.remembers.receiptText": "Duração, séries, o maior 1RM estimado e os recordes que você bateu.",
   "gym.landing.remembers.fixTitle": "Corrigir uma série",

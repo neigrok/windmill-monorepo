@@ -29,7 +29,7 @@
   "gym.landing.remembers.title": "Antes de cada serie ves tu objetivo {break}o lo que hiciste la última vez",
   "gym.landing.remembers.paragraph": "La serie se abre con el objetivo de tu rutina. Si la rutina no lleva uno, se abre con lo de la última vez, y ya sabes qué tienes que superar antes de levantar.",
   "gym.landing.remembers.lockTitle": "Sin desbloquear el teléfono",
-  "gym.landing.remembers.lockText": "En el iPhone, una actividad en vivo. En Android, una notificación con “Anotar serie”.",
+  "gym.landing.remembers.lockText": "En el iPhone, una actividad en vivo.",
   "gym.landing.remembers.receiptTitle": "El resumen al terminar",
   "gym.landing.remembers.receiptText": "Cuánto duró, cuántas series, tu máximo estimado más alto y los récords que superaste.",
   "gym.landing.remembers.fixTitle": "¿Te equivocaste en una serie?",

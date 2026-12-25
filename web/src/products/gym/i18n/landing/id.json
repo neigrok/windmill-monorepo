@@ -29,7 +29,7 @@
   "gym.landing.remembers.title": "Target atau angka terakhirmu {break}udah siap sebelum tiap set",
   "gym.landing.remembers.paragraph": "Tiap set udah keisi target dari rutinitasmu. Kalau rutinitasnya nggak pasang target, yang muncul angka terakhirmu. Jadi sebelum ngangkat, kamu udah tahu mau ngejar berapa.",
   "gym.landing.remembers.lockTitle": "Di layar kunci",
-  "gym.landing.remembers.lockText": "Live Activity di iPhone. Di Android, notifikasi yang ada tombol Catat set.",
+  "gym.landing.remembers.lockText": "Live Activity di iPhone.",
   "gym.landing.remembers.receiptTitle": "Ringkasan pas selesai",
   "gym.landing.remembers.receiptText": "Durasi, set, perkiraan maks tertinggi, dan rekor yang baru kamu lewatin.",
   "gym.landing.remembers.fixTitle": "Betulin set",

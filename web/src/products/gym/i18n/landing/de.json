@@ -29,7 +29,7 @@
   "gym.landing.remembers.title": "Vor jedem Satz steht da, {break}was dran ist oder was letztes Mal war",
   "gym.landing.remembers.paragraph": "In jedem Satz steht schon die Vorgabe aus deiner Routine. Gibt's da keine, steht der Satz vom letzten Mal drin. So hast du den Vergleich vor dir, bevor du hebst.",
   "gym.landing.remembers.lockTitle": "Auf dem Sperrbildschirm",
-  "gym.landing.remembers.lockText": "Auf dem iPhone als Live-Aktivität. Auf Android als Benachrichtigung mit „Satz eintragen“.",
+  "gym.landing.remembers.lockText": "Auf dem iPhone als Live-Aktivität.",
   "gym.landing.remembers.receiptTitle": "Nach dem Training",
   "gym.landing.remembers.receiptText": "Wie lange, wie viele Sätze, dein höchstes geschätztes Maximum und jeder Rekord, den du geknackt hast.",
   "gym.landing.remembers.fixTitle": "Satz korrigieren",

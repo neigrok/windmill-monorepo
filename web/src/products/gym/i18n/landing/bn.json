@@ -29,7 +29,7 @@
   "gym.landing.remembers.title": "সেট শুরুর আগেই দেখে নাও {break}টার্গেট কত, বা গতবার কত ছিল",
   "gym.landing.remembers.paragraph": "রুটিনে টার্গেট দেওয়া থাকলে সেটে সেটাই বসানো থাকে। না থাকলে বসে গতবারের সেট। তাই ওজন তোলার আগেই জানা থাকে, কত পার করতে হবে।",
   "gym.landing.remembers.lockTitle": "লক স্ক্রিনে",
-  "gym.landing.remembers.lockText": "iPhone-এ Live Activity। Android-এ একটা নোটিফিকেশন, তাতেই ‘সেট লেখো’ বাটন।",
+  "gym.landing.remembers.lockText": "iPhone-এ Live Activity।",
   "gym.landing.remembers.receiptTitle": "শেষ করলে যা দেখবে",
   "gym.landing.remembers.receiptText": "কতক্ষণ লাগল, কত সেট হলো, আন্দাজে ম্যাক্স কত, আর রেকর্ড ভাঙলে সেটাও।",
   "gym.landing.remembers.fixTitle": "সেট ঠিক করা",

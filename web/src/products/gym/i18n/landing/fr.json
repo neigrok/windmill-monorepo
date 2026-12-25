@@ -29,7 +29,7 @@
   "gym.landing.remembers.title": "Ton objectif, ou tes chiffres de la dernière fois, {break}avant chaque série",
   "gym.landing.remembers.paragraph": "Chaque série s’ouvre avec l’objectif de ta routine. S’il y en a pas, t’as ta série de la dernière fois : tu compares avant même de soulever.",
   "gym.landing.remembers.lockTitle": "Sur ton écran verrouillé",
-  "gym.landing.remembers.lockText": "Sur iPhone, une Activité en direct. Sur Android, une notif avec Noter la série.",
+  "gym.landing.remembers.lockText": "Sur iPhone, une Activité en direct.",
   "gym.landing.remembers.receiptTitle": "Le récap de la séance",
   "gym.landing.remembers.receiptText": "La durée, les séries, ton meilleur max estimé, et les records que t’as battus.",
   "gym.landing.remembers.fixTitle": "Corriger une série",
