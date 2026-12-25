@@ -1,13 +1,15 @@
 use sync_core::declarations::registry::Registry;
 
-use crate::call::{Call, Query, Request};
+use crate::call::{Call, Heard, Query, Request};
 use crate::errors::Stopped;
+use crate::instance::value::Instance;
 use crate::model::device::Device;
-use crate::outcome::{Answer, Decided, Decision, Lacks, Reading};
+use crate::outcome::{Answer, Decision, Lacks, Prepared, Reading};
 use crate::store::batch::Batch;
 use crate::store::key::Table;
 use crate::store::selection::{KeySet, Selection};
 use crate::store::slice::{Slice, SliceReader};
+use crate::views::subscription_set::SubscriptionSet;
 use crate::views::view::{View, ViewSource, ViewTypes};
 
 // One product's replica: the registry it decides under, and nothing that changes while its store is open.
@@ -41,19 +43,30 @@ impl Replica {
 
         let ended = match call.request() {
             Request::SeedDevice(seed_device) => seed_device.decide(&mut reader, &mut batch),
+            Request::Subscribe(subscribe) => {
+                subscribe.decide(&self.registry, &mut reader, &mut batch)
+            }
         };
 
-        // An evaluation that lacked anything is run again over what it named, whatever it went on to answer.
         let rows = reader.into_lacks();
-        if !rows.is_empty() {
-            return Decision::Lacks(Lacks::new(rows), loaded);
-        }
-
         match ended {
-            Ok(()) => Decision::Decided(Decided::new(batch.into_writes(loaded))),
+            // A body that does not decode ends the evaluation whatever else it lacked, as it ends a reading: no load mends it.
+            Err(Stopped::Corrupt(error)) => Decision::Corrupt(error),
+            // An evaluation that lacked anything is run again over what it named, whatever it went on to answer.
+            Ok(_) | Err(Stopped::Refused(_) | Stopped::Lacking) if !rows.is_empty() => {
+                Decision::Lacks(Lacks::new(rows), loaded)
+            }
+            Ok(decided) => Decision::Decided(decided.with_writes(batch.into_writes(loaded))),
             Err(Stopped::Refused(refusal)) => Decision::Refused(refusal),
             // Stopped as lacking with no lack kept: a `Lacks` that names nothing, which a host reports as this library's bug.
             Err(Stopped::Lacking) => Decision::Lacks(Lacks::new(rows), loaded),
+        }
+    }
+
+    // What the instance makes of something heard from outside the store. It reads no store and writes none, so a host runs it in the instance's queue, outside every transaction.
+    pub fn prepare(&self, heard: &Heard, instance: Instance) -> Prepared {
+        match heard {
+            Heard::Peer(post) => post.prepare(instance),
         }
     }
 
@@ -79,6 +92,10 @@ impl Replica {
                     let view = View::new(&self.registry, *kind, &source?);
                     Some(Answer::View(view))
                 })
+            }
+            Query::Subscriptions { instance } => {
+                let set = SubscriptionSet::read(&mut reader, &self.registry, instance.open());
+                set.map(|set| set.map(Answer::Subscriptions))
             }
         };
 

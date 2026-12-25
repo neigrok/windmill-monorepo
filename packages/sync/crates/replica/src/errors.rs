@@ -283,11 +283,18 @@ impl fmt::Display for Refusal {
 
 impl Error for Refusal {}
 
-// Why an evaluation ended before it decided: its level asked for what the slice lacks, or its request is turned away.
+// Why an evaluation ended before it decided: its level asked for what the slice lacks, its request is turned away, or a body it read does not decode.
 #[derive(Debug)]
 pub(crate) enum Stopped {
     Lacking,
     Refused(Refusal),
+    Corrupt(BodyError),
+}
+
+impl From<BodyError> for Stopped {
+    fn from(error: BodyError) -> Self {
+        Self::Corrupt(error)
+    }
 }
 
 // What a store handed back for a selection that the selection could not have found: the first such record, by its place among them. Under a range of search keys the key that tells is the search key it was met at.

@@ -11,10 +11,13 @@ use sync_core::number::Number;
 
 use crate::call::{Call, Query, Request};
 use crate::decisions::seed_device::SeedDevice;
+use crate::decisions::subscribe::Subscribe;
 use crate::errors::{FrameError, FrameFault, RegistryBytesError};
 use crate::identity::IdKind;
+use crate::instance::open::OpenScope;
+use crate::instance::value::Instance;
 use crate::model::device::Device;
-use crate::outcome::{Answer, Decision, Reading};
+use crate::outcome::{Answer, Decision, Next, Reading};
 use crate::replica::Replica;
 use crate::store::batch::StoreWrite;
 use crate::store::body::Body;
@@ -152,18 +155,29 @@ impl Door {
         let mut frames = CallFrames::new(call)?;
         let directory = frames.directory(&["args", "request", "slice"])?;
 
-        let args = directory.get("args").and_then(Json::as_object);
-        let args = args.ok_or(shape("args", "an object"))?;
+        // A request's arguments follow the corpus's step of its name, and hold no member the request does not read. The instance is one of them where the request takes one.
+        let args = directory.get("args");
         let request = match directory.get("request").and_then(Json::as_str) {
             Some(SeedDevice::NAME) => {
-                let device = match args.members() {
-                    [(name, device)] if &**name == "device" => device,
-                    _ => return Err(shape("args", "a device and nothing else")),
+                let device = match args.and_then(Json::as_object).map(Object::members) {
+                    Some([(name, device)]) if &**name == "device" => device,
+                    Some(_) | None => return Err(shape("args", "a device and nothing else")),
                 };
                 let device = Device::decode(device, self.replica.registry());
                 let device =
                     device.map_err(|error| FrameError::new(0, FrameFault::Device(error)))?;
                 Request::SeedDevice(SeedDevice::new(device))
+            }
+            Some(Subscribe::NAME) => {
+                let args = CallFrames::object(0, "args", args, &["instance", "scope"])?;
+                // A product's scope and a device's are no scope anybody opens: no act of a person names one here, so it is a call's shape and no refusal.
+                let scope = args.get("scope").and_then(Json::as_str);
+                let scope = scope.and_then(|scope| ScopeRef::new(scope).ok());
+                let scope = scope.as_ref().and_then(OpenScope::new);
+                let scope = scope.ok_or(shape("args.scope", "a tree or an overlay"))?;
+                let instance = frames.instance(args.get("instance"))?;
+
+                Request::Subscribe(Subscribe::new(scope, instance))
             }
             Some(_) | None => return Err(shape("request", "a request the door carries")),
         };
@@ -175,9 +189,25 @@ impl Door {
 
         let mut outcome = OutcomeFrames::new();
         let members = match decision {
+            // The instance and an answer are each a frame of their own, named only where the decision holds one.
             Decision::Decided(decided) => {
                 let writes = outcome.writes(decided.writes());
-                ObjectBuilder::new().str("outcome", "decided").json("writes", writes)
+                let next = outcome.next(decided.next());
+                let members = ObjectBuilder::new()
+                    .str("outcome", "decided")
+                    .json("writes", writes)
+                    .json("next", next);
+
+                let members = match decided.instance() {
+                    Some(instance) => {
+                        members.json("instance", outcome.canonical(instance.canonical()))
+                    }
+                    None => members,
+                };
+                match decided.answer() {
+                    Some(answer) => members.json("answer", outcome.canonical(answer.canonical())),
+                    None => members,
+                }
             }
             // The slice a `Lacks` gives back is dropped: its host keeps the frames it was read from.
             Decision::Lacks(lacks, _) => {
@@ -186,6 +216,9 @@ impl Door {
             }
             Decision::Refused(refusal) => {
                 ObjectBuilder::new().str("outcome", "refused").str("code", refusal.code())
+            }
+            Decision::Corrupt(error) => {
+                ObjectBuilder::new().str("outcome", "corrupt").str("table", error.table().name())
             }
         };
         Ok(outcome.finish(members))
@@ -219,6 +252,12 @@ impl Door {
                     kind,
                 }
             }
+            Some(Query::SUBSCRIPTIONS) => {
+                let args = CallFrames::object(0, "args", args, &["instance"])?;
+                let instance = frames.instance(args.get("instance"))?;
+
+                Query::Subscriptions { instance }
+            }
             Some(_) | None => return Err(shape("query", "a query the door carries")),
         };
 
@@ -234,8 +273,9 @@ impl Door {
                 let answer = match answer {
                     Answer::Device(device) => device.canonical(),
                     Answer::View(view) => view.canonical(),
+                    Answer::Subscriptions(set) => set.canonical(),
                 };
-                let answer = outcome.add(answer.into_string().into_bytes());
+                let answer = outcome.canonical(answer);
                 ObjectBuilder::new().str("outcome", "answered").json("answer", answer)
             }
             Reading::Lacks(lacks) => {
@@ -313,6 +353,18 @@ impl<'f> CallFrames<'f> {
         }
 
         Ok((index, frame))
+    }
+
+    // The instance, from the frame the door last answered it in, which its host hands back unread. A frame that holds no instance of this build is at fault, and is never read as a new instance.
+    fn instance(&mut self, index: Option<&Json>) -> Result<Instance, FrameError> {
+        let (frame, bytes) = self.take("args.instance", index)?;
+        let instance = Json::parse(bytes);
+        let instance =
+            instance.map_err(|error| FrameError::new(frame, FrameFault::NotJson(error)))?;
+
+        let no_instance = FrameFault::shape("instance", "an instance as the door answered it");
+        let instance = Instance::decode(&instance);
+        instance.ok_or(FrameError::new(frame, no_instance))
     }
 
     // A selection from the frame a `Lacks` gave it as. No host reads that frame, and the door reads only what `OutcomeFrames::selection` writes.
@@ -505,6 +557,18 @@ impl OutcomeFrames {
     fn add(&mut self, frame: Vec<u8>) -> Json {
         self.named.push(frame);
         Json::Number(Number::count(self.named.len() as u64))
+    }
+
+    // Canonical JSON as a frame of its own, which a host parses where it wants what the frame says and hands back unread where it does not.
+    fn canonical(&mut self, canonical: Canonical) -> Json {
+        self.add(canonical.into_string().into_bytes())
+    }
+
+    // What the engine does now: each thing to send is a frame, in order.
+    fn next(&mut self, next: &Next) -> Json {
+        let send: Vec<Json> =
+            next.send().iter().map(|outbound| self.canonical(outbound.canonical())).collect();
+        ObjectBuilder::new().json("send", Json::Array(send.into())).object()
     }
 
     // A key set in a store's terms: the name of each table, and each key or bound as a frame, which a host hands to its store unread.
@@ -737,13 +801,118 @@ mod tests {
         let decided = door.decide(&Frames::new(&again));
 
         let written: Vec<u8> = [
-            &[0, 0, 0, 0, 0, 0, 0, 0x66][..],
-            br#"{"outcome":"decided","writes":[{"body":2,"key":1,"searchKeys":[],"table":"DeviceMeta","write":"put"}]}"#,
+            &[0, 0, 0, 0, 0, 0, 0, 0x79][..],
+            br#"{"next":{"send":[]},"outcome":"decided","writes":[{"body":2,"key":1,"searchKeys":[],"table":"DeviceMeta","write":"put"}]}"#,
             &[0, 0, 0, 0, 0, 0, 0, 0x01, 0x01],
             &[0, 0, 0, 0, 0, 0, 0, 0x02, b'{', b'}'],
         ]
         .concat();
         assert_eq!(decided.bytes(), written);
+    }
+
+    // The design's second example: a tree opened in a store of no replica. The instance goes in as the frame it came out as, and comes out as a new one beside what the tab tells the others.
+    #[test]
+    fn a_tree_is_opened_with_the_instance_as_a_frame_each_way_and_the_post_as_another_held_to_the_byte()
+     {
+        let door = probe_door();
+        let started = br#"{"open":{"held":[],"peers":[]}}"#;
+
+        let first = br#"{"args":{"instance":1,"scope":"tree/b_00000001"},"request":"subscribe","slice":[]}"#;
+        let lacks = door.decide(&Frames::new(&[first.to_vec(), started.to_vec()]));
+
+        let every_replica = br#"{"by":"keyRange","table":"ReplicaMeta","within":[]}"#;
+        assert_eq!(
+            lacks,
+            Frames::new(&[
+                br#"{"outcome":"lacks","rows":[{"by":"keyRange","direction":"ascending","lower":2,"selection":1,"table":"ReplicaMeta","upper":3}]}"#.to_vec(),
+                every_replica.to_vec(),
+                vec![0x02],
+                vec![0x02, 0xFF],
+            ])
+        );
+
+        let again = br#"{"args":{"instance":1,"scope":"tree/b_00000001"},"request":"subscribe","slice":[{"found":[],"selection":2}]}"#;
+        let decided = door.decide(&Frames::new(&[
+            again.to_vec(),
+            started.to_vec(),
+            every_replica.to_vec(),
+        ]));
+
+        assert_eq!(
+            decided,
+            Frames::new(&[
+                br#"{"instance":2,"next":{"send":[1]},"outcome":"decided","writes":[]}"#.to_vec(),
+                br#"{"scopes":["tree/b_00000001"],"type":"scopes"}"#.to_vec(),
+                br#"{"open":{"held":[{"holders":1,"scope":"tree/b_00000001"}],"peers":[]}}"#
+                    .to_vec(),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_scope_nobody_opens_and_a_frame_that_holds_no_instance_are_faults_of_the_call_and_nothing_is_decided()
+     {
+        let door = probe_door();
+        let started = br#"{"open":{"held":[],"peers":[]}}"#;
+        let subscribe = |args: &str, named: &[&[u8]]| {
+            let call = format!(r#"{{"args":{args},"request":"subscribe","slice":[]}}"#);
+            let named = named.iter().map(|frame| frame.to_vec());
+            let frames: Vec<Vec<u8>> = iter::once(call.into_bytes()).chain(named).collect();
+            said(&door.decide(&Frames::new(&frames)))
+        };
+
+        // A product's scope and a device's are no scope anybody opens, and neither is one that is no scope.
+        for scope in ["self/probe", "device/probe", "somewhere"] {
+            assert_eq!(
+                subscribe(
+                    &format!(r#"{{"instance":1,"scope":"{scope}"}}"#),
+                    &[started]
+                ),
+                r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.scope"}"#
+            );
+        }
+
+        // The instance is a frame the door answered: one that is missing, no JSON, or anything but an instance of this build is at fault, and is never taken for a new one.
+        assert_eq!(
+            subscribe(r#"{"scope":"tree/b_00000001"}"#, &[]),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.instance"}"#
+        );
+        assert_eq!(
+            subscribe(r#"{"instance":1,"scope":"tree/b_00000001"}"#, &[]),
+            r#"{"fault":"missing","frame":1,"outcome":"unreadable"}"#
+        );
+        assert_eq!(
+            subscribe(r#"{"instance":1,"scope":"tree/b_00000001"}"#, &[b""]),
+            r#"{"fault":"json","frame":1,"outcome":"unreadable"}"#
+        );
+        for no_instance in [&b"{}"[..], b"null", br#"{"open":{"held":[]}}"#] {
+            assert_eq!(
+                subscribe(
+                    r#"{"instance":1,"scope":"tree/b_00000001"}"#,
+                    &[no_instance]
+                ),
+                r#"{"fault":"shape","frame":1,"outcome":"unreadable","place":"instance"}"#
+            );
+        }
+
+        // A request and a query that take no instance are handed none, and the set's query takes nothing else.
+        let seeded = br#"{"args":{"device":{"replicas":[]},"instance":1},"request":"seedDevice","slice":[]}"#;
+        assert_eq!(
+            said(&door.decide(&Frames::new(&[seeded.to_vec(), started.to_vec()]))),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
+        );
+        let asked = |args: &str| {
+            let query = format!(r#"{{"args":{args},"query":"subscriptions","slice":[]}}"#);
+            said(&door.read(&Frames::new(&[query.into_bytes(), started.to_vec()])))
+        };
+        assert_eq!(
+            asked(r#"{"instance":1,"opened":[]}"#),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
+        );
+        assert_eq!(
+            asked("{}"),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.instance"}"#
+        );
     }
 
     // The first thing a host asks, before it has a store to load from: the design's page on the door gives this answer.

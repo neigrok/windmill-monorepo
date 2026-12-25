@@ -112,6 +112,14 @@ impl ViewRecord {
         &self.name
     }
 
+    // The record as its type reads it; none of a row the registry declares no type for.
+    pub fn record(&self) -> Option<&Record> {
+        match &self.drawn {
+            Drawn::Read(record) => Some(record),
+            Drawn::Unread(_) => None,
+        }
+    }
+
     // Whether the view shows the record. A row of a type the registry does not declare is kept and never shown.
     pub fn is_visible(&self) -> bool {
         match &self.drawn {

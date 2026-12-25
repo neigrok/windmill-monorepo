@@ -422,6 +422,11 @@ impl OutboxEntry {
         self.commit_order
     }
 
+    // A command's predictions, each in its own scope; none of an entry that is no opted command's.
+    pub fn predictions(&self) -> &[ScopedPrediction] {
+        self.predictions.as_deref().unwrap_or_default()
+    }
+
     // What the entry draws in a scope while it is pending, in order: each delta with the versions the server accepted of it. Without scoped predictions that is what it wrote and predicted in its own scope; with them, each prediction no cursor covers yet, and before its own scope's what it wrote, at the versions its receipt accepted.
     pub fn drawn(&self, scope: &ScopeRef) -> Vec<(&RecordDelta, &[SlotVersion])> {
         let own_scope = self.intent.scope();
