@@ -23,6 +23,9 @@ enum Schema {
   // ids, are unique on the device; commit order counts within a replica (§2.5, corpus/README.md "Ids and order"). Sent
   // entries hold distinct numbers; an acked one keeps its number past a re-identify, which numbers from 1 again.
   // `replica.journaled` says whether the replica's journal holds anything, so a replica with none reads no more.
+  //
+  // Two forms of `device_row` are in the field, and both are right: this one, where a search by key passes over no photo, and
+  // the one `WITHOUT ROWID` that a store made by an earlier build keeps. So no statement over it names a rowid.
   static let v1 = """
     CREATE TABLE replica (
       handle           INTEGER PRIMARY KEY,
@@ -79,7 +82,7 @@ enum Schema {
       key     TEXT NOT NULL,
       value   BLOB NOT NULL,
       PRIMARY KEY (replica, product, key)
-    ) WITHOUT ROWID;
+    );
     """
 
   // A scope's confirmed rows and a boot's staging are each a `row_set` whose rows are `set_row`; a staging swap, a drop, a
