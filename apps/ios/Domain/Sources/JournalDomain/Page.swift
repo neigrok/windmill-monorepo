@@ -57,9 +57,15 @@ public struct PageDocument: Equatable, Sendable {
 
   public var fields: [String: JSON] { ["body": .string(body), "mood": .of(mood), "energy": .of(energy), "source": .string(source)] }
 
-  // The names of the fields that differ from `other`'s, byte for byte.
+  // The names of the fields that differ from `other`'s, byte for byte. The values themselves are compared and not their JSON, for
+  // the canvas compares its earlier pages each time it is drawn.
   public func changed(from other: PageDocument) -> [String] {
-    ["body", "mood", "energy", "source"].filter { fields[$0] != other.fields[$0] }
+    var names: [String] = []
+    if !body.utf8.elementsEqual(other.body.utf8) { names.append("body") }
+    if mood != other.mood { names.append("mood") }
+    if energy != other.energy { names.append("energy") }
+    if !source.utf8.elementsEqual(other.source.utf8) { names.append("source") }
+    return names
   }
 
   public static func == (a: PageDocument, b: PageDocument) -> Bool { a.changed(from: b).isEmpty }
