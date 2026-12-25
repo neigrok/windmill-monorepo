@@ -598,6 +598,40 @@ class DeployProductsTest(ModeledDeployTest):
         self.assertEqual((result.returncode, result.stderr), (0, ""))
         self.assertIn("\nROADMAP_IMAGE=" + LIVE_LAST_IMAGE + "\n", (self.work / ".env").read_text())
 
+    def test_kernel_settings_the_host_refuses_end_the_deploy_before_any_change_and_the_next_finds_the_host_as_it_was(self):
+        self.fingerprinted_deployment({"ROADMAP"})
+        rendered = (self.work / "rendered.env").read_text()
+        uploaded = self.files()
+        trials = [["run", "--rm", "--network", "none", "--pull", "never", "--sysctl=net.ipv4.tcp_rmem=" + setting,
+                   "--entrypoint", "true", "caddy:2"] for setting in ("100 200 200", "100 100 100")]
+
+        self.state(refusedSettings=["net.ipv4.tcp_rmem=100 200 200", "net.ipv4.tcp_rmem=100 100 100"])
+        refused = self.deploy()
+        self.assertEqual((refused.returncode, refused.stderr), (1,
+            "docker: Error response from daemon: failed to write sysctl net.ipv4.tcp_rmem=100 200 200: invalid argument\n"
+            "FAIL no container starts on this host with the kernel settings of roadmap, gym, journal "
+            "(net.ipv4.tcp_rmem=100 200 200); nothing was deployed\n"
+            "docker: Error response from daemon: failed to write sysctl net.ipv4.tcp_rmem=100 100 100: invalid argument\n"
+            "FAIL no container starts on this host with the kernel settings of agents-gateway "
+            "(net.ipv4.tcp_rmem=100 100 100); nothing was deployed\n"))
+        self.assertEqual(self.files(), uploaded)
+        commands = self.state()["commands"]
+        self.assertEqual(commands[-2:], trials)
+        self.assertEqual([command for command in commands if command[:2] in (["compose", "up"], ["compose", "exec"])], [])
+
+        self.upload_candidate()
+        (self.work / "rendered.env").write_text(rendered)
+        self.state(commands=[], refusedSettings=[])
+        taken = self.deploy()
+        self.assertEqual((taken.returncode, taken.stdout, taken.stderr), (0,
+            "NOTE backend: nothing it is built from changed, so it keeps its image, built at " + "1" * 40 + "\n"
+            "NOTE subscription service: nothing it is built from changed, so it keeps its image, sha256:" + "c" * 64 + "\n"
+            "NOTE AI service: nothing it is built from changed, so it keeps its image, sha256:" + "f" * 64 + "\n" +
+            "".join(line for unit, line in LAST_KEPT.items() if unit != "roadmap") + PROVISIONED + "\n" + DEPLOYED, ""))
+        commands = self.state()["commands"]
+        self.assertEqual(commands[commands.index(trials[0]):commands.index(BACKEND_UP)], [*trials,
+            ["compose", "exec", "-T", "caddy", "cat", "/etc/caddy/Caddyfile"]])
+
     def test_a_roadmap_service_that_does_not_start_turns_the_run_red_and_leaves_every_other_unit_deployed(self):
         for state, failure in (
                 ({"roadmapProvisioningOutcome": "exited 1"}, "roadmap database provisioning did not succeed"),

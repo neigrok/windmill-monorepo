@@ -581,7 +581,8 @@ a line for each fault, `FAIL product services: …`, which names the variables a
 that is set and malformed is refused with them.
 
 **A deploy** pins `<product>-<sha>` as it pins the AI service ([What a deploy replaces](#what-a-deploy-replaces)), and
-refuses before anything changes when there is no image to pin. Once every other unit has had its turn, and only when
+refuses before anything changes when there is no image to pin, or when the host's kernel does not take the `sysctls`
+`docker-compose.yml` gives a service. Once every other unit has had its turn, and only when
 `ai-db` exited 0, it runs `<product>-db`, which provisions `windmill_<product>` and its role with `provision.sh` and the
 rules in `deploy/<product>-db/pg_hba.conf` ([The subscription database](#the-subscription-database)): the server's role and
 every other ledger's are refused the database, and its role every other. Then it starts `<product>` and waits up to 60 s
@@ -638,25 +639,11 @@ One with tools for agents also takes an entry in the gateway's `AGENTS_GATEWAY_S
   ```
 - **A deploy was cut off and left the server `Created`:** `docker compose up -d --no-deps --pull never server`, then
   deploy again.
-- **`FAIL <product> service did not start`, after an error of Docker's that names a `sysctl`:** the host's kernel does not take
-  the `net.ipv4.tcp_rmem` or `tcp_wmem` the container is given, as one before Linux 4.15 does not. `compose config` cannot tell,
-  so nothing stops before it: the old container is gone by then, the new one stays `Created` and is not tried again, and the run
-  goes on to the next with the same settings, until roadmap, gym, journal and the agents' gateway are all down. A rollback ships
-  the same compose file. Take the settings out on the host and start the four:
-
-  ```sh
-  sed -i '/^    sysctls:$/d; /^      net\.ipv4\.tcp_[rw]mem: /d' docker-compose.yml
-  docker compose up -d --no-deps --pull never roadmap gym journal agents-gateway
-  ```
-
-  The next deploy ships the file with them again, so take them out of the repository too. Until then the kernel holds more of a
-  connection than each runbook's sum of memory counts. Before a deploy that adds or changes one, ask the host's kernel with a
-  container that is gone at once; it prints both back:
-
-  ```sh
-  docker run --rm --network none --sysctl net.ipv4.tcp_rmem='4096 65536 65536' --sysctl net.ipv4.tcp_wmem='4096 16384 65536' \
-    caddy:2 cat /proc/sys/net/ipv4/tcp_rmem /proc/sys/net/ipv4/tcp_wmem
-  ```
+- **`FAIL no container starts on this host with the kernel settings of …`:** the deploy tries each service's `sysctls` on a
+  container of its own before it changes anything, and the host's kernel refused one; Docker's line above says which. What was
+  live is as it was. Linux takes `net.ipv4.tcp_rmem` and `tcp_wmem` in a container from 4.15 on. Correct the setting in
+  `docker-compose.yml` or give the host a newer kernel, then deploy again. A service without them needs its memory limit
+  worked out again.
 - **To take back the commit that added a product:** a `provision.sh` whose ledger list lacks its database fails every
   ledger's one-shot on its block in `pg_hba.conf`, so each deploy ends red and leaves the other services as they were. A
   revert keeps the name in the list, or first removes the block, and after it the two containers no compose file names.

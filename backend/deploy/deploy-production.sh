@@ -298,7 +298,36 @@ if [[ -n "$analytics_password" && -z "$analytics_left_out" ]]; then
   analytics_left_out=$unpinned
   [[ -z "$analytics_left_out" ]] || keep_live "${analytics_lines[@]}"
 fi
-# Every image is pinned before any migration or container changes.
+# The kernel takes or refuses a service's `sysctls` only as its container starts, once compose has removed the one before
+# it. So each set the candidate compose gives is tried first, on a container without a network that ends at once, from
+# Caddy's image, which every deploy pulls.
+python3 - "${candidate[@]}" <<'PY'
+import json
+import subprocess
+import sys
+
+rendered = subprocess.run([*sys.argv[1:], "config", "--format", "json"], stdout=subprocess.PIPE, text=True, check=True)
+services = json.loads(rendered.stdout)["services"]
+
+given = {}
+for name, service in services.items():
+    settings = tuple(f"{key}={value}" for key, value in sorted(service.get("sysctls", {}).items()))
+    if settings:
+        given.setdefault(settings, []).append(name)
+
+refused = 0
+for settings, names in given.items():
+    trial = subprocess.run(["docker", "run", "--rm", "--network", "none", "--pull", "never",
+                            *(f"--sysctl={setting}" for setting in settings),
+                            "--entrypoint", "true", services["caddy"]["image"]], capture_output=True, text=True)
+    if trial.returncode:
+        refused = 1
+        sys.stderr.write(trial.stderr)
+        sys.stderr.write(f"FAIL no container starts on this host with the kernel settings of {', '.join(names)} "
+                         f"({', '.join(settings)}); nothing was deployed\n")
+sys.exit(refused)
+PY
+# Every image is pinned, and every kernel setting taken, before any migration or container changes.
 [[ ! -f .env ]] || cp .env .env.bak
 mv "$candidate_env" .env
 mv docker-compose.next.yml docker-compose.yml
