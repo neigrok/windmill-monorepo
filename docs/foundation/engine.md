@@ -53,7 +53,10 @@ server has one clock. Actors are:
 
 **D-3 Replica.** One device's durable local store for one account binding. Its id is `rp_` plus 32
 lowercase hex characters. One device database holds any number of replicas, one of them *active*
-(§7.12).
+(§7.12). Two more ids an engine mints have a form: a fork guard (§7.11) is `fg_` plus 32 lowercase
+hex characters, and a gesture id (§7.1 step 7) is `g_` plus 24 random `[0-9a-z]`. A gesture id a
+product gives (`opts.gestureId`) is any text, and nothing reads a form: the browser's engine and
+Android's present one mint other forms until they run on the Rust client.
 
 | State | Meaning |
 |---|---|
@@ -1820,8 +1823,10 @@ three failures, told apart by where they arise (every engine's `commit` and `com
 `ReplicaChanged`, a write whose binding changed before it landed, Ordered local acts below):
 - *not writable*: step 1, the replica's state forbids writes;
 - *malformed*, a programming error: every throw of steps 2 to 10, the checks before step 2 included
-  (a type outside the commit's scope, an `opts.gestureId` that an outbox entry or a notice of any
-  replica on the device already carries), and every misuse of what the read-and-commit function is
+  (a type outside the commit's scope, an `opts.gestureId` that any replica on the device already
+  carries: in an outbox entry or a notice, as the id of a journaled act, as the request id or the
+  inverse act id of an inverse request, or as the inverse act id of a cancellation, §7.3 Undo of an
+  act), and every misuse of what the read-and-commit function is
   given: a reference that is not this commit's scope, a view read or an id minted after the function
   returned, or an id minted for a type that mints none;
 - *store failure*: anything else. The transaction could not commit, and nothing is written.
@@ -1952,7 +1957,7 @@ One local transaction:
    changes a record at most once: changes that give one record two deltas, other than the move and
    update step 4 folds, throw. Each guard goes with the intent that writes its record; a guard on a
    record no delta writes goes with the first intent. The gesture id is `opts.gestureId`, or one
-   `commit` mints with at least 122 bits from a CSPRNG, unique on the device without a check. The
+   `commit` mints with at least 122 bits from a CSPRNG (D-3), unique on the device without a check. The
    k-th intent's entry has `localId = <gestureId>/<k>`. An intent exists only if it carries a delta
    or a command: guards are dropped when the gesture has neither, and a gesture with nothing to send
    enqueues nothing (held or not), so no retire can match it. A string of the intents (their scope,
