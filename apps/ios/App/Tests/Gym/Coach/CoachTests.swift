@@ -204,7 +204,7 @@ import SyncTesting
     let connections = CoachConnections(gym: gym, rest: rest); await connections.load()
     #expect(!connections.failed && !connections.reading && connections.owner == owner)
     #expect(connections.rows == [CoachConnection(id: "grant:a", name: "Claude", created: 1_790_448_120_000, levels: "read", key: false),
-                                 CoachConnection(id: "key:k", name: "Laptop", created: 1_758_888_000_000, levels: "whole account", key: true)])
+                                 CoachConnection(id: "key:k", name: "Laptop", created: 1_758_888_000_000, levels: "Roadmap and Gym", key: true)])
     #expect(connections.summary == ["Claude, Laptop", "2"], "You names the tools, or counts them where the names do not fit")
     let bearer = "Bearer " + token.value
     #expect(CoachTestProtocol.state.withLock { $0.requests }.sorted { $0.path < $1.path } == [
@@ -635,7 +635,7 @@ import SyncTesting
     let rows = try CoachConnection.decode(grants: grants, keys: keys)
     let dates = GymDate(Moment(now: Instant(ms: 1_792_152_000_000), zone: FixedZone(offsetSeconds: 0)), locale: Locale(identifier: "en_US"))
     #expect(rows.map(\.name) == ["Claude", "A connected tool", "A static key"])
-    #expect(rows.map { $0.meta(dates) } == ["read · delete · since Sep 26", "whole account · since today", "API key · whole account · since Sep 26, 2025"])
+    #expect(rows.map { $0.meta(dates) } == ["read · delete · since Sep 26", "Roadmap and Gym · since today", "API key · Roadmap and Gym · since Sep 26, 2025"])
     #expect(throws: DecodingError.self) { try CoachConnection.decode(grants: grants, keys: Data("{}".utf8)) }
   }
   // An out-of-date proposal has no Apply and no Reject: the card says once why nothing was applied — a newer one
