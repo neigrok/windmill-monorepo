@@ -3,9 +3,16 @@ import DomainKit
 import JournalDomain
 import WindmillPlatform
 
-// The pages above today's, oldest first. Only those near the screen are mounted, so a journal of years opens as fast as a new one:
-// the stack that mounts them belongs to this view, for one around it would take the whole view for a single page.
+// The pages above today's, oldest first. A lazy stack mounts only those near the screen, so a journal of years opens as fast as a
+// new one: the stack belongs to this view, for one around it would take the whole view for a single page.
 struct EarlierPages: View {
+  // The lazy stack of iOS 18 throws the reader off the page as an older one comes in and stops short on its way to a page, so
+  // below the first system it was seen to hold on, every page is mounted.
+  static var mountsOnlyNearby: Bool {
+    if #available(iOS 26.5, *) { return true }
+    return false
+  }
+
   let model: JournalModel
   let echoesVisible: Bool
   // Where an echo led, while its light stands.
@@ -18,14 +25,20 @@ struct EarlierPages: View {
 
   var body: some View {
     if !model.earlierPages.isEmpty {
-      LazyVStack(alignment: .leading, spacing: JournalScreen.pageSpacing) {
-        ForEach(model.earlierPages, id: \.day) { page in
-          EarlierPage(model: model, page: page, today: model.editorDay, echoesVisible: echoesVisible,
-                      destination: destination?.day == page.day.text ? destination : nil, still: still, selection: selection,
-                      laidOut: $laidOut, echoDetent: $echoDetent, echoFocus: echoFocus)
-            .id(JournalScreen.place(of: page.day.text))
-        }
-      }.scrollTargetLayout()
+      if Self.mountsOnlyNearby {
+        LazyVStack(alignment: .leading, spacing: JournalScreen.pageSpacing) { pages }.scrollTargetLayout()
+      } else {
+        VStack(alignment: .leading, spacing: JournalScreen.pageSpacing) { pages }
+      }
+    }
+  }
+
+  var pages: some View {
+    ForEach(model.earlierPages, id: \.day) { page in
+      EarlierPage(model: model, page: page, today: model.editorDay, echoesVisible: echoesVisible,
+                  destination: destination?.day == page.day.text ? destination : nil, still: still, selection: selection,
+                  laidOut: $laidOut, echoDetent: $echoDetent, echoFocus: echoFocus)
+        .id(JournalScreen.place(of: page.day.text))
     }
   }
 }
