@@ -8,6 +8,7 @@ import { Cursor, bodyBytes } from '../../../../packages/api-contract/sync/refere
 import { CONSTANTS } from '../../../../packages/api-contract/sync/reference/core/constants.js';
 import { scopeDigest } from '../../../../packages/api-contract/sync/reference/core/digest.js';
 import { jcs, sameJson } from '../../../../packages/api-contract/sync/reference/core/jcs.js';
+import { frameFor, liveFrameOf } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { OTHER, overlayScope, product, productScope, registry, row, serverState, st, treeScope } from '../../../../packages/api-contract/sync/reference/vectors/fixtures.js';
@@ -43,6 +44,8 @@ const said = (env) => env.requests.map(({ endpoint }) => endpoint);
 const pushes = (env) => env.requests.filter(({ endpoint }) => endpoint === 'push').map(({ request }) => request);
 const entries = async (env) => (await env.device()).activeReplica.entries();
 const states = async (env) => (await entries(env)).map(({ state }) => state);
+const drawnIds = (engine, scope = 'self/probe') => engine.observe(scope).getSnapshot().drawn.map(({ id }) => id);
+const mismatches = (env) => env.events.filter(({ name }) => name === 'sync-digest-mismatch').length;
 
 // The scopes the tab pulls as its page is shown again: all it holds open, and none where it asks nothing.
 const pulling = async (env) => {
@@ -51,6 +54,13 @@ const pulling = async (env) => {
   await env.pass();
   const pulls = env.requests.filter(({ endpoint }) => endpoint === 'pull').map(({ request }) => request);
   return [...new Set(pulls.flatMap(({ scopes }) => scopes.map(({ scope }) => scope)))];
+};
+
+// Another device of A's makes the card `id`, stamped `stamp`, which the server takes. It answers the frame that tells of it.
+const cardElsewhere = (env, id, stamp = st(1)) => {
+  const key = 'acct:A/probe';
+  env.transport.takes('A', 'probe', [{ t: 'card', id, born: stamp, life: ['alive', stamp], f: { title: ['theirs', stamp] }, rc: 1, ru: 1 }]);
+  return frameFor(env.state, { key, frame: liveFrameOf(env.state, key, [env.state.row(key, 'card', id)]) }, 'A');
 };
 
 // The server holds a tree of A's that anyone may read.
@@ -566,6 +576,29 @@ test('an aborted upgrade reports store-upgrade and a bundle older than the store
   assert.deepEqual(kept.toJSON(), expected);
 });
 
+test('an upgrade an older tab held up, which the newer bundle gave up on, changes nothing once that tab lets go: the store keeps its version and its work', async () => {
+  const env = environment(), engine = await open(env);
+  await engine.commit('self/probe', card());
+  const expected = (await env.device()).toJSON();
+  engine.close();
+
+  const older = await new Promise((resolve, reject) => {
+    const request = env.indexedDB.open(env.options.storeName.database(), STORE_VERSION);
+    Object.assign(request, { onsuccess: () => resolve(request.result), onerror: () => reject(request.error) });
+  });
+  let upgrade;
+  const newer = { open: (name) => (upgrade = env.indexedDB.open(name, STORE_VERSION + 1)) };
+  await assert.rejects(openEngine({ ...env.options, indexedDB: newer }), { message: 'sync storage blocked' });
+
+  const ended = new Promise((resolve) => { for (const end of ['success', 'error']) upgrade.addEventListener(end, resolve); });
+  older.close();
+  await ended;
+  const again = await openEngine(env.options);
+  assert.deepEqual({ kept: (await env.device()).toJSON(), drawn: drawnIds(again), failures: env.failures },
+    { kept: expected, drawn: ['card0001'], failures: ['storage'] });
+  again.close();
+});
+
 test('dismissing a notice the active replica does not hold answers false, changes nothing and reports nothing', async () => {
   const env = environment(), engine = await open(env);
   const before = (await env.device()).toJSON();
@@ -797,6 +830,33 @@ test('undo offers are the held gestures, each with its own deadline and records,
   engine.close();
 });
 
+test('an Undo asked after its window takes back nothing, neither a gesture kept signed out nor one already pushed', async () => {
+  const env = environment(), engine = await open(env);
+  const undoneLate = async (id) => {
+    await engine.commit('self/probe', card(id), { hold: true });
+    await env.pass(CONSTANTS.HOLD_MS);
+    const before = await states(env);
+    const { gestureId } = (await entries(env)).at(-1);
+    return { before, undone: await engine.undo(gestureId), after: await states(env), drawn: drawnIds(engine) };
+  };
+  const signedOut = await undoneLate('card0001');
+
+  env.transport.account = 'A';
+  await signIn(engine, 'A');
+  await env.pass();
+  env.transport.on('push', async (serve) => {
+    await serve();
+    throw new Error('lost reply');
+  });
+  const pushed = await undoneLate('card0002');
+
+  assert.deepEqual({ signedOut, pushed }, {
+    signedOut: { before: ['ready'], undone: false, after: ['ready'], drawn: ['card0001'] },
+    pushed: { before: ['sent'], undone: false, after: ['sent'], drawn: ['card0001', 'card0002'] },
+  });
+  engine.close();
+});
+
 test('the first tab releases held work; a second tab preserves the current Undo window', async () => {
   const env = environment(), a = await open(env);
   const { localIds: [localId] } = await a.commit('self/probe', card(), { hold: true });
@@ -858,11 +918,79 @@ test('each held gesture goes up at its own deadline, whatever is held after it',
   engine.close();
 });
 
+test('a device whose clock is an hour ahead stamps a write by the server\'s time, and ends its hold by its own, a window after it began', async () => {
+  const env = environment(), ahead = 3_600_000;
+  env.options.now = () => env.timers.time + ahead;
+  env.transport.onEvery(async (serve) => {
+    const answer = await serve();
+    for (const reading of [answer.timing.send, answer.timing.recv]) reading.wall += ahead;
+    return answer;
+  });
+  const engine = await openAsA(env);
+
+  const { stamp, releaseAt } = await engine.commit('self/probe', card(), { hold: true });
+  const written = { stamped: Number(stamp.split(':')[0]) - env.timers.time, now: engine.physNow() - env.timers.time, heldFor: releaseAt - env.options.now() };
+  await env.pass(CONSTANTS.HOLD_MS - 1);
+  const lastMoment = await states(env);
+  await env.pass(1);
+  assert.deepEqual({ written, lastMoment, pushes: pushes(env).length, waiting: await states(env) },
+    { written: { stamped: 0, now: 0, heldFor: CONSTANTS.HOLD_MS }, lastMoment: ['held'], pushes: 1, waiting: [] });
+  engine.close();
+});
+
+test('a write over one the tab pulled stands over it, though the device that wrote that one has its clock a minute ahead', async () => {
+  const env = environment(), engine = await openAsA(env);
+  cardElsewhere(env, 'card0001', st(env.timers.time + 60_000));
+  env.page.show();
+  await env.pass();
+
+  const title = () => engine.observe('self/probe').getSnapshot().drawn[0].f.title[0];
+  const pulled = title();
+  await engine.commit('self/probe', [{ op: 'update', t: 'card', id: 'card0001', f: { title: 'mine' } }]);
+  const committed = title();
+  await env.pass();
+  assert.deepEqual({ pulled, committed, answered: title(), served: env.state.row('acct:A/probe', 'card', 'card0001').f.title[0] },
+    { pulled: 'theirs', committed: 'mine', answered: 'mine', served: 'mine' });
+  engine.close();
+});
+
+test('each tab stamps under an actor of its own, and the one that re-identifies the replica takes a new one', async () => {
+  const env = environment();
+  let minted = 0;
+  env.options.newActor = () => `r_${String(++minted).padStart(12, '0')}`;
+  const tabs = [await openAsA(env)];
+  while (tabs.length < 3) {
+    const tab = await openEngine(env.tab().options);
+    await tab.start();
+    tabs.push(tab);
+  }
+  await env.pass();
+
+  const actors = async (change) => {
+    const written = [];
+    for (const [index, tab] of tabs.entries()) written.push(await tab.commit('self/probe', change(`card000${index}`)));
+    return written.map(({ stamp }) => stamp.split(':')[2]);
+  };
+  const before = await actors((id) => card(id));
+  env.state = ServerState.empty({ epoch: 'ep-2', accounts: { A: { name: 'A' } } });
+  env.page.show();
+  await env.pass();
+  const [renewed, ...others] = await actors((id) => [{ op: 'update', t: 'card', id, f: { title: 'renamed' } }]);
+
+  assert.deepEqual({ apart: new Set([...before, renewed]).size, others }, { apart: 4, others: before.slice(1) });
+  for (const tab of tabs) tab.close();
+});
+
 test('a page left for good sends what it holds at once; one left for a moment, or beside another in view, keeps it held', async () => {
   const env = environment(), engine = await openAsA(env);
   const beside = env.tab(), other = await openEngine(beside.options);
   await other.start();
   await env.pass();
+  const outliveThePage = [];
+  env.transport.on('push', (serve, request, { keepalive }) => {
+    outliveThePage.push(keepalive);
+    return serve();
+  });
   await engine.commit('self/probe', card(), { hold: true });
 
   env.page.hide();
@@ -879,6 +1007,7 @@ test('a page left for good sends what it holds at once; one left for a moment, o
   beside.page.hide();
   await env.pass(CONSTANTS.LEAVE_DEBOUNCE_MS);
   assert.deepEqual(pushes(env).map(({ intents }) => intents.map(({ d: [{ id }] }) => id)), [['card0001']]);
+  assert.deepEqual(outliveThePage, [true]);
   engine.close(); other.close();
 });
 
@@ -1160,6 +1289,30 @@ test('sign-in pins Add/Discard decisions and sign-out Keep isolates dormant acco
   assert.equal(device.dormantOf('A').outbox.length, 2);
   assert.equal(device.activeReplica.meta.state, 'anon');
   assert.deepEqual(device.dormantOf('A').confirmed, {});
+  engine.close();
+});
+
+for (const choice of ['keep', 'discard']) test(`a sign-out finished with ${choice} leaves no pulled row of the account on the device, and ${choice}s its unsent work`, async () => {
+  const env = environment(), engine = await openAsA(env);
+  cardElsewhere(env, 'card0001');
+  env.page.show();
+  await env.pass();
+  env.connect(false);
+  await engine.commit('self/probe', card('card0002'));
+  const signedIn = { drawn: drawnIds(engine), atRest: (await env.rowsAtRest()).map(({ id }) => id) };
+
+  const counted = (await entries(env)).map(({ localId }) => localId);
+  assert.equal((await engine.finishSignOut({ choice, counted })).complete, true);
+  await env.pass();
+
+  const { replicas } = await env.device();
+  const left = replicas.map(({ meta: { state }, confirmed, cursors, outbox }) => ({ state, confirmed, cursors, unsent: outbox.length }));
+  const anon = { state: 'anon', confirmed: {}, cursors: {}, unsent: 0 }, dormant = { state: 'dormant', confirmed: {}, cursors: {}, unsent: 1 };
+  assert.deepEqual({ signedIn, signedOut: { drawn: drawnIds(engine), atRest: await env.rowsAtRest() }, left }, {
+    signedIn: { drawn: ['card0001', 'card0002'], atRest: ['card0001'] },
+    signedOut: { drawn: [], atRest: [] },
+    left: choice === 'keep' ? [anon, dormant] : [anon],
+  });
   engine.close();
 });
 
@@ -1447,6 +1600,24 @@ test('a leave\'s push that carries one of three landed writes acknowledges that 
   engine.close();
 });
 
+test('a leave during the server\'s wait pushes nothing, and what it released goes up once the wait is over', async () => {
+  const env = environment(), engine = await openAsA(env), wait = 60_000;
+  env.transport.on('push', () => ({ response: { status: 503, body: { error: 'unavailable', retryAfterMs: wait } }, timing: {} }));
+  await engine.commit('self/probe', card('card0001'));
+  await env.pass();
+  env.transport.on('push', null);
+
+  await engine.commit('self/probe', card('card0002'), { hold: true });
+  env.page.hide();
+  await env.pass(CONSTANTS.LEAVE_DEBOUNCE_MS);
+  const leaving = { states: await states(env), pushes: pushes(env).length };
+  await env.pass(wait - CONSTANTS.LEAVE_DEBOUNCE_MS - 1);
+  const waited = pushes(env).length;
+  await env.pass(1);
+  assert.deepEqual({ leaving, waited, after: pushes(env).length }, { leaving: { states: ['sent', 'ready'], pushes: 1 }, waited: 1, after: 2 });
+  engine.close();
+});
+
 test('process death between push result transactions keeps ackThrough unmoved and resend recovers', async () => {
   const env = environment();
   let engine = await openAsA(env);
@@ -1498,6 +1669,99 @@ test('process death between IndexedDB page chunks leaves the cursor unmoved and 
   assert.equal(pulled.confirmedRows('self/probe').length, 130);
   assert.equal(pulled.cursorOf('self/probe').digest, page.digest);
   assert.equal(pulled.cursorOf('self/probe').booted, true);
+  engine.close();
+});
+
+test('a scope longer than one page is pulled page after page to its end, on one asking', async () => {
+  const env = environment(), engine = await openAsA(env);
+  const ids = Array.from({ length: 12 }, (_, index) => `card00${10 + index}`);
+  for (const id of ids) cardElsewhere(env, id);
+  env.transport.limits = { ...CONSTANTS, PULL_PAGE_BYTES: 600 };
+  env.page.show();
+  await env.pass();
+  const paged = said(env).filter((endpoint) => endpoint === 'pull').length > 1;
+  assert.deepEqual({ paged, drawn: drawnIds(engine), mismatches: mismatches(env) }, { paged: true, drawn: ids, mismatches: 0 });
+  engine.close();
+});
+
+test('a page asked for before its tree was closed and opened again stores nothing: the tree is pulled whole', async () => {
+  const env = environment(), tree = 'tree/b_00000001';
+  servePublicTree(env);
+  const engine = await open(env);
+  await engine.subscribe(tree);
+  await env.pass();
+  env.requests.length = 0;
+
+  const onItsWay = env.transport.hold('pull', 1);
+  env.page.show();
+  await env.pass();
+  assert.equal(onItsWay.waiting, 1);
+  await engine.unsubscribe(tree);
+  await engine.subscribe(tree);
+  onItsWay.release();
+  await env.pass();
+
+  const asked = env.requests.filter(({ endpoint }) => endpoint === 'pull').map(({ request }) => (request.scopes[0].cursor === null ? 'whole' : 'since'));
+  assert.deepEqual({ asked, drawn: drawnIds(engine, tree), mismatches: mismatches(env) }, { asked: ['since', 'whole'], drawn: ['meta'], mismatches: 0 });
+  engine.close();
+});
+
+test('a frame next in turn is drawn with no pull; one past a frame the tab missed draws nothing, and the pull it asks for brings both', async () => {
+  const env = environment(), engine = await openAsA(env), socket = env.sockets.at(-1);
+  cardElsewhere(env, 'card0001');
+  socket.opens();
+  env.page.show();
+  await env.pass();
+  env.requests.length = 0;
+
+  socket.says(cardElsewhere(env, 'card0002'));
+  await env.pass();
+  const next = { drawn: drawnIds(engine), asked: said(env) };
+
+  cardElsewhere(env, 'card0003');
+  const onItsWay = env.transport.hold('pull', 1);
+  socket.says(cardElsewhere(env, 'card0004'));
+  await env.pass();
+  const past = { drawn: drawnIds(engine), asked: said(env) };
+  onItsWay.release();
+  await env.pass();
+
+  assert.deepEqual({ next, past, pulled: drawnIds(engine), mismatches: mismatches(env) }, {
+    next: { drawn: ['card0001', 'card0002'], asked: [] },
+    past: { drawn: ['card0001', 'card0002'], asked: ['pull'] },
+    pulled: ['card0001', 'card0002', 'card0003', 'card0004'], mismatches: 0,
+  });
+  engine.close();
+});
+
+// The server tells the tab of a change and leaves its row out, in a pull's answer or in a frame.
+const rowLeftOut = {
+  page: (env) => {
+    env.transport.on('pull', async (serve) => {
+      env.transport.on('pull', null);
+      const answer = await serve();
+      answer.response.body.pages[0].rows = [];
+      return answer;
+    });
+    env.page.show();
+  },
+  frame: (env, frame) => env.sockets.at(-1).says({ ...frame, rows: [] }),
+};
+
+for (const [way, tell] of Object.entries(rowLeftOut)) test(`a ${way} that leaves a row out is known by its digest and told once, and the next pull brings the scope whole`, async () => {
+  const env = environment(), engine = await openAsA(env);
+  cardElsewhere(env, 'card0001');
+  env.sockets.at(-1).opens();
+  env.page.show();
+  await env.pass();
+
+  tell(env, cardElsewhere(env, 'card0002'));
+  await env.pass();
+  const known = { drawn: drawnIds(engine), mismatches: mismatches(env) };
+  env.page.show();
+  await env.pass();
+  assert.deepEqual({ known, pulled: { drawn: drawnIds(engine), mismatches: mismatches(env) } },
+    { known: { drawn: ['card0001'], mismatches: 1 }, pulled: { drawn: ['card0001', 'card0002'], mismatches: 1 } });
   engine.close();
 });
 
