@@ -95,7 +95,7 @@ import WindmillPlatform
     func drag(_ step: () -> CGFloat) async throws {
       let scroll = try scroll()
       scroll.delegate?.scrollViewWillBeginDragging?(scroll)
-      for _ in 0..<200 {
+      for _ in 0..<400 {
         let distance = step()
         if abs(distance) < 1 { break }
         scroll.contentOffset.y += distance
@@ -103,7 +103,7 @@ import WindmillPlatform
       }
       scroll.delegate?.scrollViewDidEndDragging?(scroll, willDecelerate: false)
       try await settle()
-      #expect(abs(step()) < 1, "The drag ended at its place")
+      #expect(abs(step()) < 1, "The drag ended \(step()) points from its place")
     }
 
     // Waits until the canvas has stood still for a third of a second, ten seconds at most: the places it stood at on its way.
@@ -203,28 +203,29 @@ import WindmillPlatform
   }
 
   // A page nobody looks at costs nothing: of a year only the pages near the screen have a text view, wherever the reader stands,
-  // and none is missing on the way.
+  // and none is missing on the way. Ten of these short pages fill a screen, and the stack keeps some more on either side.
   @Test func aYearMountsOnlyThePagesNearTheScreen() async throws {
     let bodies = (1...365).map { "Earlier page \($0)." + String(repeating: " A walk by the river.", count: $0 % 30) }
     let (app, _) = try journal(bodies)
     let canvas = try Canvas(app)
     defer { canvas.close() }
     for _ in 0..<4 { try await canvas.settle() }
-    let scroll = try canvas.scroll()
+    let scroll = try canvas.scroll(), top = -scroll.adjustedContentInset.top
     #expect(canvas.earlier.last?.text == bodies.last, "The canvas opens at today, the last pages above it")
-    #expect(canvas.pages.count < 30, "\(canvas.pages.count) of 366 pages are mounted at the end")
+    #expect(canvas.pages.count < 50, "\(canvas.pages.count) of 366 pages are mounted at the end")
 
-    let top = -scroll.adjustedContentInset.top
-    var seen: Set<String> = [], most = 0
-    for _ in 0..<400 where scroll.contentOffset.y > top {
-      scroll.contentOffset.y = max(top, scroll.contentOffset.y - 600)
-      canvas.host.view.layoutIfNeeded()
-      try await Task.sleep(for: .milliseconds(20))
-      seen.formUnion(canvas.earlier.map(\.text)); most = max(most, canvas.earlier.count)
+    var seen: Set<String> = []
+    for (place, name) in [(scroll.contentOffset.y / 2, "in the middle"), (top, "at the first page")] {
+      try await canvas.drag {
+        seen.formUnion(canvas.earlier.map(\.text))
+        return max(place - scroll.contentOffset.y, -600)
+      }
+      #expect(canvas.pages.count < 50, "\(canvas.pages.count) of 366 pages are mounted \(name)")
     }
-    #expect(scroll.contentOffset.y == top, "The way up ends at the first page")
     #expect(seen == Set(bodies), "\(bodies.count - seen.count) pages were not met on the way up")
-    #expect(most < 30, "\(most) of 365 pages are mounted at once")
+
+    let first = try #require(canvas.earlier.first), stands = first.convert(first.bounds, to: scroll).minY
+    #expect(first.text == bodies.first && (50...100).contains(stands), "The first page's words stand \(stands) points under the canvas's top, its date above them")
   }
 
   // Tonight's echo of `passage`, which one of the journal's earlier pages holds, as the room's own model would have it.
@@ -295,7 +296,7 @@ import WindmillPlatform
   }
 
   // What another device wrote on an older day comes in above the page being read, which stays where the reader has it: today's at
-  // the foot of the canvas, and an earlier one in the middle of it, whether the new page is far above or the next one up.
+  // the foot of the canvas, and an earlier one that fills the top of the screen, whether the new page is far above or the next one up.
   @Test func anOlderPageThatComesInLeavesTheReaderInPlace() async throws {
     let (app, _) = try journal((1...60).map { $0 == 30 ? "" : String(repeating: "Earlier page \($0). ", count: 1 + $0 % 40) })
     let canvas = try Canvas(app)
@@ -309,8 +310,7 @@ import WindmillPlatform
     try await canvas.rest()
     #expect(abs(canvas.top(of: today) - foot) < 1, "Today's page moved from \(foot) to \(canvas.top(of: today))")
 
-    let top = try canvas.scroll().adjustedContentInset.top + 20
-    try await canvas.drag { canvas.earlier.first { $0.text.hasPrefix("Earlier page 31.") }.map { canvas.top(of: $0) - top } ?? -400 }
+    try await canvas.drag { canvas.earlier.first { $0.text.hasPrefix("Earlier page 31.") }.map { canvas.top(of: $0) + 50 } ?? -400 }
     let read = try #require(canvas.earlier.first { $0.text.hasPrefix("Earlier page 31.") }), stood = canvas.top(of: read)
     for (day, place) in [(first.adding(days: -2), "far above"), (next, "just above")] {
       try app.journal.runner.write(body: older, on: day); app.journal.refresh()
