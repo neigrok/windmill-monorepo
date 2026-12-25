@@ -121,7 +121,7 @@
   "gym.runtime.workoutOverlap": "Esse horário bate com o de um treino que você já tem.",
   "gym.notes.title": "Notas",
   "gym.notes.headLine": "o que você escreve pro Coach",
-  "gym.notes.honestyLine": "Qualquer agente que você conectar também lê isso.",
+  "gym.notes.honestyLine": "Qualquer agente que você conectar ao Treino também lê isso.",
   "gym.notes.precedence": "A nota de cima vale mais.",
   "gym.notes.add": "Adicionar uma nota",
   "gym.notes.full": "10 de 10 notas. Apaga uma pra colocar outra.",

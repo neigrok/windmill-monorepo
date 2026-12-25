@@ -136,7 +136,7 @@ struct NotesScreen: View {
           }
         }
       } header: {
-        Text("Any agent you connect can read these too.").font(.footnote).foregroundStyle(GymPalette.inkDim).textCase(nil)
+        Text("Any agent you connect to Gym can read these too.").font(.footnote).foregroundStyle(GymPalette.inkDim).textCase(nil)
       }.listRowBackground(GymPalette.card)
       Section {
         if gym.coachNoteCount < 10 {
