@@ -973,9 +973,9 @@ final class RoadmapModel {
   }
 
   // Reset, on a Done step's page or its row in Done's list: the mark comes off and nothing is asked.
-  func reset(_ row: Row, by door: Door) {
-    guard let open = shown else { return }
-    guard write(MarkStep.reset(tree: open.id, step: ID(RecordID(row.id))), as: "mark").committed != nil else { return }
+  func reset(_ step: String, by door: Door) {
+    guard let open = shown, open.step(step) != nil else { return }
+    guard write(MarkStep.reset(tree: open.id, step: ID(RecordID(step))), as: "mark").committed != nil else { return }
 
     feel(.impact)
     telemetry.event("roadmap_board_step_action", properties: ["surface": door == .page ? "document" : "board", "action": "reset"])

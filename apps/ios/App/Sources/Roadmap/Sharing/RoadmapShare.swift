@@ -177,10 +177,7 @@ extension RoadmapModel {
   }
 
   // Whether other people can see the person's roadmap the room shows: the root it stands under, or is, has its link on.
-  var isPublic: Bool {
-    guard owns, let shown, let place = account.location(of: shown.listed.id).place else { return false }
-    return account.trees.first { $0.id.utf8.elementsEqual(place.root.utf8) }?.meta?.visibility == "public"
-  }
+  var isPublic: Bool { shown?.isPublic == true }
 
   // Copy Link, in the … menu of a step other people can see: the step's address on the pasteboard.
   func copyLink(of step: String) {

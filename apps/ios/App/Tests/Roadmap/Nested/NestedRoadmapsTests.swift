@@ -582,7 +582,7 @@ import Synchronization
 
     // None in the step's Details, and the step is ordinary again.
     let night = try row("Sail at night", in: model)
-    model.edit(try #require(model.shown?.page(of: night.id)), from: .page)
+    model.edit(night.id, from: .page)
     let editor = try #require(model.stepDetails)
     #expect(editor.draft.held.roadmap == sail.tree.description)
     let list = AttachRoadmap(roadmap: model, step: night.id, editor: editor)
@@ -798,7 +798,7 @@ import Synchronization
       == "Also removes 3 steps that open it or its subtrees, in Holidays and Work. You can’t undo this.")
     model.answer(delete: false)
 
-    model.askDelete(learn, by: .swipe)
+    model.askDelete(learn.id, by: .swipe)
     #expect(DeleteQuestion(roadmap: model, step: learn.id, by: [.swipe]).asked?.message
       == "Its 8 steps go with it. 3 steps that open it, in Holidays and Work, will show Not found. You can’t undo this.")
     model.answer(delete: false)
@@ -841,7 +841,7 @@ import Synchronization
     let stillReading = { model.account = RoadmapAccount(model.account.trees + [RoadmapTree(id: "t_00000000000000fe", read: .unread, own: true, meta: nil)]) }
 
     stillReading()
-    model.askDelete(learn, by: .swipe)
+    model.askDelete(learn.id, by: .swipe)
     #expect(DeleteQuestion(roadmap: model, step: learn.id, by: [.swipe]).asked?.message == "Its 8 steps go with it. You can’t undo this.")
     model.observe()
     #expect(DeleteQuestion(roadmap: model, step: learn.id, by: [.swipe]).asked?.message
