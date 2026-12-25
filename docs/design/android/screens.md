@@ -29,7 +29,8 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 
 1. The words are the iPhone's, taken from its code where a board and the code differ. Three kinds of word change:
    *iPhone* becomes *phone*, *App Store* and *Apple* become *Google Play* and *Google* where Google does the act, and
-   a gesture's name where the gesture differs.
+   a gesture's name where the gesture differs. English takes sentence case, as Android's own apps do and as
+   [communication.md](../communication.md) asks: *Hide workout*, *Sign in*. Names keep their capitals.
 2. The lighter boards are the current ones: F and S in Roadmap, W and R in Gym, J in Journal, S in Shell. They lie
    on the files' Proposals pages; the links lead there. An older board named beside one gives a state the lighter
    set did not draw again. Where the two differ, the lighter one is right.
@@ -47,7 +48,9 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 8. **A swipe to the right does the row's good deed, a swipe to the left deletes**, in every room. What is already
    written asks before it goes, and the button names what goes (*Delete Kind*). There is no Undo band.
 9. **A failure is said over the button that mends it.** A refusal is a Snackbar over the foot. "Couldn't be read" and
-   "nothing to show here" are one and the same State page in all rooms.
+   "nothing to show here" are one and the same State page in all rooms: a symbol, a title without a full stop, a line
+   that says what is true, and the button. The symbol is a warning for what couldn't be read, no Wi-Fi for what needs
+   a connection, and the room's own where there is nothing yet.
 10. **Width**: 560 dp of words with 16 dp on each side, so a column and a sheet are 592 dp at most, in the middle of a
     wider window. A rail stands only where a phone has the bar at the foot. The Graph alone takes the whole window.
     From a smallest width of 600 dp the words say *device* for *phone*.
