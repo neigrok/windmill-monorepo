@@ -347,7 +347,8 @@ struct WorkoutLedger: View {
   }
 }
 
-// The ledger's card (03.34, L.1–L.3): as tall as its rows up to the height it is offered, past which it scrolls.
+// The ledger's card (03.34, L.1–L.3): as tall as its rows up to the height it is offered, past which it scrolls. A line stands
+// between two rows, and none under the last, whose foot is the card's edge.
 struct LedgerCard<Details: View>: View {
   let ledger: MovementLedger
   let unsent: Set<ID<TrainingSet>>
@@ -383,7 +384,7 @@ struct LedgerCard<Details: View>: View {
               .accessibilityHint(row.set != nil ? "Opens Fix set." : editable ? "Opens Edit sets." : "")
               .accessibilityAction { open(row) }
           }
-        }.listRowBackground(GymPalette.card)
+        }.listRowBackground(GymPalette.card).listSectionSeparator(.hidden, edges: .bottom)
       }.listStyle(.plain)
         .environment(\.defaultMinListRowHeight, RoomSpace.minimumTarget)
         .contentMargins(.vertical, 0, for: .scrollContent).modifier(GymPage())
