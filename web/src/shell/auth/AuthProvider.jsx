@@ -81,6 +81,8 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
   const superseded = useSyncExternalStore(observeEngines, () => engines.some((engine) => engine.getSnapshot().superseded), () => false);
   // Whether a sign-out stands in a store: this tab's, another's, or one whose tab closed, which its engine drops within a second.
   const signingOut = useSyncExternalStore(observeEngines, () => engines.some((engine) => engine.signingOut), () => false);
+  // Whether a store still owes a session its end, whichever tab sends it.
+  const endOwed = useSyncExternalStore(observeEngines, () => engines.some((engine) => engine.owedSession() !== null), () => false);
   const online = sessions.every((session) => session.online);
   const openFailed = sessions.some((session) => session.error);
   const [seat] = useState(() => new DeviceSeat(PRODUCTS, replicas, {
@@ -154,7 +156,7 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     return roomOwnership.current.revision;
   }, [replicas, seat, dataScope]);
   const channel = useRef(null);
-  // Whether a standing sign-out put a read of the account off, which is then made as it goes.
+  // Whether a standing sign-out or a session still owed its end put a read of the account off, which is then made as that goes.
   const readPutOff = useRef(false);
   const signOutResult = useRef(null);
   const signOutRequest = useRef(null);
@@ -258,11 +260,13 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
       readPutOff.current = true;
       return undefined;
     }
+    readPutOff.current = false;
     for (const each of engines) await each.endOwedSession();
     await transitions.finishCutSignOut();
     seat.restoreHolder(engine);
-    // A session still owed its end says the account left the browser.
+    // A session still owed its end says the account left the browser, until that end lands, which another tab may be sending.
     if (engines.some((each) => each.owedSession() !== null)) {
+      readPutOff.current = true;
       transitions.forgetSignIn(); setQuestion(null); settleSessionEnded();
       return null;
     }
@@ -286,7 +290,11 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     if (revision !== roomOwnership.current.revision) return undefined;
     const confirmedRevision = confirmRoom(me);
     for (const each of engines) if (each.restoring) await each.restoring;
-    if (engines.some((each) => each.closed || each.signingOut) || engine.device.meta.closingAccount || signOutResult.current) return undefined;
+    if (engines.some((each) => each.signingOut) || signOutResult.current) {
+      readPutOff.current = true;
+      return undefined;
+    }
+    if (engines.some((each) => each.closed) || engine.device.meta.closingAccount) return undefined;
     const { heard, overtaken } = await seat.tellSession(read, known);
     if (overtaken) {
       setOvertaken((count) => count + 1);
@@ -442,7 +450,7 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     if (signingOut || !readPutOff.current) return;
     readPutOff.current = false;
     refresh().catch(() => {});
-  }, [signingOut, refresh]);
+  }, [signingOut, endOwed, refresh]);
   useEffect(() => {
     if (overtaken > 0 && overtaken <= OVERTAKEN_READS) refresh().catch(() => {});
   }, [overtaken, refresh]);
