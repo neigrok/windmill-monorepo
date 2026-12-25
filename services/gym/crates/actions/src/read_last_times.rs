@@ -36,7 +36,7 @@ impl ReadAction for ReadLastTimesAction {
         &self,
         account: &mut A,
     ) -> Result<Vec<LastTimeRead>, ReadFailure> {
-        let trained = account.find_trained(&self.movements).await?;
+        let trained = account.find_last_trained(&self.movements).await?;
         let known = account.find_movements().await?;
 
         let reads = self.movements.iter().map(|movement| {

@@ -193,7 +193,7 @@ async fn a_set_logged_leaves_a_receipt_that_answers_it_again_and_no_other() {
     assert_eq!([repeat(5), repeat(6)], [true, false]);
 }
 
-// John's log read page by page, then the sets of one workout and of a movement, a line each.
+// John's log read page by page, then the sets of one workout and the finished workouts of a movement, a line each.
 async fn read_log<C, W, S>(stores: &C, workouts: W, sets: S) -> Vec<String>
 where
     C: CorpusStore<GymSection>,
@@ -226,16 +226,21 @@ where
     let squat = MovementId::new("back-squat").unwrap();
     let press = MovementId::new("overhead-press").unwrap();
     let of_second = sets.find_by_workouts(&mut read, &john, &[second]).await.unwrap();
-    let of_squat = sets.find_by_movements(&mut read, &john, &[squat]).await.unwrap();
-    let of_press = sets.find_by_movements(&mut read, &john, &[press]).await.unwrap();
-
     let of_second: Vec<&str> = of_second.iter().map(|set| set.id().as_str()).collect();
     lines.push(of_second.join(" "));
-    lines.push(format!(
-        "{} squats, {} presses",
-        of_squat.len(),
-        of_press.len()
-    ));
+
+    let trained = sets.find_workouts_by_movements(&mut read, &john, &[squat, press]).await.unwrap();
+    for (movement, holding) in &trained {
+        let holding: Vec<WorkoutId> = holding.iter().cloned().collect();
+        let finished = workouts.find_finished(&mut read, &john, &holding).await.unwrap();
+        let finished: Vec<&str> = finished.iter().map(|id| id.as_str()).collect();
+        let held = holding.len();
+        lines.push(format!(
+            "{} in {held}: {}",
+            movement.as_str(),
+            finished.join(" ")
+        ));
+    }
     lines
 }
 
@@ -251,7 +256,7 @@ async fn a_page_of_the_log_is_the_newest_workouts_before_its_cursor() {
             "john-workout-00000",
             "john-workout-00001 john-workout-00000",
             "john-set-00001-1 john-set-00001-2 john-set-00001-3",
-            "12 squats, 0 presses",
+            "back-squat in 4: john-workout-00002 john-workout-00001 john-workout-00000",
         ]
     );
 }

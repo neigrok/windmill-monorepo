@@ -27,10 +27,14 @@ fn at(minute: u64) -> EpochMillis {
 }
 
 fn squat(id: &str, session: &str, kg: f64, minute: u64) -> NotedSet {
+    lift("back-squat", id, session, kg, minute)
+}
+
+fn lift(movement: &str, id: &str, session: &str, kg: f64, minute: u64) -> NotedSet {
     let set = LoggedSet::new(
         SetId::new(id).unwrap(),
         workout(session),
-        MovementId::new("back-squat").unwrap(),
+        MovementId::new(movement).unwrap(),
         HeldLoad::new(kg).unwrap(),
         Reps::new(5).unwrap(),
         at(minute),
@@ -259,6 +263,54 @@ async fn a_workout_that_is_over_is_imported_whole_and_its_deletion_ends_its_link
         let replayed = gym.write(import("workout-2", "set-0002", 110.0, 20)).await;
         assert_eq!(outcomes(&replayed), [("set-0002", "deleted", None)]);
         assert!(replayed.is_workout_deleted());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn each_movement_is_told_by_the_last_finished_workout_that_holds_it_and_its_sets_of_it_alone()
+{
+    with_postgres("last_times", async |stores, options| {
+        let gym = Gym::new(stores, options, at(600).millis()).await;
+        let past = |id: &str, from: u64, sets: Vec<NotedSet>| {
+            ImportWorkoutAction::new(workout(id), Span::new(at(from), at(from + 10)), None, sets)
+        };
+
+        let both = vec![
+            squat("set-0001", "workout-1", 100.0, 1),
+            lift("deadlift", "set-0002", "workout-1", 140.0, 2),
+        ];
+        gym.write(past("workout-1", 0, both)).await;
+        let squats = vec![squat("set-0003", "workout-2", 105.0, 21)];
+        gym.write(past("workout-2", 20, squats)).await;
+
+        gym.write(start("workout-3", 599)).await;
+        let open = vec![lift("deadlift", "set-0004", "workout-3", 150.0, 600)];
+        gym.write(log("workout-3", open)).await;
+
+        let asked = ["deadlift", "back-squat", "dip"].map(|id| MovementId::new(id).unwrap());
+        let last = gym.read(&ReadLastTimesAction::new(asked.to_vec())).await;
+        let told: Vec<String> = last
+            .iter()
+            .map(|read| match read {
+                LastTimeRead::Unknown(movement) => format!("{} is unknown", movement.as_str()),
+                LastTimeRead::Untrained(movement) => format!("{} is new", movement.as_str()),
+                LastTimeRead::Trained(movement, last) => {
+                    let sets: Vec<&str> =
+                        last.sets().iter().map(|noted| noted.set().id().as_str()).collect();
+                    let workout = last.workout().id().as_str();
+                    format!("{} in {workout}: {}", movement.as_str(), sets.join(" "))
+                }
+            })
+            .collect();
+        assert_eq!(
+            told,
+            [
+                "deadlift in workout-1: set-0002",
+                "back-squat in workout-2: set-0003",
+                "dip is new",
+            ]
+        );
     })
     .await;
 }

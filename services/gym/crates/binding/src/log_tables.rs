@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
 use domain::ids::{MovementId, RoutineId, SetId, WorkoutId};
@@ -95,6 +95,14 @@ pub trait WorkoutTable<H>: Send + Sync {
         count: usize,
     ) -> impl Future<Output = Result<Vec<WorkoutId>, StoreFault>> + Send;
 
+    // The finished ones of these workouts, newest first.
+    fn find_finished(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        workouts: &[WorkoutId],
+    ) -> impl Future<Output = Result<Vec<WorkoutId>, StoreFault>> + Send;
+
     fn find_all(
         &self,
         handle: &mut H,
@@ -131,12 +139,13 @@ pub trait SetTable<H>: Send + Sync {
         workouts: &[WorkoutId],
     ) -> impl Future<Output = Result<Vec<LoggedSet>, StoreFault>> + Send;
 
-    fn find_by_movements(
+    // The workouts that hold each of these movements. One that was never logged is left out.
+    fn find_workouts_by_movements(
         &self,
         handle: &mut H,
         account: &AccountId,
         movements: &[MovementId],
-    ) -> impl Future<Output = Result<Vec<LoggedSet>, StoreFault>> + Send;
+    ) -> impl Future<Output = Result<BTreeMap<MovementId, BTreeSet<WorkoutId>>, StoreFault>> + Send;
 
     fn find_all(
         &self,

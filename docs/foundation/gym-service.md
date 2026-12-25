@@ -292,8 +292,9 @@ keeps its workout's id in `result`, which a replay compares, and a start and a n
 - **Bounds.** A number, a name or a list out of its bounds is refused by the type that keeps the bound, so an agent hears
   the same limit a device does. `get_sessions` and `get_last_times` answer 262 144 bytes at most, as their descriptions say.
 - **Results.** Every tool publishes the catalogue's `result` as its `outputSchema`, and its answers are held to it in the tests.
-- **Better than today:** `list_sessions` answers `next`; `get_last_times` is one query for all its movements. `get_stats` for
-  one movement still counts the weeks of the whole log and narrows only its lines, as the devices do.
+- **Better than today:** `list_sessions` answers `next`; `get_last_times` finds each movement's last finished workout in
+  gym's tables and reads those workouts alone. `get_stats` for one movement still counts the weeks of the whole log and
+  narrows only its lines, as the devices do.
 
 **The tools do the job the C++ tools did;** their text need not match. `packages/api-contract/gym/abilities-3` holds the
 answers each device's Coach reproduces, and the gym service reproduces them too. A test calls every tool once, with its

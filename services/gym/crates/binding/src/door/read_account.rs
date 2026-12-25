@@ -44,8 +44,8 @@ pub trait ReadAccount: Send {
         count: usize,
     ) -> impl Future<Output = Result<Vec<LoggedWorkout>, StoreFault>> + Send;
 
-    // The workouts that hold these movements, each with its sets of them alone.
-    fn find_trained(
+    // The last finished workout of each of these movements, with its sets of them alone.
+    fn find_last_trained(
         &mut self,
         movements: &[MovementId],
     ) -> impl Future<Output = Result<Vec<NotedWorkout>, StoreFault>> + Send;
@@ -194,15 +194,26 @@ where
         Ok(LoggedWorkout::all(workouts, sets))
     }
 
-    async fn find_trained(
+    async fn find_last_trained(
         &mut self,
         movements: &[MovementId],
     ) -> Result<Vec<NotedWorkout>, StoreFault> {
-        let logged = self.desk.sets.find_by_movements(self.read, &self.account, movements).await?;
+        let ReadDesk { workouts, sets, .. } = self.desk;
+        let trained = sets.find_workouts_by_movements(self.read, &self.account, movements).await?;
 
-        let ids: BTreeSet<&WorkoutId> = logged.iter().map(LoggedSet::workout).collect();
-        let ids: Vec<WorkoutId> = ids.into_iter().cloned().collect();
-        self.find_noted(&ids, &logged).await
+        let holding: BTreeSet<&WorkoutId> = trained.values().flatten().collect();
+        let holding: Vec<WorkoutId> = holding.into_iter().cloned().collect();
+        let newest_first = workouts.find_finished(self.read, &self.account, &holding).await?;
+
+        let last: BTreeSet<&WorkoutId> = trained
+            .values()
+            .filter_map(|holding| newest_first.iter().find(|workout| holding.contains(workout)))
+            .collect();
+        let last: Vec<WorkoutId> = last.into_iter().cloned().collect();
+        let mut logged = sets.find_by_workouts(self.read, &self.account, &last).await?;
+        logged.retain(|set| movements.contains(set.movement()));
+
+        self.find_noted(&last, &logged).await
     }
 
     async fn find_log(&mut self) -> Result<Vec<LoggedWorkout>, StoreFault> {

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use binding::log_tables::SetTable;
 use domain::PRODUCT;
@@ -23,6 +23,15 @@ impl PgSets {
         PgSets
     }
 
+    pub fn stored_workout(id: &str) -> Result<WorkoutId, StoreFault> {
+        WorkoutId::new(id).map_err(|_| UnreadColumn::quoted(PRODUCT, "gym.sets.session", id).into())
+    }
+
+    pub fn stored_movement(id: &str) -> Result<MovementId, StoreFault> {
+        MovementId::new(id)
+            .map_err(|_| UnreadColumn::quoted(PRODUCT, "gym.sets.exercise", id).into())
+    }
+
     pub fn stored_set(row: &PgRow) -> Result<LoggedSet, StoreFault> {
         let id: String = row.try_get("id").map_err(store_fault)?;
         let workout: String = row.try_get("session").map_err(store_fault)?;
@@ -35,10 +44,8 @@ impl PgSets {
         let read_load = load.parse().ok().and_then(|kg| HeldLoad::new(kg).ok());
         let set = LoggedSet::new(
             SetId::new(&id).map_err(|_| UnreadColumn::quoted(PRODUCT, "gym.sets.id", &id))?,
-            WorkoutId::new(&workout)
-                .map_err(|_| UnreadColumn::quoted(PRODUCT, "gym.sets.session", &workout))?,
-            MovementId::new(&movement)
-                .map_err(|_| UnreadColumn::quoted(PRODUCT, "gym.sets.exercise", &movement))?,
+            Self::stored_workout(&workout)?,
+            Self::stored_movement(&movement)?,
             read_load
                 .ok_or_else(|| UnreadColumn::new(PRODUCT, "gym.sets.load_kg", load.as_bytes()))?,
             Reps::new(i64::from(reps)).map_err(|_| {
@@ -74,17 +81,17 @@ impl<H: PgHandle> SetTable<H> for PgSets {
         found.iter().map(Self::stored_set).collect()
     }
 
-    async fn find_by_movements(
+    async fn find_workouts_by_movements(
         &self,
         handle: &mut H,
         account: &AccountId,
         movements: &[MovementId],
-    ) -> Result<Vec<LoggedSet>, StoreFault> {
+    ) -> Result<BTreeMap<MovementId, BTreeSet<WorkoutId>>, StoreFault> {
         let movements: Vec<&str> = movements.iter().map(|id| id.as_str()).collect();
 
-        let found = sqlx::query(
-            "select id, session, exercise, number, load_kg::text as load_kg, reps, completed_at
-             from gym.sets where account = $1 and exercise = any($2::text[]) order by id",
+        let found: Vec<(String, String)> = sqlx::query_as(
+            "select distinct exercise, session from gym.sets
+             where account = $1 and exercise = any($2::text[])",
         )
         .bind(account.as_str())
         .bind(movements)
@@ -92,7 +99,12 @@ impl<H: PgHandle> SetTable<H> for PgSets {
         .await
         .map_err(store_fault)?;
 
-        found.iter().map(Self::stored_set).collect()
+        let mut workouts: BTreeMap<MovementId, BTreeSet<WorkoutId>> = BTreeMap::new();
+        for (movement, workout) in &found {
+            let movement = Self::stored_movement(movement)?;
+            workouts.entry(movement).or_default().insert(Self::stored_workout(workout)?);
+        }
+        Ok(workouts)
     }
 
     // Row by row, as a whole log is long: no more of it is held than the sets themselves.
