@@ -194,7 +194,6 @@ test('the landing sells no panel and no plan behind Coach, and names Windmill On
   assert.equal(said.includes('Windmill One, sold in the Windmill iPhone app, raises it.'), true);
   assert.equal(said.includes('It never logs, fixes or deletes a set, never finishes a workout and never writes a weigh-in.'), true);
   assert.equal(said.includes('No check-ins, no unread badge and no notifications.'), true);
-  assert.equal(said.includes('end a share link'), true);
 });
 
 test('History is a room in the frame, and a conversation is the Coach room keyed by account', () => {
@@ -549,10 +548,8 @@ test('no gym copy claims an agent changes a routine of yours directly, or that i
     assert.equal(landing.includes(claim), false, claim);
   }
   assert.equal(landing.includes('a change to a routine you already have still waits for you to apply it'), true);
-  assert.equal(landing.includes('No assistant edits or deletes a logged set, and none writes a weigh-in.'), true);
-  assert.equal(landing.includes('Record what happened · add a new day or a new movement · propose changes to the days you have'), true);
-  assert.equal(landing.includes('Discard a workout · end a share link · propose a removal'), true);
-  assert.equal(landing.includes('end a share link, or ask to remove a routine.'), true);
+  assert.equal(landing.includes('It can discard a finished workout for good, sets included. It never edits a logged set or writes a weigh-in.'), true);
+  assert.equal(landing.includes('You allow Gym as a whole: reading, writing and deleting.'), true);
 
   const connect = fs.readFileSync(path.join(GYM, '../../../public/connect.html'), 'utf8');
   assert.equal(connect.includes('keep your routines'), false);

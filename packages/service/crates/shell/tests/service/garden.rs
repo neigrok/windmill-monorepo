@@ -14,6 +14,7 @@ use service_mcp::tools::{
     Caller, Catalogue, CatalogueError, DeclaredTool, Effect, ServerCard, ToolAnswer, ToolRefusal,
     Tools,
 };
+use service_process::environment::Variables;
 use service_shell::clock::WallClock;
 use service_shell::failure::Failure;
 use service_shell::host::{Host, HostCredentials};
@@ -22,7 +23,7 @@ use service_shell::product::Product;
 use service_shell::public::app_admission::AppAdmission;
 use service_shell::public::rest::RestRoute;
 use service_shell::running::{Running, Worker};
-use service_shell::settings::{McpConfig, Settings, Variables};
+use service_shell::settings::Settings;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::postgres::MIGRATOR;
 use tokio::sync::watch;
@@ -135,7 +136,6 @@ async fn beds(
 
 async fn started(variables: &Variables, watered: watch::Sender<usize>) -> Running {
     let settings = Settings::new(garden(), variables).unwrap();
-    let mcp = McpConfig::new(variables).unwrap();
     let binding = ProbeBinding::new().unwrap().into_binding();
 
     let host = Host::start(&settings, Arc::new(WallClock), binding, &MIGRATOR).await.unwrap();
@@ -151,7 +151,7 @@ async fn started(variables: &Variables, watered: watch::Sender<usize>) -> Runnin
     };
     let internal = Router::new().route("/internal/seedlings", post(planted));
 
-    host.with_mcp(&mcp, GardenTools, 2)
+    host.with_mcp(GardenTools, 2)
         .unwrap()
         .with_worker(WateringWorker { watered })
         .listen(public, internal)
@@ -189,20 +189,6 @@ async fn a_second_product_is_served_whole_under_its_own_name() {
         let own_route = served.public(Method::GET, "/garden/v1/beds").bearer_auth("johns-session");
         let own_route = own_route.send().await.unwrap().text().await.unwrap();
         assert_eq!(own_route, "john-doe");
-
-        let metadata = "/.well-known/oauth-protected-resource/garden/mcp";
-        assert_eq!(
-            answered(served.public(Method::GET, metadata)).await,
-            (
-                200,
-                json!({
-                    "resource": "https://api.windmill.works/garden/mcp",
-                    "authorization_servers": ["https://api.windmill.works"],
-                    "bearer_methods_supported": ["header"],
-                    "scopes_supported": ["garden:read", "garden:write"],
-                })
-            )
-        );
 
         let secret = "Big internal secret";
         let named = json!({"name": "John Doe", "order": 1});
@@ -247,6 +233,15 @@ async fn a_second_product_is_served_whole_under_its_own_name() {
             )
         );
 
+        let long_head = "x".repeat(20_000);
+        let long_heads = [
+            answered(served.public(Method::GET, "/garden/v1/beds").header("x-plan", &long_head))
+                .await
+                .0,
+            answered(served.internal(Method::GET, "/health").header("x-plan", &long_head)).await.0,
+        ];
+        assert_eq!(long_heads, [200, 431]);
+
         watering.wait_for(|times| *times >= 3).await.unwrap();
         served.stop().await.unwrap();
         assert!(watering.has_changed().is_err(), "the worker is still held");
@@ -263,25 +258,20 @@ async fn a_second_products_agent_calls_the_tools_its_grants_open() {
         let variables = deployment(garden(), database_url, &platform_url);
         let served = Served::new(started(&variables, watered).await);
 
-        let unnamed = served.public(Method::POST, "/garden/mcp").body("{}").send().await.unwrap();
-        assert_eq!(
-            (unnamed.status().as_u16(), unnamed.headers()["www-authenticate"].to_str().unwrap()),
-            (
-                401,
-                "Bearer resource_metadata=\"https://api.windmill.works/.well-known/oauth-protected-resource/garden/mcp\""
-            )
-        );
-
-        let post = |message: Value| {
-            served.public(Method::POST, "/garden/mcp").bearer_auth("johns-key").json(&message)
-        };
-        let initialize = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}});
-        let opened = post(initialize).send().await.unwrap();
-        let session = opened.headers()["mcp-session-id"].to_str().unwrap().to_owned();
+        let list = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+        let outside = served.public(Method::POST, "/garden/mcp").bearer_auth("johns-key");
+        let unnamed = served.internal(Method::POST, "/mcp").json(&list);
+        let as_a_service = served.internal(Method::POST, "/mcp").bearer_auth("Big internal secret");
+        let refused = [
+            answered(outside.json(&list)).await.0,
+            answered(unnamed).await.0,
+            answered(as_a_service.json(&list)).await.0,
+        ];
+        assert_eq!(refused, [404, 401, 401]);
 
         let call = |tool: &str| {
             let message = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": tool, "arguments": {}}});
-            post(message).header("mcp-session-id", &session)
+            served.internal(Method::POST, "/mcp").bearer_auth("johns-key").json(&message)
         };
         let listed = answered(call("garden_list_beds")).await;
         let planted = answered(call("garden_plant_bed")).await;
@@ -296,7 +286,7 @@ async fn a_second_products_agent_calls_the_tools_its_grants_open() {
             texts,
             [
                 (200, false, r#"{"beds":["Roses"],"of":"john-doe","through":"Big laptop"}"#.to_owned()),
-                (200, true, "garden_plant_bed: this connection was not granted garden:write, so it cannot run this tool. Reconnect and approve that level.".to_owned()),
+                (200, true, "garden_plant_bed: this connection was not granted garden:write, so it cannot run this tool. Reconnect and allow it.".to_owned()),
             ]
         );
     })

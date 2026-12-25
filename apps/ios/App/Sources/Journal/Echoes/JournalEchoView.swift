@@ -95,7 +95,7 @@ struct JournalEchoSheet: View {
       }
     }.listStyle(.plain).scrollContentBackground(.hidden)
       .accessibilityLabel("From your journal").accessibilityIdentifier("echo-sheet")
-      .reachBand(onSurface: true) { verdicts(matches) }
+      .reachBand(edge: .page(JournalPalette.card)) { verdicts(matches) }
   }
 
   func row(_ match: JournalEchoMatch, namedYear: Int?) -> some View {

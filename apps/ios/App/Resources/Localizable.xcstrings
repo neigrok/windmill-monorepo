@@ -3878,6 +3878,59 @@
         }
       }
     },
+    "%@: %@" : {
+      "comment" : "What a connected tool may do with one product, where it may do more with another: Roadmap: read, write",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ (%2$@)"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@"
+          }
+        }
+      }
+    },
     "%lld" : {
       "shouldTranslate" : false
     },
@@ -49325,6 +49378,53 @@
         }
       }
     },
+    "No longer has access to anything. Connect it again to use it." : {
+      "comment" : "In place of what a connected tool may do: its sign-in ran out, or was made at an address that is closed now",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "এর এখন আর কোনো কিছুতে অ্যাক্সেস নেই। ব্যবহার করতে আবার যুক্ত করুন।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hat auf nichts mehr Zugriff. Verbinde es neu, um es zu nutzen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya no tiene acceso a nada. Conéctala otra vez para usarla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "N’a plus accès à rien. Reconnecte-le pour t’en servir."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sudah tidak punya akses ke apa pun. Hubungkan lagi untuk memakainya."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não tem mais acesso a nada. Conecte de novo para usar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Больше ни к чему нет доступа. Чтобы пользоваться, подключи заново."
+          }
+        }
+      }
+    },
     "No movement by that name." : {
       "localizations" : {
         "bn" : {
@@ -59308,53 +59408,6 @@
         }
       }
     },
-    "Roadmap and Gym" : {
-      "comment" : "What an API key opens, in its row's meta line: API key · Roadmap and Gym · since Sep 23",
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "রোডম্যাপ ও জিম"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Roadmap und Training"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hoja de ruta y Gimnasio"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Parcours et Entraînement"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Roadmap dan Gym"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Roteiro e Treino"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Карта и Тренировки"
-          }
-        }
-      }
-    },
     "Roadmap renamed" : {
       "localizations" : {
         "bn" : {
@@ -63754,6 +63807,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Вход выполнен: %@"
+          }
+        }
+      }
+    },
+    "Signing in…" : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "সাইন ইন হচ্ছে…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird angemeldet…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciando sesión…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion…"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sedang masuk…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entrando…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Входим…"
           }
         }
       }
@@ -81028,7 +81127,7 @@
       }
     },
     "delete" : {
-      "comment" : "A connected tool may delete from the log",
+      "comment" : "What a connected tool may do with a product: delete from it",
       "localizations" : {
         "bn" : {
           "stringUnit" : {
@@ -83052,7 +83151,7 @@
       }
     },
     "read" : {
-      "comment" : "A connected tool may read the log",
+      "comment" : "What a connected tool may do with a product: read it",
       "localizations" : {
         "bn" : {
           "stringUnit" : {
@@ -84054,7 +84153,7 @@
       }
     },
     "write" : {
-      "comment" : "A connected tool may write to the log",
+      "comment" : "What a connected tool may do with a product: write to it",
       "localizations" : {
         "bn" : {
           "stringUnit" : {

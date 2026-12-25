@@ -27,8 +27,8 @@ use crate::measured::IndexReads;
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
-async fn keyed_statements_read_only_their_keys_beside_few_large_scopes_or_thousands_of_small_ones()
-{
+async fn keyed_statements_read_only_their_keys_under_either_plan_beside_few_large_scopes_or_thousands_of_small_ones()
+ {
     let mut beside_few_large = Vec::new();
     with_store("few_large_scopes", async |store, pool| {
         beside_few_large = keyed_reads_beside(&store, &pool, 4, 1000).await;
@@ -44,7 +44,7 @@ async fn keyed_statements_read_only_their_keys_beside_few_large_scopes_or_thousa
     let only_their_keys = [
         "rows.lock of two laps: rows 2",
         "rows.find of two laps: rows 2",
-        "find_rows of two laps: rows 2",
+        "find_rows_by_ids of two laps: rows 2",
         "find_children of a run's two laps: rows 2",
         "find_by_type of two cards: rows 2",
         "find_holders of a lap and a card: rows 2",
@@ -53,8 +53,11 @@ async fn keyed_statements_read_only_their_keys_beside_few_large_scopes_or_thousa
         "rows write of one renumbered lap: row_serials 3, rows 1",
         "revisions write of one put and its prune: text_revisions 4",
     ];
-    assert_eq!(beside_few_large, only_their_keys);
-    assert_eq!(beside_thousands_small, only_their_keys);
+    let under_either_plan = ["force_custom_plan", "force_generic_plan"]
+        .map(|plan| only_their_keys.map(|read| format!("{plan}: {read}")))
+        .concat();
+    assert_eq!(beside_few_large, under_either_plan);
+    assert_eq!(beside_thousands_small, under_either_plan);
 }
 
 // One index entry of each text its account keeps, which its budget bounds, then the row and chunks of the one it removes.
@@ -1162,7 +1165,7 @@ async fn governed_locks_beside(store: &PgStore, pool: &PgPool, others: u64, each
     )
 }
 
-// John's 2000 laps and titles beside other scopes of `each`, every scope two laps of a third run, analyzed.
+// John's 2000 laps and titles beside other scopes of `each`, every scope two laps of a third run, vacuumed before each plan.
 async fn keyed_reads_beside(store: &PgStore, pool: &PgPool, others: u64, each: u64) -> Vec<String> {
     let registry = probe_registry();
     let card = registry.type_decl("card").unwrap();
@@ -1222,11 +1225,25 @@ async fn keyed_reads_beside(store: &PgStore, pool: &PgPool, others: u64, each: u
     }
     sqlx::query("analyze").execute(pool).await.unwrap();
 
-    keyed_reads(store, &registry, john.key()).await
+    let mut reads = Vec::new();
+    for plan in ["force_custom_plan", "force_generic_plan"] {
+        for table in ["sync.rows", "sync.row_serials", "sync.text_revisions"] {
+            vacuum_whole(pool, table).await;
+        }
+        for read in keyed_reads(store, &registry, john.key(), plan).await {
+            reads.push(format!("{plan}: {read}"));
+        }
+    }
+    reads
 }
 
-// Each keyed port call in one write, with the index entries and table scans it read; none commits.
-async fn keyed_reads(store: &PgStore, registry: &Registry, john: &ScopeKey) -> Vec<String> {
+// Each keyed port call in one write under a plan, with the index entries and table scans it read; none commits.
+async fn keyed_reads(
+    store: &PgStore,
+    registry: &Registry,
+    john: &ScopeKey,
+    plan: &str,
+) -> Vec<String> {
     let lap_type = registry.type_decl("lap").unwrap();
     let run_type = registry.type_id("run").unwrap();
     let card = registry.type_decl("card").unwrap();
@@ -1258,6 +1275,8 @@ async fn keyed_reads(store: &PgStore, registry: &Registry, john: &ScopeKey) -> V
 
     let keyed_tables = ["rows", "row_serials", "text_revisions"];
     let mut write = store.maintain().await.unwrap();
+    let set_plan = format!("set local plan_cache_mode = {plan}");
+    sqlx::query(AssertSqlSafe(set_plan)).execute(write.connection()).await.unwrap();
     let mut reads = Vec::new();
 
     let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
@@ -1274,10 +1293,10 @@ async fn keyed_reads(store: &PgStore, registry: &Registry, john: &ScopeKey) -> V
 
     let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let ids = [id("lap01000"), id("lap01999")];
-    write.rows().find_rows(john, lap_type.id(), Some(&ids)).await.unwrap();
+    write.rows().find_rows_by_ids(john, lap_type.id(), &ids).await.unwrap();
     let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let read = after.since(&before);
-    reads.push(format!("find_rows of two laps: {read}"));
+    reads.push(format!("find_rows_by_ids of two laps: {read}"));
 
     let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let run = RowAddress::new(john.clone(), RecordKey::new(run_type, id("run90001")));

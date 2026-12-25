@@ -1,14 +1,16 @@
-use std::collections::HashMap;
-use std::collections::hash_map::Entry;
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::hash::{BuildHasher, RandomState};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use sync_core::id::{AccountId, ScopeKey};
 use sync_core::limits::{
-    ByteCount, LIVE_ANONYMOUS_SOCKETS, LIVE_CLIENT_SOCKETS, LIVE_QUEUE_BYTES, LIVE_QUEUE_FRAMES,
-    LIVE_REQUEST_BYTES, LIVE_SILENCE, LIVE_SOCKETS, LIVE_SUBSCRIPTIONS,
+    ByteCount, LIVE_ANONYMOUS_SOCKETS, LIVE_CLIENT_SOCKETS, LIVE_FOLLOWED_BYTES, LIVE_QUEUE_BYTES,
+    LIVE_QUEUE_FRAMES, LIVE_READS, LIVE_REQUEST_BYTES, LIVE_ROOM_BYTES, LIVE_SILENCE, LIVE_SOCKETS,
+    LIVE_SUBSCRIPTIONS,
 };
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 use crate::client::Client;
 use crate::envelope::SentCredentials;
@@ -34,9 +36,12 @@ pub struct LiveLimits {
     anonymous_sockets: usize,
     silence: Duration,
     subscriptions: usize,
+    followed_bytes: ByteCount,
     request_bytes: ByteCount,
     queue_frames: usize,
     queue_bytes: ByteCount,
+    room_bytes: ByteCount,
+    reads: usize,
 }
 
 impl LiveLimits {
@@ -47,9 +52,12 @@ impl LiveLimits {
             anonymous_sockets: LIVE_ANONYMOUS_SOCKETS,
             silence: LIVE_SILENCE,
             subscriptions: LIVE_SUBSCRIPTIONS,
+            followed_bytes: LIVE_FOLLOWED_BYTES,
             request_bytes: LIVE_REQUEST_BYTES,
             queue_frames: LIVE_QUEUE_FRAMES,
             queue_bytes: LIVE_QUEUE_BYTES,
+            room_bytes: LIVE_ROOM_BYTES,
+            reads: LIVE_READS,
         }
     }
 
@@ -77,6 +85,14 @@ impl LiveLimits {
         }
     }
 
+    // What the scopes that all sockets follow may take together.
+    pub fn with_followed_bytes(self, followed_bytes: ByteCount) -> Self {
+        Self {
+            followed_bytes,
+            ..self
+        }
+    }
+
     pub fn with_request_bytes(self, request_bytes: ByteCount) -> Self {
         Self {
             request_bytes,
@@ -90,6 +106,16 @@ impl LiveLimits {
             queue_bytes: bytes,
             ..self
         }
+    }
+
+    // What may wait in all sockets together.
+    pub fn with_room_bytes(self, room_bytes: ByteCount) -> Self {
+        Self { room_bytes, ..self }
+    }
+
+    // How many sockets' `sub`s are read for at once.
+    pub fn with_reads(self, reads: usize) -> Self {
+        Self { reads, ..self }
     }
 
     pub fn sockets(&self) -> usize {
@@ -112,6 +138,10 @@ impl LiveLimits {
         self.subscriptions
     }
 
+    pub fn followed_bytes(&self) -> ByteCount {
+        self.followed_bytes
+    }
+
     pub fn request_bytes(&self) -> ByteCount {
         self.request_bytes
     }
@@ -123,6 +153,14 @@ impl LiveLimits {
     pub fn queue_bytes(&self) -> ByteCount {
         self.queue_bytes
     }
+
+    pub fn room_bytes(&self) -> ByteCount {
+        self.room_bytes
+    }
+
+    pub fn reads(&self) -> usize {
+        self.reads
+    }
 }
 
 impl Default for LiveLimits {
@@ -133,9 +171,11 @@ impl Default for LiveLimits {
 
 // Admissions publish under their gates, so no lock outlasts one memory step: a shard's, then a socket's or roster's.
 pub struct LiveHub {
-    shards: Box<[Mutex<HashMap<ScopeKey, Audience>>]>,
+    // Trees, as they give the memory of an audience that is gone back; a hash table keeps the most it ever took.
+    shards: Box<[Mutex<BTreeMap<ScopeKey, Audience>>]>,
     keys: RandomState,
     roster: Arc<Roster>,
+    reads: Semaphore,
     clock: Arc<dyn Clock>,
     limits: LiveLimits,
 }
@@ -145,16 +185,21 @@ impl LiveHub {
 
     pub fn new(clock: Arc<dyn Clock>) -> Self {
         Self {
-            shards: (0..Self::SHARDS).map(|_| Mutex::new(HashMap::new())).collect(),
+            shards: (0..Self::SHARDS).map(|_| Mutex::new(BTreeMap::new())).collect(),
             keys: RandomState::new(),
             roster: Arc::new(Roster::new()),
+            reads: Semaphore::new(LIVE_READS),
             clock,
             limits: LiveLimits::new(),
         }
     }
 
     pub fn with_limits(self, limits: LiveLimits) -> Self {
-        Self { limits, ..self }
+        Self {
+            reads: Semaphore::new(limits.reads()),
+            limits,
+            ..self
+        }
     }
 
     // A socket counted as its client's, found by every revocation from here on, silent until proven.
@@ -191,6 +236,19 @@ impl LiveHub {
 
     pub fn metrics(&self) -> LiveMetrics {
         self.roster.metrics()
+    }
+
+    // A `sub`'s turn to read, in asking order: many at once would take the doors' connections from everyone else.
+    pub(crate) async fn read_turn(&self) -> SemaphorePermit<'_> {
+        let Ok(turn) = self.reads.acquire().await else {
+            unreachable!("the turns to read are never closed");
+        };
+        turn
+    }
+
+    // Room for the scopes its sockets have just begun to follow.
+    pub(crate) fn make_room_to_follow(&self) {
+        self.roster.make_room_to_follow(self.limits.followed_bytes());
     }
 
     pub(crate) fn ask(&self, scope: &ScopeKey, socket: &Arc<Socket>) {
@@ -245,11 +303,12 @@ impl LiveHub {
 
         let change = LiveFrame::change(head, epoch, rows);
         if let Entry::Occupied(mut held) = self.shard(&access_scope).entry(access_scope) {
-            held.get_mut().change(head, &change);
+            held.get_mut().change(head, change, self.roster.room());
             if held.get().is_empty() {
                 held.remove();
             }
         }
+        self.roster.make_room(self.limits.room_bytes());
     }
 
     fn end(&self, scope: &ScopeKey) {
@@ -263,7 +322,7 @@ impl LiveHub {
     }
 
     // An access decision reads a tree for the tree and for its overlays, so they share their tree's shard.
-    fn shard(&self, access_scope: &ScopeKey) -> MutexGuard<'_, HashMap<ScopeKey, Audience>> {
+    fn shard(&self, access_scope: &ScopeKey) -> MutexGuard<'_, BTreeMap<ScopeKey, Audience>> {
         let Ok(shard) = usize::try_from(self.keys.hash_one(access_scope) % Self::SHARDS as u64)
         else {
             unreachable!("a remainder below SHARDS fits a usize");
@@ -336,6 +395,7 @@ mod tests {
     use sync_core::seq::Seq;
 
     use super::*;
+    use crate::live::room::HeldFrame;
     use crate::live::socket::Followed;
     use crate::ports::principal::{Session, Sessions};
 
@@ -348,25 +408,24 @@ mod tests {
     }
 
     #[test]
-    fn a_hub_bounds_its_sockets_those_of_a_client_and_each_ones_silence_scopes_queue_and_requests()
-    {
-        let limits = LiveLimits::new();
+    fn a_hub_bounds_its_sockets_as_the_design_says_unless_its_limits_say_other() {
+        let designed = LiveLimits::default()
+            .with_sockets(128)
+            .with_client_sockets(8, 64)
+            .with_silence(Duration::from_secs(70))
+            .with_subscriptions(4_096)
+            .with_followed_bytes(ByteCount::new(4_194_304))
+            .with_request_bytes(ByteCount::new(1_048_576))
+            .with_queue(256, ByteCount::new(1_048_576))
+            .with_room_bytes(ByteCount::new(4_194_304))
+            .with_reads(1);
 
-        assert_eq!((limits.sockets(), limits.subscriptions()), (4_096, 4_096));
-        assert_eq!(
-            (limits.client_sockets(), limits.anonymous_sockets()),
-            (32, 2_048)
-        );
-        assert_eq!(limits.silence(), Duration::from_secs(70));
-        assert_eq!(
-            (limits.queue_frames(), limits.queue_bytes().get()),
-            (256, 4_194_304)
-        );
-        assert_eq!(limits.request_bytes().get(), 1_048_576);
+        assert_eq!(LiveLimits::new(), designed);
     }
 
     #[test]
-    fn a_change_is_written_once_for_every_socket_that_hears_it() {
+    fn a_change_is_written_and_held_once_for_every_socket_that_hears_it_until_the_last_has_read_it()
+    {
         let hub = Arc::new(LiveHub::new(Arc::new(StoppedClock)));
         let john = AccountId::new("John Doe").unwrap();
         let head = ScopeHead::product(john.clone(), ProductName::new("probe").unwrap());
@@ -393,15 +452,18 @@ mod tests {
             epoch: Epoch::new("Epoch one").unwrap(),
             rows: None,
         }]);
-        let heard: Vec<Arc<_>> = sockets
-            .iter()
-            .map(|socket| match socket.take(EpochMs::ZERO) {
-                Ok(Some(LiveFrame::Change(change))) => change,
-                sent => panic!("a change is heard, not {sent:?}"),
-            })
-            .collect();
+        let mut heard: Vec<Arc<HeldFrame>> = Vec::new();
+        let mut held = vec![hub.metrics().held_bytes()];
+        for socket in &sockets {
+            heard.push(socket.take(EpochMs::ZERO).unwrap().unwrap());
+            held.push(hub.metrics().held_bytes());
+        }
 
         assert!(Arc::ptr_eq(&heard[0], &heard[1]));
+        let size = heard[0].size();
+        drop(heard);
+        held.push(hub.metrics().held_bytes());
+        assert_eq!(held, [size, size, size, 0]);
     }
 
     #[test]
@@ -463,12 +525,13 @@ mod tests {
         hub.publish(&[Frame::Death {
             head: tree.killed(EpochMs::ZERO),
         }]);
-        let heard = janes_phone.take(EpochMs::ZERO);
+        let heard = janes_phone.take(EpochMs::ZERO).unwrap().unwrap();
 
         assert_eq!(closed, [Some(CloseReason::AccountErased), None]);
         assert_eq!(still_opening, [Some(CloseReason::AccountErased)]);
-        assert!(
-            matches!(heard, Ok(Some(LiveFrame::NotFound(scope))) if &*scope == "tree/b_00000001")
+        assert_eq!(
+            *heard.frame(),
+            LiveFrame::NotFound("tree/b_00000001".into())
         );
         drop(opening);
     }

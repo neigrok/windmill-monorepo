@@ -2,13 +2,12 @@
 
 #include "platform/application/AuthService.h"
 #include "platform/application/OAuthService.h"
-#include "platform/domain/ProductService.h"
+#include "platform/domain/McpResource.h"
 
 #include <drogon/HttpRequest.h>
 #include <drogon/HttpResponse.h>
 
 #include <functional>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -23,11 +22,9 @@ using HttpCallback = std::function<void(const drogon::HttpResponsePtr&)>;
 // frontend route, which posts the decision back here.
 class OAuthApi {
 public:
-  // `mcpResources` holds the MCP resource of each product that has one: the scopes granted here are those products', and
-  // a connected tool reaches the ones its tokens are bound to.
   OAuthApi(std::shared_ptr<OAuthService> oauth, std::shared_ptr<AuthService> auth,
            std::string issuerUrl, std::string appBaseUrl, std::string consentPath,
-           std::map<ProductService, std::string> mcpResources);
+           McpResource mcp);
 
   void metadata(const drogon::HttpRequestPtr& req, HttpCallback&& cb);        // GET  /.well-known/oauth-authorization-server
   void registerClient(const drogon::HttpRequestPtr& req, HttpCallback&& cb);  // POST /oauth/register
@@ -45,7 +42,7 @@ private:
   std::string issuerUrl_;    // this AS's public base, e.g. https://api.windmill.works
   std::string appBaseUrl_;   // the app's public base, for the consent redirect
   std::string consentPath_;  // e.g. /#/oauth/authorize
-  std::map<ProductService, std::string> mcpResources_;
+  McpResource mcp_;
 };
 
 }

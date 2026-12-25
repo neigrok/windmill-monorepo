@@ -6,6 +6,7 @@ use domain::reads::volume::LoadsMoved;
 use domain::time::EpochMillis;
 use domain::values::{HeldLoad, Name, Reps, SetNumber};
 use domain::workout::{Finish, LoggedSet, LoggedWorkout, Workout};
+use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use sync_core::id::AccountId;
 use sync_postgres::errors::{UnreadColumn, store_fault};
@@ -134,30 +135,35 @@ impl PgFrozenWorkouts {
         PgFrozenWorkouts
     }
 
+    // How many workouts one statement writes, so a long log's are not all held a second time as their documents.
+    pub const WRITTEN_AT_ONCE: usize = 100;
+
+    // Row by row, as a snapshot may be of a long log: no more of it is held than the workouts themselves.
     pub async fn find_by_share<H: PgHandle>(
         &self,
         handle: &mut H,
         account: &AccountId,
         share: &LogShareId,
     ) -> Result<Vec<HistoryWorkout>, StoreFault> {
-        let found: Vec<String> = sqlx::query_scalar(
+        let mut found = sqlx::query_scalar(
             "select workout::text from gym.log_share_sessions
              where account = $1 and share = $2 order by session",
         )
         .bind(account.as_str())
         .bind(share.as_str())
-        .fetch_all(handle.connection())
-        .await
-        .map_err(store_fault)?;
+        .fetch(handle.connection());
 
-        let thawed = found.iter().map(|text| {
-            let frozen: Option<FrozenWorkout> = serde_json::from_str(text).ok();
-            frozen.and_then(FrozenWorkout::thawed).ok_or_else(|| {
+        let mut workouts = Vec::new();
+        while let Some(text) = found.try_next().await.map_err(store_fault)? {
+            let text: String = text;
+            let frozen: Option<FrozenWorkout> = serde_json::from_str(&text).ok();
+            let thawed = frozen.and_then(FrozenWorkout::thawed).ok_or_else(|| {
                 let column = "gym.log_share_sessions.workout";
-                UnreadColumn::new(PRODUCT, column, text.as_bytes()).into()
-            })
-        });
-        thawed.collect()
+                UnreadColumn::new(PRODUCT, column, text.as_bytes())
+            });
+            workouts.push(thawed?);
+        }
+        Ok(workouts)
     }
 
     pub async fn add<H: PgHandle>(
@@ -167,32 +173,29 @@ impl PgFrozenWorkouts {
         share: &LogShareId,
         workouts: &[HistoryWorkout],
     ) -> Result<(), StoreFault> {
-        let frozen: Vec<FrozenWorkout> = workouts.iter().filter_map(FrozenWorkout::new).collect();
-        if frozen.is_empty() {
-            return Ok(());
+        for slice in workouts.chunks(Self::WRITTEN_AT_ONCE) {
+            let frozen: Vec<FrozenWorkout> = slice.iter().filter_map(FrozenWorkout::new).collect();
+            let sessions: Vec<&str> = frozen.iter().map(|workout| workout.id.as_str()).collect();
+            let documents: Vec<String> = frozen
+                .iter()
+                .map(serde_json::to_string)
+                .collect::<Result<_, _>>()
+                .map_err(|error| AdapterReport::new(PRODUCT, &error.to_string()))
+                .map_err(|report| StoreFault::Fault(FaultCause::Adapter(report)))?;
+
+            sqlx::query(
+                "insert into gym.log_share_sessions (account, share, session, workout)
+                 select $1, $2, session, workout::jsonb
+                 from unnest($3::text[], $4::text[]) as row (session, workout)",
+            )
+            .bind(account.as_str())
+            .bind(share.as_str())
+            .bind(sessions)
+            .bind(documents)
+            .execute(handle.connection())
+            .await
+            .map_err(store_fault)?;
         }
-
-        let sessions: Vec<&str> = frozen.iter().map(|workout| workout.id.as_str()).collect();
-        let documents: Vec<String> = frozen
-            .iter()
-            .map(serde_json::to_string)
-            .collect::<Result<_, _>>()
-            .map_err(|error| AdapterReport::new(PRODUCT, &error.to_string()))
-            .map_err(|report| StoreFault::Fault(FaultCause::Adapter(report)))?;
-
-        sqlx::query(
-            "insert into gym.log_share_sessions (account, share, session, workout)
-             select $1, $2, session, workout::jsonb
-             from unnest($3::text[], $4::text[]) as row (session, workout)",
-        )
-        .bind(account.as_str())
-        .bind(share.as_str())
-        .bind(sessions)
-        .bind(documents)
-        .execute(handle.connection())
-        .await
-        .map_err(store_fault)?;
-
         Ok(())
     }
 

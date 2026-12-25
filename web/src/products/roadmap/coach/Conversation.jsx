@@ -22,7 +22,7 @@ import './proposal/proposal.css';
 
 const DAY = new Intl.DateTimeFormat(FORMAT_LOCALE, { day: 'numeric', month: 'long' });
 const TIME = new Intl.DateTimeFormat(FORMAT_LOCALE, { hour: 'numeric', minute: '2-digit' });
-const CONNECT_HREF = '/app/connect?product=roadmap';
+const CONNECT_HREF = '/app/connect';
 
 // A running turn's step line (Roadmap · iOS 11.2): what Coach is doing, by the ability it runs now, in fixed words, a
 // reader's naming the roadmap as not theirs. Before its first call it is thinking.

@@ -97,7 +97,10 @@ struct JournalScreen: View {
             .padding(.horizontal, 24).padding(.bottom, noteRoom ? Self.inkClearance : 24)
             .contentShape(Rectangle())
             .gesture(TapGesture().onEnded { if model.writable { appendRequest += 1 } }, including: focused ? .all : .subviews)
-            .onScrollVisibilityChange(threshold: 0.01) { todayOnScreen = $0 }
+            // Any of the page, and no share of its height: a page can grow to a hundred screens.
+            .onGeometryChange(for: Bool.self) { page in
+              page.bounds(of: .scrollView)?.intersects(CGRect(origin: .zero, size: page.size)) == true
+            } action: { todayOnScreen = $0 }
             .id("journal-today")
         }.padding(.top, 50)
       }.accessibilityIdentifier("journal-canvas")

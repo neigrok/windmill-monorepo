@@ -6,7 +6,7 @@ use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, ScopeKey, ScopeRef, TreeId, TypeId};
 use sync_core::json::Json;
-use sync_core::limits::LIVE_QUEUE_BYTES;
+use sync_core::limits::{ByteCount, LIVE_QUEUE_BYTES};
 use sync_core::number::Number;
 use sync_core::seq::Seq;
 use sync_memory::clock::MemoryClock;
@@ -109,8 +109,12 @@ impl Script {
         let clock = Arc::new(MemoryClock::new(EpochMs::new(1_000).unwrap()));
         let limits = LiveLimits::new()
             .with_sockets(10)
+            .with_client_sockets(10, 10)
             .with_subscriptions(8)
-            .with_queue(12, LIVE_QUEUE_BYTES);
+            .with_followed_bytes(ByteCount::new(11_000))
+            .with_queue(12, LIVE_QUEUE_BYTES)
+            .with_room_bytes(ByteCount::new(3_000))
+            .with_reads(10);
         let hub = LiveHub::new(clock.clone()).with_limits(limits);
         let governor = registry.governor().unwrap();
 
@@ -121,7 +125,7 @@ impl Script {
             store: Arc::new(PausedStore::new(registry)),
             sessions: Arc::new(PausedSessions::default()),
             governor,
-            model: Model::new(12, 8),
+            model: Model::new(12, 8, 11_000, 3_000),
             now: 1_000,
             trees: BTreeMap::new(),
             seqs: BTreeMap::new(),
@@ -625,7 +629,7 @@ impl Script {
         };
         let mut refused = !live;
         if live && opening.lookups == sent {
-            refused = self.model.open_sockets() == 10;
+            refused = self.model.sockets.len() == 10;
             if !refused {
                 let account = self.clients[&id].account;
                 self.model.enter(id, account, opening.sessions.clone(), opening.expires_at);
@@ -726,6 +730,7 @@ impl Script {
         );
         assert_eq!(metrics.sockets(), self.model.open_sockets());
         assert_eq!(load, self.model.load());
+        assert_eq!(metrics.held_bytes(), self.model.held_bytes());
         assert_eq!(metrics.closes(), &self.model.closes);
 
         let ids: Vec<usize> = self.clients.keys().copied().collect();
@@ -862,6 +867,7 @@ fn every_live_socket_is_sent_exactly_what_the_model_of_live_push_gives_it_whatev
             "connection ended",
             "death",
             "departed",
+            "no-room",
             "pause passed",
             "ping behind a request",
             "publication",
@@ -873,6 +879,7 @@ fn every_live_socket_is_sent_exactly_what_the_model_of_live_push_gives_it_whatev
             "socket closed",
             "sub",
             "too-many-subscriptions",
+            "too-much-followed",
             "tree born without a row",
             "tree changed and killed at once",
             "unsub",

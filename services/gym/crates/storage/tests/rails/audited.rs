@@ -2,11 +2,11 @@ use std::io::BufReader;
 use std::sync::Arc;
 
 use binding::audit::LogAudit;
-use binding::log_tables::{SetRow, SetTable, WorkoutRow, WorkoutTable};
+use binding::log_tables::{SetTable, WorkoutRow, WorkoutTable};
 use binding::receipts::{Receipt, ReceiptKind, ReceiptTable};
 use domain::ids::WorkoutId;
 use domain::time::EpochMillis;
-use domain::workout::Span;
+use domain::workout::{LoggedSet, Span};
 use sqlx::Executor;
 use storage::receipts::PgReceipts;
 use storage::sets::PgSets;
@@ -190,7 +190,7 @@ async fn an_import_takes_old_records_its_log_is_filled_from_them_and_they_are_wr
         let john = AccountId::new("john").unwrap();
         let mut read = store.read().await.unwrap();
         let workouts: Vec<WorkoutRow> = audit.rebuild(&john, &mut read).await.unwrap();
-        let sets: Vec<SetRow> = audit.rebuild(&john, &mut read).await.unwrap();
+        let sets: Vec<LoggedSet> = audit.rebuild(&john, &mut read).await.unwrap();
         drop(read);
         let mut write = store.maintain().await.unwrap();
         PgWorkouts::new().put(write.product_storage(), &john, &workouts).await.unwrap();

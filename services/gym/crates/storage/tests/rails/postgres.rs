@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use binding::binding::GymTables;
-use binding::log_tables::{SetRow, SetTable, WorkoutRow, WorkoutTable};
+use binding::log_tables::{SetTable, WorkoutRow, WorkoutTable};
 use binding::receipts::{Receipt, ReceiptKind, ReceiptTable};
+use domain::workout::LoggedSet;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{AssertSqlSafe, Executor, Row};
 use storage::frozen_workouts::PgFrozenWorkouts;
@@ -36,7 +37,7 @@ impl PgSection for GymSection {
             PgWorkouts::new().put(storage, account, rows).await?;
         }
 
-        let mut sets: BTreeMap<&AccountId, Vec<SetRow>> = BTreeMap::new();
+        let mut sets: BTreeMap<&AccountId, Vec<LoggedSet>> = BTreeMap::new();
         for ((account, _), row) in &self.sets {
             sets.entry(account).or_default().push(row.clone());
         }

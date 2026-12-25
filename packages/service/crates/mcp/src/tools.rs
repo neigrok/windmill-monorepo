@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 use sync_core::id::AccountId;
 
 use crate::arguments::Arguments;
-use crate::sessions::{CredentialKey, Holder};
+use crate::protocol::Named;
 use crate::wire::{Quoted, WireText};
 
 // What a product puts behind the protocol: the catalogue its server lists, and the answer to each call of its tools.
@@ -46,33 +46,51 @@ impl fmt::Debug for AgentName {
     }
 }
 
-// Who calls: the account, through the credential that opened its session, with its agent's name and its grants as sent.
+// The platform's id of the credential a caller sent, which its revocation names.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct CredentialKey(Box<str>);
+
+impl CredentialKey {
+    pub fn new(id: &str) -> CredentialKey {
+        CredentialKey(id.into())
+    }
+
+    // For a record of which connection asked for something, which a later call of the same one may replace.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+// Who calls: the account, the credential it is known by, its agent's name and its grants as sent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Caller {
-    holder: Holder,
+    account: AccountId,
+    credential: CredentialKey,
     agent: AgentName,
     grants: Vec<String>,
 }
 
 impl Caller {
-    pub fn new(holder: Holder, agent: AgentName, grants: Vec<String>) -> Caller {
+    pub fn new(
+        account: AccountId,
+        credential: CredentialKey,
+        agent: AgentName,
+        grants: Vec<String>,
+    ) -> Caller {
         Caller {
-            holder,
+            account,
+            credential,
             agent,
             grants,
         }
     }
 
-    pub fn holder(&self) -> &Holder {
-        &self.holder
-    }
-
     pub fn account(&self) -> &AccountId {
-        self.holder.account()
+        &self.account
     }
 
     pub fn credential(&self) -> &CredentialKey {
-        self.holder.credential()
+        &self.credential
     }
 
     // For a record of whose work this is, as `Added by Big laptop`; a line or a report never names it.
@@ -135,9 +153,13 @@ impl<T: Copy> Catalogue<T> {
         self.server
     }
 
-    // As its protected-resource document publishes them.
     pub fn grants(&self) -> &[&'static str] {
         &self.grants
+    }
+
+    // Whether the caller holds any of its grants: one who holds none is told nothing of this server.
+    pub fn opens_to(&self, caller: &Caller) -> bool {
+        self.grants.iter().any(|grant| caller.holds(grant))
     }
 
     pub fn tools(&self) -> &[DeclaredTool<T>] {
@@ -497,9 +519,10 @@ pub enum CallRefusal {
 }
 
 impl CallRefusal {
-    // The refusal of the tool called `public_name`, or of a name no tool has, which is quoted as sent.
+    // The refusal of the tool called `public_name`, or of a name no tool has, which is said back in part where it is long.
     pub fn named(self, public_name: &str) -> ToolRefusal {
-        ToolRefusal::new(format!("{public_name}: {self}"), self.outcome())
+        let sentence = format!("{}: {self}", Named::new(public_name));
+        ToolRefusal::new(sentence, self.outcome())
     }
 
     pub fn outcome(self) -> &'static str {
@@ -522,8 +545,7 @@ impl fmt::Display for CallRefusal {
             ),
             CallRefusal::NotGranted { grant } => write!(
                 formatter,
-                "this connection was not granted {grant}, so it cannot run this tool. Reconnect and approve \
-                 that level."
+                "this connection was not granted {grant}, so it cannot run this tool. Reconnect and allow it."
             ),
             CallRefusal::Busy => write!(
                 formatter,
@@ -644,7 +666,10 @@ mod tests {
             sent.as_str(),
             r#"{"content":[{"text":"{\"beds\":[\"Caf\\u00e9 \\\"Roses\\\"\"]}","type":"text"}],"isError":false,"structuredContent":{"beds":["Caf\u00e9 \"Roses\""]}}"#
         );
-        assert_eq!([shown.bytes(), longest.bytes()], [sent.len(), 16_777_216]);
+        assert_eq!(
+            [shown.bytes(), longest.bytes()],
+            [sent.as_str().len(), 16_777_216]
+        );
         let refused = [
             "garden_list_beds: the answer is 16777218 bytes long, and the most one call is answered with is \
              16777216: ask for fewer fields or a smaller limit.",

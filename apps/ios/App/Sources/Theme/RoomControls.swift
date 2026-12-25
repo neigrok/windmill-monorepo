@@ -102,18 +102,27 @@ struct ActionBand: View {
   }
 }
 
-// What stands at the foot of a screen — its one primary, its transient — sits in a bar, so the list's last row clears it
-// at rest and what scrolls beneath it softens under the scroll edge: iOS 26's own edge effect, the bar material on
-// iOS 18 while content is beneath. A band on a surface carries text outside a button: on both systems it takes the bar
-// material while content is beneath, on iOS 26 over the hard edge, so no row reads through its words. Under a band of glass
-// buttons alone iOS 27's automatic edge draws nothing and the rows show between them, so a band over a long list asks for
-// the soft edge (`fades`). A band that may hold a text field stands as iOS 18's does wherever the bar reports no focus for
-// the field, so the field's focus reaches the screen.
+// How a screen's rows end at the band over its foot.
+enum BandEdge {
+  // The system's own edge, under a band of glass buttons alone.
+  case system
+  // The system's soft edge, for a band of glass buttons over a long list: iOS 27's own draws nothing there, and the rows
+  // show between the buttons.
+  case soft
+  // The colour of the page itself, for a band that says words outside a button: no row reads through them, and the rows fade
+  // into it over the band's first points, which hold no words.
+  case page(Color)
+  // The system's ruled line, over the bar material. Only the routine's summary asks for it (`docs/design/ios/routines.md`).
+  case hard
+}
+
+// What stands at the foot of a screen — its one primary, its transient — sits in a bar, so the list's last row clears it at
+// rest and what scrolls beneath it ends at the band's edge (`BandEdge`). iOS 18 draws no scroll edge: there a band takes the
+// bar material while content is beneath, or the page's colour. A band that may hold a text field stands as iOS 18's does
+// wherever the bar reports no focus for the field, so the field's focus reaches the screen.
 struct ReachBand<Band: View>: ViewModifier {
-  let spacing: CGFloat?
-  var onSurface = false
-  var fades = false
-  var holdsField = false
+  let edge: BandEdge
+  let holdsField: Bool
   let band: Band
   @State private var beneath = false
 
@@ -129,16 +138,46 @@ struct ReachBand<Band: View>: ViewModifier {
 
   @ViewBuilder func barred(_ content: some View) -> some View {
     if #available(iOS 26.0, *), !holdsField || Self.barReportsFocus {
-      content.scrollEdgeEffectStyle(onSurface ? .hard : fades ? .soft : .automatic, for: .bottom)
-        .safeAreaBar(edge: .bottom, spacing: spacing) {
-          band.background { if onSurface && beneath { Rectangle().fill(.bar).ignoresSafeArea(edges: .bottom) } }
+      content.scrollEdgeEffectStyle(scrollEdge, for: .bottom)
+        .safeAreaBar(edge: .bottom) {
+          band.background {
+            switch edge {
+            case .system, .soft: EmptyView()
+            case .page(let color): ground(color)
+            case .hard: material
+            }
+          }
         }
     }
     else {
-      content.safeAreaInset(edge: .bottom, spacing: spacing) {
-        band.background { if beneath { Rectangle().fill(.bar).ignoresSafeArea(edges: .bottom) } }
+      content.safeAreaInset(edge: .bottom) {
+        band.background {
+          switch edge {
+          case .system, .soft, .hard: material
+          case .page(let color): ground(color)
+          }
+        }
       }
     }
+  }
+
+  @available(iOS 26.0, *) var scrollEdge: ScrollEdgeEffectStyle {
+    switch edge {
+    case .system: .automatic
+    case .soft, .page: .soft
+    case .hard: .hard
+    }
+  }
+
+  @ViewBuilder var material: some View { if beneath { Rectangle().fill(.bar).ignoresSafeArea(edges: .bottom) } }
+
+  func ground(_ color: Color) -> some View {
+    color.mask {
+      VStack(spacing: 0) {
+        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: RoomSpace.related)
+        Rectangle()
+      }
+    }.ignoresSafeArea(edges: .bottom)
   }
 }
 
@@ -259,9 +298,8 @@ extension View {
   func roomGlass(in shape: some Shape, interactive: Bool = false, floating: Bool = false, fill: Color? = nil) -> some View {
     modifier(RoomGlass(shape: shape, interactive: interactive, floating: floating, fill: fill))
   }
-  func reachBand(spacing: CGFloat? = nil, onSurface: Bool = false, fades: Bool = false, holdsField: Bool = false,
-                 @ViewBuilder _ band: () -> some View) -> some View {
-    modifier(ReachBand(spacing: spacing, onSurface: onSurface, fades: fades, holdsField: holdsField, band: band()))
+  func reachBand(edge: BandEdge = .system, holdsField: Bool = false, @ViewBuilder _ band: () -> some View) -> some View {
+    modifier(ReachBand(edge: edge, holdsField: holdsField, band: band()))
   }
   // A bar's items take the room's label colour; the accent stays with the page under the bar and with a confirmation.
   // The tint reaches the items declared before it, so it follows a screen's toolbar.

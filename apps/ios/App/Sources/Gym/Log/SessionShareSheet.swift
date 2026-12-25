@@ -238,7 +238,7 @@ struct SessionShareSheet: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
       }.roomBar(.gym)
-      .reachBand(onSurface: sharing.state.isLive) {
+      .reachBand(edge: sharing.state.isLive ? .page(GymPalette.canvas) : .system) {
         VStack(spacing: 0) {
           if let note = sharing.state.note {
             RoomTransient(message: note, room: .gym).accessibilityIdentifier("gym-share-error")

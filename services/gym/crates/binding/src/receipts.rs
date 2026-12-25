@@ -8,7 +8,7 @@ use domain::commands::save_note::SaveNote;
 use domain::commands::update_movement::UpdateMovement;
 use domain::errors::IdError;
 use domain::ids::{RoutineProposalId, WorkoutId, WorkoutProposalId};
-use domain::workout::LoggedSet;
+use domain::workout::NotedSet;
 use sync_core::digest::PayloadDigest;
 use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
@@ -108,12 +108,12 @@ impl Receipt {
     }
 
     // A set as it was first logged, by a phone or a door alike, so either can send it again through the other.
-    pub fn set(set: &LoggedSet) -> Self {
+    pub fn set(noted: &NotedSet) -> Self {
         let request = ObjectBuilder::new()
-            .str("sessionId", set.workout().as_str())
-            .json("set", WireJson::performed_set(set))
+            .str("sessionId", noted.set().workout().as_str())
+            .json("set", WireJson::performed_set(noted))
             .object();
-        Self::sent(ReceiptKind::Set, set.id().as_str(), &request)
+        Self::sent(ReceiptKind::Set, noted.set().id().as_str(), &request)
     }
 
     pub fn routine(create: &CreateRoutine) -> Self {

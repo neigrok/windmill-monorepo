@@ -6,10 +6,10 @@ use axum::routing::post;
 use axum::{Json, Router};
 use reqwest::{Method, RequestBuilder};
 use serde_json::{Value, json};
+use service_process::environment::Variables;
 use service_shell::errors::RunError;
 use service_shell::product::Product;
 use service_shell::running::Running;
-use service_shell::settings::Variables;
 use sync_conformance::scratch_database::ScratchDatabase;
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
@@ -72,13 +72,9 @@ pub fn deployment(product: Product, database_url: &str, platform_url: &str) -> V
         ("INTERNAL_SECRET", "Big internal secret"),
     ];
     let own = own.map(|(named, value)| (product.variable(named).into(), value.into()));
-    let shared = [
-        ("WINDMILL_APP_URL", "https://windmill.works"),
-        ("WINDMILL_API_URL", "https://api.windmill.works"),
-    ];
-    let shared = shared.map(|(name, value)| (name.into(), value.into()));
+    let app = ("WINDMILL_APP_URL".into(), "https://windmill.works".into());
 
-    Variables::new(BTreeMap::from_iter(own.into_iter().chain(shared)))
+    Variables::new(BTreeMap::from_iter(own.into_iter().chain([app])))
 }
 
 // A product's service as its binary runs it.

@@ -87,6 +87,30 @@ import XCTest
     XCTAssertFalse(editor.isHittable, "nor throws the reader to the end")
   }
 
+  // At the largest text a long page is more than a hundred screens tall. A tap on it writes as on a short one, and a reader of the
+  // pages above it stays in place.
+  func testATapWritesOnAPageMoreThanAHundredScreensTall() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-model-server", "-board", "journal-history-tall",
+                           "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+    app.launch()
+    let editor = app.textViews["journal-editor"], write = app.buttons["write-today"], keyboard = app.keyboards.firstMatch
+    let scroll = app.scrollViews["journal-canvas"], middle = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    XCTAssertTrue(write.waitForHittable(timeout: 20))
+
+    middle.tap()
+    XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "The page on the screen is today's")
+    app.buttons["done-writing"].tap()
+    XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+
+    app.descendants(matching: .any)["journal-day-\(EchoCanvas.day(offset: -6))"].tap()
+    XCTAssertFalse(editor.isHittable, "An earlier page stands on the screen")
+    middle.tap()
+    scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
+    XCTAssertFalse(keyboard.waitForExistence(timeout: 2), "Reading back, a stray tap writes nothing")
+    XCTAssertFalse(editor.isHittable, "nor throws the reader to the end")
+  }
+
   // An earlier page's date, held, offers Copy and Delete Page alone; Delete Page asks once, naming the day, and the page it
   // removes stays gone after a relaunch (J.8, J.9).
   func testHoldingAnEarlierPagesDateDeletesThePageForGood() {

@@ -1,12 +1,20 @@
 use sync_core::id::{AccountId, ScopeKey, ScopePlace};
 
-use crate::ports::store::{RowAddress, ScopeHead};
+use crate::ports::store::{RowAddress, ScopeHead, ScopeState};
 use crate::refusal::{Refusal, RefusalCode};
 
 // Who reads a tree, for one principal, an account or anonymous, and what one it cannot read answers.
 #[derive(Clone, Copy, Debug)]
 pub struct Reader<'p> {
     principal: Option<&'p AccountId>,
+}
+
+// What of a tree's head says who reads it: its owner while it is alive, and everyone once it is open.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Readership {
+    owner: AccountId,
+    state: ScopeState,
+    open: bool,
 }
 
 // A tree its reader reads. `Reader::readable` makes one, and it is all a lock on another's tree is made from.
@@ -37,6 +45,44 @@ impl<T> Access<T> {
             Self::Gone => Err(Refusal::new(RefusalCode::ScopeDead)),
             Self::NotFound => Err(Refusal::new(RefusalCode::NotFound)),
         }
+    }
+}
+
+impl Readership {
+    // Its owner's alone, as every scope is created.
+    pub fn new(owner: AccountId) -> Self {
+        Self {
+            owner,
+            state: ScopeState::Alive,
+            open: false,
+        }
+    }
+
+    pub fn with_state(self, state: ScopeState) -> Self {
+        Self { state, ..self }
+    }
+
+    pub fn with_open(self, open: bool) -> Self {
+        Self { open, ..self }
+    }
+
+    pub fn owner(&self) -> &AccountId {
+        &self.owner
+    }
+
+    pub fn state(&self) -> ScopeState {
+        self.state
+    }
+
+    pub fn is_alive(&self) -> bool {
+        match self.state {
+            ScopeState::Alive => true,
+            ScopeState::Dead { .. } | ScopeState::Purged { .. } => false,
+        }
+    }
+
+    pub fn open(&self) -> bool {
+        self.open
     }
 }
 
@@ -78,8 +124,23 @@ impl<'p> Reader<'p> {
     }
 
     // Its owner reads an alive tree, and so does everyone, anonymous included, once the tree is open.
+    pub fn access(&self, tree: Option<&Readership>) -> Access<()> {
+        let Some(tree) = tree else {
+            return Access::NotFound;
+        };
+
+        let is_own = self.principal == Some(tree.owner());
+        if tree.is_alive() && (is_own || tree.open()) {
+            return Access::Readable(());
+        }
+        if is_own {
+            return Access::Gone;
+        }
+        Access::NotFound
+    }
+
     pub fn reads(&self, tree: &ScopeHead) -> bool {
-        tree.is_alive() && (self.owns(tree) || tree.open())
+        self.access(Some(tree.readership())) == Access::Readable(())
     }
 
     pub fn principal(&self) -> Option<&'p AccountId> {
@@ -100,13 +161,11 @@ impl<'p> Reader<'p> {
             return Access::NotFound;
         };
 
-        if !tree.is_alive() && self.owns(tree) {
-            return Access::Gone;
+        match self.access(Some(tree.readership())) {
+            Access::Readable(()) => Access::Readable(tree),
+            Access::Gone => Access::Gone,
+            Access::NotFound => Access::NotFound,
         }
-        if !self.reads(tree) {
-            return Access::NotFound;
-        }
-        Access::Readable(tree)
     }
 
     pub fn readable(&self, tree: &ScopeHead) -> Option<Readable> {

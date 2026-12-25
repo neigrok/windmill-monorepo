@@ -6,15 +6,18 @@ use serde::{Serialize, Serializer};
 use serde_json::ser::{Formatter, Serializer as JsonSerializer};
 
 // JSON as the transcript writes it: compact, keys in byte order, past ASCII as lowercase `\u` escapes, `/` bare.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WireText(String);
 
 impl WireText {
     // Its length is counted before it is written, so its memory is its length and no more.
     pub fn new<T: Serialize>(value: &T) -> WireText {
-        let mut text = WireText(String::with_capacity(WireText::length(value)));
-        text.push(value);
-        text
+        let mut text = String::with_capacity(WireText::length(value));
+
+        match fmt::write(&mut text, format_args!("{}", WireJson(value))) {
+            Ok(()) => WireText(text),
+            Err(error) => unreachable!("a JSON value always writes to memory: {error}"),
+        }
     }
 
     // How long the value's text is, counted and written nowhere.
@@ -26,34 +29,8 @@ impl WireText {
         }
     }
 
-    // The value's text after what is written already.
-    pub fn push<T: Serialize>(&mut self, value: &T) {
-        match fmt::write(&mut self.0, format_args!("{}", WireJson(value))) {
-            Ok(()) => {}
-            Err(error) => unreachable!("a JSON value always writes to memory: {error}"),
-        }
-    }
-
-    // A mark between two texts, or one that opens or closes a list of them.
-    pub fn push_mark(&mut self, mark: char) {
-        self.0.push(mark);
-    }
-
-    // Room for a text `length` bytes long in all, taken at once.
-    pub fn reserve(&mut self, length: usize) {
-        self.0.reserve_exact(length.saturating_sub(self.0.len()));
-    }
-
     pub fn as_str(&self) -> &str {
         &self.0
-    }
-
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
     }
 
     pub fn into_string(self) -> String {

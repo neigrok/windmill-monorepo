@@ -780,7 +780,7 @@ TEST(close_account_revokes_every_session_and_api_key_and_a_sign_in_within_the_gr
   Harness h;
   FakeMcpKeyRepository keyRows;
   h.repo.keys = &keyRows;
-  McpKeyService keys{keyRows, h.tokens, h.clock};
+  McpKeyService keys{keyRows, h.tokens, h.clock, mcpResource()};
   h.requestLink("sam@example.com");                                          // s1/d1
   AuthService::Completion first = completed(h.service.completeLink("s1"));                       // s2/d2
   const UserId account = first.signedIn->user.id;

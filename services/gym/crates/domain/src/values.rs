@@ -354,7 +354,7 @@ mod tests {
     use crate::note::Note;
     use crate::plan::{Plan, PlanEntry, SetTarget, Targets};
     use crate::time::EpochMillis;
-    use crate::workout::{LoggedSet, LoggedWorkout, Workout};
+    use crate::workout::{LoggedSet, NotedSet, NotedWorkout, Workout};
 
     #[test]
     fn a_held_load_keeps_what_an_old_record_holds_and_only_entering_it_is_judged() {
@@ -461,7 +461,7 @@ mod tests {
         );
         let workout = Workout::new(set.workout().clone(), EpochMillis::new(1_000))
             .with_plan(Plan::new("Big secret".to_owned(), vec![line]));
-        let logged = LoggedWorkout::new(workout, vec![set.with_note("Big secret".to_owned())]);
+        let noted = NotedWorkout::new(workout, vec![NotedSet::new(set, "Big secret".to_owned())]);
         let own = OwnMovement::new(
             movement,
             name.clone(),
@@ -477,7 +477,7 @@ mod tests {
             "a0".to_owned(),
         );
 
-        let records = format!("{logged:?} {own:?} {note:?}");
+        let records = format!("{noted:?} {own:?} {note:?}");
         for entered in ["Big secret", "81.25", "37", "1.25"] {
             assert!(!records.contains(entered), "{entered} shows in {records}");
         }

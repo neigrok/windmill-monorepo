@@ -10,7 +10,7 @@ use sync_memory::store::MemoryStore;
 use sync_memory::tables::{AccountTable, Tables};
 use sync_probe::binding::ProbeBinding;
 use sync_probe::memory::MemoryProbeTables;
-use sync_server::live::hub::LiveHub;
+use sync_server::live::hub::{LiveHub, LiveLimits};
 use sync_server::ports::clock::Clock;
 use sync_server::ports::publisher::{Frame, Publisher};
 use sync_server::ports::store::{Batch, Epoch, ScopeHead};
@@ -29,7 +29,7 @@ pub struct FanOut {
 }
 
 impl FanOut {
-    pub const READERS: u64 = 1_000;
+    pub const READERS: usize = 1_000;
 
     pub async fn new() -> Result<Self, LatencyError> {
         let probe = ProbeBinding::new()?;
@@ -67,7 +67,8 @@ impl FanOut {
         let store = MemoryStore::new(registry, tables)?;
 
         let wall = Arc::new(MemoryClock::new(EpochMs::ZERO));
-        let hub = Arc::new(LiveHub::new(wall as Arc<dyn Clock>));
+        let limits = LiveLimits::new().with_sockets(Self::READERS);
+        let hub = Arc::new(LiveHub::new(wall as Arc<dyn Clock>).with_limits(limits));
         let followed = Json::String("tree/b_00000001".into());
         let mut readers = Vec::new();
         for reader in 1..=Self::READERS {

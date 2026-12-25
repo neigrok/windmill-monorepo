@@ -22,7 +22,7 @@ use crate::internal::secret::InternalSecret;
 use crate::product::Product;
 use crate::settings::Secret;
 
-// The internal listener's doors, which only the services beside this one reach: all but `/health` guarded, `own` too.
+// The internal listener's doors, which only the services beside this one reach: all but `/health` guarded, `own` too. MCP joins them open, since each of its requests is judged by its own bearer.
 pub fn router<A: Accounts>(
     pool: PgPool,
     secret: Secret,
@@ -97,6 +97,7 @@ mod tests {
     use axum::http::header::AUTHORIZATION;
     use axum::http::{Method, Request, StatusCode};
     use serde_json::{Value, json};
+    use service_process::environment::Variables;
     use sqlx::postgres::PgPoolOptions;
     use sync_core::clock::EpochMs;
     use sync_core::id::{AccountId, AccountName};
@@ -116,7 +117,7 @@ mod tests {
     use crate::credentials::cache::CredentialCache;
     use crate::credentials::platform_client::PlatformClient;
     use crate::errors::{EngineFailure, FenceFailure, PutAccountFailure};
-    use crate::settings::{PlatformConfig, Variables};
+    use crate::settings::PlatformConfig;
 
     // Records each call, and fails one whose account names a failure; every other account succeeds.
     struct FakeAccounts {
@@ -245,7 +246,7 @@ mod tests {
             ]);
             let platform = PlatformConfig::new(garden, &Variables::new(platform)).unwrap();
             let platform = PlatformClient::new(&platform).unwrap();
-            let credentials = PlatformCredentials::new(garden, Arc::new(platform));
+            let credentials = PlatformCredentials::new(Arc::new(platform));
             let credentials = Arc::new(CredentialCache::new(credentials, Arc::new(WallClock)));
             let clock = MemoryClock::new(EpochMs::new(100_000).unwrap());
             let hub = Arc::new(LiveHub::new(Arc::new(clock)));

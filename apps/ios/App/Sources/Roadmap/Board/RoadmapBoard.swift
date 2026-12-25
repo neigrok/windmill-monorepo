@@ -89,7 +89,7 @@ struct RoadmapBoard: View {
       Section {
         rows(whole ? group.rows : roadmap.reading.nearest(of: group), of: shown)
         if !whole && group.rows.count > BoardReading.nearest {
-          more(.locked) { Text("Show All").padding(.leading, 36) }.accessibilityIdentifier("roadmap-show-all")
+          more(.locked) { Text("Show All") }.accessibilityIdentifier("roadmap-show-all")
         }
       } header: {
         GroupHeader(group: group.id, count: group.count)

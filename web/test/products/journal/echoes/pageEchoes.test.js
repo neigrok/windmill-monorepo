@@ -344,7 +344,7 @@ function block(head) {
 const declared = (body) => [...body.matchAll(/([a-z-]+)\s*:/g)].map((each) => each[1]);
 
 test('THE LUMINANCE CHANGE SURVIVES REDUCED MOTION — it is the only signal those readers get', () => {
-  // styles/global.css forces `transition-duration: 0.001ms !important` on `*` under the preference.
+  // styles/global.css forces `transition-duration: 0s !important` on `*` under the preference.
   // Measured in headless Chrome: it reaches these transitions, and left alone it would collapse the
   // whole arrival into an instant luminance STEP — an abrupt onset, the one transient this design
   // exists to carry none of, handed to the reader who asked for less. A class-level `!important`

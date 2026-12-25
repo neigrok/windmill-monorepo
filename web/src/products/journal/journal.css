@@ -1681,7 +1681,7 @@ a.journal-link:focus-visible {
 /* The arrival has no reduced-motion variant, because nothing in it moves: no transform, no size, no
    position, no loop, no flicker — only luminance, which guidelines/motion-language.md §5 preserves.
    Its ramps are not shortened either. A 1200ms rise is gentler than a 280ms one, not harsher, and
-   global.css clamps every transition to 0.001ms under the preference — which would collapse the
+   global.css clamps every transition to 0s under the preference — which would collapse the
    whole arrival into one abrupt luminance STEP, the single transient this design exists to avoid,
    handed to the reader who asked for less. So each ramp restates its own duration here, and its
    duration only: global.css touches no property list, so the four properties each ramp names come

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/domain/McpResource.h"
 #include "platform/ports/AccountFootprint.h"
 #include "platform/ports/AuthRepository.h"
 #include "platform/ports/Clock.h"
@@ -27,6 +28,11 @@ namespace wm::fake {
 template <class Result, class Erasing>
 Result completed(std::variant<Result, Erasing> cameTo) {
   return std::get<Result>(std::move(cameTo));
+}
+
+// Where agents connect and the products behind it, as main.cpp names them.
+inline McpResource mcpResource() {
+  return McpResource{"https://api.windmill.works/mcp", {ProductService::roadmap, ProductService::gym}};
 }
 
 // Starts at a fixed, comfortably-past-epoch instant so the 90-day window arithmetic never underflows.
@@ -99,7 +105,7 @@ struct FakeMcpKeyRepository : McpKeyRepository {
     long long createdMs = 0;
     std::optional<long long> lastUsedMs;
     std::optional<long long> expiresMs;
-    std::string scope;  // '' — the mint endpoint asks for none, so every key is account-wide
+    std::string scope;
   };
   std::map<std::string, KeyRow> keys;  // digest -> row
   int nextKeyId = 0;
@@ -107,10 +113,10 @@ struct FakeMcpKeyRepository : McpKeyRepository {
   bool sessionEnded = false;
 
   std::optional<std::string> insert(const std::string& tokenDigest, const UserId& user, const std::string& name,
-                                    long long createdMs, const std::string&) override {
+                                    const std::string& scope, long long createdMs, const std::string&) override {
     if (sessionEnded) return std::nullopt;
     std::string id = "key" + std::to_string(++nextKeyId);
-    keys[tokenDigest] = KeyRow{id, user, name, createdMs, std::nullopt, std::nullopt, ""};
+    keys[tokenDigest] = KeyRow{id, user, name, createdMs, std::nullopt, std::nullopt, scope};
     return id;
   }
   std::vector<McpKeyRow> list(const UserId& user) override {
@@ -608,14 +614,22 @@ struct FakeOAuthRepository : OAuthRepository {
     return true;
   }
   // The account's close and OAuth generation are the Postgres store's to fence (PgOAuthRepositoryTest).
-  std::optional<AccessToken> findAccessToken(const std::string& digest) override {
+  std::optional<ActingToken> findAccessToken(const std::string& digest) override {
     auto token = access.find(digest);
     if (token == access.end()) return std::nullopt;
-    const auto client = clients.find(token->second.clientId);
+    return acting(token->second);
+  }
+  std::optional<ActingToken> findRefreshToken(const std::string& digest) override {
+    auto refresh = refreshes.find(digest);
+    if (refresh == refreshes.end()) return std::nullopt;
+    return acting(refresh->second.grant);
+  }
+  std::optional<ActingToken> acting(const StoredToken& token) {
+    const auto client = clients.find(token.clientId);
     const std::string clientName = client == clients.end() ? "" : client->second.name;
-    auto grant = grants.find({token->second.user.str(), token->second.clientId});
-    if (grant == grants.end()) return AccessToken{token->second, clientName, std::nullopt};
-    return AccessToken{token->second, clientName, grant->second.id};
+    const auto grant = grants.find({token.user.str(), token.clientId});
+    if (grant == grants.end()) return std::nullopt;
+    return ActingToken{token, clientName, StandingGrant{grant->second.id, grant->second.scope}};
   }
   // `rejectToken` plays an account whose generation moved on: nothing rotates. Whether the token's grant is revoked is
   // the Postgres store's to hold against a refresh (PgOwedCallsTest).
@@ -624,16 +638,17 @@ struct FakeOAuthRepository : OAuthRepository {
     if (rejectToken) return RefreshRotation{RefreshOutcome::unknown, std::nullopt};
     auto it = refreshes.find(digest);
     if (it == refreshes.end()) return RefreshRotation{RefreshOutcome::unknown, std::nullopt};
+    if (it->second.grant.clientId != clientId) return RefreshRotation{RefreshOutcome::foreignClient, std::nullopt};
     if (it->second.spent)
       return RefreshRotation{RefreshOutcome::reused, it->second.grant, it->second.spentMs};
     if (it->second.expiresAt <= now) return RefreshRotation{RefreshOutcome::unknown, std::nullopt};
     it->second.spent = true;
     it->second.spentMs = now;
     access.erase(it->second.accessDigest);  // the pair dies together, as the row does
-    const StoredToken spent = it->second.grant;
-    if (spent.clientId != clientId) return RefreshRotation{RefreshOutcome::foreignClient, spent, now};
 
+    const StoredToken spent = it->second.grant;
     StoredToken minted = spent;
+    minted.scope = pair.scope;
     minted.expiresAt = pair.accessExpiresAt;
     access[pair.accessDigest] = minted;
     refreshes[pair.refreshDigest] = Refresh{minted, pair.refreshExpiresAt, pair.accessDigest, 0, false};

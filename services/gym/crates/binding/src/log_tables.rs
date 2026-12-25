@@ -1,10 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
 use domain::ids::{MovementId, RoutineId, SetId, WorkoutId};
 use domain::reads::history::PageCursor;
 use domain::time::EpochMillis;
-use domain::values::{HeldLoad, Reps, SetNumber};
 use domain::workout::{LoggedSet, Span, Workout};
 use sync_core::id::AccountId;
 use sync_server::errors::StoreFault;
@@ -69,87 +68,6 @@ impl GymRecord for WorkoutRow {
     }
 }
 
-// An alive set as `gym.sets` holds it: everything the log's reads count, and no note.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SetRow {
-    id: SetId,
-    workout: WorkoutId,
-    movement: MovementId,
-    number: SetNumber,
-    load: HeldLoad,
-    reps: Reps,
-    completed_at: EpochMillis,
-}
-
-impl SetRow {
-    pub fn new(
-        id: SetId,
-        workout: WorkoutId,
-        movement: MovementId,
-        number: SetNumber,
-        load: HeldLoad,
-        reps: Reps,
-        completed_at: EpochMillis,
-    ) -> Self {
-        Self {
-            id,
-            workout,
-            movement,
-            number,
-            load,
-            reps,
-            completed_at,
-        }
-    }
-
-    pub fn id(&self) -> &SetId {
-        &self.id
-    }
-
-    pub fn workout(&self) -> &WorkoutId {
-        &self.workout
-    }
-
-    pub fn movement(&self) -> &MovementId {
-        &self.movement
-    }
-
-    pub fn number(&self) -> SetNumber {
-        self.number
-    }
-
-    pub fn load(&self) -> HeldLoad {
-        self.load
-    }
-
-    pub fn reps(&self) -> Reps {
-        self.reps
-    }
-
-    pub fn completed_at(&self) -> EpochMillis {
-        self.completed_at
-    }
-}
-
-// A set is numbered as it is admitted, so one without a number is no set the engine kept.
-impl GymRecord for SetRow {
-    const TYPE: GymType = GymType::Set;
-
-    fn decode(record: &StoredRecord<'_>) -> Result<Self, CodecError> {
-        let set = LoggedSet::decode(record)?;
-        let number = set.number().ok_or_else(|| record.unset("setNumber"))?;
-        Ok(Self::new(
-            set.id().clone(),
-            set.workout().clone(),
-            set.movement().clone(),
-            number,
-            set.load(),
-            set.reps(),
-            set.completed_at(),
-        ))
-    }
-}
-
 // `gym.sessions`, one row an alive workout. A row found here is read again as the engine holds it before it decides.
 pub trait WorkoutTable<H>: Send + Sync {
     // Every open workout; data from before the rule may hold more than one.
@@ -175,6 +93,14 @@ pub trait WorkoutTable<H>: Send + Sync {
         account: &AccountId,
         cursor: Option<&PageCursor>,
         count: usize,
+    ) -> impl Future<Output = Result<Vec<WorkoutId>, StoreFault>> + Send;
+
+    // The finished ones of these workouts, newest first.
+    fn find_finished(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        workouts: &[WorkoutId],
     ) -> impl Future<Output = Result<Vec<WorkoutId>, StoreFault>> + Send;
 
     fn find_all(
@@ -204,27 +130,28 @@ pub trait WorkoutTable<H>: Send + Sync {
     ) -> impl Future<Output = Result<(), StoreFault>> + Send;
 }
 
-// `gym.sets`, one row an alive set.
+// `gym.sets`, one row an alive set, written in the commit of the admission that wrote the set. A note is not here.
 pub trait SetTable<H>: Send + Sync {
     fn find_by_workouts(
         &self,
         handle: &mut H,
         account: &AccountId,
         workouts: &[WorkoutId],
-    ) -> impl Future<Output = Result<Vec<SetRow>, StoreFault>> + Send;
+    ) -> impl Future<Output = Result<Vec<LoggedSet>, StoreFault>> + Send;
 
-    fn find_by_movements(
+    // The workouts that hold each of these movements. One that was never logged is left out.
+    fn find_workouts_by_movements(
         &self,
         handle: &mut H,
         account: &AccountId,
         movements: &[MovementId],
-    ) -> impl Future<Output = Result<Vec<SetRow>, StoreFault>> + Send;
+    ) -> impl Future<Output = Result<BTreeMap<MovementId, BTreeSet<WorkoutId>>, StoreFault>> + Send;
 
     fn find_all(
         &self,
         handle: &mut H,
         account: &AccountId,
-    ) -> impl Future<Output = Result<Vec<SetRow>, StoreFault>> + Send;
+    ) -> impl Future<Output = Result<Vec<LoggedSet>, StoreFault>> + Send;
 
     // How many sets of each of these movements the log holds. One that was never logged is left out.
     fn count_by_movements(
@@ -238,7 +165,7 @@ pub trait SetTable<H>: Send + Sync {
         &self,
         handle: &mut H,
         account: &AccountId,
-        rows: &[SetRow],
+        sets: &[LoggedSet],
     ) -> impl Future<Output = Result<(), StoreFault>> + Send;
 
     fn remove(

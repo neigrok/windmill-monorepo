@@ -156,7 +156,7 @@ struct RoutineDetail: View {
       }.roomBar(.gym)
       // Start across the sheet's foot (02L.7), the movements passing under it on a hard edge over the bar material, so no
       // row reads through it.
-      .reachBand(onSurface: true) {
+      .reachBand(edge: .hard) {
         VStack(spacing: 0) {
           GymTransient(gym: gym)
           if let routine {

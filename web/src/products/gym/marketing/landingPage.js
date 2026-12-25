@@ -43,13 +43,13 @@ export const gymLandingPage = {
       picture: {
         name: 'connect',
         label: t('gym.landing.own.picture'),
-        stages: [{ name: 'narrow', width: 356, height: 432 }, { name: 'wide', width: 600, height: 336 }],
+        stages: [{ name: 'narrow', width: 356, height: 412 }, { name: 'wide', width: 600, height: 400 }],
         Picture: picture('ConnectCard'),
       },
       features: [
         { title: t('gym.landing.own.readTitle'), text: t('gym.landing.own.readText') },
         { title: t('gym.landing.own.writeTitle'), text: t('gym.landing.own.writeText') },
-        { title: t('gym.landing.own.neverTitle'), text: t('gym.landing.own.neverText') },
+        { title: t('gym.landing.own.deleteTitle'), text: t('gym.landing.own.deleteText') },
       ],
       line: t('gym.landing.own.line'),
       link: { href: '/connect.html', label: t('gym.landing.own.connect'), to: 'connect' },

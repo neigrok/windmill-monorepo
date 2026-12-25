@@ -5,7 +5,7 @@ use domain::note::Note;
 use domain::proposal::RoutineProposal;
 use domain::routine::Routine;
 use domain::time::EpochMillis;
-use domain::workout::{LoggedSet, Span};
+use domain::workout::{NotedSet, Span};
 use sync_core::json::{Json, ObjectBuilder};
 use sync_server::ports::product::{ProductCommand, ServerDelta};
 
@@ -23,7 +23,7 @@ pub enum DoorWrite {
     MovementEdit(MovementEdit),
     Routine(Routine),
     RoutineProposal(RoutineProposal),
-    Set(LoggedSet),
+    Set(NotedSet),
     WorkoutEnded(WorkoutId),
 }
 
@@ -134,7 +134,7 @@ pub enum DoorCommand {
         workout: WorkoutId,
         span: Span,
         routine: Option<RoutineId>,
-        sets: Vec<LoggedSet>,
+        sets: Vec<NotedSet>,
     },
     CloseStale,
 }

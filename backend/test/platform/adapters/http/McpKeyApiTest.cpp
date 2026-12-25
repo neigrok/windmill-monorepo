@@ -24,7 +24,7 @@ struct Harness {
   std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(
       authRepo, email, tokens, *clock, footprint, "https://windmill.works");
   FakeMcpKeyRepository keyRepo;
-  std::shared_ptr<McpKeyService> keys = std::make_shared<McpKeyService>(keyRepo, tokens, *clock);
+  std::shared_ptr<McpKeyService> keys = std::make_shared<McpKeyService>(keyRepo, tokens, *clock, mcpResource());
   McpKeyApi api{auth, keys};
 
   UserId signIn(const std::string& sessionSecret, const std::string& address = "sam@example.com") {

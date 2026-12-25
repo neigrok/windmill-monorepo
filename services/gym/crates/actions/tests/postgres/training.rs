@@ -4,15 +4,18 @@ use actions::import_workout::ImportWorkoutAction;
 use actions::list_workouts::ListWorkoutsAction;
 use actions::log_sets::LogSetsAction;
 use actions::read_last_times::{LastTimeRead, ReadLastTimesAction};
+use actions::read_statistics::ReadStatisticsAction;
 use actions::read_workouts::ReadWorkoutsAction;
 use actions::revoke_workout_share::RevokeWorkoutShareAction;
 use actions::share_workout::ShareWorkoutAction;
 use actions::start_workout::StartWorkoutAction;
 use domain::commands::log_sets::{LogSets, LoggedBatch, SetOutcome};
-use domain::ids::{MovementId, RoutineId, SetId, WorkoutId};
+use domain::commands::share_log::ShareLog;
+use domain::ids::{LogShareId, MovementId, RoutineId, SetId, WorkoutId};
+use domain::share::{ShareMode, ShareScope};
 use domain::time::EpochMillis;
 use domain::values::{HeldLoad, Reps};
-use domain::workout::{LoggedSet, Span, Workout};
+use domain::workout::{LoggedSet, NotedSet, Span, Workout};
 use sqlx::{Connection, PgConnection};
 
 use crate::support::{Gym, with_postgres};
@@ -26,22 +29,27 @@ fn at(minute: u64) -> EpochMillis {
     EpochMillis::new(1_792_000_000_000 + minute * 60_000)
 }
 
-fn squat(id: &str, session: &str, kg: f64, minute: u64) -> LoggedSet {
-    LoggedSet::new(
+fn squat(id: &str, session: &str, kg: f64, minute: u64) -> NotedSet {
+    lift("back-squat", id, session, kg, minute)
+}
+
+fn lift(movement: &str, id: &str, session: &str, kg: f64, minute: u64) -> NotedSet {
+    let set = LoggedSet::new(
         SetId::new(id).unwrap(),
         workout(session),
-        MovementId::new("back-squat").unwrap(),
+        MovementId::new(movement).unwrap(),
         HeldLoad::new(kg).unwrap(),
         Reps::new(5).unwrap(),
         at(minute),
-    )
+    );
+    NotedSet::new(set, "Easy".to_owned())
 }
 
 fn start(id: &str, minute: u64) -> StartWorkoutAction {
     StartWorkoutAction::new(workout(id), at(minute), None, true)
 }
 
-fn log(session: &str, sets: Vec<LoggedSet>) -> LogSetsAction {
+fn log(session: &str, sets: Vec<NotedSet>) -> LogSetsAction {
     LogSetsAction::new(LogSets::new(workout(session), sets))
 }
 
@@ -59,16 +67,17 @@ async fn listed(gym: &Gym<'_>) -> Vec<(String, usize, Option<EpochMillis>, bool)
 // Each set of a batch by its id, what became of it and the number it holds.
 fn outcomes(batch: &LoggedBatch) -> Vec<(&str, &'static str, Option<u32>)> {
     let outcomes = batch.sets().iter().map(|outcome| {
-        let number = outcome.set().and_then(LoggedSet::number).map(|number| number.count());
+        let number =
+            outcome.set().and_then(|noted| noted.set().number()).map(|number| number.count());
         (outcome.id().as_str(), outcome.name(), number)
     });
     outcomes.collect()
 }
 
-async fn stored(gym: &Gym<'_>, id: &str) -> (Workout, Vec<LoggedSet>) {
+async fn stored(gym: &Gym<'_>, id: &str) -> (Workout, Vec<NotedSet>) {
     let read = gym.read(&ReadWorkoutsAction::new(vec![workout(id)], false)).await;
-    let logged = read[0].workout();
-    (logged.workout().clone(), logged.sets().to_vec())
+    let whole = read[0].workout();
+    (whole.workout().clone(), whole.sets().to_vec())
 }
 
 #[tokio::test]
@@ -106,9 +115,9 @@ async fn a_workout_is_logged_once_however_often_it_is_sent() {
                 ("set-0002", "created", Some(2))
             ]
         );
-        let answered: Vec<LoggedSet> =
+        let answered: Vec<NotedSet> =
             logged.sets().iter().filter_map(SetOutcome::set).cloned().collect();
-        assert_eq!(answered[0].reps().count(), 6);
+        assert_eq!(answered[0].set().reps().count(), 6);
         assert_eq!(stored(&gym, "workout-1").await, (started, answered));
 
         // The number of a set that was deleted is not given again to a lower one.
@@ -128,7 +137,7 @@ async fn a_workout_is_logged_once_however_often_it_is_sent() {
                 (
                     "set-0003",
                     "created",
-                    sets[1].number().map(|number| number.count())
+                    sets[1].set().number().map(|number| number.count())
                 ),
             ]
         );
@@ -262,6 +271,54 @@ async fn a_workout_that_is_over_is_imported_whole_and_its_deletion_ends_its_link
 }
 
 #[tokio::test]
+async fn each_movement_is_told_by_the_last_finished_workout_that_holds_it_and_its_sets_of_it_alone()
+{
+    with_postgres("last_times", async |stores, options| {
+        let gym = Gym::new(stores, options, at(600).millis()).await;
+        let past = |id: &str, from: u64, sets: Vec<NotedSet>| {
+            ImportWorkoutAction::new(workout(id), Span::new(at(from), at(from + 10)), None, sets)
+        };
+
+        let both = vec![
+            squat("set-0001", "workout-1", 100.0, 1),
+            lift("deadlift", "set-0002", "workout-1", 140.0, 2),
+        ];
+        gym.write(past("workout-1", 0, both)).await;
+        let squats = vec![squat("set-0003", "workout-2", 105.0, 21)];
+        gym.write(past("workout-2", 20, squats)).await;
+
+        gym.write(start("workout-3", 599)).await;
+        let open = vec![lift("deadlift", "set-0004", "workout-3", 150.0, 600)];
+        gym.write(log("workout-3", open)).await;
+
+        let asked = ["deadlift", "back-squat", "dip"].map(|id| MovementId::new(id).unwrap());
+        let last = gym.read(&ReadLastTimesAction::new(asked.to_vec())).await;
+        let told: Vec<String> = last
+            .iter()
+            .map(|read| match read {
+                LastTimeRead::Unknown(movement) => format!("{} is unknown", movement.as_str()),
+                LastTimeRead::Untrained(movement) => format!("{} is new", movement.as_str()),
+                LastTimeRead::Trained(movement, last) => {
+                    let sets: Vec<&str> =
+                        last.sets().iter().map(|noted| noted.set().id().as_str()).collect();
+                    let workout = last.workout().id().as_str();
+                    format!("{} in {workout}: {}", movement.as_str(), sets.join(" "))
+                }
+            })
+            .collect();
+        assert_eq!(
+            told,
+            [
+                "deadlift in workout-1: set-0002",
+                "back-squat in workout-2: set-0003",
+                "dip is new",
+            ]
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn an_abandoned_workout_is_closed_before_the_log_is_read_and_a_past_one_only_then() {
     with_postgres("abandoned", async |stores, options| {
         let gym = Gym::new(stores, options, at(0).millis()).await;
@@ -315,6 +372,56 @@ async fn a_write_the_engine_fails_inside_is_a_failure_and_no_refusal() {
             gym.failed(log("workout-1", sets)).await,
             "the engine failed inside, at log_sets"
         );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_whole_log_is_read_in_its_turn_and_whoever_finds_it_taken_has_begun_nothing() {
+    with_postgres("log_turns", async |stores, options| {
+        let gym = Gym::new(stores, options, at(0).millis()).await;
+        let squats = [MovementId::new("back-squat").unwrap()];
+        let lasting = [workout("workout-1")];
+        let link = |id: &str, mode: ShareMode| {
+            ShareLog::new(LogShareId::new(id).unwrap(), mode, ShareScope::All)
+        };
+
+        gym.write(start("workout-1", 0)).await;
+        let sets = vec![squat("set-0001", "workout-1", 100.0, 10)];
+        gym.set_clock(at(10));
+        gym.write(log("workout-1", sets)).await;
+        gym.set_clock(at(600));
+
+        let page = ListWorkoutsAction::new(None, 20);
+        let statistics = ReadStatisticsAction::new(None);
+        let reviewed = ReadWorkoutsAction::new(lasting.to_vec(), true);
+        let snapshot = || link("log-link-1", ShareMode::Snapshot);
+        let taken = gym.take_log_turn().await;
+        let unread = [
+            gym.unread(&page).await.to_string(),
+            gym.unread(&statistics).await.to_string(),
+            gym.unread(&reviewed).await.to_string(),
+            gym.share_log(snapshot()).await.unwrap_err().to_string(),
+        ];
+        assert_eq!(unread, ["no turn to read a whole log came within 0 s"; 4]);
+
+        // Each of them closes the abandoned workout first, where it begins at all.
+        let mut tables = PgConnection::connect_with(options).await.unwrap();
+        let open = "select count(*) from gym.sessions where finished_at is null";
+        let open: i64 = sqlx::query_scalar(open).fetch_one(&mut tables).await.unwrap();
+        tables.close().await.unwrap();
+        assert_eq!(open, 1);
+
+        gym.read(&ReadLastTimesAction::new(squats.to_vec())).await;
+        gym.read(&ReadWorkoutsAction::new(lasting.to_vec(), false)).await;
+        gym.share_log(link("log-link-2", ShareMode::Live)).await.unwrap();
+
+        drop(taken);
+        gym.read(&page).await;
+        gym.read(&statistics).await;
+        gym.read(&reviewed).await;
+        gym.share_log(snapshot()).await.unwrap();
+        drop(gym.take_log_turn().await);
     })
     .await;
 }

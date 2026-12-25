@@ -7,6 +7,7 @@ pub mod progress;
 pub mod receipt;
 pub mod record;
 pub mod review;
+pub mod shared_workout;
 pub mod standing;
 pub mod stats;
 pub mod volume;
