@@ -43,12 +43,13 @@ import WindmillPlatform
     let window: UIWindow
     let host: UIViewController
 
-    init(_ app: AppModel) throws {
+    init(_ app: AppModel, still: Bool = false) throws {
       self.app = app
       let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
       window = UIWindow(windowScene: scene)
       window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-      host = UIHostingController(rootView: JournalScreen(model: app.journal, app: app).environment(\.scenePhase, .active))
+      host = UIHostingController(rootView: JournalScreen(model: app.journal, app: app)
+        .environment(\.scenePhase, .active).environment(\._accessibilityReduceMotion, still))
       window.rootViewController = host
       window.makeKeyAndVisible()
       host.view.layoutIfNeeded()
@@ -90,17 +91,31 @@ import WindmillPlatform
       try await Task.sleep(for: .milliseconds(300))
     }
 
-    // Until the canvas has stood still for a third of a second, ten seconds at most.
-    func rest() async throws {
+    // Waits until the canvas has stood still for a third of a second, ten seconds at most: the places it stood at on its way.
+    @discardableResult func rest() async throws -> [CGFloat] {
       let scroll = try scroll()
-      var still = 0, stood = scroll.contentOffset
+      var way = [scroll.contentOffset.y], still = 0
       for _ in 0..<1_000 where still < 33 {
         try await Task.sleep(for: .milliseconds(10))
-        still = scroll.contentOffset == stood ? still + 1 : 0
-        stood = scroll.contentOffset
+        still = scroll.contentOffset.y == way.last ? still + 1 : 0
+        way.append(scroll.contentOffset.y)
       }
       try #require(still == 33, "The canvas came to rest")
       try await settle()
+      return way
+    }
+
+    // Where the first line of `passage` stands in the window, while its page is mounted.
+    func place(of passage: String) throws -> CGRect {
+      let page = try #require(earlier.first { $0.text.contains(passage) }, "The passage's page is mounted")
+      let start = try #require(page.position(from: page.beginningOfDocument, offset: (page.text as NSString).range(of: passage).location))
+      return page.convert(page.caretRect(for: start), to: window)
+    }
+
+    // The middle of the canvas a reader sees, between the bars.
+    func middle() throws -> CGFloat {
+      let covered = try scroll().adjustedContentInset
+      return (covered.top + window.bounds.height - covered.bottom) / 2
     }
 
     // Writing begins, on a film that ends well after the bar and the page have changed for it.
@@ -184,53 +199,84 @@ import WindmillPlatform
     #expect(canvas.earlier.last?.text == bodies.last, "The canvas opens at today, the last pages above it")
     #expect(canvas.pages.count < 30, "\(canvas.pages.count) of 366 pages are mounted at the end")
 
+    let top = -scroll.adjustedContentInset.top
     var seen: Set<String> = [], most = 0
-    while scroll.contentOffset.y > -scroll.adjustedContentInset.top {
-      scroll.contentOffset.y = max(-scroll.adjustedContentInset.top, scroll.contentOffset.y - 600)
+    for _ in 0..<400 where scroll.contentOffset.y > top {
+      scroll.contentOffset.y = max(top, scroll.contentOffset.y - 600)
       canvas.host.view.layoutIfNeeded()
       try await Task.sleep(for: .milliseconds(20))
       seen.formUnion(canvas.earlier.map(\.text)); most = max(most, canvas.earlier.count)
     }
+    #expect(scroll.contentOffset.y == top, "The way up ends at the first page")
     #expect(seen == Set(bodies), "\(bodies.count - seen.count) pages were not met on the way up")
     #expect(most < 30, "\(most) of 365 pages are mounted at once")
   }
 
+  // Tonight's echo of `passage`, which one of the journal's earlier pages holds, as the room's own model would have it.
+  func echo(of passage: String, in app: AppModel) async throws -> (match: JournalEchoMatch, today: String) {
+    let source = try #require(app.journal.earlierPages.first { $0.document.body.contains(passage) }), today = app.journal.editorDay.text
+    let service = JournalEchoServiceFake(), match = JournalEchoMatch(day: source.day.text, text: passage)
+    service.response = JournalEchoResponse(pages: [JournalEchoPage(day: today, matches: [match])])
+    let echoes = JournalEchoes(service: service, preferences: app.preferences)
+    echoes.activate(JournalEchoAccess(account: app.account, today: today, available: true))
+    echoes.updateBodies(app.journal.echoBodies)
+    await echoes.reload()
+    app.journal.echoes = echoes
+    return (match, today)
+  }
+
   // An echo leads to a page that is not mounted: it stands there with its passage in the middle of the screen, and the way back
-  // ends where today's page does. Both are one road, `JournalScreen.bring`, which Write takes too.
-  @Test func anEchoLeadsToAPageFarAwayAndBack() async throws {
+  // ends at the foot of today's page. Under Reduce Motion the canvas is there at once, at the same places.
+  @Test(arguments: [false, true]) func anEchoLeadsToAPageFarAwayAndBack(still: Bool) async throws {
     let passage = "The long walk home helped me notice the evening."
     let first = String(repeating: "We carried the boxes upstairs. ", count: 60) + passage + String(repeating: " Then it rained.", count: 60)
     let (app, _) = try journal([first] + (2...365).map { String(repeating: "Earlier page \($0). ", count: 1 + $0 % 40) })
     app.account = "account-a"
     app.journal.type("The evening came slowly on the way home.")
-    let canvas = try Canvas(app)
+    let canvas = try Canvas(app, still: still)
     defer { canvas.close(); app.journal.echoes.suspend() }
     for _ in 0..<4 { try await canvas.settle() }
-    let days = try #require(app.journal.room?.days.map(\.day.text)), today = app.journal.editorDay.text
-    let service = JournalEchoServiceFake(), match = JournalEchoMatch(day: days[0], text: passage)
-    service.response = JournalEchoResponse(pages: [JournalEchoPage(day: today, matches: [match])])
-    let echoes = JournalEchoes(service: service, preferences: app.preferences)
-    echoes.activate(JournalEchoAccess(account: "account-a", today: today, available: true))
-    echoes.updateBodies(app.journal.echoBodies)
-    await echoes.reload()
-    app.journal.echoes = echoes
+    let (match, today) = try await echo(of: passage, in: app)
     try await canvas.settle()
     let scroll = try canvas.scroll()
     #expect(!canvas.earlier.contains { $0.text == first }, "The passage's page is far from the screen")
 
-    #expect(echoes.walk(from: today, to: match))
+    #expect(app.journal.echoes.walk(from: today, to: match))
     try await canvas.rest()
-    let page = try #require(canvas.earlier.first { $0.text == first }, "The page stands on the screen")
-    let start = try #require(page.position(from: page.beginningOfDocument, offset: (first as NSString).range(of: passage).location))
-    let line = page.convert(page.caretRect(for: start), to: canvas.window)
-    let middle = (scroll.adjustedContentInset.top + canvas.window.bounds.height - scroll.adjustedContentInset.bottom) / 2
+    let line = try canvas.place(of: passage), middle = try canvas.middle()
     #expect(abs(line.midY - middle) < line.height, "The passage stands at \(line.midY), the middle of the screen at \(middle)")
 
-    echoes.stand(on: today)
+    app.journal.echoes.stand(on: today)
     try await canvas.rest()
     let foot = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
     #expect(canvas.pages.last?.text == "The evening came slowly on the way home.")
     #expect(abs(scroll.contentOffset.y - foot) < 1, "The canvas stands at \(scroll.contentOffset.y), its foot at \(foot)")
+  }
+
+  // The passage stands just above the screen, on a page whose middle is far below it: the canvas goes up to the passage and never
+  // down on its way.
+  @Test func anEchoToAPageOnTheScreenGoesStraightToItsPassage() async throws {
+    let passage = "The long walk home helped me notice the evening."
+    let long = "We carried the boxes upstairs. " + passage + String(repeating: " Then it rained for an hour.", count: 120)
+    let (app, _) = try journal((1...20).map { "Earlier page \($0)." } + [long])
+    app.account = "account-a"
+    app.journal.type("The evening came slowly on the way home.")
+    let canvas = try Canvas(app)
+    defer { canvas.close(); app.journal.echoes.suspend() }
+    for _ in 0..<4 { try await canvas.settle() }
+    let (match, today) = try await echo(of: passage, in: app)
+    let scroll = try canvas.scroll()
+    scroll.contentOffset.y += try canvas.place(of: passage).maxY - scroll.adjustedContentInset.top + 20
+    try await canvas.settle()
+    #expect(try canvas.place(of: passage).maxY < scroll.adjustedContentInset.top)
+
+    #expect(app.journal.echoes.walk(from: today, to: match))
+    let way = try await canvas.rest()
+
+    let line = try canvas.place(of: passage), middle = try canvas.middle()
+    #expect(abs(line.midY - middle) < line.height, "The passage stands at \(line.midY), the middle of the screen at \(middle)")
+    let turned = zip(way, way.dropFirst()).filter { $1 > $0 + 0.5 }
+    #expect(turned.isEmpty, "The canvas went down \(turned.count) times, \(turned.map { $1 - $0 }.reduce(0, +)) points in all")
   }
 
   // What another device wrote on an older day comes in above the page being read, which stays where the reader has it.

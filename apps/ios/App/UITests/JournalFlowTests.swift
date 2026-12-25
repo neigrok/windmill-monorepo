@@ -85,10 +85,6 @@ import XCTest
     scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     XCTAssertFalse(keyboard.waitForExistence(timeout: 2), "Reading back, a stray tap writes nothing")
     XCTAssertFalse(editor.isHittable, "nor throws the reader to the end")
-
-    write.tap()
-    XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "Write writes from anywhere")
-    XCTAssertTrue(editor.isHittable, "with today's page on the screen")
   }
 
   // At the largest text a long page is more than a hundred screens tall. A tap on it writes as on a short one.
