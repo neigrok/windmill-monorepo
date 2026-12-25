@@ -600,7 +600,8 @@ allowance amounts and IP signals never enter product events or failure propertie
 The simulator model follows the same auth-boundary failure reporting, without secrets in diagnostics.
 A legacy Apple door returning `created: true` is a decode failure; its session never reaches the engine.
 `auth_pending` is You's *Finish signing in* section, an authenticated sign-in awaiting engine recovery, drawn above
-the rest of You; `retry` resumes the retained identity without repeating code verification or ticket creation, and
+the rest of You once a try to finish it has ended short or was closed, or the app was closed over it, never while its first
+try is under way; `retry` resumes the retained identity without repeating code verification or ticket creation, and
 `cancel` gives the sign-in up: the engine forgets it, the verified session is revoked and `auth_signed_in` carries
 outcome `cancelled`. In-process authenticated sign-in retries
 also run after a five-second delay while the app is open; restored engine sign-ins use the account
