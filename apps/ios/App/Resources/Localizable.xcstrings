@@ -21297,6 +21297,52 @@
         }
       }
     },
+    "Allowing Gym includes deleting, and a discarded workout is gone for good." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "জিমের অনুমতি দিলে মোছার অনুমতিও দেওয়া হয়, আর বাদ দেওয়া ওয়ার্কআউট আর ফেরত আসে না।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn du „Training“ erlaubst, gehört das Löschen dazu, und ein verworfenes Training ist endgültig weg."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al permitir el Gimnasio también permites eliminar, y un entrenamiento descartado no vuelve."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoriser l’espace Entraînement inclut la suppression, et une séance abandonnée disparaît définitivement."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mengizinkan Gym berarti juga mengizinkan penghapusan, dan latihan yang dibuang tidak bisa kembali lagi."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ao permitir o Treino, você também permite excluir, e um treino descartado não tem volta."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешая «Тренировки», ты разрешаешь и удаление, а удалённую тренировку уже не вернуть."
+          }
+        }
+      }
+    },
     "Already added" : {
       "localizations" : {
         "bn" : {
@@ -33925,52 +33971,6 @@
         }
       }
     },
-    "Delete is approved on its own, and a discard is permanent." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "মোছার অনুমতি আলাদাভাবে দেওয়া হয়, আর বাদ দেওয়া স্থায়ী।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Löschen wird separat erlaubt, und Verwerfen ist endgültig."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eliminar se aprueba por separado, y un descarte es permanente."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le droit de supprimer est accordé à part, et une séance abandonnée est supprimée définitivement."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Izin hapus disetujui tersendiri, dan membuang bersifat permanen."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Excluir é aprovado separadamente, e um descarte é permanente."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Удаление подтверждается отдельно, и удалённое не вернуть."
-          }
-        }
-      }
-    },
     "Delete note" : {
       "localizations" : {
         "bn" : {
@@ -36952,7 +36952,7 @@
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "সেটিংস → যুক্ত টুল থেকে সংযোগ বন্ধ করুন; কী বন্ধ করুন API কী থেকে।"
+            "value" : "সেটিংস → কানেক্ট করা টুল থেকে সংযোগ বন্ধ করুন; কী বন্ধ করুন API কী থেকে।"
           }
         },
         "de" : {
@@ -36970,13 +36970,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mets fin à une connexion dans Paramètres → Outils connectés ; à une clé dans Clés API."
+            "value" : "Mets fin à une connexion dans Réglages → Outils connectés ; à une clé dans Clés API."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Akhiri koneksi di Pengaturan → Alat yang terhubung; kunci di Kunci API."
+            "value" : "Akhiri koneksi di Pengaturan → Aplikasi yang tersambung; kunci di Kunci API."
           }
         },
         "pt-BR" : {
@@ -36988,7 +36988,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Отключить подключение можно в «Настройки → Подключённые инструменты», ключ — в «API-ключи»."
+            "value" : "Отключить подключение можно в «Настройки → Подключённые ИИ», ключ — в «API-ключи»."
           }
         }
       }
@@ -59304,6 +59304,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Порядок карты"
+          }
+        }
+      }
+    },
+    "Roadmap and Gym" : {
+      "comment" : "What an API key opens, in its row's meta line: API key · Roadmap and Gym · since Sep 23",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "রোডম্যাপ ও জিম"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Roadmap und Training"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoja de ruta y Gimnasio"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parcours et Entraînement"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Roadmap dan Gym"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Roteiro e Treino"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Карта и Тренировки"
           }
         }
       }
@@ -84002,52 +84049,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "раньше: «%@»"
-          }
-        }
-      }
-    },
-    "whole account" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "পুরো অ্যাকাউন্ট"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ganzes Konto"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "toda la cuenta"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "tout le compte"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "seluruh akun"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "conta inteira"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "весь аккаунт"
           }
         }
       }
