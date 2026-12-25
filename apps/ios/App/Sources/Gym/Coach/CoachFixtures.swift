@@ -288,7 +288,7 @@ nonisolated final class CoachFixtureProtocol: URLProtocol, @unchecked Sendable {
       if path == "/v1/ai/installations" { response["credential"] = String(repeating: "a", count: 43) }
       respond(200, response); return
     }
-    if path == "/v1/oauth/grants" { respond(200, ["grants": [["clientId": "fixture", "name": "Claude Desktop", "grantedMs": 1_790_424_000_000, "scope": "gym:read gym:write"]]]); return }
+    if path == "/v1/oauth/grants" { respond(200, ["grants": [["clientId": "fixture", "name": "Claude Desktop", "grantedMs": 1_790_424_000_000, "scope": "gym:read gym:write", "products": ["gym"]]]]); return }
     if path == "/v1/mcp-keys" { respond(200, ["keys": [["id": "fixture-key", "name": "A static key", "createdMs": 1_790_424_000_000]]]); return }
     respond(404, ["error": "not found", "code": "not-found"])
   }

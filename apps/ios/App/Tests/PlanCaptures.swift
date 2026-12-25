@@ -260,7 +260,7 @@ import WindmillPlatform
   @Test func youWithWindmillOneOnFreeAndUnpaid() async throws {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [CoachTestProtocol.self]
-    let connected = #"{"grants":[{"clientId":"claude","name":"Claude","grantedMs":1790448120000}],"keys":[]}"#
+    let connected = #"{"grants":[{"clientId":"claude","name":"Claude","grantedMs":1790448120000,"scope":"gym:read","products":["gym"]}],"keys":[]}"#
     let answers = [("S.1-you-windmill-one-on", response(record(.active))), ("S.2-you-free", response(one: false, canBuy: true)),
                    ("S.13-you-payment-failed", response(record(.grace)))]
 
