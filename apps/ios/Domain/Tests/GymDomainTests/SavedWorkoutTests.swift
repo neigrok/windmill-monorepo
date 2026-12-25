@@ -68,6 +68,21 @@ struct SavedWorkoutTests {
     #expect(question.ready == 1 && question.pending == 1)
   }
 
+  // A sign-in and a sign-out count the row that holds the saved workouts while it stands, so it goes with the last of them.
+  @Test func theLastSavedWorkoutDiscardedLeavesNoRowForAQuestionToCount() throws {
+    let sessions = try [60, 30].map { try trainSignedOut(minutesAgo: $0) }
+    var counted: [[Int]] = []
+    var rows: [Bool] = []
+    for session in sessions {
+      _ = try runner.run(DiscardSignedOutWorkout(session))
+      counted.append(try store.signInWork(holdsRecords: ["gym": true]).value.map(\.pending))
+      rows.append(try runner.read(Gym.scope) { try $0.device(SignedOutWorkout.key) != nil })
+    }
+
+    #expect(counted == [[1], [0]])
+    #expect(rows == [true, false])
+  }
+
   // The rule over the rows two seats of one phone hold: a workout of each, one both hold, and a row that is not the copies'.
   @Test func aSignInJoinsTheSavedWorkoutsOneByOneTheAccountsStandingWhereBothHoldOne() {
     let account: JSON.Object = ["rack:adoption": ["earlier1": ["sets": 1], "shared01": ["sets": 2]], "rack:activity": "the account's"]
@@ -80,9 +95,5 @@ struct SavedWorkoutTests {
     #expect(SignedOutWorkout.adoptDeviceRows("gym", signedOut, [:]) == signedOut)
     #expect(SignedOutWorkout.adoptDeviceRows("gym", [:], account) == account)
     #expect(SignedOutWorkout.adoptDeviceRows("roadmap", signedOut, account) == nil)
-
-    #expect(SignedOutWorkout.pendingWork("gym", account) == ["rack:adoption"])
-    #expect(SignedOutWorkout.pendingWork("gym", ["rack:adoption": [:], "rack:other": "a value"]) == [])
-    #expect(SignedOutWorkout.pendingWork("roadmap", account) == [])
   }
 }

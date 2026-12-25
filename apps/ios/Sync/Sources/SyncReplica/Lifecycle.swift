@@ -382,7 +382,7 @@ public struct ReplicaLifecycle: Sendable {
           nextOrder += 1
           target.apply(.putEntry(moved))
         }
-        for (product, incoming) in anon.deviceRows.sorted(by: { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }) {
+        for (product, incoming) in anon.deviceRows.all.sorted(by: { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }) {
           try adopt(incoming, of: product, into: &target)
         }
         for stored in anon.storedNotices ?? [] {
@@ -429,9 +429,11 @@ public struct ReplicaLifecycle: Sendable {
   // §7.10 Add: a product's signed-out device rows join the account's, by the product's own rule where it has one. By the
   // engine's, a key both hold keeps the account's value, unless the signed-out one holds work of its own.
   func adopt(_ incoming: JSON.Object, of product: String, into target: inout LoadedReplica) throws(DeviceWorkConflict) {
-    let kept = target.deviceRows[product] ?? [:]
+    let kept = target.deviceRows.rows(of: product)
     guard let merged = hooks.adoptRows(product, incoming, kept) else {
-      let collides = hooks.pendingWork(product, incoming).contains { key in kept[key].map { $0 != incoming[key] } ?? false }
+      let collides = incoming.members.contains { key, value in
+        hooks.pendingWork.covers(DeviceRowKey(product, key)) && kept[key].map { $0 != value } ?? false
+      }
       guard !collides else { throw DeviceWorkConflict(product: product) }
 
       for (key, value) in incoming.members where kept[key] == nil { target.apply(.putDeviceRow(product: product, key: key, value)) }
@@ -594,16 +596,21 @@ public struct ReplicaLifecycle: Sendable {
     }
   }
 
+  // The device rows the questions of a sign-in and a sign-out count, and those a sign-out reads with its finish.
+  public var pendingRows: DeviceRowSelection { hooks.pendingWork }
+  public var signOutRows: DeviceRowSelection { hooks.pendingWork.union(hooks.endsWithSignOut) }
+
+  // The device rows that hold work of a product's own, each named by its key and its value's digest.
   public func pendingWork(in replica: LoadedReplica) -> [String] {
-    replica.deviceRows.keys.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }.flatMap { pendingWork(of: $0, in: replica) }
+    named(replica.deviceRows.rows(hooks.pendingWork))
   }
 
-  // A product's device rows that hold work of its own, each named by its key and its value's digest.
   func pendingWork(of product: String, in replica: LoadedReplica) -> [String] {
-    let rows = replica.deviceRows[product] ?? [:]
-    return Set(hooks.pendingWork(product, rows)).sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }.compactMap { key in
-      rows[key].map { "device:\(product):\(key):\(SHA256Hex.of($0.jcs))" }
-    }
+    named(replica.deviceRows.rows(hooks.pendingWork).filter { $0.key.product == product })
+  }
+
+  func named(_ rows: [(key: DeviceRowKey, value: JSON)]) -> [String] {
+    rows.map { "device:\($0.key.product):\($0.key.key):\(SHA256Hex.of($0.value.jcs))" }
   }
 
   // The finish: acked entries resolve, since the server holds them; then Keep purges the caches and the device rows a product
@@ -619,8 +626,8 @@ public struct ReplicaLifecycle: Sendable {
         _ = try Machines.replica.transition(from: replica.meta.node, .signOutKeep, to: .dormant)
         replica.update { $0.state = .dormant }
         replica.apply(.purgeCaches)
-        for (product, rows) in replica.deviceRows {
-          for key in hooks.endsWithSignOut(product, rows) { replica.apply(.deleteDeviceRow(product: product, key: key)) }
+        for row in replica.deviceRows.rows(hooks.endsWithSignOut) {
+          replica.apply(.deleteDeviceRow(product: row.key.product, key: row.key.key))
         }
       }
     } else {

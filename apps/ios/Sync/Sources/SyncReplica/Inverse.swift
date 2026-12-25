@@ -153,6 +153,19 @@ public struct Inverses: Sendable {
     return reads
   }
 
+  // The device rows a request moves: those its act or its cancellation journaled, and those `replacement` writes, in each
+  // product its sources wrote in.
+  public func deviceRows(of sourceActId: String, replacing replacement: [ActUndo.Segment]?, in replica: LoadedReplica) -> DeviceRowSelection {
+    let act = replica.journal.act(sourceActId)
+    let cancellation = replica.journal.cancellations.first { $0.inverseActId.isSameID(as: sourceActId) }
+    let journaled = (act?.local ?? []) + (cancellation?.local ?? [])
+    let sources = (act?.sourceEntries.map(\.originScope) ?? []) + (cancellation?.sourceEntries.map(\.originScope) ?? [])
+    let replaced = Set(sources.compactMap(registry.product(of:))).flatMap { product in
+      (replacement ?? []).flatMap { $0.local?.keys ?? [] }.map { DeviceRowKey(product, $0) }
+    }
+    return DeviceRowSelection(keys: Set(journaled.map(\.address) + replaced))
+  }
+
   // MARK: Held cancellation
 
   // An act every entry of which is still held never reached the server: Undo cancels it in place, its dependents folded

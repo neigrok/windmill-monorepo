@@ -180,6 +180,11 @@ public struct Hold: Sendable {
     }
   }
 
+  // The device rows an undo of the gesture puts back, once `replica` read its journal.
+  public func deviceRows(undoing gestureId: String, in replica: LoadedReplica) -> DeviceRowSelection {
+    DeviceRowSelection(keys: Set(replica.journal.act(gestureId)?.local.map(\.address) ?? []))
+  }
+
   // True iff every entry of the gesture was held, and so removed, its dependents folded silently. The device rows an act's
   // Undo names go back with it (§7.3 Device rows); a cancel through requestInverse has put them back already, which leaves
   // none here.

@@ -236,7 +236,8 @@ final class TransactionReader: CommitContext {
     try reading {
       guard isOpen else { throw TransactionReader.ended }
       guard let product = registry.product(of: scope) else { return nil }
-      return try tx.deviceRow(meta.replica, product: product, key: key)
+      let row = DeviceRowKey(product, key)
+      return try tx.deviceRows(meta.replica, DeviceRowSelection(keys: [row])).row(row)
     }
   }
 
@@ -251,7 +252,7 @@ final class TransactionReader: CommitContext {
   func firstPullComplete() throws -> Bool {
     try reading {
       guard isOpen else { throw TransactionReader.ended }
-      return try core.firstPullComplete(tx, of: scope, in: meta.replica)
+      return try core.firstPulls(tx, of: [scope], in: meta.replica)[scope] == true
     }
   }
 
@@ -300,9 +301,10 @@ final class TransactionReader: CommitContext {
 
   func devices(prefix: String) throws -> JSON.Object {
     try reading {
-      let replica = try load(RowSelection())
+      guard isOpen else { throw TransactionReader.ended }
       guard let product = registry.product(of: scope) else { return [:] }
-      return JSON.Object(uniqueKeysWithValues: (replica.deviceRows[product]?.members ?? []).filter { $0.key.hasPrefix(prefix) })
+      let rows = DeviceRowSelection(prefixes: [DeviceRowKey(product, prefix)])
+      return JSON.Object(uniqueKeysWithValues: try tx.deviceRows(meta.replica, rows).rows(rows).map { ($0.key.key, $0.value) })
     }
   }
 
@@ -407,7 +409,7 @@ final class TransactionReader: CommitContext {
     return held
   }
 
-  // The rows `selection` names, with the entries that touch them, and nothing of the journal.
+  // The rows `selection` names, with the entries that touch them, and nothing of the device rows or the journal.
   func load(_ selection: RowSelection) throws -> LoadedReplica {
     guard isOpen else { throw TransactionReader.ended }
     guard let replica = try tx.replica(meta.replica, reads: [scope: selection], entries: EntrySelection(), journal: .unread) else {
