@@ -4,8 +4,6 @@ import DomainKit
 import JournalDomain
 import WindmillPlatform
 
-nonisolated struct JournalWritingLayout: Equatable { let body: String; let contentHeight: CGFloat }
-
 // The journal room (Journal · iOS, Lighter): earlier pages above, today at the foot, Write in the bottom bar, echoes in their
 // sheet. The room menu leaves while the person writes or a take runs, so only the words and their way out stand.
 struct JournalScreen: View {
@@ -16,7 +14,6 @@ struct JournalScreen: View {
   @State var focused = false
   @State var writeRequest = 0
   @State var appendRequest = 0
-  @State var editedBodyAtEnd: String?
   // Whether the first run's note stood on this page until the writing that goes on.
   @State var noteStood = false
   // Whether today's page is on the screen, where the empty canvas writes.
@@ -37,15 +34,13 @@ struct JournalScreen: View {
   @Environment(\.dynamicTypeSize) var typeSize
   @Environment(\.scenePhase) var scenePhase
   @Environment(\.accessibilityReduceMotion) var systemReduceMotion
-  @Environment(\.accessibilityDifferentiateWithoutColor) var systemDifferentiates
   @Environment(\.openURL) var openURL
-  @ScaledMetric(relativeTo: .body) var bodySize = JournalType.bodySize
   var reduceMotion: Bool { systemReduceMotion || model.runtime?.settings.board?.hasSuffix("-RM") == true }
-  var differentiatesWithoutColor: Bool { systemDifferentiates || model.runtime?.settings.board?.contains("-DWC") == true }
   // What a compact account sheet covers at the foot of the canvas; today stands above it.
   static let compactSheetClearance: CGFloat = 406
   // While the first run's note stands, today stands this far above the bar, clear of Write (J.7).
   static let inkClearance: CGFloat = 120
+  static let pageSpacing: CGFloat = 40
 
   var body: some View {
     NavigationStack {
@@ -85,15 +80,12 @@ struct JournalScreen: View {
         !model.authPaused && !model.editorReadOnly && !model.readFailed)
     let echoesVisible = echoAccess.available && model.echoes.access == echoAccess
     return ScrollViewReader { scroll in
-      let renderedBody = model.document.body
       ScrollView {
-        VStack(alignment: .leading, spacing: 40) {
-          ForEach(model.room?.days.filter { $0.day < currentDay } ?? [], id: \.day) { day in
-            EarlierPage(model: model, page: day, today: currentDay, echoesVisible: echoesVisible, destination: echoLed(to: day.day),
-                        still: reduceMotion, selection: selection, laidOut: $echoLaidOut, echoDetent: $echoDetent, echoFocus: $echoFocus)
-              .id("journal-day-\(day.day.text)")
-          }
-          today(echoesVisible: echoesVisible)
+        VStack(alignment: .leading, spacing: Self.pageSpacing) {
+          EarlierPages(model: model, echoesVisible: echoesVisible, destination: echoNavigationAccount == app.account ? echoHighlight : nil,
+                       still: reduceMotion, selection: selection, laidOut: $echoLaidOut, echoDetent: $echoDetent, echoFocus: $echoFocus)
+          TodayPage(model: model, echoesVisible: echoesVisible, noteStands: noteStands, still: reduceMotion, selection: selection,
+                    appendRequest: appendRequest, scroll: scroll, focused: $focused, inkCaret: $inkCaret, echoDetent: $echoDetent, echoFocus: $echoFocus)
             .padding(.horizontal, 24).padding(.bottom, noteRoom ? Self.inkClearance : 24)
             .contentShape(Rectangle())
             .gesture(TapGesture().onEnded { if model.writable { appendRequest += 1 } }, including: focused ? .all : .subviews)
@@ -101,20 +93,13 @@ struct JournalScreen: View {
             .onGeometryChange(for: Bool.self) { page in
               page.bounds(of: .scrollView)?.intersects(CGRect(origin: .zero, size: page.size)) == true
             } action: { todayOnScreen = $0 }
-            .id("journal-today")
+            .id(Self.today)
         }.padding(.top, 50)
       }.accessibilityIdentifier("journal-canvas")
         .defaultScrollAnchor(model.compactAccountSheet ? .top : .bottom)
         .defaultScrollAnchor(.bottom, for: .alignment)
         .contentMargins(.bottom, model.compactAccountSheet ? Self.compactSheetClearance : echoesVisible && model.echoes.sheetDay != nil ? echoSheetHeight : 0, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
-        .onScrollGeometryChange(for: JournalWritingLayout.self) {
-          JournalWritingLayout(body: renderedBody, contentHeight: $0.contentSize.height)
-        } action: { _, layout in
-          guard focused, editedBodyAtEnd == layout.body else { return }
-          scroll.scrollTo("journal-today", anchor: .bottom)
-          editedBodyAtEnd = nil
-        }
         .background { JournalPalette.canvas.ignoresSafeArea() }
         .overlay { GeometryReader { geo in inkNotes(origin: geo.frame(in: .global).origin) } }
         .gesture(TapGesture().onEnded { writeOnTheCanvas() }, including: focused ? .subviews : .all)
@@ -124,13 +109,12 @@ struct JournalScreen: View {
           guard let destination = echoDestination, validEchoDestination(destination) else { echoHighlight = nil; return }
           focused = false
           echoHighlight = destination
-          if destination.text == nil { echoLaidOut = destination }
+          if destination.text == nil { echoLaidOut = destination } else { bring(Self.place(of: destination.day), to: .center, by: scroll, .easeInOut(duration: 0.35)) }
         }.task(id: echoLaidOut) {
           guard let destination = echoLaidOut, destination == echoDestination, validEchoDestination(destination) else { return }
-          let anchor = destination.day == currentDay.text ? "journal-today" : destination.text == nil ? "journal-day-\(destination.day)" : "journal-echo-passage"
-          withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) {
-            scroll.scrollTo(anchor, anchor: destination.day == currentDay.text ? .bottom : .center)
-          } completion: {
+          let isToday = destination.day == currentDay.text
+          let place = isToday ? Self.today : destination.text == nil ? Self.place(of: destination.day) : EarlierPage.passagePlace
+          bring(place, to: isToday ? .bottom : .center, by: scroll, .easeInOut(duration: 0.35)) {
             if echoDestination == destination && validEchoDestination(destination) { echoFocus = destination.day }
           }
           do { try await Task.sleep(for: .milliseconds(2600)) } catch { return }
@@ -163,9 +147,7 @@ struct JournalScreen: View {
         // The page whose count opened the sheet rises to stand above it, unless a passage holds the canvas.
         .onChange(of: echoSheetHeight) { _, height in
           guard height > 0, let day = model.echoes.sheetDay, model.echoes.hops.isEmpty else { return }
-          withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) {
-            scroll.scrollTo(day == model.editorDay.text ? "journal-today" : "journal-day-\(day)", anchor: .bottom)
-          }
+          bring(day == model.editorDay.text ? Self.today : Self.place(of: day), to: .bottom, by: scroll, .easeOut(duration: 0.3))
         }
     }
       .onAppear { model.screenViewed("journal"); focused = model.editing; model.recordInvitations() }
@@ -181,7 +163,6 @@ struct JournalScreen: View {
       .onChange(of: model.sheet) { _, sheet in writeRequest += 1; if sheet != nil { model.echoes.close(recorded: false) } }
       .onChange(of: model.editorReadOnly) { _, _ in writeRequest += 1 }
       .onDisappear { writeRequest += 1; model.echoes.suspend() }
-      .onChange(of: model.echoBodies, initial: true) { _, bodies in model.echoes.updateBodies(bodies) }
       .onChange(of: model.echoes.destination) { _, destination in
         guard let destination else { return }
         echoNavigationAccount = app.account
@@ -189,7 +170,6 @@ struct JournalScreen: View {
       }
       .task(id: echoAccess) {
         model.echoes.activate(echoAccess)
-        model.echoes.updateBodies(model.echoBodies)
         await model.echoes.poll()
       }
       .onChange(of: model.echoes.sheetDay) { _, day in if let day { echoSheetDay = day } }
@@ -246,21 +226,18 @@ struct JournalScreen: View {
     model.dismissTalkBand()
     writeRequest += 1
     let request = writeRequest
-    if reduceMotion {
-      scroll.scrollTo("journal-today", anchor: .bottom)
-      focused = true
-      return
-    }
-    withAnimation(.easeOut(duration: 0.48)) {
-      scroll.scrollTo("journal-today", anchor: .bottom)
-    } completion: {
+    bring(Self.today, to: .bottom, by: scroll, .easeOut(duration: 0.48)) {
       if writeRequest == request && model.writable { focused = true }
     }
   }
 
-  // Where an echo led, if it led to `day` and for the account that is signed in.
-  func echoLed(to day: LocalDay) -> JournalEchoDestination? {
-    echoHighlight?.day == day.text && echoNavigationAccount == app.account ? echoHighlight : nil
+  static let today = "journal-today"
+  static func place(of day: String) -> String { "journal-day-\(day)" }
+
+  // The one road to a place on the canvas. A page far from the screen is not mounted, but it has its place among the others, so
+  // the way to it mounts it; what stands inside it, as a passage does, has a place only from then on.
+  func bring(_ place: String, to edge: UnitPoint, by scroll: ScrollViewProxy, _ motion: Animation, then arrived: @escaping () -> Void = {}) {
+    withAnimation(reduceMotion ? nil : motion) { scroll.scrollTo(place, anchor: edge) } completion: { arrived() }
   }
 
   func validEchoDestination(_ destination: JournalEchoDestination) -> Bool {
@@ -278,54 +255,6 @@ struct JournalScreen: View {
 
   @ViewBuilder func inkNotes(origin: CGPoint) -> some View {
     if noteStands, let inkCaret { InkNotes(caret: inkCaret.offsetBy(dx: -origin.x, dy: -origin.y)) }
-  }
-
-  // Today's page as the room draws it (`JournalModel.drawnToday`), its unsettled words dim while a take runs (03T.12, 03T.13).
-  // While the scene is not active nothing fades and a fade under way ends, so the words it hides are gone before the system's
-  // snapshot.
-  func today(echoesVisible: Bool) -> some View {
-    let page = model.drawnToday
-    return VStack(alignment: .leading, spacing: 0) {
-      JournalDateRow(model: model, day: model.editorDay, echoesVisible: echoesVisible, echoDetent: $echoDetent) {
-        JournalDateStamp(day: model.editorDay).accessibilityIdentifier("journal-date").frame(maxWidth: .infinity, alignment: .leading)
-      }.padding(.bottom, 12)
-      ZStack(alignment: .topLeading) {
-        JournalBodyText(text: page.text, focused: $focused, fontSize: bodySize,
-                        editable: model.editorEditable, appendRequest: appendRequest,
-                        inkVisible: noteStands,
-                        didType: { model.type($0, over: $1) }, didEditAtEnd: { editedBodyAtEnd = $0 }, didCompose: { model.composing = $0 },
-                        minimumLines: model.talkHolds ? 0 : 3, writingBar: true, unsettled: page.unsettled, savedText: page.saved,
-                        underlinesUnsettled: differentiatesWithoutColor, settlesWithFade: !reduceMotion && model.sceneActive, litPassage: page.lit,
-                        talkHolds: model.talkHolds, selection: selection)
-          .accessibilityFocused($echoFocus, equals: model.editorDay.text)
-          .allowsHitTesting(focused || model.editorReadOnly || model.talkHolds)
-        if page.text.isEmpty && !focused && !model.talkHolds {
-          HStack(alignment: .top, spacing: 3) {
-            Rectangle().fill(JournalPalette.lamp).frame(width: 1.5, height: bodySize * 1.4)
-            if model.showPlaceholder {
-              Text(JournalBodyText.placeholder).font(JournalType.body).lineSpacing(JournalType.lineSpacing).foregroundStyle(JournalPalette.inkFaint)
-            }
-          }.accessibilityHidden(true).allowsHitTesting(false)
-        }
-      }.onGeometryChange(for: CGRect?.self) { [noteStands] in noteStands ? $0.frame(in: .global) : nil } action: { inkCaret = $0 }
-      if !focused && model.keepDue {
-        HStack {
-          Image(systemName: "iphone").font(.system(size: 14)); Text("Only on this phone").font(ShellType.meta); Spacer()
-          Button("Keep it") { model.keep() }.font(ShellType.secondaryAction).buttonStyle(RoomSecondaryStyle()).tint(JournalPalette.lamp)
-        }.foregroundStyle(JournalPalette.inkDim).padding(.top, 18)
-      }
-      // A refusal speaks under the words it concerns, in ink; a failed save offers Try again (Journal · iOS 01.5P).
-      if let error = model.error {
-        VStack(alignment: .leading, spacing: 0) {
-          Label { Text(error).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.icloud") }
-            .font(.footnote).foregroundStyle(JournalPalette.ink)
-          if model.dirty {
-            Button("Try again") { model.choose("retry", screen: "journal"); model.save() }.buttonStyle(.borderless).foregroundStyle(JournalPalette.lamp).font(ShellType.secondaryAction)
-              .frame(minHeight: RoomSpace.minimumTarget).accessibilityIdentifier("journal-try-again")
-          }
-        }.padding(.top, 12)
-      }
-    }.frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(JournalPalette.ink)
   }
 }
 
