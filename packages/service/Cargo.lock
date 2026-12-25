@@ -1954,12 +1954,27 @@ dependencies = [
 name = "service_mcp"
 version = "0.0.0"
 dependencies = [
- "getrandom 0.3.4",
  "serde",
  "serde_json",
  "sync_core",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "service_process"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "reqwest",
+ "sentry",
+ "serde_json",
+ "sync_core",
+ "sync_server",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "url",
 ]
 
 [[package]]
@@ -1974,6 +1989,7 @@ dependencies = [
  "serde",
  "serde_json",
  "service_mcp",
+ "service_process",
  "sha2",
  "sqlx",
  "subtle",
@@ -1988,7 +2004,6 @@ dependencies = [
  "tokio-util",
  "tower",
  "tracing",
- "tracing-subscriber",
  "url",
 ]
 

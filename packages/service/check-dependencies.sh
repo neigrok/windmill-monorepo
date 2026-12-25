@@ -14,17 +14,27 @@ sync_conformance'
 
 # Every edge allowed between the governed crates, normal and build dependencies alike.
 ALLOWED_EDGES='service_mcp -> sync_core
+service_process -> sync_core
+service_process -> sync_server
 service_shell -> service_mcp
+service_shell -> service_process
 service_shell -> sync_core
 service_shell -> sync_server
 service_shell -> sync_postgres
 service_shell -> sync_http'
 
-# Crates outside both packages that service_mcp, the protocol alone, may depend on. Each addition is a reviewed decision.
-MCP_ALLOWED_CRATES='getrandom
-serde
-serde_json
-tracing'
+# Crates outside both packages that service_mcp, the protocol alone, and service_process, what any process of ours has
+# around it, may depend on. Each addition is a reviewed decision. service_shell, which joins them all, has no such list.
+OUTSIDE_ALLOWED_EDGES='service_mcp -> serde
+service_mcp -> serde_json
+service_mcp -> tracing
+service_process -> axum
+service_process -> reqwest
+service_process -> sentry
+service_process -> tokio
+service_process -> tracing
+service_process -> tracing-subscriber
+service_process -> url'
 
 # The products served over the package, none of which its sources name.
 PRODUCTS='roadmap|gym|journal'
@@ -36,8 +46,8 @@ COMMENT_RULES='../sync/check-comments.awk'
 cd "$(dirname "${BASH_SOURCE[0]}")"
 metadata="$(cargo metadata --format-version 1 --no-deps)"
 
-if ! jq -e 'any(.packages[]; .name == "service_mcp")' <<<"$metadata" >/dev/null; then
-  echo "check-dependencies.sh: the workspace has no crate named service_mcp, so the rule checks nothing" >&2
+if ! jq -e '[.packages[].name] | contains(["service_mcp", "service_process"])' <<<"$metadata" >/dev/null; then
+  echo "check-dependencies.sh: the workspace lacks service_mcp or service_process, so its rule checks nothing" >&2
   exit 1
 fi
 
@@ -49,10 +59,11 @@ governed_edges="$(jq -r --arg shared "$SHARED_CRATES" '
      | "\($crate) -> \(.name)"]
   | unique[]' <<<"$metadata")"
 
-mcp_dependencies="$(jq -r --arg shared "$SHARED_CRATES" '
-  ($shared | split("\n")) as $shared
-  | [.packages[] | select(.name == "service_mcp")
-     | .dependencies[] | select(.kind != "dev" and (.name | IN($shared[]) | not)) | .name]
+outside_edges="$(jq -r --arg shared "$SHARED_CRATES" '
+  ([.packages[].name] + ($shared | split("\n"))) as $governed
+  | [.packages[] | select(.name != "service_shell") | .name as $crate
+     | .dependencies[] | select(.kind != "dev" and (.name | IN($governed[]) | not))
+     | "\($crate) -> \(.name)"]
   | unique[]' <<<"$metadata")"
 
 broken=0
@@ -65,13 +76,13 @@ while IFS= read -r edge; do
   fi
 done <<<"$governed_edges"
 
-while IFS= read -r dependency; do
-  [[ -n "$dependency" ]] || continue
-  if ! grep -qxF "$dependency" <<<"$MCP_ALLOWED_CRATES"; then
-    echo "check-dependencies.sh: service_mcp -> $dependency, but service_mcp depends only on the crates in MCP_ALLOWED_CRATES" >&2
+while IFS= read -r edge; do
+  [[ -n "$edge" ]] || continue
+  if ! grep -qxF "$edge" <<<"$OUTSIDE_ALLOWED_EDGES"; then
+    echo "check-dependencies.sh: $edge is not in OUTSIDE_ALLOWED_EDGES, the crates from outside a crate here may take" >&2
     broken=1
   fi
-done <<<"$mcp_dependencies"
+done <<<"$outside_edges"
 
 rust_sources="$(find crates -name '*.rs' | sort)"
 if [[ -z "$rust_sources" ]]; then

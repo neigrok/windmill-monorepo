@@ -160,7 +160,7 @@ mod tests {
 
     use actions::judge_page::Judged;
     use serde_json::{Value, json};
-    use service_shell::telemetry::CapturedLines;
+    use service_process::telemetry::CapturedLines;
     use sync_core::clock::EpochMs;
     use sync_server::errors::{AdapterReport, FaultCause, StoreFault, TransientCause};
 

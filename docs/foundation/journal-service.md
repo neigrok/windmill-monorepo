@@ -118,14 +118,14 @@ services/journal/
 | `storage` | `pages`, `echoes`, `binding`, `sync_server`, `sync_postgres` |
 | `models` | `echoes` |
 | `actions` | `pages`, `echoes`, `binding`, `sync_server` |
-| `server` | every crate above, `service_shell`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
+| `server` | every crate above, `service_process`, `service_shell`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
 | `tools/copy` | `pages`, `echoes`, `binding`, `storage`, `sync_core`, `sync_server`, `sync_postgres` |
 
 `check-dependencies.sh` enforces the table. Beside it, `pages` and `echoes` may use `sha2` alone, as roadmap's domain
 does. `pages` does not know Echoes exists; only the binding's projection joins the two.
 
 The credential, revocation, internal-door, rate-limit, CORS, settings and telemetry code is not written here a second time.
-It comes from `service_shell` in `packages/service`
+It comes from `service_shell` and `service_process` in `packages/service`
 ([ARCHITECTURE.md](../../packages/service/ARCHITECTURE.md) says what a product writes to be served), which serves a product
 with no MCP as journal is.
 

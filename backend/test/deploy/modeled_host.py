@@ -23,7 +23,18 @@ SUBSCRIPTIONS_UP = ["compose", "up", "-d", "--no-deps", "--pull", "never", "subs
 # The provisioning line and image each service that starts beside the backend has here, analytics and the products alike.
 BESIDE = {"analytics": (READER_DARK, "sha256:" + "9" * 64),
           **{product: (PRODUCT_PROVISIONED[product], image) for product, image in PRODUCT_IMAGES.items()}}
+# The agents' gateway, which starts after them all on no database, and the image it is pinned to here.
+GATEWAY = "agents-gateway"
+GATEWAY_IMAGE = "sha256:" + "2" * 64
+IMAGES = {**{service: image for service, (_, image) in BESIDE.items()}, GATEWAY: GATEWAY_IMAGE}
+# The kernel settings each service that starts last is given here: the products one set, the gateway another.
+SYSCTLS = {**{product: {"net.ipv4.tcp_rmem": "100 200 200"} for product in PRODUCT_IMAGES}, GATEWAY: {"net.ipv4.tcp_rmem": "100 100 100"}}
 HEALTH = "{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}"
+
+
+# What a unit's variables begin with: AGENTS_GATEWAY for agents-gateway.
+def prefix(service):
+    return service.upper().replace("-", "_")
 
 
 def server_config(environment=".env"):
@@ -48,7 +59,7 @@ def compose(state, arguments):
         return 1 if state.get("aiImageMissing") else 0, ""
     if command == ["pull", "subscriptions"]:
         return 1 if state.get("subscriptionsImageMissing") else 0, ""
-    if command[0] == "pull" and command[1] in BESIDE:
+    if command[0] == "pull" and command[1] in IMAGES:
         return 1 if state.get(command[1] + "ImageMissing") else 0, ""
     if command[0] == "pull":
         return 1 if state.get("failAt") == "pull" else 0, ""
@@ -58,12 +69,14 @@ def compose(state, arguments):
             "subscriptions": {"image": env.get("SUBSCRIPTIONS_IMAGE",
                                                "ghcr.io/neigrok/windmill-monorepo:subscriptions-" + env["IMAGE_TAG"])},
             "ai": {"image": env.get("AI_IMAGE", "ghcr.io/neigrok/windmill-monorepo:ai-" + env["IMAGE_TAG"])},
-            **{service: {"image": env.get(service.upper() + "_IMAGE",
-                                          "ghcr.io/neigrok/windmill-monorepo:" + service + "-" + env["IMAGE_TAG"])}
-               for service in BESIDE}}})
+            **{service: {"image": env.get(prefix(service) + "_IMAGE",
+                                          "ghcr.io/neigrok/windmill-monorepo:" + service + "-" + env["IMAGE_TAG"]),
+                         **({"sysctls": SYSCTLS[service]} if service in SYSCTLS else {})}
+               for service in IMAGES},
+            "caddy": {"image": "caddy:2"}}})
     if command == ["config", "--services"]:
         beside = [name for service in BESIDE for name in (service + "-db", service)]
-        return 0, "\n".join(["db", "migrate", "subscriptions-db", "ai-db", "server", "embedder", "subscriptions", "ai", *beside, "caddy"]) + "\n"
+        return 0, "\n".join(["db", "migrate", "subscriptions-db", "ai-db", "server", "embedder", "subscriptions", "ai", *beside, GATEWAY, "caddy"]) + "\n"
     if command == ["ps", "-q", "server"]:
         return 0, "server-container"
     if command == ["ps", "-aq", "ai-db"]:
@@ -81,14 +94,15 @@ def compose(state, arguments):
     for service, (provisioned, _) in BESIDE.items():
         if command == ["ps", "-aq", service + "-db"]:
             return 0, service + "-provisioning-container"
-        if command == ["ps", "-aq", service]:
-            return 0, service + "-container"
-        if command == ["ps", "-q", service]:
-            return 0, state.get(service + "Running", "")
         if command == ["logs", "--no-log-prefix", "--tail", "1", service + "-db"]:
             return 0, state.get(service + "ProvisioningLine", provisioned)
         if command == ["up", "-d", "--no-deps", "--pull", "never", service + "-db"]:
             return 1 if state.get(service + "ProvisionUpFails") else 0, ""
+    for service in IMAGES:
+        if command == ["ps", "-aq", service]:
+            return 0, service + "-container"
+        if command == ["ps", "-q", service]:
+            return 0, state.get(service + "Running", "")
         if command == ["up", "-d", "--no-deps", "--pull", "never", service]:
             return 1 if state.get(service + "UpFails") else 0, ""
     if command == ["ps", "-aq", "subscriptions-db"]:
@@ -101,6 +115,9 @@ def compose(state, arguments):
         return 0, state.get("provisioningLine", PROVISIONED) + "\n"
     if command == SUBSCRIPTIONS_UP[1:]:
         return 1 if state.get("subscriptionsUpFails") else 0, ""
+    if command == ["create", "--no-recreate", "--pull", "never", *PRODUCT_IMAGES, GATEWAY]:
+        state.pop("withoutContainer", None)
+        return 0, ""
     if command == BACKEND_UP[1:] and state.get("backendUpFails"):
         return 1, "Error response from daemon: No such image: caddy:2.8"
     if command[0] == "up":
@@ -149,9 +166,9 @@ def flock_shim(arguments):
     return 1
 
 
-# What `docker inspect` says of the containers and images of the services beside the backend in BESIDE.
+# What `docker inspect` says of the containers and images of the services beside the backend in IMAGES.
 def inspect_beside(state, arguments):
-    for service, (_, image) in BESIDE.items():
+    for service, image in IMAGES.items():
         if arguments == ["inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", service + "-provisioning-container"]:
             return state.get(service + "ProvisioningOutcome", "exited 0")
         if arguments == ["inspect", "--format", HEALTH, service + "-container"]:
@@ -210,6 +227,16 @@ def docker_shim(arguments):
         status, output = 0, state.get("candidateImageId", "sha256:" + "a" * 64)
     elif arguments in (["image", "prune", "-af"], ["builder", "prune", "-af"]):
         status, output = 0, ""
+        # Of the images the live deployment is pinned to, it takes each that no container uses.
+        for service in state.get("withoutContainer", []):
+            if IMAGES[service] in Path(".env").read_text():
+                state.setdefault("absentImages", []).append(IMAGES[service])
+    elif arguments[0] == "run":
+        status, output = 0, ""
+        for setting in state.get("refusedSettings", []):
+            if "--sysctl=" + setting in arguments:
+                status = 125
+                sys.stderr.write(f"docker: Error response from daemon: failed to write sysctl {setting}: invalid argument\n")
     else:
         status, output = compose(state, arguments)
     path.write_text(json.dumps(state))

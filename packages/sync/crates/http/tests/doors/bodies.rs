@@ -84,8 +84,8 @@ async fn a_head_is_read_to_its_bounds_and_past_either_answered_a_bare_431() {
     };
 
     let answers = [
-        server.ask(&hello(&cookies(1_020))).await,
-        server.ask(&hello(&cookies(1_021))).await,
+        server.ask(&hello(&cookies(96))).await,
+        server.ask(&hello(&cookies(97))).await,
         server.ask(&longest(65_536)).await,
         server.ask(&longest(65_537)[..65_536]).await,
     ];

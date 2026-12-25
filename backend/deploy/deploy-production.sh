@@ -36,6 +36,9 @@ prefix() {
 }
 # Every service with a database of its own, whose one-shot reads its rules from the folder of the same name.
 ledgers=(subscriptions ai analytics "${products[@]}")
+# Every service that starts beside the verified backend: those, and the agents' gateway in front of the products, which
+# has no database.
+beside=("${ledgers[@]}" agents-gateway)
 
 # Run from ~/windmill. All candidate files are uploaded under separate names so a rejected
 # image/configuration cannot change the live environment or recreate any old container.
@@ -153,7 +156,7 @@ candidate=(docker compose --env-file "$candidate_env" -f docker-compose.next.yml
 services=$("${candidate[@]}" config --services)
 backend=()
 while read -r service; do
-  if [[ "$service" == subscriptions-db || " ${ledgers[*]} " != *" ${service%-db} "* ]]; then
+  if [[ "$service" == subscriptions-db || " ${beside[*]} " != *" ${service%-db} "* ]]; then
     backend+=("$service")
   fi
 done <<< "$services"
@@ -249,9 +252,9 @@ else
 fi
 write_candidate SUBSCRIPTIONS_IMAGE "$subscriptions_id"
 
-# The AI, product and analytics services are pinned the same way, but one that changed and has no image for this commit
-# keeps the image the live deployment pins it to, while that is still on this host. For a unit it cannot pin it writes
-# nothing and says why in `unpinned`, which refuses the deploy for every unit but analytics.
+# The AI, product and analytics services and the agents' gateway are pinned the same way, but one that changed and has no
+# image for this commit keeps the image the live deployment pins it to, while that is still on this host. For a unit it
+# cannot pin it writes nothing and says why in `unpinned`, which refuses the deploy for every unit but analytics.
 pin() {
   local name=$1 service=$2 inputs=$3 pinned=$4 replaced id
   unpinned=
@@ -289,12 +292,42 @@ pin_or_refuse AI ai AI_INPUTS AI_IMAGE
 for product in "${products[@]}"; do
   pin_or_refuse "$product" "$product" "$(prefix "$product")_INPUTS" "$(prefix "$product")_IMAGE"
 done
+pin_or_refuse 'agents gateway' agents-gateway AGENTS_GATEWAY_INPUTS AGENTS_GATEWAY_IMAGE
 if [[ -n "$analytics_password" && -z "$analytics_left_out" ]]; then
   pin analytics analytics ANALYTICS_INPUTS ANALYTICS_IMAGE
   analytics_left_out=$unpinned
   [[ -z "$analytics_left_out" ]] || keep_live "${analytics_lines[@]}"
 fi
-# Every image is pinned before any migration or container changes.
+# The kernel takes or refuses a service's `sysctls` only as its container starts, once compose has removed the one before
+# it. So each set the candidate compose gives is tried first, on a container without a network that ends at once, from
+# Caddy's image, which every deploy pulls.
+python3 - "${candidate[@]}" <<'PY'
+import json
+import subprocess
+import sys
+
+rendered = subprocess.run([*sys.argv[1:], "config", "--format", "json"], stdout=subprocess.PIPE, text=True, check=True)
+services = json.loads(rendered.stdout)["services"]
+
+given = {}
+for name, service in services.items():
+    settings = tuple(f"{key}={value}" for key, value in sorted(service.get("sysctls", {}).items()))
+    if settings:
+        given.setdefault(settings, []).append(name)
+
+refused = 0
+for settings, names in given.items():
+    trial = subprocess.run(["docker", "run", "--rm", "--network", "none", "--pull", "never",
+                            *(f"--sysctl={setting}" for setting in settings),
+                            "--entrypoint", "true", services["caddy"]["image"]], capture_output=True, text=True)
+    if trial.returncode:
+        refused = 1
+        sys.stderr.write(trial.stderr)
+        sys.stderr.write(f"FAIL no container starts on this host with the kernel settings of {', '.join(names)} "
+                         f"({', '.join(settings)}); nothing was deployed\n")
+sys.exit(refused)
+PY
+# Every image is pinned, and every kernel setting taken, before any migration or container changes.
 [[ ! -f .env ]] || cp .env .env.bak
 mv "$candidate_env" .env
 mv docker-compose.next.yml docker-compose.yml
@@ -307,6 +340,10 @@ if cmp -s Caddyfile.next Caddyfile; then
 else
   mv Caddyfile.next Caddyfile
 fi
+# A new product or the gateway gets its container here and starts at its turn below. Should this run end before that, the
+# container holds the image through the next run's prune, so a commit from before the service, which has no image of it,
+# can still be gone back to. The containers that exist stay as they are, and one that cannot be made fails at its turn.
+docker compose create --no-recreate --pull never "${products[@]}" agents-gateway || true
 # A prior deploy may have promoted the file before recreating Caddy. Inspect the
 # running mount so retrying the same candidate also repairs that interrupted deploy.
 caddy_changed=1
@@ -454,14 +491,41 @@ start_subscriptions() {
     printf 'PASS subscription service: healthy on its pinned image\n'
   fi
 }
+# Compose leaves a running container whose image and configuration are unchanged; one it replaces waits out the old
+# process's grace first, `replacing` says how long, with nothing printed meanwhile.
+start_service() {
+  local name=$1 service=$2 pinned=$3 replacing=$4 running container health
+  running=$(docker compose ps -q "$service" 2> /dev/null || true)
+  if [[ -n "$running" && "$(docker inspect --format '{{.Image}}' "$running")" != "$(sed -n "s/^$pinned=//p" .env)" ]]; then
+    printf 'NOTE %s service: its running container runs another image, so compose replaces it, %s\n' "$name" "$replacing"
+  fi
+  if ! docker compose up -d --no-deps --pull never "$service"; then
+    printf 'FAIL %s service did not start; the backend is deployed and serving\n' "$name" >&2
+    return 1
+  fi
+  container=$(docker compose ps -aq "$service")
+  await_health "$container"
+  if [[ "$health" != healthy ]]; then
+    printf 'FAIL %s service was %s after %s s; the backend is deployed and serving\n' "$name" "$health" "$attempt" >&2
+    return 1
+  fi
+  if [[ "$(docker inspect --format '{{.Image}}' "$container")" != "$(sed -n "s/^$pinned=//p" .env)" ]]; then
+    printf 'FAIL running %s service image differs from intended image; the backend is deployed and serving\n' "$name" >&2
+    return 1
+  fi
+  if [[ -n "$running" && "$running" == "$container" ]]; then
+    printf 'PASS %s service: its running container kept, not recreated, healthy on its pinned image\n' "$name"
+  else
+    printf 'PASS %s service: healthy on its pinned image\n' "$name"
+  fi
+}
 # A service with a database of its own starts once the one-shot that provisions it has exited 0: under --no-deps compose
 # does not wait on its depends_on. Each one-shot rewrites HBA, so each starts only once the one before it has exited:
-# ai-db after subscriptions-db, read above, then analytics-db, then each product's. None waits on another service. Compose
-# leaves a running container whose image and configuration are unchanged; one it replaces waits out the old process's grace
-# first, `replacing` says how long, with nothing printed meanwhile. A one-shot that exits 3 provisioned the database and
-# not its reader (provision.sh): the service starts all the same, and the step returns 3 once it has passed.
+# ai-db after subscriptions-db, read above, then analytics-db, then each product's. None waits on another service. A
+# one-shot that exits 3 provisioned the database and not its reader (provision.sh): the service starts all the same, and
+# the step returns 3 once it has passed.
 start_beside() {
-  local name=$1 service=$2 provisioning=$3 pinned=$4 replacing=$5 provision outcome provisioned running container health
+  local name=$1 service=$2 provisioning=$3 pinned=$4 replacing=$5 provision outcome provisioned
   if ! docker compose up -d --no-deps --pull never "$provisioning"; then
     printf 'FAIL %s database provisioning did not start; the backend is deployed and serving\n' "$name" >&2
     return 1
@@ -488,29 +552,7 @@ start_beside() {
       return 1
       ;;
   esac
-  running=$(docker compose ps -q "$service" 2> /dev/null || true)
-  if [[ -n "$running" && "$(docker inspect --format '{{.Image}}' "$running")" != "$(sed -n "s/^$pinned=//p" .env)" ]]; then
-    printf 'NOTE %s service: its running container runs another image, so compose replaces it, %s\n' "$name" "$replacing"
-  fi
-  if ! docker compose up -d --no-deps --pull never "$service"; then
-    printf 'FAIL %s service did not start; the backend is deployed and serving\n' "$name" >&2
-    return 1
-  fi
-  container=$(docker compose ps -aq "$service")
-  await_health "$container"
-  if [[ "$health" != healthy ]]; then
-    printf 'FAIL %s service was %s after %s s; the backend is deployed and serving\n' "$name" "$health" "$attempt" >&2
-    return 1
-  fi
-  if [[ "$(docker inspect --format '{{.Image}}' "$container")" != "$(sed -n "s/^$pinned=//p" .env)" ]]; then
-    printf 'FAIL running %s service image differs from intended image; the backend is deployed and serving\n' "$name" >&2
-    return 1
-  fi
-  if [[ -n "$running" && "$running" == "$container" ]]; then
-    printf 'PASS %s service: its running container kept, not recreated, healthy on its pinned image\n' "$name"
-  else
-    printf 'PASS %s service: healthy on its pinned image\n' "$name"
-  fi
+  start_service "$name" "$service" "$pinned" "$replacing"
   return "$provisioned"
 }
 start_after_ai_db() {
@@ -554,6 +596,10 @@ for product in "${products[@]}"; do
   (set -e; start_after_ai_db "$product" "$product" "$product-db" "$(prefix "$product")_IMAGE" 'waiting up to 15 s for it to stop')
   [[ $? -eq 0 ]] || failed+=("the $product service")
 done
+# In front of the products, so it starts once each has had its turn. It serves with either one down, and with it down
+# Caddy answers `/mcp` 502.
+(set -e; start_service 'agents gateway' agents-gateway AGENTS_GATEWAY_IMAGE 'waiting up to 15 s for it to stop')
+[[ $? -eq 0 ]] || failed+=('the agents gateway service')
 set -e
 if [[ ${#failed[@]} -gt 0 ]]; then
   units=$(printf ', %s' "${failed[@]}")

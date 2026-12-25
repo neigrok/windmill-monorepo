@@ -23,10 +23,11 @@ use crate::head::Peer;
 use crate::live::sockets::LiveSockets;
 use crate::written::AnswerBody;
 
-// The bounds on connections, each its constant unless a test shrinks it.
+// The bounds on connections, each its constant unless a listener, or a test, has another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConnectionLimits {
     open: usize,
+    head: ByteCount,
     idle: Duration,
     exchange: Duration,
     stop: Duration,
@@ -36,6 +37,7 @@ impl ConnectionLimits {
     pub fn new() -> Self {
         Self {
             open: Connections::OPEN,
+            head: Connections::HEAD_BYTES,
             idle: Connections::IDLE,
             exchange: REQUEST_TIMEOUT,
             stop: Connections::STOP,
@@ -44,6 +46,10 @@ impl ConnectionLimits {
 
     pub fn with_open(self, open: usize) -> Self {
         Self { open, ..self }
+    }
+
+    pub fn with_head(self, head: ByteCount) -> Self {
+        Self { head, ..self }
     }
 
     pub fn with_idle(self, idle: Duration) -> Self {
@@ -72,15 +78,17 @@ pub struct Connections {
 }
 
 impl Connections {
-    // Sixty-four clients with every exchange they may have.
-    pub const OPEN: usize = 1_024;
+    // As many as a service's sum of memory carries: thirty-two clients with every exchange they may have.
+    pub const OPEN: usize = 512;
 
     // Past the edge's two-minute idle keep-alive, so the edge closes first and no request meets a closing connection.
     pub const IDLE: Duration = Duration::from_secs(150);
 
     // How much is read without the end of a request's head, and of a body or an answer at once.
     pub const HEAD_BYTES: ByteCount = ByteCount::new(65_536);
-    pub const HEAD_LINES: usize = 1_024;
+
+    // A head's lines, each of which takes over a hundred bytes once it is parsed, however short it is.
+    pub const HEAD_LINES: usize = 100;
 
     pub const STOP: Duration = Duration::from_secs(5);
 
@@ -147,6 +155,7 @@ impl Connections {
                 peer: Peer::new(address.ip()),
                 sockets: Arc::clone(&sockets),
                 deadline,
+                head: self.limits.head,
             };
             open.spawn(connection.serve(stream, stop.clone()));
         }
@@ -193,6 +202,7 @@ struct Connection {
     peer: Peer,
     sockets: Arc<LiveSockets>,
     deadline: Arc<Deadline>,
+    head: ByteCount,
 }
 
 impl Connection {
@@ -203,7 +213,7 @@ impl Connection {
         let deadline = Arc::clone(&self.deadline);
         let mut connection = pin!(
             Builder::new()
-                .max_buf_size(Connections::HEAD_BYTES.get())
+                .max_buf_size(self.head.get())
                 .max_headers(Connections::HEAD_LINES)
                 .header_read_timeout(None)
                 .serve_connection(TokioIo::new(stream), self)
@@ -243,7 +253,8 @@ impl Service<Request<Incoming>> for Connection {
         Box::pin(async move {
             let mut response = answered.await?;
             let written = response.extensions_mut().remove().unwrap_or_default();
-            Ok(response.map(|body| AnswerBody::new(body, written, under_way)))
+            let share = response.extensions_mut().remove();
+            Ok(response.map(|body| AnswerBody::new(body, written, share, under_way)))
         })
     }
 }
@@ -253,9 +264,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn connections_are_bounded_as_the_design_says_unless_a_test_shrinks_them() {
+    fn connections_are_bounded_as_the_design_says_unless_a_listener_has_other_bounds() {
         let designed = ConnectionLimits::default()
-            .with_open(1_024)
+            .with_open(512)
+            .with_head(ByteCount::new(65_536))
             .with_idle(Duration::from_secs(150))
             .with_exchange(Duration::from_secs(60))
             .with_stop(Duration::from_secs(5));

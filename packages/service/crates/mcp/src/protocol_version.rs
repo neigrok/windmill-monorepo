@@ -1,4 +1,4 @@
-// The protocol versions the endpoint speaks; a session keeps the one its `initialize` agreed.
+// The protocol versions spoken, one of which `initialize` agrees.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProtocolVersion {
     V2025_06_18,
@@ -30,14 +30,6 @@ impl ProtocolVersion {
             ProtocolVersion::V2025_06_18 => "2025-06-18",
             ProtocolVersion::V2025_03_26 => "2025-03-26",
             ProtocolVersion::V2024_11_05 => "2024-11-05",
-        }
-    }
-
-    // 2025-03-26 alone has a client send JSON-RPC batches; 2025-06-18 took them out again.
-    pub fn receives_batches(self) -> bool {
-        match self {
-            ProtocolVersion::V2025_03_26 => true,
-            ProtocolVersion::V2025_06_18 | ProtocolVersion::V2024_11_05 => false,
         }
     }
 }

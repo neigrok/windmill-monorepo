@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Run the whole of Windmill locally (the C++ server, the roadmap, gym, journal and AI services and the web app behind one origin) and drive it end-to-end, including MCP edits against a live browser page.
+description: Run the whole of Windmill locally (the C++ server, the roadmap, gym, journal and AI services, the agents' gateway and the web app behind one origin) and drive it end-to-end, including MCP edits against a live browser page.
 ---
 
 # Verifying Windmill locally
@@ -17,6 +17,7 @@ A drive starts the same stack, runs one suite on it, says what the stack saw and
 |---|---|
 | `tools/web-e2e/web_stack.py` | the web in Chromium: made signed out, joined to an account, seen in a second browser |
 | `tools/talk-e2e/web_talk_stack.py` | the web's Talk in Chromium |
+| `tools/agents-e2e/agents_stack.py` | an agent that signs in for itself, by the official MCP client: allowed, renewed, disconnected, and with the server gone; first `npm ci --prefix tools/agents-e2e` |
 | `tools/local-stack/local_stack.py` | the iPhone's `JournalIntegrationFlowTests` |
 | `tools/gym-e2e/drive_stack.py` | the iPhone's `GymIntegrationFlowTests` and `WorkoutActivityFlowTests` |
 | `tools/roadmap-e2e/drive_stack.py` | the iPhone's `RoadmapIntegrationFlowTests`, `RoadmapSyncIntegrationFlowTests`, `RoadmapCoachIntegrationFlowTests` and `RoomsIntegrationFlowTests` |
@@ -36,7 +37,7 @@ Postgres must be up (`pg_isready`); every program gets a throwaway database of i
 ```sh
 # 1. Build what changed; a stale program silently lacks newer wiring
 cmake -S backend -B backend/build && cmake --build backend/build --target windmill_server -j 8
-for service in roadmap gym journal ai; do (cd services/$service && cargo build --bin windmill-$service); done   # each on its own toolchain
+for service in roadmap gym journal ai agents-gateway; do (cd services/$service && cargo build --bin windmill-$service); done   # each on its own toolchain
 
 # 2. Run it, with the web app on vite (or `--web <the folder of a built one>`)
 python3 tools/local-stack/local_stack.py --scratch <empty folder> --web vite
@@ -46,12 +47,12 @@ It prints `serving` with what the recipes below use, and serves until TERM, INT,
 drops its databases:
 
 - `WM_STACK_ORIGIN`, `http://127.0.0.1:18600`: the web app and every door, `/roadmap/…`, `/gym/…` and `/journal/…` of the three
-  services, `/v1/calls` and the AI service's others, and everything else the server's.
+  services, `/mcp` of the agents' gateway in front of them, `/v1/calls` and the AI service's others, and everything else the server's.
 - `WM_STACK_SESSION`: a file `{account, token, email}` of `john@example.com`, signed in and holding Windmill One.
 - `WM_STACK_MAIL`: the played mail provider, which answers the last link an address was sent.
 
-The programs listen on the 17 ports from `--first-port`, in the order `LISTENERS` lists them; ask one alone only to see past the
-origin. A second stack needs a `--first-port` and a `--database-prefix` of its own. `--programs <folder>` takes the five programs
+The programs listen on the 18 ports from `--first-port`, in the order `LISTENERS` lists them; ask one alone only to see past the
+origin. A second stack needs a `--first-port` and a `--database-prefix` of its own. `--programs <folder>` takes the six programs
 from one folder instead of where the checkout builds them. Each program's log is in the scratch folder, by its name.
 
 - Stop the stack, a server or a test run **by the process id you started**. Never `pkill -f windmill_server`: several agents
@@ -115,7 +116,7 @@ a case that failed. The subshell removes its database on success or failure.
 The stack's `john@example.com` is signed in already. Every door takes his session as a bearer or as the `wm_session` cookie:
 
 ```sh
-ORIGIN=http://127.0.0.1:18600; MAIL=http://127.0.0.1:18612
+ORIGIN=http://127.0.0.1:18600; MAIL=http://127.0.0.1:18613
 ACCOUNT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["account"])' <scratch>/session.json)
 SECRET=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["token"])' <scratch>/session.json)
 curl -s $ORIGIN/v1/me -H "Authorization: Bearer $SECRET"
@@ -131,22 +132,19 @@ curl -s $MAIL/links/jane@example.com      # {"link": "http://127.0.0.1:18600/#/a
 
 ## Driving MCP
 
-Roadmap's MCP is at `/roadmap/mcp` and gym's at `/gym/mcp`; journal has none. A **personal MCP key** opens both and acts as the
-account that minted it. `initialize` answers the `Mcp-Session-Id` every later call to that service must carry.
+Agents have one address, `/mcp`, for roadmap's tools and gym's; journal has none. A **personal MCP key** opens both and acts as the
+account that minted it. There is no session: a call needs its bearer alone.
 
 ```sh
 KEY=$(curl -s $ORIGIN/v1/mcp-keys -H "Authorization: Bearer $SECRET" -H 'content-type: application/json' -d '{"name":"verify"}' \
   | python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])')
-mcp() {   # mcp <roadmap|gym> <tool> '<arguments JSON>'
-  SID=$(curl -si $ORIGIN/$1/mcp -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \
-    -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"verify","version":"0"}}}' \
-    | grep -i '^mcp-session-id' | tr -d '\r' | awk '{print $2}')
-  curl -s $ORIGIN/$1/mcp -H "Authorization: Bearer $KEY" -H "Mcp-Session-Id: $SID" -H 'content-type: application/json' \
-    -d "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"$2\",\"arguments\":$3}}"
+mcp() {   # mcp <tool> '<arguments JSON>'
+  curl -s $ORIGIN/mcp -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \
+    -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}"
   echo
 }
-mcp roadmap roadmap_create_tree '{"title":"Scratch"}'      # its page is $ORIGIN/#/app/<treeId>, open to the same account alone
-mcp gym gym_list_routines '{}'
+mcp roadmap_create_tree '{"title":"Scratch"}'      # its page is $ORIGIN/#/app/<treeId>, open to the same account alone
+mcp gym_list_routines '{}'
 ```
 
 `tools/list` lists what the bearer's grant allows. A refused call still answers JSON-RPC success: `result.isError` is true and

@@ -1,7 +1,6 @@
 use std::future::Future;
 
-use service_mcp::sessions::{CredentialKey, Holder};
-use service_mcp::tools::{AgentName, Caller};
+use service_mcp::tools::{AgentName, Caller, CredentialKey};
 use sync_core::clock::EpochMs;
 use sync_core::id::AccountId;
 use sync_server::errors::CredentialsFault;
@@ -99,12 +98,12 @@ impl McpCredential {
 
     // Who the credential serves over MCP, with its agent's name and its grants.
     pub fn caller(&self) -> Caller {
-        Caller::new(self.holder(), self.agent.clone(), self.grants.clone())
-    }
-
-    // What a session it opens is bound to: its account and itself, so its revocation ends the session.
-    pub fn holder(&self) -> Holder {
-        Holder::new(self.account.clone(), CredentialKey::new(self.id.as_str()))
+        Caller::new(
+            self.account.clone(),
+            CredentialKey::new(self.id.as_str()),
+            self.agent.clone(),
+            self.grants.clone(),
+        )
     }
 }
 
@@ -167,10 +166,10 @@ pub trait CredentialSource: Send + Sync {
 
 #[cfg(test)]
 mod tests {
+    use service_process::telemetry::{CapturedLines, Telemetry};
     use tracing::subscriber;
 
     use super::*;
-    use crate::telemetry::{CapturedLines, Telemetry};
 
     #[test]
     fn an_agents_name_reaches_the_caller_and_no_line_span_or_report_that_prints_who_calls() {

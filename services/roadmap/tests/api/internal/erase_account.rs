@@ -6,8 +6,8 @@ use futures_util::SinkExt;
 use reqwest::Method;
 use serde_json::{Value, json};
 use server::config::Config;
+use service_process::environment::Variables;
 use service_shell::clock::WallClock;
-use service_shell::settings::Variables;
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgConnection};
 use tokio_tungstenite::tungstenite::Message;
@@ -229,7 +229,6 @@ async fn erasures_hold_their_places_to_their_end_without_their_callers_so_one_pa
             ("ROADMAP_PUBLIC_ADDRESS", "127.0.0.1:0"),
             ("ROADMAP_INTERNAL_ADDRESS", "127.0.0.1:0"),
             ("WINDMILL_APP_URL", "https://windmill.works"),
-            ("WINDMILL_API_URL", "https://api.windmill.works"),
             ("WINDMILL_ALLOWED_ORIGINS", "http://localhost:5173"),
             ("ROADMAP_PLATFORM_URL", "http://127.0.0.1:9"),
             ("ROADMAP_PLATFORM_SECRET", "Big secret"),

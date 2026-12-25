@@ -1,7 +1,8 @@
-use std::future::{Future, pending};
+use std::future::pending;
 use std::pin::pin;
 use std::time::Duration;
 
+use futures_util::future::BoxFuture;
 use futures_util::{SinkExt, StreamExt};
 use hyper::upgrade::OnUpgrade;
 use hyper_util::rt::TokioIo;
@@ -105,10 +106,10 @@ impl LiveSocket {
     }
 
     // Runs until the socket ends, then lets its connection go and says how; `line` counts what passes.
-    pub async fn run<F: Future<Output = ()>>(
+    pub async fn run(
         self,
         upgrade: OnUpgrade,
-        subscribing: F,
+        subscribing: BoxFuture<'static, ()>,
         stop: CancellationToken,
         line: &SocketLine,
     ) -> Ending {

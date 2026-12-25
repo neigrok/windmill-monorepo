@@ -1,5 +1,6 @@
+use service_process::environment::Variables;
 use service_shell::errors::ConfigError;
-use service_shell::settings::{Secret, Settings, Variables};
+use service_shell::settings::{Secret, Settings};
 use url::Url;
 
 use crate::product::JOURNAL;
@@ -47,7 +48,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::ffi::OsStr;
 
-    use service_shell::settings::ListenAddress;
+    use service_process::environment::ListenAddress;
     use sync_core::limits::ByteCount;
 
     use super::*;

@@ -5,10 +5,11 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { catalogImports } from '../../../scripts/catalogs.js';
 
-// The consent screen in Chromium, signed in, at the address the backend's authorize sends a tool's sign-in to: what it says
-// the tool would reach at the server it names, and what it posts back. The account and the sign-in door are stand-ins; the
-// test answers the client's read and the decision, whose redirect stays on the page. `WM_CONSENT_SHOTS` names a folder for
-// screenshots.
+// The consent screen in Chromium, signed in, at the address the backend's authorize sends a tool's sign-in to: the products
+// it offers, what it says allowing does, and what it posts back. The account (whose refresh finds the session gone, and which
+// `window.signIn()` signs in again), the sign-in door and the telemetry are stand-ins: events gather in `window.events` and
+// Sentry reports in `window.issues`. The test answers the client's read and the decision, whose redirect stays on the page.
+// `WM_CONSENT_SHOTS` names a folder for screenshots of every state the last tests lay out.
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
@@ -29,14 +30,29 @@ const ready = (async () => {
         if (id === '/oauth-consent-entry.js') return '\0oauth-consent-entry';
         if (id.endsWith('/AuthProvider.jsx')) return '\0oauth-consent-auth';
         if (id.endsWith('/SignInDoor.jsx')) return '\0oauth-consent-door';
+        if (id.endsWith('/telemetry/beacon.js')) return '\0oauth-consent-events';
+        if (id.endsWith('/telemetry/sentry.js')) return '\0oauth-consent-issues';
       },
       load(id) {
         if (id === '\0oauth-consent-entry') return entry;
         if (id === '\0oauth-consent-auth') {
-          return `const account = { status: 'signed-in', user: { id: 'account-A', name: 'Sam Tester', email: 'sam@example.com' }, signOut() {}, refresh() {} };
-          export function useAuth() { return account; }`;
+          return `import { useSyncExternalStore } from 'react';
+          const signedIn = { status: 'signed-in', user: { id: 'account-A', name: 'Sam Tester', email: 'sam@example.com' }, signOut() {}, refresh };
+          let account = signedIn;
+          let told = () => {};
+          function refresh() { account = { ...signedIn, status: 'ghost', user: null }; told(); }
+          window.signIn = () => { account = signedIn; told(); };
+          export function useAuth() { return useSyncExternalStore((listener) => { told = listener; return () => {}; }, () => account); }`;
         }
         if (id === '\0oauth-consent-door') return 'const open = () => {}; export const useSignInDoor = () => open;';
+        if (id === '\0oauth-consent-events') {
+          return `export function track(name, props) { (window.events ??= []).push({ name, ...props }); }
+          export function reportError(error) { throw error; }
+          export function routeFamily() { return '/oauth/authorize'; }`;
+        }
+        if (id === '\0oauth-consent-issues') {
+          return 'export function captureError(kind, message, stack, route, tags = {}) { (window.issues ??= []).push({ kind, message, stack, route, tags }); }';
+        }
       },
       configureServer(vite) {
         vite.middlewares.use('/consent', (_request, response) => {
@@ -54,8 +70,12 @@ after(async () => {
   try { await ready; } finally { await browser?.close(); await server?.close(); }
 });
 
-// A tool's sign-in for `resource`, asking for `scope`, at the screen's Allow. Each decision posted is in `decisions`.
-async function consent(t, { resource, scope, width = 1440, locale = 'en-US', colorScheme = 'light' }) {
+const signIn = (scope = '') => new URLSearchParams({ client_id: 'client-claude', redirect_uri: 'https://claude.ai/api/mcp/auth_callback', code_challenge: 'a-challenge',
+  code_challenge_method: 'S256', resource: 'https://windmill.works/mcp', scope, state: 'a-state' });
+
+// A tool's sign-in asking for `scope`, or the address `asked`, at the screen's Allow or where else it opens. Each decision posted is in `decisions` and
+// answered the next of `answers`, 200 once they are through; `reads` holds each client read.
+async function consent(t, { scope = '', asked = null, answers = [], opensAt = '.wm-oc-btn--allow', width = 1440, locale = 'en-US', colorScheme = 'light' } = {}) {
   await ready;
   const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce', locale, colorScheme });
   context.setDefaultTimeout(20000);
@@ -65,68 +85,153 @@ async function consent(t, { resource, scope, width = 1440, locale = 'en-US', col
   page.on('pageerror', (error) => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
   const decisions = [];
+  const reads = [];
   await page.route('**/v1/oauth/**', (route) => {
     const deciding = route.request().method() === 'POST';
     if (deciding) decisions.push(route.request().postDataJSON());
-    return route.fulfill({ status: 200, contentType: 'application/json',
-      body: JSON.stringify(deciding ? { redirect: '#/returned' } : { redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] }) });
+    else reads.push(route.request().url());
+    const status = (deciding && answers.shift()) || 200;
+    return route.fulfill({ status, contentType: 'application/json',
+      body: JSON.stringify(status !== 200 ? { error: 'Request failed' } : deciding ? { redirect: '#/returned' } : { redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] }) });
   });
-  const asked = new URLSearchParams({ client_id: 'client-claude', redirect_uri: 'https://claude.ai/api/mcp/auth_callback', code_challenge: 'a-challenge',
-    code_challenge_method: 'S256', resource, scope, state: 'a-state' });
-  await page.goto(`${origin}/consent#/oauth/authorize?${asked}`);
-  await page.locator('.wm-oc-btn--allow').waitFor();
-  if (process.env.WM_CONSENT_SHOTS) {
-    const name = `${locale}-${width}-${colorScheme}-${resource ? resource.split('/')[3] || 'origin' : 'none'}-${scope.split(':')[0] || 'empty'}`;
-    await page.screenshot({ path: `${process.env.WM_CONSENT_SHOTS}/consent-${name}.png` });
-  }
-  return { page, decisions };
+  await page.goto(`${origin}/consent#/oauth/authorize?${asked ?? signIn(scope)}`);
+  await page.locator(opensAt).waitFor();
+  return { page, decisions, reads };
 }
 
-// What the card says between the account and its buttons, a line of text a line.
-const said = async (page) => (await page.locator('.wm-oc-card section, .wm-oc-card section ~ p, .wm-oc-card div > p:has(.wm-oc-dot), .wm-oc-card > p').allInnerTexts())
-  .flatMap((text) => text.split('\n')).filter(Boolean);
+const effect = (page) => page.locator('#consent-effect').innerText();
+const turn = (page, product) => page.getByRole('listitem').filter({ has: page.getByRole('switch', { name: product }) }).locator('label').click();
+const returned = (page) => page.waitForFunction(() => window.location.hash === '#/returned');
 
-test('the screen says what the tool would reach at the server it signs in to and only there: every level of an empty scope, a listed scope\'s levels of that product, both products by the bare origin, and nothing where that server gives it none', async (t) => {
-  const roadmap = ['Your roadmaps', 'See your roadmaps', 'Add to and change your roadmaps', 'Delete from your roadmaps'];
-  const gym = ['Your training log', 'See your training log', 'Add to and change your training log', 'Delete from your training log'];
-  const nothing = ['Nothing — this grant reaches no product'];
-  const canDelete = 'Deleting is permanent — this tool can remove things you made. It can’t see your chats or read anything you didn’t grant above.';
-  const cannotDelete = 'It can only do what’s listed above. It can’t see your chats, and nothing else in your account is reachable.';
+test('a sign-in that names no scope offers Roadmap and Gym, both on; each switch rewrites what allowing does, and with none on Allow cannot be pressed and the page says why', async (t) => {
+  const { page } = await consent(t);
+  assert.equal(await page.locator('.wm-oc-card').ariaSnapshot(), `- text: Windmill
+- heading "Connect Claude" [level=1]
+- text: ST sam@example.com
+- button "Not you?"
+- paragraph: Choose what it can access.
+- list:
+  - listitem:
+    - text: Roadmap Roadmaps, steps and progress
+    - switch "Roadmap" [checked]
+  - listitem:
+    - text: Gym Workouts, routines, notes and body weight
+    - switch "Gym" [checked]
+- status: It can read, change and delete what you have in Roadmap and Gym. What it deletes is gone for good.
+- button "Cancel"
+- button "Allow"
+- paragraph: Allowing sends you back to claude.ai. Only grant access to tools you trust — revoke it anytime in Settings.`);
 
-  const asked = [
-    ['https://windmill.works/roadmap/mcp', '', [...roadmap, canDelete]],
-    ['https://windmill.works/gym/mcp', '', [...gym, canDelete]],
-    ['https://windmill.works/gym/mcp', 'roadmap:read roadmap:delete gym:read', ['Your training log', 'See your training log', cannotDelete]],
-    ['https://windmill.works', '', [...roadmap, ...gym, canDelete]],
-    ['https://windmill.works/roadmap/mcp', 'gym:read gym:delete', [...nothing, cannotDelete]],
-    ['https://windmill.works/roadmap/mcp', 'nonsense', [...nothing, cannotDelete]],
-    ['https://windmill.works/mcp', '', [...nothing, cannotDelete]],
-    ['', '', [...nothing, cannotDelete]],
-  ];
-  const shown = [];
-  for (const [resource, scope] of asked) {
-    const { page } = await consent(t, { resource, scope });
-    const lines = await said(page);
-    assert.deepEqual([lines.shift(), lines.pop()], ['Review the access this tool is requesting.',
-      'Allowing sends you back to claude.ai. Only grant access to tools you trust — revoke it anytime in Settings.']);
-    shown.push([resource, scope, lines]);
+  const said = [];
+  for (const product of ['Gym', 'Roadmap', 'Gym']) {
+    await turn(page, product);
+    said.push([await effect(page), await page.getByRole('button', { name: 'Allow' }).isEnabled()]);
   }
-  assert.deepEqual(shown, asked);
+  assert.deepEqual(said, [
+    ['It can read, change and delete what you have in Roadmap. What it deletes is gone for good.', true],
+    ['Turn on at least one to allow access.', false],
+    ['It can read, change and delete what you have in Gym. What it deletes is gone for good.', true],
+  ]);
 });
 
-test('Allow posts the sign-in back as it was asked, its resource and scope untouched', async (t) => {
-  const { page, decisions } = await consent(t, { resource: 'HTTPS://Windmill.works/gym/mcp/', scope: 'roadmap:read  gym:read' });
+test('Allow posts the sign-in back untouched but for its scope, which is written out: the words asked for of the products left on, or every word of them where none was asked for', async (t) => {
+  const asked = [['', []], ['', ['Roadmap']], ['gym:read  roadmap:delete roadmap:read', []], ['gym:read  roadmap:delete roadmap:read', ['Gym']], ['openid gym:read gym:write offline_access', []]];
+  const allowed = [];
+  for (const [scope, off] of asked) {
+    const { page, decisions } = await consent(t, { scope });
+    for (const product of off) await turn(page, product);
+    const said = await effect(page);
+    await page.getByRole('button', { name: 'Allow' }).click();
+    await returned(page);
+    const [{ scope: written, ...rest }] = decisions;
+    assert.deepEqual([decisions.length, rest], [1, { client_id: 'client-claude', redirect_uri: 'https://claude.ai/api/mcp/auth_callback', code_challenge: 'a-challenge',
+      resource: 'https://windmill.works/mcp', state: 'a-state', approve: true }]);
+    allowed.push([said, written, await page.evaluate(() => window.events)]);
+  }
+  const told = (products) => [{ name: 'tool_consent_answered', answer: 'allow', products, outcome: 'sent' }];
+  assert.deepEqual(allowed, [
+    ['It can read, change and delete what you have in Roadmap and Gym. What it deletes is gone for good.', 'roadmap:read roadmap:write roadmap:delete gym:read gym:write gym:delete', told('both')],
+    ['It can read, change and delete what you have in Gym. What it deletes is gone for good.', 'gym:read gym:write gym:delete', told('gym')],
+    ['It can read and delete what you have in Roadmap. It can read what you have in Gym. What it deletes is gone for good.', 'roadmap:read roadmap:delete gym:read', told('both')],
+    ['It can read and delete what you have in Roadmap. What it deletes is gone for good.', 'roadmap:read roadmap:delete', told('roadmap')],
+    ['It can read and change what you have in Gym.', 'gym:read gym:write', told('gym')],
+  ]);
+});
+
+test('an address that asks for no product an agent can be given is a request that is not whole, and nothing is asked of the person or the server', async (t) => {
+  const { page, decisions } = await consent(t, { scope: 'openid offline_access', opensAt: '.wm-oc-card h1' });
+  assert.equal(await page.locator('.wm-oc-card').ariaSnapshot(), `- text: Windmill
+- heading "This request is incomplete" [level=1]
+- paragraph: The authorization link is missing something. Start again from your MCP client — it will send you back here with a fresh one.
+- link "Back to Windmill":
+  - /url: "#/"`);
+  assert.deepEqual([decisions, await page.evaluate(() => window.events ?? [])], [[], []]);
+});
+
+test('a sign-in the account server refused is told on a card with one way on, whatever else its address holds, and nothing is asked of the person or the server', async (t) => {
+  const card = (heading, body) => `- text: Windmill
+- heading "${heading}" [level=1]
+- paragraph: ${body}
+- link "Back to Windmill":
+  - /url: "#/"`;
+  const unknownApp = card('We don’t recognize this app', 'This link is for an application Windmill hasn’t seen register. Start again from your MCP client.');
+  const otherReturn = card('This link doesn’t add up', 'Where it wants to send you back doesn’t match what this app registered. For your safety, we won’t continue — start again from your MCP client.');
+
+  for (const [asked, told] of [
+    ['error=invalid_client', unknownApp],
+    ['error=invalid_redirect_uri', otherReturn],
+    [`${signIn()}&error=invalid_redirect_uri`, otherReturn],
+  ]) {
+    const { page, decisions, reads } = await consent(t, { asked, opensAt: '.wm-oc-card h1' });
+    assert.equal(await page.locator('.wm-oc-card').ariaSnapshot(), told);
+    assert.deepEqual([decisions, reads, await page.evaluate(() => window.events ?? [])], [[], [], []]);
+  }
+});
+
+test('a session that lapsed under Allow is signed in again and the same choice goes out; a failed answer reports once, says so, and leaves the switches as they were', async (t) => {
+  const { page, decisions } = await consent(t, { answers: [401, 500] });
+  await turn(page, 'Gym');
   await page.getByRole('button', { name: 'Allow' }).click();
-  await page.waitForFunction(() => window.location.hash === '#/returned');
-  assert.deepEqual(decisions, [{ client_id: 'client-claude', redirect_uri: 'https://claude.ai/api/mcp/auth_callback', code_challenge: 'a-challenge',
-    resource: 'HTTPS://Windmill.works/gym/mcp/', scope: 'roadmap:read  gym:read', state: 'a-state', approve: true }]);
+  await page.getByRole('button', { name: 'Sign in' }).waitFor();
+  await page.evaluate(() => window.signIn());
+  await page.getByRole('button', { name: 'Try again' }).click();
+  assert.equal(await page.getByRole('switch', { name: 'Gym' }).isChecked(), false);
+  await page.getByRole('button', { name: 'Allow' }).click();
+  await returned(page);
+
+  const allowed = { approve: true, scope: 'roadmap:read roadmap:write roadmap:delete' };
+  const told = (outcome) => ({ name: 'tool_consent_answered', answer: 'allow', products: 'roadmap', outcome });
+  assert.deepEqual({ decisions: decisions.map(({ approve, scope }) => ({ approve, scope })), ...await page.evaluate(() => ({ events: window.events, issues: window.issues })) }, {
+    decisions: [allowed, allowed, allowed],
+    events: [told('lapsed'), told('failed'), told('sent')],
+    issues: [{ kind: 'account', message: 'account-tool-consent', stack: '', route: '/oauth/authorize', tags: { status: '500' } }],
+  });
 });
 
-test('390 px, both products, German in the light and Bengali in the dark: every line stands whole and nothing scrolls sideways', async (t) => {
-  for (const [locale, colorScheme] of [['de-DE', 'light'], ['bn-BD', 'dark']]) {
-    const { page } = await consent(t, { resource: 'https://windmill.works', scope: '', width: 390, locale, colorScheme });
-    assert.deepEqual({ theme: await page.locator('[data-theme]').first().getAttribute('data-theme'), lines: await page.locator('.wm-oc-card li').count(), past: await page.evaluate(() => [...document.querySelectorAll('.wm-oc-shell, .wm-oc-shell *')]
-      .filter((element) => element.getBoundingClientRect().right > innerWidth || (element.matches('.wm-oc-shell') && element.scrollWidth > element.clientWidth)).length) },
-    { theme: colorScheme, lines: 6, past: 0 }, locale);
+test('by the keyboard: the switches stand between Not you? and Cancel, each named by its product, and the space bar turns one', async (t) => {
+  const { page } = await consent(t);
+  const stops = [];
+  for (let stop = 0; stop < 5; stop += 1) {
+    await page.keyboard.press('Tab');
+    if (stop === 2) await page.keyboard.press('Space');
+    stops.push(await page.evaluate(() => document.getElementById(document.activeElement.getAttribute('aria-labelledby'))?.innerText ?? document.activeElement.innerText));
   }
+  assert.deepEqual([stops, await effect(page)], [['Not you?', 'Roadmap', 'Gym', 'Cancel', 'Allow'],
+    'It can read, change and delete what you have in Roadmap. What it deletes is gone for good.']);
 });
+
+for (const locale of ['en-US', 'de-DE', 'bn-BD']) {
+  test(`${locale}, 390 and 1440 px, light and dark, both on, one on and none on: every line stands whole and nothing scrolls sideways`, async (t) => {
+    const past = [];
+    for (const [width, colorScheme] of [[390, 'light'], [390, 'dark'], [1440, 'light'], [1440, 'dark']]) {
+      const { page } = await consent(t, { width, locale, colorScheme });
+      for (const state of ['both', 'one', 'none']) {
+        if (state !== 'both') await page.locator('.wm-oc-card li label').nth(state === 'one' ? 1 : 0).click();
+        if (process.env.WM_CONSENT_SHOTS) await page.screenshot({ path: `${process.env.WM_CONSENT_SHOTS}/consent-${locale}-${width}-${colorScheme}-${state}.png` });
+        past.push(await page.evaluate(() => [...document.querySelectorAll('.wm-oc-shell, .wm-oc-shell *')]
+          .filter((element) => element.getBoundingClientRect().right > innerWidth || (element.matches('.wm-oc-shell') && element.scrollWidth > element.clientWidth)).length));
+      }
+    }
+    assert.deepEqual(past, Array(12).fill(0));
+  });
+}

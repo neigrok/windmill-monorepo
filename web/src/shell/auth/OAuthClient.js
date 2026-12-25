@@ -8,7 +8,7 @@ import { API_BASE } from '../apiBase.js';
 export async function fetchConsentClient(clientId) {
   const response = await get(`/v1/oauth/client?client_id=${encodeURIComponent(clientId)}`);
   if (response.ok) return response.json();
-  if (response.status === 404) throw new AuthError('Unknown application', { code: 'unknown_client', status: 404 });
+  if (response.status === 404) throw new AuthError('Unknown application', { code: 'invalid_client', status: 404 });
   throw await errorFrom(response);
 }
 
@@ -23,8 +23,7 @@ export async function postDecision(decision) {
 }
 
 // GET /v1/oauth/grants → one row per client: { clientId, name, grantedMs, lastUsedMs, scope, products }. `products` are the
-// ids of those whose MCP server its tokens serve now: both for a client that signed in to both under one id, none for one
-// whose sign-in ran out.
+// ids of those its tokens serve now: none where its sign-in ran out, or was made at an address that has closed.
 export async function listGrants() {
   const response = await get('/v1/oauth/grants');
   if (response.ok) return (await response.json()).grants ?? [];

@@ -21,7 +21,7 @@ node web/scripts/roadmap-rig/seed.mjs --origin http://127.0.0.1:18600
 `seed.mjs` defaults to the committed fixture in `web/test/products/roadmap/fixtures/dogfood-tree.json`; `--snapshot
 <file>` accepts a raw MCP `get_tree` reply. It plants with an agent's key it makes for the cookie's user.
 
-Seeding plants the roadmap through the service's MCP (`planter.mjs`, which `web/scripts/benchmark-board.mjs` plants with
+Seeding plants the roadmap over MCP at the stack's `/mcp` (`planter.mjs`, which `web/scripts/benchmark-board.mjs` plants with
 too). `create_tree` makes it with the fixture's legend, `import_subgraph`
 plants its steps under their own ids, so `--select` names a fixture step, and `update_nodes` writes the private progress.
 The server mints the roadmap's id, which the seed prints; capture takes it as `--tree`. The seed then reads the copy back,

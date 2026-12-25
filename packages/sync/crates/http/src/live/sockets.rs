@@ -1,5 +1,4 @@
-use std::future::Future;
-
+use futures_util::future::BoxFuture;
 use hyper::upgrade::OnUpgrade;
 use sync_server::errors::Panic;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
@@ -52,10 +51,13 @@ impl LiveSockets {
     }
 
     // Runs an upgraded socket and its client's request handling beside it; a panic in either ends that socket alone.
-    pub fn run<F>(&self, socket: LiveSocket, upgrade: OnUpgrade, subscribing: F)
-    where
-        F: Future<Output = ()> + Send + 'static,
-    {
+    pub fn run(
+        &self,
+        socket: LiveSocket,
+        upgrade: OnUpgrade,
+        // Boxed, as each layer of the task would hold it twice for as long as the socket is open.
+        subscribing: BoxFuture<'static, ()>,
+    ) {
         let stop = self.stop.clone();
         let cut = self.cut.clone();
         self.running.spawn(async move {

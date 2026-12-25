@@ -6,15 +6,15 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'acorn';
 import { transformWithEsbuild } from 'vite';
 
-// The settings and connect pages tell their events in OBSERVABILITY.md's Plan and AI allowance and Settings and Connect
-// tables, and report their writes' failures in its technical failures table: every event either page tells and every
+// The settings, connect and consent pages tell their events in OBSERVABILITY.md's Plan and AI allowance and Settings and Connect
+// tables, and report their writes' failures in its technical failures table: every event a page tells and every
 // operation it reports has a row, every row still has a caller, and every prop a call writes out is one its row allows.
 const web = fileURLToPath(new URL('../../../', import.meta.url));
 const doc = readFileSync(join(web, 'OBSERVABILITY.md'), 'utf8');
 const tables = doc.slice(doc.indexOf('## Plan and AI allowance'));
 
 const sources = ['src/shell/settings', 'src/shell/connect'].flatMap((folder) => readdirSync(join(web, folder))
-  .filter((name) => /\.jsx?$/.test(name)).map((name) => join(folder, name)));
+  .filter((name) => /\.jsx?$/.test(name)).map((name) => join(folder, name))).concat('src/shell/auth/OAuthConsent.jsx');
 
 // Each documented row by event name: { prop: { values, optional } }.
 function documentedRows() {
@@ -59,12 +59,12 @@ async function callsOf(callee) {
   return calls;
 }
 
-test('every event the settings and connect pages tell has its row, and every row in their tables still has a teller', async () => {
+test('every event the settings, connect and consent pages tell has its row, and every row in their tables still has a teller', async () => {
   const told = [...new Set((await callsOf('track')).map((call) => call.name))].sort();
   assert.deepEqual(told, [...documentedRows().keys()].sort());
 });
 
-test('every prop a settings or connect call writes out is one its row allows, and none its row needs is missing', async () => {
+test('every prop a settings, connect or consent call writes out is one its row allows, and none its row needs is missing', async () => {
   const rows = documentedRows();
   const problems = [];
   for (const { path, name, props } of await callsOf('track')) {
@@ -82,12 +82,12 @@ test('every prop a settings or connect call writes out is one its row allows, an
   assert.deepEqual(problems, []);
 });
 
-test('every write failure the settings and connect pages report has its row in the failures table, and every row still reports', async () => {
+test('every write failure the settings, connect and consent pages report has its row in the failures table, and every row still reports', async () => {
   const reported = [...new Set((await callsOf('writeFailure')).map((call) => call.name))].sort();
   const documented = [...doc.matchAll(/^\| `(account-[a-z-]+)` \|/gm)].map((match) => match[1]).sort();
   assert.deepEqual({ reported, documented }, {
     reported: ['account-key-mint', 'account-key-revoke', 'account-profile-save', 'account-session-revoke', 'account-sign-out-everywhere',
-      'account-tool-disconnect'],
+      'account-tool-consent', 'account-tool-disconnect'],
     documented: reported,
   });
 });

@@ -3448,10 +3448,10 @@ An HTTP request is checked in this order, and the first failing check answers:
 The HTTP transport MAY answer a body over its own limit, which is above every endpoint's bound, with a
 bare `413` before these checks. A client never sends such a body.
 It MAY refuse a head past a bound of its own the same way: a bare `414` for the request line, a bare
-`431` or `400` for the header lines. That bound is never under 64 KiB of text nor under 1 024 lines. A
-client never sends such a head. One whose edge added to it backs off from a `414` or a `431`, as from any
-status §9.6 does not list, but takes a `400` as `malformed` and gives up a push of one intent (§7.4), so
-an origin SHOULD answer `431`.
+`431` or `400` for the header lines. That bound is never under 64 KiB of text nor under 100 lines. A
+client never sends such a head: a browser's has some 25 lines and an app's 10, and the edges add some 15.
+One whose edge added to it backs off from a `414` or a `431`, as from any status §9.6 does not list, but
+takes a `400` as `malformed` and gives up a push of one intent (§7.4), so an origin SHOULD answer `431`.
 The transport and the edge MAY refuse a request that is not valid HTTP before these checks. Over
 HTTP/1.1 (RFC 9112 §5, §6.1, §6.3) that is a field name that is not a token or is followed by
 whitespace, a field line with no colon, a folded line, a bare CR or LF, `Content-Length` sent twice or

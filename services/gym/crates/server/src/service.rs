@@ -18,6 +18,7 @@ use service_shell::clock::OsEntropy;
 use service_shell::errors::ServiceError;
 use service_shell::host::{Host, HostEngine};
 use service_shell::running::Running;
+use service_shell::settings::Settings;
 use storage::frozen_workouts::PgFrozenWorkouts;
 use storage::log_shares::PgLogShares;
 use storage::receipts::PgReceipts;
@@ -29,7 +30,6 @@ use sync_server::ports::clock::Clock;
 use sync_server::ports::inverse::NoInverses;
 use tokio_util::sync::CancellationToken;
 
-use crate::config::Config;
 use crate::engine_writes::EngineWrites;
 use crate::errors::StartError;
 use crate::public::routes;
@@ -64,15 +64,15 @@ impl Service {
 
     // Starts and serves until SIGTERM, SIGINT or `stop`, which stop the start too; logs once the failure it ends by.
     pub async fn run(
-        config: &Config,
+        settings: &Settings,
         clock: Arc<dyn Clock>,
         stop: CancellationToken,
     ) -> Result<(), ServiceError<StartError>> {
-        Running::run(Self::start(config, clock), stop).await
+        Running::run(Self::start(settings, clock), stop).await
     }
 
     // `clock` is the wall time every part reads: the engine, the credentials' cache, the live hub and the links.
-    pub async fn start(config: &Config, clock: Arc<dyn Clock>) -> Result<Running, StartError> {
+    pub async fn start(settings: &Settings, clock: Arc<dyn Clock>) -> Result<Running, StartError> {
         let binding = GymBinding::new().map_err(StartError::Binding)?;
         let contract = Contract::new().map_err(StartError::Contract)?;
         let tables = GymTables::new(
@@ -87,10 +87,10 @@ impl Service {
         let [tools_desk, workout_desk, log_desk] = [read_desk(), read_desk(), read_desk()];
         let binding = binding.into_binding(tables).map_err(StartError::Binding)?;
 
-        let host = GymHost::start(config.settings(), clock, binding, &MIGRATOR).await?;
+        let host = GymHost::start(settings, clock, binding, &MIGRATOR).await?;
         let store = host.store();
         let clock = host.clock();
-        let origin = AppOrigin::new(config.settings().origins().app().as_str());
+        let origin = AppOrigin::new(settings.origins().app().as_str());
 
         let app_writes = Arc::new(EngineWrites::new(
             host.app_turns(),
@@ -140,10 +140,8 @@ impl Service {
         ));
         let reads = StoreReads::new(store, tools_desk, Arc::clone(&agent_writes));
         let tools = GymTools::new(reads, agent_writes, origin, contract);
-        let running = host
-            .with_mcp(config.mcp(), tools, Self::TOOLS_AT_ONCE)?
-            .listen(public, Router::new())
-            .await?;
+        let running =
+            host.with_mcp(tools, Self::TOOLS_AT_ONCE)?.listen(public, Router::new()).await?;
 
         Ok(running)
     }
