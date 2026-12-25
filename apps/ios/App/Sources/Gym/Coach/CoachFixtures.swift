@@ -91,10 +91,10 @@ enum CoachFixture {
       guard let owner = gym.account, gym.coachAccountAvailable else { throw AppFailure(message: "Coach fixture account is unavailable.") }
       // An account the lifter signed into after a signed-out start keeps the conversation it adopted.
       if !runtime.settings.restoreBoard, runtime.settings.scenario?.hasPrefix("gym-e2e-anonymous") != true {
-        try? FileManager.default.removeItem(at: CoachDraftStore().file(owner))
+        try? gym.coachArchives.delete(owner)
       }
       if ProcessInfo.processInfo.arguments.contains("-coach-setup-fixture") {
-        if ProcessInfo.processInfo.arguments.contains("-coach-archived-answer") { try seedSetupAnswer(owner: owner) }
+        if ProcessInfo.processInfo.arguments.contains("-coach-archived-answer") { try seedSetupAnswer(gym, owner: owner) }
         return true
       }
       _ = gym.run(SaveNoteCall(Note(id: ID("coach-fixture-note"), title: "How I want to be talked to", body: "Don’t cheerlead. Say the number and stop.")))
@@ -147,7 +147,7 @@ enum CoachFixture {
     if arguments.contains("-coach-draft-photo"), coach.allowed, coach.saved.photo == nil { try? coach.addPhoto(CoachFixtureConversation.program()) }
     if arguments.contains("-coach-kept-draft"), coach.allowed, !coach.anonymous, coach.saved.phoneDrafts == nil {
       var next = coach.saved; next.text = "Make it three days."
-      next.phoneDrafts = [CoachPhoneDraft(text: "Push day twice a week, legs on Friday. I have dumbbells and a bench.", photo: nil, photoData: nil, setupChoice: .describe)]
+      next.phoneDrafts = [CoachPhoneDraft(text: "Push day twice a week, legs on Friday. I have dumbbells and a bench.", photo: nil, setupChoice: .describe)]
       _ = coach.keep(next, failure: "Your draft couldn’t be saved. Try again.")
     }
     if CoachBoard.current?.situation == .accountChanging, coach.allowed, !coach.gym.accountChanging {
@@ -184,7 +184,7 @@ enum CoachFixture {
   #if DEBUG && targetEnvironment(simulator)
   // The setup fixture's archived signed-out answer: Coach drafted the lifter's program, three full-body days, and the room
   // offers Apply on them (01.7, 01.14, 01.15, 01.8, 01.9).
-  static func seedSetupAnswer(owner: String) throws {
+  static func seedSetupAnswer(_ gym: GymModel, owner: String) throws {
     let routines = draftNames.map { suffix in
       CoachOnboardingOut.Routine(name: ("Full body " + suffix).trimmingCharacters(in: .whitespaces),
         entries: ["back-squat", "bench-press", suffix == "B" ? "chin-up" : "barbell-row"].map { exercise in
@@ -201,7 +201,7 @@ enum CoachFixture {
     saved.onboarding = [CoachOnboardingRecord(request: CoachOnboardingIn(requestId: "setup-request", mode: "conversation", text: "My program, 3 days a week"),
                                               response: response)]
     saved.acceptedFirstMessage = true
-    try CoachDraftStore().write(saved, account: owner)
+    try gym.coachArchives.write(saved, account: owner)
   }
 
   // Four conversations a few days apart (08.4): a proposal, a plain answer, another, and routines created.

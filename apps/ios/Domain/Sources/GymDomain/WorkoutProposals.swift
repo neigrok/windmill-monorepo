@@ -115,9 +115,9 @@ public struct ProposeWorkout: Action {
     self.summary = summary
   }
 
-  public func load(_ read: Reader) throws -> OpenWorkout { try OpenWorkout(read, id: sessionId) }
+  public func load(_ read: Reader) throws -> FoundWorkout { try FoundWorkout(read, id: sessionId) }
 
-  public func decide(_ loaded: OpenWorkout, ids: IDSource) throws(Violation) -> Decision<ID<WorkoutProposal>, GymRefusal> {
+  public func decide(_ loaded: FoundWorkout, ids: IDSource) throws(Violation) -> Decision<ID<WorkoutProposal>, GymRefusal> {
     switch try proposed(over: loaded) {
     case .refuse(let refusal): .refuse(refusal)
     case .unchanged: .unchanged(id)
@@ -125,7 +125,7 @@ public struct ProposeWorkout: Action {
     }
   }
 
-  public func proposed(over loaded: OpenWorkout) throws(Violation) -> Proposed {
+  public func proposed(over loaded: FoundWorkout) throws(Violation) -> Proposed {
     let workout: WorkoutPlan
     do throws(GymRefusal) { workout = try loaded.plan(refusing: id.ref) } catch { return .refuse(error) }
     if entries == workout.plan.entries { return .unchanged }
@@ -167,7 +167,7 @@ public struct ReissueWorkoutProposal: Action {
   public struct Loaded {
     let written: Bool
     let confirmed: Bool
-    let workout: OpenWorkout
+    let workout: FoundWorkout
   }
 
   public let saved: WorkoutProposal
@@ -212,13 +212,13 @@ public struct WorkoutProposalState: Sendable {
   }
 
   public let proposal: WorkoutProposal?
-  public let workout: OpenWorkout?
+  public let workout: FoundWorkout?
   public let moment: Moment
   let isAnonymous: Bool
   // Why this phone, signed out, set the waiting proposal aside.
   let overtaken: Reason?
 
-  public init(proposal: WorkoutProposal?, workout: OpenWorkout?, moment: Moment, isAnonymous: Bool = false, overtaken: Reason? = nil) {
+  public init(proposal: WorkoutProposal?, workout: FoundWorkout?, moment: Moment, isAnonymous: Bool = false, overtaken: Reason? = nil) {
     self.proposal = proposal
     self.workout = workout
     self.moment = moment
@@ -230,7 +230,7 @@ public struct WorkoutProposalState: Sendable {
   public init(_ read: Reader, id: ID<WorkoutProposal>) throws {
     let proposal = try read.repository(WorkoutProposal.self).find(id, in: .stored)
     let judged = proposal?.state == "superseded" ? nil : proposal
-    self.init(proposal: proposal, workout: try judged.map { try OpenWorkout(read, id: $0.sessionId) }, moment: read.moment,
+    self.init(proposal: proposal, workout: try judged.map { try FoundWorkout(read, id: $0.sessionId) }, moment: read.moment,
               isAnonymous: read.isAnonymous, overtaken: try proposal.flatMap { try Self.overtaken($0, in: read) })
   }
 
@@ -257,7 +257,7 @@ public struct WorkoutProposalState: Sendable {
     if proposal.state == "superseded" { return OutOfDate(proposal.supersededBy == nil ? .workoutChanged : .replaced) }
     guard proposal.state == "pending" else { return nil }
     if overtaken == .replaced { return OutOfDate(.replaced) }
-    guard let workout, let session = workout.session else { return OutOfDate(.workoutChanged) }
+    guard let workout, let session = workout.stored else { return OutOfDate(.workoutChanged) }
     if workout.isClosed { return OutOfDate(.workoutFinished) }
     if overtaken == .workoutChanged { return OutOfDate(.workoutChanged) }
     if let base = proposal.baseRevision, base != session.planRevision ?? 1 { return OutOfDate(.workoutChanged) }
@@ -266,13 +266,14 @@ public struct WorkoutProposalState: Sendable {
     if let plan = session.plan, RoutineChange.lines(from: plan.entries, to: proposal.document).map(\.json) != proposal.changes.map(\.json) {
       return OutOfDate(.workoutChanged)
     }
-    guard let moved = proposal.changes.first(where: { $0.kind != "kept" && workout.logged.contains($0.exerciseId) }) else { return nil }
+    let logged = workout.logged
+    guard let moved = proposal.changes.first(where: { $0.kind != "kept" && logged.contains($0.exerciseId) }) else { return nil }
     return OutOfDate(.workoutMoved, exerciseId: moved.exerciseId)
   }
 
   public func refusal(for id: ID<WorkoutProposal>, applying: Bool) -> GymRefusal? {
     guard let proposal else { return GymRefusal(Refused(.unknownRecord, subject: id.ref, path: .predicted)) }
-    if proposal.state == "pending", applying, !(workout.map { $0.session != nil && $0.visible } ?? false) {
+    if proposal.state == "pending", applying, workout?.standing == nil {
       return GymRefusal(Refused(.unknownRecord, subject: proposal.sessionId.ref, path: .predicted))
     }
     if let outOfDate, applying || proposal.state == "superseded" || overtaken != nil {
@@ -299,7 +300,7 @@ public struct ApplyWorkoutProposal: Action {
 
   public func decide(_ loaded: WorkoutProposalState, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
     if let refusal = loaded.refusal(for: id, applying: true) { return .refuse(refusal) }
-    guard let proposal = loaded.proposal, let workout = loaded.workout, let session = workout.session else {
+    guard let proposal = loaded.proposal, let workout = loaded.workout, let session = workout.stored else {
       return .refuse(GymRefusal(Refused(.unknownRecord, subject: id.ref, path: .predicted)))
     }
     if proposal.state == "applied" { return .unchanged(()) }

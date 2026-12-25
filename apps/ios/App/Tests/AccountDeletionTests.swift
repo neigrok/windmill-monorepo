@@ -35,8 +35,11 @@ import SyncSchema
     try await model.signIn(identity)
     model.journal.type("A page in the account."); model.journal.done()
     await model.runtime?.replicas.start(); try await AppScenario.backedUp(model)
-    let drafts = CoachDraftStore()
-    try drafts.write(CoachSaved(), account: identity.account)
+    let drafts = model.gym.coachArchives, coach = CoachConversation(gym: model.gym)
+    coach.activate(); coach.edit("What is this machine?")
+    try coach.addPhoto(CoachTests().chosenPhoto())
+    let files = [drafts.words(identity.account), drafts.selection(identity.account), drafts.photos(identity.account)]
+    #expect(files.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
     model.preferences.set("first-workout", forKey: GymModel.keepReceipt)
     model.openAccountDeletion()
     await model.deleteAccount()
@@ -45,7 +48,8 @@ import SyncSchema
     #expect(model.preferences.string(forKey: GymModel.keepReceipt) == "first-workout")
     #expect(server.state.withLock { $0.closedAccounts[identity.account] != nil && $0.sessions[elsewhere.token.value] == nil })
     #expect(try model.journal.runner.read(Journal.scope) { try $0.repository(Page.self).all(in: .drawn).isEmpty })
-    #expect(!FileManager.default.fileExists(atPath: drafts.file(identity.account).path))
+    coach.edit("What is this machine for?")
+    #expect(files.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) }, "a letter typed after it brings nothing back")
     #expect(recorder.entries.withLock { $0.filter { $0.name == "account_delete" }.map(\.properties) } == [["state": "shown"], ["outcome": "ok"]])
   }
 

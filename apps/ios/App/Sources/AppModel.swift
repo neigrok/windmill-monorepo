@@ -235,7 +235,7 @@ final class AppModel {
     self.subscription = subscription
     gym = GymModel(runner: gymRunner, aiServices: aiServices, runtime: runtime, telemetry: telemetry, phone: preferences,
                    coach: { try GymCoach.make(gym: $0, runtime: $1, reach: { subscription.windmillOneReach }) })
-    runtime?.gymBinding.adoption = CoachAdoption(phone: preferences)
+    runtime?.gymBinding.adoption = CoachAdoption(phone: preferences, archives: gym.coachArchives)
     runtime?.gymBinding.settleConversations()
     roadmap = runtime.map { (runtime: AppRuntime) -> RoadmapModel in
       // The room holds roadmap's notices view and the engine's status, so both stay live and observed.
@@ -1238,7 +1238,7 @@ final class AppModel {
   // The conversations holding a message typed to gym's Coach and not sent, which this phone alone keeps for the account. A
   // file that cannot be read may hold one, so it counts as one.
   func unsentToCoach(of account: String) -> Int {
-    do { return try CoachDraftStore().archive(account).unsent } catch {
+    do { return try gym.coachArchives.archive(account).unsent } catch {
       reportBoundary("auth_sign_out", error: error)
       return 1
     }
@@ -1246,7 +1246,7 @@ final class AppModel {
 
   // The seat has left, so a file that cannot be deleted holds up nothing: only its own account can open it.
   func discardUnsentToCoach(of account: String) {
-    do { try CoachDraftStore().delete(account) } catch { reportBoundary("auth_sign_out", error: error) }
+    do { try gym.coachArchives.delete(account) } catch { reportBoundary("auth_sign_out", error: error) }
   }
 
   // The account has left this phone: none of it stays in the model or preferences, and Where to start? opens again.

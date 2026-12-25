@@ -113,7 +113,7 @@ struct CoachPhotoView: View {
   let gym: GymModel
   let id: String
   let side: CGFloat
-  var local: (CoachAttachment, Data)?
+  var local: (CoachAttachment, Data?)?
   @State var enlarged = false
   @Namespace var zoom
   var row: CoachPictureRow? {

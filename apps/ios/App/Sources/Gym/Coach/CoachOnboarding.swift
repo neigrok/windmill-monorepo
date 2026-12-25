@@ -8,14 +8,12 @@ import SyncSchema
 // draws them, and the one door they keep, applying the routines an answer drafted.
 
 nonisolated struct CoachOnboardingIn: Codable, Equatable, Sendable {
-  struct Image: Codable, Equatable, Sendable { let mimeType: String; let data: String }
   let requestId: String
   let mode: String
   var goal: String?
   var daysPerWeek: Int?
   var equipment: String?
   var program: String?
-  var image: Image?
   var note: String?
   struct Context: Codable, Equatable, Sendable { let role: String; let text: String }
   var text: String?

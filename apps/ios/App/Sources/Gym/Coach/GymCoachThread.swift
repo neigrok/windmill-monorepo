@@ -87,8 +87,8 @@ struct GymCoachThread: View {
     let replica = coach.replica
 
     var rows: [TranscriptRow<Piece>] = greets ? [.piece(.greeting)] : []
-    rows += (coach.saved.phoneDrafts ?? []).enumerated().map { .piece(.phoneDraft($0.offset, words: $0.element.text)) }
-    rows += (coach.saved.onboarding ?? []).flatMap(onboarding)
+    rows += coach.phoneDrafts.enumerated().map { .piece(.phoneDraft($0.offset, words: $0.element.text)) }
+    rows += coach.onboarding.flatMap(onboarding)
 
     for (place, message) in messages.enumerated() {
       let isLast = place == messages.count - 1
@@ -201,9 +201,8 @@ struct GymCoachThread: View {
     case .greeting: CoachGreeting()
     case .phoneDraft(let index, let words): CoachPhoneDraftRow(coach: coach, index: index, words: words)
     case .onboardingPhoto(let id):
-      if let record = coach.saved.onboarding?.first(where: { $0.id == id }), let photo = record.photo, let image = record.request.image,
-         let data = Data(base64Encoded: image.data) {
-        CoachPhotoView(gym: gym, id: photo.id, side: 200, local: (photo, data)).frame(maxWidth: .infinity, alignment: .trailing)
+      if let record = coach.onboarding.first(where: { $0.id == id }), let photo = record.photo {
+        CoachPhotoView(gym: gym, id: photo.id, side: 200, local: (photo, nil)).frame(maxWidth: .infinity, alignment: .trailing)
       }
     case .onboarding(let id, let sellsWindmillOne):
       CoachOnboardingOutcome(coach: coach, id: id, sellsWindmillOne: sellsWindmillOne, openRoutine: openRoutine, keepRoutines: keepRoutines,
@@ -363,7 +362,7 @@ struct CoachOnboardingOutcome: View {
 
   // Read as it stands, so what Apply and Reject leave shows at once.
   var body: some View {
-    if let record = coach.saved.onboarding?.first(where: { $0.id == id }) { outcome(record) }
+    if let record = coach.onboarding.first(where: { $0.id == id }) { outcome(record) }
   }
 
   func outcome(_ record: CoachOnboardingRecord) -> some View {

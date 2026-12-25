@@ -1246,21 +1246,24 @@ import WindmillPlatform
     #expect(phone.gym.sessions.map(\.id) == [kept])
   }
 
-  // What was typed to gym's Coach and not sent stands in the account's file on the phone: the sign-out's question counts it,
-  // Keep leaves it to the account's next sign-in here, and Discard deletes it.
+  // What was typed to gym's Coach and not sent is in the account's archive on the phone: the sign-out's question counts it,
+  // Keep leaves it to the account's next sign-in here, and Discard deletes it, for the open room as for the next launch.
   @Test(arguments: [SignOutChoice.keep, .discard])
   func wordsNotSentToGymsCoachAreCountedAtSignOutAndKeptOrDiscarded(choice: SignOutChoice) async throws {
-    let server = ModelBackend(), model = try LineageFlowTests().fixture(server), owner = server.identity(email: "coach-words@example.com")
-    let drafts = CoachDraftStore()
-    defer { try? drafts.delete(owner.account) }
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server)
+    let owner = server.identity(email: "coach-words-\(choice.rawValue)@example.com")
+    let archives = model.gym.coachArchives, coach = CoachConversation(gym: model.gym)
+    defer { try? archives.delete(owner.account) }
     try await model.signIn(owner)
-    try drafts.write(CoachSaved(text: "How big a squat today?"), account: owner.account)
+    coach.activate()
+    coach.edit("How big a squat today?")
 
     await model.beginSignOut()
     #expect(model.signOutChanges == 1)
     await model.finishSignOut(choice)
     #expect(model.account == nil)
-    #expect(try drafts.archive(owner.account).unsent == (choice == .keep ? 1 : 0))
+    let unsent = try [archives, CoachArchives(directory: archives.directory)].map { try $0.archive(owner.account).unsent }
+    #expect(unsent == (choice == .keep ? [1, 1] : [0, 0]))
   }
 
   @Test func signOutKeepPreservesBothRoomsForTheirAccountOnly() async throws {

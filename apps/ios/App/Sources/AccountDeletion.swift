@@ -123,7 +123,7 @@ extension AppModel {
           catch EngineError.signOutChanged where attempt < 3, EngineError.signOutMissed where attempt < 3 { session = try await runtime.replicas.signOut() }
         }
       } else { try runtime.replicas.discardDormant(account: owed.account) }
-      try CoachDraftStore().delete(owed.account)
+      try gym.coachArchives.delete(owed.account)
       discardOwed = nil
       if bound { runtime.updateTelemetryIdentity(); forgetAccount(owed.account) }
       return true

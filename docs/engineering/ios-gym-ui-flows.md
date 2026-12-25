@@ -43,9 +43,10 @@ design; the revised entry contract is in their caption.
 
 The Coach requirement is explicitly **fresh chat on deliberate entry**. One `CoachConversation` serves
 the room. Its messages are the engine's `thread` and `message` records
-([gym_coach.md](../foundation/mobile/gym_coach.md) §9.1). Beside them, `CoachDraftStore` keeps a
-per-owner archive in its protected, backup-excluded file: each conversation's composer draft and
-photo, the drafts a signed-out start left and the onboarding answers earlier versions kept.
+([gym_coach.md](../foundation/mobile/gym_coach.md) §9.1). Beside them, `CoachArchives` holds a
+per-owner archive in protected, backup-excluded files: each conversation's composer draft, its
+photo in a file of its own, the drafts a signed-out start left and the onboarding answers earlier
+versions kept.
 Owner-wide setup and rejection marks stay separate from conversation content.
 
 History lists every engine conversation beside the local drafts, signed out and signed in, including

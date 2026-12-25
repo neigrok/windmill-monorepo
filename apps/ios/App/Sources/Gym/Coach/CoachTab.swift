@@ -27,7 +27,6 @@ struct CoachTab: View {
   @Environment(\.coachKeepRoutines) var keepRoutines
   @Environment(\.coachCanBuyWindmillOne) var canBuyWindmillOne
   @Environment(\.coachOpenWindmillOne) var openWindmillOne
-  @Environment(\.dynamicTypeSize) var typeSize
   @Environment(\.openURL) var openURL
   @FocusState var composing: Bool
   init(gym: GymModel, place: CoachConversation.Place = .tab, handoff: Binding<CoachHandoff?> = .constant(nil),
@@ -93,12 +92,12 @@ struct CoachTab: View {
         guard let value else { return }
         preparing = true
         let conversation = coach
-        let owner = gym.account, thread = conversation.saved.threadId
+        let owner = gym.account, thread = conversation.threadId
         Task {
           defer { preparing = false; photo = nil }
           do {
             guard let data = try await value.loadTransferable(type: Data.self) else { throw AppFailure(message: String(localized: "Choose a supported photo.")) }
-            guard owner == gym.account, conversation.allowed, conversation.saved.threadId == thread else { return }
+            guard owner == gym.account, conversation.allowed, conversation.threadId == thread else { return }
             try conversation.addPhoto(data)
           } catch { if conversation.allowed { conversation.error = String(localized: "Choose a supported photo.") } }
         }
@@ -183,8 +182,8 @@ struct CoachTab: View {
       if preparing && !coach.asking {
         ProgressView().frame(width: 60, height: 80).background(GymPalette.line, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
           .accessibilityLabel("Preparing photo").padding([.top, .leading], 14)
-      } else if let photo = coach.saved.photo, let data = coach.saved.photoData, !coach.asking {
-        CoachPhotoView(gym: gym, id: photo.id, side: 80, local: (photo, data))
+      } else if let photo = coach.attachment, !coach.asking {
+        CoachPhotoView(gym: gym, id: photo.id, side: 80, local: (photo, coach.photo))
           .overlay(alignment: .topTrailing) {
             Button { coach.removePhoto() } label: {
               Image(systemName: "xmark.circle.fill").font(.title3).symbolRenderingMode(.palette).foregroundStyle(GymPalette.card, GymPalette.ink)
@@ -198,36 +197,56 @@ struct CoachTab: View {
           .frame(width: RoomSpace.minimumTarget, height: RoomSpace.minimumTarget).contentShape(Rectangle())
       }.buttonStyle(.plain).accessibilityLabel("Add photo").disabled(coach.asking || preparing || !coach.draftReadable)
     } words: {
-      let prompt = Text("Ask about your training").foregroundStyle(GymPalette.inkDim)
-      TextField("Ask about your training", text: Binding(get: { coach.asking ? "" : coach.saved.text }, set: { if !coach.asking { coach.edit($0) } }),
-                prompt: prompt, axis: .vertical)
-        .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 5)).focused($composing).disabled(coach.asking || !coach.draftReadable || !coach.allowed)
-        .padding(.top, composing ? 14 : 0).accessibilityIdentifier("coach-question")
+      CoachField(coach: coach, composing: $composing)
     } action: {
-      send
+      CoachSend(coach: coach, place: place, preparing: preparing, composing: $composing)
     }.onTapGesture { composing = true }
       .padding(.horizontal, CapsuleLayout.margin(isTyping: composing)).padding(.bottom, RoomSpace.related)
-  }
-
-  @ViewBuilder var send: some View {
-    if coach.asking {
-      let held = coach.stopping || coach.sending
-      CoachCapsuleAction(title: "Stop response", symbol: "stop.fill", fill: GymPalette.ink, ink: GymPalette.canvas, isDimmed: held) { coach.stopResponse() }
-        .disabled(held).accessibilityIdentifier("coach-stop")
-    } else {
-      let isEmpty = !CoachCopy.sendable(coach.saved.text, photo: coach.saved.photo != nil)
-      let held = isEmpty || preparing || coach.answeringElsewhere || coach.tooLongBy > 0 || !coach.allowed
-      CoachCapsuleAction(title: "Ask Coach", symbol: "arrow.up", fill: GymPalette.accent, ink: GymPalette.onAccent, isDimmed: held || coach.sendHint != nil) {
-        if coach.sendHint == nil { composing = false }
-        coach.send(from: place)
-      }.disabled(held).accessibilityHint(coach.sendHint ?? "").accessibilityIdentifier("coach-send")
-    }
   }
 
   // Sign in from Coach keeps what this phone holds, where the room can keep it, and opens You otherwise.
   func signIn() {
     gym.telemetry.event("gym_setup_step", properties: ["screen": "coach", "action": "sign_in"])
     if let keepRoutines { keepRoutines() } else { openAccount?() }
+  }
+}
+
+// The question as it is typed. The field and Send are the composer's two readers of the words, each a view of its own, so a
+// letter draws nothing else of the room.
+struct CoachField: View {
+  let coach: CoachConversation
+  let composing: FocusState<Bool>.Binding
+  @Environment(\.dynamicTypeSize) var typeSize
+
+  var body: some View {
+    let prompt = Text("Ask about your training").foregroundStyle(GymPalette.inkDim)
+    TextField("Ask about your training", text: Binding(get: { coach.asking ? "" : coach.words }, set: { if !coach.asking { coach.edit($0) } }),
+              prompt: prompt, axis: .vertical)
+      .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 5)).focused(composing).disabled(coach.asking || !coach.draftReadable || !coach.allowed)
+      .padding(.top, composing.wrappedValue ? 14 : 0).accessibilityIdentifier("coach-question")
+  }
+}
+
+// Send, and in its exact place Stop while Coach answers.
+struct CoachSend: View {
+  let coach: CoachConversation
+  let place: CoachConversation.Place
+  let preparing: Bool
+  let composing: FocusState<Bool>.Binding
+
+  var body: some View {
+    if coach.asking {
+      let held = coach.stopping || coach.sending
+      CoachCapsuleAction(title: "Stop response", symbol: "stop.fill", fill: GymPalette.ink, ink: GymPalette.canvas, isDimmed: held) { coach.stopResponse() }
+        .disabled(held).accessibilityIdentifier("coach-stop")
+    } else {
+      let isEmpty = !CoachCopy.sendable(coach.words, photo: coach.attachment != nil)
+      let held = isEmpty || preparing || coach.answeringElsewhere || coach.tooLongBy > 0 || !coach.allowed
+      CoachCapsuleAction(title: "Ask Coach", symbol: "arrow.up", fill: GymPalette.accent, ink: GymPalette.onAccent, isDimmed: held || coach.sendHint != nil) {
+        if coach.sendHint == nil { composing.wrappedValue = false }
+        coach.send(from: place)
+      }.disabled(held).accessibilityHint(coach.sendHint ?? "").accessibilityIdentifier("coach-send")
+    }
   }
 }
 
