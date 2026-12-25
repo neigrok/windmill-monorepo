@@ -656,16 +656,21 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     `SliceReader` and a `Batch`. `seed_device` holds `SeedDevice`, the proof's way to a given state: it asks every
     table for its first record at once, is `Refused` with the first table that answered one, and otherwise puts the
     whole device.
-  - `views`: what `read` answers of a scope (engine.md §7.6). `view` holds `View`, `ViewRecord` and `ViewKind`,
-    drawn or stored. `View::new` is the law's fold and reads no store: the scope's confirmed rows, joined in commit
-    order with what each entry pending for the view draws there (`OutboxEntry::drawn`), by the core's own join. A
-    pending text stands in place of the confirmed one, and a command's predicted serials over the record's own.
-    A pending delta draws only what the registry declares of it (`RecordDelta::declared`), and one of a type it
-    does not declare draws nothing; a confirmed row of such a type is listed as it came and never shown. `View::read`
-    is its reading from a slice, in three levels: the replicas' metas, which name the active replica; the scope's
-    cursor and the queue's writings for the scope; the cursor's row set and each writing's standing. A store of no
-    active replica views nothing. `canonical` is the corpus's form: every record, each text plain and nothing of
-    its place, and the name of each one the view shows.
+  - `views`: what `read` answers of a scope (engine.md §7.6). `view` holds `View`, `ViewRecord`, `ViewKind`,
+    drawn or stored, and what a scope's views are folded from, `ViewSource`: the scope's confirmed rows and every
+    entry of the queue that writes in it, of every type or of one (`ViewTypes`). `View::new` is the law's fold of
+    a source and reads no store: the confirmed rows, joined in commit order with what each entry pending for the
+    view draws there (`OutboxEntry::drawn`), by the core's own join. A pending text stands in place of the
+    confirmed one, and a command's predicted serials over the record's own. A pending delta draws only what the
+    registry declares of it (`RecordDelta::declared`), and one of a type it does not declare draws nothing; a
+    confirmed row of such a type is listed as it came and never shown. A record is joined with the deltas of its
+    own name alone, so the fold of a source of one type is what the whole view holds of that type, and it leaves
+    out a delta of another, whose confirmed row was not read. `ViewSource::read` is the reading from a slice, in
+    three levels: the replicas' metas, which name the active replica; the scope's cursor and the queue's writings
+    for the scope; the rows of the cursor's row set and each writing's standing. For one type the rows are one
+    range of keys, `KeySet::typed_rows`, which ends with the type's name whole. A store of no active replica
+    views nothing. `canonical` is the corpus's form: every record, each text plain and nothing of its place, and
+    the name of each one the view shows.
   - `identity` holds the ids a host has minted for it, a closed list in `IdKind`: a replica id, an actor, a fork
     guard and a gesture id. `IdKind::mint` makes one from random bytes and answers it as `Minted`, of its own
     type. A symbol takes a byte by rejection, so each is as likely as another and a byte below its alphabet's

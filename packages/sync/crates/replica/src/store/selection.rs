@@ -58,6 +58,12 @@ impl KeySet {
         Self::key_range(Table::ConfirmedRow, Range::new(row_set.parts()))
     }
 
+    // The rows of one type in a row set. A row's key names its type after its row set, so they are one range of keys, which ends with the type's name whole: no row of a type that name begins is in it.
+    pub fn typed_rows(row_set: &RowSet, type_name: &str) -> Self {
+        let within = [row_set.parts(), vec![KeyPart::text(type_name)]].concat();
+        Self::key_range(Table::ConfirmedRow, Range::new(within))
+    }
+
     // Every body a replica keeps in one table: what a discard deletes without reading.
     pub fn replica(table: Table, handle: &Handle) -> Self {
         Self::key_range(table, Range::new(vec![KeyPart::text(handle.as_str())]))
@@ -204,5 +210,48 @@ impl Selection {
 
     pub fn limit(&self) -> Option<usize> {
         self.limit
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sync_core::id::ReplicaId;
+
+    use super::*;
+    use crate::model::confirmed_row::ConfirmedRow;
+
+    // A slice checks an answer by a range's parts, and a store walks between its two bounds as bytes and compares nothing else: the range is held to both.
+    #[test]
+    fn the_rows_of_a_type_are_one_range_of_keys_that_brings_no_row_of_a_type_its_name_begins() {
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let scope = ScopeRef::new("self/probe").unwrap();
+        let current = RowSet::new(handle.clone(), scope.clone(), 0);
+        let staging = RowSet::new(handle, scope, 1);
+
+        // A thread named `s` beside the type `threads`, a type whose name `thread` ends, and a thread a boot staged.
+        let rows = [
+            (&current, "threa", "ds"),
+            (&current, "thread", "big_talk"),
+            (&current, "thread", "s"),
+            (&current, "threads", ""),
+            (&current, "threads", "big_talk"),
+            (&staging, "thread", "big_talk"),
+        ];
+        let keys = rows.map(|(row_set, type_name, id)| {
+            ConfirmedRow::key(row_set, type_name, &RecordId::named(id))
+        });
+
+        let threads = KeySet::typed_rows(&current, "thread");
+        let KeySet::KeyRange { table, range } = &threads else {
+            panic!("the rows of a type are a range of keys");
+        };
+        let lower = range.lower(*table);
+        let upper = range.upper(*table);
+
+        let held_by_parts = keys.each_ref().map(|key| threads.holds(key));
+        let held_by_bytes = keys.each_ref().map(|key| lower <= key.bytes() && key.bytes() < upper);
+
+        assert_eq!(held_by_parts, [false, true, true, false, false, false]);
+        assert_eq!(held_by_bytes, held_by_parts);
     }
 }

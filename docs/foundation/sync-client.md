@@ -725,8 +725,10 @@ impl Batch {
    brought it back. So a record carries its keys visible or not, and the reader folds each candidate with the
    entries that touch it, and decides. Over the corpus the candidates held everything the law's walk of a
    whole scope finds, and the fold dropped one in nine (Appendix T).
-3. **A key has one source.** After the handle a confirmed record's keys name its *row set*, and those of an
-   entry's writing the scope that writes: its intent's, or a prediction's own. Those of its standing name no scope:
+3. **A key has one source.** After the handle a confirmed record's keys name its *row set*, then its type and
+   its id: the rows of one type in a row set are one range of keys, which ends with the type's name whole, as a
+   text part ends, so a type whose name begins another's brings none of its rows. Those of an entry's writing
+   name the scope that writes: its intent's, or a prediction's own. Those of its standing name no scope:
    the sender reads the queue across scopes. The cursor's record names the scope's current row set, and a staging
    swap (engine.md §7.5) writes that one record and nothing else. A reference into another scope is kept under the
    row set of the scope that holds it, and a reader asks each scope whose records can refer to its target. The
@@ -849,6 +851,14 @@ selection of keys, each asked before any is read. With `binding` (§3.3), which 
 the first round goes. A store of no active replica views nothing. A body the view meets that its type does not
 read answers `Corrupt` with its table (§8), whichever table: what the host then does for a row the server holds
 too, which the law pulls again (engine.md §2.5), is settled with the step that builds that reset.
+
+**What a view is folded from** is a value of its own, `ViewSource`: the scope's rows and every entry that
+writes in it, as those rounds bring them, read once, from which either view is folded. It is asked for the
+rows of every type or of one (`ViewTypes`). One type's rows are one range of keys (§6.1), so nothing of
+another type is loaded, and a view folded from them holds that type's records as the whole view holds them:
+a record is joined with the deltas of its own name alone, and a delta of another type is left out, since its
+confirmed row was not read. It is the reading a product's function wants when it asks for every record of a
+type (§10).
 
 **What a pending write draws** is what the registry declares of it (engine.md §7.6): a field, a text or a rank
 it does not declare is kept for the push and drawn nowhere, and likewise a `life` on a type without one, a `born`

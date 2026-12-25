@@ -8,7 +8,7 @@ use crate::store::batch::Batch;
 use crate::store::key::Table;
 use crate::store::selection::{KeySet, Selection};
 use crate::store::slice::{Slice, SliceReader};
-use crate::views::view::View;
+use crate::views::view::{View, ViewSource, ViewTypes};
 
 // One product's replica: the registry it decides under, and nothing that changes while its store is open.
 pub struct Replica {
@@ -74,8 +74,11 @@ impl Replica {
                 }
             }
             Query::View { scope, kind } => {
-                let view = View::read(&mut reader, &self.registry, scope, *kind);
-                view.map(|view| view.map(Answer::View))
+                let source = ViewSource::read(&mut reader, &self.registry, scope, ViewTypes::Every);
+                source.map(|source| {
+                    let view = View::new(&self.registry, *kind, &source?);
+                    Some(Answer::View(view))
+                })
             }
         };
 
