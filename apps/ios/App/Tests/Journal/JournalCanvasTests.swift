@@ -234,10 +234,9 @@ import WindmillPlatform
     let service = JournalEchoServiceFake(), match = JournalEchoMatch(day: source.day.text, text: passage)
     service.response = JournalEchoResponse(pages: [JournalEchoPage(day: today, matches: [match])])
     let echoes = JournalEchoes(service: service, preferences: app.preferences)
-    echoes.activate(JournalEchoAccess(account: app.account, today: today, available: true))
-    echoes.updateBodies(app.journal.echoBodies)
-    await echoes.reload()
     app.journal.echoes = echoes
+    echoes.activate(JournalEchoAccess(account: app.account, today: today, available: true))
+    await echoes.reload()
     return (match, today)
   }
 

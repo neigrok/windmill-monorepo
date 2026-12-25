@@ -21,7 +21,8 @@ final class JournalModel {
   let runtime: AppRuntime?
   // Whether Talk and Echoes may use an AI service: Talk asks at a press while it is not on, the journal asks about Echoes.
   let aiServices: AiServicesModel
-  var echoes: JournalEchoes
+  // The echoes stand on the pages' words, which each change of either hands them.
+  var echoes: JournalEchoes { didSet { echoes.updateBodies(echoBodies) } }
   @ObservationIgnored weak var app: AppModel? {
     didSet {
       followScreen()
