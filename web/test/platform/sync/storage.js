@@ -35,7 +35,7 @@ export class FakeStorage {
   databases() { return this.#indexedDB.databases(); }
   deleteDatabase(name) { return this.#indexedDB.deleteDatabase(name); }
 
-  // `step` runs at each `kind`, which fails with what it throws; at a `commit` it is given the transaction.
+  // `step` runs at each `kind`, which fails with what it throws, and is given the database's name; at a `commit`, the transaction.
   on(kind, step) {
     if (step === null) this.#steps.delete(kind);
     else this.#steps.set(kind, step);
@@ -49,7 +49,7 @@ export class FakeStorage {
   }
 
   open(name, version) {
-    this.#steps.get('open')?.();
+    this.#steps.get('open')?.(name);
     const request = this.#indexedDB.open(name, version);
     request.addEventListener('success', () => this.#watch(request.result));
     this.#deliver(request, 'open', { success: 'onsuccess', error: 'onerror', blocked: 'onblocked' });
@@ -64,7 +64,7 @@ export class FakeStorage {
       close();
     };
     database.transaction = (stores, mode = 'readonly', options = undefined) => {
-      this.#steps.get(mode)?.();
+      this.#steps.get(mode)?.(database.name);
       const transaction = begin(stores, mode, options);
       this.transactions.push(mode);
       this.#deliver(transaction, mode, { complete: 'oncomplete', abort: 'onabort' });

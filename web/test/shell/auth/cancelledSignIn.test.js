@@ -7,18 +7,24 @@ import { setImmediate as turn } from 'node:timers/promises';
 import { DeviceSeat } from '../../../src/shell/auth/deviceSeat.js';
 import { ReplicaTransitions } from '../../../src/shell/auth/replicaTransitions.js';
 import { deviceReplicas } from '../../../src/shell/replicas.js';
+import { readDevice } from '../../platform/sync/device.js';
+import { openEngine, standIn } from '../../platform/sync/face.js';
 import { environment, until } from '../../platform/sync/fakes.js';
-import { productServices } from './productServices.js';
+import { comesBack, isOutOfReach, productServices } from './productServices.js';
 
 const roadmap = (id) => [{ op: 'create', t: 'tree', id }];
 const firstPage = () => [{ op: 'write', t: 'journalState', id: 'journalState', f: { firstPage: 'retired' } }];
 const weighIn = (day) => [{ op: 'put', t: 'weighin', id: day, f: { kg: 80, recordedAt: Date.UTC(2026, 0, 1, 8) } }];
 
-// One tab over the browser's stores. Its writes land one at a time, each named in `steps` with the sessions it ends among
-// them, and it dies once it took `lives` of them.
+// One tab over the browser's stores. Each write that lands is named in `steps`, with the sessions it ends among them, and it
+// dies once it took `lives` of them. It hears nothing of what other tabs write to the stores of the products it is `deaf` to.
 class Tab {
   constructor(browser) {
-    Object.assign(this, { browser, steps: [], lives: Infinity, writing: Promise.resolve(), replicas: deviceReplicas() });
+    Object.assign(this, { browser, steps: [], lives: Infinity, deaf: [], replicas: deviceReplicas(), ...browser.env.tab() });
+    this.storage.on('commit', ({ db }) => {
+      this.alive();
+      this.steps.push(this.replicas.sessions.find(({ storeName }) => storeName.database() === db.name).product);
+    });
     this.seat = new DeviceSeat([], this.replicas);
     this.transitions = new ReplicaTransitions({
       replicas: this.replicas,
@@ -39,32 +45,24 @@ class Tab {
   }
 
   async open(session) {
-    const { env } = this.browser;
-    const held = globalThis.window;
-    globalThis.window = { addEventListener() {} };
-    try {
-      await session.open({ ...env.options, transport: this.browser.transport(this, session), prepare: (engine) => this.count(engine, session.product),
-        endSession: async (id) => {
-          this.alive();
-          await this.browser.endSession(id);
-          this.steps.push(`end ${id}`);
-        } });
-    } finally {
-      globalThis.window = held;
-    }
+    const { leadership } = this.options;
+    session.engine = await openEngine({ ...this.options, registry: this.browser.services[session.product].registry, storeName: session.storeName,
+      leadership: { ...leadership, channel: (name) => this.listens(session, leadership.channel(name)) },
+      transport: this.browser.transport(this, session),
+      endSession: async (id) => {
+        this.alive();
+        await this.browser.endSession(id);
+        this.steps.push(`end ${id}`);
+      } });
+    await session.engine.start();
   }
 
-  count(engine, product) {
-    const transact = engine.store.transact.bind(engine.store);
-    engine.store.transact = (...args) => {
-      const written = this.writing.then(async () => {
-        this.alive();
-        const answer = await transact(...args);
-        if (answer.changed) this.steps.push(product);
-        return answer;
-      });
-      this.writing = written.catch(() => {});
-      return written;
+  listens({ product }, channel) {
+    const isDeaf = () => this.deaf.includes(product);
+    return {
+      postMessage: channel.postMessage,
+      close: channel.close,
+      set onmessage(hear) { channel.onmessage = (message) => { if (!isDeaf()) hear(message); }; },
     };
   }
 
@@ -115,24 +113,21 @@ class Tab {
     return this.replicas.of(product).engine;
   }
 
+  // What the store of each product holds, by product.
+  async devices() {
+    const devices = await Promise.all(this.replicas.sessions.map(async ({ product, storeName }) => [product, await readDevice({ ...this.options, storeName })]));
+    return Object.fromEntries(devices);
+  }
+
   // Whose each store is and what it has not sent.
   async stores() {
-    await this.transitions.readStores();
-    return Object.fromEntries(this.replicas.sessions.map(({ product, engine }) => {
-      const { meta: { state, account }, outbox } = engine.device.activeReplica;
-      return [product, { held: account ? `${state} ${account}` : state, unsent: outbox.map((entry) => entry.scope) }];
-    }));
+    return Object.fromEntries(Object.entries(await this.devices()).map(([product, { activeReplica: { meta: { state, account }, outbox } }]) =>
+      [product, { held: account ? `${state} ${account}` : state, unsent: outbox.map((entry) => entry.scope) }]));
   }
 
   // What each store records of the browser's session.
   async sessions() {
-    await this.transitions.readStores();
-    return this.replicas.sessions.map(({ engine }) => engine.device.meta.session?.state ?? null);
-  }
-
-  // The tab hears nothing more of what other tabs write.
-  goesDeaf() {
-    for (const { engine } of this.replicas.sessions) engine.peerMessage = () => {};
+    return Object.values(await this.devices()).map(({ meta }) => meta.session?.state ?? null);
   }
 
   close() {
@@ -143,9 +138,10 @@ class Tab {
 // One browser: its stores, the session its tabs' shared cookie names, and the services, each `oneWay` turns away, which lose
 // the end of a session while `endsLost`.
 class Browser {
-  constructor(services = productServices()) {
-    Object.assign(this, { services, cookie: null, live: new Map(), begun: 0, oneWay: 0, endsLost: false, tabs: [], env: environment() });
+  constructor(services = null) {
+    Object.assign(this, { cookie: null, live: new Map(), begun: 0, oneWay: 0, endsLost: false, tabs: [], env: environment() });
     this.env.timers.time = Date.UTC(2026, 0, 2);
+    this.services = services ?? productServices(() => this.env.timers.time);
   }
 
   async crossing() {
@@ -177,10 +173,12 @@ class Browser {
   }
 
   transport(tab, { product }) {
-    return { openLive: () => ({ readyState: 0, send() {}, close() {} }), request: async (endpoint, request) => {
+    const service = this.services[product];
+    return { openLive: () => service.openLive(), request: async (endpoint, request, options) => {
       tab.alive();
       await this.crossing();
-      const answer = this.services[product].answer(endpoint, request, { account: this.live.get(this.cookie) ?? null, now: this.env.timers.time });
+      service.account = this.live.get(this.cookie) ?? null;
+      const answer = await service.request(endpoint, request, options);
       await this.crossing();
       return answer;
     } };
@@ -193,8 +191,10 @@ class Browser {
     return tab;
   }
 
+  // The browser has its connection, and its tabs give way to one new page.
   async reload() {
     this.close();
+    this.env.connect(true);
     return this.open();
   }
 
@@ -210,9 +210,10 @@ async function browserWhereAHolds(holds) {
   await tab.signsIn('A');
   if (holds.includes('roadmap')) await tab.engineOf('roadmap').commit('self/roadmap', roadmap('t_00000000000000aa'));
   if (holds.includes('gym')) await tab.engineOf('gym').commit('self/gym', weighIn('2026-01-01'));
-  await until(() => {
+  await until(async () => {
     elsewhere.env.timers.advance(0);
-    return tab.replicas.sessions.every(({ engine }) => engine.device.activeReplica.outbox.every(({ state }) => state === 'acked'));
+    const devices = await tab.devices();
+    return Object.values(devices).every(({ activeReplica }) => activeReplica.outbox.every(({ state }) => state === 'acked'));
   }, 1000);
   elsewhere.close();
   return new Browser(elsewhere.services);
@@ -393,7 +394,7 @@ test('a Cancel whose session the server could not end yet shows the browser sign
 test('a sign-in on a navigation while an earlier sign-out still owes its end keeps its own session: the owed end names the one it ends', async () => {
   const { browser, tab } = await signedOut({ holds: [], worked: [] });
   await tab.signsIn('A');
-  for (const { engine } of tab.replicas.sessions) engine.online = false;
+  browser.env.connect(false);
   await tab.transitions.finishSignOut('keep', await tab.transitions.beginSignOut());
   const owed = await tab.sessions();
 
@@ -413,11 +414,12 @@ test('a read that found a later sign-in never overwrites the end a store still o
   const known = other.seat.knownSessions();
   browser.signsIn('B');
   const read = await browser.readAccount();
-  for (const { engine } of tab.replicas.sessions) engine.online = false;
+  browser.env.connect(false);
   await tab.transitions.finishSignOut('keep', await tab.transitions.beginSignOut());
 
   const late = await other.takes(read, known);
   const owed = await other.sessions();
+  browser.env.connect(true);
   const again = await other.goesOn(late);
 
   assert.deepEqual({ late, owed, complete: again.complete, live: [...browser.live] },
@@ -434,7 +436,7 @@ test('a read of the account that begins at any moment around a Cancel, in a tab 
       const before = await tab.stores();
       const { question } = await tab.signsIn('A');
       const other = await browser.open();
-      other.goesDeaf();
+      other.deaf = ['roadmap', 'journal', 'gym'];
       browser.oneWay = oneWay;
 
       const [cancelled, read] = await Promise.all([after(Math.max(0, -offset), () => tab.transitions.cancelSignIn(question)),
@@ -454,7 +456,7 @@ test('a read of A from before its Cancel signs no one out once B is signed in, a
   for (const [name, story] of Object.entries(STORIES)) {
     const { browser, tab } = await signedOut(story);
     const other = await browser.open();
-    other.goesDeaf();
+    other.deaf = ['roadmap', 'journal', 'gym'];
     const known = other.seat.knownSessions();
     const { question } = await tab.signsIn('A');
     const read = await browser.readAccount();
@@ -501,7 +503,7 @@ test('a Cancel in a tab that has yet to hear another tab answered the question c
   const { question } = await tab.signsIn('A');
   const other = await browser.open();
   const asked = await other.readsAccount();
-  tab.goesDeaf();
+  tab.deaf = ['roadmap', 'journal', 'gym'];
   await other.transitions.answerSignIn(asked.question, 'add');
 
   const cancelled = await tab.transitions.cancelSignIn(question);
@@ -574,8 +576,9 @@ test('work that comes between the question and the first bind is asked about whi
 test('work that comes to a store once another is bound joins the account whole: nothing more is asked, and nothing is dropped', async () => {
   const { browser, tab } = await signedOut(STORIES['two stores ask']);
   const { question } = await tab.signsIn('A');
-  const first = tab.engineOf('roadmap');
-  const signIn = first.signIn.bind(first);
+  const first = standIn(tab.engineOf('roadmap'), ['signIn']);
+  tab.replicas.of('roadmap').engine = first;
+  const { signIn } = first;
   first.signIn = async (...args) => {
     const result = await signIn(...args);
     await tab.engineOf('gym').commit('self/gym', weighIn('2026-01-03'));
@@ -594,13 +597,13 @@ test('a service out of reach holds back only a sign-in whose question needs it: 
   const outcomes = {};
   for (const [name, worked] of [['its store holds no work', ['roadmap']], ['its store holds work', ['roadmap', 'gym']]]) {
     const { browser, tab } = await signedOut({ holds: ['roadmap', 'gym'], worked });
-    browser.services.gym.reachable = false;
+    isOutOfReach(browser.services.gym);
 
     const signedIn = await tab.signsIn('A');
     if (signedIn.question) await tab.transitions.answerSignIn(signedIn.question, 'add');
     outcomes[name] = { asked: asks(signedIn), failed: signedIn.failed, held: Object.values(await tab.stores()).map(({ held }) => held) };
 
-    browser.services.gym.reachable = true;
+    comesBack(browser.services.gym);
     outcomes[name].later = asks(await tab.readsAccount());
     browser.close();
   }
@@ -614,8 +617,9 @@ test('a service out of reach holds back only a sign-in whose question needs it: 
 test('a store that cannot take note of the session fails the sign-in, binding nothing, and is asked again by the next read alone', async () => {
   const { browser, tab } = await signedOut(STORIES['the first store asks']);
   const before = await tab.stores();
-  const gym = tab.engineOf('gym');
-  const hearSession = gym.hearSession.bind(gym);
+  const gym = standIn(tab.engineOf('gym'), ['hearSession']);
+  tab.replicas.of('gym').engine = gym;
+  const { hearSession } = gym;
   gym.hearSession = async () => { throw new Error('the write failed'); };
 
   const unheard = await tab.signsIn('A');
@@ -630,7 +634,7 @@ test('a store that cannot take note of the session fails the sign-in, binding no
 test('a sign-out cut short after any of its steps is finished by the next page, each store\'s unsent work kept with its account', async () => {
   const story = { holds: [], worked: ['roadmap', 'journal', 'gym'] };
   const signsOut = async (tab) => {
-    for (const { engine } of tab.replicas.sessions) engine.online = false;
+    tab.browser.env.connect(false);
     const question = await tab.transitions.beginSignOut();
     tab.steps = [];
     return tab.transitions.finishSignOut('keep', question);
@@ -651,7 +655,8 @@ test('a sign-out cut short after any of its steps is finished by the next page, 
     const next = await browser.reload();
     const read = await next.readsAccount();
     const stores = await next.stores();
-    const kept = next.replicas.sessions.flatMap(({ engine }) => engine.device.replicas.filter(({ meta }) => meta.state === 'dormant').flatMap(({ outbox }) => outbox.map(({ scope }) => scope)));
+    const dormant = Object.values(await next.devices()).flatMap(({ replicas }) => replicas).filter(({ meta }) => meta.state === 'dormant');
+    const kept = dormant.flatMap(({ outbox }) => outbox.map(({ scope }) => scope));
 
     if (!read.signedOut || browser.live.size || Object.values(stores).some(({ held }) => held !== 'anon') || kept.length !== 3) left.push({ lives, step: steps[lives - 1], read, stores, kept });
     browser.close();
@@ -685,7 +690,9 @@ test('a page that looks for a sign-out cut short at any moment of another tab\'s
     await begin(browser);
     const [tab, looking] = [await browser.open(), await browser.open()];
 
-    const [outcome] = await Promise.all([tab.goesOn(tab.signsIn('A')), after(offset, () => looking.transitions.finishCutSignOut())]);
+    const [read] = await Promise.all([tab.goesOn(tab.signsIn('A')), after(offset, () => looking.transitions.finishCutSignOut())]);
+    // A page that reads while the other tab still ends the session of the cut sign-out is signed out until its next read.
+    const outcome = read.signedOut ? await tab.readsAccount() : read;
 
     const held = Object.values(await tab.stores()).map((store) => store.held);
     const sessions = await tab.sessions();
@@ -703,14 +710,12 @@ test('a page that heard of a sign-in after a sign-out from every store but the s
   await first.transitions.keepAndSignOut(first.replicas.sessions);
 
   const page = await browser.reload();
-  const seat = page.engineOf('roadmap');
-  const { refresh } = seat;
-  seat.refresh = async () => {};
+  page.deaf = ['roadmap'];
   const other = await browser.open();
   await other.signsIn('A');
   for (const product of ['journal', 'gym']) await page.engineOf(product).refresh();
   const heard = page.replicas.sessions.map((session) => session.boundAccount());
-  seat.refresh = refresh;
+  page.deaf = [];
   await page.transitions.finishCutSignOut();
 
   assert.deepEqual({ heard, held: Object.values(await other.stores()).map(({ held }) => held), sessions: await other.sessions(), live: [...browser.live] },
