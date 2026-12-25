@@ -21,7 +21,8 @@ final class JournalModel {
   let runtime: AppRuntime?
   // Whether Talk and Echoes may use an AI service: Talk asks at a press while it is not on, the journal asks about Echoes.
   let aiServices: AiServicesModel
-  var echoes: JournalEchoes
+  // The echoes stand on the pages' words, which each change of either hands them.
+  var echoes: JournalEchoes { didSet { echoes.updateBodies(echoBodies) } }
   @ObservationIgnored weak var app: AppModel? {
     didSet {
       followScreen()
@@ -30,8 +31,12 @@ final class JournalModel {
     }
   }
   var keepInvitationShown = false
-  var room: JournalRoom?
-  var document = PageDocument()
+  var room: JournalRoom? { didSet { takeEarlierPages() } }
+  // The written pages of the days before the one being written, oldest first, as the canvas lists them. What is written on that
+  // day, typed or saved, leaves them as they are.
+  private(set) var earlierPages: [JournalRoom.Day] = [] { didSet { echoes.updateBodies(echoBodies) } }
+  // An echo stands on a page that holds writing, so the echoes follow only whether this one does.
+  var document = PageDocument() { didSet { if document.isWritten != oldValue.isWritten { echoes.updateBodies(echoBodies) } } }
   var editing = false {
     didSet {
       guard editing else { return }
@@ -68,7 +73,7 @@ final class JournalModel {
   private var firstOpenEligible: Bool
   var firstKept = false
   @ObservationIgnored var saveTask: Task<Void, Never>?
-  var editorDay: LocalDay
+  var editorDay: LocalDay { didSet { takeEarlierPages() } }
   // Talk in this room (journal-talk.md): the driver of its takes, none where the build has no server.
   var talk: TalkDriver? { didSet { followTalk() } }
   // Whether the app's scene is active. One that is not, under the App Switcher, Control Centre or an alert, or on its way
@@ -267,6 +272,11 @@ final class JournalModel {
         : String(localized: "Couldn't read the journal. Your current writing is kept here; try again."))
     }
     recordInvitations()
+  }
+
+  private func takeEarlierPages() {
+    let pages = room?.days.filter { $0.day < editorDay } ?? []
+    if earlierPages != pages { earlierPages = pages }
   }
 
   // The room's line, which a read that finds the same again leaves as it stands.

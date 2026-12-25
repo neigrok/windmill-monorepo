@@ -98,6 +98,20 @@ import XCTest
     XCTAssertTrue(app.buttons["talk-stop"].waitForExistence(timeout: 10), "One tap presses Talk again")
   }
 
+  // A hold goes on under the finger and ends as it lifts (D-6). The played service settles a take that ended early within eight
+  // seconds, so "Finishing…" right after the lift belongs to a hold that lasted.
+  func testAHoldOnTalkKeepsItsWordsAndTheAppAnswers() {
+    let app = launch("words")
+    app.buttons["talk"].press(forDuration: 8)
+    XCTAssertTrue(app.talkLine.waitForLabel("Finishing…", timeout: 2), "The take ended before the finger lifted")
+    ended(app)
+    XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.taken))
+
+    XCTAssertTrue(app.buttons["write-today"].waitForHittable(timeout: 5))
+    app.buttons["write-today"].tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+  }
+
   // The app ended while a take listens: launched again, the page holds the words saved as they arrived, and once the
   // session's result is read its part is replaced by the settled words; no take runs and nothing is recorded.
   func testATakeTheAppWasEndedDuringIsRecoveredWhenItIsLaunchedAgain() {
