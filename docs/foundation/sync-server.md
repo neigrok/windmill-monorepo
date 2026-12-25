@@ -1725,7 +1725,8 @@ a socket that opens and closes.
   takes the socket's one lock. A text is taken by `Inbox::receive`, a binary message is counted and ignored
   (`NotText`), and a ping, a pong or a close frame of the WebSocket's own is heard; the reader yields after
   each, so a flood leaves the writer its turn. The connection reads `LiveSocket::READ_BUFFER` at a time and holds at most
-  `LiveSocket::WRITE_BUFFER` unwritten: a whole text beside a pong and a close frame.
+  `LiveSocket::WRITE_BUFFER` unwritten: a whole text beside a pong and a close frame. A socket that waits takes some
+  24 KiB, as measured, and at least the length of the longest text that passed each way, as its buffers never shrink.
 - **Its end.** `LiveSocket::run` ends for one `Ending`, which names its close code as the clients read it: a
   phone ends quietly on `1000` and `1001`, records a refusal on `1008` and a fault on the others, and every
   client opens again after its backoff. Its task ends for one `SocketEnd`: that `Ending`, or `cut` or
