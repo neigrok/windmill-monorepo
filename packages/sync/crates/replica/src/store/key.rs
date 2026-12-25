@@ -502,6 +502,16 @@ impl SearchKey {
         let parts = self.0.iter().flat_map(KeyPart::bytes);
         iter::once(table.number()).chain(parts).collect()
     }
+
+    // A search key from the bytes a table's index hands back with a record it met there. Bytes under another table's number are no search key of this one.
+    pub fn read(table: Table, bytes: &[u8]) -> Result<Self, KeyBytesError> {
+        let read = Key::read(bytes)?;
+        if read.table != table {
+            return Err(KeyBytesError::new(0));
+        }
+
+        Ok(Self(read.parts))
+    }
 }
 
 // A run of keys or of search keys: each that begins with `within`, its next parts after `after` and up to `through`.
@@ -689,7 +699,22 @@ mod tests {
 
         let gesture = SearchKey::gesture(&GestureId::new("g_0001"));
         let as_a_key = Key::new(Table::Notice, gesture.parts().to_vec());
-        assert_eq!(gesture.bytes(Table::Notice), as_a_key.bytes());
+        let in_the_notices_index = gesture.bytes(Table::Notice);
+        assert_eq!(in_the_notices_index, as_a_key.bytes());
+
+        // An index hands it back as it was written, and it is a search key of the table whose number it stands under.
+        assert_eq!(
+            SearchKey::read(Table::Notice, &in_the_notices_index),
+            Ok(gesture)
+        );
+        assert_eq!(
+            SearchKey::read(Table::ReversibleAct, &in_the_notices_index),
+            Err(KeyBytesError::new(0))
+        );
+        assert_eq!(
+            SearchKey::read(Table::Notice, &in_the_notices_index[..3]),
+            Err(KeyBytesError::new(1))
+        );
     }
 
     #[test]

@@ -7,7 +7,9 @@ use sync_core::number::Number;
 use sync_replica::door::{Door, Frames};
 
 use crate::errors::HostError;
-use crate::replica::byte_store::{ByteRecord, ByteSelection, ByteSet, ByteStore, ByteWrite};
+use crate::replica::byte_store::{
+    ByteMet, ByteRecord, ByteSelection, ByteSet, ByteStore, ByteWrite,
+};
 use crate::replica::client_steps::{StepHost, StepHosts};
 use crate::replica::rounds::Rounds;
 
@@ -39,8 +41,8 @@ impl DoorCall {
         }
     }
 
-    // One answered selection: the frame its `Lacks` gave it as, handed back unread, with the key and body of every record found for it.
-    pub fn load(&mut self, selection: &[u8], found: &[&ByteRecord]) {
+    // One answered selection: the frame its `Lacks` gave it as, handed back unread, with the key and body of every record the walk met, and the search key it met each at where the store gave one.
+    pub fn load(&mut self, selection: &[u8], found: &[ByteMet<'_>]) {
         let mut add = |frame: &[u8]| {
             self.named.push(frame.to_vec());
             Json::Number(Number::count(self.named.len() as u64))
@@ -48,10 +50,15 @@ impl DoorCall {
 
         let selection = add(selection);
         let mut records = Vec::new();
-        for record in found {
-            let key = add(record.key());
-            let body = add(record.body());
-            records.push(ObjectBuilder::new().json("key", key).json("body", body).object());
+        for met in found {
+            let key = add(met.record().key());
+            let body = add(met.record().body());
+            let record = ObjectBuilder::new().json("key", key).json("body", body);
+            let record = match met.search_key() {
+                Some(search_key) => record.json("searchKey", add(search_key)),
+                None => record,
+            };
+            records.push(record.object());
         }
 
         let answered = ObjectBuilder::new().json("selection", selection);

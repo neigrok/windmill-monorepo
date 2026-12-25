@@ -279,7 +279,7 @@ pub(crate) enum Stopped {
     Refused(Refusal),
 }
 
-// What a store handed back for a selection that the selection could not have found: the first such record, by its place among them.
+// What a store handed back for a selection that the selection could not have found: the first such record, by its place among them. Under a range of search keys the key that tells is the search key it was met at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AnswerError {
     position: usize,
@@ -299,7 +299,7 @@ impl fmt::Display for AnswerError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
-            "record {} of an answer is not one its selection finds: a key it does not hold, a key out of its walk's order, a key a second time, or one past its limit",
+            "record {} of an answer is not one its selection finds: a key or search key it does not hold, one out of its walk's order, one a second time, or a record past its limit",
             self.position
         )
     }
@@ -343,7 +343,7 @@ pub enum FrameFault {
         expected: &'static str,
     },
     Key(KeyBytesError),
-    // It is the key of a record that the selection it was found for could not have found there: not one of its, out of its walk's order, a second time, or past its limit.
+    // It is the key a record was met at, its own or under a range of search keys its search key, which the selection it was found for could not have met there: not one of its, out of its walk's order, a second time, or past its limit.
     Stray,
     // The device a seed carries is not one a store can hold.
     Device(DeviceError),
@@ -427,7 +427,7 @@ impl fmt::Display for FrameError {
             FrameFault::Key(error) => write!(formatter, "frame {frame} is no key: {error}"),
             FrameFault::Stray => write!(
                 formatter,
-                "frame {frame} is the key of a record its selection could not have found"
+                "frame {frame} is the key a record was met at, and its selection could not have met it there"
             ),
             FrameFault::Device(error) => {
                 write!(

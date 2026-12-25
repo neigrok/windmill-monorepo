@@ -1017,6 +1017,60 @@ fn members_at_one_place_are_listed_by_their_ids_and_the_next_above_them_is_the_n
     );
 }
 
+// What a store's index answers a limit by itself: its first entries, which are one record twice where that record holds two places of the list.
+#[test]
+fn an_entry_that_wrote_two_cards_of_a_list_is_met_at_both_places_and_a_limit_counts_both() {
+    let registry = load_probe_registry().unwrap();
+    let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+    let scope = ScopeRef::new("self/probe").unwrap();
+    let entry = |gesture: &str, commit_order: u64, cards: &[(&str, &str)]| {
+        let deltas = cards.iter().map(|(id, place)| {
+            format!(
+                r#"{{"t":"card","id":"{id}","f":{{"ord":["{place}","5000:0:r_aaaaaaaaaaaa"]}}}}"#
+            )
+        });
+        let deltas = deltas.collect::<Vec<String>>().join(",");
+        let entry = format!(
+            r#"{{"localId":"{gesture}/0","gestureId":"{gesture}","scope":"self/probe","state":"ready",
+                "commitOrder":{commit_order},"lineage":"anon","releaseAt":0,"stamp":"5000:0:r_aaaaaaaaaaaa",
+                "intent":{{"scope":"self/probe","gestureId":"{gesture}","d":[{deltas}]}}}}"#
+        );
+        OutboxEntry::new(
+            handle.clone(),
+            &registry,
+            &Json::parse(entry.as_bytes()).unwrap(),
+        )
+        .unwrap()
+    };
+
+    let two_cards = entry("g1", 1, &[("cardAAAA0001", "a1"), ("cardAAAA0002", "a2")]);
+    let third_card = entry("g2", 2, &[("cardAAAA0003", "a3")]);
+    let store = MemoryStore::holding([two_cards.stored(), third_card.stored()].concat());
+
+    let list = SearchKey::queued_list(&handle, &scope, "card", "ord");
+    let cards = KeySet::list(Table::OutboxEntry, list, None);
+    let met = |selection: Selection| {
+        let found = store.load(&selection).unwrap();
+        let entries =
+            found.bodies().iter().map(|body| body.key().text(1, "a local id").unwrap().to_string());
+        (entries.collect::<Vec<String>>(), found.stopped())
+    };
+
+    assert_eq!(
+        met(Selection::new(cards.clone())),
+        (vec!["g1/0".into(), "g1/0".into(), "g2/0".into()], false)
+    );
+    // The first two places are one entry's: read as one record, the list would end before the third card.
+    assert_eq!(
+        met(Selection::first(cards.clone(), 2, Direction::Ascending)),
+        (vec!["g1/0".into(), "g1/0".into()], true)
+    );
+    assert_eq!(
+        met(Selection::first(cards, 2, Direction::Descending)),
+        (vec!["g2/0".into(), "g1/0".into()], true)
+    );
+}
+
 // The corpora's bound targets name ids their entries name elsewhere, so here one is called with an id nothing else holds.
 #[test]
 fn a_command_called_with_one_id_and_bound_to_another_is_found_by_both() {

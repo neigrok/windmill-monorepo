@@ -2,10 +2,36 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::errors::AnswerError;
 use crate::store::body::Body;
-use crate::store::key::Key;
+use crate::store::key::{Key, SearchKey};
 use crate::store::selection::{Direction, KeySet, Selection};
 
-// One selection and the bodies a store found for it, in the selection's order.
+// One record as a walk over search keys met it: the search key it stands at there, and its body. A record of several search keys in a range is met at each of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Met {
+    search_key: SearchKey,
+    body: Body,
+}
+
+impl Met {
+    pub fn new(search_key: SearchKey, body: Body) -> Self {
+        Self { search_key, body }
+    }
+
+    pub fn search_key(&self) -> &SearchKey {
+        &self.search_key
+    }
+
+    pub fn body(&self) -> &Body {
+        &self.body
+    }
+
+    // Where a walk met it: at its search key, and among the records of that search key at its own key. An index keeps this order.
+    pub fn at(&self) -> (&SearchKey, &Key) {
+        (&self.search_key, self.body.key())
+    }
+}
+
+// One selection and the bodies a store found for it, in the selection's order: under a range of search keys, a body for each search key its record was met at.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Answered {
     selection: Selection,
@@ -13,14 +39,14 @@ pub struct Answered {
 }
 
 impl Answered {
-    // What a store found for a selection. A record the selection could not have found makes it no answer: a key it does not hold, a key out of its walk's order, a key a second time, or one past its limit.
+    // What a store found for keys named or a range of keys, each record once. A record the selection could not have found makes it no answer: a key it does not hold, a key out of its walk's order, a key a second time, or one past its limit.
     pub fn new(selection: Selection, bodies: Vec<Body>) -> Result<Self, AnswerError> {
         let mut found = BTreeSet::new();
         let mut met_before: Option<&Key> = None;
         let stray = bodies.iter().enumerate().position(|(position, body)| {
             let key = body.key();
             let past_its_limit = selection.limit().is_some_and(|limit| position >= limit);
-            let held = selection.key_set().may_hold(key);
+            let held = selection.key_set().holds(key);
             let in_its_walk = met_before.replace(key).is_none_or(|met| selection.walks(met, key));
             past_its_limit || !held || !in_its_walk || !found.insert(key)
         });
@@ -28,6 +54,27 @@ impl Answered {
         match stray {
             Some(position) => Err(AnswerError::new(position)),
             None => Ok(Self { selection, bodies }),
+        }
+    }
+
+    // What a walk over a range of search keys met: each record at each search key it holds there, so a limit counts those. An entry the walk could not have met makes it no answer: a search key the range does not hold, a record of another table, an entry out of the walk's order, which one met a second time is, or one past the limit.
+    pub fn met(selection: Selection, met: Vec<Met>) -> Result<Self, AnswerError> {
+        let mut met_before: Option<&Met> = None;
+        let stray = met.iter().enumerate().position(|(position, entry)| {
+            let past_its_limit = selection.limit().is_some_and(|limit| position >= limit);
+            let held = selection.key_set().meets(&entry.search_key, entry.body.key());
+            let before = met_before.replace(entry);
+            let in_its_walk =
+                before.is_none_or(|before| selection.walks_at(before.at(), entry.at()));
+            past_its_limit || !held || !in_its_walk
+        });
+
+        match stray {
+            Some(position) => Err(AnswerError::new(position)),
+            None => {
+                let bodies = met.into_iter().map(|entry| entry.body).collect();
+                Ok(Self { selection, bodies })
+            }
         }
     }
 
@@ -40,7 +87,7 @@ impl Answered {
         self.selection.limit().is_some_and(|limit| self.bodies.len() >= limit)
     }
 
-    // Whether it says if a key is stored: one asked by name, or within an asked range of keys no further than it reached.
+    // Whether it says if a key is stored: one asked by name, or within an asked range of keys no further than it reached. A range of search keys tells of no key: a record it did not meet may hold none of them.
     pub fn knows(&self, key: &Key) -> bool {
         match self.selection.key_set() {
             KeySet::Keys(keys) => keys.contains(key),
@@ -158,7 +205,7 @@ impl<'s> SliceReader<'s> {
         Found::Lacking
     }
 
-    // The bodies of a selection in its order; none where no answer reached as far as it asks, and the lack is kept.
+    // The bodies of a selection in its order; none where no answer reached as far as it asks, and the lack is kept. Under a range of search keys a record stands once for each search key it was met at.
     pub fn select(&mut self, selection: &Selection) -> Option<&'s [Body]> {
         let slice = self.slice;
         let covered = slice.answered.iter().find_map(|answered| answered.covered(selection));
@@ -189,11 +236,13 @@ impl<'s> SliceReader<'s> {
 
 #[cfg(test)]
 mod tests {
+    use sync_core::id::{GestureId, RecordId, ReplicaId, ScopeRef};
     use sync_core::jcs::Canonical;
     use sync_core::json::Json;
+    use sync_core::order_key::OrderKey;
 
     use super::*;
-    use crate::store::key::{KeyPart, Range, SearchKey, Table};
+    use crate::store::key::{Handle, KeyPart, Range, RowSet, Table};
 
     fn device_row(name: &str) -> Body {
         let key = Key::new(
@@ -227,7 +276,7 @@ mod tests {
         let named = KeySet::keys(BTreeSet::from([apple.key().clone()]));
         let under_probe = Range::new(["replica", "probe"].map(KeyPart::text).to_vec());
         let probe_rows = KeySet::key_range(Table::DeviceRow, under_probe);
-        let gesture = SearchKey::gesture(&sync_core::id::GestureId::new("g_0001"));
+        let gesture = SearchKey::gesture(&GestureId::new("g_0001"));
         let of_gesture = KeySet::search_range(Table::DeviceRow, gesture);
         let stray = |selection: Selection, found: &[&Body]| {
             let found = found.iter().map(|body| (*body).clone());
@@ -247,17 +296,14 @@ mod tests {
             Some(AnswerError::new(1))
         );
         assert_eq!(
-            stray(Selection::new(of_gesture.clone()), &[&of_another_table]),
+            stray(Selection::new(probe_rows.clone()), &[&of_another_table]),
             Some(AnswerError::new(0))
         );
 
-        // A range of search keys finds a record by what its body holds, so any record of its table may be one of its.
+        // A range of search keys names no record by its key: a body without the search key it was met at is no answer of it.
         assert_eq!(
-            stray(
-                Selection::new(of_gesture),
-                &[&cherry, &of_another_product, &apple]
-            ),
-            None
+            stray(Selection::new(of_gesture), &[&cherry]),
+            Some(AnswerError::new(0))
         );
 
         // A key a second time, and a record past the limit.
@@ -401,39 +447,177 @@ mod tests {
         assert_eq!(reader.find(&other_product), Found::Lacking);
     }
 
+    // The queue's list of one scope, and what it holds: one entry that wrote two cards, so it stands at two places, and a second at a third.
+    fn queued_cards() -> (KeySet, [Met; 3]) {
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let scope = ScopeRef::new("self/probe").unwrap();
+        let writing = |local_id: &str| {
+            let parts = [handle.as_str(), local_id, "writing"].map(KeyPart::text);
+            Body::new(
+                Key::new(Table::OutboxEntry, parts.to_vec()),
+                Canonical::new(&Json::String(local_id.into())),
+            )
+        };
+        let place = |order_key: &str| {
+            let order_key = OrderKey::new(order_key).unwrap();
+            SearchKey::queued_place(&handle, &scope, "card", "ord", &order_key)
+        };
+
+        let list = SearchKey::queued_list(&handle, &scope, "card", "ord");
+        let cards = KeySet::list(Table::OutboxEntry, list, None);
+        let met = [
+            Met::new(place("a1"), writing("g_0001/0")),
+            Met::new(place("a2"), writing("g_0001/0")),
+            Met::new(place("a3"), writing("g_0002/0")),
+        ];
+        (cards, met)
+    }
+
+    // What both stores answer by themselves: the first two entries of the index, which are one record twice. Read as one record, the list would end before its third place.
     #[test]
-    fn a_limited_range_of_search_keys_answers_as_far_as_it_reached_and_tells_of_no_key() {
-        let apple = device_row("apple");
-        let cherry = device_row("cherry");
-        let gesture = SearchKey::gesture(&sync_core::id::GestureId::new("g_0001"));
+    fn a_limit_over_search_keys_counts_each_search_key_a_record_is_met_at() {
+        let (cards, [first_place, second_place, third_place]) = queued_cards();
+        let first_entry = first_place.body().clone();
+        let second_entry = third_place.body().clone();
+        let whole = Selection::new(cards.clone());
+        let first_one = Selection::first(cards.clone(), 1, Direction::Ascending);
+        let first_two = Selection::first(cards.clone(), 2, Direction::Ascending);
+        let first_three = Selection::first(cards, 3, Direction::Ascending);
 
-        let of_gesture = KeySet::search_range(Table::DeviceRow, gesture);
-        let whole = Selection::new(of_gesture.clone());
-        let first_two = Selection::first(of_gesture.clone(), 2, Direction::Ascending);
-        let slice = loaded(first_two.clone(), vec![apple.clone(), cherry.clone()]);
+        let met = vec![first_place.clone(), second_place.clone()];
+        let answered = Answered::met(first_two.clone(), met).unwrap();
+        assert!(answered.stopped());
+
+        let slice = Slice::new(vec![answered]);
         let mut reader = SliceReader::new(&slice);
-
-        let first_one = Selection::first(of_gesture.clone(), 1, Direction::Ascending);
-        let first_three = Selection::first(of_gesture, 3, Direction::Ascending);
-        assert_eq!(reader.select(&first_one), Some(&[apple.clone()][..]));
-        assert_eq!(reader.select(&first_two), Some(&[apple, cherry][..]));
+        let twice = [first_entry.clone(), first_entry.clone()];
+        assert_eq!(reader.select(&first_one), Some(&twice[..1]));
+        assert_eq!(reader.select(&first_two), Some(&twice[..]));
         assert_eq!(reader.select(&first_three), None);
         assert_eq!(reader.select(&whole), None);
-        assert_eq!(reader.find(device_row("banana").key()), Found::Lacking);
+        // It tells of no key: a record it did not meet may hold no search key of the range.
+        assert_eq!(reader.find(second_entry.key()), Found::Lacking);
+
+        // The list walked whole answers every shorter walk of it.
+        let met = vec![
+            first_place.clone(),
+            second_place.clone(),
+            third_place.clone(),
+        ];
+        let slice = Slice::new(vec![Answered::met(whole, met.clone()).unwrap()]);
+        let mut reader = SliceReader::new(&slice);
+        let thrice = [first_entry.clone(), first_entry, second_entry];
+        assert_eq!(reader.select(&first_two), Some(&thrice[..2]));
+        assert_eq!(reader.select(&first_three), Some(&thrice[..]));
+
+        // An entry past the limit is none the walk met.
+        assert_eq!(
+            Answered::met(first_two, met).err(),
+            Some(AnswerError::new(2))
+        );
+    }
+
+    #[test]
+    fn a_record_met_at_a_search_key_its_range_does_not_hold_is_no_answer_of_it() {
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let row_set = RowSet::new(handle, ScopeRef::new("self/probe").unwrap(), 0);
+        let id = |id: &str| RecordId::new(&Json::String(id.into())).unwrap();
+        let small_note = Body::new(
+            Key::new(
+                Table::ConfirmedRow,
+                [
+                    row_set.parts(),
+                    vec![KeyPart::text("note"), KeyPart::id(&id("noteAAAA0001"))],
+                ]
+                .concat(),
+            ),
+            Canonical::new(&Json::String("Small note".into())),
+        );
+        let big_task = id("cardAAAA0001");
+        let small_task = id("cardAAAA0002");
+
+        let under_big_task = Selection::new(KeySet::children(&row_set, "note", &big_task));
+        let under_small_task = Selection::new(KeySet::children(&row_set, "note", &small_task));
+        let names_small_task = SearchKey::parent(&row_set, "note", &small_task);
+        let met = vec![Met::new(names_small_task.clone(), small_note.clone())];
+
+        // The children of two parents, answered to each other: the note names the small task alone.
+        assert_eq!(
+            Answered::met(under_small_task, met.clone()).map(|_| ()),
+            Ok(())
+        );
+        assert_eq!(
+            Answered::met(under_big_task, met.clone()).err(),
+            Some(AnswerError::new(0))
+        );
+
+        // A record of another table at a search key of the range, and a walk of keys answered by what a walk of search keys met.
+        let acts_under_small_task =
+            Selection::new(KeySet::search_range(Table::ReversibleAct, names_small_task));
+        let rows = Selection::new(KeySet::row_set(&row_set));
+        assert_eq!(
+            Answered::met(acts_under_small_task, met.clone()).err(),
+            Some(AnswerError::new(0))
+        );
+        assert_eq!(Answered::met(rows, met).err(), Some(AnswerError::new(0)));
+    }
+
+    #[test]
+    fn a_range_of_search_keys_answered_out_of_its_walks_order_is_no_answer_of_it() {
+        let (cards, [first_place, second_place, third_place]) = queued_cards();
+        let whole = Selection::new(cards.clone());
+        let last_two = Selection::first(cards, 2, Direction::Descending);
+        let stray = |selection: &Selection, met: &[&Met]| {
+            let met = met.iter().map(|entry| (*entry).clone());
+            Answered::met(selection.clone(), met.collect()).err()
+        };
+
+        // The last two, downwards: from the front, or the right two upwards.
+        assert_eq!(stray(&last_two, &[&third_place, &second_place]), None);
+        assert_eq!(
+            stray(&last_two, &[&first_place, &second_place]),
+            Some(AnswerError::new(1))
+        );
+        assert_eq!(
+            stray(&last_two, &[&second_place, &third_place]),
+            Some(AnswerError::new(1))
+        );
+
+        // One entry of the index is met once, though its record may be met again at another.
+        assert_eq!(
+            stray(&whole, &[&first_place, &first_place]),
+            Some(AnswerError::new(1))
+        );
+
+        // Under one search key records are met in the order of their own keys, whichever way the walk goes.
+        let shares_the_second = Met::new(
+            second_place.search_key().clone(),
+            third_place.body().clone(),
+        );
+        assert_eq!(stray(&whole, &[&second_place, &shares_the_second]), None);
+        assert_eq!(
+            stray(&whole, &[&shares_the_second, &second_place]),
+            Some(AnswerError::new(1))
+        );
+        assert_eq!(stray(&last_two, &[&shares_the_second, &second_place]), None);
+        assert_eq!(
+            stray(&last_two, &[&second_place, &shares_the_second]),
+            Some(AnswerError::new(1))
+        );
     }
 
     #[test]
     fn a_range_that_found_nothing_is_empty_and_a_range_never_asked_is_not_loaded() {
         let asked = Selection::new(KeySet::search_range(
             Table::Notice,
-            SearchKey::gesture(&sync_core::id::GestureId::new("g_0001")),
+            SearchKey::gesture(&GestureId::new("g_0001")),
         ));
         let never_asked = Selection::new(KeySet::search_range(
             Table::Notice,
-            SearchKey::gesture(&sync_core::id::GestureId::new("g_0002")),
+            SearchKey::gesture(&GestureId::new("g_0002")),
         ));
 
-        let slice = loaded(asked.clone(), Vec::new());
+        let slice = Slice::new(vec![Answered::met(asked.clone(), Vec::new()).unwrap()]);
         let mut reader = SliceReader::new(&slice);
 
         assert_eq!(reader.select(&asked), Some(&[][..]));

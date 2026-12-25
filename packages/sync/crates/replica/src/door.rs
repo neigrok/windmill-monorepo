@@ -16,9 +16,9 @@ use crate::outcome::{Answer, Decision, Reading};
 use crate::replica::Replica;
 use crate::store::batch::StoreWrite;
 use crate::store::body::Body;
-use crate::store::key::{Key, KeyPart, Range, Table};
+use crate::store::key::{Key, KeyPart, Range, SearchKey, Table};
 use crate::store::selection::{Direction, KeySet, Selection};
-use crate::store::slice::{Answered, Slice};
+use crate::store::slice::{Answered, Met, Slice};
 
 // A list of byte strings as it crosses the door, in one byte string: each frame behind its length, eight bytes, the greatest first.
 #[derive(Clone, PartialEq, Eq)]
@@ -368,7 +368,17 @@ impl<'f> CallFrames<'f> {
         }
     }
 
-    // The slice a call carries: each answered selection by its frame, with the key and the body of every record found for it, each a frame.
+    // The key and the body of one record found, each from its frame, and the frame of its key. A body is not read here: the decision that first decodes it judges its bytes.
+    fn body(&mut self, record: &Json) -> Result<(usize, Body), FrameError> {
+        let (frame, key) = self.take("slice.found.key", record.get("key"))?;
+        let key = Key::read(key);
+        let key = key.map_err(|error| FrameError::new(frame, FrameFault::Key(error)))?;
+        let (_, body) = self.take("slice.found.body", record.get("body"))?;
+
+        Ok((frame, Body::stored(key, body)))
+    }
+
+    // The slice a call carries: each answered selection by its frame, with the key and the body of every record its walk met, each a frame, and under a range of search keys the search key it met the record at.
     fn slice(&mut self, directory: &Json) -> Result<Slice, FrameError> {
         let shape = |place, expected| FrameError::new(0, FrameFault::shape(place, expected));
         let answers = directory.get("slice").and_then(Json::as_array);
@@ -378,24 +388,46 @@ impl<'f> CallFrames<'f> {
             Self::object(0, "slice", Some(answer), &["found", "selection"])?;
             let selection = self.selection(answer.get("selection"))?;
             let found = answer.get("found").and_then(Json::as_array);
+            let found = found.ok_or(shape("slice.found", "a list"))?;
 
-            let mut key_frames = Vec::new();
-            let mut bodies = Vec::new();
-            for record in found.ok_or(shape("slice.found", "a list"))? {
-                Self::object(0, "slice.found", Some(record), &["body", "key"])?;
-                let (frame, key) = self.take("slice.found.key", record.get("key"))?;
-                let key = Key::read(key);
-                let key = key.map_err(|error| FrameError::new(frame, FrameFault::Key(error)))?;
-                let (_, body) = self.take("slice.found.body", record.get("body"))?;
+            // The frame of the key each record was met at: its own, or under a range of search keys its search key's.
+            let mut met_at = Vec::new();
+            let answer = match selection.key_set() {
+                KeySet::Keys(_) | KeySet::KeyRange { .. } => {
+                    let mut bodies = Vec::new();
+                    for record in found {
+                        Self::object(0, "slice.found", Some(record), &["body", "key"])?;
+                        let (frame, body) = self.body(record)?;
 
-                // A body is not read here: the decision that first decodes it judges its bytes.
-                key_frames.push(frame);
-                bodies.push(Body::stored(key, body));
-            }
+                        met_at.push(frame);
+                        bodies.push(body);
+                    }
 
-            // A record its selection could not have found is the fault of the frame that holds its key.
-            let answer = Answered::new(selection, bodies).map_err(|error| {
-                let frame = key_frames.get(error.position()).copied().unwrap_or_default();
+                    Answered::new(selection, bodies)
+                }
+                KeySet::SearchRange { .. } => {
+                    let mut met = Vec::new();
+                    for record in found {
+                        let members = ["body", "key", "searchKey"];
+                        Self::object(0, "slice.found", Some(record), &members)?;
+                        let (_, body) = self.body(record)?;
+                        let (frame, search_key) =
+                            self.take("slice.found.searchKey", record.get("searchKey"))?;
+                        let search_key = SearchKey::read(body.key().table(), search_key);
+                        let search_key = search_key
+                            .map_err(|error| FrameError::new(frame, FrameFault::Key(error)))?;
+
+                        met_at.push(frame);
+                        met.push(Met::new(search_key, body));
+                    }
+
+                    Answered::met(selection, met)
+                }
+            };
+
+            // A record its selection could not have found is the fault of the frame that holds the key it was met at.
+            let answer = answer.map_err(|error| {
+                let frame = met_at.get(error.position()).copied().unwrap_or_default();
                 FrameError::new(frame, FrameFault::Stray)
             })?;
             answered.push(answer);
@@ -586,6 +618,8 @@ impl OutcomeFrames {
 
 #[cfg(test)]
 mod tests {
+    use sync_core::id::GestureId;
+
     use super::*;
 
     fn probe_door() -> Door {
@@ -879,6 +913,40 @@ mod tests {
                     b"{}"
                 ]
             ),
+            r#"{"fault":"stray","frame":4,"outcome":"unreadable"}"#
+        );
+
+        // Under a range of search keys a record comes with the search key it was met at, and under no other selection.
+        let taken_by_notices =
+            br#"{"by":"searchRange","table":"Notice","within":["gesture","g_0001"]}"#;
+        let notice = Key::new(Table::Notice, vec![KeyPart::text("replica")]).bytes();
+        let first_gesture = SearchKey::gesture(&GestureId::new("g_0001"));
+        let second_gesture = SearchKey::gesture(&GestureId::new("g_0002"));
+        let one_met = r#"[{"found":[{"body":3,"key":2,"searchKey":4}],"selection":1}]"#;
+        let met_at = |search_key: &[u8]| {
+            let named = [taken_by_notices, &notice[..], b"{}", search_key];
+            seed(one_met, &named)
+        };
+        assert_eq!(met_at(&first_gesture.bytes(Table::Notice)), seed("[]", &[]));
+        assert_eq!(
+            seed(
+                r#"[{"found":[{"body":3,"key":2}],"selection":1}]"#,
+                &[taken_by_notices, &notice, b"{}"]
+            ),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"slice.found.searchKey"}"#
+        );
+        assert_eq!(
+            seed(one_met, &[whole_table, &[0x01], b"{}", &[0x01]]),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"slice.found"}"#
+        );
+
+        // A search key of another table's index is no key of this one, and one the range does not hold was not met in it.
+        assert_eq!(
+            met_at(&first_gesture.bytes(Table::ReversibleAct)),
+            r#"{"fault":"key","frame":4,"outcome":"unreadable"}"#
+        );
+        assert_eq!(
+            met_at(&second_gesture.bytes(Table::Notice)),
             r#"{"fault":"stray","frame":4,"outcome":"unreadable"}"#
         );
     }

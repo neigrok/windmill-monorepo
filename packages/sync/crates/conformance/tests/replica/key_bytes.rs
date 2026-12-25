@@ -1,10 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use sync_conformance::replica::byte_store::{ByteSelection, ByteSet};
+use sync_conformance::replica::byte_store::{ByteMet, ByteSelection, ByteSet};
 use sync_conformance::replica::client_steps::StepHost;
 use sync_conformance::replica::door_host::DoorHost;
+use sync_replica::store::body::Body;
 use sync_replica::store::key::{Key, KeyPart, Range, SearchKey, Table};
 use sync_replica::store::selection::{Direction, KeySet, Selection};
+use sync_replica::store::slice::{Answered, Met};
 
 use crate::corpus_devices::CorpusDevices;
 
@@ -60,6 +62,7 @@ fn over_every_corpus_device_the_order_of_keys_and_of_search_keys_is_the_order_of
 fn over_every_corpus_device_a_ranges_two_bounds_find_in_a_store_of_bytes_what_its_parts_find() {
     let mut ranges_asked = 0;
     let mut found = 0;
+    let mut met_again = 0;
 
     let corpora = CorpusDevices::all();
     for corpus in &corpora {
@@ -126,20 +129,44 @@ fn over_every_corpus_device_a_ranges_two_bounds_find_in_a_store_of_bytes_what_it
                 ];
                 for (selection, descending, limit) in walks {
                     let parts_found = by_parts.store().load(&selection).unwrap();
-                    let parts_found: Vec<Vec<u8>> =
-                        parts_found.bodies().iter().map(|body| body.key().bytes()).collect();
 
+                    // What the store of bytes met is read as the door reads it: each key from its bytes, and under a range of search keys the search key a record was met at, which makes it an answer or none.
                     let walked = ByteSelection::new(byte_set.clone(), descending, limit);
-                    let bytes_found = by_bytes.store().load(&walked);
-                    let bytes_found: Vec<Vec<u8>> =
-                        bytes_found.iter().map(|record| record.key().to_vec()).collect();
+                    let bytes_met = by_bytes.store().load(&walked);
+                    let body = |met: &ByteMet<'_>| {
+                        let key = Key::read(met.record().key()).unwrap();
+                        Body::stored(key, met.record().body())
+                    };
+                    let bytes_found = match &key_set {
+                        KeySet::Keys(_) | KeySet::KeyRange { .. } => {
+                            Answered::new(selection, bytes_met.iter().map(body).collect())
+                        }
+                        KeySet::SearchRange { table, .. } => {
+                            let met = bytes_met.iter().map(|met| {
+                                let search_key = met.search_key().unwrap();
+                                let search_key = SearchKey::read(*table, search_key).unwrap();
+                                Met::new(search_key, body(met))
+                            });
+                            Answered::met(selection, met.collect())
+                        }
+                    };
 
-                    assert_eq!(bytes_found, parts_found, "{} · {key_set:?}", device.place());
-                    found += parts_found.len();
+                    assert_eq!(
+                        bytes_found.as_ref(),
+                        Ok(&parts_found),
+                        "{} · {key_set:?}",
+                        device.place()
+                    );
+
+                    // A record of several search keys in one range is met at each of them, and a limit counts each.
+                    let met: Vec<&Key> = parts_found.bodies().iter().map(Body::key).collect();
+                    let records: BTreeSet<&Key> = met.iter().copied().collect();
+                    found += met.len();
+                    met_again += met.len() - records.len();
                 }
             }
         }
     }
 
-    assert_eq!((ranges_asked, found), (103045, 336444));
+    assert_eq!((ranges_asked, found, met_again), (103045, 354131, 19019));
 }

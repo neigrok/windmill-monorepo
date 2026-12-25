@@ -4,9 +4,9 @@ use sync_replica::errors::AnswerError;
 use sync_replica::store::batch::StoreWrite;
 use sync_replica::store::body::Body;
 use sync_replica::store::entity::StoredRecord;
-use sync_replica::store::key::Key;
+use sync_replica::store::key::{Key, Range, SearchKey, Table};
 use sync_replica::store::selection::{Direction, KeySet, Selection};
-use sync_replica::store::slice::Answered;
+use sync_replica::store::slice::{Answered, Met};
 
 // The store port in memory, for the proof: bodies under their keys with their search keys, and nothing of what a key means.
 #[derive(Default)]
@@ -27,8 +27,21 @@ impl MemoryStore {
         }
     }
 
-    // The key of every record a key set names as the store stands, upwards: under a range of search keys, at each of them it holds.
-    pub fn met(&self, key_set: &KeySet) -> Vec<&Key> {
+    // Each entry of the index a range of search keys holds as the store stands: a record at each search key it holds there, upwards by search key and under one search key by the record's own key.
+    pub fn met(&self, table: Table, range: &Range) -> Vec<(&SearchKey, &StoredRecord)> {
+        let held = self.records.values().filter(|record| record.body().key().table() == table);
+        let entries = held.flat_map(|record| {
+            record.search_keys().iter().map(move |search_key| (search_key, record))
+        });
+
+        let mut met: Vec<(&SearchKey, &StoredRecord)> =
+            entries.filter(|(search_key, _)| range.holds(search_key.parts())).collect();
+        met.sort_by_key(|(search_key, record)| (*search_key, record.body().key()));
+        met
+    }
+
+    // The key of every record a key set names as the store stands, upwards: under a range of search keys, at each entry of the index.
+    pub fn named(&self, key_set: &KeySet) -> Vec<&Key> {
         match key_set {
             KeySet::Keys(keys) => {
                 let held = keys.iter().filter_map(|key| self.records.get_key_value(key));
@@ -39,39 +52,43 @@ impl MemoryStore {
                 held.filter(|key| key.table() == *table && range.holds(key.parts())).collect()
             }
             KeySet::SearchRange { table, range } => {
-                let held = self.records.iter().filter(|(key, _)| key.table() == *table);
-                let mut met: Vec<_> = held
-                    .flat_map(|(key, record)| {
-                        record.search_keys().iter().map(move |search| (search, key))
-                    })
-                    .filter(|(search, _)| range.holds(search.parts()))
-                    .collect();
-                met.sort();
-                met.into_iter().map(|(_, key)| key).collect()
+                let met = self.met(*table, range).into_iter();
+                met.map(|(_, record)| record.body().key()).collect()
             }
         }
     }
 
-    // A selection's bodies in its order, as the answer they are. A range of search keys answers a record once, at the first of its keys met.
+    // A selection's answer as a store gives it by itself: what the walk met, in its direction and no further than its limit. Under a range of search keys that is each entry of the index, so a record of two search keys there is met twice and a limit counts both.
     pub fn load(&self, selection: &Selection) -> Result<Answered, AnswerError> {
-        let mut met = self.met(selection.key_set());
-        if selection.direction() == Direction::Descending {
-            met.reverse();
-        }
+        let limit = selection.limit().unwrap_or(usize::MAX);
 
-        let mut once: Vec<&Key> = Vec::new();
-        for key in met {
-            if !once.contains(&key) {
-                once.push(key);
+        match selection.key_set() {
+            KeySet::Keys(_) | KeySet::KeyRange { .. } => {
+                let mut named = self.named(selection.key_set());
+                if selection.direction() == Direction::Descending {
+                    named.reverse();
+                }
+                named.truncate(limit);
+
+                let bodies = named.into_iter().filter_map(|key| self.records.get(key));
+                Answered::new(
+                    selection.clone(),
+                    bodies.map(|record| record.body().clone()).collect(),
+                )
+            }
+            KeySet::SearchRange { table, range } => {
+                let mut met = self.met(*table, range);
+                if selection.direction() == Direction::Descending {
+                    met.reverse();
+                }
+                met.truncate(limit);
+
+                let met = met.into_iter().map(|(search_key, record)| {
+                    Met::new(search_key.clone(), record.body().clone())
+                });
+                Answered::met(selection.clone(), met.collect())
             }
         }
-        once.truncate(selection.limit().unwrap_or(usize::MAX));
-
-        let bodies = once.into_iter().filter_map(|key| self.records.get(key));
-        Answered::new(
-            selection.clone(),
-            bodies.map(|record| record.body().clone()).collect(),
-        )
     }
 
     // The writes of one decision, in their order: a delete takes every record its key set names as the store then stands.
@@ -82,7 +99,7 @@ impl MemoryStore {
                     self.records.insert(record.body().key().clone(), record.clone());
                 }
                 StoreWrite::Delete(key_set) => {
-                    let taken: Vec<Key> = self.met(key_set).into_iter().cloned().collect();
+                    let taken: Vec<Key> = self.named(key_set).into_iter().cloned().collect();
                     for key in &taken {
                         self.records.remove(key);
                     }

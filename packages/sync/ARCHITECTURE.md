@@ -659,15 +659,17 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     as the key set a store is asked for and as a frame only this library reads, which comes back with what the
     store found, so a host that drops an answer is asked for it again. Frames the door cannot read are answered
     `unreadable`, with the frame's index and the `FrameFault`'s word, and nothing is evaluated: a record that came
-    back with a selection which could not have found it there among them, as `stray` at the frame of its key.
+    back with a selection which could not have found it there among them, as `stray` at the frame of the key it
+    was met at, which under a range of search keys is the search key each record found comes with.
     `Door::stores` answers what a host makes its stores from before its first call, the layout's version and each
     table's name, from `Replica::layout` and `Replica::tables`. `Frames` printed by `Debug` say how long each
     frame is and nothing a frame holds.
   - `store`: the port's own words. `key` holds `Handle`, the store's name for a replica, `Table`, named as the law
     names its records, `Key` and its `KeyPart`s, `RowSet`, one generation of a scope's confirmed rows, `SearchKey`,
     every way a body is looked for besides its key, and `Range`. A key is its bytes (sync-client.md §6.1): `Key::bytes`
-    and `Key::read`, `SearchKey::bytes`, which begins with its record's table, and a range's `lower` and `upper`,
-    between which its keys' bytes lie; the order of the bytes is the order of the parts. `Table::key_parts` says
+    and `Key::read`, `SearchKey::bytes`, which begins with its record's table, `SearchKey::read`, which takes back
+    what a table's index hands over with a record it met and refuses another table's, and a range's `lower` and
+    `upper`, between which its keys' bytes lie; the order of the bytes is the order of the parts. `Table::key_parts` says
     what stands in each place of a table's keys, a `PartKind`, in one exhaustive `match`, and `Key::judge` holds a
     key to it: each part of its kind, and none after the last. `body` holds `Body`, a key
     with the bytes stored under it, printed by `Debug` as its key and its size, which `canonical` judges where a
@@ -679,20 +681,26 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     a range of keys or a range of search keys. Keys named are a `BTreeSet`, so none is named twice and asking after
     one costs the logarithm of their number. A delete takes a key set, whole. `Selection` is what a read asks: a
     key set walked in a `Direction` up to a limit, which a delete has no way to write: one that stopped at a limit
-    would take another record once a batch dropped an earlier put. `slice` holds what one transaction loaded (`Slice` of
+    would take another record once a batch dropped an earlier put. A limit counts what the walk meets: each record
+    once, and under a range of search keys a record at each search key it holds there. `slice` holds what one transaction loaded (`Slice` of
     `Answered`, with each body it found by its key, to which `with` adds a round's answers) and `SliceReader`,
     which tells a body from a key known absent from one not loaded, and keeps every selection a run lacked so that
     one load brings them all: `select_all` asks a whole level before it says that any of it is lacking, and the
     keys lacked by name leave as one selection, last, however many they are. An answer
     that stopped at its limit says nothing past its last body, and one with a limit of nothing says nothing.
-    `Answered::new` is the one way to an answer and fails with `AnswerError` on a record its selection could not
-    have found: a key that `KeySet::may_hold` denies, under a range of keys a key that `Selection::walks` denies,
-    since it does not follow the one before it in the walk's direction, a key a second time, or a record past the
-    limit. So under keys named and a range of keys two answers that changed places, or a walk handed back against
-    its direction, are no answer, for a host in Rust as at the door. A walk of one record answered from its
-    range's other end is not told by a key, and under a range of search keys only the table, a repeat and the
-    limit are: there a store's mistake can read as a row that is absent, until an answer brings each record with
-    the search key it was met at (sync-client.md §6.1), and no call asks such a range with a limit before.
+    An answer has two ways in, and each fails with `AnswerError` on a record its selection could not have found.
+    `Answered::new` takes what keys named or a range of keys found, each record once: a key that `KeySet::holds`
+    denies, under a range of keys a key that `Selection::walks` denies, since it does not follow the one before it
+    in the walk's direction, a key a second time, or a record past the limit. `Answered::met` takes what a walk
+    over a range of search keys met, a list of `Met`, each a body with the search key it stands at there, so a
+    record of two search keys in the range is there twice and a limit counts both, as an index counts by itself
+    (sync-client.md §6.1): an entry that `KeySet::meets` denies, since the range does not hold its search key or
+    its record is another table's, one that `Selection::walks_at` denies, since it does not follow the entry
+    before it by search key and then by key, or one past the limit. An answer keeps the bodies, one for each
+    entry, and not the search keys, which nothing reads after they were held. So two answers that changed places,
+    or a walk handed back against its direction, are no answer under any selection, for a host in Rust as at the
+    door. A walk of one record answered from its range's other end is not told by a key: there a store's mistake
+    can read as a row that is absent, and its port's proof holds a host to it (sync-client.md §9.6).
     `entity` holds what a store keeps of an entity and the one way back: `StoredRecord`, a body with its search
     keys; `Stored`, every record a store holds of an entity as it now is; and `Entity`, whose provided `read` takes
     the body under an entity's key with the others where it is stored under two, holds each key to its table,
@@ -783,15 +791,16 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   family, and `errors` holds `CorpusError`.
 
   `replica` holds the proof's side of the client half: `memory_store`'s `MemoryStore` is the store port in memory,
-  which orders a range of search keys by search key and then key, answers a record once and applies a decision's
-  writes in their order; `MemoryStore::holding` is a store as a test finds it, for a case that asks its keys and
+  which answers a range of search keys as an index does, each entry by search key and then key with a limit that
+  counts entries, and applies a decision's writes in their order; `MemoryStore::holding` is a store as a test finds it, for a case that asks its keys and
   makes no decision. `memory_host`'s `MemoryHost` is the host: one store and the loop of sync-client.md §3.5 over
   the library's own calls. It evaluates a decision again over what each `Lacks` names and applies its writes whole
   or not at all, reads by the same loop, and keeps the most rounds each kind of request took. `rounds`' `Rounds` is
   the rule that bounds the loop, over a selection in whichever form its host holds one: a `Lacks` that names
   nothing its transaction was not asked for before ends it as `HostError::NothingNew`, whether the replica asked
   again or the host loaded nothing. `byte_store`'s `ByteStore` is the store port as a host of the door keeps it:
-  a table for each name, ordered by the bytes of its keys, which builds and reads no key. `door_host` holds the
+  a table for each name, ordered by the bytes of its keys, which builds and reads no key, and whose `load` gives
+  each `ByteMet`, a record with the bytes of the search key it was met at under a range of those. `door_host` holds the
   host of the door, as the web's will be: `DoorCall` packs a call and each round's answers, `DoorOutcome` reads
   frame 0 and nothing else, and `DoorHost` runs the same loop over a `ByteStore`. `client_steps` holds the frame of
   the client-step runner: its port `StepHost` (seed a vector's device, read it back), `StepHosts`, which opens a
@@ -803,7 +812,8 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   §6.1 is asked through the keys and by a walk of the raw device, which for the queue is the law's walk of an
   entry's deltas, predictions and bound targets. Through the door, every device leaves in a store of bytes the
   records the calls themselves leave and reads back the same; over the corpora's keys the order of the bytes is
-  the order of the keys, and a range's bounds find what its parts find; each of the 663 step vectors' devices is
+  the order of the keys, and a range's bounds find what its parts find, where what a store of bytes met under a
+  range of search keys is read as the door reads it and is the answer the store of parts gives; each of the 663 step vectors' devices is
   seeded and read back by a host of each kind; a call cut at any byte or with a bit flipped is answered; two
   answers that changed places between their selections, and a range handed back against its walk, are
   `unreadable` at the first key that strayed; a record under a key its table does not write is `corrupt`
@@ -811,7 +821,8 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   table and outcome, `corrupt` wherever the body names its record.
   Where the corpora are thin a case stands by itself: every pulled scope staged whole, for the counts a staging set
   keeps; every table walked to each limit from both ends, where a stored key the walk did not reach is not loaded
-  and never absent; a command bound to another id than it was called with, found by both.
+  and never absent; an entry that wrote two cards of one list, met at both places, where a limit of two is that
+  entry twice and says that the list goes on; a command bound to another id than it was called with, found by both.
   `refs/traversal.json` holds the types and ids an entry is keyed under; it stays pending until step 4 claims it with
   its scopes.
 
@@ -938,7 +949,7 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `account_fences`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
-| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide` and `read`, `call`, `outcome`, and of `decisions` `seed_device`; the one query is `device`; `door`, their byte form |
+| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `entity`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide` and `read`, `call`, `outcome`, and of `decisions` `seed_device`; the one query is `device`; `door`, their byte form |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
 | `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore` and `MemoryHost`, the door's `ByteStore` and `DoorHost`, the client-step runner's frame, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 
