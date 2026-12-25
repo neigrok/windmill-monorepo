@@ -5,7 +5,7 @@ use crate::store::key::{Key, SearchKey};
 use crate::store::selection::KeySet;
 use crate::store::slice::Slice;
 
-// A body and the search keys it is found by: one put.
+// A body and the search keys it is found by: one put. Only an entity makes one, so no key is written by itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredRecord {
     body: Body,
@@ -13,7 +13,7 @@ pub struct StoredRecord {
 }
 
 impl StoredRecord {
-    pub fn new(body: Body, search_keys: Vec<SearchKey>) -> Self {
+    pub(crate) fn new(body: Body, search_keys: Vec<SearchKey>) -> Self {
         Self { body, search_keys }
     }
 
@@ -37,9 +37,9 @@ pub enum StoreWrite {
     Delete(KeySet),
 }
 
-// The writes of one decision in the order they were made, each key put once, where its last put stands.
+// The writes of one decision in the order they were made, each key put once, where its last put stands. Only a decision holds one.
 #[derive(Debug, Default)]
-pub struct Batch {
+pub(crate) struct Batch {
     writes: Vec<Option<StoreWrite>>,
     puts: BTreeMap<Key, usize>,
 }
@@ -62,6 +62,10 @@ impl Batch {
     }
 
     // A delete names its records whole and walks nothing: one that stopped at a limit would take another record once a put before it went.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the first request that deletes takes this out")
+    )]
     pub fn delete(&mut self, key_set: KeySet) {
         self.writes.push(Some(StoreWrite::Delete(key_set)));
     }

@@ -213,3 +213,31 @@ impl fmt::Display for DeviceError {
 }
 
 impl Error for DeviceError {}
+
+// Why a request is turned away with nothing written: expected, and answered to its caller as it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    // A device is seeded into a store that holds nothing, and this table answered a record.
+    StoreNotEmpty { table: Table },
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::StoreNotEmpty { table } => write!(
+                formatter,
+                "a device is seeded into a store that holds nothing, and this one holds a {} record",
+                table.name()
+            ),
+        }
+    }
+}
+
+impl Error for Refusal {}
+
+// Why an evaluation ended before it decided: its level asked for what the slice lacks, or its request is turned away.
+#[derive(Debug)]
+pub(crate) enum Stopped {
+    Lacking,
+    Refused(Refusal),
+}

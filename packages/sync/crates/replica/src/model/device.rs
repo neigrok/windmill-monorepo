@@ -118,7 +118,7 @@ impl Device {
     }
 
     // Every record of the device, put as a decision would put it; a body its type does not read, as stored.
-    pub fn seed(&self, batch: &mut Batch) {
+    pub(crate) fn seed(&self, batch: &mut Batch) {
         self.meta.iter().for_each(|meta| batch.put(meta));
         self.unread.iter().for_each(|kept| batch.put(kept));
         self.replicas.iter().for_each(|replica| replica.seed(batch));

@@ -10,6 +10,7 @@ use sync_core::errors::{
 };
 use sync_postgres::errors::MigrateError;
 use sync_probe::errors::ProbeError;
+use sync_replica::errors::{BodyError, Refusal};
 use sync_server::errors::{ActionFault, BindingError, EpochError, StoreFault};
 
 use crate::latency::rounds::{Absence, Role};
@@ -324,6 +325,30 @@ impl fmt::Display for ServerFault {
 }
 
 impl Error for ServerFault {}
+
+// Why the replica's host in memory ended a call with nothing written and nothing answered.
+#[derive(Debug, PartialEq)]
+pub enum HostError {
+    Refused(Refusal),
+    Corrupt(BodyError),
+    // A `Lacks` that names nothing its transaction was not asked before: the replica's bug or the host's own, and never a wait.
+    NothingNew { call: &'static str, round: usize },
+}
+
+impl fmt::Display for HostError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(refusal) => write!(formatter, "the replica refused: {refusal}"),
+            Self::Corrupt(error) => write!(formatter, "the store is corrupt: {error}"),
+            Self::NothingNew { call, round } => write!(
+                formatter,
+                "round {round} of `{call}` lacks nothing that its transaction was not asked for before"
+            ),
+        }
+    }
+}
+
+impl Error for HostError {}
 
 // Why a scratch database was not made, or which one was made and is left behind.
 #[derive(Debug)]

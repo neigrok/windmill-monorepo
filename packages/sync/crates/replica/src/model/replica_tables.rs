@@ -387,7 +387,7 @@ impl ReplicaTables {
     }
 
     // Every record of the replica, put as a decision would put it; a body its type does not read, as stored.
-    pub fn seed(&self, batch: &mut Batch) {
+    pub(crate) fn seed(&self, batch: &mut Batch) {
         self.meta.iter().for_each(|meta| batch.put(meta));
         self.cursors.iter().for_each(|cursor| batch.put(cursor));
         self.confirmed.iter().for_each(|row| batch.put(row));
