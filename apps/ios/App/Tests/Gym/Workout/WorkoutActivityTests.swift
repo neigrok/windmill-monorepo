@@ -621,13 +621,14 @@ import SyncTesting
     for _ in 0..<3 where !local.pendingAdoptions.isEmpty { await local.adopt(.add, asked: local.pendingAdoptions) }
     #expect(local.account == identity.account)
     await local.runtime?.gymEngine.start()
+    // The copy is offered once the server has refused its queued start; until then Keep is refused.
     #expect(await WorkoutStateTests.until {
       local.refresh()
-      return local.gym.openSession?.id == accountWorkout && local.gym.adoptionWorkouts.contains { $0.session.id == id }
+      return local.gym.openSession?.id == accountWorkout && local.gym.workoutsToReview.contains { $0.id == id }
     })
     let backup = try #require(local.gym.adoptionWorkouts.first { $0.session.id == id })
     #expect(Set(backup.sets.map(\.id)) == Set(retained.map(\.id)))
-    local.gym.keepAdoptedWorkout(id)
+    #expect(local.gym.keepAdoptedWorkout(id))
     try await AppModelTests().workoutSettled(local, id)
     #expect(await WorkoutStateTests.until { local.refresh(); return local.gym.adoptionWorkouts.isEmpty })
     let recovered = local.gym.sets.filter { $0.sessionId == id }
@@ -657,13 +658,14 @@ import SyncTesting
     #expect(local.account == identity.account)
     #expect(!local.gym.sets.contains { $0.id == deleted.id })
     await local.runtime?.gymEngine.start()
+    // The copy is offered once the server has refused its queued start; until then Keep is refused.
     #expect(await WorkoutStateTests.until {
       local.refresh()
-      return local.gym.openSession?.id == accountWorkout && local.gym.adoptionWorkouts.contains { $0.session.id == id }
+      return local.gym.openSession?.id == accountWorkout && local.gym.workoutsToReview.contains { $0.id == id }
     })
     let backup = try #require(local.gym.adoptionWorkouts.first { $0.session.id == id })
     #expect(backup.sets == retained)
-    local.gym.keepAdoptedWorkout(id)
+    #expect(local.gym.keepAdoptedWorkout(id))
     try await AppModelTests().workoutSettled(local, id)
     #expect(await WorkoutStateTests.until { local.refresh(); return local.gym.adoptionWorkouts.isEmpty })
     #expect(local.gym.sets.filter { $0.sessionId == id }.map(\.id) == retained.map(\.id))
@@ -700,14 +702,15 @@ import SyncTesting
     await delayed.gate.release(); try await signIn.value
     #expect(local.account == identity.account && local.pendingAdoptions.isEmpty)
     await local.runtime?.gymEngine.start()
+    // The copy is offered once the server has refused its queued start; until then Keep is refused.
     #expect(await WorkoutStateTests.until {
       local.refresh()
-      return local.gym.openSession?.id == accountWorkout && local.gym.adoptionWorkouts.contains { $0.session.id == id }
+      return local.gym.openSession?.id == accountWorkout && local.gym.workoutsToReview.contains { $0.id == id }
     })
     let backup = try #require(local.gym.adoptionWorkouts.first { $0.session.id == id })
     #expect(Set(backup.sets.map(\.id)) == Set(retained.map(\.id)))
     for set in retained { #expect(backup.sets.first { $0.id == set.id }?.fields == set.fields) }
-    local.gym.keepAdoptedWorkout(id)
+    #expect(local.gym.keepAdoptedWorkout(id))
     try await AppModelTests().workoutSettled(local, id)
     #expect(await WorkoutStateTests.until { local.refresh(); return local.gym.adoptionWorkouts.isEmpty })
     let recovered = local.gym.sets.filter { $0.sessionId == id }
