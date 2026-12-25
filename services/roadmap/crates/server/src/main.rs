@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use server::config::Config;
 use server::service::Service;
+use service_process::environment::Variables;
+use service_process::telemetry::Telemetry;
 use service_shell::clock::WallClock;
-use service_shell::settings::Variables;
-use service_shell::telemetry::Telemetry;
 use tokio_util::sync::CancellationToken;
 
 // A failure is printed once, worded, to stderr, and the process exits 1; one of the start or the serving is logged too.

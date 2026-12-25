@@ -18,9 +18,13 @@ use crate::ports::clock::Clock;
 pub enum CloseReason {
     // Its queue could not hold the next frame beside what its client had not read.
     SlowReader { frames: usize, bytes: usize },
+    // More waited in all sockets than may, and in its client's the most.
+    NoRoom { held: usize, max: usize },
     // Its client asked for more than may wait its turn.
     TooManyRequests { bytes: usize, max: usize },
     TooManySubscriptions { max: usize },
+    // What all sockets follow took more than it may, and what its client's follow the most.
+    TooMuchFollowed { held: usize, max: usize },
     SessionRevoked,
     SessionExpired { at: EpochMs },
     // Nothing whole passed on it either way for this long, so its client is gone.
@@ -44,8 +48,10 @@ impl CloseReason {
     pub fn name(self) -> &'static str {
         match self {
             Self::SlowReader { .. } => "slow-reader",
+            Self::NoRoom { .. } => "no-room",
             Self::TooManyRequests { .. } => "too-many-requests",
             Self::TooManySubscriptions { .. } => "too-many-subscriptions",
+            Self::TooMuchFollowed { .. } => "too-much-followed",
             Self::SessionRevoked => "session-revoked",
             Self::SessionExpired { .. } => "session-expired",
             Self::Silent { .. } => "silent",
@@ -67,6 +73,10 @@ impl fmt::Display for CloseReason {
                 formatter,
                 "its queue has no room for the next frame: {frames} of {bytes} bytes wait to be read"
             ),
+            Self::NoRoom { held, max } => write!(
+                formatter,
+                "{held} bytes waited in all sockets, more than {max}, and in its client's the most"
+            ),
             Self::TooManyRequests { bytes, max } => write!(
                 formatter,
                 "the requests it has yet to carry out take {bytes} bytes, more than {max}"
@@ -74,6 +84,10 @@ impl fmt::Display for CloseReason {
             Self::TooManySubscriptions { max } => {
                 write!(formatter, "it asked to follow more than {max} scopes")
             }
+            Self::TooMuchFollowed { held, max } => write!(
+                formatter,
+                "what all sockets follow took {held} bytes, more than {max}, and its client's the most"
+            ),
             Self::SessionRevoked => formatter.write_str("a session it was opened on was revoked"),
             Self::SessionExpired { at } => {
                 write!(
@@ -125,9 +139,9 @@ impl Outbox {
 
     // The next text to send, if one waits already.
     pub fn take(&mut self) -> Result<Option<Canonical>, CloseReason> {
-        let frame = self.socket.take(self.clock.now())?;
+        let held = self.socket.take(self.clock.now())?;
         let served = self.socket.principal().account();
-        Ok(frame.map(|frame| frame.text(served)))
+        Ok(held.map(|held| held.frame().text(served)))
     }
 
     // Given up the moment the socket closes, and nothing sent after; until then only its end counts as passing.

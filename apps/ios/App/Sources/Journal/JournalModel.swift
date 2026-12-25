@@ -128,7 +128,7 @@ final class JournalModel {
     readChange()
   }
 
-  // The views land a change one by one, after the store holds it: the first to land reads it all.
+  // The views land a change together, after the store holds it, and each tells the room: the first to tell reads it all.
   private func followRecords() {
     withObservationTracking {
       for view in recordViews { _ = view.state }

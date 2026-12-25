@@ -18,7 +18,7 @@ struct CoachHistoryScreen: View {
   @Environment(\.dismiss) var dismiss
 
   var rows: [Row] {
-    let local = (try? coach.owner.map { try coach.store.archive($0).entries } ?? []) ?? []
+    let local = (try? coach.owner.map { try coach.archives.archive($0).entries } ?? []) ?? []
     let messages = Dictionary(grouping: coach.allMessages, by: \.threadId)
     var rows: [Row] = coach.threads.map { thread in
       let said = (messages[thread.id] ?? []).inOrder

@@ -4,10 +4,10 @@
 #include "platform/application/Entitlements.h"
 #include "platform/application/McpKeyService.h"
 #include "platform/application/OAuthService.h"
+#include "platform/domain/McpResource.h"
 #include "platform/domain/ProductService.h"
 #include "platform/domain/ResolvedCredential.h"
 
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -19,13 +19,12 @@ namespace wm {
 // credential's own door applies: a session resolved for `app` rolls forward as the platform's requests roll it, and a key
 // or grant stamps its last use under its throttle. A live session resolves for either audience, but for `mcp` it is only
 // read: MCP refuses a session, and the answer is how the service words that refusal. A personal MCP key, and an OAuth
-// token whose grant stands and whose audience is the asking service's own MCP resource, resolve for `mcp` alone, and for a
-// service with no MCP of its own not at all.
+// token whose grant stands and which is bound to the MCP resource, resolve for `mcp` alone, and for a service that is not
+// behind that resource not at all.
 class CredentialResolution {
 public:
-  // `mcpResources` holds the MCP resource each service that has one serves.
   CredentialResolution(AuthService& sessions, McpKeyService& keys, OAuthService& oauth,
-                       std::shared_ptr<Entitlements> entitlements, std::map<ProductService, std::string> mcpResources);
+                       std::shared_ptr<Entitlements> entitlements, McpResource mcp);
 
   // nullopt is unknown to `audience`: no such token, one expired, revoked or rotated away, one whose account is closed
   // or whose OAuth generation was raised, an OAuth token bound to another resource or with no consent row behind it, or
@@ -37,7 +36,7 @@ private:
   McpKeyService& keys_;
   OAuthService& oauth_;
   std::shared_ptr<Entitlements> entitlements_;
-  std::map<ProductService, std::string> mcpResources_;
+  McpResource mcp_;
 };
 
 }

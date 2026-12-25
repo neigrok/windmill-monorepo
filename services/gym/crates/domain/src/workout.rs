@@ -282,6 +282,7 @@ impl Span {
     }
 }
 
+// A set as the log counts it, which is what `gym.sets` holds: whoever needs its note reads a `NotedSet`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LoggedSet {
     id: SetId,
@@ -290,13 +291,10 @@ pub struct LoggedSet {
     number: Option<SetNumber>,
     load: HeldLoad,
     reps: Reps,
-    note: Words,
     completed_at: EpochMillis,
 }
 
 impl LoggedSet {
-    pub const NOTE_BYTES: RangeInclusive<usize> = 0..=4_000;
-
     pub fn new(
         id: SetId,
         workout: WorkoutId,
@@ -312,7 +310,6 @@ impl LoggedSet {
             number: None,
             load,
             reps,
-            note: Words::default(),
             completed_at,
         }
     }
@@ -342,12 +339,13 @@ impl LoggedSet {
         self.reps
     }
 
-    pub fn note(&self) -> &str {
-        self.note.as_str()
-    }
-
     pub fn completed_at(&self) -> EpochMillis {
         self.completed_at
+    }
+
+    // Its place in a workout: the order the sets were done in, ties by id.
+    pub fn place(&self) -> (EpochMillis, &SetId) {
+        (self.completed_at, &self.id)
     }
 
     pub fn with_number(self, number: SetNumber) -> LoggedSet {
@@ -355,21 +353,6 @@ impl LoggedSet {
             number: Some(number),
             ..self
         }
-    }
-
-    pub fn with_note(self, note: String) -> LoggedSet {
-        LoggedSet {
-            note: Words::new(note),
-            ..self
-        }
-    }
-
-    // A note a door is given, kept letter for letter, as every client keeps one.
-    pub fn with_entered_note(self, note: &str) -> Result<LoggedSet, ValueError> {
-        let note = Words::new(note.to_owned());
-        let note = note.within_bytes("a set's note", LoggedSet::NOTE_BYTES)?;
-
-        Ok(LoggedSet { note, ..self })
     }
 
     pub fn with_load(self, load: HeldLoad) -> LoggedSet {
@@ -388,6 +371,47 @@ impl LoggedSet {
     }
 }
 
+// A set with what was noted of it, as a person or an agent logs one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NotedSet {
+    set: LoggedSet,
+    note: Words,
+}
+
+impl NotedSet {
+    pub const NOTE_BYTES: RangeInclusive<usize> = 0..=4_000;
+
+    pub fn new(set: LoggedSet, note: String) -> NotedSet {
+        NotedSet {
+            set,
+            note: Words::new(note),
+        }
+    }
+
+    // A note a door is given, kept letter for letter, as every client keeps one.
+    pub fn entered(set: LoggedSet, note: &str) -> Result<NotedSet, ValueError> {
+        let note = Words::new(note.to_owned());
+        let note = note.within_bytes("a set's note", NotedSet::NOTE_BYTES)?;
+
+        Ok(NotedSet { set, note })
+    }
+
+    pub fn set(&self) -> &LoggedSet {
+        &self.set
+    }
+
+    pub fn note(&self) -> &str {
+        self.note.as_str()
+    }
+
+    pub fn with_number(self, number: SetNumber) -> NotedSet {
+        NotedSet {
+            set: self.set.with_number(number),
+            ..self
+        }
+    }
+}
+
 // A workout with every set logged into it, in the order they were done, ties by id.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LoggedWorkout {
@@ -401,9 +425,7 @@ impl LoggedWorkout {
     pub fn new(workout: Workout, found: Vec<LoggedSet>) -> LoggedWorkout {
         let mut sets: Vec<LoggedSet> =
             found.into_iter().filter(|set| set.workout == workout.id).collect();
-        sets.sort_by(|left, right| {
-            left.completed_at.cmp(&right.completed_at).then_with(|| left.id.cmp(&right.id))
-        });
+        sets.sort_by(|left, right| left.place().cmp(&right.place()));
 
         LoggedWorkout { workout, sets }
     }
@@ -513,6 +535,47 @@ impl LoggedWorkout {
             .chain(revised)
             .map(PlanEntry::movement)
             .find(|movement| self.has_logged(movement) && lines_differ(movement))
+    }
+}
+
+// A workout whole, for who reads what was noted of its sets: every one with its note, in the order they were done.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NotedWorkout {
+    workout: Workout,
+    sets: Vec<NotedSet>,
+}
+
+impl NotedWorkout {
+    pub fn new(workout: Workout, found: Vec<NotedSet>) -> NotedWorkout {
+        let mut sets: Vec<NotedSet> =
+            found.into_iter().filter(|noted| noted.set.workout == workout.id).collect();
+        sets.sort_by(|left, right| left.set.place().cmp(&right.set.place()));
+
+        NotedWorkout { workout, sets }
+    }
+
+    pub fn id(&self) -> &WorkoutId {
+        &self.workout.id
+    }
+
+    pub fn workout(&self) -> &Workout {
+        &self.workout
+    }
+
+    pub fn sets(&self) -> &[NotedSet] {
+        &self.sets
+    }
+
+    pub fn movement_sets(&self, movement: &MovementId) -> Vec<&NotedSet> {
+        self.sets.iter().filter(|noted| noted.set.movement == *movement).collect()
+    }
+
+    // The workout as the log counts it.
+    pub fn logged(&self) -> LoggedWorkout {
+        LoggedWorkout {
+            workout: self.workout.clone(),
+            sets: self.sets.iter().map(|noted| noted.set.clone()).collect(),
+        }
     }
 }
 

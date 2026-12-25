@@ -9,7 +9,7 @@ use domain::proposal::{Diff, DiffLine, Door, LineChange, RoutineIntent};
 use domain::routine::{Routine, RoutineCreation};
 use domain::time::EpochMillis;
 use domain::values::{HeldLoad, Name, Reps, RestSeconds, Revision, SetNumber, TargetReps};
-use domain::workout::{ClosedBy, LoggedSet};
+use domain::workout::{ClosedBy, NotedSet};
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::number::Number;
 
@@ -346,13 +346,14 @@ impl WireJson {
     }
 
     // A set as a phone or an agent performed it, before the server numbered it.
-    pub fn performed_set(set: &LoggedSet) -> Json {
+    pub fn performed_set(noted: &NotedSet) -> Json {
+        let set = noted.set();
         ObjectBuilder::new()
             .str("id", set.id().as_str())
             .str("exerciseId", set.movement().as_str())
             .json("weightKg", Self::load(set.load()))
             .json("reps", Self::count(set.reps().count()))
-            .str("note", set.note())
+            .str("note", noted.note())
             .json("completedAt", Self::instant(set.completed_at()))
             .object()
     }

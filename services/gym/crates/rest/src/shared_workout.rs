@@ -1,4 +1,4 @@
-use domain::reads::history::{HistoryMovement, HistoryWorkout};
+use domain::reads::shared_workout::SharedWorkout;
 use domain::values::SetNumber;
 use serde::Serialize;
 
@@ -26,17 +26,17 @@ pub struct SharedSetOut {
     completed_at: u64,
 }
 
-impl From<&HistoryWorkout> for SharedWorkoutOut {
-    fn from(shared: &HistoryWorkout) -> Self {
+impl From<&SharedWorkout> for SharedWorkoutOut {
+    fn from(shared: &SharedWorkout) -> Self {
         let workout = shared.workout();
-        let sets = shared.sets().iter().map(|set| {
-            let exercise = shared.movement(set.movement()).map(HistoryMovement::name);
+        let sets = shared.sets().iter().map(|noted| {
+            let set = noted.set();
             SharedSetOut {
-                exercise: exercise.unwrap_or_default().to_owned(),
+                exercise: shared.movement_name(set.movement()).unwrap_or_default().to_owned(),
                 set_number: set.number().map(SetNumber::count),
                 weight_kg: set.load().kg(),
                 reps: set.reps().count(),
-                note: set.note().to_owned(),
+                note: noted.note().to_owned(),
                 completed_at: set.completed_at().millis(),
             }
         });

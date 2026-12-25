@@ -156,8 +156,6 @@ struct RoadmapScreen: View {
 struct RoadmapViews: View {
   let roadmap: RoadmapModel
   let open: RoadmapModel.OpenRoadmap
-  // The address a reader's cover hands out.
-  var link: URL?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
@@ -166,7 +164,7 @@ struct RoadmapViews: View {
       if graph { RoadmapGraphCanvas(roadmap: roadmap, progress: open.board.overall.progress) }
       else { RoadmapBoard(roadmap: roadmap, open: open) }
     }.modifier(RoomFoot(roadmap: roadmap, open: open, graph: graph))
-      .modifier(RoadmapTitle(roadmap: roadmap, open: open, link: link))
+      .modifier(RoadmapTitle(roadmap: roadmap, open: open))
       .toolbar {
         if roadmap.selection == nil {
           ToolbarItem(placement: .topBarTrailing) {
@@ -231,7 +229,8 @@ struct RoomSheets: ViewModifier {
 struct RoadmapTitle: ViewModifier {
   let roadmap: RoadmapModel
   let open: RoadmapModel.OpenRoadmap
-  let link: URL?
+  // The cover the title stands on, for a reader; none in the person's own room.
+  @Environment(RoadmapCover.self) private var cover: RoadmapCover?
 
   func body(content: Content) -> some View {
     content.background {
@@ -263,8 +262,8 @@ struct RoadmapTitle: ViewModifier {
       }
     }.tint(RoadmapPalette.ink).disabled(open.board.overall.total == 0)
     Divider()
-    if let link {
-      ShareLink(item: link) { Label("Share", systemImage: "square.and.arrow.up") }.tint(RoadmapPalette.ink)
+    if let cover, cover.shared != nil {
+      Button("Share", systemImage: "square.and.arrow.up") { cover.share() }.tint(RoadmapPalette.ink)
     }
     if roadmap.shares {
       Button("Share", systemImage: "square.and.arrow.up") { roadmap.openShare() }.tint(RoadmapPalette.ink)

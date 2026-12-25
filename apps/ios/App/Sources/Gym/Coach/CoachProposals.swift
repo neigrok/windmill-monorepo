@@ -26,6 +26,8 @@ nonisolated enum CoachOutOfDate: Equatable {
 // Where a proposal stands, as its card draws it: waiting on the lifter (or on the log for an Apply), applied, rejected, or
 // out of date and why.
 nonisolated enum ProposalStance: Equatable { case open, applied, rejected, outOfDate(CoachOutOfDate) }
+// A proposal an answer names, as the room can draw it: read with the log, held by the phone and not read yet, or gone from it.
+nonisolated enum NamedProposal<Value: Equatable & Sendable>: Equatable, Sendable { case read(Value), unread, gone }
 // When a proposal was made: the stamp that orders it among the others, and the log's time of taking it, none while the phone
 // has not yet sent it.
 nonisolated struct ProposalStamps: Equatable {
@@ -46,6 +48,17 @@ nonisolated struct CoachProposalsRead {
   let workoutOutOfDate: [ID<WorkoutProposal>: CoachOutOfDate]
 }
 
+extension Reader {
+  // The proposals of one kind the phone holds, each its record and its value: all of them, or the one of an id. The room's
+  // read lists by it and a proposal an answer names is looked for by it, so the list leaves out nothing the lookup finds.
+  nonisolated func heldProposals<E: Entity>(_ type: E.Type, only id: ID<E>? = nil) throws -> [(record: Record, value: E)] {
+    let repository = repository(type)
+    let records = try id.map { try repository.record($0, in: .drawn).map { [$0] } ?? [] } ?? repository.records(in: .drawn)
+
+    return try records.filter(\.isVisible).map { ($0, try E(Fields($0))) }
+  }
+}
+
 extension CoachProposalsRead {
   // Over the queue its read holds, so a decision the queue let go is judged by the proposal state that came with it. A
   // proposal the lifter has not decided is out of date by the domain's own Apply rule over the routine as this phone stores
@@ -56,10 +69,10 @@ extension CoachProposalsRead {
     let queued = Self.decisions(on: Proposal.self, apply: Gym.Commands.applyProposal, dismiss: Gym.Commands.dismissProposal, in: unanswered)
     let workoutQueued = Self.decisions(on: WorkoutProposal.self, apply: Gym.Commands.applyWorkoutProposal, dismiss: Gym.Commands.dismissWorkoutProposal, in: unanswered)
 
-    let records = try read.repository(Proposal.self).records(in: .drawn).filter(\.isVisible)
-    let stamps = records.map { (ID<Proposal>($0.id), ProposalStamps(born: $0.born ?? .unset, taken: $0.rc.map { Instant(ms: $0) })) }
+    let held = try read.heldProposals(Proposal.self)
+    let stamps = held.map { ($0.value.id, ProposalStamps(born: $0.record.born ?? .unset, taken: $0.record.rc.map { Instant(ms: $0) })) }
     let receipts = try RoutineRemovalReceipt.read(read, queue: queue)
-    let proposals = try Repository<Proposal>.decode(records).map { proposal in
+    let proposals = try held.map(\.value).map { proposal in
       if let receipt = receipts.first(where: { $0.proposal.id == proposal.id }) { return receipt.proposal }
       guard queued[proposal.id] != nil, let confirmed = try read.confirmed(Proposal.self, proposal.id) else { return proposal }
       return try Proposal(Fields(confirmed))
@@ -77,7 +90,7 @@ extension CoachProposalsRead {
       }
     }
 
-    let workoutProposals = try read.repository(WorkoutProposal.self).all(in: .drawn)
+    let workoutProposals = try read.heldProposals(WorkoutProposal.self).map(\.value)
     var workoutOutOfDate: [ID<WorkoutProposal>: CoachOutOfDate] = [:]
     for proposal in workoutProposals where !["applied", "dismissed"].contains(proposal.state) {
       guard let reason = try WorkoutProposalState(read, id: proposal.id).outOfDate else { continue }
@@ -185,6 +198,17 @@ extension GymModel {
       let taken = visible.first { $0.id == id }?.state == (decision == .apply ? "applied" : "dismissed")
       telemetry.event("gym_proposal_outcome", properties: ["screen": "coach", "target": "routine", "action": decision.rawValue, "outcome": taken ? "decided" : "failed"])
     }
+  }
+  // An answer and the proposals it names are written at once, and the answer can be drawn a moment before the room has read
+  // that write. So the room's own list never says a proposal is gone: the phone does, asked once the answer is there, and
+  // asked again after each read of the room, which either brings the proposal or leaves it gone.
+  func proposal<E: Entity>(named id: String, in read: KeyPath<GymModel, [E]>) -> NamedProposal<E> {
+    let id = ID<E>(RecordID(id))
+    if let value = self[keyPath: read].first(where: { $0.id == id }) { return .read(value) }
+
+    _ = readThrough
+    guard let held = try? runner.read(Gym.scope, { try $0.heldProposals(E.self, only: id) }) else { return .unread }
+    return held.isEmpty ? .gone : .unread
   }
   // The decision on a proposal the log has not answered yet. While the log cannot be read one may wait there, and counts as
   // waiting.

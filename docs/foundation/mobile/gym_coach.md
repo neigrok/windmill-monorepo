@@ -51,7 +51,8 @@ agent rule.
 the file it embeds: each tool's name, description and input schema are the file's, and its access level its class's.
 MCP offers every tool but the device Coach's `propose_workout_change`, and `CatalogContractTest.cpp` pins what MCP
 lists to the file. An ability the server declares no tool for is marked `"declared": false`. The Swift catalog, phrases included, is generated from `catalog-3.json` (`CatalogGen`)
-and pinned to the checked-in file by test (`CatalogGenTests`). Android holds no generated copy: a Gradle
+and pinned to the checked-in file by test (`CatalogGenTests`). A phrase is English and for the model: the iPhone words
+its steps itself, in its eight languages, by the abilities' generated names (`GymAbilityName`). Android holds no generated copy: a Gradle
 task copies the file into `:gym`'s assets, and the kit's `Catalog` parses it at the first send. Appendix C
 lists its abilities.
 

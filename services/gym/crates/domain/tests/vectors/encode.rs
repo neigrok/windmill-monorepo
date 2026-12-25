@@ -7,8 +7,10 @@ use domain::reads::record::MovementRecord;
 use domain::reads::review::{Comparison, PersonalRecord, RecordKind, Review, TopSet};
 use domain::reads::stats::Statistics;
 use domain::values::{Name, SetNumber};
-use domain::workout::{Finish, LoggedSet};
+use domain::workout::{Finish, NotedSet};
 use serde_json::{Map, Value, json};
+
+use crate::decode::Log;
 
 // Whether two answers are one, numbers by their value: the file writes 100.0 and 100 alike.
 pub fn is_same(left: &Value, right: &Value) -> bool {
@@ -152,7 +154,8 @@ fn targets(entry: &PlanEntry) -> Option<Value> {
     })
 }
 
-fn set(set: &LoggedSet) -> Value {
+fn set(noted: &NotedSet) -> Value {
+    let set = noted.set();
     object(vec![
         ("id", Some(json!(set.id().as_str()))),
         ("exerciseId", Some(json!(set.movement().as_str()))),
@@ -162,21 +165,22 @@ fn set(set: &LoggedSet) -> Value {
         ),
         ("weightKg", Some(json!(set.load().kg()))),
         ("reps", Some(json!(set.reps().count()))),
-        ("note", Some(json!(set.note()))),
+        ("note", Some(json!(noted.note()))),
         ("completedAt", Some(json!(set.completed_at().millis()))),
     ])
 }
 
-pub fn record(record: &MovementRecord) -> Value {
+pub fn record(record: &MovementRecord, log: &Log) -> Value {
     let names: Vec<&str> = record.routine_names().iter().map(Name::as_str).collect();
     let recent_days: Vec<Value> = record
         .recent_days()
         .iter()
         .map(|day| {
+            let sets = day.sets().iter().map(|done| set(log.noted_set(done)));
             json!({
                 "sessionId": day.workout().as_str(),
                 "startedAt": day.started_at().millis(),
-                "sets": day.sets().iter().map(set).collect::<Vec<_>>(),
+                "sets": sets.collect::<Vec<_>>(),
             })
         })
         .collect();

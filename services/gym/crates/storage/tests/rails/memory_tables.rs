@@ -1,13 +1,13 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use binding::log_tables::{SetRow, SetTable, WorkoutRow, WorkoutTable};
+use binding::log_tables::{SetTable, WorkoutRow, WorkoutTable};
 use binding::receipts::{Receipt, ReceiptKind, ReceiptTable};
 use binding::share_tables::LogShareTable;
 use domain::ids::{LogShareId, MovementId, SetId, WorkoutId};
 use domain::reads::history::{HistoryWorkout, PageCursor, PageLimit};
 use domain::share::{LogShare, ShareToken};
 use domain::time::EpochMillis;
-use domain::workout::Span;
+use domain::workout::{LoggedSet, Span};
 use sync_core::id::AccountId;
 use sync_memory::store::{MemoryProductStorage, MemoryRead};
 use sync_server::errors::StoreFault;
@@ -93,6 +93,21 @@ impl<H: SectionHandle> WorkoutTable<H> for MemoryTables {
         Ok(rows.iter().take(count).map(|row| row.id().clone()).collect())
     }
 
+    async fn find_finished(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        workouts: &[WorkoutId],
+    ) -> Result<Vec<WorkoutId>, StoreFault> {
+        let mut rows = WorkoutTable::find_all(self, handle, account).await?;
+        rows.retain(|row| workouts.contains(row.id()) && row.finished_at().is_some());
+        rows.sort_by(|left, right| {
+            (right.started_at(), right.id()).cmp(&(left.started_at(), left.id()))
+        });
+
+        Ok(rows.iter().map(|row| row.id().clone()).collect())
+    }
+
     async fn find_all(
         &self,
         handle: &mut H,
@@ -139,21 +154,26 @@ impl<H: SectionHandle> SetTable<H> for MemoryTables {
         handle: &mut H,
         account: &AccountId,
         workouts: &[WorkoutId],
-    ) -> Result<Vec<SetRow>, StoreFault> {
+    ) -> Result<Vec<LoggedSet>, StoreFault> {
         let mut rows = SetTable::find_all(self, handle, account).await?;
         rows.retain(|row| workouts.contains(row.workout()));
         Ok(rows)
     }
 
-    async fn find_by_movements(
+    async fn find_workouts_by_movements(
         &self,
         handle: &mut H,
         account: &AccountId,
         movements: &[MovementId],
-    ) -> Result<Vec<SetRow>, StoreFault> {
-        let mut rows = SetTable::find_all(self, handle, account).await?;
-        rows.retain(|row| movements.contains(row.movement()));
-        Ok(rows)
+    ) -> Result<BTreeMap<MovementId, BTreeSet<WorkoutId>>, StoreFault> {
+        let mut sets = SetTable::find_all(self, handle, account).await?;
+        sets.retain(|set| movements.contains(set.movement()));
+
+        let mut workouts: BTreeMap<MovementId, BTreeSet<WorkoutId>> = BTreeMap::new();
+        for set in &sets {
+            workouts.entry(set.movement().clone()).or_default().insert(set.workout().clone());
+        }
+        Ok(workouts)
     }
 
     async fn count_by_movements(
@@ -162,9 +182,12 @@ impl<H: SectionHandle> SetTable<H> for MemoryTables {
         account: &AccountId,
         movements: &[MovementId],
     ) -> Result<BTreeMap<MovementId, usize>, StoreFault> {
+        let mut sets = SetTable::find_all(self, handle, account).await?;
+        sets.retain(|set| movements.contains(set.movement()));
+
         let mut counts = BTreeMap::new();
-        for row in SetTable::find_by_movements(self, handle, account, movements).await? {
-            *counts.entry(row.movement().clone()).or_default() += 1;
+        for set in &sets {
+            *counts.entry(set.movement().clone()).or_default() += 1;
         }
         Ok(counts)
     }
@@ -173,7 +196,7 @@ impl<H: SectionHandle> SetTable<H> for MemoryTables {
         &self,
         handle: &mut H,
         account: &AccountId,
-    ) -> Result<Vec<SetRow>, StoreFault> {
+    ) -> Result<Vec<LoggedSet>, StoreFault> {
         let rows = handle.section().sets.iter();
         Ok(rows.filter(|((held, _), _)| held == account).map(|(_, row)| row.clone()).collect())
     }
@@ -182,11 +205,11 @@ impl<H: SectionHandle> SetTable<H> for MemoryTables {
         &self,
         handle: &mut H,
         account: &AccountId,
-        rows: &[SetRow],
+        sets: &[LoggedSet],
     ) -> Result<(), StoreFault> {
-        for row in rows {
-            let key = (account.clone(), row.id().clone());
-            handle.section_mut().sets.insert(key, row.clone());
+        for set in sets {
+            let key = (account.clone(), set.id().clone());
+            handle.section_mut().sets.insert(key, set.clone());
         }
         Ok(())
     }

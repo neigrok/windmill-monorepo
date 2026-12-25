@@ -70,7 +70,7 @@ final class AppModel {
   var removingApple = false
   var authSuccess = 0
   var authSelection = 0
-  var authBusyIndicator = false
+  var signInTry = SignInTry.none
   var working = false
   var accountTransition = false
   var signingOut = false { didSet { holdGym() } }
@@ -79,6 +79,8 @@ final class AppModel {
   var routinesRequested = false
   var restoringSignIn = false
   var signInDeferred = false
+  // A try to finish the verified sign-in ended short of it, or was closed, or the app was closed over it.
+  var signInHeldUp = false
   var resumingBackup = false
   var authGeneration = 0
   var signInSession: JoinedSignIn?
@@ -174,6 +176,8 @@ final class AppModel {
     }
     init(preferences: UserDefaults) { self = Appearance(rawValue: preferences.string(forKey: "appearance") ?? "") ?? .system }
   }
+  // One try to sign in: begun, and slow once the person should see that it works.
+  enum SignInTry { case none, begun, slow }
   enum Sheet: String, Identifiable {
     case keep, roomSignIn, address, code, you, adoption, discardAdoption
     case appleQuestion = "23a", appleAddress = "23b", appleAdded = "23c", appleNoAccount, appleExpired
@@ -231,7 +235,7 @@ final class AppModel {
     self.subscription = subscription
     gym = GymModel(runner: gymRunner, aiServices: aiServices, runtime: runtime, telemetry: telemetry, phone: preferences,
                    coach: { try GymCoach.make(gym: $0, runtime: $1, reach: { subscription.windmillOneReach }) })
-    runtime?.gymBinding.adoption = CoachAdoption(phone: preferences)
+    runtime?.gymBinding.adoption = CoachAdoption(phone: preferences, archives: gym.coachArchives)
     runtime?.gymBinding.settleConversations()
     roadmap = runtime.map { (runtime: AppRuntime) -> RoadmapModel in
       // The room holds roadmap's notices view and the engine's status, so both stay live and observed.
@@ -281,14 +285,16 @@ final class AppModel {
       let identity = AuthIdentity(account: pending, token: token, name: preferences.string(forKey: "accountName:\(pending)") ?? "",
                                 email: preferences.string(forKey: "accountEmail:\(pending)") ?? "")
       pendingSignIn = PendingSignIn(identity: identity, method: preferences.string(forKey: "pendingAuthMethod") ?? "email", linked: preferences.bool(forKey: "pendingAuthLinked"), needsAppleAttachment: false, receiptPending: false)
-      restoringSignIn = true; sheet = .you; welcome = false
+      restoringSignIn = true; signInHeldUp = true; sheet = .you; welcome = false
     }
   }
 
   var canSignIn: Bool { runtime?.settings.baseURL != nil || runtime?.settings.modelServer == true }
   var authPaused: Bool { runtime?.authPaused == true }
-  // A sign-in the server has verified but the engine has not finished: You carries it until it lands or is given up.
+  // A sign-in the server has verified but the engine has not finished.
   var signInPending: Bool { pendingSignIn != nil || signInSession?.isComplete == false }
+  // One held up, which You carries until it lands or is given up; of a first try still under way it says nothing.
+  var signInWaits: Bool { signInPending && signInHeldUp }
   var offline: Bool { runtime?.online == false }
   // A step that asks for no typing stands at half height, over the room it was opened from or over You.
   var compactSignInStep: Bool { [.keep, .roomSignIn, .appleQuestion, .appleNoAccount, .appleExpired].contains(sheet) }
@@ -842,11 +848,22 @@ final class AppModel {
     if pendingSignIn == nil { appleAuthorization = nil }
   }
 
+  // A try to sign in begins, by Apple, a code or a link. One that takes its time shows that it works: under Apple's door, in
+  // *Create account* or in the code's field.
+  func beginSignInTry() {
+    let generation = authGeneration
+    signInTry = .begun
+    Task {
+      try? await Task.sleep(for: .milliseconds(800))
+      if authGeneration == generation, signInTry == .begun { signInTry = .slow }
+    }
+  }
+
   func cancelAuthentication() {
     authGeneration += 1
     authTask?.cancel(); authTask = nil
-    if pendingSignIn != nil || signInSession?.isComplete == false { signInDeferred = true; backupTask?.cancel() }
-    working = false; accountTransition = false; signingOut = false; authBusyIndicator = false
+    if pendingSignIn != nil || signInSession?.isComplete == false { signInDeferred = true; signInHeldUp = true; backupTask?.cancel() }
+    working = false; accountTransition = false; signingOut = false; signInTry = .none
   }
 
   func performAuthentication(_ operation: @escaping @MainActor () async -> Void) {
@@ -859,6 +876,13 @@ final class AppModel {
       await operation()
       if self.authGeneration == generation { self.authTask = nil }
     }
+  }
+
+  func useEmail() {
+    guard !signInPending else { return }
+    cancelAuthentication()
+    choose("email", screen: sheet?.telemetryName ?? "keep")
+    appleTicket = nil; appleAuthorization = nil; error = nil; sheet = .address
   }
 
   func useAppleAccount() {
@@ -900,8 +924,8 @@ final class AppModel {
     guard account == nil else { error = Self.sameAccountRequired; return }
     choose("create_account", screen: sheet == .appleNoAccount ? "apple_no_account" : "23a"); authSelection += 1
     let generation = authGeneration
-    working = true; accountTransition = true; error = nil
-    defer { if authGeneration == generation { working = false; accountTransition = false } }
+    beginSignInTry(); working = true; accountTransition = true; error = nil
+    defer { if authGeneration == generation { signInTry = .none; working = false; accountTransition = false } }
     do {
       let identity = try await auth.createApple(ticket: ticket)
       appleLinkedReceipt = false
@@ -968,13 +992,8 @@ final class AppModel {
       error = Self.sameAccountRequired; return
     }
     let generation = authGeneration
-    working = true; error = nil
-    authBusyIndicator = false
-    let indicator = Task { [weak self] in
-      try? await Task.sleep(for: .milliseconds(800))
-      if !Task.isCancelled { self?.authBusyIndicator = true }
-    }
-    defer { indicator.cancel(); if authGeneration == generation { authBusyIndicator = false; working = false } }
+    beginSignInTry(); working = true; error = nil
+    defer { if authGeneration == generation { signInTry = .none; working = false } }
     accountTransition = true; journal.editing = false
     defer { if authGeneration == generation { accountTransition = false } }
     let method = appleTicket == nil ? "email" : "apple"
@@ -994,6 +1013,7 @@ final class AppModel {
       try? await runtime?.auth.logout(token: identity.token)
       throw AppFailure(message: Self.sameAccountRequired)
     }
+    signInHeldUp = false
     pendingSignIn = PendingSignIn(identity: identity, method: method, linked: identity.appleAttached || attachApple, needsAppleAttachment: attachApple, receiptPending: identity.appleAttached || attachApple)
     preferences.set(method, forKey: "pendingAuthMethod")
     preferences.set(identity.appleAttached || attachApple, forKey: "pendingAuthLinked")
@@ -1004,8 +1024,8 @@ final class AppModel {
   func verifyLink(_ link: String) async {
     guard !working, pendingSignIn == nil, appleTicket == nil, let auth = runtime?.auth else { return }
     let generation = authGeneration
-    working = true; accountTransition = true; error = nil; journal.done()
-    defer { if authGeneration == generation { working = false; accountTransition = false } }
+    beginSignInTry(); working = true; accountTransition = true; error = nil; journal.done()
+    defer { if authGeneration == generation { signInTry = .none; working = false; accountTransition = false } }
     telemetry.event("auth_sign_in_started", properties: ["method": "email"])
     do { try await acceptAuthenticatedSignIn(auth.verifyLink(link), method: "email") }
     catch { telemetry.event("auth_signed_in", properties: ["method": "email", "outcome": "failed"]); showAuthError(error) }
@@ -1046,6 +1066,7 @@ final class AppModel {
       telemetry.event("auth_signed_in", properties: ["method": pending.method, "outcome": pending.linked ? "linked" : "ok"])
     } catch {
       guard !Task.isCancelled else { return }
+      signInHeldUp = true
       telemetry.event("auth_signed_in", properties: ["method": pending.method, "outcome": "failed"])
       if (error as? EngineError) == .upgradeRequired {
         // The sign-in waits for the update; the rooms stay open meanwhile.
@@ -1217,7 +1238,7 @@ final class AppModel {
   // The conversations holding a message typed to gym's Coach and not sent, which this phone alone keeps for the account. A
   // file that cannot be read may hold one, so it counts as one.
   func unsentToCoach(of account: String) -> Int {
-    do { return try CoachDraftStore().archive(account).unsent } catch {
+    do { return try gym.coachArchives.archive(account).unsent } catch {
       reportBoundary("auth_sign_out", error: error)
       return 1
     }
@@ -1225,7 +1246,7 @@ final class AppModel {
 
   // The seat has left, so a file that cannot be deleted holds up nothing: only its own account can open it.
   func discardUnsentToCoach(of account: String) {
-    do { try CoachDraftStore().delete(account) } catch { reportBoundary("auth_sign_out", error: error) }
+    do { try gym.coachArchives.delete(account) } catch { reportBoundary("auth_sign_out", error: error) }
   }
 
   // The account has left this phone: none of it stays in the model or preferences, and Where to start? opens again.
@@ -1259,8 +1280,8 @@ final class AppModel {
     appleTicket = nil; appleAuthorization = nil; appleLinkedReceipt = false
     if sheet == .keep || sheet == .roomSignIn || sheet == .you { appleOrigin = sheet ?? .keep }
     let generation = authGeneration
-    working = true; accountTransition = true; journal.editing = false; error = nil
-    defer { if authGeneration == generation { working = false; accountTransition = false } }
+    beginSignInTry(); working = true; accountTransition = true; journal.editing = false; error = nil
+    defer { if authGeneration == generation { signInTry = .none; working = false; accountTransition = false } }
     telemetry.event("auth_sign_in_started", properties: ["method": "apple"])
     do {
       let response = try await authorize(appleSessionToken)
@@ -1503,7 +1524,7 @@ final class AppModel {
     } catch {
       guard !Task.isCancelled else { return }
       reportBoundary("auth_adopt", error: error)
-      sheet = .you
+      signInHeldUp = true; sheet = .you
       self.error = (error as? EngineError) == .unreachable ? nil : String(localized: "Couldn't refresh your choices. Your work stays on this phone.")
     }
   }

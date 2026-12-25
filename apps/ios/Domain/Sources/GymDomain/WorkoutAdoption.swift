@@ -77,9 +77,10 @@ public struct SignedOutWorkout: Equatable, Sendable {
   // it writes, and a load the person changed since `saved` meets its movement's floor, where a load the copy recorded stands.
   public func loadRefusal(since saved: SignedOutWorkout?, catalogue: Catalogue) -> GymRefusal? {
     do throws(Violation) {
-      for (at, set) in sets.enumerated() { try SetRules.bounded(set, recorded: [], at: Path("sets") + at + "weightKg") }
+      for (at, set) in sets.enumerated() { try SetRules.bounded(set, recorded: nil, at: Path("sets") + at + "weightKg") }
       for (at, set) in sets.enumerated() {
-        try SetRules.floored(set, recorded: saved?.sets ?? [], catalogue: catalogue, at: Path("sets") + at + "weightKg")
+        let recorded = saved?.sets.first { $0.id == set.id }
+        try SetRules.floored(set, recorded: recorded, catalogue: catalogue, at: Path("sets") + at + "weightKg")
       }
     } catch { return .invalid(error) }
     return nil
@@ -127,11 +128,9 @@ public struct SignedOutWorkout: Equatable, Sendable {
     return rows.isEmpty ? nil : .object(rows)
   }
 
-  // Engine §7.10: the device row a sign-in or a sign-out counts as gym's work, while it holds a saved workout.
-  public static let pendingWork: PendingDeviceWork = { product, rows in
-    guard product == "gym", case .object(let saved)? = rows[key], !saved.isEmpty else { return [] }
-    return [key]
-  }
+  // Engine §7.10: the device row a sign-in or a sign-out counts as gym's work. It stands only while it holds a saved
+  // workout (`saved`).
+  public static let pendingWork = DeviceRowSelection(keys: [DeviceRowKey("gym", key)])
 
   // Engine §7.10 Add: the workouts saved signed out join the account's, workout by workout, so neither seat's is lost, the
   // account's copy standing where both hold one; every other row is the account's where it holds one.
@@ -253,10 +252,11 @@ public struct AdoptWorkout: Action {
     guard session.startedAt <= state.moment.now else { return .refuse(.badInstant(Refused(Gym.Codes.badInstant, subject: id.ref, path: .predicted))) }
     var plan = try Plan(running: StartSessionCommand(id: id, routineId: session.routineId, startedAt: session.startedAt),
                         predicting: [.create(Session.self, id, session.fields)])
+    let found = state.workout(id, naming: workout.sets.map(\.id))
     var planned: [TrainingSet] = []
     for set in workout.sets {
       let valid = try Valid(set, at: state.moment)
-      if let refusal = try AppendSet.refusal(appending: valid, to: session, state: state, planned: planned) { return .refuse(refusal) }
+      if let refusal = try AppendSet.refusal(appending: valid, to: session, in: found, planned: planned) { return .refuse(refusal) }
       plan.create(valid); planned.append(valid.value)
     }
     return .write(plan)

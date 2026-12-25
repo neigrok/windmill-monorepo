@@ -1,4 +1,6 @@
 import Foundation
+import Observation
+import Synchronization
 import Testing
 import DomainKit
 import DomainKitTesting
@@ -254,6 +256,83 @@ import SyncTesting
     await comes(to: Room(routines: ["Big routine"], notes: ["Big note"], proposals: [.open], workoutProposals: [.open])) { room(gym) }
   }
 
+  // MARK: - What an answer names
+
+  // One write holds the answer and the change it proposes. An answer drawn before the room has read that write finds its
+  // proposal on the phone, and the room's own turn brings it.
+  @Test func anAnswerDrawnBeforeItsProposalIsReadNeverSaysItIsGone() async throws {
+    let phone = try await signedInPhone(), gym = phone.gym, runner = phone.runtime.gymRunner
+    defer { phone.leave() }
+    let workout = try #require(gym.startWorkout(following: ID("bench-press")))
+    try await settle(phone)
+
+    let turn = try #require(try runner.run(GymDomain.OpenTurn(question: "Big question")).value)
+    let call = AbilityRequest(callId: "big-call", name: "propose_workout_change", input: [
+      "id": "model-named", "sessionId": workout.json, "summary": "Squat today.", "entries": [["exerciseId": "back-squat"]],
+    ])
+    let outcome = try AbilityExecutor(runner: runner, appBaseUrl: "https://gym.invalid").run(call, on: turn.coach, seat: .bound)
+    guard case .result? = outcome.value else { Issue.record("The proposal was refused: \(outcome)"); return }
+    let answer = try #require(try runner.read(Gym.scope) { try $0.repository(CoachMessage.self).find(turn.coach, in: .drawn) })
+    let id = try #require(CoachWrites(calls: answer.calls, gym: gym).workoutProposals.first)
+    #expect(gym.workoutProposals.isEmpty && standing(gym.proposal(named: id, in: \.workoutProposals)) == "unread")
+
+    await comes(to: "read") { standing(gym.proposal(named: id, in: \.workoutProposals)) }
+  }
+
+  // Held as the answer was drawn and gone before the room read it: the room's list never changes, and its read still has the
+  // answer ask again.
+  @Test func aProposalGoneBeforeTheRoomReadsItIsSaidGone() async throws {
+    let phone = try await signedInPhone(), gym = phone.gym, runner = phone.runtime.gymRunner, routine = try bigRoutine(gym)
+    defer { phone.leave() }
+    try await settle(phone)
+    gym.stop()
+
+    let change = ProposeRoutine(id: ID("big-change"), routineId: routine.id, name: "Bigger routine", entries: routine.current.entries, summary: "Rename it.")
+    #expect(try runner.run(change).receipt != nil)
+    let asksAgain = Mutex(false)
+    withObservationTracking { _ = gym.proposal(named: "big-change", in: \.proposals) } onChange: { asksAgain.withLock { $0 = true } }
+    #expect(standing(gym.proposal(named: "big-change", in: \.proposals)) == "unread")
+
+    #expect(try runner.run(DeleteRoutine(routine.id)).refusal == nil)
+    try await settle(phone)
+    await comes(to: 0) { try? runner.read(Gym.scope) { try $0.heldProposals(Proposal.self).count } }
+    #expect(!asksAgain.withLock { $0 })
+
+    gym.refresh()
+    #expect(asksAgain.withLock { $0 } && standing(gym.proposal(named: "big-change", in: \.proposals)) == "gone")
+  }
+
+  // What the room's read leaves out is gone, whatever the phone still keeps of it: no card waits for a read that will never
+  // bring its proposal.
+  @Test func whatTheRoomsReadLeavesOutIsGone() async throws {
+    let phone = try await signedInPhone(), gym = phone.gym, routine = try bigRoutine(gym)
+    defer { phone.leave() }
+    let workout = try #require(gym.startWorkout(following: ID("bench-press")))
+    try await settle(phone)
+    #expect(gym.run(ProposeRoutine(id: ID("big-change"), routineId: routine.id, name: "Bigger routine", entries: routine.current.entries, summary: "Rename it."))?.receipt != nil)
+    #expect(gym.run(ProposeWorkout(id: ID("big-workout"), sessionId: workout, entries: [RoutineEntry(exerciseId: ID("back-squat"))], summary: "Squat today."))?.receipt != nil)
+    try await settle(phone)
+
+    let standings = {
+      ["big-change", "never-held"].map { "\($0) \(standing(gym.proposal(named: $0, in: \.proposals)))" }
+        + ["big-workout", "never-held"].map { "\($0) \(standing(gym.proposal(named: $0, in: \.workoutProposals)))" }
+    }
+    #expect(standings() == ["big-change read", "never-held gone", "big-workout read", "never-held gone"])
+
+    #expect(gym.run(DeleteRoutine(routine.id))?.refusal == nil && gym.run(DiscardOpenSession(workout))?.refusal == nil)
+    try await settle(phone)
+    await comes(to: Room(account: gym.account, routines: ["Private training name"])) { room(gym) }
+    #expect(standings() == ["big-change gone", "never-held gone", "big-workout gone", "never-held gone"])
+  }
+
+  func standing<Value>(_ proposal: NamedProposal<Value>) -> String {
+    switch proposal {
+    case .read: "read"
+    case .unread: "unread"
+    case .gone: "gone"
+    }
+  }
+
   // MARK: - What a read costs
 
   @Test func aRefreshListsEachTypeOnce() async throws {
@@ -269,7 +348,7 @@ import SyncTesting
     #expect(phone.replica.listed == [
       "exercise drawn": 1, "exercise stored": 1, "exerciseName drawn": 1, "exerciseName stored": 1, "note drawn": 1, "note stored": 1,
       "prefs stored": 1, "proposal drawn": 1, "proposal stored": 1, "queue": 1, "routine drawn": 1, "routine stored": 1,
-      "session drawn": 1, "session stored": 1, "set drawn": 1, "set stored": 1, "weighin drawn": 1, "weighin stored": 1, "workoutProposal drawn": 1,
+      "session drawn": 1, "session stored": 1, "set drawn": 1, "weighin drawn": 1, "weighin stored": 1, "workoutProposal drawn": 1,
     ])
   }
 
@@ -287,7 +366,57 @@ import SyncTesting
     gym.refresh()
 
     #expect(gym.workoutProposals.map(gym.coachWorkoutProposalStance) == [.open])
-    #expect(phone.replica.listed.filter { $0.value > 1 } == ["exercise drawn": 2, "exerciseName drawn": 2])
+    #expect(phone.replica.listed.filter { $0.value > 1 } == ["exercise stored": 2, "exerciseName stored": 2])
+  }
+
+  // An act on one workout is judged by that workout and the sets it names, so what it costs does not follow the log.
+  @Test func anActOnOneWorkoutListsNoSetOfTheLog() async throws {
+    let phone = try await phone(), gym = phone.gym
+    defer { phone.leave() }
+    let workout = try #require(gym.startWorkout(following: ID("bench-press"))), session = try #require(gym.openSession)
+    let logged = TrainingSet(id: ID("big-set-1"), sessionId: workout, exerciseId: ID("bench-press"), weightKg: 60, reps: 5, completedAt: session.startedAt)
+    let next = TrainingSet(id: ID("big-set-2"), sessionId: workout, exerciseId: ID("bench-press"), weightKg: 60, reps: 5, completedAt: session.startedAt)
+    #expect(gym.run(AppendSet(logged))?.receipt != nil)
+
+    func listed<Loaded>(_ load: (Reader) throws -> Loaded) throws -> [String: Int] {
+      phone.replica.forget()
+      _ = try gym.runner.read(Gym.scope, load)
+      return phone.replica.listed
+    }
+    let corrected = CorrectedSet(id: logged.id, exerciseId: logged.exerciseId, setNumber: 1, weightKg: 62.5, reps: 5, completedAt: logged.completedAt)
+    let correction = CorrectSession(id: workout, requestId: "big-correction", startedAt: session.startedAt, finishedAt: session.startedAt, routineName: nil, sets: [corrected])
+
+    let movements = ["exercise stored": 1, "exerciseName stored": 1]
+    #expect(try listed(LogWorkoutSet(value: next, session: session, previousSets: [logged]).load) == movements.merging(["queue": 1]) { $1 })
+    #expect(try listed(AppendSet(next).load) == movements)
+    #expect(try listed(CorrectSet(logged).load) == movements)
+    #expect(try listed(FinishSession(id: workout).load) == movements)
+    #expect(try listed(DiscardSession(workout).load) == movements)
+    #expect(try listed(correction.load) == movements)
+    #expect(try listed(StartSession(id: ID("next-workout")).load) == ["session drawn": 1])
+  }
+
+  // A set is its workout's: one the phone still holds once its workout is gone is no training of its own.
+  @Test func setsWhoseWorkoutIsGoneAreNoTraining() async throws {
+    let phone = try await signedInPhone(), gym = phone.gym
+    defer { phone.leave() }
+    let workout = ID<Session>("big-workout"), now = try gym.runner.moment().now
+    #expect(!gym.hasData)
+    #expect(gym.run(ImportSession(id: workout, startedAt: now, finishedAt: now, sets: [
+      ImportedSet(id: ID("big-set-1"), exerciseId: ID("bench-press"), weightKg: 60, reps: 5, completedAt: now),
+    ]))?.receipt != nil)
+    try await settle(phone)
+    #expect(gym.hasData)
+
+    phone.connectivity.set(online: false)
+    #expect(gym.run(DiscardSession(workout))?.receipt != nil)
+    await phone.runtime.gymEngine.flushOnLeave()
+    await comes(to: false) { gym.hasData }
+
+    let held = try gym.runner.read(Gym.scope) { read in
+      (try read.repository(Session.self).all(in: .stored).count, try read.repository(TrainingSet.self).all(in: .stored).map(\.id.description))
+    }
+    #expect(held == (0, ["big-set-1"]))
   }
 
   @Test func routinesDrawWithoutTheStore() async throws {

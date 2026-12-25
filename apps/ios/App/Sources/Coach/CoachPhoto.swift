@@ -55,6 +55,7 @@ nonisolated enum CoachPhotoPreparation {
   static let maxEdge = 4096
   static let modelEdge = 1568
   static let modelBytes = 1024 * 1024
+  static let unavailable = String(localized: "That photo is unavailable. Remove it and choose it again.")
   static func prepare(_ data: Data, maxBytes: Int = maxBytes) throws -> (CoachAttachment, Data) {
     guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { throw AppFailure(message: String(localized: "Choose a supported photo.")) }
     let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -81,12 +82,12 @@ nonisolated enum CoachPhotoPreparation {
   // Gym Coach §9.3, Roadmap Coach §9: the model copy of a prepared photo, a JPEG within the model's edge and byte bounds, kept beside the original.
   static func modelCopy(of original: Data, attachment: CoachAttachment, maxEdge: Int = modelEdge,
                         maxBytes: Int = modelBytes) throws -> CoachPictureRow {
-    guard var current = UIImage(data: original) else { throw AppFailure(message: String(localized: "That photo is unavailable. Remove it and choose it again.")) }
+    guard var current = UIImage(data: original) else { throw AppFailure(message: unavailable) }
     let longest = max(current.size.width, current.size.height)
     if longest > CGFloat(maxEdge) { current = scaled(current, by: CGFloat(maxEdge) / longest, png: false) }
     var quality: CGFloat = 0.85
     while true {
-      guard let encoded = current.jpegData(compressionQuality: quality) else { throw AppFailure(message: String(localized: "That photo is unavailable. Remove it and choose it again.")) }
+      guard let encoded = current.jpegData(compressionQuality: quality) else { throw AppFailure(message: unavailable) }
       if encoded.count <= maxBytes {
         return CoachPictureRow(id: attachment.id, mediaType: attachment.mediaType, width: attachment.width, height: attachment.height,
                                original: original, model: encoded)

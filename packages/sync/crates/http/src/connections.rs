@@ -21,12 +21,14 @@ use tokio_util::sync::CancellationToken;
 use crate::deadline::Deadline;
 use crate::head::Peer;
 use crate::live::sockets::LiveSockets;
+use crate::places::{ConnectionPlace, ConnectionPlaces};
 use crate::written::AnswerBody;
 
-// The bounds on connections, each its constant unless a test shrinks it.
+// The bounds on connections, each its constant unless a listener, or a test, has another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConnectionLimits {
     open: usize,
+    head: ByteCount,
     idle: Duration,
     exchange: Duration,
     stop: Duration,
@@ -36,6 +38,7 @@ impl ConnectionLimits {
     pub fn new() -> Self {
         Self {
             open: Connections::OPEN,
+            head: Connections::HEAD_BYTES,
             idle: Connections::IDLE,
             exchange: REQUEST_TIMEOUT,
             stop: Connections::STOP,
@@ -44,6 +47,10 @@ impl ConnectionLimits {
 
     pub fn with_open(self, open: usize) -> Self {
         Self { open, ..self }
+    }
+
+    pub fn with_head(self, head: ByteCount) -> Self {
+        Self { head, ..self }
     }
 
     pub fn with_idle(self, idle: Duration) -> Self {
@@ -65,22 +72,24 @@ impl Default for ConnectionLimits {
     }
 }
 
-// A public listener's HTTP/1.1 connections, serving every route; an upgraded live socket leaves their count.
+// A public listener's HTTP/1.1 connections, serving every route; an upgraded live socket stays in its connection's place.
 pub struct Connections {
     engine: Arc<EngineThreads>,
     limits: ConnectionLimits,
 }
 
 impl Connections {
-    // Sixty-four clients with every exchange they may have.
-    pub const OPEN: usize = 1_024;
+    // As many as a service's sum of memory carries: thirty-two clients with every exchange they may have.
+    pub const OPEN: usize = 512;
 
     // Past the edge's two-minute idle keep-alive, so the edge closes first and no request meets a closing connection.
     pub const IDLE: Duration = Duration::from_secs(150);
 
     // How much is read without the end of a request's head, and of a body or an answer at once.
     pub const HEAD_BYTES: ByteCount = ByteCount::new(65_536);
-    pub const HEAD_LINES: usize = 1_024;
+
+    // A head's lines, each of which takes over a hundred bytes once it is parsed, however short it is.
+    pub const HEAD_LINES: usize = 100;
 
     pub const STOP: Duration = Duration::from_secs(5);
 
@@ -99,10 +108,11 @@ impl Connections {
 
     // Serves until `stop`; then work under way has a few seconds, live sockets finish their text, and the rest is cut.
     pub async fn serve(self, listener: TcpListener, router: Router, stop: CancellationToken) {
+        let places = ConnectionPlaces::new(self.limits.open);
         let mut open: JoinSet<()> = JoinSet::new();
         let sockets = Arc::new(LiveSockets::new());
         loop {
-            // In this order, so a connection that has ended is never counted among the open ones.
+            // In this order, so that what has ended is let go of before the next one is taken in.
             let accepted = tokio::select! {
                 biased;
                 () = stop.cancelled() => break,
@@ -134,19 +144,22 @@ impl Connections {
             };
 
             // Closed at once, so the edge answers its client now rather than after a wait or a read of the request.
-            if open.len() >= self.limits.open {
+            let Some(place) = places.take() else {
                 tracing::warn!(
-                    open = open.len(),
+                    open = self.limits.open,
+                    sockets = sockets.running(),
                     "a connection is closed: as many are open as may be"
                 );
                 continue;
-            }
+            };
             let deadline = Arc::new(Deadline::new(self.limits.idle, self.limits.exchange));
             let connection = Connection {
                 router: TowerToHyperService::new(router.clone()),
                 peer: Peer::new(address.ip()),
                 sockets: Arc::clone(&sockets),
+                place,
                 deadline,
+                head: self.limits.head,
             };
             open.spawn(connection.serve(stream, stop.clone()));
         }
@@ -187,12 +200,14 @@ impl Connections {
     }
 }
 
-// One connection, the router every request of it goes to, and where its socket runs once it is upgraded.
+// One connection in its place, the router every request of it goes to, and where its socket runs once it is upgraded.
 struct Connection {
     router: TowerToHyperService<Router>,
     peer: Peer,
     sockets: Arc<LiveSockets>,
+    place: ConnectionPlace,
     deadline: Arc<Deadline>,
+    head: ByteCount,
 }
 
 impl Connection {
@@ -203,7 +218,7 @@ impl Connection {
         let deadline = Arc::clone(&self.deadline);
         let mut connection = pin!(
             Builder::new()
-                .max_buf_size(Connections::HEAD_BYTES.get())
+                .max_buf_size(self.head.get())
                 .max_headers(Connections::HEAD_LINES)
                 .header_read_timeout(None)
                 .serve_connection(TokioIo::new(stream), self)
@@ -238,12 +253,14 @@ impl Service<Request<Incoming>> for Connection {
         let under_way = self.deadline.begin();
         request.extensions_mut().insert(self.peer);
         request.extensions_mut().insert(Arc::clone(&self.sockets));
+        request.extensions_mut().insert(self.place.clone());
         let answered = self.router.call(request);
 
         Box::pin(async move {
             let mut response = answered.await?;
             let written = response.extensions_mut().remove().unwrap_or_default();
-            Ok(response.map(|body| AnswerBody::new(body, written, under_way)))
+            let share = response.extensions_mut().remove();
+            Ok(response.map(|body| AnswerBody::new(body, written, share, under_way)))
         })
     }
 }
@@ -253,9 +270,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn connections_are_bounded_as_the_design_says_unless_a_test_shrinks_them() {
+    fn connections_are_bounded_as_the_design_says_unless_a_listener_has_other_bounds() {
         let designed = ConnectionLimits::default()
-            .with_open(1_024)
+            .with_open(512)
+            .with_head(ByteCount::new(65_536))
             .with_idle(Duration::from_secs(150))
             .with_exchange(Duration::from_secs(60))
             .with_stop(Duration::from_secs(5));

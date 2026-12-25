@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use crate::coach::Tally;
 use crate::ids::{SetId, WorkoutId};
 use crate::time::Week;
-use crate::workout::{LoggedSet, LoggedWorkout, Workout};
+use crate::workout::{LoggedSet, NotedSet, NotedWorkout, Workout};
 
 // What a reply handed over, each row once however many reads named it, and the weeks the rows fall in.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -25,9 +25,9 @@ impl ReadReceipt {
     }
 
     // A workout whole, with every set it holds.
-    pub fn saw_logged(&mut self, logged: &LoggedWorkout) {
-        self.saw_workout(logged.workout());
-        for set in logged.sets() {
+    pub fn saw_whole(&mut self, whole: &NotedWorkout) {
+        self.saw_workout(whole.workout());
+        for set in whole.sets().iter().map(NotedSet::set) {
             self.saw_set(set);
         }
     }

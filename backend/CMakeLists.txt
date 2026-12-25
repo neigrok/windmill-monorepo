@@ -78,6 +78,7 @@ add_library(windmill_platform
   platform/domain/Auth.cpp
   platform/domain/ProductService.cpp
   platform/domain/OAuth.cpp
+  platform/domain/McpResource.cpp
   platform/domain/Credentials.cpp
   platform/application/AppleRevokeSweep.cpp
   platform/application/AuthService.cpp
@@ -138,6 +139,7 @@ add_executable(windmill_domain_tests
   test/platform/ai_consent/AnswerAiFeatureTest.cpp
   test/platform/domain/CredentialsTest.cpp
   test/platform/domain/ToolScopeTest.cpp
+  test/platform/domain/McpResourceTest.cpp
   test/platform/domain/AuthTest.cpp
   test/platform/domain/AppleTicketTest.cpp
   test/platform/domain/OAuthTest.cpp

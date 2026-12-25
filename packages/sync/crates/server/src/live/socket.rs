@@ -1,4 +1,4 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::future::Future;
 use std::mem;
 use std::pin::Pin;
@@ -15,6 +15,7 @@ use crate::client::Client;
 use crate::live::frame::{LiveFrame, LiveRequest};
 use crate::live::hub::LiveLimits;
 use crate::live::outbox::CloseReason;
+use crate::live::room::{HeldFrame, RoomShare};
 use crate::live::roster::Roster;
 use crate::ports::principal::{Principal, Sessions};
 
@@ -48,10 +49,15 @@ pub struct Socket {
 
 struct SocketState {
     closed: Option<CloseReason>,
-    following: HashSet<ScopeKey>,
+    // A tree of them, as it gives the memory of one left back; a hash table keeps the most it ever took.
+    following: BTreeSet<ScopeKey>,
     requests: VecDeque<LiveRequest>,
-    request_bytes: usize,
-    frames: VecDeque<LiveFrame>,
+    // What the requests hold, the one under way among them until the next is asked for, and that one's own part.
+    requested: RoomShare,
+    under_way: usize,
+    frames: VecDeque<Arc<HeldFrame>>,
+    // The newest change of each scope a `sub` has yet to let it in to.
+    missed: HashMap<ScopeKey, Arc<HeldFrame>>,
     frame_bytes: usize,
     quiet_since: Instant,
     writing: bool,
@@ -65,7 +71,18 @@ pub enum Followed {
     Closed,
 }
 
+impl SocketState {
+    fn take_missed(&mut self, scope: &ScopeKey) -> Option<Arc<HeldFrame>> {
+        let missed = self.missed.remove(scope)?;
+        self.frame_bytes -= missed.size();
+        Some(missed)
+    }
+}
+
 impl Socket {
+    // What a followed scope takes beside its name, which is held twice: its own, and that of the tree it is an overlay of.
+    pub const FOLLOW: usize = 432;
+
     pub fn new(
         id: SocketId,
         principal: Principal,
@@ -75,10 +92,12 @@ impl Socket {
     ) -> Self {
         let state = SocketState {
             closed: None,
-            following: HashSet::new(),
+            following: BTreeSet::new(),
             requests: VecDeque::new(),
-            request_bytes: 0,
+            requested: RoomShare::new(Arc::clone(roster.room())),
+            under_way: 0,
             frames: VecDeque::new(),
+            missed: HashMap::new(),
             frame_bytes: 0,
             quiet_since: Instant::now(),
             writing: false,
@@ -123,6 +142,18 @@ impl Socket {
         (state.following.len(), state.frames.len(), state.frame_bytes)
     }
 
+    // The bytes that what it follows takes, here and in the hub, as if nobody else followed any of it.
+    pub fn followed(&self) -> usize {
+        let state = self.state();
+        state.following.iter().map(|scope| Self::FOLLOW + 2 * scope.as_str().len()).sum()
+    }
+
+    // The bytes that wait in it, either way.
+    pub fn waiting(&self) -> usize {
+        let state = self.state();
+        state.frame_bytes + state.requested.bytes()
+    }
+
     // Begins to follow a scope, unless it does already. One past the bound closes it.
     pub fn follow(&self, scope: &ScopeKey) -> Followed {
         let max = self.limits.subscriptions();
@@ -144,11 +175,13 @@ impl Socket {
 
     // Whether it followed the scope until now.
     pub fn unfollow(&self, scope: &ScopeKey) -> bool {
-        self.state().following.remove(scope)
+        let mut state = self.state();
+        state.take_missed(scope);
+        state.following.remove(scope)
     }
 
     // The scopes it still followed when it closed, for the audiences it leaves.
-    pub fn take_following(&self) -> HashSet<ScopeKey> {
+    pub fn take_following(&self) -> BTreeSet<ScopeKey> {
         mem::take(&mut self.state().following)
     }
 
@@ -159,7 +192,7 @@ impl Socket {
             return;
         }
 
-        let bytes = state.request_bytes + request.size();
+        let bytes = state.requested.bytes() + request.size();
         let max = self.limits.request_bytes().get();
         if bytes > max {
             self.close_held(state, CloseReason::TooManyRequests { bytes, max });
@@ -167,13 +200,19 @@ impl Socket {
         }
 
         state.requests.push_back(request);
-        state.request_bytes = bytes;
+        state.requested.hold(bytes);
         drop(state);
         self.requested.notify_one();
+        self.roster.make_room(self.limits.room_bytes());
     }
 
-    // The next request in the order they came, as soon as there is one, and none once the socket closes.
+    // The next request in the order they came, once the one before is carried out, and none once the socket closes.
     pub async fn next_request(&self) -> Option<LiveRequest> {
+        {
+            let mut state = self.state();
+            let left = state.requested.bytes() - mem::take(&mut state.under_way);
+            state.requested.hold(left);
+        }
         loop {
             {
                 let mut state = self.state();
@@ -181,7 +220,7 @@ impl Socket {
                     return None;
                 }
                 if let Some(request) = state.requests.pop_front() {
-                    state.request_bytes -= request.size();
+                    state.under_way = request.size();
                     return Some(request);
                 }
             }
@@ -189,8 +228,46 @@ impl Socket {
         }
     }
 
+    // Queues a frame for this socket alone, as `queue` does.
+    pub fn push(&self, frame: LiveFrame) {
+        let frame = HeldFrame::new(frame, Arc::clone(self.roster.room()));
+        self.queue(Arc::new(frame));
+        self.roster.make_room(self.limits.room_bytes());
+    }
+
+    // Keeps a change until a `sub` lets it in, in place of an older one, and says whether it follows the scope still.
+    pub fn miss(&self, scope: &ScopeKey, change: Arc<HeldFrame>) -> bool {
+        let mut state = self.state();
+        if state.closed.is_some() || !state.following.contains(scope) {
+            return false;
+        }
+
+        state.take_missed(scope);
+        let bytes = state.frame_bytes + change.size();
+        if bytes > self.limits.queue_bytes().get() {
+            let reason = CloseReason::SlowReader {
+                frames: state.frames.len() + state.missed.len(),
+                bytes: state.frame_bytes,
+            };
+            self.close_held(state, reason);
+            return false;
+        }
+
+        state.missed.insert(scope.clone(), change);
+        state.frame_bytes = bytes;
+        true
+    }
+
+    // A `sub` lets it in to a scope: the change it missed is the next it hears.
+    pub fn let_in(&self, scope: &ScopeKey) {
+        let missed = self.state().take_missed(scope);
+        if let Some(missed) = missed {
+            self.queue(missed);
+        }
+    }
+
     // Queues a frame and says whether the socket is open; it never waits, so a full queue closes it.
-    pub fn push(&self, frame: LiveFrame) -> bool {
+    pub fn queue(&self, frame: Arc<HeldFrame>) -> bool {
         let mut state = self.state();
         if state.closed.is_some() {
             return false;
@@ -201,7 +278,7 @@ impl Socket {
             || bytes > self.limits.queue_bytes().get()
         {
             let reason = CloseReason::SlowReader {
-                frames: state.frames.len(),
+                frames: state.frames.len() + state.missed.len(),
                 bytes: state.frame_bytes,
             };
             self.close_held(state, reason);
@@ -219,7 +296,7 @@ impl Socket {
     }
 
     // The next frame in the order they were queued, none while there is none, or why it sends no more.
-    pub fn take(&self, now: EpochMs) -> Result<Option<LiveFrame>, CloseReason> {
+    pub fn take(&self, now: EpochMs) -> Result<Option<Arc<HeldFrame>>, CloseReason> {
         if let Some(reason) = self.closed(now) {
             return Err(reason);
         }
@@ -320,6 +397,11 @@ impl Socket {
         self.roster.forget(self);
     }
 
+    // Its connection is gone, and all that was held for it, so another may open in its place.
+    pub fn give_place_back(&self) {
+        self.roster.give_place_back(&self.client);
+    }
+
     // Waits until the queue has room for this many frames, or the socket is closed.
     pub async fn room(&self, frames: usize) {
         loop {
@@ -342,12 +424,14 @@ impl Socket {
     // The one way a socket ends: what waits in it is freed with its state, then the roster counts it out.
     fn close_held(&self, mut state: MutexGuard<'_, SocketState>, reason: CloseReason) {
         state.closed = Some(reason);
-        state.request_bytes = 0;
+        state.requested.hold(0);
+        state.under_way = 0;
         state.frame_bytes = 0;
         let unheard = mem::take(&mut state.requests);
         let unsent = mem::take(&mut state.frames);
+        let missed = mem::take(&mut state.missed);
         drop(state);
-        drop((unheard, unsent));
+        drop((unheard, unsent, missed));
 
         self.roster.leave(self, reason);
         self.woken.notify_one();
@@ -421,29 +505,31 @@ mod tests {
         let limits = LiveLimits::new().with_queue(10, ByteCount::new(2 * size));
         let socket = roster.enter(Principal::Anonymous, nearby(), limits).unwrap();
 
-        let filled = [socket.push(gone()), socket.push(gone())];
-        let held = socket.load();
-        let passed = socket.push(LiveFrame::Pong);
+        socket.push(gone());
+        socket.push(gone());
+        let held = (socket.load(), roster.room().held());
+        socket.push(LiveFrame::Pong);
         socket.close(CloseReason::SessionRevoked);
 
         let reason = CloseReason::SlowReader {
             frames: 2,
             bytes: 2 * size,
         };
-        assert_eq!((filled, held), ([true, true], (0, 2, 2 * size)));
-        assert_eq!((passed, socket.load()), (false, (0, 0, 0)));
-        assert_eq!(socket.take(EpochMs::ZERO), Err(reason));
-        assert!(!socket.push(gone()));
+        assert_eq!(held, ((0, 2, 2 * size), 2 * size));
+        assert_eq!((socket.load(), roster.room().held()), ((0, 0, 0), 0));
+        assert_eq!(socket.take(EpochMs::ZERO).err(), Some(reason));
+        assert!(!socket.queue(Arc::new(HeldFrame::new(gone(), Arc::clone(roster.room())))));
         assert_eq!(*roster.metrics().closes(), [("slow-reader", 1)].into());
     }
 
     #[tokio::test]
-    async fn requests_are_given_in_the_order_they_came_until_they_take_more_than_may_wait() {
+    async fn requests_are_given_in_the_order_they_came_until_they_and_the_one_under_way_take_too_much()
+     {
         let roster = Arc::new(Roster::new());
         let request = |scope: &str| LiveRequest::Sub(vec![scope.into()]);
         let held: Arc<str> = "tree/b_00000001".into();
         let size = request("tree/b_00000001").size();
-        let limits = LiveLimits::new().with_request_bytes(ByteCount::new(2 * size));
+        let limits = LiveLimits::new().with_request_bytes(ByteCount::new(3 * size));
         let socket = roster.enter(Principal::Anonymous, nearby(), limits).unwrap();
 
         let mut given = Vec::new();
@@ -453,7 +539,8 @@ mod tests {
             given.push(socket.next_request().await);
             given.push(socket.next_request().await);
         }
-        // Two fit, the third closes the socket, and the fourth comes too late.
+        let under_way = roster.room().held();
+        // Two fit beside the one under way, the third closes the socket, and the fourth comes too late.
         for _ in 0..4 {
             socket.push_request(LiveRequest::Unsub(vec![Arc::clone(&held)]));
         }
@@ -465,30 +552,29 @@ mod tests {
             "tree/b_00000002",
         ];
         let reason = CloseReason::TooManyRequests {
-            bytes: 3 * size,
-            max: 2 * size,
+            bytes: 4 * size,
+            max: 3 * size,
         };
         assert_eq!(given, asked.map(|scope| Some(request(scope))));
         assert_eq!(socket.next_request().await, None);
-        assert_eq!(socket.take(EpochMs::ZERO), Err(reason));
+        assert_eq!(socket.take(EpochMs::ZERO).err(), Some(reason));
+        assert_eq!((under_way, roster.room().held()), (size, 0));
         assert_eq!(Arc::strong_count(&held), 1);
     }
 
     #[test]
     fn a_read_frame_gives_its_bytes_back() {
         let roster = Arc::new(Roster::new());
-        let gone = LiveFrame::Gone("tree/b_00000001".into());
-        let limits = LiveLimits::new().with_queue(10, ByteCount::new(gone.size()));
+        let gone = || LiveFrame::Gone("tree/b_00000001".into());
+        let limits = LiveLimits::new().with_queue(10, ByteCount::new(gone().size()));
         let socket = roster.enter(Principal::Anonymous, nearby(), limits).unwrap();
 
-        let mut taken = Vec::new();
         for _ in 0..3 {
-            socket.push(gone.clone());
-            taken.push(socket.take(EpochMs::ZERO));
+            socket.push(gone());
+            let taken = socket.take(EpochMs::ZERO).unwrap().unwrap();
+            assert_eq!(*taken.frame(), gone());
         }
 
-        let sent = Ok(Some(gone));
-        assert_eq!(taken, [sent.clone(), sent.clone(), sent]);
-        assert_eq!(socket.load(), (0, 0, 0));
+        assert_eq!((socket.load(), roster.room().held()), ((0, 0, 0), 0));
     }
 }

@@ -15,8 +15,8 @@ import textwrap
 import unittest
 
 import modeled_host
-from modeled_host import (BACKEND_UP, BESIDE, HEALTH, PRODUCT_IMAGES, PRODUCT_PROVISIONED, PROVISIONED, READER_DARK,
-                          SUBSCRIPTIONS_UP)
+from modeled_host import (BACKEND_UP, BESIDE, GATEWAY, GATEWAY_IMAGE, HEALTH, PRODUCT_IMAGES, PRODUCT_PROVISIONED, PROVISIONED,
+                          READER_DARK, SUBSCRIPTIONS_UP, prefix)
 
 
 SCRIPT = Path(__file__).resolve().parents[2] / "deploy/deploy-production.sh"
@@ -26,19 +26,23 @@ ANALYTICS_DARK = ("NOTE analytics service: ANALYTICS_DB_PASSWORD is not set, so 
                   "service is not started\n")
 READER_PASSED = ("PASS windmill_analytics_reader role: provisioned, admitted to the database windmill alone (rules "
                  "unchanged)\n")
-PRODUCTS_DEPLOYED = "".join(PRODUCT_PROVISIONED[product] + f"PASS {product} service: healthy on its pinned image\n"
-                            for product in PRODUCT_IMAGES)
+# The units a deploy pins and starts last, each product's service and then the agents' gateway: the image each is pinned to
+# here, and what a run that starts them all says of them.
+LAST_IMAGES = {**PRODUCT_IMAGES, GATEWAY: GATEWAY_IMAGE}
+NAMES = {unit: unit.replace("-", " ") + " service" for unit in LAST_IMAGES}
+LAST_DEPLOYED = "".join(PRODUCT_PROVISIONED.get(unit, "") + f"PASS {NAMES[unit]}: healthy on its pinned image\n"
+                        for unit in LAST_IMAGES)
 PRODUCT_ENV = "".join(f"{product.upper()}_{name}={number:063x}{place}\n" for number, product in enumerate(PRODUCT_IMAGES, start=1)
                       for place, name in enumerate(("DB_PASSWORD", "PLATFORM_SECRET", "INTERNAL_SECRET")))
-PRODUCT_PINS = "".join(f"\n{product.upper()}_IMAGE={image}" for product, image in PRODUCT_IMAGES.items())
+LAST_PINS = "".join(f"\n{prefix(unit)}_IMAGE={image}" for unit, image in LAST_IMAGES.items())
 PRODUCT_RULES = {f"{product}-db": {"pg_hba.conf": f"# candidate {product} rules\n"} for product in PRODUCT_IMAGES}
-# The image the live deployment pins each product to, one for all of them, and what says that a service keeps it.
-LIVE_PRODUCT_IMAGE = "sha256:" + "5" * 64
-LIVE_PRODUCT_PINS = "".join(f"\n{product.upper()}_IMAGE={LIVE_PRODUCT_IMAGE}" for product in PRODUCT_IMAGES)
-PRODUCT_KEPT = {product: f"NOTE {product} service: nothing it is built from changed, so it keeps its image, "
-                         f"{LIVE_PRODUCT_IMAGE}\n" for product in PRODUCT_IMAGES}
+# The image the live deployment pins each of them to, one for all, and what says that a unit keeps it.
+LIVE_LAST_IMAGE = "sha256:" + "5" * 64
+LIVE_LAST_PINS = "".join(f"\n{prefix(unit)}_IMAGE={LIVE_LAST_IMAGE}" for unit in LAST_IMAGES)
+LAST_KEPT = {unit: f"NOTE {NAMES[unit]}: nothing it is built from changed, so it keeps its image, {LIVE_LAST_IMAGE}\n"
+             for unit in LAST_IMAGES}
 ANALYTICS_DEPLOYED = READER_DARK + "PASS analytics service: healthy on its pinned image\n"
-DEPLOYED = ("PASS subscription service: healthy on its pinned image\n" + AI_DEPLOYED + ANALYTICS_DARK + PRODUCTS_DEPLOYED +
+DEPLOYED = ("PASS subscription service: healthy on its pinned image\n" + AI_DEPLOYED + ANALYTICS_DARK + LAST_DEPLOYED +
             "PASS deployed: immutable image, process environment and Caddy verified; DB password preserved\n")
 SUBSCRIPTIONS_RED = "FAIL deploy: the subscription service did not pass; the backend is deployed and serving\n"
 # What a deploy pulls for a backend it keeps: every image of the backend's services but the pinned server's.
@@ -49,7 +53,8 @@ ANALYTICS_UP = [["compose", "up", "-d", "--no-deps", "--pull", "never", "analyti
                 ["compose", "up", "-d", "--no-deps", "--pull", "never", "analytics"]]
 PRODUCT_UP = {product: [["compose", "up", "-d", "--no-deps", "--pull", "never", f"{product}-db"],
                         ["compose", "up", "-d", "--no-deps", "--pull", "never", product]] for product in PRODUCT_IMAGES}
-PRODUCTS_UP = [command for commands in PRODUCT_UP.values() for command in commands]
+GATEWAY_UP = ["compose", "up", "-d", "--no-deps", "--pull", "never", GATEWAY]
+LAST_UP = [*(command for commands in PRODUCT_UP.values() for command in commands), GATEWAY_UP]
 
 
 # A deploy to the modeled host, and what every case below asks of it. Each class of cases is a ctest test of its own, so
@@ -131,21 +136,21 @@ class ModeledDeployTest(unittest.TestCase):
             rendered.write("ANALYTICS_DB_PASSWORD=" + "e" * 64 + "\n")
 
     def fingerprinted_deployment(self, changed, tag="new"):
-        units = ("BACKEND", "SUBSCRIPTIONS", "AI", *map(str.upper, PRODUCT_IMAGES))
+        units = ("BACKEND", "SUBSCRIPTIONS", "AI", *map(prefix, LAST_IMAGES))
         rendered = "".join(unit + "_INPUTS=" + ("9" if unit in changed else "0") * 64 + "\n" for unit in units)
         (self.work / ".env").write_text("IMAGE_TAG=" + "1" * 40 + "\nPOSTGRES_PASSWORD=live-secret\n" +
                                         "".join(unit + "_INPUTS=" + "0" * 64 + "\n" for unit in units) +
                                         "BACKEND_TAG=" + "1" * 40 + "\nSERVER_IMAGE=sha256:" + "e" * 64 +
                                         "\nSUBSCRIPTIONS_IMAGE=sha256:" + "c" * 64 + "\nAI_IMAGE=sha256:" + "f" * 64 +
-                                        LIVE_PRODUCT_PINS + "\n")
+                                        LIVE_LAST_PINS + "\n")
         (self.work / "rendered.env").write_text("IMAGE_TAG=" + tag + "\n" + rendered +
                                                 "POSTGRES_PASSWORD=rendered-secret\nDOMAIN_APP=example.test\n" + self.services_env)
         (self.work / "Caddyfile.next").write_text((self.work / "Caddyfile").read_text())
         self.state(commands=[], serverImageId="sha256:" + ("a" if "BACKEND" in changed else "e") * 64,
                    subscriptionsRunningId="sha256:" + ("b" if "SUBSCRIPTIONS" in changed else "c") * 64,
                    aiRunningId="sha256:" + ("d" if "AI" in changed else "f") * 64,
-                   **{product + "RunningId": image if product.upper() in changed else LIVE_PRODUCT_IMAGE
-                      for product, image in PRODUCT_IMAGES.items()})
+                   **{unit + "RunningId": image if prefix(unit) in changed else LIVE_LAST_IMAGE
+                      for unit, image in LAST_IMAGES.items()})
         return rendered
 
     def assert_preflight_refusal(self, reason):
@@ -256,7 +261,7 @@ class DeployAnalyticsTest(ModeledDeployTest):
         self.assertEqual(result.stdout.count("analytics"), 1)
         self.assertEqual([line.split(":")[0] for line in result.replaced],
                          ["NOTE backend", "NOTE subscription service", "NOTE AI service",
-                          *(f"NOTE {product} service" for product in PRODUCT_IMAGES)])
+                          *(f"NOTE {name}" for name in NAMES.values())])
         self.assertEqual([command for command in self.state()["commands"]
                           if any("analytics" in argument for argument in command)], [])
         self.assertNotIn("ANALYTICS_", (self.work / ".env").read_text())
@@ -271,13 +276,13 @@ class DeployAnalyticsTest(ModeledDeployTest):
         self.assertEqual((self.work / ".env").read_text(), "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.services_env +
                          "ANALYTICS_DB_PASSWORD=" + "e" * 64 + "\nPOSTGRES_PASSWORD=live-secret\nBACKEND_TAG=new\n"
                          "SERVER_IMAGE=sha256:" + "a" * 64 + "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 +
-                         "\nAI_IMAGE=sha256:" + "d" * 64 + PRODUCT_PINS + "\nANALYTICS_IMAGE=sha256:" + "9" * 64 + "\n")
+                         "\nAI_IMAGE=sha256:" + "d" * 64 + LAST_PINS + "\nANALYTICS_IMAGE=sha256:" + "9" * 64 + "\n")
         commands = self.state()["commands"]
         pin = commands.index(["image", "inspect", "--format", "{{.Id}}", "ghcr.io/neigrok/windmill-monorepo:analytics-new"])
         self.assertLess(pin, commands.index(BACKEND_UP))
         self.assertEqual([command for command in commands if command[:2] == ["compose", "up"]], [
             BACKEND_UP, ["compose", "up", "-d", "--no-deps", "--force-recreate", "--pull", "never", "caddy"],
-            SUBSCRIPTIONS_UP, *AI_UP, *ANALYTICS_UP, *PRODUCTS_UP])
+            SUBSCRIPTIONS_UP, *AI_UP, *ANALYTICS_UP, *LAST_UP])
         provisioning = commands.index(ANALYTICS_UP[0])
         self.assertEqual(commands[provisioning - 2:provisioning], [
             ["compose", "ps", "-aq", "ai-db"],
@@ -305,7 +310,7 @@ class DeployAnalyticsTest(ModeledDeployTest):
                 self.assertEqual((self.work / ".env").read_text(), "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.services_env +
                                  live + "POSTGRES_PASSWORD=live-secret\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 +
                                  "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 +
-                                 PRODUCT_PINS + "\n")
+                                 LAST_PINS + "\n")
                 self.assertEqual([command for command in self.state()["commands"]
                                   if any("analytics" in argument for argument in command)], [])
 
@@ -321,9 +326,9 @@ class DeployAnalyticsTest(ModeledDeployTest):
                          "ANALYTICS_DB_PASSWORD=" + "e" * 64 + "\nANALYTICS_READER_DB_PASSWORD=" + "b" * 64 +
                          "\nANALYTICS_TIME_ZONE=Etc/GMT+3\nPOSTGRES_PASSWORD=live-secret\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" +
                          "a" * 64 + "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 +
-                         PRODUCT_PINS + "\nANALYTICS_IMAGE=sha256:" + "9" * 64 + "\n")
-        self.assertEqual([command for command in self.state()["commands"] if command[:2] == ["compose", "up"]][-len(ANALYTICS_UP + PRODUCTS_UP):],
-                         [*ANALYTICS_UP, *PRODUCTS_UP])
+                         LAST_PINS + "\nANALYTICS_IMAGE=sha256:" + "9" * 64 + "\n")
+        self.assertEqual([command for command in self.state()["commands"] if command[:2] == ["compose", "up"]][-len(ANALYTICS_UP + LAST_UP):],
+                         [*ANALYTICS_UP, *LAST_UP])
 
     def test_a_reader_password_that_is_not_hex_is_not_taken_and_turns_the_run_red_once_every_unit_deployed(self):
         live = "ANALYTICS_READER_DB_PASSWORD=" + "d" * 64 + "\n"
@@ -341,7 +346,7 @@ class DeployAnalyticsTest(ModeledDeployTest):
                     self.assertEqual((result.returncode, result.stdout, result.stderr), (1,
                         PROVISIONED + "\nPASS subscription service: healthy on its pinned image\n" + AI_DEPLOYED +
                         (READER_PASSED + "PASS analytics service: healthy on its pinned image\n" if lit else ANALYTICS_DARK) +
-                        PRODUCTS_DEPLOYED,
+                        LAST_DEPLOYED,
                         "FAIL analytics reader: ANALYTICS_READER_DB_PASSWORD is not 64 lowercase hex characters, so the "
                         "reader keeps the password it has; the backend is deployed and serving\n"
                         "FAIL deploy: the analytics reader did not pass; the backend is deployed and serving\n"))
@@ -350,10 +355,10 @@ class DeployAnalyticsTest(ModeledDeployTest):
                                      "ANALYTICS_TIME_ZONE=Etc/UTC\n" + live +
                                      "POSTGRES_PASSWORD=live-secret\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 +
                                      "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 +
-                                     PRODUCT_PINS + "\n" +
+                                     LAST_PINS + "\n" +
                                      ("ANALYTICS_IMAGE=sha256:" + "9" * 64 + "\n" if lit else ""))
-                    self.assertEqual([command for command in self.state()["commands"] if command[:2] == ["compose", "up"]][-len(ANALYTICS_UP + PRODUCTS_UP):],
-                                     [*(ANALYTICS_UP if lit else AI_UP), *PRODUCTS_UP])
+                    self.assertEqual([command for command in self.state()["commands"] if command[:2] == ["compose", "up"]][-len(ANALYTICS_UP + LAST_UP):],
+                                     [*(ANALYTICS_UP if lit else AI_UP), *LAST_UP])
 
     def test_a_reader_analytics_db_could_not_provision_turns_the_run_red_and_the_analytics_service_still_starts(self):
         failed = "FAIL windmill_analytics_reader role: reader.sql could not be applied\n"
@@ -371,11 +376,11 @@ class DeployAnalyticsTest(ModeledDeployTest):
                 result = self.deploy()
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (1,
                     PROVISIONED + "\nPASS subscription service: healthy on its pinned image\n" + AI_DEPLOYED + failed +
-                    ("" if state else "PASS analytics service: healthy on its pinned image\n") + PRODUCTS_DEPLOYED,
+                    ("" if state else "PASS analytics service: healthy on its pinned image\n") + LAST_DEPLOYED,
                     "FAIL analytics database's reader provisioning did not succeed; the backend is deployed and serving\n" +
                     stderr))
-                self.assertEqual([command for command in self.state()["commands"] if command[:2] == ["compose", "up"]][-len(ANALYTICS_UP + PRODUCTS_UP):],
-                                 [*ANALYTICS_UP, *PRODUCTS_UP])
+                self.assertEqual([command for command in self.state()["commands"] if command[:2] == ["compose", "up"]][-len(ANALYTICS_UP + LAST_UP):],
+                                 [*ANALYTICS_UP, *LAST_UP])
 
     def test_with_its_password_and_no_image_it_can_pin_analytics_keeps_its_live_image_or_is_left_as_it_was(self):
         absent = ("ANALYTICS_DB_PASSWORD=" + "d" * 64 + "\nANALYTICS_INPUTS=" + "0" * 64 + "\nANALYTICS_IMAGE=sha256:" +
@@ -399,7 +404,7 @@ class DeployAnalyticsTest(ModeledDeployTest):
                 self.assertEqual((self.work / ".env").read_text(), "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.services_env +
                                  "POSTGRES_PASSWORD=live-secret\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 +
                                  "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 +
-                                 PRODUCT_PINS + "\n" + absent)
+                                 LAST_PINS + "\n" + absent)
                 self.assertEqual([command[5:] for command in self.state()["commands"]
                                   if any("analytics" in argument for argument in command)], [["pull", "analytics"]] + [
                                      command[5:] for command in tried])
@@ -431,14 +436,14 @@ class DeployAnalyticsTest(ModeledDeployTest):
                 result = self.deploy()
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (1,
                     PROVISIONED + "\nPASS subscription service: healthy on its pinned image\n" + AI_DEPLOYED +
-                    PRODUCTS_DEPLOYED,
+                    LAST_DEPLOYED,
                     "FAIL analytics service: " + why + ", so its database is not provisioned and the service is not "
                     "started; the backend is deployed and serving\n"
                     "FAIL deploy: the analytics service did not pass; the backend is deployed and serving\n"))
                 state = self.state()
                 self.assertEqual([command for command in state.pop("commands") if command[:2] == ["compose", "up"]], [
                     BACKEND_UP, ["compose", "up", "-d", "--no-deps", "--force-recreate", "--pull", "never", "caddy"],
-                    SUBSCRIPTIONS_UP, *AI_UP, *PRODUCTS_UP])
+                    SUBSCRIPTIONS_UP, *AI_UP, *LAST_UP])
                 self.assertEqual((state["promoted"], state["caddyActive"]), (True, {"file": "# candidate Caddyfile\n"}))
                 self.assertEqual(list(self.temporary.iterdir()), [])
 
@@ -458,7 +463,7 @@ class DeployAnalyticsTest(ModeledDeployTest):
                 kept = ("NOTE backend: nothing it is built from changed, so it keeps its image, built at " + "1" * 40 +
                         "\nNOTE subscription service: nothing it is built from changed, so it keeps its image, sha256:" +
                         "c" * 64 + "\nNOTE AI service: nothing it is built from changed, so it keeps its image, sha256:" +
-                        "f" * 64 + "\n" + "".join(PRODUCT_KEPT.values()))
+                        "f" * 64 + "\n" + "".join(LAST_KEPT.values()))
                 started = (DEPLOYED.split(ANALYTICS_DARK)[0] + READER_DARK +
                            ("NOTE analytics service: its running container runs another image, so compose replaces it, "
                             "waiting up to 10 s for it to stop\nPASS analytics service: healthy on its pinned image\n"
@@ -473,7 +478,7 @@ class DeployAnalyticsTest(ModeledDeployTest):
                                  self.services_env + analytics + "ANALYTICS_DB_PASSWORD=" + "e" * 64 +
                                  "\nPOSTGRES_PASSWORD=live-secret\nBACKEND_TAG=" + "1" * 40 + "\nSERVER_IMAGE=sha256:" +
                                  "e" * 64 + "\nSUBSCRIPTIONS_IMAGE=sha256:" + "c" * 64 + "\nAI_IMAGE=sha256:" + "f" * 64 +
-                                 LIVE_PRODUCT_PINS + "\nANALYTICS_IMAGE=sha256:" + ("9" if changed else "7") * 64 + "\n")
+                                 LIVE_LAST_PINS + "\nANALYTICS_IMAGE=sha256:" + ("9" if changed else "7") * 64 + "\n")
                 self.assertEqual([command[6:] for command in self.state()["commands"] if command[5:6] == ["pull"]],
                                  [BACKEND_UNPINNED] + ([["analytics"]] if changed else []))
 
@@ -500,7 +505,7 @@ class DeployAnalyticsTest(ModeledDeployTest):
                 self.assertNotIn("PASS deployed", result.stdout)
                 ups = [command for command in self.state()["commands"] if command[:2] == ["compose", "up"]]
                 self.assertEqual(ups[ups.index(SUBSCRIPTIONS_UP):], [SUBSCRIPTIONS_UP, *AI_UP, *(
-                    ANALYTICS_UP[:1] if failure.startswith("analytics database") else ANALYTICS_UP), *PRODUCTS_UP])
+                    ANALYTICS_UP[:1] if failure.startswith("analytics database") else ANALYTICS_UP), *LAST_UP])
 
     def test_no_database_starts_after_an_ai_database_that_failed_and_every_failure_is_named(self):
         self.light_analytics()
@@ -519,8 +524,8 @@ class DeployAnalyticsTest(ModeledDeployTest):
             "deployed and serving\n"
             "FAIL deploy: the subscription service, the AI service, the analytics service, the roadmap service, the gym "
             "service and the journal service did not pass; the backend is deployed and serving\n"))
-        self.assertEqual([command for command in self.state()["commands"] if command[:2] == ["compose", "up"]][-2:],
-                         [SUBSCRIPTIONS_UP, AI_UP[0]])
+        self.assertEqual([command for command in self.state()["commands"] if command[:2] == ["compose", "up"]][-3:],
+                         [SUBSCRIPTIONS_UP, AI_UP[0], GATEWAY_UP])
 
     def test_a_missing_analytics_provisioning_candidate_refuses_before_any_change(self):
         shutil.rmtree(self.work / "analytics-db.next")
@@ -529,18 +534,18 @@ class DeployAnalyticsTest(ModeledDeployTest):
 
 
 class DeployProductsTest(ModeledDeployTest):
-    def test_each_product_s_service_is_pinned_before_promotion_and_starts_after_every_other_unit(self):
+    def test_each_product_s_service_and_then_the_agents_gateway_are_pinned_before_promotion_and_start_last(self):
         self.light_analytics()
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
                          (0, PROVISIONED + "\n" + DEPLOYED.replace(ANALYTICS_DARK, ANALYTICS_DEPLOYED), ""))
         commands = self.state()["commands"]
-        for product in PRODUCT_IMAGES:
-            pin = commands.index(["image", "inspect", "--format", "{{.Id}}", f"ghcr.io/neigrok/windmill-monorepo:{product}-new"])
+        for unit in LAST_IMAGES:
+            pin = commands.index(["image", "inspect", "--format", "{{.Id}}", f"ghcr.io/neigrok/windmill-monorepo:{unit}-new"])
             self.assertLess(pin, commands.index(BACKEND_UP))
         self.assertEqual([command for command in commands if command[:2] == ["compose", "up"]], [
             BACKEND_UP, ["compose", "up", "-d", "--no-deps", "--force-recreate", "--pull", "never", "caddy"],
-            SUBSCRIPTIONS_UP, *AI_UP, *ANALYTICS_UP, *PRODUCTS_UP])
+            SUBSCRIPTIONS_UP, *AI_UP, *ANALYTICS_UP, *LAST_UP])
 
     def test_a_product_service_s_secret_unset_malformed_or_repeated_refuses_before_any_change_and_is_named_never_its_value(self):
         shape = " must be 64 lowercase hex characters (openssl rand -hex 32)"
@@ -587,11 +592,46 @@ class DeployProductsTest(ModeledDeployTest):
         self.assert_preflight_refusal("candidate roadmap image has no immutable content ID")
 
         with (self.work / ".env").open("a") as live:
-            live.write("ROADMAP_IMAGE=" + LIVE_PRODUCT_IMAGE + "\n")
-        self.state(roadmapImageMissing=True, roadmapRunningId=LIVE_PRODUCT_IMAGE)
+            live.write("ROADMAP_IMAGE=" + LIVE_LAST_IMAGE + "\n")
+        self.state(roadmapImageMissing=True, roadmapRunningId=LIVE_LAST_IMAGE)
         result = self.deploy()
         self.assertEqual((result.returncode, result.stderr), (0, ""))
-        self.assertIn("\nROADMAP_IMAGE=" + LIVE_PRODUCT_IMAGE + "\n", (self.work / ".env").read_text())
+        self.assertIn("\nROADMAP_IMAGE=" + LIVE_LAST_IMAGE + "\n", (self.work / ".env").read_text())
+
+    def test_kernel_settings_the_host_refuses_end_the_deploy_before_any_change_and_the_next_finds_the_host_as_it_was(self):
+        self.fingerprinted_deployment({"ROADMAP"})
+        rendered = (self.work / "rendered.env").read_text()
+        uploaded = self.files()
+        trials = [["run", "--rm", "--network", "none", "--pull", "never", "--sysctl=net.ipv4.tcp_rmem=" + setting,
+                   "--entrypoint", "true", "caddy:2"] for setting in ("100 200 200", "100 100 100")]
+
+        self.state(refusedSettings=["net.ipv4.tcp_rmem=100 200 200", "net.ipv4.tcp_rmem=100 100 100"])
+        refused = self.deploy()
+        self.assertEqual((refused.returncode, refused.stderr), (1,
+            "docker: Error response from daemon: failed to write sysctl net.ipv4.tcp_rmem=100 200 200: invalid argument\n"
+            "FAIL no container starts on this host with the kernel settings of roadmap, gym, journal "
+            "(net.ipv4.tcp_rmem=100 200 200); nothing was deployed\n"
+            "docker: Error response from daemon: failed to write sysctl net.ipv4.tcp_rmem=100 100 100: invalid argument\n"
+            "FAIL no container starts on this host with the kernel settings of agents-gateway "
+            "(net.ipv4.tcp_rmem=100 100 100); nothing was deployed\n"))
+        self.assertEqual(self.files(), uploaded)
+        commands = self.state()["commands"]
+        self.assertEqual(commands[-2:], trials)
+        self.assertEqual([command for command in commands if command[:2] in (["compose", "up"], ["compose", "exec"])], [])
+
+        self.upload_candidate()
+        (self.work / "rendered.env").write_text(rendered)
+        self.state(commands=[], refusedSettings=[])
+        taken = self.deploy()
+        self.assertEqual((taken.returncode, taken.stdout, taken.stderr), (0,
+            "NOTE backend: nothing it is built from changed, so it keeps its image, built at " + "1" * 40 + "\n"
+            "NOTE subscription service: nothing it is built from changed, so it keeps its image, sha256:" + "c" * 64 + "\n"
+            "NOTE AI service: nothing it is built from changed, so it keeps its image, sha256:" + "f" * 64 + "\n" +
+            "".join(line for unit, line in LAST_KEPT.items() if unit != "roadmap") + PROVISIONED + "\n" + DEPLOYED, ""))
+        commands = self.state()["commands"]
+        self.assertEqual(commands[commands.index(trials[0]):commands.index(BACKEND_UP)], [*trials,
+            ["compose", "create", "--no-recreate", "--pull", "never", *PRODUCT_IMAGES, GATEWAY],
+            ["compose", "exec", "-T", "caddy", "cat", "/etc/caddy/Caddyfile"]])
 
     def test_a_roadmap_service_that_does_not_start_turns_the_run_red_and_leaves_every_other_unit_deployed(self):
         for state, failure in (
@@ -615,7 +655,41 @@ class DeployProductsTest(ModeledDeployTest):
                 ups = [command for command in self.state()["commands"] if command[:2] == ["compose", "up"]]
                 self.assertEqual(ups[ups.index(SUBSCRIPTIONS_UP):], [SUBSCRIPTIONS_UP, *AI_UP, *ANALYTICS_UP, *(
                     PRODUCT_UP["roadmap"][:1] if failure.startswith("roadmap database") else PRODUCT_UP["roadmap"]),
-                    *PRODUCT_UP["gym"], *PRODUCT_UP["journal"]])
+                    *PRODUCT_UP["gym"], *PRODUCT_UP["journal"], GATEWAY_UP])
+
+    def test_an_agents_gateway_that_cannot_be_pinned_refuses_and_one_that_does_not_start_leaves_every_product_deployed(self):
+        self.state(**{"agents-gatewayImageMissing": True})
+        self.assert_preflight_refusal("no agents gateway service image could be pulled for this commit, and none runs here to keep")
+        self.state(**{"agents-gatewayImageMissing": False})
+
+        for state, failure in (
+                ({"agents-gatewayUpFails": True}, "agents gateway service did not start"),
+                ({"agents-gatewayHealth": ["starting", "unhealthy"]}, "agents gateway service was unhealthy after 1 s"),
+                ({"agents-gatewayRunningId": "sha256:" + "8" * 64},
+                 "running agents gateway service image differs from intended image")):
+            with self.subTest(failure=failure):
+                self.upload_candidate()
+                self.state(**{"commands": [], "agents-gatewayUpFails": False, "agents-gatewayHealth": ["healthy"],
+                              "agents-gatewayRunningId": GATEWAY_IMAGE, **state})
+                result = self.deploy()
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (1,
+                    PROVISIONED + "\n" + DEPLOYED.split("PASS agents gateway")[0],
+                    "FAIL " + failure + "; the backend is deployed and serving\n"
+                    "FAIL deploy: the agents gateway service did not pass; the backend is deployed and serving\n"))
+                self.assertEqual([command for command in self.state()["commands"] if command[:2] == ["compose", "up"]][-len(LAST_UP):],
+                                 LAST_UP)
+
+    def test_a_first_agents_gateway_whose_deploy_ended_before_its_turn_does_not_stop_the_way_back(self):
+        self.state(serverHealth=["unhealthy"], withoutContainer=[GATEWAY])
+        ended = self.deploy()
+        self.assertEqual((ended.returncode, ended.stderr), (1, "FAIL running server was unhealthy after 0 s\n"))
+
+        self.upload_candidate()
+        self.state(**{"serverHealth": ["healthy"], "agents-gatewayImageMissing": True})
+        back = self.deploy()
+        self.assertEqual((back.returncode, back.stdout, back.stderr), (0,
+            "NOTE agents gateway service: no image could be pulled for this commit, so it keeps the one it runs, " +
+            GATEWAY_IMAGE + "\n" + PROVISIONED + "\n" + DEPLOYED, ""))
 
     def test_a_missing_roadmap_provisioning_candidate_refuses_before_any_change(self):
         shutil.rmtree(self.work / "roadmap-db.next")
@@ -623,8 +697,9 @@ class DeployProductsTest(ModeledDeployTest):
                                               [["compose", "version"]])
 
     def test_a_deploy_replaces_only_the_units_whose_inputs_this_commit_changes(self):
-        for changed in ({"AI"}, {"SUBSCRIPTIONS"}, {"BACKEND"}, {"ROADMAP"}, {"GYM"}, {"JOURNAL"}, {"BACKEND", "AI"},
-                        {"BACKEND", "SUBSCRIPTIONS", "AI", "ROADMAP", "GYM", "JOURNAL"}):
+        names = {"BACKEND": "backend", "SUBSCRIPTIONS": "subscription service", "AI": "AI service",
+                 **{prefix(unit): name for unit, name in NAMES.items()}}
+        for changed in (*({unit} for unit in names), {"BACKEND", "AI"}, set(names)):
             with self.subTest(changed=sorted(changed)):
                 self.upload_candidate()
                 inputs = self.fingerprinted_deployment(changed)
@@ -635,7 +710,7 @@ class DeployProductsTest(ModeledDeployTest):
                           "changed, so it keeps its image, sha256:" + "c" * 64 + "\n") +
                          ("" if "AI" in changed else
                           "NOTE AI service: nothing it is built from changed, so it keeps its image, sha256:" + "f" * 64 + "\n") +
-                         "".join(line for product, line in PRODUCT_KEPT.items() if product.upper() not in changed))
+                         "".join(line for unit, line in LAST_KEPT.items() if prefix(unit) not in changed))
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, notes + PROVISIONED + "\n" + DEPLOYED, ""))
                 self.assertEqual((self.work / ".env").read_text(), "IMAGE_TAG=new\n" + inputs + "DOMAIN_APP=example.test\n" +
                                  self.services_env + "POSTGRES_PASSWORD=live-secret\nBACKEND_TAG=" +
@@ -643,22 +718,18 @@ class DeployProductsTest(ModeledDeployTest):
                                  "\nSERVER_IMAGE=sha256:" + ("a" if "BACKEND" in changed else "e") * 64 +
                                  "\nSUBSCRIPTIONS_IMAGE=sha256:" + ("b" if "SUBSCRIPTIONS" in changed else "c") * 64 +
                                  "\nAI_IMAGE=sha256:" + ("d" if "AI" in changed else "f") * 64 +
-                                 "".join(f"\n{product.upper()}_IMAGE=" + (image if product.upper() in changed else LIVE_PRODUCT_IMAGE)
-                                         for product, image in PRODUCT_IMAGES.items()) + "\n")
+                                 "".join(f"\n{prefix(unit)}_IMAGE=" + (image if prefix(unit) in changed else LIVE_LAST_IMAGE)
+                                         for unit, image in LAST_IMAGES.items()) + "\n")
                 commands = self.state()["commands"]
-                self.assertEqual(result.replaced, [{"BACKEND": "NOTE backend", "SUBSCRIPTIONS": "NOTE subscription service",
-                                                    "AI": "NOTE AI service", "ROADMAP": "NOTE roadmap service",
-                                                    "GYM": "NOTE gym service", "JOURNAL": "NOTE journal service"}[unit] +
-                                                   ": pulls this commit's image, since this commit changes what it is built from\n"
-                                                   for unit in ("BACKEND", "SUBSCRIPTIONS", "AI", "ROADMAP", "GYM", "JOURNAL")
-                                                   if unit in changed])
+                self.assertEqual(result.replaced, [f"NOTE {name}: pulls this commit's image, since this commit changes what it "
+                                                   "is built from\n" for unit, name in names.items() if unit in changed])
                 self.assertEqual([command[6:] for command in commands if command[5:6] == ["pull"]],
                                  ([BACKEND_UP[5:]] if "BACKEND" in changed else [BACKEND_UNPINNED]) +
                                  ([["subscriptions"]] if "SUBSCRIPTIONS" in changed else []) +
                                  ([["ai"]] if "AI" in changed else []) +
-                                 [[product] for product in PRODUCT_IMAGES if product.upper() in changed])
+                                 [[unit] for unit in LAST_IMAGES if prefix(unit) in changed])
                 self.assertEqual([command for command in commands if command[:2] == ["compose", "up"]], [
-                    BACKEND_UP, SUBSCRIPTIONS_UP, *AI_UP, *PRODUCTS_UP])
+                    BACKEND_UP, SUBSCRIPTIONS_UP, *AI_UP, *LAST_UP])
 
     def test_a_rollback_returns_each_unit_whose_inputs_differ_to_the_commit_it_names(self):
         older = "2" * 40
@@ -666,16 +737,16 @@ class DeployProductsTest(ModeledDeployTest):
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0,
             "NOTE AI service: nothing it is built from changed, so it keeps its image, sha256:" + "f" * 64 + "\n" +
-            "".join(PRODUCT_KEPT.values()) +
+            "".join(LAST_KEPT.values()) +
             PROVISIONED + "\n" + DEPLOYED, ""))
         self.assertEqual((self.work / ".env").read_text(), "IMAGE_TAG=" + older + "\n" + inputs + "DOMAIN_APP=example.test\n" +
                          self.services_env + "POSTGRES_PASSWORD=live-secret\nBACKEND_TAG=" + older + "\nSERVER_IMAGE=sha256:" +
                          "a" * 64 + "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "f" * 64 +
-                         LIVE_PRODUCT_PINS + "\n")
+                         LIVE_LAST_PINS + "\n")
         self.assertEqual([command[4] for command in self.state()["commands"]
                           if command[:4] == ["image", "inspect", "--format", "{{.Id}}"]], [
             "ghcr.io/neigrok/windmill-monorepo:" + older, "ghcr.io/neigrok/windmill-monorepo:subscriptions-" + older,
-            "sha256:" + "f" * 64, *[LIVE_PRODUCT_IMAGE] * len(PRODUCT_IMAGES), "sha256:" + "a" * 64])
+            "sha256:" + "f" * 64, *[LIVE_LAST_IMAGE] * len(LAST_IMAGES), "sha256:" + "a" * 64])
 
     def test_a_backend_the_live_deployment_cannot_vouch_for_is_deployed_at_this_commit(self):
         for reason, live, state in (
@@ -695,13 +766,13 @@ class DeployProductsTest(ModeledDeployTest):
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0,
                     "NOTE subscription service: nothing it is built from changed, so it keeps its image, sha256:" + "c" * 64 +
                     "\nNOTE AI service: nothing it is built from changed, so it keeps its image, sha256:" + "f" * 64 + "\n" +
-                    "".join(PRODUCT_KEPT.values()) +
+                    "".join(LAST_KEPT.values()) +
                     PROVISIONED + "\n" + DEPLOYED, ""))
                 self.assertEqual(result.replaced, ["NOTE backend: pulls this commit's image, since " + reason + "\n"])
                 self.assertEqual((self.work / ".env").read_text(), "IMAGE_TAG=new\n" + inputs + "DOMAIN_APP=example.test\n" +
                                  self.services_env + "POSTGRES_PASSWORD=live-secret\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" +
                                  "a" * 64 + "\nSUBSCRIPTIONS_IMAGE=sha256:" + "c" * 64 + "\nAI_IMAGE=sha256:" + "f" * 64 +
-                                 LIVE_PRODUCT_PINS + "\n")
+                                 LIVE_LAST_PINS + "\n")
                 self.assertEqual([command[6:] for command in self.state()["commands"] if command[5:6] == ["pull"]],
                                  [BACKEND_UP[5:]])
 
@@ -750,7 +821,7 @@ class DeployBackendTest(ModeledDeployTest):
         self.assertEqual((result.returncode, result.stdout, result.stderr),
                          (0, PROVISIONED + "\n" + DEPLOYED, ""))
         self.assertEqual(self.files(), {".env": "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.services_env + "POSTGRES_PASSWORD=live-secret\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 +
-                                        "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + PRODUCT_PINS + "\n",
+                                        "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + LAST_PINS + "\n",
                                         "docker-compose.yml": "# candidate compose\n",
                                         "subscriptions-db": {"provision.sh": "# candidate provisioning\n"},
                                         "ai-db": {"provision.sh": "# candidate AI provisioning\n"},
@@ -761,7 +832,7 @@ class DeployBackendTest(ModeledDeployTest):
         self.assertEqual([command for command in state.pop("commands") if command[:2] == ["compose", "up"]], [
             BACKEND_UP,
             ["compose", "up", "-d", "--no-deps", "--force-recreate", "--pull", "never", "caddy"],
-            SUBSCRIPTIONS_UP, *AI_UP, *PRODUCTS_UP])
+            SUBSCRIPTIONS_UP, *AI_UP, *LAST_UP])
         self.assertEqual(state, {"caddyMount": "# candidate Caddyfile\n",
                                  "caddyActive": {"file": "# candidate Caddyfile\n"}, "promoted": True})
         self.assertEqual(list(self.temporary.iterdir()), [])
@@ -796,7 +867,7 @@ class DeployBackendTest(ModeledDeployTest):
         result = self.deploy()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.files(), {".env": "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.services_env + "POSTGRES_PASSWORD=live-secret\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 +
-                                        "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + PRODUCT_PINS + "\n",
+                                        "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + LAST_PINS + "\n",
                                         "docker-compose.yml": "# candidate compose\n",
                                         "subscriptions-db": {"provision.sh": "# candidate provisioning\n"},
                                         "ai-db": {"provision.sh": "# candidate AI provisioning\n"},
@@ -846,7 +917,7 @@ class DeployBackendTest(ModeledDeployTest):
         killed = self.deploy()
         self.assertEqual(killed.returncode, -signal.SIGKILL)
         self.assertEqual(self.files(), {".env": "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.services_env + "POSTGRES_PASSWORD=live-secret\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 +
-                                        "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + PRODUCT_PINS + "\n",
+                                        "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + LAST_PINS + "\n",
                                         ".env.bak": "IMAGE_TAG=old\nPOSTGRES_PASSWORD=live-secret\n",
                                         "rendered.env": "IMAGE_TAG=new\nPOSTGRES_PASSWORD=rendered-secret\nDOMAIN_APP=example.test\n" + self.services_env,
                                         "docker-compose.yml": "# candidate compose\n",
@@ -861,7 +932,7 @@ class DeployBackendTest(ModeledDeployTest):
         retried = self.deploy()
         self.assertEqual(retried.returncode, 0, retried.stderr)
         self.assertEqual(self.files(), {".env": "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.services_env + "POSTGRES_PASSWORD=live-secret\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 +
-                                        "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + PRODUCT_PINS + "\n",
+                                        "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + LAST_PINS + "\n",
                                         "docker-compose.yml": "# candidate compose\n",
                                         "subscriptions-db": {"provision.sh": "# candidate provisioning\n"},
                                         "ai-db": {"provision.sh": "# candidate AI provisioning\n"},
@@ -881,7 +952,7 @@ class DeployBackendTest(ModeledDeployTest):
             "FAIL windmill_subscriptions database: the role or the database could not be created\n",
             "FAIL subscription database provisioning exited with code 1; the backend is deployed and serving\n"))
         self.assertEqual(self.files(), {".env": "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.services_env + "POSTGRES_PASSWORD=live-secret\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 +
-                                        "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + PRODUCT_PINS + "\n",
+                                        "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + LAST_PINS + "\n",
                                         "docker-compose.yml": "# candidate compose\n",
                                         "subscriptions-db": {"provision.sh": "# candidate provisioning\n"},
                                         "ai-db": {"provision.sh": "# candidate AI provisioning\n"},
@@ -900,7 +971,8 @@ class DeployBackendTest(ModeledDeployTest):
                 result = self.deploy()
                 self.assertEqual((result.returncode, result.stderr), (1, "FAIL " + failure + "; the backend is deployed and serving\n"))
                 self.assertFalse([command for command in self.state()["commands"]
-                                  if command[:2] == ["compose", "up"] and {"subscriptions", "ai-db", "ai", *(name for service in BESIDE for name in (service, service + "-db"))} & set(command)])
+                                  if command[:2] == ["compose", "up"] and {"subscriptions", "ai-db", "ai", GATEWAY,
+                                                                             *(name for service in BESIDE for name in (service, service + "-db"))} & set(command)])
 
     def test_the_subscription_service_is_pinned_before_promotion_and_starts_once_the_backend_and_its_database_pass(self):
         result = self.deploy()
@@ -930,10 +1002,10 @@ class DeployBackendTest(ModeledDeployTest):
                 self.state(**state)
                 result = self.deploy()
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (1,
-                                 PROVISIONED + "\n" + AI_DEPLOYED + ANALYTICS_DARK + PRODUCTS_DEPLOYED,
+                                 PROVISIONED + "\n" + AI_DEPLOYED + ANALYTICS_DARK + LAST_DEPLOYED,
                                  "FAIL " + failure + "; the backend is deployed and serving\n" + SUBSCRIPTIONS_RED))
                 self.assertEqual(self.files(), {".env": "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.services_env + "POSTGRES_PASSWORD=live-secret"
-                                                "\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 + "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + PRODUCT_PINS + "\n",
+                                                "\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 + "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + LAST_PINS + "\n",
                                                 "docker-compose.yml": "# candidate compose\n",
                                                 "subscriptions-db": {"provision.sh": "# candidate provisioning\n"},
                                         "ai-db": {"provision.sh": "# candidate AI provisioning\n"},
@@ -960,7 +1032,7 @@ class DeployBackendTest(ModeledDeployTest):
             "it is, on " + live + "\n" + PROVISIONED + "\n" + kept + deployed, ""))
         self.assertEqual(self.files(), {".env": "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.services_env + "POSTGRES_PASSWORD=live-secret"
                                         "\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 + "\nSUBSCRIPTIONS_INPUTS=\nSUBSCRIPTIONS_IMAGE=" +
-                                        live + "\nAI_IMAGE=sha256:" + "d" * 64 + PRODUCT_PINS + "\n",
+                                        live + "\nAI_IMAGE=sha256:" + "d" * 64 + LAST_PINS + "\n",
                                         "docker-compose.yml": "# candidate compose\n",
                                         "subscriptions-db": {"provision.sh": "# candidate provisioning\n"},
                                         "ai-db": {"provision.sh": "# candidate AI provisioning\n"},
@@ -1354,7 +1426,7 @@ class DeployWorkflowTest(unittest.TestCase):
         self.assertEqual(rendered[:len(fingerprints) + 1], ["IMAGE_TAG=" + commit] + fingerprints)
         self.assertEqual([line.partition("=")[0] for line in fingerprints],
                          ["BACKEND_INPUTS", "SUBSCRIPTIONS_INPUTS", "AI_INPUTS", "ANALYTICS_INPUTS", "ROADMAP_INPUTS",
-                          "GYM_INPUTS", "JOURNAL_INPUTS"])
+                          "GYM_INPUTS", "JOURNAL_INPUTS", "AGENTS_GATEWAY_INPUTS"])
         self.assertEqual([line for line in rendered if line.startswith(("SENTRY_RELEASE=", "BACKEND_TAG="))], [])
         compose = (root / "backend/deploy/docker-compose.yml").read_text()
         server = compose.split("\n  server:\n", 1)[1].split("\n  embedder:\n", 1)[0]
@@ -1390,6 +1462,7 @@ class DeployWorkflowTest(unittest.TestCase):
                    "services/analytics/crates/service/src/main.rs", "services/roadmap/crates/server/src/main.rs",
                    "services/gym/crates/server/src/main.rs", "services/journal/crates/server/src/main.rs",
                    "services/roadmap/RUNBOOK.md", "services/roadmap/crates/mcp/src/quickstart.md",
+                   "services/agents-gateway/src/main.rs", "services/agents-gateway/RUNBOOK.md",
                    "packages/sync/crates/core/src/lib.rs", "packages/sync/ARCHITECTURE.md",
                    "packages/service/crates/shell/src/lib.rs",
                    "packages/api-contract/roadmap/sync/roadmap.registry.json",
@@ -1407,7 +1480,7 @@ class DeployWorkflowTest(unittest.TestCase):
         base = commit(lambda: None, "base")
         before = fingerprints(base)
         self.assertEqual(list(before), ["BACKEND_INPUTS", "SUBSCRIPTIONS_INPUTS", "AI_INPUTS", "ANALYTICS_INPUTS",
-                                        "ROADMAP_INPUTS", "GYM_INPUTS", "JOURNAL_INPUTS"])
+                                        "ROADMAP_INPUTS", "GYM_INPUTS", "JOURNAL_INPUTS", "AGENTS_GATEWAY_INPUTS"])
         def moved(sha):
             after = fingerprints(sha)
             return {unit.removesuffix("_INPUTS") for unit in after if after[unit] != before[unit]}
@@ -1418,8 +1491,9 @@ class DeployWorkflowTest(unittest.TestCase):
             ("services/roadmap/crates/server/src/main.rs", {"ROADMAP"}),
             ("services/gym/crates/server/src/main.rs", {"GYM"}),
             ("services/journal/crates/server/src/main.rs", {"JOURNAL"}),
-            ("packages/sync/crates/core/src/lib.rs", {"ROADMAP", "GYM", "JOURNAL"}),
-            ("packages/service/crates/shell/src/lib.rs", {"ROADMAP", "GYM", "JOURNAL"}),
+            ("services/agents-gateway/src/main.rs", {"AGENTS_GATEWAY"}), ("services/agents-gateway/RUNBOOK.md", set()),
+            ("packages/sync/crates/core/src/lib.rs", {"ROADMAP", "GYM", "JOURNAL", "AGENTS_GATEWAY"}),
+            ("packages/service/crates/shell/src/lib.rs", {"ROADMAP", "GYM", "JOURNAL", "AGENTS_GATEWAY"}),
             ("packages/api-contract/roadmap/sync/roadmap.registry.json", {"BACKEND", "ROADMAP"}),
             ("services/roadmap/crates/mcp/src/quickstart.md", {"ROADMAP"}),
             ("services/roadmap/RUNBOOK.md", set()), ("packages/sync/ARCHITECTURE.md", set()),
@@ -1433,7 +1507,8 @@ class DeployWorkflowTest(unittest.TestCase):
             ("packages/api-contract/journal/sync/journal.registry.json", {"BACKEND", "JOURNAL"}),
             ("packages/api-contract/roadmap-addresses.json", {"BACKEND"}),
             ("packages/api-contract/subscriptions/feed.json", {"BACKEND"}),
-            (".github/workflows/backend.yml", {"BACKEND", "SUBSCRIPTIONS", "AI", "ANALYTICS", "ROADMAP", "GYM", "JOURNAL"}),
+            (".github/workflows/backend.yml", {"BACKEND", "SUBSCRIPTIONS", "AI", "ANALYTICS", "ROADMAP", "GYM", "JOURNAL",
+                                               "AGENTS_GATEWAY"}),
             ("backend/README.md", set()), ("services/subscriptions/ARCHITECTURE.md", set()),
             ("backend/deploy/Caddyfile", set()), ("backend/deploy/product_settings.py", set()), ("backend/deploy/docker-compose.yml", set()),
             ("backend/deploy/ai-db/pg_hba.conf", set()), ("backend/test/deploy/ai_db_test.py", set()),
@@ -1470,11 +1545,13 @@ class DeployWorkflowTest(unittest.TestCase):
         units = {"backend": "BACKEND_INPUTS", "services/embedder": "BACKEND_INPUTS",
                  "services/subscriptions": "SUBSCRIPTIONS_INPUTS", "services/ai": "AI_INPUTS",
                  "services/analytics": "ANALYTICS_INPUTS", "services/roadmap": "ROADMAP_INPUTS",
-                 "services/gym": "GYM_INPUTS", "services/journal": "JOURNAL_INPUTS"}
+                 "services/gym": "GYM_INPUTS", "services/journal": "JOURNAL_INPUTS",
+                 "services/agents-gateway": "AGENTS_GATEWAY_INPUTS"}
         self.assertEqual(re.findall(r"^          context: (\S+)$", build, re.M), list(units))
+        shared = "            sync=packages/sync\n            service=packages/service\n"
         self.assertEqual(re.findall(r"^          build-contexts: (?:\|\n)?((?: *\S+=\S+\n)+)", build, re.M), [
             "contract=packages/api-contract\n",
-            *["            sync=packages/sync\n            service=packages/service\n            contract=packages/api-contract\n"] * 3])
+            *[shared + "            contract=packages/api-contract\n"] * 3, shared])
         for context, unit in units.items():
             with self.subTest(context=context):
                 listed = subprocess.run(["git", "ls-files", "-z", "--", context], cwd=root, check=True,
@@ -1487,7 +1564,8 @@ class DeployWorkflowTest(unittest.TestCase):
         named = {"contract": root / "packages/api-contract", "sync": root / "packages/sync",
                  "service": root / "packages/service"}
         for dockerfile, unit in (("backend/Dockerfile", "BACKEND_INPUTS"), ("services/roadmap/Dockerfile", "ROADMAP_INPUTS"),
-                                 ("services/gym/Dockerfile", "GYM_INPUTS"), ("services/journal/Dockerfile", "JOURNAL_INPUTS")):
+                                 ("services/gym/Dockerfile", "GYM_INPUTS"), ("services/journal/Dockerfile", "JOURNAL_INPUTS"),
+                                 ("services/agents-gateway/Dockerfile", "AGENTS_GATEWAY_INPUTS")):
             with self.subTest(dockerfile=dockerfile):
                 instructions = "\n".join(line for line in (root / dockerfile).read_text().splitlines()
                                          if not line.lstrip().startswith("#"))
@@ -1834,7 +1912,8 @@ esac
         self.addCleanup(shutil.rmtree, work)
         shutil.copyfile(SCRIPT.parents[2] / "backend/deploy/docker-compose.yml", work / "docker-compose.yml")
         (work / ".env").write_text("POSTGRES_PASSWORD=p\nDOMAIN_APP=app.localhost\nDOMAIN_API=api.localhost\n"
-                                   "ACME_EMAIL=ops@example.invalid\n" + PRODUCT_ENV)
+                                   "ACME_EMAIL=ops@example.invalid\nWINDMILL_MCP_ALLOWED_ORIGINS=https://garden.example\n" +
+                                   PRODUCT_ENV)
         result = subprocess.run(["docker", "compose", "config", "--format", "json"], cwd=work, capture_output=True,
                                 text=True, timeout=60, check=True)
         services = json.loads(result.stdout)["services"]
@@ -1862,14 +1941,33 @@ esac
 
         self.assertEqual(services["server"]["environment"]["WINDMILL_INTERNAL_ADDRESS"], "server-internal:8081")
         self.assertEqual(services["roadmap"]["environment"]["WINDMILL_WEB_ROOT"], "/srv/windmill-web")
+        # Both read it before agents had one address, and an image from then, which a rollback runs under this file, needs it.
+        self.assertEqual({product: services[product]["environment"].get("WINDMILL_API_URL") for product in ports},
+                         {"roadmap": "https://app.localhost", "gym": "https://app.localhost", "journal": None})
         self.assertEqual({key: services["journal"]["environment"][key] for key in ("JOURNAL_AI_SERVICE_URL", "JOURNAL_EMBEDDER_URL")},
                          {"JOURNAL_AI_SERVICE_URL": "http://ai:8084", "JOURNAL_EMBEDDER_URL": "http://embedder:8081"})
         self.assertEqual({product: [(volume["target"], volume["read_only"]) for volume in services[product].get("volumes", [])]
                           for product in ports}, {"roadmap": [("/srv/windmill-web", True)], "gym": [], "journal": []})
         aliases = {name: (service["networks"]["internal-doors"] or {}).get("aliases") for name, service in services.items()
                    if "internal-doors" in (service.get("networks") or {})}
-        self.assertEqual(aliases, {name: [name + "-internal"] for name in ("server", "subscriptions", *ports)})
+        self.assertEqual(aliases, {GATEWAY: None, **{name: [name + "-internal"] for name in ("server", "subscriptions", *ports)}})
         self.assertEqual([name for name, service in services.items() if service.get("ports")], ["caddy"])
+
+        # The schema stands before the server that reads it answers.
+        self.assertEqual(services["server"]["depends_on"]["migrate"]["condition"], "service_completed_successfully")
+
+        # The agents' gateway is told where each product with tools listens, and holds no secret of anybody's.
+        gateway = services[GATEWAY]
+        self.assertEqual({key: gateway.get(key) for key in ("read_only", "cap_drop", "security_opt", "restart", "mem_limit", "volumes",
+                                                            "depends_on")},
+                         {"read_only": True, "cap_drop": ["ALL"], "security_opt": ["no-new-privileges:true"],
+                          "restart": "unless-stopped", "mem_limit": str(256 << 20), "volumes": None, "depends_on": None})
+        self.assertEqual(gateway["environment"], {
+            "AGENTS_GATEWAY_SERVICES": ",".join(f"{product}=http://{product}-internal:{ports[product]}" for product in ("roadmap", "gym")),
+            "WINDMILL_API_URL": "https://app.localhost", "WINDMILL_MCP_ALLOWED_ORIGINS": "https://garden.example",
+            "SENTRY_DSN": "", "SENTRY_ENVIRONMENT": "production"})
+        self.assertEqual([name for name, service in services.items() if "WINDMILL_MCP_ALLOWED_ORIGINS" in service.get("environment", {})],
+                         [GATEWAY])
 
     # The whole command: `log_statement` or `log_min_duration_statement` beside these would log values whole.
     def test_the_database_s_log_leaves_out_the_values_of_a_refused_row(self):
@@ -1884,25 +1982,75 @@ esac
         answer = int(re.search(r"SCOPED_RESPONSE_MAX_BYTES: ByteCount = ByteCount::new\(([0-9_]+)\)", limits)[1]) // 1024 ** 2
         connections = (root / "packages/sync/crates/http/src/connections.rs").read_text()
         opened = int(re.search(r"const OPEN: usize = ([0-9_]+);", connections)[1])
-        self.assertEqual((answer, opened), (68, 1024))
+        lines = int(re.search(r"const HEAD_LINES: usize = ([0-9_]+);", connections)[1])
+        internal = (root / "packages/service/crates/shell/src/running.rs").read_text()
+        internal_head = int(re.search(r"const INTERNAL_HEAD: ByteCount = ByteCount::new\((\d+) \* 1024\);", internal)[1])
+        self.assertEqual((answer, opened, lines, internal_head), (68, 512, 100, 16))
+        sockets = int(re.search(r"LIVE_SOCKETS: usize = ([0-9_]+);", limits)[1])
+        waiting, followed = (int(re.search(name + r": ByteCount = ByteCount::new\(([0-9_]+)\)", limits)[1]) // 1024 ** 2
+                             for name in ("LIVE_ROOM_BYTES", "LIVE_FOLLOWED_BYTES"))
+        self.assertEqual((sockets, waiting, followed), (128, 4, 4))
+
+        # The most the kernel holds of a connection each way, in KiB. A buffer starts at the middle number, so it is no larger.
+        containers = {name: re.split(r"\n  (?! )", compose.split(f"\n  {name}:\n", 1)[1], maxsplit=1)[0]
+                      for name in ("roadmap", "gym", "journal", "agents-gateway")}
+        buffers = {name: [tuple(int(size) for size in sizes) for sizes in
+                          re.findall(r"net\.ipv4\.tcp_[rw]mem: (\d+) (\d+) (\d+)\n", container)] for name, container in containers.items()}
+        self.assertEqual(buffers, {**dict.fromkeys(("roadmap", "gym", "journal"), [(4096, 65536, 65536), (4096, 16384, 65536)]),
+                                   "agents-gateway": [(4096, 32768, 32768), (4096, 16384, 32768)]})
 
         # The room each of them keeps beside the doors: gym for its links' answers, journal for its lists of echoes.
         rooms = {product: int(re.search(r"pub const HELD: ByteCount = ByteCount::new\((\d+) \* 1024 \* 1024\);",
                                         (root / f"services/{product}/crates/server/src/public" / source).read_text())[1])
                  for product, source in (("gym", "shared_reads.rs"), ("journal", "echo_lists.rs"))}
         self.assertEqual(rooms, {"gym": 16, "journal": 12})
+        # A whole log of up to 40 000 sets, as measured with the image's one arena (gym's RUNBOOK.md, "Memory"), and how many
+        # are read at once.
+        self.assertIn("\nENV MALLOC_ARENA_MAX=1\n", (root / "services/gym/Dockerfile").read_text())
+        gym = (root / "services/gym/crates/server/src/service.rs").read_text()
+        logs = 29 * int(re.search(r"pub const LOGS_AT_ONCE: usize = (\d+);", gym)[1])
 
-        # At rest, and 128 KiB of buffers a connection, as measured (each service's RUNBOOK.md, "Memory"). Journal holds the
-        # page that Echoes compares too, 70, and the list of echoes that is read, 23.
+        # The calls the agents' gateway has room for at once, which can all be one product's.
+        gateway = (root / "services/agents-gateway/src/service.rs").read_text()
+        held = int(re.search(r"const HELD: ByteCount = ByteCount::new\((\d+) \* 1024 \* 1024\);", gateway)[1])
+        exchange = int(re.search(r"const EXCHANGE_HELD: ByteCount = ByteCount::new\((\d+) \* 1024\);",
+                                 (root / "services/agents-gateway/src/routes/mcp.rs").read_text())[1])
+        calls = held * 1024 // exchange
+        self.assertEqual((held, exchange, calls), (128, 160, 819))
+
+        # At rest, and 170 KiB for a public connection, 120 for an internal one and 330 for a live socket, as measured with
+        # those bounds (roadmap's RUNBOOK.md, "Memory"). Journal has no tools, and holds the page that Echoes compares, 70, and
+        # the list that is read, 23.
         settings = {}
-        for product, at_rest, beside in (("roadmap", 7, 0), ("gym", 25, rooms["gym"]),
-                                         ("journal", 7, 70 + 23 + rooms["journal"])):
-            container = re.split(r"\n  (?! )", compose.split(f"\n  {product}:\n", 1)[1], maxsplit=1)[0]
+        for product, at_rest, beside, agents in (("roadmap", 7, 0, calls), ("gym", 23, rooms["gym"] + logs, calls),
+                                                 ("journal", 7, 70 + 23 + rooms["journal"], 0)):
+            container = containers[product]
             workers = int(re.search(product.upper() + r'_ENGINE_CONNECTIONS: "(\d+)"', container)[1])
-            held = int(re.search(product.upper() + r'_DOORS_HELD_MIB: "(\d+)"', container)[1])
+            doors = int(re.search(product.upper() + r'_DOORS_HELD_MIB: "(\d+)"', container)[1])
             limit = int(re.search(r"mem_limit: (\d+)m", container)[1])
-            settings[product] = (workers, held, at_rest + held + beside + workers * answer + opened * 128 // 1024, limit)
-        self.assertEqual(settings, {"roadmap": (4, 256, 663, 768), "gym": (2, 96, 401, 512), "journal": (2, 128, 504, 512)})
+            connected = round(((opened - sockets) * 170 + sockets * 330 + agents * 120) / 1024)
+            most = at_rest + doors + beside + workers * answer + connected + waiting + followed
+            self.assertLess(most, limit, product)
+            settings[product] = (workers, doors, most, limit)
+        self.assertEqual(settings, {"roadmap": (4, 256, 744, 768), "gym": (2, 96, 509, 512), "journal": (2, 128, 489, 512)})
+
+        # The agents' gateway holds what its exchanges take, and has lower bounds on a head and on what the kernel holds of a
+        # connection, so less for one (its ARCHITECTURE.md, "Bounds").
+        opened = int(re.search(r"const OPEN: usize = ([0-9_]+);", gateway)[1])
+        head = int(re.search(r"const HEAD: ByteCount = ByteCount::new\((\d+) \* 1024\);", gateway)[1])
+        limit = int(re.search(r"mem_limit: (\d+)m", containers["agents-gateway"])[1])
+        # What it counts for an exchange is each product's list, by the bound of the list's own test, and a buffer to read it.
+        lists = [int(re.search(r"bytes <= (\d+) \* 1024,", (root / f"services/{product}/crates/mcp/src/catalogue.rs").read_text())[1])
+                 for product in ("roadmap", "gym")]
+        piece = int(re.search(r"const PIECE: ByteCount = ByteCount::new\((\d+) \* 1024\);",
+                              (root / "services/agents-gateway/src/relay.rs").read_text())[1])
+        self.assertEqual((lists, piece, exchange), ([64, 64], 16, sum(lists) + len(lists) * piece))
+        # Of a connection: a head in a buffer that has grown past it, its lines parsed, 160 bytes each at most, and what the
+        # kernel holds of an answer.
+        waiting = buffers["agents-gateway"][1][2] // 1024
+        most = 12 + held + opened * (2 * head + round(lines * 160 / 1024) + waiting) // 1024
+        self.assertEqual((opened, head, most, limit), (1024, 16, 220, 256))
+        self.assertLess(most, limit, "agents-gateway")
 
     def test_no_workflow_reads_an_address_or_an_account_list_from_a_plain_variable(self):
         workflows = sorted((SCRIPT.parents[2] / ".github/workflows").glob("*.yml"))

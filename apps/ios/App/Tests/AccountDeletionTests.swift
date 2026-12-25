@@ -35,8 +35,11 @@ import SyncSchema
     try await model.signIn(identity)
     model.journal.type("A page in the account."); model.journal.done()
     await model.runtime?.replicas.start(); try await AppScenario.backedUp(model)
-    let drafts = CoachDraftStore()
-    try drafts.write(CoachSaved(), account: identity.account)
+    let drafts = model.gym.coachArchives, coach = CoachConversation(gym: model.gym)
+    coach.activate(); coach.edit("What is this machine?")
+    try coach.addPhoto(CoachTests().chosenPhoto())
+    let files = [drafts.words(identity.account), drafts.selection(identity.account), drafts.photos(identity.account)]
+    #expect(files.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
     model.preferences.set("first-workout", forKey: GymModel.keepReceipt)
     model.openAccountDeletion()
     await model.deleteAccount()
@@ -45,7 +48,8 @@ import SyncSchema
     #expect(model.preferences.string(forKey: GymModel.keepReceipt) == "first-workout")
     #expect(server.state.withLock { $0.closedAccounts[identity.account] != nil && $0.sessions[elsewhere.token.value] == nil })
     #expect(try model.journal.runner.read(Journal.scope) { try $0.repository(Page.self).all(in: .drawn).isEmpty })
-    #expect(!FileManager.default.fileExists(atPath: drafts.file(identity.account).path))
+    coach.edit("What is this machine for?")
+    #expect(files.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) }, "a letter typed after it brings nothing back")
     #expect(recorder.entries.withLock { $0.filter { $0.name == "account_delete" }.map(\.properties) } == [["state": "shown"], ["outcome": "ok"]])
   }
 
@@ -89,7 +93,8 @@ import SyncSchema
   }
 
   // The account's change ends the Roadmap room's band, and once the account is deleted the room keeps nothing of it:
-  // neither the ids of the notices it told nor, in memory, a roadmap's name.
+  // neither the ids of the notices it told nor, in memory, a roadmap's name. The test bundle's copy of the engine notifies no
+  // observer in the app's, so each read is asked for.
   @Test func deletingTheAccountLeavesNothingInTheRoadmapRoom() async throws {
     let server = ModelBackend()
     let identity = server.identity(email: "roadmap-leaving@example.com")
@@ -100,7 +105,10 @@ import SyncSchema
     _ = try RoadmapFixture.plantLearnToSail(try #require(model.runtime).roadmapRunner)
     await model.runtime?.replicas.start()
     room.roomOpened()
-    for _ in 0..<800 where room.roadmaps.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<800 where room.roadmaps.isEmpty {
+      try await Task.sleep(for: .milliseconds(10))
+      room.observe()
+    }
     model.preferences.set(["notice:g1/0"], forKey: RoadmapModel.toldNotices)
     room.show(.noText)
     #expect(room.band == .noText && !room.landed.remembered.isEmpty)

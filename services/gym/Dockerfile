@@ -46,9 +46,9 @@ RUN apt-get update \
 
 COPY --from=build /usr/local/bin/windmill-gym /usr/local/bin/gym-copy /usr/local/bin/
 
-# glibc gives threads arenas of their own and each keeps what it freed: two, so that what one call gave back the next
-# takes, and the container's sum of memory holds (RUNBOOK.md, "Memory").
-ENV MALLOC_ARENA_MAX=2
+# glibc gives threads arenas of their own and each keeps what it freed: one, so that what a read of a whole log gave back
+# the next takes, and the container's sum of memory holds (RUNBOOK.md, "Memory").
+ENV MALLOC_ARENA_MAX=1
 
 ARG SENTRY_RELEASE=
 ENV SENTRY_RELEASE=${SENTRY_RELEASE} \

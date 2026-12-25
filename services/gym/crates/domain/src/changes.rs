@@ -9,7 +9,7 @@ use crate::proposal::{ProposalBase, Settlement};
 use crate::routine::{Routine, RoutineCreation};
 use crate::time::EpochMillis;
 use crate::values::{HeldLoad, Name, Reps, Revision, SetNumber, Words};
-use crate::workout::{Finish, LoggedSet, Workout};
+use crate::workout::{Finish, LoggedSet, NotedSet, Workout};
 
 // What a new workout took from the routine it names. One the account cannot read leaves it neither link nor plan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,12 +118,9 @@ impl SetCorrection {
     }
 
     pub fn corrected(&self, set: LoggedSet) -> LoggedSet {
-        let note = self.note().unwrap_or(set.note()).to_owned();
-
         set.with_number(self.number)
             .with_load(self.load)
             .with_reps(self.reps)
-            .with_note(note)
             .with_completed_at(self.completed_at)
     }
 }
@@ -157,7 +154,7 @@ pub enum Change {
     },
     WorkoutUnlinked(WorkoutId),
 
-    SetLogged(LoggedSet),
+    SetLogged(NotedSet),
     SetCorrected(SetCorrection),
     SetEnded(SetId),
 

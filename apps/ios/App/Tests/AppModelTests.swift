@@ -935,7 +935,8 @@ import WindmillPlatform
   }
 
   // Signing out, the Roadmap room keeps nothing of the account: neither the ids of the notices it told nor, in memory, a
-  // roadmap's name or a change set aside.
+  // roadmap's name or a change set aside. The test bundle's copy of the engine notifies no observer in the app's, so each
+  // read is asked for.
   @Test func signOutLeavesTheRoadmapRoomNothingOfTheAccount() async throws {
     let server = ModelBackend(), model = try LineageFlowTests().fixture(server)
     defer { model.gym.stop() }
@@ -944,7 +945,10 @@ import WindmillPlatform
     _ = try RoadmapFixture.plantLearnToSail(try #require(model.runtime).roadmapRunner)
     await model.runtime?.replicas.start()
     room.roomOpened()
-    for _ in 0..<800 where room.roadmaps.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<800 where room.roadmaps.isEmpty {
+      try await Task.sleep(for: .milliseconds(10))
+      room.observe()
+    }
     model.preferences.set(["notice:g1/0"], forKey: RoadmapModel.toldNotices)
     room.landed.listOpen = true
     #expect(!room.landed.remembered.isEmpty)
@@ -977,18 +981,26 @@ import WindmillPlatform
 
   // Roadmap on iOS §4: a roadmap's address the system hands the app while the account is changing waits for the change to
   // end. Then You, standing over the journal, closes, the Roadmap room comes to the front, and the step's page opens on the
-  // roadmap the address names, not on the one the room last showed.
+  // roadmap the address names, not on the one the room last showed. The app builds the runtime, so the room comes to its
+  // list as in the app: told by its views, with no read asked for.
   @Test func aRoadmapLinkWaitsOutAnAccountChangeThenClosesYouAndOpensItsStepInTheRoadmapRoom() async throws {
-    let server = ModelBackend(), model = try LineageFlowTests().fixture(server)
-    defer { model.gym.stop() }
-    try await model.signIn(server.identity(email: "roadmap-link@example.com"))
-    let runner = try #require(model.runtime).roadmapRunner
-    let sail = try RoadmapFixture.plantLearnToSail(runner)
-    let reefing = try RoadmapFixture.plantLearnToSail(runner, titled: "Reefing course")
+    let service = "works.windmill.roadmap-link-tests.\(UUID())", preferences = try #require(UserDefaults(suiteName: service))
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server", "-server", "http://127.0.0.1:1"], bundle: .tests),
+                                 directory: URL.temporaryDirectory.appending(path: UUID().uuidString), service: service)
+    let identity = try #require(runtime.auth.fake).identity(email: "roadmap-link@example.com")
+    let model = try AppModel(runtime: runtime, preferences: preferences)
+    defer {
+      model.gym.stop(); runtime.replicas.leave()
+      try? KeychainTokenStore(service: service).delete(for: identity.account)
+      preferences.removePersistentDomain(forName: service)
+    }
+    try await model.signIn(identity)
+    let sail = try RoadmapFixture.plantLearnToSail(runtime.roadmapRunner)
+    let reefing = try RoadmapFixture.plantLearnToSail(runtime.roadmapRunner, titled: "Reefing course")
     let wind = try #require(sail.steps.first { $0.key == "read" }?.id.description)
-    model.preferences.set(reefing.tree.description, forKey: RoadmapModel.lastOpen)
+    preferences.set(reefing.tree.description, forKey: RoadmapModel.lastOpen)
 
-    await model.runtime?.replicas.start()
+    await runtime.replicas.start()
     let room = try #require(model.roadmap)
     room.roomOpened()
     for _ in 0..<800 where !room.listArrived || room.shown == nil { try await Task.sleep(for: .milliseconds(10)) }
@@ -1234,21 +1246,24 @@ import WindmillPlatform
     #expect(phone.gym.sessions.map(\.id) == [kept])
   }
 
-  // What was typed to gym's Coach and not sent stands in the account's file on the phone: the sign-out's question counts it,
-  // Keep leaves it to the account's next sign-in here, and Discard deletes it.
+  // What was typed to gym's Coach and not sent is in the account's archive on the phone: the sign-out's question counts it,
+  // Keep leaves it to the account's next sign-in here, and Discard deletes it, for the open room as for the next launch.
   @Test(arguments: [SignOutChoice.keep, .discard])
   func wordsNotSentToGymsCoachAreCountedAtSignOutAndKeptOrDiscarded(choice: SignOutChoice) async throws {
-    let server = ModelBackend(), model = try LineageFlowTests().fixture(server), owner = server.identity(email: "coach-words@example.com")
-    let drafts = CoachDraftStore()
-    defer { try? drafts.delete(owner.account) }
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server)
+    let owner = server.identity(email: "coach-words-\(choice.rawValue)@example.com")
+    let archives = model.gym.coachArchives, coach = CoachConversation(gym: model.gym)
+    defer { try? archives.delete(owner.account) }
     try await model.signIn(owner)
-    try drafts.write(CoachSaved(text: "How big a squat today?"), account: owner.account)
+    coach.activate()
+    coach.edit("How big a squat today?")
 
     await model.beginSignOut()
     #expect(model.signOutChanges == 1)
     await model.finishSignOut(choice)
     #expect(model.account == nil)
-    #expect(try drafts.archive(owner.account).unsent == (choice == .keep ? 1 : 0))
+    let unsent = try [archives, CoachArchives(directory: archives.directory)].map { try $0.archive(owner.account).unsent }
+    #expect(unsent == (choice == .keep ? [1, 1] : [0, 0]))
   }
 
   @Test func signOutKeepPreservesBothRoomsForTheirAccountOnly() async throws {

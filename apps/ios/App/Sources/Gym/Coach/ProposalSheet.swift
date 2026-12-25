@@ -24,8 +24,11 @@ extension ProposalCard {
     let name = proposal.flatMap(gym.coachRoutine)?.name ?? proposal?.baseName ?? String(localized: "Proposal")
     Form {
       Group {
-        if let proposal { sections(proposal) }
-        else { Text("That proposal is gone.").foregroundStyle(GymPalette.inkDim) }
+        switch gym.proposal(named: id, in: \.proposals) {
+        case .read(let proposal): sections(proposal)
+        case .unread: EmptyView()
+        case .gone: Text("That proposal is gone.").foregroundStyle(GymPalette.inkDim)
+        }
       }.listRowBackground(GymPalette.card)
     }.modifier(GymPage())
       .navigationTitle(name)

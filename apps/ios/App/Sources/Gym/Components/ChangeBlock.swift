@@ -61,14 +61,14 @@ extension ProposalDiff.Kind {
     guard old != new else { return [] }
     guard old.count == new.count, !(SetTarget.straight(old) && SetTarget.straight(new)) else {
       let from = SpokenText.scheme(old), to = SpokenText.scheme(new)
-      return [SpokenText("\(from.text) → \(to.text)", spoken: ProposalDiff.Field(ProposalDiff.Kind.changed.word, before: from.spoken, after: to.spoken).spoken)]
+      return [SpokenText("\(from.text) → \(to.text)", spoken: ChangeField(ProposalDiff.Kind.changed.word, ProposalDiff.Sides(from: from.spoken, to: to.spoken)).spoken)]
     }
     return zip(old, new).enumerated().filter { $0.element.0 != $0.element.1 }.map { index, set in
       let loadAlone = set.0.reps == set.1.reps
       let from = loadAlone ? SpokenText.load(set.0.weightKg) : SpokenText.set(set.0)
       let to = loadAlone ? SpokenText.load(set.1.weightKg) : SpokenText.set(set.1)
       let place = String(localized: "Set \(String(index + 1))", locale: .app, comment: "A set by its place: Set 3")
-      return SpokenText("\(place) · \(from.text) → \(to.text)", spoken: ProposalDiff.Field(place, before: from.spoken, after: to.spoken).spoken)
+      return SpokenText("\(place) · \(from.text) → \(to.text)", spoken: ChangeField(place, ProposalDiff.Sides(from: from.spoken, to: to.spoken)).spoken)
     }
   }
 
@@ -80,30 +80,8 @@ extension ProposalDiff.Kind {
         ?? SpokenText(String(localized: "gym-readout.default-rest", defaultValue: "default", comment: "The rest the app sets by default, inside a line: Rest default → 2:00"))
     }
     let from = reading(before?.restSeconds), to = reading(after?.restSeconds)
-    let rest = ProposalDiff.Field(String(localized: "Rest", comment: "The rest between sets"), before: from.spoken, after: to.spoken)
+    let rest = ChangeField(String(localized: "Rest", comment: "The rest between sets"), ProposalDiff.Sides(from: from.spoken, to: to.spoken))
     return [SpokenText(String(localized: "Rest \(from.text) → \(to.text)", comment: "What a workout changed in a movement's rest: Rest 1:30 → 2:00"), spoken: rest.spoken)]
-  }
-}
-
-extension ProposalDiff.Field {
-  // *~~82.5 kg~~ → 90 kg*: the old value struck in ink-dim, the new one semibold; a value that stays is plain ink-dim, a new
-  // one semibold, a gone one struck.
-  func value(dimmed: Bool) -> Text {
-    let old = Text(before ?? "").strikethrough().foregroundStyle(GymPalette.inkDim)
-    let new = Text(after ?? "").fontWeight(.semibold).foregroundStyle(dimmed ? GymPalette.inkDim : GymPalette.ink)
-    switch state {
-    case .changed: return old + Text("  ") + Text(Image(systemName: "arrow.right")).font(.footnote).foregroundStyle(GymPalette.inkFaint) + Text("  ") + new
-    case .same: return Text(after ?? "").foregroundStyle(GymPalette.inkDim)
-    case .new: return new
-    case .gone: return old
-    }
-  }
-  var spoken: String {
-    switch state {
-    case .changed: String(localized: "\(label), \(before ?? "") to \(after ?? "")", comment: "A field read aloud: Load, 82.5 kg to 90 kg")
-    case .same, .new: "\(label), \(after ?? "")"
-    case .gone: String(localized: "\(label), \(before ?? ""), removed", comment: "A field read aloud: Load, 82.5 kg, removed")
-    }
   }
 }
 
@@ -112,7 +90,7 @@ extension ProposalDiff.Field {
 struct ChangeBlock: View {
   let kind: ProposalDiff.Kind
   let title: String?
-  let fields: [ProposalDiff.Field]
+  let fields: [ChangeField]
   var dimmed = false
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -147,7 +125,7 @@ struct ChangeBadgeStyle: LabelStyle {
 
 // *Load  ~~82.5 kg~~ → 90 kg* in a fixed label column. At accessibility sizes the value stands under its label.
 struct DiffField: View {
-  let field: ProposalDiff.Field
+  let field: ChangeField
   var dimmed = false
   @ScaledMetric(relativeTo: .body) var labelWidth = 110.0
   @Environment(\.dynamicTypeSize) var typeSize
@@ -192,7 +170,7 @@ struct SymbolColumnStyle: LabelStyle {
 // A field of a proposal's change: its label, then its value trailing. In the sheet's Form it is the Form's own row; on the
 // card (`.card`) the label is ink-dim, the line subheadline, and at accessibility sizes the value stands under its label.
 struct ProposalField: View {
-  let field: ProposalDiff.Field
+  let field: ChangeField
   var dimmed = false
   var body: some View {
     LabeledContent { field.value(dimmed: dimmed) } label: { dimmed ? Text(field.label).foregroundStyle(GymPalette.inkDim) : Text(field.label) }

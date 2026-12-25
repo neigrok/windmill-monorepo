@@ -126,8 +126,10 @@ extension EngineCore {
     change.status = true
     switch registryHold.withLock({ $0.release() }) {
     case .nothing: return
-    case .wait: publisher.publish(change, [])
-    case .stop: publisher.publish(change, [.registryCleared])
+    case .wait: changes.publish(change)
+    case .stop:
+      changes.publish(change)
+      publisher.publish([.registryCleared])
     }
     wakes.kickAll()
   }

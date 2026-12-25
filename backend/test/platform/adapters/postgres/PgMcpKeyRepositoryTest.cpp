@@ -32,12 +32,12 @@ TEST(pg_mcp_key_is_stored_only_through_a_live_session_of_an_open_account) {
   auth.insertSession("key-session-other", other, now + 1000000, "", now);
   auth.deleteSession("key-session-ended");
 
-  CHECK(keys.insert("key-live", account, "Laptop", now + 100, "key-session-live").has_value());
-  CHECK_FALSE(keys.insert("key-ended", account, "Laptop", now + 100, "key-session-ended"));
-  CHECK_FALSE(keys.insert("key-expired", account, "Laptop", now + 100, "key-session-expired"));
-  CHECK_FALSE(keys.insert("key-foreign", account, "Laptop", now + 100, "key-session-other"));
+  CHECK(keys.insert("key-live", account, "Laptop", "gym:read", now + 100, "key-session-live").has_value());
+  CHECK_FALSE(keys.insert("key-ended", account, "Laptop", "gym:read", now + 100, "key-session-ended"));
+  CHECK_FALSE(keys.insert("key-expired", account, "Laptop", "gym:read", now + 100, "key-session-expired"));
+  CHECK_FALSE(keys.insert("key-foreign", account, "Laptop", "gym:read", now + 100, "key-session-other"));
   exec("UPDATE users SET deleted_at = now(), closes_at = now() + interval '30 days' WHERE id = '" + account.str() + "'");
-  CHECK_FALSE(keys.insert("key-closed", account, "Laptop", now + 100, "key-session-live"));
+  CHECK_FALSE(keys.insert("key-closed", account, "Laptop", "gym:read", now + 100, "key-session-live"));
   exec("UPDATE users SET deleted_at = NULL, closes_at = NULL WHERE id = '" + account.str() + "'");
   CHECK_EQ(keys.list(account).size(), std::size_t{1});
   CHECK(keys.findActiveKey("key-live", now + 100).has_value());

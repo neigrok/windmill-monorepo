@@ -20,6 +20,7 @@ nonisolated final class FakeSubscriptionStore: SubscriptionStore, @unchecked Sen
     var syncError: (any Error)?
     var entitlements: [StoreVerifiedTransaction] = []
     var unfinished: [StoreVerifiedTransaction] = []
+    var unfinishedReads = 0
     var loadedProductIDs: [String] = []
     var purchases: [(productID: String, appAccountToken: UUID)] = []
     var syncCount = 0
@@ -72,8 +73,12 @@ nonisolated final class FakeSubscriptionStore: SubscriptionStore, @unchecked Sen
     state.withLock(\.entitlements)
   }
 
-  func unfinishedTransactions() async -> [StoreVerifiedTransaction] {
-    state.withLock(\.unfinished)
+  // Answered on the main actor: whoever asks there goes on in the turn that counts the read.
+  @MainActor func unfinishedTransactions() async -> [StoreVerifiedTransaction] {
+    state.withLock { state in
+      state.unfinishedReads += 1
+      return state.unfinished
+    }
   }
 
   func transactionUpdates() -> AsyncStream<StoreVerifiedTransaction> {
@@ -1067,7 +1072,10 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
       $0.unfinished = [tx]
       $0.purchaseResult = .success(.verified(tx))
     }
-    transport.state.withLock { $0.fetchResults = [.success(examples["never_subscribed_line_open"]!)] }
+    transport.state.withLock {
+      $0.fetchResults = [.success(examples["never_subscribed_line_open"]!)]
+      $0.claimResults = [.success(.accepted(examples["active"]!))]
+    }
 
     let claimContinuation = SyncBox<CheckedContinuation<AppStoreClaimOutcome, any Error>?>(nil)
     transport.claimHandler.withLock { handler in
@@ -1088,9 +1096,13 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
     // Concurrent reclaim + second reclaim for the exact same transaction ID sends only ONE claim request.
     let firstReclaim = Task { await model.reclaimUnfinishedTransactions() }
     while claimContinuation.withLock({ $0 }) == nil { await Task.yield() }
+
+    // Only the first request is held: a second one would be answered at once, and shows in the counts below.
+    transport.claimHandler.withLock { $0 = nil }
+
+    // The second reclaim has joined the held claim once its read is counted.
     let secondReclaim = Task { await model.reclaimUnfinishedTransactions() }
-    await Task.yield()
-    #expect(transport.state.withLock(\.claimRequests).count == 1)
+    while store.state.withLock(\.unfinishedReads) < 2 { await Task.yield() }
 
     claimContinuation.withLock { $0 }?.resume(returning: .accepted(examples["active"]!))
     await firstReclaim.value

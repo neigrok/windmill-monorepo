@@ -731,6 +731,7 @@ function. A report's `route` is a family (`#/app`, `#/settings`), never an addre
 | `account-key-mint` | An API key's create (`POST /v1/mcp-keys`) answered a 5xx, on Settings or Connect, each under its own route | *Couldn't create a key just now — try again.* under the key's form |
 | `account-key-revoke` | An API key's revoke (`DELETE /v1/mcp-keys/{id}`) answered a 5xx | The key stays, and its confirm stays open saying *Couldn't revoke {name} just now. Try again.* |
 | `account-tool-disconnect` | A connected tool's revoke (`DELETE /v1/oauth/grants/{clientId}`) answered a 5xx | The tool stays, and its confirm stays open saying *Couldn't revoke {name} just now. Try again.* |
+| `account-tool-consent` | A decision on a tool's consent page (`POST /v1/oauth/decision`) answered a 5xx, under the route `/oauth/authorize` | *Can’t reach windmill.works* with Try again, which brings the page back with its switches as they were |
 | `account-session-revoke` | Another device's sign-out (`DELETE /v1/sessions/{id}`) answered a 5xx | Its confirm says *Couldn't sign this device out just now.*, and the session's row stays and says it too |
 | `account-sign-out-everywhere` | Sign out everywhere (`DELETE /v1/sessions`) answered a 5xx | Every row stays, and the confirm stays open saying *Couldn't sign the other sessions out just now. Try again.* |
 
@@ -830,7 +831,7 @@ id enters any event or report.
 
 ## Settings and Connect
 
-Settings' account sections and Connect's API key tell each write a person makes through `track` (`POST /v1/events`):
+Settings' account sections, Connect's API key and a tool's consent page tell each write a person makes through `track` (`POST /v1/events`):
 which act, on which page where two pages make it, and how it ended. Connect also tells each step of setting a tool up:
 a client's steps opened, something copied, an install link followed, each naming the page's own row for the client (one
 of its seven), never a connected tool's name. No key, device, name, email or copied text enters an event. Connect's read
@@ -844,7 +845,7 @@ own `write` line. Close account runs through the auth provider, which reports it
 a write did in place, in the row it changed or the confirm that asked for it; the page has no toast. Each act that cannot
 be taken back is asked first in one confirm, whose opening and cancelling tell `settings_confirm`; the write it confirms
 tells its own event. `test/shell/settings/observability.test.mjs` holds every event
-the settings and connect pages tell to a row below or in Plan and AI allowance's table, and every operation they report to
+the settings, connect and consent pages tell to a row below or in Plan and AI allowance's table, and every operation they report to
 its row in the failures table.
 
 | Step | Event | Allowlisted props |
@@ -860,7 +861,7 @@ its row in the failures table.
 | A section chosen from the rail (`rail`) or the phone's jump menu (`menu`), which scrolls the page to it | `settings_jump` | `section: account/roadmap/journal/gym/ai/danger`, `door: rail/menu` |
 | Appearance chosen in Account's row (the account menu's own control tells nothing) | `settings_appearance` | `choice: light/dark/system` |
 | Something on the page opened in place: Sessions under Account, the key form under API keys, or Send feedback from the head | `settings_opened` | `what: sessions/key_form/feedback` |
-| The product chosen on Connect, whose server everything under the choice is; an address that names one (`/app/connect?product=gym`) opens on it and tells nothing | `connect_product_chosen` | `product: roadmap/gym` |
-| A client's steps opened on Connect, its row pressed open; an address that names a client (`/app/connect#codex`) opens it and tells nothing | `connect_client_opened` | `product: roadmap/gym`, `client: claude/chatgpt/cursor/vscode/claude-code/codex/other` |
-| Something copied on Connect reached the clipboard: a client's server address, command or configuration, from its row or its steps, or a prompt to try, which names no client. A clipboard that refuses tells nothing and reports nothing: a row opens its steps and the block there that holds its text offers it by hand, and a block or a prompt offers its own: the text selected and a line that says so | `connect_copied` | `product: roadmap/gym`, `client?: claude/chatgpt/cursor/vscode/claude-code/codex/other`, `what: url/command/config/prompt` |
-| A client's install link followed on Connect, from its row or its steps; the link carries the server's name and address alone | `connect_install_opened` | `product: roadmap/gym`, `client: cursor/vscode` |
+| A client's steps opened on Connect, its row pressed open; an address that names a client (`/app/connect#codex`) opens it and tells nothing | `connect_client_opened` | `client: claude/chatgpt/cursor/vscode/claude-code/codex/other` |
+| Something copied on Connect reached the clipboard: a client's server address, command or configuration, from its row or its steps, or a prompt to try, which names no client. A clipboard that refuses tells nothing and reports nothing: a row opens its steps and the block there that holds its text offers it by hand, and a block or a prompt offers its own: the text selected and a line that says so | `connect_copied` | `client?: claude/chatgpt/cursor/vscode/claude-code/codex/other`, `what: url/command/config/prompt` |
+| A client's install link followed on Connect, from its row or its steps; the link carries the server's name and address alone | `connect_install_opened` | `client: cursor/vscode` |
+| A tool's sign-in answered on the consent page, once per decision posted: `sent` where the backend took it and the page follows its redirect, `lapsed` where the session had ended, after which the same decision goes out again as the person signs in and tells again, `expired` where the sign-in could no longer be answered (a 400), `failed` otherwise. `products` are those left on as it was pressed. The tool's name, its address and the scope enter no event | `tool_consent_answered` | `answer: allow/cancel`, `products: roadmap/gym/both/none`, `outcome: sent/lapsed/expired/failed` |

@@ -13,7 +13,7 @@ PgMcpKeyRepository::PgMcpKeyRepository(std::shared_ptr<PgPool> pool, std::shared
     : pool_(std::move(pool)), owing_(owing ? std::move(owing) : std::make_shared<OwingNothing>()) {}
 
 std::optional<std::string> PgMcpKeyRepository::insert(const std::string& tokenDigest, const UserId& user,
-    const std::string& name, long long createdMs, const std::string& sessionDigest) {
+    const std::string& name, const std::string& scope, long long createdMs, const std::string& sessionDigest) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   // The account first, as both closes lock it first: a close holding it is waited out and read again once it commits.
@@ -24,9 +24,9 @@ std::optional<std::string> PgMcpKeyRepository::insert(const std::string& tokenDi
                       sessionDigest, user.str(), createdMs).empty())
     return std::nullopt;
   pqxx::result rows = txn.exec_params(
-      "INSERT INTO mcp_keys (token_hash, user_id, name, created_ms) "
-      "VALUES ($1, $2::uuid, $3, $4) RETURNING id::text",
-      tokenDigest, user.str(), name, createdMs);
+      "INSERT INTO mcp_keys (token_hash, user_id, name, scope, created_ms) "
+      "VALUES ($1, $2::uuid, $3, $4, $5) RETURNING id::text",
+      tokenDigest, user.str(), name, scope, createdMs);
   txn.commit();
   return rows[0]["id"].as<std::string>();
 }

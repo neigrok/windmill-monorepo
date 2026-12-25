@@ -293,7 +293,7 @@ final class PlayedPhone: Sendable {
   init(_ states: [ServerState], launch: UInt64 = 0) throws {
     let (mortality, clock) = (mortality, clock)
     let rules: [any ServerRules] = [RoadmapServerRules(), GymServerRules(), JournalServerRules()]
-    let hooks = DeviceHooks(pendingWork: { _, rows in rows.members.map(\.key).filter { $0.hasPrefix("stepDrafts:") } })
+    let hooks = DeviceHooks(pendingWork: DeviceRowSelection(prefixes: [DeviceRowKey("roadmap", "stepDrafts:")]))
     tokens = MortalTokens(mortality)
     services = states.indices.map { index in
       let server = ModelServer(registry: Self.registries[index], rules: rules[index], state: states[index])
@@ -487,7 +487,7 @@ final class PlayedPhone: Sendable {
     let scope = Self.scopes[item.store]
     let onPhone = device.replicas.filter { replica in
       switch item.place {
-      case .row(let row): replica.deviceRows.values.contains { $0[row] != nil }
+      case .row(let row): replica.deviceRows.all.values.contains { $0[row] != nil }
       case .record(let key):
         replica.outbox.contains { entry in entry.intent.deltas.contains { $0.key == key } }
           || replica.confirmed[scope]?.all.contains { $0.key == key } == true

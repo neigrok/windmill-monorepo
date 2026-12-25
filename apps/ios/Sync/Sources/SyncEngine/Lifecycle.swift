@@ -238,8 +238,8 @@ extension SyncEngine {
 }
 
 // A replica a sign-out with Keep left on the device, and the work it keeps, read with no entry decoded: its outbox as the
-// state index counts it, in every state, its products' pending device work, from its device rows alone, and the refused
-// saves the person has not dismissed.
+// state index counts it, in every state, its products' pending device work, from the device rows that hold it alone, and
+// the refused saves the person has not dismissed.
 struct DormantWork {
   let account: String
   let tally: OutboxTally
@@ -252,7 +252,7 @@ struct DormantWork {
   static func all(in tx: StoreTransaction, store: Store) throws -> [DormantWork] {
     try tx.replicaIDs().compactMap { id in
       guard let meta = try tx.meta(of: id), meta.state == .dormant, let account = meta.account,
-            let rows = try tx.replica(id, entries: EntrySelection(), notices: true, journal: .unread) else { return nil }
+            let rows = try tx.replica(id, entries: EntrySelection(), notices: true, deviceRows: store.pendingRows, journal: .unread) else { return nil }
       return DormantWork(account: account, tally: try tx.outboxTally(of: id), pending: store.pendingWork(in: rows).count,
                          refused: rows.standingNotices.count)
     }

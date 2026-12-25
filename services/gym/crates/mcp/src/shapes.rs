@@ -14,7 +14,7 @@ use domain::reads::review::{
     ComparedMovement, Comparison, PersonalRecord, RecordKind, Review, TopSet,
 };
 use domain::routine::Routine;
-use domain::workout::{Finish, LoggedSet, Workout};
+use domain::workout::{Finish, NotedSet, Workout};
 use serde::{Serialize, Serializer};
 
 // A number a person reads: 100 kg goes out as 100, never as 100.0.
@@ -379,15 +379,16 @@ pub struct SetOut {
     completed_at: u64,
 }
 
-impl From<&LoggedSet> for SetOut {
-    fn from(set: &LoggedSet) -> Self {
+impl From<&NotedSet> for SetOut {
+    fn from(noted: &NotedSet) -> Self {
+        let set = noted.set();
         Self {
             id: set.id().as_str().to_owned(),
             exercise_id: set.movement().as_str().to_owned(),
             set_number: set.number().map(|number| number.count()),
             weight_kg: NumberOut::new(set.load().kg()),
             reps: set.reps().count(),
-            note: set.note().to_owned(),
+            note: noted.note().to_owned(),
             completed_at: set.completed_at().millis(),
         }
     }
@@ -685,10 +686,13 @@ pub struct LoggedSetOut {
 
 impl From<&LoggedBatch> for LoggedBatchOut {
     fn from(batch: &LoggedBatch) -> Self {
-        let sets = batch.sets().iter().map(|outcome| LoggedSetOut {
-            id: outcome.id().as_str().to_owned(),
-            status: outcome.name(),
-            set_number: outcome.set().and_then(LoggedSet::number).map(|number| number.count()),
+        let sets = batch.sets().iter().map(|outcome| {
+            let number = outcome.set().and_then(|noted| noted.set().number());
+            LoggedSetOut {
+                id: outcome.id().as_str().to_owned(),
+                status: outcome.name(),
+                set_number: number.map(|number| number.count()),
+            }
         });
 
         Self {

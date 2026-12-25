@@ -51,7 +51,8 @@ uses the system text styles. Native chrome is a structural drawing: SwiftUI owns
 9. **Light and dark are one design.** Every screen is reviewed in both; a room that defines only
    one appearance is unfinished.
 10. **Nothing floats on content.** Whatever floats — a bar, a band, the seat — keeps the system's
-   scroll edge, and at rest the content clears it.
+   scroll edge, and at rest the content clears it. A band that says words outside a button stands on
+   its page's own colour, and the rows fade into it.
 
 ## 2. Colour roles
 
@@ -81,6 +82,15 @@ white the room never recolours, and a disabled door must read disabled; and `Doo
 ink's `.tertiary`, as the system draws a `NavigationLink`'s chevron. Opacity as motion — a view at 0
 or 1 at rest and animated between — is not a fade. The system's label hierarchy also stays where the
 system owns the ground: the iOS 18 bar's subtitle, and the Live Activity on the Island's black.
+
+**A sign-in under way.** Once *Continue with Apple*, *Create account* or the code has worked for 0.8 s, a spinner shows it: at
+the right end of the code's field, in *Create account* in the place of its words, and under *Continue with Apple* in the place
+of *Use email instead*, whose words leave while they cannot be used, so nothing moves. That nothing stands on Apple's button is
+our choice, not Apple's rule. VoiceOver goes to the spinner and says *Signing in…* once. A code sent again and a sign-out show no
+spinner, for they sign nobody in. *Continue with Apple* takes no second press until the sign-in is finished; closing the sheet
+ends one that hangs. *Use email instead* opens nothing once the server has verified the sign-in, and dims only where it stays so,
+offline or beside one held up. A sign-in that ends short brings You's *Finish signing in* in the same step as the doors leave;
+until then You says nothing of it.
 
 **Tint.** The room accent is the tint of the Gym `TabView`, so the selected tab and every control
 in every tab inherit it whatever order a screen applies its modifiers in; the page modifier

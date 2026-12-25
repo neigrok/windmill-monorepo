@@ -2,6 +2,7 @@ use std::future::{self, poll_fn};
 use std::net::Ipv4Addr;
 use std::ops::Range;
 use std::pin::pin;
+use std::slice;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::task::Poll;
@@ -9,14 +10,15 @@ use std::thread;
 use std::time::Duration;
 
 use sync_core::clock::EpochMs;
-use sync_core::id::{AccountId, ProductName};
+use sync_core::id::{AccountId, ProductName, ScopeKey, TreeId};
+use sync_core::limits::ByteCount;
 use sync_core::seq::Seq;
 use sync_memory::credentials::MemoryCredentials;
 use sync_probe::binding::ProbeBinding;
 use sync_server::actions::open_live::{OpenLive, Upgrade};
 use sync_server::client::{Client, ClientAddress};
 use sync_server::envelope::Received;
-use sync_server::live::hub::LiveHub;
+use sync_server::live::hub::{LiveHub, LiveLimits};
 use sync_server::live::inbox::Inbox;
 use sync_server::live::outbox::{CloseReason, Outbox};
 use sync_server::live::subscriber::Subscriber;
@@ -27,7 +29,7 @@ use sync_server::ports::store::{Epoch, ScopeHead};
 use tokio::runtime::Handle;
 use tokio::time::{self, Instant};
 
-use crate::world::PausedStore;
+use crate::world::{Paused, PausedStore};
 
 // The wall as tokio's clock moves it, from 0.
 struct TokioWall(Instant);
@@ -38,10 +40,10 @@ impl Clock for TokioWall {
     }
 }
 
-// John Doe's phone live on a hub of its own, its session expiring at 60 000.
+// A person's phone live on a hub, John Doe's on one of its own, its session expiring at 60 000.
 struct Phone {
     hub: Arc<LiveHub>,
-    store: PausedStore,
+    store: Arc<PausedStore>,
     inbox: Inbox,
     subscriber: Subscriber,
     outbox: Outbox,
@@ -49,22 +51,25 @@ struct Phone {
 
 impl Phone {
     async fn new() -> Self {
-        let wall = Arc::new(TokioWall(Instant::now()));
-        let john = AccountId::new("John Doe").unwrap();
-        let expires_at = EpochMs::new(60_000).unwrap();
-        let session = Session::new(SessionId::new("phone"), john, expires_at);
-        let credentials = MemoryCredentials::new(Arc::clone(&wall) as Arc<dyn Clock>);
-        let credentials = credentials.with_session("john-phone", session);
-
-        let hub = Arc::new(LiveHub::new(wall));
+        let hub = LiveHub::new(Arc::new(TokioWall(Instant::now())));
         let store = PausedStore::new(Arc::clone(ProbeBinding::new().unwrap().registry()));
-        let headers = [("Authorization", b"Bearer john-phone".as_slice())];
+        Self::of("John Doe", Arc::new(hub), Arc::new(store)).await
+    }
+
+    async fn of(name: &str, hub: Arc<LiveHub>, store: Arc<PausedStore>) -> Self {
+        let expires_at = EpochMs::new(60_000).unwrap();
+        let account = AccountId::new(name).unwrap();
+        let session = Session::new(SessionId::new("phone"), account, expires_at);
+        let credentials = MemoryCredentials::new(Arc::new(TokioWall(Instant::now())));
+        let credentials = credentials.with_session("a-phone", session);
+
+        let headers = [("Authorization", b"Bearer a-phone".as_slice())];
         let received = Received::new(Some("6"), &headers, &[]);
         let nearby = ClientAddress::new(Ipv4Addr::new(192, 0, 2, 10).into());
-        let open_live = OpenLive::new(&store, &credentials, &hub);
+        let open_live = OpenLive::new(&*store, &credentials, &hub);
         let opened = open_live.run(&received, nearby, EpochMs::ZERO).await;
         let Ok(Upgrade::Open(inbox, subscriber, outbox)) = opened else {
-            panic!("John's phone is signed in");
+            panic!("{name}'s phone is signed in");
         };
 
         Self {
@@ -77,8 +82,12 @@ impl Phone {
     }
 
     fn change(seq: u64) -> Frame {
-        let john = AccountId::new("John Doe").unwrap();
-        let probe = ScopeHead::product(john, ProductName::new("probe").unwrap());
+        Self::change_of("John Doe", seq)
+    }
+
+    fn change_of(name: &str, seq: u64) -> Frame {
+        let account = AccountId::new(name).unwrap();
+        let probe = ScopeHead::product(account, ProductName::new("probe").unwrap());
         Frame::Change {
             head: probe.with_seq(Seq::new(seq).unwrap()),
             epoch: Epoch::new("Epoch one").unwrap(),
@@ -117,7 +126,7 @@ async fn an_outbox_gives_each_frame_as_it_comes_and_closes_the_moment_its_sessio
             }
         }
     };
-    tokio::join!(phone.subscriber.run(&phone.store), publishes, reads);
+    tokio::join!(phone.subscriber.run(&*phone.store), publishes, reads);
 
     let expired = CloseReason::SessionExpired {
         at: EpochMs::new(60_000).unwrap(),
@@ -163,7 +172,7 @@ async fn a_subscriber_ends_the_moment_its_socket_does_whatever_it_waits_for() {
 
         let begun = Instant::now();
         let runs = async {
-            let running = phone.subscriber.run(&phone.store);
+            let running = phone.subscriber.run(&*phone.store);
             let ended = time::timeout(Duration::from_secs(10), running).await;
             (begun.elapsed().as_secs(), ended)
         };
@@ -196,7 +205,7 @@ async fn a_write_its_client_does_not_read_ends_the_moment_its_session_expires() 
 async fn a_revocation_waits_out_the_poll_of_a_write_and_the_publication_that_closes_it_does_not() {
     let mut phone = Phone::new().await;
     phone.inbox.receive(br#"{"op":"sub","scopes":["self/probe"]}"#);
-    let mut running = pin!(phone.subscriber.run(&phone.store));
+    let mut running = pin!(phone.subscriber.run(&*phone.store));
     tokio::select! {
         biased;
         () = &mut running => panic!("the socket is open"),
@@ -259,7 +268,7 @@ async fn a_sub_with_more_answers_than_the_queue_holds_waits_for_them_to_be_read(
         }
     };
     tokio::select! {
-        () = phone.subscriber.run(&phone.store) => panic!("the socket is open"),
+        () = phone.subscriber.run(&*phone.store) => panic!("the socket is open"),
         () = reads => {}
     }
 
@@ -278,7 +287,7 @@ async fn a_subscriber_its_door_lets_go_of_ends_the_socket_wherever_it_is() {
         let mut phone = Phone::new().await;
         phone.inbox.receive(Phone::sub(0..asked).as_bytes());
 
-        let mut running = Box::pin(phone.subscriber.run(&phone.store));
+        let mut running = Box::pin(phone.subscriber.run(&*phone.store));
         for _ in 0..polls {
             tokio::select! {
                 biased;
@@ -334,4 +343,91 @@ async fn a_client_that_floods_its_socket_unread_is_closed_whatever_it_sends() {
 
     let closed = [pinging, asking].map(|mut phone| phone.outbox.take().unwrap_err().name());
     assert_eq!(closed, ["slow-reader", "too-many-requests"]);
+}
+
+// Jane reads nothing meanwhile, and is closed as her changes and his fill the room.
+#[tokio::test(start_paused = true)]
+async fn a_sub_and_an_unsub_take_their_turns_and_a_change_between_is_heard_by_what_is_followed_then()
+ {
+    let limits = LiveLimits::new().with_room_bytes(ByteCount::new(800));
+    let hub = LiveHub::new(Arc::new(TokioWall(Instant::now()))).with_limits(limits);
+    let hub = Arc::new(hub);
+    let store = Arc::new(PausedStore::new(Arc::clone(
+        ProbeBinding::new().unwrap().registry(),
+    )));
+    let mut john = Phone::of("John Doe", Arc::clone(&hub), Arc::clone(&store)).await;
+    let mut jane = Phone::of("Jane Doe", Arc::clone(&hub), Arc::clone(&store)).await;
+    jane.inbox.receive(br#"{"op":"sub","scopes":["self/probe"]}"#);
+    let janes = jane.subscriber.carry_out_next(&*store).await.unwrap();
+
+    let mut heard = Vec::new();
+    let mut subscriber = john.subscriber;
+    for (seq, asked) in [(1, ["sub", "unsub"]), (3, ["sub", "unsub"])] {
+        for op in asked {
+            let request = format!(r#"{{"op":"{op}","scopes":["self/probe"]}}"#);
+            john.inbox.receive(request.as_bytes());
+        }
+
+        subscriber = subscriber.carry_out_next(&*store).await.unwrap();
+        hub.publish(&[Phone::change(seq), Phone::change_of("Jane Doe", seq)]);
+        subscriber = subscriber.carry_out_next(&*store).await.unwrap();
+        hub.publish(&[
+            Phone::change(seq + 1),
+            Phone::change_of("Jane Doe", seq + 1),
+        ]);
+
+        while let Some(text) = john.outbox.take().unwrap() {
+            heard.push(text.as_str().rsplit_once("\"seq\":").unwrap().1.to_string());
+        }
+    }
+
+    assert_eq!(heard, ["1}", "3}"]);
+    assert_eq!(jane.outbox.take().unwrap_err().name(), "no-room");
+    drop(janes);
+}
+
+// Both ask at once: the second waits until the first's trees are read, then hears what changed meanwhile.
+#[tokio::test(start_paused = true)]
+async fn subs_read_one_after_another_and_the_one_that_waits_misses_no_change() {
+    let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let store = Arc::new(PausedStore::new(Arc::clone(&registry)));
+    let john = AccountId::new("John Doe").unwrap();
+    let product = ScopeKey::parse("acct:John Doe/probe").unwrap();
+    let tree = TreeId::new("b_00000001").unwrap();
+    let tree = ScopeHead::tree(tree, john, product, registry.governor().unwrap()).unwrap();
+    store.commit(slice::from_ref(&tree));
+
+    let hub = Arc::new(LiveHub::new(Arc::new(TokioWall(Instant::now()))));
+    let mut subscribers = Vec::new();
+    let mut outboxes = Vec::new();
+    let mut inboxes = Vec::new();
+    for _ in 0..2 {
+        let mut phone = Phone::of("John Doe", Arc::clone(&hub), Arc::clone(&store)).await;
+        phone.inbox.receive(Phone::sub(1..2).as_bytes());
+        inboxes.push(phone.inbox);
+        outboxes.push(phone.outbox);
+        subscribers.push(Paused::new(async move {
+            phone.subscriber.run(&*phone.store).await;
+        }));
+    }
+
+    // The first stops as it reads; the second would have read by the end of these steps.
+    subscribers[0].step();
+    for _ in 0..5 {
+        subscribers[1].step();
+    }
+    hub.publish(&[Frame::Change {
+        head: tree.with_seq(Seq::new(1).unwrap()),
+        epoch: Epoch::new("Epoch one").unwrap(),
+        rows: None,
+    }]);
+    let mut heard = vec![outboxes[1].take().unwrap().is_some()];
+    for subscriber in &mut subscribers {
+        for _ in 0..5 {
+            subscriber.step();
+        }
+    }
+    heard.extend(outboxes.iter_mut().map(|outbox| outbox.take().unwrap().is_some()));
+
+    assert_eq!(heard, [false, true, true]);
 }

@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
-use actions::errors::WriteFailure;
+use actions::errors::{NoLogTurn, WriteFailure};
 use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::http::StatusCode;
 use binding::errors::BindError;
@@ -196,6 +196,12 @@ impl From<Refusal> for ApiError {
 impl From<UnservedRead> for ApiError {
     fn from(unserved: UnservedRead) -> Self {
         Self(Failure::from(unserved))
+    }
+}
+
+impl From<NoLogTurn> for ApiError {
+    fn from(no_turn: NoLogTurn) -> Self {
+        Self(Failure::busy(&no_turn))
     }
 }
 

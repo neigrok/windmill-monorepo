@@ -784,19 +784,29 @@ account linking use the rules above.
 
 ## MCP OAuth consent
 
-`/oauth/authorize` validates the request and redirects to the web `/#/oauth/authorize` route.
-[OAuthConsent.jsx](../web/src/shell/auth/OAuthConsent.jsx) requires a session, reads the registered
-client from `/v1/oauth/client`, checks the redirect against its registered URIs, and displays the
-requested product scopes. The title names the tool by where the answer goes: Claude or ChatGPT only for
-their own callbacks, "a tool on this computer" for loopback, otherwise the redirect's host. The name a
-client registered is never shown there: anyone can register any name. It posts the unchanged `client_id`, `redirect_uri`, `code_challenge`,
-`resource`, `scope` and `state`, plus `approve`, to `/v1/oauth/decision` and follows its returned
-`redirect`. A lapsed session returns to sign-in; an invalid request requires restarting from the
-MCP client.
+`/oauth/authorize` validates the request and redirects to the web `/#/oauth/authorize` route. A client that never registered,
+or a `redirect_uri` its client did not, is not sent back anywhere: the route is given `error=invalid_client` or
+`error=invalid_redirect_uri` and nothing of the request, and shows a card whose one way on is Windmill.
+[OAuthConsent.jsx](../web/src/shell/auth/OAuthConsent.jsx) requires a session, reads the registered client
+from `/v1/oauth/client`, checks the redirect against its registered URIs, a loopback one on any port,
+and offers a switch for each product
+the scope reaches, Roadmap and Gym where it names none, all on. The title names the tool by where the answer
+goes: Claude or ChatGPT only for their own callbacks, "a tool on this computer" for loopback, otherwise the
+redirect's host. The name a client registered is never shown there: anyone can register any name. It posts the
+unchanged `client_id`, `redirect_uri`, `code_challenge`, `resource` and `state`, plus `approve`, to
+`/v1/oauth/decision` and follows its returned `redirect`. The `scope` it posts is always written out: the
+`<product>:<level>` words of the products left on, never one the client did not ask for where it asked for
+some. A lapsed session returns to sign-in; an invalid request requires restarting from the MCP client.
 
 The server revalidates the redirect and owns codes, PKCE and tokens. The screen handles no token or
-code exchange. A token is bound to one product's MCP resource, `<WINDMILL_API_URL>/roadmap/mcp` or `/gym/mcp`, which the
-product's service serves; what a credential grants there is in [AUTHZ.md](AUTHZ.md).
+code exchange. A token is bound to the one MCP resource there is, `<WINDMILL_API_URL>/mcp`
+([agents-gateway.md](../docs/foundation/agents-gateway.md) D-8). A request may name that URI, its bare origin or nothing:
+`/oauth/authorize`, `/v1/oauth/decision` and `/oauth/token` refuse any other `resource` with `invalid_target` (RFC 8707 §2).
+Of the `scope` a request names, it is granted the words that are scopes of that day, and one that names none is granted every
+one of them, written out; the token's answer says which. Where nothing named is a scope, `/oauth/authorize` sends the client
+`invalid_scope` (RFC 6749 §4.1.2.1) before anybody is asked, and `/v1/oauth/decision` refuses it the same. A refresh token
+that would open nothing, bound to another resource or sharing no scope with its grant, is refused with `invalid_grant`, so the
+client signs in again. What a credential grants is in [AUTHZ.md](AUTHZ.md).
 
 ## The Resend templates
 

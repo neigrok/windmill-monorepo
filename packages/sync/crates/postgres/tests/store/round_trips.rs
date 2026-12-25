@@ -361,7 +361,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "count a boot's rows: 2",
                     "read a live page: 1",
                     "read a type's rows: 2",
-                    "read rows by id: 1",
+                    "read rows by id: 2",
                     "read the marks in an owner's overlays that open a board: 2",
                     "read two types' rows in two scopes: 4",
                     "end the read and return the connection: 2",

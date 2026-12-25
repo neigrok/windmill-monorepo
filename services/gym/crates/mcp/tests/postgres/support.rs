@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use actions::errors::WriteFailure;
-use actions::reads::StoreReads;
+use actions::errors::{NoLogTurn, WriteFailure};
+use actions::reads::{LogTurns, StoreReads};
 use actions::writes::{DoorAnswer, WriteAction, Writes};
 use binding::audit::LogAudit;
 use binding::binding::{BoundGym, GymBinding, GymElsewhere, GymTables};
@@ -21,8 +21,7 @@ use domain::time::EpochMillis;
 use mcp::catalogue::{Contract, Tool};
 use mcp::gym_tools::GymTools;
 use serde_json::{Value, json};
-use service_mcp::sessions::{CredentialKey, Holder};
-use service_mcp::tools::{AgentName, Caller, Catalogue, ToolRefusal, Tools};
+use service_mcp::tools::{AgentName, Caller, Catalogue, CredentialKey, ToolRefusal, Tools};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{Connection, Executor, PgConnection};
 use storage::frozen_workouts::PgFrozenWorkouts;
@@ -76,7 +75,18 @@ impl Writes for EngineWrites<'_> {
     }
 }
 
-type StoredReads<'c> = StoreReads<PgStore, PgWorkouts, PgSets, EngineWrites<'c>>;
+// One reader alone never waits.
+pub struct FreeTurns;
+
+impl LogTurns for FreeTurns {
+    type Turn = ();
+
+    async fn take(&self) -> Result<(), NoLogTurn> {
+        Ok(())
+    }
+}
+
+type StoredReads<'c> = StoreReads<PgStore, PgWorkouts, PgSets, EngineWrites<'c>, FreeTurns>;
 
 // John's gym as an agent holds it: its tools by their public names.
 pub struct AgentGym<'c> {
@@ -147,7 +157,7 @@ impl<'c> AgentGym<'c> {
 
         let writes = Arc::new(EngineWrites { engine, desk });
         let tools = GymTools::new(
-            StoreReads::new(store, read_desk, Arc::clone(&writes)),
+            StoreReads::new(store, read_desk, Arc::clone(&writes), Arc::new(FreeTurns)),
             writes,
             AppOrigin::new("https://windmill.works"),
             Contract::new().unwrap(),
@@ -161,9 +171,9 @@ impl<'c> AgentGym<'c> {
     // The answer to a call as its client reads it, once it is held to the schema the tool declares for it.
     pub async fn call(&self, name: &str, arguments: Value) -> Result<Value, ToolRefusal> {
         let account = sync_core::id::AccountId::new("john").unwrap();
-        let holder = Holder::new(account, CredentialKey::new("connection-1"));
+        let credential = CredentialKey::new("connection-1");
         let grants = self.catalogue.grants().iter().map(|grant| (*grant).to_owned()).collect();
-        let caller = Caller::new(holder, AgentName::new("Big laptop"), grants);
+        let caller = Caller::new(account, credential, AgentName::new("Big laptop"), grants);
 
         let declared = self.catalogue.tool(name).unwrap();
         let admitted = declared.admit(&caller, &arguments)?;

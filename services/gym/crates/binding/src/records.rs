@@ -11,7 +11,7 @@ use domain::proposal::{Proposal, ProposalSource, ProposalState, RoutineProposal,
 use domain::routine::{Routine, RoutineCreation};
 use domain::time::{Day, EpochMillis};
 use domain::values::{Name, SetNumber};
-use domain::workout::{Finish, LoggedSet, Workout};
+use domain::workout::{Finish, LoggedSet, NotedSet, Workout};
 use sync_core::id::ScopeKey;
 use sync_core::json::Json;
 use sync_core::row::Row;
@@ -276,14 +276,20 @@ impl GymRecord for LoggedSet {
             record.required("reps", WireValue::reps)?,
             record.required("completedAt", WireValue::instant)?,
         );
-        let set = match record.optional("note", WireValue::text)? {
-            Some(note) => set.with_note(note.to_owned()),
-            None => set,
-        };
         match record.set_number()? {
             Some(number) => Ok(set.with_number(number)),
             None => Ok(set),
         }
+    }
+}
+
+impl GymRecord for NotedSet {
+    const TYPE: GymType = GymType::Set;
+
+    fn decode(record: &StoredRecord<'_>) -> Result<Self, CodecError> {
+        let set = LoggedSet::decode(record)?;
+        let note = record.optional("note", WireValue::text)?.unwrap_or_default();
+        Ok(NotedSet::new(set, note.to_owned()))
     }
 }
 

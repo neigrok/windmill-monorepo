@@ -45,24 +45,24 @@ import SyncCore
     draft.weightKg = -500; draft.reps = 100; #expect(draft.problem == "Whole reps, 1–99.")
     draft.reps = 0; #expect(draft.problem == "Whole reps, 1–99.")
     draft.reps = 1; draft.note = String(repeating: "é", count: 2_001)
-    #expect(draft.problem == "A set note runs to \(4_000.formatted(.number.locale(.app))) bytes.")
+    #expect(draft.problem == "This note is too long. Shorten it to save.")
     draft.note = String(repeating: "é", count: 2_000); #expect(draft.problem == nil)
   }
 
   @Test func noteCounterAppearsFromThirtyTwoHundredUTF8Bytes() throws {
     let workouts = WorkoutStateTests(), (_, gym) = try workouts.fixture()
-    func bytes(_ count: Int) -> String { "\(count.formatted(.number.locale(.app))) of \(4_000.formatted(.number.locale(.app))) bytes" }
+    func length(_ bytes: Int) -> String { "\(bytes.formatted(.number.locale(.app))) of \(4_000.formatted(.number.locale(.app)))" }
     let draft = SetFixDraft(workouts.value(gym, session: workouts.finished(gym)), account: nil)
     draft.note = String(repeating: "é", count: 1_599)
     #expect(draft.noteBytes == 3_198 && draft.noteCounter == nil && draft.problem == nil)
     draft.note += "a"
     #expect(draft.noteBytes == 3_199 && draft.noteCounter == nil)
     draft.note += "a"
-    #expect(draft.noteBytes == 3_200 && draft.noteCounter == bytes(3_200) && draft.problem == nil)
+    #expect(draft.noteBytes == 3_200 && draft.noteCounter == length(3_200) && draft.problem == nil)
     draft.note = String(repeating: "😀", count: 1_000)
-    #expect(draft.noteBytes == 4_000 && draft.noteCounter == bytes(4_000) && draft.problem == nil)
+    #expect(draft.noteBytes == 4_000 && draft.noteCounter == length(4_000) && draft.problem == nil)
     draft.note += "a"
-    #expect(draft.noteBytes == 4_001 && draft.noteCounter == bytes(4_001) && !draft.save(gym))
+    #expect(draft.noteBytes == 4_001 && draft.noteCounter == length(4_001) && !draft.save(gym))
   }
 
   @Test func fixSetsAndClearsTheNoteOfTheSameSet() throws {

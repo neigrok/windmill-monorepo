@@ -329,9 +329,16 @@ async fn a_reading_its_own_database_cannot_keep_is_logged_as_the_stores_failure_
     )
     .await;
     until(
-        "the store refuses a session",
+        "the store refuses each loop that connects",
         Duration::from_secs(10),
-        || lines.text().contains("\"store.connect\""),
+        || {
+            let parsed = lines.parsed();
+            ["clock", "poll"].iter().all(|door| {
+                parsed
+                    .iter()
+                    .any(|line| line["operation"] == "store.connect" && line["door"] == *door)
+            })
+        },
     )
     .await;
     door.answer(&repeated_fuse);

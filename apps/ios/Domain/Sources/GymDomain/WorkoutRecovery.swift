@@ -235,7 +235,7 @@ public struct RecoverStrandedSets: Action {
     case .intoWorkout:
       guard !inside.isEmpty else { return .unchanged(()) }
       var plan: Plan
-      switch try placed(inside, in: session, state: loaded.state, ids: ids) {
+      switch try placed(inside, in: session, found: loaded.state.workout(id, naming: inside.map(\.id)), ids: ids) {
       case .write(let placing, _): plan = placing
       case .refuse(let refusal): return .refuse(refusal)
       case .unchanged: return .unchanged(())
@@ -263,12 +263,12 @@ public struct RecoverStrandedSets: Action {
     }
   }
 
-  func placed(_ sets: [TrainingSet], in session: Session, state: TrainingState, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+  func placed(_ sets: [TrainingSet], in session: Session, found: FoundWorkout, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
     guard let finish = session.finishedAt else {
       var plan = Plan(), planned: [TrainingSet] = []
       for set in sets {
-        let valid = try Valid(set, at: state.moment)
-        if let refusal = try AppendSet.refusal(appending: valid, to: session, state: state, planned: planned) { return .refuse(refusal) }
+        let valid = try Valid(set, at: found.moment)
+        if let refusal = try AppendSet.refusal(appending: valid, to: session, in: found, planned: planned) { return .refuse(refusal) }
         plan.create(valid); planned.append(valid.value)
       }
       return .write(plan)
@@ -276,7 +276,7 @@ public struct RecoverStrandedSets: Action {
     var numbers: [ID<Exercise>: Int] = [:]
     var corrected: [CorrectedSet] = []
     for set in sets {
-      let next = numbers[set.exerciseId] ?? SetRules.nextNumber(state.sets, sessionId: id, exerciseId: set.exerciseId)
+      let next = numbers[set.exerciseId] ?? SetRules.nextNumber(found.sets, sessionId: id, exerciseId: set.exerciseId)
       guard let next, next <= SetRules.maxNumber else { throw Violation(rule: "set.setNumber", path: "setNumber", reason: .above(max: Double(SetRules.maxNumber))) }
       numbers[set.exerciseId] = next + 1
       corrected.append(CorrectedSet(id: set.id, exerciseId: set.exerciseId, setNumber: next, weightKg: set.weightKg, reps: set.reps,
@@ -284,6 +284,6 @@ public struct RecoverStrandedSets: Action {
     }
     let correction = CorrectSession(id: id, requestId: ids.opaqueID(), startedAt: session.startedAt, finishedAt: finish,
                                     routineName: session.displayName, sets: corrected, preserveOtherSets: true)
-    return correction.recorded.decision(state, ids: ids)
+    return correction.recorded.decision(found, ids: ids)
   }
 }

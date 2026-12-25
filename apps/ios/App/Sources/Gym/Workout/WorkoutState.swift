@@ -189,8 +189,8 @@ struct ForgetPastWalks: Action {
 // The open workout's discard and, in the same act, the walk this phone kept for it.
 struct DiscardWorkout: ActAction {
   let id: ID<Session>
-  func load(_ read: ActReader) throws -> TrainingState { try DiscardOpenSession(id).load(read) }
-  func decide(_ loaded: TrainingState, ids: ActIDSource) throws(Violation) -> ActDecision<Void, GymRefusal> {
+  func load(_ read: ActReader) throws -> FoundWorkout { try DiscardOpenSession(id).load(read) }
+  func decide(_ loaded: FoundWorkout, ids: ActIDSource) throws(Violation) -> ActDecision<Void, GymRefusal> {
     let discard: [ScopedPlan]
     switch try DiscardOpenSession(id).decide(loaded, ids: ids) {
     case .write(let act, _): discard = act.segments
@@ -277,13 +277,13 @@ struct LogWorkoutSet: Action {
       $0.0.id == $0.1.id && $0.0.fields == $0.1.fields
     }
   }
-  func load(_ read: Reader) throws -> (TrainingState, WorkoutActivityRecord?, String, WorkoutWalk, Bool, Bool) {
-    (try TrainingState(read), try read.device(WorkoutActivityRecord.key).map(WorkoutActivityRecord.init), read.replica,
+  func load(_ read: Reader) throws -> (FoundWorkout, WorkoutActivityRecord?, String, WorkoutWalk, Bool, Bool) {
+    (try AppendSet(value).load(read), try read.device(WorkoutActivityRecord.key).map(WorkoutActivityRecord.init), read.replica,
      try WorkoutWalk(read.device(WorkoutWalk.key(session.id))), try read.queuedFinishes().contains(session.id), read.isAnonymous)
   }
-  func decide(_ input: (TrainingState, WorkoutActivityRecord?, String, WorkoutWalk, Bool, Bool), ids: IDSource) throws(Violation) -> Decision<ID<TrainingSet>, GymRefusal> {
+  func decide(_ input: (FoundWorkout, WorkoutActivityRecord?, String, WorkoutWalk, Bool, Bool), ids: IDSource) throws(Violation) -> Decision<ID<TrainingSet>, GymRefusal> {
     let loaded = input.0
-    let current = loaded.drawnSets.filter { $0.sessionId == session.id }.sorted { $0.id < $1.id }
+    let current = loaded.drawnSets.sorted { $0.id < $1.id }
     if let offer {
       guard let record = input.1, record.ownerID == offer.ownerID, record.replica == input.2, record.anonymous == input.5,
             !input.3.hidden, !input.4, input.3.selected?.description == offer.movementID,
@@ -293,7 +293,7 @@ struct LogWorkoutSet: Action {
             value.weightKg == offer.weightKg, value.reps == offer.reps,
             SessionRules.autoCloseAt(session, sets: loaded.sets, now: loaded.moment.now) == nil else { return .refuse(.stale(session.id.ref, .predicted)) }
     }
-    guard loaded.drawn.first(where: { $0.id == session.id }) == session,
+    guard loaded.drawn == session,
           Self.matchesOfferedSets(current, previousSets) else {
       return .refuse(.stale(session.id.ref, .predicted))
     }

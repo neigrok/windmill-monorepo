@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { askingTool } from '../../../src/shell/auth/askingTool.js';
+import { askingTool, returnRegistered } from '../../../src/shell/auth/askingTool.js';
 
 function names(redirectUris) {
   return redirectUris.map((uri) => askingTool(uri).name);
@@ -45,6 +45,24 @@ test('only a loopback address over http is a tool on this computer', () => {
   ].map((uri) => askingTool(uri).onThisComputer);
 
   assert.deepEqual(local, [true, true, true, false, false]);
+});
+
+test('a sign-in returns to an address its tool registered, on any port for a tool on this computer and on its own for any other', () => {
+  const registered = ['http://localhost:3118/callback', 'https://tools.example.com/callback'];
+  const returns = [
+    'http://localhost:3118/callback',
+    'http://localhost:51000/callback',
+    'https://tools.example.com/callback',
+    'http://localhost:51000/other',
+    'http://127.0.0.1:3118/callback',
+    'https://localhost:3118/callback',
+    'https://tools.example.com:8443/callback',
+    'https://tools.example.com/callback/more',
+    'https://tools.example.com@evil.example/callback',
+    'not an address',
+  ].map((uri) => returnRegistered(registered, uri));
+
+  assert.deepEqual(returns, [true, true, true, false, false, false, false, false, false, false]);
 });
 
 test('an address that cannot be read names nobody', () => {

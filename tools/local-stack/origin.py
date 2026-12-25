@@ -198,6 +198,17 @@ class Origin(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
         self.close_connection = True
 
+    # Connects to a door's program, trying again for as long as production's edge does. What is then sent is sent once.
+    def reach(self, program, seconds):
+        until = time.monotonic() + seconds
+        while True:
+            try:
+                return program.connect()
+            except OSError:
+                if time.monotonic() > until:
+                    raise
+                time.sleep(0.25)
+
     def forward(self):
         stack = self.server.stack
         path = urllib.parse.urlsplit(self.path).path
@@ -208,9 +219,12 @@ class Origin(http.server.BaseHTTPRequestHandler):
         headers = {key: value for key, value in self.headers.items() if key.lower() not in ("host", "connection", "content-length")}
 
         upstream = self.web if program == "web" else http.client.HTTPConnection("127.0.0.1", stack.ports[program], timeout=120)
+        door = stack.doors.find(path)
         try:
             if upstream.sock and select.select([upstream.sock], [], [], 0)[0]:
                 upstream.close()
+            if door:
+                self.reach(upstream, door.wait)
             upstream.request(self.command, self.path, body or None, headers)
             response = upstream.getresponse()
         except (OSError, http.client.HTTPException):

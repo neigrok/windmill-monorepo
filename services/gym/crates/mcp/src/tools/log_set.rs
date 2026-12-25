@@ -4,7 +4,7 @@ use actions::writes::Writes;
 use domain::commands::log_sets::{LogSets, SetOutcome};
 use domain::errors::{RecordRef, Refusal as DomainRefusal};
 use domain::ids::WorkoutId;
-use domain::workout::LoggedSet;
+use domain::workout::NotedSet;
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::Effect;
 
@@ -16,7 +16,7 @@ use crate::shapes::SetOut;
 // `log_set`: one set done, answered as the log keeps it.
 pub struct LogSet {
     workout: WorkoutId,
-    set: LoggedSet,
+    noted: NotedSet,
 }
 
 impl ToolCall for LogSet {
@@ -28,20 +28,20 @@ impl ToolCall for LogSet {
 
     fn new(arguments: &Arguments<'_>) -> Result<Self, Refusal> {
         let workout = arguments.required_id("sessionId", WorkoutId::new)?;
-        let set = arguments.logged_set(&workout)?;
-        Ok(Self { workout, set })
+        let noted = arguments.logged_set(&workout)?;
+        Ok(Self { workout, noted })
     }
 
     async fn answer<R: Reads, W: Writes>(
         self,
         gym: &AccountGym<'_, R, W>,
     ) -> Result<SetOut, Refusal> {
-        let id = self.set.id().clone();
-        let log = LogSets::new(self.workout.clone(), vec![self.set]);
+        let id = self.noted.set().id().clone();
+        let log = LogSets::new(self.workout.clone(), vec![self.noted]);
         let logged = gym.write(LogSetsAction::new(log)).await?;
 
         let gone = match logged.sets().first().and_then(SetOutcome::set) {
-            Some(set) => return Ok(SetOut::from(set)),
+            Some(noted) => return Ok(SetOut::from(noted)),
             None if logged.is_workout_deleted() => RecordRef::Workout(self.workout),
             None => RecordRef::Set(id),
         };

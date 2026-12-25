@@ -4,7 +4,7 @@ use std::sync::Arc;
 use domain::commands::close_stale_workouts::close_stale_workouts;
 use domain::commands::import_workout::ImportWorkout;
 use domain::ids::WorkoutId;
-use domain::workout::{LoggedSet, Span};
+use domain::workout::{LoggedSet, NotedSet, Span};
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{CommandCall, CommandOutcome, Locked, OwnScope};
 
@@ -113,7 +113,7 @@ impl<W, C> ImportSession<W, C> {
         Ok(self.desk.answer(call, &changes, &rows))
     }
 
-    pub fn set(&self, workout: &WorkoutId, set: &CallArgs<'_>) -> Result<LoggedSet, RuleError> {
+    pub fn set(&self, workout: &WorkoutId, set: &CallArgs<'_>) -> Result<NotedSet, RuleError> {
         let logged = LoggedSet::new(
             set.required("id", WireValue::set_id)?,
             workout.clone(),
@@ -122,9 +122,7 @@ impl<W, C> ImportSession<W, C> {
             set.required("reps", WireValue::reps)?,
             set.required("completedAt", WireValue::instant)?,
         );
-        match set.optional("note", WireValue::text)? {
-            Some(note) => Ok(logged.with_note(note.to_owned())),
-            None => Ok(logged),
-        }
+        let note = set.optional("note", WireValue::text)?.unwrap_or_default();
+        Ok(NotedSet::new(logged, note.to_owned()))
     }
 }

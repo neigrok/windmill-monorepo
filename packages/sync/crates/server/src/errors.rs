@@ -606,6 +606,16 @@ pub enum LiveRefusal {
     Anonymous { max: usize },
 }
 
+impl LiveRefusal {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Process { .. } => "process-sockets",
+            Self::Client { .. } => "client-sockets",
+            Self::Anonymous { .. } => "anonymous-sockets",
+        }
+    }
+}
+
 impl fmt::Display for LiveRefusal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

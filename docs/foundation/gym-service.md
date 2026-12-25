@@ -11,7 +11,7 @@ engine tree (`t_b367a955fc55bdce`) and those around it.
 
 **Scope:** `services/gym` is a Rust service that owns everything gym keeps on a server:
 - the scope `acct:<A>/gym` and its sync, through the sync-server library ([sync-server.md](sync-server.md));
-- the MCP endpoint `/gym/mcp`;
+- the 24 tools an agent calls, behind the one address of [agents-gateway.md](agents-gateway.md);
 - the share links, and the history a shared log shows;
 - the closing of a workout nobody finished.
 
@@ -75,7 +75,7 @@ saying so.
 ## §3 The switch
 
 Gym moves with roadmap and journal in one downtime: [roadmap-service.md](roadmap-service.md) §10 and §11. It gets addresses
-of its own, shaped like roadmap's: `/gym/v1/sync`, `/gym/v1/…` and `/gym/mcp`. `/v1/sync`, `/v1/gym` and `/mcp` go with the C++
+of its own, shaped like roadmap's: `/gym/v1/sync` and `/gym/v1/…`. `/v1/sync`, `/v1/gym` and `/mcp` go with the C++
 engine. Every app keeps gym in a store of its own, which starts empty.
 
 ## §4 Structure
@@ -98,11 +98,12 @@ services/gym/
   migrations/
 ```
 
-Two crates of `packages/service` are shared and not written twice
+Three crates of `packages/service` are shared and not written twice
 ([ARCHITECTURE.md](../../packages/service/ARCHITECTURE.md) says what a product writes to be served):
-- **The service shell** (`service_shell`): credentials and their cache, revocation, the internal doors, rate limit, CORS,
-  settings, telemetry, the start and the stop.
-- **The MCP protocol** (`service_mcp`): sessions, versions, batches, wire form and gate. It asks a `Tools` trait for the
+- **The service shell** (`service_shell`): credentials and their cache, revocation, the internal doors, CORS, settings, the
+  start and the stop.
+- **What any process has** (`service_process`): its variables, telemetry and the limit on an address.
+- **The MCP protocol** (`service_mcp`): messages, versions, wire form and gate. It asks a `Tools` trait for the
   catalogue and the calls.
 
 ## §5 Domain (`domain`)
@@ -234,8 +235,12 @@ create index sets_by_exercise on gym.sets (account, exercise, completed_at desc)
   index that leads with the account needs `btree_gist`, which the migration creates in the schema `gym`. The extension is
   trusted, so no superuser is needed: the role that migrates MUST own its database or hold `create` on it, as a ledger's
   role made by `provision.sh` does.
-- **What is not here:** names, plans, notes and equipment. A page of the log takes its keys here and those from the
-  engine's rows in the same snapshot, so a rename needs no rewriting.
+- **What is not here:** names, plans, notes and equipment. A page of the log takes its keys and its sets here and those
+  from the engine's rows in the same snapshot, so a rename needs no rewriting.
+- **What a read may take from here:** a set, as the log counts it. The row was written in the commit of the admission
+  that logged, corrected or ended the set, and a read holds one snapshot, so it finds here what the engine's rows would
+  tell it. In the domain it is a `LoggedSet`, which has no note: whoever shows what was noted asks the engine's row for
+  it. A rule still decides on the engine's rows alone (§6.2), and the audit tells where the two differ.
 - **An audit** rebuilds both tables from `sync.rows` and compares. It also reads every alive record of every type and names
   each that gym does not read, by its type, its id and the register it lacks: the import takes such a row, and from then on
   every write that reads it would fail. It runs in the tests, after the copy, and by hand; the copy commits only where it
@@ -269,8 +274,8 @@ keeps its workout's id in `result`, which a replay compares, and a start and a n
 
 ## §7 MCP (`mcp`)
 
-- **Address.** `/gym/mcp`, with its protected-resource document as roadmap's has. Agents connect again after the switch;
-  personal keys stay valid.
+- **Address.** `/mcp` of the internal listener, as roadmap's (roadmap-service.md §7.1), behind the one address agents
+  connect to. Personal keys stay valid.
 - **Tools.** The 24 that MCP lists today, under their `gym_` names, from `catalog-3.json`: names, descriptions,
   inputs and levels are the file's. `propose_workout_change` stays Coach's own and is not listed.
 - **A key the schema does not declare is refused.** So are the ones `list_routines` answers with and no write takes: a
@@ -287,8 +292,9 @@ keeps its workout's id in `result`, which a replay compares, and a start and a n
 - **Bounds.** A number, a name or a list out of its bounds is refused by the type that keeps the bound, so an agent hears
   the same limit a device does. `get_sessions` and `get_last_times` answer 262 144 bytes at most, as their descriptions say.
 - **Results.** Every tool publishes the catalogue's `result` as its `outputSchema`, and its answers are held to it in the tests.
-- **Better than today:** `list_sessions` answers `next`; `get_last_times` is one query for all its movements. `get_stats` for
-  one movement still counts the weeks of the whole log and narrows only its lines, as the devices do.
+- **Better than today:** `list_sessions` answers `next`; `get_last_times` finds each movement's last finished workout in
+  gym's tables and reads those workouts alone. `get_stats` for one movement still counts the weeks of the whole log and
+  narrows only its lines, as the devices do.
 
 **The tools do the job the C++ tools did;** their text need not match. `packages/api-contract/gym/abilities-3` holds the
 answers each device's Coach reproduces, and the gym service reproduces them too. A test calls every tool once, with its
@@ -313,8 +319,12 @@ the platform (`PUT /internal/sessions/{sid}/replicas/gym`), which `/v1/me` answe
 
 - **The bodies** are `gym-history.md`'s, and every answer is JSON, one to a path that is no text included. `GET /log-shares`
   takes `limit` and `offset`. A query with a parameter no route knows is refused.
-- **What a link opens passes one line,** both routes together: one read at a time, as each may load the whole log. The next
-  waits its turn 10 s at most, then answers `503 busy`. The owner's routes, the phone and the agents are not in it.
+- **What a link opens passes one line,** both routes together: one read at a time. The next waits its turn 10 s at most,
+  then answers `503 busy`. The owner's routes, the phone and the agents are not in it.
+- **A whole log is read in its turn, one at a time,** whoever reads it: a link, the making of a snapshot or an agent's
+  tool. The turn is taken before a connection, a snapshot of the store or the account's lock, so who waits for it holds
+  none, and it is kept until the log is let go. A link takes it after its place in the links' line, never before, so at
+  most one stranger stands before the log's owner. It too comes within 10 s or the answer is `busy`.
 - **What a link's answers hold until they are read** is counted in a room of its own, 16 MiB and 4 MiB an address, so
   what strangers leave unread takes nothing from the sync doors. With no room it answers `busy`.
 - **A share names no account.** What a link opens says nothing of whose it is.
@@ -380,8 +390,9 @@ One machine of 3.8 GB carries everything. Gym's database is one more database an
 (`windmill_gym`), and joins the backup workflow.
 - **2 workers,** a connection each, 4 connections for hello and the doors' own reads, and the session of the store's claim.
   That is 7, and with roadmap's 9, journal's 6 and the other services' 45, 67 of the 97 PostgreSQL gives.
-- **2 tools and 1 read by a link at once,** whoever asks. A read of the log loads every set of it, which no other sum
-  counts. The next waits its turn 10 s at most. Of the 4 connections this leaves one for a hello and `/health`.
+- **2 tools and 1 read by a link at once,** whoever asks, and of the three one at most reads a whole log (§8.2), which
+  the sum counts once. The next waits its turn 10 s at most. Of the 4 connections this leaves one for a hello and
+  `/health`.
 - **512 MiB** for the container. [RUNBOOK.md](../../services/gym/RUNBOOK.md#memory) has the sum and what was measured. It is
   measured again on the host once all three services run.
 
@@ -399,6 +410,7 @@ One machine of 3.8 GB carries everything. Gym's database is one more database an
   - a workout's link opens until it is ended or its workout dies;
   - a live link shows the log as it stands and a snapshot as it stood, each until it is ended;
   - reads by a link go one at a time while the phone is served, and what nobody reads fills only its own room;
+  - an agent that asks for the whole log while a link reads it waits with nothing begun, and is told to ask again;
   - an account's erasure leaves no row of it in any table of gym.
 - **The copy.** Every digest equals the source's. Each link that opened opens the same at its token, and a revoked or
   expired one opens nothing. An edited row stops it with the target empty.

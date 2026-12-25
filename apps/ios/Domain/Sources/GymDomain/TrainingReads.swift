@@ -214,12 +214,16 @@ public struct PerformedFact: Equatable, Sendable {
 public struct EstimatedFact: Equatable, Sendable {
   public let performed: PerformedFact
   public let e1rm: Double?
+  public let score: EstimateScore
   public var setId: ID<TrainingSet> { performed.setId }
   public var weightKg: Double { performed.weightKg }
   public var reps: Int { performed.reps }
-  public var score: EstimateScore { GymEstimate.score(weightKg: weightKg, reps: reps) ?? .zero }
 
-  public init(_ set: TrainingSet, e1rm: Double?) { performed = PerformedFact(set); self.e1rm = e1rm }
+  public init(_ set: TrainingSet, e1rm: Double?) {
+    performed = PerformedFact(set)
+    self.e1rm = e1rm
+    score = GymEstimate.score(weightKg: set.weightKg, reps: set.reps) ?? .zero
+  }
   public var json: JSON {
     ["setId": setId.json, "weightKg": .of(weightKg), "reps": JSON(reps), "e1rm": .of(e1rm)]
   }
@@ -275,20 +279,28 @@ public struct StatsProgress: Equatable, Sendable {
   public let asOf: Instant
   public let sessions: [ProgressSession]
   public let isComplete: Bool
+  // Every movement trained, its workouts gathered in one pass over them.
+  public let movements: [ID<Exercise>: MovementProgress]
 
   public init(log: TrainingLog, asOf: Instant? = nil) {
-    self.asOf = asOf ?? log.moment.now
-    isComplete = log.firstPullComplete
     let sessions = log.drawnSessions.filter { !$0.isOpen }.map { ProgressSession($0, sets: log.sets(session: $0.id)) }.filter { !$0.movements.isEmpty }
+    var points: [ID<Exercise>: [MovementProgress.Point]] = [:]
+    for session in sessions {
+      for fact in session.movements {
+        points[fact.exerciseId, default: []].append(MovementProgress.Point(id: session.sessionId, startedAt: session.startedAt, fact: fact))
+      }
+    }
+
+    self.asOf = asOf ?? log.moment.now
     self.sessions = sessions.sorted { $0.startedAt == $1.startedAt ? $0.sessionId < $1.sessionId : $0.startedAt < $1.startedAt }
+    isComplete = log.firstPullComplete
+    movements = Dictionary(uniqueKeysWithValues: points.map { ($0, MovementProgress(exerciseId: $0, isComplete: log.firstPullComplete, sessions: $1)) })
   }
 
   public var json: JSON { ["asOf": JSON(asOf.ms), "sessions": .array(sessions.map(\.json))] }
 
   public func movement(_ exerciseId: ID<Exercise>) -> MovementProgress {
-    MovementProgress(exerciseId: exerciseId, isComplete: isComplete, sessions: sessions.compactMap { session in
-      session.movements.first { $0.exerciseId == exerciseId }.map { MovementProgress.Point(id: session.sessionId, startedAt: session.startedAt, fact: $0) }
-    })
+    movements[exerciseId] ?? MovementProgress(exerciseId: exerciseId, isComplete: isComplete, sessions: [])
   }
 
   public func consistency(now: Instant, zone: any Zone) -> Int? {
@@ -403,6 +415,13 @@ public struct ProgressRecords: Equatable, Sendable {
     public let previous: MovementProgress.Point
     public let estimate: Double
     public let gain: Double
+
+    init(_ point: MovementProgress.Point, over previous: MovementProgress.Point) {
+      self.point = point
+      self.previous = previous
+      estimate = GymEstimate.stated(point.fact.estimate!.e1rm!)
+      gain = GymEstimate.stated(estimate - GymEstimate.stated(previous.fact.estimate!.e1rm!))
+    }
   }
   public let progress: StatsProgress
   public let movements: [ID<Exercise>: [Record]]
@@ -410,28 +429,10 @@ public struct ProgressRecords: Equatable, Sendable {
 
   public init(_ progress: StatsProgress) {
     self.progress = progress
-    var series: [ID<Exercise>: [(point: MovementProgress.Point, estimate: Double)]] = [:]
-    for session in progress.sessions where progress.isComplete {
-      for fact in session.movements {
-        guard progress.movement(fact.exerciseId).estimatesComplete,
-              let estimate = fact.estimate?.e1rm else { continue }
-        let point = MovementProgress.Point(id: session.sessionId, startedAt: session.startedAt, fact: fact)
-        series[fact.exerciseId, default: []].append((point, GymEstimate.stated(estimate)))
-      }
+    movements = progress.movements.compactMapValues { movement in
+      let bests = movement.records
+      return bests.count > 1 ? zip(bests.dropFirst(), bests).map { Record($0, over: $1) } : nil
     }
-    var movements: [ID<Exercise>: [Record]] = [:]
-    for (id, estimates) in series {
-      guard var best = estimates.first else { continue }
-      var run: [Record] = []
-      for next in estimates.dropFirst() {
-        let gain = GymEstimate.stated(next.estimate - best.estimate)
-        guard gain > 0 else { continue }
-        run.append(Record(point: next.point, previous: best.point, estimate: next.estimate, gain: gain))
-        best = next
-      }
-      if !run.isEmpty { movements[id] = run }
-    }
-    self.movements = movements
     sessions = Set(movements.values.flatMap { $0.map(\.point.id) })
   }
 }

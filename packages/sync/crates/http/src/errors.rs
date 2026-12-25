@@ -5,6 +5,7 @@ use axum::http::StatusCode;
 use sync_core::codes::ErrorCode;
 use sync_core::limits::ByteCount;
 use sync_server::errors::{ActionFault, CredentialsFault, EngineRefusal, Panic};
+use sync_server::failure_window::FailureWindow;
 
 use crate::line::Operation;
 
@@ -110,6 +111,31 @@ impl Unserved {
             false => tracing::error!(operation, %fault, "a request has no answer"),
         }
         Self::Logged(outcome)
+    }
+
+    // Tells of a bound that was met, once a window for each: an error for one all share, a warning for a client's own.
+    pub fn tell(&self, bounds: &FailureWindow, operation: Operation) {
+        let operation = operation.name();
+
+        match self {
+            Self::Share(ShareRefusal::DoorsHeld { .. })
+            | Self::Engine(EngineRefusal::QueueFull)
+                if bounds.opens(self.name()) =>
+            {
+                tracing::error!(operation, refusal = %self, "the service has no room for one more request")
+            }
+            Self::Share(ShareRefusal::ClientExchanges { .. } | ShareRefusal::ClientHeld { .. })
+                if bounds.opens(self.name()) =>
+            {
+                tracing::warn!(operation, refusal = %self, "a client has no room for one more request")
+            }
+            Self::Refused(_)
+            | Self::Share(_)
+            | Self::Engine(_)
+            | Self::Fault(_)
+            | Self::Logged(_)
+            | Self::Body(_) => {}
+        }
     }
 
     // A body that broke off is asked for again, never called malformed: a client drops a push so answered.

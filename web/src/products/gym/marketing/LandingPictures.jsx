@@ -1,9 +1,9 @@
 // Gym's pictures on its landing, each drawn at the stage the shell names: the set logger, the remembered set and the
-// estimated-strength line on the room's night stage, the connect card an assistant is granted on, and a routine on the
-// room's own ground.
+// estimated-strength line on the room's night stage, the page an assistant is allowed on, and a routine on the room's own
+// ground.
 
 import React from 'react';
-import { Check, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { KG, unitSymbol } from '../units.js';
 import { schemeParts } from '../log.js';
 import { SeedExercises } from '../domain/seedExercises.js';
@@ -82,28 +82,28 @@ export function StrengthLine({ stage }) {
   );
 }
 
-// What an assistant connected with read and write, and not delete, was granted.
-const GRANTS = [
-  { scope: 'gym:read', line: t('gym.landing.connected.levelRead'), granted: true },
-  { scope: 'gym:write', line: t('gym.landing.connected.levelWrite'), granted: true },
-  { scope: 'gym:delete', line: t('gym.landing.connected.levelDelete'), granted: false },
+// The products as the consent page opens, both allowed.
+const ALLOWED = [
+  { name: t('gym.landing.connected.roadmap'), opens: t('gym.landing.connected.roadmapOpens') },
+  { name: t('gym.product.name'), opens: t('gym.landing.connected.gymOpens') },
 ];
 
+// The consent page in its own words (shell/auth/OAuthConsent.jsx).
 export function ConnectCard({ stage }) {
   return (
     <div className="gyConnect gym-skin" data-theme="dark" data-brand="gym" data-stage={stage}>
       <div className="gyConnect-card">
-        <p className="gyConnect-head"><span>{t('gym.landing.connected.cardTitle')}</span><span>{t('gym.landing.connected.cardProduct')}</span></p>
+        <p className="gyConnect-title">{t('gym.landing.connected.title')}</p>
         <ul>
-          {GRANTS.map((grant) => (
-            <li key={grant.scope} className={grant.granted ? 'is-granted' : undefined}>
-              <span className="gyConnect-box">{grant.granted && <Check size={11} strokeWidth={3} />}</span>
-              <span className="gyConnect-scope">{grant.scope}</span>
-              <span>{grant.line}</span>
+          {ALLOWED.map(({ name, opens }) => (
+            <li key={name}>
+              <span className="gyConnect-product">{name}<span className="gyCaption">{opens}</span></span>
+              <span className="gyConnect-switch" />
             </li>
           ))}
         </ul>
-        <p className="gyConnect-foot">{t('gym.landing.connected.neverGranted')}</p>
+        <p className="gyConnect-effect">{t('gym.landing.connected.effect')}</p>
+        <p className="gyConnect-answers"><span>{t('gym.landing.connected.cancel')}</span><span className="is-allow">{t('gym.landing.connected.allow')}</span></p>
       </div>
     </div>
   );

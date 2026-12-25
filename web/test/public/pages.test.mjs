@@ -58,27 +58,21 @@ test('every instrument page\'s footer has the shared footer\'s columns, links an
 });
 
 // The guide holds no script, so its commands, configurations and install links are written by hand: they are the ones the
-// connect page gives out, for both servers.
-test('the connect guide gives each server\'s address, install links, commands and configuration as the connect page does, side by side in every file', async () => {
-  const { MCP_SERVERS } = await loadScreen('shell/connect/mcpServers.js');
-  const { clientsFor } = await loadScreen('shell/connect/clients.js');
+// connect page gives out.
+test('the connect guide gives the server\'s address, install links, commands and configuration as the connect page does', async () => {
+  const { MCP_URL } = await loadScreen('shell/connect/mcpServer.js');
+  const { CLIENTS } = await loadScreen('shell/connect/clients.js');
   const guide = read('connect.html');
   const blocks = [...guide.matchAll(/<pre class="pre">([\s\S]*?)<\/pre>/g)].map(([, block]) => block.replace(/<[^>]+>/g, ''));
-  const of = (server, id) => clientsFor(server).find((client) => client.id === id);
-  const codeOf = (server, id) => of(server, id).blocks.filter((block) => block.kind === 'code').map((block) => block.text);
+  const client = (id) => CLIENTS.find((each) => each.id === id);
+  const lastCode = (id) => client(id).blocks.filter((block) => block.kind === 'code').at(-1).text;
   const configs = blocks.filter((block) => /^\{/.test(block)).map((block) => JSON.parse(block));
-  const both = (id) => ({ mcpServers: Object.assign({}, ...MCP_SERVERS.map((server) => JSON.parse(codeOf(server, id).at(-1)).mcpServers)) });
-  assert.deepEqual(configs, [both('other'), both('cursor'), both('vscode')]);
-  assert.deepEqual(blocks.filter((block) => !/^\{|^#/.test(block)), [
-    ...MCP_SERVERS.map((server) => server.url),
-    MCP_SERVERS.map((server) => of(server, 'claude-code').action.text).join('\n'),
-    MCP_SERVERS.map((server) => of(server, 'codex').action.text).join('\n'),
-    MCP_SERVERS.map((server) => codeOf(server, 'codex').at(-1)).join('\n\n'),
-  ]);
+  assert.deepEqual(configs, ['other', 'cursor', 'vscode'].map((id) => JSON.parse(lastCode(id))));
+  assert.deepEqual(blocks.filter((block) => !/^\{|^#/.test(block)), [MCP_URL, client('claude-code').action.text, client('codex').action.text, lastCode('codex')]);
   const readme = blocks.find((block) => block.startsWith('#'));
-  assert.deepEqual(JSON.parse(readme.slice(readme.indexOf('{'), readme.lastIndexOf('}') + 1)), both('other'));
+  assert.deepEqual(JSON.parse(readme.slice(readme.indexOf('{'), readme.lastIndexOf('}') + 1)), JSON.parse(lastCode('other')));
   assert.deepEqual([...guide.matchAll(/href="((?:cursor|vscode):[^"]+)"/g)].map(([, href]) => href.replaceAll('&amp;', '&')),
-    ['cursor', 'vscode'].flatMap((id) => MCP_SERVERS.map((server) => of(server, id).action.href)));
+    ['cursor', 'vscode'].map((id) => client(id).action.href));
 });
 
 // /events.js tells a link by the labels it carries and the area around it, read in document order; the skip link alone

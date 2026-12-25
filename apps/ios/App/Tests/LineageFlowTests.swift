@@ -115,7 +115,7 @@ import Synchronization
   // account the moment gym's seat has settled, with another store of the sign-in still to finish, finds them there, so the one
   // on screen stays.
   @Test func coachsConversationIsTheAccountsTheMomentGymsSeatSettles() async throws {
-    let server = ModelBackend(), drafts = CoachDraftStore(), last = SeatChangeProbe("roadmap")
+    let server = ModelBackend(), drafts = CoachArchives(), last = SeatChangeProbe("roadmap")
     let model = try fixture(server, seed: 101, bindings: [last]), identity = server.identity(email: "coach-moment@example.com")
     let coach = CoachConversation(gym: model.gym)
     coach.activate()
@@ -139,7 +139,7 @@ import Synchronization
   // sign-in leaves it where it was, and Discard takes it with that work. A Discard no store took is not kept for a later
   // sign-in, which would take with it what was said since.
   @Test func coachsConversationWaitsForTheAnswerAndGoesWithADiscard() async throws {
-    let server = ModelBackend(), drafts = CoachDraftStore(), existing = try fixture(server)
+    let server = ModelBackend(), drafts = CoachArchives(), existing = try fixture(server)
     let identity = server.identity(email: "coach-answer@example.com")
     try await existing.signIn(identity)
     #expect(existing.gym.run(SaveNoteCall(Note(id: existing.gym.runner.mint(Note.self), title: "Account note", body: "Synthetic")))?.receipt != nil)
@@ -201,7 +201,7 @@ import Synchronization
   // A sign-in cut short with gym's seat already changing lets that seat settle where it was, conversation and all, and the
   // next one takes the conversation along.
   @Test func aSignInCutShortLeavesCoachsConversationWhereItWas() async throws {
-    let server = ModelBackend(), drafts = CoachDraftStore(), inside = SeatChangeProbe("journal")
+    let server = ModelBackend(), drafts = CoachArchives(), inside = SeatChangeProbe("journal")
     let model = try fixture(server, seed: 104, bindings: [inside]), coach = CoachConversation(gym: model.gym)
     let identity = server.identity(email: "coach-cut-short@example.com")
     coach.activate()
@@ -224,13 +224,12 @@ import Synchronization
   // A move the phone cannot make holds up neither the sign-in nor the seat: it is told and stays owed, Coach opens on what the
   // account has here, and the next launch makes it before anyone reads the account, as it makes one a kill cut short.
   @Test func conversationsThatCannotMoveAtSignInComeWithTheNextLaunch() async throws {
-    let server = ModelBackend(), drafts = CoachDraftStore(), tokens = InMemoryTokenStore(), telemetry = TelemetryRecorder()
+    let server = ModelBackend(), drafts = CoachArchives(), tokens = InMemoryTokenStore(), telemetry = TelemetryRecorder()
     let model = try fixture(server, tokens: tokens, seed: 103, telemetry: telemetry), coach = CoachConversation(gym: model.gym)
     let identity = server.identity(email: "coach-owed@example.com")
-    coach.activate()
-    let signedOut = try #require(coach.owner), file = drafts.file(signedOut)
+    let signedOut = try #require(model.gym.seat.owner), file = drafts.words(signedOut)
     defer { for seat in [signedOut, identity.account] { try? drafts.delete(seat) } }
-    coach.edit("Make it three days")
+    try drafts.write(CoachSaved(text: "Make it three days"), account: signedOut)
     let kept = try Data(contentsOf: file)
     try Data("{".utf8).write(to: file)
 
@@ -553,17 +552,25 @@ import Synchronization
 
 }
 
+// Holds every call that reaches it until the test releases them all.
 actor TransportGate {
-  var waiting = false
+  var waiters: [CheckedContinuation<Void, Never>] = []
   var released = false
-  var continuation: CheckedContinuation<Void, Never>?
+  var waiting: Bool { !waiters.isEmpty }
+
   func wait() async {
     guard !released else { return }
-    waiting = true
-    await withCheckedContinuation { continuation = $0 }
+
+    await withCheckedContinuation { waiters.append($0) }
   }
+
   func untilWaiting() async { while !waiting { await Task.yield() } }
-  func release() { released = true; continuation?.resume(); continuation = nil }
+
+  func release() {
+    released = true
+    for waiter in waiters { waiter.resume() }
+    waiters = []
+  }
 }
 
 nonisolated final class DelayedJournalTransport: StagedServices {

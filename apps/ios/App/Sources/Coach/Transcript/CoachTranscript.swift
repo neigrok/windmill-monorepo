@@ -145,8 +145,14 @@ where Piece.ID == String {
   private let sizer = TranscriptCell()
   private let footMask = FootMask()
 
-  private var shown = TranscriptLines<Piece>()
-  private var setting: TranscriptSetting
+  private var shown = TranscriptLines<Piece>() {
+    didSet { seated = [:] }
+  }
+  private var setting: TranscriptSetting {
+    didSet { seated = [:] }
+  }
+  // What rows took in the cells they were just seated in, till the words, the setting or the width change, so none is drawn twice.
+  private var seated: [String: CGFloat] = [:]
   // Made once and not for each drawing, since every text under a new one is resolved again.
   private lazy var openLink = OpenURLAction { [weak self] in self?.doors.openLink($0) ?? .discarded }
   private var waiting: TranscriptContent<Piece>?
@@ -156,7 +162,9 @@ where Piece.ID == String {
   private var glide: JumpGlide?
   private var flight: SendFlight?
   private var link: CADisplayLink?
-  private var width: CGFloat = 0
+  private var width: CGFloat = 0 {
+    didSet { seated = [:] }
+  }
   var foot: CGFloat = 0 {
     didSet { fitFoot() }
   }
@@ -267,15 +275,11 @@ where Piece.ID == String {
     let ids = shown.ids
     let isNew = ids != layout.stack.rows.map(\.id)
 
-    move { stack in
-      if isNew { stack.arrange(ids, eased: eased) }
-    }
-
     if isNew {
       var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
       snapshot.appendSections([0])
       snapshot.appendItems(ids)
-      source.apply(snapshot, animatingDifferences: false)
+      move({ $0.arrange(ids, eased: eased) }, takeRows: { source.apply(snapshot, animatingDifferences: false) })
     }
 
     measure(change.drawn, eased: eased)
@@ -293,11 +297,13 @@ where Piece.ID == String {
   private func seat(_ id: String, in cell: TranscriptCell) {
     draw(id, in: cell)
     let row = layout.stack.rowIndex(id).map { layout.stack.rows[$0] }
-    if let row, row.isMeasured { cell.takeHeight(row.content) } else { _ = cell.measuredHeight(width: list.bounds.width) }
+    if let row, row.isMeasured { cell.takeHeight(row.content) } else { seated[id] = cell.measuredHeight(width: list.bounds.width) }
   }
 
-  // Draws a row into a cell, and answers the height it takes.
+  // Draws a row into a cell, unless it was seated there as it is, and answers the height it takes.
   private func fill(_ cell: TranscriptCell, with id: String) -> CGFloat {
+    if let height = seated.removeValue(forKey: id) { return height }
+
     draw(id, in: cell)
     return cell.measuredHeight(width: list.bounds.width)
   }
@@ -404,7 +410,7 @@ where Piece.ID == String {
   private var isHeld: Bool { list.isTracking || list.isDragging || list.isDecelerating }
 
   // Changes the rows' places while the row a browsing or scrolling reader reads stays where it is on screen.
-  private func move(_ change: (inout RowStack) -> Void) {
+  private func move(_ change: (inout RowStack) -> Void, takeRows: () -> Void = {}) {
     let before = layout.stack
     let holds = place.mode == .browsing || isHeld
     let read = holds ? before.rows(from: list.contentOffset.y + list.adjustedContentInset.top, to: .infinity).first : nil
@@ -415,7 +421,7 @@ where Piece.ID == String {
     let after = read.flatMap { stack.rowIndex(before.rows[$0].id) }
     let shift = if let read, let after { stack.rows[after].y - before.rows[read].y } else { CGFloat(0) }
     place.carried(by: shift)
-    layout.show(stack, shift: shift)
+    layout.show(stack, shift: shift, takeRows: takeRows)
   }
 
   // A foot that falls under a finger, as the keyboard leaves, leaves its room there: the system would drop the words at once.
