@@ -142,6 +142,33 @@ import XCTest
     XCTAssertTrue(app.roadmapStep("Sail with an instructor").waitForExistence(timeout: 30), "the new step stands on the Board")
   }
 
+  // The review is read from every step of the roadmap, so a finger's moves, dozens to a drag, ask for no reading. What lands
+  // on the phone meanwhile may ask for one, so of three drags one with none is enough.
+  func testAFingerMovesTheReviewsGraphAndReadsTheReviewNoMore() {
+    let file = FileManager.default.temporaryDirectory.appending(path: "review-measures-\(UUID().uuidString).jsonl")
+    defer { try? FileManager.default.removeItem(at: file) }
+    let measures = { () -> [String] in
+      ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { (line: Substring) -> String? in
+        ((try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any])?["measure"] as? String
+      }
+    }
+    let app = launch("roadmap-coach-proposal", asking: ["-graph-measures", file.path])
+    history("Plan a supervised sail", in: app)
+    review(in: app)
+    XCTAssertTrue(measures().contains("reviewRead"), "the review was read as it opened")
+
+    let middle = element("roadmap-review-graph", in: app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    var readings: [Int] = []
+    for right in [120.0, -120, 120] {
+      let before = measures().count
+      middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: right, dy: 0)), withVelocity: 240, thenHoldForDuration: 0.05)
+      let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in measures().dropFirst(before).contains("frames") }, object: nil)
+      XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 30), .completed, "the drag moved the picture")
+      readings.append(measures().dropFirst(before).count { $0 == "reviewRead" })
+    }
+    XCTAssertEqual(readings.min(), 0, "readings over each drag: \(readings)")
+  }
+
   // 11.11c: a step the proposal rewrites, deleted on this phone since and not yet confirmed, makes the review say so, with
   // nothing to apply.
   func testAReviewOverAStepDeletedSinceIsOutOfDateAndOffersNothing() {

@@ -23,6 +23,8 @@ final class RoadmapGraph {
     // The gaps between the frames the main actor was given while a gesture or a glide moved the camera, how long it
     // worked between each two of them, and the zoom the camera was left at.
     case frames(gapsMs: [Double], workMs: [Double], zoom: Double, steps: Int)
+    // A proposal's review made into JSON, every step of it, to tell whether it changed: no finger's move asks for it.
+    case reviewRead(steps: Int)
   }
 
   typealias Wait = @Sendable (Duration) async throws -> Void

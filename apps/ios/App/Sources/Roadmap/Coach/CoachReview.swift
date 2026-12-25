@@ -2,6 +2,8 @@ import SwiftUI
 import DomainKit
 import RoadmapDomain
 import RoadmapLayout
+import SyncCore
+import SyncEngine
 
 // A proposal in the conversation and its review (Roadmap · iOS 11.9 to 11.15, 11.24, F.33, F.34): the card in the thread,
 // which never applies, and the one review sheet, with the Graph drawing the changes, Changes one segment away, and Reject and
@@ -218,13 +220,13 @@ struct CoachReviewSheet: View {
 
 // The Graph segment (11.10): the roadmap's own picture over the union the review reads, each step and link it adds, changes or
 // removes marked, with the legend under it. Over changes that no longer fold, the copy as it stands, unmarked (11.11c).
+// Its marks and its JSON are made from every step of the roadmap, so they are made as the review changes: what a finger
+// moves is `ReviewGraphCanvas`, which draws itself again and none of this.
 struct ReviewGraph: View {
   let review: ProposalReview?
   let treeId: String
   let roadmap: RoadmapModel
-  @State private var graph = RoadmapGraph()
-  @GestureState private var dragged: CGSize?
-  @GestureState private var pinched: Double?
+  @State private var graph = RoadmapFixture.graph(telemetry: NoopTelemetry())
 
   init(review: ProposalReview?, of treeId: String, roadmap: RoadmapModel) {
     self.review = review
@@ -234,24 +236,22 @@ struct ReviewGraph: View {
 
   var body: some View {
     VStack(spacing: 12) {
-      GeometryReader { space in
-        GraphSurface(picture: graph.picture, camera: graph.camera, captions: graph.captions, selected: nil, marks: review.map(GraphMarks.init) ?? .none,
-                     pinched: graph.pinched, crowd: graph.crowd) { _ in }
-          .gesture(moves)
-          .accessibilityHidden(true)
-          .onChange(of: [space.size.width, space.size.height], initial: true) {
-            graph.resize(Viewport(width: space.size.width, height: space.size.height), under: Insets())
-          }
-      }
-      .onChange(of: dragged == nil && pinched == nil) { _, still in if still { graph.rest() } }
-      .overlay {
-        Color.clear.allowsHitTesting(false).accessibilityElement().accessibilityLabel("Graph")
-          .accessibilityValue(Text(ProposalWords.count(review?.rows.count ?? 0))).accessibilityIdentifier("roadmap-review-graph")
-      }
+      ReviewGraphCanvas(graph: graph, marks: review.map(GraphMarks.init) ?? .none)
+        .overlay {
+          Color.clear.allowsHitTesting(false).accessibilityElement().accessibilityLabel("Graph")
+            .accessibilityValue(Text(ProposalWords.count(review?.rows.count ?? 0))).accessibilityIdentifier("roadmap-review-graph")
+        }
       if review != nil { legend }
     }
     .padding(.bottom, 8)
-    .task(id: review.map(\.json)) { graph.show(.steps(steps), of: "review " + treeId) }
+    .task(id: read) { graph.show(.steps(steps), of: "review " + treeId) }
+  }
+
+  // The review as its JSON, which tells a changed review from the one drawn.
+  var read: JSON? {
+    guard let review else { return nil }
+    graph.measured?(.reviewRead(steps: review.steps.count))
+    return review.json
   }
 
   // The union's steps as the layout seats them: each with the stamp of its creation the copy holds, a step the set adds with
@@ -291,8 +291,29 @@ struct ReviewGraph: View {
       }.frame(width: 18, height: 10)
     }
   }
+}
 
-  // One finger pans and a pinch zooms about the point it began at, as on the room's Graph.
+// The review's picture under a person's fingers: one finger pans and a pinch zooms about the point it began at, as on the
+// room's Graph.
+struct ReviewGraphCanvas: View {
+  let graph: RoadmapGraph
+  let marks: GraphMarks
+  @GestureState private var dragged: CGSize?
+  @GestureState private var pinched: Double?
+
+  var body: some View {
+    GeometryReader { space in
+      GraphSurface(picture: graph.picture, camera: graph.camera, captions: graph.captions, selected: nil, marks: marks, pinched: graph.pinched,
+                   crowd: graph.crowd) { _ in }
+        .gesture(moves)
+        .accessibilityHidden(true)
+        .onChange(of: [space.size.width, space.size.height], initial: true) {
+          graph.resize(Viewport(width: space.size.width, height: space.size.height), under: Insets())
+        }
+    }
+    .onChange(of: dragged == nil && pinched == nil) { _, still in if still { graph.rest() } }
+  }
+
   var moves: some Gesture {
     DragGesture(minimumDistance: 0).updating($dragged) { value, state, _ in
       let last = state ?? .zero
