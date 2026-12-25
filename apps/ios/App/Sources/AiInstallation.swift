@@ -3,6 +3,7 @@ import Observation
 import Security
 import SyncCore
 import SyncEngine
+import SyncObservation
 
 nonisolated struct AiAllowance: Codable, Equatable, Sendable {
   let code: String
@@ -72,6 +73,7 @@ struct KeychainInstallationCredentialStore: InstallationCredentialStore {
 struct KeychainInstallationError: Error {}
 
 @Observable @MainActor final class AiInstallation {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   struct State: Decodable {
     let credential: String?
     let bound: Bool

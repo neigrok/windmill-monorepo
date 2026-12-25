@@ -4,6 +4,7 @@ import DomainKit
 import RoadmapDomain
 import SyncAPI
 import SyncCore
+import SyncObservation
 
 // Roadmap Details (Roadmap · iOS F.20) over one roadmap: its name, which is written as its field leaves it, and the pages
 // pushed inside the sheet, its guide, its kinds and its Activity. The guide is read, and written, while its page stands. The
@@ -12,6 +13,7 @@ import SyncCore
 // closes whatever it holds.
 @Observable @MainActor
 final class DetailsSheet: Identifiable {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   enum Page: Hashable {
     case guide, kinds, kind(RoadmapLegend.Subject), activity
   }

@@ -3,6 +3,7 @@ import Observation
 import DomainKit
 import RoadmapDomain
 import SyncCore
+import SyncObservation
 
 // Several of the Board's steps selected at once (Roadmap · iOS F.29, F.31, F.32): the system's edit mode over the Board's
 // list, started by Select in a row's menu or Select Steps in the title menu, and ended by the checkmark or by an act.
@@ -13,6 +14,7 @@ import SyncCore
 // web's selection drops it.
 @Observable @MainActor
 final class BoardSelection {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   // The gesture that started it, as its event names it: a row's long-press menu, or the title menu; and what ended it,
   // the checkmark, or an act on the steps chosen.
   enum Door: String {

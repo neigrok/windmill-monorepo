@@ -3,6 +3,7 @@ import UIKit
 import DomainKit
 import RoadmapDomain
 import SyncAPI
+import SyncObservation
 
 // Share (Roadmap on iOS §7.4; Roadmap · iOS 09.1a to 09.2b): one switch on a root, which the title menu's Share raises over
 // the open roadmap. It reads the roadmap's visibility from the phone's copy and writes it by the domain's `SetVisibility`
@@ -13,6 +14,7 @@ import SyncAPI
 // with a connection or without.
 @Observable @MainActor
 final class ShareSheet: Identifiable {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   unowned let room: RoadmapModel
   // The roadmap the sheet shares, a root of the person's own list.
   let tree: DomainKit.ID<RoadmapEntry>

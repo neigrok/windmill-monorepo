@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import RoadmapDomain
+import SyncObservation
 
 // How the Board settles after a step is completed on it (Roadmap · iOS F.5, F.6). The Board stands as it was drawn, whole,
 // for two seconds, the row in its place with its ring filled, and a second tap takes the mark back; the first half second
@@ -12,6 +13,7 @@ import RoadmapDomain
 // is washed the same way.
 @Observable @MainActor
 final class BoardSettling {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   static let stays = Duration.seconds(2)
   static let ignoresTap = Duration.milliseconds(500)
   // How long a wash holds before it fades.

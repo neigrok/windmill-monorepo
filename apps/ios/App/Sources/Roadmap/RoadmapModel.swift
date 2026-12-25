@@ -5,12 +5,14 @@ import RoadmapDomain
 import SyncAPI
 import SyncCore
 import SyncEngine
+import SyncObservation
 import SyncStore
 
 // The Roadmap room's model reads the engine's views of the person's roadmaps through the domain and writes the domain's
 // acts through roadmap's runner. What an act may do and what it refuses are the domain's and the kit's.
 @Observable @MainActor
 final class RoadmapModel {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   // The engine's live view of every record of one type in one scope as `drawn` folds it, visible or not.
   typealias Records = @MainActor (ScopeRef, String) throws -> RecordsView
   // How the room waits out a band's time, and the Board the time a completed step stays where it is.

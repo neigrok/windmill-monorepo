@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SyncEngine
+import SyncObservation
 
 nonisolated struct SubscriptionSession: Equatable, Sendable {
   let accountId: String
@@ -15,6 +16,7 @@ nonisolated enum WindmillOneReach: Comparable, Sendable {
 
 @Observable @MainActor
 final class SubscriptionModel {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   static let productID = SubscriptionWire.productID
   static let defaultConfirmingPollInterval: Duration = .seconds(2)
   static let defaultConfirmingMaxAttempts = 15

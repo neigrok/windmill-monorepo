@@ -6,6 +6,7 @@ import GymDomain
 import SyncAPI
 import SyncCore
 import SyncEngine
+import SyncObservation
 import SyncSchema
 import WindmillPlatform
 
@@ -132,6 +133,7 @@ nonisolated enum CoachRecovery: Equatable, Sendable {
 }
 
 @Observable @MainActor final class GymCoach: GymTurnHost.Listener, CapFollowing {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   // The turn this phone runs, from its admission until it ends: one it sent, or one it recovered after the process ended,
   // under a seat signed in or signed out.
   struct Running: Equatable {

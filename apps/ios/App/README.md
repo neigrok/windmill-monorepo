@@ -1567,6 +1567,11 @@ and why, the check prints every allowed line with its reason, and an entry that 
 the check. Project generation and both target builds run the check;
 `python3 -m unittest discover -s Tools/tests -v` includes its rejection cases.
 
+Every `@Observable` class of the app and of the sync engine tells its readers of a change once it is stored, through
+`SyncObservation`'s `DidSetRegistrar`: its body opens with
+`@ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()`. `python3 Tools/check_observed_models.py`,
+which the app's build runs, names each class without that line.
+
 Telemetry uses Sentry Cocoa for failures and first-party `/v1/events` for product events. Debug
 telemetry is off unless `WM_DEBUG_TELEMETRY=YES` is supplied; simulator verification can use
 `-telemetry -sentry-dsn http://ios@127.0.0.1:8091/42`. Release builds require `IOS_SENTRY_DSN`.

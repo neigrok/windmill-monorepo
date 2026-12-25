@@ -23,12 +23,12 @@ The app compiles the room's own Graph from where it lives in `../App/Sources/Roa
 holds the picture, the camera, the captions and the pinch under way and measures its own frames (`GraphFrames`), and
 `RoadmapGraphCanvas`, the view the room shows it in, with `GraphPicture`, `GraphCamera`, `GraphDrawing` and
 `GraphSurface` beneath them and the room's colours and spacing (`Palettes.swift`, `TypeScale.swift`,
-`Theme.xcassets`), over `RoadmapLayout`, `RoadmapDomain`, `SyncCore` and `SyncEngine`. It bundles the layout's
-5,000-step fixture, `packages/api-contract/roadmap/layout/handbook.json`, and shows it as the room shows a proposal's
-steps, `RoadmapGraph.show(.steps(…))`. `GraphBench` is what the canvas stands in (`GraphRoom`) where the room is the
-Roadmap room's model: no step is selected and Fit never stands. So what is measured is the room's own Graph, canvas
-and drawing, the picture held while a pinch moves a crowd as the room holds it, and the canvas's body run again at
-every camera as it is in the room.
+`Theme.xcassets`), over `RoadmapLayout`, `RoadmapDomain`, `SyncCore`, `SyncEngine` and `SyncObservation`. It bundles
+the layout's 5,000-step fixture, `packages/api-contract/roadmap/layout/handbook.json`, and shows it as the room shows
+a proposal's steps, `RoadmapGraph.show(.steps(…))`. `GraphBench` is what the canvas stands in (`GraphRoom`) where the
+room is the Roadmap room's model: no step is selected and Fit never stands. So what is measured is the room's own
+Graph, canvas and drawing, the picture held while a pinch moves a crowd as the room holds it, and the canvas's body
+run again at every camera as it is in the room.
 
 It differs from the room in three ways. The canvas stands alone, so what covers it is the screen's own edges where
 the room has its bars and band, and none of the room's screen around the canvas is drawn. The layout frames the whole
