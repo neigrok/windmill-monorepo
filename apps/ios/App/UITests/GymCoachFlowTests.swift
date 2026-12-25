@@ -23,7 +23,8 @@ import XCTest
     XCTAssertTrue(menu.waitForExistence(timeout: 10)); menu.tap()
     let gym = app.roomItem("Gym")
     XCTAssertTrue(gym.waitForExistence(timeout: 5)); gym.tap()
-    openTab("Coach", app)
+    XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 30))
+    app.openTab("Coach")
     XCTAssertTrue(app.descendants(matching: .any)["gym-coach"].waitForExistence(timeout: 10))
     return app
   }
@@ -54,25 +55,6 @@ import XCTest
       return snapshot.isEnabled && !snapshot.frame.isEmpty && viewport.contains(snapshot.frame)
     }, object: nil)
     return XCTWaiter.wait(for: [ready], timeout: 30) == .completed
-  }
-  // Other tabs may minimize while scrolling; Coach keeps all tabs visible.
-  func openTab(_ name: String, _ app: XCUIApplication) {
-    let viewport = app.frame
-    let tabBar = app.tabBars.firstMatch
-    var minimized = false
-    let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-      guard let bar = try? tabBar.snapshot(), !bar.frame.isEmpty, viewport.contains(bar.frame) else { return false }
-      @MainActor func buttons(_ element: any XCUIElementSnapshot) -> [any XCUIElementSnapshot] {
-        (element.elementType == .button ? [element] : []) + element.children.flatMap(buttons)
-      }
-      let shown = buttons(bar).filter { $0.isEnabled && !$0.frame.isEmpty && viewport.contains($0.frame) }
-      minimized = shown.contains { $0.value as? String == "Collapsed" }
-      return minimized || shown.contains { $0.identifier == name || $0.label == name }
-    }, object: nil)
-    XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30), .completed)
-    if minimized { app.tabBars.buttons.firstMatch.tap() }
-    let tab = app.tabBars.buttons[name]
-    XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: true, timeout: 10)); tab.tap()
   }
   func ask(_ question: String, _ app: XCUIApplication) {
     let field = app.descendants(matching: .any)["coach-question"]
@@ -153,8 +135,8 @@ import XCTest
     XCTAssertTrue(app.staticTexts["Push A · 3 changes"].exists && app.staticTexts["Read one workout"].exists && app.staticTexts["Read your program"].exists)
     app.buttons["Close"].tap()
     XCTAssertTrue(app.navigationBars["What Coach read"].waitForNonExistence(timeout: 5))
-    openTab("Routines", app)
-    openTab("Coach", app)
+    app.openTab("Routines")
+    app.openTab("Coach")
     XCTAssertFalse(app.descendants(matching: .any)["coach-proposal-header"].exists)
     app.buttons["coach-history"].tap()
     let previous = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Is Push A still doing anything?")).first
@@ -187,7 +169,7 @@ import XCTest
   // change goes out of date once a set is logged on the movement it changes, and its card says why with no buttons.
   func testAWorkoutProposalChangesTheRunningPlanAndGoesOutOfDateOnALoggedSet() {
     let app = launch(arguments: ["-coach-board", "workout"])
-    openTab("Routines", app)
+    app.openTab("Routines")
     let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "routine-", "Upper A")).first
     XCTAssertTrue(routine.waitForExistence(timeout: 10)); routine.tap()
     XCTAssertTrue(app.buttons["routine-start"].waitForExistence(timeout: 10)); app.buttons["routine-start"].tap()
@@ -249,7 +231,7 @@ import XCTest
     for name in ["Routines", "The log", "Coach"] {
       XCTAssertTrue(app.tabBars.buttons[name].isHittable, "Coach scrolling keeps every tab visible")
     }
-    openTab("Routines", app); openTab("Coach", app)
+    app.openTab("Routines"); app.openTab("Coach")
     XCTAssertTrue(app.descendants(matching: .any)["coach-answer-in-progress"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["coach-stop"].exists)
     question.tap(); question.typeText("A separate draft")

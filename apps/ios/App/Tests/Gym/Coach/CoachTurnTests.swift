@@ -927,8 +927,8 @@ import WindmillPlatform
     #expect(phone.conversation.messages.map(\.text) == ["First question", "First answer.", "From the other phone."])
     let drawn = phone.conversation.messages.last.map { [$0.calls.count, $0.receipt == nil ? 0 : 1] }
     #expect(drawn == [0, 0])
-    let history = CoachHistoryScreen(gym: phone.gym, coach: phone.conversation).rows.filter { $0.id == thread.description }.map(\.title)
-    #expect(history == ["First question"])
+    let listed = try await CoachTests().listed(CoachHistoryRead(gym: phone.gym))
+    #expect(listed?.filter { $0.thread.id == thread }.map(\.thread.title) == ["First question"])
     phone.coach.sweepMessages(); phone.coach.sweepMessages()
     #expect(events(phone, "client_error").map { "\($0["operation"] ?? "")/\($0["failure_kind"] ?? "")" } == ["gym_coach_turn/decode"])
     try await send(phone, "Second question")
