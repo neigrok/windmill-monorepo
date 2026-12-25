@@ -224,7 +224,7 @@ struct ObservationTests {
     #expect(waiting.state == .loading)
     reads.release()
     await rig.engine.settle()
-    #expect(seen.lines == ["loading | i_zzzz", "loading | i_yyyy, i_zzzz", "i_aaaa, i_bbbb | i_yyyy, i_zzzz"])
+    #expect(await seen.lines == ["loading | i_zzzz", "loading | i_yyyy, i_zzzz", "i_aaaa, i_bbbb | i_yyyy, i_zzzz"])
     for view in [first, waiting, loaded] { #expect(view.state == .loaded(try Self.read(view, on: rig.engine))) }
   }
 
@@ -263,7 +263,7 @@ struct ObservationTests {
     let seen = Seen { "\(Self.listed(cards)) | \(Self.listed(days))" }
     await rig.engine.settle()
 
-    #expect(seen.lines == ["loading | loading", "card0001 One | 2026-01-01"])
+    #expect(await seen.lines == ["loading | loading", "card0001 One | 2026-01-01"])
   }
 
   // One commit of two types, held for Undo: both lists, the offer and the unsent count show it at once.
@@ -279,7 +279,7 @@ struct ObservationTests {
     try rig.commit(Gesture(changes: changes, hold: true, gestureId: "g1"))
     await rig.engine.settle()
 
-    #expect(seen.lines == ["none | none | []", "card0001 One | 2026-01-01 | [\"g1\"]"])
+    #expect(await seen.lines == ["none | none | []", "card0001 One | 2026-01-01 | [\"g1\"]"])
   }
 
   // The first commit is published, and a second of both types is in the store and not published yet when the views read
@@ -297,11 +297,11 @@ struct ObservationTests {
       try commit.begin { [engine = rig.engine] in _ = try? engine.commit(Rig.scope, second) }
       try commit.land()
       await rig.engine.hub.applied(through: first)
-      #expect(seen.lines == ["none | none", "card0001 Two | 2026-01-01"])
+      #expect(await seen.lines == ["none | none", "card0001 Two | 2026-01-01"])
 
       try commit.publish()
       await rig.engine.settle()
-      #expect(seen.lines == ["none | none", "card0001 Two | 2026-01-01"])
+      #expect(await seen.lines == ["none | none", "card0001 Two | 2026-01-01"])
     }
   }
 
@@ -319,12 +319,12 @@ struct ObservationTests {
       let second = Gesture(changes: [.update("card", "card0001", ["title": "Two"]), .put("day", "2026-01-01", present: true, ["score": 1])])
       try commit.begin { [engine = rig.engine] in _ = try? engine.commit(Rig.scope, second) }
       await rig.engine.hub.applied(through: first)
-      #expect(seen.lines == ["none | none", "card0001 One | none"])
+      #expect(await seen.lines == ["none | none", "card0001 One | none"])
 
       try commit.land()
       try commit.publish()
       await rig.engine.settle()
-      #expect(seen.lines == ["none | none", "card0001 One | none", "card0001 Two | 2026-01-01"])
+      #expect(await seen.lines == ["none | none", "card0001 One | none", "card0001 Two | 2026-01-01"])
     }
   }
 
@@ -340,8 +340,7 @@ struct ObservationTests {
       try commit.begin { [engine = rig.engine] in
         _ = try? engine.commit(Rig.scope, Gesture(changes: [.update("card", "card0001", ["title": "Two"])]))
       }
-      let room = try Room(on: rig.engine, told: cards)
-      #expect(room.titles == ["One"])
+      let room = Seen.room(on: rig.engine, told: cards)
 
       try commit.land()
       await rig.engine.hub.applied(through: first)
@@ -349,7 +348,7 @@ struct ObservationTests {
 
       try commit.publish()
       await rig.engine.settle()
-      #expect(room.titles == ["Two"])
+      #expect(await room.lines == ["One", "Two"])
     }
   }
 
@@ -366,13 +365,12 @@ struct ObservationTests {
         _ = try? engine.commit(Rig.scope, Gesture(changes: [.update("card", "card0001", ["title": "Two"])]))
       }
       await rig.engine.hub.applied(through: first)
-      let room = try Room(on: rig.engine, told: cards)
-      #expect(room.titles == ["One"])
+      let room = Seen.room(on: rig.engine, told: cards)
 
       try commit.land()
       try commit.publish()
       await rig.engine.settle()
-      #expect(room.titles == ["Two"])
+      #expect(await room.lines == ["One", "Two"])
     }
   }
 
@@ -419,7 +417,7 @@ struct ObservationTests {
     try rig.commit(Gesture(changes: changes))
     try store(Data([0x7b]))
     await rig.engine.settle()
-    #expect(seen.lines == ["card0001 One | none", "card0001 One | 2026-01-01"])
+    #expect(await seen.lines == ["card0001 One | none", "card0001 One | 2026-01-01"])
 
     try store(row)
     let retry = try #require(rig.engine.hub.retry)
@@ -427,7 +425,7 @@ struct ObservationTests {
     rig.clock.advance(ms: ViewHub.retryMs[0])
     await retry.value
     await rig.engine.settle()
-    #expect(seen.lines == ["card0001 One | none", "card0001 One | 2026-01-01", "card0001 Uno | 2026-01-01"])
+    #expect(await seen.lines == ["card0001 One | none", "card0001 One | 2026-01-01", "card0001 Uno | 2026-01-01"])
   }
 
   // Runs `test` on a rig over a file, whose reads run beside its writes, with the one commit it may hold there.
@@ -728,7 +726,7 @@ struct ObservationTests {
     reads.release()
     await rig.engine.settle()
 
-    #expect(seen.lines == [#"["notice:g1/0"]"#, #"["notice:g1/0", "notice:g2/0"]"#, "[]"])
+    #expect(await seen.lines == [#"["notice:g1/0"]"#, #"["notice:g1/0", "notice:g2/0"]"#, "[]"])
   }
 
   // engine.md §7.6: stored notices come from older builds and other devices. A notice row whose content does not decode hides
@@ -1348,49 +1346,50 @@ final class ReadPoint: Sendable {
 @MainActor
 final class Seen {
   let line: () -> String
-  private(set) var lines: [String] = []
+  private var drawn: [String] = []
+  // The look a change asked for as it landed, until it is done.
+  private var due: Task<Void, Never>?
 
   init(_ line: @escaping () -> String) {
     self.line = line
     look()
   }
 
-  func look() {
-    let drawn = withObservationTracking(line) {
-      Task { @MainActor [weak self] in self?.look() }
+  // Every line, once no look is due: a view that settled may still have its onlooker's look ahead of it.
+  var lines: [String] {
+    get async {
+      while let due { await due.value }
+      return drawn
     }
-    if drawn != lines.last { lines.append(drawn) }
+  }
+
+  private func look() {
+    due = nil
+    let line = withObservationTracking(line) { [weak self] in
+      MainActor.assumeIsolated { self?.due = Task { [weak self] in self?.look() } }
+    }
+    if line != drawn.last { drawn.append(line) }
   }
 }
 
-// A room that reads the store itself, as the gym's does: it takes the last change and reads, and reads again when its view
-// tells it of a change, unless it has read through the last one.
-@MainActor
-final class Room {
-  let engine: SyncEngine
-  let view: RecordsView
-  private(set) var titles: [String] = []
-  private var readThrough: UInt64 = 0
-
-  init(on engine: SyncEngine, told view: RecordsView) throws {
-    (self.engine, self.view) = (engine, view)
-    follow()
-    try read()
-  }
-
-  func follow() {
-    withObservationTracking { _ = view.state } onChange: {
-      Task { @MainActor [weak self] in
-        guard let self else { return }
-        follow()
-        if engine.lastChange != readThrough { try read() }
+extension Seen {
+  // A room that reads the store itself, as the gym's does: it takes the last change and reads, and reads again when its view
+  // tells it of a change, unless it has read through the last one.
+  static func room(on engine: SyncEngine, told view: RecordsView) -> Seen {
+    var readThrough: UInt64?
+    var titles = ""
+    return Seen {
+      _ = view.state
+      if engine.lastChange != readThrough {
+        readThrough = engine.lastChange
+        do {
+          titles = try engine.read(view.scope) { try $0.drawn(view.type) }.compactMap { try $0.values["title"]?.asString() }.joined(separator: ", ")
+        } catch {
+          titles = "\(error)"
+        }
       }
+      return titles
     }
-  }
-
-  func read() throws {
-    readThrough = engine.lastChange
-    titles = try engine.read(view.scope) { try $0.drawn(view.type) }.compactMap { try $0.values["title"]?.asString() }
   }
 }
 
