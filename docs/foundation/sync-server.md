@@ -429,6 +429,10 @@ create index requests_started on sync.requests (started_at, account, request_id)
 - **A keyed statement takes its scope id per key**, as `(select s.id from sync.scopes s where s.key
   = k.scope)`, never by a join with `sync.scopes`, which leaves the planner free to probe a table by
   `scope_id` alone and read a whole scope for one key.
+- **A row is found by its key in one ordered probe**, `r.id between k.id and k.id order by r.id limit
+  1` in a lateral subquery, by `rows.find`, `rows.lock` and `find_rows_by_ids`. As a plain join on the
+  key's three columns the planner may take `rows_global`, which costs it the same where an id is mostly
+  one scope's, and read the row of every scope that has the id.
 - **Every text is proven as it is read.** A row's `wire` and `body`, a revision's text, a result,
   and a request's result and parts each have their sha256 beside them, written by the statement
   that writes the text and read by the one that reads it, so a proof costs no round trip. A text that
@@ -2484,8 +2488,8 @@ On a real PostgreSQL these tests show that the locks hold and every failure roll
   row's: one fault to a page, a lock, a find and a write, and no table changes; and a present row whose
   `seq`, `rc` or `ru` column is altered: a fault to its write, and no table changes;
 - every keyed statement reading only its keys' index entries, counted in the transaction beside a
-  few large scopes and again beside thousands of small ones, each table vacuumed, under the plan made for its own values
-  and under the general one;
+  few large scopes and again beside thousands of small ones, one of the ids asked for in every scope, each table
+  vacuumed, under the plan made for its own values and under the general one;
 - a hello's reads and a boot's page and count, beside the same two layouts, reading only the rows
   they answer with however many dead and spent rows lie between them;
 - `find_alive` reading only a scope's alive rows, and each of the probe's finds only what it answers,

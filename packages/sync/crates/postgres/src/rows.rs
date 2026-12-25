@@ -212,11 +212,11 @@ impl<'t> PgRows<'t> {
              cross join lateral (
                select * from sync.rows r
                where r.scope_id = (select s.id from sync.scopes s where s.key = $1)
-                 and r.type = $2 and r.id >= k.id
+                 and r.type = $2 and r.id between k.id and k.id
                order by r.id
                limit 1
              ) as r
-             where r.id = k.id and r.state <> 'spent'
+             where r.state <> 'spent'
              order by r.id",
         )
         .bind(scope.as_str())
@@ -529,6 +529,7 @@ impl<'t> PgRows<'t> {
 }
 
 impl RowRepository for PgRows<'_> {
+    // One ordered probe of the key per row, where `rows_global` would read every scope's row of its type and id.
     async fn find(&mut self, rows: &[RowAddress]) -> Result<FoundRows, StoreFault> {
         let found = FoundColumns::new(rows.iter().map(RowAddress::scope).collect());
 
@@ -536,9 +537,13 @@ impl RowRepository for PgRows<'_> {
             "select k.scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
                     r.hash, r.body_hash, r.rc, r.ru
              from unnest($2::text[], $3::text[], $4::bytea[]) as k(scope, type, id)
-             join sync.rows r
-               on r.scope_id = (select s.id from sync.scopes s where s.key = k.scope)
-                  and r.type = k.type and r.id = k.id",
+             cross join lateral (
+               select * from sync.rows r
+               where r.scope_id = (select s.id from sync.scopes s where s.key = k.scope)
+                 and r.type = k.type and r.id between k.id and k.id
+               order by r.id
+               limit 1
+             ) as r",
         );
         let lines = AddressColumns::new(self.registry, rows)
             .bind(found.bind(sqlx::query(AssertSqlSafe(find))))
@@ -549,17 +554,23 @@ impl RowRepository for PgRows<'_> {
         found.decode(self.registry, &lines)
     }
 
-    // Each row once, locked in scope, type and id byte order.
+    // Each row once, found as `find` finds it and locked as it is found: in scope, type and id byte order.
     async fn lock(&mut self, rows: &[RowAddress]) -> Result<Vec<StoredRow>, StoreFault> {
         let lock = sqlx::query(
             "select k.scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
                     r.hash, r.body_hash, r.rc, r.ru
-             from unnest($1::text[], $2::text[], $3::bytea[]) as k(scope, type, id)
-             join sync.rows r
-               on r.scope_id = (select s.id from sync.scopes s where s.key = k.scope)
-                  and r.type = k.type and r.id = k.id
-             order by k.scope collate \"C\", r.type, r.id
-             for no key update of r",
+             from (
+               select * from unnest($1::text[], $2::text[], $3::bytea[]) as k(scope, type, id)
+               order by k.scope collate \"C\", k.type collate \"C\", k.id
+             ) as k
+             cross join lateral (
+               select * from sync.rows r
+               where r.scope_id = (select s.id from sync.scopes s where s.key = k.scope)
+                 and r.type = k.type and r.id between k.id and k.id
+               order by r.id
+               limit 1
+               for no key update
+             ) as r",
         );
         let locked = AddressColumns::new(self.registry, rows)
             .bind(lock)

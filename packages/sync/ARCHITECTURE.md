@@ -510,7 +510,8 @@ service links it (`services/roadmap`, `services/gym`).
   to bind and decodes a row read back: every port call is one statement taking all its keys as
   arrays, a keyed read answering each key once, and each table's part of a `Batch` is one `unnest`
   statement in the commit. A keyed statement takes each key's scope id by a scalar subquery of
-  `sync.scopes`, never a join, so the planner probes each table by the whole key. The rows statement
+  `sync.scopes`, never a join, so the planner probes each table by the whole key, and a row found or
+  locked by its key is one ordered probe of the primary key. The rows statement
   also keeps `sync.row_serials`, each `RowWrite`'s peer serials under the sha256 of their
   `serialNext` JCS, in a data-modifying CTE, so `find_max_serials` is one probe of
   `row_serials_groups` per group, and writes each row's `parent` (the `RowWrite`'s), which

@@ -42,9 +42,9 @@ async fn keyed_statements_read_only_their_keys_under_either_plan_beside_few_larg
     .await;
 
     let only_their_keys = [
-        "rows.lock of two laps: rows 2",
-        "rows.find of two laps: rows 2",
-        "find_rows_by_ids of two laps: rows 2",
+        "rows.lock of two laps, one of which every scope has: rows 2",
+        "rows.find of the two: rows 2",
+        "find_rows_by_ids of the two: rows 2",
         "find_children of a run's two laps: rows 2",
         "find_by_type of two cards: rows 2",
         "find_holders of a lap and a card: rows 2",
@@ -1165,7 +1165,7 @@ async fn governed_locks_beside(store: &PgStore, pool: &PgPool, others: u64, each
     )
 }
 
-// John's 2000 laps and titles beside other scopes of `each`, every scope two laps of a third run, vacuumed before each plan.
+// John's 2000 laps and titles beside other scopes of `each`, their ids their own, and in every scope the same two laps.
 async fn keyed_reads_beside(store: &PgStore, pool: &PgPool, others: u64, each: u64) -> Vec<String> {
     let registry = probe_registry();
     let card = registry.type_decl("card").unwrap();
@@ -1183,8 +1183,8 @@ async fn keyed_reads_beside(store: &PgStore, pool: &PgPool, others: u64, each: u
         let row = RowAddress::new(scope.clone(), RecordKey::new(card.id(), id));
         TextField::new(row, card.field("title").unwrap().id())
     };
-    let filled = |head: ScopeHead, size: u64, batch: &mut Batch| {
-        for n in 1..=size {
+    let filled = |head: ScopeHead, first: u64, size: u64, batch: &mut Batch| {
+        for n in first..first + size {
             let run = match n % 2 {
                 0 => "run00001",
                 _ => "run00002",
@@ -1201,9 +1201,20 @@ async fn keyed_reads_beside(store: &PgStore, pool: &PgPool, others: u64, each: u
         batch.put_scope(head);
     };
 
+    let users: Vec<u64> = (1..=others).collect();
+    for hundred in users.chunks(100) {
+        let mut batch = Batch::new();
+        for user in hundred {
+            let jane = probe_scope(&format!("Jane Doe {user:04}")).with_seq(Seq::new(1).unwrap());
+            filled(jane, 100_000 * user, each, &mut batch);
+        }
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+
+    // His rows are stored last, so an index of every scope's rows names theirs before his.
     let john = probe_scope("John Doe").with_seq(Seq::new(1).unwrap());
     let mut batch = Batch::new();
-    filled(john.clone(), 2000, &mut batch);
+    filled(john.clone(), 1, 2000, &mut batch);
     for card_id in ["card90001", "card90002"] {
         let row = format!(
             r#"{{"t": "card", "id": "{card_id}", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
@@ -1213,16 +1224,6 @@ async fn keyed_reads_beside(store: &PgStore, pool: &PgPool, others: u64, each: u
         batch.put_row(RowWrite::new(john.key().clone(), &row));
     }
     store.maintain().await.unwrap().commit(batch).await.unwrap();
-
-    let users: Vec<u64> = (1..=others).collect();
-    for hundred in users.chunks(100) {
-        let mut batch = Batch::new();
-        for user in hundred {
-            let jane = probe_scope(&format!("Jane Doe {user:04}")).with_seq(Seq::new(1).unwrap());
-            filled(jane, each, &mut batch);
-        }
-        store.maintain().await.unwrap().commit(batch).await.unwrap();
-    }
     sqlx::query("analyze").execute(pool).await.unwrap();
 
     let mut reads = Vec::new();
@@ -1280,23 +1281,25 @@ async fn keyed_reads(
     let mut reads = Vec::new();
 
     let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
-    write.rows().lock(&[lap_address("lap01000"), lap_address("lap01999")]).await.unwrap();
+    write.rows().lock(&[lap_address("lap01999"), lap_address("lap90001")]).await.unwrap();
     let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let read = after.since(&before);
-    reads.push(format!("rows.lock of two laps: {read}"));
+    reads.push(format!(
+        "rows.lock of two laps, one of which every scope has: {read}"
+    ));
 
     let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
-    write.rows().find(&[lap_address("lap01000"), lap_address("lap01999")]).await.unwrap();
+    write.rows().find(&[lap_address("lap01999"), lap_address("lap90001")]).await.unwrap();
     let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let read = after.since(&before);
-    reads.push(format!("rows.find of two laps: {read}"));
+    reads.push(format!("rows.find of the two: {read}"));
 
     let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
-    let ids = [id("lap01000"), id("lap01999")];
+    let ids = [id("lap01999"), id("lap90001")];
     write.rows().find_rows_by_ids(john, lap_type.id(), &ids).await.unwrap();
     let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let read = after.since(&before);
-    reads.push(format!("find_rows_by_ids of two laps: {read}"));
+    reads.push(format!("find_rows_by_ids of the two: {read}"));
 
     let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let run = RowAddress::new(john.clone(), RecordKey::new(run_type, id("run90001")));
