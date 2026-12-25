@@ -20,6 +20,9 @@ struct WindmillApp: App {
   let preferences: UserDefaults
   init() {
     OfflineFixture.install()
+    #if DEBUG
+    ProbeNotes.install()
+    #endif
     let settings = AppSettings(bundle: .main)
     self.settings = settings
     _handed = State(initialValue: settings.roadmapLink.map { [$0] } ?? [])

@@ -128,7 +128,7 @@ import XCTest
     }
     XCTAssertTrue(listed("Learn to cook").waitForExistence(timeout: 30))
     XCTAssertEqual(joined ? listed("Learn to sail").waitForExistence(timeout: 30) : listed("Learn to sail").exists, joined, "The account's roadmap")
-    app.buttons["BackButton"].tap()
+    app.navigationBars["All Roadmaps"].buttons.firstMatch.tap()
   }
 
   private func row(_ name: String, in app: XCUIApplication) -> XCUIElement {
