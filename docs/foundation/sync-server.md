@@ -2440,7 +2440,8 @@ On a real PostgreSQL these tests show that the locks hold and every failure roll
   row's: one fault to a page, a lock, a find and a write, and no table changes; and a present row whose
   `seq`, `rc` or `ru` column is altered: a fault to its write, and no table changes;
 - every keyed statement reading only its keys' index entries, counted in the transaction beside a
-  few large scopes and again beside thousands of small ones, after a plain `ANALYZE`;
+  few large scopes and again beside thousands of small ones, each table vacuumed, under the plan made for its own values
+  and under the general one;
 - a hello's reads and a boot's page and count, beside the same two layouts, reading only the rows
   they answer with however many dead and spent rows lie between them;
 - `find_alive` reading only a scope's alive rows, and each of the probe's finds only what it answers,

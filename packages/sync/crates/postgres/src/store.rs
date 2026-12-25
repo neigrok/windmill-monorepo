@@ -535,7 +535,7 @@ impl<C: DerefMut<Target = PgConnection> + Send> ReadTransaction for PgRead<C> {
         self.registry.check_declared(type_decl).map_err(StoreFault::foreign_read)?;
 
         let mut rows = PgRows::new(&mut self.transaction, &self.registry);
-        rows.find_rows(scope, type_decl.id(), None).await
+        rows.find_rows(scope, type_decl.id()).await
     }
 
     async fn find_rows_by_ids(
@@ -547,7 +547,7 @@ impl<C: DerefMut<Target = PgConnection> + Send> ReadTransaction for PgRead<C> {
         self.registry.check_declared(type_decl).map_err(StoreFault::foreign_read)?;
 
         let mut rows = PgRows::new(&mut self.transaction, &self.registry);
-        rows.find_rows(scope, type_decl.id(), Some(ids)).await
+        rows.find_rows_by_ids(scope, type_decl.id(), ids).await
     }
 
     async fn find_owned_rows(
