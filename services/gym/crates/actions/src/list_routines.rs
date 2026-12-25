@@ -24,6 +24,10 @@ impl ReadAction for ListRoutinesAction {
         false
     }
 
+    fn reads_whole_log(&self) -> bool {
+        false
+    }
+
     async fn read<A: ReadAccount>(&self, account: &mut A) -> Result<Vec<ProgramDay>, ReadFailure> {
         let routines = account.find_all().await?;
         let workouts = account.find_all().await?;

@@ -158,7 +158,7 @@ async fn a_link_that_opened_opens_the_same_after_the_copy_and_one_that_was_over_
             databases.opened_links().await,
             [
                 "finishedWorkout1 opens nothing",
-                "importedWorkout1 opens Lower day [Dumbbell Bench Press, Lateral Raise, Prowler push, Squat] 3277.62 kg",
+                "importedWorkout1 opens Lower day [Dumbbell Bench Press, Lateral Raise, Prowler push, Squat] 6 sets, 1 with a note",
                 "logShareLive0001 opens no routine [Pull Up] 0 kg",
                 "logShareLive0001 opens no routine [Deadlift] 427.5 kg",
                 "logShareLive0001 opens Old day [] 0 kg",

@@ -7,7 +7,7 @@ use domain::plan::{PlanEntry, SetTarget, Targets};
 use domain::proposal::RoutineIntent;
 use domain::time::{Day, EpochMillis};
 use domain::values::{Load, Reps, RestSeconds, TargetReps, Words};
-use domain::workout::LoggedSet;
+use domain::workout::{LoggedSet, NotedSet};
 use service_mcp::arguments::{ArgumentRefusal, Arguments};
 
 use crate::refusals::Refusal;
@@ -73,10 +73,10 @@ pub trait GymArguments<'a> {
         &self,
         workout: &WorkoutId,
         count: RangeInclusive<usize>,
-    ) -> Result<Vec<LoggedSet>, Refusal>;
+    ) -> Result<Vec<NotedSet>, Refusal>;
 
     // One set done, whose keys these arguments are.
-    fn logged_set(&self, workout: &WorkoutId) -> Result<LoggedSet, Refusal>;
+    fn logged_set(&self, workout: &WorkoutId) -> Result<NotedSet, Refusal>;
 }
 
 impl<'a> GymArguments<'a> for Arguments<'a> {
@@ -238,12 +238,12 @@ impl<'a> GymArguments<'a> for Arguments<'a> {
         &self,
         workout: &WorkoutId,
         count: RangeInclusive<usize>,
-    ) -> Result<Vec<LoggedSet>, Refusal> {
+    ) -> Result<Vec<NotedSet>, Refusal> {
         let rows = self.required_rows("sets", count)?;
         rows.iter().map(|row| row.logged_set(workout)).collect()
     }
 
-    fn logged_set(&self, workout: &WorkoutId) -> Result<LoggedSet, Refusal> {
+    fn logged_set(&self, workout: &WorkoutId) -> Result<NotedSet, Refusal> {
         let id = self.required_id("id", SetId::new)?;
         let movement = self.required_id("exerciseId", MovementId::new)?;
         let load = self.required_kg("weightKg", Load::new)?;
@@ -259,7 +259,7 @@ impl<'a> GymArguments<'a> for Arguments<'a> {
             reps,
             completed_at,
         );
-        set.with_entered_note(note).map_err(|error| Refusal::Value {
+        NotedSet::entered(set, note).map_err(|error| Refusal::Value {
             argument: Some(self.path("note")),
             error,
         })

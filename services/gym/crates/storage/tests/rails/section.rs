@@ -2,10 +2,11 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use binding::binding::GymBinding;
-use binding::log_tables::{SetRow, WorkoutRow};
+use binding::log_tables::WorkoutRow;
 use binding::receipts::{Receipt, ReceiptKind};
 use binding::records::{GymRecord, StoredRecord};
 use domain::ids::{SetId, WorkoutId};
+use domain::workout::LoggedSet;
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::PayloadDigest;
 use sync_core::id::{AccountId, ScopeKey, ScopePlace};
@@ -21,7 +22,7 @@ use sync_server::ports::product::Change;
 pub struct GymSection {
     seeds: Option<Json>,
     pub workouts: BTreeMap<(AccountId, WorkoutId), WorkoutRow>,
-    pub sets: BTreeMap<(AccountId, SetId), SetRow>,
+    pub sets: BTreeMap<(AccountId, SetId), LoggedSet>,
     pub receipts: BTreeMap<(AccountId, ReceiptKind, Box<str>), Receipt>,
 }
 
@@ -159,8 +160,8 @@ impl ProductSection for GymSection {
                     held.workouts.insert((account, row.id().clone()), row);
                 }
                 "set" => {
-                    let row: SetRow = Self::row(binding, change.scope(), change.after());
-                    held.sets.insert((account, row.id().clone()), row);
+                    let set: LoggedSet = Self::row(binding, change.scope(), change.after());
+                    held.sets.insert((account, set.id().clone()), set);
                 }
                 _ => {}
             }

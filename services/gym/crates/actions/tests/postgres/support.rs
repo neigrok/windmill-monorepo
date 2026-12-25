@@ -1,7 +1,9 @@
 use std::sync::Arc;
+use std::time::Duration;
 
-use actions::errors::{ReadFailure, WriteFailure};
-use actions::reads::{ReadAction, Reads, StoreReads};
+use actions::errors::{NoLogTurn, ReadFailure, WriteFailure};
+use actions::reads::{LogTurns, ReadAction, Reads, StoreReads};
+use actions::share_log::ShareLogAction;
 use actions::writes::Writes;
 use binding::binding::{BoundGym, GymBinding, GymElsewhere, GymTables};
 use binding::commands::dispatch::GymCommands;
@@ -10,7 +12,9 @@ use binding::door::held_account::DoorDesk;
 use binding::door::write_action::{DoorAdmits, DoorAnswer, WriteAction};
 use binding::projection::GymProjection;
 use binding::rules::GymRules;
+use domain::commands::share_log::ShareLog;
 use domain::ids::AccountId;
+use domain::share::LogShare;
 use domain::time::EpochMillis;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use storage::frozen_workouts::PgFrozenWorkouts;
@@ -30,6 +34,7 @@ use sync_memory::state::KeptSection;
 use sync_postgres::store::PgStore;
 use sync_server::ports::call::{FixedIntent, InOrder};
 use sync_server::ports::inverse::NoInverses;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 pub type Engine<'c> = CorpusEngine<
     'c,
@@ -64,11 +69,23 @@ impl Writes for EngineWrites<'_> {
     }
 }
 
-type StoredGym<'c> = StoreReads<PgStore, PgWorkouts, PgSets, EngineWrites<'c>>;
+// One turn, which a test may take itself: whoever finds it taken is told so at once.
+pub struct OneTurn(Arc<Semaphore>);
+
+impl LogTurns for OneTurn {
+    type Turn = OwnedSemaphorePermit;
+
+    async fn take(&self) -> Result<OwnedSemaphorePermit, NoLogTurn> {
+        Arc::clone(&self.0).try_acquire_owned().map_err(|_| NoLogTurn::new(Duration::ZERO))
+    }
+}
+
+type StoredGym<'c> = StoreReads<PgStore, PgWorkouts, PgSets, EngineWrites<'c>, OneTurn>;
 
 // John's gym behind the two ports a door holds, on a clock the test sets.
 pub struct Gym<'c> {
     writes: Arc<EngineWrites<'c>>,
+    log_turns: Arc<OneTurn>,
     reads: StoredGym<'c>,
     account: AccountId,
 }
@@ -103,9 +120,17 @@ impl<'c> Gym<'c> {
         let engine = CorpusEngine::new(stores, &state.unwrap(), bound, now).await.unwrap();
 
         let writes = Arc::new(EngineWrites { engine, desk });
+        let log_turns = Arc::new(OneTurn(Arc::new(Semaphore::new(1))));
+        let reads = StoreReads::new(
+            store,
+            read_desk,
+            Arc::clone(&writes),
+            Arc::clone(&log_turns),
+        );
         Self {
-            reads: StoreReads::new(store, read_desk, Arc::clone(&writes)),
+            reads,
             writes,
+            log_turns,
             account: AccountId::new("john"),
         }
     }
@@ -149,6 +174,19 @@ impl<'c> Gym<'c> {
         A::Answer: std::fmt::Debug,
     {
         self.reads.read(&self.account, action).await.unwrap_err()
+    }
+
+    pub async fn take_log_turn(&self) -> OwnedSemaphorePermit {
+        self.log_turns.take().await.unwrap()
+    }
+
+    pub async fn share_log(&self, asked: ShareLog) -> Result<LogShare, WriteFailure> {
+        let sharing = ShareLogAction::new(Arc::clone(&self.writes), Arc::clone(&self.log_turns));
+        match sharing.run(&self.account, asked).await? {
+            DoorAnswer::Done(share) => Ok(share),
+            DoorAnswer::Refused(refusal) => panic!("the link is refused: {refusal}"),
+            DoorAnswer::Stopped { code } => panic!("the engine stops the link: {code}"),
+        }
     }
 
     // An intent of John's own device, which nothing refuses.

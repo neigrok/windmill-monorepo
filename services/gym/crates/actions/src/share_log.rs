@@ -9,16 +9,18 @@ use domain::share::{LogShare, ShareMode};
 
 use crate::close_stale::CloseStaleAction;
 use crate::errors::WriteFailure;
+use crate::reads::LogTurns;
 use crate::writes::Writes;
 
 // Makes a link to the log. An abandoned workout is closed first, or a snapshot would lack it for good.
-pub struct ShareLogAction<W> {
+pub struct ShareLogAction<W, L> {
     writes: Arc<W>,
+    log_turns: Arc<L>,
 }
 
-impl<W: Writes> ShareLogAction<W> {
-    pub fn new(writes: Arc<W>) -> Self {
-        Self { writes }
+impl<W: Writes, L: LogTurns> ShareLogAction<W, L> {
+    pub fn new(writes: Arc<W>, log_turns: Arc<L>) -> Self {
+        Self { writes, log_turns }
     }
 
     pub async fn run(
@@ -26,20 +28,29 @@ impl<W: Writes> ShareLogAction<W> {
         account: &AccountId,
         asked: ShareLog,
     ) -> Result<DoorAnswer<LogShare>, WriteFailure> {
+        let turn = match asked.mode() {
+            ShareMode::Snapshot => Some(self.log_turns.take().await?),
+            ShareMode::Live => None,
+        };
+
         match self.writes.write(account, CloseStaleAction).await? {
             DoorAnswer::Done(()) => {}
             DoorAnswer::Refused(refusal) => return Ok(DoorAnswer::Refused(refusal)),
             DoorAnswer::Stopped { code } => return Ok(DoorAnswer::Stopped { code }),
         }
 
-        self.writes.write(account, MintLogShare(asked)).await
+        self.writes.write(account, MintLogShare { asked, _turn: turn }).await
     }
 }
 
 // The link with what it froze, both of one instant. One already made under the id is the answer.
-pub struct MintLogShare(ShareLog);
+pub struct MintLogShare<T> {
+    asked: ShareLog,
+    // Of the log a snapshot reads, kept until the write ends, its caller gone or not.
+    _turn: Option<T>,
+}
 
-impl WriteAction for MintLogShare {
+impl<T: Send + Sync> WriteAction for MintLogShare<T> {
     type Answer = LogShare;
 
     const NAME: &'static str = "share_log";
@@ -49,12 +60,12 @@ impl WriteAction for MintLogShare {
         account: &mut A,
     ) -> Result<Decided<LogShare>, Undecided> {
         let now = account.now();
-        let held = account.find_log_share(self.0.id()).await?;
-        if let Some(standing) = self.0.standing(held, now)? {
+        let held = account.find_log_share(self.asked.id()).await?;
+        if let Some(standing) = self.asked.standing(held, now)? {
             return Ok(Decided::new(standing, Written::Nothing));
         }
 
-        let minted = self.0.minted(account.mint_token(), now);
+        let minted = self.asked.minted(account.mint_token(), now);
         let frozen = match minted.mode() {
             ShareMode::Live => Vec::new(),
             ShareMode::Snapshot => {

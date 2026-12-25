@@ -4,7 +4,7 @@ use std::sync::Arc;
 use binding::door::read_account::{ReadAccount, ReadDesk, SnapshotAccount};
 use binding::log_tables::{SetTable, WorkoutTable};
 use binding::share_tables::WorkoutShareTable;
-use domain::reads::history::HistoryWorkout;
+use domain::reads::shared_workout::SharedWorkout;
 use domain::share::ShareToken;
 use domain::time::EpochMillis;
 use sync_server::errors::StoreFault;
@@ -36,7 +36,7 @@ where
     }
 
     // None alike for a link that is over, one that was ended and one that never was.
-    pub async fn run(&self, token: &ShareToken) -> Result<Option<HistoryWorkout>, StoreFault> {
+    pub async fn run(&self, token: &ShareToken) -> Result<Option<SharedWorkout>, StoreFault> {
         let now = EpochMillis::new(self.clock.now().get());
 
         let mut read = self.store.read().await?;
@@ -52,6 +52,6 @@ where
         };
 
         let movements = account.find_movements().await?;
-        Ok(Some(HistoryWorkout::new(workout, &movements)))
+        Ok(Some(SharedWorkout::new(workout, &movements)))
     }
 }
