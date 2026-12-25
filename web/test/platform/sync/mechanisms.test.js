@@ -7,13 +7,21 @@ import { Cursor } from '../../../../packages/api-contract/sync/reference/core/wi
 import { scopeDigest } from '../../../../packages/api-contract/sync/reference/core/digest.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { overlayScope, productScope, Rng, row, serverState, st, treeScope } from '../../../../packages/api-contract/sync/reference/vectors/fixtures.js';
-import { environment, leading, tick, until } from './fakes.js';
+import { environment, tick, until } from './fakes.js';
 import { signIn } from './signIn.js';
 
 // Mechanisms of today's engine that leave with it when the web runs the client library (docs/foundation/sync-client.md
 // §9.7): rows shared by generation, a publication answered from memory, a pull chunk's hashes and its size, an engine's own
 // step that breaks in a class it shares. These tests alone open an engine without its face, and go in step 12 with what
 // they pin.
+
+// `engine` leads its store and the server has named its registry, as the start's own hello, due at once, asks it: what a
+// test asks next goes at once.
+async function leading(engine) {
+  await until(() => engine.leader);
+  await engine.greet();
+}
+
 const open = async (env) => {
   const engine = await BrowserSyncEngine.open(env.options);
   engine.observe('self/probe');
@@ -90,12 +98,11 @@ for (const seed of [1, 2, 3]) test(`a publication after the tab's own write is t
 
 // Of the first twenty seeds, 1, 9, 13, 16 and 19 alone tell later commits undone in the wrong order.
 for (const seed of [1, 9, 13, 16]) test(`a read of the store first read after later commits answers the version it was read at: seed ${seed}`, async () => {
-  const env = environment(), peer = environment(), rng = new Rng(seed);
+  const env = environment(), peer = environment({ transport: env.transport }), rng = new Rng(seed);
   env.state = new ServerState(serverState({
     scopes: { 'acct:A/probe': productScope('A'), 'tree:b_00000001': treeScope('A', 'b_00000001'), 'acct:A/overlay/b_00000001': overlayScope('A', 'b_00000001') },
     rows: { 'acct:A/probe': [row({ t: 'board', id: 'b_00000001', life: ['alive', st(1)], born: st(1), seq: 1 })] },
   }));
-  peer.transport.request = (endpoint, request) => env.transport.request(endpoint, request);
   env.transport.account = 'A';
   const tree = 'tree/b_00000001', overlay = 'self/overlay/b_00000001';
   const names = ['oak', 'ash', 'elm', 'yew', 'fir', 'a-b', 'a', 'ab', 'z9'];
@@ -163,7 +170,7 @@ test('a pull chunk\'s publication reads only the rows that chunk wrote, the firs
   await leading(engine);
   env.transport.account = 'A';
   await signIn(engine, 'A');
-  env.transport.response = () => new Promise(() => {});
+  env.transport.onEvery(() => null);
   await engine.subscribe('tree/b1');
   const hold = engine.observe('tree/b1');
   const rows = Array.from({ length: 40 }, (_, index) => ({ t: 'tag', id: `t${String(39 - index).padStart(3, '0')}`, seq: 1, rc: 1, ru: 1,

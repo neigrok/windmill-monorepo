@@ -22,11 +22,7 @@ export function saysHeld(service) {
   });
 }
 
-// The service answers nothing, until `comesBack`.
+// No request reaches the service, until `onEvery(null)`.
 export function isOutOfReach(service) {
-  for (const endpoint of ['hello', 'push', 'pull']) service.on(endpoint, () => { throw new TypeError('Failed to fetch'); });
-}
-
-export function comesBack(service) {
-  for (const endpoint of ['hello', 'push', 'pull']) service.on(endpoint, null);
+  service.onEvery(() => { throw new TypeError('Failed to fetch'); });
 }

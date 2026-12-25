@@ -249,11 +249,11 @@ for (let seed = 1; seed <= 5; seed++) {
       for (const [fault, account] of [['401', null], ['foreign credential', 'B'], ['anonymous credential', null]]) {
         const before = await pulled();
         env.transport.account = account;
-        if (fault === '401') env.transport.response = async () => ({ response: { status: 401, body: null }, timing: {} });
+        if (fault === '401') env.transport.onEvery(() => ({ response: { status: 401, body: null }, timing: {} }));
         await sync();
         assert.equal(engine.getSnapshot().authPaused, true);
         assert.deepEqual(await pulled(), before); hit(fault);
-        env.transport.response = null;
+        env.transport.onEvery(null);
         env.transport.account = 'A';
         await signIn(engine, 'A');
         await env.pass();

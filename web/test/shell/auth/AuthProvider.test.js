@@ -12,7 +12,7 @@ import { readClosure, readDevice } from '../../platform/sync/device.js';
 import { openEngine, standIn } from '../../platform/sync/face.js';
 import { environment, tick, until } from '../../platform/sync/fakes.js';
 import { signIn } from '../../platform/sync/signIn.js';
-import { comesBack, isOutOfReach, productServices, saysHeld } from './productServices.js';
+import { isOutOfReach, productServices, saysHeld } from './productServices.js';
 
 // Roadmap's sign-in and sign-out hooks load their module through Node's loader, which can take a hundred turns of the
 // event loop or more, even once loaded: a wait for a question awaits each hook the shell has called before it counts.
@@ -923,7 +923,7 @@ for (const interruption of ['question', 'service out of reach']) {
     assert.deepEqual({ complete, failed, asked: due.length, cleanup: state.engine.cleanupOwed(), forgotten: state.forgotten },
       { complete: false, failed: interruption !== 'question', asked: interruption === 'question' ? 1 : 0, cleanup: { account: 'A', token: '1' }, forgotten: [] });
 
-    if (interruption !== 'question') comesBack(state.services.roadmap);
+    if (interruption !== 'question') state.services.roadmap.onEvery(null);
     await state.reload();
     if (interruption === 'question') {
       await questionAsked(() => state.decision().question);
@@ -1513,7 +1513,7 @@ test('a sign-in one service out of reach holds back says so and binds nothing, a
   state.server.signsIn({ id: 'A', name: 'Ada' });
   await state.auth().signIn({ id: 'A', name: 'Ada' });
   const failed = { held: state.held(), status: state.auth().status, alerts: state.alerts() };
-  comesBack(state.services.roadmap);
+  state.services.roadmap.onEvery(null);
   t.mock.timers.tick(20000);
   await until(() => state.auth().status === 'signed-in');
 

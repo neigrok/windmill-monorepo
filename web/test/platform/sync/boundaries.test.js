@@ -11,6 +11,7 @@ import { asked } from './face.js';
 
 const SUITE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.resolve(SUITE, '../../../src');
+const TESTS = path.resolve(SUITE, '../..');
 
 function sourceFiles(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -72,7 +73,13 @@ test('the face a test holds an engine by answers what the app asks of one, and n
   assert.deepEqual([...new Set(names)].sort(), asked);
 });
 
-test('a test opens an engine by its face, but for the mechanisms that leave with today\'s engine', () => {
-  const opening = sourceFiles(SUITE).filter((file) => /\bBrowserSyncEngine(\.open)?\(/.test(fs.readFileSync(file, 'utf8')));
-  assert.deepEqual(opening.map((file) => path.relative(SUITE, file)).sort(), ['face.js', 'mechanisms.test.js']);
+// The two boundary tests hold such a line as the text of a case.
+test('a test opens an engine by its face and reaches into none, but for the mechanisms that leave with today\'s engine', () => {
+  const holding = (shape) => sourceFiles(TESTS).filter((file) => shape.test(fs.readFileSync(file, 'utf8')))
+    .map((file) => path.relative(TESTS, file)).sort();
+
+  assert.deepEqual({ opening: holding(/\bBrowserSyncEngine(\.open)?\(/), reaching: holding(/\bengine\??\.(device|store|write)\b/) }, {
+    opening: ['platform/sync/face.js', 'platform/sync/mechanisms.test.js'],
+    reaching: ['platform/sync/boundaries.test.js', 'platform/sync/mechanisms.test.js', 'products/roadmap/room/engineBoundary.test.js'],
+  });
 });

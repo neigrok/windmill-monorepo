@@ -10,7 +10,7 @@ import { deviceReplicas } from '../../../src/shell/replicas.js';
 import { readDevice } from '../../platform/sync/device.js';
 import { openEngine, standIn } from '../../platform/sync/face.js';
 import { environment, until } from '../../platform/sync/fakes.js';
-import { comesBack, isOutOfReach, productServices } from './productServices.js';
+import { isOutOfReach, productServices } from './productServices.js';
 
 const roadmap = (id) => [{ op: 'create', t: 'tree', id }];
 const firstPage = () => [{ op: 'write', t: 'journalState', id: 'journalState', f: { firstPage: 'retired' } }];
@@ -603,7 +603,7 @@ test('a service out of reach holds back only a sign-in whose question needs it: 
     if (signedIn.question) await tab.transitions.answerSignIn(signedIn.question, 'add');
     outcomes[name] = { asked: asks(signedIn), failed: signedIn.failed, held: Object.values(await tab.stores()).map(({ held }) => held) };
 
-    comesBack(browser.services.gym);
+    browser.services.gym.onEvery(null);
     outcomes[name].later = asks(await tab.readsAccount());
     browser.close();
   }

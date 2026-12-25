@@ -1121,7 +1121,7 @@ test('426 broadcasts an upgrade stop to every tab and still permits offline loca
   const env = environment(), a = await open(env), b = await openEngine(env.tab().options);
   await b.start();
   await a.commit('self/probe', card());
-  env.transport.response = async () => ({ response: { status: 426 }, timing: {} });
+  env.transport.onEvery(() => ({ response: { status: 426 }, timing: {} }));
   await signIn(a, 'A');
   await env.pass();
   assert.equal(a.getSnapshot().upgradeRequired, true);
@@ -1625,7 +1625,7 @@ for (const first of ['gap', 'success']) test(`a restore learned from ${first} du
   assert.deepEqual(learned.entries().map(({ state, commitOrder }) => [state, commitOrder]), [['ready', 1], ['ready', 2]]);
   engine.close();
 
-  for (const endpoint of ['hello', 'pull', 'push']) env.transport.on(endpoint, null);
+  env.transport.onEvery(null);
   engine = await openEngine(env.options);
   await engine.start();
   await env.pass();
@@ -2515,7 +2515,7 @@ test('a sign-out finished offline durably owes its session\'s end; a restart ret
 // A browser's anonymous request carries no cookie, and its live socket carries whichever cookie the browser holds as it
 // opens, which the server serves every frame on that socket as.
 const servingCookies = (env) => {
-  for (const endpoint of ['hello', 'pull', 'push']) env.transport.on(endpoint, (serve, request, { anonymous }) => {
+  env.transport.onEvery((serve, request, { anonymous }) => {
     const held = env.transport.account;
     if (anonymous) env.transport.account = null;
     const answer = serve();
@@ -2814,7 +2814,7 @@ test('426 is durable without channel delivery; all requests including hello stop
   await a.start();
   await b.start();
   await a.commit('self/probe', card());
-  env.transport.response = async () => ({ response: { status: 426 }, timing: {} });
+  env.transport.onEvery(() => ({ response: { status: 426 }, timing: {} }));
   await signIn(a, 'A');
   const count = env.requests.length;
   await b.refresh();

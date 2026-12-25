@@ -16,13 +16,6 @@ export async function until(condition, limit = 100) {
   throw new Error('condition not reached');
 }
 
-// `engine` leads its store and the server has named its registry, as the start's own hello, due at once, asks it: what a
-// test asks next goes at once.
-export async function leading(engine) {
-  await until(() => engine.leader);
-  await engine.greet();
-}
-
 export class FakeLocks {
   constructor() { this.held = []; this.queue = []; }
   async query() { return { held: this.held.map(({ name, mode }) => ({ name, mode })), pending: this.queue.map(({ name, mode }) => ({ name, mode })) }; }
@@ -90,9 +83,9 @@ export class FakeTimers {
 }
 
 // The way to the reference server, which holds `state` and serves `account` its `product` under `registry` and `limits`; a push
-// breaks at an intent `faultOf` names a fault for. `on` gives an endpoint's answers to a step, which may ask the server itself (`serve`),
-// change what it said, throw, or answer null, which leaves the request unanswered until its tab aborts it; `hold` keeps each
-// answer the server gave on its way.
+// breaks at an intent `faultOf` names a fault for. `on` gives an endpoint's answers, and `onEvery` those of all three, to a step,
+// which may ask the server itself (`serve`), change what it said, throw, or answer null, which leaves the request unanswered
+// until its tab aborts it; `hold` keeps each answer the server gave on its way.
 export class FakeTransport {
   #now;
   #steps = new Map();
@@ -106,16 +99,12 @@ export class FakeTransport {
     this.account = null;
     this.limits = CONSTANTS;
     this.faultOf = () => null;
-    this.response = null;
     this.requests = [];
     this.sockets = [];
     this.busy = 0;
-    // An own property: the suites outside this folder put one of their own in its place.
-    this.request = (endpoint, request, options) => this.#answer(endpoint, request, options);
   }
 
   async serve(endpoint, request) {
-    if (this.response) return this.response(endpoint, request);
     const { state, registry, product, account, limits, faultOf } = this;
     const serverNow = this.#now();
     const reading = { wall: serverNow, mono: serverNow, boot: 'test' };
@@ -150,13 +139,17 @@ export class FakeTransport {
     else this.#steps.set(endpoint, step);
   }
 
+  onEvery(step) {
+    for (const endpoint of ['hello', 'push', 'pull']) this.on(endpoint, step);
+  }
+
   hold(endpoint, next) {
     const hold = new Hold(next);
     this.#holds.set(endpoint, hold);
     return hold;
   }
 
-  async #answer(endpoint, request, options) {
+  async request(endpoint, request, options) {
     const serve = () => this.serve(endpoint, request);
     const step = this.#steps.get(endpoint);
     this.requests.push({ endpoint, request });
