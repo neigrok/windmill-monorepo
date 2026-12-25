@@ -70,9 +70,12 @@ after(async () => {
   try { await ready; } finally { await browser?.close(); await server?.close(); }
 });
 
-// A tool's sign-in asking for `scope`, at the screen's Allow or where else it opens. Each decision posted is in `decisions` and answered the next of
-// `answers`, 200 once they are through.
-async function consent(t, { scope = '', answers = [], opensAt = '.wm-oc-btn--allow', width = 1440, locale = 'en-US', colorScheme = 'light' } = {}) {
+const signIn = (scope = '') => new URLSearchParams({ client_id: 'client-claude', redirect_uri: 'https://claude.ai/api/mcp/auth_callback', code_challenge: 'a-challenge',
+  code_challenge_method: 'S256', resource: 'https://windmill.works/mcp', scope, state: 'a-state' });
+
+// A tool's sign-in asking for `scope`, or the address `asked`, at the screen's Allow or where else it opens. Each decision posted is in `decisions` and
+// answered the next of `answers`, 200 once they are through; `reads` holds each client read.
+async function consent(t, { scope = '', asked = null, answers = [], opensAt = '.wm-oc-btn--allow', width = 1440, locale = 'en-US', colorScheme = 'light' } = {}) {
   await ready;
   const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce', locale, colorScheme });
   context.setDefaultTimeout(20000);
@@ -82,18 +85,18 @@ async function consent(t, { scope = '', answers = [], opensAt = '.wm-oc-btn--all
   page.on('pageerror', (error) => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
   const decisions = [];
+  const reads = [];
   await page.route('**/v1/oauth/**', (route) => {
     const deciding = route.request().method() === 'POST';
     if (deciding) decisions.push(route.request().postDataJSON());
+    else reads.push(route.request().url());
     const status = (deciding && answers.shift()) || 200;
     return route.fulfill({ status, contentType: 'application/json',
       body: JSON.stringify(status !== 200 ? { error: 'Request failed' } : deciding ? { redirect: '#/returned' } : { redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] }) });
   });
-  const asked = new URLSearchParams({ client_id: 'client-claude', redirect_uri: 'https://claude.ai/api/mcp/auth_callback', code_challenge: 'a-challenge',
-    code_challenge_method: 'S256', resource: 'https://windmill.works/mcp', scope, state: 'a-state' });
-  await page.goto(`${origin}/consent#/oauth/authorize?${asked}`);
+  await page.goto(`${origin}/consent#/oauth/authorize?${asked ?? signIn(scope)}`);
   await page.locator(opensAt).waitFor();
-  return { page, decisions };
+  return { page, decisions, reads };
 }
 
 const effect = (page) => page.locator('#consent-effect').innerText();
@@ -163,6 +166,26 @@ test('an address that asks for no product an agent can be given is a request tha
 - link "Back to Windmill":
   - /url: "#/"`);
   assert.deepEqual([decisions, await page.evaluate(() => window.events ?? [])], [[], []]);
+});
+
+test('a sign-in the account server refused is told on a card with one way on, whatever else its address holds, and nothing is asked of the person or the server', async (t) => {
+  const card = (heading, body) => `- text: Windmill
+- heading "${heading}" [level=1]
+- paragraph: ${body}
+- link "Back to Windmill":
+  - /url: "#/"`;
+  const unknownApp = card('We don’t recognize this app', 'This link is for an application Windmill hasn’t seen register. Start again from your MCP client.');
+  const otherReturn = card('This link doesn’t add up', 'Where it wants to send you back doesn’t match what this app registered. For your safety, we won’t continue — start again from your MCP client.');
+
+  for (const [asked, told] of [
+    ['error=invalid_client', unknownApp],
+    ['error=invalid_redirect_uri', otherReturn],
+    [`${signIn()}&error=invalid_redirect_uri`, otherReturn],
+  ]) {
+    const { page, decisions, reads } = await consent(t, { asked, opensAt: '.wm-oc-card h1' });
+    assert.equal(await page.locator('.wm-oc-card').ariaSnapshot(), told);
+    assert.deepEqual([decisions, reads, await page.evaluate(() => window.events ?? [])], [[], [], []]);
+  }
 });
 
 test('a session that lapsed under Allow is signed in again and the same choice goes out; a failed answer reports once, says so, and leaves the switches as they were', async (t) => {

@@ -784,9 +784,12 @@ account linking use the rules above.
 
 ## MCP OAuth consent
 
-`/oauth/authorize` validates the request and redirects to the web `/#/oauth/authorize` route.
+`/oauth/authorize` validates the request and redirects to the web `/#/oauth/authorize` route. A client that never registered,
+or a `redirect_uri` its client did not, is not sent back anywhere: the route is given `error=invalid_client` or
+`error=invalid_redirect_uri` and nothing of the request, and shows a card whose one way on is Windmill.
 [OAuthConsent.jsx](../web/src/shell/auth/OAuthConsent.jsx) requires a session, reads the registered client
-from `/v1/oauth/client`, checks the redirect against its registered URIs, and offers a switch for each product
+from `/v1/oauth/client`, checks the redirect against its registered URIs, a loopback one on any port,
+and offers a switch for each product
 the scope reaches, Roadmap and Gym where it names none, all on. The title names the tool by where the answer
 goes: Claude or ChatGPT only for their own callbacks, "a tool on this computer" for loopback, otherwise the
 redirect's host. The name a client registered is never shown there: anyone can register any name. It posts the

@@ -156,13 +156,13 @@ void OAuthApi::authorize(const drogon::HttpRequestPtr& req, HttpCallback&& cb) {
 
   const OAuthService::AuthorizeCheck check =
       oauth_->checkAuthorize(clientId, redirectUri, codeChallenge, method);
-  if (check.error == OAuthService::AuthorizeError::unknownClient ||
-      check.error == OAuthService::AuthorizeError::badRedirect) {
-    // The redirect is untrusted, so the error cannot ride it — surface it here.
-    auto response = drogon::HttpResponse::newHttpResponse();
-    response->setStatusCode(drogon::k400BadRequest);
-    response->setBody("invalid client_id or redirect_uri");
-    cb(response);
+  // The redirect is untrusted, so the refusal is told on our own page, which is given its name and nothing of the request.
+  if (check.error == OAuthService::AuthorizeError::unknownClient) {
+    cb(redirect(appBaseUrl_ + consentPath_ + "?error=invalid_client"));
+    return;
+  }
+  if (check.error == OAuthService::AuthorizeError::badRedirect) {
+    cb(redirect(appBaseUrl_ + consentPath_ + "?error=invalid_redirect_uri"));
     return;
   }
   if (responseType != "code") {

@@ -209,27 +209,24 @@ TEST(oauth_registration_needs_a_json_body_at_all) {
            std::string("invalid_client_metadata"));
 }
 
-// Until the redirect_uri is known-registered an error is answered on THIS host: bouncing to it would make this an open redirector (OAuth 2.1 §7.12).
-TEST(oauth_an_unregistered_redirect_is_answered_here_and_never_bounced_to) {
+// Until the redirect_uri is known-registered a refusal goes to our own page, whole and alone: bouncing to it would make this an open redirector (OAuth 2.1 §7.12), and so would a page told of it.
+TEST(oauth_an_unknown_app_or_return_address_is_led_to_our_own_page_with_nothing_of_the_request) {
   Harness h;
   const std::string clientId = h.registerClient();
   const std::string challenge = h.tokens.s256Challenge("v");
 
+  const drogon::HttpResponsePtr unknown = authorize(h, "cli_nobody", kRedirect, challenge);
+  CHECK_EQ(unknown->getStatusCode(), drogon::k302Found);
+  CHECK_EQ(location(unknown), kApp + kConsent + "?error=invalid_client");
+
   const drogon::HttpResponsePtr forged =
       authorize(h, clientId, "https://evil.example/steal", challenge);
-  CHECK_EQ(forged->getStatusCode(), drogon::k400BadRequest);
-  CHECK_EQ(std::string(forged->getBody()), std::string("invalid client_id or redirect_uri"));
-  CHECK_EQ(location(forged), std::string(""));
+  CHECK_EQ(forged->getStatusCode(), drogon::k302Found);
+  CHECK_EQ(location(forged), kApp + kConsent + "?error=invalid_redirect_uri");
 
   // A registered redirect with an extra path segment is still not that redirect (exact match only).
-  const drogon::HttpResponsePtr suffixed = authorize(h, clientId, kRedirect + "/../x", challenge);
-  CHECK_EQ(suffixed->getStatusCode(), drogon::k400BadRequest);
-  CHECK_EQ(location(suffixed), std::string(""));
-
-  const drogon::HttpResponsePtr unknown = authorize(h, "cli_nobody", kRedirect, challenge);
-  CHECK_EQ(unknown->getStatusCode(), drogon::k400BadRequest);
-  CHECK_EQ(std::string(unknown->getBody()), std::string("invalid client_id or redirect_uri"));
-  CHECK_EQ(location(unknown), std::string(""));
+  CHECK_EQ(location(authorize(h, clientId, kRedirect + "/../x", challenge)),
+           kApp + kConsent + "?error=invalid_redirect_uri");
 }
 
 // Loopback is port-agnostic (RFC 8252 §7.3): a native client binds a fresh ephemeral port each flow.
@@ -245,8 +242,8 @@ TEST(oauth_a_loopback_client_may_come_back_on_a_different_port_each_flow) {
   CHECK_EQ(location(moved).rfind(kApp + kConsent, 0), std::size_t{0});
 
   // A different loopback PATH is still a different redirect.
-  CHECK_EQ(authorize(h, clientId, "http://127.0.0.1:57391/other", challenge)->getStatusCode(),
-           drogon::k400BadRequest);
+  CHECK_EQ(location(authorize(h, clientId, "http://127.0.0.1:57391/other", challenge)),
+           kApp + kConsent + "?error=invalid_redirect_uri");
 }
 
 TEST(oauth_a_downgraded_or_absent_pkce_challenge_never_reaches_consent) {
