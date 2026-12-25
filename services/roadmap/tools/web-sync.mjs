@@ -26,8 +26,8 @@ const token = 's-websync';
 const account = 'A';
 const tree = 't_0000000000000001';
 
-const { BrowserSyncEngine } = await fromWeb('src/platform/sync/engine.js');
 const { StoreName } = await fromWeb('src/platform/sync/store.js');
+const { openEngine } = await fromWeb('test/platform/sync/face.js');
 const { FakeChannels, FakeLocks } = await fromWeb('test/platform/sync/fakes.js');
 const { signIn } = await fromWeb('test/platform/sync/signIn.js');
 const { Registry } = await fromWeb('../packages/api-contract/sync/reference/core/registry.js');
@@ -69,7 +69,7 @@ function exchanged(path, sent, answered) {
 // A browser: its own store, locks and tabs' channel, as a profile holds them.
 const browser = () => ({ indexedDB: new IDBFactory(), locks: new FakeLocks(), channels: new FakeChannels() });
 async function openPage({ indexedDB, locks, channels }, base) {
-  const engine = await BrowserSyncEngine.open({ indexedDB, keyRange: IDBKeyRange, registry, storeName: new StoreName('roadmap'),
+  const engine = await openEngine({ indexedDB, keyRange: IDBKeyRange, registry, storeName: new StoreName('roadmap'),
     base, navigator: { onLine: true, locks, storage: { persist: async () => true } }, document: null, window: null,
     leadership: { locks, channel: channels.open }, credentials: { clear: async () => true },
     telemetry: { event: () => {}, failure: () => {} } });
