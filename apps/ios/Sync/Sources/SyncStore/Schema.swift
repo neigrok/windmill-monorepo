@@ -1,17 +1,13 @@
 import GRDB
 
-// §2.5 the local store as SQLite: the pragmas every connection sets, and its one schema. Rows, intents, deltas and
-// notices are JCS blobs; the columns beside them are the ones SQL filters, orders or keys by.
+// §2.5 the local store as SQLite: how every connection opens, and its one schema. Rows, intents, deltas and notices are
+// JCS blobs; the columns beside them are the ones SQL filters, orders or keys by.
 
 enum Schema {
-  // `synchronous=FULL`: a returned commit survives an OS crash, not only an app crash (INV-3).
   static func configuration() -> Configuration {
     var configuration = Configuration()
     configuration.foreignKeysEnabled = true
     configuration.busyMode = .timeout(5)
-    configuration.prepareDatabase { db in
-      try db.execute(sql: "PRAGMA synchronous = FULL")
-    }
     return configuration
   }
 
