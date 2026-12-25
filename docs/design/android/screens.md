@@ -4,6 +4,9 @@ The designers' work list. Every screen and state of the iPhone's version 1.0, wh
 the few screens only Android has. Read from the iPhone's code and from the four product files in Figma; every
 board's link was opened by its id and exists.
 
+**Approved by the owner on 25 December 2026, as a whole**: the four rooms and the shared parts, as they are drawn on the
+Android pages of the five Figma files. A new roadmap's first step types are English in every language, by the same answer.
+
 **What the words mean**
 
 - **Same**: the iPhone's structure, content, words and states. Stock controls become Android's stock controls and
