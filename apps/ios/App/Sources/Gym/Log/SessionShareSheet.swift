@@ -4,6 +4,7 @@ import SwiftUI
 import UIKit
 import DomainKit
 import GymDomain
+import SyncObservation
 
 nonisolated struct SessionPublicLink: Codable, Equatable, Sendable {
   let token: String
@@ -60,6 +61,7 @@ nonisolated enum SessionShareState: Equatable, Sendable {
 }
 
 @Observable @MainActor final class SessionShareModel {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   var state: SessionShareState = .closed()
   @ObservationIgnored var task: Task<Void, Never>?
   @ObservationIgnored private var generation = 0

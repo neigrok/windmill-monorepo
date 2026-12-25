@@ -9,6 +9,7 @@ let package = Package(
   platforms: [.iOS(.v18), .macOS(.v15)],
   products: [
     .library(name: "SyncCore", targets: ["SyncCore"]),
+    .library(name: "SyncObservation", targets: ["SyncObservation"]),
     .library(name: "SyncAPI", targets: ["SyncAPI"]),
     .library(name: "SyncSchema", targets: ["SyncSchema"]),
     .library(name: "SyncReplica", targets: ["SyncReplica"]),
@@ -21,6 +22,7 @@ let package = Package(
   dependencies: [.package(url: "https://github.com/groue/GRDB.swift", from: "7.0.0")],
   targets: [
     .target(name: "SyncCore", swiftSettings: engineAPI),
+    .target(name: "SyncObservation"),
     .target(name: "SyncAPI", dependencies: ["SyncCore"], swiftSettings: engineAPI),
     .target(name: "SyncSchema", dependencies: ["SyncCore"], swiftSettings: engineAPI),
     .executableTarget(name: "SyncSchemaGen", dependencies: ["SyncCore"]),
@@ -31,6 +33,7 @@ let package = Package(
     .target(name: "SyncModelServer", dependencies: ["SyncCore"]),
     .target(name: "SyncTesting", dependencies: ["SyncCore", "SyncAPI", "SyncReplica", "SyncStore", "SyncEngine", "SyncModelServer"]),
     .testTarget(name: "SyncCoreTests", dependencies: ["SyncCore", "SyncTesting"]),
+    .testTarget(name: "SyncObservationTests", dependencies: ["SyncObservation"]),
     .testTarget(name: "SyncAPITests", dependencies: ["SyncCore", "SyncAPI"]),
     .testTarget(name: "SyncSchemaTests", dependencies: ["SyncCore", "SyncSchema", "SyncTesting"]),
     .testTarget(name: "SyncSchemaGenTests", dependencies: ["SyncCore", "SyncSchemaGen"]),

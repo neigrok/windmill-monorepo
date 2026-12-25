@@ -13,6 +13,7 @@ struct LayeringTests {
     "SyncSchemaGen": ["SyncCore", "Foundation"],
     "SyncReplica": ["SyncCore", "SyncAPI"],
     "SyncStore": ["SyncCore", "SyncAPI", "SyncReplica", "GRDB", "Foundation"],
+    "SyncObservation": ["Observation"],
     "SyncEngine": ["SyncCore", "SyncAPI", "SyncReplica", "SyncStore", "Foundation", "Network", "Observation", "Synchronization"],
     "SyncIOS": ["SyncEngine", "Foundation", "Security", "Synchronization", "UIKit"],
     "SyncModelServer": ["SyncCore"],
