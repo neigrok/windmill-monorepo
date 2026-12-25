@@ -299,11 +299,14 @@ struct JournalBar: ViewModifier {
       }
     } else {
       let buttons = (model.stopShown ? 1 : 2) * RoomSpace.minimumTarget
+      let line = tapOnly ? nil : model.talkLine
       content.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }.toolbar {
         ToolbarItemGroup(placement: .bottomBar) {
-          if let talk = model.talk, let line = model.talkLine, !tapOnly {
-            TakeState(talk: talk, phase: line, still: still, large: false).frame(width: max(0, width - buttons - 3 * RoomSpace.inset))
-          }
+          // The line's place is there from the start, without width while no take runs: this bar stands its buttons anew as an item
+          // joins them, and a hold on Talk would lose its finger.
+          HStack(spacing: 0) {
+            if let talk = model.talk, let line { TakeState(talk: talk, phase: line, still: still, large: false) }
+          }.frame(width: line == nil ? 0 : max(0, width - buttons - 3 * RoomSpace.inset))
           Spacer()
           if model.stopShown {
             TakeStop(stop: model.stopTalk)

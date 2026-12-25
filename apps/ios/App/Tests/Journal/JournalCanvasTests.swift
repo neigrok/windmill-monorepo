@@ -479,8 +479,50 @@ import WindmillPlatform
     #expect(try canvas.scroll().adjustedContentInset.bottom == inset)
   }
 
-  // A take ends the writing, and Write comes back to the bar under a finger that still holds Talk. The key under it is the same one
-  // all along: one drawn anew lets the finger go, and its take would run on by itself.
+  // A finger put on Talk and held until its take listens. The key under it is the same one all along: one drawn anew as the Talk
+  // line comes into the bar lets the finger go, and the take runs on by itself.
+  func holdTalk(in room: JournalModelTalkTests.Room, on canvas: Canvas) async throws -> PlayedLiveSocket {
+    room.model.touchTalk()
+    try await TalkDriverTests.waitUntil { room.rig.service.upgrades.waiters(for: JournalModelTalkTests.first) == 1 }
+    let socket = room.rig.service.open(JournalModelTalkTests.first)
+    socket.say(try Contract.started(JournalModelTalkTests.first))
+    let held = await TalkDriverTests.held { room.driver.phase == .listening && room.driver.pressed == .hold }
+    try #require(held, "The finger stays on Talk: a \(room.driver.pressed) \(String(describing: room.driver.phase)), finger \(room.model.finger != nil)")
+    for _ in 0..<4 { try await canvas.settle() }
+    #expect(room.model.finger != nil && !room.model.stopShown)
+    return socket
+  }
+
+  // The lift of a hold is told to the service, and the microphone is closed: nobody is heard on once the finger is gone.
+  @Test func aHoldOnTalkEndsWithItsLift() async throws {
+    let room = try JournalModelTalkTests().room(inApp: true)
+    let canvas = try Canvas(try #require(room.app))
+    defer { canvas.close() }
+    for _ in 0..<4 { try await canvas.settle() }
+
+    let socket = try await holdTalk(in: room, on: canvas)
+    #expect(room.driver.microphoneOpen)
+
+    room.model.liftTalkFinger()
+    try await TalkDriverTests.waitUntil("The service hears the end") { socket.sent.contains(.text(#"{"type":"end"}"#)) }
+    #expect(room.driver.phase == .ending && !room.driver.microphoneOpen && !room.model.stopShown)
+  }
+
+  // A hold that rises to the lock runs on after the lift, Stop in Talk's place, as the lock it is and not as a tap.
+  @Test func aHoldOnTalkThatRisesLocks() async throws {
+    let room = try JournalModelTalkTests().room(inApp: true)
+    let canvas = try Canvas(try #require(room.app))
+    defer { canvas.close() }
+    for _ in 0..<4 { try await canvas.settle() }
+
+    _ = try await holdTalk(in: room, on: canvas)
+    room.model.moveTalkFinger(rising: TalkFinger.lockTravel)
+    for _ in 0..<4 { try await canvas.settle() }
+    room.model.liftTalkFinger()
+    #expect(room.driver.pressed == .lock && room.driver.phase == .listening && room.driver.microphoneOpen && room.model.stopShown)
+  }
+
+  // A take ends the writing, and Write comes back to the bar under a finger that still holds Talk.
   @Test func aHoldOnTalkWhileSomebodyWritesStaysAHold() async throws {
     let room = try JournalModelTalkTests().room(inApp: true)
     let canvas = try Canvas(try #require(room.app))
@@ -489,12 +531,8 @@ import WindmillPlatform
     _ = try await canvas.write { [:] }
     #expect(canvas.pages.last?.isFirstResponder == true)
 
-    room.model.touchTalk()
-    try await TalkDriverTests.waitUntil { room.rig.service.upgrades.waiters(for: JournalModelTalkTests.first) == 1 }
-    room.rig.service.open(JournalModelTalkTests.first).say(try Contract.started(JournalModelTalkTests.first))
-    try await TalkDriverTests.waitUntil("The finger stays on Talk") { room.driver.phase == .listening && room.driver.pressed == .hold }
-    for _ in 0..<4 { try await canvas.settle() }
-    #expect(canvas.pages.last?.isFirstResponder == false && room.model.finger != nil && !room.model.stopShown)
+    _ = try await holdTalk(in: room, on: canvas)
+    #expect(canvas.pages.last?.isFirstResponder == false)
 
     room.model.liftTalkFinger()
     #expect(room.driver.phase == .ending)

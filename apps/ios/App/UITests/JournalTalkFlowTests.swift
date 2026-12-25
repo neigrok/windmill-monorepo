@@ -83,8 +83,9 @@ import XCTest
     XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.taken + " Home by six.", timeout: 30), "The typed words and the take's are saved together")
   }
 
-  // A hold slid up past the lock runs hands-free once the finger lifts, Stop in Talk's place (D-6); once it has ended, the
-  // next touch of Talk is a press of its own, no finger of the lock left holding it.
+  // A hold slid up past the lock runs hands-free once the finger lifts, Stop in Talk's place (D-6). The same hold slid short of the
+  // lock ends with its lift, so what ran on was the lock and no tap. Once a take has ended, the next touch of Talk is a press of its
+  // own, no finger of an earlier one left holding it.
   func testAHoldLockedRunsUntilStopAndTheNextTouchPresses() {
     let app = launch("words")
     let talk = app.buttons["talk"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
@@ -94,16 +95,21 @@ import XCTest
                   "The page holds \((app.textViews["journal-editor"].value as? String)?.count ?? 0) characters")
     app.buttons["talk-stop"].tap()
     ended(app)
+
+    talk.press(forDuration: 0.8, thenDragTo: talk.withOffset(CGVector(dx: 0, dy: -30)))
+    XCTAssertFalse(app.buttons["talk-stop"].waitForExistence(timeout: 2), "Short of the lock the take ends as the finger lifts")
+    ended(app)
     app.buttons["talk"].tap()
     XCTAssertTrue(app.buttons["talk-stop"].waitForExistence(timeout: 10), "One tap presses Talk again")
   }
 
-  // A hold goes on under the finger and ends as it lifts (D-6). The played service settles a take that ended early within eight
-  // seconds, so "Finishing…" right after the lift belongs to a hold that lasted.
+  // A hold goes on under the finger and ends as it lifts (D-6): no Stop is left standing, the Talk line leaves by itself, and the page
+  // holds the take's words and is there to write on.
   func testAHoldOnTalkKeepsItsWordsAndTheAppAnswers() {
     let app = launch("words")
     app.buttons["talk"].press(forDuration: 8)
-    XCTAssertTrue(app.talkLine.waitForLabel("Finishing…", timeout: 2), "The take ended before the finger lifted")
+    XCTAssertFalse(app.buttons["talk-stop"].exists,
+                   "Once the finger has lifted Stop still stands, and the Talk line says \(app.talkLine.exists ? app.talkLine.label : "nothing")")
     ended(app)
     XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.taken))
 
