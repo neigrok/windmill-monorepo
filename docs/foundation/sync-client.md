@@ -258,14 +258,16 @@ decide(call) {
   found. A read inside an answered selection that finds nothing is an absent row, and the decision goes
   on. A read outside every answered selection is a lack. The type that reads the slice has no method
   that answers for a key nobody loaded, so "not loaded" cannot be taken for "not there". An answer holds only
-  what its selection could have found, as far as keys tell. Under keys named and under a range of keys they tell
-  this much: a record whose key the selection does not hold, a key that does not follow the one before it in the
-  walk's direction, a key a second time or a record past its limit makes it no answer, at `Answered::new` for a
-  host in Rust and at the door for another (§7.2). So two answers that changed places, or a walk handed back
-  against its direction, are no answer, and are not read as a row that is absent. Keys do not tell a walk of one
-  record answered from the other end of its range, nor, under a range of search keys, more than the table, each
-  record once and the limit: there a store's mistake can still read as an absent row, and what holds a host to
-  them is its port's proof (§9.6) until an answer brings each record with the search key it was met at (§6.1).
+  what its selection could have found, as far as keys tell. Under keys named and under a range of keys a record
+  whose key the selection does not hold, a key that does not follow the one before it in the walk's direction, a
+  key a second time or a record past its limit makes it no answer, at `Answered::new` for a host in Rust and at
+  the door for another (§7.2). Under a range of search keys the key that tells is the search key a record was
+  met at, which an answer brings with it (§6.1): one the range does not hold, an entry that does not follow the
+  one before it, by its search key and then by its record's key, or an entry past the limit makes it no answer,
+  at `Answered::met`. So two answers that changed places, or a walk handed back against its direction, are no
+  answer under any selection, and are not read as a row that is absent. Keys do not tell a walk of one record
+  answered from the other end of its range: there a store's mistake can still read as an absent row, and what
+  holds a host to it is its port's proof (§9.6).
 - **Evaluated again, not resumed.** After the host loads, `decide` runs from the start over the larger
   slice. By C-3 it reaches the same point with the same ids and draws, because they are in the call. A
   product is asked each question once: its answers ride in the call too.
@@ -623,13 +625,17 @@ Every object store has the same one index, `multiEntry` over the search keys. A 
 a range of keys or of search keys with a limit and a direction. Keys named are a set by their type, so none is
 asked twice, and a host that answers key by key answers each once. Under keys named and under a range of keys a
 store holds each record once, in the keys' order, and a limit counts records. Under a range of search keys a
-record lies at each of its search keys in the range, and a store's own limit counts those: `getAll(range, 2)` on
-the index and SQLite's `LIMIT 2` both give one record twice where two of its keys come first, and a host that
-drops the repeat hands back one record, which reads as the range's end. So that limit is not yet a host's to
-keep. No call of this step asks a range of search keys with a limit, and the first that does (the views, row 3c
-of §12) brings the form that needs no rule of a host: an answer is the list of what was met, each record with
-the search key it was met at, and a limit counts those, as both stores do by themselves. A range of search keys
-asked whole answers each record once. A delete names keys, or a
+record lies at each of its search keys in the range, and **an answer is the list of what the walk met**: each
+entry of the index, which is a record with the search key it stands at there, in the order of the search keys
+and under one search key in the order of the records' own keys. A limit counts entries, as both stores count by
+themselves: an index's first two entries are one record twice where two of its search keys come first, and a
+host hands both back. So a host keeps no rule here. It does not drop a repeat, which would read as the range's
+end, and it does not count records. Rust holds each entry to the range, to the walk's order and to the limit by
+the search key it came with (§3.5), and a decision that reads such a range finds a record once for each search
+key it was met at. SQLite's side table gives an entry as its row. IndexedDB gives the search key through a
+cursor over the index, as its `key` beside `primaryKey` and `value`, or through `getAllRecords` where a browser
+has it; `getAll` answers the records without it. What a long range costs by a cursor is measured with the web's
+port (step 9). A delete names keys, or a
 range of keys or of search keys, and takes every record of it: it carries no limit and no direction, so no host
 has to end a walk where another does, and a decision that needs the first records of a range reads them and
 names their keys. The store knows nothing of what a key means: it does not order what it returns, compare
@@ -876,7 +882,7 @@ compares bytewise or hands back, and never builds or reads.
 
 | Frame 0 of | Members |
 |---|---|
-| a call | `request` (for `decide`) or `query` (for `read`): its name. `args`: its arguments (§3.3). `slice`: each answered selection, `{"selection": s, "found": [{"key": k, "body": b}]}` |
+| a call | `request` (for `decide`) or `query` (for `read`): its name. `args`: its arguments (§3.3). `slice`: each answered selection, `{"selection": s, "found": [{"key": k, "body": b}]}`, and under a range of search keys each record found with `"searchKey": k`, the search key it was met at |
 | `decided` | `writes`, in order: a put, `{"write": "put", "table", "key": k, "body": b, "searchKeys": [k]}`, or a key set with `"write": "delete"` |
 | `lacks` | `rows`: each a key set with `"selection": s`, and for a range its `direction` and, where it has one, its `limit` |
 | `refused` | `code` (§8) |
@@ -907,11 +913,14 @@ the store for, and as a frame only Rust reads, the selection by its parts. The h
 what the store found, beside every answer of the rounds before, in any order. A selection that comes back
 without its answer is lacked again, so a host that drops one ends where a round names nothing new (§3.5).
 What comes back with a selection is held against it: a record that it could not have found is `unreadable` as
-`stray`, at the frame of that record's key. That is a key outside its keys or its range; under a range of keys,
-a key that does not follow the one before it in the walk's direction, so a host hands a walk's records back in
-the order its store gave them; a key a second time; a record past its limit. Under a range of search keys a
-key tells no more than its table, so there only that, a repeat and the limit are held, and no call asks such a
-range with a limit until an answer brings each record with the search key it was met at (§3.5, §6.1).
+`stray`, at the frame of the key it was met at. That is a key outside its keys or its range; under a range of
+keys, a key that does not follow the one before it in the walk's direction, so a host hands a walk's records
+back in the order its store gave them; a key a second time; a record past its limit. Under a range of search
+keys each record comes with the frame of the search key the index met it at, as the index gave it, and that key
+is held as a range's is: one the range does not hold, an entry that does not follow the one before it, and an
+entry past the limit are `stray` at the search key's frame, and bytes that are no search key of the record's
+table are `key` there. A record met at two search keys comes twice, each time with a frame for its key, its
+body and its search key, since frame 0 names a frame once (§3.5, §6.1).
 
 ```text
 decide ←  00 00 00 00 00 00 00 45
@@ -1056,6 +1065,10 @@ engine.md §11.2's properties that are a client's, and the boundary's own:
 - every body round-trips through its entity to the same bytes;
 - the order of two keys is the order of their bytes, a key's bytes begin every longer key that it begins, and a
   range's two bounds hold the keys its parts hold and no other (§6.1);
+- under a range of search keys a store answers each entry of its index and a limit counts those: over every
+  range a key or a search key of the corpora's devices lies in, asked whole, for its first one upwards and for
+  its first two downwards, what a store of bytes met is the answer a store of parts gives, read as the door
+  reads it, and the count says how many of those entries are a record met again (§6.1);
 - the door answers every byte string: a call cut at any byte or with a bit flipped is answered with an outcome a
   host can read, and nothing is taken or kept by a number read from a frame (§7.2, §8);
 - what the door leaves in a store of bytes is what the calls themselves leave, a host that hands its answers
@@ -1118,9 +1131,12 @@ Chromium and WebKit.
 - A trap in the middle of a transaction: aborted, the module replaced, the next call answered.
 - A lost lock heard behind a queued push: nothing is sent. A leaving push goes ahead of queued chunks.
 - Another tab's `changed`: `due` arms the hold it finds and puts no wake back.
-- The store port alone: a range of keys and of search keys, with a limit, in both directions; a record with
-  many search keys in one range; absent keys; a second put, which leaves no search key of the first; a delete
-  of keys, of a range of keys and of a range of search keys, each whole.
+- The store port alone: a range of keys and of search keys, with a limit, in both directions; for every table
+  with a walk, the first one and the last one of a range of at least three, limit 1, in both directions, each
+  held to the record, since no key tells a walk of one answered from the other end (§3.5); a record with many
+  search keys in one range, met at each with the search key it stands at, and a limit that counts each; absent
+  keys; a second put, which leaves no search key of the first; a delete of keys, of a range of keys and of a
+  range of search keys, each whole.
 - After a cleanup no row belongs to a scope no replica holds: what a person read of a tree or an account they
   have left does not stay on the device.
 
@@ -1301,7 +1317,7 @@ claimed and nothing is skipped in silence.
 | 3a | **The replica at rest.** The entities of engine.md §2.5 but the Undo tables, and their stored forms; the slice, the batch and the search keys; the machines; the clock's offset and jump; `Device`, which seeds a store and is read back from it; the memory store; the ledger's `pending`. | `machine/{intent,replica}`, `hlc/{offset,jump}`; §9.3's properties of bodies, slices and search keys over every device of the corpora that decodes and holds no Undo table, the rest counted; 700 vectors pending, and each product's `client.json`. | 1, 2 |
 | 2b | **A core move: one receipt.** `EffectReceipt` and its row receipt into `sync_core`, beside `Slot` and `SlotVersion`: the server's admission writes it and the replica reads it, one type for one wire shape. | The server's suite, unchanged. | 3a |
 | 3b | **The rest of the tables.** The Undo tables of engine.md §2.5 with their search keys, `EffectReceipt` as the core has it, and a body its type does not read, kept as stored under its table's name. | 3a's properties over every device of the corpora, nothing left out: all 1,370 are seeded and read back, 13 bodies kept as stored under seven of the law's table names and 24 notices hidden; by hand, the kinds of a slot's recipe, of a reference and of a result that the corpora do not hold, with `retained: false`, and a newer build's member at each level engine.md §7.8 opens and inside a shape it does not. | 2b |
-| 3c | **The replica's calls and their door.** The five calls over the library's own types (§3.2), and the door as their byte form, with a key as its bytes (§6.1). **These stand:** `Replica::new`, `Replica::tables` and `Replica::layout`; `decide` with `seedDevice` and `read` with `device`; `Door::new`, `Door::stores`, `Door::decide` and `Door::read` with the door's codec; the one way an entity leaves a store, `Entity::read` (§6.1); the in-memory host and the host of bytes; and the frame of the client-step runner, which takes its host (§9): it seeds each vector's device and reads it back, and runs no step. **These are to come, in this order:** the answer of a range of search keys as the list of what was met (§6.1), then `mint` and the views; a notice's reading, its scope's product with it, and `dismiss`; `prepare`, the instance and the subscription set. | `view/{drawn,stored}`; every device of the 663 step vectors seeded and read back through the door; over every device of the corpora the order of a key's bytes is the order of the keys, and each body under the next key of its table is `corrupt` wherever it names its record. | 3b |
+| 3c | **The replica's calls and their door.** The five calls over the library's own types (§3.2), and the door as their byte form, with a key as its bytes (§6.1). **These stand:** `Replica::new`, `Replica::tables` and `Replica::layout`; `decide` with `seedDevice` and `read` with `device`; `Door::new`, `Door::stores`, `Door::decide` and `Door::read` with the door's codec; the one way an entity leaves a store, `Entity::read` (§6.1); the answer of a range of search keys as the list of what its walk met, `Answered::met` (§6.1); the in-memory host and the host of bytes; and the frame of the client-step runner, which takes its host (§9): it seeds each vector's device and reads it back, and runs no step. **These are to come, in this order:** `mint` and the views; a notice's reading, its scope's product with it, and `dismiss`; `prepare`, the instance and the subscription set. | `view/{drawn,stored}`; every device of the 663 step vectors seeded and read back through the door; over every device of the corpora the order of a key's bytes is the order of the keys, and each body under the next key of its table is `corrupt` wherever it names its record. | 3b |
 | 4 | **Commit, holds and Undo.** With the client-step runner's table of steps, and the law's vector for a rank that a registry does not declare in a queued delta (L-8). Its `commit` is the first request a product makes, so it settles what the door answers an argument that does not parse: until then that is `unreadable` (§7.2), and §8 names a malformed request among the refusals. | 202 of the 663 step vectors; `refs/traversal`, which replaces 3a's bound from both sides on the records a delta refers to; over the corpus, a change of an entry's state alone puts one of its two records and a change of its writing alone the other. | 3c |
 | 5 | **The lifecycle.** Engine start, told whether anybody is present (§3.7), with the store's mark of the registry its keys were made for and the putting again of §6.1; sign-in, sign-out and its phases, the session, re-identify, epoch change, the fork guard. The device row's search key by its kind, for this step's questions, the first to carry device rows, and for the reader of §3.6. | 283. A store keyed for another registry, older or newer, answers today's lists and caps once the start is done, and a start cut short begins again. No question carries a device row of a kind its hook did not name. | 4 |
 | 5b | **One account change over several stores.** The order of engine.md §7.10 as one pure function in `sync_replica`: from where each store stands, and the order its host names, which is the browser's, the iPhone's or Android's, which store takes which request next. The law's vectors for it, which the reference generates (L-7). | A change cut short after each store goes on from where the stores stand, in each of the three orders. | 5 |
@@ -1380,6 +1396,16 @@ rests from the step that builds it. Step 5b serves the web as well, which takes 
 - **X-15 A word `awake`, or a flag in `next` that says the engine rests.** Each would say a second time what a
   host already hears or reads: coming to the front names every timer anew (§3.4), and what a store owes and
   whether its engine rests is `due`'s (§3.7).
+- **X-16 A range of search keys answered as records, each once.** A host would count records where its store
+  counts entries, and the host that drops a repeat ends the range early (§6.1); and a body alone does not say
+  which range found it, so two answers that changed places would read as rows that are absent (§3.5). Two other
+  forms were weighed for the same end. Records as the index gave them, each with all its search keys, from which
+  Rust works out where each was met: `getAll` then serves the web in one request, but the judgement is of a whole
+  answer and no longer of each entry, a put's search keys cross on every read, and SQLite gathers them for each
+  record. And the walk as pairs of a search key and a key, beside each body once: it spares a record met twice
+  its second body, and gives an answer two lists that a host keeps in step. Neither is needed while the ranges
+  that meet a record twice are walked under a small limit, as a list's neighbours are, or meet it a few times,
+  as an entry that touches one record from two scopes is.
 
 ## §14 Dirty shapes seen
 

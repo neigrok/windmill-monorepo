@@ -4,14 +4,18 @@ use std::fs;
 use sync_conformance::differential::generator::Draws;
 use sync_conformance::errors::HostError;
 use sync_conformance::probe::PROBE_REGISTRY;
-use sync_conformance::replica::byte_store::{ByteRecord, ByteStore, ByteWrite};
+use sync_conformance::replica::byte_store::{
+    ByteRecord, ByteSelection, ByteSet, ByteStore, ByteWrite,
+};
 use sync_conformance::replica::client_steps::StepHost;
 use sync_conformance::replica::door_host::{DoorCall, DoorHost, DoorOutcome};
 use sync_conformance::replica::rounds::Rounds;
+use sync_core::id::{ReplicaId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_replica::door::{Door, Frames};
-use sync_replica::store::key::{Key, KeyPart, Table};
+use sync_replica::store::key::{Handle, Key, KeyPart, SearchKey, Table};
+use sync_replica::store::selection::KeySet;
 
 use crate::corpus_devices::CorpusDevices;
 
@@ -467,11 +471,67 @@ fn a_range_of_keys_handed_back_against_its_walk_is_no_call() {
     let answered = door.read(&handed_back);
 
     // The key that strayed is the standing's, met after the writing's.
-    assert_eq!(handed_back.frames().unwrap()[12], writing.key());
-    assert_eq!(handed_back.frames().unwrap()[14], standing.key());
+    assert_eq!(handed_back.frames().unwrap()[12], writing.record().key());
+    assert_eq!(handed_back.frames().unwrap()[14], standing.record().key());
     assert_eq!(
         String::from_utf8(answered.frames().unwrap()[0].to_vec()).unwrap(),
         r#"{"fault":"stray","frame":14,"outcome":"unreadable"}"#
+    );
+}
+
+// No call lacks a range of search keys before the views do, so the frames of these two selections are written here as the door writes one.
+#[test]
+fn what_a_store_of_bytes_met_under_a_range_of_search_keys_is_that_ranges_answer_and_no_others() {
+    let door = probe_door();
+    let mut host = DoorHost::new(&door);
+    host.seed_device(&probe_device()).unwrap();
+    let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+
+    // What the queue writes in a scope, as the frame of its selection and as what its host asks the store for. The probe's one entry writes the probe's own scope, and none a tree.
+    let selection = |scope: &str| {
+        let written = format!(
+            r#"{{"by":"searchRange","table":"OutboxEntry","within":["written","{}","{scope}"]}}"#,
+            handle.as_str()
+        );
+        written.into_bytes()
+    };
+    let asked = |scope: &str| {
+        let scope = ScopeRef::new(scope).unwrap();
+        let KeySet::SearchRange { table, range } = KeySet::touching_scope(&handle, &scope) else {
+            panic!("what the queue writes in a scope is a range of search keys");
+        };
+        let set = ByteSet::SearchRange {
+            table: table.name().into(),
+            lower: range.lower(table),
+            upper: range.upper(table),
+        };
+        ByteSelection::new(set, false, None)
+    };
+    let in_the_probe = selection("self/probe");
+    let in_a_tree = selection("tree/b_0000000a");
+
+    // The store hands the entry's writing back with the search key its index holds it at.
+    let met = host.store().load(&asked("self/probe"));
+    let none = host.store().load(&asked("tree/b_0000000a"));
+    let written = SearchKey::written(&handle, &ScopeRef::new("self/probe").unwrap());
+    let met_at: Vec<Option<&[u8]>> = met.iter().map(|met| met.search_key()).collect();
+    assert_eq!(met_at, [Some(&written.bytes(Table::OutboxEntry)[..])]);
+    assert_eq!(none, []);
+
+    let query = || DoorCall::query("device", ObjectBuilder::new().object());
+    let mut each_its_own = query();
+    each_its_own.load(&in_the_probe, &met);
+    each_its_own.load(&in_a_tree, &none);
+    let mut changed_places = query();
+    changed_places.load(&in_the_probe, &none);
+    changed_places.load(&in_a_tree, &met);
+
+    // Each range's own answer is read, and the query goes on to what it lacks. The other range's is no answer, at the frame of the search key the entry was met at: frame 5, behind two selections, a key and a body.
+    assert_eq!(said(&door.read(&each_its_own.frames())), "lacks");
+    let answered = door.read(&changed_places.frames());
+    assert_eq!(
+        String::from_utf8(answered.frames().unwrap()[0].to_vec()).unwrap(),
+        r#"{"fault":"stray","frame":5,"outcome":"unreadable"}"#
     );
 }
 

@@ -118,24 +118,29 @@ impl KeySet {
         Self::search_range(Table::ReversibleAct, preimage)
     }
 
-    // Whether a record under this key may be one it names, as far as a key tells: a range of search keys names by what a body holds, so there only the table tells.
-    pub fn may_hold(&self, key: &Key) -> bool {
+    // Whether it names a record by this key. A range of search keys names its records by what their bodies hold, so none by its key.
+    pub fn holds(&self, key: &Key) -> bool {
         match self {
             Self::Keys(keys) => keys.contains(key),
             Self::KeyRange { table, range } => *table == key.table() && range.holds(key.parts()),
-            Self::SearchRange { table, .. } => *table == key.table(),
+            Self::SearchRange { .. } => false,
+        }
+    }
+
+    // Whether a walk of it meets a record of this key at this search key, which only a range of search keys does: a record of its table, at a search key the range holds.
+    pub fn meets(&self, search_key: &SearchKey, key: &Key) -> bool {
+        match self {
+            Self::Keys(_) | Self::KeyRange { .. } => false,
+            Self::SearchRange { table, range } => {
+                *table == key.table() && range.holds(search_key.parts())
+            }
         }
     }
 
     // Whether a record of this key and these search keys is one it names.
     pub fn may_find(&self, key: &Key, search_keys: &[SearchKey]) -> bool {
-        match self {
-            Self::Keys(_) | Self::KeyRange { .. } => self.may_hold(key),
-            Self::SearchRange { range, .. } => {
-                let mut held = search_keys.iter();
-                self.may_hold(key) && held.any(|search_key| range.holds(search_key.parts()))
-            }
-        }
+        let mut held = search_keys.iter();
+        self.holds(key) || held.any(|search_key| self.meets(search_key, key))
     }
 }
 
@@ -157,7 +162,7 @@ impl Selection {
         }
     }
 
-    // The first records of a range walked one way, where a limit counts each record once. A list of keys is asked whole.
+    // The first of a range walked one way, where a limit counts what the walk meets: each record once, and under a range of search keys a record at each search key it holds there. A list of keys is asked whole.
     pub fn first(key_set: KeySet, limit: usize, direction: Direction) -> Self {
         match key_set {
             KeySet::Keys(_) => Self::new(key_set),
@@ -173,7 +178,7 @@ impl Selection {
         &self.key_set
     }
 
-    // Whether a walk that met one key may meet another next. A range of keys is walked in their order, each key once; keys named come back in any order, and a range of search keys in the order of what its bodies hold, which no key tells.
+    // Whether a walk that met one key may meet another next. A range of keys is walked in their order, each key once; keys named come back in any order, and so do the keys of what a range of search keys meets, which `walks_at` orders.
     pub fn walks(&self, from: &Key, to: &Key) -> bool {
         match (&self.key_set, self.direction) {
             (KeySet::KeyRange { .. }, Direction::Ascending) => from < to,
@@ -182,6 +187,14 @@ impl Selection {
                 KeySet::Keys(_) | KeySet::SearchRange { .. },
                 Direction::Ascending | Direction::Descending,
             ) => true,
+        }
+    }
+
+    // Whether a walk over search keys that met a record at one may meet a record at another next: in the order of the search keys, and under one search key of the records' own keys, as an index keeps its entries. So no entry is met twice.
+    pub fn walks_at(&self, from: (&SearchKey, &Key), to: (&SearchKey, &Key)) -> bool {
+        match self.direction {
+            Direction::Ascending => from < to,
+            Direction::Descending => from > to,
         }
     }
 

@@ -64,6 +64,24 @@ impl ByteSelection {
     }
 }
 
+// One record as a walk met it, in the store's terms: the table it is kept in, and under a range of search keys the bytes of the search key it stands at there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ByteMet<'s> {
+    table: &'s str,
+    search_key: Option<&'s [u8]>,
+    record: &'s ByteRecord,
+}
+
+impl<'s> ByteMet<'s> {
+    pub fn search_key(&self) -> Option<&'s [u8]> {
+        self.search_key
+    }
+
+    pub fn record(&self) -> &'s ByteRecord {
+        self.record
+    }
+}
+
 // One write of a decision as its host applies it: a record put under its table's name, or every record of a set deleted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ByteWrite {
@@ -82,64 +100,76 @@ impl ByteStore {
         Self::default()
     }
 
-    // The table and key of every record a set names as the store stands, upwards: under a range of search keys, at each of them it holds.
-    pub fn met(&self, set: &ByteSet) -> Vec<(String, Vec<u8>)> {
+    // What a walk of a set meets as the store stands, upwards: each record once at its key, or under a range of search keys each entry of the index, by its search key and then by its record's key.
+    pub fn met(&self, set: &ByteSet) -> Vec<ByteMet<'_>> {
         let between = |bytes: &[u8], lower: &[u8], upper: &[u8]| lower <= bytes && bytes < upper;
 
         match set {
             ByteSet::Keys(keys) => {
-                let held = keys.iter().filter(|(table, key)| {
-                    self.tables.get(table).is_some_and(|records| records.contains_key(key))
+                let held = keys.iter().filter_map(|(table, key)| {
+                    let (table, records) = self.tables.get_key_value(table)?;
+                    let record = records.get(key)?;
+                    Some(ByteMet {
+                        table,
+                        search_key: None,
+                        record,
+                    })
                 });
-                held.cloned().collect()
+                held.collect()
             }
             ByteSet::KeyRange {
                 table,
                 lower,
                 upper,
             } => {
-                let keys = self.tables.get(table).into_iter().flat_map(BTreeMap::keys);
-                let held = keys.filter(|key| between(key, lower, upper));
-                held.map(|key| (table.clone(), key.clone())).collect()
+                let records = self.tables.get_key_value(table).into_iter();
+                let held = records.flat_map(|(table, records)| {
+                    records.values().map(move |record| ByteMet {
+                        table,
+                        search_key: None,
+                        record,
+                    })
+                });
+                held.filter(|met| between(met.record.key(), lower, upper)).collect()
             }
             ByteSet::SearchRange {
                 table,
                 lower,
                 upper,
             } => {
-                let records = self.tables.get(table).into_iter().flat_map(BTreeMap::values);
-                let mut met: Vec<(&[u8], &[u8])> = records
-                    .flat_map(|record| {
+                let records = self.tables.get_key_value(table).into_iter();
+                let entries = records.flat_map(|(table, records)| {
+                    records.values().flat_map(move |record| {
                         record
                             .search_keys()
                             .iter()
-                            .map(move |search| (search.as_slice(), record.key()))
+                            .map(move |search_key| (search_key, table, record))
                     })
-                    .filter(|(search, _)| between(search, lower, upper))
+                });
+
+                let mut met: Vec<ByteMet<'_>> = entries
+                    .filter(|(search_key, _, _)| between(search_key, lower, upper))
+                    .map(|(search_key, table, record)| ByteMet {
+                        table,
+                        search_key: Some(search_key),
+                        record,
+                    })
                     .collect();
-                met.sort();
-                met.into_iter().map(|(_, key)| (table.clone(), key.to_vec())).collect()
+                met.sort_by_key(|met| (met.search_key, met.record.key()));
+                met
             }
         }
     }
 
-    // A selection's records in its order. A range of search keys answers a record once, at the first of its keys met.
-    pub fn load(&self, selection: &ByteSelection) -> Vec<&ByteRecord> {
+    // A selection's answer as a store gives it by itself: what the walk met, in its direction and no further than its limit, which under a range of search keys counts the entries of the index.
+    pub fn load(&self, selection: &ByteSelection) -> Vec<ByteMet<'_>> {
         let mut met = self.met(&selection.set);
         if selection.descending {
             met.reverse();
         }
+        met.truncate(selection.limit.unwrap_or(usize::MAX));
 
-        let mut once: Vec<(String, Vec<u8>)> = Vec::new();
-        for named in met {
-            if !once.contains(&named) {
-                once.push(named);
-            }
-        }
-        once.truncate(selection.limit.unwrap_or(usize::MAX));
-
-        let records = once.iter().filter_map(|(table, key)| self.tables.get(table)?.get(key));
-        records.collect()
+        met
     }
 
     // A decision's writes, in their order. A delete takes every record its set names as the store then stands.
@@ -151,7 +181,10 @@ impl ByteStore {
                     records.insert(record.key().to_vec(), record);
                 }
                 ByteWrite::Delete(set) => {
-                    for (table, key) in self.met(&set) {
+                    let met = self.met(&set).into_iter();
+                    let taken: Vec<(String, Vec<u8>)> =
+                        met.map(|met| (met.table.to_string(), met.record.key().to_vec())).collect();
+                    for (table, key) in taken {
                         self.tables.entry(table).or_default().remove(&key);
                     }
                 }
