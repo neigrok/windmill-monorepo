@@ -1621,21 +1621,27 @@ frame is written.
   loses its fullest one, `no-room`, until what is left fits. A client that keeps up holds nothing, so it is not chosen
   while another holds something, and no publication waits. Many clients that each hold less than one slow reader can
   so have that reader closed first; it opens again and pulls.
+- **What is followed.** The scopes that all sockets follow are bounded the same way, by `LIVE_FOLLOWED_BYTES`. Each
+  counts `Socket::FOLLOW` and its name twice, as if nobody else followed it, so no less is counted than is held. A `sub`
+  that passes the bound has room made before its trees are read (`Roster::make_room_to_follow`): the client that follows
+  the most loses the socket that does, `too-much-followed`. It is not the one that asked: a client could otherwise
+  take all of it and have everyone after it closed at their first `sub`.
 - **Clients.** The roster counts each socket as its `Client`'s: its account, or for an anonymous one its
   `ClientAddress`, an IPv4 address or an IPv6 /64, as the doors count a client's exchanges. A client holds
   at most `LIVE_CLIENT_SOCKETS`, and anonymous clients together at most `LIVE_ANONYMOUS_SOCKETS`, half of
   `LIVE_SOCKETS`: a /48 of IPv6 is 65 536 clients, and so could otherwise fill the process, while each
   signed-in socket is an account the platform issued. Past either bound `register` refuses, as past
-  `LIVE_SOCKETS` (`LiveRefusal`). A client with no place sees changes at its pulls.
+  `LIVE_SOCKETS` (`LiveRefusal`). A client with no place sees changes at its pulls. A socket's place is its connection's:
+  it is given back when the `Inbox` is let go of, after the close frame and its reply, as the buffers are there till then.
 - **Silence.** A socket on which nothing whole passed either way for `LIVE_SILENCE`, twice a ping's interval
   and its wait for the pong, closes (`Silent`). A text, a ping, a pong or a close frame read counts, and a
   text written whole; a text that is being written does not, so a client that reads nothing ends silent too.
-- **Audiences.** An access decision reads a tree for the tree itself and for its overlays. The hub
-  therefore keeps one `Audience` for each scope that decides access (`ScopeKey::access_scope`: an
-  overlay's tree, every other scope itself), with the followers of every scope it decides for and the
-  newest head known of the tree. Its shards are keyed by that scope, so each decision, change and death
-  is one step under one lock. Sharding by each scope's own key would split a decision over two locks. An
-  audience is forgotten with its last follower.
+- **Audiences.** An access decision reads a tree for the tree itself and for its overlays. The hub therefore keeps one
+  `Audience` for each scope that decides access (`ScopeKey::access_scope`: an overlay's tree, every other scope
+  itself), with the followers of every scope it decides for and, of the tree's newest head, its seq and who may read
+  it (`Readership`). Its shards are keyed by that scope, so each decision, change and death is one step under one
+  lock. Sharding by each scope's own key would split a decision over two locks. An audience is forgotten with its last
+  follower, and shrinks with every other.
 - **Locks.** At most one shard's lock is held at a time. A socket's state or the roster is locked under it
   or alone, always last and never both. A socket's connection lock comes before those two and is never held
   with a shard's: only the socket's `Outbox` and `Inbox` take it, for one poll of a write or a read
@@ -1656,13 +1662,14 @@ frame is written.
   Nobody is sent a change they could not read as it was committed, nor one they cannot read now:
   - the owner of a dying tree alone gets its final change, then `gone`;
   - a former reader gets only `not-found`, also when that final change made the tree private.
-- **Closing.** A socket closes once, for one `CloseReason`: a slow reader, no room for what waits in it, too many
-  requests or subscriptions, a session revoked or expired, an account erased, silence, a store that did not answer
-  its `sub`, the doors' stop, its client's fault (a message too long, a text that is not UTF-8, a broken protocol), or
-  a door that let go of it with no reason of its own. It frees all that waits in it and counts among the live sockets no
-  more from that step on, and its `Outbox` gives the reason in place of any later frame, for the door to
-  choose the close code. The roster counts each close under its reason's name, the name the socket's line
-  gives too (§10). `not-found` is never how a bound answers: a replica forgets a scope so answered (engine.md §7.5).
+- **Closing.** A socket closes once, for one `CloseReason`: a slow reader, no room for what waits in it or for what it
+  follows, too many requests or subscriptions, a session revoked or expired, an account erased, silence, a store that
+  did not answer its `sub`, the doors' stop, its client's fault (a message too long, a text that is not UTF-8, a
+  broken protocol), or a door that let go of it with no reason of its own. It frees all that waits in it and is open
+  no more from that step on, and its `Outbox` gives the reason in place of any later frame, for the door to choose the
+  close code. The door lets go of its `Subscriber`, and so of all it follows, before it waits for its client's reply.
+  The roster counts each close under its reason's name, the name the socket's line gives too (§10). `not-found` is
+  never how a bound answers: a replica forgets a scope so answered (engine.md §7.5).
 - **Erasure.** `erase_account` publishes `Frame::Erased { account }` once its first act commits, and the
   hub closes every socket of the account, `account-erased`, one still being proven among them: the
   roster keeps each socket by its account, beside its session, and `LiveHub::erase` closes them as
@@ -1753,7 +1760,7 @@ a socket that opens and closes.
   | Ending | Close |
   |---|---|
   | `Closed`: the hub closed it while no text was written: `session-revoked`, `session-expired`, `account-erased` | `1008`, through no gate, then the client's reply waited for |
-  | the same: `slow-reader`, `no-room`, `too-many-requests`, `too-many-subscriptions`, `unavailable` | `1013`, the same |
+  | the same: `slow-reader`, `no-room`, `too-much-followed`, `too-many-requests`, `too-many-subscriptions`, `unavailable` | `1013`, the same |
   | the same: `silent`, `departed` | `1001`, the same |
   | `Closing`: its client sent a message past `LIVE_FRAME_BYTES` (`too-long`), a text that is not UTF-8 (`not-utf8`), or broke the protocol (`broken`) | `1009`, `1007`, `1002`, through the gate behind the rest of a text under way, so a revocation still wins |
   | the same: the doors stop (`stopping`) | `1001`, the same |
@@ -2226,7 +2233,7 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
   - statements per operation;
   - transient retries;
   - poison answers;
-  - live sockets, the scopes they follow, the frames and bytes queued, the longest queue, what the room holds and
+  - open live sockets, the scopes they follow, the frames and bytes queued, the longest queue, what the room holds and
     the closes by reason (`LiveHub::metrics`);
   - sweep counts, by kind: the events below carry them.
 - **The request's line.** Every hello, push and pull leaves one `info` line as its answer ends or its
@@ -2280,9 +2287,12 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
   - a stopped admission whose rollback failed: `warn`, the `StoreFault`;
   - a live frame that is none of `sub`, `unsub` and `ping`, or misshapen: `info`, the `ClientFrameError`;
   - a live socket closed because its `sub` could not read the trees it names: `warn`, the `StoreFault`;
-  - live sockets with no place for one more, the `LiveRefusal`, or with no room for what waits in them, the
-    `CloseReason`: `error`, with how many are open and never whose, once a window for each bound. Every upgrade
-    refused is on its request's line, as `503`, and every close on its socket's, with its reason;
+  - live sockets with no place for one more in the process, or for one more anonymous client, the `LiveRefusal`, and
+    those that hold or follow more than they may together, the `CloseReason`: `error`, with how many are open and never
+    whose, once a window for each bound;
+  - a client with no place for one more live socket, the `LiveRefusal`: `warn`, the same way, as one person or one
+    script reaches that bound alone. Every upgrade refused is on its request's line, as `503`, and every close on its
+    socket's, with its reason;
   - a live socket's first message that is no frame: `info`, the `ClientFrameError`. The rest are counted on
     its line;
   - a connection or a live socket that panicked: `error`, that it did;
@@ -2302,9 +2312,9 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
   - a listener that accepts nothing: `error`, the system's error, and it is asked again;
   - the stop: `info` with `unanswered`, how much of the engine's work ended with its client gone, or `warn`
     with the connections and the work it cut.
-- **Reports.** An `error` line is a report. A failure that repeats while its cause lasts is told by one a window,
-  five minutes (`FailureWindow`), as engine.md §9.6 says the C++ server does: live sockets that lack a place or room
-  are. Client-visible refusals are never reported as failures.
+- **Reports.** An `error` line is a report. A failure that repeats while its cause lasts is told by one a window, five
+  minutes (`FailureWindow`), as engine.md §9.6 says the C++ server does: live sockets that lack a place or room are.
+  So is a client at its own bound, whose line is no report. Client-visible refusals are never reported as failures.
 
 ## §11 Bounds
 
@@ -2328,9 +2338,10 @@ resources. Each is a constant in `sync_core::limits` or on the type it bounds, a
 | `Connections::STOP` | 5 s | what is under way is cut |
 | `LIVE_QUEUE_FRAMES` / `LIVE_QUEUE_BYTES` | 256 / 1 MiB per socket, some 16 of the longest changes | the socket is closed |
 | `LIVE_REQUEST_BYTES` | 1 MiB of requests not carried out per socket; to leave 4 096 scopes and follow as many takes half of it | the socket is closed |
-| `LIVE_ROOM_BYTES` | 8 MiB waiting in all sockets together, a change counted once: some 128 of the longest | the client that holds the most loses its fullest socket, until the rest fits |
+| `LIVE_ROOM_BYTES` | 4 MiB waiting in all sockets together, a change counted once: some 64 of the longest | the client that holds the most loses its fullest socket, until the rest fits |
+| `LIVE_FOLLOWED_BYTES` | 4 MiB for the scopes that all sockets follow, 432 bytes and its name twice for each that follows one: some 8 000, so 500 trees with their overlays on each of a person's 8 devices | the client that follows the most loses the socket that does, until the rest fits. An account of more has its sockets close in turn, each opening again after its backoff, and lives on its pulls between |
 | `LIVE_READS` | 1 socket's `sub` read for at once, 64 scopes at a time | the next waits its turn, and misses no change |
-| `LIVE_SOCKETS` | 128 per process, which a service's sum of memory carries | the upgrade answers `503` |
+| `LIVE_SOCKETS` | 128 per process, each until its connection is gone, which a service's sum of memory carries | the upgrade answers `503` |
 | `LIVE_CLIENT_SOCKETS` | 8 for an account or an address: a person's devices, on each of which a browser's tabs share one | the upgrade answers `503`, and the client sees changes at its next pull |
 | `LIVE_ANONYMOUS_SOCKETS` | 64 for every anonymous client together, half of `LIVE_SOCKETS` | the upgrade answers `503`: past 64 readers of public trees at once, each further one sees changes by its pulls, at most `BACKOFF_LIVE_CEILING` apart |
 | `LIVE_SILENCE` | 70 s with nothing whole either way, twice a ping and its pong | the socket closes with `1001` |
@@ -2368,9 +2379,9 @@ stored results.
   half: `Allowance::CLIENT_HELD` each, for the answers engine.md bounds.
 - **A body as it grows.** Room is asked for what has just been read of it, so at most one body's growth is
   unheld for each exchange that reads.
-- **The live sockets.** `LIVE_SOCKETS` of 330 KiB each (§8.5) and `LIVE_ROOM_BYTES`, 49 MiB, beside the doors'
-  connections, which a socket leaves as it opens. A scope it follows adds some 200 bytes, or 1.4 KiB for a tree nobody
-  else follows: 7 MiB for an account of 2 500 scopes on 8 sockets.
+- **The live sockets.** `LIVE_SOCKETS` of 330 KiB each (§8.5), `LIVE_ROOM_BYTES` and `LIVE_FOLLOWED_BYTES`, 49 MiB in
+  all, beside the doors' connections, which a socket leaves as it opens. A followed scope takes some 500 bytes at
+  most, for an overlay whose tree nobody else follows, and 120 to 170 where many follow the same.
 - **The connections.** Behind such an edge as §8.1 describes, each takes up to 170 KiB beside its answer's share, as
   measured: a head as read and parsed, and 68 KiB that the kernel holds of an answer nobody reads. The kernel's part is
   that small only where the deployment bounds it. A container's `tcp_rmem` and `tcp_wmem` do, for every connection it

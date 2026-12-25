@@ -1937,8 +1937,9 @@ esac
         internal_head = int(re.search(r"const INTERNAL_HEAD: ByteCount = ByteCount::new\((\d+) \* 1024\);", internal)[1])
         self.assertEqual((answer, opened, lines, internal_head), (68, 512, 100, 16))
         sockets = int(re.search(r"LIVE_SOCKETS: usize = ([0-9_]+);", limits)[1])
-        live_room = int(re.search(r"LIVE_ROOM_BYTES: ByteCount = ByteCount::new\(([0-9_]+)\)", limits)[1]) // 1024 ** 2
-        self.assertEqual((sockets, live_room), (128, 8))
+        waiting, followed = (int(re.search(name + r": ByteCount = ByteCount::new\(([0-9_]+)\)", limits)[1]) // 1024 ** 2
+                             for name in ("LIVE_ROOM_BYTES", "LIVE_FOLLOWED_BYTES"))
+        self.assertEqual((sockets, waiting, followed), (128, 4, 4))
 
         # The most the kernel holds of a connection each way, in KiB. A buffer starts at the middle number, so it is no larger.
         containers = {name: re.split(r"\n  (?! )", compose.split(f"\n  {name}:\n", 1)[1], maxsplit=1)[0]
@@ -1973,7 +1974,7 @@ esac
             doors = int(re.search(product.upper() + r'_DOORS_HELD_MIB: "(\d+)"', container)[1])
             limit = int(re.search(r"mem_limit: (\d+)m", container)[1])
             connected = round((opened * 170 + agents * 120 + sockets * 330) / 1024)
-            most = at_rest + doors + beside + workers * answer + connected + live_room
+            most = at_rest + doors + beside + workers * answer + connected + waiting + followed
             self.assertLess(most, limit, product)
             settings[product] = (workers, doors, most, limit)
         self.assertEqual(settings, {"roadmap": (4, 256, 765, 768), "gym": (2, 96, 503, 512), "journal": (2, 128, 510, 512)})

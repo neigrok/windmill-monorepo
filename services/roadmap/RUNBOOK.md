@@ -79,7 +79,8 @@ So four numbers in [docker-compose.yml](../../backend/deploy/docker-compose.yml)
 | 512 public connections, 170 KiB each behind Caddy | 85 | 85 |
 | 819 internal ones, 120 KiB each behind the agents' gateway: the calls it has room for | 96 | 96 |
 | 128 live sockets, 330 KiB each | 41 | 41 |
-| what waits in them, a change once for all who follow it | 8 | 8 |
+| what waits in them, a change once for all who follow it | 4 | 4 |
+| the scopes they follow | 4 | 4 |
 | **the most** | **765** | **1 037** |
 | `mem_limit` | 768 | over 1 024 |
 
@@ -106,19 +107,24 @@ lines, 44 of them the kernel's; 74 KiB for one that has sent 60 KB of a head wit
 
 A live socket takes 24 KiB while it waits. With 100 at once, each with the longest text it may send, the longest change
 read and three more left unread, it took 327, 46 of them the kernel's. A change is there once for all who follow it: with
-128 on one tree, half of which left 14 changes of 62 KB unread, all of it took 16 to 24 MiB. With 128 that read nothing and the
-8 MiB full, it was 48 MiB at the highest.
+128 on one tree, half of which left 14 changes of 62 KB unread, all of it took 16 to 24 MiB. A scope takes 500 bytes at
+most for each socket that follows it, and some 130 where many follow the same. With 128 that read nothing, 63 scopes
+followed by each and the 4 MiB of what waits full, all of it was 45 MiB at the highest.
 
 A pull that finds no room is answered `503 unavailable` and asked again by the client.
 
-**When live sockets run out**, two reports say so, each once in five minutes, with how many are open and never whose. A
-device without one sees changes at its pulls, and nothing is lost:
-- `live sockets have no place for one more`, with the bound that is full: 128 in the service, 64 of them for people who
-  are not signed in, or 8 for one account or address. The first two mean more people than the numbers were made for
-  ([sync-server.md](../../docs/foundation/sync-server.md) §8.5 has the way to more). The third means an app that opens
+**When live sockets run out**, a line says so, once in five minutes for each bound, with how many are open and never whose.
+A device without one sees changes at its pulls, and nothing is lost. Two of them are reports:
+- `live sockets have no place for one more`: the service's 128 are taken, or the 64 of them for people who are not signed
+  in. It means more people than the numbers were made for ([sync-server.md](../../docs/foundation/sync-server.md) §8.5 has
+  the way to more).
+- `live sockets hold more than they may together`: more than 4 MiB of changes and requests waited in them, or the scopes
+  they follow took more than 4 MiB. The client that held or followed the most lost the socket that did, and opens it
+  again. The sockets' own lines, `a live socket ended` with `reason=no-room` or `reason=too-much-followed`, say how many.
+
+The third is a warning, as one client reaches it alone:
+- `a client has no place for one more live socket`: an account or an address has 8 open. It means an app that opens
   sockets and does not end them, or a person with a ninth screen open.
-- `live sockets have no room for what waits in them`: 8 MiB of changes and requests waited, and the client that held the
-  most lost its fullest socket. The sockets' own lines, `a live socket ended` with `reason=no-room`, say how many.
 
 **The host** has 3 814 MiB and no swap. On 2026-12-04 it had 2 394 MiB available with the AI service idle, so 1 114 MiB
 with that service at its limit of 1 280 MiB. Of those 1 114, this service's limit of 768 leaves 346 MiB, and at rest it

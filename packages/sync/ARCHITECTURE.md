@@ -359,7 +359,8 @@ service links it (`services/roadmap`, `services/gym`).
     a value that is not UTF-8 resolving to no one) through the `Credentials` port, and answers an
     `Envelope`, served or refused with an `ErrorCode`. `Answer` is an `HttpStatus` and a body written
     once in jcs order.
-  - `access`: the one access rule. `Reader`, for any principal, anonymous included, and the `Access` it
+  - `access`: the one access rule. `Reader`, for any principal, anonymous included, the `Readership` it judges, which
+    is what of a tree's head says who reads it, and the `Access` it
     answers: readable, `gone` to a dead tree's owner, or `not-found`. A pull answers an `Access` as a
     page kind, and admission through `Access::admitted` as a `Refusal` (`scope-dead`, `not-found`). It alone
     makes `Readable`, a tree the reader reads, and `Writable`, a scope he may write, and outside this crate a
@@ -392,13 +393,13 @@ service links it (`services/roadmap`, `services/gym`).
   - `live`: sync-server.md §8.2's hub. `hub` is its one door: `LiveHub` publishes into the audiences,
     registers and revokes sockets and reports `LiveMetrics`, within `LiveLimits`, which a test shrinks;
     `Registered` is a socket whose credentials are yet to be proven again. `audience` (private) holds who
-    follows a tree and its overlays, or a product scope, the newest head of the tree, and every access
-    decision over them; `roster` (private) the open sockets, by session each one whose connection may still
-    be polled, how many each `Client` holds and anonymous ones together, the closes by reason, and which socket
-    is closed when more waits in them all than may; `room` counts that: a `RoomShare` for a socket's requests and one
-    for a `HeldFrame`, whoever waits to send it; `socket`
-    (private) one socket's scopes, waiting requests, queue, silence, end and the one lock every poll of its
-    connection takes. `inbox`, `subscriber` and `outbox` are a socket's three parts for its door: what its
+    follows a tree and its overlays, or a product scope, the seq and `Readership` of the tree's newest head, and
+    every access decision over them; `roster` (private) the open sockets, by session each one whose connection may
+    still be polled, the place each connection of a `Client` takes until it is gone, the closes by reason, and which
+    socket is closed when they hold or follow more than they may together; `room` counts what waits: a `RoomShare`
+    for a socket's requests and one for a `HeldFrame`, whoever waits to send it; `socket` (private) one socket's
+    scopes and what they weigh, waiting requests, queue, silence, end and the one lock every poll of its connection
+    takes. `inbox`, `subscriber` and `outbox` are a socket's three parts for its door: what its
     client sends, which never waits, what it asks, carried out in order, and what it is sent until a
     `CloseReason`. `Inbox::while_open` and `Outbox::while_open` run a read and a write of the connection under
     that lock for as long as the socket is open.

@@ -110,6 +110,7 @@ pub(crate) struct Model {
     entered: usize,
     max_queue: usize,
     max_scopes: usize,
+    max_followed: usize,
     max_room: usize,
 }
 
@@ -133,6 +134,11 @@ impl ModelSocket {
 
     fn waiting(&self) -> usize {
         self.requested() + self.frames().map(|frame| frame.bytes).sum::<usize>()
+    }
+
+    // The bytes that what it follows takes: 432 each, and its name twice.
+    fn followed(&self) -> usize {
+        self.scopes.keys().map(|scope| 432 + 2 * scope.len()).sum()
     }
 
     fn reference(&self, scope: &str) -> String {
@@ -182,7 +188,12 @@ impl ModelSocket {
 }
 
 impl Model {
-    pub(crate) fn new(max_queue: usize, max_scopes: usize, max_room: usize) -> Self {
+    pub(crate) fn new(
+        max_queue: usize,
+        max_scopes: usize,
+        max_followed: usize,
+        max_room: usize,
+    ) -> Self {
         Self {
             known: BTreeMap::new(),
             sockets: BTreeMap::new(),
@@ -190,6 +201,7 @@ impl Model {
             entered: 0,
             max_queue,
             max_scopes,
+            max_followed,
             max_room,
         }
     }
@@ -267,6 +279,22 @@ impl Model {
             });
             let fullest = *fullest.unwrap().0;
             self.close(fullest, "no-room");
+        }
+    }
+
+    // The same for what all sockets follow: the client that follows the most loses the socket that does.
+    fn make_room_to_follow(&mut self) {
+        while self.sockets.values().map(ModelSocket::followed).sum::<usize>() > self.max_followed {
+            let mut by_client: BTreeMap<Option<&str>, usize> = BTreeMap::new();
+            for socket in self.sockets.values() {
+                *by_client.entry(socket.account).or_default() += socket.followed();
+            }
+
+            let widest = self.sockets.iter().max_by_key(|(_, socket)| {
+                (by_client[&socket.account], socket.followed(), socket.place)
+            });
+            let widest = *widest.unwrap().0;
+            self.close(widest, "too-much-followed");
         }
     }
 
@@ -408,6 +436,7 @@ impl Model {
             }
             asked.push((reference.clone(), scope.clone()));
         }
+        self.make_room_to_follow();
         asked
     }
 

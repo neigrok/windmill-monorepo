@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::future::Future;
 use std::mem;
 use std::pin::Pin;
@@ -49,7 +49,8 @@ pub struct Socket {
 
 struct SocketState {
     closed: Option<CloseReason>,
-    following: HashSet<ScopeKey>,
+    // A tree of them, as it gives the memory of one left back; a hash table keeps the most it ever took.
+    following: BTreeSet<ScopeKey>,
     requests: VecDeque<LiveRequest>,
     // What the requests hold, the one under way among them until the next is asked for, and that one's own part.
     requested: RoomShare,
@@ -79,6 +80,9 @@ impl SocketState {
 }
 
 impl Socket {
+    // What a followed scope takes beside its name, which is held twice: its own, and that of the tree it is an overlay of.
+    pub const FOLLOW: usize = 432;
+
     pub fn new(
         id: SocketId,
         principal: Principal,
@@ -88,7 +92,7 @@ impl Socket {
     ) -> Self {
         let state = SocketState {
             closed: None,
-            following: HashSet::new(),
+            following: BTreeSet::new(),
             requests: VecDeque::new(),
             requested: RoomShare::new(Arc::clone(roster.room())),
             under_way: 0,
@@ -138,6 +142,12 @@ impl Socket {
         (state.following.len(), state.frames.len(), state.frame_bytes)
     }
 
+    // The bytes that what it follows takes, here and in the hub, as if nobody else followed any of it.
+    pub fn followed(&self) -> usize {
+        let state = self.state();
+        state.following.iter().map(|scope| Self::FOLLOW + 2 * scope.as_str().len()).sum()
+    }
+
     // The bytes that wait in it, either way.
     pub fn waiting(&self) -> usize {
         let state = self.state();
@@ -171,7 +181,7 @@ impl Socket {
     }
 
     // The scopes it still followed when it closed, for the audiences it leaves.
-    pub fn take_following(&self) -> HashSet<ScopeKey> {
+    pub fn take_following(&self) -> BTreeSet<ScopeKey> {
         mem::take(&mut self.state().following)
     }
 
@@ -385,6 +395,11 @@ impl Socket {
     // Its writer is gone, so no revocation looks for it any more.
     pub fn forget(&self) {
         self.roster.forget(self);
+    }
+
+    // Its connection is gone, and all that was held for it, so another may open in its place.
+    pub fn give_place_back(&self) {
+        self.roster.give_place_back(&self.client);
     }
 
     // Waits until the queue has room for this many frames, or the socket is closed.

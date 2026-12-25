@@ -111,6 +111,7 @@ impl Script {
             .with_sockets(10)
             .with_client_sockets(10, 10)
             .with_subscriptions(8)
+            .with_followed_bytes(ByteCount::new(11_000))
             .with_queue(12, LIVE_QUEUE_BYTES)
             .with_room_bytes(ByteCount::new(3_000))
             .with_reads(10);
@@ -124,7 +125,7 @@ impl Script {
             store: Arc::new(PausedStore::new(registry)),
             sessions: Arc::new(PausedSessions::default()),
             governor,
-            model: Model::new(12, 8, 3_000),
+            model: Model::new(12, 8, 11_000, 3_000),
             now: 1_000,
             trees: BTreeMap::new(),
             seqs: BTreeMap::new(),
@@ -628,7 +629,7 @@ impl Script {
         };
         let mut refused = !live;
         if live && opening.lookups == sent {
-            refused = self.model.open_sockets() == 10;
+            refused = self.model.sockets.len() == 10;
             if !refused {
                 let account = self.clients[&id].account;
                 self.model.enter(id, account, opening.sessions.clone(), opening.expires_at);
@@ -878,6 +879,7 @@ fn every_live_socket_is_sent_exactly_what_the_model_of_live_push_gives_it_whatev
             "socket closed",
             "sub",
             "too-many-subscriptions",
+            "too-much-followed",
             "tree born without a row",
             "tree changed and killed at once",
             "unsub",

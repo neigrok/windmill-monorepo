@@ -77,7 +77,7 @@ sum, in MiB:
 | the page that Echoes compares with the account's newest 20 000 passages | 70 |
 | the list of echoes that is read, 5 000 at most (`EchoList::MOST_ECHOES`) and 4 older pages at a time | 23 |
 | lists that are sent and not yet taken (`EchoLists::HELD`) | 12 |
-| 128 live sockets, 330 KiB each, and 8 MiB of what waits in them | 49 |
+| 128 live sockets, 330 KiB each, 4 MiB of what waits in them and 4 of the scopes they follow | 49 |
 | **the most** | **510** |
 | `mem_limit` | 512 |
 

@@ -1,13 +1,13 @@
-use std::collections::HashMap;
-use std::collections::hash_map::Entry;
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::hash::{BuildHasher, RandomState};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use sync_core::id::{AccountId, ScopeKey};
 use sync_core::limits::{
-    ByteCount, LIVE_ANONYMOUS_SOCKETS, LIVE_CLIENT_SOCKETS, LIVE_QUEUE_BYTES, LIVE_QUEUE_FRAMES,
-    LIVE_READS, LIVE_REQUEST_BYTES, LIVE_ROOM_BYTES, LIVE_SILENCE, LIVE_SOCKETS,
+    ByteCount, LIVE_ANONYMOUS_SOCKETS, LIVE_CLIENT_SOCKETS, LIVE_FOLLOWED_BYTES, LIVE_QUEUE_BYTES,
+    LIVE_QUEUE_FRAMES, LIVE_READS, LIVE_REQUEST_BYTES, LIVE_ROOM_BYTES, LIVE_SILENCE, LIVE_SOCKETS,
     LIVE_SUBSCRIPTIONS,
 };
 use tokio::sync::{Semaphore, SemaphorePermit};
@@ -36,6 +36,7 @@ pub struct LiveLimits {
     anonymous_sockets: usize,
     silence: Duration,
     subscriptions: usize,
+    followed_bytes: ByteCount,
     request_bytes: ByteCount,
     queue_frames: usize,
     queue_bytes: ByteCount,
@@ -51,6 +52,7 @@ impl LiveLimits {
             anonymous_sockets: LIVE_ANONYMOUS_SOCKETS,
             silence: LIVE_SILENCE,
             subscriptions: LIVE_SUBSCRIPTIONS,
+            followed_bytes: LIVE_FOLLOWED_BYTES,
             request_bytes: LIVE_REQUEST_BYTES,
             queue_frames: LIVE_QUEUE_FRAMES,
             queue_bytes: LIVE_QUEUE_BYTES,
@@ -79,6 +81,14 @@ impl LiveLimits {
     pub fn with_subscriptions(self, subscriptions: usize) -> Self {
         Self {
             subscriptions,
+            ..self
+        }
+    }
+
+    // What the scopes that all sockets follow may take together.
+    pub fn with_followed_bytes(self, followed_bytes: ByteCount) -> Self {
+        Self {
+            followed_bytes,
             ..self
         }
     }
@@ -128,6 +138,10 @@ impl LiveLimits {
         self.subscriptions
     }
 
+    pub fn followed_bytes(&self) -> ByteCount {
+        self.followed_bytes
+    }
+
     pub fn request_bytes(&self) -> ByteCount {
         self.request_bytes
     }
@@ -157,7 +171,8 @@ impl Default for LiveLimits {
 
 // Admissions publish under their gates, so no lock outlasts one memory step: a shard's, then a socket's or roster's.
 pub struct LiveHub {
-    shards: Box<[Mutex<HashMap<ScopeKey, Audience>>]>,
+    // Trees, as they give the memory of an audience that is gone back; a hash table keeps the most it ever took.
+    shards: Box<[Mutex<BTreeMap<ScopeKey, Audience>>]>,
     keys: RandomState,
     roster: Arc<Roster>,
     reads: Semaphore,
@@ -170,7 +185,7 @@ impl LiveHub {
 
     pub fn new(clock: Arc<dyn Clock>) -> Self {
         Self {
-            shards: (0..Self::SHARDS).map(|_| Mutex::new(HashMap::new())).collect(),
+            shards: (0..Self::SHARDS).map(|_| Mutex::new(BTreeMap::new())).collect(),
             keys: RandomState::new(),
             roster: Arc::new(Roster::new()),
             reads: Semaphore::new(LIVE_READS),
@@ -229,6 +244,11 @@ impl LiveHub {
             unreachable!("the turns to read are never closed");
         };
         turn
+    }
+
+    // Room for the scopes its sockets have just begun to follow.
+    pub(crate) fn make_room_to_follow(&self) {
+        self.roster.make_room_to_follow(self.limits.followed_bytes());
     }
 
     pub(crate) fn ask(&self, scope: &ScopeKey, socket: &Arc<Socket>) {
@@ -302,7 +322,7 @@ impl LiveHub {
     }
 
     // An access decision reads a tree for the tree and for its overlays, so they share their tree's shard.
-    fn shard(&self, access_scope: &ScopeKey) -> MutexGuard<'_, HashMap<ScopeKey, Audience>> {
+    fn shard(&self, access_scope: &ScopeKey) -> MutexGuard<'_, BTreeMap<ScopeKey, Audience>> {
         let Ok(shard) = usize::try_from(self.keys.hash_one(access_scope) % Self::SHARDS as u64)
         else {
             unreachable!("a remainder below SHARDS fits a usize");
@@ -394,9 +414,10 @@ mod tests {
             .with_client_sockets(8, 64)
             .with_silence(Duration::from_secs(70))
             .with_subscriptions(4_096)
+            .with_followed_bytes(ByteCount::new(4_194_304))
             .with_request_bytes(ByteCount::new(1_048_576))
             .with_queue(256, ByteCount::new(1_048_576))
-            .with_room_bytes(ByteCount::new(8_388_608))
+            .with_room_bytes(ByteCount::new(4_194_304))
             .with_reads(1);
 
         assert_eq!(LiveLimits::new(), designed);

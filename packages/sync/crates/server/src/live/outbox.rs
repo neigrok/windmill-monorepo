@@ -23,6 +23,8 @@ pub enum CloseReason {
     // Its client asked for more than may wait its turn.
     TooManyRequests { bytes: usize, max: usize },
     TooManySubscriptions { max: usize },
+    // What all sockets follow took more than it may, and what its client's follow the most.
+    TooMuchFollowed { held: usize, max: usize },
     SessionRevoked,
     SessionExpired { at: EpochMs },
     // Nothing whole passed on it either way for this long, so its client is gone.
@@ -49,6 +51,7 @@ impl CloseReason {
             Self::NoRoom { .. } => "no-room",
             Self::TooManyRequests { .. } => "too-many-requests",
             Self::TooManySubscriptions { .. } => "too-many-subscriptions",
+            Self::TooMuchFollowed { .. } => "too-much-followed",
             Self::SessionRevoked => "session-revoked",
             Self::SessionExpired { .. } => "session-expired",
             Self::Silent { .. } => "silent",
@@ -81,6 +84,10 @@ impl fmt::Display for CloseReason {
             Self::TooManySubscriptions { max } => {
                 write!(formatter, "it asked to follow more than {max} scopes")
             }
+            Self::TooMuchFollowed { held, max } => write!(
+                formatter,
+                "what all sockets follow took {held} bytes, more than {max}, and its client's the most"
+            ),
             Self::SessionRevoked => formatter.write_str("a session it was opened on was revoked"),
             Self::SessionExpired { at } => {
                 write!(

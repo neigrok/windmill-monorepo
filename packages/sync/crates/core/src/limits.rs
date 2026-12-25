@@ -70,10 +70,11 @@ pub const LIVE_CLIENT_SOCKETS: usize = 8;
 pub const LIVE_ANONYMOUS_SOCKETS: usize = LIVE_SOCKETS / 2;
 pub const LIVE_SILENCE: Duration = LIVE_PING.saturating_add(LIVE_PONG).saturating_mul(2);
 pub const LIVE_SUBSCRIPTIONS: usize = 4_096;
+pub const LIVE_FOLLOWED_BYTES: ByteCount = ByteCount::new(4_194_304);
 pub const LIVE_QUEUE_FRAMES: usize = 256;
 pub const LIVE_QUEUE_BYTES: ByteCount = ByteCount::new(1_048_576);
 pub const LIVE_REQUEST_BYTES: ByteCount = ByteCount::new(1_048_576);
-pub const LIVE_ROOM_BYTES: ByteCount = ByteCount::new(8_388_608);
+pub const LIVE_ROOM_BYTES: ByteCount = ByteCount::new(4_194_304);
 // Every read takes a connection of the doors', whose few serve hellos and upgrades too.
 pub const LIVE_READS: usize = 1;
 pub const SWEEP_BATCH: usize = 500;

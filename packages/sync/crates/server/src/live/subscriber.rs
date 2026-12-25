@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use sync_core::declarations::registry::Registry;
@@ -82,7 +83,7 @@ impl Drop for Subscriber {
 // One `sub`'s scopes, followed from here, none decided; only this reads their trees, after awaiting changes.
 struct Asked<'s> {
     subscriber: &'s Subscriber,
-    scopes: Vec<(Arc<str>, Option<Target>)>,
+    scopes: Vec<(Arc<str>, Option<ScopeKey>)>,
 }
 
 impl<'s> Asked<'s> {
@@ -93,15 +94,17 @@ impl<'s> Asked<'s> {
 
         for reference in references {
             let target = Target::new(registry, reference, socket.reader());
-            if let Some(target) = &target {
-                match socket.follow(target.key()) {
-                    Followed::Begun => subscriber.hub.ask(target.key(), socket),
+            let key = target.map(|target| target.key().clone());
+            if let Some(key) = &key {
+                match socket.follow(key) {
+                    Followed::Begun => subscriber.hub.ask(key, socket),
                     Followed::Already => continue,
                     Followed::Closed => break,
                 }
             }
-            scopes.push((Arc::clone(reference), target));
+            scopes.push((Arc::clone(reference), key));
         }
+        subscriber.hub.make_room_to_follow();
 
         Self { subscriber, scopes }
     }
@@ -112,9 +115,9 @@ impl<'s> Asked<'s> {
         let trees =
             self.find_trees(store).await.inspect_err(|_| socket.close(CloseReason::Unavailable))?;
 
-        for (reference, target) in &self.scopes {
-            match target {
-                Some(target) => hub.decide(target.key(), reference, &trees, socket),
+        for (reference, key) in &self.scopes {
+            match key {
+                Some(key) => hub.decide(key, reference, &trees, socket),
                 None => {
                     socket.push(LiveFrame::NotFound(Arc::clone(reference)));
                 }
@@ -125,15 +128,15 @@ impl<'s> Asked<'s> {
 
     // The heads of the trees that say who reads these scopes, in its turn; none is read for a product's alone.
     async fn find_trees<S: Store>(&self, store: &S) -> Result<Vec<ScopeHead>, StoreFault> {
-        let targets = self.scopes.iter().filter_map(|(_, target)| target.as_ref());
-        let mut tree_keys: Vec<ScopeKey> = targets.filter_map(Target::tree).cloned().collect();
-        tree_keys.sort();
-        tree_keys.dedup();
-
-        if tree_keys.is_empty() {
+        let keys = self.scopes.iter().filter_map(|(_, key)| key.as_ref());
+        if keys.clone().all(|key| key.place().tree().is_none()) {
             return Ok(Vec::new());
         }
+
         let _turn = self.subscriber.hub.read_turn().await;
-        store.read().await?.find_scopes(&tree_keys).await
+        let trees: BTreeSet<ScopeKey> =
+            keys.filter_map(|key| key.place().tree().map(ScopeKey::tree)).collect();
+        let trees: Vec<ScopeKey> = trees.into_iter().collect();
+        store.read().await?.find_scopes(&trees).await
     }
 }

@@ -15,7 +15,7 @@ use crate::live::room::LiveRoom;
 use crate::live::socket::{Socket, SocketId};
 use crate::ports::principal::{Principal, SessionId, Sessions};
 
-// Open sockets and the room they share, why others closed, and every socket that may still write, by session and account.
+// Open sockets and the room they share, the places taken, why others closed, and who may still write, by session and account.
 #[derive(Default)]
 pub struct Roster {
     members: Mutex<Members>,
@@ -26,8 +26,8 @@ pub struct Roster {
 struct Members {
     next: SocketId,
     sockets: HashMap<SocketId, Arc<Socket>>,
-    by_client: HashMap<Client, usize>,
-    anonymous: usize,
+    // How many connections each client has, those of closed sockets among them until they are gone.
+    places: HashMap<Client, usize>,
     sessions: HashMap<SessionId, BTreeMap<SocketId, Arc<Socket>>>,
     accounts: HashMap<AccountId, BTreeMap<SocketId, Arc<Socket>>>,
     closes: BTreeMap<&'static str, u64>,
@@ -38,8 +38,7 @@ impl Default for Members {
         Self {
             next: SocketId::new(1),
             sockets: HashMap::new(),
-            by_client: HashMap::new(),
-            anonymous: 0,
+            places: HashMap::new(),
             sessions: HashMap::new(),
             accounts: HashMap::new(),
             closes: BTreeMap::new(),
@@ -50,22 +49,20 @@ impl Default for Members {
 impl Members {
     // The bound another socket of this client would pass: the process's, the client's or the anonymous'.
     fn refusal(&self, client: &Client, limits: LiveLimits) -> Option<LiveRefusal> {
-        let held = self.by_client.get(client).copied().unwrap_or_default();
-        let is_full = match client {
-            Client::Account(_) => false,
-            Client::Address(_) => self.anonymous >= limits.anonymous_sockets(),
-        };
-
-        if self.sockets.len() >= limits.sockets() {
+        if self.places.values().sum::<usize>() >= limits.sockets() {
             return Some(LiveRefusal::Process {
                 max: limits.sockets(),
             });
         }
-        if held >= limits.client_sockets() {
+        if self.places.get(client).is_some_and(|taken| *taken >= limits.client_sockets()) {
             return Some(LiveRefusal::Client {
                 max: limits.client_sockets(),
             });
         }
+
+        let anonymous = self.places.iter().filter(|(holder, _)| holder.is_anonymous());
+        let is_full = client.is_anonymous()
+            && anonymous.map(|(_, taken)| taken).sum::<usize>() >= limits.anonymous_sockets();
         is_full.then(|| LiveRefusal::Anonymous {
             max: limits.anonymous_sockets(),
         })
@@ -93,7 +90,15 @@ impl Roster {
             let sockets = members.sockets.len();
             drop(members);
             if self.reports.opens(refusal.name()) {
-                tracing::error!(%refusal, sockets, "live sockets have no place for one more");
+                match refusal {
+                    LiveRefusal::Process { .. } | LiveRefusal::Anonymous { .. } => {
+                        tracing::error!(%refusal, sockets, "live sockets have no place for one more");
+                    }
+                    // One person's to reach alone, so no failure of the service.
+                    LiveRefusal::Client { .. } => {
+                        tracing::warn!(%refusal, sockets, "a client has no place for one more live socket");
+                    }
+                }
             }
             return Err(refusal);
         }
@@ -102,11 +107,7 @@ impl Roster {
         members.next = id.next();
         let socket = Arc::new(Socket::new(id, principal, client, Arc::clone(self), limits));
         members.sockets.insert(id, Arc::clone(&socket));
-        *members.by_client.entry(socket.client().clone()).or_default() += 1;
-        match socket.client() {
-            Client::Account(_) => {}
-            Client::Address(_) => members.anonymous += 1,
-        }
+        *members.places.entry(socket.client().clone()).or_default() += 1;
 
         for session in socket.principal().sessions().map(Sessions::ids).unwrap_or_default() {
             let opened = members.sessions.entry(session.clone()).or_default();
@@ -119,23 +120,21 @@ impl Roster {
         Ok(socket)
     }
 
-    // A socket closes: it counts no more, though its sessions still find it.
+    // A socket closes: it is open no more, though its sessions still find it and its connection keeps its place.
     pub fn leave(&self, socket: &Socket, reason: CloseReason) {
         let mut members = self.members();
-        if members.sockets.remove(&socket.id()).is_none() {
-            return;
+        if members.sockets.remove(&socket.id()).is_some() {
+            *members.closes.entry(reason.name()).or_default() += 1;
         }
+    }
 
-        *members.closes.entry(reason.name()).or_default() += 1;
-        if let Entry::Occupied(mut held) = members.by_client.entry(socket.client().clone()) {
-            *held.get_mut() -= 1;
-            if *held.get() == 0 {
-                held.remove();
+    // A client's connection is gone, with all its buffers held.
+    pub fn give_place_back(&self, client: &Client) {
+        if let Entry::Occupied(mut taken) = self.members().places.entry(client.clone()) {
+            *taken.get_mut() -= 1;
+            if *taken.get() == 0 {
+                taken.remove();
             }
-        }
-        match socket.client() {
-            Client::Account(_) => {}
-            Client::Address(_) => members.anonymous -= 1,
         }
     }
 
@@ -166,44 +165,54 @@ impl Roster {
 
     // While more waits than `max`, the client whose sockets hold the most loses its fullest; one that keeps up holds none.
     pub fn make_room(&self, max: ByteCount) {
+        let max = max.get();
         loop {
             let held = self.room.held();
-            if held <= max.get() {
+            if held <= max
+                || !self.close_heaviest(Socket::waiting, CloseReason::NoRoom { held, max })
+            {
                 return;
-            }
-            let Some(fullest) = self.find_fullest() else {
-                return;
-            };
-
-            let reason = CloseReason::NoRoom {
-                held,
-                max: max.get(),
-            };
-            fullest.close(reason);
-            if self.reports.opens(reason.name()) {
-                let sockets = self.members().sockets.len();
-                tracing::error!(%reason, sockets, "live sockets have no room for what waits in them");
             }
         }
     }
 
-    // The fullest socket of the client whose sockets hold the most together, the newest of equals; none if all are empty.
-    fn find_fullest(&self) -> Option<Arc<Socket>> {
-        let sockets: Vec<Arc<Socket>> = self.members().sockets.values().cloned().collect();
-        let mut full = Vec::new();
+    // The same for the scopes all sockets follow: the client that follows the most loses the socket that does.
+    pub fn make_room_to_follow(&self, max: ByteCount) {
+        let max = max.get();
+        loop {
+            let held = self.open_sockets().iter().map(|socket| socket.followed()).sum();
+            let reason = CloseReason::TooMuchFollowed { held, max };
+            if held <= max || !self.close_heaviest(Socket::followed, reason) {
+                return;
+            }
+        }
+    }
+
+    // Closes the heaviest socket of the client whose sockets weigh the most together, the newest of equals, if any weighs.
+    fn close_heaviest(&self, weight: fn(&Socket) -> usize, reason: CloseReason) -> bool {
+        let sockets = self.open_sockets();
+        let mut weighed = Vec::new();
         let mut by_client: HashMap<&Client, usize> = HashMap::new();
         for socket in &sockets {
-            let bytes = socket.waiting();
-            if bytes > 0 {
-                full.push((socket, bytes));
-                *by_client.entry(socket.client()).or_default() += bytes;
+            let weight = weight(socket);
+            if weight > 0 {
+                weighed.push((socket, weight));
+                *by_client.entry(socket.client()).or_default() += weight;
             }
         }
 
-        let fullest = full
+        let heaviest = weighed
             .into_iter()
-            .max_by_key(|(socket, bytes)| (by_client.get(socket.client()), *bytes, socket.id()));
-        fullest.map(|(socket, _)| Arc::clone(socket))
+            .max_by_key(|(socket, weight)| (by_client.get(socket.client()), *weight, socket.id()));
+        let Some((heaviest, _)) = heaviest else {
+            return false;
+        };
+        heaviest.close(reason);
+        if self.reports.opens(reason.name()) {
+            let sockets = sockets.len();
+            tracing::error!(%reason, sockets, "live sockets hold more than they may together");
+        }
+        true
     }
 
     pub fn find_by_session(&self, session: &SessionId) -> Vec<Arc<Socket>> {
@@ -217,18 +226,20 @@ impl Roster {
     }
 
     pub fn metrics(&self) -> LiveMetrics {
-        let members = self.members();
-        let closes = members.closes.clone();
-        let sockets: Vec<Arc<Socket>> = members.sockets.values().cloned().collect();
-        drop(members);
+        let closes = self.members().closes.clone();
 
-        sockets.iter().fold(
+        self.open_sockets().iter().fold(
             LiveMetrics::new(closes, self.room.held()),
             |metrics, socket| {
                 let (subscriptions, frames, bytes) = socket.load();
                 metrics.with_socket(subscriptions, frames, bytes)
             },
         )
+    }
+
+    // As they stand, so none is asked anything under the roster's lock.
+    fn open_sockets(&self) -> Vec<Arc<Socket>> {
+        self.members().sockets.values().cloned().collect()
     }
 
     fn members(&self) -> MutexGuard<'_, Members> {
@@ -321,7 +332,8 @@ mod tests {
     }
 
     #[test]
-    fn a_client_past_its_sockets_is_refused_while_another_opens_and_a_close_gives_one_back() {
+    fn a_client_past_its_sockets_is_refused_while_another_opens_and_a_connection_gone_gives_one_back()
+     {
         let roster = Arc::new(Roster::new());
         let limits = LiveLimits::new().with_sockets(5).with_client_sockets(2, 4);
         let address = |ip: &str| Client::Address(ClientAddress::new(ip.parse().unwrap()));
@@ -347,6 +359,8 @@ mod tests {
             }
         }
         opened[0].close(CloseReason::Departed);
+        let while_closing = enter(address("192.0.2.10")).map(|socket| socket.id());
+        opened[0].give_place_back();
         let reopened = enter(address("192.0.2.10")).map(|socket| socket.id());
 
         let ids: Vec<SocketId> = opened.iter().map(|socket| socket.id()).collect();
@@ -360,6 +374,7 @@ mod tests {
                 LiveRefusal::Process { max: 5 },
             ]
         );
+        assert_eq!(while_closing, Err(LiveRefusal::Process { max: 5 }));
         assert_eq!(reopened, Ok(SocketId::new(6)));
     }
 }
