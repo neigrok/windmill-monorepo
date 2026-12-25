@@ -249,7 +249,12 @@ must be public.
   shuts them out: its products answer no `/mcp` on their internal listeners, and its server tells them of no token bound
   to that address. It also meets tables that take no empty scope ("Migrations", below), so it answers `500` to every new
   personal key and to a connection that names no scope, and stores neither; one that names a scope is made. What stands
-  stays as it was written out and is still renewed, and the next deploy of a newer commit lets agents in again.
+  stays as it was written out and is still renewed, and the next deploy of a newer commit lets agents in again. Its roadmap
+  and gym start and serve the apps, since compose goes on giving both the `WINDMILL_API_URL` those images do not start without.
+  It has no `agents-gateway-<sha>` either, so the gateway keeps the image it runs. Where the deploy to go back from ended before
+  it gave the gateway a container, as one whose server never turned healthy, the prune takes that image and the rollback is
+  refused with `FAIL no agents gateway service image could be pulled for this commit, and none runs here to keep`. So give it
+  one first, on the host: `docker compose up -d --no-deps --pull never agents-gateway`.
 - **Migrations**: `db/schema.sql` is idempotent and re-applied on every deploy by the `migrate`
   one-shot, a plain `psql`. It leaves the tables roadmap, gym and journal kept in the backend's database: they go by
   `db/drop_old_products.sql`, which a person runs once, by hand, when the products' data has moved
@@ -652,7 +657,7 @@ named for, and joins the products' lists. Caddy sends it nothing else, and no ot
 `test/deploy/caddyfile_routes_test.py` reads every address Caddy sends to, and none is an internal listener's.
 
 It has no database, no secret and nothing of its own to keep. It names its services in `AGENTS_GATEWAY_SERVICES`, listens on
-8092, and is held to 64 MiB, worked out in [its architecture](../../services/agents-gateway/ARCHITECTURE.md) under "Bounds". Its
+8092, and is held to 256 MiB, worked out in [its architecture](../../services/agents-gateway/ARCHITECTURE.md) under "Bounds". Its
 container is on `default`, where Caddy reaches it, and on `internal-doors`, where it reaches the products; it has a read-only
 root and no `/tmp`, and is otherwise bounded as theirs are.
 
