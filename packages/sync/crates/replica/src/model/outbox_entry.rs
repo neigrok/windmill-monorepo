@@ -2,8 +2,9 @@ use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, GestureId, RecordId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
-use sync_core::receipt::EffectReceipt;
+use sync_core::receipt::{EffectReceipt, RowReceipt};
 use sync_core::stamp::Stamp;
+use sync_core::versions::SlotVersion;
 
 use crate::errors::{BodyError, BodyFault, KeyError};
 use crate::model::intent::{Intent, RecordDelta, RecordName, ScopedPrediction};
@@ -316,6 +317,14 @@ impl OutboxEntry {
         })
     }
 
+    // The keys of the entry one of its bodies belongs to, by that body's key: its standing's, then its writing's.
+    pub fn pair(half: &Key) -> Result<[Key; 2], KeyError> {
+        let local_id = LocalId::parse(half.text(1, "a local id")?);
+        let local_id = local_id.ok_or(KeyError::new(Self::TABLE, 1, "a local id"))?;
+
+        Ok(Self::keys(&half.handle()?, &local_id))
+    }
+
     // An entry not yet stored, from the law's form of it: both halves in one object.
     pub fn new(handle: Handle, registry: &Registry, entry: &Json) -> Result<Self, BodyError> {
         let names = [&Self::WRITING[..], &Self::STANDING[..], &Self::REPEATED[..]].concat();
@@ -411,6 +420,44 @@ impl OutboxEntry {
 
     pub fn commit_order(&self) -> u64 {
         self.commit_order
+    }
+
+    // What the entry draws in a scope while it is pending, in order: each delta with the versions the server accepted of it. Without scoped predictions that is what it wrote and predicted in its own scope; with them, each prediction no cursor covers yet, and before its own scope's what it wrote, at the versions its receipt accepted.
+    pub fn drawn(&self, scope: &ScopeRef) -> Vec<(&RecordDelta, &[SlotVersion])> {
+        let own_scope = self.intent.scope();
+        let as_written: &[SlotVersion] = &[];
+
+        let Some(predictions) = &self.predictions else {
+            if own_scope != scope {
+                return Vec::new();
+            }
+
+            let predicted = self.predict.iter().flatten();
+            let deltas = self.intent.written().iter().chain(predicted);
+            return deltas.map(|delta| (delta, as_written)).collect();
+        };
+
+        let mut receipts = self.accepted_effects.iter().flatten();
+        let receipt = receipts.find(|receipt| receipt.scope() == own_scope);
+        let rows = receipt.map(EffectReceipt::rows).unwrap_or_default();
+
+        let mut drawn = Vec::new();
+        let uncovered = predictions.iter().filter(|prediction| !prediction.covered());
+        for prediction in uncovered.filter(|prediction| prediction.scope() == scope) {
+            if prediction.scope() == own_scope {
+                for delta in self.intent.written() {
+                    let name = delta.name();
+                    let mut rows = rows.iter();
+                    let row = rows
+                        .find(|row| row.type_name() == name.type_name() && row.id() == name.id());
+                    drawn.push((delta, row.map(RowReceipt::slots).unwrap_or(as_written)));
+                }
+            }
+
+            drawn.extend(prediction.deltas().iter().map(|delta| (delta, as_written)));
+        }
+
+        drawn
     }
 
     // What the gesture wrote and what the server accepted of it: the intent unnumbered, each prediction as written.

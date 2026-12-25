@@ -13,3 +13,4 @@ mod pending;
 mod registries;
 mod undeclared_rows;
 mod undo_records;
+mod views;

@@ -106,7 +106,7 @@ A host makes five calls. They are named for where they run, because that is what
 | Call | Runs | Takes | Answers | Why there |
 |---|---|---|---|---|
 | `Replica::new(registry)` | once for each product's store, at open | the registry, loaded. The law's limits, which only a test shrinks, as the corpus's `limits` does, join it with the first decision that reads one (step 4) | the replica. The registry's refusal is its loading's, which the door's `Door::new` answers from the document's bytes (§7.2) | The registry is parsed once (0.1–1.1 ms, Appendix T) and never changes while the store is open (engine.md §2.4). |
-| `mint(kind, entropy)` | anywhere | the kind of id and random bytes | a replica id, an actor, a fork guard or a gesture id | The alphabets and lengths of D-2 and D-3 stay in Rust, and the id still comes in as an argument (§3.3). |
+| `mint(kind, entropy)` | anywhere | the kind of id and random bytes | a replica id, an actor, a fork guard or a gesture id | The alphabets and lengths of D-2 and D-3 stay in Rust, and the id still comes in as an argument (§3.3). engine.md gives a fork guard and a gesture id no form, so they take the iPhone's: `fg_` and 32 lowercase hex characters, and `g_` and 24 of `[0-9a-z]`, which is 124 bits where engine.md §7.1 asks for 122. |
 | `prepare(heard, instance)` | in the instance's queue, outside every transaction | what was heard from outside the store: an answer's status and body with the request it answers, a live frame, a failure, a timer, what the page saw | the new instance value and `next` | Parsing, checking and hashing an answer MUST NOT hold the writer (engine.md §2.5, which has each engine hash a chunk's rows before the chunk's transaction). |
 | `decide(call, slice)` | in the instance's queue, inside the writer's transaction | one request with its arguments, and the rows loaded for it | `Decided`, `Lacks`, `Refused` or `Corrupt` | One decision is one transaction: it reads and writes the same snapshot (engine.md §2.5). |
 | `read(query, slice)` | inside a read transaction, or the writer's | one query, the instance if it asks after it (`freshness`, `pulledSinceStart`, `status`), and the rows loaded for it | the records, `Lacks` or `Corrupt` | A read has no writes and answers no instance, so it needs neither the writer nor the queue, and cannot write. |
@@ -115,7 +115,9 @@ Every call is synchronous and holds no lock: a `Replica` has no method that take
 
 **The calls are the library's own types.** Each is a public method over them,
 `Replica::decide(&self, call: &Call, loaded: Slice) -> Decision` and
-`Replica::read(&self, query: &Query, loaded: &Slice) -> Reading`, and likewise `prepare` and `mint`. A host
+`Replica::read(&self, query: &Query, loaded: &Slice) -> Reading`, and likewise `prepare`. `mint` reads nothing of
+a replica, so it is the kind's own, `IdKind::mint(self, entropy: &[u8]) -> Result<Minted, EntropyError>`, and
+answers the id as its own type. Random bytes that run out before an id is whole mint nothing. A host
 written in Rust (§5.4) makes them as they are: it packs no frame, and a `Lacks` never leaves the language.
 `door.rs` is the byte form of exactly these five and of nothing more (§7.2): it reads a frame into the same
 `Call`, makes the same call and writes the same `Decision`. A host in another language, the web, has the door
@@ -759,7 +761,7 @@ creates the pair and one deletes it, by the one range their keys share, and a ha
 newer tab's under an older leader, or an older build's after an update. So an entry's deltas, guards and command,
 and a notice's, are read by the wire's shape (engine.md §9.1) and kept as they came: a type, a field, a rank or a
 command the registry does not declare is pushed as it was committed, as a confirmed row of an undeclared type is
-kept. Search keys come from what the registry declares, and so, from step 4, does what a view draws.
+kept. Search keys come from what the registry declares, and so does what a view draws (§6.2).
 
 **No entity is read from a body alone.** Every entity leaves a store by `Entity::read`, which the trait
 provides and no entity writes: it holds each key against its table first, then decodes, then holds the keys read
@@ -837,6 +839,22 @@ a large scope is read in key ranges, one bounded call each.
 Overlay folding, visibility and counts (engine.md §7.6) move from `observation.js` into `views/`. The lists
 and their identity stay in the host.
 
+**A view as it is built** (step 3c) is the corpus's `view` step: a scope whole, drawn or stored, with no place
+and no record asked by its id, which come with this observation (step 9). It reads the active replica from the
+store, since the law names it by the replicas' states (engine.md §7.12) and no record holds it, in three rounds:
+every replica's meta; then the scope's cursor by its key and the queue's writings for the scope by their search
+key; then the rows of the cursor's row set and each writing's standing. The writings are the first range of
+search keys a call lacks, answered as the list of what its walk met (§6.1), and the standings leave as one
+selection of keys, each asked before any is read. With `binding` (§3.3), which arrives with step 4's `commit`,
+the first round goes. A store of no active replica views nothing. A body the view meets that its type does not
+read answers `Corrupt` with its table (§8), whichever table: what the host then does for a row the server holds
+too, which the law pulls again (engine.md §2.5), is settled with the step that builds that reset.
+
+**What a pending write draws** is what the registry declares of it (engine.md §7.6): a field, a text or a rank
+it does not declare is kept for the push and drawn nowhere, and likewise a `life` on a type without one, a `born`
+on a type that has none, a predicted serial under a name that is no serial, and the whole delta of a type the
+registry does not declare. A confirmed row keeps what it came with.
+
 ### §6.3 The kit's values
 
 Before step 11 of §12, 63 files of `web/src` outside `platform/sync` imported 15 modules of the reference,
@@ -886,12 +904,14 @@ compares bytewise or hands back, and never builds or reads.
 | Frame 0 of | Members |
 |---|---|
 | a call | `request` (for `decide`) or `query` (for `read`): its name. `args`: its arguments (§3.3). `slice`: each answered selection, `{"selection": s, "found": [{"key": k, "body": b}]}`, and under a range of search keys each record found with `"searchKey": k`, the search key it was met at |
+| a `mint` | `kind`: `replica`, `actor`, `forkGuard` or `gesture`. `entropy`: the frame of random bytes |
+| `minted` | `id`: an id is nothing a person wrote, so it rides in frame 0 |
 | `decided` | `writes`, in order: a put, `{"write": "put", "table", "key": k, "body": b, "searchKeys": [k]}`, or a key set with `"write": "delete"` |
 | `lacks` | `rows`: each a key set with `"selection": s`, and for a range its `direction` and, where it has one, its `limit` |
 | `refused` | `code` (§8) |
 | `corrupt` | `table` (§8) |
 | `answered` | `answer`: a frame of canonical JSON, which a host parses where it wants an object |
-| `unreadable` | `frame`, the `fault`'s word, one of `cut`, `missing`, `named-twice`, `unnamed`, `json`, `shape`, `key`, `stray` and `device`, and, for a fault of shape, its `place` (§8) |
+| `unreadable` | `frame`, the `fault`'s word, one of `cut`, `missing`, `named-twice`, `unnamed`, `json`, `shape`, `key`, `stray`, `device` and `entropy`, and, for a fault of shape, its `place` (§8) |
 | `stores` | `layout`, the store's version (§6.1), and `tables`, the name of each table |
 
 A *key set* is in the store's terms (§6.1): `{"by": "keys", "keys": [{"table", "key": k}]}`, each key once, or
@@ -910,6 +930,11 @@ A host opens its database at `layout` and makes one store for each name, each ke
 one index over its records' search keys (§6.1); a SQLite host makes its one keyed table and its side table, and
 keeps `layout` as that store's version. These are the names every `table` of a key set and of a write carries.
 A store of a greater layout than the door answers is refused by the host that opens it (§6.1).
+
+**A query's arguments are its corpus step's** (§3.7). `device` takes none. `view` takes `scope` and `withHeld`,
+as the corpus's `view` step does, and its answer is `{"records": […], "visible": [[t, id], …]}`: every record
+of the scope as a row carries it, with each text plain and nothing of its place in the scope, and the name of
+each record the view shows. A cap's count is the number of those names of its type.
 
 **The door keeps nothing between two calls.** A `Lacks` gives each selection twice: as the key set its host asks
 the store for, and as a frame only Rust reads, the selection by its parts. The host hands that frame back with
@@ -997,7 +1022,7 @@ No panic takes a page down, and nothing a person wrote leaves through a failure.
 | The module traps (a panic compiles to an abort, which a host sees as `RuntimeError: unreachable`) | Nothing: it is gone. | The one wrapper that calls the module catches it, discards the module and builds a fresh one (about 1 ms). The turn fails as a transaction that did not commit: a gesture answers an error, the sender and the puller back off as for a hook that failed (engine.md §7.4). | `sync-replica`, a new operation, with the request's kind and the trap's stack, which holds function indices and no value. |
 | A call panics in a host of the same process (a phone's, §5.4) | Nothing: the stack unwound. `Replica` is immutable, so it is as good as before. | Its one entry catches the panic. The transaction ends with its connection and nothing was adopted, so the instance stays the host's as it was, as after a trap. The turn fails as a transaction that did not commit. Whether the host opens its store again, and what a second panic stops, are its own (android.md D-13). | `sync-replica`, with the request's kind and the panic's file and line. Never its message: C-8 cannot promise what a standard library's message quotes. |
 | A `Lacks` names nothing new | — | As for a trap, but keeps the module. | `sync-replica`, with the request's kind. |
-| The door cannot read a call's frames: the bytes end inside one, frame 0 is not the members it reads, a frame is named twice or by nothing, a key is no key, a selection is not one it wrote, a record came back with a selection that could not have found it, or out of its walk's order | Answers `unreadable` with the frame's index and the fault's word, of a closed list (§7.2). Evaluates nothing. | As for a `Lacks` that names nothing new: the host's own code packed those frames. | `sync-replica`, with the request's kind, the frame's index and the fault's word. |
+| The door cannot read a call's frames: the bytes end inside one, frame 0 is not the members it reads, a frame is named twice or by nothing, a key is no key, a selection is not one it wrote, a record came back with a selection that could not have found it, or out of its walk's order, or the random bytes of a `mint` ran out | Answers `unreadable` with the frame's index and the fault's word, of a closed list (§7.2). Evaluates nothing. | As for a `Lacks` that names nothing new: the host's own code packed those frames. | `sync-replica`, with the request's kind, the frame's index and the fault's word. |
 | A decision passes `ROUNDS_ALARM` | — | Goes on. | `sync-replica`, once, with the kind and the count. |
 | A product's hook or function throws | — | Aborts the transaction, as engine.md §7.4 says for a hook that throws. | `sync-hook`, as today. |
 | The transaction does not commit (quota, a closed database) | — | Nothing was adopted. The host's handling of storage failures is unchanged. | `sync-storage`, as today. |
@@ -1145,7 +1170,7 @@ Chromium and WebKit.
 
 ### §9.7 The web's suite as acceptance
 
-`web/test/platform/sync` is 20 test files and 371 tests, and it is the acceptance test for §11: it MUST
+`web/test/platform/sync` is 20 test files and 388 tests, and it is the acceptance test for §11: it MUST
 pass against the Rust-backed engine with its assertions unchanged. It could not while it read the engine's
 memory in about 450 places, wrote it in about 90, and replaced a method of the engine in about 90. So it
 moves in two steps:
@@ -1320,7 +1345,7 @@ claimed and nothing is skipped in silence.
 | 3a | **The replica at rest.** The entities of engine.md §2.5 but the Undo tables, and their stored forms; the slice, the batch and the search keys; the machines; the clock's offset and jump; `Device`, which seeds a store and is read back from it; the memory store; the ledger's `pending`. | `machine/{intent,replica}`, `hlc/{offset,jump}`; §9.3's properties of bodies, slices and search keys over every device of the corpora that decodes and holds no Undo table, the rest counted; 700 vectors pending, and each product's `client.json`. | 1, 2 |
 | 2b | **A core move: one receipt.** `EffectReceipt` and its row receipt into `sync_core`, beside `Slot` and `SlotVersion`: the server's admission writes it and the replica reads it, one type for one wire shape. | The server's suite, unchanged. | 3a |
 | 3b | **The rest of the tables.** The Undo tables of engine.md §2.5 with their search keys, `EffectReceipt` as the core has it, and a body its type does not read, kept as stored under its table's name. | 3a's properties over every device of the corpora, nothing left out: all 1,370 are seeded and read back, 13 bodies kept as stored under seven of the law's table names and 24 notices hidden; by hand, the kinds of a slot's recipe, of a reference and of a result that the corpora do not hold, with `retained: false`, and a newer build's member at each level engine.md §7.8 opens and inside a shape it does not. | 2b |
-| 3c | **The replica's calls and their door.** The five calls over the library's own types (§3.2), and the door as their byte form, with a key as its bytes (§6.1). **These stand:** `Replica::new`, `Replica::tables` and `Replica::layout`; `decide` with `seedDevice` and `read` with `device`; `Door::new`, `Door::stores`, `Door::decide` and `Door::read` with the door's codec; the one way an entity leaves a store, `Entity::read` (§6.1); the answer of a range of search keys as the list of what its walk met, `Answered::met` (§6.1); the in-memory host and the host of bytes; and the frame of the client-step runner, which takes its host (§9): it seeds each vector's device and reads it back, and runs no step. **These are to come, in this order:** `mint` and the views; a notice's reading, its scope's product with it, and `dismiss`; `prepare`, the instance and the subscription set. | `view/{drawn,stored}`; every device of the 663 step vectors seeded and read back through the door; over every device of the corpora the order of a key's bytes is the order of the keys, and each body under the next key of its table is `corrupt` wherever it names its record. | 3b |
+| 3c | **The replica's calls and their door.** The five calls over the library's own types (§3.2), and the door as their byte form, with a key as its bytes (§6.1). **These stand:** `Replica::new`, `Replica::tables` and `Replica::layout`; `decide` with `seedDevice`, and `read` with `device` and `view` (§6.2); `mint`, as `IdKind::mint`; `Door::new`, `Door::stores`, `Door::mint`, `Door::decide` and `Door::read` with the door's codec; the one way an entity leaves a store, `Entity::read` (§6.1); the answer of a range of search keys as the list of what its walk met, `Answered::met` (§6.1); the in-memory host and the host of bytes; and the frame of the client-step runner, which takes its host (§9): it seeds each vector's device and reads it back, and runs no step. **These are to come, in this order:** `prepare`, the instance and the subscription set; a notice's reading, its scope's product with it, and `dismiss`. | `view/{drawn,stored}`; every device of the 663 step vectors seeded and read back through the door; over every device of the corpora the order of a key's bytes is the order of the keys, and each body under the next key of its table is `corrupt` wherever it names its record. | 3b |
 | 4 | **Commit, holds and Undo.** With the client-step runner's table of steps, and the law's vector for a rank that a registry does not declare in a queued delta (L-8). Its `commit` is the first request a product makes, so it settles what the door answers an argument that does not parse: until then that is `unreadable` (§7.2), and §8 names a malformed request among the refusals. | 202 of the 663 step vectors; `refs/traversal`, which replaces 3a's bound from both sides on the records a delta refers to; over the corpus, a change of an entry's state alone puts one of its two records and a change of its writing alone the other. | 3c |
 | 5 | **The lifecycle.** Engine start, told whether anybody is present (§3.7), with the store's mark of the registry its keys were made for and the putting again of §6.1; sign-in, sign-out and its phases, the session, re-identify, epoch change, the fork guard. The device row's search key by its kind, for this step's questions, the first to carry device rows, and for the reader of §3.6. | 283. A store keyed for another registry, older or newer, answers today's lists and caps once the start is done, and a start cut short begins again. No question carries a device row of a kind its hook did not name. | 4 |
 | 5b | **One account change over several stores.** The order of engine.md §7.10 as one pure function in `sync_replica`: from where each store stands, and the order its host names, which is the browser's, the iPhone's or Android's, which store takes which request next. The law's vectors for it, which the reference generates (L-7). | A change cut short after each store goes on from where the stores stand, in each of the three orders. | 5 |
@@ -1331,7 +1356,7 @@ claimed and nothing is skipped in silence.
 | 10 | **The web's suite off the engine's memory** (§9.7, step 1). In `web/` only, against today's engine. | The suite is green, reads and writes no engine memory and replaces no method. | — |
 | 11 | **The kit off the reference** (§6.3). In `web/` only, against today's engine. | No file outside `platform/sync` imports the reference; the kit's values claim their corpus files. No product's function reports from inside (§3.6). | — |
 | 11a | **The raw engine out of the web's other tests.** 46 test files outside `test/platform/sync` and 5 hosts beside them reach today's engine: 33 of the 51 open one, and the rest take the suite's fakes or its sign-in. The app comes first: `web/src` outside the engine's own files asks it by a name that says what is asked (§3.7) and reads none of its memory. The tests then hold it by its face, and `leading` and the write in `signIn.js`, which stand for them alone, go. The three tools that import the fakes move with them: `tools/local-stack/roadmapBrowser.mjs`, `services/roadmap/tools/web-sync.mjs` and `web/scripts/benchmark-pull-chunks.mjs`. | No file under `web/test` but `face.js` and `mechanisms.test.js` opens an engine itself, and none of `web/src` but the engine's own files reads its memory. | 10, 11 |
-| 12 | **The web on the replica** (§11), with engine.md §7.8's line on the store, which today says version 1 and one index, `type`, its sentence that the registry version keys no name, which the store's version now follows (§6.1), and with the shell's own note of a closure. A tab finishes only the sign-out it began (engine.md §7.10). Today's engine refuses a finish only while the tab has not heard of the other tab's sign-out, which is all the suite pins; the tab that has heard joins it here. The kit's reads outside a commit take their time from the engine's `physNow()` until then: this step reads the kit from the replica, and decides whether they take the `now` of an answer's head (§3.6). | The suite of step 10 with no assertion changed; the benchmarks side by side. | 8, 9, 10, 11a |
+| 12 | **The web on the replica** (§11), with engine.md §7.8's line on the store, which today says version 1 and one index, `type`, its sentence that the registry version keys no name, which the store's version now follows (§6.1), and with the shell's own note of a closure. A tab finishes only the sign-out it began (engine.md §7.10). Today's engine refuses a finish only while the tab has not heard of the other tab's sign-out, which is all the suite pins; the tab that has heard joins it here. The kit's reads outside a commit take their time from the engine's `physNow()` until then: this step reads the kit from the replica, and decides whether they take the `now` of an answer's head (§3.6). | The suite of step 10 with no assertion changed, and beside `web/test/platform/sync` two tests of the products, `web/test/products/gym/domain/coach/turn.test.js` and `web/test/products/roadmap/accountAnswers.test.js`, which alone notice an engine that ignores what a product wants forgotten at a sign-out; the benchmarks side by side. | 8, 9, 10, 11a |
 
 Steps 4 to 7 may be written side by side: each owns its files under `decisions/`, `recovery/`, `heard/`
 or `instance/`. A vector is claimed when everything it runs exists, and the order was checked by tracing the

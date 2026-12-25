@@ -7,7 +7,7 @@ use sync_core::json::Json;
 
 use crate::errors::{BodyError, DeviceError};
 use crate::model::device_meta::DeviceMeta;
-use crate::model::replica_meta::{ReplicaMeta, ReplicaState};
+use crate::model::replica_meta::ReplicaMeta;
 use crate::model::replica_tables::ReplicaTables;
 use crate::model::unread::Unread;
 use crate::store::batch::Batch;
@@ -121,13 +121,11 @@ impl Device {
         &self.replicas
     }
 
-    // The active replica as the law names it: the bound one while an account is signed in, and otherwise the anon one.
+    // The active replica as the law names it, among those whose meta reads.
     pub fn active(&self) -> Option<&ReplicaId> {
-        let in_state = |state: ReplicaState| {
-            let mut metas = self.replicas.iter().filter_map(ReplicaTables::meta);
-            metas.find(|meta| meta.state() == state).map(ReplicaMeta::replica)
-        };
-        in_state(ReplicaState::Bound).or_else(|| in_state(ReplicaState::Anon))
+        let metas: Vec<&ReplicaMeta> =
+            self.replicas.iter().filter_map(ReplicaTables::meta).collect();
+        ReplicaMeta::active(&metas).map(ReplicaMeta::replica)
     }
 
     // The law's name for the table of each body the device holds that its type does not read.

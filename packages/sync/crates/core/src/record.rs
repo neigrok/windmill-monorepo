@@ -760,11 +760,11 @@ impl Record {
         peers
     }
 
-    // A type visible while holding counts any register or text, undeclared names' too, so no field list says otherwise.
+    // A type visible while holding counts any register or text, undeclared names' too, so no field list says otherwise. One with life is visible only while it holds a life that is alive: a view may draw a record without one.
     pub fn is_visible(&self) -> bool {
         match self.type_decl().visibility() {
             Visibility::Always => true,
-            Visibility::WhileAlive => self.is_alive(),
+            Visibility::WhileAlive => self.lattices.life().is_some_and(Life::is_alive),
             Visibility::WhileHolding => {
                 let keeps = |part| self.undeclared.contains_key(&part);
                 !self.lattices.registers.is_empty()
@@ -1037,6 +1037,10 @@ mod tests {
                 r#"{"life":["dead","5:0:r_aaaaaaaaaaaa"]}"#,
             ),
             (
+                probe.type_decl("card"),
+                r#"{"f":{"title":["Big task","5:0:r_aaaaaaaaaaaa"]}}"#,
+            ),
+            (
                 probe.type_decl("mark"),
                 r#"{"f":{"done":[null,"5:0:r_aaaaaaaaaaaa"]}}"#,
             ),
@@ -1092,8 +1096,8 @@ mod tests {
         assert_eq!(
             visible,
             [
-                true, true, false, false, true, false, false, true, false, true, false, true, true,
-                true, false, false
+                true, true, false, false, false, true, false, false, true, false, true, false,
+                true, true, true, false, false
             ]
         );
     }

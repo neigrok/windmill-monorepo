@@ -3,6 +3,7 @@ use crate::model::device::Device;
 use crate::store::batch::StoreWrite;
 use crate::store::selection::Selection;
 use crate::store::slice::Slice;
+use crate::views::view::View;
 
 // What one evaluation of a decision answers.
 #[derive(Debug, PartialEq)]
@@ -59,4 +60,5 @@ pub enum Reading {
 #[derive(Debug)]
 pub enum Answer {
     Device(Box<Device>),
+    View(View),
 }

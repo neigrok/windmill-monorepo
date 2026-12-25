@@ -1,10 +1,13 @@
 use std::collections::BTreeMap;
 use std::iter;
 
+use sync_core::id::ScopeRef;
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::number::Number;
+use sync_replica::call::Query;
 use sync_replica::door::{Door, Frames};
+use sync_replica::views::view::ViewKind;
 
 use crate::errors::HostError;
 use crate::replica::byte_store::{
@@ -308,7 +311,20 @@ impl StepHost for DoorHost<'_> {
     }
 
     fn read_device(&self) -> Result<Canonical, HostError> {
-        let answer = self.read("device", ObjectBuilder::new().object())?;
+        let answer = self.read(Query::DEVICE, ObjectBuilder::new().object())?;
+        Canonical::parse(&answer).map_err(|_| HostError::OutcomeUnread { place: "answer" })
+    }
+
+    // A view's arguments are those of the corpus's step: the scope, and whether the held entries are drawn.
+    fn read_view(&self, scope: &ScopeRef, kind: ViewKind) -> Result<Canonical, HostError> {
+        let with_held = match kind {
+            ViewKind::Drawn => true,
+            ViewKind::Stored => false,
+        };
+        let args =
+            ObjectBuilder::new().str("scope", &scope.to_string()).bool("withHeld", with_held);
+
+        let answer = self.read(Query::VIEW, args.object())?;
         Canonical::parse(&answer).map_err(|_| HostError::OutcomeUnread { place: "answer" })
     }
 }

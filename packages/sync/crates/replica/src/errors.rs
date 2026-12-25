@@ -3,6 +3,7 @@ use std::fmt;
 
 use sync_core::errors::{JsonError, RecordError, RegistryError};
 
+use crate::identity::IdKind;
 use crate::store::key::Table;
 
 // A key whose part does not name what its table keeps there.
@@ -317,6 +318,41 @@ impl fmt::Display for AnswerError {
 
 impl Error for AnswerError {}
 
+// Random bytes that ran out before an id was whole: how many of its symbols they gave. 64 bytes cover any id, so a host that gave fewer has a bug.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EntropyError {
+    kind: IdKind,
+    drawn: usize,
+    length: usize,
+}
+
+impl EntropyError {
+    pub fn new(kind: IdKind, drawn: usize, length: usize) -> Self {
+        Self {
+            kind,
+            drawn,
+            length,
+        }
+    }
+}
+
+impl fmt::Display for EntropyError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            kind,
+            drawn,
+            length,
+        } = self;
+        write!(
+            formatter,
+            "the random bytes gave {drawn} of the {length} symbols an id of the kind `{}` takes",
+            kind.name()
+        )
+    }
+}
+
+impl Error for EntropyError {}
+
 // Why the bytes given for a registry open no door.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RegistryBytesError {
@@ -357,6 +393,8 @@ pub enum FrameFault {
     Stray,
     // The device a seed carries is not one a store can hold.
     Device(DeviceError),
+    // Its random bytes ran out before the id they were given for was whole.
+    Entropy(EntropyError),
 }
 
 impl FrameFault {
@@ -376,6 +414,7 @@ impl FrameFault {
             Self::Key(_) => "key",
             Self::Stray => "stray",
             Self::Device(_) => "device",
+            Self::Entropy(_) => "entropy",
         }
     }
 
@@ -390,7 +429,8 @@ impl FrameFault {
             | Self::NotJson(_)
             | Self::Key(_)
             | Self::Stray
-            | Self::Device(_) => None,
+            | Self::Device(_)
+            | Self::Entropy(_) => None,
         }
     }
 }
@@ -444,6 +484,9 @@ impl fmt::Display for FrameError {
                     formatter,
                     "the device of frame {frame} is not one a store holds: {error}"
                 )
+            }
+            FrameFault::Entropy(error) => {
+                write!(formatter, "frame {frame} mints no id: {error}")
             }
         }
     }

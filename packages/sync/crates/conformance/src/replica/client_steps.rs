@@ -1,5 +1,7 @@
+use sync_core::id::ScopeRef;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
+use sync_replica::views::view::ViewKind;
 
 use crate::corpus::CorpusFile;
 use crate::errors::{CorpusError, HostError};
@@ -12,6 +14,9 @@ pub trait StepHost {
 
     // The device the store holds, in the corpus's canonical form, read from its bodies and from nothing else.
     fn read_device(&self) -> Result<Canonical, HostError>;
+
+    // A scope's records in the active replica, as drawn or as stored, with the names of those the view shows.
+    fn read_view(&self, scope: &ScopeRef, kind: ViewKind) -> Result<Canonical, HostError>;
 }
 
 // Where the runner gets its hosts: a new one for each vector, whose store holds nothing.

@@ -4,6 +4,7 @@ use std::iter;
 use std::mem;
 
 use sync_core::declarations::registry::Registry;
+use sync_core::id::ScopeRef;
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::number::Number;
@@ -11,6 +12,7 @@ use sync_core::number::Number;
 use crate::call::{Call, Query, Request};
 use crate::decisions::seed_device::SeedDevice;
 use crate::errors::{FrameError, FrameFault, RegistryBytesError};
+use crate::identity::IdKind;
 use crate::model::device::Device;
 use crate::outcome::{Answer, Decision, Reading};
 use crate::replica::Replica;
@@ -19,6 +21,7 @@ use crate::store::body::Body;
 use crate::store::key::{Key, KeyPart, Range, SearchKey, Table};
 use crate::store::selection::{Direction, KeySet, Selection};
 use crate::store::slice::{Answered, Met, Slice};
+use crate::views::view::ViewKind;
 
 // A list of byte strings as it crosses the door, in one byte string: each frame behind its length, eight bytes, the greatest first.
 #[derive(Clone, PartialEq, Eq)]
@@ -105,6 +108,12 @@ impl Door {
         OutcomeFrames::new().finish(members)
     }
 
+    // `IdKind::mint` over frames: the kind by its name, and the random bytes as a frame of their own. It reads nothing of a replica, so it asks for no door.
+    pub fn mint(call: &Frames) -> Frames {
+        let outcome = Self::minted(call);
+        outcome.unwrap_or_else(|error| OutcomeFrames::unreadable(&error))
+    }
+
     // `Replica::decide` over frames. Frames that are no call are answered as that, and nothing is evaluated.
     pub fn decide(&self, call: &Frames) -> Frames {
         let outcome = self.decision(call);
@@ -117,11 +126,31 @@ impl Door {
         outcome.unwrap_or_else(|error| OutcomeFrames::unreadable(&error))
     }
 
+    // The way through `mint`. An id is no content of a person's, so it rides in frame 0; random bytes that ran out are the fault of their frame.
+    fn minted(call: &Frames) -> Result<Frames, FrameError> {
+        let mut frames = CallFrames::new(call)?;
+        let directory = frames.directory(&["entropy", "kind"])?;
+
+        let kind = directory.get("kind").and_then(Json::as_str).and_then(IdKind::named);
+        let kind = kind.ok_or(FrameError::new(
+            0,
+            FrameFault::shape("kind", "a kind of id the door mints"),
+        ))?;
+        let (frame, entropy) = frames.take("entropy", directory.get("entropy"))?;
+        frames.finish()?;
+
+        let minted = kind.mint(entropy);
+        let minted = minted.map_err(|error| FrameError::new(frame, FrameFault::Entropy(error)))?;
+
+        let members = ObjectBuilder::new().str("outcome", "minted").str("id", minted.as_str());
+        Ok(OutcomeFrames::new().finish(members))
+    }
+
     // The way through `decide`: the call read whole, evaluated once, its decision written. It ends at the first frame it cannot read.
     fn decision(&self, call: &Frames) -> Result<Frames, FrameError> {
         let shape = |place, expected| FrameError::new(0, FrameFault::shape(place, expected));
         let mut frames = CallFrames::new(call)?;
-        let directory = frames.directory("request")?;
+        let directory = frames.directory(&["args", "request", "slice"])?;
 
         let args = directory.get("args").and_then(Json::as_object);
         let args = args.ok_or(shape("args", "an object"))?;
@@ -166,19 +195,32 @@ impl Door {
     fn reading(&self, query: &Frames) -> Result<Frames, FrameError> {
         let shape = |place, expected| FrameError::new(0, FrameFault::shape(place, expected));
         let mut frames = CallFrames::new(query)?;
-        let directory = frames.directory("query")?;
+        let directory = frames.directory(&["args", "query", "slice"])?;
 
-        let asked = directory.get("query").and_then(Json::as_str).and_then(Query::named);
-        let asked = asked.ok_or(shape("query", "a query the door carries"))?;
-        let args = directory.get("args").and_then(Json::as_object);
-        let args = args.ok_or(shape("args", "an object"))?;
-        match asked {
-            Query::Device => {
-                if !args.members().is_empty() {
-                    return Err(shape("args", "an object of no member"));
+        // A query's arguments follow the corpus's step of its name, and hold no member the query does not read.
+        let args = directory.get("args");
+        let asked = match directory.get("query").and_then(Json::as_str) {
+            Some(Query::DEVICE) => {
+                CallFrames::object(0, "args", args, &[])?;
+                Query::Device
+            }
+            Some(Query::VIEW) => {
+                let args = CallFrames::object(0, "args", args, &["scope", "withHeld"])?;
+                let scope = args.get("scope").and_then(Json::as_str);
+                let scope = scope.and_then(|scope| ScopeRef::new(scope).ok());
+                let kind = match args.get("withHeld").and_then(Json::as_bool) {
+                    Some(true) => ViewKind::Drawn,
+                    Some(false) => ViewKind::Stored,
+                    None => return Err(shape("args.withHeld", "true or false")),
+                };
+
+                Query::View {
+                    scope: scope.ok_or(shape("args.scope", "a scope"))?,
+                    kind,
                 }
             }
-        }
+            Some(_) | None => return Err(shape("query", "a query the door carries")),
+        };
 
         let loaded = frames.slice(&directory)?;
         frames.finish()?;
@@ -188,8 +230,12 @@ impl Door {
         let mut outcome = OutcomeFrames::new();
         let members = match reading {
             // An answer is a frame of its own, canonical JSON, which a host parses where it wants an object.
-            Reading::Answered(Answer::Device(device)) => {
-                let answer = outcome.add(device.canonical().into_string().into_bytes());
+            Reading::Answered(answer) => {
+                let answer = match answer {
+                    Answer::Device(device) => device.canonical(),
+                    Answer::View(view) => view.canonical(),
+                };
+                let answer = outcome.add(answer.into_string().into_bytes());
                 ObjectBuilder::new().str("outcome", "answered").json("answer", answer)
             }
             Reading::Lacks(lacks) => {
@@ -219,14 +265,14 @@ impl<'f> CallFrames<'f> {
         Ok(Self { frames, named })
     }
 
-    // Frame 0: what is asked for under `asked`, with its `args` and the `slice` loaded for it, and no other member.
-    fn directory(&self, asked: &'static str) -> Result<Json, FrameError> {
+    // Frame 0: an object of the members its call reads, and of no other.
+    fn directory(&self, members: &[&str]) -> Result<Json, FrameError> {
         let first = self.frames.first().ok_or(FrameError::new(0, FrameFault::Missing))?;
         let directory = Json::parse(first);
         let directory =
             directory.map_err(|error| FrameError::new(0, FrameFault::NotJson(error)))?;
 
-        Self::object(0, "frame 0", Some(&directory), &["args", asked, "slice"])?;
+        Self::object(0, "frame 0", Some(&directory), members)?;
         Ok(directory)
     }
 
@@ -792,11 +838,30 @@ mod tests {
             first(r#"{"args":{"device":{"replicas":{}}},"request":"seedDevice","slice":[]}"#),
             r#"{"fault":"device","frame":0,"outcome":"unreadable"}"#
         );
+
+        // A query's arguments are its own, and none besides: the device takes none, and a view its scope and whether it draws the held.
+        let asked = |call: &str| said(&door.read(&Frames::new(&[call.as_bytes().to_vec()])));
         assert_eq!(
-            said(&door.read(&Frames::new(&[
-                br#"{"args":{"replica":"rp_1"},"query":"device","slice":[]}"#.to_vec()
-            ]))),
+            asked(r#"{"args":{"replica":"rp_1"},"query":"device","slice":[]}"#),
             r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
+        );
+        assert_eq!(
+            asked(
+                r#"{"args":{"scope":"self/probe","withHeld":true,"except":[]},"query":"view","slice":[]}"#
+            ),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args"}"#
+        );
+        assert_eq!(
+            asked(r#"{"args":{"scope":"self/probe"},"query":"view","slice":[]}"#),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.withHeld"}"#
+        );
+        assert_eq!(
+            asked(r#"{"args":{"scope":"somewhere","withHeld":false},"query":"view","slice":[]}"#),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"args.scope"}"#
+        );
+        assert_eq!(
+            asked(r#"{"args":{},"query":"notices","slice":[]}"#),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"query"}"#
         );
 
         // The frames frame 0 names: each is there, and named once.
@@ -948,6 +1013,37 @@ mod tests {
         assert_eq!(
             met_at(&second_gesture.bytes(Table::Notice)),
             r#"{"fault":"stray","frame":4,"outcome":"unreadable"}"#
+        );
+    }
+
+    #[test]
+    fn an_id_is_minted_from_a_frame_of_random_bytes_and_too_few_are_that_frames_fault() {
+        let mint = |call: &str, entropy: &[u8]| {
+            let frames = [call.as_bytes().to_vec(), entropy.to_vec()];
+            said(&Door::mint(&Frames::new(&frames)))
+        };
+        let entropy: Vec<u8> = (0..64).collect();
+
+        assert_eq!(
+            mint(r#"{"entropy":1,"kind":"actor"}"#, &entropy),
+            r#"{"id":"r_0123456789ab","outcome":"minted"}"#
+        );
+        assert_eq!(
+            mint(r#"{"entropy":1,"kind":"replica"}"#, &entropy),
+            r#"{"id":"rp_0123456789abcdef0123456789abcdef","outcome":"minted"}"#
+        );
+
+        assert_eq!(
+            mint(r#"{"entropy":1,"kind":"actor"}"#, &entropy[..8]),
+            r#"{"fault":"entropy","frame":1,"outcome":"unreadable"}"#
+        );
+        assert_eq!(
+            mint(r#"{"entropy":1,"kind":"record"}"#, &entropy),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"kind"}"#
+        );
+        assert_eq!(
+            mint(r#"{"kind":"actor"}"#, &entropy),
+            r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"entropy"}"#
         );
     }
 

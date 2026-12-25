@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use sync_core::id::ScopeRef;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_replica::call::{Call, Query, Request};
@@ -9,6 +10,7 @@ use sync_replica::model::device::Device;
 use sync_replica::outcome::{Answer, Decided, Decision, Reading};
 use sync_replica::replica::Replica;
 use sync_replica::store::slice::{Answered, Slice};
+use sync_replica::views::view::{View, ViewKind};
 
 use crate::errors::HostError;
 use crate::replica::client_steps::{StepHost, StepHosts};
@@ -95,6 +97,19 @@ impl<'r> MemoryHost<'r> {
     pub fn device(&self) -> Result<Device, HostError> {
         match self.read(&Query::Device)? {
             Answer::Device(device) => Ok(*device),
+            Answer::View(_) => unreachable!("a query for the device is answered the device"),
+        }
+    }
+
+    // A scope's records in the active replica, as one of the law's two views folds them.
+    pub fn view(&self, scope: &ScopeRef, kind: ViewKind) -> Result<View, HostError> {
+        let query = Query::View {
+            scope: scope.clone(),
+            kind,
+        };
+        match self.read(&query)? {
+            Answer::View(view) => Ok(view),
+            Answer::Device(_) => unreachable!("a query for a view is answered the view"),
         }
     }
 }
@@ -108,6 +123,11 @@ impl StepHost for MemoryHost<'_> {
     fn read_device(&self) -> Result<Canonical, HostError> {
         let device = self.device()?;
         Ok(device.canonical())
+    }
+
+    fn read_view(&self, scope: &ScopeRef, kind: ViewKind) -> Result<Canonical, HostError> {
+        let view = self.view(scope, kind)?;
+        Ok(view.canonical())
     }
 }
 
