@@ -3,14 +3,10 @@ use sync_core::declarations::registry::Registry;
 use crate::call::{Call, Heard, Query, Request};
 use crate::errors::Stopped;
 use crate::instance::value::Instance;
-use crate::model::device::Device;
-use crate::outcome::{Answer, Decision, Lacks, Prepared, Reading};
+use crate::outcome::{Decision, Lacks, Prepared, Reading};
 use crate::store::batch::Batch;
 use crate::store::key::Table;
-use crate::store::selection::{KeySet, Selection};
 use crate::store::slice::{Slice, SliceReader};
-use crate::views::subscription_set::SubscriptionSet;
-use crate::views::view::{View, ViewSource, ViewTypes};
 
 // One product's replica: the registry it decides under, and nothing that changes while its store is open.
 pub struct Replica {
@@ -76,26 +72,10 @@ impl Replica {
 
         // What the slice answers so far: nothing where the evaluation lacked a body, and the error of a body that does not decode.
         let answered = match query {
-            Query::Device => {
-                let tables = Table::ALL.map(|table| Selection::new(KeySet::table(table)));
-                match reader.select_all(&tables) {
-                    Some(tables) => {
-                        let device = Device::read(&tables.concat(), &self.registry);
-                        device.map(|device| Some(Answer::Device(Box::new(device))))
-                    }
-                    None => Ok(None),
-                }
-            }
-            Query::View { scope, kind } => {
-                let source = ViewSource::read(&mut reader, &self.registry, scope, ViewTypes::Every);
-                source.map(|source| {
-                    let view = View::new(&self.registry, *kind, &source?);
-                    Some(Answer::View(view))
-                })
-            }
-            Query::Subscriptions { instance } => {
-                let set = SubscriptionSet::read(&mut reader, &self.registry, instance.open());
-                set.map(|set| set.map(Answer::Subscriptions))
+            Query::Device(device) => device.answer(&self.registry, &mut reader),
+            Query::View(view) => view.answer(&self.registry, &mut reader),
+            Query::Subscriptions(subscriptions) => {
+                subscriptions.answer(&self.registry, &mut reader)
             }
         };
 

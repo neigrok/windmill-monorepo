@@ -649,8 +649,8 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   carries all but `prepare` as bytes. It depends on `sync_core` alone.
   - Its folders stand in one direction, which `check-dependencies.sh` holds (`REPLICA_MODULE_EDGES`): `store`, and
     over it `model`, what is at rest; `instance`, which names nothing of the crate but may name `model`, and never a
-    store; `views`, over those; `heard`, over `instance`; `decisions`, over all of them. `heard` and `decisions`
-    answer in `outcome`'s types. So what an instance holds is never read from a store, and no record knows of an
+    store; `views`, over those; `heard`, over `instance`; `decisions`, over all of them, and `queries`, over all
+    but `heard`. `heard`, `decisions` and `queries` answer in `outcome`'s types. So what an instance holds is never read from a store, and no record knows of an
     instance.
   - `replica` holds `Replica`, one product's registry and nothing that changes while its store is open, with the
     calls as methods over the library's own types. `decide` takes a `Call` and the slice loaded for it, by value:
@@ -662,7 +662,11 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     `Heard` and the instance by value and answers a `Prepared`. It takes no slice, so it reads no store.
   - `call` holds what a host asks or tells: `Call`, a `Request` with the arguments its decision may take, `Query`,
     and `Heard`, each a closed list named as the corpus names its steps. A request or a query that reads the
-    instance holds it, so one that reads none cannot be handed one. `outcome` holds what it is answered:
+    instance holds it, so one that reads none cannot be handed one. `Request::decode` and `Query::decode` make
+    one by its name from the arguments of the corpus's step of that name, with the instance beside them: each
+    request and each query reads its own arguments, strictly, and what it cannot read is a `FrameFault` of
+    shape at its place (`args`, `args.scope`, `request`). The door and a host that hands over no frames read
+    through these two, so a call's arguments are read in one place. `outcome` holds what it is answered:
     `Decision` (`Decided`, `Lacks` with the slice it read, `Refused`, or `Corrupt` with the `BodyError` of a store
     no decision goes on past), `Lacks`, every selection of the level an evaluation reached, `Reading` (an `Answer`,
     a `Lacks`, or the same `BodyError`), and `Prepared`. A `Decided` holds its writes, what its request answers
@@ -686,6 +690,10 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     whatever the store holds, tells the other tabs, and then reads the replicas' metas and, by their keys, what the
     active replica knows of the scope and, for a tree of a bound one, of its overlay (engine.md §7.9). A scope
     known gone answers `gone` and writes nothing; each `not-found` among them is deleted in one write.
+  - `queries`: one file for each query, as `decisions` has one for each request, which holds the query's own
+    type, its arguments' reader and its answer over a `SliceReader`: `device` (`DeviceQuery`, every table asked at
+    once), `view` (`ViewQuery`, a scope and drawn or stored) and `subscriptions` (`SubscriptionsQuery`, the
+    instance). `Replica::read` names each and says in one place what an evaluation that lacked anything answers.
   - `views`: what `read` answers of a scope (engine.md §7.6). `view` holds `View`, `ViewRecord`, `ViewKind`,
     drawn or stored, and what a scope's views are folded from, `ViewSource`: the scope's confirmed rows and every
     entry of the queue that writes in it, of every type or of one (`ViewTypes`). `View::new` is the law's fold of
@@ -881,9 +889,14 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   each `ByteMet`, a record with the bytes of the search key it was met at under a range of those. `door_host` holds the
   host of the door, as the web's will be: `DoorCall` packs a call and each round's answers, `DoorOutcome` reads
   frame 0 and nothing else, and `DoorHost` runs the same loop over a `ByteStore`. `client_steps` holds the frame of
-  the client-step runner: its port `StepHost` (seed a vector's device, read it back, view a scope), `StepHosts`, which opens a
-  host for each vector and which `Replica` and `Door` implement, and `StepRunner`, which so far seeds each
-  vector's device and runs no step. The `replica` tests
+  the client-step runner. `StepCall` is its table: one call by the name the replica knows it by, with the
+  arguments of the corpus's step of that name and whether its host hands it the instance, written once for every
+  host (`seed_device`, `device`, `view`, `subscribe`, `subscriptions`). Its port `StepHost` is two transports
+  and knows no call by its name: `request`, decided in one transaction, and `query`, answered in one read
+  transaction. `MemoryHost` reads a call through `Request::decode` or `Query::decode` and hands it the instance
+  as a value; `DoorHost` sends its name and arguments as frame 0 and the instance as the frame the door last
+  answered. `StepHosts` opens a host for each vector, which `Replica` and `Door` implement, and `StepRunner` so
+  far seeds each vector's device and runs no step. The `replica` tests
   need no database: every device of the three corpora is seeded through `decide`, in one round, read back through
   `read` and compared with the corpus's form, every body is put again as the same bytes under the same search keys,
   a device read back and seeded into a second store leaves the same records, and each question of sync-client.md
@@ -1031,7 +1044,7 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `account_fences`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
-| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `entity`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide`, `read` and `prepare`, `call`, `outcome`; of `instance` `value` and `open`; of `heard` `peer`; of `decisions` `seed_device` and `subscribe`; the queries are `device`, `view` and `subscriptions`, which `views` answers (`view`, `subscription_set`); `identity` with `mint`; `door`, the byte form of all but `prepare` |
+| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `entity`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide`, `read` and `prepare`, `call`, `outcome`; of `instance` `value` and `open`; of `heard` `peer`; of `decisions` `seed_device` and `subscribe`; of `queries` `device`, `view` and `subscriptions`, which `views` answers (`view`, `subscription_set`); `identity` with `mint`; `door`, the byte form of all but `prepare` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
 | `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore` and `MemoryHost`, the door's `ByteStore` and `DoorHost`, the client-step runner's frame, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 

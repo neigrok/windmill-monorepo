@@ -87,6 +87,12 @@ decisions -> outcome
 decisions -> model
 decisions -> store
 decisions -> errors
+queries -> instance
+queries -> views
+queries -> outcome
+queries -> model
+queries -> store
+queries -> errors
 model -> store
 model -> clock
 model -> errors

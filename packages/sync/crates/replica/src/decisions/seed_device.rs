@@ -1,4 +1,7 @@
-use crate::errors::{Refusal, Stopped};
+use sync_core::declarations::registry::Registry;
+use sync_core::json::{Json, Object};
+
+use crate::errors::{FrameFault, Refusal, Stopped};
 use crate::model::device::Device;
 use crate::outcome::Decided;
 use crate::store::batch::Batch;
@@ -19,6 +22,17 @@ impl SeedDevice {
         Self {
             device: Box::new(device),
         }
+    }
+
+    // The arguments of the proof's step: a device and nothing else. One no store can hold is the call's fault, with why.
+    pub fn decode(registry: &Registry, args: &Json) -> Result<Self, FrameFault> {
+        let device = match args.as_object().map(Object::members) {
+            Some([(name, device)]) if &**name == "device" => device,
+            Some(_) | None => return Err(FrameFault::shape("args", "a device and nothing else")),
+        };
+
+        let device = Device::decode(device, registry).map_err(FrameFault::Device)?;
+        Ok(Self::new(device))
     }
 
     pub(crate) fn decide(

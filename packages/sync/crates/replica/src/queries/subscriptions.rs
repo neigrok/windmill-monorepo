@@ -1,0 +1,40 @@
+use sync_core::declarations::registry::Registry;
+use sync_core::json::Json;
+
+use crate::errors::{BodyError, FrameFault};
+use crate::instance::value::Instance;
+use crate::outcome::Answer;
+use crate::store::slice::SliceReader;
+use crate::views::subscription_set::SubscriptionSet;
+
+// The scopes the active replica is subscribed to, with what the instance's tabs hold open.
+#[derive(Debug)]
+pub struct SubscriptionsQuery {
+    instance: Instance,
+}
+
+impl SubscriptionsQuery {
+    pub const NAME: &'static str = "subscriptions";
+
+    pub fn new(instance: Instance) -> Self {
+        Self { instance }
+    }
+
+    // It takes the instance, and no argument of the corpus's step.
+    pub fn decode(args: &Json, instance: Instance) -> Result<Self, FrameFault> {
+        if !args.as_object().is_some_and(|members| members.holds_only(&[])) {
+            return Err(FrameFault::shape("args", "an object of no member"));
+        }
+
+        Ok(Self::new(instance))
+    }
+
+    pub(crate) fn answer(
+        &self,
+        registry: &Registry,
+        reader: &mut SliceReader<'_>,
+    ) -> Result<Option<Answer>, BodyError> {
+        let set = SubscriptionSet::read(reader, registry, self.instance.open())?;
+        Ok(set.map(Answer::Subscriptions))
+    }
+}

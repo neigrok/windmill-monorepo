@@ -1,29 +1,98 @@
 use sync_core::id::ScopeRef;
 use sync_core::jcs::Canonical;
-use sync_core::json::Json;
+use sync_core::json::{Json, ObjectBuilder};
+use sync_replica::decisions::seed_device::SeedDevice;
+use sync_replica::decisions::subscribe::Subscribe;
 use sync_replica::instance::open::OpenScope;
+use sync_replica::queries::device::DeviceQuery;
+use sync_replica::queries::subscriptions::SubscriptionsQuery;
+use sync_replica::queries::view::ViewQuery;
 use sync_replica::views::view::ViewKind;
 
 use crate::corpus::CorpusFile;
 use crate::errors::{CorpusError, HostError};
 use crate::names::EntryName;
 
-// The client-step runner's port: a host that holds one vector's store, whichever form of the replica's calls it makes.
+// The runner's table: one call by the name the replica knows it by, with the arguments of the corpus's step of that name, and whether its host hands it the instance it holds. Each call is written here once, for every host.
+pub struct StepCall {
+    name: &'static str,
+    args: Json,
+    takes_instance: bool,
+}
+
+impl StepCall {
+    // The request for a vector's given state: its device, written whole into a store that holds nothing.
+    pub fn seed_device(device: &Json) -> Self {
+        Self {
+            name: SeedDevice::NAME,
+            args: ObjectBuilder::new().json("device", device.clone()).object(),
+            takes_instance: false,
+        }
+    }
+
+    // The query for the device the store holds, in the corpus's canonical form, read from its bodies and from nothing else.
+    pub fn device() -> Self {
+        Self {
+            name: DeviceQuery::NAME,
+            args: ObjectBuilder::new().object(),
+            takes_instance: false,
+        }
+    }
+
+    // The query for a scope's records in the active replica, with the names of those the view shows. Its arguments are the step's: the scope, and whether the held entries are drawn.
+    pub fn view(scope: &ScopeRef, kind: ViewKind) -> Self {
+        let with_held = match kind {
+            ViewKind::Drawn => true,
+            ViewKind::Stored => false,
+        };
+        let args =
+            ObjectBuilder::new().str("scope", &scope.to_string()).bool("withHeld", with_held);
+
+        Self {
+            name: ViewQuery::NAME,
+            args: args.object(),
+            takes_instance: false,
+        }
+    }
+
+    // The request by which a product opens a scope in the host's one tab: one more holder of it. It answers as the corpus's step does, `gone` of a scope known gone and otherwise nothing.
+    pub fn subscribe(scope: &OpenScope) -> Self {
+        Self {
+            name: Subscribe::NAME,
+            args: ObjectBuilder::new().str("scope", &scope.scope().to_string()).object(),
+            takes_instance: true,
+        }
+    }
+
+    // The query for the scopes the active replica is subscribed to, with what the host's tab holds open, by their names.
+    pub fn subscriptions() -> Self {
+        Self {
+            name: SubscriptionsQuery::NAME,
+            args: ObjectBuilder::new().object(),
+            takes_instance: true,
+        }
+    }
+
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    pub fn args(&self) -> &Json {
+        &self.args
+    }
+
+    pub fn takes_instance(&self) -> bool {
+        self.takes_instance
+    }
+}
+
+// The client-step runner's port: a host that holds one vector's store and the instance of its one tab, and carries a call in whichever form of the replica's calls it makes. It knows no call by its name.
 pub trait StepHost {
-    // A vector's given state: its device, written whole into a store that holds nothing.
-    fn seed_device(&mut self, device: &Json) -> Result<(), HostError>;
+    // A request decided inside one transaction, its writes applied and its instance adopted. What it answered whoever asked, and null where it answers nothing.
+    fn request(&mut self, call: &StepCall) -> Result<Canonical, HostError>;
 
-    // The device the store holds, in the corpus's canonical form, read from its bodies and from nothing else.
-    fn read_device(&self) -> Result<Canonical, HostError>;
-
-    // A scope's records in the active replica, as drawn or as stored, with the names of those the view shows.
-    fn read_view(&self, scope: &ScopeRef, kind: ViewKind) -> Result<Canonical, HostError>;
-
-    // A product opens a scope in the host's one tab: one more holder of it. Answers as the corpus's step does, `gone` of a scope known gone and otherwise nothing.
-    fn subscribe(&mut self, scope: &OpenScope) -> Result<Canonical, HostError>;
-
-    // The scopes the active replica is subscribed to, with what the host's tab holds open, by their names.
-    fn read_subscriptions(&self) -> Result<Canonical, HostError>;
+    // A query answered inside one read transaction.
+    fn query(&self, call: &StepCall) -> Result<Canonical, HostError>;
 }
 
 // Where the runner gets its hosts: a new one for each vector, whose store holds nothing.
@@ -61,8 +130,8 @@ impl<'h> StepRunner<'h> {
             };
 
             let mut host = self.hosts.open();
-            host.seed_device(device).map_err(failed)?;
-            let read_back = host.read_device().map_err(failed)?;
+            host.request(&StepCall::seed_device(device)).map_err(failed)?;
+            let read_back = host.query(&StepCall::device()).map_err(failed)?;
 
             seeded.push((vector.name().clone(), read_back));
         }

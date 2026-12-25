@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sync_conformance::replica::byte_store::{ByteMet, ByteSelection, ByteSet};
-use sync_conformance::replica::client_steps::StepHost;
+use sync_conformance::replica::client_steps::{StepCall, StepHost};
 use sync_conformance::replica::door_host::DoorHost;
 use sync_replica::store::body::Body;
 use sync_replica::store::key::{Key, KeyPart, Range, SearchKey, Table};
@@ -69,7 +69,7 @@ fn over_every_corpus_device_a_ranges_two_bounds_find_in_a_store_of_bytes_what_it
         for device in corpus.devices() {
             let by_parts = device.seeded(corpus.replica());
             let mut by_bytes = DoorHost::new(corpus.door());
-            by_bytes.seed_device(device.device()).unwrap();
+            by_bytes.request(&StepCall::seed_device(device.device())).unwrap();
 
             // Every range a key or a search key of the device lies in: each run of parts it begins with, alone, past its next part and up to it.
             let ranges = |parts: &[KeyPart]| {
