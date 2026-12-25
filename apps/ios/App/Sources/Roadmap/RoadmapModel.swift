@@ -419,7 +419,7 @@ final class RoadmapModel {
        exportFile: @escaping @MainActor () -> URL? = { nil }) {
     self.records = records; self.runner = runner; self.phone = phone; self.telemetry = telemetry; self.wait = wait
     self.role = role; self.sync = sync; self.clipboard = clipboard; self.handedFile = handedFile; self.exportFile = exportFile
-    self.graph = graph ?? RoadmapGraph(telemetry: telemetry)
+    self.graph = graph ?? RoadmapGraph(reports: GraphReports(telemetry))
     self.boardFrames = boardFrames
     reading = BoardReading(telemetry: telemetry, wait: wait)
     dayChanges = NotificationWatch(.NSCalendarDayChanged) { [weak self] in self?.midnights += 1 }

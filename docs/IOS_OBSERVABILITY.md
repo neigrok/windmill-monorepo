@@ -483,10 +483,13 @@ decode for a record it could not read), once a launch each: the room tells no li
 what it holds. `roadmap_kept` says a notice no rule of Set Aside lists (failure_kind unexpected, with code: the engine's
 refusal code, other where it is not one a code is spelled as), once a launch each code, and only of a notice not told
 before; a *Discard* whose dismissal throws is a write's report with write dismissNotice, and the change stays listed. A
-notice the engine cannot decode is left out of its notices view with nothing reported, so Set Aside never lists it. The Graph reads the same views and reports two things of its own, each kind once per launch. `roadmap_layout` says the
-picture is not the bubble layout's: failure_kind fallback for a roadmap that layout refused and the fallback seated, which
-is drawn, and unseated for steps that follow each other in a loop, which have no seats, while the Graph's place says
-*Couldn’t load this roadmap*. `roadmap_canvas`, failure_kind budget, says the Graph missed its budget
+notice the engine cannot decode is left out of its notices view with nothing reported, so Set Aside never lists it. The
+Graph reads the same views and reports two things of its own, each kind once per launch, whichever of a launch's Graphs
+meets it: the room's, a nested roadmap's, a shared roadmap's cover's or a proposal's review's (`GraphReports`).
+`roadmap_layout` says the picture is not the bubble layout's: failure_kind fallback for a roadmap that layout refused
+and the fallback seated, which is drawn, and unseated for steps that follow each other in a loop, which have no seats,
+while the Graph's place says *Couldn’t load this roadmap*, and a review's place stays empty. `roadmap_canvas`,
+failure_kind budget, says the Graph missed its budget
 ([Roadmap on iOS](foundation/roadmap-ios.md) §5) on a roadmap of at most 5,000 steps, the size the budget is measured at:
 budget first_frame where the first frame that drew the picture came more than a second after the tap that showed the
 Graph, the switch or a roadmap opened on its Graph; and frames where a gesture or a glide of the camera of half a second

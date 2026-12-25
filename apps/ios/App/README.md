@@ -852,8 +852,8 @@ brings it back (10.4); and `-board roadmap-sync-set-aside` holds *Winter refit* 
 *Coastal navigation handbook*, which the other phone deletes while the phone, offline, adds *Anchor at night* to it and
 writes the note of its *Plan the watch rota*, and gives the connection back, so neither lands (10.5a to 10.5c). A
 simulator launch with
-`-graph-measures <path>` appends what the Graph measures of itself to that file, and with `-board-measures <path>` what
-the Board measures, one JSON line a measure; and with
+`-graph-measures <path>` appends what the Graph measures of itself to that file, a proposal's review's Graph and each
+reading of the review with it, and with `-board-measures <path>` what the Board measures, one JSON line a measure; and with
 `-graph-crowd <count>` a pinch holds its picture past that many steps in view, so it holds on a board of eight steps. With
 `-band-stands <seconds>` a line at the foot stands that long in place of its six seconds, and a completed row in place of
 its two (`RoadmapFixture.wait()`): the flows that act on either launch with it, so a slow runner cannot outlast them, and

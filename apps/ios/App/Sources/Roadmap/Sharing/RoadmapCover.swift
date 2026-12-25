@@ -87,7 +87,7 @@ final class RoadmapCover: Identifiable {
     read = SharedRead(address, sources: links.sources, telemetry: owner.telemetry)
     forking = RoadmapFork(address.tree, mode: .cover, sources: links.sources, telemetry: owner.telemetry)
     room = RoadmapModel(records: owner.records, runner: owner.runner, phone: owner.phone, telemetry: owner.telemetry, wait: owner.wait,
-                        graph: RoadmapGraph(telemetry: owner.telemetry), role: .reader(read))
+                        graph: RoadmapGraph(reports: owner.graph.reports), role: .reader(read))
   }
 
   var state: SharedRead.State { read.state }

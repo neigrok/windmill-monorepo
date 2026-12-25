@@ -23,6 +23,8 @@ final class RoadmapGraph {
     // The gaps between the frames the main actor was given while a gesture or a glide moved the camera, how long it
     // worked between each two of them, and the zoom the camera was left at.
     case frames(gapsMs: [Double], workMs: [Double], zoom: Double, steps: Int)
+    // A proposal's review made into JSON, every step of it, to tell whether it changed: no finger's move asks for it.
+    case reviewRead(steps: Int)
   }
 
   typealias Wait = @Sendable (Duration) async throws -> Void
@@ -54,7 +56,7 @@ final class RoadmapGraph {
   static let lateFrameMs = 1_500.0 / 60
   static let judgedFrames = 30
 
-  let telemetry: any Telemetry
+  let reports: GraphReports
   // The layout that seats a roadmap; one it refuses is seated by the fallback.
   let layout: any LayoutEngine
   // The seconds since some fixed moment, and how the Graph waits out a caption's time.
@@ -99,13 +101,12 @@ final class RoadmapGraph {
   // Graph was not yet laid out.
   @ObservationIgnored var bringing: String?
   @ObservationIgnored let frames = GraphFrames()
-  @ObservationIgnored var reported: Set<String> = []
 
-  init(telemetry: any Telemetry = NoopTelemetry(), layout: any LayoutEngine = BubbleLayoutEngine(),
+  init(reports: GraphReports = GraphReports(), layout: any LayoutEngine = BubbleLayoutEngine(),
        now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
        wait: @escaping Wait = { try await Task.sleep(for: $0) }, measured: ((Measure) -> Void)? = nil,
        crowd: Int = GraphDrawing.crowd, reducesMotion: @escaping () -> Bool = { UIAccessibility.isReduceMotionEnabled }) {
-    self.telemetry = telemetry; self.layout = layout; self.now = now; self.wait = wait; self.measured = measured
+    self.reports = reports; self.layout = layout; self.now = now; self.wait = wait; self.measured = measured
     self.crowd = crowd; self.reducesMotion = reducesMotion
     frames.each = { [weak self] in self?.glided() }
   }
@@ -168,12 +169,12 @@ final class RoadmapGraph {
           placer.setMetrics(picture.metrics)
           // A review's proposed step leads the captions, as a selected step does on the room's Graph (11.10).
           if let lead = picture.steps.proposed.first { placer.setContext(selected: lead, hovered: nil) }
-          if picture.engine == .radial, reported.insert("fallback").inserted { telemetry.failure("roadmap_layout", kind: "fallback") }
+          if picture.engine == .radial { reports.layout("fallback") }
           frame()
         case .failure:
           (picture, unseated, camera, captions) = (nil, true, nil, [])
           (glide, pinched, offer) = (nil, nil, nil)
-          if reported.insert("unseated").inserted { telemetry.failure("roadmap_layout", kind: "unseated") }
+          reports.layout("unseated")
         }
       }
       lay()
@@ -309,8 +310,8 @@ final class RoadmapGraph {
     let (gaps, work) = frames.end()
     guard let steps = picture?.steps.done.count, let camera, !gaps.isEmpty else { return }
     measured?(.frames(gapsMs: gaps, workMs: work, zoom: camera.frame.zoom, steps: steps))
-    guard steps <= Self.budgetSteps, Self.misses(gaps), reported.insert("frames").inserted else { return }
-    telemetry.failure("roadmap_canvas", kind: "budget", properties: ["budget": "frames", "steps": Self.bucket(steps)])
+    guard steps <= Self.budgetSteps, Self.misses(gaps) else { return }
+    reports.missed("frames", steps: steps)
   }
 
   // The canvas drew the picture: the first frame since the tap that showed the Graph is measured against the budget.
@@ -319,8 +320,8 @@ final class RoadmapGraph {
     self.opening = nil
     let took = (now() - opening) * 1_000
     measured?(.firstFrame(ms: took, layoutMs: laidInMs, steps: steps))
-    guard steps <= Self.budgetSteps, took > Self.firstFrameBudgetMs, reported.insert("first_frame").inserted else { return }
-    telemetry.failure("roadmap_canvas", kind: "budget", properties: ["budget": "first_frame", "steps": Self.bucket(steps)])
+    guard steps <= Self.budgetSteps, took > Self.firstFrameBudgetMs else { return }
+    reports.missed("first_frame", steps: steps)
   }
 
   // The step a tap at `point` takes: the nearest one whose disc holds the point, or whose 44 pt target does where the
@@ -347,6 +348,27 @@ final class RoadmapGraph {
     if steps <= 100 { return "1-100" }
     if steps <= 1_000 { return "101-1000" }
     return steps <= 5_000 ? "1001-5000" : "5001-10000"
+  }
+}
+
+// What a launch reports of its Graphs (§11), each kind once: the room's Graph, a nested roadmap's, a cover's and a
+// review's share one, so what one of them reported none reports again.
+@MainActor final class GraphReports {
+  let telemetry: any Telemetry
+  private var made: Set<String> = []
+
+  init(_ telemetry: any Telemetry = NoopTelemetry()) { self.telemetry = telemetry }
+
+  // A picture that is not the bubble layout's: one the fallback seated, or none, for steps that have no seats.
+  func layout(_ kind: String) {
+    guard made.insert(kind).inserted else { return }
+    telemetry.failure("roadmap_layout", kind: kind)
+  }
+
+  // A budget of §5 missed over a roadmap of this many steps.
+  func missed(_ budget: String, steps: Int) {
+    guard made.insert(budget).inserted else { return }
+    telemetry.failure("roadmap_canvas", kind: "budget", properties: ["budget": budget, "steps": RoadmapGraph.bucket(steps)])
   }
 }
 
