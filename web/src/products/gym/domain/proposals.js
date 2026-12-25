@@ -508,6 +508,15 @@ export function removalReceipts(read) {
   }).sort((a, b) => Id.compare(a.proposal.id, b.proposal.id)));
 }
 
+// A proposal as Coach's conversations show it: the one drawn, else the one its removal's receipt kept, since the log takes an
+// applied removal's proposal away with its routine.
+/** @param {Reader} read @param {Id<ProposalValue>} id @returns {ProposalValue | null} */
+export function proposalOrReceipt(read, id) {
+  const drawn = read.repository(Proposal).find(id, 'drawn');
+  if (drawn !== null) return drawn;
+  return removalReceipts(read).find((receipt) => receipt.outcome === 'applied' && receipt.proposal.id.equals(id))?.proposal ?? null;
+}
+
 /** @param {Id<ProposalValue>} id */
 export function ApplyProposalKeepingReceipt(id) {
   const action = ApplyProposal(id);
