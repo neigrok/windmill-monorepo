@@ -48,6 +48,8 @@ targets:
       - package: WindmillSync
         product: SyncCore
       - package: WindmillSync
+        product: SyncObservation
+      - package: WindmillSync
         product: SyncAPI
       - package: WindmillSync
         product: SyncSchema

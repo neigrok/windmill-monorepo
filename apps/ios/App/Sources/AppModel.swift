@@ -8,6 +8,7 @@ import RoadmapDomain
 import SyncAPI
 import SyncCore
 import SyncEngine
+import SyncObservation
 import SyncReplica
 import SyncSchema
 import SyncStore
@@ -16,6 +17,7 @@ import WindmillPlatform
 
 @Observable @MainActor
 final class AppModel {
+  @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
   let telemetry: any Telemetry
   let preferences: UserDefaults
   let runtime: AppRuntime?
