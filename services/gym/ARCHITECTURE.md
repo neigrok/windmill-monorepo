@@ -98,6 +98,9 @@ One file an action, each named for what it does. `Reads` and `Writes` are the tw
   answer too and never lost. The engine's own fault is neither: it is a failure, with its detail for the log.
 - **A read** (`reads.rs`) runs over one snapshot. It says itself whether an abandoned workout is closed first
   (`close_stale.rs`); a read of what a write has just left never does.
+- **A whole log** is held whole by whoever reads one, so it is read in a turn of `LogTurns`: by the reads that say they
+  need it, by the making of a snapshot, and in `server` by a link. The turn comes before all else, so who waits for it has
+  begun nothing. It is let go with the log, and a snapshot's with the write, whose caller may be gone by then.
 
 ### `mcp`
 
@@ -129,7 +132,11 @@ What every product's service has around its product is
 crate is what gym adds.
 - **Service** (`service.rs`): `Service::start` reads as a list of what gym is: its binding and schema given to
   `Host::start`, then the share routes and the tools, each composed from what the host lends. Two tools run at once
-  (`TOOLS_AT_ONCE`), as each may load the whole log ([RUNBOOK.md](RUNBOOK.md#memory)).
+  (`TOOLS_AT_ONCE`) and one whole log is read at once (`LOGS_AT_ONCE`), which the sum of the service's memory rests on
+  ([RUNBOOK.md](RUNBOOK.md#memory)).
+- **The line to a whole log** (`log_line.rs`): the `LogTurns` that the tools, the links (`public/shared_reads.rs`) and the
+  route that makes a snapshot are all given. The links have a line of their own before it, and always take the two in that
+  order.
 - **Connections:** the container bounds what the kernel holds of each to 64 KiB each way, so that the service's memory is a
   sum ([RUNBOOK.md](RUNBOOK.md#memory)). That is safe because both ends of each are on one host, Sentry's short reports
   aside: over a longer way a connection carries no more than its buffer at each round trip.

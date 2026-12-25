@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use actions::errors::WriteFailure;
-use actions::reads::StoreReads;
+use actions::errors::{NoLogTurn, WriteFailure};
+use actions::reads::{LogTurns, StoreReads};
 use actions::writes::{DoorAnswer, WriteAction, Writes};
 use binding::audit::LogAudit;
 use binding::binding::{BoundGym, GymBinding, GymElsewhere, GymTables};
@@ -75,7 +75,18 @@ impl Writes for EngineWrites<'_> {
     }
 }
 
-type StoredReads<'c> = StoreReads<PgStore, PgWorkouts, PgSets, EngineWrites<'c>>;
+// One reader alone never waits.
+pub struct FreeTurns;
+
+impl LogTurns for FreeTurns {
+    type Turn = ();
+
+    async fn take(&self) -> Result<(), NoLogTurn> {
+        Ok(())
+    }
+}
+
+type StoredReads<'c> = StoreReads<PgStore, PgWorkouts, PgSets, EngineWrites<'c>, FreeTurns>;
 
 // John's gym as an agent holds it: its tools by their public names.
 pub struct AgentGym<'c> {
@@ -146,7 +157,7 @@ impl<'c> AgentGym<'c> {
 
         let writes = Arc::new(EngineWrites { engine, desk });
         let tools = GymTools::new(
-            StoreReads::new(store, read_desk, Arc::clone(&writes)),
+            StoreReads::new(store, read_desk, Arc::clone(&writes), Arc::new(FreeTurns)),
             writes,
             AppOrigin::new("https://windmill.works"),
             Contract::new().unwrap(),

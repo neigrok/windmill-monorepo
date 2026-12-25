@@ -319,8 +319,12 @@ the platform (`PUT /internal/sessions/{sid}/replicas/gym`), which `/v1/me` answe
 
 - **The bodies** are `gym-history.md`'s, and every answer is JSON, one to a path that is no text included. `GET /log-shares`
   takes `limit` and `offset`. A query with a parameter no route knows is refused.
-- **What a link opens passes one line,** both routes together: one read at a time, as each may load the whole log. The next
-  waits its turn 10 s at most, then answers `503 busy`. The owner's routes, the phone and the agents are not in it.
+- **What a link opens passes one line,** both routes together: one read at a time. The next waits its turn 10 s at most,
+  then answers `503 busy`. The owner's routes, the phone and the agents are not in it.
+- **A whole log is read in its turn, one at a time,** whoever reads it: a link, the making of a snapshot or an agent's
+  tool. The turn is taken before a connection, a snapshot of the store or the account's lock, so who waits for it holds
+  none, and it is kept until the log is let go. A link takes it after its place in the links' line, never before, so at
+  most one stranger stands before the log's owner. It too comes within 10 s or the answer is `busy`.
 - **What a link's answers hold until they are read** is counted in a room of its own, 16 MiB and 4 MiB an address, so
   what strangers leave unread takes nothing from the sync doors. With no room it answers `busy`.
 - **A share names no account.** What a link opens says nothing of whose it is.
@@ -386,8 +390,9 @@ One machine of 3.8 GB carries everything. Gym's database is one more database an
 (`windmill_gym`), and joins the backup workflow.
 - **2 workers,** a connection each, 4 connections for hello and the doors' own reads, and the session of the store's claim.
   That is 7, and with roadmap's 9, journal's 6 and the other services' 45, 67 of the 97 PostgreSQL gives.
-- **2 tools and 1 read by a link at once,** whoever asks. A read of the log loads every set of it, which no other sum
-  counts. The next waits its turn 10 s at most. Of the 4 connections this leaves one for a hello and `/health`.
+- **2 tools and 1 read by a link at once,** whoever asks, and of the three one at most reads a whole log (§8.2), which
+  the sum counts once. The next waits its turn 10 s at most. Of the 4 connections this leaves one for a hello and
+  `/health`.
 - **512 MiB** for the container. [RUNBOOK.md](../../services/gym/RUNBOOK.md#memory) has the sum and what was measured. It is
   measured again on the host once all three services run.
 
@@ -405,6 +410,7 @@ One machine of 3.8 GB carries everything. Gym's database is one more database an
   - a workout's link opens until it is ended or its workout dies;
   - a live link shows the log as it stands and a snapshot as it stood, each until it is ended;
   - reads by a link go one at a time while the phone is served, and what nobody reads fills only its own room;
+  - an agent that asks for the whole log while a link reads it waits with nothing begun, and is told to ask again;
   - an account's erasure leaves no row of it in any table of gym.
 - **The copy.** Every digest equals the source's. Each link that opened opens the same at its token, and a revoked or
   expired one opens nothing. An edited row stops it with the target empty.

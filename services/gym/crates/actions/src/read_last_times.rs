@@ -32,6 +32,10 @@ impl ReadAction for ReadLastTimesAction {
         false
     }
 
+    fn reads_whole_log(&self) -> bool {
+        false
+    }
+
     async fn read<A: ReadAccount>(
         &self,
         account: &mut A,

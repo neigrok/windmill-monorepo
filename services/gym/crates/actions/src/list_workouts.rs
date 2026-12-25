@@ -24,6 +24,10 @@ impl ReadAction for ListWorkoutsAction {
         true
     }
 
+    fn reads_whole_log(&self) -> bool {
+        true
+    }
+
     async fn read<A: ReadAccount>(&self, account: &mut A) -> Result<LogPage, ReadFailure> {
         let found = account.find_page(self.cursor.as_ref(), self.count + 1).await?;
 

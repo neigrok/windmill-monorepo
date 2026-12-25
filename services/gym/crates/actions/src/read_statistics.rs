@@ -24,6 +24,10 @@ impl ReadAction for ReadStatisticsAction {
         true
     }
 
+    fn reads_whole_log(&self) -> bool {
+        true
+    }
+
     async fn read<A: ReadAccount>(&self, account: &mut A) -> Result<Statistics, ReadFailure> {
         if let Some(asked) = &self.movement {
             let movements = account.find_movements().await?;

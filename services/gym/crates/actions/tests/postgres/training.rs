@@ -4,12 +4,15 @@ use actions::import_workout::ImportWorkoutAction;
 use actions::list_workouts::ListWorkoutsAction;
 use actions::log_sets::LogSetsAction;
 use actions::read_last_times::{LastTimeRead, ReadLastTimesAction};
+use actions::read_statistics::ReadStatisticsAction;
 use actions::read_workouts::ReadWorkoutsAction;
 use actions::revoke_workout_share::RevokeWorkoutShareAction;
 use actions::share_workout::ShareWorkoutAction;
 use actions::start_workout::StartWorkoutAction;
 use domain::commands::log_sets::{LogSets, LoggedBatch, SetOutcome};
-use domain::ids::{MovementId, RoutineId, SetId, WorkoutId};
+use domain::commands::share_log::ShareLog;
+use domain::ids::{LogShareId, MovementId, RoutineId, SetId, WorkoutId};
+use domain::share::{ShareMode, ShareScope};
 use domain::time::EpochMillis;
 use domain::values::{HeldLoad, Reps};
 use domain::workout::{LoggedSet, NotedSet, Span, Workout};
@@ -369,6 +372,56 @@ async fn a_write_the_engine_fails_inside_is_a_failure_and_no_refusal() {
             gym.failed(log("workout-1", sets)).await,
             "the engine failed inside, at log_sets"
         );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_whole_log_is_read_in_its_turn_and_whoever_finds_it_taken_has_begun_nothing() {
+    with_postgres("log_turns", async |stores, options| {
+        let gym = Gym::new(stores, options, at(0).millis()).await;
+        let squats = [MovementId::new("back-squat").unwrap()];
+        let lasting = [workout("workout-1")];
+        let link = |id: &str, mode: ShareMode| {
+            ShareLog::new(LogShareId::new(id).unwrap(), mode, ShareScope::All)
+        };
+
+        gym.write(start("workout-1", 0)).await;
+        let sets = vec![squat("set-0001", "workout-1", 100.0, 10)];
+        gym.set_clock(at(10));
+        gym.write(log("workout-1", sets)).await;
+        gym.set_clock(at(600));
+
+        let page = ListWorkoutsAction::new(None, 20);
+        let statistics = ReadStatisticsAction::new(None);
+        let reviewed = ReadWorkoutsAction::new(lasting.to_vec(), true);
+        let snapshot = || link("log-link-1", ShareMode::Snapshot);
+        let taken = gym.take_log_turn().await;
+        let unread = [
+            gym.unread(&page).await.to_string(),
+            gym.unread(&statistics).await.to_string(),
+            gym.unread(&reviewed).await.to_string(),
+            gym.share_log(snapshot()).await.unwrap_err().to_string(),
+        ];
+        assert_eq!(unread, ["no turn to read a whole log came within 0 s"; 4]);
+
+        // Each of them closes the abandoned workout first, where it begins at all.
+        let mut tables = PgConnection::connect_with(options).await.unwrap();
+        let open = "select count(*) from gym.sessions where finished_at is null";
+        let open: i64 = sqlx::query_scalar(open).fetch_one(&mut tables).await.unwrap();
+        tables.close().await.unwrap();
+        assert_eq!(open, 1);
+
+        gym.read(&ReadLastTimesAction::new(squats.to_vec())).await;
+        gym.read(&ReadWorkoutsAction::new(lasting.to_vec(), false)).await;
+        gym.share_log(link("log-link-2", ShareMode::Live)).await.unwrap();
+
+        drop(taken);
+        gym.read(&page).await;
+        gym.read(&statistics).await;
+        gym.read(&reviewed).await;
+        gym.share_log(snapshot()).await.unwrap();
+        drop(gym.take_log_turn().await);
     })
     .await;
 }

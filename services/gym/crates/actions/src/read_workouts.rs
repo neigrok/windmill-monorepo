@@ -46,6 +46,10 @@ impl ReadAction for ReadWorkoutsAction {
         true
     }
 
+    fn reads_whole_log(&self) -> bool {
+        self.reviews
+    }
+
     async fn read<A: ReadAccount>(&self, account: &mut A) -> Result<Vec<WorkoutRead>, ReadFailure> {
         let found = account.find_workouts(&self.workouts).await?;
         if !self.reviews {
