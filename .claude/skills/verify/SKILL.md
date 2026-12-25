@@ -263,8 +263,10 @@ xcodebuild build-for-testing -project Windmill.xcodeproj -scheme WindmillRelease
 A Release build holds production's address, and `-server` is an argument of the suite's own launches. iOS starts an app by itself
 too, without arguments, as it does after an update: such an app would take the account it holds to production. The drive reads every
 address in the `Info.plist` files of the apps it is given and refuses one that is not on 127.0.0.1, before the simulator is touched.
-It serves the built-in address as it does its origin, counts the requests there as `unasked`, and names them in `built-in.log`. Never
-start a Release build that holds production's address on a simulator by hand either.
+It serves the built-in address as it does its origin, counts the requests there as `unasked`, and names them in `built-in.log`. The
+update ends the open workout's Live Activity and iOS starts the app to tell it so; if that comes just before the suite's own
+launch, the suite goes on in the process iOS started, and its `unasked` requests are no fault. Never start a Release build that
+holds production's address on a simulator by hand either.
 
 Name `-only-testing:WindmillUITests/ReleaseFlowTests` in the command, and give the drive the same simulator, which it clears of the
 app and of its keychain:
