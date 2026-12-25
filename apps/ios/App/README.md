@@ -1202,10 +1202,12 @@ lets go of them instead (`JournalScreen.writeOnTheCanvas`, `PageSelection`), and
 only Write writes. The canvas is two views, one under the other (`JournalScreen.journal`): the earlier pages
 (`EarlierPages`), in a lazy stack of their own that mounts only those near the screen, and today's (`TodayPage`), always
 mounted, which alone reads what is written on it, so a letter draws today's page and no other.
-`JournalModel.earlierPages` changes only where an earlier page does. Every way to a page, an echo's, the trail's back,
-the sheet's and Write's, is `JournalScreen.bring`, which finds a page not mounted too; an echo's passage has its place
-once its page is mounted, so the page is brought in first. Words selected on an earlier page are let go once it is far
-from the screen. Holding an earlier page's date opens its menu (`JournalPageMenu`): Copy, and Delete Page, which asks
+`JournalModel.earlierPages` changes only where an earlier page does. `JournalScreen.bring` glides to a page that is laid
+out: today's, always, and an earlier one once it is mounted. An echo's way and the trail's back are
+`JournalScreen.follow` (`JournalEchoWay.swift`), which glides there too, but reaches a page far from the screen without
+motion: the lazy stack does not know the heights of pages it has not mounted, so the canvas goes from the page nearest to
+the goal, a step a frame, until the goal is mounted and the canvas rests, a finger takes the canvas, or sixty steps are
+done. Words selected on an earlier page are let go once it is far from the screen. Holding an earlier page's date opens its menu (`JournalPageMenu`): Copy, and Delete Page, which asks
 once above the date, naming the day, and removes the page whole with no Undo (`DeletePage`); VoiceOver has both as the
 date's actions. A delete the phone's store does not take leaves the page and says so in the room's band. The body
 reserves at least three lines at the current text size. An empty, unfocused page shows a still lamp caret.
