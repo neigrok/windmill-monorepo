@@ -12,8 +12,6 @@ struct EarlierPages: View {
   let destination: JournalEchoDestination?
   let still: Bool
   let selection: PageSelection
-  // The days whose pages are mounted.
-  @Binding var mounted: Set<String>
   @Binding var laidOut: JournalEchoDestination?
   @Binding var echoDetent: PresentationDetent
   let echoFocus: AccessibilityFocusState<String?>.Binding
@@ -25,7 +23,6 @@ struct EarlierPages: View {
           EarlierPage(model: model, page: page, today: model.editorDay, echoesVisible: echoesVisible,
                       destination: destination?.day == page.day.text ? destination : nil, still: still, selection: selection,
                       laidOut: $laidOut, echoDetent: $echoDetent, echoFocus: echoFocus)
-            .onAppear { mounted.insert(page.day.text) }.onDisappear { mounted.remove(page.day.text) }
             .id(JournalScreen.place(of: page.day.text))
         }
       }

@@ -1204,7 +1204,7 @@ only Write writes. The canvas is two views, one under the other (`JournalScreen.
 mounted, which alone reads what is written on it, so a letter draws today's page and no other.
 `JournalModel.earlierPages` changes only where an earlier page does. Every way to a page, an echo's, the trail's back,
 the sheet's and Write's, is `JournalScreen.bring`, which finds a page not mounted too; an echo's passage has its place
-once its page is mounted, so a far page is brought in first. Words selected on an earlier page are let go once it is far
+once its page is mounted, so the page is brought in first. Words selected on an earlier page are let go once it is far
 from the screen. Holding an earlier page's date opens its menu (`JournalPageMenu`): Copy, and Delete Page, which asks
 once above the date, naming the day, and removes the page whole with no Undo (`DeletePage`); VoiceOver has both as the
 date's actions. A delete the phone's store does not take leaves the page and says so in the room's band. The body

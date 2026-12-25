@@ -23,7 +23,6 @@ struct JournalScreen: View {
   @State var echoDestination: JournalEchoDestination?
   // The destination whose passage its page has laid out, or whose whole page is the place to go.
   @State var echoLaidOut: JournalEchoDestination?
-  @State var mountedPages: Set<String> = []
   @State var echoNavigationAccount: String?
   @State var echoDetent = PresentationDetent.medium
   @State var echoSheetHeight: CGFloat = 0
@@ -84,7 +83,7 @@ struct JournalScreen: View {
       ScrollView {
         VStack(alignment: .leading, spacing: Self.pageSpacing) {
           EarlierPages(model: model, echoesVisible: echoesVisible, destination: echoNavigationAccount == app.account ? echoHighlight : nil,
-                       still: reduceMotion, selection: selection, mounted: $mountedPages, laidOut: $echoLaidOut, echoDetent: $echoDetent, echoFocus: $echoFocus)
+                       still: reduceMotion, selection: selection, laidOut: $echoLaidOut, echoDetent: $echoDetent, echoFocus: $echoFocus)
           TodayPage(model: model, echoesVisible: echoesVisible, noteStands: noteStands, still: reduceMotion, selection: selection,
                     appendRequest: appendRequest, scroll: scroll, focused: $focused, inkCaret: $inkCaret, echoDetent: $echoDetent, echoFocus: $echoFocus)
             .padding(.horizontal, 24).padding(.bottom, noteRoom ? Self.inkClearance : 24)
@@ -110,10 +109,10 @@ struct JournalScreen: View {
           guard let destination = echoDestination, validEchoDestination(destination) else { echoHighlight = nil; return }
           focused = false
           echoHighlight = destination
-          // A mounted page lays out its passage at once, and the way leads straight there; another is brought in first.
           if destination.text == nil {
             echoLaidOut = destination
-          } else if !mountedPages.contains(destination.day) {
+          } else {
+            // The way to the page mounts it, and only then its passage is laid out and has a place, where the way goes on.
             bring(Self.place(of: destination.day), to: .center, by: scroll, .easeInOut(duration: 0.35))
           }
         }.task(id: echoLaidOut) {
