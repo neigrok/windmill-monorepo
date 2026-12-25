@@ -3,25 +3,26 @@ use std::collections::BTreeMap;
 use crate::ids::MovementId;
 use crate::time::EpochMillis;
 use crate::values::{HeldLoad, Reps};
-use crate::workout::{LoggedSet, LoggedWorkout, Workout};
+use crate::workout::{LoggedWorkout, NotedSet, NotedWorkout, Workout};
 
 // The newest finished workout that holds a movement, and its sets of it in the order they were done.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LastTime {
     workout: Workout,
-    sets: Vec<LoggedSet>,
+    sets: Vec<NotedSet>,
 }
 
 impl LastTime {
-    pub fn new(movement: &MovementId, workouts: &[LoggedWorkout]) -> Option<LastTime> {
-        let newest = workouts
+    pub fn new(movement: &MovementId, workouts: &[NotedWorkout]) -> Option<LastTime> {
+        let (workout, sets) = workouts
             .iter()
-            .filter(|workout| !workout.workout().is_open() && workout.has_logged(movement))
-            .max_by_key(|workout| (workout.workout().started_at(), workout.id()))?;
+            .map(|noted| (noted.workout(), noted.movement_sets(movement)))
+            .filter(|(workout, sets)| !workout.is_open() && !sets.is_empty())
+            .max_by_key(|(workout, _)| (workout.started_at(), workout.id()))?;
 
         Some(LastTime {
-            workout: newest.workout().clone(),
-            sets: newest.movement_sets(movement).into_iter().cloned().collect(),
+            workout: workout.clone(),
+            sets: sets.into_iter().cloned().collect(),
         })
     }
 
@@ -29,7 +30,7 @@ impl LastTime {
         &self.workout
     }
 
-    pub fn sets(&self) -> &[LoggedSet] {
+    pub fn sets(&self) -> &[NotedSet] {
         &self.sets
     }
 }
@@ -86,28 +87,29 @@ impl LastSet {
 mod tests {
     use super::*;
     use crate::ids::{SetId, WorkoutId};
-    use crate::workout::{ClosedBy, Finish};
+    use crate::workout::{ClosedBy, Finish, LoggedSet};
 
     // A workout of two squats, its loads one kilogram apart.
-    fn squats(id: &str, at: EpochMillis, kg: f64, is_open: bool) -> LoggedWorkout {
+    fn squats(id: &str, at: EpochMillis, kg: f64, is_open: bool) -> NotedWorkout {
         let id = WorkoutId::new(id).unwrap();
         let set = |place: u64| {
-            LoggedSet::new(
+            let set = LoggedSet::new(
                 SetId::new(&format!("{}-set-{place}", id.as_str())).unwrap(),
                 id.clone(),
                 MovementId::new("squat").unwrap(),
                 HeldLoad::new(kg + place as f64).unwrap(),
                 Reps::new(5).unwrap(),
                 EpochMillis::new(at.millis() + place),
-            )
+            );
+            NotedSet::new(set, format!("Set {place}"))
         };
 
         let sets = vec![set(0), set(1)];
         let workout = Workout::new(id.clone(), at);
         if is_open {
-            return LoggedWorkout::new(workout, sets);
+            return NotedWorkout::new(workout, sets);
         }
-        LoggedWorkout::new(
+        NotedWorkout::new(
             workout.with_finish(Finish::new(at, Some(ClosedBy::Finish))),
             sets,
         )
@@ -129,10 +131,11 @@ mod tests {
         let last_time = LastTime::new(&squat, &workouts).unwrap();
         assert_eq!(last_time.workout().id().as_str(), "workout-3");
 
-        let loads: Vec<f64> = last_time.sets().iter().map(|set| set.load().kg()).collect();
-        assert_eq!(loads, [100.0, 101.0]);
+        let sets: Vec<(f64, &str)> =
+            last_time.sets().iter().map(|noted| (noted.set().load().kg(), noted.note())).collect();
+        assert_eq!(sets, [(100.0, "Set 0"), (101.0, "Set 1")]);
 
-        let last_sets = LastSet::all(&workouts);
+        let last_sets = LastSet::all(&workouts.each_ref().map(|noted| noted.logged()));
         let read: Vec<(&str, f64, EpochMillis)> = last_sets
             .iter()
             .map(|last| (last.movement().as_str(), last.load().kg(), last.at()))

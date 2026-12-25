@@ -28,6 +28,7 @@ use sync_postgres::store::PgStore;
 
 use crate::engine_writes::EngineWrites;
 use crate::errors::ApiError;
+use crate::log_line::LogLine;
 use crate::product::GYM;
 use crate::public::shared_reads::SharedReads;
 
@@ -60,7 +61,7 @@ pub struct AppRoutes {
     bodies: BodyReader,
     origin: AppOrigin,
     writes: Arc<EngineWrites>,
-    share_log: ShareLogAction<EngineWrites>,
+    share_log: ShareLogAction<EngineWrites, LogLine>,
     list_log_shares: ListLogSharesAction<PgStore, PgLogShares>,
     shared_reads: SharedReads,
 }
@@ -71,7 +72,7 @@ impl AppRoutes {
         bodies: BodyReader,
         origin: AppOrigin,
         writes: Arc<EngineWrites>,
-        share_log: ShareLogAction<EngineWrites>,
+        share_log: ShareLogAction<EngineWrites, LogLine>,
         list_log_shares: ListLogSharesAction<PgStore, PgLogShares>,
         shared_reads: SharedReads,
     ) -> Self {
@@ -123,7 +124,7 @@ impl AppRoutes {
         &self.origin
     }
 
-    pub fn share_log(&self) -> &ShareLogAction<EngineWrites> {
+    pub fn share_log(&self) -> &ShareLogAction<EngineWrites, LogLine> {
         &self.share_log
     }
 

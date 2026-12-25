@@ -183,8 +183,9 @@ its receipt after showing the outcome, while the current model keeps the success
 
 The Gym UI contract is `Sources/Gym/GymModel.swift` plus `GymRoom.swift`. `GymRoom(gym:app:)` owns a
 native TabView (Routines · The log · Coach), independent NavigationStacks and full-screen
-`WorkoutScreen` while logging, finishing or showing its receipt. A hidden workout comes back from the tab bar's accessory
-on iOS 26 and from the Hidden row at the head of The log on iOS 18, both through `GymModel.openHiddenWorkout(from:)`. Each UI track owns its folder and root view:
+`WorkoutScreen` while logging, finishing or showing its receipt. A gym that holds anything opens on Routines; an empty one
+chooses its first tab before it draws one, so it opens on Coach's setup with no Routines on the way. A hidden workout
+comes back from the tab bar's accessory on iOS 26 and from the Hidden row at the head of The log on iOS 18, both through `GymModel.openHiddenWorkout(from:)`. Each UI track owns its folder and root view:
 `Routines/RoutinesTab.swift`, `Log/LogTab.swift`, `Coach/CoachTab.swift`, and
 `Workout/WorkoutScreen.swift`; `Recovery/` holds the signed-out workouts the account has not taken — the log's
 **On this phone** row and the list it opens, Inspect and Fix workout — with their model. Each root takes `gym: GymModel`; the room
@@ -872,7 +873,10 @@ refusal/error/readFailed, and the one unsent rule: signed out nothing is unsent;
 or a refused push holds it back. Use `run(_:)` for GymDomain actions, `save(_:)` for drafts,
 `dismissNotice(_:)`, and `refresh()`. `refresh()` reads the room as one `GymRead` (`Sources/Gym/GymRead.swift`), which lists
 each type once as the phone holds it and once as the room draws it; only a proposal not yet decided loads more, what the
-domain judges it by. What a view shows of a proposal comes from the model and not from the store. Between `start()` and `stop()` the room is read when a record or a refusal of the log
+domain judges it by. What a view shows of a proposal comes from the model and not from the store. An answer can be drawn
+a moment before the room has read the change it names (`proposal(named:in:)`): its card stays blank while the phone holds
+the proposal and the room has yet to read it, and says it is gone only once the phone holds none, by the one rule both
+list proposals by (`heldProposals`). Between `start()` and `stop()` the room is read when a record or a refusal of the log
 changes, when the account or its pause does, and, while a finish, a decision, a removal's receipt or a saved workout waits
 on the log (`awaitsLog`), when the log settles any entry. The connection, the pushes and another room's writes read
 nothing. The clock turns each minute, as the app returns and as the room comes to the front (`turnClock()`): it moves the
@@ -955,7 +959,13 @@ Coach runs, a running Coach message no write has reached for thirty minutes by t
 connection measures it, is ended interrupted (`InterruptStaleTurn`).
 Draft text and photos, the drafts a signed-out start left, the signed-out onboarding answers earlier
 versions kept and the acceptance marks live in an account- or replica-scoped Coach archive, out of
-backups. Deliberately entering the Coach tab opens a fresh canvas; History lists every conversation
+backups. One object holds the archives of every seat (`GymModel.coachArchives`, `CoachArchives`): each is read once and
+held, and the room, History, sign-in's move and account deletion all go through it. On the phone an archive is a file of
+words, a file that names the conversation on screen, and a file for each photo a draft names, so a letter writes the words
+alone and going from one conversation to another writes neither. The words are written as they are typed, before the
+field's next letter. A draft whose photo has no file, as one an earlier version kept among the words, draws it as
+unavailable, and Send asks to remove it.
+Deliberately entering the Coach tab opens a fresh canvas; History lists every conversation
 and draft. A fresh draft shows Answer in progress and View chat while a turn runs on another
 conversation. The archive applies adoption or deletion to all conversations for the captured owner.
 Coach keeps the full tab bar while scrolling; the composer has no backing panel. Programmatic end
@@ -1116,8 +1126,8 @@ the routine changed, and `TEST_RUNNER_WM_ANONYMOUS_COACH_SHOTS` for PNG captures
 the engine against an AI service the test scripts in the shapes of `packages/api-contract/ai/wire/fixtures.json`.
 `GymCoachIntegrationFlowTests` runs gym Coach against `tools/coach-e2e/gym_stack.py`, the AI service and a provider the
 stack plays: a question answered, calls that write on the phone, a proposal applied, a share, a picture, Stop, a cut
-round read again, an app ended in its last round and a month's allowance used up, its reports going to the stack's
-Sentry. Without the stack's variables it skips, as it does in CI's UI lanes (`check_ui_results.py`'s expected skips).
+round read again, an app ended in its last round, an app ended as a question is typed and a month's allowance used up,
+its reports going to the stack's Sentry. Without the stack's variables it skips, as it does in CI's UI lanes (`check_ui_results.py`'s expected skips).
 
 Debug simulator Coach launches add `-coach-fixture`: a signed-in account with a routine, a workout and notes, and an AI
 service played inside the app (`Coach/PlayedCoachService.swift`) whose first round of a turn asks the calls the phone's

@@ -7,14 +7,14 @@ use domain::commands::log_sets::LoggedBatch;
 use domain::errors::{RecordRef, Refusal};
 use domain::ids::{RoutineId, WorkoutId};
 use domain::intent::Named;
-use domain::workout::{LoggedSet, Span, Workout};
+use domain::workout::{NotedSet, Span, Workout};
 
 // Logs a workout that is over, whole, once.
 pub struct ImportWorkoutAction {
     workout: WorkoutId,
     span: Span,
     routine: Option<RoutineId>,
-    sets: Vec<LoggedSet>,
+    sets: Vec<NotedSet>,
 }
 
 impl ImportWorkoutAction {
@@ -22,7 +22,7 @@ impl ImportWorkoutAction {
         workout: WorkoutId,
         span: Span,
         routine: Option<RoutineId>,
-        sets: Vec<LoggedSet>,
+        sets: Vec<NotedSet>,
     ) -> Self {
         Self {
             workout,
@@ -63,7 +63,7 @@ impl WriteAction for ImportWorkoutAction {
             }
 
             let outcomes = self.sets.iter().zip(&claims);
-            let outcomes = outcomes.map(|(set, claim)| claim.outcome(set.id())).collect();
+            let outcomes = outcomes.map(|(noted, claim)| claim.outcome(noted.set().id())).collect();
             let imported = LoggedBatch::new(self.workout.clone(), outcomes, true)
                 .with_workout_deleted(held.alive().is_none());
             return Ok(Decided::new(imported, Written::Nothing));
@@ -76,7 +76,7 @@ impl WriteAction for ImportWorkoutAction {
         let open = account.find_open_workouts().await?;
         let crossed = account.find_crossed(self.span, &self.workout).await?;
         let now = account.now();
-        let performed = self.sets.iter().map(LoggedSet::movement).collect();
+        let performed = self.sets.iter().map(|noted| noted.set().movement()).collect();
         let movements = account.find_movements(&performed).await?;
 
         let import =

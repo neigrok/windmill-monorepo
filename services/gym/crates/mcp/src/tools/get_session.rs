@@ -51,7 +51,7 @@ impl ToolCall for GetSession {
         };
 
         let mut receipt = ReadReceipt::default();
-        receipt.saw_logged(read.workout());
+        receipt.saw_whole(read.workout());
         Ok(OneSessionOut {
             workout: WorkoutOut::from(read),
             read: TallyOut::new(&receipt),

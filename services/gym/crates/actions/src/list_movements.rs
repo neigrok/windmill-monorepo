@@ -14,6 +14,10 @@ impl ReadAction for ListMovementsAction {
         false
     }
 
+    fn reads_whole_log(&self) -> bool {
+        false
+    }
+
     async fn read<A: ReadAccount>(&self, account: &mut A) -> Result<Vec<Movement>, ReadFailure> {
         let movements = account.find_movements().await?;
         Ok(movements.all())

@@ -74,7 +74,7 @@ struct WindmillOneScreen: View {
     }
     .listStyle(.insetGrouped).listSectionSpacing(.compact).scrollContentBackground(.hidden).background(ShellPalette.canvas)
     .contentMargins(.top, RoomSpace.related, for: .scrollContent)
-    .reachBand(onSurface: true) { if !typeSize.isAccessibilitySize { band(state) } }
+    .reachBand(edge: .page(ShellPalette.canvas)) { if !typeSize.isAccessibilitySize { band(state) } }
   }
 
   private func opening(_ state: WindmillOneState, pictureSize: CGFloat) -> some View {

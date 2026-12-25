@@ -83,6 +83,7 @@ async fn a_full_queue_refuses_at_once_while_hello_is_answered_and_a_client_that_
         }
     };
     let greeted = server.ask(&hello("")).await;
+    let lines = server.log.lines();
 
     waiting.pop();
     sleep(Duration::from_millis(100)).await;
@@ -96,6 +97,13 @@ async fn a_full_queue_refuses_at_once_while_hello_is_answered_and_a_client_that_
         [
             r#"503 {"epoch":"Epoch one","error":"unavailable","retryAfterMs":1000,"serverTime":1000}"#,
             r#"200 {"hello":1}"#,
+        ]
+    );
+    let told: Vec<&String> = lines.iter().filter(|line| line.starts_with("ERROR")).collect();
+    assert_eq!(
+        told,
+        [
+            "ERROR the service has no room for one more request operation=push refusal=256 already wait for the engine's threads"
         ]
     );
     assert_eq!(running.read_answer().await, r#"200 {"waited":1}"#);

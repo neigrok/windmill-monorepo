@@ -55,6 +55,42 @@ public struct CorrectSessionCommand: ServerCommand {
   }
 }
 
+// One workout as an action on it finds it: the workout as the log stores it and as the room draws it, without what a held
+// delete takes; its sets in both views; the sets the action names, stored, in whichever workout they lie; the movements;
+// and the moment. An action that needs more of the log reads it whole, as `TrainingState`.
+public struct FoundWorkout: Sendable {
+  public let id: ID<Session>
+  public let stored: Session?
+  public let drawn: Session?
+  public let sets: [TrainingSet]
+  public let drawnSets: [TrainingSet]
+  fileprivate let named: [ID<TrainingSet>: TrainingSet?]
+  public let catalogue: Catalogue
+  public let moment: Moment
+
+  // The workout an action may change, as stored, or as drawn while its start is only predicted: none once the room draws it
+  // no more.
+  public var standing: Session? { drawn == nil ? nil : stored ?? drawn }
+
+  // The set the log holds under an id the action named, none where the id is free. An id the action did not name was never
+  // read, so it has no answer.
+  public func recorded(_ id: ID<TrainingSet>) -> TrainingSet? {
+    guard let recorded = named[id] else { preconditionFailure("the action read its workout without naming the set \(id)") }
+    return recorded
+  }
+}
+
+extension FoundWorkout {
+  public init(_ read: Reader, id: ID<Session>, naming names: [ID<TrainingSet>] = []) throws {
+    let sessions = read.repository(Session.self), sets = read.repository(TrainingSet.self)
+    self.init(id: id, stored: try sessions.find(id, in: .stored), drawn: try sessions.find(id, in: .drawn),
+              sets: try sets.children(of: id, via: "sessionId", in: .stored), drawnSets: try sets.children(of: id, via: "sessionId", in: .drawn),
+              named: Dictionary(try names.map { ($0, try sets.find($0, in: .stored)) }, uniquingKeysWith: { first, _ in first }),
+              catalogue: try Catalogue(read, in: .stored), moment: read.moment)
+  }
+}
+
+// The whole log as an action finds it that weighs one workout against the others.
 public struct TrainingState: Sendable {
   public let drawn: [Session]
   public let stored: [Session]
@@ -69,7 +105,13 @@ public struct TrainingState: Sendable {
     drawnSets = try read.repository(TrainingSet.self).all(in: .drawn)
     catalogue = try Catalogue(read, in: .stored); moment = read.moment
   }
-  public func session(_ id: ID<Session>) -> Session? { stored.first { $0.id == id } ?? drawn.first { $0.id == id } }
+  // One workout of it, for the checks of the actions on one workout.
+  public func workout(_ id: ID<Session>, naming names: [ID<TrainingSet>] = []) -> FoundWorkout {
+    FoundWorkout(id: id, stored: stored.first { $0.id == id }, drawn: drawn.first { $0.id == id },
+                 sets: sets.filter { $0.sessionId == id }, drawnSets: drawnSets.filter { $0.sessionId == id },
+                 named: Dictionary(names.map { name in (name, sets.first { $0.id == name }) }, uniquingKeysWith: { first, _ in first }),
+                 catalogue: catalogue, moment: moment)
+  }
 }
 
 // An action through which a person enters loads now. It decides as the log decides a replay of the same facts, which
@@ -77,23 +119,23 @@ public struct TrainingState: Sendable {
 // `recorded` is that replay, for facts already recorded.
 public protocol EntersLoads: Action where Refusal == GymRefusal {
   func decideChecks(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<Result, GymRefusal>
-  // The sets the write enters, each at its load's path, beside the state that holds the sets recorded before it.
-  func entered(_ loaded: Loaded) -> (state: TrainingState, sets: [(set: TrainingSet, at: Path)])
+  // The sets the write enters, each at its load's path, beside their workout, whose load named each.
+  func entered(_ loaded: Loaded) -> (workout: FoundWorkout, sets: [(set: TrainingSet, at: Path)])
 }
 
 extension EntersLoads {
   public func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<Result, GymRefusal> {
     let decision = try decideReplay(loaded, ids: ids)
     guard case .write = decision else { return decision }
-    let (state, sets) = entered(loaded)
-    for (set, at) in sets { try SetRules.floored(set, recorded: state.sets, catalogue: state.catalogue, at: at) }
+    let (workout, sets) = entered(loaded)
+    for (set, at) in sets { try SetRules.floored(set, recorded: workout.recorded(set.id), catalogue: workout.catalogue, at: at) }
     return decision
   }
   func decideReplay(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<Result, GymRefusal> {
     let decision = try decideChecks(loaded, ids: ids)
     guard case .write = decision else { return decision }
-    let (state, sets) = entered(loaded)
-    for (set, at) in sets { try SetRules.bounded(set, recorded: state.sets, at: at) }
+    let (workout, sets) = entered(loaded)
+    for (set, at) in sets { try SetRules.bounded(set, recorded: workout.recorded(set.id), at: at) }
     return decision
   }
   public var recorded: Recorded<Self> { Recorded(self) }
@@ -115,7 +157,8 @@ public struct Recorded<Entry: EntersLoads>: Action {
 // rule over the stored sets since a held delete is not yet sent; a start that loses a race with another device's is
 // refused `session-open` by the account, its sets folded into that notice.
 public struct StartSession: Action {
-  public typealias Loaded = (state: TrainingState, routine: Routine?, prior: Bool)
+  // The workouts no finish has closed, each with its sets as stored; the routine; whether the id is taken already.
+  public typealias Loaded = (unfinished: [(session: Session, sets: [TrainingSet])], routine: Routine?, prior: Bool, moment: Moment)
   public let id: ID<Session>
   public let routineId: ID<Routine>?
   public let startedAt: Instant?
@@ -124,16 +167,18 @@ public struct StartSession: Action {
   }
   public var scope: ScopeRef { Session.scope }
   public func load(_ read: Reader) throws -> Loaded {
-    (try TrainingState(read), try routineId.flatMap { try read.repository(Routine.self).find($0, in: .drawn) },
-     try read.repository(Session.self).record(id, in: .stored) != nil)
+    let unfinished = try read.repository(Session.self).all(in: .drawn).filter(\.isOpen).map { session in
+      (session, try read.repository(TrainingSet.self).children(of: session.id, via: "sessionId", in: .stored))
+    }
+    return (unfinished, try routineId.flatMap { try read.repository(Routine.self).find($0, in: .drawn) },
+            try read.repository(Session.self).record(id, in: .stored) != nil, read.moment)
   }
   public func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<ID<Session>, GymRefusal> {
     if loaded.prior { return .unchanged(id) }
-    let state = loaded.state
-    if state.drawn.contains(where: { SessionRules.drawn($0, sets: state.sets, now: state.moment.now).isOpen }) {
+    if loaded.unfinished.contains(where: { SessionRules.drawn($0.session, sets: $0.sets, now: loaded.moment.now).isOpen }) {
       return .refuse(.sessionOpen(Refused(Gym.Codes.sessionOpen, subject: id.ref, path: .predicted)))
     }
-    let at = startedAt ?? state.moment.now
+    let at = startedAt ?? loaded.moment.now
     try SessionRules.instant(at, rule: "session.startedAt", at: "startedAt")
     let routine = loaded.routine
     let predicted = Session(id: id, startedAt: at, routineId: routine?.id, plan: routine.map(SessionPlan.init))
@@ -147,11 +192,11 @@ public struct FinishSession: Action {
   public let finishedAt: Instant?
   public init(id: ID<Session>, finishedAt: Instant? = nil) { self.id = id; self.finishedAt = finishedAt }
   public var scope: ScopeRef { Session.scope }
-  public func load(_ read: Reader) throws -> TrainingState { try TrainingState(read) }
-  public func decide(_ loaded: TrainingState, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> { try decide(loaded) }
+  public func load(_ read: Reader) throws -> FoundWorkout { try FoundWorkout(read, id: id) }
+  public func decide(_ loaded: FoundWorkout, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> { try decide(loaded) }
   // A finish mints nothing, so the act that discards an open workout decides it here too.
-  func decide(_ loaded: TrainingState) throws(Violation) -> Decision<Void, GymRefusal> {
-    guard let session = loaded.session(id), loaded.drawn.contains(where: { $0.id == id }) else { return .refuse(.gone(id.ref, .predicted)) }
+  func decide(_ loaded: FoundWorkout) throws(Violation) -> Decision<Void, GymRefusal> {
+    guard let session = loaded.standing else { return .refuse(.gone(id.ref, .predicted)) }
     let at = finishedAt ?? SessionRules.finishAt(session, sets: loaded.sets, now: loaded.moment.now)
     guard SessionRules.canFinishAt(session, sets: loaded.sets, at: at) else { return .refuse(.badInstant(Refused(Gym.Codes.badInstant, subject: id.ref, path: .predicted))) }
     let finished = try SessionRules.finish(session, sets: loaded.sets, at: at)
@@ -166,28 +211,29 @@ public struct AppendSet: EntersLoads {
   public let value: TrainingSet
   public init(_ value: TrainingSet) { self.value = value }
   public var scope: ScopeRef { TrainingSet.scope }
-  public func load(_ read: Reader) throws -> TrainingState { try TrainingState(read) }
-  public func entered(_ loaded: TrainingState) -> (state: TrainingState, sets: [(set: TrainingSet, at: Path)]) {
+  public func load(_ read: Reader) throws -> FoundWorkout { try FoundWorkout(read, id: value.sessionId, naming: [value.id]) }
+  public func entered(_ loaded: FoundWorkout) -> (workout: FoundWorkout, sets: [(set: TrainingSet, at: Path)]) {
     (loaded, [(value, "weightKg")])
   }
-  public func decideChecks(_ loaded: TrainingState, ids: IDSource) throws(Violation) -> Decision<ID<TrainingSet>, GymRefusal> {
+  public func decideChecks(_ loaded: FoundWorkout, ids: IDSource) throws(Violation) -> Decision<ID<TrainingSet>, GymRefusal> {
     let valid = try Valid(value, at: loaded.moment)
-    guard let session = loaded.session(value.sessionId), loaded.drawn.contains(where: { $0.id == session.id }) else { return .refuse(.gone(value.sessionId.ref, .predicted)) }
-    if let refusal = try Self.refusal(appending: valid, to: session, state: loaded) { return .refuse(refusal) }
+    guard let session = loaded.standing else { return .refuse(.gone(value.sessionId.ref, .predicted)) }
+    if let refusal = try Self.refusal(appending: valid, to: session, in: loaded) { return .refuse(refusal) }
     var plan = Plan(); plan.create(valid); return .write(plan, value.id)
   }
 
   // The phone's checks before a set joins a session: the session still takes a set at that time, the catalogue knows its
-  // movement, its identity is fresh and a number is left for it. `planned` are the sets the same plan appends before it.
-  // A recorded set's load stands as recorded.
-  public static func refusal(appending valid: Valid<TrainingSet>, to session: Session, state: TrainingState,
+  // movement, its identity is fresh and a number is left for it. The session may be one the log does not hold yet; `loaded`
+  // is what the log holds under its id. `planned` are the sets the same plan appends before it. A recorded set's load stands
+  // as recorded.
+  public static func refusal(appending valid: Valid<TrainingSet>, to session: Session, in loaded: FoundWorkout,
                              planned: [TrainingSet] = []) throws(Violation) -> GymRefusal? {
     let value = valid.value
     guard SessionRules.lateSetLands(session, completedAt: value.completedAt) else { return .sessionFinished(Refused(Gym.Codes.sessionFinished, subject: value.id.ref, path: .predicted)) }
-    guard state.catalogue.find(value.exerciseId) != nil else { return .unknownExercise(Refused(Gym.Codes.unknownExercise, subject: value.id.ref, path: .predicted)) }
-    guard !(state.sets + planned).contains(where: { $0.id == value.id }) else { return .taken(value.id.ref, .predicted) }
+    guard loaded.catalogue.find(value.exerciseId) != nil else { return .unknownExercise(Refused(Gym.Codes.unknownExercise, subject: value.id.ref, path: .predicted)) }
+    guard loaded.recorded(value.id) == nil, !planned.contains(where: { $0.id == value.id }) else { return .taken(value.id.ref, .predicted) }
     let numbered = planned.filter { $0.sessionId == value.sessionId && $0.exerciseId == value.exerciseId }.count
-    guard let next = SetRules.nextNumber(state.sets, sessionId: value.sessionId, exerciseId: value.exerciseId), next + numbered <= SetRules.maxNumber else {
+    guard let next = SetRules.nextNumber(loaded.sets, sessionId: value.sessionId, exerciseId: value.exerciseId), next + numbered <= SetRules.maxNumber else {
       throw Violation(rule: "set.setNumber", path: "setNumber", reason: .above(max: Double(SetRules.maxNumber)))
     }
     return nil
@@ -200,12 +246,16 @@ public struct CorrectSet: EntersLoads {
   public let original: TrainingSet?
   public init(_ value: TrainingSet, original: TrainingSet? = nil) { self.value = value; self.original = original }
   public var scope: ScopeRef { TrainingSet.scope }
-  public func load(_ read: Reader) throws -> TrainingState { try TrainingState(read) }
-  public func entered(_ loaded: TrainingState) -> (state: TrainingState, sets: [(set: TrainingSet, at: Path)]) {
+  // The workout is the one the set lies in, whichever the value says.
+  public func load(_ read: Reader) throws -> FoundWorkout {
+    let recorded = try read.repository(TrainingSet.self).find(value.id, in: .stored)
+    return try FoundWorkout(read, id: recorded?.sessionId ?? value.sessionId, naming: [value.id])
+  }
+  public func entered(_ loaded: FoundWorkout) -> (workout: FoundWorkout, sets: [(set: TrainingSet, at: Path)]) {
     (loaded, [(value, "weightKg")])
   }
-  public func decideChecks(_ loaded: TrainingState, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
-    guard let old = loaded.sets.first(where: { $0.id == value.id }), loaded.drawnSets.contains(where: { $0.id == value.id }) else { return .refuse(.gone(value.id.ref, .predicted)) }
+  public func decideChecks(_ loaded: FoundWorkout, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+    guard let old = loaded.recorded(value.id), loaded.drawnSets.contains(where: { $0.id == value.id }) else { return .refuse(.gone(value.id.ref, .predicted)) }
     let fields = ["weightKg", "reps", "note"]
     var correction = value
     if let original {
@@ -234,9 +284,9 @@ public struct DiscardSession: Action {
   public let id: ID<Session>
   public init(_ id: ID<Session>) { self.id = id }
   public var scope: ScopeRef { Session.scope }
-  public func load(_ read: Reader) throws -> TrainingState { try TrainingState(read) }
-  public func decide(_ loaded: TrainingState, ids: IDSource) -> Decision<Void, GymRefusal> {
-    guard let session = loaded.session(id), loaded.drawn.contains(where: { $0.id == id }) else { return .unchanged(()) }
+  public func load(_ read: Reader) throws -> FoundWorkout { try FoundWorkout(read, id: id) }
+  public func decide(_ loaded: FoundWorkout, ids: IDSource) -> Decision<Void, GymRefusal> {
+    guard let session = loaded.standing else { return .unchanged(()) }
     if session.isOpen && SessionRules.autoCloseAt(session, sets: loaded.sets, now: loaded.moment.now) == nil {
       return .refuse(.sessionOpen(Refused(Gym.Codes.sessionOpen, subject: id.ref, path: .predicted)))
     }
@@ -249,9 +299,9 @@ public struct DiscardSession: Action {
 public struct DiscardOpenSession: ActAction {
   public let id: ID<Session>
   public init(_ id: ID<Session>) { self.id = id }
-  public func load(_ read: ActReader) throws -> TrainingState { try read.inScope(Session.scope) { try TrainingState($0) } }
-  public func decide(_ loaded: TrainingState, ids: ActIDSource) throws(Violation) -> ActDecision<Void, GymRefusal> {
-    guard loaded.drawn.contains(where: { $0.id == id }) else { return .unchanged(()) }
+  public func load(_ read: ActReader) throws -> FoundWorkout { try read.inScope(Session.scope) { try FoundWorkout($0, id: id) } }
+  public func decide(_ loaded: FoundWorkout, ids: ActIDSource) throws(Violation) -> ActDecision<Void, GymRefusal> {
+    guard loaded.standing != nil else { return .unchanged(()) }
     var segments: [ScopedPlan] = []
     switch try FinishSession(id: id).decide(loaded) {
     case .write(let finish, _): segments.append(ScopedPlan(Session.scope, finish))
@@ -316,8 +366,8 @@ public struct ImportSession: EntersLoads {
       return .success(checked)
     } catch { return .failure(.invalid(error)) }
   }
-  public func entered(_ loaded: Loaded) -> (state: TrainingState, sets: [(set: TrainingSet, at: Path)]) {
-    (loaded.state, sets.enumerated().map { (at, set) in (set.value(session: id), Path("sets") + at + "weightKg") })
+  public func entered(_ loaded: Loaded) -> (workout: FoundWorkout, sets: [(set: TrainingSet, at: Path)]) {
+    (loaded.state.workout(id, naming: sets.map(\.id)), sets.enumerated().map { (at, set) in (set.value(session: id), Path("sets") + at + "weightKg") })
   }
   public func decideChecks(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<ID<Session>, GymRefusal> {
     let checked: [TrainingSet]
@@ -370,11 +420,11 @@ public struct CorrectSession: EntersLoads {
     self.preserveOtherSets = preserveOtherSets
   }
   public var scope: ScopeRef { Session.scope }
-  public func load(_ read: Reader) throws -> TrainingState { try TrainingState(read) }
-  public func entered(_ loaded: TrainingState) -> (state: TrainingState, sets: [(set: TrainingSet, at: Path)]) {
+  public func load(_ read: Reader) throws -> FoundWorkout { try FoundWorkout(read, id: id, naming: sets.map(\.id)) }
+  public func entered(_ loaded: FoundWorkout) -> (workout: FoundWorkout, sets: [(set: TrainingSet, at: Path)]) {
     (loaded, sets.enumerated().map { (at, set) in (set.value(session: id), Path("sets") + at + "weightKg") })
   }
-  public func decideChecks(_ loaded: TrainingState, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+  public func decideChecks(_ loaded: FoundWorkout, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
     guard (8...64).contains(requestId.utf8.count) && requestId.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95 }) else {
       throw Violation(rule: "session.requestId", path: "requestId", reason: .custom("invalid"))
     }
@@ -389,7 +439,7 @@ public struct CorrectSession: EntersLoads {
     guard finishedAt >= startedAt && sets.allSatisfy({ $0.completedAt >= startedAt && $0.completedAt <= finishedAt }) else {
       return .refuse(.badInstant(Refused(Gym.Codes.badInstant, subject: id.ref, path: .predicted)))
     }
-    let old = loaded.sets.filter { $0.sessionId == id }
+    let old = loaded.sets
     let retained = preserveOtherSets ? old.filter { prior in !sets.contains(where: { $0.id == prior.id }) } : []
     guard retained.allSatisfy({ $0.completedAt >= startedAt && $0.completedAt <= finishedAt }) else {
       return .refuse(.badInstant(Refused(Gym.Codes.badInstant, subject: id.ref, path: .predicted)))
@@ -399,12 +449,12 @@ public struct CorrectSession: EntersLoads {
     }
     var checked: [TrainingSet] = []
     for set in sets {
-      let previous = loaded.sets.first { $0.id == set.id }
+      let previous = loaded.recorded(set.id)
       let value = TrainingSet(id: set.id, sessionId: id, exerciseId: set.exerciseId, weightKg: set.weightKg, reps: set.reps,
         note: set.note ?? previous?.note ?? "", completedAt: set.completedAt, setNumber: set.setNumber)
       checked.append(try Valid(value, at: loaded.moment).value)
     }
-    let predicted = loaded.session(id).map { session in
+    let predicted = loaded.stored.map { session in
       var predicted = session; predicted.startedAt = startedAt; predicted.finishedAt = finishedAt
       predicted.closedBy = "finish"; predicted.displayName = routineName
       return Prediction.update(Session.self, id, predicted.fields)

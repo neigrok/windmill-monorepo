@@ -256,8 +256,8 @@ impl<'a> Rows<'a> {
                     .and_modify(|row| *row = row.clone().without_routine());
             }
 
-            Change::SetLogged(set) => {
-                self.sets.insert(set.id().clone(), set.clone());
+            Change::SetLogged(noted) => {
+                self.sets.insert(noted.set().id().clone(), noted.set().clone());
             }
             Change::SetCorrected(correction) => {
                 self.sets

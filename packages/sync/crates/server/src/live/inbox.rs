@@ -84,8 +84,10 @@ impl Inbox {
     }
 }
 
+// Let go of after its connection, so the place it gives back is one whose buffers are gone.
 impl Drop for Inbox {
     fn drop(&mut self) {
         self.socket.close(CloseReason::Departed);
+        self.socket.give_place_back();
     }
 }

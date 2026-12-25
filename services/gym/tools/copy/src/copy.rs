@@ -2,8 +2,9 @@ use std::sync::Arc;
 
 use binding::audit::LogAudit;
 use binding::binding::GymBinding;
-use binding::log_tables::{SetRow, SetTable, WorkoutRow, WorkoutTable};
+use binding::log_tables::{SetTable, WorkoutRow, WorkoutTable};
 use binding::share_tables::{LogShareTable, WorkoutShareTable};
+use domain::workout::LoggedSet;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use storage::frozen_workouts::PgFrozenWorkouts;
 use storage::log_shares::PgLogShares;
@@ -118,7 +119,7 @@ impl CopyGym {
             let workouts: Vec<WorkoutRow> = log.rebuild(account, &mut handle).await?;
             PgWorkouts::new().put(&mut handle, account, &workouts).await?;
 
-            let sets: Vec<SetRow> = log.rebuild(account, &mut handle).await?;
+            let sets: Vec<LoggedSet> = log.rebuild(account, &mut handle).await?;
             PgSets::new().put(&mut handle, account, &sets).await?;
         }
 

@@ -10,7 +10,7 @@ use crate::movement::Movements;
 use crate::routine::Routine;
 use crate::rules::sets::{SetNumbers, refuse_entered_set};
 use crate::time::EpochMillis;
-use crate::workout::{ClosedBy, Finish, LoggedSet, LoggedWorkout, Span, Workout};
+use crate::workout::{ClosedBy, Finish, LoggedWorkout, NotedSet, Span, Workout};
 
 // A workout that is already over, whole: its time, its sets in the order they were sent, and the routine it followed.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,7 +18,7 @@ pub struct ImportWorkout {
     id: WorkoutId,
     span: Span,
     routine: Option<Named<Routine>>,
-    sets: Vec<LoggedSet>,
+    sets: Vec<NotedSet>,
 }
 
 impl ImportWorkout {
@@ -26,7 +26,7 @@ impl ImportWorkout {
         id: WorkoutId,
         span: Span,
         routine: Option<Named<Routine>>,
-        sets: Vec<LoggedSet>,
+        sets: Vec<NotedSet>,
     ) -> ImportWorkout {
         ImportWorkout {
             id,
@@ -47,7 +47,7 @@ impl ImportWorkout {
             routine.standing(RecordRef::Routine(id.clone()))?;
         }
 
-        for (set, claim) in self.sets.iter().zip(claims) {
+        for (set, claim) in self.sets.iter().map(NotedSet::set).zip(claims) {
             claim.refuse_spent(set.id())?;
             refuse_entered_set(set, movements).map_err(|because| Refusal::SetRefused {
                 set: set.id().clone(),
@@ -60,9 +60,12 @@ impl ImportWorkout {
     // The sets as they land, each numbered among its movement's in the order they were sent.
     pub fn logged(&self) -> Result<LoggedBatch, Refusal> {
         let mut numbers = SetNumbers::default();
-        let sets = self.sets.iter().map(|set| numbers.numbered(set).map(SetOutcome::Created));
+        let sets = self.sets.iter().map(|noted| {
+            let number = numbers.land(noted.set())?;
+            Ok(SetOutcome::Created(noted.clone().with_number(number)))
+        });
 
-        let sets = sets.collect::<Result<Vec<_>, _>>()?;
+        let sets = sets.collect::<Result<Vec<_>, Refusal>>()?;
         Ok(LoggedBatch::new(self.id.clone(), sets, false))
     }
 
@@ -81,14 +84,14 @@ impl ImportWorkout {
         }
 
         let mut named: BTreeSet<&SetId> = BTreeSet::new();
-        for set in &self.sets {
+        for set in self.sets.iter().map(NotedSet::set) {
             if !named.insert(set.id()) {
                 return Err(Refusal::SetNamedTwice(set.id().clone()));
             }
         }
 
         self.span.refuse_impossible(now)?;
-        for set in &self.sets {
+        for set in self.sets.iter().map(NotedSet::set) {
             self.span.refuse_outside(set.id(), set.completed_at())?;
         }
         self.span.refuse_overlap(&self.id, finished)?;
@@ -111,19 +114,21 @@ mod tests {
     use super::*;
     use crate::ids::MovementId;
     use crate::values::{HeldLoad, Reps};
+    use crate::workout::LoggedSet;
 
-    fn set(id: &str, completed_at: EpochMillis) -> LoggedSet {
-        LoggedSet::new(
+    fn set(id: &str, completed_at: EpochMillis) -> NotedSet {
+        let set = LoggedSet::new(
             SetId::new(id).unwrap(),
             WorkoutId::new("workout-9").unwrap(),
             MovementId::new("squat").unwrap(),
             HeldLoad::new(100.0).unwrap(),
             Reps::new(5).unwrap(),
             completed_at,
-        )
+        );
+        NotedSet::new(set, "Easy".to_owned())
     }
 
-    fn import(span: Span, sets: Vec<LoggedSet>) -> ImportWorkout {
+    fn import(span: Span, sets: Vec<NotedSet>) -> ImportWorkout {
         ImportWorkout::new(WorkoutId::new("workout-9").unwrap(), span, None, sets)
     }
 
@@ -167,7 +172,7 @@ mod tests {
         let after = EpochMillis::new(finished_at.millis() + 1);
         let ahead = EpochMillis::new(now.millis() + 1);
 
-        let refused = |held: Named<Workout>, span: Span, sets: Vec<LoggedSet>| {
+        let refused = |held: Named<Workout>, span: Span, sets: Vec<NotedSet>| {
             let refusal = import(span, sets)
                 .run(&held, &[], std::slice::from_ref(&crossed), now)
                 .unwrap_err();

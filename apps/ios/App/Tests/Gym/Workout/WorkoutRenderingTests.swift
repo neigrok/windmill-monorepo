@@ -361,6 +361,25 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     ])
   }
 
+  // A line stands under every row of the ledger but the last, whose foot is the card's own edge (L.1).
+  func testTheLedgerDrawsNoLineUnderItsLastRow() async throws {
+    let (_, gym) = try fixture(planned: false, count: 2)
+    let window = try host(WorkoutScreen(gym: gym), appearance: .dark)
+    defer { window.isHidden = true; window.rootViewController = nil }
+    let card = try await settledLedgerCard(in: window).frame
+
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 3; format.preferredRange = .standard
+    let middle = CGRect(x: card.midX.rounded(), y: card.minY, width: 1, height: card.height)
+    let column = UIGraphicsImageRenderer(bounds: middle, format: format).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+    let image = try XCTUnwrap(column.cgImage)
+    let bytes = try XCTUnwrap(image.dataProvider?.data) as Data
+    let pixels = (0..<image.height).map { y in bytes[y * image.bytesPerRow..<y * image.bytesPerRow + 4] }
+
+    let lined = pixels.indices.filter { !pixels[$0].elementsEqual(pixels[0]) }.map { $0 / Int(RoomSpace.minimumTarget * format.scale) }
+    XCTAssertEqual(Set(lined).sorted(), [0, 1])
+  }
+
   // A band over the rack takes room from the page: a capped card shrinks with it and brings its current row back to its
   // foot, and grows back as the band goes, the row still whole.
   func testACappedLedgerKeepsItsCurrentRowWholeAsTheRacksBandComesAndGoes() async throws {

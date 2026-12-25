@@ -84,6 +84,95 @@ struct TrainingTests {
     #expect(try committed(b.runner.run(StartSession(id: two))) == two)
   }
 
+  // A workout is open until four hours past its own last set, whenever it began, and no set of another workout keeps it open.
+  @Test func aStartIsRefusedUntilTheOpenWorkoutsOwnLastSetIsFourHoursOld() throws {
+    let a = Self.phone()
+    try Self.exercise(a)
+    _ = try Self.start(a)
+    let second = ID<Session>(RecordID("session2")), third = ID<Session>(RecordID("session3"))
+
+    a.advance(ms: SessionRules.staleAfterMs - 1)
+    _ = try a.runner.run(AppendSet(Self.set(a)))
+    a.sync()
+
+    a.advance(ms: SessionRules.staleAfterMs - 1)
+    #expect(try a.runner.run(StartSession(id: second)).refusal == .sessionOpen(Refused(Gym.Codes.sessionOpen, subject: second.ref, path: .predicted)))
+    a.advance(ms: 1)
+    #expect(try committed(a.runner.run(StartSession(id: second))) == second)
+
+    _ = try a.runner.run(AppendSet(Self.set(a, session: second)))
+    _ = try a.runner.run(FinishSession(id: second))
+    #expect(try committed(a.runner.run(StartSession(id: third))) == third)
+  }
+
+  // A set holds its id and its number while the log stores it: one of another workout, and one deleted a moment ago, which
+  // Undo may bring back.
+  @Test func aSetOfAnotherWorkoutAndAHeldDeletedSetStillHoldTheirIds() throws {
+    let a = Self.phone()
+    try Self.exercise(a)
+    _ = try Self.start(a)
+    let earlier = Self.set(a)
+    _ = try a.runner.run(AppendSet(earlier))
+    _ = try a.runner.run(FinishSession(id: Self.sessionID))
+
+    let open = try Self.start(a, id: ID(RecordID("session2")))
+    let deleted = Self.set(a, session: open)
+    _ = try a.runner.run(AppendSet(deleted))
+    a.sync()
+    #expect(try a.runner.run(DeleteSet(deleted.id)).receipt != nil)
+
+    for taken in [earlier.id, deleted.id] {
+      let again = TrainingSet(id: taken, sessionId: open, exerciseId: Self.exerciseID, weightKg: 100, reps: 3, completedAt: Instant(ms: a.clock.nowMs()))
+      #expect(try a.runner.run(AppendSet(again)).refusal == .taken(taken.ref, .predicted))
+    }
+
+    let next = Self.set(a, session: open)
+    let found = try a.runner.read(Gym.scope) { try AppendSet(next).load($0) }
+    #expect(found.sets.map(\.id) == [deleted.id] && found.drawnSets.isEmpty && found.recorded(next.id) == nil)
+    #expect(SetRules.nextNumber(found.sets, sessionId: open, exerciseId: Self.exerciseID) == 2)
+    #expect(try committed(a.runner.run(AppendSet(next))) == next.id)
+  }
+
+  // Recovery and adoption hold the whole log and ask the same checks, so the workout it hands out is the one an action reads.
+  @Test func theWholeLogHandsOutTheWorkoutAnActionReads() throws {
+    let a = Self.phone()
+    try Self.exercise(a)
+    _ = try Self.start(a)
+    let earlier = Self.set(a)
+    _ = try a.runner.run(AppendSet(earlier))
+    _ = try a.runner.run(FinishSession(id: Self.sessionID))
+
+    let open = try Self.start(a, id: ID(RecordID("session2")))
+    let kept = Self.set(a, session: open), deleted = Self.set(a, session: open, reps: 8)
+    _ = try a.runner.run(AppendSet(kept))
+    _ = try a.runner.run(AppendSet(deleted))
+    a.sync()
+    _ = try a.runner.run(DeleteSet(deleted.id))
+    _ = try a.runner.run(DiscardSession(Self.sessionID))
+
+    let free = a.runner.mint(TrainingSet.self), names = [earlier.id, kept.id, deleted.id, free, kept.id]
+    let facts = { (workout: FoundWorkout) -> [String] in
+      let recorded = names.map { workout.recorded($0).map { "\($0.id) \($0.reps)" } ?? "free" }
+      return ["\(workout.id) stored \(workout.stored?.isOpen as Any) drawn \(workout.drawn?.isOpen as Any)", "sets \(workout.sets.map(\.reps).sorted())",
+              "drawn sets \(workout.drawnSets.map(\.reps).sorted())", "named \(recorded.joined(separator: ", "))"]
+    }
+    let named = "named \(earlier.id) 5, \(kept.id) 5, \(deleted.id) 8, free, \(kept.id) 5"
+    let expected = [
+      ["session1 stored Optional(false) drawn nil", "sets [5]", "drawn sets [5]", named],
+      ["session2 stored Optional(true) drawn Optional(true)", "sets [5, 8]", "drawn sets [5]", named],
+      ["session3 stored nil drawn nil", "sets []", "drawn sets []", named],
+    ]
+
+    let ids = ["session1", "session2", "session3"].map { ID<Session>(RecordID($0)) }
+    let read = try a.runner.read(Gym.scope) { read in try ids.map { facts(try FoundWorkout(read, id: $0, naming: names)) } }
+    let handedOut = try a.runner.read(Gym.scope) { read in
+      let log = try TrainingState(read)
+      return ids.map { facts(log.workout($0, naming: names)) }
+    }
+    #expect(read == expected)
+    #expect(handedOut == expected)
+  }
+
   // Two phones start with no connection: the start the account takes first opens the workout, and the other is refused
   // `session-open`, its sets folded into that notice, never into the open workout.
   @Test func aStartThatLosesARaceIsRefusedAndItsSetsAreHeldInItsNotice() throws {

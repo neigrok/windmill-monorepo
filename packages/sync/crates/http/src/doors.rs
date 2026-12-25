@@ -4,6 +4,7 @@ use axum::response::Response;
 use sync_core::limits::{ByteCount, PULL_PAGE_BYTES};
 use sync_server::envelope::{Answer, Envelope, Received};
 use sync_server::errors::{ActionFault, EngineRefusal, Panic};
+use sync_server::failure_window::FailureWindow;
 use sync_server::ports::store::Epoch;
 use sync_server::threads::EngineThreads;
 
@@ -26,6 +27,7 @@ pub struct Doors<A> {
     addresses: AddressSource,
     origins: Origins,
     epoch: Epoch,
+    bounds: FailureWindow,
 }
 
 impl<A: Actions> Doors<A> {
@@ -46,6 +48,7 @@ impl<A: Actions> Doors<A> {
             addresses,
             origins,
             epoch,
+            bounds: FailureWindow::default(),
         }
     }
 
@@ -128,6 +131,7 @@ impl<A: Actions> Doors<A> {
             }
             Err(unserved) => unserved.logged(exchange.operation()),
         };
+        unserved.tell(&self.bounds, exchange.operation());
         exchange.settle(unserved.name());
 
         let address = Client::Address(exchange.address());

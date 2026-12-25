@@ -1,5 +1,4 @@
 use std::future::pending;
-use std::pin::pin;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
@@ -64,8 +63,10 @@ impl Ending {
                 | CloseReason::SessionExpired { .. }
                 | CloseReason::AccountErased => CloseCode::Policy,
                 CloseReason::SlowReader { .. }
+                | CloseReason::NoRoom { .. }
                 | CloseReason::TooManyRequests { .. }
                 | CloseReason::TooManySubscriptions { .. }
+                | CloseReason::TooMuchFollowed { .. }
                 | CloseReason::Unavailable => CloseCode::Again,
                 CloseReason::Silent { .. } | CloseReason::Stopping | CloseReason::Departed => {
                     CloseCode::Away
@@ -131,11 +132,12 @@ impl LiveSocket {
         let connection = WebSocketStream::from_raw_socket(io, Role::Server, Some(config)).await;
         let (mut sink, mut stream) = connection.split();
 
-        // Kept unpolled after the socket ends, so one closing by stop or fault stays open until its close frame passes.
-        let mut subscribing = pin!(async {
-            subscribing.await;
+        // Let go of once the socket has closed, and what it follows with it: before, that would close it with no reason.
+        let mut subscribing = subscribing;
+        let carrying_out = async {
+            (&mut subscribing).await;
             pending::<()>().await;
-        });
+        };
         let reading = async {
             loop {
                 let message = match inbox.while_open(stream.next()).await {
@@ -176,7 +178,7 @@ impl LiveSocket {
             ending = reading => ending,
             ending = writing => ending,
             () = stop.cancelled() => Ending::Closing(CloseReason::Stopping),
-            () = &mut subscribing => unreachable!("the subscriber runs on after the socket closes"),
+            () = carrying_out => unreachable!("the subscriber runs on after the socket closes"),
         };
 
         let Ok(mut connection) = sink.reunite(stream) else {
@@ -190,6 +192,7 @@ impl LiveSocket {
             Ending::GivenUp(_) | Ending::Lost => ending,
             // The hub closed it while nothing was written, so no text needs the gate, which refuses a closed socket.
             Ending::Closed(_) => {
+                drop(subscribing);
                 let closes = async {
                     if connection.close(close).await.is_ok() {
                         while let Some(Ok(_)) = connection.next().await {}
@@ -204,6 +207,7 @@ impl LiveSocket {
                 let closed =
                     time::timeout_at(until, outbox.while_open(connection.close(close))).await;
                 outbox.leave(reason);
+                drop(subscribing);
 
                 match closed {
                     Ok(Ok(Ok(()))) => {
@@ -245,11 +249,19 @@ mod tests {
                 frames: 257,
                 bytes: 3_341,
             }),
+            Ending::Closed(CloseReason::NoRoom {
+                held: 4_194_305,
+                max: 4_194_304,
+            }),
             Ending::Closed(CloseReason::TooManyRequests {
                 bytes: 1_048_577,
                 max: 1_048_576,
             }),
             Ending::Closed(CloseReason::TooManySubscriptions { max: 4_096 }),
+            Ending::Closed(CloseReason::TooMuchFollowed {
+                held: 4_194_305,
+                max: 4_194_304,
+            }),
             Ending::Closed(CloseReason::Unavailable),
             Ending::Closed(CloseReason::Silent { after }),
             Ending::Closed(CloseReason::Departed),
@@ -283,8 +295,10 @@ mod tests {
                 ("session-expired", Some(1008)),
                 ("account-erased", Some(1008)),
                 ("slow-reader", Some(1013)),
+                ("no-room", Some(1013)),
                 ("too-many-requests", Some(1013)),
                 ("too-many-subscriptions", Some(1013)),
+                ("too-much-followed", Some(1013)),
                 ("unavailable", Some(1013)),
                 ("silent", Some(1001)),
                 ("departed", Some(1001)),

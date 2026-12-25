@@ -12,9 +12,9 @@ use crate::errors::ClientFrameError;
 use crate::ports::store::{Epoch, ScopeHead};
 
 // Only `as` differs between sockets, so a scope's sockets share a change written once and each adds its `as`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum LiveFrame {
-    Change(Arc<Canonical>),
+    Change(Canonical),
     Gone(Arc<str>),
     NotFound(Arc<str>),
     Pong,
@@ -23,7 +23,7 @@ pub enum LiveFrame {
 impl LiveFrame {
     // A change of the head's scope, its rows comma-joined as stored, or left out.
     pub fn change(head: &ScopeHead, epoch: &Epoch, rows: Option<&str>) -> Self {
-        Self::Change(Arc::new(Self::change_members(head, epoch, rows).shrunk()))
+        Self::Change(Self::change_members(head, epoch, rows).shrunk())
     }
 
     // Every member of a change but `as`.
@@ -98,11 +98,12 @@ pub enum LiveRequest {
 }
 
 impl LiveRequest {
-    // The bytes it keeps while it waits.
+    // The bytes it keeps while it waits: each text beside its pointer and the two counts it is shared by.
     pub fn size(&self) -> usize {
         let (Self::Sub(scopes) | Self::Unsub(scopes)) = self;
+        let beside = mem::size_of::<Arc<str>>() + 2 * mem::size_of::<usize>();
         let texts: usize = scopes.iter().map(|scope| scope.len()).sum();
-        mem::size_of::<Self>() + scopes.len() * mem::size_of::<Arc<str>>() + texts
+        mem::size_of::<Self>() + scopes.len() * beside + texts
     }
 }
 

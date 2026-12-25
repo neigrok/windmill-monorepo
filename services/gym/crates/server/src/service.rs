@@ -32,6 +32,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::engine_writes::EngineWrites;
 use crate::errors::StartError;
+use crate::log_line::LogLine;
 use crate::public::routes;
 use crate::public::routes::AppRoutes;
 use crate::public::routes::create_log_share::LogShareIn;
@@ -59,8 +60,11 @@ pub type GymDoorDesk = DoorDesk<PgWorkouts, PgSets, PgReceipts, PgWorkoutShares,
 pub struct Service;
 
 impl Service {
-    // How many calls of its tools run at once: a read of the log loads all of it, and what that takes is in RUNBOOK.md.
+    // How many calls of its tools run at once: what they and a whole log take is in RUNBOOK.md.
     pub const TOOLS_AT_ONCE: usize = 2;
+
+    // How many whole logs are read at once, by the tools, the links and the snapshots together: each is held whole.
+    pub const LOGS_AT_ONCE: usize = 1;
 
     // Starts and serves until SIGTERM, SIGINT or `stop`, which stop the start too; logs once the failure it ends by.
     pub async fn run(
@@ -92,6 +96,8 @@ impl Service {
         let clock = host.clock();
         let origin = AppOrigin::new(settings.origins().app().as_str());
 
+        let log_line = Arc::new(LogLine::new(Self::LOGS_AT_ONCE));
+
         let app_writes = Arc::new(EngineWrites::new(
             host.app_turns(),
             Arc::clone(host.engine()),
@@ -104,6 +110,7 @@ impl Service {
                 SharedReads::ADDRESS_HELD,
                 SharedReads::ADDRESS_REQUESTS,
             ),
+            Arc::clone(&log_line),
             host.addresses().clone(),
             ReadSharedWorkoutAction::new(
                 Arc::clone(&store),
@@ -123,7 +130,7 @@ impl Service {
             host.app_bodies(LogShareIn::BODY_BYTES),
             origin.clone(),
             Arc::clone(&app_writes),
-            ShareLogAction::new(app_writes),
+            ShareLogAction::new(app_writes, Arc::clone(&log_line)),
             ListLogSharesAction::new(
                 Arc::clone(&store),
                 PgLogShares::new(PgFrozenWorkouts::new()),
@@ -138,7 +145,7 @@ impl Service {
             Arc::clone(host.engine()),
             door_desk,
         ));
-        let reads = StoreReads::new(store, tools_desk, Arc::clone(&agent_writes));
+        let reads = StoreReads::new(store, tools_desk, Arc::clone(&agent_writes), log_line);
         let tools = GymTools::new(reads, agent_writes, origin, contract);
         let running =
             host.with_mcp(tools, Self::TOOLS_AT_ONCE)?.listen(public, Router::new()).await?;

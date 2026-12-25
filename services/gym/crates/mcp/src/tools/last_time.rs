@@ -64,8 +64,8 @@ impl ToolCall for LastTime {
             Some(LastTimeRead::Trained(_, last)) => {
                 let mut receipt = ReadReceipt::default();
                 receipt.saw_workout(last.workout());
-                for set in last.sets() {
-                    receipt.saw_set(set);
+                for noted in last.sets() {
+                    receipt.saw_set(noted.set());
                 }
 
                 Ok(LastTimeOut {

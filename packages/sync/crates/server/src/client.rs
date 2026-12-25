@@ -18,6 +18,13 @@ impl Client {
             None => Self::Address(address),
         }
     }
+
+    pub fn is_anonymous(&self) -> bool {
+        match self {
+            Self::Account(_) => false,
+            Self::Address(_) => true,
+        }
+    }
 }
 
 // Where a client is: one IPv4 address, or the /64 an IPv6 one is of, all of which one client may use.

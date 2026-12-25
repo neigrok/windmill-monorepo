@@ -28,6 +28,7 @@ use sync_http::doors::Doors;
 use sync_http::head::{AddressSource, Peer};
 use sync_http::live::handshake::Origins;
 use sync_http::live::sockets::LiveSockets;
+use sync_http::places::ConnectionPlaces;
 use sync_http::routes::router;
 use sync_memory::clock::{MemoryClock, MemoryEntropy};
 use sync_memory::credentials::MemoryCredentials;
@@ -222,7 +223,8 @@ impl Served {
         let peer = Peer::new(Ipv4Addr::LOCALHOST.into());
         let sockets = Arc::new(LiveSockets::new());
         let router = Self::doors(actions, epoch, &engine).layer(Extension(peer));
-        let router = router.layer(Extension(sockets));
+        let place = ConnectionPlaces::new(1).take().unwrap();
+        let router = router.layer(Extension(sockets)).layer(Extension(place));
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();

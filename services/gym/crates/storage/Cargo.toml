@@ -11,6 +11,7 @@ sync_core = { path = "../../../../packages/sync/crates/core" }
 sync_postgres = { path = "../../../../packages/sync/crates/postgres" }
 sync_server = { path = "../../../../packages/sync/crates/server" }
 
+futures-util = { version = "0.3.31", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 # A load is read back to the nearest `f64`, as it was written.
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }

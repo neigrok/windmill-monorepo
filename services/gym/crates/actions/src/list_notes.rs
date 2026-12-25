@@ -14,6 +14,10 @@ impl ReadAction for ListNotesAction {
         false
     }
 
+    fn reads_whole_log(&self) -> bool {
+        false
+    }
+
     async fn read<A: ReadAccount>(&self, account: &mut A) -> Result<Vec<Note>, ReadFailure> {
         let mut notes: Vec<Note> = account.find_all().await?;
         notes.sort_by(Note::compare_place);

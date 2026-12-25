@@ -10,7 +10,7 @@ use domain::movement::{Movements, Seeds};
 use domain::reads::history::HistoryWorkout;
 use domain::share::{LogShare, ShareToken, WorkoutShare};
 use domain::time::EpochMillis;
-use domain::workout::{LoggedSet, LoggedWorkout, Span, Workout};
+use domain::workout::{LoggedWorkout, NotedSet, Span, Workout};
 use sync_core::id::AccountId;
 use sync_core::order_key::OrderKey;
 use sync_server::errors::RuleError;
@@ -43,7 +43,7 @@ pub trait HeldAccount: Send {
     // What stands under each id, and whether the set first logged there was this one, in the sets' order.
     fn find_claims(
         &mut self,
-        sets: &[LoggedSet],
+        sets: &[NotedSet],
     ) -> impl Future<Output = Result<Vec<SetClaim>, RuleError>> + Send;
 
     // Every alive record of a type an account holds few of.
@@ -226,15 +226,15 @@ where
         Ok(self.rows.named(id)?)
     }
 
-    async fn find_claims(&mut self, sets: &[LoggedSet]) -> Result<Vec<SetClaim>, RuleError> {
-        let ids = sets.iter().map(|set| set.id().as_str()).collect();
+    async fn find_claims(&mut self, sets: &[NotedSet]) -> Result<Vec<SetClaim>, RuleError> {
+        let ids = sets.iter().map(|noted| noted.set().id().as_str()).collect();
         self.rows.find(GymType::Set, &ids, self.locked).await?;
 
         let mut claims = Vec::with_capacity(sets.len());
-        for set in sets {
-            let id = set.id().as_str();
+        for noted in sets {
+            let id = noted.set().id().as_str();
             let receipt = self.find_receipt(ReceiptKind::Set, id).await?;
-            let is_same_set = receipt.map(|receipt| receipt.answers(&Receipt::set(set)));
+            let is_same_set = receipt.map(|receipt| receipt.answers(&Receipt::set(noted)));
             claims.push(SetClaim::new(self.rows.named(id)?, is_same_set));
         }
         Ok(claims)
@@ -266,7 +266,7 @@ where
 
     async fn find_log(&mut self) -> Result<Vec<LoggedWorkout>, RuleError> {
         let workouts = self.find_all().await?;
-        let sets = self.find_all().await?;
+        let sets = self.desk.sets.find_all(self.locked.storage(), self.account).await?;
 
         Ok(LoggedWorkout::all(workouts, sets))
     }
