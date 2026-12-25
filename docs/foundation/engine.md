@@ -3412,8 +3412,8 @@ the next frame, that pauses it again. A frame's `as` never ends a session.
 **The browser's session.** A browser engine sees no credential, so its session owner tells it which session the browser
 holds. The web shell reads `GET /v1/me`: once the stores open or are restored, on focus, on reconnection and every 20 s,
 outside a sign-out or an account closure; as a sign-out that put a read off goes from every store, one whose tab closed
-included, which its engine drops within a second; and again at once after a read that was overtaken (below), at most three
-times in a row. A `200` names the
+included, which its engine drops within a second; as the last end a store owed a session lands, whichever tab sent it, where
+that put a read off; and again at once after a read that was overtaken (below), at most three times in a row. A `200` names the
 `user`, the `session` by its id, and the replica that session last pushed for to each product's service, `null` before its
 first push (`roadmapReplica`, `journalReplica`, `gymReplica`). A `401` says the browser holds none. Any other answer, and one with no
 session's id, says nothing. Every store hears each read (`hearSession`):
