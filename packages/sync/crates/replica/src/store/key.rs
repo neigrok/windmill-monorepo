@@ -515,7 +515,7 @@ impl SearchKey {
 }
 
 // A run of keys or of search keys: each that begins with `within`, its next parts after `after` and up to `through`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Range {
     within: Vec<KeyPart>,
     after: Option<Vec<KeyPart>>,

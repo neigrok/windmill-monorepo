@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 
 use crate::declarations::types::TypeDecl;
 use crate::json::{Json, Object};
-use crate::number::Number;
 use crate::record::{Life, ObjectMembers, Part, Record, Register, Text};
 use crate::seq::Seq;
 use crate::stamp::Stamp;
@@ -104,40 +103,17 @@ pub enum SlotVersion {
 impl SlotVersion {
     // The two members of `{slot, version}`, the version of the kind its slot changes by.
     pub fn parse(slot: &Json, version: &Json) -> Option<Self> {
-        match Slot::parse(slot)? {
-            Slot::Born => Self::parse_stamp(version).map(Self::Born),
-            Slot::Life => Self::parse_stamp(version).map(Self::Life),
-            Slot::Field(name) => {
-                let stamp = Self::parse_stamp(version)?;
-                Some(Self::Field(name, stamp))
-            }
-            Slot::Text(name) => {
-                let rev = Self::parse_rev(version)?;
-                Some(Self::Text(name, rev))
-            }
+        let slot = Slot::parse(slot)?;
+        let version = Version::parse(version)?;
+
+        match (slot, version) {
+            (Slot::Born, Version::Stamp(stamp)) => Some(Self::Born(stamp)),
+            (Slot::Life, Version::Stamp(stamp)) => Some(Self::Life(stamp)),
+            (Slot::Field(name), Version::Stamp(stamp)) => Some(Self::Field(name, stamp)),
+            (Slot::Text(name), Version::Revision(rev)) => Some(Self::Text(name, rev)),
+            (Slot::Born | Slot::Life | Slot::Field(_), Version::Revision(_))
+            | (Slot::Text(_), Version::Stamp(_)) => None,
         }
-    }
-
-    // `{kind: 'stamp', stamp}`. No slot stands at the unset stamp.
-    pub fn parse_stamp(version: &Json) -> Option<Stamp> {
-        let members = ObjectMembers::new(version, &["kind", "stamp"]).ok()?;
-        if members.get("kind")?.as_str() != Some("stamp") {
-            return None;
-        }
-
-        let stamp = Stamp::decode(members.get("stamp")?).ok()?;
-        (!stamp.is_unset()).then_some(stamp)
-    }
-
-    // `{kind: 'text', revision}`. A text's first head is rev 1 or later.
-    pub fn parse_rev(version: &Json) -> Option<Seq> {
-        let members = ObjectMembers::new(version, &["kind", "revision"]).ok()?;
-        if members.get("kind")?.as_str() != Some("text") {
-            return None;
-        }
-
-        let rev = Seq::parse(members.get("revision")?)?;
-        (rev > Seq::ZERO).then_some(rev)
     }
 
     // Every slot a record holds, in E-7's order.
@@ -188,25 +164,61 @@ impl SlotVersion {
         }
     }
 
+    // The version by itself, of the kind its slot changes by.
+    pub fn version(&self) -> Version {
+        match self {
+            Self::Born(stamp) | Self::Life(stamp) | Self::Field(_, stamp) => Version::Stamp(*stamp),
+            Self::Text(_, rev) => Version::Revision(*rev),
+        }
+    }
+
     pub fn to_json(&self) -> Json {
-        let version = match self {
-            Self::Born(stamp) | Self::Life(stamp) | Self::Field(_, stamp) => BTreeMap::from([
+        let members = BTreeMap::from([
+            (Box::from("slot"), self.slot().to_json()),
+            (Box::from("version"), self.version().to_json()),
+        ]);
+        Json::Object(Object::new(members))
+    }
+}
+
+// A slot's version by itself, as a receipt and a reference give one: a stamp, or a text's revision.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Version {
+    Stamp(Stamp),
+    Revision(Seq),
+}
+
+impl Version {
+    // `{kind: 'stamp', stamp}` or `{kind: 'text', revision}`. No slot stands at the unset stamp, and a text's first head is rev 1 or later.
+    pub fn parse(version: &Json) -> Option<Self> {
+        match version.get("kind").and_then(Json::as_str) {
+            Some("stamp") => {
+                let members = ObjectMembers::new(version, &["kind", "stamp"]).ok()?;
+                let stamp = Stamp::decode(members.get("stamp")?).ok()?;
+
+                (!stamp.is_unset()).then_some(Self::Stamp(stamp))
+            }
+            Some("text") => {
+                let members = ObjectMembers::new(version, &["kind", "revision"]).ok()?;
+                let rev = Seq::parse(members.get("revision")?)?;
+
+                (rev > Seq::ZERO).then_some(Self::Revision(rev))
+            }
+            Some(_) | None => None,
+        }
+    }
+
+    pub fn to_json(&self) -> Json {
+        let members = match self {
+            Self::Stamp(stamp) => BTreeMap::from([
                 (Box::from("kind"), Json::String("stamp".into())),
                 (Box::from("stamp"), stamp.to_json()),
             ]),
-            Self::Text(_, rev) => BTreeMap::from([
+            Self::Revision(rev) => BTreeMap::from([
                 (Box::from("kind"), Json::String("text".into())),
-                (
-                    Box::from("revision"),
-                    Json::Number(Number::count(rev.get())),
-                ),
+                (Box::from("revision"), rev.to_json()),
             ]),
         };
-
-        let members = BTreeMap::from([
-            (Box::from("slot"), self.slot().to_json()),
-            (Box::from("version"), Json::Object(Object::new(version))),
-        ]);
         Json::Object(Object::new(members))
     }
 }

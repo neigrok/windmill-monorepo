@@ -103,6 +103,32 @@ impl Attempt {
     }
 }
 
+// What an act left in one slot, `{target, value}`: its Redo writes it back, and a later act's capture reads it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WrittenValue {
+    target: Target,
+    value: Json,
+}
+
+impl WrittenValue {
+    pub fn decode(written: &Json) -> Result<Self, BodyError> {
+        let table = Table::ReversibleAct;
+        let members = Members::open(table, "a written value", written)?;
+
+        Ok(Self {
+            target: Target::decode(table, members.required("target")?)?,
+            value: members.required("value")?.clone(),
+        })
+    }
+
+    pub fn to_json(&self) -> Json {
+        ObjectBuilder::new()
+            .json("target", self.target.to_json())
+            .json("value", self.value.clone())
+            .object()
+    }
+}
+
 // One segment's entry of a reversible act: its recipes, what its targets read before and what the act left there, and its answers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ActSource {
@@ -110,7 +136,7 @@ pub struct ActSource {
     origin_scope: ScopeRef,
     recipes: Vec<UndoRecipe>,
     preimages: Vec<Preimage>,
-    written: Vec<(Target, Json)>,
+    written: Vec<WrittenValue>,
     attempts: Vec<Attempt>,
     // Its history is lost: an epoch change took it, its answer came without a receipt, or its scope ended.
     unavailable: bool,
@@ -125,11 +151,7 @@ impl ActSource {
         let recipes = members.items("recipes")?;
         let recipes = recipes.iter().map(|recipe| UndoRecipe::decode(table, recipe));
         let preimages = members.items("preimages")?.iter().map(Preimage::decode);
-        let written = members.items("written")?.iter().map(|written| {
-            let members = Members::open(table, "a written value", written)?;
-            let target = Target::decode(table, members.required("target")?)?;
-            Ok((target, members.required("value")?.clone()))
-        });
+        let written = members.items("written")?.iter().map(WrittenValue::decode);
         let attempts = members.items("attempts")?.iter().map(Attempt::decode);
 
         Ok(Self {
@@ -137,7 +159,7 @@ impl ActSource {
             origin_scope: members.scope("originScope")?,
             recipes: recipes.collect::<Result<Vec<UndoRecipe>, BodyError>>()?,
             preimages: preimages.collect::<Result<Vec<Preimage>, BodyError>>()?,
-            written: written.collect::<Result<Vec<(Target, Json)>, BodyError>>()?,
+            written: written.collect::<Result<Vec<WrittenValue>, BodyError>>()?,
             attempts: attempts.collect::<Result<Vec<Attempt>, BodyError>>()?,
             unavailable: members.mark("unavailable")?,
         })
@@ -150,12 +172,7 @@ impl ActSource {
     pub fn to_json(&self) -> Json {
         let recipes = self.recipes.iter().map(UndoRecipe::to_json);
         let preimages = self.preimages.iter().map(Preimage::to_json);
-        let written = self.written.iter().map(|(target, value)| {
-            ObjectBuilder::new()
-                .json("target", target.to_json())
-                .json("value", value.clone())
-                .object()
-        });
+        let written = self.written.iter().map(WrittenValue::to_json);
         let attempts = self.attempts.iter().map(Attempt::to_json);
 
         let source = ObjectBuilder::new()

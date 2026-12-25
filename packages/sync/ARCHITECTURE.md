@@ -118,8 +118,9 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
   - `versions`: E-7's versions of a record, one concept for a receipt, a restore and an inverse's
     evidence (engine.md §6.4). `Slot` is born, life, a field or a text by name, and its order is the one
     a row's slots are listed in; `SlotVersion` is a slot with the stamp or the text revision it holds,
-    parsed with its slot so a revision never names a register; `Footprint` is a row sequence with every
-    version the row held then. `SlotVersion::held` lists a record's versions, the fields its
+    parsed with its slot so a revision never names a register; `Version` is that stamp or revision by
+    itself, as a client's reference to an accepted version holds it (engine.md §2.5's
+    `VersionReference`); `Footprint` is a row sequence with every version the row held then. `SlotVersion::held` lists a record's versions, the fields its
     declaration no longer names included, and `changed` is what one write moved.
   - `receipt`: engine.md §6.4's scoped effect receipt, one type for the server that writes it and a client
     that keeps it. `EffectReceipt` is one scope's seq before and after, none while no scope stood, with a
@@ -743,7 +744,9 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     key set walked in a `Direction` up to a limit, which a delete has no way to write: one that stopped at a limit
     would take another record once a batch dropped an earlier put. A limit counts what the walk meets: each record
     once, and under a range of search keys a record at each search key it holds there. `slice` holds what one transaction loaded (`Slice` of
-    `Answered`, with each body it found by its key, to which `with` adds a round's answers) and `SliceReader`,
+    `Answered`, with each body it found by its key, to which `with` adds a round's answers; it keeps the answers of
+    each key set and the answers of a range of keys by their table, so a selection or a key is asked of the answers
+    that can tell and a run's cost does not grow with the square of what it loaded) and `SliceReader`,
     which tells a body from a key known absent from one not loaded, and keeps every selection a run lacked so that
     one load brings them all: `select_all` asks a whole level before it says that any of it is lacking, and the
     keys lacked by name leave as one selection, last, however many they are. An answer
@@ -797,7 +800,8 @@ design is [sync-client.md](../../docs/foundation/sync-client.md); no service lin
     attempts), `inverse_request` (a request, its slots with their `SlotRecipe` and `SlotOutcome`s, and its
     `InverseResult`, read as the engine API answers it) and `cancellation_receipt` (with its `RedoUnit`s). `undo`
     holds the shapes they share: `Target`, `RecordAddress`, `KeptRecord`, `Values`, `VersionReference`,
-    `UndoRecipe` and `JournaledRow`. A level engine.md §7.8 lets a newer build add to is read open, and a shape the
+    `UndoRecipe` with its `RecipeTarget`s and `JournaledRow`; a source entry's `WrittenValue` stands beside the
+    `Preimage` it answers. A level engine.md §7.8 lets a newer build add to is read open, and a shape the
     wire or the engine API carries strictly. Each is found by every gesture id it took, and an act by each record
     a preimage of it read, in that record's scope.
     `unread` holds `Unread`: a body its type does not read with the fault that says why, never guessed at,
