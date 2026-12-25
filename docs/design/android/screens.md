@@ -50,7 +50,7 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 9. **A failure is said over the button that mends it.** A refusal is a Snackbar over the foot. "Couldn't be read" and
    "nothing to show here" are one and the same State page in all rooms: a symbol, a title without a full stop, a line
    that says what is true, and the button. The symbol is a warning for what couldn't be read, no Wi-Fi for what needs
-   a connection, and the room's own where there is nothing yet.
+   a connection, a clock turned back for what is gone, and the room's own where there is nothing yet.
 10. **Width**: 560 dp of words with 16 dp on each side, so a column and a sheet are 592 dp at most, in the middle of a
     wider window. A rail stands only where a phone has the bar at the foot. The Graph alone takes the whole window.
     From a smallest width of 600 dp the words say *device* for *phone*.
