@@ -1,0 +1,175 @@
+name: iOS probe, the lighter app on iOS 18
+
+# Evidence from a runtime this repo's Macs cannot run, on a branch that is never merged. The app is built with
+# the iOS 27 SDK, on the xcode-27 image, which carries no iOS 18 runtime, so the build travels to macos-15, whose Xcode 26.3
+# runs its iOS 18.6. A failing test fails no step: each job's summary tables the outcomes and its artifacts keep them for 7 days.
+
+on:
+  push:
+    branches: [ios-probe-lighter]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-probe-lighter
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TZ: UTC
+
+jobs:
+  build-27:
+    name: The iOS 27 SDK build
+    runs-on: xcode-27
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: apps/ios/App
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      IOS_SENTRY_DSN: https://nonproduction@example.invalid/1
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select Xcode 27.3
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.3.app
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: brew install xcodegen
+
+      - name: Build the unit and the UI tests
+        timeout-minutes: 65
+        run: |
+          python3 Tools/check_observed_models.py
+          python3 Tools/generate_project.py
+          xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill \
+            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath "$RUNNER_TEMP/app-build"
+          mkdir -p "$RUNNER_TEMP/handoff"
+          tar -C "$RUNNER_TEMP/app-build/Build/Products" -czf "$RUNNER_TEMP/handoff/tests.tgz" .
+
+      - name: Hand the builds to the iOS 18 job
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-27
+          path: ${{ runner.temp }}/handoff
+          retention-days: 3
+
+  # The unit tests first, their results kept at once in an artifact of their own; then the flows that need no server.
+  ios18:
+    name: iOS 18
+    needs: build-27
+    runs-on: macos-15
+    timeout-minutes: 170
+    defaults:
+      run:
+        working-directory: apps/ios/App
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      OUT: ${{ github.workspace }}/evidence
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select Xcode 26.3, which runs the iOS 18 runtime
+        run: |
+          echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Take the 27 SDK builds
+        uses: actions/download-artifact@v4
+        with:
+          name: build-27
+          path: ${{ runner.temp }}/handoff
+
+      - name: Unpack the builds
+        run: |
+          mkdir -p "$RUNNER_TEMP/app-build/Build/Products"
+          tar -C "$RUNNER_TEMP/app-build/Build/Products" -xzf "$RUNNER_TEMP/handoff/tests.tgz"
+          plutil -extract DTSDKName raw "$RUNNER_TEMP/app-build/Build/Products/Debug-iphonesimulator/Windmill.app/Info.plist" || true
+
+      - name: Stop Spotlight indexing
+        run: sudo mdutil -a -i off || true
+
+      - name: Create and prepare an iPhone on the newest iOS 18
+        timeout-minutes: 10
+        run: |
+          RUNTIME=$(xcrun simctl list runtimes --json | python3 -c '
+          import json, sys
+          runtimes = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"] and r["version"].split(".")[0] == "18"]
+          print(max(runtimes, key=lambda r: [int(part) for part in r["version"].split(".")])["identifier"])')
+          echo "Runtime: $RUNTIME"
+          SIMULATOR=$(xcrun simctl create "Lighter iOS 18" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro "$RUNTIME")
+          echo "SIMULATOR=$SIMULATOR" >> "$GITHUB_ENV"
+          cd Tools
+          python3 -c '
+          import sys
+          from pathlib import Path
+          from prepare_simulator import prepare
+          prepare(sys.argv[1], Path.home() / "Library/Developer/CoreSimulator/Devices")' "$SIMULATOR" \
+            || { echo "NOT prepared, booted plainly"; xcrun simctl bootstatus "$SIMULATOR" -b; }
+          # Sliding to type off, as prepare_simulator.py writes it before the boot, and its lesson counted as shown.
+          xcrun simctl spawn "$SIMULATOR" defaults read NSGlobalDomain KeyboardContinuousPathEnabled || echo "The boot kept no value"
+          xcrun simctl spawn "$SIMULATOR" defaults write NSGlobalDomain KeyboardContinuousPathEnabled -bool false
+          xcrun simctl spawn "$SIMULATOR" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+
+      - name: Run the unit tests
+        timeout-minutes: 60
+        env:
+          RUNS: |
+            ToldOnceStoredTests WindmillTests/ToldOnceStoredTests
+            JournalCanvasTests WindmillTests/JournalCanvasTests
+            JournalScreenTests WindmillTests/JournalScreenTests
+            WorkoutRenderingTests WindmillTests/WorkoutRenderingTests
+            RoutinePlanningTests WindmillTests/RoutinePlanningTests
+        run: python3 "$GITHUB_WORKSPACE/probe/lighter/run_tests.py" "$OUT/unit"
+
+      - name: Table the unit tests' results
+        if: ${{ always() }}
+        run: python3 "$GITHUB_WORKSPACE/probe/lighter/results.py" "$OUT"/unit/results/*.xcresult
+
+      - name: Keep the unit tests' results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios18-unit
+          path: ${{ env.OUT }}/unit
+          retention-days: 7
+
+      - name: Run the flows
+        if: ${{ !cancelled() }}
+        timeout-minutes: 100
+        env:
+          RUNS: |
+            JournalFlowTests WindmillUITests/JournalFlowTests
+            AccountFlowTests WindmillUITests/AccountFlowTests
+            log-a-set WindmillUITests/GymWorkoutFlowTests/testTheRackLoadOpensSelectedAndLandsByLogSetOrATapOutside
+            add-a-movement WindmillUITests/ProbeAddMovementTests WindmillUITests/GymWorkoutFlowTests/testTheWorkoutsLinkAsksARoutineUnderAMovementNotChanged
+            coach-over-a-workout WindmillUITests/GymWorkoutFlowTests/testCoachOverATypedLoadGoesBackToTheFieldAsItWas
+        run: python3 "$GITHUB_WORKSPACE/probe/lighter/run_tests.py" "$OUT/flows"
+
+      - name: Table the flows' results
+        if: ${{ always() }}
+        run: python3 "$GITHUB_WORKSPACE/probe/lighter/results.py" "$OUT"/flows/results/*.xcresult
+
+      - name: Keep the flows' results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios18-flows
+          path: ${{ env.OUT }}/flows
+          retention-days: 7
+
+      - name: Delete the simulator
+        if: ${{ always() && env.SIMULATOR != '' }}
+        timeout-minutes: 2
+        run: xcrun simctl delete "$SIMULATOR"
