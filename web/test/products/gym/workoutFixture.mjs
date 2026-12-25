@@ -2,10 +2,8 @@ import { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
-import { hello } from '../../../../packages/api-contract/sync/reference/server/pull.js';
-import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { gym as registry } from '../../platform/sync/registries.js';
 import { beacon } from '../roadmap/browserFixture.js';
+import { confirmed, gymServer } from './harness.mjs';
 import { catalogImports } from '../../../scripts/catalogs.js';
 
 // A workout on the web (web-device-parity §4): the real account provider and shell over the browser's own engine, its
@@ -43,7 +41,7 @@ navigator.vibrate = (ms) => { window.sounded.buzzes.push(ms); return true; };
 // Settings' Default rest or Rest sound, changed as its row changes it.
 window.restSetting = (change) => createGymApi(gymReplica.engine).saveRestSetting(change);
 
-window.leaveVisit = (rows) => leaveVisit(replicas, { account: 'A', product: 'gym', rows });
+window.leaveVisit = () => leaveVisit(replicas, { account: 'A', product: 'gym' });
 window.drawnSets = () => gymReplica.engine.observe('self/gym').getSnapshot().drawn.filter((record) => record.t === 'set' && record.life?.[0] !== 'dead');
 window.engineOpen = () => Boolean(gymReplica.engine);
 // This tab's engine writes wait until releaseCommits(), so a test can order two tabs' writes.
@@ -115,7 +113,6 @@ after(async () => {
   try { await ready; } finally { await browser?.close(); await server?.close(); }
 });
 
-export const stamp = '1:0:srv';
 export const entries = [
   { exerciseId: 'back-squat', sets: [{ reps: 5, weightKg: 100 }, { reps: 5, weightKg: 100 }], restSeconds: 180 },
   { exerciseId: 'dumbbell-bench-press', sets: [{ reps: 8, weightKg: 16 }, { reps: 8, weightKg: 16 }, { reps: 8, weightKg: 16 }], restSeconds: 120 },
@@ -128,12 +125,16 @@ export async function browserWith(t, { width = 1440, height = 1000, pushes = nul
   const context = await browser.newContext({ viewport: { width, height }, colorScheme });
   context.setDefaultTimeout(20000);
   t.after(() => context.close());
-  await context.route('**/v1/**', (route) => {
+
+  const backend = gymServer({ rows: [confirmed('routine', 'routineUpperA', { name: 'Upper A', position: 0, entries }), ...rows] });
+  await context.exposeFunction('serve', (endpoint, request) => backend.serve(endpoint, request));
+
+  await context.route('**/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/v1/me') return route.fulfill({ status: 200, contentType: 'application/json', body: '{"user":{"id":"A","name":"Ann"},"session":"s1"}' });
     if (path === '/gym/v1/sync/hello') {
       return route.fulfill({ status: 200, contentType: 'application/json',
-        body: JSON.stringify(hello({ state: ServerState.empty({ epoch: 'gym-live', accounts: { A: { name: 'A' } } }), registry, account: 'A', serverTime: Date.now() }).body) });
+        body: JSON.stringify((await backend.serve('hello')).response.body) });
     }
     if (path === '/gym/v1/sync/push' && pushes) pushes.push(route.request().postData() ?? '');
     return undefined;
@@ -141,8 +142,7 @@ export async function browserWith(t, { width = 1440, height = 1000, pushes = nul
   const first = await context.newPage();
   await first.goto(`${origin}/gym-live#/gym`);
   await first.waitForFunction(() => window.entryReady);
-  await first.evaluate((held) => window.leaveVisit(held), [{ t: 'routine', id: 'routineUpperA', born: stamp, life: ['alive', stamp],
-    f: { name: ['Upper A', stamp], position: [0, stamp], entries: [entries, stamp] } }, ...rows]);
+  await first.evaluate(() => window.leaveVisit());
   await first.close();
   const tab = async (hash = '#/gym/routines') => {
     const page = await context.newPage();
@@ -151,7 +151,7 @@ export async function browserWith(t, { width = 1440, height = 1000, pushes = nul
     await page.evaluate((at) => window.mount(at), hash);
     return page;
   };
-  return { context, tab };
+  return { context, tab, backend };
 }
 
 export const ledger = (page) => page.locator('.gym-live-row.is-logged .gym-live-reading').allTextContents();

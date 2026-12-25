@@ -170,8 +170,8 @@ test('a turn whose tab closed after another tab looked at it is read back by the
   await wait(50);
   // Everything the staying tab does by itself afterwards: its settle, and its minute sweep with thirty-one minutes passed.
   await second.coach.settleLeft();
-  const changedAt = a.runner.read(RoadmapScopes.account, (read) => read.confirmed(CoachMessage, turn.coach))?.ru ?? 0;
-  a.engine.freshness = () => ({ syncLive: true, serverNow: changedAt + 1_860_000 });
+  await a.advance(1_860_000);
+  await a.live();
   await second.coach.endStale();
   await settle(second.coach);
   const stillAnswering = a.runner.read(RoadmapScopes.account, turnsStillWritten).length;
@@ -263,7 +263,7 @@ test('a question asked under one seat opens nothing under another: a send that w
   const seat = a.engine.activeBinding();
   const sending = coach.send({ question: 'A question the signed-in person asked', about: { treeId: null } });
   // The account signs out of this browser meanwhile.
-  a.engine.online = false;
+  a.env.connect(false);
   await a.engine.beginSignOut();
   await a.engine.finishSignOut({ choice: 'keep' });
   const signedOut = a.engine.activeBinding();
@@ -271,7 +271,7 @@ test('a question asked under one seat opens nothing under another: a send that w
   const turn = await sending;
   await settle(coach);
   const kept = a.drawn(CoachMessage).map((message) => [message.role, message.text]);
-  assert.deepEqual({ moved: seat !== signedOut, anonymous: a.engine.device.activeReplica.meta.state, turn, kept, asked, threads: a.runner.read(RoadmapScopes.account, (read) => read.repository(CoachThread).all('drawn').map((thread) => thread.title)) },
+  assert.deepEqual({ moved: seat !== signedOut, anonymous: a.engine.getSnapshot().state, turn, kept, asked, threads: a.runner.read(RoadmapScopes.account, (read) => read.repository(CoachThread).all('drawn').map((thread) => thread.title)) },
     { moved: true, anonymous: 'anon', turn: null, kept: [], asked: [], threads: [] });
 });
 
@@ -308,7 +308,7 @@ test('a question asked under the seat that came is not refused busy for the turn
   await until(() => messageOf(a, turn.coach).text === 'Read ', 'the answer begun');
   // The seat leaves, its hook run first: the turn is ended interrupted on its record, and the provider's stream is read on.
   await coach.seatWillChange();
-  a.engine.online = false;
+  a.env.connect(false);
   await a.engine.beginSignOut();
   await a.engine.finishSignOut({ choice: 'keep' });
   await wait(30);
@@ -372,8 +372,8 @@ test('a tab that started Coach before another tab asked settles, at its minute\'
   locks.kill('A');
   await wait(30);
   // All the staying tab does by itself: its minute sweep, here with thirty-one minutes of server time passed.
-  const changedAt = a.runner.read(RoadmapScopes.account, (read) => read.confirmed(CoachMessage, turn.coach))?.ru ?? 0;
-  a.engine.freshness = () => ({ syncLive: true, serverNow: changedAt + 1_860_000 });
+  await a.advance(1_860_000);
+  await a.live();
   await second.coach.endStale();
   await settle(second.coach);
   // The pass that read the turn back goes on to the next mark and the pictures, under the opening lock, and lets it go.

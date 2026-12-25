@@ -8,11 +8,10 @@ import { CONSTANTS } from '../../../../packages/api-contract/sync/reference/core
 import { ZERO_DIGEST } from '../../../../packages/api-contract/sync/reference/core/digest.js';
 import { Registry } from '../../../src/platform/domain-kit/core/registry.js';
 import { Cursor } from '../../../../packages/api-contract/sync/reference/core/wire.js';
-import { epochChange } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { ProbeProduct } from '../../../../packages/api-contract/sync/reference/probe/product.js';
-import { BrowserSyncEngine, ReplicaChanged } from '../../../src/platform/sync/engine.js';
+import { ReplicaChanged } from '../../../src/platform/sync/engine.js';
 import { ActDecision, ActPlan, ScopedPlan } from '../../../src/platform/domain-kit/acts.js';
 import { Decision } from '../../../src/platform/domain-kit/actions.js';
 import { Draft } from '../../../src/platform/domain-kit/drafts.js';
@@ -24,7 +23,8 @@ import { Remove } from '../../../src/platform/domain-kit/standardActions.js';
 import { FixedZone } from '../../../src/platform/domain-kit/time.js';
 import { Valid } from '../../../src/platform/domain-kit/validation.js';
 import { Fault, Path, Violation } from '../../../src/platform/domain-kit/values.js';
-import { environment, leading, tick, until } from '../sync/fakes.js';
+import { openEngine } from '../sync/face.js';
+import { environment } from '../sync/fakes.js';
 import { signIn } from '../sync/signIn.js';
 import { OTHER, product, productScope, row, serverState, st, treeScope } from '../../../../packages/api-contract/sync/reference/vectors/fixtures.js';
 import { Harness } from './harness.js';
@@ -36,9 +36,22 @@ import { Contract, momentOf, probeRegistry, viewRecords } from './vectors.js';
 /** @param {Record<string, unknown>} [options] */
 async function open(options = {}) {
   const env = environment();
-  const engine = await BrowserSyncEngine.open({ ...env.options, ...options });
+  const engine = await openEngine({ ...env.options, ...options });
   const runner = new ActionRunner(new EngineReplica(engine), probeRegistry, new FixedZone(0));
   return { env, engine, runner };
+}
+
+// Whether anything holds `scope` observed in the tab: whoever observes a held scope shares its snapshot, and the last release
+// drops it.
+/** @param {any} engine @param {string} scope */
+function isObserved(engine, scope) {
+  const [first, second] = [1, 2].map(() => {
+    const hold = engine.observe(scope);
+    const snapshot = hold.getSnapshot();
+    hold.release();
+    return snapshot;
+  });
+  return first === second;
 }
 
 /**
@@ -142,10 +155,10 @@ test('a read leaves no hold on the scope it reads: one the app observes keeps it
   const { engine, runner } = await open();
   const observed = engine.observe(PROBE_SCOPE);
   for (const scope of [PROBE_SCOPE, PROBE_SCOPE, PROBE_TREE]) runner.read(scope, (read) => read.firstPullComplete());
-  assert.equal(engine.views.get(PROBE_SCOPE)?.holders, 1);
-  assert.equal(engine.views.has(PROBE_TREE), false);
+  assert.equal(isObserved(engine, PROBE_SCOPE), true);
+  assert.equal(isObserved(engine, PROBE_TREE), false);
   observed.release();
-  assert.equal(engine.views.has(PROBE_SCOPE), false);
+  assert.equal(isObserved(engine, PROBE_SCOPE), false);
   engine.close();
 });
 
@@ -158,31 +171,35 @@ test('a follower tab reads a scope nothing holds there as the device last stored
     rows: { 'acct:A/probe': [row({ t: 'board', id: 'b_00000001', life: ['alive', st(1)], born: st(1), seq: 1 })],
       'tree:b_00000001': [row({ t: 'tag', id: 'oak', born: st(1), life: ['alive', st(1)], f: { label: ['Oak', st(1)] }, seq: 1 })] },
   })));
-  const leader = await BrowserSyncEngine.open(env.options);
+  const pulls = env.transport.hold('pull');
+  const leader = await openEngine(env.options);
   await leader.start();
-  await leading(leader);
+  await env.pass();
   /** @type {any} */ (env.transport).account = 'A';
   await signIn(leader, 'A');
-  const follower = await BrowserSyncEngine.open(env.options);
+  const follower = await openEngine(env.tab().options);
   await follower.start();
-  for (let turn = 0; turn < 20; turn++) await tick();
+  await env.pass();
   const runner = new ActionRunner(new EngineReplica(follower), probeRegistry, new FixedZone(0));
   const labels = () => runner.read(PROBE_TREE, (read) => read.repository(Probe.tag).all('drawn').map((tag) => tag.fields().label));
+  // The first pull brings the board, and the next its tree.
   const pulled = async () => {
-    for (let round = 0; round < 3; round++) { leader.kickPull(); await leader.pull(); }
-    const generation = leader.device.activeReplica.cacheGenerations[`confirmed:${PROBE_TREE}`];
-    await until(() => follower.device.activeReplica.cacheGenerations[`confirmed:${PROBE_TREE}`] === generation, 500);
+    for (let round = 0; round < 3; round++) {
+      env.page.show();
+      await env.pass();
+    }
   };
   try {
-    assert.deepEqual({ leader: leader.leader, follower: Boolean(follower.leader), scopes: Object.keys(follower.device.activeReplica.confirmed) },
+    assert.deepEqual({ leader: leader.leader, follower: Boolean(follower.leader), scopes: Object.keys((await env.device()).activeReplica.confirmed) },
       { leader: true, follower: false, scopes: [] });
+    pulls.release();
     await pulled();
     assert.deepEqual(labels(), ['Oak']);
     /** @type {any} */ (env).state = push(/** @type {any} */ ({ state: /** @type {any} */ (env).state, registry: env.options.registry, product,
       account: 'A', serverNow: env.timers.time, request: { replica: 'rp_0000000000000000000000000000000b', account: 'A', ackThrough: 0,
         intents: [{ n: 1, scope: PROBE_TREE, d: [{ t: 'tag', id: 'oak', born: st(1), f: { label: ['Elm', st(2, 0, OTHER)] } }] }] } })).state;
     await pulled();
-    assert.deepEqual({ labels: labels(), observed: follower.views.has(PROBE_TREE) }, { labels: ['Elm'], observed: false });
+    assert.deepEqual({ labels: labels(), observed: isObserved(follower, PROBE_TREE) }, { labels: ['Elm'], observed: false });
   } finally { follower.close(); leader.close(); }
 });
 
@@ -201,19 +218,27 @@ test('a read of a snapshot that is not loaded faults rather than answering the s
 // release only drops the fold. Subscriptions and pulls follow the replica's scopes, never an observation.
 test('reads of a scope nobody holds, on a started and signed-in engine, ask the network nothing and schedule nothing', async () => {
   const env = environment();
-  const engine = await BrowserSyncEngine.open(env.options);
+  const engine = await openEngine(env.options);
   engine.observe(PROBE_SCOPE);
   await engine.start();
-  await leading(engine);
+  await env.pass();
   /** @type {any} */ (env.transport).account = 'A';
   await signIn(engine, 'A');
   const runner = new ActionRunner(new EngineReplica(engine), probeRegistry, new FixedZone(0));
-  for (let turn = 0; turn < 20; turn++) await Promise.resolve();
-  const before = { requests: env.requests.length, timers: [...env.timers.tasks.keys()], scopes: engine.scopes() };
+  // The scopes the page pulls as it is looked at again.
+  const pulling = async () => {
+    const said = env.requests.length;
+    env.page.show();
+    await env.pass();
+    return env.requests.slice(said).filter((/** @type {any} */ { endpoint }) => endpoint === 'pull')
+      .map((/** @type {any} */ { request }) => request.scopes.map((/** @type {any} */ each) => each.scope));
+  };
+  const scopes = await pulling();
+  const before = { requests: env.requests.length, timers: [...env.timers.tasks.keys()] };
   for (let read = 0; read < 5; read++) runner.read(PROBE_TREE, (reader) => reader.repository(Probe.tag).all('drawn'));
-  for (let turn = 0; turn < 20; turn++) await Promise.resolve();
-  assert.deepEqual({ requests: env.requests.length, timers: [...env.timers.tasks.keys()], scopes: engine.scopes(), observed: engine.views.has(PROBE_TREE) },
-    { ...before, observed: false });
+  await env.pass();
+  assert.deepEqual({ requests: env.requests.length, timers: [...env.timers.tasks.keys()], observed: isObserved(engine, PROBE_TREE), scopes: await pulling() },
+    { ...before, observed: false, scopes });
   engine.close();
 });
 
@@ -236,23 +261,35 @@ test('a device write commits with no record and is read back inside the next run
 
 test('a commit reads the current tab transaction, including confirmed values beneath predictions and scoped device metadata', async () => {
   const { env, engine, runner } = await open();
-  const peer = await BrowserSyncEngine.open(env.options);
+  const run = { t: 'run', id: 'run00001', life: ['alive', st(1)], born: st(1), f: { startedAt: [1, st(1)], label: ['Confirmed', st(1)] }, seq: 5 };
+  Object.assign(env.transport, { account: 'A', state: new ServerState(serverState(/** @type {any} */ ({
+    scopes: { 'acct:A/probe': productScope('A') }, rows: { 'acct:A/probe': [row(run)] } }))) });
+  const peer = await openEngine(env.tab().options);
   const peerRunner = new ActionRunner(new EngineReplica(peer), probeRegistry, new FixedZone(0));
   const id = new Id('run00001', Probe.run);
   const command = probeCommand('probe.start', { id: id.record, label: 'Pending', startedAt: 1000, join: false });
-  const confirmed = { t: 'run', id: id.record, life: ['alive', '1:0:srv'], born: '1:0:srv',
-    f: { startedAt: [1, '1:0:srv'], label: ['Confirmed', '1:0:srv'] } };
   /** @param {import('../../../src/platform/domain-kit/reading.js').Reader} read */
   const metadata = (read) => ({ confirmed: read.confirmed(Probe.run, id),
     drawn: read.repository(Probe.run).find(id, 'drawn')?.fields() ?? null, devices: read.devices('picture:'),
     commands: read.commands(), checkpoint: read.checkpoint(), actor: read.actor,
     isAnonymous: read.isAnonymous, complete: read.firstPullComplete() });
-  await peer.write(null, (/** @type {any} */ device) => { Object.assign(device.activeReplica.meta, { state: 'bound', account: 'A', serverEpoch: 'ep-current' }); });
+  // The peer pulls the account's run. The first tab, which no tab tells anything, reads the store once more before it does.
+  const pulls = env.transport.hold('pull');
+  await peer.start();
+  await env.pass();
+  await signIn(peer, 'A');
+  await env.pass();
   await engine.refresh();
   const before = runner.read(PROBE_SCOPE, metadata);
-  await peer.write(null, (/** @type {any} */ device) => {
-    device.activeReplica.putConfirmed(PROBE_SCOPE, { ...confirmed, seq: 5, rc: 1, ru: 1 });
-  }, [PROBE_SCOPE]);
+  pulls.release();
+  await env.pass();
+
+  // Its command is answered, and the pull that would bring what it wrote is still on its way.
+  env.transport.on('pull', () => null);
+  env.transport.on('push', async (/** @type {any} */ serve) => {
+    const answer = await serve();
+    return { ...answer, response: { status: 200, body: { ...answer.response.body, results: [{ n: 1, s: 'ok', seq: 6 }] } } };
+  });
   const queued = await peerRunner.run(action(PROBE_SCOPE, () => null, () => {
     const plan = Plan.running(command, [Prediction.update(id, { label: 'Pending' })]);
     plan.device('picture:abcdefgh', { kept: true });
@@ -260,19 +297,15 @@ test('a commit reads the current tab transaction, including confirmed values ben
     return Decision.write(plan, null);
   }));
   const receipt = queued.kind === 'committed' ? queued.receipt : assert.fail('not committed');
-  await peer.write(null, (/** @type {any} */ device) => {
-    const replica = device.activeReplica;
-    replica.cursors[PROBE_SCOPE] = { cursor: Cursor.encode({ e: 'ep-current', m: 'live', s: 5 }), digest: ZERO_DIGEST, booted: true };
-    Object.assign(replica.entry(receipt.localIds[0]), { state: 'acked', n: 1, resultEpoch: 'ep-current', resultSeq: 6 });
-  }, [PROBE_SCOPE]);
+  await env.pass();
   assert.deepEqual(runner.read(PROBE_SCOPE, metadata), before, 'the first tab has received no peer refresh');
   const loaded = await runner.run(action(PROBE_SCOPE, metadata, (value) => Decision.unchanged(value)));
   assert.deepEqual(loaded, { kind: 'unchanged', result: {
-    confirmed: { ...confirmed, seq: 5, rc: 1, ru: 1 },
+    confirmed: { ...run, rc: 5000, ru: 5000 },
     drawn: { startedAt: 1, label: 'Pending' },
     devices: { 'picture:abcdefgh': { kept: true } },
     commands: [{ gestureId: receipt.gestureId, command: { name: command.name, args: command.args }, canSupersede: false, isAdmitted: true }],
-    checkpoint: { epoch: 'ep-current', cleanSeq: 5 }, actor: engine.actor, isAnonymous: false, complete: true,
+    checkpoint: { epoch: 'ep-1', cleanSeq: 5 }, actor: 'r_aaaaaaaaaaaa', isAnonymous: false, complete: true,
   } });
   await engine.refresh();
   assert.deepEqual(runner.read(PROBE_SCOPE, metadata), loaded.kind === 'unchanged' && loaded.result);
@@ -280,16 +313,15 @@ test('a commit reads the current tab transaction, including confirmed values ben
 });
 
 test('a checkpoint covers only a complete same-epoch live pull with no staging or failed digest', async () => {
-  const { engine, runner } = await open();
   /** @param {import('../../../src/platform/domain-kit/reading.js').Reader} read */
   const metadata = (read) => ({ checkpoint: read.checkpoint(), complete: read.firstPullComplete() });
-  assert.deepEqual(runner.read(PROBE_SCOPE, metadata), { checkpoint: { epoch: null, cleanSeq: null }, complete: true });
-  await engine.write(null, (/** @type {any} */ device) => {
-    Object.assign(device.activeReplica.meta, { state: 'bound', account: 'A', serverEpoch: 'ep-current' });
-  });
-  assert.deepEqual(runner.read(PROBE_SCOPE, metadata), { checkpoint: { epoch: 'ep-current', cleanSeq: null }, complete: false });
+  const signedOut = await open();
+  assert.deepEqual(signedOut.runner.read(PROBE_SCOPE, metadata), { checkpoint: { epoch: null, cleanSeq: null }, complete: true });
+  signedOut.engine.close();
+
   const live = Cursor.encode({ e: 'ep-current', m: 'live', s: 5 });
   const cases = [
+    { name: 'never pulled', booted: false },
     { name: 'boot', cursor: Cursor.encode({ e: 'ep-current', m: 'boot', s: 0, a: 5 }), booted: false },
     { name: 'complete', cursor: live, cleanSeq: 5 },
     { name: 'partial transaction', cursor: Cursor.encode({ e: 'ep-current', m: 'live', s: 5, k: ['run', 'run00001'] }) },
@@ -301,18 +333,38 @@ test('a checkpoint covers only a complete same-epoch live pull with no staging o
     { name: 'no cursor', cursor: null },
   ];
   for (const { name, staging = false, cleanSeq = null, booted = true, ...record } of cases) {
-    await engine.write(null, (/** @type {any} */ device) => {
-      const replica = device.activeReplica;
-      replica.cursors[PROBE_SCOPE] = { digest: ZERO_DIGEST, booted, ...record };
-      if (staging) replica.staging[PROBE_SCOPE] = { digest: ZERO_DIGEST, rows: {} };
-      else delete replica.staging[PROBE_SCOPE];
-    }, [PROBE_SCOPE]);
+    const env = environment();
+    const device = env.fresh({ state: 'bound', account: 'A', serverEpoch: 'ep-current' });
+    const replica = device.activeReplica;
+    if (record.cursor !== undefined) replica.cursors[PROBE_SCOPE] = { digest: ZERO_DIGEST, booted, ...record };
+    if (staging) replica.staging[PROBE_SCOPE] = { digest: ZERO_DIGEST, rows: {} };
+    await env.seed(device);
+    const engine = await openEngine(env.options);
+    const runner = new ActionRunner(new EngineReplica(engine), probeRegistry, new FixedZone(0));
+
     const expected = { checkpoint: { epoch: 'ep-current', cleanSeq }, complete: booted };
     assert.deepEqual(runner.read(PROBE_SCOPE, metadata), expected, name);
     assert.deepEqual(await runner.run(action(PROBE_SCOPE, metadata, (value) => Decision.unchanged(value))),
       { kind: 'unchanged', result: expected }, name);
+    engine.close();
   }
-  await engine.write(null, (/** @type {any} */ device, /** @type {any} */ ctx) => epochChange(device.activeReplica, ctx, 'ep-next'), [PROBE_SCOPE]);
+});
+
+test('a checkpoint taken in one epoch covers nothing in the next, which a push\'s answer names before a pull brings its rows', async () => {
+  const { env, engine, runner } = await open();
+  /** @param {import('../../../src/platform/domain-kit/reading.js').Reader} read */
+  const metadata = (read) => ({ checkpoint: read.checkpoint(), complete: read.firstPullComplete() });
+  env.transport.account = 'A';
+  await engine.start();
+  await env.pass();
+  await signIn(engine, 'A');
+  await env.pass();
+  assert.deepEqual(runner.read(PROBE_SCOPE, metadata), { checkpoint: { epoch: 'ep-1', cleanSeq: 0 }, complete: true });
+
+  env.state = ServerState.empty({ epoch: 'ep-next', accounts: { A: { name: 'A' } } });
+  env.transport.on('pull', () => null);
+  await engine.commit(PROBE_SCOPE, [{ op: 'create', t: 'card', id: 'card0001', f: { title: 'Small task' } }]);
+  await env.pass();
   assert.deepEqual(runner.read(PROBE_SCOPE, metadata), { checkpoint: { epoch: 'ep-next', cleanSeq: null }, complete: true });
   engine.close();
 });
@@ -328,23 +380,22 @@ test('anonymous command replacement and its device snapshot survive an aborted c
   });
   const first = await runner.run(save('First'));
   const firstReceipt = first.kind === 'committed' ? first.receipt : assert.fail('not committed');
-  const before = (await engine.store.read()).device.toJSON();
-  const transact = engine.store.transact.bind(engine.store);
-  engine.store.transact = (/** @type {any} */ change, /** @type {any} */ options) => {
-    engine.store.transact = transact;
-    return transact(change, { ...options, beforeCommit: (/** @type {any} */ { transaction }) => transaction.abort() });
-  };
+  const before = (await env.device()).toJSON();
+  env.storage.on('commit', (/** @type {any} */ transaction) => {
+    env.storage.on('commit', null);
+    transaction.abort();
+  });
   await assert.rejects(runner.run(save('Latest')));
-  assert.deepEqual((await engine.store.read()).device.toJSON(), before);
-  const reopened = await BrowserSyncEngine.open(env.options);
-  assert.deepEqual((await reopened.store.read()).device.toJSON(), before);
+  assert.deepEqual((await env.device()).toJSON(), before);
+  const reopened = await openEngine(env.tab().options);
   reopened.close();
+  assert.deepEqual((await env.device()).toJSON(), before);
   const second = await runner.run(save('Latest'));
   const secondReceipt = second.kind === 'committed' ? second.receipt : assert.fail('not committed');
   assert.deepEqual(secondReceipt.superseded, [firstReceipt.gestureId]);
   assert.deepEqual(second.kind === 'committed' && second.result, [{ gestureId: firstReceipt.gestureId,
     command: { name: 'probe.start', args: { id: 'run00001', label: 'First', startedAt: 1000, join: false } }, canSupersede: true, isAdmitted: false }]);
-  assert.deepEqual(engine.device.activeReplica.entries(PROBE_SCOPE).map((/** @type {any} */ entry) => entry.intent.cmd),
+  assert.deepEqual((await env.device()).activeReplica.entries(PROBE_SCOPE).map((/** @type {any} */ entry) => entry.intent.cmd),
     [{ name: 'probe.start', args: { id: 'run00001', label: 'Latest', startedAt: 1000, join: false } }]);
   assert.deepEqual(runner.read(PROBE_SCOPE, (read) => read.device('rack')), { label: 'Latest' });
   const removed = await runner.run(action(PROBE_SCOPE, () => null, () => {
@@ -412,7 +463,7 @@ for (const phase of ['load', 'decide', 'refusal']) for (const operation of ['run
       plan.device('rack', { unexpected: 'persisted' });
       return Decision.write(plan, null);
     });
-    const before = (await engine.store.read()).device.toJSON();
+    const before = (await env.device()).toJSON();
     /** @type {Promise<unknown> | undefined} */
     let nested;
     const enter = () => {
@@ -434,11 +485,11 @@ for (const phase of ['load', 'decide', 'refusal']) for (const operation of ['run
     const [outerResult] = await Promise.allSettled([runner.run(outer)]);
     assert.ok(nested);
     const [innerResult] = await Promise.allSettled([nested]);
-    const after = (await engine.store.read()).device.toJSON();
+    const after = (await env.device()).toJSON();
     engine.close();
-    const reopened = await BrowserSyncEngine.open(env.options);
-    const restored = (await reopened.store.read()).device.toJSON();
+    const reopened = await openEngine(env.options);
     reopened.close();
+    const restored = (await env.device()).toJSON();
     assert.deepEqual(after, before);
     assert.deepEqual(restored, before);
     assert.equal(outerResult?.status, 'rejected');
@@ -481,11 +532,11 @@ test('mapping an engine refusal cannot queue an inner write after the outer faul
   await assert.rejects(runner.save(draft, refusals), Fault);
   assert.ok(nested);
   const [inner] = await Promise.allSettled([nested]);
-  const after = (await engine.store.read()).device.toJSON().replicas[0];
+  const [after] = (await env.device()).toJSON().replicas;
   engine.close();
-  const reopened = await BrowserSyncEngine.open(env.options);
-  const restored = (await reopened.store.read()).device.toJSON().replicas[0];
+  const reopened = await openEngine(env.options);
   reopened.close();
+  const [restored] = (await env.device()).toJSON().replicas;
   for (const replica of [after, restored]) {
     assert.equal(replica.device, undefined);
     assert.equal(replica.outbox, undefined);
@@ -583,9 +634,9 @@ for (const [name, { before, change }] of Object.entries(bindingChanges)) for (co
         return ActDecision.write(new ActPlan([new ScopedPlan(PROBE_SCOPE, plan)]), null);
       } };
     const commit = (/** @type {string | null} */ binding) => run === 'runAct' ? runner.runAct(board, { binding }) : runner.runComposed([board], { binding });
-    const stored = (await engine.store.read()).device.toJSON();
+    const stored = (await env.device()).toJSON();
     await assert.rejects(commit(planned), ReplicaChanged);
-    assert.deepEqual({ loads, device: (await engine.store.read()).device.toJSON(), failures: env.failures }, { loads: 0, device: stored, failures: [] });
+    assert.deepEqual({ loads, device: (await env.device()).toJSON(), failures: env.failures }, { loads: 0, device: stored, failures: [] });
     assert.equal((await commit(engine.activeBinding())).kind, 'committed');
     assert.deepEqual(runner.read(PROBE_SCOPE, (read) => read.repository(Probe.board).all('drawn').map((each) => each.id.record)), ['b_00000002']);
     engine.close();

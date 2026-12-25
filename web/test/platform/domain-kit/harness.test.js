@@ -36,7 +36,7 @@ test('an act over a product scope and the tree it creates settles on every devic
     const b = await a.device();
     await a.sync();
     assert.deepEqual(b.drawn(Probe.meta, tree).map((meta) => meta.fields()), [{ title: 'Child' }]);
-    assert.deepEqual(a.engine.device.activeReplica.entries(), []);
+    assert.deepEqual((await a.env.device()).activeReplica.entries(), []);
   } finally {
     a.close();
   }

@@ -72,12 +72,12 @@ test('note content time is read without entering the client write fields and the
 test('a note storage failure retains its draft, writes nothing durable and retries with normalised fields', async (t) => {
   const a = await open(t);
   const held = draft(' Cafe\u0301 ', ' Blunt.\n');
-  const before = (await a.engine.store.read()).device.toJSON();
+  const before = (await a.env.device()).toJSON();
   a.failNextCommit();
   const failed = await a.runner.save(held, GymRefusals);
   assert.equal(failed.result.kind, 'failed');
   assert.equal(failed.draft, held);
-  assert.deepEqual((await a.engine.store.read()).device.toJSON(), before);
+  assert.deepEqual((await a.env.device()).toJSON(), before);
   assert.deepEqual(fields(a), []);
   assert.deepEqual(a.env.failures, ['storage']);
   const saved = await a.runner.save(failed.draft, GymRefusals);
@@ -104,7 +104,7 @@ test('invalid note text retains its draft without an engine intent or storage fa
     assert.deepEqual(saved.result.kind === 'refused' && refusalForm(saved.result.refusal), { invalid: sample.violation });
     assert.equal(saved.draft, held);
   }
-  assert.deepEqual(a.engine.device.activeReplica.entries(), []);
+  assert.deepEqual((await a.env.device()).activeReplica.entries(), []);
   assert.deepEqual(a.env.failures, []);
 });
 
@@ -179,7 +179,7 @@ test('edits guard and write only touched fields so two devices retain both chang
   assert.equal((await a.runner.save(onA, GymRefusals)).result.kind, 'saved');
   assert.equal((await b.runner.save(onB, GymRefusals)).result.kind, 'saved');
   for (const [phone, field] of /** @type {const} */ ([[a, 'body'], [b, 'title']])) {
-    const entry = phone.engine.device.activeReplica.entries().at(-1);
+    const entry = (await phone.env.device()).activeReplica.entries().at(-1);
     assert.deepEqual(entry.intent.d.map((/** @type {any} */ delta) => ({ t: delta.t, id: delta.id, fields: Object.keys(delta.f) })), [{ t: 'note', id: note.id.record, fields: [field] }]);
     assert.deepEqual(entry.intent.guard.map((/** @type {any} */ guard) => ({ t: guard.t, id: guard.id, field: guard.field })), [{ t: 'note', id: note.id.record, field }]);
   }
@@ -202,7 +202,7 @@ test('a stale note draft keeps its words and Keep mine rebases untouched fields 
   const refused = await a.runner.save(mine, GymRefusals);
   assert.deepEqual(refused.result.kind === 'refused' && refusalForm(refused.result.refusal), { stale: { subject: note.id.ref, path: 'predicted' } });
   assert.equal(refused.draft, mine);
-  assert.deepEqual(a.engine.device.activeReplica.entries(), []);
+  assert.deepEqual((await a.env.device()).activeReplica.entries(), []);
   const rebased = mine.rebased(editing(a, note.id).current);
   assert.deepEqual(rebased.touched, ['title']);
   assert.deepEqual(rebased.current.fields(), { title: 'Tone, from A', body: 'Blunt, from B.' });
@@ -277,9 +277,9 @@ test('a move writes only the dragged note order field and a drop in place writes
   await a.sync();
   assert.deepEqual(await a.runner.run(MoveNote(two.id, one.id)), { kind: 'unchanged', result: null });
   assert.deepEqual(await a.runner.run(MoveNote(one.id, one.id)), { kind: 'unchanged', result: null });
-  assert.deepEqual(a.engine.device.activeReplica.entries(), []);
+  assert.deepEqual((await a.env.device()).activeReplica.entries(), []);
   assert.equal((await a.runner.run(MoveNote(one.id, two.id))).kind, 'committed');
-  const entry = a.engine.device.activeReplica.entries().at(-1);
+  const entry = (await a.env.device()).activeReplica.entries().at(-1);
   assert.deepEqual(entry.intent.d.map((/** @type {any} */ delta) => ({ t: delta.t, id: delta.id, fields: Object.keys(delta.f) })), [{ t: 'note', id: one.id.record, fields: ['ord'] }]);
   assert.deepEqual(ids(a), [two.id.record, one.id.record, three.id.record]);
   await a.sync();
@@ -301,13 +301,13 @@ test('a drag across a held note keeps its place and Undo, while a drawn drop in 
   const removed = await a.runner.run(DeleteNote(two.id));
   assert.equal(removed.kind, 'committed');
   if (removed.kind !== 'committed') return;
-  const before = structuredClone(a.engine.device.activeReplica.entries());
+  const before = structuredClone((await a.env.device()).activeReplica.entries());
   assert.deepEqual(await a.runner.run(MoveNote(three.id, one.id)), { kind: 'unchanged', result: null });
-  assert.deepEqual(a.engine.device.activeReplica.entries(), before);
+  assert.deepEqual((await a.env.device()).activeReplica.entries(), before);
   const hidden = await a.runner.run(MoveNote(two.id, three.id));
   assert.deepEqual(hidden.kind === 'refused' && refusalForm(hidden.refusal), { gone: { subject: two.id.ref, path: 'predicted' } });
   assert.equal((await a.runner.run(MoveNote(one.id, three.id))).kind, 'committed');
-  const entry = a.engine.device.activeReplica.entries().at(-1);
+  const entry = (await a.env.device()).activeReplica.entries().at(-1);
   assert.deepEqual(entry.intent.d.map((/** @type {any} */ delta) => ({ t: delta.t, id: delta.id, fields: Object.keys(delta.f) })), [{ t: 'note', id: one.id.record, fields: ['ord'] }]);
   assert.deepEqual(ids(a), [three.id.record, one.id.record]);
   assert.deepEqual(ids(a, 'stored'), [two.id.record, three.id.record, one.id.record]);

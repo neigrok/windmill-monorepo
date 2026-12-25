@@ -1,9 +1,16 @@
 import { IndexedDBStore } from '../../../src/platform/sync/store.js';
-import { Device } from '../../../../packages/api-contract/sync/reference/client/replica.js';
+import { Device, Replica } from '../../../../packages/api-contract/sync/reference/client/replica.js';
 
 // The suite reads and seeds a store as the canonical device (packages/api-contract/sync/corpus/README.md, `DeviceJson`),
 // through a connection of its own, so an assertion holds for whatever engine keeps that store. This file is all that names the
 // store's own shape. It imports nothing of node, so a page can load it too.
+
+// A device of one replica, `id`, for a test to write what it seeds into.
+export function freshDevice(id, meta = {}) {
+  const replica = Replica.fresh({ replica: id });
+  Object.assign(replica.meta, meta);
+  return new Device({ active: replica.id, replicas: [replica.toJSON()] });
+}
 
 // The device `options`' store holds, whether or not an engine has it open.
 export async function readDevice(options) {

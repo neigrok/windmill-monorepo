@@ -38,7 +38,7 @@ test('separate preference edits merge from older drafts while preserving rest re
   }
   const noChange = await b.runner.save(savedB.draft, GymRefusals);
   assert.deepEqual(noChange.result, { kind: 'saved', receipt: null });
-  assert.deepEqual(b.engine.device.activeReplica.entries(), []);
+  assert.deepEqual((await b.env.device()).activeReplica.entries(), []);
 });
 
 test('a refused preferences save preserves both the dirty draft and all stored fields', async (t) => {
@@ -48,12 +48,12 @@ test('a refused preferences save preserves both the dirty draft and all stored f
   const initial = await a.runner.save(a.runner.openOrNew(Preferences, id, new PreferencesValue(id)).edit(() => new PreferencesValue(id, 'lb')), GymRefusals);
   assert.equal(initial.result.kind, 'saved');
   const editing = initial.draft.edit(() => new PreferencesValue(id, 'stones', false, true));
-  const before = (await a.engine.store.read()).device.toJSON();
+  const before = (await a.env.device()).toJSON();
   const refused = await a.runner.save(editing, GymRefusals);
   assert.equal(refused.result.kind, 'refused');
   assert.equal(refused.draft, editing);
   assert.deepEqual(a.drawn(Preferences).map((value) => value.fields()), [{ units: 'lb', confirmHaptic: true, confirmSound: false }]);
-  assert.deepEqual((await a.engine.store.read()).device.toJSON(), before);
+  assert.deepEqual((await a.env.device()).toJSON(), before);
 });
 
 test('the rest settings agree with the registry under a rule of their own, and round trip', () => {

@@ -3,11 +3,10 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
-import { hello } from '../../../../packages/api-contract/sync/reference/server/pull.js';
-import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { journal as registry } from '../../platform/sync/registries.js';
+import { daysBefore, localDay } from '../../../src/products/journal/localDay.js';
 import { beacon, withBrowserErrors } from '../roadmap/browserFixture.js';
 import { catalogImports } from '../../../scripts/catalogs.js';
+import { accountPage, journalServer } from './harness.mjs';
 
 // The journal room as the app boots it: the real account provider, sign-in door and shell over the browser's own engine,
 // its IndexedDB copy seeded by an earlier visit, and every `/v1` request the test's to answer or to hold.
@@ -22,7 +21,8 @@ import EntitlementsProvider from '/src/shell/billing/EntitlementsProvider.jsx';
 import { Shell } from '/src/shell/chrome/Shell.jsx';
 import { AiServiceAskHost } from '/src/shell/ai-services/AiServiceAskHost.jsx';
 import { deviceReplicas } from '/src/shell/replicas.js';
-import { localDay } from '/src/products/journal/localDay.js';
+import { readDevice } from '/test/platform/sync/device.js';
+import { deviceOnce } from '/test/platform/sync/page.js';
 import { leaveVisit } from '/test/shell/visit.js';
 import '/src/styles/global.css';
 
@@ -31,17 +31,11 @@ const replicas = deviceReplicas();
 const journalReplica = replicas.of('journal');
 window.journalReplica = journalReplica;
 
-const stamp = '1:0:srv';
-const dayBefore = (days) => {
-  const at = new Date(localDay() + 'T12:00:00');
-  at.setDate(at.getDate() - days);
-  return at.toISOString().slice(0, 10);
-};
-
-// An earlier visit of this browser's, in this tab or another, that left \`account\`'s \`pages\`, \`daysAgo\` before today.
-window.leaveVisit = ({ account, pages }) => leaveVisit(replicas, { account, product: 'journal', rows: pages.map(({ daysAgo, text }) => ({
-  t: 'page', id: dayBefore(daysAgo), rc: 1, ru: 1, x: { body: { text, rev: 1, merged: false } },
-  f: { mood: [null, stamp], energy: [null, stamp], source: ['typed', stamp] } })) });
+// An earlier visit of this browser's, in this tab or another, that left \`account\`'s pages.
+window.leaveVisit = (account) => leaveVisit(replicas, { account, product: 'journal' });
+// The journal's device as this browser stores it, now or once it is as \`settled\` asks.
+window.device = () => readDevice({ indexedDB, keyRange: IDBKeyRange, storeName: journalReplica.storeName });
+window.deviceOnce = (settled) => deviceOnce(journalReplica.storeName, settled);
 
 function Seat() {
   const { status } = useAuth();
@@ -96,11 +90,12 @@ const words = (account, day) => `${account} wrote on day ${day}. ${'The evening 
 
 // A visit of `account`'s that leaves its pages of the last twelve days in the browser's copy, from `page`, the tab under
 // test or another.
-function visit(page, account) {
-  return page.evaluate((visit) => window.leaveVisit(visit), {
-    account,
-    pages: Array.from({ length: 12 }, (_, index) => ({ daysAgo: index + 1, text: words(account, index + 1) })),
-  });
+function visit(page, backend, account) {
+  backend.account = account;
+  for (let daysAgo = 1; daysAgo <= 12; daysAgo += 1) {
+    backend.takes(account, 'journal', [accountPage(daysBefore(localDay(), daysAgo), daysAgo, words(account, daysAgo))]);
+  }
+  return page.evaluate((account) => window.leaveVisit(account), account);
 }
 
 const unasked = { answer: 'unasked', answeredAt: null };
@@ -113,30 +108,34 @@ async function boot(t, { height = 1000, readAiServices = (route) => route.fulfil
   const context = await browser.newContext({ viewport: { width: 1440, height } });
   context.setDefaultTimeout(20000);
   t.after(() => context.close());
-  await context.route('**/v1/**', (route) => {
+
+  const backend = journalServer();
+  await context.exposeFunction('serve', (endpoint, request) => backend.serve(endpoint, request));
+
+  await context.route('**/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/v1/me') return route.fulfill({ status: 200, contentType: 'application/json', body: '{"user":{"id":"A","name":"Ann"},"session":"s1"}' });
     if (path === '/v1/me/ai-services') return readAiServices(route);
     if (path === '/journal/v1/sync/hello') return route.fulfill({ status: 200, contentType: 'application/json',
-      body: JSON.stringify(hello({ state: ServerState.empty({ epoch: 'journal-boot', accounts: { A: { name: 'A' } } }), registry, account: 'A', serverTime: Date.now() }).body) });
+      body: JSON.stringify((await backend.serve('hello')).response.body) });
     return undefined;
   });
   const page = await context.newPage();
   await withBrowserErrors(page, async () => {
     await page.goto(`${origin}/journal-boot#/journal`);
     await page.waitForFunction(() => window.entryReady);
-    await visit(page, 'A');
+    await visit(page, backend, 'A');
     await page.reload();
     await page.waitForFunction(() => window.entryReady);
     await page.evaluate(() => window.mount());
     await page.waitForFunction(() => document.getElementById('auth-state').textContent === 'signed-in');
     await page.getByText('A wrote on day 1.').waitFor();
   });
-  return { context, page };
+  return { context, page, backend };
 }
 
 test('Chromium: another tab’s account is not drawn under this tab’s: the journal draws nothing of it while the shell catches up', async (t) => {
-  const { context, page } = await boot(t);
+  const { context, page, backend } = await boot(t);
   await withBrowserErrors(page, async () => {
     await page.evaluate(() => {
       window.sawOther = false;
@@ -146,7 +145,7 @@ test('Chromium: another tab’s account is not drawn under this tab’s: the jou
     const other = await context.newPage();
     await other.goto(`${origin}/journal-boot#/journal`);
     await other.waitForFunction(() => window.entryReady);
-    await visit(other, 'B');
+    await visit(other, backend, 'B');
     // Well inside the shell's 20 s account poll, which would sign A back in.
     await page.getByText('A wrote on day 1.').waitFor({ state: 'detached', timeout: 5000 });
     await page.waitForTimeout(1000);
@@ -205,7 +204,7 @@ test('Chromium: a page restored from the back/forward cache keeps the canvas, wh
       window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
       // The typed burst's save comes due while the engine is suspended.
       await new Promise((resolve) => setTimeout(resolve, 800));
-      const suspended = { closed: engine.closed, entries: engine.device.activeReplica.entries('self/journal').length,
+      const suspended = { closed: engine.closed, entries: (await window.device()).activeReplica.entries('self/journal').length,
         sameCanvas: document.querySelector('.journal-scroll') === window.canvasBefore };
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
       await engine.restoring;
@@ -216,14 +215,16 @@ test('Chromium: a page restored from the back/forward cache keeps the canvas, wh
     });
     assert.deepEqual(restored, { suspended: { closed: true, entries: 0, sameCanvas: true }, sameCanvas: true, closed: false,
       scrollTop: before, typed: 'Typed before the page was cached' });
-    await page.waitForFunction(() => window.journalReplica.engine.device.activeReplica.entries('self/journal')
-      .some((entry) => entry.intent.d.some((change) => change.x?.body.text === 'Typed before the page was cached')));
+    await page.evaluate(async () => {
+      await window.deviceOnce(({ activeReplica }) => activeReplica.entries('self/journal')
+        .some((entry) => entry.intent.d.some((change) => change.x?.body.text === 'Typed before the page was cached')));
+    });
     assert.deepEqual(await page.evaluate(() => window.issues ?? []), []);
   });
 });
 
 test('Chromium: a save the back/forward cache held while another tab signed A out and B in lands in no seat, told and never reported', async (t) => {
-  const { context, page } = await boot(t);
+  const { context, page, backend } = await boot(t);
   await withBrowserErrors(page, async () => {
     await page.getByRole('textbox', { name: 'Write today' }).fill('Typed under A before the page was cached');
     // The typed burst's save comes due while the engine is suspended.
@@ -234,14 +235,14 @@ test('Chromium: a save the back/forward cache held while another tab signed A ou
     const other = await context.newPage();
     await other.goto(`${origin}/journal-boot#/journal`);
     await other.waitForFunction(() => window.entryReady);
-    await visit(other, 'B');
+    await visit(other, backend, 'B');
     await other.close();
     const restored = await page.evaluate(async () => {
       const { engine } = window.journalReplica;
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
       await engine.restoring;
       await new Promise((resolve) => setTimeout(resolve, 300));
-      const { device } = await engine.store.read();
+      const device = await window.device();
       return { landed: device.replicas.flatMap((replica) => replica.entries('self/journal'))
         .filter((entry) => JSON.stringify(entry.intent).includes('Typed under A')).length,
       commits: (window.events ?? []).filter((event) => event.name === 'sync_commit').map((event) => event.props.outcome),

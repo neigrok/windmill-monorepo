@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { withBrowserErrors } from '../roadmap/browserFixture.js';
-import { browserWith, stamp, steps } from './workoutFixture.mjs';
+import { confirmed } from './harness.mjs';
+import { browserWith, steps } from './workoutFixture.mjs';
 
 // The log as a paper table (WL) in Chromium, over a browser copy an earlier visit seeded: a week of training, two
 // weigh-ins, one of them on a rest day. `WM_LOG_SHOTS` names a folder for its screenshots at 1440 and 390.
@@ -13,7 +14,6 @@ function week(now = Date.now(), { older = 0 } = {}) {
   const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
   const at = (daysAgo, hour, minute = 0) => midnight.getTime() - daysAgo * DAY + (hour * 60 + minute) * 60000;
   const dayText = (daysAgo) => { const day = new Date(at(daysAgo, 12)); return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`; };
-  const row = (t, id, fields) => ({ t, id, born: stamp, life: ['alive', stamp], f: Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, [value, stamp]])) });
   const rows = [];
   let serial = 0;
   const workout = (id, daysAgo, startHour, routine, movements) => {
@@ -22,9 +22,9 @@ function week(now = Date.now(), { older = 0 } = {}) {
     const sets = movements.flatMap(([exerciseId, readings]) => readings.map(([weightKg, reps, note = '']) => {
       minute += 3;
       serial += 1;
-      return row('set', `set_${id}_${serial}`, { sessionId: id, exerciseId, weightKg, reps, note, completedAt: startedAt + minute * 60000 });
+      return confirmed('set', `set_${id}_${serial}`, { sessionId: id, exerciseId, weightKg, reps, note, completedAt: startedAt + minute * 60000 });
     }));
-    rows.push(row('session', id, { startedAt, finishedAt: startedAt + (minute + 10) * 60000, ...(routine ? { displayName: routine, historyRoutineId: 'routineUpperA' } : {}) }), ...sets);
+    rows.push(confirmed('session', id, { startedAt, finishedAt: startedAt + (minute + 10) * 60000, ...(routine ? { displayName: routine, historyRoutineId: 'routineUpperA' } : {}) }), ...sets);
   };
   workout('ses_upper', 2, 17, 'Upper A', [
     ['bench-press', [[80, 5], [80, 5], [80, 5], [80, 5], [80, 4]]],
@@ -40,8 +40,8 @@ function week(now = Date.now(), { older = 0 } = {}) {
   ]);
   workout('ses_older', 9, 18, 'Upper A', [['bench-press', [[72.5, 8], [72.5, 8], [72.5, 7]]], ['barbell-row', [[65, 8], [65, 8]]]]);
   for (let index = 0; index < older; index += 1) workout(`ses_before_${index}`, 11 + index, 18, 'Upper A', [['bench-press', [[70, 8], [70, 8]]], ['barbell-row', [[60, 8]]]]);
-  rows.push(row('weighin', dayText(2), { kg: 81.6, recordedAt: at(2, 7) }), row('weighin', dayText(3), { kg: 81.4, recordedAt: at(3, 7) }),
-    row('weighin', dayText(9), { kg: 81.9, recordedAt: at(9, 7) }));
+  rows.push(confirmed('weighin', dayText(2), { kg: 81.6, recordedAt: at(2, 7) }), confirmed('weighin', dayText(3), { kg: 81.4, recordedAt: at(3, 7) }),
+    confirmed('weighin', dayText(9), { kg: 81.9, recordedAt: at(9, 7) }));
   return rows;
 }
 
@@ -364,8 +364,8 @@ test('Chromium 1440: coming back from a movement’s record keeps the person’s
   for (let day = 1; day <= 70; day += 1) {
     const startedAt = start.getTime() - day * 86400000;
     const row = (type, id, fields) => ({ t: type, id, born: stamp, life: ['alive', stamp], f: Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, [value, stamp]])) });
-    many.push(row('session', `ses_day_${day}`, { startedAt, finishedAt: startedAt + 3600000 }),
-      row('set', `set_day_${day}`, { sessionId: `ses_day_${day}`, exerciseId: 'bench-press', weightKg: 60 + day / 2, reps: 5, note: '', completedAt: startedAt + 60000 }));
+    many.push(confirmed('session', `ses_day_${day}`, { startedAt, finishedAt: startedAt + 3600000 }),
+      confirmed('set', `set_day_${day}`, { sessionId: `ses_day_${day}`, exerciseId: 'bench-press', weightKg: 60 + day / 2, reps: 5, note: '', completedAt: startedAt + 60000 }));
   }
   const { tab } = await browserWith(t, { width: 1440, height: 900, rows: many, colorScheme: 'dark' });
   const page = await tab('#/gym');
@@ -618,8 +618,8 @@ for (const width of [1440, 1280]) {
     const rows = [['ses_a1', 2, 'Full Body A', 'routineFullBodyA'], ['ses_b1', 4, 'Full Body B', 'routineFullBodyB'], ['ses_a2', 6, 'Full Body A', 'routineFullBodyA']]
       .flatMap(([id, daysAgo, name, routineId]) => {
         const startedAt = midnight.getTime() - daysAgo * DAY + 17 * 3600000;
-        return [row('session', id, { startedAt, finishedAt: startedAt + 3600000, displayName: name, historyRoutineId: routineId }),
-          row('set', `set_${id}`, { sessionId: id, exerciseId: 'back-squat', weightKg: 100, reps: 5, note: '', completedAt: startedAt + 600000 })];
+        return [confirmed('session', id, { startedAt, finishedAt: startedAt + 3600000, displayName: name, historyRoutineId: routineId }),
+          confirmed('set', `set_${id}`, { sessionId: id, exerciseId: 'back-squat', weightKg: 100, reps: 5, note: '', completedAt: startedAt + 600000 })];
       });
     const { tab } = await browserWith(t, { width, height: 900, rows, colorScheme: 'dark' });
     const page = await tab('#/gym');
@@ -686,8 +686,8 @@ for (const width of [1440, 800]) {
     const rows = [['ses_long', 2, 'Full Body Strength and Conditioning Block Two', 'routineLong'], ['ses_upper', 4, 'Upper A', 'routineUpperA']]
       .flatMap(([id, daysAgo, name, routineId]) => {
         const startedAt = midnight.getTime() - daysAgo * DAY + 17 * 3600000;
-        return [row('session', id, { startedAt, finishedAt: startedAt + 3600000, displayName: name, historyRoutineId: routineId }),
-          row('set', `set_${id}`, { sessionId: id, exerciseId: 'back-squat', weightKg: 100, reps: 5, note: '', completedAt: startedAt + 600000 })];
+        return [confirmed('session', id, { startedAt, finishedAt: startedAt + 3600000, displayName: name, historyRoutineId: routineId }),
+          confirmed('set', `set_${id}`, { sessionId: id, exerciseId: 'back-squat', weightKg: 100, reps: 5, note: '', completedAt: startedAt + 600000 })];
       });
     const { tab } = await browserWith(t, { width, height: 900, rows, colorScheme: 'dark' });
     const page = await tab('#/gym/log?routine=routineLong');

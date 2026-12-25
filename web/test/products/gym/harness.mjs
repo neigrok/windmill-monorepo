@@ -1,15 +1,22 @@
 // Named `.mjs`: the runner takes any `.js` under test/ as a test file.
 
+import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { register } from 'node:module';
 import React from 'react';
-import { hello } from '../../../../packages/api-contract/sync/reference/server/pull.js';
-import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
+import { CONSTANTS } from '../../../../packages/api-contract/sync/reference/core/constants.js';
+import { GymProduct } from '../../../../packages/api-contract/sync/reference/gym/product.js';
 import { gym as registry } from '../../platform/sync/registries.js';
 import { SyncReplicasContext } from '../../../src/platform/sync/react.js';
+import { registry as domainRegistry } from '../../../src/products/gym/registry.js';
+import { SeedExercises } from '../../../src/products/gym/domain/seedExercises.js';
+import { createGymApi } from '../../../src/products/gym/gymRuntime.js';
+import { gymRoutes } from '../../../src/products/gym/routes.js';
 import { goneIds, hiddenIds } from '../../../src/products/gym/withheld.js';
-import { environment, heldReplicas } from '../../platform/sync/fakes.js';
+import { Harness } from '../../platform/domain-kit/harness.js';
+import { heldReplicas, openEngine, standIn } from '../../platform/sync/face.js';
+import { environment, FakeTransport } from '../../platform/sync/fakes.js';
 import { signIn } from '../../platform/sync/signIn.js';
 
 const { ReactCurrentDispatcher } = React.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED;
@@ -132,15 +139,13 @@ export function renderHook(t, run, { context = null, live = false } = {}) {
   };
 }
 
-// Every engine write an open account has started, so `settle` can wait for the replica to be quiet.
-const writing = new Set();
+// The browser of every open account, so `settle` can wait for its store to be quiet.
+const browsers = new Set();
 
 export const settle = async (turns = 4) => {
-  for (let turn = 0; turn < turns; turn += 1) await new Promise((resolve) => setImmediate(resolve));
-  while (writing.size > 0) {
-    await Promise.allSettled([...writing]);
+  do {
     for (let turn = 0; turn < turns; turn += 1) await new Promise((resolve) => setImmediate(resolve));
-  }
+  } while ([...browsers].some((env) => env.isBusy()));
 };
 
 export function browserWith() {
@@ -172,38 +177,99 @@ export function browserWith() {
   };
 }
 
-// A signed-in account whose server-confirmed `records` sit in a real browser engine, so every screen
-// reads and writes the replica production does. The engine keeps the tab's clock and never networks.
-export async function gymAccount(t, records = []) {
+// A signed-in account whose server-confirmed `records` sit in a real browser engine, so every screen reads and writes the
+// replica production does. The page's engine keeps the page's clock and never networks: the browser's other tab talks to the
+// server, when the test says so. With `arrived` the account's first pull is under way, so many of its records on the device;
+// `kept` are the device rows an earlier visit left.
+export async function gymAccount(t, records = [], { arrived = null, kept = {} } = {}) {
   const env = environment();
-  const reading = () => ({ wall: Date.now(), mono: Date.now(), boot: 'test' });
-  env.transport.request = async () => ({ response: hello({ state: env.state, registry, account: 'A', serverTime: Date.now() }),
-    timing: { send: reading(), recv: reading() } });
+  Object.assign(env.options, { registry }, engineHooks());
+  Object.assign(env.transport, { registry, product: new GymProduct(), account: 'A' });
+  env.state.product.seeds = seededExercises();
+  env.timers.time = Date.now();
+  browsers.add(env);
+  t.after(() => browsers.delete(env));
+
+  const device = env.fresh({ state: 'bound', account: 'A', serverEpoch: env.state.epoch });
+  Object.assign(device.activeReplica.deviceRows('gym'), kept);
+  await env.seed(device);
+
   // Node's mocked `clearTimeout` throws on an id that was never set; a browser's ignores it.
   const timers = { setTimeout: (run, delay) => setTimeout(run, delay), clearTimeout: (id) => { if (id != null) clearTimeout(id); } };
-  const engine = await BrowserSyncEngine.open({ ...env.options, registry, timers, now: () => Date.now(), monotonic: () => Date.now() });
-  const write = engine.write.bind(engine);
-  engine.write = (...args) => {
-    const pending = write(...args);
-    writing.add(pending);
-    pending.then(() => writing.delete(pending), () => writing.delete(pending));
-    return pending;
-  };
-  t.after(() => engine.close());
+  const opened = await openEngine({ ...env.options, timers, now: () => Date.now(), monotonic: () => Date.now() });
+  t.after(() => opened.close());
+  const engine = standIn(opened, ['commit', 'undo']);
   await signIn(engine, 'A');
-  await engine.write(null, (device) => {
-    const replica = device.activeReplica;
-    records.forEach((row, index) => replica.putConfirmed('self/gym', { ...row, seq: index + 1 }));
-    replica.cursors['self/gym'] = { ...replica.cursorOf('self/gym'), booted: true };
-  }, ['self/gym']);
   engine.observe('self/gym');
-  const replicas = heldReplicas(engine, { signedIn: true, account: 'A' });
+
+  const otherTab = env.tab();
+  const otherEngine = await openEngine(otherTab.options);
+  t.after(() => otherEngine.close());
+
+  // The server takes `rows`, another device's, as the newest it holds.
+  const serverTakes = (...rows) => env.transport.takes('A', 'gym', rows);
+
+  // The other tab ends what it is at, and the page hears of it.
+  const hear = async () => {
+    await env.pass();
+    await engine.refresh();
+  };
+
+  // What the account owes reaches the server and what the server holds reaches the replica, by the other tab, which reads what
+  // the page wrote: a page that never networks tells no tab of it.
+  const sync = async () => {
+    env.timers.time = Date.now();
+    env.connect(false);
+    await env.pass();
+    await otherEngine.refresh();
+    env.connect(true);
+    await hear();
+  };
+
+  // One more answer of a first pull under way, which brings one record.
+  let coming = arrived === null ? null : env.transport.hold('pull');
+  const arrive = async () => {
+    const answer = coming;
+    coming = env.transport.hold('pull');
+    answer.release();
+    await hear();
+  };
+
+  serverTakes(...records);
+  if (arrived !== null) env.transport.limits = { ...CONSTANTS, PULL_PAGE_BYTES: 1 };
+  await otherEngine.start();
+  await hear();
+  for (let record = 0; record < arrived; record += 1) await arrive();
+
+  const replicas = heldReplicas('gym', engine, { signedIn: true, account: 'A' });
   provideReplicas(t, replicas);
   return {
+    env,
     engine,
     replicas,
+    serverTakes,
+    hear,
+    sync,
+    arrive,
+    // Another device's rows reach the replica, as the next pull brings them.
+    land: (...rows) => {
+      serverTakes(...rows);
+      return sync();
+    },
+    // All that a first pull under way has still to bring.
+    endFirstPull: async () => {
+      coming.release();
+      await hear();
+    },
+    // No tab of the app is seen past the engine's debounce, and the browser has no connection.
+    leave: async () => {
+      env.connect(false);
+      otherTab.page.hide();
+      await env.pass(CONSTANTS.LEAVE_DEBOUNCE_MS);
+      await engine.refresh();
+    },
     // What the account still owes the server: one line per outbox entry, its state then its change.
-    owed: () => engine.device.activeReplica.entries().map(({ state, intent }) => {
+    owed: async () => (await env.device()).activeReplica.entries().map(({ state, intent }) => {
       if (intent.cmd) return `${state} ${intent.cmd.name} ${intent.cmd.args.id ?? intent.cmd.args.sessionId ?? intent.cmd.args.proposalId}`;
       return `${state} ${intent.d.map((delta) => {
         if (delta.life?.[0] === 'dead') return `delete ${delta.t} ${delta.id}`;
@@ -211,11 +277,97 @@ export async function gymAccount(t, records = []) {
         return [verb, delta.t, delta.id, ...Object.keys(delta.f ?? {}).sort()].join(' ');
       }).join(', ')}`;
     }),
-    // Newer server rows reach the replica, the way a pull brings another device's write.
-    land: (...rows) => engine.write(null, (device) => rows.forEach((row) => device.activeReplica.putConfirmed('self/gym', row)), ['self/gym']),
-    // The browser refuses every later write, the way a full or evicted IndexedDB does.
-    refuseWrites: () => { engine.store.transact = () => Promise.reject(new DOMException('storage refused', 'QuotaExceededError')); },
+    // The intents of those entries, whole.
+    intents: async () => (await env.device()).activeReplica.entries().map(({ intent }) => intent),
+    // The browser refuses every later write, the way a full or evicted IndexedDB does, until it is told to take them again.
+    refuseWrites: (refused = true) => env.storage.on('commit', refused ? () => { throw new DOMException('storage refused', 'QuotaExceededError'); } : null),
   };
+}
+
+// A phone of account A, or with `anonymous` one signed out, and the room's API over it as the app composes it: `events` and
+// `failures` are what the API told of its writes. `options` are the harness's own.
+export class GymPhone {
+  constructor(phone) {
+    this.phone = phone;
+    this.env = phone.env;
+    this.events = [];
+    this.failures = [];
+    this.api = this.composed(phone.engine);
+  }
+
+  static async open(t, { product = new GymProduct(), ...options } = {}) {
+    const phone = await Harness.open({ registry: domainRegistry, product, scope: 'self/gym', deviceHooks: engineHooks(), ...options });
+    t.after(() => phone.close());
+    phone.server.product.seeds = seededExercises();
+    return new GymPhone(phone);
+  }
+
+  get engine() { return this.phone.engine; }
+
+  // The room's API as a page over `engine` composes it.
+  composed(engine) {
+    return createGymApi(engine, {
+      event: (operation, outcome) => this.events.push({ operation, outcome }),
+      failure: (operation) => this.failures.push(operation),
+      zone: this.phone.world.zone,
+    });
+  }
+
+  async restart() {
+    await this.phone.restart();
+    this.api = this.composed(this.engine);
+  }
+
+  async switchAccount(account) {
+    await this.phone.switchAccount(account);
+    this.api = this.composed(this.engine);
+  }
+
+  pass(ms) { return this.phone.pass(ms); }
+  send() { return this.phone.send(); }
+  hear() { return this.phone.hear(); }
+  sync() { return this.phone.sync(); }
+  land(...rows) { return this.phone.land(...rows); }
+
+  // The phone sends what it owes and the server takes it, but the write of its results, the answer's second after its offset
+  // sample, fails with `error`. The server is silent from then on.
+  async sendLosingResults(error) {
+    const { storage, transport } = this.env;
+    const answer = transport.hold('push');
+    assert.equal(await this.send(), true);
+
+    let writes = 0;
+    storage.on('readwrite', () => { writes += 1; });
+    storage.on('commit', () => { if (writes === 2) throw error; });
+    transport.on('push', () => null);
+    answer.release();
+    await this.pass();
+    storage.on('readwrite', null);
+    storage.on('commit', null);
+  }
+
+  // What the replica in use still owes the server: its outbox entries, whole, and of those the commands alone.
+  async entries() { return (await this.env.device()).activeReplica.entries(); }
+  async commands() { return (await this.entries()).flatMap(({ intent }) => intent.cmd ?? []); }
+}
+
+// What gym's rails hand the engine whole, as the shell passes them on.
+function engineHooks() {
+  const { onPushResult, pendingDeviceWork, adoptDeviceRows, renameDeviceKey } = gymRoutes.sync;
+  return { onPushResult, pendingDeviceWork, adoptDeviceRows, renameDeviceKey };
+}
+
+// The reference server gym syncs with, which knows the seed movements and serves A, whose `rows` it holds.
+export function gymServer({ now = () => Date.now(), rows = [] } = {}) {
+  const server = new FakeTransport({ registry, product: new GymProduct(), now });
+  server.state.product.seeds = seededExercises();
+  server.account = 'A';
+  server.takes('A', 'gym', rows);
+  return server;
+}
+
+function seededExercises() {
+  return Object.fromEntries(SeedExercises.all.map((seed) => [String(seed.id.record), seed.fields()]));
 }
 
 // A record as the server confirmed it: `fields` are plain values, stamped in `f` except the serial

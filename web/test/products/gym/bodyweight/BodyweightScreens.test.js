@@ -61,7 +61,7 @@ test('the shell bar’s Weigh in opens one sheet beside Add past workout, and th
   assert.equal(sheet.props.onDelete ?? null, null, 'nothing to delete yet');
   assert.equal(await sheet.props.onSave({ dateLocal: TODAY, weightKg: 82.4, recordedAt: 7 }), null);
   // The whole day is written again, stamped by the log's own clock at the moment it took the number.
-  assert.deepEqual(gym.owed(), [`ready put weighin ${TODAY} kg recordedAt`]);
+  assert.deepEqual(await gym.owed(), [`ready put weighin ${TODAY} kg recordedAt`]);
   await settle();
   assert.equal(sheetOf(screen.tree), undefined, 'the sheet closes on a landed write');
   assert.deepEqual(weighInBands(screen.tree), [{ kind: 'weigh-in', day: TODAY, weightKg: 82.4, changeKg: null, sinceDays: null }]);
@@ -107,7 +107,7 @@ test('a refused save shows the log’s own sentence in the sheet and leaves it o
   const refused = await sheetOf(screen.tree).props.onSave({ dateLocal: TODAY, weightKg: 82.4, recordedAt: 7 });
   assert.equal(refused, 'That wasn’t saved — the account on this browser changed.');
   assert.notEqual(sheetOf(screen.tree), undefined);
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
 });
 
 // The weigh-in's parts as the popover and the sheet hand them out: its field, its day, its form and what it says.
@@ -341,17 +341,17 @@ for (const outcome of ['commits', 'fails']) {
     let entered;
     const gate = new Promise((resolve) => { release = resolve; });
     const started = new Promise((resolve) => { entered = resolve; });
-    const transact = gym.engine.store.transact.bind(gym.engine.store);
-    const stalled = t.mock.method(gym.engine.store, 'transact', async (...args) => {
+    const { commit } = gym.engine;
+    const stalled = t.mock.method(gym.engine, 'commit', async (...change) => {
       entered();
       await gate;
-      if (outcome === 'fails') throw new DOMException('storage refused', 'QuotaExceededError');
-      return transact(...args);
+      if (outcome === 'fails') gym.refuseWrites();
+      return commit(...change);
     });
     tableOf(room.tree.logScreen).editor.removeWeighIn(entry.dateLocal);
     try {
       await started;
-      assert.deepEqual(gym.owed(), [], 'the delete has not reached durable storage');
+      assert.deepEqual(await gym.owed(), [], 'the delete has not reached durable storage');
       assert.deepEqual([room.tree.log.transient.text, room.tree.log.transient.action.label], ['Weigh-in deleted.', 'Undo']);
       assert.equal(sheetOf(room.tree.screen), undefined);
       assert.deepEqual(drawn(), hidden);
@@ -362,7 +362,7 @@ for (const outcome of ['commits', 'fails']) {
     }
 
     if (outcome === 'commits') {
-      assert.deepEqual(gym.owed(), [`held delete weighin ${entry.dateLocal}`]);
+      assert.deepEqual(await gym.owed(), [`held delete weighin ${entry.dateLocal}`]);
       assert.deepEqual(drawn(), hidden);
       await room.tree.log.transient.action.run();
       await settle();
@@ -372,7 +372,7 @@ for (const outcome of ['commits', 'fails']) {
       assert.equal(room.tree.log.transient.text, 'That weigh-in wasn’t deleted — this device couldn’t store it.');
       assert.equal(room.tree.log.transient.action, null);
     }
-    assert.deepEqual(gym.owed(), []);
+    assert.deepEqual(await gym.owed(), []);
     assert.deepEqual(drawn(), shown, 'Undo or a failed commit restores the dot and reading together');
   });
 }

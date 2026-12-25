@@ -2,18 +2,18 @@ import { setImmediate } from 'node:timers/promises';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { registry, product } from '../../../../packages/api-contract/sync/reference/vectors/fixtures.js';
 import { CONSTANTS } from '../../../../packages/api-contract/sync/reference/core/constants.js';
+import { replaceRow } from '../../../../packages/api-contract/sync/reference/core/digest.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
-import { Device, Replica } from '../../../../packages/api-contract/sync/reference/client/replica.js';
 import { SyncReplicas, SyncSession } from '../../../src/platform/sync/session.js';
 import { StoreName } from '../../../src/platform/sync/store.js';
-import { readClosure, readDevice, readRowsAtRest, seedDevice } from './device.js';
+import { freshDevice, readClosure, readDevice, readRowsAtRest, seedDevice } from './device.js';
 import { FakeStorage, Hold } from './storage.js';
 
 export const tick = () => setImmediate();
 export async function until(condition, limit = 100) {
-  for (let i = 0; i < limit; i++) { if (condition()) return; await tick(); }
+  for (let i = 0; i < limit; i++) { if (await condition()) return; await tick(); }
   throw new Error('condition not reached');
 }
 
@@ -90,19 +90,20 @@ export class FakeTimers {
   }
 }
 
-// The way to the reference server, which holds `state` and serves `account` under `registry` and `limits`; a push breaks at an
-// intent `faultOf` names a fault for. `on` gives an endpoint's answers to a step, which may ask the server itself (`serve`),
+// The way to the reference server, which holds `state` and serves `account` its `product` under `registry` and `limits`; a push
+// breaks at an intent `faultOf` names a fault for. `on` gives an endpoint's answers to a step, which may ask the server itself (`serve`),
 // change what it said, throw, or answer null, which leaves the request unanswered until its tab aborts it; `hold` keeps each
 // answer the server gave on its way.
-class FakeTransport {
+export class FakeTransport {
   #now;
   #steps = new Map();
   #holds = new Map();
 
-  constructor(now) {
+  constructor({ registry, product, now }) {
     this.#now = now;
     this.state = ServerState.empty({ epoch: 'ep-1', accounts: { A: { name: 'A' }, B: { name: 'B' } } });
     this.registry = registry;
+    this.product = product;
     this.account = null;
     this.limits = CONSTANTS;
     this.faultOf = () => null;
@@ -116,7 +117,7 @@ class FakeTransport {
 
   async serve(endpoint, request) {
     if (this.response) return this.response(endpoint, request);
-    const { state, registry, account, limits, faultOf } = this;
+    const { state, registry, product, account, limits, faultOf } = this;
     const serverNow = this.#now();
     const reading = { wall: serverNow, mono: serverNow, boot: 'test' };
     const timing = { send: reading, recv: { ...reading } };
@@ -125,6 +126,18 @@ class FakeTransport {
     const served = (endpoint === 'push' ? push : pull)({ state, registry, product, account, request, serverNow, limits, faultOf });
     this.state = served.state;
     return { response: served.response, timing };
+  }
+
+  // The server takes `rows`, another device's, as the newest `account`'s scope of `product` holds.
+  takes(account, product, rows) {
+    const key = `acct:${account}/${product}`;
+    const scope = this.state.scope(key) ?? this.state.insertScope(key, { kind: 'product', owner: account });
+    for (const row of rows) {
+      const landed = { ...row, seq: row.seq ?? scope.seq + 1 };
+      scope.digest = replaceRow(scope.digest, this.state.row(key, row.t, row.id), landed);
+      scope.seq = landed.seq;
+      this.state.putRow(key, landed);
+    }
   }
 
   openLive() {
@@ -215,7 +228,7 @@ export function environment({ transport } = {}) {
   const newReplicaId = () => `rp_${String(++ids).padStart(32, '0')}`;
   const events = [], failures = [];
   let persisted = 0;
-  transport ??= new FakeTransport(() => timers.time);
+  transport ??= new FakeTransport({ registry, product, now: () => timers.time });
 
   const tabs = [];
   const newTab = () => {
@@ -244,11 +257,12 @@ export function environment({ transport } = {}) {
 
   // Time passes by `ms` and what is due goes. It answers once nothing is due, no tab's storage is at work and the server has
   // answered, but for what the test holds back.
+  const isBusy = () => transport.busy > 0 || tabs.some(({ storage }) => storage.busy > 0);
   const pass = async (ms = 0) => {
     timers.advance(ms);
     for (let turn = 0; turn < 50_000; turn++) {
       await tick();
-      if (transport.busy > 0 || tabs.some(({ storage }) => storage.busy > 0)) continue;
+      if (isBusy()) continue;
       if (timers.due().length === 0) return;
       timers.advance(0);
     }
@@ -291,15 +305,9 @@ export function environment({ transport } = {}) {
     throw new Error('the work was never done');
   };
 
-  // A device of one replica, for a test to write what it seeds into.
-  const fresh = (meta = {}) => {
-    const replica = Replica.fresh({ replica: options.newReplicaId() });
-    Object.assign(replica.meta, meta);
-    return new Device({ active: replica.id, replicas: [replica.toJSON()] });
-  };
-
+  const fresh = (meta) => freshDevice(options.newReplicaId(), meta);
   const stored = () => ({ ...options, indexedDB });
-  return { options, page, storage, tab, connect, pass, passUntil, heldAt, clear, indexedDB, locks, channels, timers, transport, events, failures,
+  return { options, page, storage, tab, connect, isBusy, pass, passUntil, heldAt, clear, indexedDB, locks, channels, timers, transport, events, failures,
     requests: transport.requests, sockets: transport.sockets,
     fresh, device: () => readDevice(stored()), closure: () => readClosure(stored()), rowsAtRest: () => readRowsAtRest(stored()), seed: (device) => seedDevice(stored(), device),
     get persisted() { return persisted; }, get state() { return transport.state; }, set state(value) { transport.state = value; } };

@@ -52,19 +52,14 @@ test('the back link stands on its own line above the name, and Rename shares the
 
 test('a partial initial pull never claims an observed catalogue movement was never trained', async (t) => {
   browserWith();
-  const { engine } = await gymAccount(t, [pushA]);
-  await engine.write(null, (device) => {
-    device.activeReplica.cursors['self/gym'].booted = false;
-  }, ['self/gym']);
+  const gym = await gymAccount(t, [pushA, confirmed('note', 'note000001', { title: 'Note', body: '', ord: 'a', updatedAt: 0 })], { arrived: 1 });
   const { MovementRecord } = await loadScreen('products/gym/Record.jsx');
   const outer = renderHook(t, () => MovementRecord({ id: 'bench-press', from: FROM_ROUTINES, log: roomLog() }));
   const drawn = elementsOf(outer.tree)[0];
   const screen = renderHook(t, () => drawn.type(drawn.props), { live: true });
   await settle();
   assert.deepEqual(findByClass(screen.tree, 'gym-quiet').map(textOf), ['Opening this movement’s history…']);
-  await engine.write(null, (device) => {
-    device.activeReplica.cursors['self/gym'].booted = true;
-  }, ['self/gym']);
+  await gym.endFirstPull();
   await settle();
   assert.deepEqual(findByClass(screen.tree, 'gym-quiet').map(textOf), [
     'You haven’t worked this movement yet.', 'The first set you log against it lands here.',
@@ -105,8 +100,8 @@ test('a blank name cannot be renamed to, and a name is written trimmed', async (
   assert.equal(rename().props.disabled, false);
   await rename().props.onClick();
   await settle();
-  assert.deepEqual(gym.owed(), ['ready write exerciseName bench-press name']);
-  assert.equal(gym.engine.device.activeReplica.entries()[0].intent.d[0].f.name[0], 'Flat bench');
+  assert.deepEqual(await gym.owed(), ['ready write exerciseName bench-press name']);
+  assert.equal((await gym.intents())[0].d[0].f.name[0], 'Flat bench');
 });
 
 test('a rename this device cannot store says so in the room, and the sheet keeps what was typed', async (t) => {
@@ -118,5 +113,5 @@ test('a rename this device cannot store says so in the room, and the sheet keeps
   assert.equal(room.log.transient.text, 'That name wasn’t saved — this device couldn’t store it.');
   assert.equal(typed(), 'Flat bench');
   assert.equal(rename().props.disabled, false, 'the press can be made again');
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
 });

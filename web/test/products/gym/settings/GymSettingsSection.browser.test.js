@@ -41,6 +41,7 @@ import { SettingsPage } from '/src/shell/settings/SettingsPage.jsx';
 import { deviceReplicas } from '/src/shell/replicas.js';
 import { GymSettingsSection } from '/src/products/gym/settings/GymSettingsSection.jsx';
 import { weightUnit } from '/src/products/gym/units.js';
+import { deviceOnce } from '/test/platform/sync/page.js';
 import '/src/styles/global.css';
 
 // The page's replicas, as the app's entry builds them.
@@ -58,7 +59,7 @@ window.mount = (signedIn) => {
         React.createElement(Shell, { location: { pathname: '/app/settings', hash: '', search: '' }, neutral })))));
 };
 window.replica = () => gymReplica.engine?.getSnapshot() ?? null;
-window.outbox = () => gymReplica.engine.device.activeReplica.outbox.length;
+window.sent = async () => { await deviceOnce(gymReplica.storeName, ({ activeReplica }) => activeReplica.outbox.length === 0); };
 window.pulled = () => gymReplica.engine.observe('self/gym').getSnapshot().firstPullComplete;
 window.prefs = () => gymReplica.engine.observe('self/gym').getSnapshot().drawn.find((record) => record.t === 'prefs')?.f ?? null;
 window.unit = () => weightUnit();
@@ -131,14 +132,14 @@ async function visit(t, phone, { signedIn, width = 1440, height = 1000, pullsWai
     const account = signedIn ? 'A' : null;
     if (path === '/v1/me') return account ? json(200, { user: { id: 'A', name: 'Ann', email: 'ann@example.com' }, session: 's1' }) : json(401, { error: 'sign in' });
     if (path === '/gym/v1/sync/hello') {
-      const answer = hello({ state: phone.world.server, registry: engineRegistry, account, serverTime: Date.now() });
+      const answer = hello({ state: phone.server, registry: engineRegistry, account, serverTime: Date.now() });
       return json(answer.status, answer.body);
     }
     if (path === '/gym/v1/sync/push' || path === '/gym/v1/sync/pull') {
       if (path.endsWith('pull')) await pullsWaitFor;
-      const out = (path.endsWith('push') ? push : pull)({ state: phone.world.server, registry: engineRegistry, product: phone.world.product, account,
+      const out = (path.endsWith('push') ? push : pull)({ state: phone.server, registry: engineRegistry, product: phone.env.transport.product, account,
         request: request.postDataJSON(), serverNow: Date.now() });
-      phone.world.server = out.state;
+      phone.env.state = out.state;
       return json(out.response.status, out.response.body);
     }
     return undefined;
@@ -173,7 +174,7 @@ const shoot = async (page, name) => {
 };
 // What the phone reads once it has pulled what the page pushed.
 async function phoneReads(page, phone) {
-  await page.waitForFunction(() => window.outbox() === 0);
+  await page.evaluate(() => window.sent());
   await phone.sync();
   const rest = phone.runner.read(Preferences.scope, restSettings);
   return { seconds: rest.seconds, sound: rest.sound };

@@ -45,7 +45,7 @@ test('the pending proposal presents its entire diff inline, folds unchanged rows
   assert.deepEqual(findByClass(screen.tree, 'gym-diff-row').map((row) => row.props.className), ['gym-diff-row is-retargeted', 'gym-diff-row is-kept']);
   await button(screen.tree, 'Apply').props.onClick();
   await settle();
-  assert.deepEqual(gym.owed(), ['ready gym.applyProposal proposal0001']);
+  assert.deepEqual(await gym.owed(), ['ready gym.applyProposal proposal0001']);
   assert.equal(textOf(findByClass(screen.tree, 'gym-coach-receipt')[0]), 'Applied · Push A · 1 change');
   assert.equal(button(screen.tree, 'Apply'), undefined);
   assert.equal(findByClass(screen.tree, 'gym-diff-row').length, 2);
@@ -55,7 +55,7 @@ test('turning down is an inline action with a settled receipt and no dialog', as
   const { gym, screen } = await panel(t, [routine('routinePushA', 'Push A'), proposal()]);
   await button(screen.tree, 'Turn this down').props.onClick();
   await settle();
-  assert.deepEqual(gym.owed(), ['ready gym.dismissProposal proposal0001']);
+  assert.deepEqual(await gym.owed(), ['ready gym.dismissProposal proposal0001']);
   assert.equal(textOf(findByClass(screen.tree, 'gym-coach-receipt')[0]), 'Turned down · nothing changed.');
   assert.equal(button(screen.tree, 'Turn this down'), undefined);
 });
@@ -74,7 +74,7 @@ test('a refused apply retains the complete inline proposal and says why in place
   assert.equal(textOf(findByClass(screen.tree, 'gym-proposal-refusal')[0]), 'That wasn’t applied — this device couldn’t store it.');
   assert.equal(findByClass(screen.tree, 'gym-diff-row').length, 2);
   assert.equal(button(screen.tree, 'Apply').props.disabled, false);
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
 });
 
 test('an apply over a proposal settled elsewhere is refused in the store’s own words, and the panel reads the store again', async (t) => {
@@ -87,7 +87,7 @@ test('an apply over a proposal settled elsewhere is refused in the store’s own
   assert.equal(textOf(findByClass(screen.tree, 'gym-proposal-refusal')[0]), 'That proposal has already been settled.');
   assert.equal(textOf(findByClass(screen.tree, 'gym-coach-receipt')[0]), 'Turned down · nothing changed.');
   assert.equal(button(screen.tree, 'Apply'), undefined);
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
 });
 
 test('the in-flight decision disables both mutations, and live workout context remains explicit', async (t) => {
@@ -98,7 +98,7 @@ test('the in-flight decision disables both mutations, and live workout context r
   assert.equal(button(screen.tree, 'Turn this down').props.disabled, true);
   await result;
   await settle();
-  assert.deepEqual(gym.owed(), ['ready gym.applyProposal proposal0001']);
+  assert.deepEqual(await gym.owed(), ['ready gym.applyProposal proposal0001']);
   assert.equal(findByClass(screen.tree, 'gym-proposal-caveat').length, 0);
 });
 
@@ -125,7 +125,7 @@ test('a pending review belongs to its routine card and remains open after applyi
   await settle();
   await button(review.tree, 'Apply').props.onClick();
   await settle();
-  assert.deepEqual(gym.owed(), ['ready gym.applyProposal proposal0001']);
+  assert.deepEqual(await gym.owed(), ['ready gym.applyProposal proposal0001']);
   panel = elementsOf(screen.tree).find((element) => element.type?.name === 'ProposalPanel');
   assert.equal(panel.props.id, 'proposal0001');
   assert.equal(findByClass(screen.tree, 'gym-routine').length, 0);
@@ -163,7 +163,7 @@ test('a removal outcome survives its deleted proposal until the receipt intersec
   receipt().ref({});
   intersect(false);
   await settle();
-  const retained = () => gym.engine.device.activeReplica.deviceRows('gym')[REMOVAL_RECEIPTS];
+  const retained = () => gym.engine.readDeviceRows('gym')[REMOVAL_RECEIPTS];
   assert.ok(retained().proposal0001);
   browser.hide();
   intersect(true);
@@ -210,7 +210,7 @@ test('a pending proposal over an edit the log has not confirmed is out of date: 
   const draft = runner.open(Routine, new Id('routinePushA', Routine));
   const saved = await runner.save(draft.edit((held) => new RoutineValue(held.id, 'Push B', held.position, held.entries)), GymRefusals);
   assert.equal(saved.result.kind, 'saved');
-  assert.deepEqual(gym.owed(), ['ready update routine routinePushA name']);
+  assert.deepEqual(await gym.owed(), ['ready update routine routinePushA name']);
   const { ProposalPanel } = await loadScreen('products/gym/Proposals.jsx');
   const screen = renderHook(t, () => ProposalPanel({ id: 'proposal0001', log: roomLog() }));
   await settle();
@@ -249,5 +249,5 @@ test('a pending proposal whose load the copy’s floor refuses is out of date: t
   const reopened = renderHook(t, () => ProposalPanel({ id: 'proposal0001', log: roomLog({ session: { id: 'live' } }) }));
   await settle();
   assert.deepEqual(drawn(reopened.tree), outOfDate);
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
 });

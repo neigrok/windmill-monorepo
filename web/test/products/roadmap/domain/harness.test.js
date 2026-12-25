@@ -29,7 +29,7 @@ test("a step's delete is held: Undo during the hold brings it back, and after th
     const basics = committed(await a.runner.runAct(new CreateStep(tree, { label: 'Basics' }))).result;
     assert.deepEqual(a.runner.read(RoadmapScopes.tree(tree), (read) => read.device(RoadmapScopes.landing(tree))), { nodes: [basics], edges: [], revived: [], names: [] });
     const held = committed(await a.runner.runAct(new DeleteStep(tree, basics))).receipt;
-    assert.equal(held.releaseAt, a.world.now + CONSTANTS.HOLD_MS);
+    assert.equal(held.releaseAt, a.now + CONSTANTS.HOLD_MS);
     assert.deepEqual(steps(a, tree), []);
     assert.deepEqual(a.stored(RoadmapStep, RoadmapScopes.tree(tree)).map((step) => step.id.record), [basics]);
     assert.equal(await a.runner.cancelHeld(held.gestureId), true);
@@ -48,7 +48,7 @@ test("a roadmap's delete is held nine seconds with Undo, and stands once the hol
   try {
     const tree = committed(await a.runner.runAct(new CreateRoadmap('Learn Rust'))).result.tree;
     const held = committed(await a.runner.runAct(new DeleteRoadmap(tree))).receipt;
-    assert.equal(held.releaseAt, a.world.now + 9000);
+    assert.equal(held.releaseAt, a.now + 9000);
     assert.deepEqual(a.drawn(Roadmap), []);
     assert.equal(await a.runner.cancelHeld(held.gestureId), true);
     assert.deepEqual(a.drawn(Roadmap).map((roadmap) => roadmap.id.record), [tree]);
@@ -95,7 +95,7 @@ test('INV-1: a change to a step another device deleted is admitted, and the step
     assert.deepEqual(steps(b, tree), [basics]);
     committed(await b.runner.runAct(new DeleteStep(tree, basics)));
     await a.advance(CONSTANTS.HOLD_MS);
-    await b.senderStep();
+    await b.send();
     committed(await a.runner.runAct(new ChangeStep(tree, basics, { label: 'The basics' })));
     await a.sync();
     for (const phone of [a, b]) {
@@ -145,7 +145,7 @@ test('INV-1: a step another device deleted is still linked from, and the line of
     await a.sync();
     committed(await b.runner.runAct(new DeleteStep(tree, lifetimes)));
     await a.advance(CONSTANTS.HOLD_MS);
-    await b.senderStep();
+    await b.send();
     const generics = committed(await a.runner.runAct(new CreateStep(tree, { label: 'Generics' }, [lifetimes]))).result;
     const lines = () => a.runner.read(RoadmapScopes.tree(tree), (read) => landingOf(tree, read).follows
       .map(({ node, removed, followed }) => [node, removed, followed.map(({ id, name }) => [id, name])]));
@@ -248,7 +248,7 @@ test('a subtree the server joins to the one another device planted under the ste
     const b = await a.device();
     await b.sync();
     const planted = committed(await b.runner.runAct(new CreateSubtree(tree, basics))).result.subtree;
-    assert.equal(await b.senderStep(), true);
+    assert.equal(await b.send(), true);
 
     const minted = committed(await a.runner.runAct(new CreateSubtree(tree, basics))).result.subtree;
     const knots = committed(await a.runner.runAct(new CreateStep(minted, { label: 'Knots' }))).result;
@@ -276,7 +276,7 @@ test('a subtree the server joins to one the device already holds a note of joins
     const b = await a.device();
     await b.sync();
     const planted = committed(await b.runner.runAct(new CreateSubtree(tree, basics))).result.subtree;
-    assert.equal(await b.senderStep(), true);
+    assert.equal(await b.send(), true);
 
     await a.engine.commit(RoadmapScopes.account, [], { local: { [RoadmapScopes.landing(planted)]: { nodes: ['earlier1'], edges: [], revived: ['back0001'], names: [] } } });
     const minted = committed(await a.runner.runAct(new CreateSubtree(tree, basics))).result.subtree;
@@ -335,7 +335,7 @@ test('a step deleted on another device ends its subtree\'s standing, and a chang
     assert.deepEqual([reach(a), reach(b)], [['public'], ['public']]);
     committed(await b.runner.runAct(new DeleteStep(tree, basics)));
     await a.advance(CONSTANTS.HOLD_MS);
-    await b.senderStep();
+    await b.send();
     assert.equal(a.server.row(`tree:${subtree}`, 'meta', 'meta').f.reach[0], 'private');
     committed(await a.runner.runAct(new ChangeStep(tree, basics, { label: 'The basics' })));
     await a.sync();
@@ -362,7 +362,7 @@ test('a stale public sent after a newer private loses on the server and on both 
     committed(await a.runner.runAct(new SetVisibility(tree, 'public')));
     await a.advance(1000);
     committed(await b.runner.runAct(new SetVisibility(tree, 'private')));
-    await b.senderStep();
+    await b.send();
     await a.sync();
     const meta = (/** @type {Harness} */ phone, /** @type {string} */ id) => phone.drawn(RoadmapMeta, RoadmapScopes.tree(id)).map((value) => [value.visibility, value.reach]);
     for (const phone of [a, b]) assert.deepEqual([meta(phone, tree), meta(phone, subtree)], [[['private', 'private']], [['private', 'private']]]);

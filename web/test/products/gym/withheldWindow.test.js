@@ -190,18 +190,17 @@ const routinesList = (t) => roomWith(t, 'products/gym/Routines.jsx', ({ Routines
 
 test('the routines list waits for the initial pull before claiming an empty program or an untrained routine', async (t) => {
   browserWith();
-  const gym = await gymAccount(t, [confirmed('note', 'note000001', { title: 'Note', body: '', ord: 'a', updatedAt: 0 })]);
-  await gym.engine.write(null, (device) => { device.activeReplica.cursors['self/gym'].booted = false; }, ['self/gym']);
+  const gym = await gymAccount(t, [pushA(), confirmed('note', 'note000001', { title: 'Note', body: '', ord: 'a', updatedAt: 0 })], { arrived: 0 });
   const routines = await routinesList(t);
   assert.deepEqual(findByClass(routines.screen(), 'gym-plan-empty').map(textOf), []);
 
-  await gym.land(pushA());
+  await gym.arrive();
   await settle();
   assert.deepEqual(findByClass(routines.screen(), 'gym-routine-name').map(textOf), ['Push A']);
   assert.deepEqual(findByClass(routines.screen(), 'gym-routine-trained').map(textOf), [], 'no claim of when it was trained');
   assert.deepEqual(findByClass(routines.screen(), 'gym-plan-empty').map(textOf), []);
 
-  await gym.engine.write(null, (device) => { device.activeReplica.cursors['self/gym'].booted = true; }, ['self/gym']);
+  await gym.endFirstPull();
   await settle();
   assert.deepEqual(findByClass(routines.screen(), 'gym-routine-name').map(textOf), ['Push A']);
   assert.deepEqual(findByClass(routines.screen(), 'gym-routine-trained').map(textOf), ['Never trained']);
@@ -219,17 +218,17 @@ test('a routine delete is in the row overflow, is held on the device until the w
   menuOf(routines.screen()).props.items.find((item) => item.label === 'Delete').run();
   assert.deepEqual(findByClass(routines.screen(), 'gym-routine-name').map(textOf), [], 'the row is off the list');
   await settle();
-  assert.deepEqual(gym.owed(), ['held delete routine routinePushA'], 'held on the device, and nothing is owed to the store yet');
+  assert.deepEqual(await gym.owed(), ['held delete routine routinePushA'], 'held on the device, and nothing is owed to the store yet');
   // Deleting a routine cascades its proposals, so the transient says WHICH routine it was.
   assert.equal(routines.log().transient.text, 'Push A deleted.');
   assert.equal(routines.log().transient.action.label, 'Undo');
 
   t.mock.timers.tick(UNDO_MS - 1);
   await settle();
-  assert.deepEqual(gym.owed(), ['held delete routine routinePushA']);
+  assert.deepEqual(await gym.owed(), ['held delete routine routinePushA']);
   t.mock.timers.tick(1);
   await settle();
-  assert.deepEqual(gym.owed(), ['ready delete routine routinePushA'], 'the window closing is the release');
+  assert.deepEqual(await gym.owed(), ['ready delete routine routinePushA'], 'the window closing is the release');
   assert.equal(routines.log().transient, null);
   assert.deepEqual(findByClass(routines.screen(), 'gym-routine-name').map(textOf), [], 'and it stays gone');
 });
@@ -247,7 +246,7 @@ test('a routine delete taken back is never sent, and the row is back on the list
 
   t.mock.timers.tick(UNDO_MS * 2);
   await settle();
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
 });
 
 // `docs/design/guidelines/system-architecture.md` §3: a window decides which rows are drawn; it never decides what state a screen is in.
@@ -274,7 +273,7 @@ test('the routines list’s empty stance and its new routine action read the sto
   t.mock.timers.tick(UNDO_MS);
   await settle();
   // The stance becomes true only once the release takes the delete into the store the list reads.
-  assert.deepEqual(gym.owed(), ['ready delete routine routinePushA']);
+  assert.deepEqual(await gym.owed(), ['ready delete routine routinePushA']);
   assert.deepEqual(quiet(), ['No routines yet.Build one, or start lifting and keep the workout as a routine after.']);
   assert.equal(build().length, 1, 'the store took it, and only now is the offer honest');
 });
@@ -295,7 +294,7 @@ test('a delete held when the room unmounts goes on the engine’s clock, and a r
   routines.view.unmount();
   t.mock.timers.tick(UNDO_MS * 2);
   await settle();
-  assert.deepEqual(gym.owed(), ['ready delete routine routinePushA'], 'the hold ran out on the engine’s clock');
+  assert.deepEqual(await gym.owed(), ['ready delete routine routinePushA'], 'the hold ran out on the engine’s clock');
 
   // Back in, after the hold: the routine is gone, and nothing is offered back for a delete that went.
   const again = await routinesList(t);
@@ -328,11 +327,11 @@ test('a delete held when the room unmounts is offered back on return, with the d
   // Six seconds were spent before the room came back; the window closes three seconds after it did.
   t.mock.timers.tick(UNDO_MS - 6000 - 1);
   await settle();
-  assert.deepEqual(gym.owed(), ['held delete routine routinePushA']);
+  assert.deepEqual(await gym.owed(), ['held delete routine routinePushA']);
   assert.equal(again.log().transient.action.label, 'Undo');
   t.mock.timers.tick(1);
   await settle();
-  assert.deepEqual(gym.owed(), ['ready delete routine routinePushA']);
+  assert.deepEqual(await gym.owed(), ['ready delete routine routinePushA']);
   assert.equal(again.log().transient, null);
   assert.deepEqual(again.log().held, []);
 });
@@ -351,13 +350,13 @@ test('Undo in a room drawn again inside the window takes the delete off the devi
 
   again.log().transient.action.run();
   await settle();
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
   assert.deepEqual(findByClass(again.screen(), 'gym-routine-name').map(textOf), ['Push A']);
   assert.equal(again.log().transient, null);
 
   t.mock.timers.tick(UNDO_MS * 2);
   await settle();
-  assert.deepEqual(gym.owed(), [], 'a delete taken back never happened');
+  assert.deepEqual(await gym.owed(), [], 'a delete taken back never happened');
 });
 
 test('a hidden tab ends the Undo when the engine leaves: the hold goes into the queue, the row stays off, and nothing is said', async (t) => {
@@ -377,9 +376,9 @@ test('a hidden tab ends the Undo when the engine leaves: the hold goes into the 
   assert.equal(routines.log().transient.action.label, 'Undo');
 
   // No tab of the app visible past the engine's debounce: it leaves, and every hold goes into the queue.
-  await gym.engine.leave();
+  await gym.leave();
   await settle();
-  assert.deepEqual(gym.owed(), ['ready delete routine routinePushA'], 'the delete went into the queue');
+  assert.deepEqual(await gym.owed(), ['ready delete routine routinePushA'], 'the delete went into the queue');
   assert.deepEqual(routines.log().held, [], 'the window let go of everything the engine was holding');
   assert.deepEqual(findByClass(routines.screen(), 'gym-routine-name').map(textOf), [], 'the row stays off: the delete stands');
   assert.equal(routines.log().transient, null, 'and nothing is offered back or said');
@@ -389,7 +388,7 @@ test('a hidden tab ends the Undo when the engine leaves: the hold goes into the 
   await settle();
   assert.deepEqual(findByClass(routines.screen(), 'gym-routine-name').map(textOf), []);
   assert.equal(routines.log().transient, null);
-  assert.deepEqual(gym.owed(), ['ready delete routine routinePushA']);
+  assert.deepEqual(await gym.owed(), ['ready delete routine routinePushA']);
 });
 
 test('a hidden tab puts a dropped editor line back in the draft, the one verb that owns its own way back', async (t) => {
@@ -467,14 +466,14 @@ test('a delete settles into a screen that never armed it, and the row does not c
   // before it armed.
   t.mock.timers.tick(4000);
   await routines.remount();
-  assert.deepEqual(gym.owed(), ['held delete routine routinePushA'], 'the store the second screen reads still holds it');
+  assert.deepEqual(await gym.owed(), ['held delete routine routinePushA'], 'the store the second screen reads still holds it');
   assert.deepEqual(namesOn(routines), [], 'still held, and the room is what hides it');
 
   // The clock closes into a screen that armed nothing.
   t.mock.timers.tick(UNDO_MS);
   await settle();
   routines.redraw();
-  assert.deepEqual(gym.owed(), ['ready delete routine routinePushA']);
+  assert.deepEqual(await gym.owed(), ['ready delete routine routinePushA']);
   assert.deepEqual(namesOn(routines), [], 'the delete landed, and the row it hid stayed gone');
   assert.equal(routines.log().transient, null, 'the window retired with its last clock');
 
@@ -494,7 +493,7 @@ test('a refusal reaches the room even though the screen that armed it is gone, a
   await routines.remount();
   await settle();
   routines.redraw();
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
   // Nothing was taken, so nothing is hidden — and the sentence is still the one the screen wrote.
   assert.deepEqual(namesOn(routines), ['Push A'], 'the device kept it, so the list draws it');
   assert.equal(
@@ -512,7 +511,7 @@ test('a routine delete the device cannot keep says the routine is still in the p
   menuOf(routines.screen()).props.items.find((item) => item.label === 'Delete').run();
   await settle();
 
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
   assert.equal(
     routines.log().transient.text,
     'Push A is still in your program — this device couldn’t store it.',
@@ -551,7 +550,7 @@ test('the editor’s × drops the line from the draft and hands the way back to 
 
   t.mock.timers.tick(UNDO_MS * 2);
   await settle();
-  assert.deepEqual(gym.owed(), [], 'a draft edit writes nothing');
+  assert.deepEqual(await gym.owed(), [], 'a draft edit writes nothing');
 });
 
 test('the editor’s window closes when the editor does, because the draft it would restore into is gone', async (t) => {
@@ -584,12 +583,11 @@ const reviewWithShort = (review) => {
 
 test('the finish screen waits for the initial pull before calling a workout the first session', async (t) => {
   browserWith();
-  const { engine } = await gymAccount(t, [shortSession()]);
-  await engine.write(null, (device) => { device.activeReplica.cursors['self/gym'].booted = false; }, ['self/gym']);
+  const gym = await gymAccount(t, [shortSession(), confirmed('note', 'note000001', { title: 'Note', body: '', ord: 'a', updatedAt: 0 })], { arrived: 1 });
   const finish = await roomWith(t, 'products/gym/Finish.jsx', ({ FinishScreen }, log) => FinishScreen({ id: 'session0001', log }));
   assert.deepEqual(findByClass(finish.screen(), 'gym-finish-subtitle').map(textOf), ['Free session']);
 
-  await engine.write(null, (device) => { device.activeReplica.cursors['self/gym'].booted = true; }, ['self/gym']);
+  await gym.endFirstPull();
   await settle();
   assert.deepEqual(findByClass(finish.screen(), 'gym-finish-subtitle').map(textOf), ['Your first session']);
 });
@@ -620,17 +618,17 @@ test('Discard asks nothing, holds the session for the window, and only then lets
   // No confirmation stands between the press and the window; Law 2 refuses one on an undoable act.
   assert.equal(findByClass(short(), 'gym-confirm').length, 0);
   await settle();
-  assert.deepEqual(gym.owed(), ['held delete session session0001']);
+  assert.deepEqual(await gym.owed(), ['held delete session session0001']);
   assert.equal(finish.log().transient.text, '1 deleted.');
   assert.equal(finish.log().transient.action.label, 'Undo');
   assert.equal(window.location.hash, '#/gym', 'the lifter is back in the room, and the transient came with them');
 
   t.mock.timers.tick(UNDO_MS - 1);
   await settle();
-  assert.deepEqual(gym.owed(), ['held delete session session0001']);
+  assert.deepEqual(await gym.owed(), ['held delete session session0001']);
   t.mock.timers.tick(1);
   await settle();
-  assert.deepEqual(gym.owed(), ['ready delete session session0001']);
+  assert.deepEqual(await gym.owed(), ['ready delete session session0001']);
   assert.equal(finish.log().transient, null);
 });
 
@@ -644,7 +642,7 @@ test('a discard taken back inside the window never reaches the store', async (t)
   finish.log().transient.action.run();
   t.mock.timers.tick(UNDO_MS * 2);
   await settle();
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
 });
 
 test('a finished workout’s day menu discards it with no question, through the same window as every other delete', async (t) => {
@@ -657,16 +655,16 @@ test('a finished workout’s day menu discards it with no question, through the 
   discard.run();
   assert.equal(room.log().hidden('session').has('session0001'), true);
   await settle();
-  assert.deepEqual(gym.owed(), ['held delete session session0001']);
+  assert.deepEqual(await gym.owed(), ['held delete session session0001']);
   assert.equal(room.log().transient.text, '1 deleted.');
   assert.equal(room.log().transient.action.label, 'Undo');
 
   t.mock.timers.tick(UNDO_MS - 1);
   await settle();
-  assert.deepEqual(gym.owed(), ['held delete session session0001']);
+  assert.deepEqual(await gym.owed(), ['held delete session session0001']);
   t.mock.timers.tick(1);
   await settle();
-  assert.deepEqual(gym.owed(), ['ready delete session session0001']);
+  assert.deepEqual(await gym.owed(), ['ready delete session session0001']);
   assert.equal(room.log().transient, null);
 });
 
@@ -679,7 +677,7 @@ test('a discard taken back never reaches the store', async (t) => {
   room.log().transient.action.run();
   t.mock.timers.tick(UNDO_MS * 2);
   await settle();
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
 });
 
 test('a workout inside its discard window is off the log and reads as gone on its review, and Undo puts it back on both', async (t) => {
@@ -699,14 +697,14 @@ test('a workout inside its discard window is off the log and reads as gone on it
 
   discardOf(view.tree.screen, 'session0001').run();
   await settle();
-  assert.deepEqual(gym.owed(), ['held delete session session0001']);
+  assert.deepEqual(await gym.owed(), ['held delete session session0001']);
   assert.deepEqual(days(), [], 'no second discard over a held one: the day is off the log');
   assert.deepEqual(findByClass(view.tree.review.review, 'gym-quiet').map(textOf), ['That session isn’t in your log.']);
   assert.equal(view.tree.review.short, null);
 
   view.tree.log.transient.action.run();
   await settle();
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
   assert.deepEqual(days(), ['session0001']);
   assert.notEqual(view.tree.review.short, null);
 });
@@ -726,13 +724,13 @@ test('a routine reopened inside its delete window reads as gone in its editor, a
 
   menuOf(view.tree.routines).props.items.find((item) => item.label === 'Delete').run();
   await settle();
-  assert.deepEqual(gym.owed(), ['held delete routine routinePushA']);
+  assert.deepEqual(await gym.owed(), ['held delete routine routinePushA']);
   assert.deepEqual(findByClass(view.tree.editor, 'gym-quiet').map(textOf), ['This routine isn’t in your program.']);
   assert.equal(findByClass(view.tree.editor, 'gym-plan-name').length, 0, 'nothing to save over a held delete');
 
   view.tree.log.transient.action.run();
   await settle();
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
   assert.equal(findByClass(view.tree.editor, 'gym-plan-name')[0].props.value, 'Push A');
 });
 
@@ -751,7 +749,7 @@ test('the count over the log follows its rows: a held session leaves it, and Und
 
   logScreen.log().holdDelete({ kind: 'session', id: 'session0002' });
   await settle();
-  assert.deepEqual(gym.owed(), ['held delete session session0002']);
+  assert.deepEqual(await gym.owed(), ['held delete session session0002']);
   assert.deepEqual(count(), ['1 workout · 1 set · 5 reps · loads in kg']);
 
   logScreen.log().transient.action.run();
@@ -771,7 +769,7 @@ test('the live session’s sets follow the window: a held set leaves the mirror,
 
   view.log.holdDelete({ kind: 'set', id: 'set0000002' });
   await settle();
-  assert.deepEqual(gym.owed(), ['held delete set set0000002']);
+  assert.deepEqual(await gym.owed(), ['held delete set set0000002']);
   assert.deepEqual(view.log.sets.map((each) => each.id), ['set0000001']);
 
   view.log.transient.action.run();
@@ -786,7 +784,7 @@ test('a discard the device cannot keep says the workout was not discarded, and t
   gym.refuseWrites();
   discardOf(room.screen(), 'session0001').run();
   await settle();
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
   assert.equal(room.log().transient.text, 'That session wasn’t discarded — this device couldn’t store it.');
   assert.equal(room.log().hidden('session').has('session0001'), false, 'the device kept it, so the log draws it');
 });
@@ -826,7 +824,7 @@ test('the log’s empty stance reads the store: a held discard of the only worko
 
   t.mock.timers.tick(UNDO_MS);
   await settle();
-  assert.deepEqual(gym.owed(), ['ready delete session session0001']);
+  assert.deepEqual(await gym.owed(), ['ready delete session session0001']);
   assert.deepEqual(empty(), ['No workouts yet.']);
 });
 
@@ -884,19 +882,19 @@ test('the past workout’s overlap refusal reads the account: it stands while th
   past.log().holdDelete({ kind: 'session', id: 'session0001' });
   await settle();
   past.view.redraw();
-  assert.deepEqual(gym.owed(), ['held delete session session0001']);
+  assert.deepEqual(await gym.owed(), ['held delete session session0001']);
   assert.equal(refusal().length, 1, 'a window decides which rows are drawn, and never whether a workout may be filed');
   assert.deepEqual(door(), ['#/gym/session/session0001'], 'and the door it offers still opens on a session that is there');
 
   t.mock.timers.tick(UNDO_MS);
   await settle();
   past.view.redraw();
-  assert.deepEqual(gym.owed(), ['ready delete session session0001']);
+  assert.deepEqual(await gym.owed(), ['ready delete session session0001']);
   assert.deepEqual(refusal(), [], 'the store answered, so nothing is left to cross');
   assert.deepEqual(door(), [], 'and no door onto `This session isn’t in your log.`');
   findByClass(past.screen(), 'gym-save-do')[0].props.onClick();
   await settle();
-  assert.deepEqual(gym.owed().map((line) => line.replace(/ses_[0-9a-f]{16}$/, 'ses_…')),
+  assert.deepEqual((await gym.owed()).map((line) => line.replace(/ses_[0-9a-f]{16}$/, 'ses_…')),
     ['ready delete session session0001', 'ready gym.importSession ses_…'], 'and the workout is filed');
 });
 
@@ -928,7 +926,7 @@ test('a note delete is one press, leaves the editor in the same act, and is held
 
   assert.equal(noteEditor(notes.screen()), undefined, 'the editor is left in the same act');
   assert.deepEqual(noteList(notes.screen()).props.notes.map((note) => note.title), ['Note 0', 'Note 2']);
-  assert.deepEqual(gym.owed(), ['held delete note note000001'], 'held on the device, and nothing is owed to the store yet');
+  assert.deepEqual(await gym.owed(), ['held delete note note000001'], 'held on the device, and nothing is owed to the store yet');
   assert.equal(noteCount(notes.screen()), 3, 'the store still holds it');
   assert.equal(notes.log().transient.text, 'Note deleted.');
   assert.equal(notes.log().transient.action.label, 'Undo');
@@ -936,7 +934,7 @@ test('a note delete is one press, leaves the editor in the same act, and is held
   t.mock.timers.tick(UNDO_MS);
   await settle();
   // The release takes the note out of the store, so the list is read again and counts what it holds.
-  assert.deepEqual(gym.owed(), ['ready delete note note000001']);
+  assert.deepEqual(await gym.owed(), ['ready delete note note000001']);
   assert.equal(noteCount(notes.screen()), 2, 'the list was read again from the store');
   assert.deepEqual(noteList(notes.screen()).props.notes.map((note) => note.title), ['Note 0', 'Note 2']);
 });
@@ -984,7 +982,7 @@ test('a note delete taken back is never sent, and the row is back on the list', 
 
   t.mock.timers.tick(UNDO_MS * 2);
   await settle();
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
 });
 
 test('the cap is the store’s count: a tenth note held for deletion still fills the account, so the cap line stands', async (t) => {
@@ -1024,7 +1022,7 @@ test('a note delete the device cannot keep is said in the room’s words, and th
 
   assert.equal(notes.log().transient.text, 'That note wasn’t deleted — this device couldn’t store it.');
   assert.equal(notes.log().transient.action, null, 'a refusal carries no way back');
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
   // Nothing was taken, so the row is back — which is the state the sentence names, and the reason
   // it names the way out as trying again.
   assert.deepEqual(noteList(notes.screen()).props.notes.map((note) => note.title), ['Note 0', 'Note 1', 'Note 2']);
@@ -1081,13 +1079,13 @@ test('a weigh-in delete is one press, closes the sheet over the transient, and d
   assert.equal(room.sheet(), undefined, 'a sheet over the room would hide the only Undo there is');
   assert.equal(room.chart().props.points.length, 1, 'the dot is gone');
   assert.equal(room.latest().dateLocal, '2026-08-20', 'and so is the head reading, from the same filter');
-  assert.deepEqual(room.owed(), [`held delete weighin ${today}`]);
+  assert.deepEqual(await room.owed(), [`held delete weighin ${today}`]);
   assert.equal(room.log().transient.text, 'Weigh-in deleted.');
   assert.equal(room.log().transient.action.label, 'Undo');
 
   t.mock.timers.tick(UNDO_MS);
   await settle();
-  assert.deepEqual(room.owed(), [`ready delete weighin ${today}`]);
+  assert.deepEqual(await room.owed(), [`ready delete weighin ${today}`]);
 });
 
 test('a weigh-in delete taken back puts the dot and the reading back, and never reaches the store', async (t) => {
@@ -1109,7 +1107,7 @@ test('a weigh-in delete taken back puts the dot and the reading back, and never 
 
   t.mock.timers.tick(UNDO_MS * 2);
   await settle();
-  assert.deepEqual(room.owed(), []);
+  assert.deepEqual(await room.owed(), []);
 });
 
 // `docs/design/guidelines/system-architecture.md` §3: a window decides which rows are drawn; it never decides what state a screen is in.
@@ -1147,7 +1145,7 @@ test('a weigh-in delete the device cannot keep is said in the screen’s own wor
 
   assert.equal(room.log().transient.text, 'That weigh-in wasn’t deleted — this device couldn’t store it.');
   assert.equal(room.log().transient.action, null);
-  assert.deepEqual(room.owed(), []);
+  assert.deepEqual(await room.owed(), []);
   // The same rule on the other verb: nothing was taken, so the dot and the head reading are back.
   assert.equal(room.chart().props.points.length, 1);
   assert.equal(room.latest().dateLocal, today);
@@ -1173,11 +1171,11 @@ test('a weigh-in written again on a day whose delete is still holding takes that
   assert.equal(await room.logSheet().props.onSave({ dateLocal: today, weightKg: 79.5, recordedAt: 3 }), null);
   await settle();
   assert.equal(room.log().held.length, 0, 'writing the day again IS the way back');
-  assert.deepEqual(room.owed(), [`ready put weighin ${today} kg recordedAt`], 'the held delete is retired by the write');
+  assert.deepEqual(await room.owed(), [`ready put weighin ${today} kg recordedAt`], 'the held delete is retired by the write');
 
   t.mock.timers.tick(UNDO_MS * 2);
   await settle();
-  assert.deepEqual(room.owed(), [`ready put weighin ${today} kg recordedAt`], 'no hold is left to destroy the new number');
+  assert.deepEqual(await room.owed(), [`ready put weighin ${today} kg recordedAt`], 'no hold is left to destroy the new number');
   assert.deepEqual(room.onTheLog(), [{ dateLocal: today, weightKg: 79.5, recordedAt: NOW }]);
   assert.equal(room.latest().weightKg, 79.5);
 });

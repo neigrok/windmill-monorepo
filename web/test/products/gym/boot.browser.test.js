@@ -3,16 +3,13 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
-import { hello } from '../../../../packages/api-contract/sync/reference/server/pull.js';
-import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { gym as registry } from '../../platform/sync/registries.js';
 import { beacon, withBrowserErrors } from '../roadmap/browserFixture.js';
+import { confirmed, gymServer } from './harness.mjs';
 import { catalogImports } from '../../../scripts/catalogs.js';
 
 // The gym room as the app boots it: the real account provider, sign-in door and shell over the browser's own engine, its
 // IndexedDB copy seeded by an earlier visit, and every `/v1` request the test's to answer or to hold.
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
@@ -21,7 +18,6 @@ import { SignInDoorProvider } from '/src/shell/auth/SignInDoor.jsx';
 import { Shell } from '/src/shell/chrome/Shell.jsx';
 import { deviceReplicas } from '/src/shell/replicas.js';
 import { leaveVisit } from '/test/shell/visit.js';
-import { reidentify } from '/@fs${repo}packages/api-contract/sync/reference/client/lifecycle.js';
 import '/src/styles/global.css';
 
 // The page's replicas, as the app's entry builds them; a test reaches gym's through \`window.gymReplica\`.
@@ -29,10 +25,7 @@ const replicas = deviceReplicas();
 const gymReplica = replicas.of('gym');
 window.gymReplica = gymReplica;
 
-window.leaveVisit = (visit) => leaveVisit(replicas, { product: 'gym', ...visit });
-
-// The server's answer to this replica moved on, as a push refused \`replica-forked\` moves it: same account, a new wire id.
-window.reidentify = () => gymReplica.engine.write(null, (device, context) => reidentify(device.activeReplica, context));
+window.leaveVisit = (account) => leaveVisit(replicas, { account, product: 'gym' });
 
 function Seat() {
   const { status } = useAuth();
@@ -87,13 +80,10 @@ after(async () => {
 });
 
 // A visit of `account`'s that leaves its routine in the browser's copy, from `page`, the tab under test or another.
-function visit(page, account) {
-  const stamp = '1:0:srv';
-  return page.evaluate((visit) => window.leaveVisit(visit), {
-    account,
-    rows: [{ t: 'routine', id: `routineBoot${account}`, born: stamp, life: ['alive', stamp],
-      f: { name: [`Held routine ${account}`, stamp], position: [0, stamp], entries: [[{ exerciseId: 'bench-press' }], stamp] } }],
-  });
+function visit(page, backend, account) {
+  backend.account = account;
+  backend.takes(account, 'gym', [confirmed('routine', `routineBoot${account}`, { name: `Held routine ${account}`, position: 0, entries: [{ exerciseId: 'bench-press' }] })]);
+  return page.evaluate((account) => window.leaveVisit(account), account);
 }
 
 // One visit of account A's, then a fresh document at `hash` whose `/v1/me` is `me`: held (never answered), `nobody`,
@@ -104,15 +94,19 @@ async function boot(t, { seeded, me, hash = '#/gym/routines' }) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   context.setDefaultTimeout(20000);
   t.after(() => context.close());
+
+  const backend = gymServer();
+  await context.exposeFunction('serve', (endpoint, request) => backend.serve(endpoint, request));
+
   const asked = [];
-  await context.route('**/v1/**', (route) => {
+  await context.route('**/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     asked.push(path);
     if (path === '/v1/me' && me === 'nobody') return route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"sign in"}' });
     if (path === '/v1/me' && me === 'A') return route.fulfill({ status: 200, contentType: 'application/json', body: '{"user":{"id":"A","name":"Ann"},"session":"s1"}' });
     if (path === '/v1/auth/logout') return route.fulfill({ status: 204 });
     if (path === '/gym/v1/sync/hello' && me === 'A') return route.fulfill({ status: 200, contentType: 'application/json',
-      body: JSON.stringify(hello({ state: ServerState.empty({ epoch: 'gym-boot', accounts: { A: { name: 'A' } } }), registry, account: 'A', serverTime: Date.now() }).body) });
+      body: JSON.stringify((await backend.serve('hello')).response.body) });
     return undefined;
   });
   const page = await context.newPage();
@@ -120,13 +114,13 @@ async function boot(t, { seeded, me, hash = '#/gym/routines' }) {
     await page.goto(`${origin}/gym-boot#/gym`);
     await page.waitForFunction(() => window.entryReady);
     if (seeded) {
-      await visit(page, 'A');
+      await visit(page, backend, 'A');
       await page.reload();
       await page.waitForFunction(() => window.entryReady);
     }
     await page.evaluate((at) => window.mount(at), hash);
   });
-  return { context, page, asked };
+  return { context, page, asked, backend };
 }
 
 test('Chromium: the gym room draws from the browser’s copy while the account’s answer is held', async (t) => {
@@ -171,11 +165,17 @@ test('Chromium: a browser signed out draws the room on its own copy', async (t) 
 });
 
 test('Chromium: a re-identify keeps the room, and what is typed in it', async (t) => {
-  const { page } = await boot(t, { seeded: true, me: 'held', hash: '#/gym/backfill/routineBootA' });
+  const { context, page, backend } = await boot(t, { seeded: true, me: 'A', hash: '#/gym/backfill/routineBootA' });
+  // The service answers this page's pulls, and comes back from a backup as another epoch of itself.
+  await context.route('**/gym/v1/sync/pull', async (route) => {
+    const { response } = await backend.serve('pull', route.request().postDataJSON());
+    await route.fulfill({ status: response.status, contentType: 'application/json', body: JSON.stringify(response.body) });
+  });
   await withBrowserErrors(page, async () => {
     await page.getByRole('button', { name: 'Yesterday', exact: true }).click();
     const before = await page.evaluate(() => { window.roomBefore = document.querySelector('.gym-room'); return window.replica().replica; });
-    await page.evaluate(() => window.reidentify());
+    backend.state.epoch = 'ep-2';
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await page.waitForFunction((replica) => window.replica().replica !== replica, before);
     await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn, 0))));
     assert.deepEqual(await page.evaluate(() => ({ sameRoom: document.querySelector('.gym-room') === window.roomBefore,
@@ -216,7 +216,7 @@ test('Chromium: a page restored from the back/forward cache keeps the room, a ty
 });
 
 test('Chromium: another tab’s account is not drawn under this tab’s, which waits for the shell to catch up', async (t) => {
-  const { context, page } = await boot(t, { seeded: true, me: 'A' });
+  const { context, page, backend } = await boot(t, { seeded: true, me: 'A' });
   await withBrowserErrors(page, async () => {
     await page.waitForFunction(() => document.getElementById('auth-state').textContent === 'signed-in');
     await page.locator('.gym-routine-name').waitFor();
@@ -224,7 +224,7 @@ test('Chromium: another tab’s account is not drawn under this tab’s, which w
     const other = await context.newPage();
     await other.goto(`${origin}/gym-boot#/gym`);
     await other.waitForFunction(() => window.entryReady);
-    await visit(other, 'B');
+    await visit(other, backend, 'B');
     // Well inside the shell's 20 s account poll, which would sign A back in.
     await page.locator('.gym-routine-name').waitFor({ state: 'detached', timeout: 5000 });
     assert.deepEqual(await page.evaluate(() => ({ seat: document.getElementById('auth-state').textContent,

@@ -1,4 +1,6 @@
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
+import { SyncReplicas, SyncSession } from '../../../src/platform/sync/session.js';
+import { StoreName } from '../../../src/platform/sync/store.js';
 
 // What the app asks of an engine: `web/src` outside `platform/sync`, and the session and the React hooks that hold an
 // engine for it. boundaries.test.js holds this list to the source.
@@ -31,4 +33,20 @@ export async function openEngine(options) {
     defineProperty: (_, name) => refuse(name),
     deleteProperty: (_, name) => refuse(name),
   });
+}
+
+// `engine` as one consumer is handed it, whose methods `names` a test may stand in for (`t.mock.method`). The engine and
+// whoever else holds it never see what stands there.
+export function standIn(engine, names) {
+  return Object.create(engine, Object.fromEntries(names.map((name) =>
+    [name, { value: engine[name], writable: true, configurable: true }])));
+}
+
+// The device's replicas as an opened page holds them, for what reaches a product's replica through them: the one session of
+// `product`, which holds `engine` and is published as `snapshot` says over a ready one.
+export function heldReplicas(product, engine, snapshot = {}) {
+  const session = new SyncSession({ product, storeName: new StoreName(product), base: '' });
+  session.engine = engine;
+  session.publish({ engine, ready: true, ...snapshot });
+  return new SyncReplicas([session]);
 }
