@@ -217,6 +217,7 @@ async fn an_answer_no_one_takes_is_held_until_its_deadline_and_then_given_back()
     assert_eq!(
         server.log.lines(),
         [
+            "WARN a client has no room for one more request operation=pull refusal=its client would hold 72048595 bytes of the 71303168 it may",
             "INFO a sync request ended operation=pull outcome=client-held status=503 addressed=true received=1 sent=81",
             "INFO a sync request ended operation=pull outcome=ok status=200 addressed=true received=1 sent=16",
             &untaken,
@@ -249,6 +250,7 @@ async fn a_client_with_no_room_has_nothing_begun_and_no_body_kept() {
     assert_eq!(
         server.log.lines(),
         [
+            "WARN a client has no room for one more request operation=push refusal=its client would hold 72048595 bytes of the 71303168 it may",
             "INFO a sync request ended operation=push outcome=client-held status=503 addressed=true received=4 sent=81",
             "INFO a sync request ended operation=pull outcome=client-held status=503 addressed=true received=7 sent=81",
             "INFO a sync request ended operation=push outcome=client-held status=503 addressed=true received=400000 sent=81",
@@ -284,11 +286,21 @@ async fn bodies_that_wait_fill_the_doors_and_each_one_past_them_is_taken_in_and_
 
     let mut lines = server.log.lines();
     lines.dedup();
+    let told = lines.remove(0);
     let greeted = server.ask(&hello("")).await;
 
     let unavailable =
         r#"503 {"epoch":"Epoch one","error":"unavailable","retryAfterMs":1000,"serverTime":1000}"#;
     assert_eq!(refused, [unavailable]);
+    let (told, bound) = told.split_once("would hold").unwrap();
+    let (_asked, bound) = bound.split_once(" of the ").unwrap();
+    assert_eq!(
+        (told, bound),
+        (
+            "ERROR the service has no room for one more request operation=push refusal=the doors ",
+            "100000000 they may"
+        )
+    );
     assert_eq!(
         lines,
         [

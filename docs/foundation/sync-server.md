@@ -2310,6 +2310,9 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
   - a request its door has no answer to: `warn` where its `StoreFault` or `CredentialsFault` is transient,
     `error` for any other fault and for a panic. It is written once, where the fault came to light and before
     anything more is waited for, so it is there though the client has left;
+  - a request refused with `503` as the doors' room or the engine's queue is full: `error`, the `ShareRefusal` or the
+    `EngineRefusal`; and one refused at a bound of its client's own, its exchanges or its bytes: `warn`. Each once a
+    window for its bound. Every such request is on its own line, by its `outcome`;
   - a connection closed at `Connections::OPEN`: `warn`, how many are open and how many live sockets are among them. The
     edge answers `502` at once for what it brought. A request is sent again after its client's backoff; a device whose
     upgrade it was sees changes at its pulls until it opens a socket;
@@ -2317,8 +2320,8 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
   - the stop: `info` with `unanswered`, how much of the engine's work ended with its client gone, or `warn`
     with the connections and the work it cut.
 - **Reports.** An `error` line is a report. A failure that repeats while its cause lasts is told by one a window, five
-  minutes (`FailureWindow`), as engine.md §9.6 says the C++ server does: live sockets that lack a place or room are.
-  So is a client at its own bound, whose line is no report. Client-visible refusals are never reported as failures.
+  minutes (`FailureWindow`): live sockets that lack a place or room, and requests that lack room. A client at its own
+  bound is told of the same way, by a line that is no report. No other refusal is told as a failure.
 
 ## §11 Bounds
 
