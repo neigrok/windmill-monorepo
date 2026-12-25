@@ -29,7 +29,7 @@ export function ProposalPanel({ id, log, onChanged = null, onSettled = null, inC
   const view = useGymRead(() => api.proposal(id), [id], { sync: true, ready: Boolean(api?.ready) });
   const [settled, setSettled] = useState(null);
   useEffect(() => setSettled(null), [view.data]);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(null);
   const [expanded, setExpanded] = useState(() => new Set());
   const [refusal, setRefusal] = useState('');
   const [receiptNode, setReceiptNode] = useState(null);
@@ -38,6 +38,7 @@ export function ProposalPanel({ id, log, onChanged = null, onSettled = null, inC
   // Decidable only while the domain reads its Apply as one it would take: out of date, or under a movement's floor, it
   // would be refused.
   const decidable = pending && !proposal.outOfDate && !proposal.underFloor;
+  const removal = proposal?.intent === 'remove';
   const waitingRemoval = proposal?.removalOutcome === 'pending';
   const rows = proposal ? collapseKept(diffRows(proposal), expanded) : [];
 
@@ -58,7 +59,7 @@ export function ProposalPanel({ id, log, onChanged = null, onSettled = null, inC
 
   const decide = async (verb) => {
     if (busy || !decidable || waitingRemoval) return;
-    setBusy(true);
+    setBusy(verb);
     setRefusal('');
     try {
       const answer = verb === 'apply' ? await api.applyProposal(id) : await api.dismissProposal(id);
@@ -73,7 +74,7 @@ export function ProposalPanel({ id, log, onChanged = null, onSettled = null, inC
       }
       setRefusal(error.sentence || t('gym.proposals.notDecided', { verb, reason: failureReason(error) }));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
@@ -87,14 +88,16 @@ export function ProposalPanel({ id, log, onChanged = null, onSettled = null, inC
     <p className="gym-proposal-kicker">{proposal.baseName && <span className="gym-proposal-name">{proposal.baseName}</span>}<span>{`${proposal.baseName ? ' · ' : ''}${countedLabel(proposal)}`}</span></p>
     {proposal.source?.door !== 'ask' && <p className="gym-proposal-from">{t('gym.proposals.fromSource', { source: sourceLabel(proposal.source), arrived: arrivedLabel(proposal.createdAt) })}</p>}
     {!inConversation && conversationOf(proposal.source) && <a className="gym-proposal-thread" href={threadHref(conversationOf(proposal.source))}>{CONVERSATION_VERB}</a>}
-    {log.session && decidable && <p className="gym-proposal-caveat">{MID_WORKOUT_CAVEAT}</p>}
+    {log.session && decidable && !removal && <p className="gym-proposal-caveat">{MID_WORKOUT_CAVEAT}</p>}
     <ul className="gym-diff">{rows.map((row, index) => row.kind === 'kept-run'
       ? <li className="gym-diff-row is-kept-run" key={`run-${row.at}`}><button className="gym-diff-unfold" type="button" onClick={() => setExpanded((held) => new Set([...held, row.at]))}>{keptRunLabel(row.rows.length)} ›</button></li>
       : <li className={`gym-diff-row is-${row.kind}`} key={`${index}-${row.exerciseId ?? row.kind}`}><DiffRow row={row} catalog={log.catalog} unfold /></li>)}</ul>
     {waitingRemoval ? <p className="gym-coach-receipt" role="status">{t('gym.proposals.removalWaiting')}</p> : decidable ? <div className="gym-proposal-band">
-      <Button disabled={busy} onClick={() => decide('apply')}>{busy ? t('gym.proposals.saving') : t('gym.common.apply')}</Button>
+      {removal
+        ? <Button variant="danger" disabled={Boolean(busy)} onClick={() => decide('apply')}>{busy === 'apply' ? t('gym.coach.proposal.removing') : t('gym.coach.proposal.remove')}</Button>
+        : <Button disabled={Boolean(busy)} onClick={() => decide('apply')}>{busy ? t('gym.proposals.saving') : t('gym.common.apply')}</Button>}
       <p className="gym-proposal-atomic">{proposal.intent === 'revise' ? t('gym.proposals.loggedSetsUnchanged') : atomicLine(proposal)}</p>
-      <button type="button" className="gym-proposal-turn-down" disabled={busy} onClick={() => decide('dismiss')}>{TURN_DOWN_VERB}</button>
+      <button type="button" className="gym-proposal-turn-down" disabled={Boolean(busy)} onClick={() => decide('dismiss')}>{TURN_DOWN_VERB}</button>
     </div> : pending ? <p className="gym-coach-receipt" role="status">{proposal.outOfDate ? OUT_OF_DATE_LINE : BELOW_FLOOR_LINE}</p>
       : <p className="gym-coach-receipt" role="status" ref={setReceiptNode}>{proposal.state === 'applied'
       ? receiptLine({ verb: 'apply', proposal }) : proposal.state === 'dismissed'

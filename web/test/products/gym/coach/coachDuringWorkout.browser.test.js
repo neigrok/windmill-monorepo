@@ -14,6 +14,7 @@ import { Instant } from '../../../../src/platform/domain-kit/time.js';
 import { registry } from '../../../../src/products/gym/registry.js';
 import { EditExercise, Exercise } from '../../../../src/products/gym/domain/catalogue.js';
 import { GymRefusals } from '../../../../src/products/gym/domain/gymRules.js';
+import { Proposal } from '../../../../src/products/gym/domain/proposals.js';
 import { Routine, RoutineEntry, RoutineValue, SetTarget } from '../../../../src/products/gym/domain/routines.js';
 import { SeedExercises } from '../../../../src/products/gym/domain/seedExercises.js';
 import { Session, TrainingSet, TrainingSetValue } from '../../../../src/products/gym/domain/training.js';
@@ -582,6 +583,34 @@ test('Chromium: a routine change whose load the copy\'s floor refuses is out of 
       told: [...told, ...await steps(other, 'gym_proposal_outcome'), ...await steps(page, 'gym_proposal_outcome')],
       unsent: await page.evaluate(() => window.unsent()), issues: await page.evaluate(() => window.issues ?? []) },
     { here: outOfDate, there: outOfDate, reloaded: outOfDate, told: [], unsent: 0, issues: [] });
+  });
+});
+
+test('Chromium: Coach\'s removal of a routine says Remove a routine over the routine struck out, and its destructive button removes it', async (t) => {
+  const phone = await account(t);
+  const { page } = await visit(t, phone, { hash: '#/gym/coach' });
+  await withBrowserErrors(page, async () => {
+    await page.evaluate((words) => {
+      window.aiRounds = [{ calls: [{ name: 'propose_routine_removal', input: { id: 'coach-names-it', routineId: 'routineUpperA', summary: '' } }] }, { text: words }];
+    }, 'You have not done Upper A in 8 weeks. You can remove it.');
+    await ask(page, 'Should I keep Upper A?');
+    const card = page.getByRole('region', { name: 'Upper A', exact: true });
+    await card.getByRole('button', { name: 'Reject', exact: true }).waitFor();
+    const drawn = async () => ({ header: await card.locator('header').innerText(), block: await card.locator('.gym-coach-proposal-block p').allInnerTexts(),
+      struck: await card.locator('s').allInnerTexts(), buttons: await card.getByRole('button').allInnerTexts(),
+      history: await page.locator('.gym-coach-history-line').allInnerTexts() });
+    const struckOut = { block: ['Upper A', 'Movements\n3'], struck: ['Upper A', '3'], history: ['Upper A · a removal'] };
+    assert.deepEqual(await drawn(), { header: 'Upper A\nRemove a routine', ...struckOut, buttons: ['Reject', 'Remove routine'] });
+
+    await page.waitForFunction(() => window.unsent() === 0);
+    await phone.sync();
+    const [proposal] = phone.drawn(Proposal);
+    await card.getByRole('button', { name: 'Remove routine', exact: true }).click();
+    // The log takes the proposal away with its routine; the card stands on.
+    await page.waitForFunction((id) => !window.holds('proposal', id), proposal.id.record);
+    assert.deepEqual(await drawn(), { header: 'Applied · Upper A · routine removed', ...struckOut, buttons: [] });
+    await phone.sync();
+    assert.deepEqual(phone.drawn(Routine).map((routine) => routine.name), [], 'the routine is gone from the phone too');
   });
 });
 
