@@ -11,7 +11,7 @@ import Testing
 // its recomputation. A re-identify and an epoch change do work that grows with no row, and rows taken out of every view
 // are swept a slice a transaction, never read again (§2.5, §7.11).
 
-struct BatchWriterTests {
+@Suite(.overBothForms) struct BatchWriterTests {
   static let probe = try! Corpus.probeRegistry()
   static let scope = ScopeRef.product("probe")
 
@@ -50,7 +50,7 @@ struct BatchWriterTests {
 
   @Test func theRefIndexEqualsItsRecomputationAfterAnyBatches() throws {
     var random = SeededRandom.fromEnvironment()
-    let store = try Store.inMemory(registry: Self.probe)
+    let store = try StoreMaker.inMemory(registry: Self.probe)
     var replica = try store.firstLaunch(identities: try QueuedIdentities(["ids": ["rp_1"]])).value
     var seq: Int64 = 0
     for round in 0..<300 {
@@ -72,7 +72,7 @@ struct BatchWriterTests {
     let card = Row(key: RecordKey("card", "card0001"),
                    lattice: Lattice(life: Life(.alive, stamp), born: stamp, fields: ["owner": Register("run00001", stamp)]), seq: 5, rc: 5, ru: 5)
 
-    let before = try Store(path: path, registry: Self.probe)
+    let before = try StoreMaker.open(path: path, registry: Self.probe)
     let replica = try before.firstLaunch(identities: try QueuedIdentities(["ids": ["rp_1"]])).value
     _ = try before.write(.pullPage) { _ in Planned((), ReplicaBatch(writes: [.replica(replica, .putRow(Self.scope, card))])) }
     #expect(try before.read { try $0.referencing(replica, in: Self.scope, type: "lap", field: "runId", target: "run00001") } == [])
@@ -87,7 +87,7 @@ struct BatchWriterTests {
     cardType["fields"] = .object(fields)
     types[index] = .object(cardType)
     file["types"] = .array(types)
-    let after = try Store(path: path, registry: try Registry(json: .object(file)))
+    let after = try StoreMaker.open(path: path, registry: try Registry(json: .object(file)))
     #expect(try after.read { try $0.referencing(replica, in: Self.scope, type: "card", field: "owner", target: "run00001") }
       == [RecordKey("card", "card0001")])
     let rebuilt = try after.read { try $0.refIndex() }
@@ -99,7 +99,7 @@ struct BatchWriterTests {
   // and renames, they equal their recomputation.
   @Test func theTouchIndexEqualsItsRecomputationAfterAnyBatches() throws {
     var random = SeededRandom.fromEnvironment()
-    let store = try Store.inMemory(registry: Self.probe)
+    let store = try StoreMaker.inMemory(registry: Self.probe)
     var replica = try store.firstLaunch(identities: try QueuedIdentities(["ids": ["rp_1"]])).value
     let stamp = try Stamp("1000:0:r_aaaaaaaaaaaa")
     let overlay = ScopeRef.overlay("b_00000001")
@@ -163,7 +163,7 @@ struct BatchWriterTests {
   // §7.7 a write map moving a governor moves an entry's scope and leaves its guards' keys: the guard rows move with it,
   // so an ACK reading by record in the new scope finds the entry that guards the record there and nowhere else.
   @Test func anEntryMovedToAnotherScopeTakesItsGuardRowsAlong() throws {
-    let store = try Store.inMemory(registry: Self.probe)
+    let store = try StoreMaker.inMemory(registry: Self.probe)
     let replica = try store.firstLaunch(identities: try QueuedIdentities(["ids": ["rp_1"]])).value
     let stamp = try Stamp("1000:0:r_aaaaaaaaaaaa")
     let (old, new) = (ScopeRef.overlay("b_00000001"), ScopeRef.overlay("b_00000002"))
@@ -193,7 +193,7 @@ struct BatchWriterTests {
   // A local id names one entry, which keeps its commit order: a put of another entry under a local id the replica holds
   // is refused, and its transaction leaves the store as it was.
   @Test func aPutOfAnotherEntryUnderATakenLocalIdIsRefused() throws {
-    let store = try Store.inMemory(registry: Self.probe)
+    let store = try StoreMaker.inMemory(registry: Self.probe)
     let replica = try store.firstLaunch(identities: try QueuedIdentities(["ids": ["rp_1"]])).value
     let stamp = try Stamp("1000:0:r_aaaaaaaaaaaa")
     let entry = { (order: Int64) in
@@ -297,7 +297,7 @@ struct BatchWriterTests {
       meta: meta, confirmed: [Self.scope: Rows((staged..<(staged + confirmed)).map(lap))],
       staging: [Self.scope: Staging(digest: ScopeDigest(rows: stagedRows.map(\.json)), rows: Rows(stagedRows))],
       cursors: [Self.scope: CursorRecord()], wholeScopes: true)
-    return try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [replica]), registry: Self.probe)
+    return try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [replica]), registry: Self.probe)
   }
 
   // The rows SQLite changed while `body` ran.
@@ -308,7 +308,7 @@ struct BatchWriterTests {
   }
 
   @Test func anIndexedReadOfAFieldThatIsNotARefThrows() throws {
-    let store = try Store.inMemory(registry: Self.probe)
+    let store = try StoreMaker.inMemory(registry: Self.probe)
     let replica = try store.firstLaunch(identities: try QueuedIdentities(["ids": ["rp_1"]])).value
     #expect(throws: StoreError.notARefField(type: "lap", field: "weight")) {
       try store.read { try $0.referencing(replica, in: Self.scope, type: "lap", field: "weight", target: "run00001") }

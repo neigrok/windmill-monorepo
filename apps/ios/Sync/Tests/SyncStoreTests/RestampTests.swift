@@ -12,7 +12,7 @@ import Testing
 // the stored blobs. Over the store it decides as the planners over the whole replica, and every blob it patches reads,
 // byte for byte, as the whole entry a put writes, which is what an older build reads (§7.8 Downgrades). On a SQLite
 // below the version these tests have passed on, the store restamps whole (`RestampWrite`); each test runs both ways.
-struct RestampTests {
+@Suite(.overBothForms) struct RestampTests {
   static let probe = try! Corpus.probeRegistry()
   static let scope = ScopeRef.product("probe")
 
@@ -22,7 +22,7 @@ struct RestampTests {
   // that; a restamp patches in place only from the version the byte-fidelity tests here have passed on, and the store
   // settles which at its open. The version and the way are printed for the runtime's record.
   @Test func theStoreRestampsInPlaceOnlyOnASQLiteItsBytesAreProvenOn() throws {
-    let store = try Store.inMemory(registry: Self.probe)
+    let store = try StoreMaker.inMemory(registry: Self.probe)
     let version = try store.writer.read { try String.fetchOne($0, sql: "SELECT sqlite_version()") } ?? ""
     print("sqlite \(version) · restamps \(store.restampWrite)")
     let parts = version.split(separator: ".").compactMap { Int($0) }
@@ -58,7 +58,7 @@ struct RestampTests {
     let row = Row(key: card, lattice: Lattice(life: Life(.alive, local), born: local, fields: ["title": Register("One", local)]), seq: 1)
     let seeded = LoadedReplica(meta: meta, outbox: [sent, guarded, predicting].map(IndexedEntry.init), confirmed: [Self.scope: Rows([row])],
                                wholeScopes: true)
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [seeded]), registry: Self.probe, restampWrite: way)
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [seeded]), registry: Self.probe, restampWrite: way)
     var whole = try Self.wholeReplica(of: store)
     let taken = try TransactionsTests.readsRecorded(by: store)
 
@@ -91,7 +91,7 @@ struct RestampTests {
     }
     let entry = OutboxEntry(localId: "o/0", gestureId: "o", lineage: "A", scope: Self.scope, state: .ready, commitOrder: 1, releaseAt: 0,
                             stamp: stamp, intent: Intent(scope: Self.scope, deltas: cards, guards: [Guard(key: cards[3].key, field: "title", stamp: stamp)]))
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
       LoadedReplica(meta: meta, outbox: [IndexedEntry(entry)], wholeScopes: true),
     ]), registry: Self.probe, restampWrite: way)
     let records: Set<RecordAddress> = [RecordAddress(scope: Self.scope, key: cards[3].key), RecordAddress(scope: Self.scope, key: cards[7].key)]
@@ -123,7 +123,7 @@ struct RestampTests {
     meta.hlc = HLC(ms: 1000)
     let cards = (1...3).map { Row(key: RecordKey("card", RecordID("card000\($0)")), lattice: Lattice(life: Life(.alive, stamp), born: stamp,
                                                                                                    fields: ["title": Register("T", stamp), "tier": Register("draft", stamp)]), seq: Int64($0)) }
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
       LoadedReplica(meta: meta, confirmed: [Self.scope: Rows(cards)], wholeScopes: true),
     ]), registry: Self.probe, restampWrite: way)
     let taken = try TransactionsTests.readsRecorded(by: store)
@@ -227,7 +227,7 @@ struct RestampTests {
                        ("an undecodable intent", "UPDATE outbox SET intent = CAST(? AS BLOB)", #"{"d":[{"t":"card","id":"c1","f":7}],"scope":"self/probe"}"#),
                        ("an undecodable stamp", "UPDATE outbox SET stamp = ?", "1100:0")]
     for (shape, sql, stored) in corruptions {
-      let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+      let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
         LoadedReplica(meta: meta, outbox: [IndexedEntry(entry)], wholeScopes: true),
       ]), registry: Self.probe, restampWrite: .inPlace)
       try store.writer.write { try $0.execute(sql: sql, arguments: [stored]) }
@@ -286,7 +286,7 @@ struct RestampTests {
     var current = Self.oddEntry()
     var meta = ReplicaMeta(replica: "rp_1", state: .bound, account: "A")
     meta.serverEpoch = "ep-1"
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
       LoadedReplica(meta: meta, outbox: [IndexedEntry(current)], wholeScopes: true),
     ]), registry: Self.probe, restampWrite: way)
     try Self.expectWhole(store, holding: [current], "as stored")
@@ -322,7 +322,7 @@ struct RestampTests {
                             }))
     var meta = ReplicaMeta(replica: "rp_1", state: .bound, account: "A")
     meta.serverEpoch = "ep-1"
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+    let store = try StoreMaker.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
       LoadedReplica(meta: meta, outbox: [IndexedEntry(entry)], wholeScopes: true),
     ]), registry: Self.probe, restampWrite: .inPlace)
     let read = try store.read { try $0.excerpt("b/0", at: [RecordAddress(scope: Self.scope, key: key)], guarded: false) }

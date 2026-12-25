@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import SyncAPI
 import SyncCore
 import SyncReplica
@@ -9,7 +10,7 @@ import Testing
 // The schema makes impossible states unrepresentable: a batch that would store one is refused, and its transaction
 // leaves the store as it was.
 
-struct SchemaTests {
+@Suite(.overBothForms) struct SchemaTests {
   static let probe = try! Corpus.probeRegistry()
 
   static func bound(_ id: String, _ account: String) -> ReplicaMeta { ReplicaMeta(replica: id, state: .bound, account: account) }
@@ -42,7 +43,7 @@ struct SchemaTests {
     ("a row of a replica the store does not hold", [.replica("rp_9", .putKnown(.tree("b_00000001"), .gone))]),
   ])
   func anImpossibleStateIsRefusedAndRolledBack(_ name: String, _ writes: [StoreWrite]) throws {
-    let store = try Store.inMemory(registry: Self.probe)
+    let store = try StoreMaker.inMemory(registry: Self.probe)
     _ = try store.firstLaunch(identities: try QueuedIdentities(["ids": ["rp_1"]]))
     let before = try store.read { try $0.device(rows: true).json }
     #expect(throws: (any Error).self, "\(name)") {
@@ -55,8 +56,50 @@ struct SchemaTests {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let store = try Store(path: directory.appendingPathComponent("sync.sqlite").path, registry: Self.probe)
+    let store = try StoreMaker.open(path: directory.appendingPathComponent("sync.sqlite").path, registry: Self.probe)
     #expect(try ["journal_mode", "synchronous", "foreign_keys"].map(store.pragma) == ["wal", "2", "1"])
+  }
+
+  // This build opens the store of an earlier build and finds every device row. It writes one over, adds one, deletes one, a
+  // product's all and a replica's with it, in the table without a rowid that the store has.
+  @Test func aStoreOfAnEarlierBuildKeepsItsFormAndItsDeviceRows() throws {
+    let device = LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+      LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .anon),
+                    deviceRows: DeviceRows(["probe": ["draft": "old", "picture:photo001": "photo", "rack": ["slot": 1]], "other": ["rack": ["slot": 9]]]),
+                    wholeScopes: true),
+      LoadedReplica(meta: ReplicaMeta(replica: "rp_2", state: .dormant, account: "A"), deviceRows: DeviceRows(["probe": ["rack": ["slot": 2]]]),
+                    wholeScopes: true),
+    ])
+    let hasRowid = { (store: Store) in
+      try store.writer.read { try Bool.fetchOne($0, sql: "SELECT NOT wr FROM pragma_table_list WHERE name = 'device_row'") }
+    }
+    let rows = { (store: Store) in
+      try store.writer.read { db in
+        try String.fetchAll(db, sql: "SELECT replica || ' ' || product || ' ' || key || ' ' || CAST(value AS TEXT) AS line FROM device_row ORDER BY line")
+      }
+    }
+
+    try StoreTests.inFreshDirectory { path in
+      try StoreForm.$made.withValue(.earlierBuild) {
+        let made = try StoreMaker.open(path: path, registry: Self.probe)
+        _ = try made.write(.firstLaunch) { _ in Planned((), ReplicaBatch(building: device)) }
+      }
+
+      let store = try Store(path: path, registry: Self.probe)
+      #expect(try rows(store) == [
+        #"1 other rack {"slot":9}"#, #"1 probe draft "old""#, #"1 probe picture:photo001 "photo""#, #"1 probe rack {"slot":1}"#, #"2 probe rack {"slot":2}"#,
+      ])
+
+      _ = try store.write(.commit) { _ in
+        Planned((), ReplicaBatch(writes: [
+          .replica("rp_1", .putDeviceRow(product: "probe", key: "rack", ["slot": 3])), .replica("rp_1", .putDeviceRow(product: "probe", key: "chat", "new")),
+          .replica("rp_1", .deleteDeviceRow(product: "probe", key: "picture:photo001")), .replica("rp_1", .deleteDeviceRows(product: "other")),
+          .deleteReplica("rp_2"),
+        ]))
+      }
+      #expect(try rows(store) == [#"1 probe chat "new""#, #"1 probe draft "old""#, #"1 probe rack {"slot":3}"#])
+      #expect(try [store, Store.inMemory(registry: Self.probe)].map(hasRowid) == [false, true])
+    }
   }
 
   @Test(arguments: [false, true], [false, true])
@@ -71,17 +114,17 @@ struct SchemaTests {
     let identities = { try QueuedIdentities(["ids": ["rp_new"], "actors": ["r_bbbbbbbbbbbb"]]) }
     try StoreTests.inFreshDirectory { path in
       do {
-        let store = try Store(path: path, registry: Self.probe)
+        let store = try StoreMaker.open(path: path, registry: Self.probe)
         _ = try store.write(.firstLaunch) { _ in Planned((), ReplicaBatch(building: device)) }
       }
       let point: CrashPoint = committed ? .afterCommit(.epochChange) : .beforeCommit(.epochChange)
-      let failing = try Store(path: path, registry: Self.probe, crashPoints: CrashPoints { if $0 == point { throw StoreTests.Killed() } })
+      let failing = try StoreMaker.open(path: path, registry: Self.probe, crashPoints: CrashPoints { if $0 == point { throw StoreTests.Killed() } })
       #expect(try failing.read { try $0.device(rows: true).json } == before)
       var instance = StoreTests.at(6000)
       #expect(throws: StoreTests.Killed.self) {
         try failing.changeEpoch(to: "ep-2", instance: &instance, identities: identities())
       }
-      let recovered = try Store(path: path, registry: Self.probe)
+      let recovered = try StoreMaker.open(path: path, registry: Self.probe)
       if !committed {
         #expect(try recovered.read { try $0.device(rows: true).json } == before)
         _ = try recovered.changeEpoch(to: "ep-2", instance: &instance, identities: identities())
@@ -94,7 +137,7 @@ struct SchemaTests {
         "write": [["t": "run", "id": "run00002", "born": "7000:0:srv"]]])
       _ = try recovered.apply(.results(ResultBatch(replica: "rp_new", results: [mapped], lastN: 1, epoch: "ep-2", isLast: true)),
         replica: "rp_new", instance: &instance, timing: .steady(send: 7000, recv: 7000), identities: try StoreTests.none())
-      let reopened = try Store(path: path, registry: Self.probe)
+      let reopened = try StoreMaker.open(path: path, registry: Self.probe)
       let replica = try reopened.read { try $0.device(rows: true).activeReplica }
       #expect(replica.entry(command.localId)?.writeTargets == [WriteTarget(key: RecordKey("run", "run00002"), from: "run00002", born: try Stamp("7000:0:srv"))])
       if predicted {
@@ -123,7 +166,7 @@ struct SchemaTests {
       let empty = try PushResult(json: ["n": JSON(replay.intents[0].n!), "s": "ok", "seq": 1, "write": []])
       _ = try reopened.apply(.results(ResultBatch(replica: "rp_again", results: [empty], lastN: 1, epoch: "ep-3", isLast: true)),
         replica: "rp_again", instance: &instance, timing: .steady(send: 8000, recv: 8000), identities: try StoreTests.none())
-      let final = try Store(path: path, registry: Self.probe)
+      let final = try StoreMaker.open(path: path, registry: Self.probe)
       #expect(try final.read { try $0.device(rows: true).activeReplica.entry(command.localId)?.writeTargets }
         == replica.entry(command.localId)?.writeTargets)
     }

@@ -53,6 +53,9 @@ public final class Store: Sendable {
     changes = nil
     planners = Planners(registry: registry, limits: limits, deviceHooks: deviceHooks)
     self.restampWrite = try restampWrite ?? RestampWrite.allowed(bySQLite: writer.read { try String.fetchOne($0, sql: "SELECT sqlite_version()") ?? "" })
+    // A returned commit survives an OS crash, not only an app crash (INV-3). It is set here and not in the configuration,
+    // since GRDB's pool sets its writer to NORMAL as it turns the log on, after the configuration has run.
+    try writer.writeWithoutTransaction { db in try db.execute(sql: "PRAGMA synchronous = FULL") }
     try Schema.migrator().migrate(writer)
     try writer.write { db in
       let built = try Int.fetchOne(db, sql: "SELECT ref_index_version FROM device")
@@ -124,9 +127,9 @@ public final class Store: Sendable {
   public var pendingRows: DeviceRowSelection { planners.lifecycle.pendingRows }
   public func pendingWork(in replica: LoadedReplica) -> [String] { planners.lifecycle.pendingWork(in: replica) }
 
-  // A connection setting as SQLite reports it.
+  // A setting of the connection that writes, as SQLite reports it.
   func pragma(_ name: String) throws -> String {
-    try writer.read { db in try String.fetchOne(db, sql: "PRAGMA \(name)") ?? "" }
+    try writer.writeWithoutTransaction { db in try String.fetchOne(db, sql: "PRAGMA \(name)") ?? "" }
   }
 }
 
