@@ -642,15 +642,70 @@ public struct UndoOffer: Hashable, Sendable, Identifiable {
   }
 }
 
-// Called in the result transaction before acknowledgement or resolution removes the command.
-public typealias CommandResultDeviceWrites = @Sendable (Command, PushResult, String, JSON.Object) -> [DeviceWrite]
+// A key of a product's device rows, or the beginning several of them share.
+public struct DeviceRowKey: Sendable, Hashable, Comparable {
+  public let product: String
+  public let key: String
 
-// Product device rows that hold unsaved work beyond the outbox; sign-out pins their values when asking Discard.
-public typealias PendingDeviceWork = @Sendable (String, JSON.Object) -> [String]
+  public init(_ product: String, _ key: String) {
+    self.product = product
+    self.key = key
+  }
 
-// Product device rows that end with the account's sign-out though the person keeps the unsent work: what the device alone
-// holds of the account's words, which is no work of the person's.
-public typealias EndingDeviceRows = @Sendable (String, JSON.Object) -> [String]
+  // The beginning of every key of `product`.
+  public static func every(of product: String) -> DeviceRowKey { DeviceRowKey(product, "") }
+
+  // By product and then by key, each in its bytes' order.
+  public static func < (lhs: DeviceRowKey, rhs: DeviceRowKey) -> Bool {
+    guard lhs.product == rhs.product else { return lhs.product.utf8.lexicographicallyPrecedes(rhs.product.utf8) }
+    return lhs.key.utf8.lexicographicallyPrecedes(rhs.key.utf8)
+  }
+
+  // Whether `other`, a row's key or a beginning of some, begins with this one.
+  func begins(_ other: DeviceRowKey) -> Bool {
+    other.product == product && other.key.utf8.starts(with: key.utf8)
+  }
+}
+
+// What is read of a replica's device rows: some keys and every row whose key begins with a prefix, or all. None unless
+// named, since one row may hold a photo.
+public struct DeviceRowSelection: Sendable, Hashable {
+  public var keys: Set<DeviceRowKey>
+  public var prefixes: Set<DeviceRowKey>
+  public var all: Bool
+
+  public init(keys: Set<DeviceRowKey> = [], prefixes: Set<DeviceRowKey> = [], all: Bool = false) {
+    self.keys = keys
+    self.prefixes = prefixes
+    self.all = all
+  }
+
+  public static let every = DeviceRowSelection(all: true)
+
+  // What either selection reads.
+  public func union(_ other: DeviceRowSelection) -> DeviceRowSelection {
+    DeviceRowSelection(keys: keys.union(other.keys), prefixes: prefixes.union(other.prefixes), all: all || other.all)
+  }
+
+  public func covers(_ key: DeviceRowKey) -> Bool {
+    all || keys.contains(key) || covers(prefix: key)
+  }
+
+  // Whether every row whose key begins with `prefix` is read; the keys read on their own never tell that.
+  public func covers(prefix: DeviceRowKey) -> Bool {
+    all || prefixes.contains { $0.begins(prefix) }
+  }
+
+  public func covers(_ other: DeviceRowSelection) -> Bool {
+    all || !other.all && other.keys.allSatisfy(covers(_:)) && other.prefixes.allSatisfy(covers(prefix:))
+  }
+}
+
+// Called in the result transaction before acknowledgement or resolution removes the command. `row` reads any device row of
+// the command's product by its key. The first one asked for has the transaction load every row and plan the answer afresh,
+// the hook called again with it, so a hook only computes, and asks only for a command it keeps a row of.
+public typealias CommandResultDeviceWrites = @Sendable (_ command: Command, _ result: PushResult, _ epoch: String,
+                                                        _ row: (_ key: String) -> JSON?) -> [DeviceWrite]
 
 // §7.7 write map step 1's product hooks, for an id of `type` a join or a replay moved `from` one `to` another: a device
 // row's value with the id renamed; the key a row keyed by the id is kept under, `key` to keep it, another to move it, nil
@@ -666,23 +721,25 @@ public typealias DeviceRowAdoption = @Sendable (_ product: String, _ incoming: J
 
 // What the products do to their own device rows as the engine applies the server's answers and asks the seat's questions,
 // taken once by a store: a write map's renames (`rewriteValue`, `renameKey`, `mergeRow`), a command result's device
-// writes, the rows holding unsaved work, those a sign-out ends and the rows two replicas join into. `none` keeps every row
-// as it is.
+// writes, the rows that hold unsaved work beyond the outbox (`pendingWork`: a sign-out counts them, and pins their values
+// when it asks about Discard), those that end with the account's sign-out though the person keeps the unsent work
+// (`endsWithSignOut`: words of the account's that the device alone holds, and no work of the person's), and the rows two
+// replicas join into. `none` keeps every row as it is.
 public struct DeviceHooks: Sendable {
   public var rewriteValue: DeviceValueRewrite
   public var renameKey: DeviceKeyRename
   public var mergeRow: DeviceRowMerge
   public var commandResultWrites: CommandResultDeviceWrites
-  public var pendingWork: PendingDeviceWork
-  public var endsWithSignOut: EndingDeviceRows
+  public var pendingWork: DeviceRowSelection
+  public var endsWithSignOut: DeviceRowSelection
   public var adoptRows: DeviceRowAdoption
 
   public init(rewriteValue: @escaping DeviceValueRewrite = { _, _, value, _, _, _ in value },
               renameKey: @escaping DeviceKeyRename = { _, key, _, _, _ in key },
               mergeRow: @escaping DeviceRowMerge = { _, _, kept, _ in kept },
               commandResultWrites: @escaping CommandResultDeviceWrites = { _, _, _, _ in [] },
-              pendingWork: @escaping PendingDeviceWork = { _, _ in [] },
-              endsWithSignOut: @escaping EndingDeviceRows = { _, _ in [] },
+              pendingWork: DeviceRowSelection = DeviceRowSelection(),
+              endsWithSignOut: DeviceRowSelection = DeviceRowSelection(),
               adoptRows: @escaping DeviceRowAdoption = { _, _, _ in nil }) {
     self.rewriteValue = rewriteValue
     self.renameKey = renameKey

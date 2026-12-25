@@ -38,7 +38,7 @@ import XCTest
     XCTAssertEqual(app.textFields["workout-load"].label, "Weight, 20 kg total")
     XCTAssertEqual(app.collectionViews["workout-ledger"].frame.height, 44, accuracy: 1)
     app.buttons["workout-log"].tap()
-    let chosenSet = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workout-set-")).firstMatch
+    let chosenSet = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workout-set-")).first
     XCTAssertTrue(chosenSet.waitForExistence(timeout: 5))
     XCTAssertEqual(chosenSet.label, "Set 1, logged, 20 kilograms, 5 reps")
     app.descendants(matching: .any)["workout-current-set"].swipeRight()
@@ -202,11 +202,11 @@ import XCTest
     back(app)
     let routines = app.tabBars.buttons["Routines"]
     XCTAssertTrue(routines.waitForExistence(timeout: 10)); routines.tap()
-    let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "routine-", "Upper A,")).firstMatch
+    let routine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "routine-", "Upper A,")).first
     XCTAssertTrue(routine.waitForExistence(timeout: 10)); routine.tap()
     XCTAssertTrue(app.descendants(matching: .any)["routine-detail-movement-face-pull"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@",
-                                                                       "routine-detail-movement-pull-up", "12.5")).firstMatch.exists)
+                                                                       "routine-detail-movement-pull-up", "12.5")).first.exists)
   }
 
   // Edit sets over Pull-up (03.29), opened from its menu; `-log-set-on-signal` lets the test land a set on it from outside.

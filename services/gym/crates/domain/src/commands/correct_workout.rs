@@ -6,7 +6,7 @@ use crate::ids::{MovementId, SetId, WorkoutId};
 use crate::intent::Named;
 use crate::time::EpochMillis;
 use crate::values::{SetNumber, Words};
-use crate::workout::{ClosedBy, Finish, LoggedSet, LoggedWorkout, Span, Workout};
+use crate::workout::{ClosedBy, Finish, LoggedSet, LoggedWorkout, NotedSet, Span, Workout};
 
 // A set as a correction says it was: one the workout holds, or one that was never logged.
 #[derive(Clone, Debug, PartialEq)]
@@ -28,7 +28,7 @@ impl CorrectedSet {
     }
 
     // The set it makes of itself where the workout holds none under its id.
-    pub fn logged_into(&self, workout: &WorkoutId) -> LoggedSet {
+    pub fn logged_into(&self, workout: &WorkoutId) -> NotedSet {
         let correction = &self.correction;
         let set = LoggedSet::new(
             correction.set().clone(),
@@ -39,7 +39,8 @@ impl CorrectedSet {
             correction.completed_at(),
         );
 
-        correction.corrected(set)
+        let note = correction.note().unwrap_or_default().to_owned();
+        NotedSet::new(correction.corrected(set), note)
     }
 }
 

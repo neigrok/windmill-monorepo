@@ -158,6 +158,9 @@ meets no step of the session, so it has no line, and the service's own tests pin
   and the next move**: `<tool>: this requestId was sent before with other arguments; nothing was written. Send a new
   requestId for a new call.`, where the C++ door answers `the roadmap refused this write (request-conflict); nothing
   was written.`
+- `not-granted-sentence`: **A refusal for a level the connection was not granted ends `Reconnect and allow it.`**, where the
+  C++ door says `Reconnect and approve that level.` A person allows a product as a whole: the page has a switch for each, and
+  none for a level.
 - `unkept-replies`: **A dry run keeps no reply under its `requestId`, nor does a refused plan**, so the same call sent
   for real, or put right, runs under the id it was tried with. The C++ door keeps a dry run's reply, and the refusal of
   a tree that is gone, and answers the call sent next under that id `request-conflict`. Nor does a dry run look its

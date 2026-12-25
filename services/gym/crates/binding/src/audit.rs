@@ -8,6 +8,7 @@ use domain::movement::{MovementOverride, OwnMovement};
 use domain::note::Note;
 use domain::proposal::{RoutineProposal, WorkoutProposal};
 use domain::routine::{Routine, RoutineCreation};
+use domain::workout::{LoggedSet, NotedSet};
 use sync_core::id::AccountId;
 use sync_server::errors::StoreFault;
 use sync_server::ports::product::ProductType;
@@ -15,7 +16,7 @@ use sync_server::ports::store::ReadTransaction;
 
 use crate::declarations::{Declarations, GymType};
 use crate::errors::CodecError;
-use crate::log_tables::{SetRow, SetTable, WorkoutRow, WorkoutTable};
+use crate::log_tables::{SetTable, WorkoutRow, WorkoutTable};
 use crate::records::{GymRecord, StoredRecord};
 
 // A row the log's tables hold otherwise than the engine's rows make it: either side may have none.
@@ -54,14 +55,14 @@ impl<R: PartialEq> Difference<R> {
 pub struct AuditFindings {
     unread: Vec<CodecError>,
     workouts: Vec<Difference<WorkoutRow>>,
-    sets: Vec<Difference<SetRow>>,
+    sets: Vec<Difference<LoggedSet>>,
 }
 
 impl AuditFindings {
     pub fn new(
         unread: Vec<CodecError>,
         workouts: Vec<Difference<WorkoutRow>>,
-        sets: Vec<Difference<SetRow>>,
+        sets: Vec<Difference<LoggedSet>>,
     ) -> Self {
         Self {
             unread,
@@ -79,7 +80,7 @@ impl AuditFindings {
         &self.workouts
     }
 
-    pub fn sets(&self) -> &[Difference<SetRow>] {
+    pub fn sets(&self) -> &[Difference<LoggedSet>] {
         &self.sets
     }
 
@@ -117,7 +118,7 @@ impl<W, S> LogAudit<W, S> {
         let scope = self.declarations.account_scope(account);
         let mut unread: Vec<CodecError> = Vec::new();
         let mut workouts: BTreeMap<WorkoutId, WorkoutRow> = BTreeMap::new();
-        let mut sets: BTreeMap<SetId, SetRow> = BTreeMap::new();
+        let mut sets: BTreeMap<SetId, LoggedSet> = BTreeMap::new();
 
         for &gym_type in GymType::ALL {
             let rows = read.find_rows(&scope, self.declarations.type_decl(gym_type)).await?;
@@ -127,8 +128,8 @@ impl<W, S> LogAudit<W, S> {
                     GymType::Workout => WorkoutRow::decode(&record).map(|workout| {
                         workouts.insert(workout.id().clone(), workout);
                     }),
-                    GymType::Set => SetRow::decode(&record).map(|set| {
-                        sets.insert(set.id().clone(), set);
+                    GymType::Set => NotedSet::decode(&record).map(|noted| {
+                        sets.insert(noted.set().id().clone(), noted.set().clone());
                     }),
                     GymType::Routine => Routine::decode(&record).map(drop),
                     GymType::RoutineCreation => RoutineCreation::decode(&record).map(drop),

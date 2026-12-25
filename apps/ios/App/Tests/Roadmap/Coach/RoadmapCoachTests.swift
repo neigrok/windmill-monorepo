@@ -1296,6 +1296,11 @@ import WindmillPlatform
     #expect(CoachThreadView.readLine([CoachCall(ability: "set_progress", treeId: tree)]) == nil, "an answer that read nothing says nothing")
   }
 
+  // The New step form's draft, which no turn of the iPhone fills, has no step line; Coach is thinking while it runs.
+  @Test func everyAbilityATurnOfThePhoneRunsHasItsStepLine() {
+    #expect(RoadmapAbilityName.allCases.filter { RoadmapCoach.line(of: $0) == nil } == [.draftStep])
+  }
+
   // A conversation from before Coach read for itself holds what its turn was told as a first call, `context`, and still says so.
   @Test func aConversationFromBeforeCoachReadForItselfSaysWhatItsTurnWasTold() async throws {
     let phone = try await phone()
@@ -1307,6 +1312,7 @@ import WindmillPlatform
     #expect(CoachThreadView.readLine(calls) == "Read your roadmap · 8 steps")
     #expect(page.rows(calls).map { "\($0.title) · \($0.detail)" } == ["Learn to sail · 8 steps · 2 done", "Read the wind · Its line on the Board"])
     #expect(CoachThreadView.readLine([try CoachCall(json: ["ability": "context", "treeId": .null, "outcome": "ok", "steps": 27])]) == "Read your roadmaps · 27")
+    #expect(page.rows([CoachCall(ability: "an_ability_of_a_newer_app", treeId: tree, steps: 8)]).isEmpty)
   }
 
   // Of each read the turn records how many of the steps it answered it had not read before, and how many are done where it

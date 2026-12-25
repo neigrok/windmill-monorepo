@@ -66,53 +66,56 @@ and the container's `mem_limit`. The most they can take is a sum, in MiB:
 
 | | As deployed |
 |---|---|
-| at rest | 25 |
+| at rest | 23 |
 | held by the doors and by agents | 96 |
 | answers to links nobody has read yet | 16 |
 | an answer each worker makes, 68 each | 136, for 2 |
 | 384 of the 512 public connections, 170 KiB each behind Caddy | 64 |
 | the other 128 of them, live sockets of 330 KiB each, 4 MiB of what waits in them and 4 of the scopes they follow | 49 |
 | 819 internal ones, 120 KiB each behind the agents' gateway: the calls it has room for | 96 |
-| **the most** | **482** |
+| a whole log, up to 40 000 sets, one at a time | 29 |
+| **the most** | **509** |
 | `mem_limit` | 512 |
 
 `backend/test/deploy/deploy_production_test.py` holds these to the compose file and the library's limits. What a connection
 and a live socket take was measured in [roadmap's container](../roadmap/RUNBOOK.md#memory), which also says what it means
 when live sockets run out.
 
-**What a read of the log takes is not in the sum.** The statistics, the last times, a page of the log and a live link
-each load every set the account holds, about 3 KiB a set, and let it go once they have answered. They take what the
-rest of the sum leaves free, 30 MiB with all of it at its most. So few work at once, whoever asks, and the next waits its
-turn for 10 s, then is told `busy`, having done nothing:
-- two tools (`Service::TOOLS_AT_ONCE`);
-- one read by a link (`SharedReads::AT_ONCE`), in a line of its own, so a stranger never stands before the owner's agent.
+**A whole log is read in its turn,** one at a time (`Service::LOGS_AT_ONCE`), so the sum counts one: by the statistics, a
+page of the log, workouts with their reviews, what a link opens, and the making of a snapshot. It holds each set as
+`gym.sets` does, some 400 bytes, and reads the notes and plans of the workouts it answers with alone. The last times find
+their workouts in gym's tables and take no turn. Who waits for the turn has no connection yet, no snapshot of the store and
+no lock, and after 10 s is told `busy`, with nothing begun.
 
-Together they take three of the doors' four connections. The fourth is left for a hello, a list of links and `/health`.
+Before that turn each reader stands in a line of its own: two tools work at once (`Service::TOOLS_AT_ONCE`), and one read by
+a link (`SharedReads::AT_ONCE`), so at most one stranger stands before the owner's agent. Together they take three of the
+doors' four connections. The fourth is left for a hello, a list of links and `/health`.
 
-Measured on 2026-12-24 on a Mac under other work, a debug build, by the process's highest resident memory, a new process
-for each line and each workout of 25 sets with a note on each:
+Measured on 2026-12-25 with the deployed settings and a release build without link-time optimisation, in MiB, by the
+container's highest memory: a new container for each number, and each workout of 25 sets with a note on each.
 
-| Asked at once | 10 000 sets | 50 000 sets |
-|---|---|---|
-| nothing | 27 MiB | 26 MiB |
-| the statistics, the last times, a page of the log or a live link, one alone | 58 to 64 | 177 to 192 |
-| a snapshot link | 36 | 61 |
-| four statistics, two of them waiting | 99 | 367 |
-| four tools of three kinds, two of them waiting | 97 | 356 |
-| two statistics and a live link | 96 | 407 |
-| four statistics, a pull and two reads of a live link | 123 | 479 |
-| readers of a live link, asking on and on | 87 | 288 |
-| 980 readers of a snapshot link who take nothing of their answers | 107 | |
-| two tools, asking on and on | | 455 |
-| two tools and two readers of a live link, asking on and on | 161 | **668** |
+| Asked | 10 000 sets | 20 000 | 40 000 | 50 000 |
+|---|---|---|---|---|
+| nothing | 23 | 22 | 22 | 23 |
+| the last times of eight movements | 25 | 25 | | 26 |
+| the statistics, a page of the log or a page of reviews, one alone | 27 to 29 | 32 | 40 | 43 to 45 |
+| a snapshot made | 29 | 33 | 39 | 42 |
+| a link's page of the log, or of the progress | 29 to 30 | 34 to 35 | 44 | 49 to 50 |
+| the statistics, asking on and on | 29 | 34 | 43 | 48 |
+| two statistics, two pages, four readers of links and a snapshot at once, asking on and on | 35 | 40 | 51 | 57 |
 
-**At 50 000 sets, some ten years of training, two tools and a link asked without a pause pass the limit.** Either alone
-stays within it. By these numbers that takes a log of some 36 000 sets with the rest of the sum nearly empty, and of some
-600 with all of it at its most. Docker then starts the service again on the same store, and a call it cut off is sent
-again. To end it, revoke the link.
+The last line is the row of the sum: 29 over the container at rest, for one log at a time. Another 10 000 sets take 6 more.
 
-A tool that reads a whole log counts it in one go, and until it has, the service may answer no one else. That is most of the
-time the read takes: at 50 000 sets 4 s in a debug build, where a link's read, on a thread of its own, holds nobody up.
+**glibc keeps to one arena** (`MALLOC_ARENA_MAX` in the image), where the other services have two. Each arena keeps what a
+log took in it, so a second one would hold a log's room twice.
+
+All of the sum at once but its live sockets, links' answers and full messages of agents took 354 MiB, measured the same way
+with the logs of 40 000 sets read on and on: 504 public connections, most of them with an answer nobody reads, 819 of agents
+and four accounts asking for the longest answer again and again.
+
+A tool counts the log it has read in one go, on one of the threads the service answers everyone from, one for each
+processor. That is a part of the read's whole time, which at 50 000 sets is 0.2 s for the statistics and 0.6 s for twenty
+workouts with their reviews.
 
 ## The share links
 

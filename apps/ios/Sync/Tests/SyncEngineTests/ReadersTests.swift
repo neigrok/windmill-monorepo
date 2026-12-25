@@ -369,6 +369,90 @@ struct ReadersTests {
     #expect(try rig.engine.read(Rig.scope) { try $0.device("rack") } == nil)
   }
 
+  @Test func devicesReadsTheRowsWhoseKeysBeginWithThePrefix() throws {
+    let rig = try Rig()
+    let rows = [DeviceWrite(key: "picture:photo001", value: 1), DeviceWrite(key: "picture:photo002", value: 2), DeviceWrite(key: "rack", value: 3)]
+    try rig.commit(Gesture(changes: [], local: rows))
+    let read = try rig.engine.read(Rig.scope) { scope in try ["", "picture:", "picture:photo002", "q", "racks"].map { try scope.devices(prefix: $0) } }
+    #expect(read == [["picture:photo001": 1, "picture:photo002": 2, "rack": 3], ["picture:photo001": 1, "picture:photo002": 2],
+                     ["picture:photo002": 2], [:], [:]])
+  }
+
+  // A device row may hold a photo of some megabytes, and one that is no JSON fails whatever reads it here: a read of the
+  // scope, of its commands or of other device rows leaves it, and so do the views and the counts beside them.
+  @Test @MainActor func aReadersLoadLeavesDeviceRowsUnread() async throws {
+    let rig = try Rig(account: "A")
+    let rows = [DeviceWrite(key: "rack", value: 1), DeviceWrite(key: "picture:photo001", value: 2)]
+    try rig.commit(Gesture(changes: [Rig.card("card0001", "One")], local: rows))
+    try rig.commit(Gesture(changes: [], command: Command(name: "probe.predictDay", args: [:])))
+    try rig.commit(Gesture(changes: [Rig.card("card0002", "Two")], hold: true, gestureId: "held"))
+    try await rig.store.writer.write { db in
+      try db.execute(sql: "UPDATE device_row SET value = x'7b' WHERE key = 'picture:photo001'")
+    }
+
+    let read = try rig.engine.read(Rig.scope) { scope in
+      (cards: try scope.drawn("card").map(\.id), firstPull: try scope.firstPullComplete(), cleanSeq: try scope.checkpoint().cleanSeq,
+       racks: try scope.devices(prefix: "rack"))
+    }
+    #expect(read == (["card0001", "card0002"], false, nil, ["rack": 1]))
+    let queued = try rig.engine.commit(Rig.scope) { context in (nil as Gesture?, try context.commands().map(\.command.name)) }
+    #expect(queued.value == ["probe.predictDay"])
+
+    let cards = try rig.engine.records(Rig.scope, "card")
+    let offers = rig.engine.undoOffers
+    let notices = rig.engine.notices("probe")
+    let status = rig.engine.status
+    await rig.engine.settle()
+    #expect((ObservationTests.listed(cards), offers.offers.map(\.id), notices.notices.map(\.id), status.ready)
+      == ("card0001 One, card0002 Two", ["held"], [], 2))
+  }
+
+  // Beside such a row a commit, a push round whose answer the product writes another row for, an act that writes that one
+  // and its Undo, and a pull round do what they do without it.
+  @Test func aWriteLeavesTheDeviceRowsItDoesNotNameUnread() async throws {
+    let rig = try Rig(account: "A", deviceHooks: DeviceHooks(commandResultWrites: { _, _, _, _ in [DeviceWrite(key: "rack", value: "answered")] }))
+    let rack = { () throws -> JSON? in try rig.engine.read(Rig.scope) { try $0.device("rack") } }
+    try rig.commit(Gesture(changes: [], local: [DeviceWrite(key: "picture:photo001", value: 1)]))
+    try await rig.store.writer.write { db in try db.execute(sql: "UPDATE device_row SET value = x'7b'") }
+
+    try rig.commit(Gesture(changes: [Rig.card("card0001", "One")], local: [DeviceWrite(key: "rack", value: 1)]))
+    try rig.commit(Gesture(changes: [], command: Command(name: "probe.predictDay", args: [:])))
+    #expect(try rack() == 1)
+
+    rig.transport.willAnswerPush(200, Rig.ok(lastN: 2, [Rig.admitted(1, seq: 1), Rig.admitted(2, seq: 2)]))
+    _ = await rig.engine.sender.step()
+    #expect(try rack() == "answered")
+
+    let title = RestoreTarget(target: Target(RecordAddress(scope: Rig.scope, key: RecordKey("card", "card0001")), .field("title")))
+    let undo = ActUndo(segments: [ActUndo.Segment(index: 0, recipes: [.fields(restoreCommand: "probe.restore", targets: [title])])], local: ["rack"])
+    let act = try rig.engine.commitAct({ _ in (ActRequest(scopes: [Rig.scope], undo: undo), ()) }, segment: { _, _, _ in
+      Gesture(changes: [.update("card", "card0001", ["title": "Two"])], local: [DeviceWrite(key: "rack", value: 2)])
+    })
+    guard case .committed(let receipt)? = act.outcome else { throw RigError("the act did not commit") }
+    #expect(try rack() == 2)
+    _ = try rig.engine.requestInverse(receipt.gestureId)
+    #expect(try rack() == "answered")
+
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([try Rig.cardRow("card0001", "One", seq: 1)], seq: 2)]))
+    _ = await rig.engine.puller.step()
+    #expect(try rig.engine.read(Rig.scope) { try $0.firstPullComplete() })
+  }
+
+  // A sign-out's question, its finish and the count of what was kept read the device rows that hold work, and leave such a
+  // one too.
+  @Test func aSignOutLeavesTheDeviceRowsThatHoldNoWorkUnread() async throws {
+    let rig = try Rig(account: "A", deviceHooks: DeviceHooks(pendingWork: DeviceRowSelection(keys: [DeviceRowKey("probe", "rack")])))
+    rig.connectivity.set(online: false)
+    try rig.commit(Gesture(changes: [], local: [DeviceWrite(key: "rack", value: ["slot": 1]), DeviceWrite(key: "picture:photo001", value: 1)]))
+    try await rig.store.writer.write { db in try db.execute(sql: "UPDATE device_row SET value = x'7b' WHERE key = 'picture:photo001'") }
+
+    let session = try await rig.replicas.signOut()
+    #expect((session.pending, session.unsent) == (1, 1))
+    try await session.finish(.keep)
+
+    #expect(try rig.engine.dormantReplicas() == [DormantReplica(account: "A", ready: 0, sent: 0, pending: 1)])
+  }
+
   // §2.4, §9.1: a key pattern matches printable ASCII only, so a device key with a look-alike of a letter is never
   // written, and the look-alike reads no row.
   @Test func aDeviceKeyOutsideASCIIIsNeverWritten() throws {
@@ -451,7 +535,7 @@ struct ReadersTests {
       "SELECT id FROM row_set WHERE replica = 1 AND scope = 'self/probe' AND role = 'confirmed'",
       "SELECT type, id, born, seq FROM spent WHERE replica = 1 AND scope = 'self/probe'", touching,
       "SELECT local_id, commit_order FROM outbox WHERE replica = 1 ORDER BY commit_order DESC LIMIT 2",
-      "SELECT * FROM outbox WHERE local_id IN ('\(runs[0].standing)')", "SELECT scope, kind FROM known_scope WHERE replica = 1", "SELECT product, key, value FROM device_row WHERE replica = 1",
+      "SELECT * FROM outbox WHERE local_id IN ('\(runs[0].standing)')", "SELECT scope, kind FROM known_scope WHERE replica = 1",
       "SELECT active_replica FROM device WHERE id = 1",
     ]
     #expect(runs[0].statements[0] == byId)

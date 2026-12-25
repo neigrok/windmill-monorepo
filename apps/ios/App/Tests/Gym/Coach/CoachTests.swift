@@ -117,6 +117,14 @@ import SyncTesting
     #expect(reading.latestStep == "Created a movement")
   }
 
+  // A step takes the app's words for its ability, in the app's language: what a language writes as English does shows here.
+  @Test func everyAbilityReadsInTheAppsLanguage() {
+    let leftInEnglish = ["de", "es", "fr", "pt-BR", "ru", "bn", "id"].flatMap { language in
+      GymAbilityName.allCases.filter { $0.words.text(in: Locale(identifier: language)) == $0.words.text(in: Locale(identifier: "en")) }.map { "\(language) \($0.rawValue)" }
+    }
+    #expect(leftInEnglish == [])
+  }
+
   // The receipt row says the workouts Coach read, or its movement history, or that it made something from no read at all. A
   // read those words do not name leaves no row, the opening reads of an older turn over an empty log included, and so do
   // words alone (08T.4).
@@ -136,6 +144,7 @@ import SyncTesting
       ([], nil),
     ]
     #expect(turns.map { CoachReading(calls: $0.calls, gym: gym).line } == turns.map(\.line))
+    #expect(CoachReading(calls: [call("an_ability_of_a_newer_app"), call("list_notes")], gym: gym).steps == [CoachReading.Step(title: "Read your notes", detail: nil)])
   }
 
   func settle(_ condition: () -> Bool) async throws {
@@ -178,7 +187,7 @@ import SyncTesting
     page.cancel()
     try await Task.sleep(for: .milliseconds(50))
     let reads = CoachTestProtocol.state.withLock { $0.activeByPath }
-    reads["/v1/oauth/grants"]?.respond(200, #"{"grants":[{"clientId":"a","name":"Claude","grantedMs":1790448120000}]}"#)
+    reads["/v1/oauth/grants"]?.respond(200, #"{"grants":[{"clientId":"a","name":"Claude","grantedMs":1790448120000,"scope":"gym:read","products":["gym"]}]}"#)
     reads["/v1/mcp-keys"]?.respond(200, #"{"keys":[]}"#)
     try await settle { connections.rows != nil }
     #expect(connections.summary == ["Claude", "1"] && !connections.reading && !connections.failed)
@@ -190,12 +199,12 @@ import SyncTesting
 
   @Test func connectedLogReadsGrantsAndKeysAsAuthenticatedGetsAndListsBoth() async throws {
     let (gym, rest, _) = try await authed(.http(200, #"{"keys":[{"id":"k","createdMs":1758888000000,"name":"Laptop"}]}"#))
-    CoachTestProtocol.state.withLock { $0.replies["/v1/oauth/grants"] = .http(200, #"{"grants":[{"clientId":"a","name":"Claude","grantedMs":1790448120000,"scope":"gym:read"}]}"#) }
+    CoachTestProtocol.state.withLock { $0.replies["/v1/oauth/grants"] = .http(200, #"{"grants":[{"clientId":"a","name":"Claude","grantedMs":1790448120000,"scope":"gym:read","products":["gym"]}]}"#) }
     let runtime = try #require(rest.runtime), owner = try #require(try runtime.account()), token = try #require(runtime.replicas.tokens.token(for: owner))
     let connections = CoachConnections(gym: gym, rest: rest); await connections.load()
     #expect(!connections.failed && !connections.reading && connections.owner == owner)
-    #expect(connections.rows == [CoachConnection(id: "grant:a", name: "Claude", created: 1_790_448_120_000, levels: "read", key: false),
-                                 CoachConnection(id: "key:k", name: "Laptop", created: 1_758_888_000_000, levels: "whole account", key: true)])
+    #expect(connections.rows == [CoachConnection(id: "grant:a", name: "Claude", created: 1_790_448_120_000, opens: ["Gym", "read"], key: false),
+                                 CoachConnection(id: "key:k", name: "Laptop", created: 1_758_888_000_000, opens: ["Roadmap and Gym"], key: true)])
     #expect(connections.summary == ["Claude, Laptop", "2"], "You names the tools, or counts them where the names do not fit")
     let bearer = "Bearer " + token.value
     #expect(CoachTestProtocol.state.withLock { $0.requests }.sorted { $0.path < $1.path } == [
@@ -620,13 +629,34 @@ import SyncTesting
     h.leave(); h.sync(); gym.refresh()
     #expect(gym.routines.isEmpty && gym.proposals.isEmpty)
   }
-  @Test func connectedCredentialsFilterScopesAndUseCreationDates() throws {
-    let grants = Data(#"{"grants":[{"clientId":"a","name":" Claude ","grantedMs":1790448120000,"scope":"gym:delete gym:read"},{"clientId":"b","name":"Roadmap","grantedMs":1790448120000,"scope":"roadmap:read"},{"clientId":"c","grantedMs":1792152000000,"scope":""}]}"#.utf8)
-    let keys = Data(#"{"keys":[{"id":"k","createdMs":1758888000000,"name":""}]}"#.utf8)
-    let rows = try CoachConnection.decode(grants: grants, keys: keys)
+  @Test func aConnectionsRowSaysWhatTheToolMayDoAndNoMore() throws {
+    let grants = Data(#"""
+      {"grants":[
+        {"clientId":"a","name":" Both ","grantedMs":1790448120000,"scope":"roadmap:read roadmap:write roadmap:delete gym:read gym:write gym:delete","products":["roadmap","gym"]},
+        {"clientId":"b","name":"Roadmap alone","grantedMs":1790448120000,"scope":"roadmap:read roadmap:write roadmap:delete","products":["roadmap"]},
+        {"clientId":"c","name":"Gym, to read","grantedMs":1790448120000,"scope":"gym:read","products":["gym"]},
+        {"clientId":"d","name":"Both, to read","grantedMs":1790448120000,"scope":"gym:read roadmap:read","products":["gym","roadmap"]},
+        {"clientId":"e","name":"More in one","grantedMs":1790448120000,"scope":"roadmap:read roadmap:write gym:read","products":["roadmap","gym"]},
+        {"clientId":"f","name":"Closed","grantedMs":1790448120000,"scope":"roadmap:read gym:read","products":[]},
+        {"clientId":"g","name":"With a new product","grantedMs":1790448120000,"scope":"gym:read gym:write gym:delete garden:read","products":["gym","garden"]},
+        {"clientId":"h","name":"A new product alone","grantedMs":1790448120000,"scope":"garden:read","products":["garden"]},
+        {"clientId":"i","grantedMs":1792152000000,"scope":"gym:read gym:delete","products":["gym"]}]}
+      """#.utf8)
+    let rows = try CoachConnection.decode(grants: grants, keys: Data(#"{"keys":[{"id":"k","createdMs":1790448120000,"name":"Laptop"},{"id":"l","createdMs":1758888000000,"name":""}]}"#.utf8))
     let dates = GymDate(Moment(now: Instant(ms: 1_792_152_000_000), zone: FixedZone(offsetSeconds: 0)), locale: Locale(identifier: "en_US"))
-    #expect(rows.map(\.name) == ["Claude", "A connected tool", "A static key"])
-    #expect(rows.map { $0.meta(dates) } == ["read · delete · since Sep 26", "whole account · since today", "API key · whole account · since Sep 26, 2025"])
+    #expect(rows.map { $0.name + " | " + $0.meta(dates) } == [
+      "Both | Roadmap and Gym · since Sep 26",
+      "Roadmap alone | Roadmap · since Sep 26",
+      "Gym, to read | Gym · read · since Sep 26",
+      "Both, to read | Roadmap and Gym · read · since Sep 26",
+      "More in one | Roadmap: read, write · Gym: read · since Sep 26",
+      "Closed | No longer has access to anything. Connect it again to use it.",
+      "With a new product | Gym · since Sep 26",
+      "A new product alone | since Sep 26",
+      "A connected tool | Gym · read · delete · since today",
+      "Laptop | API key · Roadmap and Gym · since Sep 26",
+      "A static key | API key · Roadmap and Gym · since Sep 26, 2025",
+    ])
     #expect(throws: DecodingError.self) { try CoachConnection.decode(grants: grants, keys: Data("{}".utf8)) }
   }
   // An out-of-date proposal has no Apply and no Reject: the card says once why nothing was applied — a newer one
@@ -804,7 +834,9 @@ import SyncTesting
                            entries: [RoutineEntry(exerciseId: ID("order-row")), RoutineEntry(exerciseId: ID("order-squat"))], summary: "Row first"))
     h.sync(); gym.refresh()
     let lines = { (proposal: Proposal) in
-      gym.coachDiff(proposal).blocks.map { block in ([block.kind.rawValue] + block.fields.map { "\($0.label) \($0.before ?? "-") → \($0.after ?? "-")" }).joined(separator: " | ") }
+      gym.coachDiff(proposal).blocks.map { block in
+        ([block.kind.rawValue] + block.fields.map { ChangeField($0) }.map { "\($0.label) \($0.sides.before ?? "-") → \($0.sides.after ?? "-")" }).joined(separator: " | ")
+      }
     }
     let pending = try #require(gym.proposals.first)
     #expect(lines(pending) == ["moved | Order 2nd → 1st"] && pending.changeCount == 1)
@@ -859,7 +891,8 @@ import SyncTesting
     let revision = try #require(gym.proposals.first { $0.id == ID("card-proposal") })
     let card = ProposalCard(gym: gym, id: revision.id.record.string!, in: .conversation(TranscriptReader()))
     #expect(gym.coachDiff(revision).blocks.map { block in
-      ([block.kind.rawValue, gym.coachTitle(block) ?? "-"] + block.fields.map { "\($0.label) \($0.before ?? "-") → \($0.after ?? "-")" }).joined(separator: " | ")
+      ([block.kind.rawValue, gym.coachTitle(block) ?? "-"] + block.fields.map { ChangeField($0) }.map { "\($0.label) \($0.sides.before ?? "-") → \($0.sides.after ?? "-")" })
+        .joined(separator: " | ")
     } == ["renamed | - | Name Push A → Push A2",
           "changed | Squat | Sets 1 → 1 | Reps 5 → 3 | Load 80 kg → 90 kg | Rest 90 s → 2 min",
           "changed | Row | Set 1 8 × 60 kg → 8 × 60 kg | Set 2 8 × 60 kg → 6 × 65 kg | Rest Default → 90 s",
@@ -1072,8 +1105,10 @@ import SyncTesting
     #expect(gym.coachWorkoutProposalStance(proposal) == .open && gym.coachWorkoutChangeCount(proposal) == 1)
     let diff = gym.coachWorkoutDiff(proposal)
     #expect(diff.blocks.map(\.kind) == [.changed] && diff.unchanged == 1)
-    #expect(diff.blocks.first?.fields == [ProposalDiff.Field("Sets", before: "1", after: "1"), ProposalDiff.Field("Reps", before: "10", after: "12"), ProposalDiff.Field("Load", before: "50 kg", after: "40 kg"),
-                                          ProposalDiff.Field("Rest", before: "Default", after: "2 min")])
+    #expect(diff.blocks.first?.fields.map { ChangeField($0) } == [
+      ChangeField("Sets", .same("1")), ChangeField("Reps", .changed(from: "10", to: "12")), ChangeField("Load", .changed(from: "50 kg", to: "40 kg")),
+      ChangeField("Rest", .changed(from: "Default", to: "2 min")),
+    ])
     let outcomes = { telemetry.entries.withLock { $0.filter { $0.name == "gym_proposal_outcome" }.map(\.properties) } }
     #expect(gym.coachDecideWorkoutProposal(proposal, apply: true))
     #expect(gym.openSession?.plan?.entries == lighter, "Apply rewrites the running plan at once")

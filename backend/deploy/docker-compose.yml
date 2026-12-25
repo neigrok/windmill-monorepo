@@ -495,6 +495,8 @@ services:
       ROADMAP_PLATFORM_SECRET: ${ROADMAP_PLATFORM_SECRET:-}
       # The app's origin, as the server reads it, so both answer the same browsers.
       WINDMILL_APP_URL: https://${DOMAIN_APP}
+      # For a rollback alone: an image from before agents had one address does not start without it, and a newer one reads none.
+      WINDMILL_API_URL: https://${DOMAIN_APP}
       WINDMILL_WEB_ROOT: /srv/windmill-web
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
@@ -512,9 +514,9 @@ services:
     restart: unless-stopped
     # As long as roadmap's, for the same work at the end.
     stop_grace_period: 15s
-    # Room for the most it may hold with the settings below, in MiB: 25 at rest, 96 held by the doors, 16 by answers to
-    # links, 68 for an answer each of its 2 workers makes, 209 for its connections, live sockets among them, 482 in all.
-    # The logs that agents and links read take what of it is free (services/gym/RUNBOOK.md, "Memory"). They change together.
+    # Room for the most it may hold with the settings below, in MiB: 23 at rest, 96 held by the doors, 16 by answers to
+    # links, 68 for an answer each of its 2 workers makes, 209 for its connections, its live sockets among them, and 29 for
+    # a whole log, 509 in all (services/gym/RUNBOOK.md, "Memory"). They change together, with the image's one arena.
     mem_limit: 512m
     # As roadmap's.
     sysctls:
@@ -548,6 +550,8 @@ services:
       GYM_PLATFORM_SECRET: ${GYM_PLATFORM_SECRET:-}
       # The app's origin, as the server reads it, so both answer the same browsers.
       WINDMILL_APP_URL: https://${DOMAIN_APP}
+      # For a rollback alone: an image from before agents had one address does not start without it, and a newer one reads none.
+      WINDMILL_API_URL: https://${DOMAIN_APP}
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
     networks:

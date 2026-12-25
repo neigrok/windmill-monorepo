@@ -2,44 +2,86 @@ import SwiftUI
 import Observation
 import DomainKit
 
+// A credential an agent reaches the account with: a tool's connection or an API key.
 nonisolated struct CoachConnection: Identifiable, Equatable {
   let id: String
   let name: String
   let created: Int64
-  let levels: String
+  // What it opens, in its row's words; none for a connection that opens nothing any more.
+  let opens: [String]?
   let key: Bool
+
   func meta(_ dates: GymDate) -> String {
+    guard let opens else {
+      return String(localized: "No longer has access to anything. Connect it again to use it.", comment: "In place of what a connected tool may do: its sign-in ran out, or was made at an address that is closed now")
+    }
     let since = String(localized: "since \(dates.day(Instant(ms: created), inSentence: true))", comment: "When a tool was connected, in its row's meta line: %@ is a date (Sep 23, with its year when not this one) or the lowercase word today or yesterday")
-    return [key ? String(localized: "API key") : nil, levels, since].compactMap { $0 }.joined(separator: " · ")
+    return ((key ? [String(localized: "API key")] : []) + opens + [since]).joined(separator: " · ")
   }
-  // What a grant's scope lets a tool do, in the words its row says them.
-  static func level(_ scope: String) -> String {
-    switch scope {
-    case "read": String(localized: "read", comment: "A connected tool may read the log")
-    case "write": String(localized: "write", comment: "A connected tool may write to the log")
-    default: String(localized: "delete", comment: "A connected tool may delete from the log")
+
+  // What an agent can be given, by the word a scope names it with. The journal is not among them.
+  enum Product: String, CaseIterable {
+    case roadmap, gym
+
+    var name: String {
+      switch self {
+      case .roadmap: String(localized: "Roadmap")
+      case .gym: String(localized: "Gym")
+      }
+    }
+
+    static func names(_ products: [Product]) -> String { products.map(\.name).formatted(.list(type: .and).locale(.app)) }
+
+    func levels(in scope: [String]) -> [Level] { Level.allCases.filter { scope.contains(rawValue + ":" + $0.rawValue) } }
+  }
+
+  // No level holds another.
+  enum Level: String, CaseIterable {
+    case read, write, delete
+
+    var word: String {
+      switch self {
+      case .read: String(localized: "read", comment: "What a connected tool may do with a product: read it")
+      case .write: String(localized: "write", comment: "What a connected tool may do with a product: write to it")
+      case .delete: String(localized: "delete", comment: "What a connected tool may do with a product: delete from it")
+      }
     }
   }
-  struct Grant: Decodable { let clientId: String; let name: String?; let grantedMs: Int64; let scope: String? }
+
+  struct Grant: Decodable { let clientId: String; let name: String?; let grantedMs: Int64; let scope: String; let products: [String] }
   struct Key: Decodable { let id: String; let name: String?; let createdMs: Int64 }
   struct Grants: Decodable { let grants: [Grant] }
   struct Keys: Decodable { let keys: [Key] }
+
   static func decode(grants: Data, keys: Data) throws -> [CoachConnection] {
     let grants = try JSONDecoder().decode(Grants.self, from: grants).grants
     let keys = try JSONDecoder().decode(Keys.self, from: keys).keys
-    let approved = grants.compactMap { grant -> CoachConnection? in
-      let scope = (grant.scope ?? "").split(whereSeparator: \.isWhitespace).map(String.init)
-      let levels = ["read", "write", "delete"].filter { scope.contains("gym:" + $0) }
-      guard scope.isEmpty || !levels.isEmpty else { return nil }
+
+    let tools = grants.map { grant in
+      let scope = grant.scope.split(whereSeparator: \.isWhitespace).map(String.init)
       let name = (grant.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
       return CoachConnection(id: "grant:" + grant.clientId, name: name.isEmpty ? String(localized: "A connected tool") : name,
-        created: grant.grantedMs, levels: scope.isEmpty ? String(localized: "whole account") : levels.map(level).joined(separator: " · "), key: false)
+        created: grant.grantedMs, opens: grant.products.isEmpty ? nil : opened(grant.products, scope), key: false)
     }
-    return approved + keys.map { key in
+    return tools + keys.map { key in
       let name = (key.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
       return CoachConnection(id: "key:" + key.id, name: name.isEmpty ? String(localized: "A static key") : name,
-        created: key.createdMs, levels: String(localized: "whole account"), key: true)
+        created: key.createdMs, opens: [Product.names(Product.allCases)], key: true)
     }
+  }
+
+  // The products by name, then the levels where one is missing; where the products' levels differ, each with its own. A
+  // product or a level this build does not know is left out.
+  private static func opened(_ products: [String], _ scope: [String]) -> [String] {
+    let known = Product.allCases.filter { products.contains($0.rawValue) && !$0.levels(in: scope).isEmpty }
+    guard let levels = known.first?.levels(in: scope) else { return [] }
+    guard known.allSatisfy({ $0.levels(in: scope) == levels }) else {
+      return known.map { product in
+        let words = product.levels(in: scope).map(\.word).joined(separator: ", ")
+        return String(localized: "\(product.name): \(words)", comment: "What a connected tool may do with one product, where it may do more with another: Roadmap: read, write")
+      }
+    }
+    return [Product.names(known)] + (levels == Level.allCases ? [] : levels.map(\.word))
   }
 }
 
@@ -83,7 +125,8 @@ nonisolated struct CoachConnection: Identifiable, Equatable {
   }
 }
 
-// What reaches the log from outside tools: the credentials connected, or, with none, what a tool may do above Connect a tool.
+// What reaches the account from outside tools: the credentials connected, or, with none, what a tool may do in Gym above
+// Connect a tool.
 struct ConnectedLogScreen: View {
   let gym: GymModel
   @State var connections: CoachConnections
@@ -97,7 +140,7 @@ struct ConnectedLogScreen: View {
   }
   var listed: [CoachConnection] { gym.coachAccountAvailable && connections.owner == gym.account ? connections.rows ?? [] : [] }
   var unknown: Bool { gym.coachAccountAvailable && connections.failed }
-  // Something may reach the log: the list leads with it, and what tools may do moves behind How this works.
+  // Something is connected, or may be: the list leads with it, and what tools may do moves behind How this works.
   var drawsConnections: Bool { unknown || !listed.isEmpty }
   var body: some View {
     List {
@@ -161,7 +204,7 @@ struct ConnectedLogScreen: View {
   }
 }
 
-// What a connected tool may do with the log, and the one caption that says what waits for the lifter.
+// What a connected tool may do in Gym, under the room's name, and the one caption that says what waits for the lifter.
 struct ConnectedLogCapabilities<Header: View>: View {
   @ViewBuilder let header: () -> Header
   var body: some View {
@@ -172,11 +215,16 @@ struct ConnectedLogCapabilities<Header: View>: View {
              meta: String(localized: "logs sets · saves notes · adds routines · shares workouts · proposes changes"))
       GymRow(title: String(localized: "connected-tool.delete", defaultValue: "Delete", comment: "What a connected tool may do with the log: delete from it"),
              meta: String(localized: "discards a workout · ends a share"))
-    } header: { header() } footer: { Text("A routine change waits for your Apply; the rest lands at once.") }
+    } header: {
+      VStack(alignment: .leading, spacing: RoomSpace.related) {
+        Text("Gym")
+        header()
+      }
+    } footer: { Text("A routine change waits for your Apply; the rest lands at once.") }
   }
 }
 
-// How this works: the brief's five lines and, while something is connected, what tools may do.
+// How this works: the brief's five lines and, while something is connected, what tools may do in Gym.
 struct ConnectedLogGuide: View {
   let gym: GymModel
   let capabilities: Bool
@@ -187,7 +235,7 @@ struct ConnectedLogGuide: View {
           let lines = [String(localized: "One URL pasted into your tool. Your browser opens once to approve."),
                        String(localized: "A shared workout is public for 30 days, until you end it."),
                        String(localized: "No tool can apply a proposal or edit a logged set."),
-                       String(localized: "Delete is approved on its own, and a discard is permanent."),
+                       String(localized: "Allowing Gym includes deleting, and a discarded workout is gone for good."),
                        String(localized: "End a connection under Settings → Connected tools; a key under API keys.")]
           ForEach(lines.indices, id: \.self) { Text(lines[$0]) }
         }

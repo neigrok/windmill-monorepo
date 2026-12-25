@@ -20,6 +20,10 @@ impl ShareLog {
         &self.id
     }
 
+    pub fn mode(&self) -> ShareMode {
+        self.mode
+    }
+
     // The link already made under the id, where it still opens and is the one asked for.
     pub fn standing(
         &self,

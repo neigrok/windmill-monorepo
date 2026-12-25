@@ -4,7 +4,7 @@ use actions::writes::Writes;
 use domain::commands::log_sets::LogSets;
 use domain::ids::{RoutineId, WorkoutId};
 use domain::time::EpochMillis;
-use domain::workout::{LoggedSet, Span};
+use domain::workout::{NotedSet, Span};
 use serde::Serialize;
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::Effect;
@@ -19,7 +19,7 @@ pub struct ImportSession {
     workout: WorkoutId,
     span: Span,
     routine: Option<RoutineId>,
-    sets: Vec<LoggedSet>,
+    sets: Vec<NotedSet>,
 }
 
 #[derive(Serialize)]

@@ -598,6 +598,41 @@ class DeployProductsTest(ModeledDeployTest):
         self.assertEqual((result.returncode, result.stderr), (0, ""))
         self.assertIn("\nROADMAP_IMAGE=" + LIVE_LAST_IMAGE + "\n", (self.work / ".env").read_text())
 
+    def test_kernel_settings_the_host_refuses_end_the_deploy_before_any_change_and_the_next_finds_the_host_as_it_was(self):
+        self.fingerprinted_deployment({"ROADMAP"})
+        rendered = (self.work / "rendered.env").read_text()
+        uploaded = self.files()
+        trials = [["run", "--rm", "--network", "none", "--pull", "never", "--sysctl=net.ipv4.tcp_rmem=" + setting,
+                   "--entrypoint", "true", "caddy:2"] for setting in ("100 200 200", "100 100 100")]
+
+        self.state(refusedSettings=["net.ipv4.tcp_rmem=100 200 200", "net.ipv4.tcp_rmem=100 100 100"])
+        refused = self.deploy()
+        self.assertEqual((refused.returncode, refused.stderr), (1,
+            "docker: Error response from daemon: failed to write sysctl net.ipv4.tcp_rmem=100 200 200: invalid argument\n"
+            "FAIL no container starts on this host with the kernel settings of roadmap, gym, journal "
+            "(net.ipv4.tcp_rmem=100 200 200); nothing was deployed\n"
+            "docker: Error response from daemon: failed to write sysctl net.ipv4.tcp_rmem=100 100 100: invalid argument\n"
+            "FAIL no container starts on this host with the kernel settings of agents-gateway "
+            "(net.ipv4.tcp_rmem=100 100 100); nothing was deployed\n"))
+        self.assertEqual(self.files(), uploaded)
+        commands = self.state()["commands"]
+        self.assertEqual(commands[-2:], trials)
+        self.assertEqual([command for command in commands if command[:2] in (["compose", "up"], ["compose", "exec"])], [])
+
+        self.upload_candidate()
+        (self.work / "rendered.env").write_text(rendered)
+        self.state(commands=[], refusedSettings=[])
+        taken = self.deploy()
+        self.assertEqual((taken.returncode, taken.stdout, taken.stderr), (0,
+            "NOTE backend: nothing it is built from changed, so it keeps its image, built at " + "1" * 40 + "\n"
+            "NOTE subscription service: nothing it is built from changed, so it keeps its image, sha256:" + "c" * 64 + "\n"
+            "NOTE AI service: nothing it is built from changed, so it keeps its image, sha256:" + "f" * 64 + "\n" +
+            "".join(line for unit, line in LAST_KEPT.items() if unit != "roadmap") + PROVISIONED + "\n" + DEPLOYED, ""))
+        commands = self.state()["commands"]
+        self.assertEqual(commands[commands.index(trials[0]):commands.index(BACKEND_UP)], [*trials,
+            ["compose", "create", "--no-recreate", "--pull", "never", *PRODUCT_IMAGES, GATEWAY],
+            ["compose", "exec", "-T", "caddy", "cat", "/etc/caddy/Caddyfile"]])
+
     def test_a_roadmap_service_that_does_not_start_turns_the_run_red_and_leaves_every_other_unit_deployed(self):
         for state, failure in (
                 ({"roadmapProvisioningOutcome": "exited 1"}, "roadmap database provisioning did not succeed"),
@@ -643,6 +678,18 @@ class DeployProductsTest(ModeledDeployTest):
                     "FAIL deploy: the agents gateway service did not pass; the backend is deployed and serving\n"))
                 self.assertEqual([command for command in self.state()["commands"] if command[:2] == ["compose", "up"]][-len(LAST_UP):],
                                  LAST_UP)
+
+    def test_a_first_agents_gateway_whose_deploy_ended_before_its_turn_does_not_stop_the_way_back(self):
+        self.state(serverHealth=["unhealthy"], withoutContainer=[GATEWAY])
+        ended = self.deploy()
+        self.assertEqual((ended.returncode, ended.stderr), (1, "FAIL running server was unhealthy after 0 s\n"))
+
+        self.upload_candidate()
+        self.state(**{"serverHealth": ["healthy"], "agents-gatewayImageMissing": True})
+        back = self.deploy()
+        self.assertEqual((back.returncode, back.stdout, back.stderr), (0,
+            "NOTE agents gateway service: no image could be pulled for this commit, so it keeps the one it runs, " +
+            GATEWAY_IMAGE + "\n" + PROVISIONED + "\n" + DEPLOYED, ""))
 
     def test_a_missing_roadmap_provisioning_candidate_refuses_before_any_change(self):
         shutil.rmtree(self.work / "roadmap-db.next")
@@ -1894,6 +1941,9 @@ esac
 
         self.assertEqual(services["server"]["environment"]["WINDMILL_INTERNAL_ADDRESS"], "server-internal:8081")
         self.assertEqual(services["roadmap"]["environment"]["WINDMILL_WEB_ROOT"], "/srv/windmill-web")
+        # Both read it before agents had one address, and an image from then, which a rollback runs under this file, needs it.
+        self.assertEqual({product: services[product]["environment"].get("WINDMILL_API_URL") for product in ports},
+                         {"roadmap": "https://app.localhost", "gym": "https://app.localhost", "journal": None})
         self.assertEqual({key: services["journal"]["environment"][key] for key in ("JOURNAL_AI_SERVICE_URL", "JOURNAL_EMBEDDER_URL")},
                          {"JOURNAL_AI_SERVICE_URL": "http://ai:8084", "JOURNAL_EMBEDDER_URL": "http://embedder:8081"})
         self.assertEqual({product: [(volume["target"], volume["read_only"]) for volume in services[product].get("volumes", [])]
@@ -1954,6 +2004,11 @@ esac
                                         (root / f"services/{product}/crates/server/src/public" / source).read_text())[1])
                  for product, source in (("gym", "shared_reads.rs"), ("journal", "echo_lists.rs"))}
         self.assertEqual(rooms, {"gym": 16, "journal": 12})
+        # A whole log of up to 40 000 sets, as measured with the image's one arena (gym's RUNBOOK.md, "Memory"), and how many
+        # are read at once.
+        self.assertIn("\nENV MALLOC_ARENA_MAX=1\n", (root / "services/gym/Dockerfile").read_text())
+        gym = (root / "services/gym/crates/server/src/service.rs").read_text()
+        logs = 29 * int(re.search(r"pub const LOGS_AT_ONCE: usize = (\d+);", gym)[1])
 
         # The calls the agents' gateway has room for at once, which can all be one product's.
         gateway = (root / "services/agents-gateway/src/service.rs").read_text()
@@ -1967,7 +2022,7 @@ esac
         # those bounds (roadmap's RUNBOOK.md, "Memory"). Journal has no tools, and holds the page that Echoes compares, 70, and
         # the list that is read, 23.
         settings = {}
-        for product, at_rest, beside, agents in (("roadmap", 7, 0, calls), ("gym", 25, rooms["gym"], calls),
+        for product, at_rest, beside, agents in (("roadmap", 7, 0, calls), ("gym", 23, rooms["gym"] + logs, calls),
                                                  ("journal", 7, 70 + 23 + rooms["journal"], 0)):
             container = containers[product]
             workers = int(re.search(product.upper() + r'_ENGINE_CONNECTIONS: "(\d+)"', container)[1])
@@ -1977,7 +2032,7 @@ esac
             most = at_rest + doors + beside + workers * answer + connected + waiting + followed
             self.assertLess(most, limit, product)
             settings[product] = (workers, doors, most, limit)
-        self.assertEqual(settings, {"roadmap": (4, 256, 744, 768), "gym": (2, 96, 482, 512), "journal": (2, 128, 489, 512)})
+        self.assertEqual(settings, {"roadmap": (4, 256, 744, 768), "gym": (2, 96, 509, 512), "journal": (2, 128, 489, 512)})
 
         # The agents' gateway holds what its exchanges take, and has lower bounds on a head and on what the kernel holds of a
         # connection, so less for one (its ARCHITECTURE.md, "Bounds").

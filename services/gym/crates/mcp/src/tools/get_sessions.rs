@@ -50,7 +50,7 @@ impl ToolCall for GetSessions {
 
         let mut receipt = ReadReceipt::default();
         for read in &found {
-            receipt.saw_logged(read.workout());
+            receipt.saw_whole(read.workout());
         }
         let is_found = |id: &str| found.iter().any(|read| read.workout().id().as_str() == id);
         Ok(ManySessionsOut {

@@ -35,7 +35,8 @@ struct CoachDraftsCard: View {
           ForEach(Array(routine.entries.enumerated()), id: \.offset) { _, entry in
             Divider().overlay(GymPalette.line)
             ChangeBlock(kind: .added, title: gym.catalogue.find(entry.exerciseId)?.name ?? String(localized: "New movement"),
-                        fields: ProposalDiff.fields(before: nil, after: EntryTargets(entry), each: MovementEquipment(gym.catalogue.find(entry.exerciseId)).each))
+                        fields: ProposalDiff.fields(before: nil, after: EntryTargets(entry), each: MovementEquipment(gym.catalogue.find(entry.exerciseId)).each)
+                          .map { ChangeField($0) })
               .padding(.vertical, 14)
           }
         }

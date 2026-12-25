@@ -118,7 +118,7 @@ struct SignInSheet: View {
       Text("This Apple ID doesn't open a Windmill account yet. If you have one, confirm its email and Apple will open it too.").font(ShellType.body).tracking(-0.3).foregroundStyle(dim).lineSpacing(2)
       VStack(spacing: 12) {
         equalButton("Use my account") { model.useAppleAccount() }
-        equalButton("Create account") { model.performAuthentication { await model.createAppleAccount() } }
+        equalButton("Create account", waits: model.signInTry == .slow) { model.performAuthentication { await model.createAppleAccount() } }
       }.padding(.top, 14)
     }
   }
@@ -130,7 +130,7 @@ struct SignInSheet: View {
       Text("\(model.email) doesn't open a Windmill account. Try the address you signed up with, or create one with Apple.").font(ShellType.body).tracking(-0.3).foregroundStyle(dim).lineSpacing(2)
       VStack(spacing: 12) {
         equalButton("Try another email") { model.cancelAuthentication(); model.choose("change_email", screen: "apple_no_account"); model.error = nil; model.code = ""; model.sheet = .appleAddress }
-        equalButton("Create account") { model.performAuthentication { await model.createAppleAccount() } }
+        equalButton("Create account", waits: model.signInTry == .slow) { model.performAuthentication { await model.createAppleAccount() } }
       }.padding(.top, 14)
     }
   }
@@ -161,9 +161,12 @@ struct SignInSheet: View {
     } else { head("checkmark.circle") }
   }
 
-  func equalButton(_ label: LocalizedStringResource, action: @escaping () -> Void) -> some View {
-    Button(action: action) { Text(label).font(ShellType.secondaryAction).foregroundStyle(brand).frame(maxWidth: .infinity, minHeight: 27) }
-      .buttonStyle(RoomSecondaryStyle()).controlSize(.large).buttonBorderShape(.capsule).tint(brand)
+  func equalButton(_ label: LocalizedStringResource, waits: Bool = false, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Text(label).font(ShellType.secondaryAction).foregroundStyle(brand).opacity(waits ? 0 : 1).frame(maxWidth: .infinity, minHeight: 27)
+    }
+    .buttonStyle(RoomSecondaryStyle()).controlSize(.large).buttonBorderShape(.capsule).tint(brand)
+    .modifier(SignInWait(shows: waits))
   }
 
   func errorText(_ error: String) -> some View { Text(error).font(ShellType.meta).foregroundStyle(brand).accessibilityIdentifier("auth-error") }
@@ -251,7 +254,7 @@ struct SignInSheet: View {
       TextField("6-digit code", text: Binding(get: { model.code }, set: { if !model.working { model.code = String(TypedNumber.plain($0).filter { $0.isASCII && $0.isNumber }.prefix(6)) } })).keyboardType(.numberPad).textContentType(.oneTimeCode).focused($focusedInput, equals: .code)
         .padding(18).frame(minHeight: 60).background(inputSurface, in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(brand, lineWidth: 1.5)).accessibilityIdentifier("email-code")
-        .overlay(alignment: .trailing) { if model.authBusyIndicator { ProgressView().tint(brand).padding(.trailing, 18) } }
+        .overlay(alignment: .trailing) { if model.signInTry == .slow { ProgressView().tint(brand).padding(.trailing, 18) } }
         .onChange(of: model.code) { _, value in
           if value.count == 6 { model.performAuthentication { await model.verifyCode() } }
         }

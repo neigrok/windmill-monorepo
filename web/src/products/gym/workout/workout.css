@@ -6,9 +6,7 @@
 .gym-live > .gym-live-back .gym-back { margin: 0; }
 .gym-live.is-closed { gap: 16px; }
 .gym-live-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.gym-live-titles { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.gym-live-titles .gym-title { overflow-wrap: anywhere; }
-.gym-live-started { font: var(--gym-type-small); color: var(--gym-ink-faint); }
+.gym-live-head .gym-title { min-width: 0; overflow-wrap: anywhere; }
 .gym-live-tools { display: none; }
 .gym-live-actions { flex: none; display: flex; align-items: center; gap: 12px; }
 .gym-live-tool { box-sizing: border-box; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center;
@@ -245,9 +243,7 @@
   .gym-live > .gym-live-back { display: none; }
   .gym-live-tools { display: flex; gap: 4px; flex: none; }
   .gym-live-head { gap: 8px; }
-  .gym-live-titles { align-items: center; text-align: center; flex: 1; gap: 0; }
-  .gym-live-titles .gym-title { font: var(--gym-type-label); }
-  .gym-live-started { font: var(--gym-type-caption); }
+  .gym-live-head .gym-title { flex: 1; text-align: center; font: var(--gym-type-label); }
   .gym-live-tool.is-pop-out { display: none; }
   .gym-live-split { display: block; }
   .gym-live-step { visibility: hidden; }

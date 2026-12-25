@@ -258,6 +258,8 @@ public struct JournaledRow: Sendable, Hashable {
               before: try object.member("before"), written: try object.member("written"))
   }
 
+  var address: DeviceRowKey { DeviceRowKey(product, key) }
+
   static func list(_ json: JSON?, unknown: UnknownKeys) throws -> [JournaledRow] {
     try json?.asArray().map { (row: JSON) throws -> JournaledRow in try JournaledRow(json: row, unknown: unknown) } ?? []
   }
@@ -277,7 +279,7 @@ extension LoadedReplica {
   // that inverse's own inverse puts them back.
   mutating func write(rows: [JournaledRow.Planned]) -> [JournaledRow] {
     rows.map { (row: JournaledRow.Planned) -> JournaledRow in
-      let before = deviceRows[row.product]?[row.key] ?? .null
+      let before = deviceRows.row(DeviceRowKey(row.product, row.key)) ?? .null
       if row.value == .null { apply(.deleteDeviceRow(product: row.product, key: row.key)) }
       else { apply(.putDeviceRow(product: row.product, key: row.key, row.value)) }
       return JournaledRow(product: row.product, key: row.key, before: before, written: row.value)
@@ -287,7 +289,7 @@ extension LoadedReplica {
   // §7.3 Device rows: puts each journaled row back to what it read before its act, only where it still reads what the act
   // left, and answers the rows put back as an inverse journals them.
   mutating func putBack(_ journaled: [JournaledRow]) -> [JournaledRow] {
-    write(rows: journaled.filter { (deviceRows[$0.product]?[$0.key] ?? .null) == $0.written }
+    write(rows: journaled.filter { (deviceRows.row($0.address) ?? .null) == $0.written }
       .map { JournaledRow.Planned(product: $0.product, key: $0.key, value: $0.before) })
   }
 }
@@ -1282,9 +1284,9 @@ public struct UndoPlan: Sendable {
   }
 
   let segments: [Int: Segment]
-  // The device rows the act's Undo takes back, by key, and every row of the act's products as it read before the act.
+  // The device rows the act's Undo takes back, by key, as each read before the act in the act's products.
   let local: [String]
-  let rowsBefore: [String: JSON.Object]
+  let rowsBefore: DeviceRows
 
   public func opts(_ index: Int) -> Bool { segments[index] != nil }
 
@@ -1319,6 +1321,13 @@ extension ViewRecord {
 }
 
 extension CommitPlanner {
+  // The device rows the act's Undo takes back, in each product the act writes: read before the act, and as it left them.
+  public func deviceRows(of undo: ActUndo?, scopes: [ScopeRef]) throws -> DeviceRowSelection {
+    guard let undo else { return DeviceRowSelection() }
+    let products = Set(try scopes.map(product(of:)))
+    return DeviceRowSelection(keys: Set(products.flatMap { product in undo.local.map { DeviceRowKey(product, $0) } }))
+  }
+
   // §7.3 capture: the act's undo request checked against its scopes, each segment's first local preimages read from
   // `drawn` before any segment changes it, each with the sequence of the row it was read over, the confirmed row or else
   // the dead row the record's spent id keeps, stepped over each of the device's own acknowledged writes of the record
@@ -1361,9 +1370,7 @@ extension CommitPlanner {
       segments[segment.index] = UndoPlan.Segment(scope: scope, recipes: segment.recipes, preimages: preimages)
     }
     guard undo.segments.contains(where: { !$0.recipes.isEmpty }) else { throw CommitFailure.malformed("an act opts into Undo with at least one recipe") }
-    var rowsBefore: [String: JSON.Object] = [:]
-    for scope in scopes { let product = try product(of: scope); rowsBefore[product] = replica.deviceRows[product] ?? [:] }
-    return UndoPlan(segments: segments, local: undo.local, rowsBefore: rowsBefore)
+    return UndoPlan(segments: segments, local: undo.local, rowsBefore: replica.deviceRows)
   }
 
   // An opted segment runs its own scoped-effects command, or else its scope kind's one capture command, which joins
@@ -1396,8 +1403,8 @@ extension CommitPlanner {
     guard let plan else { return }
     let local = try plan.local.map { (key: String) throws -> JournaledRow in
       guard let product = wroteRows[key] else { throw CommitFailure.malformed("an act undo names a device row the act does not write") }
-      return JournaledRow(product: product, key: key, before: plan.rowsBefore[product]?[key] ?? .null,
-                          written: replica.deviceRows[product]?[key] ?? .null)
+      return JournaledRow(product: product, key: key, before: plan.rowsBefore.row(DeviceRowKey(product, key)) ?? .null,
+                          written: replica.deviceRows.row(DeviceRowKey(product, key)) ?? .null)
     }
     var sources: [JournalSource] = []
     // One view a scope, read once for every segment the act wrote there.

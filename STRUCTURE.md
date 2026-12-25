@@ -178,9 +178,8 @@ contents. Native acceptance and a same-key update check precede publication. See
   [ARCHITECTURE.md](services/gym/ARCHITECTURE.md) says how it is built.
   [Agents on the tree](docs/foundation/roadmap-agents.md), which lets agents take a roadmap's steps by themselves,
   is designed and not built.
-  [One address for agents](docs/foundation/agents-gateway.md), `/mcp` in front of every product's tools in place of an
-  address for each, is being built; the gateway's [ARCHITECTURE.md](services/agents-gateway/ARCHITECTURE.md) says how it
-  is made.
+  [One address for agents](docs/foundation/agents-gateway.md) serves `/mcp` in front of every product's tools; the
+  gateway's [ARCHITECTURE.md](services/agents-gateway/ARCHITECTURE.md) says how it is made.
   [The Coach engine](docs/foundation/coach-engine.md) supplies product-neutral device turn libraries
   and AI clients, with shared stories under `packages/api-contract/agent`.
   [Roadmap Coach](docs/foundation/roadmap-coach.md), the roadmap's Coach whose

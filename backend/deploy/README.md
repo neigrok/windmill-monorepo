@@ -249,7 +249,11 @@ must be public.
   shuts them out: its products answer no `/mcp` on their internal listeners, and its server tells them of no token bound
   to that address. It also meets tables that take no empty scope ("Migrations", below), so it answers `500` to every new
   personal key and to a connection that names no scope, and stores neither; one that names a scope is made. What stands
-  stays as it was written out and is still renewed, and the next deploy of a newer commit lets agents in again.
+  stays as it was written out and is still renewed, and the next deploy of a newer commit lets agents in again. Its roadmap
+  and gym start and serve the apps, since compose goes on giving both the `WINDMILL_API_URL` those images do not start without.
+  It has no `agents-gateway-<sha>` either, so the gateway keeps the image it is pinned to. A deploy makes a new service's
+  container before it touches the backend, and that holds the image through the prune, so the way back stands even where the
+  deploy ended before the gateway's turn, as one whose server never turned healthy.
 - **Migrations**: `db/schema.sql` is idempotent and re-applied on every deploy by the `migrate`
   one-shot, a plain `psql`. It leaves the tables roadmap, gym and journal kept in the backend's database: they go by
   `db/drop_old_products.sql`, which a person runs once, by hand, when the products' data has moved
@@ -576,7 +580,8 @@ a line for each fault, `FAIL product services: …`, which names the variables a
 that is set and malformed is refused with them.
 
 **A deploy** pins `<product>-<sha>` as it pins the AI service ([What a deploy replaces](#what-a-deploy-replaces)), and
-refuses before anything changes when there is no image to pin. Once every other unit has had its turn, and only when
+refuses before anything changes when there is no image to pin, or when the host's kernel does not take the `sysctls`
+`docker-compose.yml` gives a service. Once every other unit has had its turn, and only when
 `ai-db` exited 0, it runs `<product>-db`, which provisions `windmill_<product>` and its role with `provision.sh` and the
 rules in `deploy/<product>-db/pg_hba.conf` ([The subscription database](#the-subscription-database)): the server's role and
 every other ledger's are refused the database, and its role every other. Then it starts `<product>` and waits up to 60 s
@@ -633,6 +638,11 @@ One with tools for agents also takes an entry in the gateway's `AGENTS_GATEWAY_S
   ```
 - **A deploy was cut off and left the server `Created`:** `docker compose up -d --no-deps --pull never server`, then
   deploy again.
+- **`FAIL no container starts on this host with the kernel settings of …`:** the deploy tries each service's `sysctls` on a
+  container of its own before it changes anything, and the host's kernel refused one; Docker's line above says which. What was
+  live is as it was. Linux takes `net.ipv4.tcp_rmem` and `tcp_wmem` in a container from 4.15 on. Correct the setting in
+  `docker-compose.yml` or give the host a newer kernel, then deploy again. A service without them needs its memory limit
+  worked out again.
 - **To take back the commit that added a product:** a `provision.sh` whose ledger list lacks its database fails every
   ledger's one-shot on its block in `pg_hba.conf`, so each deploy ends red and leaves the other services as they were. A
   revert keeps the name in the list, or first removes the block, and after it the two containers no compose file names.
@@ -652,7 +662,7 @@ named for, and joins the products' lists. Caddy sends it nothing else, and no ot
 `test/deploy/caddyfile_routes_test.py` reads every address Caddy sends to, and none is an internal listener's.
 
 It has no database, no secret and nothing of its own to keep. It names its services in `AGENTS_GATEWAY_SERVICES`, listens on
-8092, and is held to 64 MiB, worked out in [its architecture](../../services/agents-gateway/ARCHITECTURE.md) under "Bounds". Its
+8092, and is held to 256 MiB, worked out in [its architecture](../../services/agents-gateway/ARCHITECTURE.md) under "Bounds". Its
 container is on `default`, where Caddy reaches it, and on `internal-doors`, where it reaches the products; it has a read-only
 root and no `/tmp`, and is otherwise bounded as theirs are.
 

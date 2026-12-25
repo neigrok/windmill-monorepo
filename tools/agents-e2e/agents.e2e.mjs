@@ -188,7 +188,7 @@ test('one allowed Gym alone is given its tools, and is told in words why it has 
   agent.met = [];
   const { isError, content: [{ text }] } = await agent.call('roadmap_list_trees');
   assert.deepEqual({ isError, text }, { isError: true, text: 'roadmap_list_trees: this connection was not granted '
-    + 'roadmap:read, so it cannot run this tool. Reconnect and approve that level.' });
+    + 'roadmap:read, so it cannot run this tool. Reconnect and allow it.' });
   assert.deepEqual(agent.met, ['POST /mcp 200']);
 });
 

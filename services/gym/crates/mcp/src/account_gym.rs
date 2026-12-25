@@ -85,7 +85,10 @@ impl<'a, R: Reads, W: Writes> AccountGym<'a, R, W> {
         let read = self.reads.read(&self.account, &action).await;
         read.map_err(|failure| match failure {
             ReadFailure::Refused(refusal) => Refusal::Read(refusal),
-            ReadFailure::Store(_) | ReadFailure::Write(_) | ReadFailure::Unsettled { .. } => {
+            ReadFailure::NoLogTurn(_)
+            | ReadFailure::Store(_)
+            | ReadFailure::Write(_)
+            | ReadFailure::Unsettled { .. } => {
                 Refusal::unanswered(failure.is_transient(), failure.to_string())
             }
         })

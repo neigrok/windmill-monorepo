@@ -164,11 +164,10 @@ matching the container does not establish that its inherited text is current.
   - The lede says *With the access you allow, they can read and change your roadmaps and training log, deleting
     included. You can set your tool to ask before each change.*, where the boards say *you approve each change in the
     tool*: Windmill holds no tool to asking, and a script with a key asks nothing.
-  - The steps are the vendors' guides as read on 2026-12-03 (`clients.js` names each guide). Claude's third and fourth
-    steps read *Name it Windmill, paste the URL and choose Continue twice.* and *Choose Sign in now and Register
-    automatically, then Add.* (*Allow in the browser* in its detail), where C.02 draws *Choose Connect, then Allow*: the
-    guide's flow for individual plans has no Connect, and Windmill registers clients itself and publishes no client
-    metadata document. ChatGPT's second step keeps a description's example in its detail. Claude Code's line says
+  - The steps are the vendors' guides (`clients.js` names each guide and the day it was read). Claude's third and fourth
+    steps read *Paste the URL, choose Continue and name it Windmill.* and *Keep the sign-in that Claude has chosen, then
+    Add and Connect.* (*Allow in the browser* in its detail), where C.02 draws *Choose Connect, then Allow*: Claude finds
+    out how a server signs people in and chooses it, and its two guides name the choices differently. ChatGPT's second step keeps a description's example in its detail. Claude Code's line says
     *select windmill and sign in from its menu*, where C.04 draws *choose Authenticate*, a label the guide does not use.
     VS Code's install line says *Review it in VS Code and choose Install, then Allow in the browser.*, as its install link
     opens the server for review, and its hand-added file is `~/.copilot/mcp-config.json` with `mcpServers`, `type`, `url`
@@ -475,6 +474,10 @@ and Android disagree.
   drawn `arrow_forward`; the How door uses the matching Material chevron. Task 51's paired local
   native comparison passes with the physical camera-cutout inset accounted for. At 320 dp/200%,
   the complete body and How door are reachable by scrolling, with the root action pinned.
+  iOS's *Connected tools* lists every tool the account let in, not Gym's alone. A row names the products it opens, with the
+  levels where one is missing, *Roadmap and Gym · since Sep 23* or *Gym · read · since Sep 23*, and one that opens nothing
+  any more says *No longer has access to anything. Connect it again to use it.*, as the web does. What tools may do stands
+  under the heading *Gym*. For the designer: draw these rows, and what a tool may do in Roadmap.
 - **9u · Dates in the person's locale.** iOS formats every Gym and shell date in the person's locale
   through one formatter (*Sep 23*, *Wed, Sep 23*; `GymFormat.swift`); the domain kit's
   `Readout.briefDay` orders *26 Sep* by hand. Rule whether shared readouts follow the locale on
@@ -1777,7 +1780,7 @@ words centred beneath in balanced lines.
   rendering; later-read relocation alone does not establish correct initial highlights.
 - **4z / 5c · Echo arrival motion.** Reconcile journal's gradual luminance arrival with the shared
   feedback/ceremony categories and reduced-motion contract. `global.css` clamps transitions to
-  `0.001ms`; journal currently overrides that clamp for its 1200ms arrival ramp.
+  `0s`; journal currently overrides that clamp for its 1200ms arrival ramp.
 - **5a · Held-panel copy.** Review the pin promise and foot line together: the text must explain
   which page is held and the effect of unpinning without promising that it will stay pinned.
 - **5f · Echo tie tracking.** Evaluate the rule's tracking during compositor scrolling, not only
@@ -2442,8 +2445,8 @@ Android. It and the product differ in these places.
   `1174:5318`); the 08 section's flow instruction is `1589:13082` (replaced `1117:1706`, still
   ✅ Ready for dev). Drawing facts: 08.37 is drawn on the Changed row with its word overridden because the Added
   row holds one field; 08.41 says characters where the contract limit is bytes. Where the build and
-  the drawings differ: the step line and the What Coach read rows take the catalog's own phrases
-  (*read your program*, *wrote a proposal for one of your routines*) where 08.35 and 08.36 drew
+  the drawings differ: the step line and the What Coach read rows read in English as the catalog's phrases
+  (*read your program*, *wrote a proposal for one of your routines*), in the app's own words for each ability, where 08.35 and 08.36 drew
   *read your routines* and *proposed a change*; 08.37 draws no receipt row, the build keeps it
   where the answer read workouts; 08.35 and 08.36 omit the reads Android's build opens a turn with; 08.56P and 08.57 draw *Read
   this workout · 6 weeks*, where `CoachReading` prints a count; 08.49 and 08.50 draw a *Changed a movement* card, which no

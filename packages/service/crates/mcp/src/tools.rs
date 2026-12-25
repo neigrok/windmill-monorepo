@@ -545,8 +545,7 @@ impl fmt::Display for CallRefusal {
             ),
             CallRefusal::NotGranted { grant } => write!(
                 formatter,
-                "this connection was not granted {grant}, so it cannot run this tool. Reconnect and approve \
-                 that level."
+                "this connection was not granted {grant}, so it cannot run this tool. Reconnect and allow it."
             ),
             CallRefusal::Busy => write!(
                 formatter,

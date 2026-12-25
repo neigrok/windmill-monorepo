@@ -6,24 +6,24 @@ use crate::intent::{Maker, Named};
 use crate::movement::Movements;
 use crate::rules::sets::{SetNumbers, log_set, refuse_entered_set};
 use crate::time::EpochMillis;
-use crate::workout::{LoggedSet, LoggedWorkout};
+use crate::workout::{LoggedSet, LoggedWorkout, NotedSet};
 
 // What stands under a set's id: its record, and whether the set first logged there was this one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SetClaim {
-    held: Named<LoggedSet>,
+    held: Named<NotedSet>,
     is_same_set: Option<bool>,
 }
 
 impl SetClaim {
-    pub fn new(held: Named<LoggedSet>, is_same_set: Option<bool>) -> SetClaim {
+    pub fn new(held: Named<NotedSet>, is_same_set: Option<bool>) -> SetClaim {
         SetClaim { held, is_same_set }
     }
 
     // What became of a set that was logged before, when it is sent again.
     pub fn outcome(&self, id: &SetId) -> SetOutcome {
         match &self.held {
-            Named::Alive(set) => SetOutcome::Replayed(set.clone()),
+            Named::Alive(noted) => SetOutcome::Replayed(noted.clone()),
             Named::Unknown | Named::Foreign | Named::Dead => SetOutcome::Deleted(id.clone()),
         }
     }
@@ -45,8 +45,8 @@ impl SetClaim {
 // What became of a set that was sent: the set as the log holds it, or its id where it was deleted since.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SetOutcome {
-    Created(LoggedSet),
-    Replayed(LoggedSet),
+    Created(NotedSet),
+    Replayed(NotedSet),
     Deleted(SetId),
 }
 
@@ -61,14 +61,14 @@ impl SetOutcome {
 
     pub fn id(&self) -> &SetId {
         match self {
-            SetOutcome::Created(set) | SetOutcome::Replayed(set) => set.id(),
+            SetOutcome::Created(noted) | SetOutcome::Replayed(noted) => noted.set().id(),
             SetOutcome::Deleted(id) => id,
         }
     }
 
-    pub fn set(&self) -> Option<&LoggedSet> {
+    pub fn set(&self) -> Option<&NotedSet> {
         match self {
-            SetOutcome::Created(set) | SetOutcome::Replayed(set) => Some(set),
+            SetOutcome::Created(noted) | SetOutcome::Replayed(noted) => Some(noted),
             SetOutcome::Deleted(_) => None,
         }
     }
@@ -128,14 +128,14 @@ impl LoggedBatch {
 #[derive(Clone, Debug, PartialEq)]
 pub struct LogSets {
     workout: WorkoutId,
-    sets: Vec<LoggedSet>,
+    sets: Vec<NotedSet>,
 }
 
 impl LogSets {
     // The most one call logs.
     pub const MOST: usize = 200;
 
-    pub fn new(workout: WorkoutId, sets: Vec<LoggedSet>) -> LogSets {
+    pub fn new(workout: WorkoutId, sets: Vec<NotedSet>) -> LogSets {
         LogSets { workout, sets }
     }
 
@@ -143,7 +143,7 @@ impl LogSets {
         &self.workout
     }
 
-    pub fn sets(&self) -> &[LoggedSet] {
+    pub fn sets(&self) -> &[NotedSet] {
         &self.sets
     }
 
@@ -158,10 +158,11 @@ impl LogSets {
         LogSets::refuse_repeated(&self.sets)?;
 
         let mut outcomes = Vec::with_capacity(self.sets.len());
-        for (set, claim) in self.sets.iter().zip(claims) {
+        for (noted, claim) in self.sets.iter().zip(claims) {
+            let set = noted.set();
             outcomes.push(match (&claim.held, claim.is_same_set) {
-                (Named::Unknown, None) => SetOutcome::Created(set.clone()),
-                (Named::Alive(held), Some(true)) if held.workout() == &self.workout => {
+                (Named::Unknown, None) => SetOutcome::Created(noted.clone()),
+                (Named::Alive(held), Some(true)) if held.set().workout() == &self.workout => {
                     SetOutcome::Replayed(held.clone())
                 }
                 (Named::Unknown | Named::Dead, Some(true)) => SetOutcome::Deleted(set.id().clone()),
@@ -185,21 +186,23 @@ impl LogSets {
         let workout = workout.standing(RecordRef::Workout(self.workout.clone()))?;
         let mut numbers = SetNumbers::new(&workout.sets().iter().collect::<Vec<_>>());
         for outcome in &mut outcomes {
-            if let SetOutcome::Created(set) = outcome {
-                let logged = LogSets::refuse_set(set, workout, movements, now)
-                    .and_then(|()| numbers.numbered(set));
-                *set = logged.map_err(|because| Refusal::SetRefused {
-                    set: set.id().clone(),
-                    because: Box::new(because),
-                })?;
+            if let SetOutcome::Created(noted) = outcome {
+                let set = noted.set();
+                let number = LogSets::refuse_set(set, workout, movements, now)
+                    .and_then(|()| numbers.land(set))
+                    .map_err(|because| Refusal::SetRefused {
+                        set: set.id().clone(),
+                        because: Box::new(because),
+                    })?;
+                *noted = noted.clone().with_number(number);
             }
         }
         Ok(LoggedBatch::new(self.workout.clone(), outcomes, false))
     }
 
-    pub fn refuse_repeated(sets: &[LoggedSet]) -> Result<(), Refusal> {
+    pub fn refuse_repeated(sets: &[NotedSet]) -> Result<(), Refusal> {
         let mut named: BTreeSet<&SetId> = BTreeSet::new();
-        for set in sets {
+        for set in sets.iter().map(NotedSet::set) {
             if !named.insert(set.id()) {
                 return Err(Refusal::SetNamedTwice(set.id().clone()));
             }
@@ -240,15 +243,16 @@ mod tests {
         EpochMillis::new(1_000_000 + minute * 60_000)
     }
 
-    fn set(id: &str, kg: f64, minute: u64) -> LoggedSet {
-        LoggedSet::new(
+    fn set(id: &str, kg: f64, minute: u64) -> NotedSet {
+        let set = LoggedSet::new(
             SetId::new(id).unwrap(),
             WorkoutId::new("workout-1").unwrap(),
             MovementId::new("back-squat").unwrap(),
             HeldLoad::new(kg).unwrap(),
             Reps::new(5).unwrap(),
             at(minute),
-        )
+        );
+        NotedSet::new(set, "Easy".to_owned())
     }
 
     fn workout() -> Workout {
@@ -256,7 +260,7 @@ mod tests {
     }
 
     fn run(
-        sets: Vec<LoggedSet>,
+        sets: Vec<NotedSet>,
         workout: Workout,
         claims: &[SetClaim],
     ) -> Result<LoggedBatch, Refusal> {
@@ -271,7 +275,7 @@ mod tests {
         let seeds = Seeds::new(vec![squat]);
         let movements = Movements::new(&seeds, vec![], vec![]);
         let first = set("set-0000", 100.0, 11).with_number(SetNumber::new(4).unwrap());
-        let held = Named::Alive(LoggedWorkout::new(workout, vec![first]));
+        let held = Named::Alive(LoggedWorkout::new(workout, vec![first.set().clone()]));
 
         LogSets::new(WorkoutId::new("workout-1").unwrap(), sets).run(
             &held,
@@ -316,7 +320,7 @@ mod tests {
 
     #[test]
     fn a_batch_names_the_set_it_was_refused_for() {
-        let refused = |second: LoggedSet, workout: Workout| {
+        let refused = |second: NotedSet, workout: Workout| {
             let free = SetClaim::new(Named::Unknown, None);
             let sets = vec![set("set-0001", 100.0, 20), second];
             run(sets, workout, &[free.clone(), free]).unwrap_err().to_string()

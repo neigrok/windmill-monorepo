@@ -598,7 +598,7 @@ mod tests {
                 Value::Null,
                 json!(
                     "roadmap_get_tree: this connection was not granted roadmap:read, so it cannot run this tool. \
-                     Reconnect and approve that level."
+                     Reconnect and allow it."
                 ),
                 json!(
                     "roadmap_get_diagnostics: unknown argument \"nodeId\". This tool takes: includePointers, \
@@ -606,7 +606,7 @@ mod tests {
                 ),
                 json!(
                     "roadmap_get_diagnostics: this connection was not granted roadmap:read, so it cannot run this \
-                     tool. Reconnect and approve that level."
+                     tool. Reconnect and allow it."
                 ),
             ]
         );

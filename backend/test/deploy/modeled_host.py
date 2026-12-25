@@ -27,6 +27,8 @@ BESIDE = {"analytics": (READER_DARK, "sha256:" + "9" * 64),
 GATEWAY = "agents-gateway"
 GATEWAY_IMAGE = "sha256:" + "2" * 64
 IMAGES = {**{service: image for service, (_, image) in BESIDE.items()}, GATEWAY: GATEWAY_IMAGE}
+# The kernel settings each service that starts last is given here: the products one set, the gateway another.
+SYSCTLS = {**{product: {"net.ipv4.tcp_rmem": "100 200 200"} for product in PRODUCT_IMAGES}, GATEWAY: {"net.ipv4.tcp_rmem": "100 100 100"}}
 HEALTH = "{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}"
 
 
@@ -68,8 +70,10 @@ def compose(state, arguments):
                                                "ghcr.io/neigrok/windmill-monorepo:subscriptions-" + env["IMAGE_TAG"])},
             "ai": {"image": env.get("AI_IMAGE", "ghcr.io/neigrok/windmill-monorepo:ai-" + env["IMAGE_TAG"])},
             **{service: {"image": env.get(prefix(service) + "_IMAGE",
-                                          "ghcr.io/neigrok/windmill-monorepo:" + service + "-" + env["IMAGE_TAG"])}
-               for service in IMAGES}}})
+                                          "ghcr.io/neigrok/windmill-monorepo:" + service + "-" + env["IMAGE_TAG"]),
+                         **({"sysctls": SYSCTLS[service]} if service in SYSCTLS else {})}
+               for service in IMAGES},
+            "caddy": {"image": "caddy:2"}}})
     if command == ["config", "--services"]:
         beside = [name for service in BESIDE for name in (service + "-db", service)]
         return 0, "\n".join(["db", "migrate", "subscriptions-db", "ai-db", "server", "embedder", "subscriptions", "ai", *beside, GATEWAY, "caddy"]) + "\n"
@@ -111,6 +115,9 @@ def compose(state, arguments):
         return 0, state.get("provisioningLine", PROVISIONED) + "\n"
     if command == SUBSCRIPTIONS_UP[1:]:
         return 1 if state.get("subscriptionsUpFails") else 0, ""
+    if command == ["create", "--no-recreate", "--pull", "never", *PRODUCT_IMAGES, GATEWAY]:
+        state.pop("withoutContainer", None)
+        return 0, ""
     if command == BACKEND_UP[1:] and state.get("backendUpFails"):
         return 1, "Error response from daemon: No such image: caddy:2.8"
     if command[0] == "up":
@@ -220,6 +227,16 @@ def docker_shim(arguments):
         status, output = 0, state.get("candidateImageId", "sha256:" + "a" * 64)
     elif arguments in (["image", "prune", "-af"], ["builder", "prune", "-af"]):
         status, output = 0, ""
+        # Of the images the live deployment is pinned to, it takes each that no container uses.
+        for service in state.get("withoutContainer", []):
+            if IMAGES[service] in Path(".env").read_text():
+                state.setdefault("absentImages", []).append(IMAGES[service])
+    elif arguments[0] == "run":
+        status, output = 0, ""
+        for setting in state.get("refusedSettings", []):
+            if "--sysctl=" + setting in arguments:
+                status = 125
+                sys.stderr.write(f"docker: Error response from daemon: failed to write sysctl {setting}: invalid argument\n")
     else:
         status, output = compose(state, arguments)
     path.write_text(json.dumps(state))

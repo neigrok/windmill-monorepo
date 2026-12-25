@@ -8,7 +8,7 @@ import { track } from '../../telemetry/beacon.js';
 import { useAuth } from './AuthProvider.jsx';
 import { useSignInDoor } from './SignInDoor.jsx';
 import { fetchConsentClient, postDecision } from './OAuthClient.js';
-import { askingTool } from './askingTool.js';
+import { askingTool, returnRegistered } from './askingTool.js';
 import { rowsAsked, writtenScope } from './scopes.js';
 import { joinLabels, productName } from '../products.js';
 import { Group, Row } from '../settings/Section.jsx';
@@ -19,7 +19,7 @@ const OPENS = { roadmap: t('shell.oauth.roadmapOpens'), gym: t('shell.oauth.gymO
 const ACTS = { read: t('shell.oauth.read'), write: t('shell.oauth.change'), delete: t('shell.oauth.delete') };
 
 // The OAuth params out of the hash's query; code_challenge, resource and state are echoed back
-// untouched.
+// untouched. `error` stands alone, the account server's name for a sign-in it refused.
 function readParams() {
   const hash = window.location.hash;
   const q = hash.indexOf('?');
@@ -31,6 +31,7 @@ function readParams() {
     resource: p.get('resource') ?? '',
     scope: p.get('scope') ?? '',
     state: p.get('state') ?? '',
+    error: p.get('error') ?? '',
   };
 }
 
@@ -40,14 +41,15 @@ export function OAuthConsent() {
   const tool = useMemo(() => askingTool(params.redirectUri), [params]);
 
   const [verified, setVerified] = useState(false);
-  const [failure, setFailure] = useState(null); // null | 'unknown_client' | 'bad_redirect' | 'expired' | 'unreachable'
+  const [failure, setFailure] = useState(null); // null | 'invalid_client' | 'invalid_redirect_uri' | 'expired' | 'unreachable'
   const [phase, setPhase] = useState('idle');    // idle | approving | denying
   const openSignInDoor = useSignInDoor();
   const pending = useRef(null);                  // a decision waiting on a re-auth
 
   const asked = useMemo(() => rowsAsked(params.scope), [params]);
-  // The account server never sends a person here with one of these missing or with nothing to allow.
+  // The account server asks nobody here with one of these missing or with nothing to allow.
   const incomplete = !params.clientId || !params.redirectUri || !params.codeChallenge || asked.length === 0;
+  const refused = params.error || (incomplete && 'malformed');
   const [turnedOff, setTurnedOff] = useState([]); // the products whose switch is off
   const granted = asked.filter(({ product }) => !turnedOff.includes(product));
 
@@ -55,17 +57,17 @@ export function OAuthConsent() {
 
   // The answer may only go to an address this client registered; until that is known, nothing is asked.
   useEffect(() => {
-    if (incomplete || !signedIn || verified || failure) return undefined;
+    if (refused || !signedIn || verified || failure) return undefined;
     let cancelled = false;
     fetchConsentClient(params.clientId)
       .then((client) => {
         if (cancelled) return;
-        if (!tool || !client.redirect_uris?.includes(params.redirectUri)) { setFailure('bad_redirect'); return; }
+        if (!tool || !returnRegistered(client.redirect_uris ?? [], params.redirectUri)) { setFailure('invalid_redirect_uri'); return; }
         setVerified(true);
       })
       .catch((err) => { if (!cancelled) setFailure(err.code ?? 'unreachable'); });
     return () => { cancelled = true; };
-  }, [incomplete, signedIn, verified, failure, tool, params.clientId, params.redirectUri]);
+  }, [refused, signedIn, verified, failure, tool, params.clientId, params.redirectUri]);
 
   const decide = useCallback(async (approve, rows) => {
     const tell = (outcome) => track('tool_consent_answered', { answer: approve ? 'allow' : 'cancel', products: productsLabel(rows), outcome });
@@ -102,7 +104,7 @@ export function OAuthConsent() {
     }
   }, [signedIn, decide]);
 
-  if (incomplete) return <Shell><FailureCard kind="malformed" /></Shell>;
+  if (refused) return <Shell><FailureCard kind={refused} /></Shell>;
   if (status === 'loading') return <Shell><Loader /></Shell>;
 
   if (!signedIn) {
@@ -236,11 +238,11 @@ const FAILURES = {
     title: t('shell.oauth.malformedTitle'),
     body: t('shell.oauth.malformedBody'),
   },
-  unknown_client: {
+  invalid_client: {
     title: t('shell.oauth.unknownClientTitle'),
     body: t('shell.oauth.unknownClientBody'),
   },
-  bad_redirect: {
+  invalid_redirect_uri: {
     title: t('shell.oauth.badRedirectTitle'),
     body: t('shell.oauth.badRedirectBody'),
   },

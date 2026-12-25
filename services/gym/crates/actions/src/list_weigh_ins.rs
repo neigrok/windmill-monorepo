@@ -24,6 +24,10 @@ impl ReadAction for ListWeighInsAction {
         false
     }
 
+    fn reads_whole_log(&self) -> bool {
+        false
+    }
+
     async fn read<A: ReadAccount>(&self, account: &mut A) -> Result<Vec<WeighIn>, ReadFailure> {
         let mut weigh_ins: Vec<WeighIn> = account.find_all().await?;
         weigh_ins.retain(|weigh_in| {

@@ -34,11 +34,11 @@ async fn a_reader_waits_until_the_read_before_it_ends_or_its_patience_does_while
             .await
             .unwrap();
         let first = read();
-        assert!(until_held(&mut held, 1, Duration::from_secs(30)).await);
+        assert!(until_held(&mut held, "log_shares", 1, Duration::from_secs(30)).await);
 
         let second = read();
         let beside_the_second = served_beside().await;
-        let second_began = until_held(&mut held, 2, Duration::from_millis(500)).await;
+        let second_began = until_held(&mut held, "log_shares", 2, Duration::from_millis(500)).await;
 
         // The wait alone is skipped: everything else here is answered by real sockets and a real database.
         pause();
@@ -51,13 +51,59 @@ async fn a_reader_waits_until_the_read_before_it_ends_or_its_patience_does_while
         first.await.unwrap_err();
         let third = read();
         let beside_the_third = served_beside().await;
-        let third_began = until_held(&mut held, 2, Duration::from_millis(500)).await;
+        let third_began = until_held(&mut held, "log_shares", 2, Duration::from_millis(500)).await;
         held.rollback().await.unwrap();
 
         assert_eq!((beside_the_second, second_began), ([200, 200], false));
         assert_eq!(second, 503);
         assert_eq!((beside_the_third, third_began), ([200, 200], false));
         assert_eq!(third.await.unwrap(), 200);
+    })
+    .await;
+}
+
+// The link's reader is held inside its read of the log by a lock on the table of sets.
+#[tokio::test]
+async fn an_agent_waits_with_nothing_begun_until_a_link_has_read_the_log_and_is_told_to_ask_again()
+{
+    with_gym("one_log", async |gym| {
+        let link = json!({"id": "log-link-1", "mode": "live", "scope": "all"});
+        let (_, link) = gym.ask(Method::POST, "/log-shares", "john-session", link).await;
+        let path = format!("/shared-logs/{}", link["token"].as_str().unwrap());
+        let mut database = PgConnection::connect(gym.database_url()).await.unwrap();
+
+        let mut held = database.begin().await.unwrap();
+        sqlx::query("lock table gym.sets in access exclusive mode")
+            .execute(&mut *held)
+            .await
+            .unwrap();
+        let link_read = tokio::spawn(gym.request(Method::GET, &path).send());
+        assert!(until_held(&mut held, "sets", 1, Duration::from_secs(30)).await);
+
+        let beside_it = async {
+            let notes = gym.call_tool("gym_list_notes", json!({})).await;
+            let has_begun = until_held(&mut held, "sets", 2, Duration::from_millis(500)).await;
+
+            // The wait alone is skipped: everything else here is answered by real sockets and a real database.
+            pause();
+            advance(Line::PATIENCE).await;
+            resume();
+            (notes, has_begun)
+        };
+        let statistics = gym.call_tool("gym_get_stats", json!({}));
+        let (told, (notes, has_begun)) = tokio::join!(statistics, beside_it);
+        held.rollback().await.unwrap();
+        let link_read = link_read.await.unwrap().unwrap().status().as_u16();
+        let once_read = gym.call_tool("gym_get_stats", json!({})).await;
+
+        assert_eq!((notes, has_begun), (json!({"notes": []}), false));
+        assert_eq!(
+            told["result"],
+            json!({"isError": true, "content": [{"type": "text", "text":
+                "gym_get_stats: the log could not answer just now. Send the same call again with the same ids: \
+                 what it has already written is not written twice."}]})
+        );
+        assert_eq!((link_read, &once_read["weeks"]), (200, &json!([])));
     })
     .await;
 }
@@ -112,12 +158,22 @@ async fn an_answer_nobody_reads_fills_its_address_s_part_of_the_room_and_leaves_
     .await;
 }
 
-// Whether as many reads come to wait for the table of links in that time.
-async fn until_held(database: &mut PgConnection, reads: i64, patience: Duration) -> bool {
-    let held = "select count(*) from pg_locks join pg_class on pg_class.oid = relation
-        where relname = 'log_shares' and not granted";
+// Whether as many reads come to wait for a table of gym's in that time.
+async fn until_held(
+    database: &mut PgConnection,
+    table: &str,
+    reads: i64,
+    patience: Duration,
+) -> bool {
+    let waiting = "select count(*) from pg_locks join pg_class on pg_class.oid = relation
+        where relnamespace = 'gym'::regnamespace and relname = $1 and not granted";
     let polling = async {
-        while sqlx::query_scalar::<_, i64>(held).fetch_one(&mut *database).await.unwrap() < reads {
+        loop {
+            let waiting = sqlx::query_scalar(waiting).bind(table).fetch_one(&mut *database).await;
+            let waiting: i64 = waiting.unwrap();
+            if waiting >= reads {
+                break;
+            }
             sleep(Duration::from_millis(5)).await;
         }
     };

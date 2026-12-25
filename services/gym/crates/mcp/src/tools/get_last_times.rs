@@ -70,8 +70,8 @@ impl ToolCall for GetLastTimes {
                 }),
                 LastTimeRead::Trained(movement, last) => {
                     receipt.saw_workout(last.workout());
-                    for set in last.sets() {
-                        receipt.saw_set(set);
+                    for noted in last.sets() {
+                        receipt.saw_set(noted.set());
                     }
                     exercises.push(TrainedOut {
                         exercise_id: movement.as_str().to_owned(),

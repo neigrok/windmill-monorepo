@@ -176,6 +176,27 @@ import Synchronization
     #expect(await transport.gate.cancelled == 0)
   }
 
+  @Test func youCarriesASignInCutShortFromTheNextLaunchOn() async throws {
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString), service = "works.windmill.startup-tests.\(UUID())"
+    let (runtime, identity) = try await pendingRuntime(transport: RecoveryTransport(), directory: directory, service: service)
+    let preferences = UserDefaults(suiteName: service)!, recorder = TelemetryRecorder()
+    let model = try AppModel(runtime: runtime, preferences: preferences, telemetry: recorder)
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.frame = scene.screen.bounds
+    window.rootViewController = UIHostingController(rootView: YouSheet(model: model))
+    window.makeKeyAndVisible()
+    defer {
+      window.isHidden = true; window.rootViewController = nil
+      try? runtime.replicas.tokens.delete(for: identity.account)
+      preferences.removePersistentDomain(forName: service)
+    }
+
+    func seen() -> [String?] { recorder.entries.withLock { $0.filter { $0.name == "first_run_screen_viewed" }.map { $0.properties["screen"] } } }
+    for _ in 0..<200 where seen().isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(seen() == ["auth_pending"])
+  }
+
   @Test func cancelledRecoveryKeepsPendingSignInAndRetriesWithoutOverlap() async throws {
     let directory = URL.temporaryDirectory.appending(path: UUID().uuidString), service = "works.windmill.startup-tests.\(UUID())"
     let transport = RecoveryTransport()
