@@ -496,9 +496,9 @@ SH-52). Google Play asks for a way to delete in the app and one on the web [S13]
   freeze, too much memory) read at the next start and reported once. A report carries no id of the installation and
   none of the device's state that Sentry's library adds by itself (battery, storage, boot time), as on the iPhone. A
   test reads a caught report for both, and the privacy page then loses its sentence on Android's identifier. Events go
-  through `POST /v1/events` as `android`, queued in `phone.db`. Rust's reports are a closed list of names, codes and
-  counts. Every step of §12 ships with its events and its failures; there is no later step for telemetry. An
-  `ANDROID_OBSERVABILITY` page beside the iPhone's lists them.
+  through `POST /v1/events` as `android`, with the iPhone's names and values, queued in `phone.db`. Rust's reports are
+  a closed list of names, codes and counts. Every step of §12 ships with its events and its failures; there is no
+  later step for telemetry. An `ANDROID_OBSERVABILITY` page beside the iPhone's lists them.
 - **D-23 The words are the iPhone's, in eight languages from the first screen.** Each Kotlin module holds its own
   strings. A script fills them from the iPhone's catalog, and in CI lists every Android sentence whose English differs
   from the iPhone's: each needs its reason in a short list (it names Google, a gesture, or *phone*). A string ships in
