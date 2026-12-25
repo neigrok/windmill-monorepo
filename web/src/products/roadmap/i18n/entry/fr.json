@@ -39,7 +39,7 @@
   "roadmap.landingHead.title": "Créer un skill tree pour tes vrais objectifs | Windmill Roadmap",
   "roadmap.landingHead.description": "Transforme un objectif ou un plan d’apprentissage en skill tree : des étapes reliées, et chacune se débloque quand celles d’avant sont faites. Commence dans ton navigateur, sans compte.",
   "roadmap.landingHead.imageAlt": "Un skill tree de RPG dessiné à la main sur fond crème, avec des étapes terre cuite, or et bleu ciel, le logo Windmill et le slogan « Any goal, as a skill tree. »",
-  "roadmap.landingHead.operatingSystem": "Navigateur web",
+  "roadmap.landingHead.operatingSystem": "Navigateur web, iOS",
   "roadmap.column.upNext": "À faire",
   "roadmap.step.requires": "Étapes d’avant",
   "roadmap.step.opens": "Étapes d’après",

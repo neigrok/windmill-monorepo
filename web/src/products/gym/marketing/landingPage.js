@@ -123,9 +123,9 @@ export const gymLandingPage = {
       title: t('gym.landing.runs.title'),
       paragraph: t('gym.landing.runs.paragraph'),
       features: [
-        { title: t('gym.landing.runs.androidTitle'), text: t('gym.landing.runs.androidText') },
         { title: t('gym.landing.runs.iphoneTitle'), text: t('gym.landing.runs.iphoneText') },
         { title: t('gym.landing.runs.webTitle'), text: t('gym.landing.runs.webText') },
+        { title: t('gym.landing.runs.androidTitle'), text: t('gym.landing.runs.androidText') },
       ],
     },
   ],

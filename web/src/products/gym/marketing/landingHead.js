@@ -13,7 +13,7 @@ export const gymLandingHead = {
   twitterTitle: t('gym.landingHead.title'),
   twitterDescription: t('gym.landingHead.description'),
   imageAlt: SHARE_CARD_ALT,
-  // Web only until an app has a public listing; then its platform and download address join here.
+  // The iPhone app's download address joins here once its public install has been checked.
   schema: [
     {
       '@type': 'SoftwareApplication',

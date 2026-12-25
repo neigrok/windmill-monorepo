@@ -12,7 +12,7 @@
   "gym.root.progressTitle": "Tu progreso, tal cual",
   "gym.root.progressText": "Tu 1RM estimado en cada ejercicio, con el paso del tiempo. Sin tendencias inventadas.",
   "gym.root.browserTitle": "En tu navegador",
-  "gym.root.browserText": "Anota un entreno en cualquier navegador, sin cuenta. Las apps para el teléfono están en beta y todavía no son públicas.",
+  "gym.root.browserText": "Anota un entreno en cualquier navegador, sin cuenta. La app para iPhone está en el App Store.",
   "gym.root.composed": "Entreno de ejemplo",
   "gym.root.question": "Con todo lo que llevo anotado, ¿le subo al press de banca en Push A?",
   "gym.root.answer": "Hiciste press de banca en 14 de tus 41 entrenos, y pasaste de 3 × 8 con 50 a 3 × 8 con 60. En los tres últimos te salieron todas las series. Con 62,5 kg sigues en ocho reps y le sumas 2,5 kg a cada serie.",
@@ -172,7 +172,7 @@
   "gym.workout.untitled": "Entreno",
   "gym.landingHead.title": "App para anotar tus entrenos de gimnasio | Windmill Gym",
   "gym.landingHead.description": "Anota tus entrenos y sigue tu programa. Cada serie se abre con tu objetivo o con los números de la última vez, y Coach te responde con lo que ya anotaste.",
-  "gym.landingHead.operatingSystem": "Navegador web",
+  "gym.landingHead.operatingSystem": "Navegador web, iOS",
   "gym.routines.movementsHeading": "Ejercicios",
   "gym.routines.addMovement": "Agregar ejercicio",
   "gym.runtime.setNoWorkout": "La serie no se anotó: ese entreno ya no está en tu historial."

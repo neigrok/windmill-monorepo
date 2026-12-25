@@ -82,8 +82,8 @@ work, never "at cost".
 - A condition is said in the sentence that makes the promise: "Once you have an account and twenty
   written pages".
 - A number appears only when the code or a document that states it has been checked.
-- Nothing is offered that cannot be had. Until an app has a public listing, a page says it is in beta
-  and not public yet, and links no download or beta.
+- Nothing is offered that cannot be had. Until an app has a public listing, a page says it is not public
+  yet, and links no download or beta.
 - Nothing hurries a person: [Numbers and money](brand-foundations.md#numbers-and-money).
 - Before a string ships, find the line of code or the document that makes it true. If there is none,
   the string does not ship.
