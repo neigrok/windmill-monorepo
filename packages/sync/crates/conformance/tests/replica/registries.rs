@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
+use std::slice;
 
 use sync_conformance::probe::CONTRACT;
 use sync_conformance::replica::memory_store::MemoryStore;
@@ -10,7 +11,7 @@ use sync_core::json::{Json, Object};
 use sync_replica::model::confirmed_row::ConfirmedRow;
 use sync_replica::model::cursor_rec::Tally;
 use sync_replica::model::outbox_entry::OutboxEntry;
-use sync_replica::store::batch::Stored;
+use sync_replica::store::entity::{Entity, Stored};
 use sync_replica::store::key::{Handle, RowSet, SearchKey, Table};
 use sync_replica::store::selection::{KeySet, Selection};
 
@@ -84,8 +85,11 @@ fn a_body_kept_under_an_older_registry_and_put_again_under_todays_gets_todays_ke
             &handle,
         )))
         .unwrap();
-    let read_row = ConfirmedRow::decode(&rows.bodies()[0], &todays).unwrap();
-    let read_entry = OutboxEntry::decode(halves.bodies(), &todays).unwrap();
+    let read_row = ConfirmedRow::read(&rows.bodies()[0], &[], &todays).unwrap();
+    let [standing, writing] = halves.bodies() else {
+        panic!("an entry is stored as two halves");
+    };
+    let read_entry = OutboxEntry::read(standing, slice::from_ref(writing), &todays).unwrap();
     let todays_tally = Tally::new(0).confirmed(None, Some(&read_row));
 
     // The bodies are as the store holds them, so only the registry its keys were made for says that they must be put again.

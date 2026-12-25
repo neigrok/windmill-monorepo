@@ -59,6 +59,25 @@ pub enum JsonError {
     RepeatedKey { at: usize },
 }
 
+impl JsonError {
+    // The byte the text stops being JSON at: where a fault is, which says nothing of what the text holds.
+    pub fn at(&self) -> usize {
+        match self {
+            Self::NotUtf8 { at }
+            | Self::Expected { at, .. }
+            | Self::TrailingText { at }
+            | Self::UnterminatedString { at }
+            | Self::UnescapedControl { at }
+            | Self::UnknownEscape { at, .. }
+            | Self::ShortUnicodeEscape { at }
+            | Self::LoneSurrogate { at }
+            | Self::Number { at, .. }
+            | Self::TooDeep { at }
+            | Self::RepeatedKey { at } => *at,
+        }
+    }
+}
+
 impl fmt::Display for JsonError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

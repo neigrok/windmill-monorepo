@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use sync_core::cursor::Cursor;
+use sync_core::declarations::registry::Registry;
 use sync_core::digest::Digest;
 use sync_core::id::ScopeRef;
 use sync_core::jcs::Canonical;
@@ -8,8 +9,8 @@ use sync_core::json::{Json, ObjectBuilder};
 
 use crate::errors::BodyError;
 use crate::model::confirmed_row::ConfirmedRow;
-use crate::store::batch::{Stored, StoredRecord};
 use crate::store::body::{Body, Members};
+use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, RowSet, Table};
 
 // What a cursor's record keeps of one row set, so that no decision counts or sums it: its digest and its capped counts.
@@ -126,59 +127,11 @@ impl CursorRec {
     ) -> Result<Self, BodyError> {
         let members = Members::new(Self::TABLE, "cursor", law, &Self::LAW)?;
 
-        Self::read(handle, scope, &members, current, staging)
-    }
-
-    pub fn decode(body: &Body) -> Result<Self, BodyError> {
-        let json = body.json()?;
-        let members = Members::new(Self::TABLE, "cursor", &json, &Self::BODY)?;
-        let tally = |set: &Members<'_>| -> Result<Tally, BodyError> {
-            let digest = Digest::parse(set.text("digest")?);
-            let counts = match set.get("counts") {
-                Some(counts) => {
-                    let counts = counts.as_object().map(|counts| counts.members().iter());
-                    let counts = counts.ok_or_else(|| set.not_a("counts", "counts by type"))?;
-                    let counts = counts.map(|(type_name, count)| {
-                        let count = count.as_number().and_then(|count| count.safe_count());
-                        Some((type_name.clone(), count?))
-                    });
-                    let counts: Option<BTreeMap<Box<str>, u64>> = counts.collect();
-                    counts.ok_or_else(|| set.not_a("counts", "counts by type"))?
-                }
-                None => BTreeMap::new(),
-            };
-            Ok(Tally {
-                generation: set.count("rowSet")?,
-                digest: digest.map_err(|_| set.not_a("digest", "a scope digest"))?,
-                counts,
-            })
-        };
-
-        let current = tally(&members)?;
-        let staging = match members.get("staging") {
-            Some(staging) => {
-                let names = ["rowSet", "digest", "counts"];
-                Some(tally(&Members::new(
-                    Self::TABLE,
-                    "staging",
-                    staging,
-                    &names,
-                )?)?)
-            }
-            None => None,
-        };
-
-        Self::read(
-            body.key().handle()?,
-            body.key().scope(1)?,
-            &members,
-            current,
-            staging,
-        )
+        Self::read_members(handle, scope, &members, current, staging)
     }
 
     // The members the law names, which a body and the law's form both hold.
-    fn read(
+    fn read_members(
         handle: Handle,
         scope: ScopeRef,
         members: &Members<'_>,
@@ -275,6 +228,61 @@ impl CursorRec {
     // The law's form: the cursor's record without what a store keeps beside it.
     pub fn canonical(&self) -> Canonical {
         Canonical::new(&self.law().object())
+    }
+}
+
+impl Entity for CursorRec {
+    fn keys(&self) -> Vec<Key> {
+        vec![Self::key(&self.handle, &self.scope)]
+    }
+
+    fn decode(bodies: &Bodies<'_>, _: &Registry) -> Result<Self, BodyError> {
+        let body = bodies.whole();
+        let json = body.json()?;
+        let members = Members::new(Self::TABLE, "cursor", &json, &Self::BODY)?;
+        let tally = |set: &Members<'_>| -> Result<Tally, BodyError> {
+            let digest = Digest::parse(set.text("digest")?);
+            let counts = match set.get("counts") {
+                Some(counts) => {
+                    let counts = counts.as_object().map(|counts| counts.members().iter());
+                    let counts = counts.ok_or_else(|| set.not_a("counts", "counts by type"))?;
+                    let counts = counts.map(|(type_name, count)| {
+                        let count = count.as_number().and_then(|count| count.safe_count());
+                        Some((type_name.clone(), count?))
+                    });
+                    let counts: Option<BTreeMap<Box<str>, u64>> = counts.collect();
+                    counts.ok_or_else(|| set.not_a("counts", "counts by type"))?
+                }
+                None => BTreeMap::new(),
+            };
+            Ok(Tally {
+                generation: set.count("rowSet")?,
+                digest: digest.map_err(|_| set.not_a("digest", "a scope digest"))?,
+                counts,
+            })
+        };
+
+        let current = tally(&members)?;
+        let staging = match members.get("staging") {
+            Some(staging) => {
+                let names = ["rowSet", "digest", "counts"];
+                Some(tally(&Members::new(
+                    Self::TABLE,
+                    "staging",
+                    staging,
+                    &names,
+                )?)?)
+            }
+            None => None,
+        };
+
+        Self::read_members(
+            body.key().handle()?,
+            body.key().scope(1)?,
+            &members,
+            current,
+            staging,
+        )
     }
 }
 

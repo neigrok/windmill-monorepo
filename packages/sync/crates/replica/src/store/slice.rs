@@ -13,13 +13,16 @@ pub struct Answered {
 }
 
 impl Answered {
-    // What a store found for a selection. A record the selection could not have found makes it no answer: a key it does not hold, a key a second time, or one past its limit.
+    // What a store found for a selection. A record the selection could not have found makes it no answer: a key it does not hold, a key out of its walk's order, a key a second time, or one past its limit.
     pub fn new(selection: Selection, bodies: Vec<Body>) -> Result<Self, AnswerError> {
         let mut found = BTreeSet::new();
+        let mut met_before: Option<&Key> = None;
         let stray = bodies.iter().enumerate().position(|(position, body)| {
+            let key = body.key();
             let past_its_limit = selection.limit().is_some_and(|limit| position >= limit);
-            let held = selection.key_set().may_hold(body.key());
-            past_its_limit || !held || !found.insert(body.key())
+            let held = selection.key_set().may_hold(key);
+            let in_its_walk = met_before.replace(key).is_none_or(|met| selection.walks(met, key));
+            past_its_limit || !held || !in_its_walk || !found.insert(key)
         });
 
         match stray {
@@ -123,17 +126,20 @@ pub enum Found<'s> {
     Lacking,
 }
 
-// Reads a slice for one run of a decision and keeps every selection the run lacked, so that one load brings them all.
+// Reads a slice for one run of a decision and keeps everything the run lacked, so that one load brings it all.
 pub struct SliceReader<'s> {
     slice: &'s Slice,
-    lacks: Vec<Selection>,
+    lacked: Vec<Selection>,
+    // The keys lacked by name leave as one selection, however many they are: a load a key would cost a host one request each.
+    lacked_keys: BTreeSet<Key>,
 }
 
 impl<'s> SliceReader<'s> {
     pub fn new(slice: &'s Slice) -> Self {
         Self {
             slice,
-            lacks: Vec::new(),
+            lacked: Vec::new(),
+            lacked_keys: BTreeSet::new(),
         }
     }
 
@@ -148,7 +154,7 @@ impl<'s> SliceReader<'s> {
             return Found::Absent;
         }
 
-        self.lack(Selection::new(KeySet::keys(vec![key.clone()])));
+        self.lacked_keys.insert(key.clone());
         Found::Lacking
     }
 
@@ -156,8 +162,8 @@ impl<'s> SliceReader<'s> {
     pub fn select(&mut self, selection: &Selection) -> Option<&'s [Body]> {
         let slice = self.slice;
         let covered = slice.answered.iter().find_map(|answered| answered.covered(selection));
-        if covered.is_none() {
-            self.lack(selection.clone());
+        if covered.is_none() && !self.lacked.contains(selection) {
+            self.lacked.push(selection.clone());
         }
 
         covered
@@ -170,19 +176,14 @@ impl<'s> SliceReader<'s> {
         asked.into_iter().collect()
     }
 
-    pub fn lack(&mut self, selection: Selection) {
-        if !self.lacks.contains(&selection) {
-            self.lacks.push(selection);
-        }
-    }
-
-    pub fn lacks(&self) -> &[Selection] {
-        &self.lacks
-    }
-
-    // Every selection the run lacked. The slice it read is free again, to go back with them or to be spent.
+    // Everything the run lacked: each selection as it was asked, and last the keys lacked by name, as one. The slice it read is free again, to go back with them or to be spent.
     pub fn into_lacks(self) -> Vec<Selection> {
-        self.lacks
+        let mut lacks = self.lacked;
+        if !self.lacked_keys.is_empty() {
+            lacks.push(Selection::new(KeySet::keys(self.lacked_keys)));
+        }
+
+        lacks
     }
 }
 
@@ -223,7 +224,7 @@ mod tests {
             Canonical::new(&Json::String("notice".into())),
         );
 
-        let named = KeySet::keys(vec![apple.key().clone()]);
+        let named = KeySet::keys(BTreeSet::from([apple.key().clone()]));
         let under_probe = Range::new(["replica", "probe"].map(KeyPart::text).to_vec());
         let probe_rows = KeySet::key_range(Table::DeviceRow, under_probe);
         let gesture = SearchKey::gesture(&sync_core::id::GestureId::new("g_0001"));
@@ -273,24 +274,62 @@ mod tests {
         assert_eq!(stray(first_none, &[&apple]), Some(AnswerError::new(0)));
     }
 
+    // What a host that passes a walk's direction over hands back would make a stored row read as absent.
+    #[test]
+    fn a_range_of_keys_answered_out_of_its_walks_order_is_no_answer_of_it() {
+        let [apple, banana, cherry, damson] =
+            ["apple", "banana", "cherry", "damson"].map(device_row);
+        let under_probe = Range::new(["replica", "probe"].map(KeyPart::text).to_vec());
+        let probe_rows = KeySet::key_range(Table::DeviceRow, under_probe);
+        let first_two = Selection::first(probe_rows.clone(), 2, Direction::Ascending);
+        let last_two = Selection::first(probe_rows.clone(), 2, Direction::Descending);
+        let stray = |selection: &Selection, found: &[&Body]| {
+            let found = found.iter().map(|body| (*body).clone());
+            Answered::new(selection.clone(), found.collect()).err()
+        };
+
+        // The last two, downwards: from the front, or the right two upwards.
+        assert_eq!(stray(&last_two, &[&damson, &cherry]), None);
+        assert_eq!(
+            stray(&last_two, &[&apple, &banana]),
+            Some(AnswerError::new(1))
+        );
+        assert_eq!(
+            stray(&last_two, &[&cherry, &damson]),
+            Some(AnswerError::new(1))
+        );
+
+        // The first two, upwards, and a whole range, which is walked upwards too.
+        assert_eq!(stray(&first_two, &[&apple, &banana]), None);
+        assert_eq!(
+            stray(&first_two, &[&damson, &cherry]),
+            Some(AnswerError::new(1))
+        );
+        assert_eq!(
+            stray(&Selection::new(probe_rows), &[&apple, &cherry, &banana]),
+            Some(AnswerError::new(2))
+        );
+    }
+
     #[test]
     fn a_key_asked_by_name_is_absent_and_a_key_never_asked_is_not_loaded() {
         let stored = device_row("stored");
         let asked_and_missing = device_row("asked and missing");
         let never_asked = device_row("never asked");
 
-        let asked = KeySet::keys(vec![stored.key().clone(), asked_and_missing.key().clone()]);
-        let slice = loaded(Selection::new(asked), vec![stored.clone()]);
+        let asked = [stored.key().clone(), asked_and_missing.key().clone()];
+        let asked = Selection::new(KeySet::keys(BTreeSet::from(asked)));
+        let slice = loaded(asked, vec![stored.clone()]);
         let mut reader = SliceReader::new(&slice);
 
         assert_eq!(reader.find(stored.key()), Found::Body(&stored));
         assert_eq!(reader.find(asked_and_missing.key()), Found::Absent);
         assert_eq!(reader.find(never_asked.key()), Found::Lacking);
         assert_eq!(
-            reader.lacks(),
-            [Selection::new(KeySet::keys(vec![
-                never_asked.key().clone()
-            ]))]
+            reader.into_lacks(),
+            [Selection::new(KeySet::keys(BTreeSet::from([never_asked
+                .key()
+                .clone()])))]
         );
     }
 
@@ -402,7 +441,7 @@ mod tests {
     }
 
     #[test]
-    fn one_run_keeps_every_lack_it_meets_and_each_once() {
+    fn one_run_keeps_every_lack_it_meets_each_once_and_the_keys_it_lacks_as_one_selection() {
         let slice = Slice::new(Vec::new());
         let mut reader = SliceReader::new(&slice);
         let first_key = device_row("first").key().clone();
@@ -417,12 +456,40 @@ mod tests {
         reader.find(&second_key);
         reader.find(&first_key);
 
+        reader.select(&probe_rows);
+
         let lacks = [
-            Selection::new(KeySet::keys(vec![first_key])),
             probe_rows,
-            Selection::new(KeySet::keys(vec![second_key])),
+            Selection::new(KeySet::keys(BTreeSet::from([first_key, second_key]))),
         ];
-        assert_eq!(reader.lacks(), lacks);
+        assert_eq!(reader.into_lacks(), lacks);
+    }
+
+    // A count of work: what a Delete of five thousand records lacks by name is one load, and its answer one that every later find asks.
+    #[test]
+    fn the_keys_one_run_lacks_by_name_leave_as_one_selection_however_many_they_are() {
+        let rows: Vec<Body> = (0..5000).map(|row| device_row(&format!("row {row:04}"))).collect();
+        let nothing = Slice::new(Vec::new());
+
+        let mut reader = SliceReader::new(&nothing);
+        let lacking = rows.iter().filter(|row| reader.find(row.key()) == Found::Lacking).count();
+        let lacks = reader.into_lacks();
+
+        let named = lacks.iter().map(|selection| match selection.key_set() {
+            KeySet::Keys(keys) => keys.len(),
+            KeySet::KeyRange { .. } | KeySet::SearchRange { .. } => 0,
+        });
+        assert_eq!(lacking, 5000);
+        assert_eq!(named.collect::<Vec<usize>>(), [5000]);
+
+        // The one answer to it tells of each of them, found or not, so the next run lacks nothing.
+        let found: Vec<Body> = rows.iter().step_by(2).cloned().collect();
+        let answered = Slice::new(vec![Answered::new(lacks[0].clone(), found).unwrap()]);
+        let mut reader = SliceReader::new(&answered);
+        let told = rows.iter().filter(|row| reader.find(row.key()) != Found::Lacking).count();
+        assert_eq!(answered.answered().len(), 1);
+        assert_eq!(told, 5000);
+        assert_eq!(reader.into_lacks(), []);
     }
 
     #[test]

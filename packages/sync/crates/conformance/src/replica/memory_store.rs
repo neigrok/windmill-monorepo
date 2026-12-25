@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 
 use sync_replica::errors::AnswerError;
-use sync_replica::store::batch::{StoreWrite, StoredRecord};
+use sync_replica::store::batch::StoreWrite;
 use sync_replica::store::body::Body;
+use sync_replica::store::entity::StoredRecord;
 use sync_replica::store::key::Key;
 use sync_replica::store::selection::{Direction, KeySet, Selection};
 use sync_replica::store::slice::Answered;
@@ -104,7 +105,7 @@ mod tests {
     use sync_core::id::ReplicaId;
     use sync_core::json::Json;
     use sync_replica::model::device_row::DeviceRow;
-    use sync_replica::store::batch::Stored;
+    use sync_replica::store::entity::Stored;
     use sync_replica::store::key::{Handle, Table};
 
     use super::*;

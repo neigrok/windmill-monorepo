@@ -6,8 +6,8 @@ use sync_core::json::Json;
 use sync_core::row::Row;
 
 use crate::errors::{BodyError, BodyFault};
-use crate::store::batch::{Stored, StoredRecord};
 use crate::store::body::Body;
+use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Key, KeyPart, RowSet, SearchKey, Table};
 
 // A row as the server gave it: read by the registry, or kept as it came under a type the registry does not declare.
@@ -63,14 +63,6 @@ impl ConfirmedRow {
         Ok(Self { row_set, kept })
     }
 
-    pub fn decode(body: &Body, registry: &Registry) -> Result<Self, BodyError> {
-        let key = body.key();
-        let generation = key.number(2, "a row set's generation")?;
-        let row_set = RowSet::new(key.handle()?, key.scope(1)?, generation);
-
-        Self::new(row_set, registry, &body.json()?)
-    }
-
     pub fn row_set(&self) -> &RowSet {
         &self.row_set
     }
@@ -120,6 +112,22 @@ impl ConfirmedRow {
             Kept::Read(row) => row.full_form(),
             Kept::Unread { text, .. } => text.clone(),
         }
+    }
+}
+
+impl Entity for ConfirmedRow {
+    fn keys(&self) -> Vec<Key> {
+        vec![Self::key(&self.row_set, self.type_name(), self.id())]
+    }
+
+    // Its row set is its key's to say, and its type and id its body's: `read` holds the key to them.
+    fn decode(bodies: &Bodies<'_>, registry: &Registry) -> Result<Self, BodyError> {
+        let body = bodies.whole();
+        let key = body.key();
+        let generation = key.number(2, "a row set's generation")?;
+        let row_set = RowSet::new(key.handle()?, key.scope(1)?, generation);
+
+        Self::new(row_set, registry, &body.json()?)
     }
 }
 

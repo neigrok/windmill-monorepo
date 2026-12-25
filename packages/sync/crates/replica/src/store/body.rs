@@ -1,3 +1,5 @@
+use std::fmt;
+
 use sync_core::id::{RecordId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
@@ -7,10 +9,19 @@ use crate::errors::{BodyError, BodyFault};
 use crate::store::key::{Key, Table};
 
 // A stored body under its key, as a store hands it over and takes it back: bytes, the canonical JSON of its entity where one wrote them.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Body {
     key: Key,
     bytes: Box<[u8]>,
+}
+
+// A body may hold a person's words: printed, it says its key and how many bytes it is. So does everything that holds bodies: a slice, an answer, a write.
+impl fmt::Debug for Body {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut printed = formatter.debug_struct("Body");
+        printed.field("key", &self.key).field("bytes", &self.bytes.len());
+        printed.finish()
+    }
 }
 
 impl Body {
@@ -257,5 +268,16 @@ mod tests {
         );
         assert_eq!(spaced.canonical(), not_canonical(7));
         assert_eq!(turned.canonical(), not_canonical(2));
+    }
+
+    // A body may hold a person's words, so whatever prints one says how many bytes it holds and none of them.
+    #[test]
+    fn a_body_printed_says_its_key_and_its_size_and_nothing_it_holds() {
+        let draft = Body::stored(Key::new(Table::DeviceMeta, Vec::new()), br#""Dear diary""#);
+
+        assert_eq!(
+            format!("{draft:?}"),
+            "Body { key: Key { table: DeviceMeta, parts: [] }, bytes: 12 }"
+        );
     }
 }

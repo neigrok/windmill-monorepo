@@ -11,8 +11,8 @@ use sync_replica::model::replica_meta::ReplicaMeta;
 use sync_replica::model::reversible_act::ReversibleAct;
 use sync_replica::model::scope_records::{KnownScope, SpentId};
 use sync_replica::model::unread::Unread;
-use sync_replica::store::batch::{Stored, StoredRecord};
 use sync_replica::store::body::Body;
+use sync_replica::store::entity::{Entity, Stored, StoredRecord};
 use sync_replica::store::key::Table;
 
 use crate::corpus_devices::CorpusDevices;
@@ -33,24 +33,40 @@ fn every_body_read_by_its_entity_is_put_again_as_the_same_bytes_under_the_same_s
 
             for record in store.records() {
                 let body = record.body();
+                let alone = &[];
                 let again = match body.key().table() {
-                    Table::DeviceMeta => DeviceMeta::decode(body).map(|meta| meta.stored()),
-                    Table::ReplicaMeta => ReplicaMeta::decode(body).map(|meta| meta.stored()),
+                    Table::DeviceMeta => {
+                        DeviceMeta::read(body, alone, registry).map(|meta| meta.stored())
+                    }
+                    Table::ReplicaMeta => {
+                        ReplicaMeta::read(body, alone, registry).map(|meta| meta.stored())
+                    }
                     Table::ConfirmedRow => {
-                        ConfirmedRow::decode(body, registry).map(|row| row.stored())
+                        ConfirmedRow::read(body, alone, registry).map(|row| row.stored())
                     }
-                    Table::SpentId => SpentId::decode(body).map(|spent| spent.stored()),
-                    Table::CursorRec => CursorRec::decode(body).map(|cursor| cursor.stored()),
-                    Table::KnownScope => KnownScope::decode(body).map(|known| known.stored()),
-                    Table::Notice => Notice::decode(body, registry).map(|notice| notice.stored()),
-                    Table::DeviceRow => DeviceRow::decode(body).map(|row| row.stored()),
-                    Table::ReversibleAct => ReversibleAct::decode(body).map(|act| act.stored()),
+                    Table::SpentId => {
+                        SpentId::read(body, alone, registry).map(|spent| spent.stored())
+                    }
+                    Table::CursorRec => {
+                        CursorRec::read(body, alone, registry).map(|cursor| cursor.stored())
+                    }
+                    Table::KnownScope => {
+                        KnownScope::read(body, alone, registry).map(|known| known.stored())
+                    }
+                    Table::Notice => {
+                        Notice::read(body, alone, registry).map(|notice| notice.stored())
+                    }
+                    Table::DeviceRow => {
+                        DeviceRow::read(body, alone, registry).map(|row| row.stored())
+                    }
+                    Table::ReversibleAct => {
+                        ReversibleAct::read(body, alone, registry).map(|act| act.stored())
+                    }
                     Table::InverseRequest => {
-                        InverseRequest::decode(body).map(|request| request.stored())
+                        InverseRequest::read(body, alone, registry).map(|request| request.stored())
                     }
-                    Table::CancellationReceipt => {
-                        CancellationReceipt::decode(body).map(|receipt| receipt.stored())
-                    }
+                    Table::CancellationReceipt => CancellationReceipt::read(body, alone, registry)
+                        .map(|receipt| receipt.stored()),
                     // An entry is read from its two bodies together, after the others.
                     Table::OutboxEntry => continue,
                 };
@@ -75,7 +91,8 @@ fn every_body_read_by_its_entity_is_put_again_as_the_same_bytes_under_the_same_s
             };
             for halves in halves.chunk_by(same_entry) {
                 let bodies: Vec<Body> = halves.iter().map(|half| half.body().clone()).collect();
-                let again = OutboxEntry::decode(&bodies, registry).map(|entry| entry.stored());
+                let again = OutboxEntry::read(&bodies[0], &bodies[1..], registry)
+                    .map(|entry| entry.stored());
 
                 read += if again.is_ok() { bodies.len() } else { 0 };
                 kept_unread += if again.is_err() { bodies.len() } else { 0 };

@@ -1,9 +1,10 @@
+use sync_core::declarations::registry::Registry;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 
 use crate::errors::BodyError;
-use crate::store::batch::{Stored, StoredRecord};
 use crate::store::body::Body;
+use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, Table};
 
 // A product's own row on the device, which only its product reads and writes: any JSON under a key of its choosing.
@@ -25,15 +26,6 @@ impl DeviceRow {
         }
     }
 
-    pub fn decode(body: &Body) -> Result<Self, BodyError> {
-        let key = body.key();
-        let handle = key.handle()?;
-        let product = key.text(1, "a product")?;
-        let row_key = key.text(2, "a row's key")?;
-
-        Ok(Self::new(handle, product, row_key, body.json()?))
-    }
-
     pub fn handle(&self) -> &Handle {
         &self.handle
     }
@@ -51,10 +43,27 @@ impl DeviceRow {
     }
 }
 
+impl Entity for DeviceRow {
+    fn keys(&self) -> Vec<Key> {
+        let parts = [self.handle.as_str(), &self.product, &self.key].map(KeyPart::text);
+        vec![Key::new(Table::DeviceRow, parts.to_vec())]
+    }
+
+    // Its key names it whole, and its body is its value: `read` holds the key to these three parts and no more.
+    fn decode(bodies: &Bodies<'_>, _: &Registry) -> Result<Self, BodyError> {
+        let body = bodies.whole();
+        let key = body.key();
+        let handle = key.handle()?;
+        let product = key.text(1, "a product")?;
+        let row_key = key.text(2, "a row's key")?;
+
+        Ok(Self::new(handle, product, row_key, body.json()?))
+    }
+}
+
 impl Stored for DeviceRow {
     fn stored(&self) -> Vec<StoredRecord> {
-        let parts = [self.handle.as_str(), &self.product, &self.key].map(KeyPart::text);
-        let body = Body::new(Key::new(Table::DeviceRow, parts.to_vec()), self.canonical());
-        vec![StoredRecord::new(body, Vec::new())]
+        let bodies = self.keys().into_iter().map(|key| Body::new(key, self.canonical()));
+        bodies.map(|body| StoredRecord::new(body, Vec::new())).collect()
     }
 }

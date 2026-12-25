@@ -84,7 +84,7 @@ pub enum BodyFault {
     },
 }
 
-// A stored body that does not decode: its table, whose holder says what follows, and why. It carries nothing of the body.
+// A stored body that does not decode: its table, whose holder says what follows, and why. Printed for a log, it says a table, a place and this library's words, and nothing the body held.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BodyError {
     table: Table,
@@ -135,7 +135,13 @@ impl fmt::Display for BodyError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let table = self.table.name();
         match &self.fault {
-            BodyFault::Json(error) => write!(formatter, "a {table} body is not JSON: {error}"),
+            BodyFault::Json(error) => {
+                write!(
+                    formatter,
+                    "a {table} body is not JSON at byte {}",
+                    error.at()
+                )
+            }
             BodyFault::NotCanonical { at } => write!(
                 formatter,
                 "a {table} body is not the canonical text of its JSON from byte {at}"
@@ -154,12 +160,9 @@ impl fmt::Display for BodyError {
             BodyFault::NotA { member, expected } => {
                 write!(formatter, "`{member}` of a {table} body is not {expected}")
             }
-            BodyFault::Record(error) => {
-                write!(
-                    formatter,
-                    "a {table} body holds a record refused at `{}`",
-                    error.place()
-                )
+            // Where a record is refused is named by its members, which a damaged body words itself.
+            BodyFault::Record(_) => {
+                write!(formatter, "a {table} body holds a record its type refuses")
             }
             BodyFault::HalfAlone { half } => {
                 write!(
@@ -185,36 +188,30 @@ impl From<KeyError> for BodyError {
     }
 }
 
-// Why a canonical device is not one a replica's store can hold.
+// Why a canonical device is not one a replica's store can hold. It holds places and this library's words, and no text the device gave: a host logs it as it prints.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DeviceError {
     Shape {
-        place: Box<str>,
+        place: &'static str,
         expected: &'static str,
     },
-    // The law names the active replica by its state: the bound one, or else the anon one.
+    // The law names the active replica by its state: the bound one, or else the anon one, here by its place among the device's replicas.
     Active {
-        named: Box<str>,
-        by_state: Option<Box<str>>,
+        by_state: Option<usize>,
     },
-    // A device is reachable only when each digest it states is the sum over the rows it holds.
+    // A device is reachable only when each digest it states is the sum over the rows it holds: this cursor's, by its place among its replica's, is not.
     Digest {
-        scope: Box<str>,
-        stated: Box<str>,
-        summed: Box<str>,
+        cursor: usize,
     },
     // A cursor's record names its scope's row sets: rows beside none, or staged beside one its type does not read, belong to nothing.
     RowsWithoutCursor {
-        scope: Box<str>,
+        generation: u64,
     },
 }
 
 impl DeviceError {
-    pub fn shape(place: &str, expected: &'static str) -> Self {
-        Self::Shape {
-            place: place.into(),
-            expected,
-        }
+    pub fn shape(place: &'static str, expected: &'static str) -> Self {
+        Self::Shape { place, expected }
     }
 }
 
@@ -222,21 +219,23 @@ impl fmt::Display for DeviceError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Shape { place, expected } => write!(formatter, "{place} is not {expected}"),
-            Self::Active { named, by_state } => write!(
-                formatter,
-                "the device names {named} active, and by its replicas' states it is {by_state:?}"
-            ),
-            Self::Digest {
-                scope,
-                stated,
-                summed,
+            Self::Active {
+                by_state: Some(replica),
             } => write!(
                 formatter,
-                "the digest of {scope} is stated as {stated}, and its rows sum to {summed}"
+                "the device does not name replica {replica} of its list active, which its replicas' states do"
             ),
-            Self::RowsWithoutCursor { scope } => {
-                write!(formatter, "{scope} holds rows that no cursor record names")
-            }
+            Self::Active { by_state: None } => formatter.write_str(
+                "the device names a replica active, and by its replicas' states none is",
+            ),
+            Self::Digest { cursor } => write!(
+                formatter,
+                "cursor {cursor} of a replica states a digest that its rows do not sum to"
+            ),
+            Self::RowsWithoutCursor { generation } => write!(
+                formatter,
+                "a row set of generation {generation} holds rows that no cursor record names"
+            ),
         }
     }
 }
@@ -300,7 +299,7 @@ impl fmt::Display for AnswerError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
-            "record {} of an answer is not one its selection finds: a key it does not hold, a key a second time, or one past its limit",
+            "record {} of an answer is not one its selection finds: a key it does not hold, a key out of its walk's order, a key a second time, or one past its limit",
             self.position
         )
     }
@@ -344,7 +343,7 @@ pub enum FrameFault {
         expected: &'static str,
     },
     Key(KeyBytesError),
-    // It is the key of a record that the selection it was found for could not have found.
+    // It is the key of a record that the selection it was found for could not have found there: not one of its, out of its walk's order, a second time, or past its limit.
     Stray,
     // The device a seed carries is not one a store can hold.
     Device(DeviceError),
@@ -415,7 +414,13 @@ impl fmt::Display for FrameError {
             FrameFault::Missing => write!(formatter, "frame {frame} is named and is not there"),
             FrameFault::NamedTwice => write!(formatter, "frame {frame} is named twice"),
             FrameFault::Unnamed => write!(formatter, "frame {frame} is named by nothing"),
-            FrameFault::NotJson(error) => write!(formatter, "frame {frame} is not JSON: {error}"),
+            FrameFault::NotJson(error) => {
+                write!(
+                    formatter,
+                    "frame {frame} is not JSON at byte {}",
+                    error.at()
+                )
+            }
             FrameFault::Shape { place, expected } => {
                 write!(formatter, "`{place}` of frame {frame} is not {expected}")
             }
@@ -435,3 +440,82 @@ impl fmt::Display for FrameError {
 }
 
 impl Error for FrameError {}
+
+#[cfg(test)]
+mod tests {
+    use sync_core::declarations::registry::Registry;
+    use sync_core::id::{ReplicaId, ScopeRef};
+    use sync_core::json::Json;
+
+    use crate::model::confirmed_row::ConfirmedRow;
+    use crate::model::device::Device;
+    use crate::store::body::Body;
+    use crate::store::key::{Handle, Key, KeyPart, RowSet, Table};
+
+    fn probe_registry() -> Registry {
+        let document = include_bytes!("../../../../api-contract/sync/probe.registry.json");
+        Registry::load(&Json::parse(document).unwrap()).unwrap()
+    }
+
+    // A host logs an error by its `Display`: a place, a table and this library's words, and nothing of what it was handed.
+    #[test]
+    fn a_device_that_is_refused_is_told_by_places_and_never_by_the_texts_it_held() {
+        let registry = probe_registry();
+        let said = |device: &str| {
+            let device = Json::parse(device.as_bytes()).unwrap();
+            Device::decode(&device, &registry).unwrap_err().to_string()
+        };
+        let replica = r#""meta":{"replica":"rp_00000000000000000000000000000001"}"#;
+
+        assert_eq!(
+            said(r#"{"active":"Dear diary","replicas":[]}"#),
+            "the device names a replica active, and by its replicas' states none is"
+        );
+        assert_eq!(
+            said(&format!(
+                r#"{{"replicas":[{{{replica},"confirmed":{{"tree/DearDiary":[{{"t":"card","id":"cardAAAA0001"}}]}}}}]}}"#
+            )),
+            "a row set of generation 0 holds rows that no cursor record names"
+        );
+        assert_eq!(
+            said(&format!(
+                r#"{{"replicas":[{{{replica},"confirmed":{{"self/probe":[]}},"cursors":{{"self/probe":{{"digest":"Dear diary"}}}}}}]}}"#
+            )),
+            "cursor 0 of a replica states a digest that its rows do not sum to"
+        );
+        assert_eq!(
+            said(r#"{"replicas":[{"meta":{"replica":"Dear diary"}}]}"#),
+            "meta.replica is not a replica id"
+        );
+    }
+
+    #[test]
+    fn a_body_that_is_refused_is_told_by_its_table_and_never_by_a_name_it_held() {
+        let registry = probe_registry();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let row_set = RowSet::new(handle, ScopeRef::new("self/probe").unwrap(), 0);
+        let said = |row: &str| {
+            let row = Json::parse(row.as_bytes()).unwrap();
+            ConfirmedRow::new(row_set.clone(), &registry, &row).unwrap_err().to_string()
+        };
+        let no_json = Body::stored(
+            Key::new(Table::DeviceRow, vec![KeyPart::text("replica")]),
+            br#"{"Dear diary":"\q"}"#,
+        );
+
+        assert_eq!(
+            said(
+                r#"{"t":"card","id":"cardAAAA0001","f":{"Dear diary":["Big task","5000:0:r_aaaaaaaaaaaa"]}}"#
+            ),
+            "a ConfirmedRow body holds a record its type refuses"
+        );
+        assert_eq!(
+            said(r#"{"t":"card","id":"cardAAAA0001","Dear diary":1}"#),
+            "a ConfirmedRow body holds a record its type refuses"
+        );
+        assert_eq!(
+            no_json.json().unwrap_err().to_string(),
+            "a DeviceRow body is not JSON at byte 15"
+        );
+    }
+}

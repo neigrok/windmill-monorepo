@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use sync_core::id::{GestureId, RecordId, ScopeRef};
 use sync_core::order_key::OrderKey;
 
@@ -24,16 +26,16 @@ impl Direction {
     }
 }
 
-// The records a decision names, each whole: by their keys, by a range of keys or by a range of search keys.
+// The records a decision names, each whole: by their keys, by a range of keys or by a range of search keys. Keys named are a set: none is named twice, and asking whether one is named costs the logarithm of their number.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KeySet {
-    Keys(Vec<Key>),
+    Keys(BTreeSet<Key>),
     KeyRange { table: Table, range: Range },
     SearchRange { table: Table, range: Range },
 }
 
 impl KeySet {
-    pub fn keys(keys: Vec<Key>) -> Self {
+    pub fn keys(keys: BTreeSet<Key>) -> Self {
         Self::Keys(keys)
     }
 
@@ -169,6 +171,18 @@ impl Selection {
 
     pub fn key_set(&self) -> &KeySet {
         &self.key_set
+    }
+
+    // Whether a walk that met one key may meet another next. A range of keys is walked in their order, each key once; keys named come back in any order, and a range of search keys in the order of what its bodies hold, which no key tells.
+    pub fn walks(&self, from: &Key, to: &Key) -> bool {
+        match (&self.key_set, self.direction) {
+            (KeySet::KeyRange { .. }, Direction::Ascending) => from < to,
+            (KeySet::KeyRange { .. }, Direction::Descending) => from > to,
+            (
+                KeySet::Keys(_) | KeySet::SearchRange { .. },
+                Direction::Ascending | Direction::Descending,
+            ) => true,
+        }
     }
 
     pub fn direction(&self) -> Direction {

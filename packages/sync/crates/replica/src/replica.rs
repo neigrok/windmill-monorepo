@@ -23,6 +23,16 @@ impl Replica {
         &self.registry
     }
 
+    // The version of the store's layout, which a host opens its store by: it rises when a build writes a key or a body an older one would not read, and a store of a greater one is refused.
+    pub fn layout() -> u64 {
+        1
+    }
+
+    // The tables of a store, each a store of its own by its name where a host keeps them apart.
+    pub fn tables() -> [Table; 12] {
+        Table::ALL
+    }
+
     // One evaluation of a decision. It owns the slice: spent with the writes held against it, or given back with what it lacks.
     pub fn decide(&self, call: &Call, loaded: Slice) -> Decision {
         let mut reader = SliceReader::new(&loaded);

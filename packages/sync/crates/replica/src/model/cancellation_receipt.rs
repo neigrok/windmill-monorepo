@@ -1,3 +1,4 @@
+use sync_core::declarations::registry::Registry;
 use sync_core::id::{GestureId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
@@ -7,8 +8,8 @@ use crate::model::outbox_entry::LocalId;
 use crate::model::undo::{
     JournaledRow, RecordAbsent, RecordAddress, Target, Values, VersionReference,
 };
-use crate::store::batch::{Stored, StoredRecord};
 use crate::store::body::{Body, Members};
+use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, SearchKey, Table};
 
 // One change a held cancellation took out of what is drawn, and what its Redo must find to put it back.
@@ -162,10 +163,6 @@ impl CancellationReceipt {
         Key::new(Self::TABLE, parts.to_vec())
     }
 
-    pub fn decode(body: &Body) -> Result<Self, BodyError> {
-        Self::new(body.key().handle()?, &body.json()?)
-    }
-
     // A receipt of a replica from the law's form of it, which is its body. A newer build's own members are passed over.
     pub fn new(handle: Handle, receipt: &Json) -> Result<Self, BodyError> {
         let members = Members::open(Self::TABLE, "cancellation", receipt)?;
@@ -217,6 +214,17 @@ impl CancellationReceipt {
         }
 
         Canonical::new(&receipt.object())
+    }
+}
+
+impl Entity for CancellationReceipt {
+    fn keys(&self) -> Vec<Key> {
+        vec![Self::key(&self.handle, &self.inverse_act_id)]
+    }
+
+    fn decode(bodies: &Bodies<'_>, _: &Registry) -> Result<Self, BodyError> {
+        let body = bodies.whole();
+        Self::new(body.key().handle()?, &body.json()?)
     }
 }
 

@@ -7,8 +7,8 @@ use sync_core::stamp::Stamp;
 
 use crate::errors::{BodyError, BodyFault, KeyError};
 use crate::model::intent::{Intent, RecordDelta, RecordName, ScopedPrediction};
-use crate::store::batch::{Stored, StoredRecord};
 use crate::store::body::{Body, Members};
+use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, SearchKey, Table};
 
 // An intent's name on its device: its gesture's id and its place among that gesture's intents, from 0.
@@ -316,36 +316,6 @@ impl OutboxEntry {
         })
     }
 
-    // An entry from the bodies its keys' range holds: its standing and its writing, neither without the other.
-    pub fn decode(halves: &[Body], registry: &Registry) -> Result<Self, BodyError> {
-        let [standing, writing] = halves else {
-            let alone = match halves.first() {
-                Some(body) => Some(body.key().text(2, "standing or writing")?),
-                None => None,
-            };
-            let half = Self::HALVES.into_iter().find(|half| alone == Some(half)).unwrap_or("half");
-            return Err(BodyError::new(Self::TABLE, BodyFault::HalfAlone { half }));
-        };
-        let named = [
-            standing.key().text(2, "standing")?,
-            writing.key().text(2, "writing")?,
-        ];
-        if named != Self::HALVES {
-            return Err(KeyError::new(Self::TABLE, 2, "standing, then writing").into());
-        }
-
-        let handle = standing.key().handle()?;
-        let local_id = LocalId::parse(standing.key().text(1, "a local id")?);
-        let local_id = local_id.ok_or(KeyError::new(Self::TABLE, 1, "a local id"))?;
-
-        let standing_json = standing.json()?;
-        let writing_json = writing.json()?;
-        let stands = Members::new(Self::TABLE, "standing", &standing_json, &Self::STANDING)?;
-        let written = Members::new(Self::TABLE, "writing", &writing_json, &Self::WRITING)?;
-
-        Self::read(handle, local_id, registry, &written, &stands)
-    }
-
     // An entry not yet stored, from the law's form of it: both halves in one object.
     pub fn new(handle: Handle, registry: &Registry, entry: &Json) -> Result<Self, BodyError> {
         let names = [&Self::WRITING[..], &Self::STANDING[..], &Self::REPEATED[..]].concat();
@@ -354,10 +324,15 @@ impl OutboxEntry {
         let local_id =
             local_id.ok_or_else(|| members.not_a("localId", "a gesture id and an index"))?;
 
-        Self::read(handle, local_id, registry, &members, &members)
+        let entry = Self::read_halves(handle, local_id, registry, &members, &members)?;
+        if entry.local_id.gesture() != entry.intent.gesture() {
+            return Err(members.not_a("localId", "its intent's gesture id and an index"));
+        }
+
+        Ok(entry)
     }
 
-    fn read(
+    fn read_halves(
         handle: Handle,
         local_id: LocalId,
         registry: &Registry,
@@ -520,6 +495,51 @@ impl OutboxEntry {
     }
 }
 
+impl Entity for OutboxEntry {
+    fn keys(&self) -> Vec<Key> {
+        let [standing, writing] = OutboxEntry::keys(&self.handle, &self.local_id);
+        vec![standing, writing]
+    }
+
+    // An entry from the bodies under its two keys: its standing and its writing, neither without the other.
+    fn decode(bodies: &Bodies<'_>, registry: &Registry) -> Result<Self, BodyError> {
+        let key = bodies.whole().key();
+        let handle = key.handle()?;
+        let local_id = LocalId::parse(key.text(1, "a local id")?);
+        let local_id = local_id.ok_or(KeyError::new(Self::TABLE, 1, "a local id"))?;
+
+        // Each key names its half before a body is read: one that names neither is no key of an entry.
+        let halves = bodies.each();
+        let mut named = Vec::new();
+        for half in &halves {
+            let name = half.key().text(2, "standing or writing")?;
+            let name = Self::HALVES.into_iter().find(|half| *half == name);
+            named.push(name.ok_or(KeyError::new(Self::TABLE, 2, "standing or writing"))?);
+        }
+        let [standing, writing] = halves[..] else {
+            let half = named.first().copied().unwrap_or("half");
+            return Err(BodyError::new(Self::TABLE, BodyFault::HalfAlone { half }));
+        };
+        if named != Self::HALVES {
+            return Err(KeyError::new(Self::TABLE, 2, "standing, then writing").into());
+        }
+
+        let standing_json = standing.json()?;
+        let writing_json = writing.json()?;
+        let stands = Members::new(Self::TABLE, "standing", &standing_json, &Self::STANDING)?;
+        let written = Members::new(Self::TABLE, "writing", &writing_json, &Self::WRITING)?;
+        let entry = Self::read_halves(handle, local_id, registry, &written, &stands)?;
+
+        // Its key names the gesture its intent holds: a writing under another gesture's key says another entry.
+        if entry.local_id.gesture() != entry.intent.gesture() {
+            let names = "its intent's gesture id and an index";
+            return Err(KeyError::new(Self::TABLE, 1, names).into());
+        }
+
+        Ok(entry)
+    }
+}
+
 impl Stored for OutboxEntry {
     // Both halves, changed or not: which of them a store already holds is the batch's to say, with the slice it was read from.
     fn stored(&self) -> Vec<StoredRecord> {
@@ -602,6 +622,8 @@ impl Stored for OutboxEntry {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
     use sync_core::id::ReplicaId;
 
     use super::*;
@@ -635,6 +657,81 @@ mod tests {
         let whole_queue = Selection::new(KeySet::replica(Table::OutboxEntry, &held.handle));
         let halves = held.stored().into_iter().map(|record| record.body().clone());
         Slice::new(vec![Answered::new(whole_queue, halves.collect()).unwrap()])
+    }
+
+    // An entry's local id is its intent's gesture id and an index, in the law's form and in a store's keys alike.
+    #[test]
+    fn an_entry_is_read_from_both_its_halves_under_the_keys_its_writing_names() {
+        let registry = probe_registry();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let ready = queued(
+            &handle,
+            r#""state":"ready","lineage":"anon","commitOrder":1"#,
+            "",
+        );
+        let [standing, writing] = ready.stored().try_into().unwrap();
+        let standing = standing.body();
+        let writing = writing.body();
+
+        let under = |local_id: &str, half: &str, body: &Body| {
+            let parts = [handle.as_str(), local_id, half].map(KeyPart::text);
+            Body::stored(Key::new(Table::OutboxEntry, parts.to_vec()), body.bytes())
+        };
+        let read = |first: &Body, others: &[Body]| OutboxEntry::read(first, others, &registry);
+        let key_fault = |part: usize, names: &'static str| -> Result<OutboxEntry, BodyError> {
+            Err(KeyError::new(Table::OutboxEntry, part, names).into())
+        };
+        let alone = |half: &'static str| -> Result<OutboxEntry, BodyError> {
+            Err(BodyError::new(
+                Table::OutboxEntry,
+                BodyFault::HalfAlone { half },
+            ))
+        };
+
+        assert_eq!(read(standing, slice::from_ref(writing)), Ok(ready));
+        assert_eq!(
+            read(writing, slice::from_ref(standing)),
+            key_fault(2, "standing, then writing")
+        );
+        assert_eq!(
+            read(&under("g1/0", "draft", standing), &[]),
+            key_fault(2, "standing or writing")
+        );
+        assert_eq!(read(standing, &[]), alone("standing"));
+        assert_eq!(read(writing, &[]), alone("writing"));
+
+        // Under another gesture's keys the writing names one gesture and its key another. Under its own gesture's other index nothing a body holds tells.
+        let of_another_gesture = [
+            under("g2/0", "standing", standing),
+            under("g2/0", "writing", writing),
+        ];
+        let of_another_index = [
+            under("g1/1", "standing", standing),
+            under("g1/1", "writing", writing),
+        ];
+        assert_eq!(
+            read(&of_another_gesture[0], &of_another_gesture[1..]),
+            key_fault(1, "its intent's gesture id and an index")
+        );
+        assert_eq!(
+            read(&of_another_index[0], &of_another_index[1..]).map(|entry| entry.local_id.text()),
+            Ok("g1/1".to_string())
+        );
+
+        // The law's form names its entry itself: one whose local id is another gesture's is an entry its type does not read.
+        let named_for_another_gesture = br#"{"localId":"g2/0","gestureId":"g1","scope":"self/probe","releaseAt":0,
+            "state":"ready","lineage":"anon","commitOrder":1,"stamp":"5000:0:r_aaaaaaaaaaaa",
+            "intent":{"scope":"self/probe","gestureId":"g1",
+                      "d":[{"t":"card","id":"cardAAAA0001","f":{"title":["Big task","5000:0:r_aaaaaaaaaaaa"]}}]}}"#;
+        let named_for_another_gesture = Json::parse(named_for_another_gesture).unwrap();
+        let not_its_gestures = BodyFault::NotA {
+            member: "localId",
+            expected: "its intent's gesture id and an index",
+        };
+        assert_eq!(
+            OutboxEntry::new(handle.clone(), &registry, &named_for_another_gesture),
+            Err(BodyError::new(Table::OutboxEntry, not_its_gestures))
+        );
     }
 
     // An entry's halves change apart: where it stands at each step, what it wrote only when the law rewrites it.

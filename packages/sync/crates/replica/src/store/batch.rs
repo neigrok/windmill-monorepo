@@ -1,35 +1,9 @@
 use std::collections::BTreeMap;
 
-use crate::store::body::Body;
-use crate::store::key::{Key, SearchKey};
+use crate::store::entity::{Stored, StoredRecord};
+use crate::store::key::Key;
 use crate::store::selection::KeySet;
 use crate::store::slice::Slice;
-
-// A body and the search keys it is found by: one put. Only an entity makes one, so no key is written by itself.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StoredRecord {
-    body: Body,
-    search_keys: Vec<SearchKey>,
-}
-
-impl StoredRecord {
-    pub(crate) fn new(body: Body, search_keys: Vec<SearchKey>) -> Self {
-        Self { body, search_keys }
-    }
-
-    pub fn body(&self) -> &Body {
-        &self.body
-    }
-
-    pub fn search_keys(&self) -> &[SearchKey] {
-        &self.search_keys
-    }
-}
-
-// Every record a store holds of an entity as it now is: one for most, and two for an outbox entry.
-pub trait Stored {
-    fn stored(&self) -> Vec<StoredRecord>;
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StoreWrite {

@@ -108,6 +108,35 @@ impl Table {
         Self::ALL.into_iter().find(|table| table.name() == name)
     }
 
+    // What stands in each place of a key the table writes, in order. A key of other parts is no key of its.
+    pub fn key_parts(self) -> &'static [PartKind] {
+        match self {
+            Self::DeviceMeta => &[],
+            Self::ReplicaMeta => &[PartKind::Handle],
+            Self::ConfirmedRow => &[
+                PartKind::Handle,
+                PartKind::Scope,
+                PartKind::Number,
+                PartKind::Text,
+                PartKind::Text,
+            ],
+            Self::SpentId => &[
+                PartKind::Handle,
+                PartKind::Scope,
+                PartKind::Text,
+                PartKind::Text,
+            ],
+            Self::CursorRec | Self::KnownScope => &[PartKind::Handle, PartKind::Scope],
+            Self::OutboxEntry | Self::DeviceRow => {
+                &[PartKind::Handle, PartKind::Text, PartKind::Text]
+            }
+            Self::Notice
+            | Self::ReversibleAct
+            | Self::InverseRequest
+            | Self::CancellationReceipt => &[PartKind::Handle, PartKind::Text],
+        }
+    }
+
     pub fn holder(self) -> Holder {
         match self {
             Self::ConfirmedRow | Self::SpentId | Self::CursorRec | Self::KnownScope => {
@@ -123,6 +152,16 @@ impl Table {
             Self::DeviceRow => Holder::Product,
         }
     }
+}
+
+// What stands in one place of a table's keys, as far as a key tells without its body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartKind {
+    // The handle of the replica whose record it is, which every key but the device's own begins with.
+    Handle,
+    Scope,
+    Number,
+    Text,
 }
 
 // One part of a key. A number orders before any text, and a text by its UTF-8 bytes, in every store.
@@ -248,6 +287,37 @@ impl Key {
     pub fn bytes(&self) -> Vec<u8> {
         let parts = self.parts.iter().flat_map(KeyPart::bytes);
         iter::once(self.table.number()).chain(parts).collect()
+    }
+
+    // Held against its table: each part what the table's keys hold in its place, and no part after the last. No body is read under a key that fails here.
+    pub fn judge(&self) -> Result<(), KeyError> {
+        let kinds = self.table.key_parts();
+        for (part, kind) in kinds.iter().enumerate() {
+            let held = match kind {
+                PartKind::Handle => self.handle().map(|_| ()),
+                PartKind::Scope => self.scope(part).map(|_| ()),
+                PartKind::Number => self.number(part, "a whole number").map(|_| ()),
+                PartKind::Text => self.text(part, "a text").map(|_| ()),
+            };
+            held?;
+        }
+
+        if self.parts.len() > kinds.len() {
+            let past_the_last = kinds.len();
+            return Err(KeyError::new(
+                self.table,
+                past_the_last,
+                "one its table writes",
+            ));
+        }
+
+        Ok(())
+    }
+
+    // How many parts two keys begin alike with: the place of the first in which they differ.
+    pub fn shared_parts(&self, other: &Self) -> usize {
+        let parts = self.parts.iter().zip(&other.parts);
+        parts.take_while(|(one, another)| one == another).count()
     }
 
     pub fn text(&self, part: usize, names: &'static str) -> Result<&str, KeyError> {

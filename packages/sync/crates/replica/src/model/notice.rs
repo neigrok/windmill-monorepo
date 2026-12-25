@@ -6,8 +6,8 @@ use sync_core::json::{Json, ObjectBuilder};
 use crate::errors::BodyError;
 use crate::model::intent::{Cmd, Intent, RecordDelta, ScopedPrediction};
 use crate::model::outbox_entry::LocalId;
-use crate::store::batch::{Stored, StoredRecord};
 use crate::store::body::{Body, Members};
+use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, SearchKey, Table};
 
 // What was refused: the deltas, the command and the predictions of an intent, with those of the entries that hung on it.
@@ -179,21 +179,6 @@ impl Notice {
         })
     }
 
-    // A notice from its body: the law's form of it, and beside that the position a store keeps for it.
-    pub fn decode(body: &Body, registry: &Registry) -> Result<Self, BodyError> {
-        let json = body.json()?;
-        let members = Members::new(Self::TABLE, "body", &json, &["notice", "position"])?;
-
-        let id = body.key().text(1, "a notice's id")?;
-
-        Ok(Self {
-            handle: body.key().handle()?,
-            position: members.count("position")?,
-            id: id.into(),
-            told: Told::new(registry, id, members.required("notice")?),
-        })
-    }
-
     pub fn handle(&self) -> &Handle {
         &self.handle
     }
@@ -238,6 +223,24 @@ impl Notice {
                 Canonical::new(&notice.object())
             }
         }
+    }
+}
+
+impl Entity for Notice {
+    fn keys(&self) -> Vec<Key> {
+        vec![Self::key(&self.handle, &self.id)]
+    }
+
+    // A notice from its body: the law's form of it, and beside that the position a store keeps for it. Its id is its form's to say, and `read` holds its key to it.
+    fn decode(bodies: &Bodies<'_>, registry: &Registry) -> Result<Self, BodyError> {
+        let body = bodies.whole();
+        let json = body.json()?;
+        let members = Members::new(Self::TABLE, "body", &json, &["notice", "position"])?;
+
+        let position = members.count("position")?;
+        let law = members.required("notice")?;
+        let notice = Self::new(body.key().handle()?, position, registry, law);
+        notice.ok_or_else(|| members.not_a("notice", "a notice with its id"))
     }
 }
 
