@@ -62,8 +62,6 @@ import WindmillPlatform
   // The ask to turn Coach on a send raised while Coach is not on, over the place it came from; the question waits in the field.
   private(set) var raisedAsk: (ask: AiAsk, over: Place)?
   @ObservationIgnored var messagesView: RecordsView?
-  @ObservationIgnored var threadsView: RecordsView?
-  @ObservationIgnored var allMessagesView: RecordsView?
   @ObservationIgnored private var follows = false
 
   init(gym: GymModel) { self.gym = gym }
@@ -105,14 +103,6 @@ import WindmillPlatform
   var pending: Pending? {
     guard asking, let asked, messages.count <= asked.place else { return nil }
     return asked
-  }
-  var threads: [CoachThread] {
-    guard case .loaded(let snapshot)? = threadsView?.state else { return [] }
-    return snapshot.records.compactMap { try? CoachThread(Fields($0)) }
-  }
-  var allMessages: [CoachMessage] {
-    guard case .loaded(let snapshot)? = allMessagesView?.state else { return [] }
-    return snapshot.records.compactMap { try? CoachMessage(Fields($0)) }
   }
   // The first-run greeting stands until Coach accepts a first message; it steps aside while one is on its way.
   var showsGreeting: Bool {
@@ -171,14 +161,11 @@ import WindmillPlatform
     asked = nil
   }
 
-  // The views the room reads: this conversation's messages, and every thread and message for History.
+  // The messages of the conversation on screen, and of no other: what was said elsewhere is History's to ask for.
   func observe() {
     guard let engine = gym.runtime?.gymEngine else { return }
-    do {
-      messagesView = try thread.map { try engine.records(Gym.scope, Gym.Types.message, where: "threadId", is: $0.record, .drawn) }
-      threadsView = try engine.records(Gym.scope, Gym.Types.thread, .drawn)
-      allMessagesView = try engine.records(Gym.scope, Gym.Types.message, .drawn)
-    } catch { gym.report("gym_read", error) }
+    do { messagesView = try thread.map { try engine.records(Gym.scope, Gym.Types.message, where: "threadId", is: $0.record, .drawn) } }
+    catch { gym.report("gym_read", error) }
   }
 
   // The conversation on screen is `next`, as the archive gave it or took it.
